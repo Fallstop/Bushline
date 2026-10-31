@@ -1,0 +1,29 @@
+# Bushline
+
+An offline-first hiking map, starting in Aotearoa New Zealand.
+
+## Status
+
+Design exploration. Three interactive prototypes will be compared before the native Android application is built. Prototype data, downloads, map rendering and GPS are demonstrations, not navigation capabilities.
+
+## Product scope
+
+- NZ-first maps and hike data, with room for other countries.
+- OSM vector maps, LINZ Topo50, imagery and terrain rendering, subject to supported sources and offline rights.
+- A visual map downloader with coverage, layer/detail choices, resumable downloads and storage management.
+- Known hike import, including NZ Great Walks, and rich hut/POI information.
+- Quick custom route creation and elevation profiles.
+- Tracking selected route sections with minimal battery use.
+- Position, orientation, compass, accuracy, elevation and progress on an elevation profile.
+- Advanced GNSS information, including satellites used in a fix.
+- Android first; evaluate Kotlin Multiplatform for shared domain/data logic and future iOS/web clients.
+- Backend on Cloudflare Workers or a CapRover Docker container.
+
+## Delivery sequence
+
+1. Compare three interactive design prototypes.
+2. Select a direction, validate map/data providers and implement a native Android vertical slice.
+3. Add offline packs, hike imports, route planning and tracking in tested sections.
+4. Measure and improve rendering performance, download/storage size and battery use.
+
+All design and UI work is assigned to Opus 5.5 at High effort. Completed sections receive the sloop review loop with GPT-6.1 Sol at High effort.
