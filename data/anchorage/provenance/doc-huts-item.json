@@ -1,0 +1,151 @@
+{
+  "id": "9a10bbf719b34e08989962db3c130cb4",
+  "owner": "DOC_admin",
+  "ownerId": "02fba7e66a0f7a6e28a2117628a0360d",
+  "orgId": "3JjYDyG3oajxU6HO",
+  "created": 1786414716000,
+  "modified": 1792383572000,
+  "guid": null,
+  "name": "DOC_Huts_Open_Data",
+  "title": "DOC Huts",
+  "type": "Feature Service",
+  "typeKeywords": [
+    "ArcGIS API for JavaScript",
+    "ArcGIS Server",
+    "Data",
+    "Feature Access",
+    "Feature Service",
+    "Metadata",
+    "Service",
+    "Singlelayer",
+    "Hosted Service",
+    "View Service"
+  ],
+  "description": "<p>This dataset contains DOC-managed huts and bivvies. If you intend to stay in a hut or bivvy, please check with your local DOC office or visit the DOC website before departing to confirm that it is available and not subject to a temporary or permanent closure.</p><p>Please note that some huts require advance booking. Contact your local DOC office or visit the DOC website for more information. This dataset is refreshed weekly and reflects the content available on the DOC website.</p><p><span>DOC Booking Site: </span><a target='_blank' href='https://www.doc.govt.nz/parks-and-recreation/places-to-go/online-bookings/' rel='nofollow ugc noopener noreferrer'><span style='color:hsl(203,100%,32%); font-family:&quot;Avenir Next&quot;, Avenir, &quot;Helvetica Neue&quot;, sans-serif; font-size:16px;'><span style='display:inline !important; float:none; font-style:normal; font-variant-caps:normal; font-variant-ligatures:normal; font-weight:400; letter-spacing:normal; text-align:start; text-decoration-color:initial; text-decoration-style:initial; text-indent:0px; text-transform:none; word-spacing:0px;'>https://www.doc.govt.nz/parks-and-recreation/places-to-go/online-bookings/</span></span></a></p><p><span style='background-color:rgb(255,255,255); color:rgb(74,74,74); font-family:&quot;Avenir Next&quot;, Avenir, &quot;Helvetica Neue&quot;, sans-serif; font-size:16px;'><span style='display:inline !important; float:none; font-style:normal; font-variant-caps:normal; font-variant-ligatures:normal; font-weight:400; letter-spacing:normal; text-align:start; text-decoration-color:initial; text-decoration-style:initial; text-indent:0px; text-transform:none; word-spacing:0px;'>Detailed characteristics for each hut or bivvy are stored in the CharName and CharValue fields within the attribute table. Each CharName field contains the name of a characteristic, while the corresponding CharValue field contains the value associated with that characteristic.</span></span></p><p>&nbsp;</p><p><strong>Disclaimers</strong><br />1. While all care and diligence has been used in collecting, processing, analysing, and extracting data and information in this database, DOC makes no express or implied warranties as to the accuracy or completeness of the data or information, nor its suitability for any purpose. Errors are inevitably part of any database, and can arise by a number of means, from errors during field data collection, to errors during data entry.<br />2. DOC makes no warranties or representations as to possible infringement upon copyrights or other intellectual property rights of others in the data or information.<br />3. DOC will not accept liability for any direct, indirect, special or consequential damages, losses or expenses howsoever arising and relating to use, or lack of use, of the data or information supplied.</p><p><strong>Guidelines for Use of the Information</strong><br />4. We recommend that users exercise their own skill and care. Care should be taken in deriving conclusions from any data or information supplied.<br />5. We recommend that users carefully evaluate the accuracy, currency, completeness, and relevance of the material for their purposes. Any use of the data or information supplied should state when the data or information was acquired and that it may now be out-of-date.</p><p><strong>Copyright Obligations</strong><br />6. All proprietary rights to the intellectual property in the data or information remain with the Crown as its sole property.<br />7. Modification of the data and information or the addition of the information does not confer copyright or any other form of property of the original material to a user.<br />8. This information resource may be passed onto another party, in either hard copy or electronic form. If a user does this, then it is recommended that they also supply this metadata record with the information resource.<br />9. All maps or reports that are derived from the data or information must acknowledge the Crown copyright, per:&nbsp;</p><p><a style='border-style:solid; border-width:0px; box-sizing:border-box; color:rgb(0, 97, 155); font-family:inherit; font-size:12pt; line-height:1.5; text-decoration:none;' target='_blank' href='https://data.linz.govt.nz/license/attribution-4-0-international/' rel='nofollow ugc noopener noreferrer'>Creative Commons Attribution 4.0 International</a></p><p><img style='border-style:solid; border-width:0px; box-sizing:border-box; display:inline; height:auto; max-width:100%;' src='https://i.creativecommons.org/l/by/3.0/88x31.png' width='88' height='31' /></p><p>You may use this work for commercial purposes.</p><p>You must attribute the creator in your own works.</p><p>&nbsp;</p><p>Please note that neither the Department of Conservation emblem nor the New Zealand Government logo may be used in any way which infringes any provision of the&nbsp;<a style='border:0px solid currentcolor; box-sizing:border-box; color:rgb(0, 97, 155); font-family:inherit; line-height:1.5; text-decoration:none;' target='_blank' href='https://www.legislation.govt.nz/act/public/1981/0047/latest/whole.html' rel='nofollow ugc noopener noreferrer'>Flags, Emblems, and Names Protection Act 1981</a>&nbsp;or would infringe such provision if the relevant use occurred within New Zealand. Attribution to the Department of Conservation should be in written form and not by reproduction of the Department of Conservation emblem or New Zealand Government logo.</p>",
+  "tags": [
+    "DOC",
+    "Bivvy",
+    "Great Walk",
+    "Hut",
+    "Open Data",
+    "Recreation",
+    "Tramping"
+  ],
+  "snippet": "Huts and Bivvies managed by the Department of Conservation (DOC)",
+  "thumbnail": "thumbnail/thumbnail1792382995776.png",
+  "documentation": null,
+  "extent": [
+    [
+      164.92427155381304,
+      -47.88681209902205
+    ],
+    [
+      179.60200592880915,
+      -33.596233563322556
+    ]
+  ],
+  "categories": [],
+  "spatialReference": "2193",
+  "accessInformation": "DOC, © Crown",
+  "classification": null,
+  "licenseInfo": "<p><strong>Disclaimers</strong><br />1. While all care and diligence has been used in collecting, processing, analysing, and extracting data and information in this database, DOC makes no express or implied warranties as to the accuracy or completeness of the data or information, nor its suitability for any purpose. Errors are inevitably part of any database, and can arise by a number of means, from errors during field data collection, to errors during data entry.<br />2. DOC makes no warranties or representations as to possible infringement upon copyrights or other intellectual property rights of others in the data or information.<br />3. DOC will not accept liability for any direct, indirect, special or consequential damages, losses or expenses howsoever arising and relating to use, or lack of use, of the data or information supplied.</p><p><strong>Guidelines for Use of the Information</strong><br />4. We recommend that users exercise their own skill and care. Care should be taken in deriving conclusions from any data or information supplied.<br />5. We recommend that users carefully evaluate the accuracy, currency, completeness, and relevance of the material for their purposes. Any use of the data or information supplied should state when the data or information was acquired and that it may now be out-of-date.</p><p><strong>Copyright Obligations</strong><br />6. All proprietary rights to the intellectual property in the data or information remain with the Crown as its sole property.<br />7. Modification of the data and information or the addition of the information does not confer copyright or any other form of property of the original material to a user.<br />8. This information resource may be passed onto another party, in either hard copy or electronic form. If a user does this, then it is recommended that they also supply this metadata record with the information resource.<br />9. All maps or reports that are derived from the data or information must acknowledge the Crown copyright, per:&nbsp;</p><p><a style='border-style:solid; border-width:0px; box-sizing:border-box; color:rgb(0, 97, 155); font-family:inherit; font-size:12pt; line-height:1.5; text-decoration:none;' target='_blank' href='https://data.linz.govt.nz/license/attribution-4-0-international/' rel='nofollow ugc noopener noreferrer'>Creative Commons Attribution 4.0 International</a></p><p><img style='border-style:solid; border-width:0px; box-sizing:border-box; display:inline; height:auto; max-width:100%;' src='https://i.creativecommons.org/l/by/3.0/88x31.png' width='88' height='31' /></p><p>You may use this work for commercial purposes.</p><p>You must attribute the creator in your own works.</p><p>&nbsp;</p><p>Please note that neither the Department of Conservation emblem nor the New Zealand Government logo may be used in any way which infringes any provision of the&nbsp;<a style='border:0px solid currentcolor; box-sizing:border-box; color:rgb(0, 97, 155); font-family:inherit; line-height:1.5; text-decoration:none;' target='_blank' href='https://www.legislation.govt.nz/act/public/1981/0047/latest/whole.html' rel='nofollow ugc noopener noreferrer'>Flags, Emblems, and Names Protection Act 1981</a>&nbsp;or would infringe such provision if the relevant use occurred within New Zealand. Attribution to the Department of Conservation should be in written form and not by reproduction of the Department of Conservation emblem or New Zealand Government logo.</p>",
+  "culture": "en-gb",
+  "properties": {
+    "location": {
+      "type": "custom",
+      "extent": [
+        [
+          164.92427155381304,
+          -47.88681209902205
+        ],
+        [
+          179.60200592880915,
+          -33.596233563322556
+        ]
+      ],
+      "geometries": [
+        {
+          "spatialReference": {
+            "wkid": 4326
+          },
+          "xmin": 164.92427155381304,
+          "ymin": -47.88681209902205,
+          "xmax": 179.60200592880915,
+          "ymax": -33.596233563322556,
+          "type": "extent"
+        }
+      ],
+      "spatialReference": {
+        "wkid": 4326
+      }
+    },
+    "downloads": {
+      "flowType": "createReplica",
+      "formats": [
+        {
+          "key": "csv",
+          "hidden": false
+        },
+        {
+          "key": "shapefile",
+          "hidden": false
+        },
+        {
+          "key": "geojson",
+          "hidden": false
+        },
+        {
+          "key": "kml",
+          "hidden": false
+        },
+        {
+          "key": "filegdb",
+          "hidden": false
+        },
+        {
+          "key": "featureCollection",
+          "hidden": false
+        },
+        {
+          "key": "excel",
+          "hidden": false
+        },
+        {
+          "key": "geoPackage",
+          "hidden": false
+        },
+        {
+          "key": "sqlite",
+          "hidden": false
+        },
+        {
+          "key": "additionalResource::0",
+          "hidden": false
+        }
+      ]
+    }
+  },
+  "advancedSettings": null,
+  "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer",
+  "proxyFilter": null,
+  "access": "public",
+  "size": 0,
+  "subInfo": 0,
+  "appCategories": [],
+  "industries": [],
+  "languages": [],
+  "largeThumbnail": null,
+  "banner": null,
+  "screenshots": [],
+  "listed": false,
+  "commentsEnabled": true,
+  "numComments": 0,
+  "numRatings": 0,
+  "avgRating": 0,
+  "numViews": 666,
+  "scoreCompleteness": 100,
+  "groupDesignations": null,
+  "apiToken1ExpirationDate": -1,
+  "apiToken2ExpirationDate": -1,
+  "lastViewed": 1793476800000
+}

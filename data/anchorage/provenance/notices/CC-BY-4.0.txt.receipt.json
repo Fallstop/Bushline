@@ -1,0 +1,23 @@
+{
+  "url": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
+  "acquiredAt": "2026-10-31T22:57:34Z",
+  "bytes": 18657,
+  "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+  "headers": {
+    "Date": "Sat, 31 Oct 2026 22:57:34 GMT",
+    "Content-Type": "text/plain; charset=utf-8",
+    "Transfer-Encoding": "chunked",
+    "Connection": "close",
+    "Server": "cloudflare",
+    "Last-Modified": "Mon, 11 Sep 2023 21:49:41 GMT",
+    "cf-cache-status": "EXPIRED",
+    "Vary": "Accept-Encoding",
+    "ETag": "W/\"48e1-6051c4db66bd4-gzip\"",
+    "Access-Control-Allow-Origin": "*",
+    "CF-RAY": "a53642692ef61ea9-AKL"
+  },
+  "requestHeaders": {
+    "User-Agent": "Bushline-Anchorage-fixture/1.0 (bounded research)",
+    "Accept-Encoding": "identity"
+  }
+}

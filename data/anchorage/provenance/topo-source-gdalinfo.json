@@ -1,0 +1,285 @@
+{
+  "description": "/data/raw/BP25_GeoTifv1-05.tif",
+  "driverShortName": "GTiff",
+  "driverLongName": "GeoTIFF",
+  "files": [
+    "/data/raw/BP25_GeoTifv1-05.tif"
+  ],
+  "size": [
+    5671,
+    8505
+  ],
+  "coordinateSystem": {
+    "wkt": "PROJCRS[\"New Zealand Transverse Mercator 2000; NZGD 2000\",\n    BASEGEOGCRS[\"unknown\",\n        DATUM[\"unnamed\",\n            ELLIPSOID[\"GRS 1980\",6378137,298.257222101004,\n                LENGTHUNIT[\"metre\",1],\n                ID[\"EPSG\",7019]]],\n        PRIMEM[\"Greenwich\",0,\n            ANGLEUNIT[\"unknown\",0.0174532925199433]]],\n    CONVERSION[\"Transverse Mercator\",\n        METHOD[\"Transverse Mercator\",\n            ID[\"EPSG\",9807]],\n        PARAMETER[\"Latitude of natural origin\",0,\n            ANGLEUNIT[\"degree\",0.0174532925199433],\n            ID[\"EPSG\",8801]],\n        PARAMETER[\"Longitude of natural origin\",173,\n            ANGLEUNIT[\"degree\",0.0174532925199433],\n            ID[\"EPSG\",8802]],\n        PARAMETER[\"Scale factor at natural origin\",0.9996,\n            SCALEUNIT[\"unity\",1],\n            ID[\"EPSG\",8805]],\n        PARAMETER[\"False easting\",1600000,\n            LENGTHUNIT[\"metre\",1],\n            ID[\"EPSG\",8806]],\n        PARAMETER[\"False northing\",10000000,\n            LENGTHUNIT[\"metre\",1],\n            ID[\"EPSG\",8807]]],\n    CS[Cartesian,2],\n        AXIS[\"easting\",east,\n            ORDER[1],\n            LENGTHUNIT[\"metre\",1,\n                ID[\"EPSG\",9001]]],\n        AXIS[\"northing\",north,\n            ORDER[2],\n            LENGTHUNIT[\"metre\",1,\n                ID[\"EPSG\",9001]]]]",
+    "dataAxisToSRSAxisMapping": [
+      1,
+      2
+    ]
+  },
+  "geoTransform": [
+    1587997.8833333333,
+    4.23333333333333,
+    0.0,
+    5478002.116666666,
+    0.0,
+    -4.23333333333333
+  ],
+  "metadata": {
+    "": {
+      "TIFFTAG_IMAGEDESCRIPTION": "Composite",
+      "TIFFTAG_XRESOLUTION": "300",
+      "TIFFTAG_YRESOLUTION": "300",
+      "TIFFTAG_RESOLUTIONUNIT": "2 (pixels/inch)",
+      "AREA_OR_POINT": "Area"
+    },
+    "IMAGE_STRUCTURE": {
+      "INTERLEAVE": "PIXEL"
+    }
+  },
+  "cornerCoordinates": {
+    "upperLeft": [
+      1587997.883,
+      5478002.117
+    ],
+    "lowerLeft": [
+      1587997.883,
+      5441997.617
+    ],
+    "lowerRight": [
+      1612005.117,
+      5441997.617
+    ],
+    "upperRight": [
+      1612005.117,
+      5478002.117
+    ],
+    "center": [
+      1600001.5,
+      5459999.867
+    ]
+  },
+  "wgs84Extent": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          172.8576148,
+          -40.8489395
+        ],
+        [
+          172.8569148,
+          -41.173275
+        ],
+        [
+          173.143121,
+          -41.1732749
+        ],
+        [
+          173.1424208,
+          -40.8489394
+        ],
+        [
+          172.8576148,
+          -40.8489395
+        ]
+      ]
+    ]
+  },
+  "bands": [
+    {
+      "band": 1,
+      "block": [
+        5671,
+        24
+      ],
+      "type": "Byte",
+      "colorInterpretation": "Red",
+      "metadata": {}
+    },
+    {
+      "band": 2,
+      "block": [
+        5671,
+        24
+      ],
+      "type": "Byte",
+      "colorInterpretation": "Green",
+      "metadata": {}
+    },
+    {
+      "band": 3,
+      "block": [
+        5671,
+        24
+      ],
+      "type": "Byte",
+      "colorInterpretation": "Blue",
+      "metadata": {}
+    }
+  ],
+  "stac": {
+    "proj:shape": [
+      8505,
+      5671
+    ],
+    "proj:wkt2": "PROJCRS[\"New Zealand Transverse Mercator 2000; NZGD 2000\",\n    BASEGEOGCRS[\"unknown\",\n        DATUM[\"unnamed\",\n            ELLIPSOID[\"GRS 1980\",6378137,298.257222101004,\n                LENGTHUNIT[\"metre\",1],\n                ID[\"EPSG\",7019]]],\n        PRIMEM[\"Greenwich\",0,\n            ANGLEUNIT[\"unknown\",0.0174532925199433]]],\n    CONVERSION[\"Transverse Mercator\",\n        METHOD[\"Transverse Mercator\",\n            ID[\"EPSG\",9807]],\n        PARAMETER[\"Latitude of natural origin\",0,\n            ANGLEUNIT[\"degree\",0.0174532925199433],\n            ID[\"EPSG\",8801]],\n        PARAMETER[\"Longitude of natural origin\",173,\n            ANGLEUNIT[\"degree\",0.0174532925199433],\n            ID[\"EPSG\",8802]],\n        PARAMETER[\"Scale factor at natural origin\",0.9996,\n            SCALEUNIT[\"unity\",1],\n            ID[\"EPSG\",8805]],\n        PARAMETER[\"False easting\",1600000,\n            LENGTHUNIT[\"metre\",1],\n            ID[\"EPSG\",8806]],\n        PARAMETER[\"False northing\",10000000,\n            LENGTHUNIT[\"metre\",1],\n            ID[\"EPSG\",8807]]],\n    CS[Cartesian,2],\n        AXIS[\"easting\",east,\n            ORDER[1],\n            LENGTHUNIT[\"metre\",1,\n                ID[\"EPSG\",9001]]],\n        AXIS[\"northing\",north,\n            ORDER[2],\n            LENGTHUNIT[\"metre\",1,\n                ID[\"EPSG\",9001]]]]",
+    "proj:epsg": null,
+    "proj:projjson": {
+      "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+      "type": "ProjectedCRS",
+      "name": "New Zealand Transverse Mercator 2000; NZGD 2000",
+      "base_crs": {
+        "type": "GeographicCRS",
+        "name": "unknown",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "unnamed",
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101004,
+            "id": {
+              "authority": "EPSG",
+              "code": 7019
+            }
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Longitude",
+              "abbreviation": "lon",
+              "direction": "east",
+              "unit": {
+                "type": "AngularUnit",
+                "name": "unknown",
+                "conversion_factor": 0.0174532925199433
+              }
+            },
+            {
+              "name": "Latitude",
+              "abbreviation": "lat",
+              "direction": "north",
+              "unit": {
+                "type": "AngularUnit",
+                "name": "unknown",
+                "conversion_factor": 0.0174532925199433
+              }
+            }
+          ]
+        }
+      },
+      "conversion": {
+        "name": "Transverse Mercator",
+        "method": {
+          "name": "Transverse Mercator",
+          "id": {
+            "authority": "EPSG",
+            "code": 9807
+          }
+        },
+        "parameters": [
+          {
+            "name": "Latitude of natural origin",
+            "value": 0,
+            "unit": "degree",
+            "id": {
+              "authority": "EPSG",
+              "code": 8801
+            }
+          },
+          {
+            "name": "Longitude of natural origin",
+            "value": 173,
+            "unit": "degree",
+            "id": {
+              "authority": "EPSG",
+              "code": 8802
+            }
+          },
+          {
+            "name": "Scale factor at natural origin",
+            "value": 0.9996,
+            "unit": "unity",
+            "id": {
+              "authority": "EPSG",
+              "code": 8805
+            }
+          },
+          {
+            "name": "False easting",
+            "value": 1600000,
+            "unit": "metre",
+            "id": {
+              "authority": "EPSG",
+              "code": 8806
+            }
+          },
+          {
+            "name": "False northing",
+            "value": 10000000,
+            "unit": "metre",
+            "id": {
+              "authority": "EPSG",
+              "code": 8807
+            }
+          }
+        ]
+      },
+      "coordinate_system": {
+        "subtype": "Cartesian",
+        "axis": [
+          {
+            "name": "Easting",
+            "abbreviation": "",
+            "direction": "east",
+            "unit": "metre"
+          },
+          {
+            "name": "Northing",
+            "abbreviation": "",
+            "direction": "north",
+            "unit": "metre"
+          }
+        ]
+      }
+    },
+    "proj:transform": [
+      4.23333333333333,
+      0.0,
+      1587997.8833333333,
+      0.0,
+      -4.23333333333333,
+      5478002.116666666
+    ],
+    "raster:bands": [
+      {
+        "data_type": "uint8"
+      },
+      {
+        "data_type": "uint8"
+      },
+      {
+        "data_type": "uint8"
+      }
+    ],
+    "eo:bands": [
+      {
+        "name": "b1",
+        "description": "Red",
+        "common_name": "red"
+      },
+      {
+        "name": "b2",
+        "description": "Green",
+        "common_name": "green"
+      },
+      {
+        "name": "b3",
+        "description": "Blue",
+        "common_name": "blue"
+      }
+    ]
+  }
+}

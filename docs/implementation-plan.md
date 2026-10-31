@@ -31,3 +31,9 @@ Provider investigation must distinguish data licensing from hosted API download 
 ## Prototype review status
 
 Fieldbook (03) passed its smoke run; sloop identified four edge cases, recorded in prototype-review.md. Further work on unselected concepts was stopped when the user chose 02. Re-check actual files before reporting those fixes as complete.
+
+## Terrain feasibility
+
+The verified MapLibre Android 13.7.1 release does not implement DEM-displaced terrain. Keep the 2D implementation on MapLibre. Evaluate WorldWind Kotlin 2.0.6 in an isolated, standalone native spike before adding any production renderer dependency; Filament is the fallback if compatibility/data adaptation fails. See terrain-options.md for release evidence and acceptance gates.
+
+The first spike must distinguish deterministic synthetic geometry tests from real NZ elevation verification. The latter requires verified vertical datum metadata; EPSG:2193 alone does not identify the height datum. No screen-off battery or physical-device performance claim can come from emulator tests. A spike that only compiles is not evidence that 3D terrain is product-ready.

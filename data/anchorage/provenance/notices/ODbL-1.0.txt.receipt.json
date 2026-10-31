@@ -1,0 +1,38 @@
+{
+  "url": "https://opendatacommons.org/licenses/odbl/1.0/odbl-10.txt",
+  "acquiredAt": "2026-10-31T22:57:35Z",
+  "bytes": 51543,
+  "sha256": "85bc21fb2c00b2effb9202b2aa785934ce5a05df954e17cbd2a1f7c10c04c633",
+  "headers": {
+    "Date": "Sat, 31 Oct 2026 22:57:35 GMT",
+    "Content-Type": "text/html; charset=utf-8",
+    "Transfer-Encoding": "chunked",
+    "Connection": "close",
+    "Server": "cloudflare",
+    "last-modified": "Tue, 04 Aug 2026 19:17:58 GMT",
+    "access-control-allow-origin": "*",
+    "Nel": "{\"report_to\":\"cf-nel\",\"success_fraction\":0.0,\"max_age\":604800}",
+    "expires": "Sat, 31 Oct 2026 21:10:08 GMT",
+    "Cache-Control": "max-age=600",
+    "Report-To": "{\"group\":\"cf-nel\",\"max_age\":604800,\"endpoints\":[{\"url\":\"https://a.nel.cloudflare.com/report/v4?s=NArW9PXilehUcD2WJ1OddGCqrWplWarW3JjHX1BJ81o4EHDFivLBIomMWEbbWUkBdB%2FbZHrXs1yNRQhILBGmDJ%2FoclprbWVQv447sC%2ByKMiDXemdKYB3tLHwrOQ53wkAv7Dil2MU\"}]}",
+    "x-proxy-cache": "HIT",
+    "x-github-request-id": "51D4:8E29A:23B848:283636:6AE66B24",
+    "x-github-edge-region": "australiaeast",
+    "Server-Timing": "cfCacheStatus;desc=\"DYNAMIC\"",
+    "Age": "0",
+    "via": "1.1 varnish",
+    "x-served-by": "cache-akl10329-AKL",
+    "x-cache": "HIT",
+    "x-cache-hits": "0",
+    "x-timer": "S1793487455.041001,VS0,VE240",
+    "vary": "Accept-Encoding",
+    "x-fastly-request-id": "595508b3f3b88fb076aed1f8e12ade7cca014288",
+    "cf-cache-status": "DYNAMIC",
+    "CF-RAY": "a5364271ea6d7256-AKL",
+    "alt-svc": "h3=\":443\"; ma=86400"
+  },
+  "requestHeaders": {
+    "User-Agent": "Bushline-Anchorage-fixture/1.0 (bounded research)",
+    "Accept-Encoding": "identity"
+  }
+}

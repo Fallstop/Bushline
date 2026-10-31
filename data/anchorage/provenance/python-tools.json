@@ -1,0 +1,18 @@
+{
+  "python": "3.12.14",
+  "dependencies": {
+    "cligj": "0.7.2",
+    "affine": "3.0.1",
+    "click-plugins": "1.1.1.2",
+    "certifi": "2026.10.23",
+    "click": "8.5.0",
+    "pmtiles": "3.7.0",
+    "attrs": "26.1.0",
+    "pyparsing": "3.3.3",
+    "shapely": "2.1.2",
+    "pillow": "12.0.0",
+    "rasterio": "1.4.3",
+    "numpy": "2.5.4"
+  },
+  "lockSha256": "35f11c604c116fa79156e71bd23b0d276336a421715b1ba83ae935df990caac2"
+}

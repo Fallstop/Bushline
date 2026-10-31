@@ -1,0 +1,12 @@
+{
+  "key": "20261031.pmtiles",
+  "size": 139220727668,
+  "md5sum": "l6QQqzXYbJMCx1BXktQBXA==",
+  "b3sum": "1987866422c116658d15525db41f6862db7d2e9635f7512a226aee858adc4f0d",
+  "uploaded": "2026-10-31T09:05:55.380Z",
+  "version": "4.15.2",
+  "url": "https://build.protomaps.com/20261031.pmtiles",
+  "catalogue": "https://maps.protomaps.com/builds/",
+  "wholeArchiveHashVerified": false,
+  "hashNote": "Catalogue planet hash retained only; bounded extraction cannot verify whole planet."
+}

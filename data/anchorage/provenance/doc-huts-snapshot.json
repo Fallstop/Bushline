@@ -1,0 +1,25 @@
+{
+  "sourceUrl": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0",
+  "itemId": "9a10bbf719b34e08989962db3c130cb4",
+  "acquiredAt": "2026-10-31T22:56:55Z",
+  "sourceLastEditEpochMs": 1793468111730,
+  "selection": {
+    "where": "1=1",
+    "geometry": "173.0,-41.02,173.1,-40.92",
+    "geometryType": "esriGeometryEnvelope",
+    "inSR": 4326,
+    "spatialRel": "esriSpatialRelIntersects"
+  },
+  "count": 2,
+  "objectIds": [
+    7138215,
+    7215515
+  ],
+  "pageSize": 50,
+  "pages": 1,
+  "countAndIdsReconciled": true,
+  "stableIdentity": "DOC + FlocID; GlobalID retained; collisions reject snapshot",
+  "routeComplete": false,
+  "photosDownloaded": false,
+  "modification": "Clipped individually to bbox; characteristics grouped by name; raw properties retained."
+}

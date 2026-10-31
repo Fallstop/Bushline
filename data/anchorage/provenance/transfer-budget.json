@@ -1,0 +1,346 @@
+{
+  "capBytes": 524288000,
+  "entries": [
+    {
+      "url": "conservative allowance: discovery HTTP, registry metadata, headers and documentation",
+      "reservedBytes": 8388608,
+      "at": "2026-10-31T22:55:20Z"
+    },
+    {
+      "url": "uv locked Python wheel downloads upper bound (selected Linux wheels <65 MiB)",
+      "reservedBytes": 68157440,
+      "at": "2026-10-31T22:55:20Z"
+    },
+    {
+      "url": "https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz",
+      "reservedBytes": 17444324,
+      "at": "2026-10-31T22:55:26Z"
+    },
+    {
+      "url": "GDAL OCI pinned amd64 image compressed layers plus metadata",
+      "reservedBytes": 41213892,
+      "at": "2026-10-31T22:55:29Z"
+    },
+    {
+      "url": "https://static.topo.linz.govt.nz/maps/topo50/geotiff/BP25_GeoTifv1-05.tif",
+      "reservedBytes": 144699048,
+      "at": "2026-10-31T22:55:34Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 127,
+      "at": "2026-10-31T22:55:49Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 15557,
+      "at": "2026-10-31T22:55:50Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 182320,
+      "at": "2026-10-31T22:55:51Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 170560,
+      "at": "2026-10-31T22:55:51Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 132965,
+      "at": "2026-10-31T22:55:52Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 108283,
+      "at": "2026-10-31T22:55:52Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 100109,
+      "at": "2026-10-31T22:55:53Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 99454,
+      "at": "2026-10-31T22:55:53Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 80343,
+      "at": "2026-10-31T22:55:54Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 73431,
+      "at": "2026-10-31T22:55:55Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 68918,
+      "at": "2026-10-31T22:55:55Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 55598,
+      "at": "2026-10-31T22:55:56Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 1179,
+      "at": "2026-10-31T22:55:56Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 121548,
+      "at": "2026-10-31T22:55:56Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0?f=pjson",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:55:57Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 93329,
+      "at": "2026-10-31T22:55:57Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 66795,
+      "at": "2026-10-31T22:55:57Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0?f=pjson",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:55:57Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 60711,
+      "at": "2026-10-31T22:55:58Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 42059,
+      "at": "2026-10-31T22:55:59Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 40634,
+      "at": "2026-10-31T22:55:59Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 36091,
+      "at": "2026-10-31T22:55:59Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 33844,
+      "at": "2026-10-31T22:56:00Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 32194,
+      "at": "2026-10-31T22:56:00Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 30298,
+      "at": "2026-10-31T22:56:01Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 24915,
+      "at": "2026-10-31T22:56:01Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 20534,
+      "at": "2026-10-31T22:56:02Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 18856,
+      "at": "2026-10-31T22:56:02Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 18724,
+      "at": "2026-10-31T22:56:02Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 18565,
+      "at": "2026-10-31T22:56:03Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 18156,
+      "at": "2026-10-31T22:56:03Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 17965,
+      "at": "2026-10-31T22:56:03Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 17507,
+      "at": "2026-10-31T22:56:04Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 17301,
+      "at": "2026-10-31T22:56:05Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 14418,
+      "at": "2026-10-31T22:56:05Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 12040,
+      "at": "2026-10-31T22:56:05Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 11660,
+      "at": "2026-10-31T22:56:06Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 11553,
+      "at": "2026-10-31T22:56:06Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 10051,
+      "at": "2026-10-31T22:56:06Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 9340,
+      "at": "2026-10-31T22:56:07Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 9080,
+      "at": "2026-10-31T22:56:07Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 7619,
+      "at": "2026-10-31T22:56:07Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 4569,
+      "at": "2026-10-31T22:56:08Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 1195,
+      "at": "2026-10-31T22:56:08Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 1145,
+      "at": "2026-10-31T22:56:08Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 1065,
+      "at": "2026-10-31T22:56:09Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 95,
+      "at": "2026-10-31T22:56:09Z"
+    },
+    {
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "reservedBytes": 93,
+      "at": "2026-10-31T22:56:10Z"
+    },
+    {
+      "url": "https://www.arcgis.com/sharing/rest/content/items/8de802e1239c4906947c3b4b8a98c1e3?f=pjson",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:56:50Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=json&returnCountOnly=true",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:50Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=json&returnIdsOnly=true",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:51Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=geojson&objectIds=3228683%2C3231633%2C3232982%2C3234167%2C3238069%2C3238742%2C3239087%2C3239411%2C3239720%2C3242210%2C3242801%2C3242803%2C3244716%2C3245394%2C3245616%2C3246684%2C3246703%2C3247537%2C3256504%2C3257671%2C3262422%2C3265020%2C3268743&outFields=%2A&outSR=4326&returnGeometry=true&orderByFields=OBJECTID+ASC",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:51Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=json&returnIdsOnly=true",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:52Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0?f=pjson",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:56:53Z"
+    },
+    {
+      "url": "https://www.arcgis.com/sharing/rest/content/items/9a10bbf719b34e08989962db3c130cb4?f=pjson",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:56:53Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=json&returnCountOnly=true",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:53Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=json&returnIdsOnly=true",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:54Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=geojson&objectIds=7138215%2C7215515&outFields=%2A&outSR=4326&returnGeometry=true&orderByFields=OBJECTID+ASC",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:55Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&geometry=173.0%2C-41.02%2C173.1%2C-40.92&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&f=json&returnIdsOnly=true",
+      "reservedBytes": 1048576,
+      "at": "2026-10-31T22:56:55Z"
+    },
+    {
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0?f=pjson",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:56:56Z"
+    },
+    {
+      "url": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:57:33Z"
+    },
+    {
+      "url": "https://opendatacommons.org/licenses/odbl/1.0/odbl-10.txt",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:57:34Z"
+    },
+    {
+      "url": "https://www.linz.govt.nz/products-services/maps/new-zealand-topographic-maps/topo50-map-chooser/topo50-map-bp25-motueka",
+      "reservedBytes": 524288,
+      "at": "2026-10-31T22:57:35Z"
+    }
+  ],
+  "reservedBytes": 294923305
+}

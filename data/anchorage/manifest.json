@@ -1,0 +1,383 @@
+{
+  "manifestVersion": 1,
+  "packId": "nz-abel-anchorage-v1",
+  "revision": "2026-11-01-fixture-1",
+  "coverageLabel": "Partial integration coverage around Anchorage; NOT the complete Abel Tasman Coast Track",
+  "bbox": [
+    173.0,
+    -41.02,
+    173.1,
+    -40.92
+  ],
+  "routeComplete": false,
+  "integrationReady": false,
+  "readiness": "Data artifacts verified; native offline rendering and style dependencies pending",
+  "components": [
+    {
+      "id": "vector",
+      "localPath": "data/anchorage/objects/bd81057e7754c7dfbe4863e2836f24b5234cb32c6f0e9c9618c61b80b3b1ff49.pmtiles",
+      "bytes": 825559,
+      "sha256": "bd81057e7754c7dfbe4863e2836f24b5234cb32c6f0e9c9618c61b80b3b1ff49",
+      "format": "pmtiles",
+      "archiveVersion": 3,
+      "codec": "mvt",
+      "tileCompression": "gzip",
+      "minZoom": 0,
+      "maxZoom": 14,
+      "tileSize": null,
+      "bbox": [
+        173.0,
+        -41.02,
+        173.1,
+        -40.92
+      ],
+      "archiveBounds": [
+        173,
+        -41.02,
+        173.1,
+        -40.92
+      ],
+      "tileCount": 72,
+      "tileInventoryPath": "data/anchorage/provenance/vector-tile-inventory.json",
+      "schema": "protomaps-basemap-v4",
+      "schemaVersion": "4.15.2",
+      "sourceLayers": [
+        "boundaries",
+        "buildings",
+        "earth",
+        "landcover",
+        "landuse",
+        "places",
+        "pois",
+        "roads",
+        "water"
+      ],
+      "sourceIds": [
+        "protomaps",
+        "osm",
+        "natural-earth"
+      ],
+      "coverage": {
+        "validCoverage": {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                173.1,
+                -41.02
+              ],
+              [
+                173.1,
+                -40.92
+              ],
+              [
+                173.0,
+                -40.92
+              ],
+              [
+                173.0,
+                -41.02
+              ],
+              [
+                173.1,
+                -41.02
+              ]
+            ]
+          ]
+        },
+        "type": "tile-index",
+        "completeRoute": false,
+        "note": "Whole intersecting tiles, not feature clipping. Low zoom tiles extend outside bbox; only bbox is promised. Index coverage is not surveyed feature completeness."
+      }
+    },
+    {
+      "id": "topo",
+      "localPath": "data/anchorage/objects/af5fdb97425be2f746f32fc150e01dc5c709d9442980826758133b92d439a288.pmtiles",
+      "bytes": 7664560,
+      "sha256": "af5fdb97425be2f746f32fc150e01dc5c709d9442980826758133b92d439a288",
+      "format": "pmtiles",
+      "archiveVersion": 3,
+      "codec": "png",
+      "tileCompression": "none",
+      "minZoom": 11,
+      "maxZoom": 15,
+      "tileSize": 256,
+      "bbox": [
+        173.0,
+        -41.02,
+        173.1,
+        -40.92
+      ],
+      "archiveBounds": [
+        173,
+        -41.0199967,
+        173.0999927,
+        -40.92
+      ],
+      "tileCount": 183,
+      "tileInventoryPath": "data/anchorage/provenance/topo-tile-inventory.json",
+      "schema": "raster-rgba",
+      "sourceIds": [
+        "linz-bp25"
+      ],
+      "coverage": {
+        "validCoverage": {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                173.0999927520752,
+                -41.019996736262456
+              ],
+              [
+                173.040168762207,
+                -41.019996736262456
+              ],
+              [
+                173.040168762207,
+                -41.0199643574614
+              ],
+              [
+                173.03416061401364,
+                -41.0199643574614
+              ],
+              [
+                173.03416061401364,
+                -41.019996736262456
+              ],
+              [
+                173.0,
+                -41.019996736262456
+              ],
+              [
+                173.0,
+                -40.92
+              ],
+              [
+                173.06231307983396,
+                -40.92
+              ],
+              [
+                173.06231307983396,
+                -40.92003242789371
+              ],
+              [
+                173.0636005401611,
+                -40.92003242789371
+              ],
+              [
+                173.0636005401611,
+                -40.92
+              ],
+              [
+                173.0999927520752,
+                -40.92
+              ],
+              [
+                173.0999927520752,
+                -41.019996736262456
+              ]
+            ]
+          ]
+        },
+        "validPixelCount": 7190210,
+        "totalPixelCount": 7190380,
+        "mask": "PNG alpha > 0; per-zoom alpha authoritative",
+        "edgeToleranceMetresAtMaxZoom": 4.78,
+        "edgePolicy": "At lower zooms alpha resampling can extend at most one pixel; use manifest coverage as the supported area",
+        "crs": "EPSG:3857",
+        "sourceCrs": "EPSG:2193"
+      }
+    },
+    {
+      "id": "doc-tracks",
+      "localPath": "data/anchorage/objects/98eebbd7db5243e057cb0fbe91592ec5ef5f6ef9d18085f1a9d02891dec72465.geojson",
+      "bytes": 129635,
+      "sha256": "98eebbd7db5243e057cb0fbe91592ec5ef5f6ef9d18085f1a9d02891dec72465",
+      "format": "geojson",
+      "schema": "bushline-doc-asset-v1",
+      "bbox": [
+        173.0,
+        -41.02,
+        173.1,
+        -40.92
+      ],
+      "sourceIds": [
+        "doc-tracks"
+      ],
+      "featureCount": 23,
+      "coverage": {
+        "type": "individual-feature-geometries",
+        "spatialFilterBbox": [
+          173.0,
+          -41.02,
+          173.1,
+          -40.92
+        ],
+        "completeRoute": false,
+        "completeAreaCoverage": false,
+        "note": "Only returned source assets, individually clipped; no interpolated connections or inferred area coverage."
+      }
+    },
+    {
+      "id": "doc-huts",
+      "localPath": "data/anchorage/objects/727db1d7ef8c1646d40a7b6a3e19bd8a4d25e6f8091ed86890c206c52320c762.geojson",
+      "bytes": 3869,
+      "sha256": "727db1d7ef8c1646d40a7b6a3e19bd8a4d25e6f8091ed86890c206c52320c762",
+      "format": "geojson",
+      "schema": "bushline-doc-asset-v1",
+      "bbox": [
+        173.0,
+        -41.02,
+        173.1,
+        -40.92
+      ],
+      "sourceIds": [
+        "doc-huts"
+      ],
+      "featureCount": 2,
+      "coverage": {
+        "type": "individual-feature-geometries",
+        "spatialFilterBbox": [
+          173.0,
+          -41.02,
+          173.1,
+          -40.92
+        ],
+        "completeRoute": false,
+        "completeAreaCoverage": false,
+        "note": "Only returned source assets, individually clipped; no interpolated connections or inferred area coverage."
+      }
+    },
+    {
+      "id": "source-provenance",
+      "localPath": "data/anchorage/objects/a7dd5c0bc4345a63aa0e602eef271e48b32cc0cd4f9a9db581eba0f91d597fb0.json",
+      "bytes": 41535,
+      "sha256": "a7dd5c0bc4345a63aa0e602eef271e48b32cc0cd4f9a9db581eba0f91d597fb0",
+      "format": "json",
+      "sourceIds": [
+        "protomaps",
+        "osm",
+        "natural-earth",
+        "linz-bp25",
+        "doc-tracks",
+        "doc-huts"
+      ]
+    },
+    {
+      "id": "attribution",
+      "localPath": "data/anchorage/objects/463c7951fb464acdb7282479f809c3d007876c0922f7c7c952b94b38e10b4e1b.txt",
+      "bytes": 71523,
+      "sha256": "463c7951fb464acdb7282479f809c3d007876c0922f7c7c952b94b38e10b4e1b",
+      "format": "text",
+      "sourceIds": [
+        "protomaps",
+        "osm",
+        "natural-earth",
+        "linz-bp25",
+        "doc-tracks",
+        "doc-huts"
+      ]
+    }
+  ],
+  "totalComponentBytes": 8736681,
+  "sources": [
+    {
+      "id": "protomaps",
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "buildDate": "2026-10-31",
+      "version": "4.15.2",
+      "acquiredAt": "2026-10-31T22:55:50Z",
+      "licence": "ODbL-1.0 Produced Work",
+      "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
+      "attribution": "Protomaps basemap; © OpenStreetMap contributors",
+      "changes": "Bounded z0–14 tile extraction",
+      "catalogueRecordPath": "data/anchorage/provenance/protomaps-selected.json"
+    },
+    {
+      "id": "osm",
+      "url": "https://www.openstreetmap.org/copyright",
+      "licence": "ODbL-1.0",
+      "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
+      "attribution": "© OpenStreetMap contributors",
+      "sourceDate": "2026-10-31T04:00:00Z",
+      "sourceDateMeaning": "OSM replication timestamp"
+    },
+    {
+      "id": "natural-earth",
+      "url": "https://www.naturalearthdata.com/about/terms-of-use/",
+      "licence": "Public domain",
+      "attribution": "Natural Earth",
+      "sourceDate": null,
+      "sourceDateMeaning": "Version not identified by upstream archive metadata"
+    },
+    {
+      "id": "linz-bp25",
+      "url": "https://static.topo.linz.govt.nz/maps/topo50/geotiff/BP25_GeoTifv1-05.tif",
+      "licence": "CC-BY-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "sourceEdition": "BP25 GeoTif v1-05",
+      "sourceDate": "Wed, 18 Sep 2024 00:37:05 GMT",
+      "sourceDateMeaning": "HTTP last modified, not survey date",
+      "acquiredAt": "2026-10-31T22:55:46Z",
+      "sourceSha256": "e913e4275071e7e7a79ff10ddf6c3922391cfb1d458dfb68abe10b09ec4db7bb",
+      "attribution": "Sourced from the LINZ Data Service; licensed by Toitū Te Whenua Land Information New Zealand for reuse under CC BY 4.0",
+      "changes": "Crop, NZTM to Web Mercator, bilinear resampling, PNG RGBA, average overviews z11-15 (GDAL omitted factor 32)",
+      "sourceLegend": "https://www.linz.govt.nz/products-services/maps/new-zealand-topographic-maps/topo50-map-chooser/topo50-map-bp25-motueka"
+    },
+    {
+      "id": "doc-tracks",
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0",
+      "itemUrl": "https://www.arcgis.com/sharing/rest/content/items/8de802e1239c4906947c3b4b8a98c1e3?f=pjson",
+      "sourceDateEpochMs": 1793467950915,
+      "sourceDateMeaning": "Service data edit time, not inspection date",
+      "acquiredAt": "2026-10-31T22:56:51Z",
+      "licence": "CC-BY-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "© Crown copyright, Department of Conservation (NZ), CC BY 4.0",
+      "licenceCaveat": "Explicit 4.0 text/link retained alongside legacy 3.0 badge in original metadata; reconcile with DOC before public release.",
+      "changes": "Clipped individually to bbox; characteristics grouped by name; raw properties retained."
+    },
+    {
+      "id": "doc-huts",
+      "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0",
+      "itemUrl": "https://www.arcgis.com/sharing/rest/content/items/9a10bbf719b34e08989962db3c130cb4?f=pjson",
+      "sourceDateEpochMs": 1793468111730,
+      "sourceDateMeaning": "Service data edit time, not inspection date",
+      "acquiredAt": "2026-10-31T22:56:55Z",
+      "licence": "CC-BY-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "attribution": "© Crown copyright, Department of Conservation (NZ), CC BY 4.0",
+      "licenceCaveat": "Explicit 4.0 text/link retained alongside legacy 3.0 badge in original metadata; reconcile with DOC before public release.",
+      "changes": "Clipped individually to bbox; characteristics grouped by name; raw properties retained."
+    }
+  ],
+  "dependencies": {
+    "status": "missing",
+    "required": [
+      "Matching Protomaps v4 style JSON",
+      "Locally licensed glyph ranges including Māori macrons",
+      "Local sprite JSON/PNG used by style"
+    ],
+    "components": [],
+    "owner": "native implementation; no style/glyph/sprite design in this fixture"
+  },
+  "compatibility": {
+    "format": "PMTiles v3",
+    "nativeAndroidPmtilesSince": "11.7.0",
+    "exactRendererTested": null
+  },
+  "missingCoverage": [
+    "Full Abel Tasman Coast Track",
+    "Routing graph and validated itinerary",
+    "Imagery",
+    "DEM/elevation",
+    "Live alerts or booking status",
+    "Photos"
+  ],
+  "delivery": {
+    "mode": "local-files",
+    "pathBase": "repository-root",
+    "hosted": false
+  }
+}

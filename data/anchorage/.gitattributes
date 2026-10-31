@@ -1,0 +1,2 @@
+# Preserve upstream evidence and checksummed notices byte-for-byte.
+provenance/** -text -whitespace

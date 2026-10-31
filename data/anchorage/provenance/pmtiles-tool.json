@@ -1,0 +1,6 @@
+{
+  "version": "pmtiles 1.31.2, commit a3e4951ea6a0477b784c27c1dcbfd9c130878c5a, built at 2026-07-22T18:59:03Z",
+  "release": "https://github.com/protomaps/go-pmtiles/releases/tag/v1.31.2",
+  "archiveSha256": "3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f",
+  "executableSha256": "a7e9ae10184d109c83f456ccdf6df4f3e2a64ba6cf69d9ed0f9f1840305055c1"
+}

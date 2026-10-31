@@ -1,0 +1,10 @@
+{
+  "validatedAt": "2026-10-31T23:00:47Z",
+  "tests": 6,
+  "result": "passed",
+  "archiveRebuildByteIdentical": {
+    "vector": true,
+    "topo": true
+  },
+  "rebuildInputs": "Cached pinned upstream ranges and BP25 original TIFF; no further data transfers"
+}

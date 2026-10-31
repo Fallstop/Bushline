@@ -1,0 +1,17 @@
+{
+  "tile_compression": "none",
+  "tile_type": "png",
+  "minzoom": 11,
+  "maxzoom": 15,
+  "bounds": [
+    173,
+    -41.0199967,
+    173.0999927,
+    -40.92
+  ],
+  "center": [
+    173.05,
+    -40.97,
+    13
+  ]
+}

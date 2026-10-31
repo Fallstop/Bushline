@@ -1,0 +1,4 @@
+# Generated source downloads, intermediate files and content-addressed binaries.
+/raw/
+/work/
+/objects/

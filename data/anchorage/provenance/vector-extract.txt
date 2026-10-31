@@ -1,0 +1,11 @@
+2026/11/01 12:00:38 extract.go:401: fetching 12 dirs, 12 chunks, 10 requests
+2026/11/01 12:00:38 extract.go:441: Region tiles 72, result tile entries 69
+2026/11/01 12:00:38 extract.go:450: fetching 69 tiles, 33 chunks, 33 requests
+
+fetching chunks   0% |                                  | ( 0 B/805 kB) [0s:0s]
+                                                                               
+
+fetching chunks 100% |██████████████████████████| (805/805 kB, 47 MB/s)
+2026/11/01 12:00:38 extract.go:606: Completed in 139.523659ms with 1 download threads (494.5396763412699 tiles/s).
+2026/11/01 12:00:38 extract.go:611: Extract required 46 total requests.
+2026/11/01 12:00:38 extract.go:612: Extract transferred 824 kB (overfetch 0) for an archive size of 824 kB

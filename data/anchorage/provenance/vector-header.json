@@ -1,0 +1,17 @@
+{
+  "tile_compression": "gzip",
+  "tile_type": "mvt",
+  "minzoom": 0,
+  "maxzoom": 14,
+  "bounds": [
+    173,
+    -41.02,
+    173.1,
+    -40.92
+  ],
+  "center": [
+    173.05,
+    -40.97,
+    0
+  ]
+}
