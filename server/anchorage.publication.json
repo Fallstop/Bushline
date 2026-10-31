@@ -1,0 +1,14 @@
+{
+  "repositoryRoot": "..",
+  "fixtures": [{
+    "manifest": "data/anchorage/manifest.json",
+    "artifacts": [
+      "data/anchorage/objects/bd81057e7754c7dfbe4863e2836f24b5234cb32c6f0e9c9618c61b80b3b1ff49.pmtiles",
+      "data/anchorage/objects/af5fdb97425be2f746f32fc150e01dc5c709d9442980826758133b92d439a288.pmtiles",
+      "data/anchorage/objects/98eebbd7db5243e057cb0fbe91592ec5ef5f6ef9d18085f1a9d02891dec72465.geojson",
+      "data/anchorage/objects/727db1d7ef8c1646d40a7b6a3e19bd8a4d25e6f8091ed86890c206c52320c762.geojson",
+      "data/anchorage/objects/a7dd5c0bc4345a63aa0e602eef271e48b32cc0cd4f9a9db581eba0f91d597fb0.json",
+      "data/anchorage/objects/463c7951fb464acdb7282479f809c3d007876c0922f7c7c952b94b38e10b4e1b.txt"
+    ]
+  }]
+}

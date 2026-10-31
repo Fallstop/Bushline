@@ -1,0 +1,26 @@
+{
+  "name": "@bushline/map-server",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.28.4",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "wrangler dev --local --ip 127.0.0.1",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run && tsx --test test/publish.test.ts",
+    "prepare-publish": "tsx scripts/cli.ts",
+    "bundle": "wrangler deploy --dry-run --outdir .build"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.11",
+    "@cloudflare/workers-types": "5.20261031.1",
+    "@types/node": "26.6.6",
+    "miniflare": "5.20261023.3-beta",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.0.5",
+    "wrangler": "4.156.0"
+  }
+}
