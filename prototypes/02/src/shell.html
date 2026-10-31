@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bushline · Alidade concept</title>
+<style>
+/*@inline:base.css*/
+/*@inline:panels.css*/
+/*@inline:screens.css*/
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5L12 3Z M2.5 12.5 12 17.5l9.5-5 M2.5 16.5 12 21.5l9.5-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-north" viewBox="0 0 24 24"><path d="M12 2.5 17 20l-5-3.2L7 20 12 2.5Z"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5L9 17.5l6 2.5 6-2.5V4L15 6.5 9 4Z M9 4v13.5 M15 6.5V20"/></symbol>
+  <symbol id="i-pack" viewBox="0 0 24 24"><path d="M12 3v11m0 0-4-4m4 4 4-4 M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></symbol>
+  <symbol id="i-sky" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="16" cy="7" r="1.6" class="solid"/><circle cx="7" cy="14" r="1.6" class="solid"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5Z" class="solid"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M7.5 16.5 16.5 7.5" stroke-dasharray="2.5 2.5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-hut" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9H3v-9Z M10 20v-5h4v5"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4m0 0h11l-2.5 4L17 12H6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 10 17l9-10"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></symbol>
+</svg>
+
+<div class="bl-app" id="app" data-tab="map" data-mode="explore" data-sheet="peek" data-layer="topo">
+  <div class="viewport" id="viewport" tabindex="0" role="application"
+       aria-label="Illustrative topographic map of Tongariro National Park. Drag to pan, scroll or use plus and minus to zoom.">
+    <div class="world" id="world">
+      <canvas id="terrain" aria-hidden="true"></canvas>
+      <svg id="vec" viewBox="0 0 1000 1300" width="1000" height="1300" aria-hidden="true"></svg>
+    </div>
+    <div class="reticle" aria-hidden="true"><i></i></div>
+  </div>
+
+  <header class="bezel">
+    <button class="gnss-chip" id="gnssChip" data-act="go-sky" aria-label="Satellite fix status. Open sky view.">
+      <span class="gnss-state" id="gnssState">3D</span><span class="gnss-acc" id="gnssAcc">±4 m</span>
+    </button>
+    <div class="tape" id="tape" role="img" aria-label="Heading">
+      <div class="tape-strip" id="tapeStrip"></div>
+      <div class="tape-read"><b id="tapeDeg">042°</b><span id="tapeCard">NE</span></div>
+    </div>
+    <button class="icon-btn glass" data-act="layers" aria-label="Map layers" aria-expanded="false" id="layersBtn">
+      <svg class="ic"><use href="#i-layers"/></svg>
+    </button>
+  </header>
+  <p class="concept-tag">Interactive concept · simulated data</p>
+  <div class="banner" id="banner" role="alert" hidden></div>
+
+  <div class="map-ctl" id="mapCtl">
+    <button class="icon-btn" data-act="zoom-in" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
+    <button class="icon-btn" data-act="zoom-out" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
+    <button class="icon-btn orient" data-act="orient" aria-label="North up. Switch to heading up." aria-pressed="false">
+      <svg class="ic" id="orientIc"><use href="#i-north"/></svg></button>
+    <button class="icon-btn" data-act="locate" aria-label="Centre on simulated position"><svg class="ic"><use href="#i-locate"/></svg></button>
+  </div>
+
+  <section class="layers-pop" id="layersPop" aria-label="Map layers" hidden></section>
+
+  <section class="plate" id="plate">
+    <button class="edge" id="edge" data-act="sheet" aria-label="Expand panel">
+      <span class="ruler" id="ruler" aria-hidden="true"></span>
+      <svg class="ic edge-chev"><use href="#i-chev"/></svg>
+    </button>
+    <div class="sheet" id="sheet">
+      <div class="panel" id="panel-map" role="tabpanel" aria-label="Map"></div>
+      <div class="panel" id="panel-packs" role="tabpanel" aria-label="Packs" hidden></div>
+      <div class="panel" id="panel-routes" role="tabpanel" aria-label="Routes" hidden></div>
+      <div class="panel" id="panel-sky" role="tabpanel" aria-label="Sky" hidden></div>
+      <div class="panel" id="panel-follow" aria-label="Following section" hidden></div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" data-act="tab" data-tab="map" aria-selected="true"><svg class="ic"><use href="#i-map"/></svg><span>Map</span></button>
+      <button role="tab" data-act="tab" data-tab="packs" aria-selected="false"><svg class="ic"><use href="#i-pack"/></svg><span id="packsTabLabel">Packs</span></button>
+      <button role="tab" data-act="tab" data-tab="routes" aria-selected="false"><svg class="ic"><use href="#i-route"/></svg><span>Routes</span></button>
+      <button role="tab" data-act="tab" data-tab="sky" aria-selected="false"><svg class="ic"><use href="#i-sky"/></svg><span>Sky</span></button>
+    </nav>
+  </section>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script>
+/*@inline:data.js*/
+/*@inline:terrain.js*/
+/*@inline:geo.js*/
+/*@inline:mapview.js*/
+/*@inline:mapdraw.js*/
+/*@inline:profile.js*/
+/*@inline:app.js*/
+/*@inline:explore.js*/
+/*@inline:packs.js*/
+/*@inline:storage.js*/
+/*@inline:routes.js*/
+/*@inline:follow.js*/
+/*@inline:sky.js*/
+BL.app.start();
+</script>
+</body>
+</html>

@@ -1,0 +1,2566 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bushline · Neatline concept (01)</title>
+<style>
+/* ---- css/base.css */
+/* Neatline · daylight cartographic concept. Tokens, frame, map chrome, navigation. */
+html, body { background: transparent; margin: 0; padding: 0; }
+.bl {
+  --paper: #ffffff;
+  --mist: #f2f5f4;
+  --line: #d3dbdd;
+  --ink: #0d1b2a;
+  --ink-2: #364451;
+  --muted: #56636e;
+  --route: #c8136f;
+  --route-ink: #9c0b55;
+  --route-tint: #fbe4ef;
+  --fix: #1361d6;
+  --fix-tint: #e3edfc;
+  --ok: #12704a;
+  --ok-tint: #dcf1e5;
+  --warn: #8f4b00;
+  --warn-tint: #ffeccc;
+  --contour: #9a5f33;
+  --water: #255f93;
+  --f-ui: Roboto, Inter, system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+  --f-carto: "Roboto Condensed", "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", "DejaVu Sans Condensed", sans-serif;
+  --f-water: "Iowan Old Style", Palatino, Georgia, "DejaVu Serif", serif;
+  --nav-h: 66px;
+  --top-h: 64px;
+  --sheet-h: 300px;
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  height: 860px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 15px/1.4 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  isolation: isolate;
+}
+.bl *, .bl *::before, .bl *::after { box-sizing: border-box; }
+.bl[data-nav="off"] { --nav-h: 0px; }
+.bl :where(button) { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.bl :focus-visible { outline: 3px solid var(--fix); outline-offset: 2px; border-radius: 10px; }
+.bl .ic { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Status strip doubles as the concept disclaimer. */
+.status {
+  position: absolute; inset: 0 0 auto; height: 26px; z-index: 30;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+  background: var(--paper); font-size: 12px; font-weight: 600;
+}
+.status-tag { color: var(--muted); font-weight: 500; letter-spacing: .01em; }
+
+/* Map fills everything; chrome floats on top of it. */
+.mapwrap { position: absolute; top: 26px; left: 0; right: 0; bottom: var(--nav-h); overflow: hidden; background: #e9eee8; transition: bottom .28s; }
+.mapwrap.sky { background: linear-gradient(#c9dcef, #eef3f6 38%, #e9eee8 60%); }
+.map-svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; transition: transform .5s cubic-bezier(.2,.7,.2,1); }
+.map-svg.is3d { transform: perspective(700px) rotateX(46deg) scale(1.45); }
+.mapwrap.sky .neat, .bl:has(.mapwrap.sky) .scalebar { display: none; }
+.neat { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.neat .collar { fill: rgba(255,255,255,.94); }
+.neat .frame { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.neat .tick { stroke: var(--ink); stroke-width: 1.2; }
+.neat .gl { font: 700 11.5px var(--f-carto); fill: var(--ink); letter-spacing: .02em; }
+.neat .gl-s { font-size: 9px; font-weight: 500; }
+
+/* Map symbology */
+.map-svg path, .map-svg ellipse, .map-svg circle, .map-svg rect { vector-effect: non-scaling-stroke; }
+.m-grid { fill: none; stroke: #2f7fc8; stroke-width: .7; opacity: .38; }
+.map-svg.no-grid .m-grid { display: none; }
+.c-minor { fill: none; stroke: var(--contour); stroke-width: .55; opacity: .52; }
+.c-index { fill: none; stroke: var(--contour); stroke-width: 1.05; opacity: .78; }
+.map-svg[data-layer="osm"] .c-minor { opacity: .26; }
+.map-svg[data-layer="osm"] .c-index { opacity: .42; }
+.map-svg[data-layer="imagery"] .c-minor, .map-svg[data-layer="imagery"] .c-index { stroke: #f4e3c4; opacity: .22; }
+.map-svg.no-contours #m-contours, .map-svg.no-contours .l-contour { display: none; }
+.m-streams path { fill: none; stroke: #3d8fd0; stroke-width: 1.3; stroke-linecap: round; }
+.w-lake { fill: #a4d0ee; stroke: #2f78b6; stroke-width: 1; }
+.w-emerald { fill: #5cc6a5; stroke: #1d7f68; stroke-width: 1; }
+.m-roads path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.r-hwy.case { stroke: #6b4b00; stroke-width: 4.6; }
+.r-hwy { stroke: #f4b63d; stroke-width: 2.8; }
+.r-minor.case { stroke: #7d868c; stroke-width: 3.6; }
+.r-minor { stroke: #fff; stroke-width: 2; }
+.trk { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 3; opacity: .78; }
+.map-svg[data-layer="imagery"] .trk { stroke: #fff; }
+.rt-case { fill: none; stroke: #fff; stroke-width: 8.5; stroke-linecap: round; stroke-linejoin: round; }
+.rt { fill: none; stroke: var(--route); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.rt.rt-dim { stroke: #d98ab3; stroke-width: 3; }
+.rt-walked { fill: none; stroke: var(--route-ink); stroke-width: 4.5; stroke-linecap: round; stroke-dasharray: 1 7; }
+
+.lbl.hidden { display: none; }
+.lbl text { paint-order: stroke; stroke: rgba(255,255,255,.92); stroke-width: 3.2px; stroke-linejoin: round; }
+.l-peak text { font: 700 13px var(--f-carto); fill: var(--ink); letter-spacing: .02em; }
+.l-peak .sub { font-weight: 500; font-size: 11px; fill: var(--ink-2); }
+.l-peak .pk { fill: var(--ink); stroke: #fff; stroke-width: 1.2; }
+.l-area text { font: 600 10.5px var(--f-carto); fill: var(--ink-2); letter-spacing: .22em; }
+.l-park text { font: 600 13px var(--f-carto); fill: var(--ink); opacity: .55; letter-spacing: .34em; }
+.l-water text { font: italic 600 12.5px var(--f-water); fill: var(--water); }
+.l-contour text { font: 600 9.5px var(--f-carto); fill: var(--contour); stroke-width: 2.6px; }
+.map-svg[data-layer="imagery"] .lbl text { fill: #fff; stroke: rgba(10,20,15,.78); }
+.map-svg[data-layer="imagery"] .l-water text { fill: #cfe8ff; }
+.map-svg.no-pois #m-pois { display: none; }
+.map-svg.far .poi text, .map-svg.far .l-peak .sub, .map-svg.far .l-water { display: none; }
+.poi .hit { fill: transparent; }
+.poi rect { fill: #fff; stroke: var(--ink); stroke-width: 1.6; }
+.poi .ic, .poi g path { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.poi text { font: 700 12.5px var(--f-ui); fill: var(--ink); }
+.poi-trailhead rect { fill: var(--mist); }
+.poi.sel rect { fill: var(--ink); }
+.poi.sel g path { stroke: #fff; }
+.poi { cursor: pointer; }
+.mk-scrub .ring { fill: #fff; stroke: var(--route); stroke-width: 3; }
+.mk-scrub .dot { fill: var(--route); }
+.mk-you .acc { fill: rgba(19,97,214,.14); stroke: rgba(19,97,214,.5); stroke-width: 1; }
+.mk-you .cone { fill: rgba(19,97,214,.24); }
+.mk-you .ring { fill: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+.mk-you .dot { fill: var(--fix); }
+
+/* Floating map controls */
+.mapui { position: absolute; top: 26px; left: 0; right: 0; bottom: var(--nav-h); pointer-events: none; z-index: 5; transition: bottom .28s; }
+.mapui > * { pointer-events: auto; }
+.ctl { position: absolute; right: 14px; display: flex; flex-direction: column; gap: 10px; transition: bottom .28s, top .28s, opacity .2s; }
+.ctl-top { top: calc(var(--top-h) + 14px); }
+.ctl-bottom { bottom: calc(var(--sheet-h) + 14px); }
+.zoom { display: flex; flex-direction: column; border-radius: 12px; box-shadow: 0 1px 3px rgba(13,27,42,.22); }
+.zoom .iconbtn { box-shadow: none; }
+.zoom .iconbtn:first-child { border-radius: 12px 12px 0 0; border-bottom-width: .75px; }
+.zoom .iconbtn:last-child { border-radius: 0 0 12px 12px; border-top-width: .75px; }
+.iconbtn {
+  width: 48px; height: 48px; display: grid; place-items: center; padding: 0;
+  background: var(--paper); border: 1.5px solid rgba(13,27,42,.2); border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(13,27,42,.22);
+}
+.iconbtn:active { background: var(--mist); }
+.iconbtn[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.north-needle { display: block; transition: transform .3s; }
+.north-needle .ic { stroke: var(--route); }
+.scalebar { position: absolute; left: 16px; bottom: calc(var(--sheet-h) + 18px); display: flex; align-items: center; gap: 8px;
+  font: 700 12px var(--f-carto); padding: 6px 9px; background: rgba(255,255,255,.92); border-radius: 8px; transition: bottom .28s; }
+.scalebar .sb-k { fill: var(--ink); }
+.scalebar .sb-w { fill: #fff; stroke: var(--ink); stroke-width: 1; }
+.recentre { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--sheet-h) + 16px); min-height: 48px;
+  display: flex; align-items: center; gap: 8px; padding: 0 18px; border-radius: 24px; border: 0; background: var(--fix); color: #fff; font-weight: 700;
+  box-shadow: 0 2px 8px rgba(19,97,214,.35); }
+.recentre .ic { width: 18px; height: 18px; }
+.bl[data-view="gnss"] .mapui, .bl[data-view="gnss"] .mapwrap { visibility: hidden; }
+.bl.sheet-full .ctl, .bl.sheet-full .scalebar { opacity: 0; pointer-events: none; }
+
+/* Top collar */
+.top { position: absolute; top: 26px; left: 0; right: 0; z-index: 10; min-height: 64px; padding: 8px 12px 8px;
+  display: flex; align-items: center; gap: 10px; background: var(--paper); box-shadow: 0 1px 0 var(--line); }
+.search { flex: 1; min-width: 0; min-height: 48px; white-space: nowrap; overflow: hidden; display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 1.5px solid var(--line);
+  border-radius: 14px; background: var(--mist); color: var(--muted); text-align: left; font-size: 15px; }
+.search input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--ink); outline: none; height: 44px; }
+.search:focus-within { border-color: var(--ink); background: #fff; }
+.wordmark { font: 800 19px var(--f-carto); letter-spacing: .01em; text-transform: uppercase; display: flex; align-items: center; gap: 7px; }
+.wordmark i { width: 12px; height: 12px; border: 2.5px solid var(--ink); border-radius: 2px; display: block; }
+.fixchip { min-height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 14px; border: 1.5px solid var(--line);
+  background: var(--paper); font-weight: 700; font-size: 14px; }
+.fixchip .dotfix { width: 9px; height: 9px; border-radius: 50%; background: var(--fix); box-shadow: 0 0 0 3px var(--fix-tint); }
+
+/* Bottom navigation */
+.nav { position: absolute; left: 0; right: 0; bottom: 0; height: 66px; z-index: 20; display: grid; grid-template-columns: repeat(4, 1fr);
+  background: var(--paper); border-top: 1px solid var(--line); transition: transform .28s; }
+.bl[data-nav="off"] .nav { transform: translateY(100%); }
+.nav button { position: relative; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.nav button[aria-current="page"] { color: var(--ink); font-weight: 800; }
+.nav button[aria-current="page"]::before { content: ""; position: absolute; top: -1px; left: 26%; right: 26%; height: 3px; border-radius: 0 0 3px 3px; background: var(--route); }
+
+/* Sheet */
+.sheet { position: absolute; left: 0; right: 0; bottom: var(--nav-h); height: var(--sheet-h); z-index: 15; display: flex; flex-direction: column;
+  background: var(--paper); border-radius: 20px 20px 0 0; box-shadow: 0 -1px 0 var(--line), 0 -10px 28px rgba(13,27,42,.12);
+  transition: height .28s cubic-bezier(.2,.7,.2,1), bottom .28s; }
+.handle { flex: none; height: 36px; border: 0; background: none; display: grid; place-items: center; touch-action: none; }
+.handle span { width: 44px; height: 5px; border-radius: 3px; background: #b5c0c4; }
+.sheet-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 20px; scrollbar-width: thin; }
+@media (prefers-reduced-motion: reduce) { .bl *, .bl *::before, .bl *::after { transition: none !important; animation: none !important; } }
+
+/* ---- css/panels.css */
+/* Sheet content: type scale, controls, lists, profile, dialog. */
+.eyebrow { font: 700 12px var(--f-carto); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 2px 0 2px; }
+.title { margin: 0; font: 800 23px/1.08 var(--f-carto); letter-spacing: .005em; text-transform: uppercase; }
+.row .title { font-size: 21px; }
+.ellip { overflow: hidden; text-overflow: ellipsis; }
+.title-xl { font-size: 30px; margin: 2px 0 6px; }
+.title.mono { font: 700 19px/1.2 ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace; text-transform: none; }
+.lead { margin: 6px 0 10px; color: var(--ink-2); font-size: 15px; }
+.meta { margin: 3px 0 6px; color: var(--ink-2); font-weight: 600; }
+.h3 { margin: 18px 0 8px; font: 700 12px var(--f-carto); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.note { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0; font-size: 13px; color: var(--muted); }
+.note .ic { width: 18px; height: 18px; margin-top: 1px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+
+.btn { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border-radius: 12px;
+  border: 1.5px solid var(--ink); background: var(--paper); font-weight: 700; font-size: 15px; white-space: nowrap; }
+.btn .ic { width: 20px; height: 20px; }
+.btn:active { transform: translateY(1px); }
+.btn-sm { min-height: 44px; padding: 0 12px; font-size: 14px; }
+.btn-ink { background: var(--ink); color: #fff; }
+.btn-route { background: var(--route); border-color: var(--route); color: #fff; }
+.btn-quiet { border-color: var(--line); color: var(--ink-2); }
+.btn-danger { border-color: #b3261e; color: #b3261e; }
+.btn.wide { width: 100%; margin-top: 14px; }
+.btn[disabled] { opacity: .4; cursor: not-allowed; }
+.iconbtn.flat { box-shadow: none; border-color: var(--line); flex: none; }
+.back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0 2px -8px; padding: 0 10px 0 4px;
+  border: 0; background: none; font-weight: 700; color: var(--ink-2); }
+.back .ic { width: 20px; height: 20px; }
+
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.chip { flex: none; min-height: 44px; padding: 0 15px; border-radius: 22px; border: 1.5px solid var(--line); background: var(--paper); font-weight: 700; font-size: 14px; }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 14px; background: var(--mist); border: 1px solid var(--line); }
+.seg button { min-height: 44px; border: 0; border-radius: 11px; background: none; font-weight: 700; color: var(--ink-2); }
+.seg button[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(13,27,42,.2); }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.list li + li { border-top: 1px solid var(--line); }
+.hike { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 76px; padding: 12px 2px;
+  border: 0; background: none; text-align: left; }
+.hike-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.hike-kind { font: 700 11.5px var(--f-carto); letter-spacing: .12em; text-transform: uppercase; color: var(--route-ink); }
+.hike-name { font: 800 18px/1.15 var(--f-carto); text-transform: uppercase; }
+.hike-meta { font-size: 13.5px; color: var(--muted); }
+.hike-meta.strong { color: var(--ink-2); font-weight: 600; }
+.hike-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.spark polyline { fill: #eadfd8; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: var(--mist); color: var(--ink-2); white-space: nowrap; }
+.badge-ok { background: var(--ok-tint); color: var(--ok); }
+.badge-warn { background: var(--warn-tint); color: var(--warn); }
+.badge-fix { background: var(--fix-tint); color: var(--fix); }
+.empty { text-align: center; padding: 26px 10px; color: var(--ink-2); }
+.empty p { margin: 0 0 14px; }
+
+.facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.facts li { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.facts .ic { width: 20px; height: 20px; color: var(--ink); }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); margin: 12px 0 8px; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); }
+.stats div { padding: 8px 0 9px; }
+.stats div + div { padding-left: 10px; border-left: 1px solid var(--line); }
+.stats dt { font: 700 11px var(--f-carto); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.stats dd { margin: 2px 0 0; font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+.stats small { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+
+.pf-host { margin: 6px -4px 0; touch-action: none; }
+.pf { display: block; width: 100%; height: auto; overflow: visible; cursor: crosshair; }
+.pf-grid { stroke: #dfe5e7; stroke-width: 1; }
+.pf-ax { font: 600 11px var(--f-carto); fill: var(--muted); }
+.pf-area { stroke: none; }
+.pf-line { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
+.pf-band { fill: var(--route-tint); }
+.pf-sec { fill: none; stroke: var(--route); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.pf-walk { fill: none; stroke: var(--route-ink); stroke-width: 5; stroke-linecap: round; }
+.pf-stop { fill: #fff; stroke: var(--ink); stroke-width: 1.6; }
+.pf-cur path { stroke: var(--route); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.pf-cur circle { fill: #fff; stroke: var(--route); stroke-width: 3; }
+.pf-you-l { stroke: var(--fix); stroke-width: 1.5; }
+.pf-you circle { fill: var(--fix); stroke: #fff; stroke-width: 3; }
+.pf-read rect { fill: var(--ink); }
+.pf-read text { font: 700 11.5px var(--f-ui); fill: #fff; }
+.pf:focus-visible { outline-offset: 4px; }
+
+.offrow { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; padding: 12px; border-radius: 14px; background: var(--mist); font-size: 13.5px; color: var(--ink-2); line-height: 1.35; }
+.offrow b { color: var(--ink); font-size: 15px; }
+.offrow > .ic { width: 24px; height: 24px; flex: none; }
+.offrow > span { flex: 1; }
+.offrow.tone-ok { background: var(--ok-tint); }
+.offrow.tone-ok > .ic { color: var(--ok); }
+.offrow.tone-warn { background: var(--warn-tint); }
+.secs { list-style: none; margin: 0; padding: 0; }
+.sec { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+.sec.on { background: linear-gradient(90deg, var(--route-tint), transparent 80%); }
+.sec-main { flex: 1; min-width: 0; min-height: 72px; display: flex; flex-direction: column; gap: 1px; padding: 10px 4px; border: 0; background: none; text-align: left; }
+.sec-day { font: 700 11.5px var(--f-carto); letter-spacing: .12em; text-transform: uppercase; color: var(--route-ink); }
+.sec-name { font-weight: 700; font-size: 15.5px; }
+.sec-meta { font-size: 13px; color: var(--muted); }
+.sec .btn-route { min-height: 44px; padding: 0 12px; }
+
+.modal { position: absolute; inset: 0; z-index: 40; }
+.modal-scrim { position: absolute; inset: 0; background: rgba(13,27,42,.32); }
+.modal-card { position: absolute; left: 0; right: 0; bottom: 0; max-height: 86%; overflow-y: auto; padding: 16px 16px 22px; background: var(--paper);
+  border-radius: 22px 22px 0 0; box-shadow: 0 -10px 30px rgba(13,27,42,.2); animation: rise .24s cubic-bezier(.2,.7,.2,1); }
+@keyframes rise { from { transform: translateY(30px); opacity: 0; } }
+.modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.bases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 8px; }
+.base { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 6px 10px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--paper); text-align: left; }
+.base b { font-size: 13.5px; line-height: 1.2; }
+.base small { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
+.base[aria-checked="true"] { border: 2.5px solid var(--ink); padding: 5px 5px 9px; }
+.thumb { width: 100%; aspect-ratio: 1.25; border-radius: 9px; margin-bottom: 6px; background-size: 165%; background-position: 50% 46%; box-shadow: inset 0 0 0 1px rgba(13,27,42,.12); }
+.toggle { width: 100%; min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 2px;
+  border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
+.toggle span { display: flex; flex-direction: column; }
+.toggle b { font-size: 15.5px; }
+.toggle small { font-size: 13px; color: var(--muted); }
+.sw { position: relative; flex: none; width: 50px; height: 30px; border-radius: 15px; background: #c3cdd1; transition: background .2s; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s; }
+[aria-checked="true"] > .sw { background: var(--ink); }
+[aria-checked="true"] > .sw::after { transform: translateX(20px); }
+
+.toast { position: absolute; left: 12px; right: 12px; bottom: calc(var(--nav-h) + 12px); z-index: 45; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; min-height: 52px; padding: 6px 8px 6px 16px; border-radius: 14px; background: var(--ink); color: #fff; font-weight: 600;
+  box-shadow: 0 6px 20px rgba(13,27,42,.3); animation: rise .2s ease-out; pointer-events: none; }
+.toast button { pointer-events: auto; }
+.toast button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: rgba(255,255,255,.14); color: #fff; font-weight: 800; }
+.mk-pin .ring { fill: #fff; stroke: var(--ink); stroke-width: 3; }
+.mk-pin .dot { fill: var(--ink); }
+
+/* ---- css/modes.css */
+/* Mode screens: offline storage, downloader, follow instruments, plotting, sky. */
+.bl:not([data-view="explore"]) .plotbtn { display: none; }
+.top-title { display: flex; flex-direction: column; min-width: 0; }
+.top-title .eyebrow { margin: 0; }
+.top-title b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.bar { height: 8px; border-radius: 4px; background: var(--mist); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; margin: 8px 0 4px; }
+.bar > span { display: block; height: 100%; background: var(--fix); border-radius: 4px; transition: width .16s linear; }
+.bar.thin { height: 6px; margin: 6px 0 2px; }
+.bar-lg { height: 16px; border-radius: 8px; }
+.bar-lg > span { background: repeating-linear-gradient(-45deg, var(--fix) 0 10px, #2f78e0 10px 20px); }
+.bar.paused > span { background: var(--warn); }
+
+/* Storage */
+.store { margin: 8px 0 14px; }
+.store-head { display: flex; justify-content: space-between; font-size: 14px; color: var(--ink-2); }
+.store-head b { color: var(--ink); font-size: 18px; }
+.store-bar { display: flex; height: 14px; margin: 8px 0; border-radius: 7px; overflow: hidden; background: var(--mist); gap: 2px; }
+.sb-topo { background: #b97a46; }
+.sb-osm { background: #3f8f5a; }
+.sb-imagery { background: #2f5d8a; }
+.sb-terrain { background: #8a8f96; }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 13.5px; color: var(--ink-2); }
+.legend li { display: flex; align-items: center; gap: 7px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.legend b { margin-left: auto; color: var(--ink); }
+.pack { display: flex; gap: 12px; padding: 14px 0; }
+.pk-thumb { flex: none; width: 58px; height: 81px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); background: var(--mist); }
+.pk-thumb.off { display: grid; place-items: center; color: var(--muted); }
+.th-cov { fill: rgba(18,112,74,.45); stroke: var(--ok); stroke-width: 6; }
+.th-cov.cov-line { fill: none; stroke: rgba(18,112,74,.55); stroke-linecap: round; stroke-linejoin: round; }
+.pk-main { flex: 1; min-width: 0; }
+.pk-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.pk-top b { font-size: 16px; line-height: 1.25; }
+.pk-meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.pk-meta.strong { color: var(--ink-2); font-weight: 600; }
+.pk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pk-actions .btn-quiet { padding: 0 12px; }
+.cov { pointer-events: none; }
+.cov-line { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: none !important; }
+.cov-ok { fill: rgba(18,112,74,.16); stroke: rgba(18,112,74,.6); stroke-width: 1.5; }
+.cov-ok.cov-line { fill: none; stroke: rgba(18,112,74,.2); }
+.cov-part { fill: rgba(143,75,0,.14); stroke: rgba(143,75,0,.6); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.cov-part.cov-line { fill: none; stroke: rgba(143,75,0,.18); stroke-dasharray: none; }
+
+/* Downloader */
+.lyr { border-top: 1px solid var(--line); padding: 2px 0 10px; }
+.lyr-tog { width: 100%; min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 8px 0; border: 0; background: none; text-align: left; }
+.lyr-sw { flex: none; width: 44px; height: 44px; border-radius: 10px; background-size: 520%; background-position: 54% 48%; box-shadow: inset 0 0 0 1px rgba(13,27,42,.15); }
+.lyr:not(.on) .lyr-sw { filter: grayscale(1); opacity: .5; }
+.lyr-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.lyr-name b { font-size: 15.5px; }
+.lyr-name small { font-size: 13px; color: var(--muted); }
+.lyr-size { font-weight: 800; font-size: 14px; white-space: nowrap; }
+.lyr:not(.on) .lyr-size { color: var(--muted); font-weight: 600; }
+.seg-sm button { min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; font-size: 14px; }
+.seg-sm small { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.seg .ic { width: 18px; height: 18px; display: inline-block; vertical-align: -3px; margin-right: 6px; }
+.range { display: block; margin: 16px 0 4px; }
+.range-top { display: flex; justify-content: space-between; font-size: 15px; }
+.range output { font-weight: 800; color: var(--fix); }
+.range input { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.dl-foot { position: sticky; bottom: -20px; margin: 10px -16px -20px; padding: 12px 16px 14px; display: flex; align-items: center; gap: 12px;
+  background: var(--paper); border-top: 2px solid var(--ink); }
+.dl-foot-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.dl-sum { font-size: 12.5px; color: var(--ink-2); }
+.dl-total { font-size: 24px; font-weight: 800; }
+.dl-pct { font-size: 30px; font-weight: 800; color: var(--fix); }
+.lyr-prog { list-style: none; margin: 12px 0 4px; padding: 0; display: grid; gap: 8px; }
+.lyr-prog li { display: grid; grid-template-columns: 74px 1fr 64px; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; }
+.lyr-prog small { text-align: right; color: var(--muted); font-size: 12.5px; }
+.lyr-prog .bar > span { background: var(--ok); }
+.done { text-align: center; padding: 10px 6px; }
+.done .actions { justify-content: center; }
+.done-ic { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--ok-tint); color: var(--ok); margin-bottom: 8px; }
+.dl-lines { fill: none; stroke: var(--ink); stroke-width: 1; opacity: .5; stroke-dasharray: 3 3; }
+.dl-cell { stroke: var(--ink); stroke-width: 2; }
+.dl-cell.c-sel { fill: rgba(19,97,214,.24); }
+.dl-cell.c-active { fill: rgba(19,97,214,.45); animation: pulse 1s ease-in-out infinite alternate; }
+.dl-cell.c-done { fill: rgba(18,112,74,.38); }
+@keyframes pulse { to { fill: rgba(19,97,214,.15); } }
+.cor, .cor-mask { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: none !important; }
+.cor { stroke: rgba(19,97,214,.2); }
+.cor-done { stroke: rgba(18,112,74,.42); }
+.cor-edge { fill: var(--fix); }
+
+/* Follow */
+.bl[data-view="follow"] .top { padding: 10px 12px 12px; }
+.inst { width: 100%; }
+.inst-row { display: flex; align-items: center; gap: 10px; }
+.inst-sec { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.inst-sec .eyebrow { margin: 0; color: var(--route-ink); }
+.inst-sec b { font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inst-grid { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.dial-wrap { position: relative; flex: none; width: 96px; height: 96px; }
+.dial-bg { fill: var(--mist); stroke: var(--ink); stroke-width: 2; }
+.tk { stroke: var(--ink-2); stroke-width: 1; }
+.tk-m { stroke: var(--ink); stroke-width: 2; }
+.card { font: 700 9px var(--f-carto); fill: var(--ink-2); }
+.card-n { font: 800 11px var(--f-carto); fill: var(--route); }
+.rose { transition: transform .25s linear; }
+.lubber { fill: var(--route); }
+.dial-v { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; pointer-events: none; }
+.dial-v b { font-size: 16px; font-weight: 800; }
+.dial-in { fill: #fff; stroke: var(--line); }
+.dial-v small { font: 700 10px var(--f-carto); letter-spacing: .1em; color: var(--muted); margin-top: 1px; }
+.inst-stats { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0; }
+.inst-stats dt { font: 700 10.5px var(--f-carto); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inst-stats dd { margin: 0; font-size: 23px; font-weight: 800; line-height: 1.1; }
+.inst-stats small { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.eta { margin: 4px 0 10px; font-size: 13.5px; color: var(--ink-2); font-weight: 600; }
+.fctl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.fbtn { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 12px;
+  border: 1.5px solid var(--line); background: var(--paper); font-size: 13px; font-weight: 700; }
+.fbtn[aria-pressed="true"] { border-color: var(--ink); background: var(--mist); }
+.fbtn .ic { width: 22px; height: 22px; }
+
+/* Plot */
+.plot-line { fill: none; stroke: var(--route); stroke-width: 4; stroke-dasharray: 9 5; stroke-linecap: round; stroke-linejoin: round; }
+.plot-pt circle { fill: var(--ink); stroke: #fff; stroke-width: 2.5; }
+.plot-pt.snapped circle { fill: var(--route); }
+.plot-pt text { font: 800 12px var(--f-ui); fill: #fff; stroke: none; }
+.plot-stats { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.plot-stats div { display: flex; flex-direction: column; padding: 6px 0; }
+.plot-stats div + div { padding-left: 10px; border-left: 1px solid var(--line); }
+.plot-stats b { font-size: 19px; font-weight: 800; white-space: nowrap; }
+.plot-stats small { font: 700 10.5px var(--f-carto); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.plot-actions { display: grid; grid-template-columns: 1fr 1fr 1.4fr; }
+
+/* Sky */
+.sky-wrap { display: grid; place-items: center; margin: 4px 0 8px; }
+.sky { width: 100%; max-width: 330px; overflow: visible; }
+.sky-0 { fill: #f4f8fb; stroke: var(--ink); stroke-width: 1.5; }
+.sky-r { fill: none; stroke: #c3ced3; stroke-width: 1; }
+.sky-l { font: 600 10px var(--f-carto); fill: var(--muted); }
+.sky-c { font: 800 13px var(--f-carto); fill: var(--ink); }
+.sky-c.n { fill: var(--route); }
+.sat { cursor: pointer; }
+.sat-hit { fill: transparent; }
+.g-used { fill: var(--c); stroke: #fff; stroke-width: 1.5; }
+.g-free { fill: #fff; stroke: var(--c); stroke-width: 2; }
+.sat-id { font: 700 10px var(--f-carto); fill: var(--ink-2); }
+.sat.sel .sat-hit { fill: rgba(13,27,42,.1); stroke: var(--ink); stroke-width: 1.5; }
+.chip-sys { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; }
+.chip-sys[aria-pressed="true"] { background: var(--paper); color: var(--ink); border-color: var(--c); }
+.chip-sys[aria-pressed="false"] { opacity: .5; text-decoration: line-through; }
+.satcard { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 10px 0; border-radius: 12px; border: 1.5px solid var(--c); font-size: 13.5px; color: var(--ink-2); }
+.satcard b { color: var(--ink); }
+.satcard .glyph { margin-top: 2px; }
+.sig { list-style: none; margin: 0; padding: 0; }
+.sigrow { width: 100%; min-height: 40px; display: grid; grid-template-columns: 20px 40px 1fr 26px 20px; align-items: center; gap: 8px;
+  border: 0; background: none; padding: 0 2px; font-size: 13.5px; font-weight: 700; text-align: left; }
+.sig li.sel .sigrow { background: var(--mist); border-radius: 8px; }
+.sig-bar { height: 10px; border-radius: 5px; background: var(--mist); overflow: hidden; }
+.sig-bar span { display: block; height: 100%; background: #c3ced3; }
+.sig-bar span.u { background: var(--c); }
+.sig-v { text-align: right; }
+.sigrow .ic { width: 18px; height: 18px; color: var(--ok); }
+.sig-x { color: var(--muted); text-align: center; }
+.stats .sm { font-size: 17px; padding-top: 4px; }
+
+</style>
+</head>
+<body>
+<div class="bl" id="app" data-view="explore" data-nav="on">
+  <div class="status">
+    <span class="status-time">09:41</span>
+    <span class="status-tag">Interactive concept · simulated data</span>
+  </div>
+  <div class="mapwrap" id="mapwrap"></div>
+  <div class="mapui" id="mapui">
+    <div class="ctl ctl-top">
+      <button class="iconbtn" data-act="layers" aria-label="Map layers" aria-haspopup="dialog"><i data-icon="layers"></i></button>
+      <button class="iconbtn north" data-act="north" aria-label="Reset map to north up"><span class="north-needle"><i data-icon="north"></i></span></button>
+      <button class="iconbtn plotbtn" data-act="startPlot" aria-label="Plot a route"><i data-icon="plot"></i></button>
+    </div>
+    <div class="ctl ctl-bottom">
+      <button class="iconbtn" data-act="locate" aria-label="Show my simulated position"><i data-icon="locate"></i></button>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button class="iconbtn" data-act="zoomin" aria-label="Zoom in"><i data-icon="plus"></i></button>
+        <button class="iconbtn" data-act="zoomout" aria-label="Zoom out"><i data-icon="minus"></i></button>
+      </div>
+    </div>
+    <div class="scalebar" role="img"></div>
+    <button class="recentre" data-act="recentre" hidden><i data-icon="nav"></i> Re-centre</button>
+  </div>
+  <header class="top" id="top"></header>
+  <section class="sheet" id="sheet" aria-label="Details panel">
+    <button class="handle" data-act="sheet" aria-label="Expand panel" aria-expanded="false"><span></span></button>
+    <div class="sheet-body" id="sheet-body"></div>
+  </section>
+  <nav class="nav" id="nav" aria-label="Primary">
+    <button data-act="tab" data-tab="explore" aria-current="page"><i data-icon="map"></i><span>Map</span></button>
+    <button data-act="tab" data-tab="hikes"><i data-icon="peak"></i><span>Hikes</span></button>
+    <button data-act="tab" data-tab="offline"><i data-icon="download"></i><span>Offline</span></button>
+    <button data-act="tab" data-tab="gnss"><i data-icon="sat"></i><span>Sky</span></button>
+  </nav>
+  <div class="modal" id="modal" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="sr" id="bl-live" aria-live="polite"></div>
+</div>
+<script>
+// ---- js/util.js
+'use strict';
+// Shared helpers, deterministic noise and the inline icon set.
+const BL = (window.BL = {});
+
+BL.$ = (s, r = document) => r.querySelector(s);
+BL.$$ = (s, r = document) => [...r.querySelectorAll(s)];
+BL.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+BL.lerp = (a, b, t) => a + (b - a) * t;
+BL.smooth = (e0, e1, x) => {
+  const t = BL.clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+BL.esc = (s) =>
+  String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+BL.fmtInt = (n) => Math.round(n).toLocaleString('en-NZ');
+BL.fmtKm = (m) => (m < 10000 ? (m / 1000).toFixed(1) : (m / 1000).toFixed(0)) + ' km';
+BL.fmtBytes = (b) => {
+  if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
+  if (b >= 1e6) return Math.round(b / 1e6) + ' MB';
+  return Math.max(1, Math.round(b / 1e3)) + ' KB';
+};
+BL.fmtDur = (min) => {
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
+};
+BL.compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+
+BL.rng = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+// Value noise: cheap, deterministic, good enough for illustrative terrain.
+function hash2(i, j) {
+  let h = (i * 374761393 + j * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+BL.noise = (x, y) => {
+  const i = Math.floor(x), j = Math.floor(y);
+  const fx = x - i, fy = y - j;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+};
+BL.fbm = (x, y, oct = 4) => {
+  let sum = 0, amp = 0.5, f = 1, norm = 0;
+  for (let o = 0; o < oct; o++) {
+    sum += amp * BL.noise(x * f + o * 17.3, y * f - o * 9.1);
+    norm += amp;
+    amp *= 0.5;
+    f *= 2.03;
+  }
+  return sum / norm;
+};
+
+// Stroke icons on a 24-unit grid; markup strings so circles are allowed.
+const P = (d) => `<path d="${d}"/>`;
+const C = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`;
+const ICONS = {
+  layers: P('M12 3 3 7.5 12 12l9-4.5L12 3Z') + P('M3 12l9 4.5 9-4.5') + P('M3 16.5 12 21l9-4.5'),
+  locate: C(12, 12, 6) + P('M12 2v4M12 18v4M2 12h4M18 12h4') + '<circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
+  north: P('M12 3l6 17-6-4-6 4 6-17Z'),
+  plus: P('M12 5v14M5 12h14'),
+  minus: P('M5 12h14'),
+  search: C(11, 11, 6.5) + P('M20 20l-4.2-4.2'),
+  download: P('M12 3v12M7 10l5 5 5-5M4 20h16'),
+  pause: P('M8.5 5v14M15.5 5v14'),
+  play: P('M7.5 4.5v15l12-7.5-12-7.5Z'),
+  close: P('M6 6l12 12M18 6 6 18'),
+  back: P('M15 5l-7 7 7 7'),
+  chev: P('M9 5l7 7-7 7'),
+  hut: P('M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5'),
+  plot: P('M4 20l4.5-1 11-11-3.5-3.5-11 11L4 20Z') + P('M13.5 6.5 17 10'),
+  trash: P('M4 7h16M9.5 7V4h5v3M6 7l1 13h10l1-13'),
+  check: P('M5 12.5l4.5 4.5L19 7'),
+  undo: P('M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11'),
+  sat: P('M8.5 12.5 4 8l4-4 4.5 4.5M11.5 15.5 16 20l4-4-4.5-4.5') + P('M8.5 8.5l7 7M8 16l-3 3') + C(9.5, 14.5, 0.5),
+  map: P('M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z') + P('M9 4v14M15 6v14'),
+  peak: P('M2.5 20 9 8.5l3.5 6 2.5-4L21.5 20h-19Z'),
+  disk: P('M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3V6Z') + P('M4 6c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'),
+  cube: P('M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Z') + P('M12 12l8-4.5M12 12v9M12 12 4 7.5'),
+  nav: P('M12 2.5 19 20l-7-3.5L5 20l7-17.5Z'),
+  leaf: P('M5 19c0-8 5-13 15-14-1 10-6 15-14 15') + P('M5 19l7-7'),
+  refresh: P('M20 11.5A8 8 0 1 0 17.7 17M20 4.5v7h-7'),
+  flag: P('M5.5 21V4M5.5 4.5h12l-2.5 4 2.5 4h-12'),
+  tree: P('M12 3l6 9h-3.5l4 6H5.5l4-6H6l6-9ZM12 18v3'),
+  info: C(12, 12, 9) + P('M12 11v6M12 7.5v.5'),
+  route: C(6, 18.5, 2) + C(18, 5.5, 2) + P('M8 18.5h6.5a3.25 3.25 0 0 0 0-6.5h-5a3.25 3.25 0 0 1 0-6.5H16'),
+  target: C(12, 12, 8.5) + C(12, 12, 4) + '<circle cx="12" cy="12" r="1" fill="currentColor"/>',
+  wifi: P('M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0') + C(12, 19.2, 0.6),
+  water: P('M12 3.5c3.5 4.5 6 7.7 6 10.5a6 6 0 0 1-12 0c0-2.8 2.5-6 6-10.5Z'),
+  fire: P('M12 21a6 6 0 0 0 6-6c0-4-3-6-4-10-1.5 2-2 3.5-2 5-1-1-1.5-2-1.5-3C8 9 6 11.5 6 15a6 6 0 0 0 6 6Z'),
+  bed: P('M3 19V6M3 15h18v4M3 12h7v3M10 11h8a3 3 0 0 1 3 3v1'),
+  toilet: P('M7 3h10v7H7zM5 10h14a7 7 0 0 1-14 0ZM9 17l-1 4h8l-1-4'),
+};
+BL.icon = (name, size = 24, extra = '') =>
+  `<svg class="ic ${extra}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
+
+BL.announce = (msg) => {
+  const live = BL.$('#bl-live');
+  if (live) live.textContent = msg;
+};
+
+// Screen registry and click-action registry, filled by the view modules.
+BL.views = {};
+BL.sim = { x: 101, y: 259, acc: 4 }; // simulated receiver position, map units
+BL.act = {};
+
+// ---- js/terrain.js
+'use strict';
+// Illustrative terrain for the Tongariro sample sheet: a height field built from
+// shaped bumps plus noise, then rendered to shaded rasters and vector contours.
+// Map units: 400 x 560, 1 unit = 50 m. Nothing here is survey data.
+(() => {
+  const W = 400, H = 560, MPU = 50;
+  const NG = { x: 215, y: 290 };
+  const g = (x, y, cx, cy, sx, sy, a) => {
+    const dx = (x - cx) / sx, dy = (y - cy) / sy;
+    return a * Math.exp(-0.5 * (dx * dx + dy * dy));
+  };
+  const gr = (x, y, cx, cy, sx, sy, ang, a) => {
+    const c = Math.cos(ang), s = Math.sin(ang), dx = x - cx, dy = y - cy;
+    return g(dx * c + dy * s, -dx * s + dy * c, 0, 0, sx, sy, a);
+  };
+  const valley = (x, y, ax, ay, bx, by, w, a) => {
+    const vx = bx - ax, vy = by - ay;
+    const t = BL.clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1);
+    const d = Math.hypot(x - (ax + vx * t), y - (ay + vy * t));
+    return a * Math.exp(-0.5 * (d / w) ** 2);
+  };
+
+  function base(x, y) {
+    let h = 1080;
+    h += g(x, y, 70, 780, 170, 170, 850); // Ruapehu's northern flank
+    h -= 380 * BL.smooth(170, 10, y); // falls toward Lake Rotoaira
+    h -= 150 * BL.smooth(300, 400, x); // Rangipo Desert
+    h += gr(x, y, 225, 190, 78, 38, -0.5, 740); // Tongariro massif
+    h += gr(x, y, 292, 250, 52, 26, 0.35, 260); // eastern lava shoulder
+    h += g(x, y, 180, 190, 13, 12, 350); // Tongariro summit
+    h += g(x, y, 232, 200, 9, 9, 60) + g(x, y, 237, 203, 3, 3, -45); // Red Crater
+    h += g(x, y, 205, 234, 20, 11, -80); // South Crater floor
+    h += g(x, y, 255, 180, 16, 12, -110); // Central Crater
+    h += g(x, y, 230, 160, 12, 10, 80) + g(x, y, 230, 160, 5, 5, -60); // North Crater
+    h += g(x, y, 275, 160, 7, 6, -45); // Blue Lake basin
+    h += g(x, y, 252, 210, 4, 3, -40) + g(x, y, 258, 214, 3, 3, -40) + g(x, y, 254, 202, 3, 3, -30);
+    h += valley(x, y, 25, 305, 160, 238, 15, -120); // Mangatepopo Valley
+    h += valley(x, y, 275, 228, 400, 252, 17, -110); // Oturere Valley
+    h += valley(x, y, 330, 395, 400, 380, 14, -70); // Waihohonu Stream
+    h += g(x, y, 128, 300, 16, 12, 420); // Pukekaikiore
+    h += g(x, y, 40, 342, 11, 11, 190); // Pukeonake
+    h += gr(x, y, 190, 425, 90, 34, 0.15, 230); // Tama saddle
+    h += g(x, y, 205, 412, 6, 4, -60) + g(x, y, 172, 424, 8, 5, -70); // Tama Lakes
+    h += g(x, y, 50, 18, 70, 28, -140); // Lake Rotoaira basin
+    h += (BL.fbm(x / 46, y / 46, 4) - 0.5) * 110;
+    h += (BL.fbm(x / 9, y / 9, 3) - 0.5) * 26;
+    return h;
+  }
+  const coneA = 2291 + 45 - base(NG.x, NG.y);
+  function height(x, y) {
+    let h = base(x, y);
+    const r = Math.hypot(x - NG.x, y - NG.y), R = 66;
+    if (r < R) {
+      const t = 1 - r / R, th = Math.atan2(y - NG.y, x - NG.x);
+      h += coneA * t ** 1.55 * (1 + 0.035 * Math.sin(th * 13) * (1 - t));
+    }
+    return h - 45 * Math.exp(-((r / 4) ** 2));
+  }
+
+  const GW = W + 1, GH = H + 1;
+  const grid = new Float32Array(GW * GH);
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) grid[j * GW + i] = height(i, j);
+  const node = (i, j) => grid[BL.clamp(j, 0, H) * GW + BL.clamp(i, 0, W)];
+  function at(x, y) {
+    x = BL.clamp(x, 0, W - 0.001);
+    y = BL.clamp(y, 0, H - 0.001);
+    const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j;
+    const a = node(i, j), b = node(i + 1, j), c = node(i, j + 1), d = node(i + 1, j + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  }
+
+  // Hillshade per node, lit from the north-west as cartographic convention expects.
+  const shade = new Float32Array(GW * GH);
+  const L = [-0.52, -0.62, 0.59];
+  for (let j = 0; j < GH; j++) {
+    for (let i = 0; i < GW; i++) {
+      const dx = ((node(i + 1, j) - node(i - 1, j)) / (2 * MPU)) * 1.7;
+      const dy = ((node(i, j + 1) - node(i, j - 1)) / (2 * MPU)) * 1.7;
+      const len = Math.hypot(dx, dy, 1);
+      const dot = (-dx * L[0] - dy * L[1] + L[2]) / len;
+      shade[j * GW + i] = BL.clamp((dot - L[2]) * 1.8, -1, 1);
+    }
+  }
+  const shadeAt = (x, y) => {
+    const i = Math.min(W - 1, Math.floor(x)), j = Math.min(H - 1, Math.floor(y)), fx = x - i, fy = y - j;
+    const a = shade[j * GW + i], b = shade[j * GW + i + 1], c = shade[(j + 1) * GW + i], d = shade[(j + 1) * GW + i + 1];
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+
+  const PALETTES = {
+    topo: { forest: [200, 222, 180], scrub: [223, 229, 196], tussock: [237, 232, 205], scoria: [233, 221, 213], summit: [246, 243, 239], red: [232, 196, 184], desert: [239, 231, 214], k: 0.5, grain: 0 },
+    relief: { forest: [196, 219, 176], scrub: [222, 228, 194], tussock: [236, 230, 203], scoria: [232, 219, 211], summit: [247, 244, 240], red: [232, 194, 182], desert: [238, 229, 212], k: 0.95, grain: 0 },
+    osm: { forest: [212, 232, 196], scrub: [235, 238, 214], tussock: [242, 240, 222], scoria: [236, 233, 228], summit: [240, 238, 234], red: [236, 226, 220], desert: [243, 238, 226], k: 0.14, grain: 0 },
+    imagery: { forest: [50, 77, 45], scrub: [96, 106, 64], tussock: [146, 136, 96], scoria: [108, 88, 82], summit: [176, 168, 160], red: [142, 66, 50], desert: [158, 142, 118], k: 1.15, grain: 0.13 },
+  };
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+  function raster(style) {
+    const p = PALETTES[style], S = 2;
+    const cv = document.createElement('canvas');
+    cv.width = W * S;
+    cv.height = H * S;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(cv.width, cv.height), d = img.data;
+    for (let py = 0; py < cv.height; py++) {
+      for (let px = 0; px < cv.width; px++) {
+        const x = (px + 0.5) / S, y = (py + 0.5) / S, h = at(x, y);
+        const n = BL.noise(x / 11, y / 11);
+        let c = mix(p.forest, p.scrub, BL.smooth(1090, 1150, h + (n - 0.5) * 240));
+        c = mix(c, p.tussock, BL.smooth(1340, 1440, h + (n - 0.5) * 140));
+        c = mix(c, p.desert, BL.smooth(315, 375, x + n * 40) * (1 - BL.smooth(1300, 1450, h)));
+        c = mix(c, p.scoria, BL.smooth(1560, 1660, h + (n - 0.5) * 110));
+        c = mix(c, p.red, Math.exp(-((x - 232) ** 2 + (y - 202) ** 2) / 120));
+        c = mix(c, p.summit, BL.smooth(2060, 2180, h + (n - 0.5) * 120));
+        let f = 1 + p.k * shadeAt(x, y);
+        if (p.grain) f *= 1 + (BL.noise(x * 1.7, y * 1.7) - 0.5) * p.grain * 2;
+        const o = (py * cv.width + px) * 4;
+        d[o] = c[0] * f;
+        d[o + 1] = c[1] * f;
+        d[o + 2] = c[2] * f;
+        d[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return cv.toDataURL('image/png');
+  }
+  const rasterCache = {};
+  const rasterFor = (style) => (rasterCache[style] ||= raster(style));
+
+  // Marching squares on a 2-unit lattice, chained into polylines so they can be labelled.
+  const SEG = { 1: [[3, 2]], 2: [[2, 1]], 3: [[3, 1]], 4: [[0, 1]], 5: [[3, 0], [2, 1]], 6: [[0, 2]], 7: [[3, 0]],
+    8: [[3, 0]], 9: [[0, 2]], 10: [[0, 1], [3, 2]], 11: [[0, 1]], 12: [[3, 1]], 13: [[2, 1]], 14: [[3, 2]] };
+  function contourLevel(level, step = 2) {
+    const cw = Math.floor(W / step), ch = Math.floor(H / step), nw = cw + 1;
+    const v = (i, j) => node(i * step, j * step);
+    const pts = new Map(), adj = new Map();
+    const edgePoint = (i, j, e) => {
+      const key = e === 0 ? (j * nw + i) * 2 : e === 2 ? ((j + 1) * nw + i) * 2 : e === 3 ? (j * nw + i) * 2 + 1 : (j * nw + i + 1) * 2 + 1;
+      if (!pts.has(key)) {
+        const [ai, aj, bi, bj] = e === 0 ? [i, j, i + 1, j] : e === 2 ? [i, j + 1, i + 1, j + 1] : e === 3 ? [i, j, i, j + 1] : [i + 1, j, i + 1, j + 1];
+        const a = v(ai, aj), b = v(bi, bj), t = (level - a) / (b - a);
+        pts.set(key, [(ai + (bi - ai) * t) * step, (aj + (bj - aj) * t) * step]);
+      }
+      return key;
+    };
+    const link = (a, b) => {
+      (adj.get(a) || adj.set(a, []).get(a)).push(b);
+      (adj.get(b) || adj.set(b, []).get(b)).push(a);
+    };
+    for (let j = 0; j < ch; j++) {
+      for (let i = 0; i < cw; i++) {
+        const code = (v(i, j) > level) << 3 | (v(i + 1, j) > level) << 2 | (v(i + 1, j + 1) > level) << 1 | (v(i, j + 1) > level);
+        const segs = SEG[code];
+        if (segs) for (const [e1, e2] of segs) link(edgePoint(i, j, e1), edgePoint(i, j, e2));
+      }
+    }
+    const seen = new Set(), chains = [];
+    const walk = (start) => {
+      const chain = [start];
+      seen.add(start);
+      let cur = start;
+      for (;;) {
+        const nb = adj.get(cur).find((k) => !seen.has(k));
+        if (nb === undefined) break;
+        seen.add(nb);
+        chain.push(nb);
+        cur = nb;
+      }
+      if (chain.length > 2 && adj.get(cur).includes(start)) chain.push(start);
+      chains.push(chain.map((k) => pts.get(k)));
+    };
+    for (const [k, list] of adj) if (list.length === 1 && !seen.has(k)) walk(k);
+    for (const k of adj.keys()) if (!seen.has(k)) walk(k);
+    return chains;
+  }
+  const toPath = (chains) => {
+    let s = '';
+    for (const c of chains) {
+      if (c.length < 3) continue;
+      let last = c[0];
+      s += `M${last[0].toFixed(1)} ${last[1].toFixed(1)}`;
+      for (let k = 1; k < c.length; k++) {
+        const p = c[k];
+        if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1.4 && k < c.length - 1) continue;
+        s += `L${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+        last = p;
+      }
+    }
+    return s;
+  };
+  function contours() {
+    let minor = '', index = '';
+    const labels = [];
+    for (let lv = 600; lv <= 2250; lv += 50) {
+      const chains = contourLevel(lv);
+      if (lv % 250 === 0) {
+        index += toPath(chains);
+        for (const c of chains) {
+          if (c.length < 50) continue;
+          const m = Math.floor(c.length / 2), a = c[m - 2], b = c[m + 2];
+          let ang = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+          if (ang > 90) ang -= 180;
+          if (ang < -90) ang += 180;
+          const [x, y] = c[m];
+          if (labels.every((l) => Math.hypot(l.x - x, l.y - y) > 70)) labels.push({ x, y, ang, text: String(lv) });
+        }
+      } else minor += toPath(chains);
+    }
+    return { minor, index, labels };
+  }
+
+  BL.terrain = { W, H, MPU, NG, at, rasterFor, contours, E0: 1810000, N0: 5676000 };
+})();
+
+// ---- js/data.js
+'use strict';
+// Simulated content for the concept. Positions are in sample-sheet units (1 unit = 50 m)
+// and are illustrative, not surveyed.
+(() => {
+  const T = BL.terrain;
+
+  // Catmull-Rom through waypoints, resampled at ~1 unit so profiles and following are smooth.
+  function buildLine(wps, closed = false) {
+    const pts = closed ? [...wps, wps[0]] : wps;
+    const P = (k) => pts[BL.clamp(k, 0, pts.length - 1)];
+    const out = [];
+    for (let k = 0; k < pts.length - 1; k++) {
+      const p0 = closed && k === 0 ? wps[wps.length - 1] : P(k - 1), p1 = P(k), p2 = P(k + 1);
+      const p3 = closed && k === pts.length - 2 ? wps[1] : P(k + 2);
+      const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1])));
+      for (let s = 0; s < n; s++) {
+        const t = s / n, t2 = t * t, t3 = t2 * t;
+        const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+      }
+    }
+    out.push(pts[pts.length - 1].slice());
+    return measure(out);
+  }
+  function measure(xy) {
+    let d = 0;
+    return xy.map((p, k) => {
+      if (k) d += Math.hypot(p[0] - xy[k - 1][0], p[1] - xy[k - 1][1]) * T.MPU;
+      const q = xy[Math.min(k + 1, xy.length - 1)], r = xy[Math.max(k - 1, 0)];
+      const brg = ((Math.atan2(q[0] - r[0], -(q[1] - r[1])) * 180) / Math.PI + 360) % 360;
+      return { x: p[0], y: p[1], d, e: T.at(p[0], p[1]), brg };
+    });
+  }
+  const stats = (line, a = 0, b = line.length - 1) => {
+    let up = 0, down = 0, hi = -1e9, lo = 1e9;
+    for (let k = a; k <= b; k++) {
+      const e = line[k].e;
+      hi = Math.max(hi, e);
+      lo = Math.min(lo, e);
+      if (k > a) {
+        const de = e - line[k - 1].e;
+        if (de > 0) up += de; else down -= de;
+      }
+    }
+    const dist = line[b].d - line[a].d;
+    // Naismith-style pace: 4.5 km/h plus 10 min per 100 m of climb.
+    return { dist, up, down, hi, lo, mins: (dist / 4500) * 60 + up / 10 };
+  };
+  const nearestIdx = (line, x, y) => {
+    let best = 0, bd = 1e9;
+    line.forEach((p, k) => {
+      const dd = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (dd < bd) { bd = dd; best = k; }
+    });
+    return best;
+  };
+
+  const POIS = {
+    whakapapa: { name: 'Whakapapa Village', type: 'trailhead', x: 70, y: 470 },
+    mangatepopo: { name: 'Mangatepopo Hut', type: 'hut', x: 92, y: 262, bunks: 20 },
+    oturere: { name: 'Oturere Hut', type: 'hut', x: 318, y: 262, bunks: 26 },
+    waihohonu: { name: 'Waihohonu Hut', type: 'hut', x: 332, y: 392, bunks: 28 },
+    mcarpark: { name: 'Mangatepopo car park', type: 'trailhead', x: 48, y: 290 },
+    kcarpark: { name: 'Ketetahi car park', type: 'trailhead', x: 318, y: 22 },
+    historic: { name: 'Historic Waihohonu Hut', type: 'heritage', x: 344, y: 404 },
+  };
+  for (const p of Object.values(POIS)) p.e = T.at(p.x, p.y);
+
+  const TNC = [[70, 470], [78, 440], [88, 400], [84, 360], [88, 300], [92, 268], [120, 258], [152, 243], [170, 240],
+    [188, 236], [205, 232], [220, 226], [230, 212], [233, 201], [250, 206], [256, 213], [272, 226], [292, 240],
+    [310, 255], [318, 262], [326, 290], [334, 325], [338, 360], [332, 392], [305, 402], [270, 410], [236, 412],
+    [212, 418], [180, 430], [150, 445], [120, 458], [92, 466]];
+  const TAC = [[48, 290], [70, 280], [92, 268], ...TNC.slice(6, 16), [262, 192], [272, 170], [285, 140], [292, 110],
+    [298, 80], [306, 50], [318, 22]];
+
+  const HIKES = [
+    { id: 'tnc', name: 'Tongariro Northern Circuit', kind: 'great', region: 'Tongariro National Park', days: '3–4 days',
+      line: buildLine(TNC, true), stops: ['whakapapa', 'mangatepopo', 'oturere', 'waihohonu', 'whakapapa'],
+      blurb: 'Loop around Ngauruhoe through volcanic craters, the Emerald Lakes and open tussock.' },
+    { id: 'tac', name: 'Tongariro Alpine Crossing', kind: 'day', region: 'Tongariro National Park', days: '1 day',
+      line: buildLine(TAC), stops: ['mcarpark', 'kcarpark'],
+      blurb: 'One-way crossing over Red Crater. Exposed alpine terrain; plan for fast weather change.' },
+    { id: 'routeburn', name: 'Routeburn Track', kind: 'great', region: 'Fiordland · Mt Aspiring', days: '2–4 days',
+      keys: [[0, 460], [8.8, 1005], [11.3, 1255], [16.5, 890], [24, 750], [33, 530]],
+      stopNames: ['Routeburn Shelter', 'Routeburn Falls Hut', 'Lake Mackenzie Hut', 'The Divide'], stopKm: [0, 8.8, 16.5, 33],
+      blurb: 'Alpine track linking two national parks via the Harris Saddle.' },
+    { id: 'kepler', name: 'Kepler Track', kind: 'great', region: 'Fiordland', days: '3–4 days',
+      keys: [[0, 200], [5.6, 210], [13.8, 1085], [20, 1400], [28, 470], [43, 200], [60, 200]],
+      stopNames: ['Control gates', 'Luxmore Hut', 'Iris Burn Hut', 'Moturau Hut', 'Rainbow Reach'], stopKm: [0, 13.8, 28, 44.5, 60],
+      blurb: 'Ridgeline loop above Lake Te Anau with long beech-forest descents.' },
+    { id: 'abel', name: 'Abel Tasman Coast Track', kind: 'great', region: 'Abel Tasman National Park', days: '3–5 days',
+      keys: [[0, 5], [8, 120], [15, 20], [24, 160], [33, 10], [45, 140], [60, 5]],
+      stopNames: ['Mārahau', 'Anchorage Hut', 'Bark Bay Hut', 'Awaroa Hut', 'Whariwharangi Hut'], stopKm: [0, 12.4, 24, 37, 55],
+      blurb: 'Golden-sand coastal walk with tidal crossings that need timing.' },
+    { id: 'pouakai', name: 'Pouākai Crossing', kind: 'day', region: 'Taranaki', days: '1 day',
+      keys: [[0, 950], [3, 1430], [7, 1180], [10.5, 1400], [14, 1080], [19, 400]],
+      stopNames: ['North Egmont', 'Holly Hut', 'Pouākai Hut', 'Mangorei car park'], stopKm: [0, 6.5, 11.6, 19],
+      blurb: 'Tarns, the Ahukawakawa wetland and big views of Taranaki Maunga.' },
+  ];
+
+  // Off-sheet hikes get a profile from keyframes plus noise; flagged in the UI as simulated.
+  function keyedLine(h) {
+    const km = h.keys[h.keys.length - 1][0], n = Math.round(km * 20), out = [];
+    for (let k = 0; k <= n; k++) {
+      const d = (k / n) * km;
+      let s = 0;
+      while (s < h.keys.length - 2 && h.keys[s + 1][0] < d) s++;
+      const [d0, e0] = h.keys[s], [d1, e1] = h.keys[s + 1], t = BL.smooth(0, 1, (d - d0) / (d1 - d0));
+      out.push({ x: 0, y: 0, d: d * 1000, e: Math.max(2, e0 + (e1 - e0) * t + (BL.fbm(d * 1.3, h.id.length, 3) - 0.5) * 70), brg: 0 });
+    }
+    return out;
+  }
+  for (const h of HIKES) {
+    h.onSheet = !!h.line;
+    if (!h.line) h.line = keyedLine(h);
+    h.stats = stats(h.line);
+    h.stopIdx = h.onSheet
+      ? h.stops.map((id, k) => (k === h.stops.length - 1 && id === h.stops[0] ? h.line.length - 1 : nearestIdx(h.line, POIS[id].x, POIS[id].y)))
+      : h.stopKm.map((km) => Math.round((km / (h.line[h.line.length - 1].d / 1000)) * (h.line.length - 1)));
+    h.stopLabels = h.onSheet ? h.stops.map((id) => POIS[id].name) : h.stopNames;
+  }
+
+  const SYS = {
+    G: { name: 'GPS', shape: 'circle' }, E: { name: 'Galileo', shape: 'square' }, R: { name: 'GLONASS', shape: 'triangle' },
+    C: { name: 'BeiDou', shape: 'diamond' }, J: { name: 'QZSS', shape: 'hex' },
+  };
+  const rnd = BL.rng(7);
+  const SATS = [];
+  for (const [sys, count] of [['G', 9], ['E', 8], ['R', 6], ['C', 8], ['J', 2]]) {
+    for (let k = 0; k < count; k++) {
+      const el = 6 + rnd() * 80;
+      SATS.push({ id: `${sys}${String(2 + Math.floor(rnd() * 30)).padStart(2, '0')}`, sys, az: rnd() * 360, el,
+        base: 18 + el * 0.22 + rnd() * 12, dual: sys !== 'R' && rnd() > 0.35, cn0: 0, used: false });
+    }
+  }
+
+  // Bytes per 512 px tile are planning assumptions, not measurements.
+  const LAYERS = [
+    { id: 'topo', name: 'Topo50 style', src: 'Topographic raster', kb: 110,
+      details: [{ z: 14, label: 'Trail', note: '1:50k' }, { z: 15, label: 'Close', note: '1:25k' }, { z: 16, label: 'Max', note: '1:12k' }] },
+    { id: 'osm', name: 'Outdoor vector', src: 'OpenStreetMap data', kb: 34,
+      details: [{ z: 13, label: 'Lite', note: 'paths' }, { z: 14, label: 'Full', note: 'all POIs' }] },
+    { id: 'imagery', name: 'Aerial imagery', src: 'Photo raster', kb: 160,
+      details: [{ z: 15, label: 'Trail', note: '~5 m' }, { z: 16, label: 'Close', note: '~2.4 m' }, { z: 17, label: 'Max', note: '~1.2 m' }] },
+    { id: 'terrain', name: '3D terrain', src: 'Elevation model', kb: 60,
+      details: [{ z: 11, label: 'Standard', note: '~60 m' }, { z: 12, label: 'Fine', note: '~30 m' }] },
+  ];
+  const tileKm = (z) => 31066 / 2 ** z;
+  const estimate = (areaKm2, layerId, z) => {
+    const layer = LAYERS.find((l) => l.id === layerId);
+    let tiles = 0;
+    for (let k = 8; k <= z; k++) tiles += Math.max(1, (areaKm2 / tileKm(k) ** 2) * 1.2);
+    return { tiles: Math.round(tiles), bytes: tiles * layer.kb * 1000 };
+  };
+
+  BL.data = { POIS, HIKES, SATS, SYS, LAYERS, stats, nearestIdx, buildLine, measure, estimate,
+    hike: (id) => HIKES.find((h) => h.id === id) };
+})();
+
+// ---- js/map.js
+'use strict';
+// The sample sheet: raster + vector layers in one SVG world, a screen-space neatline
+// collar with NZTM grid labels, and pan / pinch / wheel / tap handling.
+(() => {
+  const T = BL.terrain, D = BL.data;
+  const view = { cx: 200, cy: 300, s: 1, rot: 0 };
+  let vw = 400, vh = 600, inset = 0, top = 0, svg, world, neat, tapFn = () => {}, panFn = () => {};
+  const state = { layer: 'topo', is3d: false, contours: true, grid: false, pois: true };
+
+  const STREAMS = [
+    [[150, 246], [120, 262], [92, 276], [60, 292], [30, 306], [0, 318]],
+    [[300, 240], [340, 244], [370, 250], [400, 256]],
+    [[336, 398], [360, 392], [400, 382]],
+    [[60, 520], [40, 490], [20, 470], [0, 455]],
+    [[300, 100], [310, 60], [318, 30], [324, 0]],
+  ];
+  const ROADS = [
+    { cls: 'r-hwy', pts: [[0, 200], [30, 170], [70, 120], [110, 70], [150, 42], [200, 30], [260, 26], [400, 18]] },
+    { cls: 'r-hwy', pts: [[392, 0], [388, 200], [384, 400], [392, 560]] },
+    { cls: 'r-hwy', pts: [[0, 420], [40, 452], [70, 470]] },
+    { cls: 'r-minor', pts: [[36, 182], [38, 232], [48, 290]] },
+    { cls: 'r-minor', pts: [[318, 22], [314, 24]] },
+  ];
+  const WATER = [
+    { name: 'Lake Rotoaira', cx: 40, cy: 8, rx: 48, ry: 16, lx: 52, ly: 34 },
+    { name: 'Blue Lake', cx: 275, cy: 160, rx: 6, ry: 4, lx: 290, ly: 152 },
+    { name: 'Emerald Lakes', cx: 252, cy: 210, rx: 3, ry: 2.4, lx: 270, ly: 207, emerald: true },
+    { cx: 258, cy: 215, rx: 2.6, ry: 2, emerald: true }, { cx: 254, cy: 203, rx: 2.2, ry: 1.8, emerald: true },
+    { name: 'Tama Lakes', cx: 205, cy: 412, rx: 6, ry: 4, lx: 190, ly: 400 }, { cx: 172, cy: 424, rx: 7, ry: 4.5 },
+  ];
+  const LABELS = [
+    { x: 215, y: 290, t: 'Ngauruhoe', sub: '2291', cls: 'l-peak', peak: 1 },
+    { x: 180, y: 190, t: 'Tongariro', sub: '1981', cls: 'l-peak', peak: 1 },
+    { x: 233, y: 199, t: 'Red Crater', sub: '1886', cls: 'l-peak', peak: 1, minS: 1.1 },
+    { x: 128, y: 300, t: 'Pukekaikiore', cls: 'l-peak', peak: 1, minS: 1.2 },
+    { x: 40, y: 342, t: 'Pukeonake', cls: 'l-peak', peak: 1, minS: 1.2 },
+    { x: 205, y: 238, t: 'SOUTH CRATER', cls: 'l-area', minS: 1.4 },
+    { x: 255, y: 184, t: 'CENTRAL CRATER', cls: 'l-area', minS: 1.6 },
+    { x: 95, y: 232, t: 'MANGATEPOPO VALLEY', cls: 'l-area', minS: 0.9 },
+    { x: 352, y: 232, t: 'OTURERE VALLEY', cls: 'l-area', minS: 0.9 },
+    { x: 362, y: 470, t: 'RANGIPO DESERT', cls: 'l-area' },
+    { x: 205, y: 520, t: 'TONGARIRO NATIONAL PARK', cls: 'l-park' },
+    { x: 34, y: 548, t: '↙ Ruapehu 2797', cls: 'l-area', minS: 0.6 },
+  ];
+  const ns = (tag, attrs = {}, html = '') =>
+    `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(' ')}>${html}</${tag}>`;
+  const poly = (pts) => 'M' + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L');
+
+  function lbl(x, y, inner, cls, minS = 0, ang = null) {
+    return `<g class="lbl ${cls}" data-x="${x}" data-y="${y}" data-mins="${minS}"${ang !== null ? ` data-ang="${ang.toFixed(1)}"` : ''}>${inner}</g>`;
+  }
+  function build(container) {
+    const c = T.contours();
+    const water = WATER.map((w) => ns('ellipse', { cx: w.cx, cy: w.cy, rx: w.rx, ry: w.ry, class: w.emerald ? 'w-emerald' : 'w-lake' })).join('');
+    const labels = [
+      ...LABELS.map((l) => lbl(l.x, l.y,
+        (l.peak ? '<path class="pk" d="M0 -4L4 3H-4Z"/>' : '') +
+        `<text y="${l.peak ? -8 : 4}" text-anchor="middle">${l.t}</text>` + (l.sub ? `<text class="sub" y="15" text-anchor="middle">${l.sub}</text>` : ''),
+        l.cls, l.minS)),
+      ...WATER.filter((w) => w.name).map((w) => lbl(w.lx, w.ly, `<text text-anchor="middle">${w.name}</text>`, 'l-water', w.rx < 5 ? 1.3 : 0)),
+      ...c.labels.map((l) => lbl(l.x, l.y, `<text text-anchor="middle" y="3.5">${l.text}</text>`, 'l-contour', 1.2, l.ang)),
+    ].join('');
+    const pois = Object.entries(D.POIS).map(([id, p]) =>
+      `<g class="lbl poi poi-${p.type}" data-poi="${id}" data-x="${p.x}" data-y="${p.y}" data-mins="${p.type === 'hut' ? 0 : 1.7}">` +
+      `<circle class="hit" r="22"/><rect x="-12" y="-12" width="24" height="24" rx="${p.type === 'hut' ? 5 : 12}"/>` +
+      `<g transform="translate(-8 -8) scale(.667)">${BL.icon(p.type === 'hut' ? 'hut' : p.type === 'heritage' ? 'info' : 'flag', 24).replace(/<svg[^>]*>|<\/svg>/g, '')}</g>` +
+      `<text x="17" y="4">${p.name}</text></g>`).join('');
+    let grid = '';
+    for (let x = 0; x <= T.W; x += 20) grid += `M${x} 0V${T.H}`;
+    for (let y = 0; y <= T.H; y += 20) grid += `M0 ${y}H${T.W}`;
+
+    container.innerHTML = `
+      <svg id="map" class="map-svg" data-layer="topo" role="application" aria-roledescription="map"
+        aria-label="Illustrative topographic map of the Tongariro sample sheet. Drag to pan, pinch or use the zoom buttons.">
+        <g id="world">
+          <image id="m-raster" x="0" y="0" width="${T.W}" height="${T.H}" preserveAspectRatio="none"/>
+          <path id="m-grid" class="m-grid" d="${grid}"/>
+          <g id="m-contours"><path class="c-minor" d="${c.minor}"/><path class="c-index" d="${c.index}"/></g>
+          <g class="m-streams">${STREAMS.map((s) => ns('path', { d: poly(s) })).join('')}</g>
+          <g class="m-water">${water}</g>
+          <g class="m-roads">${ROADS.map((r) => ns('path', { d: poly(r.pts), class: r.cls + ' case' }) + ns('path', { d: poly(r.pts), class: r.cls })).join('')}</g>
+          <g id="m-tracks">${D.HIKES.filter((h) => h.onSheet).map((h) => ns('path', { d: poly(h.line.map((p) => [p.x, p.y])), class: 'trk', 'data-hike': h.id })).join('')}</g>
+          <g id="m-cover"></g><g id="m-dl"></g><g id="m-route"></g><g id="m-plot"></g>
+          <g id="m-labels">${labels}</g><g id="m-pois">${pois}</g><g id="m-marks"></g>
+        </g>
+      </svg>
+      <svg id="neat" class="neat" aria-hidden="true"></svg>`;
+    svg = BL.$('#map');
+    world = BL.$('#world');
+    neat = BL.$('#neat');
+    setLayer('topo');
+    bindPointers();
+    new ResizeObserver(resize).observe(container);
+    resize();
+  }
+
+  function resize() {
+    const r = svg.getBoundingClientRect();
+    vw = r.width || 400;
+    vh = r.height || 600;
+    apply();
+  }
+  const minS = () => Math.min(vw / T.W, (vh - inset - top) / T.H) * 0.92;
+  function clampView() {
+    view.s = BL.clamp(view.s, minS(), 12);
+    view.cx = BL.clamp(view.cx, 0, T.W);
+    view.cy = BL.clamp(view.cy, 0, T.H);
+  }
+  function apply() {
+    if (!world) return;
+    clampView();
+    const { cx, cy, s, rot } = view;
+    world.setAttribute('transform', `translate(${vw / 2} ${top + (vh - inset - top) / 2}) rotate(${-rot}) scale(${s}) translate(${-cx} ${-cy})`);
+    for (const g of world.querySelectorAll('.lbl')) place(g);
+    svg.classList.toggle('far', s < 0.75);
+    svg.style.transformOrigin = `50% ${top + (vh - inset - top) * 0.55}px`;
+    drawNeatline();
+    BL.$$('.scalebar').forEach(drawScale);
+    panFn(view);
+  }
+
+  function place(g) {
+    const ang = g.dataset.ang !== undefined ? +g.dataset.ang : view.rot;
+    g.setAttribute('transform', `translate(${g.dataset.x} ${g.dataset.y}) rotate(${ang}) scale(${1 / view.s})`);
+    g.classList.toggle('hidden', view.s < +(g.dataset.mins || 0));
+  }
+  function w2s(x, y) {
+    const r = (-view.rot * Math.PI) / 180, dx = (x - view.cx) * view.s, dy = (y - view.cy) * view.s;
+    return [dx * Math.cos(r) - dy * Math.sin(r) + vw / 2, dx * Math.sin(r) + dy * Math.cos(r) + top + (vh - inset - top) / 2];
+  }
+  function s2w(px, py) {
+    const r = (view.rot * Math.PI) / 180, dx = px - vw / 2, dy = py - top - (vh - inset - top) / 2;
+    return [(dx * Math.cos(r) - dy * Math.sin(r)) / view.s + view.cx, (dx * Math.sin(r) + dy * Math.cos(r)) / view.s + view.cy];
+  }
+
+  function drawNeatline() {
+    // Grid labels live in the collar band, like the margin of a printed sheet.
+    const band = 19, m = 6, x0 = band, y0 = top + band, x1 = vw - m, y1 = vh - inset - m;
+    let s = `<path class="collar" fill-rule="evenodd" d="M0 ${top}H${vw}V${vh - inset}H0Z M${x0} ${y0}V${y1}H${x1}V${y0}Z"/>`;
+    s += `<rect class="frame" x="${x0}" y="${y0}" width="${Math.max(0, x1 - x0)}" height="${Math.max(0, y1 - y0)}"/>`;
+    if (view.rot === 0 && !state.is3d) {
+      const every = [20, 40, 100, 200].find((n) => n * view.s >= 58) || 200, tick = every >= 100 ? 40 : 20;
+      const lab = (km) => `<tspan class="gl-s">${Math.floor(km / 100)}</tspan>${String(km % 100).padStart(2, '0')}`;
+      for (let gx = 0; gx <= T.W; gx += tick) {
+        const [px] = w2s(gx, view.cy);
+        if (px < x0 + 2 || px > x1 - 2) continue;
+        s += `<path class="tick" d="M${px} ${y0 - 5}v10"/>`;
+        if (gx % every === 0 && px > x0 + 18 && px < x1 - 18) s += `<text class="gl" x="${px}" y="${y0 - 6}" text-anchor="middle">${lab((T.E0 + gx * T.MPU) / 1000)}</text>`;
+      }
+      for (let gy = 0; gy <= T.H; gy += tick) {
+        const [, py] = w2s(view.cx, gy);
+        if (py < y0 + 2 || py > y1 - 2) continue;
+        s += `<path class="tick" d="M${x0 - 5} ${py}h10"/>`;
+        if (gy % every === 0 && py > y0 + 18 && py < y1 - 18) s += `<text class="gl" transform="translate(${x0 - 6} ${py}) rotate(-90)" text-anchor="middle">${lab((T.N0 - gy * T.MPU) / 1000)}</text>`;
+      }
+    }
+    neat.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
+    neat.innerHTML = s;
+  }
+  function drawScale(host) {
+    const mpp = T.MPU / view.s, nice = [100, 200, 250, 500, 1000, 2000, 2500, 5000];
+    const len = nice.find((n) => n / mpp >= 64) || 5000, px = len / mpp;
+    let bars = '';
+    for (let k = 0; k < 4; k++) bars += `<rect x="${(k * px) / 4}" y="0" width="${px / 4}" height="5" class="${k % 2 ? 'sb-w' : 'sb-k'}"/>`;
+    host.innerHTML = `<svg width="${px + 2}" height="7" viewBox="-1 -1 ${px + 2} 7" aria-hidden="true">${bars}</svg>` +
+      `<span>${len >= 1000 ? len / 1000 + ' km' : len + ' m'}</span>`;
+    host.setAttribute('aria-label', `Scale bar ${len >= 1000 ? len / 1000 + ' kilometres' : len + ' metres'}`);
+  }
+
+  function bindPointers() {
+    const pts = new Map();
+    let start = null, moved = false, pinch = null, downPoi = null;
+    svg.addEventListener('pointerdown', (e) => {
+      // Capture retargets pointerup to the svg, so remember what was pressed first.
+      downPoi = e.target.closest && e.target.closest('[data-poi]');
+      svg.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      moved = false;
+      start = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy };
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s };
+      }
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch && pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        view.s = pinch.s * (Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d);
+        moved = true;
+        return apply();
+      }
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      moved = true;
+      const r = (view.rot * Math.PI) / 180;
+      view.cx = start.cx - (dx * Math.cos(r) - dy * Math.sin(r)) / view.s;
+      view.cy = start.cy - (dx * Math.sin(r) + dy * Math.cos(r)) / view.s;
+      apply();
+      svg.dispatchEvent(new CustomEvent('userpan'));
+    });
+    const end = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (!moved && pts.size === 0) {
+        const r = svg.getBoundingClientRect();
+        const [x, y] = s2w(e.clientX - r.left, e.clientY - r.top);
+        tapFn(x, y, downPoi ? downPoi.dataset.poi : null);
+      }
+    };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', (e) => pts.delete(e.pointerId));
+    svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.18 : 1 / 1.18);
+    }, { passive: false });
+  }
+
+  let anim = 0;
+  function flyTo(target, ms = 450) {
+    cancelAnimationFrame(anim);
+    const from = { ...view }, to = { ...view, ...target };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || ms === 0) {
+      Object.assign(view, to);
+      return apply();
+    }
+    let dr = to.rot - from.rot;
+    if (dr > 180) dr -= 360;
+    if (dr < -180) dr += 360;
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = BL.smooth(0, 1, (now - t0) / ms);
+      view.cx = BL.lerp(from.cx, to.cx, t);
+      view.cy = BL.lerp(from.cy, to.cy, t);
+      view.s = Math.exp(BL.lerp(Math.log(from.s), Math.log(to.s), t));
+      view.rot = (from.rot + dr * t + 360) % 360;
+      if (t >= 1) view.rot = (to.rot + 360) % 360;
+      apply();
+      if (t < 1) anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  }
+  const zoomBy = (f) => flyTo({ s: BL.clamp(view.s * f, minS(), 12) }, 180);
+  function fitBox(x0, y0, x1, y1, pad = 30) {
+    const s = Math.min((vw - pad * 2) / Math.max(10, x1 - x0), (vh - inset - top - pad * 2) / Math.max(10, y1 - y0));
+    flyTo({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: BL.clamp(s, minS(), 6), rot: 0 });
+  }
+  function fitLine(line, a = 0, b = line.length - 1, pad) {
+    const seg = line.slice(a, b + 1);
+    fitBox(Math.min(...seg.map((p) => p.x)), Math.min(...seg.map((p) => p.y)), Math.max(...seg.map((p) => p.x)), Math.max(...seg.map((p) => p.y)), pad);
+  }
+
+  function setLayer(id) {
+    state.layer = id;
+    const raster = state.is3d && id === 'topo' ? 'relief' : id;
+    BL.$('#m-raster').setAttribute('href', T.rasterFor(raster));
+    svg.dataset.layer = id;
+  }
+  function set3D(on) {
+    state.is3d = on;
+    svg.classList.toggle('is3d', on);
+    setLayer(state.layer);
+    apply();
+  }
+  function setOverlay(key, on) {
+    state[key] = on;
+    svg.classList.toggle('no-' + key, !on);
+  }
+
+  // Selected route, optional highlighted section and walked portion.
+  function showRoute(line, opts = {}) {
+    const g = BL.$('#m-route');
+    if (!line) return void (g.innerHTML = '');
+    const { a = 0, b = line.length - 1, walked = -1 } = opts;
+    const d = (i, j) => poly(line.slice(i, j + 1).map((p) => [p.x, p.y]));
+    let s = `<path class="rt-case" d="${d(0, line.length - 1)}"/>`;
+    s += `<path class="rt ${opts.section ? 'rt-dim' : ''}" d="${d(0, line.length - 1)}"/>`;
+    if (opts.section) s += `<path class="rt-case" d="${d(a, b)}"/><path class="rt" d="${d(a, b)}"/>`;
+    if (walked > a) s += `<path class="rt-walked" d="${d(a, walked)}"/>`;
+    g.innerHTML = s;
+  }
+  function setMark(name, p, kind = 'scrub') {
+    let m = BL.$(`#mk-${name}`);
+    if (!p) return m && m.remove();
+    if (!m) {
+      BL.$('#m-marks').insertAdjacentHTML('beforeend', `<g id="mk-${name}" class="mk mk-${kind}"></g>`);
+      m = BL.$(`#mk-${name}`);
+    }
+    const acc = p.acc ? p.acc / T.MPU : 0;
+    m.innerHTML = kind === 'you'
+      ? `<circle class="acc" cx="${p.x}" cy="${p.y}" r="${acc}"/>` +
+        `<g class="lbl" data-x="${p.x}" data-y="${p.y}" data-ang="${p.brg || 0}"><path class="cone" d="M0 0L-16 -40A44 44 0 0 1 16 -40Z"/>` +
+        `<circle r="11" class="ring"/><circle r="7.5" class="dot"/></g>`
+      : `<g class="lbl" data-x="${p.x}" data-y="${p.y}" data-ang="0"><circle r="9" class="ring"/><circle r="4.5" class="dot"/></g>`;
+    place(m.querySelector('.lbl'));
+  }
+
+  BL.map = {
+    build, view, state, apply, flyTo, zoomBy, fitBox, fitLine, setLayer, set3D, setOverlay, showRoute, setMark, w2s, s2w, poly,
+    setInset: (bottom, topPx = top) => { inset = bottom; top = topPx; apply(); },
+    visibleBox: () => {
+      const a = s2w(0, top), b = s2w(vw, vh - inset);
+      return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    },
+    onTap: (fn) => (tapFn = fn),
+    onView: (fn) => (panFn = fn),
+    selectPoi: (id) => BL.$$('#m-pois .poi').forEach((g) => g.classList.toggle('sel', g.dataset.poi === id)),
+    el: () => svg,
+  };
+})();
+
+// ---- js/profile.js
+'use strict';
+// Elevation cross-section. Its fill uses the same hypsometric tints as the map so the
+// profile reads as a slice through the sheet. Scrubbing drives a marker on the map.
+(() => {
+  const TINTS = [[900, '#c9deb6'], [1150, '#dfe5c4'], [1400, '#ece7cd'], [1650, '#eadfd8'], [2100, '#f3efeb']];
+  let uid = 0;
+
+  BL.profile = function (host, line, opts = {}) {
+    const id = ++uid;
+    const H = opts.height || 132, padL = 38, padR = 10, padT = 22, padB = 22;
+    const W = Math.max(280, Math.round(host.clientWidth || 360));
+    const a = opts.a ?? 0, b = opts.b ?? line.length - 1;
+    const st = BL.data.stats(line);
+    const lo = Math.floor((st.lo - 40) / 100) * 100, hi = Math.max(lo + 300, Math.ceil((st.hi + 40) / 100) * 100);
+    const total = line[line.length - 1].d;
+    const X = (d) => padL + (d / total) * (W - padL - padR);
+    const Y = (e) => padT + (1 - (e - lo) / (hi - lo)) * (H - padT - padB);
+    const step = Math.max(1, Math.floor(line.length / (W - padL)));
+    const path = (i, j) => {
+      let s = '';
+      for (let k = i; k <= j; k += step) s += (s ? 'L' : 'M') + X(line[k].d).toFixed(1) + ' ' + Y(line[k].e).toFixed(1);
+      return s + `L${X(line[j].d).toFixed(1)} ${Y(line[j].e).toFixed(1)}`;
+    };
+    const area = (i, j) => `${path(i, j)}L${X(line[j].d).toFixed(1)} ${H - padB}L${X(line[i].d).toFixed(1)} ${H - padB}Z`;
+    const stops = TINTS.map(([e, c]) => `<stop offset="${BL.clamp((Y(e) - padT) / (H - padT - padB), 0, 1).toFixed(3)}" stop-color="${c}"/>`).reverse().join('');
+
+    const yStep = hi - lo > 900 ? 500 : hi - lo > 450 ? 200 : 100;
+    let grid = '';
+    for (let e = Math.ceil(lo / yStep) * yStep; e <= hi; e += yStep) {
+      grid += `<path class="pf-grid" d="M${padL} ${Y(e)}H${W - padR}"/><text class="pf-ax" x="${padL - 6}" y="${Y(e) + 4}" text-anchor="end">${e}</text>`;
+    }
+    const km = total / 1000, xStep = km > 40 ? 10 : km > 15 ? 5 : km > 6 ? 2 : 1;
+    for (let k = 0; k <= km; k += xStep) grid += `<text class="pf-ax" x="${X(k * 1000)}" y="${H - 6}" text-anchor="middle">${k}${k === 0 ? ' km' : ''}</text>`;
+    const section = opts.section
+      ? `<rect class="pf-band" x="${X(line[a].d)}" y="${padT - 6}" width="${X(line[b].d) - X(line[a].d)}" height="${H - padT - padB + 6}"/>`
+      : '';
+    const stopMarks = (opts.stops || []).map((k, n) =>
+      `<rect class="pf-stop" x="${X(line[k].d) - 4}" y="${Y(line[k].e) - 4}" width="8" height="8" rx="1.5"><title>${BL.esc(opts.stopLabels?.[n] || '')}</title></rect>`).join('');
+
+    host.innerHTML = `
+      <svg class="pf" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" tabindex="0" role="slider"
+        aria-label="${BL.esc(opts.label || 'Elevation profile')}. Use arrow keys to inspect." aria-valuemin="0" aria-valuemax="${km.toFixed(1)}" aria-valuenow="0">
+        <defs><linearGradient id="pfg${id}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient></defs>
+        ${section}${grid}
+        <path class="pf-area" fill="url(#pfg${id})" d="${area(0, line.length - 1)}"/>
+        <path class="pf-line" d="${path(0, line.length - 1)}"/>
+        ${opts.section ? `<path class="pf-sec" d="${path(a, b)}"/>` : ''}
+        <path class="pf-walk" d=""/>
+        ${stopMarks}
+        <g class="pf-you" hidden><path class="pf-you-l" d=""/><circle r="6.5"/></g>
+        <g class="pf-cur" hidden><path d=""/><circle r="5"/></g>
+        <g class="pf-read" hidden><rect rx="6" height="20"/><text y="14"></text></g>
+      </svg>`;
+    const svg = host.querySelector('svg');
+    const cur = svg.querySelector('.pf-cur'), read = svg.querySelector('.pf-read');
+    let curIdx = a;
+
+    function scrub(k, notify = true) {
+      k = BL.clamp(Math.round(k), 0, line.length - 1);
+      curIdx = k;
+      const p = line[k], x = X(p.d), y = Y(p.e);
+      cur.hidden = false;
+      cur.querySelector('path').setAttribute('d', `M${x} ${padT - 6}V${H - padB}`);
+      cur.querySelector('circle').setAttribute('cx', x);
+      cur.querySelector('circle').setAttribute('cy', y);
+      const k0 = Math.max(0, k - 8), k1 = Math.min(line.length - 1, k + 8);
+      const grade = line[k1].d > line[k0].d ? ((line[k1].e - line[k0].e) / (line[k1].d - line[k0].d)) * 100 : 0;
+      const txt = `${(p.d / 1000).toFixed(1)} km · ${BL.fmtInt(p.e)} m · ${grade >= 0 ? '▲' : '▼'} ${Math.abs(grade).toFixed(0)}%`;
+      const t = read.querySelector('text'), w = txt.length * 6.6 + 16;
+      t.textContent = txt;
+      read.hidden = false;
+      const rx = BL.clamp(x - w / 2, padL, W - padR - w);
+      read.querySelector('rect').setAttribute('x', rx);
+      read.querySelector('rect').setAttribute('width', w);
+      read.setAttribute('transform', 'translate(0 -1)');
+      t.setAttribute('x', rx + 8);
+      svg.setAttribute('aria-valuenow', (p.d / 1000).toFixed(1));
+      svg.setAttribute('aria-valuetext', txt);
+      if (notify && opts.onScrub) opts.onScrub(k);
+    }
+    const idxAt = (clientX) => {
+      const r = svg.getBoundingClientRect();
+      const d = ((clientX - r.left) / r.width * W - padL) / (W - padL - padR) * total;
+      let k = 0;
+      while (k < line.length - 1 && line[k].d < d) k++;
+      return k;
+    };
+    let dragging = false;
+    svg.addEventListener('pointerdown', (e) => { dragging = true; svg.setPointerCapture(e.pointerId); scrub(idxAt(e.clientX)); });
+    svg.addEventListener('pointermove', (e) => dragging && scrub(idxAt(e.clientX)));
+    svg.addEventListener('pointerup', () => (dragging = false));
+    svg.addEventListener('keydown', (e) => {
+      const n = Math.max(1, Math.round(line.length / 60));
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') scrub(curIdx + n);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') scrub(curIdx - n);
+      else return;
+      e.preventDefault();
+    });
+
+    return {
+      scrub,
+      setYou(k) {
+        const g = svg.querySelector('.pf-you'), p = line[k], x = X(p.d);
+        g.hidden = false;
+        g.querySelector('circle').setAttribute('cx', x);
+        g.querySelector('circle').setAttribute('cy', Y(p.e));
+        g.querySelector('path').setAttribute('d', `M${x} ${padT - 6}V${H - padB}`);
+        svg.querySelector('.pf-walk').setAttribute('d', k > a ? path(a, k) : '');
+      },
+    };
+  };
+})();
+
+// ---- js/explore.js
+'use strict';
+// Map home, hike search/list, hike detail and the layers dialog.
+(() => {
+  const D = BL.data, M = BL.map, st = () => BL.st;
+  const KIND = { great: 'Great Walk', day: 'Day hike', mine: 'My route' };
+  const statLine = (s) => `${BL.fmtKm(s.dist)} · ▲ ${BL.fmtInt(s.up)} m`;
+  const offline = (id) => (BL.offline ? BL.offline.statusFor(id) : null);
+  const FACILITIES = [['bed', 'Bunks with mattresses'], ['water', 'Water supply · treat first'], ['toilet', 'Toilets'], ['fire', 'Gas cooking in season']];
+
+  function sections(h) {
+    const out = [];
+    for (let k = 0; k < h.stopIdx.length - 1; k++) {
+      const a = h.stopIdx[k], b = h.stopIdx[k + 1];
+      if (b > a) out.push({ k, a, b, from: h.stopLabels[k], to: h.stopLabels[k + 1], s: D.stats(h.line, a, b) });
+    }
+    return out;
+  }
+  BL.sections = sections;
+  const showHike = (h, opts) => M.showRoute(h && h.onSheet ? h.line : null, opts);
+  const selHike = () => {
+    const s = st().sel;
+    if (s.type === 'hike') return D.hike(s.id);
+    if (s.type === 'poi') return D.HIKES.find((h) => h.onSheet && h.stops.includes(s.id));
+    return null;
+  };
+
+  BL.views.explore = {
+    tab: 'explore', sheet: () => (st().sel.type === 'poi' ? 'mid' : 'peek'), label: 'Map details',
+    enter() {
+      showHike(selHike());
+      M.selectPoi(st().sel.type === 'poi' ? st().sel.id : null);
+    },
+    body() {
+      const s = st().sel;
+      if (s.type === 'poi') {
+        const p = D.POIS[s.id], h = selHike();
+        const facts = p.type === 'hut'
+          ? `<p class="lead"><b>${p.bunks} bunks</b> · bookings needed in Great Walk season</p><ul class="facts">${FACILITIES.map(([i, t]) => `<li><i data-icon="${i}"></i>${t}</li>`).join('')}</ul>`
+          : `<p class="lead">${p.type === 'heritage' ? 'Heritage building · day visits only' : 'Trailhead · parking and track information'}</p>`;
+        return `<div class="eyebrow">${p.type === 'hut' ? 'Hut' : p.type === 'heritage' ? 'Heritage site' : 'Trailhead'} · ${BL.fmtInt(p.e)} m</div>
+          <div class="row"><h2 class="title">${p.name}</h2><button class="iconbtn flat" data-act="clearSel" aria-label="Close ${p.name}"><i data-icon="close"></i></button></div>
+          ${facts}
+          <div class="actions">${h ? `<button class="btn btn-ink" data-act="openHike" data-id="${h.id}"><i data-icon="route"></i>${h.name}</button>` : ''}
+          <button class="btn" data-act="plotFrom" data-x="${p.x}" data-y="${p.y}"><i data-icon="plot"></i>Plot from here</button></div>`;
+      }
+      if (s.type === 'pin') {
+        const T = BL.terrain, e = Math.round(T.E0 + s.x * T.MPU), n = Math.round(T.N0 - s.y * T.MPU);
+        return `<div class="eyebrow">Dropped pin · NZTM2000</div>
+          <div class="row"><h2 class="title mono">E ${BL.fmtInt(e)} · N ${BL.fmtInt(n)}</h2><button class="iconbtn flat" data-act="clearSel" aria-label="Remove pin"><i data-icon="close"></i></button></div>
+          <p class="lead"><b>${BL.fmtInt(T.at(s.x, s.y))} m</b> elevation from the sample terrain model</p>
+          <div class="actions"><button class="btn btn-ink" data-act="plotFrom" data-x="${s.x}" data-y="${s.y}"><i data-icon="plot"></i>Plot from here</button>
+          <button class="btn" data-act="clearSel">Remove pin</button></div>`;
+      }
+      const h = selHike();
+      return `<div class="eyebrow">${KIND[h.kind]} · ${h.region}</div>
+        <h2 class="title">${h.name}</h2>
+        <div class="row"><p class="meta">${statLine(h.stats)} · ${h.days}</p><button class="btn btn-sm" data-act="openHike" data-id="${h.id}">Details<i data-icon="chev"></i></button></div>
+        <div class="pf-host" id="pf-explore"></div>`;
+    },
+    mount() {
+      const host = BL.$('#pf-explore'), h = selHike();
+      if (!host || !h) return;
+      BL.profile(host, h.line, { height: 112, stops: h.stopIdx, stopLabels: h.stopLabels, label: `${h.name} elevation profile`,
+        onScrub: (k) => M.setMark('scrub', h.line[k]) });
+    },
+    leave: () => M.setMark('scrub', null),
+    tap(x, y, poi, fromOther) {
+      if (poi) st().sel = { type: 'poi', id: poi };
+      else {
+        const px = 14 / M.view.s;
+        const hit = D.HIKES.find((h) => h.onSheet && h.line.some((p) => Math.hypot(p.x - x, p.y - y) < px));
+        st().sel = hit ? { type: 'hike', id: hit.id } : { type: 'pin', x, y };
+      }
+      M.setMark('pin', st().sel.type === 'pin' ? { x, y } : null, 'pin');
+      if (fromOther || st().view !== 'explore') return BL.go('explore');
+      this.enter();
+      BL.render();
+    },
+  };
+
+  function hikeRow(h) {
+    const o = offline(h.id);
+    const pts = h.line.filter((_, k) => k % Math.ceil(h.line.length / 60) === 0);
+    const lo = Math.min(...pts.map((p) => p.e)), hi = Math.max(...pts.map((p) => p.e)) + 1;
+    const spark = pts.map((p, k) => `${((k / (pts.length - 1)) * 76).toFixed(1)},${(30 - ((p.e - lo) / (hi - lo)) * 26).toFixed(1)}`).join(' ');
+    return `<li><button class="hike" data-act="openHike" data-id="${h.id}">
+      <span class="hike-main"><span class="hike-kind">${KIND[h.kind]} · ${h.days}</span><span class="hike-name">${h.name}</span>
+      <span class="hike-meta">${h.region}</span><span class="hike-meta strong">${statLine(h.stats)}</span></span>
+      <span class="hike-side"><svg class="spark" viewBox="0 0 76 32" width="76" height="32" aria-hidden="true"><polyline points="0,32 ${spark} 76,32"/></svg>
+      ${o ? `<span class="badge badge-${o.tone}">${o.short}</span>` : h.onSheet ? '<span class="badge">On sample map</span>' : ''}</span></button></li>`;
+  }
+  BL.views.hikes = {
+    tab: 'hikes', sheet: 'tall', label: 'Hikes',
+    enter: () => { showHike(null); M.selectPoi(null); },
+    top: () => `<label class="search"><i data-icon="search"></i><input id="q" type="search" placeholder="Search huts, tracks" aria-label="Search hikes and huts" value="${BL.esc(st().params.q || '')}"></label>
+      <button class="fixchip" data-act="tab" data-tab="gnss" aria-label="Simulated GNSS fix, open satellites"><span class="dotfix"></span><span class="fixv">±${Math.round(BL.sim.acc)} m</span></button>`,
+    body() {
+      const f = st().params.filter || 'all', q = (st().params.q || '').toLowerCase().trim();
+      const chips = [['all', 'All'], ['great', 'Great Walks'], ['day', 'Day hikes'], ['mine', 'My routes']]
+        .map(([k, t]) => `<button class="chip" data-act="filterHikes" data-f="${k}" aria-pressed="${f === k}">${t}</button>`).join('');
+      const list = D.HIKES.filter((h) => (f === 'all' || h.kind === f) && (!q || (h.name + h.region).toLowerCase().includes(q)));
+      const huts = q ? Object.entries(D.POIS).filter(([, p]) => p.name.toLowerCase().includes(q)) : [];
+      const empty = f === 'mine' && !list.length
+        ? `<div class="empty"><p>Plot a route on the map and it will be saved here.</p><button class="btn btn-ink" data-act="startPlot"><i data-icon="plot"></i>Plot a route</button></div>`
+        : !list.length && !huts.length ? `<div class="empty"><p>Nothing matches “${BL.esc(q)}”. Try a hut or track name.</p><button class="btn" data-act="clearSearch">Clear search</button></div>` : '';
+      return `<div class="chips" role="group" aria-label="Filter hikes">${chips}</div>
+        ${huts.length ? `<h3 class="h3">Huts &amp; places</h3><ul class="list">${huts.map(([id, p]) => `<li><button class="hike" data-act="openPoi" data-id="${id}"><span class="hike-main"><span class="hike-name">${p.name}</span><span class="hike-meta">${BL.fmtInt(p.e)} m · Tongariro sample map</span></span><i data-icon="chev"></i></button></li>`).join('')}</ul>` : ''}
+        ${list.length ? `<h3 class="h3">${list.length} ${list.length === 1 ? 'hike' : 'hikes'}</h3><ul class="list">${list.map(hikeRow).join('')}</ul>` : ''}${empty}`;
+    },
+    mount() {
+      const q = BL.$('#q');
+      q.oninput = () => {
+        st().params.q = q.value;
+        BL.refresh();
+      };
+      if (st().params.focus) {
+        q.focus();
+        st().params.focus = false;
+      }
+    },
+  };
+
+  BL.views.hike = {
+    tab: 'hikes', sheet: 'tall', label: 'Hike details',
+    body() {
+      const h = D.hike(st().params.id), s = h.stats, sec = st().params.sec, o = offline(h.id);
+      const secs = sections(h);
+      const offRow = o
+        ? `<div class="offrow tone-${o.tone}"><i data-icon="${o.tone === 'ok' ? 'check' : 'download'}"></i><span><b>${o.label}</b><br>${o.detail}</span><button class="btn btn-sm" data-act="tab" data-tab="offline">Manage</button></div>`
+        : h.onSheet
+          ? `<div class="offrow"><i data-icon="download"></i><span><b>Not saved for offline</b><br>Save a corridor along the track</span><button class="btn btn-sm btn-ink" data-act="downloadCorridor" data-id="${h.id}">Download</button></div>`
+          : `<div class="offrow"><i data-icon="download"></i><span><b>Not saved for offline</b><br>Outside the sample map in this concept</span><button class="btn btn-sm btn-ink" data-act="queueOffSheet" data-id="${h.id}">Add to queue</button></div>`;
+      return `<button class="back" data-act="tab" data-tab="hikes"><i data-icon="back"></i>Hikes</button>
+        <div class="eyebrow">${KIND[h.kind]} · ${h.region}</div>
+        <h2 class="title title-xl">${h.name}</h2>
+        ${h.blurb ? `<p class="lead">${h.blurb}</p>` : ''}
+        <dl class="stats">
+          <div><dt>Distance</dt><dd>${(s.dist / 1000).toFixed(1)}<small> km</small></dd></div>
+          <div><dt>Ascent</dt><dd>${BL.fmtInt(s.up)}<small> m</small></dd></div>
+          <div><dt>High point</dt><dd>${BL.fmtInt(s.hi)}<small> m</small></dd></div>
+          <div><dt>Walking</dt><dd>${Math.round(s.mins / 60)}<small> h</small></dd></div>
+        </dl>
+        <div class="pf-host" id="pf-hike"></div>
+        ${h.onSheet ? '' : '<p class="note"><i data-icon="info"></i>Profile is simulated; this track is not on the sample map.</p>'}
+        ${offRow}
+        <h3 class="h3">${secs.length > 1 ? 'Sections' : 'Route'}</h3>
+        <ul class="secs">${secs.map((x) => `<li class="sec${sec === x.k ? ' on' : ''}">
+          <button class="sec-main" data-act="previewSection" data-k="${x.k}" aria-pressed="${sec === x.k}">
+            ${secs.length > 1 ? `<span class="sec-day">${h.kind === 'great' ? 'Day ' + (x.k + 1) : 'Leg ' + (x.k + 1)}</span>` : ''}
+            <span class="sec-name">${x.from} → ${x.to}</span>
+            <span class="sec-meta">${BL.fmtKm(x.s.dist)} · ▲ ${BL.fmtInt(x.s.up)} ▼ ${BL.fmtInt(x.s.down)} m · ≈ ${BL.fmtDur(x.s.mins)}</span></button>
+          ${h.onSheet ? `<button class="btn btn-route" data-act="follow" data-id="${h.id}" data-a="${x.a}" data-b="${x.b}" aria-label="Follow ${x.from} to ${x.to}"><i data-icon="nav"></i>Follow</button>` : ''}
+        </li>`).join('')}</ul>
+        ${h.kind === 'mine' ? `<button class="btn btn-quiet wide" data-act="deleteRoute" data-id="${h.id}"><i data-icon="trash"></i>Delete route</button>` : ''}`;
+    },
+    mount() {
+      const h = D.hike(st().params.id), sec = st().params.sec, x = sec != null ? sections(h)[sec] : null;
+      BL.profile(BL.$('#pf-hike'), h.line, { height: 140, stops: h.stopIdx, stopLabels: h.stopLabels, label: `${h.name} elevation profile`,
+        section: !!x, a: x?.a, b: x?.b, onScrub: (k) => h.onSheet && M.setMark('scrub', h.line[k]) });
+      showHike(h, x ? { section: true, a: x.a, b: x.b } : {});
+      if (h.onSheet) M.fitLine(h.line, x?.a, x?.b, 28);
+    },
+    leave: () => M.setMark('scrub', null),
+  };
+
+  function layersDialog() {
+    const s = M.state, base = [['topo', 'Topo50 style', 'Contours, huts, tracks'], ['osm', 'Outdoor vector', 'Clean, sharp at any zoom'], ['imagery', 'Aerial imagery', 'Ground cover and scree']];
+    const tog = (key, label, sub) => `<button class="toggle" data-act="overlay" data-key="${key}" role="switch" aria-checked="${!!s[key]}"><span><b>${label}</b><small>${sub}</small></span><i class="sw"></i></button>`;
+    return `<div class="modal-head"><h2 class="title">Map layers</h2><button class="iconbtn flat" data-act="closeModal" aria-label="Close layers"><i data-icon="close"></i></button></div>
+      <div class="bases" role="radiogroup" aria-label="Base map">${base.map(([id, t, sub]) => `<button class="base" role="radio" data-act="setBase" data-layer="${id}" aria-checked="${s.layer === id}">
+        <span class="thumb" style="background-image:url(${BL.terrain.rasterFor(id)})"></span><b>${t}</b><small>${sub}</small></button>`).join('')}</div>
+      ${tog('is3d', '3D terrain', 'Tilt the sheet to read relief')}
+      ${tog('contours', 'Contours', '50 m interval, 250 m index')}
+      ${tog('pois', 'Huts &amp; trailheads', 'Tap a symbol for details')}
+      ${tog('grid', 'NZTM 1 km grid', 'Matches the collar labels')}
+      ${tog('coverage', 'Offline coverage', 'Areas saved on this device')}
+      <p class="note"><i data-icon="info"></i>Layer looks are drawn on the device for this concept. No real map tiles are used.</p>`;
+  }
+  Object.assign(BL.act, {
+    openHike: (el) => BL.go('hike', { id: el.dataset.id }),
+    openPoi: (el) => { st().sel = { type: 'poi', id: el.dataset.id }; const p = D.POIS[el.dataset.id]; BL.go('explore'); M.flyTo({ cx: p.x, cy: p.y, s: 3.2, rot: 0 }); },
+    clearSel: () => { st().sel = { type: 'hike', id: selHike()?.id || 'tnc' }; M.setMark('pin', null); BL.go('explore'); },
+    filterHikes: (el) => { st().params.filter = el.dataset.f; BL.refresh(); },
+    clearSearch: () => { st().params.q = ''; BL.render(); },
+    previewSection: (el) => { const k = +el.dataset.k; st().params.sec = st().params.sec === k ? null : k; BL.refresh(); },
+    layers: () => BL.openModal(layersDialog()),
+    setBase: (el) => { M.setLayer(el.dataset.layer); BL.openModal(layersDialog()); BL.toast(`${el.querySelector('b').textContent} layer`); },
+    overlay: (el) => {
+      const k = el.dataset.key, on = !M.state[k];
+      if (k === 'is3d') {
+        M.set3D(on);
+        BL.$('#mapwrap').classList.toggle('sky', on);
+        if (on) M.flyTo({ cx: 215, cy: 262, s: 1.7, rot: 0 });
+      }
+      else if (k === 'coverage') { M.state.coverage = on; BL.offline.drawCoverage(); }
+      else M.setOverlay(k, on);
+      el.setAttribute('aria-checked', String(on));
+    },
+  });
+})();
+
+// ---- js/offline.js
+'use strict';
+// Offline packs: simulated storage, progress ticker, coverage overlay and the storage screen.
+(() => {
+  const D = BL.data, M = BL.map, T = BL.terrain;
+  const LNAME = { topo: 'Topo50', osm: 'Vector', imagery: 'Imagery', terrain: 'Terrain' };
+  const FREE = 18.4e9;
+
+  function areaKm2(p) {
+    if (p.area === 'grid') return p.cells.length * 6.25;
+    const w = p.width / 1000, h = D.hike(p.hikeId);
+    const len = h.onSheet && p.a != null ? h.line[p.b].d - h.line[p.a].d : h.stats.dist;
+    return (len / 1000) * 2 * w + Math.PI * w * w;
+  }
+  function price(p) {
+    const area = areaKm2(p);
+    p.parts = {};
+    for (const [id, z] of Object.entries(p.layers)) p.parts[id] = D.estimate(area, id, z).bytes;
+    p.bytes = Object.values(p.parts).reduce((a, b) => a + b, 0);
+    p.km2 = area;
+    return p;
+  }
+  const packs = [
+    { id: 'p1', name: 'Tongariro Northern Circuit', area: 'corridor', hikeId: 'tnc', width: 1000, layers: { topo: 15, osm: 14, terrain: 12 }, status: 'ready', progress: 1, updated: '12 Oct' },
+    { id: 'p2', name: 'Routeburn Track', area: 'corridor', hikeId: 'routeburn', width: 1000, layers: { topo: 15, osm: 14 }, status: 'paused', progress: 0.64, updated: '' },
+    { id: 'p3', name: 'Whakapapa day walks', area: 'grid', cells: ['0,8', '1,8', '0,9', '1,9'], layers: { topo: 16, imagery: 16 }, status: 'update', progress: 1, updated: '3 Aug' },
+  ].map(price);
+
+  function statusFor(hikeId) {
+    const p = packs.find((x) => x.hikeId === hikeId && x.area === 'corridor');
+    if (!p) return null;
+    const pct = Math.round(p.progress * 100), layers = Object.keys(p.layers).map((k) => LNAME[k]).join(', ');
+    if (p.status === 'ready') return { tone: 'ok', short: 'Offline', label: 'Offline ready', detail: `${BL.fmtBytes(p.bytes)} · ${layers} · updated ${p.updated}` };
+    if (p.status === 'downloading') return { tone: 'fix', short: `${pct}%`, label: `Downloading · ${pct}%`, detail: `${BL.fmtBytes(p.bytes * p.progress)} of ${BL.fmtBytes(p.bytes)}` };
+    if (p.status === 'update') return { tone: 'warn', short: 'Update', label: 'Update available', detail: `${BL.fmtBytes(p.bytes)} · ${layers}` };
+    return { tone: 'warn', short: `Paused ${pct}%`, label: `Paused at ${pct}%`, detail: `${BL.fmtBytes(p.bytes * p.progress)} of ${BL.fmtBytes(p.bytes)} · resumes where it stopped` };
+  }
+
+  // One ticker drives every active pack so progress continues across screens.
+  let ticker = 0;
+  function tick() {
+    let active = false;
+    for (const p of packs) {
+      if (p.status !== 'downloading') continue;
+      active = true;
+      if (p.stalled) continue;
+      // Compressed time: every pack takes 5–25 s; the speed shown matches that pace.
+      const inc = BL.clamp((4.5e6 * 0.16) / p.bytes, 0.007, 0.03) * (0.8 + Math.random() * 0.4);
+      p.speed = (p.bytes * inc) / 0.16;
+      p.progress = Math.min(1, p.progress + inc);
+      if (p.progress >= 1) {
+        p.status = 'ready';
+        p.updated = 'Today';
+        if (!(BL.st.view === 'download' && BL.dl.packId === p.id)) BL.toast(`Saved offline · ${p.name}`);
+        BL.announce(`${p.name} saved offline`);
+        if (['offline', 'download'].includes(BL.st.view)) BL.refresh();
+      }
+    }
+    paint();
+    if (!active) { clearInterval(ticker); ticker = 0; }
+  }
+  const ensureTicker = () => { if (!ticker) ticker = setInterval(tick, 160); };
+  function paint() {
+    for (const p of packs) {
+      BL.$$(`[data-prog="${p.id}"]`).forEach((el) => (el.style.width = (p.progress * 100).toFixed(1) + '%'));
+      BL.$$(`[data-pcttxt="${p.id}"]`).forEach((el) => (el.textContent = Math.round(p.progress * 100) + '%'));
+      BL.$$(`[data-progtxt="${p.id}"]`).forEach((el) => (el.textContent = progText(p)));
+      BL.$$(`[data-layerprog="${p.id}"]`).forEach((el) => {
+        const share = layerShare(p, el.dataset.layer);
+        el.style.width = (share * 100).toFixed(1) + '%';
+      });
+    }
+    drawCoverage();
+    if (BL.st.view === 'download' && BL.dl) BL.dl.paintMap();
+  }
+  function layerShare(p, id) {
+    // Layers download in order, so earlier layers fill first.
+    let start = 0;
+    for (const [k, b] of Object.entries(p.parts)) {
+      if (k === id) return BL.clamp((p.progress * p.bytes - start) / b, 0, 1);
+      start += b;
+    }
+    return 0;
+  }
+  function progText(p) {
+    if (p.status === 'ready') return `${BL.fmtBytes(p.bytes)} · updated ${p.updated}`;
+    if (p.stalled) return `Waiting for connection · ${Math.round(p.progress * 100)}%`;
+    const left = (p.bytes * (1 - p.progress)) / (p.speed || 3e6);
+    return p.status === 'downloading'
+      ? `${BL.fmtBytes(p.bytes * p.progress)} of ${BL.fmtBytes(p.bytes)} · ${((p.speed || 3e6) / 1e6).toFixed(1)} MB/s · ${left > 60 ? Math.ceil(left / 60) + ' min' : Math.ceil(left) + ' s'} left`
+      : `Paused at ${Math.round(p.progress * 100)}% · ${BL.fmtBytes(p.bytes * p.progress)} of ${BL.fmtBytes(p.bytes)}`;
+  }
+
+  function coverageSvg(p, cls) {
+    if (p.area === 'grid') return p.cells.map((c) => { const [i, j] = c.split(','); return `<rect class="${cls}" x="${i * 50}" y="${j * 50}" width="50" height="50"/>`; }).join('');
+    const h = D.hike(p.hikeId);
+    if (!h.onSheet) return '';
+    const seg = h.line.slice(p.a ?? 0, (p.b ?? h.line.length - 1) + 1);
+    return `<path class="${cls} cov-line" d="${M.poly(seg.map((q) => [q.x, q.y]))}" stroke-width="${(p.width * 2) / T.MPU}"/>`;
+  }
+  function drawCoverage() {
+    const g = BL.$('#m-cover');
+    if (!g) return;
+    const show = M.state.coverage || BL.st.view === 'offline';
+    g.innerHTML = show ? packs.filter((p) => p.progress > 0).map((p) => coverageSvg(p, 'cov ' + (p.status === 'ready' ? 'cov-ok' : 'cov-part'))).join('') : '';
+  }
+
+  function thumb(p) {
+    const h = p.hikeId && D.hike(p.hikeId);
+    if (h && !h.onSheet) return `<span class="pk-thumb off"><i data-icon="peak"></i></span>`;
+    return `<svg class="pk-thumb" viewBox="0 0 400 560" aria-hidden="true"><image href="${T.rasterFor('topo')}" width="400" height="560"/>${coverageSvg(p, 'th-cov')}</svg>`;
+  }
+  function packRow(p) {
+    const st = p.status, onSheet = !p.hikeId || D.hike(p.hikeId).onSheet;
+    const badge = { ready: ['ok', 'Ready'], paused: ['warn', 'Paused'], downloading: ['fix', 'Downloading'], update: ['warn', 'Update available'] }[st];
+    const btns = [
+      st === 'downloading' ? `<button class="btn btn-sm" data-act="packPause" data-id="${p.id}"><i data-icon="pause"></i>Pause</button>` : '',
+      st === 'paused' ? `<button class="btn btn-sm btn-ink" data-act="packResume" data-id="${p.id}"><i data-icon="play"></i>Resume</button>` : '',
+      st === 'update' ? `<button class="btn btn-sm btn-ink" data-act="packUpdate" data-id="${p.id}"><i data-icon="refresh"></i>Update</button>` : '',
+      onSheet ? `<button class="btn btn-sm" data-act="packShow" data-id="${p.id}"><i data-icon="map"></i>Show</button>` : '',
+      `<button class="btn btn-sm btn-quiet" data-act="packDelete" data-id="${p.id}" aria-label="Delete ${BL.esc(p.name)}"><i data-icon="trash"></i></button>`,
+    ].join('');
+    return `<li class="pack">${thumb(p)}<div class="pk-main">
+      <div class="pk-top"><b>${BL.esc(p.name)}</b><span class="badge badge-${badge[0]}">${badge[1]}</span></div>
+      <div class="pk-meta">${p.area === 'grid' ? `${p.cells.length} squares` : `${(p.width / 1000).toFixed(p.width % 1000 ? 2 : 0)} km corridor`} · ${Math.round(p.km2)} km² · ${Object.keys(p.layers).map((k) => LNAME[k]).join(', ')}</div>
+      ${st !== 'ready' ? `<div class="bar"><span data-prog="${p.id}" style="width:${p.progress * 100}%"></span></div>` : ''}
+      <div class="pk-meta strong" data-progtxt="${p.id}">${progText(p)}</div>
+      <div class="pk-actions">${btns}</div></div></li>`;
+  }
+  function storageBar() {
+    const used = { topo: 0, osm: 0, imagery: 0, terrain: 0 };
+    for (const p of packs) for (const [k, b] of Object.entries(p.parts)) used[k] += b * p.progress;
+    const total = Object.values(used).reduce((a, b) => a + b, 0) || 1;
+    return `<div class="store">
+      <div class="store-head"><span><b>${BL.fmtBytes(total)}</b> used by Bushline</span><span>${BL.fmtBytes(FREE - total)} free</span></div>
+      <div class="store-bar" role="img" aria-label="Storage by layer">${Object.entries(used).map(([k, b]) => `<span class="sb-${k}" style="width:${(b / total) * 100}%"></span>`).join('')}</div>
+      <ul class="legend">${Object.entries(used).map(([k, b]) => `<li><i class="sb-${k}"></i>${LNAME[k]} <b>${BL.fmtBytes(b)}</b></li>`).join('')}</ul></div>`;
+  }
+
+  BL.views.offline = {
+    tab: 'offline', sheet: 'mid', label: 'Offline maps',
+    enter() { M.showRoute(null); M.selectPoi(null); },
+    body: () => `<div class="row"><h2 class="title title-xl">Offline maps</h2></div>
+      ${storageBar()}
+      <button class="btn btn-ink wide" data-act="newArea"><i data-icon="download"></i>New offline area</button>
+      <h3 class="h3">On this device · ${packs.length}</h3>
+      ${packs.length ? `<ul class="list packs">${packs.map(packRow).join('')}</ul>` : '<div class="empty"><p>No offline maps yet. Save an area before you lose signal.</p></div>'}
+      <button class="toggle" data-act="wifiOnly" role="switch" aria-checked="${!!BL.st.wifiOnly}"><span><b>Download on Wi-Fi only</b><small>Mobile data is used when this is off</small></span><i class="sw"></i></button>
+      <p class="note"><i data-icon="info"></i>Sizes use planning estimates per tile; transfers and storage here are simulated.</p>`,
+    mount() { drawCoverage(); M.fitBox(40, 150, 360, 490, 20); },
+    leave: () => setTimeout(drawCoverage, 0),
+  };
+
+  const byId = (id) => packs.find((p) => p.id === id);
+  Object.assign(BL.act, {
+    newArea: () => BL.go('download', { mode: 'corridor', hikeId: 'tac' }),
+    downloadCorridor: (el) => BL.go('download', { mode: 'corridor', hikeId: el.dataset.id }),
+    wifiOnly: (el) => { BL.st.wifiOnly = !BL.st.wifiOnly; el.setAttribute('aria-checked', String(BL.st.wifiOnly)); },
+    packPause: (el) => { byId(el.dataset.id).status = 'paused'; BL.refresh(); BL.announce('Download paused'); },
+    packResume: (el) => { const p = byId(el.dataset.id); p.status = 'downloading'; p.stalled = false; ensureTicker(); BL.refresh(); BL.announce('Download resumed'); },
+    packUpdate: (el) => { const p = byId(el.dataset.id); p.status = 'downloading'; p.progress = 0.9; ensureTicker(); BL.refresh(); },
+    packShow: (el) => {
+      const p = byId(el.dataset.id);
+      M.state.coverage = true;
+      BL.go('explore');
+      if (p.area === 'grid') {
+        const xs = p.cells.map((c) => +c.split(',')[0] * 50), ys = p.cells.map((c) => +c.split(',')[1] * 50);
+        M.fitBox(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 50, Math.max(...ys) + 50);
+      } else M.fitLine(D.hike(p.hikeId).line, p.a, p.b);
+      drawCoverage();
+    },
+    packDelete: (el) => {
+      const p = byId(el.dataset.id);
+      BL.openModal(`<div class="modal-head"><h2 class="title">Delete offline map?</h2></div>
+        <p class="lead"><b>${BL.esc(p.name)}</b> frees ${BL.fmtBytes(p.bytes * p.progress)}. You will need a connection to download it again.</p>
+        <div class="actions"><button class="btn btn-danger" data-act="packDeleteYes" data-id="${p.id}"><i data-icon="trash"></i>Delete</button><button class="btn" data-act="closeModal">Keep</button></div>`);
+    },
+    packDeleteYes: (el) => {
+      const k = packs.findIndex((p) => p.id === el.dataset.id), [p] = packs.splice(k, 1);
+      BL.closeModal();
+      BL.refresh();
+      drawCoverage();
+      BL.toast(`Deleted ${p.name}`, 'Undo', () => { packs.splice(k, 0, p); BL.refresh(); drawCoverage(); });
+    },
+    queueOffSheet: (el) => {
+      const h = D.hike(el.dataset.id);
+      packs.push(price({ id: 'p' + Date.now(), name: h.name, area: 'corridor', hikeId: h.id, width: 1000, layers: { topo: 15, osm: 14 }, status: 'downloading', progress: 0 }));
+      ensureTicker();
+      BL.refresh();
+      BL.toast(`Downloading ${h.name}`, 'View', () => BL.go('offline'));
+    },
+  });
+
+  BL.offline = { packs, price, statusFor, drawCoverage, ensureTicker, progText, layerShare, areaKm2, coverageSvg, LNAME, FREE };
+})();
+
+// ---- js/download.js
+'use strict';
+// Visual downloader: corridor along a track or 2.5 km grid squares, per-layer detail,
+// live size estimates and a simulated, pausable transfer drawn onto the map.
+(() => {
+  const D = BL.data, M = BL.map, T = BL.terrain, O = () => BL.offline;
+  const COLS = 8, ROWS = 12;
+  const dl = (BL.dl = {
+    mode: 'corridor', hikeId: 'tac', width: 1000, cells: new Set(), packId: null, fit: true,
+    layers: { topo: { on: true, z: 15 }, osm: { on: true, z: 14 }, imagery: { on: false, z: 16 }, terrain: { on: true, z: 12 } },
+  });
+  const onSheet = () => D.HIKES.filter((h) => h.onSheet);
+  const pack = () => O().packs.find((p) => p.id === dl.packId);
+
+  function draft() {
+    const layers = {};
+    for (const [id, l] of Object.entries(dl.layers)) if (l.on) layers[id] = l.z;
+    const h = D.hike(dl.hikeId);
+    return O().price({
+      name: dl.mode === 'grid' ? `Custom area · ${dl.cells.size} squares` : h.name,
+      area: dl.mode, hikeId: dl.mode === 'corridor' ? dl.hikeId : null, width: dl.width, cells: [...dl.cells], layers,
+    });
+  }
+  const empty = (p) => !Object.keys(p.layers).length || (p.area === 'grid' && !p.cells.length);
+
+  function setupBody() {
+    const p = draft(), widthKm = (dl.width / 1000).toFixed(dl.width % 1000 ? 2 : 1);
+    const coverage = dl.mode === 'corridor'
+      ? `<h3 class="h3">Track</h3><div class="chips" role="group" aria-label="Track">${onSheet().map((h) => `<button class="chip" data-act="dlHike" data-id="${h.id}" aria-pressed="${dl.hikeId === h.id}">${BL.esc(h.name)}</button>`).join('')}</div>
+        <label class="range"><span class="range-top"><b>Corridor width</b><output id="dl-w">± ${widthKm} km</output></span>
+        <input id="dl-width" type="range" min="250" max="3000" step="250" value="${dl.width}" aria-label="Corridor width either side of the track"></label>`
+      : `<p class="lead" id="dl-cells"><b>${dl.cells.size} squares</b> · 2.5 km each · tap the map to add or remove</p>
+        <div class="actions"><button class="btn btn-sm" data-act="dlVisible"><i data-icon="target"></i>Select visible</button><button class="btn btn-sm btn-quiet" data-act="dlClear">Clear</button></div>`;
+    const rows = D.LAYERS.map((l) => {
+      const st = dl.layers[l.id];
+      return `<div class="lyr${st.on ? ' on' : ''}">
+        <button class="lyr-tog" data-act="dlLayer" data-id="${l.id}" role="switch" aria-checked="${st.on}">
+          <span class="lyr-sw" style="background-image:url(${T.rasterFor(l.id === 'terrain' ? 'relief' : l.id)})"></span>
+          <span class="lyr-name"><b>${l.name}</b><small>${l.src}</small></span><span class="lyr-size" data-size="${l.id}">${st.on ? BL.fmtBytes(p.parts[l.id]) : 'Off'}</span><i class="sw"></i></button>
+        ${st.on ? `<div class="seg seg-sm" role="group" aria-label="${l.name} detail">${l.details.map((d) => `<button data-act="dlDetail" data-id="${l.id}" data-z="${d.z}" aria-pressed="${st.z === d.z}">${d.label}<small>${d.note}</small></button>`).join('')}</div>` : ''}
+      </div>`;
+    }).join('');
+    return `<div class="seg" role="group" aria-label="Coverage type">
+        <button data-act="dlMode" data-m="corridor" aria-pressed="${dl.mode === 'corridor'}"><i data-icon="route"></i>Along a track</button>
+        <button data-act="dlMode" data-m="grid" aria-pressed="${dl.mode === 'grid'}"><i data-icon="map"></i>Grid squares</button></div>
+      ${coverage}
+      <h3 class="h3">Layers &amp; detail</h3>${rows}
+      <div class="dl-foot">
+        <div class="dl-foot-txt"><b class="dl-total" id="dl-total">${BL.fmtBytes(p.bytes)}</b><span class="dl-sum" id="dl-sum">${summary(p)}</span></div>
+        <button class="btn btn-ink" id="dl-go" data-act="dlStart" ${empty(p) ? 'disabled' : ''}><i data-icon="download"></i>Download</button>
+      </div>`;
+  }
+  const summary = (p) => empty(p)
+    ? (p.area === 'grid' && !p.cells.length ? 'Tap squares on the map' : 'Turn on at least one layer')
+    : `${Math.round(p.km2)} km² · ${Object.keys(p.layers).length} ${Object.keys(p.layers).length === 1 ? 'layer' : 'layers'} · ${BL.fmtBytes(O().FREE - p.bytes)} free after`;
+
+  function runBody() {
+    const p = pack();
+    if (p.status === 'ready') {
+      return `<div class="done"><span class="done-ic"><i data-icon="check"></i></span><h2 class="title">Saved offline</h2>
+        <p class="lead">${BL.esc(p.name)} · ${BL.fmtBytes(p.bytes)}. It stays on this device until you delete it.</p>
+        <div class="actions"><button class="btn btn-ink" data-act="packShow" data-id="${p.id}"><i data-icon="map"></i>Show on map</button><button class="btn" data-act="tab" data-tab="offline">Offline maps</button></div></div>`;
+    }
+    const paused = p.status === 'paused';
+    return `<div class="eyebrow">${paused ? 'Paused' : p.stalled ? 'Connection dropped' : 'Downloading'} · simulated</div>
+      <div class="row"><h2 class="title">${BL.esc(p.name)}</h2><span class="dl-pct" data-pcttxt="${p.id}">${Math.round(p.progress * 100)}%</span></div>
+      <div class="bar bar-lg${paused ? ' paused' : ''}"><span data-prog="${p.id}" style="width:${p.progress * 100}%"></span></div>
+      <p class="pk-meta strong" data-progtxt="${p.id}">${O().progText(p)}</p>
+      <ul class="lyr-prog">${Object.keys(p.parts).map((k) => `<li><span>${O().LNAME[k]}</span><div class="bar thin"><span data-layerprog="${p.id}" data-layer="${k}" style="width:${O().layerShare(p, k) * 100}%"></span></div><small>${BL.fmtBytes(p.parts[k])}</small></li>`).join('')}</ul>
+      <div class="actions">${paused
+        ? `<button class="btn btn-ink" data-act="packResume" data-id="${p.id}"><i data-icon="play"></i>Resume</button>`
+        : `<button class="btn btn-ink" data-act="packPause" data-id="${p.id}"><i data-icon="pause"></i>Pause</button>`}
+        <button class="btn" data-act="dlDrop" ${paused || p.stalled ? 'disabled' : ''}><i data-icon="wifi"></i>Drop connection</button>
+        <button class="btn btn-quiet" data-act="dlCancel">Cancel</button></div>
+      <p class="note"><i data-icon="info"></i>Finished tiles are kept, so a paused or interrupted download continues from where it stopped.</p>`;
+  }
+
+  function paintMap() {
+    const g = BL.$('#m-dl');
+    if (!g) return;
+    if (BL.st.view !== 'download') return void (g.innerHTML = '');
+    const p = dl.packId ? pack() : null, prog = p ? p.progress : 0;
+    if (dl.mode === 'grid') {
+      let lines = '';
+      for (let i = 0; i <= COLS; i++) lines += `M${i * 50} 0V${T.H}`;
+      for (let j = 0; j <= ROWS; j++) lines += `M0 ${Math.min(j * 50, T.H)}H${T.W}`;
+      const cells = [...dl.cells].sort((a, b) => a.split(',')[1] - b.split(',')[1] || a.split(',')[0] - b.split(',')[0]);
+      const done = Math.floor(prog * cells.length);
+      g.innerHTML = `<path class="dl-lines" d="${lines}"/>` + cells.map((c, k) => {
+        const [i, j] = c.split(',').map(Number), cls = !p ? 'c-sel' : k < done || prog >= 1 ? 'c-done' : k === done ? 'c-active' : 'c-sel';
+        return `<rect class="dl-cell ${cls}" x="${i * 50}" y="${j * 50}" width="50" height="${Math.min(50, T.H - j * 50)}"/>`;
+      }).join('');
+      return;
+    }
+    const h = D.hike(dl.hikeId), d = M.poly(h.line.map((q) => [q.x, q.y])), w = (dl.width * 2) / T.MPU, e = 3 / M.view.s;
+    g.innerHTML = `<mask id="cor-m" maskUnits="userSpaceOnUse" x="-80" y="-80" width="560" height="720">
+        <path d="${d}" class="cor-mask" stroke="#fff" stroke-width="${w + e}"/><path d="${d}" class="cor-mask" stroke="#000" stroke-width="${w}"/></mask>
+      <path class="cor" d="${d}" stroke-width="${w}"/>
+      ${p ? `<path class="cor cor-done" d="${d}" stroke-width="${w}" pathLength="1" stroke-dasharray="${prog.toFixed(3)} 2"/>` : ''}
+      <rect class="cor-edge" mask="url(#cor-m)" x="-80" y="-80" width="560" height="720"/>`;
+  }
+  function updateNumbers() {
+    const p = draft();
+    for (const id of Object.keys(dl.layers)) {
+      const el = BL.$(`[data-size="${id}"]`);
+      if (el) el.textContent = dl.layers[id].on ? BL.fmtBytes(p.parts[id]) : 'Off';
+    }
+    BL.$('#dl-sum').textContent = summary(p);
+    BL.$('#dl-total').textContent = BL.fmtBytes(p.bytes);
+    BL.$('#dl-go').disabled = empty(p);
+    const cells = BL.$('#dl-cells');
+    if (cells) cells.firstChild.textContent = `${dl.cells.size} squares`;
+    paintMap();
+  }
+
+  BL.views.download = {
+    tab: 'offline', nav: false, sheet: 'mid', label: 'New offline area',
+    enter(params) {
+      if (params.mode) dl.mode = params.mode;
+      if (params.hikeId && D.hike(params.hikeId).onSheet) dl.hikeId = params.hikeId;
+      dl.packId = null;
+      dl.fit = true;
+      if (M.state.is3d) { M.set3D(false); BL.$('#mapwrap').classList.remove('sky'); }
+      M.showRoute(null);
+    },
+    top: () => `<button class="iconbtn flat" data-act="dlBack" aria-label="Back to offline maps"><i data-icon="back"></i></button>
+      <div class="top-title"><span class="eyebrow">New offline area</span><b>${dl.packId ? (pack()?.status === 'ready' ? 'Saved to this device' : 'Saving to this device') : dl.mode === 'grid' ? 'Tap squares on the map' : 'Corridor along a track'}</b></div>`,
+    body: () => (dl.packId ? runBody() : setupBody()),
+    mount() {
+      const r = BL.$('#dl-width');
+      if (r) r.oninput = () => {
+        dl.width = +r.value;
+        BL.$('#dl-w').textContent = `± ${(dl.width / 1000).toFixed(dl.width % 1000 ? 2 : 1)} km`;
+        updateNumbers();
+      };
+      paintMap();
+      if (dl.fit) {
+        dl.fit = false;
+        if (dl.mode === 'grid') M.fitBox(0, 0, T.W, T.H, 22);
+        else M.fitLine(D.hike(dl.hikeId).line, undefined, undefined, 30);
+      }
+    },
+    leave: () => setTimeout(paintMap, 0),
+    tap(x, y) {
+      if (dl.packId) return;
+      if (dl.mode === 'grid') {
+        const key = `${Math.floor(x / 50)},${Math.floor(y / 50)}`;
+        if (x < 0 || y < 0 || x > T.W || y > T.H) return;
+        dl.cells.has(key) ? dl.cells.delete(key) : dl.cells.add(key);
+        return updateNumbers();
+      }
+      const hit = onSheet().find((h) => h.line.some((p) => Math.hypot(p.x - x, p.y - y) < 14 / M.view.s));
+      if (hit) BL.act.dlHike({ dataset: { id: hit.id } });
+    },
+  };
+
+  Object.assign(BL.act, {
+    dlBack: () => BL.go('offline'),
+    dlMode: (el) => { dl.mode = el.dataset.m; dl.fit = true; BL.render(); },
+    dlHike: (el) => { dl.hikeId = el.dataset.id; dl.fit = true; BL.refresh(); },
+    dlLayer: (el) => { const l = dl.layers[el.dataset.id]; l.on = !l.on; BL.refresh(); },
+    dlDetail: (el) => { dl.layers[el.dataset.id].z = +el.dataset.z; BL.refresh(); },
+    dlClear: () => { dl.cells.clear(); updateNumbers(); },
+    dlVisible: () => {
+      const [x0, y0, x1, y1] = M.visibleBox();
+      for (let i = 0; i < COLS; i++) for (let j = 0; j < ROWS; j++) {
+        if ((i + 1) * 50 > x0 && i * 50 < x1 && (j + 1) * 50 > y0 && j * 50 < y1 && j * 50 < T.H) dl.cells.add(`${i},${j}`);
+      }
+      updateNumbers();
+    },
+    dlStart: () => {
+      const p = draft();
+      if (empty(p)) return;
+      p.id = 'p' + Date.now();
+      p.status = 'downloading';
+      p.progress = 0;
+      if (BL.st.wifiOnly) BL.toast('Wi-Fi only is on · simulated Wi-Fi connected');
+      O().packs.unshift(p);
+      dl.packId = p.id;
+      O().ensureTicker();
+      BL.render();
+    },
+    dlDrop: () => {
+      const p = pack();
+      p.stalled = true;
+      BL.refresh();
+      BL.announce('Connection dropped. The download will continue when it returns.');
+      setTimeout(() => { p.stalled = false; if (BL.st.view === 'download') BL.refresh(); BL.announce('Connection back. Download continuing.'); }, 2600);
+    },
+    dlCancel: () => {
+      const k = O().packs.findIndex((p) => p.id === dl.packId);
+      if (k >= 0) O().packs.splice(k, 1);
+      dl.packId = null;
+      BL.render();
+      BL.toast('Download cancelled · partial files removed');
+    },
+  });
+  BL.dl.paintMap = paintMap;
+})();
+
+// ---- js/follow.js
+'use strict';
+// Follow a section: simulated walker, compass dial, live stats and position on the profile.
+(() => {
+  const D = BL.data, M = BL.map;
+  const fl = { hikeId: 'tnc', a: 0, b: 0, idx: 0, playing: true, headingUp: true, saver: false, panned: false, timer: 0, t: 0, pf: null };
+  const h = () => D.hike(fl.hikeId);
+
+  function dial() {
+    let ticks = '';
+    for (let d = 0; d < 360; d += 10) {
+      const major = d % 30 === 0, r0 = major ? 34 : 37;
+      ticks += `<path d="M0 ${-r0}V-42" transform="rotate(${d})" class="${major ? 'tk-m' : 'tk'}"/>`;
+    }
+    const cards = [['N', 0], ['E', 90], ['S', 180], ['W', 270]].map(([c, d]) =>
+      `<text transform="rotate(${d}) translate(0 -27.5) rotate(${-d})" class="${c === 'N' ? 'card-n' : 'card'}" text-anchor="middle" dy="4">${c}</text>`).join('');
+    return `<svg class="dial" viewBox="-48 -48 96 96" width="96" height="96" aria-hidden="true">
+      <circle r="46" class="dial-bg"/><g class="rose">${ticks}${cards}</g><circle r="21" class="dial-in"/><path class="lubber" d="M0 -47L5 -38H-5Z"/></svg>`;
+  }
+  const secOf = () => BL.sections(h()).find((s) => s.a === fl.a && s.b === fl.b);
+
+  BL.views.follow = {
+    tab: 'hikes', nav: false, sheet: 'peek', label: 'Following section', handle: true,
+    enter(p) {
+      Object.assign(fl, { hikeId: p.id, a: p.a, b: p.b, idx: p.a, playing: true, panned: false, t: 0, arrived: false });
+      if (M.state.is3d) { M.set3D(false); BL.$('#mapwrap').classList.remove('sky'); }
+      M.setMark('scrub', null);
+      M.setMark('pin', null);
+      start();
+    },
+    top() {
+      const s = secOf();
+      return `<div class="inst">
+        <div class="inst-row"><button class="iconbtn flat" data-act="followEnd" aria-label="End following"><i data-icon="close"></i></button>
+          <div class="inst-sec"><span class="eyebrow">Following${s ? ' · ' + (h().kind === 'great' ? 'Day ' : 'Leg ') + (s.k + 1) : ''}</span><b>${s ? `${s.from} → ${s.to}` : h().name}</b></div></div>
+        <div class="inst-grid"><div class="dial-wrap" role="img" data-f="dial" aria-label="Heading">${dial()}<span class="dial-v"><b data-f="hdg">000°</b><small data-f="card">N</small></span></div>
+          <dl class="inst-stats">
+            <div><dt>Elevation</dt><dd><span data-f="elev">0</span><small> m</small></dd></div>
+            <div><dt>Accuracy</dt><dd><span data-f="acc">±0</span><small> m</small></dd></div>
+            <div><dt>To ${BL.esc(s ? s.to : 'end')}</dt><dd><span data-f="togo">0</span><small> km</small></dd></div>
+            <div><dt>Climb left</dt><dd><span data-f="climb">0</span><small> m</small></dd></div>
+          </dl></div></div>`;
+    },
+    body() {
+      if (fl.idx >= fl.b) {
+        const secs = BL.sections(h()), next = secs.find((s) => s.a === fl.b);
+        return `<div class="done"><span class="done-ic"><i data-icon="flag"></i></span><h2 class="title">Section complete</h2>
+          <p class="lead">You reached ${BL.esc(secOf()?.to || 'the end')} in this simulation.</p>
+          <div class="actions">${next ? `<button class="btn btn-route" data-act="follow" data-id="${fl.hikeId}" data-a="${next.a}" data-b="${next.b}"><i data-icon="nav"></i>Follow ${BL.esc(next.to)}</button>` : ''}
+          <button class="btn" data-act="followEnd">End following</button></div></div>`;
+      }
+      return `<div class="pf-host" id="pf-follow"></div>
+        <p class="eta" data-f="eta"></p>
+        <div class="fctl">
+          <button class="fbtn" data-act="followPlay" aria-pressed="${!fl.playing}"><i data-icon="${fl.playing ? 'pause' : 'play'}"></i><span>${fl.playing ? 'Pause walk' : 'Resume walk'}</span></button>
+          <button class="fbtn" data-act="followOrient" aria-pressed="${fl.headingUp}"><i data-icon="${fl.headingUp ? 'nav' : 'north'}"></i><span>${fl.headingUp ? 'Heading up' : 'North up'}</span></button>
+          <button class="fbtn" data-act="followSaver" aria-pressed="${fl.saver}"><i data-icon="leaf"></i><span>${fl.saver ? 'Saver on' : 'Saver off'}</span></button>
+        </div>`;
+    },
+    mount() {
+      const host = BL.$('#pf-follow');
+      // Profile is cropped to the section so the climb ahead is legible.
+      const line = h().line, d0 = line[fl.a].d, sub = line.slice(fl.a, fl.b + 1).map((p) => ({ ...p, d: p.d - d0 }));
+      const prof = host ? BL.profile(host, sub, { height: 108, label: 'Section elevation profile with your simulated position' }) : null;
+      fl.pf = prof && { setYou: (k) => prof.setYou(k - fl.a) };
+      step(0);
+    },
+    leave() {
+      clearInterval(fl.timer);
+      M.setMark('you', null);
+      BL.$('.recentre').hidden = true;
+      M.flyTo({ rot: 0 }, 0);
+    },
+    tap(x, y, poi) { if (poi) BL.toast(D.POIS[poi].name); },
+  };
+
+  function start() {
+    clearInterval(fl.timer);
+    // Saver mode models a slower fix rate: fewer, larger jumps.
+    fl.timer = setInterval(() => fl.playing && step(fl.saver ? 6 : 1), fl.saver ? 1500 : 250);
+  }
+  function step(n) {
+    const line = h().line;
+    fl.idx = Math.min(fl.b, fl.idx + n);
+    fl.t += 1;
+    const k = Math.round(fl.idx), p = line[k];
+    const k0 = Math.max(fl.a, k - 5), k1 = Math.min(fl.b, k + 5);
+    const course = ((Math.atan2(line[k1].x - line[k0].x, -(line[k1].y - line[k0].y)) * 180) / Math.PI + 360) % 360;
+    const heading = (course + Math.sin(fl.t / 7) * 9 + 360) % 360;
+    const acc = 3 + BL.noise(fl.t / 9, 3) * 5 + (fl.saver ? 3 : 0);
+    const s = D.stats(line, k, fl.b);
+    M.setMark('you', { x: p.x, y: p.y, brg: heading, acc }, 'you');
+    M.showRoute(line, { section: true, a: fl.a, b: fl.b, walked: k });
+    if (!fl.panned) M.flyTo({ cx: p.x, cy: p.y, s: Math.max(4, Math.min(M.view.s, 7)), rot: fl.headingUp ? course : 0 }, n ? (fl.saver ? 500 : 240) : 600);
+    const set = (f, v) => BL.$$(`[data-f="${f}"]`).forEach((el) => (el.textContent = v));
+    set('hdg', String(Math.round(heading)).padStart(3, '0') + '°');
+    set('card', BL.compass(heading));
+    set('elev', BL.fmtInt(p.e + Math.sin(fl.t / 5) * 2));
+    set('acc', '±' + Math.round(acc));
+    set('togo', (s.dist / 1000).toFixed(1));
+    set('climb', '▲ ' + BL.fmtInt(s.up));
+    set('eta', `≈ ${BL.fmtDur(s.mins)} to ${secOf()?.to || 'the end'} · km ${((p.d - line[fl.a].d) / 1000).toFixed(1)} of ${((line[fl.b].d - line[fl.a].d) / 1000).toFixed(1)} · ${fl.saver ? 'fix every 15 s' : 'fix every 1 s'}`);
+    const rose = BL.$('.rose');
+    if (rose) rose.setAttribute('transform', `rotate(${-heading})`);
+    const dl = BL.$('[data-f="dial"]');
+    if (dl) dl.setAttribute('aria-label', `Heading ${Math.round(heading)} degrees ${BL.compass(heading)}`);
+    if (fl.pf) fl.pf.setYou(k);
+    BL.sim = { x: p.x, y: p.y, acc };
+    if (fl.idx >= fl.b && !fl.arrived) {
+      fl.arrived = true;
+      clearInterval(fl.timer);
+      BL.toast(`Arrived · ${secOf()?.to || 'end of route'}`);
+      BL.refresh();
+    }
+  }
+
+  Object.assign(BL.act, {
+    follow: (el) => BL.go('follow', { id: el.dataset.id, a: +el.dataset.a, b: +el.dataset.b }),
+    followEnd: () => BL.go('hike', { id: fl.hikeId, sec: secOf()?.k ?? null }),
+    followPlay: () => { fl.playing = !fl.playing; BL.refresh(); BL.announce(fl.playing ? 'Walk resumed' : 'Walk paused'); },
+    followOrient: () => { fl.headingUp = !fl.headingUp; fl.panned = false; BL.$('.recentre').hidden = true; BL.refresh(); },
+    followSaver: () => {
+      fl.saver = !fl.saver;
+      start();
+      BL.refresh();
+      BL.toast(fl.saver ? 'Saver on · fewer fixes, map updates less often' : 'Saver off · fix every second');
+    },
+    recentre: () => { fl.panned = false; BL.$('.recentre').hidden = true; step(0); },
+  });
+  BL.followPanned = () => {
+    if (BL.st.view !== 'follow') return;
+    fl.panned = true;
+    BL.$('.recentre').hidden = false;
+  };
+})();
+
+// ---- js/gnss.js
+'use strict';
+// Sky: simulated GNSS constellation, sky plot, signal bars and fix quality.
+(() => {
+  const D = BL.data;
+  const COLOR = { G: '#1361d6', E: '#0e7a5f', R: '#b3261e', C: '#8f4b00', J: '#6b3fa0' };
+  const gs = { t: 0, canopy: false, hide: new Set(), sel: null, timer: 0 };
+
+  function update() {
+    gs.t += 1;
+    for (const s of D.SATS) {
+      s.az = (s.az + 0.08) % 360;
+      s.cn0 = s.base + (BL.noise(gs.t / 4, s.az) - 0.5) * 6 - (gs.canopy ? 9 + (s.el < 40 ? 8 : 0) : 0);
+      s.used = s.el > 10 && s.cn0 > 27;
+    }
+    const used = D.SATS.filter((s) => s.used).length;
+    gs.used = used;
+    gs.hdop = 0.55 + 7 / Math.max(4, used);
+    gs.acc = 1.6 + 38 / Math.max(4, used) + (gs.canopy ? 4 : 0);
+    BL.sim.acc = gs.acc;
+    BL.$$('.fixv').forEach((el) => (el.textContent = `±${Math.round(gs.acc)} m`));
+  }
+  update();
+
+  function shape(sys, r, cls) {
+    const s = D.SYS[sys].shape;
+    if (s === 'circle') return `<circle r="${r}" class="${cls}"/>`;
+    if (s === 'square') return `<rect x="${-r * 0.88}" y="${-r * 0.88}" width="${r * 1.76}" height="${r * 1.76}" class="${cls}"/>`;
+    if (s === 'triangle') return `<path d="M0 ${-r * 1.15}L${r} ${r * 0.75}H${-r}Z" class="${cls}"/>`;
+    if (s === 'diamond') return `<path d="M0 ${-r * 1.2}L${r * 1.05} 0L0 ${r * 1.2}L${-r * 1.05} 0Z" class="${cls}"/>`;
+    const pts = [...Array(6)].map((_, k) => `${(r * Math.cos((k * Math.PI) / 3)).toFixed(1)},${(r * Math.sin((k * Math.PI) / 3)).toFixed(1)}`).join(' ');
+    return `<polygon points="${pts}" class="${cls}"/>`;
+  }
+  const glyph = (sys, used) => `<svg class="glyph" viewBox="-9 -9 18 18" width="18" height="18" aria-hidden="true" style="--c:${COLOR[sys]}">${shape(sys, 6.5, used ? 'g-used' : 'g-free')}</svg>`;
+  const visible = () => D.SATS.filter((s) => !gs.hide.has(s.sys));
+
+  function skyplot() {
+    const R = 128, c = 150;
+    let s = `<circle cx="${c}" cy="${c}" r="${R}" class="sky-0"/>`;
+    for (const el of [30, 60]) s += `<circle cx="${c}" cy="${c}" r="${(R * (90 - el)) / 90}" class="sky-r"/><text x="${c + 4}" y="${c - (R * (90 - el)) / 90 + 13}" class="sky-l">${el}°</text>`;
+    s += `<path d="M${c} ${c - R}V${c + R}M${c - R} ${c}H${c + R}" class="sky-r"/>`;
+    s += [['N', c, c - R - 8], ['E', c + R + 10, c + 4], ['S', c, c + R + 17], ['W', c - R - 10, c + 4]]
+      .map(([t, x, y]) => `<text x="${x}" y="${y}" text-anchor="middle" class="sky-c${t === 'N' ? ' n' : ''}">${t}</text>`).join('');
+    const labelled = [];
+    for (const sat of visible()) {
+      const r = (R * (90 - sat.el)) / 90, a = (sat.az * Math.PI) / 180;
+      const x = c + r * Math.sin(a), y = c - r * Math.cos(a);
+      // Label only where there is room; the selected satellite is always labelled.
+      const room = gs.sel === sat.id || labelled.every(([lx, ly]) => Math.hypot(lx - x, ly - y) > 26);
+      if (room) labelled.push([x, y]);
+      s += `<g class="sat${gs.sel === sat.id ? ' sel' : ''}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" style="--c:${COLOR[sat.sys]}"
+        data-act="satInfo" data-id="${sat.id}" role="button" tabindex="0" aria-label="${sat.id}, ${D.SYS[sat.sys].name}, ${sat.used ? 'used in fix' : 'not used'}">
+        <circle r="15" class="sat-hit"/>${shape(sat.sys, 7, sat.used ? 'g-used' : 'g-free')}${room ? `<text x="10" y="-8" class="sat-id">${sat.id}</text>` : ''}</g>`;
+    }
+    return `<svg class="sky" viewBox="0 0 300 300" role="img" aria-label="Sky plot of ${visible().length} simulated satellites">${s}</svg>`;
+  }
+  function bars() {
+    const list = visible().slice().sort((a, b) => b.cn0 - a.cn0);
+    return list.map((s) => `<li class="${gs.sel === s.id ? 'sel' : ''}">
+      <button class="sigrow" data-act="satInfo" data-id="${s.id}" style="--c:${COLOR[s.sys]}">${glyph(s.sys, s.used)}<span class="sig-id">${s.id}</span>
+      <span class="sig-bar"><span style="width:${BL.clamp((s.cn0 - 10) / 40, 0, 1) * 100}%" class="${s.used ? 'u' : ''}"></span></span>
+      <span class="sig-v">${Math.round(s.cn0)}</span>${s.used ? '<i data-icon="check"></i>' : '<span class="sig-x">–</span>'}</button></li>`).join('');
+  }
+  function detail() {
+    const s = D.SATS.find((x) => x.id === gs.sel);
+    if (!s) return '<p class="note"><i data-icon="info"></i>Tap a satellite for details. Filled symbols are used in the position fix.</p>';
+    return `<div class="satcard" style="--c:${COLOR[s.sys]}">${glyph(s.sys, s.used)}<span><b>${s.id} · ${D.SYS[s.sys].name}</b><br>
+      Elevation ${Math.round(s.el)}°, azimuth ${Math.round(s.az)}° · ${Math.round(s.cn0)} dB-Hz · ${s.used ? 'used in fix' : 'tracked, not used'}${s.dual ? ' · dual-frequency' : ''}</span></div>`;
+  }
+  const fixStats = () => `<dl class="stats">
+      <div><dt>In fix</dt><dd>${gs.used}<small>/${D.SATS.length}</small></dd></div>
+      <div><dt>Accuracy</dt><dd>±${gs.acc.toFixed(0)}<small> m</small></dd></div>
+      <div><dt>HDOP</dt><dd>${gs.hdop.toFixed(1)}</dd></div>
+      <div><dt>Bands</dt><dd class="sm">L1+L5</dd></div></dl>`;
+
+  function paint() {
+    const set = (id, html) => { const el = BL.$(id); if (el) { el.innerHTML = html; BL.hydrateIcons(el); } };
+    set('#g-stats', fixStats());
+    set('#g-sky', skyplot());
+    set('#g-bars', bars());
+    set('#g-detail', detail());
+  }
+
+  BL.views.gnss = {
+    tab: 'gnss', sheet: 'full', label: 'Satellites', handle: false,
+    enter() {
+      clearInterval(gs.timer);
+      gs.timer = setInterval(() => { update(); paint(); }, 1000);
+    },
+    leave: () => clearInterval(gs.timer),
+    body: () => `<div class="row"><h2 class="title title-xl">Sky</h2><span class="badge badge-ok" id="g-fix">3D fix</span></div>
+      <p class="lead">Satellites your receiver can hear right now. Positions and signals are simulated.</p>
+      <div id="g-stats">${fixStats()}</div>
+      <div class="sky-wrap" id="g-sky">${skyplot()}</div>
+      <div class="chips" role="group" aria-label="Show constellations">${Object.entries(D.SYS).map(([k, v]) =>
+        `<button class="chip chip-sys" data-act="satSys" data-sys="${k}" aria-pressed="${!gs.hide.has(k)}" style="--c:${COLOR[k]}">${glyph(k, true)}${v.name}</button>`).join('')}</div>
+      <div id="g-detail">${detail()}</div>
+      <button class="toggle" data-act="canopy" role="switch" aria-checked="${gs.canopy}"><span><b>Simulate dense bush</b><small>Weakens signals the way a forest canopy does</small></span><i class="sw"></i></button>
+      <h3 class="h3">Signal strength · dB-Hz</h3><ul class="sig" id="g-bars">${bars()}</ul>`,
+  };
+  Object.assign(BL.act, {
+    satInfo: (el) => { gs.sel = gs.sel === el.dataset.id ? null : el.dataset.id; paint(); },
+    satSys: (el) => { const k = el.dataset.sys; gs.hide.has(k) ? gs.hide.delete(k) : gs.hide.add(k); el.setAttribute('aria-pressed', String(!gs.hide.has(k))); paint(); },
+    canopy: (el) => { gs.canopy = !gs.canopy; el.setAttribute('aria-checked', String(gs.canopy)); update(); paint(); BL.announce(gs.canopy ? 'Dense bush simulated' : 'Open sky simulated'); },
+  });
+})();
+
+// ---- js/plot.js
+'use strict';
+// Quick route plotting: tap to add points, optionally snapping along existing tracks.
+(() => {
+  const D = BL.data, M = BL.map, T = BL.terrain;
+  const pl = { pts: [], snap: true, line: null, n: 1 };
+
+  function snapPoint(x, y) {
+    if (!pl.snap) return { x, y, snap: null };
+    let best = null, bd = 16 / M.view.s;
+    for (const h of D.HIKES) {
+      if (!h.onSheet || h.kind === 'mine') continue;
+      h.line.forEach((p, k) => {
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < bd) { bd = d; best = { x: p.x, y: p.y, snap: { id: h.id, k } }; }
+      });
+    }
+    return best || { x, y, snap: null };
+  }
+  function build() {
+    if (pl.pts.length < 2) return (pl.line = null);
+    const xy = [[pl.pts[0].x, pl.pts[0].y]];
+    for (let i = 1; i < pl.pts.length; i++) {
+      const a = pl.pts[i - 1], b = pl.pts[i];
+      if (a.snap && b.snap && a.snap.id === b.snap.id) {
+        const line = D.hike(a.snap.id).line, dir = b.snap.k >= a.snap.k ? 1 : -1;
+        for (let k = a.snap.k + dir; k !== b.snap.k + dir; k += dir) xy.push([line[k].x, line[k].y]);
+      } else {
+        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
+        for (let s = 1; s <= n; s++) xy.push([a.x + ((b.x - a.x) * s) / n, a.y + ((b.y - a.y) * s) / n]);
+      }
+    }
+    pl.line = D.measure(xy);
+  }
+  function draw() {
+    const g = BL.$('#m-plot');
+    if (!g) return;
+    if (BL.st.view !== 'plot') return void (g.innerHTML = '');
+    const path = pl.line ? M.poly(pl.line.map((p) => [p.x, p.y])) : '';
+    g.innerHTML = (path ? `<path class="rt-case" d="${path}"/><path class="plot-line" d="${path}"/>` : '') +
+      pl.pts.map((p, k) => `<g class="lbl plot-pt${p.snap ? ' snapped' : ''}" data-x="${p.x}" data-y="${p.y}" data-ang="0"><circle r="12"/><text y="4.5" text-anchor="middle">${k + 1}</text></g>`).join('');
+    M.apply();
+  }
+
+  BL.views.plot = {
+    tab: 'explore', nav: false, sheet: 'peek', label: 'Plot a route',
+    enter(p) {
+      pl.pts = p.x != null ? [snapPoint(+p.x, +p.y)] : [];
+      build();
+      M.showRoute(null);
+      M.setMark('pin', null);
+      M.setMark('scrub', null);
+      if (M.state.is3d) { M.set3D(false); BL.$('#mapwrap').classList.remove('sky'); }
+    },
+    top: () => `<button class="iconbtn flat" data-act="plotCancel" aria-label="Cancel plotting"><i data-icon="close"></i></button>
+      <div class="top-title"><span class="eyebrow">Plot a route</span><b>Tap the map to add points</b></div>`,
+    body() {
+      const s = pl.line ? D.stats(pl.line) : null;
+      return `<div class="plot-stats"><div><b>${pl.pts.length}</b><small>points</small></div><div><b>${s ? (s.dist / 1000).toFixed(1) : '0.0'}</b><small>km</small></div>
+          <div><b>${s ? BL.fmtInt(s.up) : 0}</b><small>m ascent</small></div><div><b>${s ? BL.fmtDur(s.mins) : '–'}</b><small>walking</small></div></div>
+        ${pl.line ? '<div class="pf-host" id="pf-plot"></div>' : `<p class="note"><i data-icon="info"></i>${pl.pts.length ? 'Add another point to draw the route.' : 'Tap near a track to follow it, or anywhere to draw a straight leg.'}</p>`}
+        <button class="toggle" data-act="plotSnap" role="switch" aria-checked="${pl.snap}"><span><b>Follow tracks</b><small>Points near a track snap to it</small></span><i class="sw"></i></button>
+        <div class="actions plot-actions">
+          <button class="btn" data-act="plotUndo" ${pl.pts.length ? '' : 'disabled'}><i data-icon="undo"></i>Undo</button>
+          <button class="btn btn-quiet" data-act="plotClear" ${pl.pts.length ? '' : 'disabled'}>Clear</button>
+          <button class="btn btn-ink" data-act="plotSave" ${pl.line ? '' : 'disabled'}><i data-icon="check"></i>Save route</button></div>`;
+    },
+    mount() {
+      const host = BL.$('#pf-plot');
+      if (host) BL.profile(host, pl.line, { height: 96, label: 'Planned route elevation profile', onScrub: (k) => M.setMark('scrub', pl.line[k]) });
+      draw();
+    },
+    leave() { setTimeout(draw, 0); M.setMark('scrub', null); },
+    tap(x, y) {
+      if (x < 0 || y < 0 || x > T.W || y > T.H) return;
+      pl.pts.push(snapPoint(x, y));
+      build();
+      BL.refresh();
+      BL.announce(`Point ${pl.pts.length} added`);
+    },
+  };
+
+  Object.assign(BL.act, {
+    startPlot: () => BL.go('plot'),
+    plotFrom: (el) => BL.go('plot', { x: el.dataset.x, y: el.dataset.y }),
+    plotCancel: () => BL.go('explore'),
+    plotSnap: (el) => { pl.snap = !pl.snap; el.setAttribute('aria-checked', String(pl.snap)); },
+    plotUndo: () => { pl.pts.pop(); build(); BL.refresh(); },
+    plotClear: () => { pl.pts = []; build(); BL.refresh(); },
+    plotSave: () => {
+      const line = pl.line, s = D.stats(line), id = 'mine-' + pl.n;
+      D.HIKES.push({ id, name: `My route ${pl.n++}`, kind: 'mine', region: 'Tongariro sample map', days: BL.fmtDur(s.mins),
+        line, onSheet: true, stops: [], stopIdx: [0, line.length - 1], stopLabels: ['Start', 'Finish'], stats: s,
+        blurb: 'Plotted on this device. Check the terrain and conditions before relying on a planned line.' });
+      pl.pts = [];
+      pl.line = null;
+      BL.go('hike', { id });
+      BL.toast('Route saved to My routes');
+    },
+    deleteRoute: (el) => {
+      const k = D.HIKES.findIndex((h) => h.id === el.dataset.id), [h] = D.HIKES.splice(k, 1);
+      BL.go('hikes', { filter: 'mine' });
+      BL.toast(`Deleted ${h.name}`, 'Undo', () => { D.HIKES.splice(k, 0, h); BL.go('hike', { id: h.id }); });
+    },
+  });
+})();
+
+// ---- js/app.js
+'use strict';
+// Router, sheet sizing, global actions and boot.
+(() => {
+  const A = BL.$('#app'), M = BL.map;
+  const st = (BL.st = { view: 'explore', tab: 'explore', params: {}, sel: { type: 'hike', id: 'tnc' }, sheet: null });
+  const SNAP = { collapsed: 118, peek: 300, mid: 400, tall: 566 };
+
+  const hydrateIcons = (root = A) => root.querySelectorAll('i[data-icon]').forEach((i) => (i.outerHTML = BL.icon(i.dataset.icon)));
+  const defaultTop = () => `
+    <div class="wordmark" aria-label="Bushline"><i></i><span>Bushline</span></div>
+    <button class="search" data-act="search" aria-label="Search huts, tracks and peaks"><i data-icon="search"></i><span class="ellip">Search huts, tracks</span></button>
+    <button class="fixchip" data-act="tab" data-tab="gnss" aria-label="Simulated GNSS fix, open satellites"><span class="dotfix"></span><span class="fixv">±${Math.round(BL.sim.acc)} m</span></button>`;
+
+  function fullH() {
+    return A.clientHeight - 26 - BL.$('#top').offsetHeight - (A.dataset.nav === 'on' ? 66 : 0);
+  }
+  function sizeSheet(h) {
+    const v = BL.views[st.view];
+    const def = typeof v.sheet === 'function' ? v.sheet() : v.sheet;
+    const want = h ?? (st.sheet === 'full' ? fullH() : SNAP[st.sheet || def] ?? fullH());
+    const px = Math.round(BL.clamp(want, 0, fullH()));
+    A.style.setProperty('--sheet-h', px + 'px');
+    A.style.setProperty('--top-h', BL.$('#top').offsetHeight + 'px');
+    A.classList.toggle('sheet-full', px > 470);
+    const hd = BL.$('.handle');
+    hd.hidden = v.handle === false;
+    hd.setAttribute('aria-expanded', String(!!st.sheet && st.sheet !== 'collapsed'));
+    hd.setAttribute('aria-label', st.sheet === 'collapsed' ? 'Expand panel' : 'Collapse panel');
+    M.setInset(px, BL.$('#top').offsetHeight);
+  }
+
+  function render() {
+    const v = BL.views[st.view];
+    A.dataset.view = st.view;
+    A.dataset.nav = v.nav === false ? 'off' : 'on';
+    BL.$$('.nav button').forEach((b) => (b.dataset.tab === st.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+    BL.$('#top').innerHTML = (v.top || defaultTop)();
+    BL.$('#sheet-body').innerHTML = v.body();
+    BL.$('#sheet').setAttribute('aria-label', v.label || 'Details panel');
+    hydrateIcons();
+    sizeSheet();
+    BL.$('#sheet-body').scrollTop = 0;
+    if (v.mount) v.mount();
+  }
+  function refresh() {
+    const v = BL.views[st.view], body = BL.$('#sheet-body'), y = body.scrollTop;
+    body.innerHTML = v.body();
+    hydrateIcons(body);
+    if (v.mount) v.mount();
+    body.scrollTop = y;
+  }
+  function go(view, params = {}) {
+    const prev = BL.views[st.view];
+    if (prev && prev.leave && view !== st.view) prev.leave();
+    st.view = view;
+    st.params = params;
+    st.sheet = null;
+    const v = BL.views[view];
+    if (v.tab) st.tab = v.tab;
+    closeModal();
+    if (v.enter) v.enter(params);
+    render();
+  }
+
+  let toastT = 0, toastFn = null;
+  function toast(msg, action, fn) {
+    const t = BL.$('#toast');
+    toastFn = fn || null;
+    t.innerHTML = `<span>${BL.esc(msg)}</span>` + (action ? `<button data-act="toastAction">${BL.esc(action)}</button>` : '');
+    t.hidden = false;
+    clearTimeout(toastT);
+    toastT = setTimeout(() => (t.hidden = true), action ? 5000 : 2600);
+  }
+  function openModal(html) {
+    const m = BL.$('#modal');
+    m.innerHTML = `<div class="modal-scrim" data-act="closeModal" aria-hidden="true"></div><div class="modal-card" role="dialog" aria-modal="true">${html}</div>`;
+    m.hidden = false;
+    hydrateIcons(m);
+    m.querySelector('.modal-card button, .modal-card [tabindex]')?.focus();
+  }
+  function closeModal() {
+    const m = BL.$('#modal');
+    m.hidden = true;
+    m.innerHTML = '';
+  }
+
+  Object.assign(BL, { go, render, refresh, toast, openModal, closeModal, sizeSheet, hydrateIcons });
+
+  Object.assign(BL.act, {
+    tab: (el) => go(el.dataset.tab),
+    search: () => go('hikes', { focus: true }),
+    sheet: () => {
+      if (dragged) return void (dragged = false);
+      const v = BL.views[st.view];
+      const def = typeof v.sheet === 'function' ? v.sheet() : v.sheet;
+      st.sheet = st.sheet ? null : def === 'tall' || def === 'full' ? 'collapsed' : 'tall';
+      sizeSheet();
+    },
+    zoomin: () => M.zoomBy(1.6),
+    zoomout: () => M.zoomBy(1 / 1.6),
+    north: () => M.flyTo({ rot: 0 }),
+    locate: () => {
+      M.setMark('you', { ...BL.sim, brg: 64 }, 'you');
+      M.flyTo({ cx: BL.sim.x, cy: BL.sim.y, s: Math.max(M.view.s, 3), rot: 0 });
+      toast(`Simulated position · ±${Math.round(BL.sim.acc)} m`);
+    },
+    closeModal,
+    toastAction: () => {
+      BL.$('#toast').hidden = true;
+      if (toastFn) toastFn();
+    },
+  });
+
+  // Delegated clicks: every interactive element routes through BL.act.
+  A.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act]');
+    if (!t || !A.contains(t) || t.disabled) return;
+    const f = BL.act[t.dataset.act];
+    if (f) f(t, e);
+    else console.warn('Unhandled action', t.dataset.act);
+  });
+  A.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !BL.$('#modal').hidden) closeModal();
+    const t = e.target;
+    // SVG elements acting as buttons need keyboard activation by hand.
+    if ((e.key === 'Enter' || e.key === ' ') && t.getAttribute && t.getAttribute('role') === 'button' && t.tagName.toLowerCase() !== 'button') {
+      e.preventDefault();
+      t.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }
+  });
+
+  // Sheet handle drag, snapping to the nearest stop.
+  let dragged = false;
+  const handle = BL.$('.handle');
+  handle.addEventListener('pointerdown', (e) => {
+    const y0 = e.clientY, h0 = BL.$('#sheet').offsetHeight;
+    handle.setPointerCapture(e.pointerId);
+    BL.$('#sheet').style.transition = 'none';
+    const move = (ev) => {
+      if (Math.abs(ev.clientY - y0) > 6) dragged = true;
+      if (dragged) A.style.setProperty('--sheet-h', BL.clamp(h0 - (ev.clientY - y0), 90, fullH()) + 'px');
+    };
+    const up = (ev) => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      BL.$('#sheet').style.transition = '';
+      if (!dragged) return;
+      const h = h0 - (ev.clientY - y0);
+      const opts = { collapsed: SNAP.collapsed, peek: SNAP.peek, tall: SNAP.tall, full: fullH() };
+      st.sheet = Object.entries(opts).sort((a, b) => Math.abs(a[1] - h) - Math.abs(b[1] - h))[0][0];
+      sizeSheet();
+      setTimeout(() => (dragged = false), 0);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+  });
+
+  M.build(BL.$('#mapwrap'));
+  M.setOverlay('grid', false);
+  BL.$('#map').addEventListener('userpan', () => BL.followPanned && BL.followPanned());
+  M.onTap((x, y, poi) => {
+    const v = BL.views[st.view];
+    if (v.tap) v.tap(x, y, poi);
+    else BL.views.explore.tap(x, y, poi, true);
+  });
+  let lastS = 0;
+  M.onView((view) => {
+    const n = BL.$('.north-needle');
+    if (n) n.style.transform = `rotate(${-view.rot}deg)`;
+    // The corridor outline is drawn in map units, so redraw it when the scale changes.
+    if (view.s !== lastS && st.view === 'download' && BL.dl) BL.dl.paintMap();
+    lastS = view.s;
+  });
+  hydrateIcons();
+  go('explore');
+  M.fitLine(BL.data.hike('tnc').line, undefined, undefined, 34);
+})();
+
+</script>
+</body>
+</html>

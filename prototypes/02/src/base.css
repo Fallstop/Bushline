@@ -1,0 +1,171 @@
+/* Tokens, app frame and map rendering. */
+.bl-app {
+  --ink: #13222e;
+  --ink2: #3d4e59;
+  --ink3: #5f6e77;
+  --mist: #e4eae7;
+  --paper: #ffffff;
+  --plate: rgba(246, 249, 248, 0.95);
+  --glass: rgba(246, 249, 248, 0.86);
+  --line: #cbd5d2;
+  --line2: #e2e8e5;
+  --tint: #eef2f0;
+  --marker: #e8590c;
+  --marker-ink: #a63d06;
+  --fix: #1f63c6;
+  --water: #3d86b8;
+  --contour: #93633f;
+  --good: #0f6b5a;
+  --f-disp: "Bahnschrift", "DIN Alternate", "Barlow Semi Condensed", "Roboto Condensed", sans-serif-condensed,
+    "Arial Narrow", "DejaVu Sans Condensed", var(--font-sans, system-ui), sans-serif;
+  --f-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", var(--font-sans, sans-serif), sans-serif;
+  --f-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --plate-h: 260px;
+
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  height: 844px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--mist);
+  color: var(--ink);
+  font: 14px/1.4 var(--f-body);
+  isolation: isolate;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bl-app *, .bl-app *::before, .bl-app *::after { box-sizing: border-box; }
+.bl-app [hidden] { display: none !important; }
+.bl-app button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+.bl-app :focus-visible { outline: 3px solid var(--fix); outline-offset: 2px; border-radius: 10px; }
+.bl-app h2, .bl-app h3, .bl-app p { margin: 0; }
+
+/* Map */
+.viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* Beyond the illustrated sheet: a faint survey grid, clearly not map data. */
+  background:
+    linear-gradient(rgba(19, 34, 46, 0.06) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(19, 34, 46, 0.06) 1px, transparent 1px) 0 0 / 24px 24px,
+    #dde5e2;
+  perspective: 900px;
+  touch-action: none;
+  cursor: grab;
+}
+.viewport:active { cursor: grabbing; }
+.viewport:focus-visible { outline-offset: -4px; }
+.world { position: absolute; left: 0; top: 0; width: 1000px; height: 1300px; transform-origin: 0 0; will-change: transform; }
+#terrain { position: absolute; inset: 0; width: 1000px; height: 1300px; }
+#vec { position: absolute; inset: 0; overflow: visible; }
+/* --zs is 1/zoom (set in JS): CSS-transformed SVG ignores non-scaling-stroke, so widths scale by hand. */
+#vec { --zs: 1; }
+
+.c-minor { fill: none; stroke: #a57c5c; stroke-width: calc(0.7px * var(--zs)); opacity: 0.5; }
+.c-index { fill: none; stroke: var(--contour); stroke-width: calc(1.25px * var(--zs)); opacity: 0.78; }
+.nztm { fill: none; stroke: #245e94; stroke-width: calc(0.8px * var(--zs)); opacity: 0.35; }
+.stream { fill: none; stroke: #4c8fc0; stroke-width: calc(1.1px * var(--zs)); opacity: 0.85; stroke-linecap: round; }
+.lake { fill: #96c6e2; stroke: var(--water); stroke-width: calc(0.9px * var(--zs)); }
+.lake.emerald { fill: #4cc3aa; stroke: #23806f; }
+[data-layer="osm"] .c-minor { opacity: 0.2; stroke: #a8998a; }
+[data-layer="osm"] .c-index { opacity: 0.45; stroke: #a8998a; }
+[data-layer="img"] .c-minor { opacity: 0; }
+[data-layer="img"] .c-index { stroke: #fff; opacity: 0.28; }
+[data-layer="img"] .lake { fill: #2e6482; stroke: #1b4258; }
+[data-layer="img"] .lake.emerald { fill: #2fa792; }
+[data-layer="img"] .stream { stroke: #8cc4e6; opacity: 0.6; }
+[data-layer="3d"] .c-minor { opacity: 0.3; }
+
+/* Labels and symbols stay screen-sized: pins are counter-scaled in JS. */
+.pin text {
+  font: 600 12px/1 var(--f-disp);
+  fill: var(--ink);
+  stroke: rgba(246, 249, 248, 0.92);
+  stroke-width: 3.5px;
+  paint-order: stroke;
+  stroke-linejoin: round;
+}
+.pin .ht { font-weight: 400; fill: var(--ink3); }
+.pin.area text { fill: #5a4a3e; font-weight: 500; text-anchor: middle; }
+.pin.area.sp text { letter-spacing: 0.32em; font-weight: 600; }
+.pin.area.it text { font-style: italic; font-family: var(--f-body); }
+.pin.area.wl text { fill: #2d6e99; }
+.pin.clabel text { font: 500 9.5px/1 var(--f-mono); fill: var(--contour); text-anchor: middle; dominant-baseline: middle; stroke-width: 3px; }
+[data-layer="img"] .pin text { fill: #fff; stroke: rgba(10, 18, 24, 0.72); }
+[data-layer="img"] .pin.clabel { display: none; }
+.poi { cursor: pointer; }
+.poi .hit { fill: transparent; }
+.sym-fill { fill: var(--ink); stroke: #fff; stroke-width: 1.2; }
+.t-park .sym-fill { fill: #245e94; }
+.t-peak .sym-fill { fill: #6b4a3a; }
+.sym-cut { fill: #fff; }
+.sym-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.sym-txt { font: 700 9px/1 var(--f-disp); fill: #fff; text-anchor: middle; stroke: none; }
+.sym-water { fill: var(--water); stroke: #fff; stroke-width: 1.4; }
+.sym-dot { fill: var(--ink3); stroke: #fff; stroke-width: 1.2; }
+
+/* Routes */
+.rt-casing { fill: none; stroke: #fff; stroke-width: calc(7px * var(--zs)); opacity: 0.9; stroke-linejoin: round; stroke-linecap: round; }
+.rt-line { fill: none; stroke: var(--marker); stroke-width: calc(3.4px * var(--zs)); stroke-linejoin: round; stroke-linecap: round; }
+#g-route:has(.rt-sec) .rt-line { stroke: #f2a774; }
+.rt-sec-casing { fill: none; stroke: var(--ink); stroke-width: calc(8.5px * var(--zs)); stroke-linejoin: round; stroke-linecap: round; }
+.rt-sec { fill: none; stroke: var(--marker); stroke-width: calc(5px * var(--zs)); stroke-linejoin: round; stroke-linecap: round; }
+.rt-done { fill: none; stroke: #8d989e; stroke-width: calc(5px * var(--zs)); stroke-linejoin: round; stroke-linecap: round; }
+.rt-other-casing { fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: calc(5px * var(--zs)); stroke-linejoin: round; }
+.rt-other { fill: none; stroke: #8a3b12; stroke-width: calc(2.2px * var(--zs)); stroke-dasharray: calc(6px * var(--zs)) calc(4px * var(--zs)); stroke-linejoin: round; }
+[data-layer="img"] .rt-other { stroke: #ffd2b3; }
+[data-layer="img"] .rt-other-casing { stroke: rgba(0, 0, 0, 0.45); }
+.km path { fill: var(--marker); stroke: #fff; stroke-width: 1.3; }
+.plot-casing { fill: none; stroke: #fff; stroke-width: calc(6px * var(--zs)); stroke-linejoin: round; }
+.plot-line { fill: none; stroke: var(--ink); stroke-width: calc(2.6px * var(--zs)); stroke-dasharray: calc(7px * var(--zs)) calc(5px * var(--zs)); stroke-linejoin: round; }
+.plot-pt circle { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+.plot-pt.last circle { fill: var(--marker); }
+.plot-pt text { font: 700 9px/1 var(--f-disp); fill: #fff; stroke: none; text-anchor: middle; }
+.scrub circle:first-child { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+.scrub circle:last-child { fill: var(--marker); }
+
+/* Download cells, corridor band and offline coverage */
+.cell { fill: transparent; stroke: rgba(19, 34, 46, 0.22); stroke-width: calc(1px * var(--zs)); stroke-dasharray: calc(3px * var(--zs)) calc(3px * var(--zs)); cursor: pointer; }
+.c-sel { fill: rgba(232, 89, 12, 0.16); stroke: var(--marker); stroke-width: calc(1.6px * var(--zs)); stroke-dasharray: none; }
+.c-prog, .c-done { fill: var(--ink); fill-opacity: calc(0.05 + var(--p) * 0.4); stroke: var(--ink); stroke-width: calc(0.8px * var(--zs)); stroke-dasharray: none; }
+.c-done { stroke-width: calc(1.2px * var(--zs)); }
+.cell.busy { stroke: var(--marker); stroke-width: calc(2.6px * var(--zs)); stroke-dasharray: calc(6px * var(--zs)) calc(4px * var(--zs)); animation: march 0.8s linear infinite; }
+@keyframes march { to { stroke-dashoffset: calc(-20px * var(--zs)); } }
+.band { fill: none; stroke: rgba(232, 89, 12, 0.18); stroke-linecap: round; stroke-linejoin: round; }
+.cov-fill { fill: url(#hatch); }
+.cov-edge { fill: none; stroke: var(--ink); stroke-width: calc(1.2px * var(--zs)); opacity: 0.45; }
+.no-contours .ov-contours, .no-labels .ov-labels, .no-grid .ov-grid, .no-coverage #g-coverage { display: none; }
+[data-tab="packs"] #g-coverage { opacity: 0.45; }
+
+/* Simulated position */
+.acc { fill: rgba(31, 99, 198, 0.14); stroke: rgba(31, 99, 198, 0.55); stroke-width: calc(1px * var(--zs)); }
+.cone { fill: rgba(31, 99, 198, 0.3); }
+.puck-ring { fill: #fff; }
+.puck-dot { fill: var(--fix); }
+
+.reticle {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: calc(84px + (100% - 84px - var(--plate-h)) / 2);
+  width: 36px;
+  height: 36px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background:
+    linear-gradient(var(--ink), var(--ink)) center / 2px 12px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) center / 12px 2px no-repeat;
+  filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff);
+  transition: top 0.28s ease;
+}
+.reticle i { position: absolute; inset: 6px; border: 1.5px solid var(--ink); border-radius: 50%; }
+[data-tab="map"][data-mode="explore"] .reticle { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bl-app *, .bl-app *::before, .bl-app *::after { transition: none !important; animation: none !important; }
+}
+.sheet-edge { fill: none; stroke: rgba(19, 34, 46, 0.35); stroke-width: calc(1px * var(--zs)); }

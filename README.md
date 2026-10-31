@@ -4,7 +4,7 @@ An offline-first hiking map, starting in Aotearoa New Zealand.
 
 ## Status
 
-Design exploration. Three interactive prototypes will be compared before the native Android application is built. Prototype data, downloads, map rendering and GPS are demonstrations, not navigation capabilities.
+Native implementation underway. The user previewed the three concepts and selected **02 (Alidade)**, with a request to reduce bulky controls and panels so substantially more map remains visible. The HTML prototypes remain demonstrations, not navigation capabilities.
 
 ## Product scope
 
@@ -21,8 +21,8 @@ Design exploration. Three interactive prototypes will be compared before the nat
 
 ## Delivery sequence
 
-1. Compare three interactive design prototypes.
-2. Select a direction, validate map/data providers and implement a native Android vertical slice.
+1. Three interactive design prototypes explored; option 02 selected.
+2. Refine option 02 for more map space, validate map/data providers and implement a native Android vertical slice.
 3. Add offline packs, hike imports, route planning and tracking in tested sections.
 4. Measure and improve rendering performance, download/storage size and battery use.
 

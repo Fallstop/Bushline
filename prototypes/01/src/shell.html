@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bushline · Neatline concept (01)</title>
+<style>
+/*@CSS@*/
+</style>
+</head>
+<body>
+<div class="bl" id="app" data-view="explore" data-nav="on">
+  <div class="status">
+    <span class="status-time">09:41</span>
+    <span class="status-tag">Interactive concept · simulated data</span>
+  </div>
+  <div class="mapwrap" id="mapwrap"></div>
+  <div class="mapui" id="mapui">
+    <div class="ctl ctl-top">
+      <button class="iconbtn" data-act="layers" aria-label="Map layers" aria-haspopup="dialog"><i data-icon="layers"></i></button>
+      <button class="iconbtn north" data-act="north" aria-label="Reset map to north up"><span class="north-needle"><i data-icon="north"></i></span></button>
+      <button class="iconbtn plotbtn" data-act="startPlot" aria-label="Plot a route"><i data-icon="plot"></i></button>
+    </div>
+    <div class="ctl ctl-bottom">
+      <button class="iconbtn" data-act="locate" aria-label="Show my simulated position"><i data-icon="locate"></i></button>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button class="iconbtn" data-act="zoomin" aria-label="Zoom in"><i data-icon="plus"></i></button>
+        <button class="iconbtn" data-act="zoomout" aria-label="Zoom out"><i data-icon="minus"></i></button>
+      </div>
+    </div>
+    <div class="scalebar" role="img"></div>
+    <button class="recentre" data-act="recentre" hidden><i data-icon="nav"></i> Re-centre</button>
+  </div>
+  <header class="top" id="top"></header>
+  <section class="sheet" id="sheet" aria-label="Details panel">
+    <button class="handle" data-act="sheet" aria-label="Expand panel" aria-expanded="false"><span></span></button>
+    <div class="sheet-body" id="sheet-body"></div>
+  </section>
+  <nav class="nav" id="nav" aria-label="Primary">
+    <button data-act="tab" data-tab="explore" aria-current="page"><i data-icon="map"></i><span>Map</span></button>
+    <button data-act="tab" data-tab="hikes"><i data-icon="peak"></i><span>Hikes</span></button>
+    <button data-act="tab" data-tab="offline"><i data-icon="download"></i><span>Offline</span></button>
+    <button data-act="tab" data-tab="gnss"><i data-icon="sat"></i><span>Sky</span></button>
+  </nav>
+  <div class="modal" id="modal" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="sr" id="bl-live" aria-live="polite"></div>
+</div>
+<script>
+/*@JS@*/
+</script>
+</body>
+</html>
