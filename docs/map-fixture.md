@@ -22,6 +22,15 @@ The acquisition ledger reserves **294,923,305 bytes (281.26 MiB)**, below the 50
 
 ## Reproduce
 
+The verified objects are also preserved in the private GitHub prerelease [data-anchorage-2026.11.01.1](https://github.com/Fallstop/Bushline/releases/tag/data-anchorage-2026.11.01.1). From an authenticated checkout, restore the six hash-named objects without rerunning acquisition:
+
+```bash
+gh release download data-anchorage-2026.11.01.1 --repo Fallstop/Bushline \
+  --dir data/anchorage/objects --pattern '[0-9a-f]*.*' --skip-existing
+```
+
+Verify restored files against the committed manifest before use; skipping an existing file is not validation. This is a development artifact source requiring repository access, not the production app's public map-download endpoint. Native builds should pin the release and validate each hash; runtime maps will use the separate hosting service.
+
 Requirements: Linux x86_64, an existing Python 3.12 installation discoverable by `uv`, `uv`, Docker daemon access, and internet for uncached inputs. Python downloads are disabled to avoid an unbudgeted runtime download. No global Python/GDAL installation is needed.
 
 ```bash
