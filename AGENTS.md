@@ -12,5 +12,5 @@
 - Measure performance and battery claims; do not invent benchmark results.
 - The user selected AVIF quality 35 at 0.25 m as the imagery default after using the comparison explorer. Preserve true source resolution and dates; do not label upsampled/coarser source imagery as native 0.25 m. The benchmark used AOM speed 8, 8-bit 4:2:0 and lossless alpha. Native decoding, projection and tile packaging still require device validation before general rollout.
 - Use sloop at section boundaries. Reviewers must not edit; keep a finding ledger.
-- Keep files under 400 lines and comments limited to non-obvious reasons.
+- Keep hand-written files under 400 lines (generated lockfiles are exempt) and comments limited to non-obvious reasons.
 - Do not commit secrets, signing material, local SDK paths, build output or dependencies.
