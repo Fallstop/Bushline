@@ -6,10 +6,19 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz2` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz2` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
-| `aerial` | `2026.11-nz2` | Anchorage fixture only | 8 measurement cells built (396.7 km²), not yet published |
-| `satellite` | — | — | 58 z8 cells, 508 COGs (6.8 GB) downloading since 22:11 NZDT |
+| `osm` | `2026.11-nz3` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz3` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
+| `aerial` | `2026.11-nz3` | 8 Tasman/Nelson cells, 396.7 km² valid (about 0.15% of NZ's ~268,000 km²) | National pipeline output; tier 1 (national parks, Great Walks) planning next |
+| `satellite` | `2026.11-nz3` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | 545.4 MB of cells plus an 823 KB overview |
+
+`2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `2026.11-nz2`. Before publishing, it was assembled into a scratch store. `ReleaseStoreTest` (the app's parsers) verified 4 layers and 1,909 objects, first in the scratch store and then in the live store. Satellite and aerial tiles were fetched with HTTP 200 and identical bytes, locally and through the tunnel. The store is 1.4 GB.
+
+## Satellite base (`satellite-nz`, 2026-11-01)
+
+- 508 source COGs, 6.80 GB, downloaded between 09:11:30Z and 09:34:29Z: **about 4.9 MB/s** with 48 streams.
+- 58 cells, 545.4 MB, 7.0 min of cell wall time, no failures.
+- The overview (z0–7) is box-averaged from the saved z8 composites.
+- Attribution copies STAC `providers` (licensor Planet, producer European Space Agency, host LINZ, CC BY 4.0). A conservative "Contains modified Copernicus Sentinel data 2025–2026" notice is added. It still needs checking against the LINZ Data Service listing before any public release.
 
 ## Download throughput (S3 `nz-imagery`, ap-southeast-2, IPv4)
 
