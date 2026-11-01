@@ -35,7 +35,7 @@ class TileInterceptor(
     private val route = Regex("/v1/r/([a-z0-9][a-z0-9._-]{0,63})/t/([a-z0-9][a-z0-9._-]{0,63})/(\\d+)/(\\d+)/(\\d+)")
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (request.url.scheme == "https" && request.url.host in userHosts()) {
+        if (request.url.scheme == "https" && request.url.host != trusted.host && request.url.host in userHosts()) {
             if (!online()) throw IOException("User layer unavailable offline")
             return chain.proceed(request)
         }

@@ -145,7 +145,14 @@ object RoutePlanner {
         val a = nearest(from, graph.lines, within) ?: return straight
         val b = nearest(to, graph.lines, within) ?: return straight
         val (path, ids) = graph.path(a, b) ?: return straight
-        return if (path.size < 2) straight else Leg(LegMode.FOLLOWS_LINE, path.map(Pt::of), ids)
+        if (path.size < 2) return straight
+        // A waypoint off the line (a hut, a saved place) is still where the leg starts or ends.
+        val full = buildList {
+            if (Geodesy.distance(from, path.first()) > 0.5) add(from)
+            addAll(path)
+            if (Geodesy.distance(to, path.last()) > 0.5) add(to)
+        }
+        return Leg(LegMode.FOLLOWS_LINE, full.map(Pt::of), ids)
     }
 
     fun legs(points: List<LatLon>, graph: LineGraph?, follow: Boolean = true): List<Leg> =

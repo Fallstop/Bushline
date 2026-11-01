@@ -204,6 +204,8 @@ fun MapHost(
     LaunchedEffect(style, basemap, overlays, imagery) {
         val s = style ?: return@LaunchedEffect
         for (layer in s.layers) {
+            // Overlays and user layers manage their own visibility (UserOverlays.syncLayers).
+            if (layer.id.startsWith("bl-")) continue
             val visible = AlidadeStyle.isVisible(layer.id, basemap, overlays)
             layer.setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
         }

@@ -182,9 +182,8 @@ fun MapSheet(
             }
         }
         val settled = drag.settledValue
-        LaunchedEffect(settled, peekRaw, contentRaw, h) {
-            onInset(if (settled == Detent.Peek) min(peekRaw + chrome, h - topLimitPx) else min(halfVisible, contentRaw + chrome))
-        }
+        val settledH = heights[settled] ?: peekH
+        LaunchedEffect(settledH) { onInset(settledH) }
 
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val fling: suspend (Float) -> Unit = { v -> drag.animateTo(target(drag, v, with(density) { 600.dp.toPx() }), SnapSpring) }

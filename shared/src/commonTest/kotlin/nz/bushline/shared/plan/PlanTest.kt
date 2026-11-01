@@ -47,6 +47,21 @@ class PlanTest {
         assertEquals(LegMode.STRAIGHT, RoutePlanner.leg(LatLon(-41.0, 173.008), LatLon(-41.0, 173.015), g).mode)
     }
 
+    @Test fun followingLegsReachOffTrackWaypointsAndLineStaysContinuous() {
+        val hut = LatLon(-41.0002, 172.990)   // ~22 m off the track
+        val onTrack = LatLon(-40.995, 173.0)
+        val leg = RoutePlanner.leg(hut, onTrack, graph)
+        assertEquals(LegMode.FOLLOWS_LINE, leg.mode)
+        assertEquals(hut, leg.points.first().latLon)
+        val far = LatLon(-41.02, 172.98)
+        val legs = RoutePlanner.legs(listOf(far, hut, onTrack), graph)
+        assertEquals(listOf(LegMode.STRAIGHT, LegMode.FOLLOWS_LINE), legs.map { it.mode })
+        val line = RoutePlanner.line(legs)
+        // Every vertex of both legs survives, so export draws exactly what was planned.
+        assertEquals(legs[0].points.size + legs[1].points.size - 1, line.size)
+        assertTrue(Geodesy.distance(line[1], hut) < 0.01 && Geodesy.distance(line[2], hut) > 1.0)
+    }
+
     @Test fun tapsSnapOntoANearbyLineOnly() {
         val near = LatLon(-41.0002, 172.995)
         assertTrue(Geodesy.distance(RoutePlanner.snap(near, listOf(track)), LatLon(-41.0, 172.995)) < 1.0)
