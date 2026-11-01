@@ -65,3 +65,9 @@ Follow-up to #3 (found in operation, 2026-11-01): 2024-era uploads (for example 
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 20 | Medium | `worker.py`: eviction kept only a sparse item's planned `.L<n>.tiff` path, so a #17 whole-file fallback (and its in-flight `.part`) was deleted while a later cell still needed it, and that cell then received a missing path (reproduced). | **Fixed.** Eviction keeps both the sparse and whole-file forms of every item a pending cell needs. A completed download whose file no longer exists, or that failed, is resubmitted instead of reused. A regression test covers it. |
+
+## Round 9 (2026-11-01)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 21 | Medium | `worker.py`/`fetch.py`: futures were deduplicated by checksum and level, but different overview levels of an unverifiable item fall back to the same whole-file paths, so two acquisitions raced and one failed renaming `.part` (reproduced). | **Fixed.** `fetch.whole` takes a per-destination lock, and the existing "destination already complete" check runs inside it, so a second caller reuses the verified file. A regression test covers it. |

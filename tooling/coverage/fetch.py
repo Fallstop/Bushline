@@ -114,7 +114,18 @@ def read_range(url, etag, start, end, sink, attempts=6):
     raise RuntimeError(f'{url}: range {start}-{end} failed after {attempts} attempts')
 
 
+_dest_locks, _dest_guard = {}, threading.Lock()
+
+
 def whole(item, dest):
+    """One acquisition per destination: different overview levels of an unverifiable item share it."""
+    with _dest_guard:
+        lock = _dest_locks.setdefault(str(dest), threading.Lock())
+    with lock:
+        return _whole(item, dest)
+
+
+def _whole(item, dest):
     """Full object as parallel ranges into a preallocated .part with a durable chunk map; activated
     only after its SHA-256 matches STAC. A changed ETag discards the partial copy."""
     if dest.exists():

@@ -264,6 +264,27 @@ class Pinning(unittest.TestCase):
         self.assertLess(got['rural']['level'], plan.read_level(0.3, 12, s), 'not the coarse z12 level')
 
 
+class SharedFallback(unittest.TestCase):
+    def test_concurrent_whole_file_requests_for_one_destination_run_once(self):
+        import threading
+        calls, gate = [], threading.Barrier(2)
+
+        def fake(item, dest):
+            calls.append(dest)
+            if dest.exists():
+                return dest
+            dest.write_bytes(b'ok')
+            return dest
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(fetch, '_whole', side_effect=fake):
+            dest = pathlib.Path(t) / 'x.tiff'
+            out = []
+            threads = [threading.Thread(target=lambda: (gate.wait(), out.append(fetch.whole({}, dest)))) for _ in range(2)]
+            [th.start() for th in threads]
+            [th.join() for th in threads]
+        self.assertEqual(out, [dest, dest])
+        self.assertEqual(len(calls), 2)  # serialised: the second call sees the finished file
+
+
 class Eviction(unittest.TestCase):
     def test_whole_file_fallbacks_of_sparse_items_survive_while_needed(self):
         import worker
