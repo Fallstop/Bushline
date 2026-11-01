@@ -76,3 +76,20 @@ jobs:
         run: uv run --with playwright tools/flows.py /tmp/bl02
       - name: Map area measurement
         run: uv run --with playwright tools/measure.py --assert
+
+  tileserver:
+    name: Rust tile server contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tileserver
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: docker build -t bushline-tiles:test .
