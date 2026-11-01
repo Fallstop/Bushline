@@ -1,0 +1,125 @@
+# Bushline tile API v1
+
+The contract between the self-hosted tile server (`tileserver/`) and the Android client. The same tiles serve live browsing and offline areas. Changing this contract needs a matching change on both sides in one reviewed section.
+
+## Model
+
+- A **release** (for example `2026.11-dev1`) is an immutable, complete set of layers. One release is current; older releases may be retained for one or two quarters.
+- A **layer** (`osm`, `aerial`, `topo50`, …) is one tile source in Web Mercator XYZ tile coordinates. All its tiles share one format and tile size.
+- Each layer is stored as an **overview** archive (all tiles with `z < cellZoom`) plus **cells**: one archive per Web Mercator tile at `cellZoom` that has data, holding every tile with `z ≥ cellZoom` inside it. A tile `(z, x, y)` with `z ≥ cellZoom` lives in cell `(x >> (z − cellZoom), y >> (z − cellZoom))`.
+- Archives are PMTiles v3 files, addressed by the lowercase hex SHA-256 of their bytes. Identical bytes in different releases are the same object, so clients never re-download unchanged cells.
+- A cell's `maxzoom` may be below the layer's: tiles are never upsampled to fill zooms the source cannot support.
+
+## Endpoints
+
+All paths are under one origin. Only `GET` and `HEAD`; anything else returns `405` with `Allow: GET, HEAD`. Unknown paths, query strings and percent-encoded paths return `404`. JSON is UTF-8, `Content-Type: application/json`. Every JSON URL inside a response is root-relative.
+
+| Route | Body | Caching |
+| --- | --- | --- |
+| `/v1/release` | Current release pointer | `no-cache`, strong ETag; `304` on `If-None-Match` |
+| `/v1/r/{release}/layers/{layer}.json` | Layer TileJSON | immutable |
+| `/v1/r/{release}/layers/{layer}/cells.json` | Cell index | immutable |
+| `/v1/r/{release}/t/{layer}/{z}/{x}/{y}` | One tile | immutable |
+| `/v1/o/{sha256}.pmtiles` | One overview or cell archive | immutable |
+
+Immutable means `Cache-Control: public, max-age=31536000, immutable, no-transform` and a strong ETag. Release and layer IDs match `[a-z0-9][a-z0-9._-]{0,63}`. Releases that are neither current nor retained return `404`.
+
+### `/v1/release`
+
+```json
+{
+  "schemaVersion": 1,
+  "release": "2026.11-dev1",
+  "published": "2026-11-01T00:00:00Z",
+  "retained": ["2026.08"],
+  "layers": [
+    { "id": "aerial", "url": "/v1/r/2026.11-dev1/layers/aerial.json", "sha256": "<64 hex>", "bytes": 4210 }
+  ]
+}
+```
+
+At most 256 KiB. `sha256` and `bytes` describe the exact layer JSON bytes; clients verify them.
+
+### Layer JSON
+
+Examples are illustrative. [TileJSON 3.0.0](https://github.com/mapbox/tilejson-spec/tree/master/3.0.0) with a `bushline` extension:
+
+```json
+{
+  "tilejson": "3.0.0",
+  "name": "Aerial imagery",
+  "tiles": ["/v1/r/2026.11-dev1/t/aerial/{z}/{x}/{y}"],
+  "minzoom": 0, "maxzoom": 18,
+  "bounds": [166.0, -47.5, 179.0, -34.0],
+  "attribution": "© Tasman District Council; Aerial Surveys; Toitū Te Whenua LINZ, CC BY 4.0",
+  "bushline": {
+    "kind": "raster",
+    "format": "avif",
+    "tileCompression": "none",
+    "tileSize": 512,
+    "encoding": { "codec": "aom", "quality": 35, "subsampling": "4:2:0", "alpha": "lossless" },
+    "cellZoom": 12,
+    "overview": { "sha256": "<64 hex>", "bytes": 120034, "minzoom": 0, "maxzoom": 11 },
+    "cells": { "url": "/v1/r/2026.11-dev1/layers/aerial/cells.json", "sha256": "<64 hex>", "bytes": 1803, "count": 4 },
+    "sources": [{
+      "id": "tasman_2024-2025_0.25m",
+      "title": "Tasman 0.25 m aerial imagery (2024–2025)",
+      "licensors": ["Tasman District Council"],
+      "producers": ["Aerial Surveys"],
+      "licence": "CC-BY-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "captureStart": "2024-12-06", "captureEnd": "2025-03-27",
+      "resolutionMetres": 0.25
+    }]
+  }
+}
+```
+
+- `kind`: `raster` or `vector`. `format`: `avif`, `webp`, `png` or `mvt`. `tileCompression`: `none` or `gzip` (MVT only).
+- Vector layers also carry TileJSON `vector_layers` and a `bushline.schema` such as `{ "name": "protomaps-basemap", "version": "4.15.2" }`.
+- `overview` is absent when `cellZoom` equals `minzoom`. Its URL is always `/v1/o/{sha256}.pmtiles`.
+- At most 256 KiB.
+
+### Cell index
+
+```json
+{
+  "schemaVersion": 1,
+  "layer": "aerial",
+  "release": "2026.11-dev1",
+  "cellZoom": 12,
+  "cells": [
+    { "x": 4016, "y": 2559, "sha256": "<64 hex>", "bytes": 1520331, "minzoom": 12, "maxzoom": 18, "sourceIds": ["tasman_2024-2025_0.25m"] }
+  ]
+}
+```
+
+Sorted by `x`, then `y`; unique. Absent cells have no data. At most 8 MiB. Each cell's archive is `/v1/o/{sha256}.pmtiles`.
+
+### Tiles
+
+- `200` with the exact tile bytes stored in the archive. `Content-Type`: `image/avif`, `image/webp`, `image/png` or `application/vnd.mapbox-vector-tile`. For `tileCompression: gzip` the stored gzip bytes are sent with `Content-Encoding: gzip`; the server never re-encodes or re-compresses.
+- `204` with no body for a tile inside the layer's zoom range that has no data: no cell, no tile in the cell, or above the cell's `maxzoom`. Renderers draw nothing and lower layers show through.
+- `404` for an unknown release or layer, `z` outside `[minzoom, maxzoom]`, or `x`/`y` outside `[0, 2^z)`.
+- `Range` is ignored on tile routes.
+
+### Archives
+
+`/v1/o/{sha256}.pmtiles` follows the full-object and single-range contract in [backend.md](backend.md) (HTTP contract section): strong ETag `"sha256-<hash>"`, `Accept-Ranges: bytes`, `206`/`416` semantics, `If-Range`, `If-Match`/`If-None-Match`, no `Content-Encoding`, `Content-Type: application/vnd.pmtiles`. Only objects referenced by the current or a retained release are served; others return `404`.
+
+## Errors
+
+Error responses have no body and `Cache-Control: no-store`. A server whose store is missing or inconsistent returns `503` for metadata and tiles. Clients treat any failure as "keep using what is installed".
+
+## Client obligations
+
+- Verify layer JSON and cell index bytes against the advertised `sha256`/`bytes` before use. Verify every archive's full SHA-256 before installing it.
+- Resolve tiles offline-first: an installed cell or overview for the same layer and tile wins over the network, preferring the requested release, then the newest installed release. Live tiles go through a bounded, evictable HTTP cache that is separate from installed offline areas.
+- MapLibre must receive decompressed MVT bytes on both the network and the installed path.
+- Persist the last verified release and layer metadata so a cold offline start can build the map.
+
+## Origins
+
+- Release builds: one bare HTTPS origin from the Gradle property `bushline.apiOrigin`. Empty means online features are unavailable; installed areas still work.
+- Local development: the server listens on `127.0.0.1:8088`. Emulators reach it through `adb reverse tcp:8088 tcp:8088`. Debug builds may use cleartext only for the literal loopback origin `http://127.0.0.1:8088`.
+- Hostnames, addresses and credentials of any deployed server never go in the repository.
