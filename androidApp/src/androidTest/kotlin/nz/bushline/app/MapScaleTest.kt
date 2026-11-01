@@ -34,19 +34,18 @@ import kotlin.math.hypot
 class MapScaleTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
-    @Test fun rulerIntervalMatchesProjectedGroundDistanceAndCrosshairSitsOnTarget() {
-        rule.waitUntil(30_000) { rule.onAllNodesWithText("Inside").fetchSemanticsNodes().isNotEmpty() }
+    @Test fun rulerIntervalMatchesProjectedGroundDistance() {
+        rule.waitForMap()
         rule.waitForIdle()
         val mapView = findMapView(rule.activity.window.decorView)!!
         val map = awaitMap(mapView)
         val vm = ViewModelProvider(rule.activity)[ShellViewModel::class.java]
-        val cross = rule.onNodeWithTag("crosshair", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
         var result: Measured? = null
-        // Retry until the padding ease has settled so the crosshair and readout describe one camera.
+        // Retry until the camera readout and the renderer describe the same settled camera.
         rule.waitUntil(10_000) {
             val step = rulerStepMetres() ?: return@waitUntil false
-            result = onMain { measure(map, vm, step, cross.x, cross.y) }
-            result!!.crosshairErrorPx < 3f
+            result = onMain { measure(map, vm, step) }
+            kotlin.math.abs(result!!.mpp - onMain { map.projection.getMetersPerPixelAtLatitude(map.cameraPosition.target!!.latitude) / mapView.pixelRatio }) < 1e-9
         }
         val r = result!!
         Log.i("MapScale", "pixelRatio ${mapView.pixelRatio}, mpp ${r.mpp}, step ${r.step} m over ${r.offsetPx} px, ground ${r.groundMetres} m")
@@ -55,9 +54,9 @@ class MapScaleTest {
         assertEquals("ruler interval vs projected ground distance", r.step, r.groundMetres, r.step * 0.02)
     }
 
-    private data class Measured(val mpp: Double, val step: Double, val offsetPx: Float, val groundMetres: Double, val crosshairErrorPx: Float)
+    private data class Measured(val mpp: Double, val step: Double, val offsetPx: Float, val groundMetres: Double)
 
-    private fun measure(map: MapLibreMap, vm: ShellViewModel, step: Double, cx: Float, cy: Float): Measured {
+    private fun measure(map: MapLibreMap, vm: ShellViewModel, step: Double): Measured {
         val camera = vm.state.value.camera!!
         val target = map.cameraPosition.target!!
         val p = map.projection.toScreenLocation(target)
@@ -66,7 +65,7 @@ class MapScaleTest {
         val a = map.projection.fromScreenLocation(PointF(p.x - offset / 2, p.y))
         val b = map.projection.fromScreenLocation(PointF(p.x + offset / 2, p.y))
         val ground = Geodesy.distance(LatLon(a.latitude, a.longitude), LatLon(b.latitude, b.longitude))
-        return Measured(camera.metersPerPixel, step, offset, ground, hypot(p.x - cx, p.y - cy))
+        return Measured(camera.metersPerPixel, step, offset, ground)
     }
 
     private fun rulerStepMetres(): Double? {

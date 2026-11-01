@@ -3,73 +3,133 @@ package nz.bushline.app.shell
 import nz.bushline.app.tracking.SectionDraft
 import nz.bushline.shared.geo.LatLon
 
-enum class Tab(val label: String) { Map("Map"), Packs("Packs"), Routes("Routes"), Sky("Sky") }
-
-/** Plate heights: Peek shows a one-glance summary, Half adds details, Full is for reading. */
+/** Sheet heights: Peek is a one-glance summary, Half adds details, Full is for reading. */
 enum class Detent { Peek, Half, Full }
 
-enum class Basemap(val label: String) { Topo("Topo50"), Vector("OSM vector"), Aerial("Aerial") }
+enum class Basemap(val label: String) { Topo("Topo50"), Vector("OSM"), Aerial("Aerial") }
 
-data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val coverage: Boolean = true)
+data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true)
+
+enum class YoursFilter(val label: String) { All("All"), Routes("Routes"), Places("Places"), Recordings("Walks") }
 
 /** What the map camera reports; metersPerPixel is per physical pixel at the camera target. */
 data class CameraReadout(val target: LatLon, val zoom: Double, val bearing: Double, val metersPerPixel: Double)
 
+/** A route being drawn. Measuring is the same thing, just not kept unless the user asks. */
+data class PlanDraft(
+    val routeId: String? = null,
+    val name: String = "",
+    val points: List<LatLon> = emptyList(),
+    val follow: Boolean = true,
+    val measuring: Boolean = false,
+)
+
+/**
+ * A page in the sheet. The sheet is a back stack over the map: things and tools are pushed onto it,
+ * so new features become new pages instead of new tabs.
+ */
+sealed interface Route {
+    data object Home : Route
+    data object Library : Route
+    data object Layers : Route
+    data object AddLayer : Route
+    data object Offline : Route
+    data object Position : Route
+    data object Credits : Route
+    data object Plan : Route
+    /** Lining the map up under a picked image before pinning it; [uri] is the picked content. */
+    data class Align(val uri: String) : Route
+    data class Hut(val id: String) : Route
+    data class Track(val id: String) : Route
+    /** Choosing the section of a DOC track to follow; the choice itself is [ShellState.draft]. */
+    data class Follow(val trackId: String) : Route
+    data class Pin(val at: LatLon) : Route
+    data class Place(val id: String) : Route
+    data class SavedRoute(val id: String) : Route
+    data class Recording(val id: String) : Route
+
+    /** Something on the map; opening another one replaces it rather than piling up. */
+    val isThing get() = this is Hut || this is Track || this is Pin || this is Place || this is SavedRoute || this is Recording
+}
+
 data class ShellState(
-    val tab: Tab = Tab.Map,
+    val stack: List<Route> = listOf(Route.Home),
     val detent: Detent = Detent.Peek,
     val basemap: Basemap = Basemap.Topo,
     val overlays: Overlays = Overlays(),
-    val layersOpen: Boolean = false,
-    val creditsOpen: Boolean = false,
-    val selectedTrackId: String? = null,
-    val selectedHutId: String? = null,
     val camera: CameraReadout? = null,
     /** The user asked to see their position on the map (foreground only). */
     val locate: Boolean = false,
-    /** The user asked for the magnetic compass on the heading tape (foreground only). */
-    val compass: Boolean = false,
-    /** Live satellite diagnostics were requested in the Sky tab. */
-    val skyLive: Boolean = false,
+    /** The map turns with the phone. The compass itself is always on while the app is visible. */
+    val headingUp: Boolean = false,
     val draft: SectionDraft? = null,
+    val plan: PlanDraft? = null,
     val confirm: Confirm? = null,
+    val query: String = "",
+    val filter: YoursFilter = YoursFilter.All,
 ) {
-    fun selectTab(t: Tab) = copy(tab = t, detent = defaultDetent(t), layersOpen = false, creditsOpen = false, confirm = null,
-        skyLive = skyLive && t == Tab.Sky)
+    val route: Route get() = stack.last()
+
+    /** The thing the stack is about, even with a tool page such as Layers opened over it. */
+    private val thing: Route? get() = stack.lastOrNull { it.isThing || it is Route.Follow }
+    val selectedTrackId: String? get() = when (val r = thing) { is Route.Track -> r.id; is Route.Follow -> r.trackId; else -> null }
+    val selectedHutId: String? get() = (thing as? Route.Hut)?.id
+    val pin: LatLon? get() = (thing as? Route.Pin)?.at
+    val planning: Boolean get() = plan != null && Route.Plan in stack
+
+    fun open(r: Route, at: Detent = defaultDetent(r)): ShellState {
+        val existing = stack.indexOf(r)
+        val next = when {
+            existing >= 0 -> stack.take(existing + 1)
+            r.isThing && route.isThing -> stack.dropLast(1) + r
+            else -> stack + r
+        }
+        return copy(stack = next, detent = at, confirm = null, draft = draft.takeIf { r is Route.Follow })
+    }
+
+    fun back(): ShellState {
+        if (stack.size == 1) return if (detent != Detent.Peek || query.isNotEmpty()) copy(detent = Detent.Peek, query = "") else this
+        val next = stack.dropLast(1)
+        return copy(stack = next, detent = defaultDetent(next.last()), confirm = null,
+            draft = draft.takeIf { next.last() is Route.Follow }, plan = plan.takeIf { Route.Plan in next })
+    }
+
+    fun home() = copy(stack = listOf(Route.Home), detent = Detent.Peek, confirm = null, draft = null, plan = null)
+
+    fun selectTrack(id: String) = open(Route.Track(id))
+    fun selectHut(id: String) = open(Route.Hut(id))
+    fun follow(trackId: String) = copy(draft = SectionDraft(trackId)).open(Route.Follow(trackId))
+
+    /** Starts drawing; a plan replaces whatever thing was open so the map is free to tap on. */
+    fun startPlan(p: PlanDraft) = copy(stack = stack.filterNot { it.isThing || it == Route.Plan } + Route.Plan,
+        plan = p, detent = Detent.Peek, confirm = null, draft = null)
 
     fun cycleDetent() = copy(detent = when (detent) { Detent.Peek -> Detent.Half; Detent.Half -> Detent.Full; Detent.Full -> Detent.Peek })
 
-    fun selectTrack(id: String?) = copy(tab = Tab.Routes, selectedTrackId = id, selectedHutId = null,
-        detent = if (id == null) Detent.Half else Detent.Peek, creditsOpen = false, confirm = null,
-        draft = draft?.takeIf { it.trackId == id })
-
-    fun selectHut(id: String?) = copy(tab = Tab.Map, selectedHutId = id, selectedTrackId = null, detent = Detent.Peek, creditsOpen = false)
-
-    fun openCredits() = copy(creditsOpen = true, layersOpen = false, detent = Detent.Full)
-
-    fun closeCredits() = copy(creditsOpen = false, detent = defaultDetent(tab))
-
-    fun toggleLayers() = copy(layersOpen = !layersOpen)
+    fun toggleHeadingUp() = copy(headingUp = !headingUp)
 
     companion object {
-        fun defaultDetent(t: Tab) = when (t) {
-            Tab.Map -> Detent.Peek
-            Tab.Packs, Tab.Routes -> Detent.Half
-            Tab.Sky -> Detent.Full
+        fun defaultDetent(r: Route) = when {
+            r == Route.Home || r == Route.Plan || r.isThing -> Detent.Peek
+            else -> Detent.Half
         }
     }
 }
 
-/** Inline confirmations shown in the plate, so the map stays visible behind them. */
+/** Inline confirmations shown in the sheet, so the map stays visible behind them. */
 sealed interface Confirm {
     data class DeletePack(val packId: String) : Confirm
     data class Download(val packId: String, val revision: String) : Confirm
     data object EndRecording : Confirm
+    data object DiscardPlan : Confirm
+    data class Delete(val what: Route) : Confirm
 }
 
 sealed interface MapCommand {
     data class CenterOn(val lat: Double, val lon: Double, val minZoom: Double = 14.0) : MapCommand
     data class ZoomBy(val delta: Double) : MapCommand
     data object ResetNorth : MapCommand
+    /** Turns the map without animation; used many times a second in heading-up mode. */
+    data class Rotate(val bearing: Double) : MapCommand
     data class Frame(val west: Double, val south: Double, val east: Double, val north: Double) : MapCommand
 }

@@ -84,7 +84,8 @@ class LocationHub(
         val wanted = demands.isNotEmpty() && access == LocationAccess.PRECISE
         listenForProviders(demands.isNotEmpty())
         if (!wanted) { stopSource(); return }
-        val intent = LocationRequestIntent(diagnostics = LocationDemand.SKY in demands)
+        val intent = LocationRequestIntent(diagnostics = LocationDemand.SKY in demands,
+            gnssOnly = LocationDemand.RECORDING in demands || LocationDemand.SKY in demands)
         val src = source ?: create() ?: return
         if (force || running != intent || src.state != LocationSourceState.REQUESTING) {
             running = intent

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,13 +33,22 @@ import nz.bushline.shared.pack.PackManifest
 /** A short display name: the publisher's coverage label up to its first qualifier. */
 fun packTitle(m: PackManifest): String = m.coverageLabel.substringBefore(';').trim().ifEmpty { m.packId }
 
-/** One installed or downloadable pack: title, one line of facts, then its actions. */
+/** One installed or downloadable map: name and one line of facts, with its controls at the end. */
 @Composable
-fun PackRow(title: String, detail: String, tag: String, actions: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp).testTag(tag)) {
-        Text(title, style = Type.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(detail, style = Type.small)
-        actions?.let { ActionRow { it() } }
+fun PackRow(
+    title: String, detail: String, tag: String,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    below: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxWidth().testTag(tag)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = Type.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = Type.small)
+            }
+            trailing?.invoke(this)
+        }
+        below?.invoke(this)
     }
     HorizontalDivider(color = Alidade.Line2)
 }
@@ -50,31 +60,33 @@ fun ColumnScope.JobRow(job: JobUi, actions: PackActions, compact: Boolean = fals
     val running = job.live
     val stateText = when {
         running -> "Downloading"
-        job.state == DownloadState.CANCELLED -> "Cancelled · partial data kept until discarded"
+        job.state == DownloadState.CANCELLED -> "Cancelled · partial data kept"
         job.state == DownloadState.FAILED -> job.message ?: "Failed"
         else -> "Paused"
     }
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(if (compact) "Downloading pack" else job.label.substringBefore(';'), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(job.label.substringBefore(';'), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$stateText · ${Units.bytes(job.durableBytes)} of ${Units.bytes(job.totalBytes)}", style = Type.small)
         }
+        if (running) {
+            RoundIcon(Icons.Pause, "Pause download", { actions.pause(job.packId) })
+            if (!compact) RoundIcon(Icons.Close, "Cancel download", { actions.cancel(job.packId) })
+        } else {
+            RoundIcon(Icons.Play, if (job.state == DownloadState.FAILED) "Retry download" else "Resume download", { actions.resume(job.packId) })
+            RoundIcon(Icons.Trash, "Discard download", { actions.discard(job.packId) })
+        }
     }
-    Canvas(Modifier.fillMaxWidth().height(8.dp).padding(vertical = 1.dp).testTag("job-progress").semantics {
+    Bar(fraction, if (running) Alidade.Fix else Alidade.Ink3, Modifier.testTag("job-progress").semantics {
         contentDescription = "${(fraction * 100).toInt()}% downloaded"
-    }) {
+    })
+}
+
+@Composable
+fun Bar(fraction: Double, colour: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(6.dp)) {
         val r = CornerRadius(size.height / 2)
         drawRoundRect(Alidade.Line2, cornerRadius = r)
-        drawRoundRect(if (running) Alidade.Fix else Alidade.Ink3, size = Size(size.width * fraction.toFloat(), size.height), cornerRadius = r)
-    }
-    if (compact) return
-    ActionRow {
-        if (running) {
-            ActionButton("Pause", Icons.Pause, onClick = { actions.pause(job.packId) })
-            ActionButton("Cancel", Icons.Close, onClick = { actions.cancel(job.packId) })
-        } else {
-            ActionButton(if (job.state == DownloadState.FAILED) "Retry" else "Resume", Icons.Play, primary = true, onClick = { actions.resume(job.packId) })
-            ActionButton("Discard", Icons.Trash, onClick = { actions.discard(job.packId) })
-        }
+        drawRoundRect(colour, size = Size(size.width * fraction.toFloat(), size.height), cornerRadius = r)
     }
 }

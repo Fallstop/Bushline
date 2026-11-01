@@ -81,7 +81,8 @@ object AlidadeStyle {
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo
         layerId.startsWith("doc-track") -> overlays.docTracks
         layerId.startsWith("doc-hut") -> overlays.huts
-        layerId.startsWith("coverage-") -> overlays.coverage
+        // Shading outside coverage is retired: offline coverage is shown where downloads are chosen.
+        layerId.startsWith("coverage-") -> false
         else -> true
     }
 
@@ -101,4 +102,7 @@ object AlidadeStyle {
         return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"r0":$r0,"fresh":$fresh},""" +
             """"geometry":{"type":"Point","coordinates":[${fix.longitude},${fix.latitude}]}}]}"""
     }
+
+    fun pointGeoJson(p: LatLon): String =
+        """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[${p.lon},${p.lat}]}}]}"""
 }

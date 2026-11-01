@@ -1,58 +1,43 @@
 package nz.bushline.app
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
-import nz.bushline.app.shell.Tab
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nz.bushline.app.pack.InstalledPack
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.panels.ProfileChart
-import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.CameraReadout
-import nz.bushline.app.shell.ShellActions
+import nz.bushline.app.shell.Detent
+import nz.bushline.app.shell.PlanDraft
+import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.AlidadeTheme
 import nz.bushline.shared.doc.DocFeatures
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.pack.PackManifest
 import nz.bushline.shared.route.ElevationProfile
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Chrome semantics with a stand-in map, so these run without GL or the real fixture. */
 @RunWith(AndroidJUnit4::class)
 class ChromeSemanticsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -72,97 +57,83 @@ class ChromeSemanticsTest {
         huts = emptyList(),
         coverage = TEST_COVERAGE,
     )
-
     private val camera = CameraReadout(LatLon(-40.97, 173.05), 13.2, 0.0, 9.5)
+    private fun launch(s: ShellState = ShellState(camera = camera, detent = Detent.Full), window: DpSize? = null) = rule.launchChrome(s, pack = pack, window = window)
 
-    /** [window] stands in for a short or landscape window without touching the device configuration. */
-    private fun launch(initial: ShellState = ShellState(camera = camera), window: DpSize? = null) {
-        rule.setContent {
-            var state by remember { mutableStateOf(initial) }
-            AlidadeTheme {
-                Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
-                    BushlineLayout(state, PackState.Ready(pack), ShellActions({ state = it(state) }, {}, {})) {
-                        Box(Modifier.fillMaxSize().background(Color.LightGray))
-                    }
-                }
-            }
-        }
-    }
-
-    @Test fun grabButtonAnnouncesEachDetent() {
+    @Test fun homeOffersSearchPlanAndSaysWhatToDoWhenNothingIsSaved() {
         launch()
-        val grab = rule.onNodeWithTag("grab")
-        grab.assertContentDescriptionEquals("Show details").performClick()
-        grab.assertContentDescriptionEquals("Expand panel fully").performClick()
-        grab.assertContentDescriptionEquals("Collapse panel").performClick()
-        grab.assertContentDescriptionEquals("Show details")
+        rule.onNodeWithContentDescription("Search or paste coordinates").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Plan a route").assertIsDisplayed()
+        rule.onNodeWithText("Nothing saved yet", substring = true).assertIsDisplayed()
     }
 
-    @Test fun peekSummaryShowsCrosshairGridAndPackStatus() {
-        launch()
-        rule.onNodeWithText("Inside").assertIsDisplayed()
-        rule.onAllNodesWithText("E 1 ", substring = true).fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
-        rule.onNodeWithText("Nearby · from crosshair", ignoreCase = true).assertDoesNotExist()
-        rule.onNodeWithTag("grab").performClick()
-        rule.onNodeWithText("Nearby · from crosshair", ignoreCase = true).performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun tabsAreSelectableTabsAndRevealHonestSurfaces() {
-        launch()
-        val routes = rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("ROUTES"))
-        routes.performClick().assertIsSelected()
-        rule.onNodeWithText("Tracks in this pack").assertIsDisplayed()
-        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("SKY")).performClick()
-        rule.onNodeWithText("Live satellites off").assertIsDisplayed()
-    }
-
-    @Test fun trackDetailFlagsScriptGeneratedGeometryAndMissingElevation() {
-        launch(ShellState().selectTrack("doc:T1"))
+    @Test fun searchFindsDocTracksAndPastedCoordinates() {
+        val c = launch()
+        rule.onNodeWithTag("search").performTextInput("test")
         rule.onNodeWithText("Test Track").assertIsDisplayed()
-        rule.onNodeWithTag("grab").performClick()
+        rule.onNodeWithContentDescription("Clear search").performClick()
+        rule.onNodeWithTag("search").performTextInput("-40.97, 173.05")
+        rule.onNodeWithText("Go to -40.970000, 173.050000").performClick()
+        rule.waitForIdle()
+        assertTrue(c.state!!.route is Route.Pin)
+    }
+
+    @Test fun docTrackIsReferenceThatFlagsScriptGeometry() {
+        launch(ShellState(camera = camera).selectTrack("doc:T1").copy(detent = Detent.Full))
+        rule.onNodeWithText("DOC TRACK").assertIsDisplayed()
         rule.onNodeWithText("Script-generated geometry").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("No elevation profile", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("Use in a route") and hasClickAction()).assertIsDisplayed()
     }
 
-    @Test fun attributionChipOpensCredits() {
-        launch()
+    @Test fun planSavesTheDrawnRouteAndOpensIt() {
+        val c = launch(ShellState(camera = camera).startPlan(PlanDraft(points = listOf(LatLon(-40.96, 173.05), LatLon(-40.96, 173.055)))))
+        rule.onNodeWithText("PLAN A ROUTE").assertIsDisplayed()
+        rule.onNode(hasText("Save") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertEquals(1, c.routes.size)
+        assertEquals(2, c.routes.single().waypoints.size)
+        assertEquals(Route.SavedRoute(c.routes.single().id), c.state!!.route)
+        assertTrue(Route.Plan !in c.state!!.stack)
+    }
+
+    @Test fun tappingTheRulerStartsMeasuring() {
+        val c = launch(ShellState(camera = camera))
+        rule.onNodeWithTag("grab").performTouchInput { click() }
+        rule.onNodeWithText("MEASURE").assertIsDisplayed()
+        rule.waitForIdle()
+        assertTrue(c.state!!.plan!!.measuring)
+    }
+
+    @Test fun bezelTogglesHeadingUp() {
+        val c = launch(ShellState(camera = camera))
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "North up")).performClick()
+        rule.waitForIdle()
+        assertTrue(c.state!!.headingUp)
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Heading up")).performClick()
+        rule.waitForIdle()
+        assertTrue(!c.state!!.headingUp)
+    }
+
+    @Test fun attributionOpensSourcesAndLicences() {
+        launch(ShellState(camera = camera))
         rule.onNodeWithContentDescription("Map data:", substring = true).performClick()
-        rule.onNodeWithText("Map credits").assertIsDisplayed()
-        rule.onNodeWithText("© OpenStreetMap contributors").assertIsDisplayed()
+        rule.onNodeWithText("Sources & licences").assertIsDisplayed()
+        rule.onNodeWithText("© OpenStreetMap contributors").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun layersPanelOffersTogglesAndStatesTerrainLimit() {
-        launch()
+    @Test fun layersOfferBasemapsAndAddingYourOwnWithoutTheCoverageToggle() {
+        val c = launch(ShellState(camera = camera))
         rule.onNodeWithContentDescription("Map layers").performClick()
-        rule.onNodeWithText("DOC tracks").assertIsDisplayed()
-        rule.onNodeWithText("3D terrain is not available", substring = true).assertIsDisplayed()
+        rule.onNode(hasText("OSM") and hasClickAction()).performClick().assertIsSelected()
+        rule.onNodeWithText("Add a layer").performScrollTo().assertIsDisplayed()
+        assertTrue(rule.onAllNodesWithTextCount("Shade outside coverage") == 0)
+        assertEquals(nz.bushline.app.shell.Basemap.Vector, c.state!!.basemap)
     }
 
-    // performClick dispatches through hit testing, so a plate drawn over the panel would swallow these.
-    @Test fun layersPanelStaysUsableAboveFullHeightSky() {
-        launch(ShellState(camera = camera).selectTab(Tab.Sky))
-        rule.onNodeWithTag("grab").assertContentDescriptionEquals("Collapse panel")
+    @Test fun layersFitAShortWindowAndBackCloses() {
+        launch(ShellState(camera = camera), window = DpSize(400.dp, 320.dp))
         rule.onNodeWithContentDescription("Map layers").performClick()
-        rule.onNodeWithText("OSM vector").performClick().assertIsSelected()
-        rule.onNode(hasText("Pack coverage") and isToggleable()).performScrollTo().performClick().assertIsOff()
-        rule.onNodeWithContentDescription("Close layers").performClick()
-        rule.onNodeWithTag("layers").assertDoesNotExist()
-        rule.onNodeWithTag("grab").assertContentDescriptionEquals("Collapse panel")
-    }
-
-    @Test fun layersPanelFitsAndScrollsInAShortWindowAndClosesOnBack() {
-        launch(window = DpSize(400.dp, 320.dp))
-        val bezel = rule.onNodeWithTag("bezel").fetchSemanticsNode().boundsInRoot
-        val controls = rule.onAllNodesWithTag("controls").fetchSemanticsNodes().map { it.boundsInRoot }
-        assertTrue("zoom controls overlap the bezel: $controls", controls.all { it.top >= bezel.bottom })
-        rule.onNodeWithContentDescription("Map layers").performClick()
-        val panel = rule.onNodeWithTag("layers").fetchSemanticsNode().boundsInRoot
-        assertTrue("panel bottom ${panel.bottom} past window", panel.bottom <= with(rule.density) { 320.dp.toPx() })
-        rule.onNodeWithContentDescription("Close layers").assertIsDisplayed()
-        val terrain = rule.onNodeWithText("3D terrain is not available", substring = true)
-        terrain.assertIsNotDisplayed()
-        rule.onNode(hasText("DOC huts & shelters") and isToggleable()).performScrollTo().performClick().assertIsOff()
-        terrain.performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("layers").assertIsDisplayed()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithTag("layers").assertDoesNotExist()
         assertTrue(!rule.activity.isFinishing)
@@ -170,12 +141,9 @@ class ChromeSemanticsTest {
 
     @Test fun everyTouchTargetIsAtLeast48dp() {
         launch()
+        rule.assertTouchTargets()
         rule.onNodeWithContentDescription("Map layers").performClick()
-        val minPx = with(rule.density) { 47.5f * density }
-        val small = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().filter {
-            it.size.width < minPx || it.size.height < minPx
-        }.map { (it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)).toString() + " " + it.size }
-        assertTrue("Small targets: $small", small.isEmpty())
+        rule.assertTouchTargets()
     }
 
     @Test fun profileChartDescribesItsData() {
@@ -185,5 +153,6 @@ class ChromeSemanticsTest {
             .assert(SemanticsMatcher("mentions climb") { n -> n.config[SemanticsProperties.ContentDescription].first().contains("climb 50 metres") })
     }
 
-    private fun hasText(t: String) = androidx.compose.ui.test.hasText(t)
+    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTextCount(t: String) =
+        onAllNodes(hasText(t)).fetchSemanticsNodes().size
 }

@@ -140,13 +140,13 @@ class TrackingServiceTest {
     }
 
     @Test fun followRunsAsForegroundServiceAndPauseResumeEndAgreeWithTheNotification() {
-        waitFor(30_000, "map") { rule.onAllNodesWithText("Inside").fetchSemanticsNodes().isNotEmpty() }
+        waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
         val track = (graph.packs.map.value as MapPackState.Ready).handle.pack.tracks.first { it.parts.size == 1 }
         // Track names repeat across DOC assets, so select by identity; the rest goes through the UI.
         val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
         rule.runOnUiThread { vm.update { it.selectTrack(track.id) } }
         rule.onNode(hasText("Follow") and hasClickAction()).performClick()
-        rule.onNode(hasText("Start following") and hasClickAction()).performClick()
+        rule.onNode(hasText("Start") and hasClickAction()).performClick()
 
         waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
         waitFor(what = "foreground notification") { title()?.startsWith("Following ${track.name}") == true }
@@ -162,7 +162,7 @@ class TrackingServiceTest {
         rule.onNodeWithContentDescription("Resume recording").performClick()
         waitFor(what = "resumed") { graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands }
 
-        rule.onNodeWithTag("grab").performClick()
+        rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
         rule.onNode(hasText("End") and hasClickAction()).performScrollTo().performClick()
         rule.onNodeWithText("End this recording?", substring = true).performScrollTo()
         rule.onNode(hasText("End") and hasClickAction()).performScrollTo().performClick()

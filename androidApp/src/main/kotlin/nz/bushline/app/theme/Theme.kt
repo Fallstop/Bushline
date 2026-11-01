@@ -13,24 +13,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 
-/** Alidade tokens, carried over from the Alidade prototype; see docs/alidade-design.md. */
+/**
+ * Kōkōwai: bark-brown ink on near-neutral paper with a red-ochre accent. Position blue and status
+ * green stay conventional; DOC tracks keep their own orange so lists match the map.
+ */
 object Alidade {
-    val Ink = Color(0xFF13222E)
-    val Ink2 = Color(0xFF3D4E59)
-    val Ink3 = Color(0xFF5F6E77)
-    val Mist = Color(0xFFE4EAE7)
+    val Ink = Color(0xFF2A211B)
+    val Ink2 = Color(0xFF4C4038)
+    val Ink3 = Color(0xFF6B6058)
+    val Mist = Color(0xFFE8E5E1)
     val Paper = Color(0xFFFFFFFF)
-    val Plate = Color(0xF2F6F9F8)
-    val Glass = Color(0xDBF6F9F8)
-    val Line = Color(0xFFCBD5D2)
-    val Line2 = Color(0xFFE2E8E5)
-    val Tint = Color(0xFFEEF2F0)
-    val Marker = Color(0xFFE8590C)
-    val MarkerInk = Color(0xFFA63D06)
+    val Sheet = Color(0xFFFAF9F7)
+    val Plate = Sheet.copy(alpha = 0.95f)
+    val Glass = Sheet.copy(alpha = 0.86f)
+    val Button = Sheet.copy(alpha = 0.97f)
+    val Line = Color(0xFFD7D2CC)
+    val Line2 = Color(0xFFE6E2DE)
+    val Tint = Color(0xFFEFECE8)
+    val Marker = Color(0xFFB5432A)
+    val OnMarker = Color(0xFFFFFFFF)
+    val MarkerInk = Color(0xFF8E3320)
+    val MarkerTint = Color(0xFFF6E6E0)
+    val Warn = Color(0xFFFBEEEA)
     val Fix = Color(0xFF1F63C6)
+    val FixTint = Color(0xFFE6EEFA)
     val Water = Color(0xFF3D86B8)
     val Good = Color(0xFF0F6B5A)
-    val Warn = Color(0xFFFFF4EC)
+    val Track = Color(0xFFE8590C)
 }
 
 private val Condensed = FontFamily(
@@ -43,7 +52,10 @@ private val Condensed = FontFamily(
 
 object Type {
     val eyebrow = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.4.sp, color = Alidade.Ink3)
-    val title = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 22.sp, color = Alidade.Ink)
+    val title = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 24.sp, color = Alidade.Ink)
+    val meta = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, color = Alidade.Ink3)
+    val big = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 30.sp, color = Alidade.Ink,
+        fontFeatureSettings = "tnum")
     val readout = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 22.sp, color = Alidade.Ink,
         fontFeatureSettings = "tnum")
     val number = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Alidade.Ink, fontFeatureSettings = "tnum")

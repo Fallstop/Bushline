@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -22,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -29,87 +32,119 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import nz.bushline.app.theme.Alidade
+import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier) =
     Text(text.uppercase(), style = Type.eyebrow, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
-@Composable
-fun Section(title: String) {
-    Spacer(Modifier.size(18.dp))
-    Eyebrow(title, Modifier.semantics { heading() })
-    Spacer(Modifier.size(6.dp))
+/** Text fields are 48 dp touch targets themselves, with the text centred inside. */
+val CenteredField: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+    Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) { inner() }
 }
 
+/** A thin rule with a small thumb, matching the ruler rather than Material's chunky default. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun PanelTitle(text: String, modifier: Modifier = Modifier) =
-    Text(text, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.semantics { heading() })
-
-/** Header row used by summaries: optional leading control, eyebrow + title, optional trailing control. */
-@Composable
-fun CardHead(
-    eyebrow: String,
-    title: String,
-    leading: (@Composable () -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (leading != null) { Box(Modifier.padding(end = 4.dp)) { leading() } }
-        Column(Modifier.weight(1f)) { Eyebrow(eyebrow); PanelTitle(title) }
-        trailing?.invoke()
-    }
-}
-
-@Composable
-fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = Alidade.Ink, modifier = Modifier.size(22.dp)) }
-}
-
-@Composable
-fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier.heightIn(min = 48.dp).clip(shape)
-            .background(if (primary) Alidade.Ink else Alidade.Paper)
-            .then(if (primary) Modifier else Modifier.border(1.5.dp, Alidade.Line, shape))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        val tint = if (primary) Alidade.Paper else Alidade.Ink
-        if (icon != null) { Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp)); Spacer(Modifier.width(7.dp)) }
-        Text(label, style = Type.label.copy(color = tint), maxLines = 1)
-    }
-}
-
-@Composable
-fun ActionRow(content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
-
-/** Tappable summary area: tapping it is the large, obvious way to reveal details. */
-@Composable
-fun SummaryButton(label: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .clickable(role = Role.Button, onClickLabel = "Show details", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = label },
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
+fun ThinSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>, label: String, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Slider(
+        value = value, onValueChange = onChange, valueRange = range,
+        thumb = { Box(Modifier.size(20.dp).background(Alidade.Paper, CircleShape).border(2.dp, Alidade.Ink, CircleShape)) },
+        track = { st ->
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                val f = ((st.value - st.valueRange.start) / (st.valueRange.endInclusive - st.valueRange.start)).coerceIn(0f, 1f)
+                val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+                drawRoundRect(Alidade.Line, cornerRadius = r)
+                drawRoundRect(Alidade.Ink, size = size.copy(width = size.width * f), cornerRadius = r)
+            }
+        },
+        modifier = modifier.semantics { contentDescription = label },
     )
 }
 
+/** A group label inside a page body. */
+@Composable
+fun Section(title: String) {
+    Spacer(Modifier.height(20.dp))
+    Eyebrow(title, Modifier.semantics { heading() })
+    Spacer(Modifier.height(4.dp))
+}
+
+/**
+ * Every page starts with this: an optional back control, a title with one line of facts under it,
+ * and a close control that returns to the map.
+ */
+@Composable
+fun PageHeader(
+    title: String,
+    meta: String? = null,
+    onBack: (() -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
+    closeLabel: String = "Close",
+    kicker: String? = null,
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) RoundIcon(Icons.Back, "Back", onBack, Modifier.padding(end = 2.dp))
+        Column(Modifier.weight(1f).padding(start = if (onBack == null) 2.dp else 0.dp)) {
+            kicker?.let { Eyebrow(it) }
+            Text(title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            meta?.let { Text(it, style = Type.meta, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp)) }
+        }
+        if (onClose != null) RoundIcon(Icons.Close, closeLabel, onClose)
+    }
+}
+
+/** Every button in a row shares this size: a 44 dp shape inside a 48 dp touch target. */
+val BUTTON = 44.dp
+
+/** 48 dp touch target with a 44 dp disc; [primary] fills it ink for the one main action in a row. */
+@Composable
+fun RoundIcon(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+              tint: Color = Alidade.Ink, primary: Boolean = false, plain: Boolean = false) {
+    Box(
+        modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        val fill = when { plain -> Color.Transparent; primary -> Alidade.Ink; else -> Alidade.Tint }
+        Box(Modifier.size(BUTTON).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (primary) Alidade.Paper else tint, modifier = Modifier.size(19.dp))
+        }
+    }
+}
+
+/** Kept for callers that need a bare icon button. */
+@Composable
+fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    RoundIcon(icon, description, onClick, modifier)
+
+@Composable
+fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
+    val shape = RoundedCornerShape(50)
+    Box(modifier.heightIn(min = 48.dp).clip(shape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.heightIn(min = BUTTON).background(if (primary) Alidade.Ink else Alidade.Tint, shape).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            val tint = if (primary) Alidade.Paper else Alidade.Ink
+            if (icon != null) { Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
+            Text(label, style = Type.label.copy(color = tint), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
+    Row(modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically, content = content)
+
 @Composable
 fun Fact(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Text(label, style = Type.small, modifier = Modifier.width(118.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
+        Text(label, style = Type.meta, modifier = Modifier.width(112.dp))
         Text(value, style = Type.body.copy(color = Alidade.Ink), modifier = Modifier.weight(1f))
     }
     HorizontalDivider(color = Alidade.Line2)
@@ -117,7 +152,7 @@ fun Fact(label: String, value: String) {
 
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier) =
-    Text(text, style = Type.small, modifier = modifier.padding(top = 12.dp))
+    Text(text, style = Type.small, modifier = modifier.padding(top = 10.dp))
 
 @Composable
 fun Flag(text: String, warn: Boolean = false) {
@@ -128,18 +163,47 @@ fun Flag(text: String, warn: Boolean = false) {
     )
 }
 
+/** A place or item in a list: a kind mark, a name, one line of facts and a trailing figure. */
 @Composable
-fun ListRow(title: String, subtitle: String, trailing: String?, onClick: () -> Unit, leading: (@Composable () -> Unit)? = null) {
+fun ListRow(
+    title: String, subtitle: String?, trailing: String?, onClick: () -> Unit,
+    leading: (@Composable () -> Unit)? = null, divider: Boolean = true,
+) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) { leading(); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        if (trailing != null) Text(trailing, style = Type.number, modifier = Modifier.padding(start = 8.dp))
+        if (trailing != null) Text(trailing, style = Type.number.copy(fontSize = 15.sp, color = Alidade.Ink2), modifier = Modifier.padding(start = 8.dp))
     }
-    HorizontalDivider(color = Alidade.Line2)
+    if (divider) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = if (leading != null) 44.dp else 0.dp))
+}
+
+/** A row that leads to another page. */
+@Composable
+fun NavRow(icon: ImageVector, title: String, detail: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp).background(Alidade.Tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Alidade.Ink, modifier = Modifier.size(18.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, style = Type.label)
+            detail?.let { Text(it, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        Icon(Icons.Next, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+fun KindMark(isHut: Boolean) {
+    Box(Modifier.size(32.dp).background(if (isHut) Alidade.Tint else Alidade.Track.copy(alpha = 0.14f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Icon(if (isHut) Icons.Hut else Icons.Route, null, tint = if (isHut) Alidade.Ink else Alidade.Track, modifier = Modifier.size(18.dp))
+    }
 }

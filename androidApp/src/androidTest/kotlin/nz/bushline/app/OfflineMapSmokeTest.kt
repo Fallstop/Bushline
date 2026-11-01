@@ -28,8 +28,8 @@ class OfflineMapSmokeTest {
         @JvmStatic @AfterClass fun restore() = MapLibre.setConnected(null)
     }
 
-    @Test fun bundledPackRendersOfflineAndReportsCrosshairInsidePack() {
-        rule.waitUntil(timeoutMillis = 30_000) { rule.onAllNodesWithText("Inside").fetchSemanticsNodes().isNotEmpty() }
+    @Test fun bundledPackRendersOffline() {
+        rule.waitForMap()
         rule.onNodeWithContentDescription("Offline map: included pack").assertIsDisplayed()
         assertTrue("no features rendered from local PMTiles", RenderProbe.renderedFeatureCount(rule.activity) > 0)
     }

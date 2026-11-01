@@ -1,49 +1,90 @@
 package nz.bushline.app
 
 import nz.bushline.app.shell.Detent
+import nz.bushline.app.shell.PlanDraft
+import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
-import nz.bushline.app.shell.Tab
 import nz.bushline.app.shell.grabLabel
+import nz.bushline.shared.geo.LatLon
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShellStateTest {
-    @Test fun mapOpensAtPeekSoTheMapStaysDominant() {
-        assertEquals(Detent.Peek, ShellState().detent)
-        assertEquals(Detent.Peek, ShellState().selectTab(Tab.Sky).selectTab(Tab.Map).detent)
-    }
-
-    @Test fun grabCyclesThroughAllDetentsAndBack() {
+    @Test fun opensOnTheMapAtPeek() {
         val s = ShellState()
-        val seen = generateSequence(s) { it.cycleDetent() }.take(4).map { it.detent }.toList()
-        assertEquals(listOf(Detent.Peek, Detent.Half, Detent.Full, Detent.Peek), seen)
-        assertEquals("Show details", grabLabel(Detent.Peek))
-        assertEquals("Collapse panel", grabLabel(Detent.Full))
-    }
-
-    @Test fun selectingTrackOpensRoutesAtPeekAndClearsHut() {
-        val s = ShellState().selectHut("doc:H").selectTrack("doc:T")
-        assertEquals(Tab.Routes, s.tab)
+        assertEquals(listOf(Route.Home), s.stack)
         assertEquals(Detent.Peek, s.detent)
+        assertEquals("Show details", grabLabel(Detent.Peek, Detent.Half))
+        assertEquals("Expand panel fully", grabLabel(Detent.Half, Detent.Full))
+        assertEquals("Collapse panel", grabLabel(Detent.Half, Detent.Peek))
+    }
+
+    @Test fun placesReplaceEachOtherInsteadOfPilingUp() {
+        val s = ShellState().selectHut("doc:H").selectTrack("doc:T").open(Route.Pin(LatLon(-41.0, 173.0)))
+        assertEquals(listOf(Route.Home, Route.Pin(LatLon(-41.0, 173.0))), s.stack)
+        assertEquals(Detent.Peek, s.detent)
+        assertEquals(listOf(Route.Home), s.back().stack)
+    }
+
+    @Test fun toolsStackAndBackReturnsThroughThem() {
+        val s = ShellState().open(Route.Library).open(Route.Offline)
+        assertEquals(listOf(Route.Home, Route.Library, Route.Offline), s.stack)
+        assertEquals(Detent.Half, s.detent)
+        assertEquals(Route.Library, s.back().route)
+        assertEquals(listOf(Route.Home, Route.Library), s.open(Route.Library).stack)
+    }
+
+    @Test fun selectionSurvivesAToolOpenedOverIt() {
+        val s = ShellState().selectTrack("doc:T").open(Route.Layers)
         assertEquals("doc:T", s.selectedTrackId)
-        assertNull(s.selectedHutId)
-        assertEquals(Detent.Half, s.selectTrack(null).detent)
+        assertNull(s.back().back().selectedTrackId)
     }
 
-    @Test fun creditsTakeFullHeightAndRestoreTabDefault() {
-        val s = ShellState().toggleLayers().selectTab(Tab.Packs).toggleLayers().openCredits()
-        assertTrue(s.creditsOpen)
-        assertFalse(s.layersOpen)
-        assertEquals(Detent.Full, s.detent)
-        assertEquals(Detent.Half, s.closeCredits().detent)
+    @Test fun followCarriesItsDraftAndBackDropsIt() {
+        val s = ShellState().selectTrack("doc:T").follow("doc:T")
+        assertEquals(Route.Follow("doc:T"), s.route)
+        assertEquals("doc:T", s.draft?.trackId)
+        assertNull(s.back().draft)
+        assertNull(s.home().draft)
     }
 
-    @Test fun switchingTabsClosesOverlays() {
-        val s = ShellState().toggleLayers().openCredits().selectTab(Tab.Routes)
-        assertFalse(s.layersOpen)
-        assertFalse(s.creditsOpen)
+    @Test fun backAtHomeCollapsesThenStops() {
+        val s = ShellState(detent = Detent.Full, query = "anch")
+        val collapsed = s.back()
+        assertEquals(Detent.Peek, collapsed.detent)
+        assertEquals("", collapsed.query)
+        assertSame(collapsed, collapsed.back())
+    }
+
+    @Test fun planningReplacesTheOpenThingAndBackDropsTheDraft() {
+        val s = ShellState().selectHut("doc:H").startPlan(PlanDraft(points = listOf(LatLon(-41.0, 173.0))))
+        assertEquals(listOf(Route.Home, Route.Plan), s.stack)
+        assertTrue(s.planning)
+        val back = s.back()
+        assertNull(back.plan)
+        assertEquals(listOf(Route.Home), back.stack)
+    }
+
+    @Test fun measuringIsAPlanThatSaysSo() {
+        val s = ShellState().open(Route.Library).startPlan(PlanDraft(measuring = true))
+        assertEquals(listOf(Route.Home, Route.Library, Route.Plan), s.stack)
+        assertTrue(s.plan!!.measuring)
+    }
+
+    @Test fun headingUpIsTheOnlyCompassChoice() {
+        val s = ShellState()
+        assertEquals(false, s.headingUp)
+        assertEquals(true, s.toggleHeadingUp().headingUp)
+        assertEquals(false, s.toggleHeadingUp().toggleHeadingUp().headingUp)
+    }
+
+    @Test fun savedThingsAreThingsAndToolsAreNot() {
+        assertTrue(Route.SavedRoute("r").isThing && Route.Place("p").isThing && Route.Recording("w").isThing)
+        assertTrue(!Route.Layers.isThing && !Route.Plan.isThing)
+        val s = ShellState().open(Route.Place("p")).open(Route.SavedRoute("r"))
+        assertEquals(listOf(Route.Home, Route.SavedRoute("r")), s.stack)
     }
 }

@@ -1,0 +1,88 @@
+package nz.bushline.app.shell
+
+import nz.bushline.app.pack.InstalledPack
+import nz.bushline.shared.geo.Geodesy
+import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.plan.Leg
+import nz.bushline.shared.plan.LineGraph
+import nz.bushline.shared.plan.Pt
+import nz.bushline.shared.plan.RoutePlanner
+import nz.bushline.shared.plan.SavedRoute
+import nz.bushline.shared.plan.Snappable
+import nz.bushline.shared.tracking.SectionDefinition
+import nz.bushline.shared.tracking.TrackVertex
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+/** Glue between a draft on screen and the planner, library and follow engine. */
+object PlanMath {
+    /** Every DOC track part is a line a leg may follow; OSM paths join when the server ships a graph. */
+    fun lines(pack: InstalledPack?): List<Snappable> =
+        pack?.tracks?.flatMap { t -> t.parts.mapIndexed { i, part -> Snappable("${t.id}#$i", t.name, part) } }.orEmpty()
+
+    private var cached: Pair<InstalledPack, LineGraph>? = null
+
+    /** Built once per map; junction search is the only part that grows with the data. */
+    @Synchronized fun graph(pack: InstalledPack?): LineGraph? {
+        pack ?: return null
+        cached?.takeIf { it.first === pack }?.let { return it.second }
+        return LineGraph(lines(pack)).also { cached = pack to it }
+    }
+
+    fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = RoutePlanner.legs(plan.points, graph, plan.follow)
+
+    /** "Anchorage Access Tracks, Observation Beach Track" for the lines a leg follows. */
+    fun along(ids: List<String>, graph: LineGraph?): String =
+        ids.mapNotNull { id -> graph?.lines?.firstOrNull { it.id == id }?.name }.distinct().joinToString(", ").ifEmpty { "tracks" }
+
+    /** Where a tap lands: on a hut if it hit one, else on a nearby line when following, else exactly there. */
+    fun place(at: LatLon, plan: PlanDraft, lines: List<Snappable>, hut: LatLon? = null): LatLon =
+        hut ?: if (plan.follow) RoutePlanner.snap(at, lines) else at
+
+    fun save(plan: PlanDraft, legs: List<Leg>, pack: InstalledPack?, now: Long = System.currentTimeMillis(), existing: SavedRoute? = null) = SavedRoute(
+        id = existing?.id ?: plan.routeId ?: UUID.randomUUID().toString(),
+        name = plan.name.ifBlank { existing?.name ?: autoName(plan.points, pack, now) },
+        waypoints = plan.points.map(Pt::of),
+        legs = legs,
+        createdMillis = existing?.createdMillis ?: now,
+        updatedMillis = now,
+    )
+
+    /** "Anchorage Hut to Pitt Head Track", from the nearest named things at each end; a date otherwise. */
+    fun autoName(points: List<LatLon>, pack: InstalledPack?, now: Long): String {
+        val a = points.firstOrNull()?.let { near(it, pack) }
+        val b = points.lastOrNull()?.takeIf { points.size > 1 }?.let { near(it, pack) }
+        return when {
+            a != null && b != null && a != b -> "$a to $b"
+            a != null -> "Near $a"
+            else -> "Route, " + DateTimeFormatter.ofPattern("d MMM").format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()))
+        }
+    }
+
+    private fun near(p: LatLon, pack: InstalledPack?): String? {
+        pack ?: return null
+        pack.huts.minByOrNull { Geodesy.distance(p, it.position) }?.takeIf { Geodesy.distance(p, it.position) < 300 }?.let { return it.name }
+        return lines(pack).mapNotNull { l -> RoutePlanner.project(p, l)?.takeIf { it.offset < 60 } }.minByOrNull { it.offset }?.line?.name
+    }
+
+    /** A saved route as one continuous section, so the same follow engine guides it. */
+    fun section(r: SavedRoute): SectionDefinition? {
+        val pts = densify(r.line)
+        if (pts.size < 2) return null
+        val v = pts.map { TrackVertex(it.lat, it.lon) }
+        val length = nz.bushline.shared.geo.Polyline.length(pts)
+        return SectionDefinition("route:${r.id}", r.updatedMillis.toString(), "whole", v, 0.0, length)
+    }
+
+    /** The follow engine refuses segments over 20 km; split long straight legs evenly. */
+    private fun densify(pts: List<LatLon>): List<LatLon> = buildList {
+        pts.zipWithNext().forEach { (a, b) ->
+            add(a)
+            val n = (Geodesy.distance(a, b) / 10_000).toInt()
+            for (i in 1..n) add(LatLon(a.lat + (b.lat - a.lat) * i / (n + 1), a.lon + (b.lon - a.lon) * i / (n + 1)))
+        }
+        pts.lastOrNull()?.let(::add)
+    }
+}

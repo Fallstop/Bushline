@@ -42,7 +42,7 @@ class AvifRenderProofTest {
         rule.waitUntil(30_000) { RenderProbe.find(rule.activity.window.decorView) != null }
         rule.onNodeWithContentDescription("Map layers").performClick()
         rule.onNodeWithText("Aerial").performClick().assertIsSelected()
-        rule.onNodeWithContentDescription("Close layers").performClick()
+        rule.onNodeWithContentDescription("Close Map layers").performClick()
         val map = ImageryProbe.map(rule.activity)
         rule.waitUntil(10_000) { var has = false; ImageryProbe.onMain { has = map.style?.getLayer("imagery-raster") != null }; has }
         ImageryProbe.isolateImagery(map)
