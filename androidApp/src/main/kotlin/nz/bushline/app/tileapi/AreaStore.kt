@@ -5,6 +5,7 @@ import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.tileapi.DownloadPlan
 import java.io.Closeable
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -27,7 +28,10 @@ class AreaStore(val store: DownloadStore, private val metadataClient: MetadataCl
     }
     override fun resolve(release: String, layer: String, tile: nz.bushline.shared.tileapi.Tile): InstalledTile? {
         val v = retainView()
-        try { return v.tiles.resolve(release, layer, tile) } finally { if (v.release()) retirement.execute { retire(v) } }
+        try { return v.tiles.resolve(release, layer, tile) } finally {
+            // After close() nothing transfers, so a late reader can retire inline.
+            if (v.release()) try { retirement.execute { retire(v) } } catch (_: RejectedExecutionException) { retire(v) }
+        }
     }
     fun acquire(id: String): PackLease? = store.acquire(id)
     fun delete(id: String) = store.deletePack(id).also { refresh() }
