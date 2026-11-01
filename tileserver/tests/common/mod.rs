@@ -61,6 +61,9 @@ pub fn source(path: &Path, gzip: bool) {
     h[100] = 11;
     h[101] = 13;
     h[118] = 11;
+    for (at, degrees) in [(102, 170), (106, -45), (110, 175), (114, -40)] {
+        h[at..at + 4].copy_from_slice(&(degrees * 10_000_000i32).to_le_bytes());
+    }
     let mut f = fs::File::create(path).unwrap();
     f.write_all(&h).unwrap();
     f.write_all(&root).unwrap();

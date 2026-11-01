@@ -1,5 +1,6 @@
 use crate::{
     archive::Archive,
+    compat,
     coords::zxy,
     directory::Entry,
     hash, valid_id,
@@ -9,7 +10,7 @@ use anyhow::{Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -29,6 +30,8 @@ pub struct LayerConfig {
     #[serde(default)]
     pub description: String,
 }
+pub use crate::compat::valid_published;
+
 pub fn assemble(
     store: &Path,
     release: &str,
@@ -37,7 +40,9 @@ pub fn assemble(
     retained: &[String],
 ) -> Result<()> {
     ensure!(
-        valid_id(release) && retained.iter().all(|r| valid_id(r) && r != release),
+        valid_id(release)
+            && retained.iter().all(|r| valid_id(r) && r != release)
+            && retained.iter().collect::<HashSet<_>>().len() == retained.len(),
         "invalid release ID"
     );
     ensure!(
@@ -68,10 +73,6 @@ pub fn assemble(
         ensure!(
             config.tile_size > 0 && !config.sources.is_empty(),
             "missing tile size/sources"
-        );
-        ensure!(
-            config.sources.iter().all(valid_source),
-            "each source needs id, title, licence, https licenceUrl, licensors[] and producers[]"
         );
         let (kind, format) = match source.header[99] {
             1 => ("vector", "mvt"),
@@ -158,6 +159,7 @@ pub fn assemble(
             layer["vector_layers"] = metadata["vector_layers"].clone();
             layer["bushline"]["schema"] = json!(config.schema);
         }
+        compat::check_layer(&layer)?;
         let bytes = serde_json::to_vec(&layer)?;
         ensure!(bytes.len() <= 256 * 1024, "layer exceeds 256 KiB");
         atomic(
@@ -189,67 +191,4 @@ pub fn assemble(
     // Validate the complete candidate before changing the live pointer.
     crate::store::Snapshot::load(store, pointer.clone())?;
     atomic(&store.join("current.json"), &pointer)
-}
-
-fn valid_source(s: &Value) -> bool {
-    let text = |k: &str| s[k].as_str().is_some_and(|v| !v.trim().is_empty());
-    let names = |k: &str| {
-        s[k].as_array()
-            .is_some_and(|a| a.iter().all(Value::is_string))
-    };
-    text("id")
-        && text("title")
-        && text("licence")
-        && s["licenceUrl"]
-            .as_str()
-            .is_some_and(|u| u.starts_with("https://"))
-        && names("licensors")
-        && names("producers")
-}
-
-/// Same rule the Android client enforces; at most nine fraction digits so clients can parse instants.
-pub fn valid_published(s: &str) -> bool {
-    let b = s.as_bytes();
-    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-    let num = |r: std::ops::Range<usize>| s[r].parse::<u32>().unwrap_or(u32::MAX);
-    if b.len() < 20 || !b.ends_with(b"Z") || !digits(0..4) || !digits(5..7) || !digits(8..10) {
-        return false;
-    }
-    if b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
-        return false;
-    }
-    if !digits(11..13) || !digits(14..16) || !digits(17..19) {
-        return false;
-    }
-    let fraction = &b[19..b.len() - 1];
-    if !(fraction.is_empty()
-        || fraction.len() >= 2
-            && fraction.len() <= 10
-            && fraction[0] == b'.'
-            && fraction[1..].iter().all(u8::is_ascii_digit))
-    {
-        return false;
-    }
-    let (year, month, day) = (num(0..4), num(5..7), num(8..10));
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = [
-        31,
-        if leap { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    (1..=12).contains(&month)
-        && day >= 1
-        && day <= days[month as usize - 1]
-        && num(11..13) <= 23
-        && num(14..16) <= 59
-        && num(17..19) <= 59
 }

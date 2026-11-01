@@ -1,0 +1,157 @@
+//! Rules the Android parser (`shared/.../tileapi/Metadata.kt`) enforces on published metadata.
+//! Assembly checks them so a release can never publish metadata every client rejects.
+use anyhow::{Result, ensure};
+use serde_json::Value;
+use std::collections::HashSet;
+
+const MAX_ZOOM: u64 = 26;
+
+pub fn check_layer(layer: &Value) -> Result<()> {
+    let b = &layer["bushline"];
+    let zoom = |v: &Value| v.as_u64().is_some_and(|z| z <= MAX_ZOOM);
+    ensure!(
+        zoom(&layer["minzoom"]) && zoom(&layer["maxzoom"]) && zoom(&b["cellZoom"]),
+        "zooms must be within 0-{MAX_ZOOM}"
+    );
+    if let Some(o) = b.get("overview") {
+        ensure!(
+            zoom(&o["minzoom"]) && zoom(&o["maxzoom"]),
+            "overview zooms out of range"
+        );
+    }
+    ensure!(
+        text(&layer["name"]) || layer["name"].is_string(),
+        "name must be a string"
+    );
+    ensure!(
+        layer["attribution"].is_string(),
+        "attribution must be a string"
+    );
+    if b["kind"] == "vector" {
+        ensure!(
+            layer["vector_layers"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
+            "vector layers need vector_layers"
+        );
+        ensure!(
+            text(&b["schema"]["name"]) && text(&b["schema"]["version"]),
+            "vector layers need schema name and version"
+        );
+    }
+    let bounds: Vec<f64> = layer["bounds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_f64)
+        .collect();
+    ensure!(
+        matches!(bounds[..], [w, s, e, n] if w >= -180.0 && e <= 180.0 && w < e && s >= -90.0 && n <= 90.0 && s < n),
+        "bounds must be [west, south, east, north] with west < east and south < north"
+    );
+    let sources = b["sources"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    ensure!(
+        sources.iter().all(valid_source),
+        "each source needs id, title, licence, https licenceUrl, licensors[] and producers[]"
+    );
+    let ids: HashSet<_> = sources.iter().map(|s| &s["id"]).collect();
+    ensure!(
+        ids.len() == sources.len(),
+        "source IDs must be unique within a layer"
+    );
+    Ok(())
+}
+
+fn text(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| !s.trim().is_empty())
+}
+
+fn valid_source(s: &Value) -> bool {
+    let names = |k: &str| {
+        s[k].as_array()
+            .is_some_and(|a| a.iter().all(Value::is_string))
+    };
+    let date = |k: &str| s.get(k).is_none_or(|v| v.as_str().is_some_and(valid_date));
+    let ordered = match (s["captureStart"].as_str(), s["captureEnd"].as_str()) {
+        (Some(a), Some(b)) => a <= b,
+        _ => true,
+    };
+    let resolution = s
+        .get("resolutionMetres")
+        .is_none_or(|v| v.as_f64().is_some_and(|m| m.is_finite() && m > 0.0));
+    text(&s["id"])
+        && text(&s["title"])
+        && text(&s["licence"])
+        && s["licenceUrl"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("https://"))
+        && names("licensors")
+        && names("producers")
+        && date("captureStart")
+        && date("captureEnd")
+        && ordered
+        && resolution
+}
+
+fn valid_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    if ![0..4, 5..7, 8..10]
+        .into_iter()
+        .all(|r| b[r].iter().all(u8::is_ascii_digit))
+    {
+        return false;
+    }
+    let (year, month, day): (u32, u32, u32) = (
+        s[0..4].parse().unwrap(),
+        s[5..7].parse().unwrap(),
+        s[8..10].parse().unwrap(),
+    );
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    (1..=12).contains(&month) && day >= 1 && day <= days[month as usize - 1]
+}
+
+/// UTC RFC 3339 ending in `Z`, at most nine fraction digits so clients can parse instants.
+pub fn valid_published(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() < 20
+        || !s.is_char_boundary(10)
+        || !valid_date(&s[..10])
+        || b[10] != b'T'
+        || !b.ends_with(b"Z")
+    {
+        return false;
+    }
+    let (h, m, sec) = (&b[11..13], &b[14..16], &b[17..19]);
+    let two = |d: &[u8], max: u32| {
+        d.iter().all(u8::is_ascii_digit)
+            && u32::from(d[0] - b'0') * 10 + u32::from(d[1] - b'0') <= max
+    };
+    if b[13] != b':' || b[16] != b':' || !two(h, 23) || !two(m, 59) || !two(sec, 59) {
+        return false;
+    }
+    let fraction = &b[19..b.len() - 1];
+    fraction.is_empty()
+        || (2..=10).contains(&fraction.len())
+            && fraction[0] == b'.'
+            && fraction[1..].iter().all(u8::is_ascii_digit)
+}

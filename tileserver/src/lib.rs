@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod assemble;
+pub mod compat;
 pub mod coords;
 pub mod directory;
 pub mod http;
