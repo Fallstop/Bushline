@@ -56,6 +56,10 @@ class TileClientTest {
         areas = AreaStore(store, metadata)
         assertEquals("r1", store.installedManifest("test")!!.revision)
         assertNotNull(areas.resolve("r1", "aerial", Tile(1, 0, 0)))
+        // Deleting reclaims objects once the resolver snapshot lets go, without a manual collection.
+        val installedFiles = areas.acquire("test")!!.use { it.pack.files.values.toList() }
+        areas.delete("test")
+        assertTrue(installedFiles.none { it.exists() })
         areas.close(); store.close()
     }
     @Test fun installedWinsOfflineAndGzipIsDecodedOnBothPaths() = FakeRelease().use { fake ->

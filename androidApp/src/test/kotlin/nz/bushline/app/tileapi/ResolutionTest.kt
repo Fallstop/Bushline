@@ -30,5 +30,7 @@ class ResolutionTest {
         assertNull(resolver.resolve("unknown", "aerial", Tile(1, 1, 1)))
         assertNull(resolver.resolve("old", "aerial", Tile(0, 0, 0)))
         assertNull(resolver.resolve("old", "missing", Tile(1, 0, 0)))
+        val fractional = candidate("fractional", "2026-11-01T00:00:00.1Z", byteArrayOf(30))
+        assertArrayEquals(byteArrayOf(30), ArchiveTiles { listOf(newest, fractional) }.resolve("unknown", "aerial", Tile(1, 0, 0))!!.bytes)
     }
 }

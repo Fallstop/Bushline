@@ -71,7 +71,7 @@ class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : Install
     private val indexes = java.util.concurrent.ConcurrentHashMap<File, PmTilesIndex>()
     override fun resolve(release: String, layer: String, tile: Tile): InstalledTile? {
         val choices = candidates().filter { it.index.layer.id == layer }
-            .sortedWith(compareByDescending<InstalledLayer> { it.index.layer.release == release }.thenByDescending { it.published.removeSuffix("Z").padEnd(30, '0') })
+            .sortedWith(compareByDescending<InstalledLayer> { it.index.layer.release == release }.thenByDescending { runCatching { java.time.Instant.parse(it.published) }.getOrDefault(java.time.Instant.EPOCH) })
         for (candidate in choices) {
             val l = candidate.index.layer
             if (tile.z !in l.minZoom..l.maxZoom) continue

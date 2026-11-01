@@ -4,6 +4,8 @@ import nz.bushline.app.download.*
 import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.tileapi.DownloadPlan
 import java.io.Closeable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Dedicated DownloadStore owner; never mix area receipts with legacy fixture pack receipts. */
@@ -11,6 +13,8 @@ class AreaStore(val store: DownloadStore, private val metadataClient: MetadataCl
     // Tile requests read this snapshot: the store's monitor is held for whole transfers.
     @Volatile private var view = View(InstalledTiles { _, _, _ -> null }, emptyList())
     private val refreshLock = Any()
+    // Lease release takes the store monitor, so a tile reader that retires a snapshot hands it off.
+    private val retirement = Executors.newSingleThreadExecutor { Thread(it, "area-snapshot-retire").apply { isDaemon = true } }
 
     init { refresh() }
 
@@ -23,7 +27,7 @@ class AreaStore(val store: DownloadStore, private val metadataClient: MetadataCl
     }
     override fun resolve(release: String, layer: String, tile: nz.bushline.shared.tileapi.Tile): InstalledTile? {
         val v = retainView()
-        try { return v.tiles.resolve(release, layer, tile) } finally { v.release() }
+        try { return v.tiles.resolve(release, layer, tile) } finally { if (v.release()) retirement.execute { retire(v) } }
     }
     fun acquire(id: String): PackLease? = store.acquire(id)
     fun delete(id: String) = store.deletePack(id).also { refresh() }
@@ -45,15 +49,22 @@ class AreaStore(val store: DownloadStore, private val metadataClient: MetadataCl
         } catch (e: Throwable) { leases.forEach { it.close() }; throw e }
         val old = view
         view = View(ArchiveTiles { layers }, leases)
-        old.release()
+        if (old.release()) retire(old)
     }
 
     /** Releases the snapshot's leases so the store can close. */
-    override fun close() = synchronized(refreshLock) {
-        val old = view
-        view = View(InstalledTiles { _, _, _ -> null }, emptyList())
-        old.release()
+    override fun close() {
+        synchronized(refreshLock) {
+            val old = view
+            view = View(InstalledTiles { _, _, _ -> null }, emptyList())
+            if (old.release()) retire(old)
+        }
+        retirement.shutdown()
+        retirement.awaitTermination(10, TimeUnit.SECONDS)
     }
+
+    /** Closes a snapshot's leases, then reclaims objects that only it was keeping, e.g. after delete. */
+    private fun retire(v: View) { v.closeLeases(); store.collectGarbage() }
 
     private fun retainView(): View { while (true) { val v = view; if (v.retain()) return v } }
 
@@ -62,6 +73,8 @@ class AreaStore(val store: DownloadStore, private val metadataClient: MetadataCl
         fun retain(): Boolean {
             while (true) { val n = refs.get(); if (n == 0) return false; if (refs.compareAndSet(n, n + 1)) return true }
         }
-        fun release() { if (refs.decrementAndGet() == 0) leases.forEach { it.close() } }
+        /** True when this was the last reference; the caller must then retire the view. */
+        fun release(): Boolean = refs.decrementAndGet() == 0
+        fun closeLeases() = leases.forEach { it.close() }
     }
 }
