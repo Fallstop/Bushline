@@ -1,0 +1,15 @@
+# National coverage section review ledger
+
+Sloop review of `main...t3/national-coverage` (national imagery pipeline, satellite layer, assemble from cells, gc). Reviewer: GPT-6.1 Sol at high effort. Reviewers did not edit. Each finding was judged against its concrete failure scenario.
+
+## Round 1 (2026-11-01)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | High | `fetch.py`: when one range fails, the descriptor is closed while sibling ranges still write. A reused descriptor could corrupt another file (reproduced by the reviewer). | **Fixed.** `gather` cancels queued ranges and waits for running ones before any descriptor closes, in both whole and sparse paths. A regression test covers it. |
+| 2 | High | `worker.py`: scratch paths omit the content hash, so after a re-lock a stale copy renders under a new build key. | **Fixed.** Scratch paths include the locked SHA-256 prefix. A regression test covers it. |
+| 3 | High | `fetch.py`: sparse overview copies were pinned only to a fresh ETag, not to the locked asset. | **Fixed.** HEAD now checks S3 `x-amz-meta-multihash` (LINZ stores the STAC multihash there) against the locked SHA-256. Every range reads that exact `versionId` with `If-Match`. Sparse reads without version and multihash fail closed. Whole files also check the multihash and keep the full SHA-256 check. |
+| 4 | High | `cell.py`: the object directory was not fsynced before the SQLite commit, and the overview `.npz` was written in place. | **Fixed.** The `.npz` is written to a temporary file, fsynced, renamed, then the cell renamed and the directory fsynced. `save_json` and downloads fsync their directories too. On start, the worker treats a done row whose archive is missing or the wrong size as pending. |
+| 5 | High | `gc.rs`: gc could interleave with a concurrent `assemble` and delete newly written objects. | **Fixed.** `assemble` and `gc` hold an exclusive `.writer.lock` on the store (`File::lock`, which raises `rust-version` to 1.89; Docker already uses 1.98). A regression test covers it. |
+| 6 | Medium | `worker.py`: the scratch budget can block the current cell's own downloads. Orphans from other plans count against the budget. | **Fixed.** The current cell's sources are exempt from the budget wait; only prefetch waits. Orphaned scratch is evicted at plan start. |
+| 7 | Medium | `publish.py`: provenance was rebuilt from mutable plans, and same-ID surveys from different locks overwrote each other. | **Fixed.** Each cell record stores its lock name and SHA-256 (66 existing rows backfilled from their unchanged plans). Publishing refuses a lock whose bytes changed and refuses conflicting revisions of the same survey ID. |

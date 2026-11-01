@@ -99,3 +99,16 @@ fn gc_removes_only_unreferenced_objects_after_settling() {
         live
     );
 }
+
+#[test]
+fn writer_lock_excludes_a_second_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let held = bushline_tiles::writer_lock(dir.path()).unwrap();
+    let other = fs::File::open(dir.path().join(".writer.lock")).unwrap();
+    assert!(
+        other.try_lock().is_err(),
+        "publication and gc must not interleave"
+    );
+    drop(held);
+    assert!(other.try_lock().is_ok());
+}

@@ -65,6 +65,26 @@ def attribution(layer, sources):
             + ' Dates and resolution vary by survey; see sources.')
 
 
+def provenance(records):
+    """Survey metadata from the exact locks each cell was built with; locks are immutable once used."""
+    out, checked = {}, {}
+    for rec in records:
+        name, digest = rec.get('lock'), rec.get('lockSha256')
+        if not name or not digest:
+            raise SystemExit(f"cell {rec['x']}/{rec['y']} has no lock provenance")
+        if name not in checked:
+            checked[name] = b.sha256_file(b.LOCKS / f'{name}.json')
+        if checked[name] != digest:
+            raise SystemExit(f'lock {name} changed after cells were built with it; add a new lock instead')
+        for s in stac.load_lock(name)['surveys']:
+            if s['id'] in rec['sourceIds']:
+                prev = out.get(s['id'])
+                if prev and prev[0]['collectionSha256'] != s['collectionSha256']:
+                    raise SystemExit(f"survey {s['id']} differs between locks {prev[1]} and {name}")
+                out[s['id']] = (s, name)
+    return out
+
+
 def layer_config(con, work, layer):
     spec = cell.SPECS[layer]
     rows = con.execute('SELECT record FROM cells WHERE layer = ? AND sha256 IS NOT NULL ORDER BY finished', (layer,))
@@ -75,9 +95,7 @@ def layer_config(con, work, layer):
     if not by_cell:
         return None
     used = sorted({sid for r in by_cell.values() for sid in r['sourceIds']})
-    lock_names = sorted({json.loads((b.STATE / 'plans' / f'{p}.json').read_text())['lock']
-                         for (p,) in con.execute('SELECT DISTINCT plan FROM cells WHERE layer = ?', (layer,))})
-    surveys = {s['id']: (s, n) for n in lock_names for s in stac.load_lock(n)['surveys']}
+    surveys = provenance(by_cell.values())
     sources = [source_entry(*surveys[sid]) for sid in used]
     records = [r for _, r in sorted(by_cell.items())]
     ov = overview.ensure(con, spec, records) if spec.min_zoom < spec.cell_zoom else None

@@ -55,6 +55,7 @@ pub fn assemble(
         "published must be UTC RFC 3339 ending in Z, e.g. 2026-11-01T00:00:00Z"
     );
     ensure!(!configs.is_empty(), "no layers");
+    let _lock = crate::writer_lock(store)?;
     let dest = store.join("releases").join(release);
     ensure!(!dest.exists(), "release already exists (immutable)");
     fs::create_dir_all(store.join("releases"))?;

@@ -73,6 +73,15 @@ def save_json(path, value, indent=1):
         f.flush()
         os.fsync(f.fileno())
     tmp.replace(path)
+    fsync_dir(path.parent)
+
+
+def fsync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def get(url, limit=64 << 20, headers=None, attempts=5):

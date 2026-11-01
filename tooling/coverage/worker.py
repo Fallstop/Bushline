@@ -94,8 +94,9 @@ def guard(reason_state='running'):
 
 
 def source_path(survey, item):
+    """Content-addressed by the locked SHA-256, so a re-locked asset never reuses an older copy."""
     suffix = '.tiff' if survey['level'] < 0 else f".L{survey['level']}.tiff"
-    return SCRATCH / survey['id'] / (item['id'] + suffix)
+    return SCRATCH / survey['id'] / f"{item['id']}.{item['sha256'][:16]}{suffix}"
 
 
 class Sources:
@@ -106,6 +107,7 @@ class Sources:
         self.futures = {}
         self.lock = threading.Lock()
         self.seeded = dict(con.execute('SELECT key, sha256 FROM seeds'))
+        self.required = set()  # current cell: exempt from the scratch budget so it can always finish
 
     def _get(self, survey, item):
         dest = source_path(survey, item)
@@ -115,7 +117,7 @@ class Sources:
             p = fetch.seed(item, SEEDS, self.seeded)
             if p:
                 return p
-        while scratch_bytes() > SCRATCH_MAX:
+        while scratch_bytes() > SCRATCH_MAX and item['sha256'] not in self.required:
             write_status(state='waiting', reason='scratch budget full')
             time.sleep(30)
         guard()
@@ -126,9 +128,11 @@ class Sources:
             bytes=p.stat().st_blocks * 512, seconds=round(time.perf_counter() - t0, 1))
         return p
 
-    def request(self, plan_cell):
+    def request(self, plan_cell, current=False):
         out = {}
         with self.lock:
+            if current:
+                self.required = {it['sha256'] for s in plan_cell['surveys'] for it in s['items']}
             for s in plan_cell['surveys']:
                 for it in s['items']:
                     k = it['sha256'] + str(s['level'])
@@ -161,9 +165,12 @@ def run(plans):
         cells = plan['cells']
         spec = cell.SPECS[plan.get('layer', 'aerial')]
         keys = [cell.build_key(c, spec) for c in cells]
-        done = {k for (k,) in con.execute('SELECT key FROM cells')}
+        done = {k for k, path, size in con.execute('SELECT key, json_extract(record, "$.path"), bytes FROM cells')
+                if path is None or (Path(path).is_file() and Path(path).stat().st_size == size)}
         pending = [(k, c) for k, c in zip(keys, cells) if k not in done]
         log('plan', plan=name, cells=len(cells), pending=len(pending))
+        if pending:  # orphans from earlier plans would otherwise count against the scratch budget
+            evict([c for _, c in pending])
         src = Sources(con)
         for i, (key, c) in enumerate(pending):
             failed = False
@@ -173,12 +180,12 @@ def run(plans):
             write_status(state='downloading', plan=name, cell=f"{c['x']}/{c['y']}", label=c.get('label'),
                          done=len(cells) - len(pending) + i, total=len(cells))
             try:
-                paths = {h: f.result() for h, f in src.request(c).items()}
+                paths = {h: f.result() for h, f in src.request(c, current=True).items()}
                 guard()
                 write_status(state='building')
                 rec = cell.build(c, {h: str(p) for h, p in paths.items()}, b.STATE / 'work' / key[:16],
                                  b.STATE / 'cells' / spec.layer, WORKERS, spec)
-                rec.update(key=key, label=c.get('label'), terrain=c.get('terrain'), tier=c.get('tier'),
+                rec.update(key=key, lock=plan['lock'], lockSha256=plan['lockSha256'], label=c.get('label'), terrain=c.get('terrain'), tier=c.get('tier'),
                            surveyInputs=[{'id': s['id'], 'level': s['level'], 'items': len(s['items'])}
                                          for s in c['surveys']])
                 con.execute('INSERT OR REPLACE INTO cells VALUES (?,?,?,?,?,?,?,?,?)',

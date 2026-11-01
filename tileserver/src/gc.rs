@@ -8,6 +8,7 @@ pub const SETTLE: Duration = Duration::from_secs(600);
 
 /// Returns (files, bytes) that are (or with `delete`, were) removable.
 pub fn gc(store: &Path, delete: bool) -> Result<(u64, u64)> {
+    let _lock = crate::writer_lock(store)?;
     let age = fs::metadata(store.join("current.json"))?
         .modified()?
         .elapsed()?;

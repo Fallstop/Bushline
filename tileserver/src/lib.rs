@@ -14,6 +14,13 @@ pub fn hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     format!("{:x}", Sha256::digest(bytes))
 }
+/// Exclusive writer lock on a store, held by publication and garbage collection so they never interleave.
+pub fn writer_lock(store: &std::path::Path) -> anyhow::Result<std::fs::File> {
+    std::fs::create_dir_all(store)?;
+    let f = std::fs::File::create(store.join(".writer.lock"))?;
+    f.lock()?;
+    Ok(f)
+}
 pub fn valid_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64

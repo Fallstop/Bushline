@@ -5,7 +5,8 @@ import os
 import struct
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+import urllib.parse
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -25,10 +26,12 @@ def _request(url, method='GET', headers=None):
 
 
 def head(url, attempts=6):
+    """(size, etag, version id, S3 metadata multihash) of the current object version."""
     for attempt in range(attempts):
         try:
             with urllib.request.urlopen(_request(url, 'HEAD'), timeout=60) as r:
-                return int(r.headers['Content-Length']), r.headers['ETag']
+                h = r.headers
+                return int(h['Content-Length']), h['ETag'], h.get('x-amz-version-id'), h.get('x-amz-meta-multihash')
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
                 raise
@@ -38,6 +41,31 @@ def head(url, attempts=6):
         with stats_lock:
             STATS['retries'] += 1
         time.sleep(min(120, 3 * 2 ** attempt))
+
+
+def pinned(item, require_identity):
+    """HEAD the object and pin reads to its immutable S3 version. LINZ stores the STAC multihash as
+    object metadata, so a mismatch means the object changed after locking. Sparse copies cannot be
+    hashed whole, so they require that proof; whole files are additionally SHA-256 checked."""
+    size, etag, version, multihash = head(item['url'])
+    if multihash is not None and b.multihash_sha256(multihash) != item['sha256']:
+        raise RuntimeError(f"{item['id']}: S3 object no longer matches the locked SHA-256; re-lock")
+    if require_identity and (multihash is None or version is None):
+        raise RuntimeError(f"{item['id']}: no S3 version/multihash to pin a partial read to")
+    url = item['url'] + (f'?versionId={urllib.parse.quote(version)}' if version else '')
+    return size, etag, url
+
+
+def gather(futures):
+    """Wait for every future before returning or raising, so no writer outlives its descriptor."""
+    done, pending = wait(futures, return_when=FIRST_EXCEPTION)
+    if pending:
+        for f in pending:
+            f.cancel()
+        wait(pending)
+    errors = [f.exception() for f in futures if not f.cancelled() and f.exception() is not None]
+    if errors:
+        raise errors[0]
 
 
 def read_range(url, etag, start, end, sink, attempts=6):
@@ -82,29 +110,27 @@ def whole(item, dest):
     only after its SHA-256 matches STAC. A changed ETag discards the partial copy."""
     if dest.exists():
         return dest
-    size, etag = head(item['url'])
+    size, etag, url = pinned(item, require_identity=False)
     part = dest.with_name(dest.name + '.part')
     meta = dest.with_name(dest.name + '.json')
     dest.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(meta.read_text()) if meta.exists() and part.exists() else {}
-    if state.get('etag') != etag or state.get('size') != size:
-        state = {'etag': etag, 'size': size, 'chunk': CHUNK, 'done': []}
+    if state.get('etag') != etag or state.get('size') != size or state.get('url') != url:
+        state = {'etag': etag, 'size': size, 'url': url, 'chunk': CHUNK, 'done': []}
         with part.open('wb') as f:
             f.truncate(size)
     done, lock = set(state['done']), threading.Lock()
     fd = os.open(part, os.O_RDWR)
     try:
         def chunk(start):
-            read_range(item['url'], etag, start, min(size, start + CHUNK), lambda pos, d: os.pwrite(fd, d, pos))
+            read_range(url, etag, start, min(size, start + CHUNK), lambda pos, d: os.pwrite(fd, d, pos))
             os.fsync(fd)
             with lock:
                 done.add(start)
                 tmp = meta.with_name(meta.name + '.tmp')
                 tmp.write_text(json.dumps({**state, 'done': sorted(done)}))
                 tmp.replace(meta)
-        todo = [s for s in range(0, size, CHUNK) if s not in done]
-        for f in [ranges.submit(chunk, s) for s in todo]:
-            f.result()
+        gather([ranges.submit(chunk, s) for s in range(0, size, CHUNK) if s not in done])
     finally:
         os.close(fd)
     if b.sha256_file(part) != item['sha256']:
@@ -113,6 +139,7 @@ def whole(item, dest):
         raise RuntimeError(f"{item['id']}: download does not match STAC SHA-256; discarded")
     part.replace(dest)
     meta.unlink()
+    b.fsync_dir(dest.parent)
     return dest
 
 
@@ -150,7 +177,7 @@ def overview(item, level, dest):
     """Sparse local COG with the header and overview `level` (0 = first overview) at original offsets."""
     if dest.exists():
         return dest
-    size, etag = head(item['url'])
+    size, etag, url = pinned(item, require_identity=True)
     part = dest.with_name(dest.name + '.part')
     dest.parent.mkdir(parents=True, exist_ok=True)
     cache = {}
@@ -161,7 +188,7 @@ def overview(item, level, dest):
             start = pos - pos % (1 << 20)
             if start not in cache:
                 buf = bytearray()
-                read_range(item['url'], etag, start, min(size, start + (1 << 20)), lambda _, d: buf.extend(d))
+                read_range(url, etag, start, min(size, start + (1 << 20)), lambda _, d: buf.extend(d))
                 cache[start] = bytes(buf)
             take = cache[start][pos - start:off + n - start]
             if not take:
@@ -186,13 +213,14 @@ def overview(item, level, dest):
 
             f.flush()
             fd = f.fileno()
-            for fut in [ranges.submit(read_range, item['url'], etag, st, min(hi, st + CHUNK),
-                                      lambda pos, d: os.pwrite(fd, d, pos)) for st in range(lo, hi, CHUNK)]:
-                fut.result()
+            gather([ranges.submit(read_range, url, etag, st, min(hi, st + CHUNK), lambda pos, d: os.pwrite(fd, d, pos))
+                    for st in range(lo, hi, CHUNK)])
         f.flush()
         os.fsync(f.fileno())
-    dest.with_name(dest.name + '.json').write_text(json.dumps({'etag': etag, 'size': size, 'level': level}))
+    dest.with_name(dest.name + '.json').write_text(json.dumps({'etag': etag, 'size': size, 'level': level, 'url': url,
+                                                               'sha256': item['sha256']}))
     part.replace(dest)
+    b.fsync_dir(dest.parent)
     return dest
 
 

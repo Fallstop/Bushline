@@ -131,6 +131,34 @@ class Sheets(unittest.TestCase):
         self.assertIsNone(stac.sheet_bounds('BP25_3000_0101'))
 
 
+class Acquisition(unittest.TestCase):
+    def test_failed_ranges_cancel_queued_work_and_wait_for_running_writers(self):
+        import threading
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        release, finished = threading.Event(), []
+
+        def slow():
+            release.wait(5)
+            time.sleep(0.05)
+            finished.append('slow')
+
+        def boom():
+            raise RuntimeError('range failed')
+        with ThreadPoolExecutor(2) as pool:
+            futures = [pool.submit(slow), pool.submit(boom), pool.submit(finished.append, 'queued')]
+            threading.Timer(0.1, release.set).start()
+            with self.assertRaises(RuntimeError):
+                fetch.gather(futures)
+            self.assertIn('slow', finished, 'a running writer must finish before its descriptor closes')
+
+    def test_scratch_paths_are_content_addressed(self):
+        import worker
+        s = {'id': 'survey', 'level': -1}
+        a = worker.source_path(s, {'id': 'BP25_5000_0101', 'sha256': 'a' * 64})
+        self.assertNotEqual(a, worker.source_path(s, {'id': 'BP25_5000_0101', 'sha256': 'b' * 64}))
+
+
 class Order(unittest.TestCase):
     def test_hilbert_visits_every_cell_once_with_unit_steps(self):
         pts = sorted((b.hilbert(x, y, 4), (x, y)) for x in range(16) for y in range(16))

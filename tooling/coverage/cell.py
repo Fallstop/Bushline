@@ -208,9 +208,15 @@ def build(plan_cell, sources, work, out_dir, workers, spec=AERIAL):
     with tmp.open('rb') as fh:
         os.fsync(fh.fileno())
     final = out_dir / f'{digest}.pmtiles'
+    if composite is not None:  # overview input: installed before the cell so a done cell always has it
+        part = out_dir / f'.{digest}.npz.{os.getpid()}'
+        with part.open('wb') as fh:
+            np.savez_compressed(fh, rgba=composite)
+            fh.flush()
+            os.fsync(fh.fileno())
+        part.replace(out_dir / f'{digest}.npz')
     tmp.replace(final)
-    if composite is not None:
-        np.savez_compressed(out_dir / f'{digest}.npz', rgba=composite)
+    b.fsync_dir(out_dir)
     record.update(sha256=digest, bytes=final.stat().st_size, path=str(final),
                   wallS=time.perf_counter() - t_start)
     return record
