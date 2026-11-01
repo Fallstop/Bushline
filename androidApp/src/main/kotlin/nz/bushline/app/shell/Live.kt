@@ -70,7 +70,8 @@ data class LiveActions(
 data class YoursActions(
     val savePlace: (SavedPlace) -> Unit = {},
     val deletePlace: (String) -> Unit = {},
-    val saveRoute: (SavedRoute) -> Unit = {},
+    /** [done] reports whether the route reached storage, so a draft is only dropped once it is safe. */
+    val saveRoute: (SavedRoute, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },
     val deleteRoute: (String) -> Unit = {},
     val deleteWalk: (String) -> Unit = {},
     val putLayer: (UserLayer) -> Unit = {},

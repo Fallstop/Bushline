@@ -58,7 +58,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, pack: InstalledPac
     Section("Elevation")
     Text("Not available yet: elevation data isn't in this map.", style = Type.meta)
     Section("Name")
-    NameField(r.name) { actions.live.yours.saveRoute(r.copy(name = it, updatedMillis = System.currentTimeMillis())) }
+    NameField(r.name) { actions.live.yours.saveRoute(r.copy(name = it, updatedMillis = System.currentTimeMillis())) {} }
     DeleteRow("route", state.confirm == Confirm.Delete(Route.SavedRoute(id)),
         ask = { actions.update { it.copy(confirm = Confirm.Delete(Route.SavedRoute(id))) } },
         cancel = { actions.update { it.copy(confirm = null) } },

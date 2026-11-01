@@ -29,9 +29,9 @@ data class Snappable(val id: String, val name: String, val points: List<LatLon>)
 data class OnLine(val line: Snappable, val point: LatLon, val segment: Int, val offset: Double)
 
 /**
- * The lines as one network. Consecutive vertices are joined; vertices of different lines that meet
- * within [joinMetres] are joined too, which is how separate DOC records connect at junctions. Nothing
- * further apart is ever bridged, so a route never invents a path between tracks that don't touch.
+ * The lines as one network. Consecutive vertices are joined. Separate lines join only where one of
+ * them ends within [joinMetres] of the other (an end-to-end or T junction); two lines merely passing
+ * close mid-way, on opposite riverbanks or at a crossing without a junction, are never connected.
  */
 class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.0) {
     private val node = lines.flatMapIndexed { li, l -> l.points.indices.map { li to it } }
@@ -41,6 +41,7 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
     private fun at(n: Int) = node[n].let { (li, vi) -> lines[li].points[vi] }
     private fun id(li: Int, vi: Int) = first[li] + vi
     private fun link(a: Int, b: Int, w: Double) { adj[a] += b to w; adj[b] += a to w }
+    private fun isEnd(n: Int) = node[n].let { (li, vi) -> vi == 0 || vi == lines[li].points.lastIndex }
 
     init {
         lines.forEachIndexed { li, l -> for (v in 1 until l.points.size) link(id(li, v - 1), id(li, v), Geodesy.distance(l.points[v - 1], l.points[v])) }
@@ -53,7 +54,7 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
             val cy = (p.lat / cell).toLong()
             val cx = (p.lon / cell).toLong()
             for (dy in -1L..1L) for (dx in -2L..2L) grid[(cy + dy) to (cx + dx)]?.forEach { m ->
-                if (m > n && node[m].first != node[n].first) {
+                if (m > n && node[m].first != node[n].first && (isEnd(n) || isEnd(m))) {
                     val d = Geodesy.distance(p, at(m))
                     if (d <= joinMetres) link(n, m, d)
                 }

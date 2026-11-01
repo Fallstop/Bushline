@@ -5,7 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import nz.bushline.app.tracking.SessionJournal
 import nz.bushline.shared.plan.LibraryCodec
 import nz.bushline.shared.plan.LibraryFile
@@ -48,17 +50,24 @@ class LibraryStore(
         rescanWalks()
     }
 
-    /** Applies [change] and persists it; a failed write keeps the previous file and says so. */
-    fun update(change: (LibraryFile) -> LibraryFile) = scope.launch(io) {
-        if (readOnly) return@launch
+    /** Applies [change] and persists it; a failed write keeps the previous file and says so. [done] runs on the main thread. */
+    fun update(done: (Boolean) -> Unit = {}, change: (LibraryFile) -> LibraryFile) = scope.launch(io) {
+        val ok = write(change)
+        withContext(Dispatchers.Main) { done(ok) }
+    }
+
+    private fun write(change: (LibraryFile) -> LibraryFile): Boolean {
+        if (readOnly) return false
         val next = change(_state.value)
         try {
             val tmp = File(dir, "library.json~tmp")
             FileOutputStream(tmp).use { it.write(LibraryCodec.encode(next).toByteArray()); it.fd.sync() }
             check(tmp.renameTo(file))
             _state.value = next
+            return true
         } catch (e: Exception) {
             _problem.value = "Couldn't save: this device's storage refused the write."
+            return false
         }
     }
 

@@ -54,8 +54,9 @@ object Exchange {
         val nums = Regex("""-?\d+(?:\.\d+)?""").findAll(t).map { it.value.toDouble() }.toList()
         if (nums.size != 2) return null
         val (a, b) = nums
-        if (abs(a) in 1_000_000.0..2_200_000.0 && abs(b) in 4_700_000.0..6_300_000.0) return Nztm.inverse(NztmPoint(a, b))
-        if (abs(b) in 1_000_000.0..2_200_000.0 && abs(a) in 4_700_000.0..6_300_000.0) return Nztm.inverse(NztmPoint(b, a))
+        // Grid pairs at the edge of these ranges can invert to an impossible longitude; that's no match.
+        if (abs(a) in 1_000_000.0..2_200_000.0 && abs(b) in 4_700_000.0..6_300_000.0) return runCatching { Nztm.inverse(NztmPoint(a, b)) }.getOrNull()
+        if (abs(b) in 1_000_000.0..2_200_000.0 && abs(a) in 4_700_000.0..6_300_000.0) return runCatching { Nztm.inverse(NztmPoint(b, a)) }.getOrNull()
         val lat = if ('S' in t && a > 0) -a else a
         val lon = if ('W' in t && b > 0) -b else b
         return if (lat in -90.0..90.0 && lon in -180.0..180.0 && (lat != 0.0 || lon != 0.0)) LatLon(lat, lon) else null

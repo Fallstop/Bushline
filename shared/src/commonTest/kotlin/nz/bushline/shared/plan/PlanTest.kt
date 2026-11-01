@@ -47,6 +47,14 @@ class PlanTest {
         assertEquals(LegMode.STRAIGHT, RoutePlanner.leg(LatLon(-41.0, 173.008), LatLon(-41.0, 173.015), g).mode)
     }
 
+    @Test fun linesThatOnlyPassCloseMidwayAreNeverConnected() {
+        // Two records ~8 m apart for their whole length (opposite riverbanks), neither ending near the other.
+        val north = Snappable("doc:N/part-1", "North bank", listOf(LatLon(-41.0, 173.0), LatLon(-41.0, 173.005), LatLon(-41.0, 173.01)))
+        val south = Snappable("doc:S/part-1", "South bank", listOf(LatLon(-41.00007, 172.999), LatLon(-41.00007, 173.005), LatLon(-41.00007, 173.011)))
+        val g = LineGraph(listOf(north, south))
+        assertEquals(LegMode.STRAIGHT, RoutePlanner.leg(LatLon(-41.0, 173.001), LatLon(-41.00007, 173.009), g).mode)
+    }
+
     @Test fun followingLegsReachOffTrackWaypointsAndLineStaysContinuous() {
         val hut = LatLon(-41.0002, 172.990)   // ~22 m off the track
         val onTrack = LatLon(-40.995, 173.0)
@@ -100,6 +108,7 @@ class PlanTest {
         assertNear(hut, Exchange.parse("${g.northing.toLong()} ${g.easting.toLong()}"), 2.0)
         assertNull(Exchange.parse("Anchorage Hut"))
         assertNull(Exchange.parse("12 34 56"))
+        assertNull(Exchange.parse("2200000 4700000"), "grid pair that inverts past 180° is no match, not a crash")
     }
 
     @Test fun gpxKeepsGapsAsSeparateSegmentsAndEscapesNames() {

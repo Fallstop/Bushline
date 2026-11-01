@@ -43,7 +43,7 @@ fun ComposeContentTestRule.launchChrome(
     setContent {
         var state by remember { mutableStateOf(initial) }
         captured.state = state
-        val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(yours = YoursActions(saveRoute = { captured.routes += it })))
+        val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(yours = YoursActions(saveRoute = { r, done -> captured.routes += r; done(true) })))
         AlidadeTheme {
             Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
                 BushlineLayout(state, PackState.Ready(pack), actions, live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }

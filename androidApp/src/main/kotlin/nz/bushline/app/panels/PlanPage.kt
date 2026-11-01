@@ -14,7 +14,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +53,7 @@ fun ColumnScope.PlanPage(state: ShellState, pack: InstalledPack?, actions: Shell
     val followed = legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length }
     val existing = plan.routeId?.let { id -> live.yours.routes.firstOrNull { it.id == id } }
     val set = { f: (nz.bushline.app.shell.PlanDraft) -> nz.bushline.app.shell.PlanDraft -> actions.update { s -> s.copy(plan = s.plan?.let(f)) } }
+    var saveFailed by remember { mutableStateOf(false) }
     val close = {
         actions.update { s -> if (plan.points.size >= 2 && !plan.measuring && s.confirm == null) s.copy(confirm = Confirm.DiscardPlan) else s.back() }
     }
@@ -79,11 +83,16 @@ fun ColumnScope.PlanPage(state: ShellState, pack: InstalledPack?, actions: Shell
             Box(Modifier.weight(1f))
             if (plan.points.size >= 2) ActionButton(if (plan.measuring) "Keep" else "Save", Icons.Check, primary = true, onClick = {
                 val saved = PlanMath.save(plan, legs, pack, existing = existing)
-                actions.live.yours.saveRoute(saved)
-                actions.update { s -> s.copy(plan = null, stack = s.stack.filterNot { it == Route.Plan }).open(Route.SavedRoute(saved.id)) }
+                saveFailed = false
+                actions.live.yours.saveRoute(saved) { ok ->
+                    if (ok) actions.update { s -> s.copy(plan = null, stack = s.stack.filterNot { it == Route.Plan }).open(Route.SavedRoute(saved.id)) }
+                    else saveFailed = true
+                }
             })
         }
     }
+    if (saveFailed) Text("Couldn't save: the device's storage refused it. Your plan is still here.",
+        style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
     if (plan.points.isEmpty()) return
     Section("Points")
     plan.points.forEachIndexed { i, p ->
