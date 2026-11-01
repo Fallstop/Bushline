@@ -1,0 +1,218 @@
+use crate::{
+    archive::read,
+    coords::tile_id,
+    hash,
+    http::{self, IMMUTABLE},
+    store::{Metadata, Store},
+    valid_hash, valid_id,
+};
+use axum::{
+    Router,
+    body::Body,
+    extract::State,
+    http::{Method, Request, Response},
+};
+use std::sync::Arc;
+
+pub fn router(store: Arc<Store>) -> Router {
+    Router::new().fallback(handle).with_state(store)
+}
+fn metadata(m: &Metadata, method: &Method, headers: &axum::http::HeaderMap) -> Response<Body> {
+    match std::fs::read(&m.path) {
+        Ok(b) if hash(&b) == m.hash => http::data(
+            method,
+            headers,
+            b,
+            &m.hash,
+            "application/json",
+            IMMUTABLE,
+            false,
+        ),
+        _ => http::error(503),
+    }
+}
+async fn handle(State(store): State<Arc<Store>>, request: Request<Body>) -> Response<Body> {
+    let started = std::time::Instant::now();
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+    let headers = request.headers().clone();
+    let response = if method != Method::GET && method != Method::HEAD {
+        let mut r = http::error(405);
+        r.headers_mut()
+            .insert("allow", "GET, HEAD".parse().unwrap());
+        r
+    } else if request.uri().query().is_some() || path.contains('%') {
+        http::error(404)
+    } else {
+        let s = store.clone();
+        let p = path.clone();
+        let m = method.clone();
+        let h = headers.clone();
+        match tokio::task::spawn_blocking(move || resolve(&s, &p, &m, &h)).await {
+            Ok(Resolved::Response(r)) => r,
+            Ok(Resolved::Object(file, size, hash)) => {
+                http::object(&method, &headers, file, size, &hash).await
+            }
+            Err(_) => http::error(503),
+        }
+    };
+    tracing::info!(method=%method,path=%path,status=response.status().as_u16(),elapsed_us=started.elapsed().as_micros() as u64,"request");
+    response
+}
+enum Resolved {
+    Response(Response<Body>),
+    Object(Arc<std::fs::File>, u64, String),
+}
+fn resolve(
+    store: &Store,
+    path: &str,
+    method: &Method,
+    headers: &axum::http::HeaderMap,
+) -> Resolved {
+    match inner(store, path, method, headers) {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(error=%e,"store failure");
+            Resolved::Response(http::error(503))
+        }
+    }
+}
+fn inner(
+    store: &Store,
+    path: &str,
+    method: &Method,
+    headers: &axum::http::HeaderMap,
+) -> anyhow::Result<Resolved> {
+    let err = |n| Ok(Resolved::Response(http::error(n)));
+    let parts: Vec<_> = path.split('/').collect();
+    let recognized = path == "/healthz"
+        || path == "/v1/release"
+        || matches!(parts.as_slice(),["","v1","o",name] if name.strip_suffix(".pmtiles").is_some_and(valid_hash))
+        || matches!(parts.as_slice(),["","v1","r",r,"layers",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
+        || matches!(parts.as_slice(),["","v1","r",r,"layers",l,"cells.json"] if valid_id(r) && valid_id(l))
+        || matches!(parts.as_slice(),["","v1","r",r,"t",l,_,_,_] if valid_id(r) && valid_id(l));
+    if !recognized {
+        return err(404);
+    }
+    let coords = if let ["", "v1", "r", _, "t", _, z, x, y] = parts.as_slice() {
+        let parse = |v: &str| {
+            if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) {
+                v.parse::<u32>().ok()
+            } else {
+                None
+            }
+        };
+        let (Some(z), Some(x), Some(y)) = (parse(z), parse(x), parse(y)) else {
+            return err(404);
+        };
+        if z > 31 || u64::from(x) >= 1u64 << z || u64::from(y) >= 1u64 << z {
+            return err(404);
+        }
+        Some((z as u8, x, y))
+    } else {
+        None
+    };
+    let snap = store.snapshot()?;
+    if path == "/healthz" {
+        return Ok(Resolved::Response(http::data(
+            method,
+            headers,
+            b"{}".to_vec(),
+            &hash(b"{}"),
+            "application/json",
+            "no-store",
+            false,
+        )));
+    }
+    if path == "/v1/release" {
+        return Ok(Resolved::Response(http::data(
+            method,
+            headers,
+            snap.pointer.clone(),
+            &hash(&snap.pointer),
+            "application/json",
+            "no-cache",
+            false,
+        )));
+    }
+    if parts[2] == "o" {
+        let h = parts[3].strip_suffix(".pmtiles").unwrap();
+        let Some(&size) = snap.objects.get(h) else {
+            return err(404);
+        };
+        if !store.object_path(h).exists() {
+            return err(404);
+        }
+        let f = store.object_file(h, size)?;
+        return Ok(Resolved::Object(f, size, h.to_owned()));
+    }
+    let release = parts[3];
+    let layer = if coords.is_some() {
+        parts[5]
+    } else if parts.len() == 6 {
+        parts[5].strip_suffix(".json").unwrap()
+    } else {
+        parts[5]
+    };
+    let Some(l) = snap.layers.get(&(release.to_owned(), layer.to_owned())) else {
+        return err(404);
+    };
+    if let Some((z, x, y)) = coords {
+        let v = &l.value;
+        let b = &v["bushline"];
+        if u64::from(z) < v["minzoom"].as_u64().unwrap()
+            || u64::from(z) > v["maxzoom"].as_u64().unwrap()
+        {
+            return err(404);
+        }
+        let cz = b["cellZoom"].as_u64().unwrap() as u8;
+        let object = if z < cz {
+            b.get("overview")
+        } else {
+            l.cells.get(&(x >> (z - cz), y >> (z - cz)))
+        };
+        let mut response = if let Some(o) = object {
+            if u64::from(z) > o["maxzoom"].as_u64().unwrap() {
+                None
+            } else {
+                let h = o["sha256"].as_str().unwrap();
+                let archive = store.archive(h, o["bytes"].as_u64().unwrap())?;
+                archive
+                    .location(tile_id(z, x, y))?
+                    .map(|(a, n)| read(&archive.file, a, n))
+                    .transpose()?
+            }
+        } else {
+            None
+        };
+        let mime = match b["format"].as_str().unwrap() {
+            "avif" => "image/avif",
+            "png" => "image/png",
+            "webp" => "image/webp",
+            _ => "application/vnd.mapbox-vector-tile",
+        };
+        let empty = response.is_none();
+        let bytes = response.take().unwrap_or_default();
+        let mut r = http::data(
+            method,
+            headers,
+            bytes.clone(),
+            &hash(&bytes),
+            mime,
+            IMMUTABLE,
+            !empty && b["tileCompression"] == "gzip",
+        );
+        if empty && r.status() == 200 {
+            *r.status_mut() = axum::http::StatusCode::NO_CONTENT;
+            r.headers_mut().remove("content-length");
+            *r.body_mut() =
+                Body::from_stream(tokio_util::io::ReaderStream::new(tokio::io::empty()));
+        }
+        return Ok(Resolved::Response(r));
+    }
+    Ok(Resolved::Response(metadata(
+        if parts.len() == 6 { &l.meta } else { &l.index },
+        method,
+        headers,
+    )))
+}

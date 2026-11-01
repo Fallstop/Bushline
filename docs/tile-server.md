@@ -1,0 +1,140 @@
+# Self-hosted tile server
+
+`tileserver/` is a standalone Cargo workspace with the `bushline-tiles` binary and a library used by its integration tests. It implements [tile API v1](tile-api.md); the Android client and the server coordinate through that committed contract. No remote host or deployment is configured.
+
+The reader/writer follows the [PMTiles v3 specification](https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md). Direct dependency versions are exact and Cargo.lock pins transitive versions. Tokio/Axum supply h1/h2c; serde handles bounded JSON; SHA-256 identifies bytes; flate2 decodes internal gzip directories/metadata only; lru bounds handle/directory retention; tokio-util streams archives; clap and tracing provide CLI/configuration and JSON request logs. There is no image codec or tile compressor dependency.
+
+## Run locally
+
+```sh
+export BUSHLINE_DATA_DIR="$HOME/.local/share/bushline/tiles"
+export BUSHLINE_FIXTURE_ROOT=/path/to/main-checkout
+./tileserver/scripts/fixture.sh
+cargo run --locked --release --manifest-path tileserver/Cargo.toml -- serve
+```
+
+The fixture script reads only the three existing archives under the supplied checkout's `data/`. It writes objects and metadata into `BUSHLINE_DATA_DIR`, which otherwise defaults to `~/.local/share/bushline/tiles`. It never reads `.env`. Python 3 is needed only by the development scripts. Generated objects are never committed. The fixture is **partial development coverage**, not nationwide data or a navigation-ready offline pack.
+
+`BUSHLINE_LISTEN` defaults to `127.0.0.1:8088`; `serve --listen` overrides it. `--data-dir` is a global CLI option, before the subcommand. `RUST_LOG` controls structured JSON logs; the default is `info`, including method, path, status and elapsed microseconds for each request. `/healthz` is outside `/v1`: GET/HEAD return 200 with JSON `{}` only when metadata can be loaded consistently; otherwise 503. Health does not scan every object's contents.
+
+The server accepts HTTP/1.1 and HTTP/2 prior-knowledge h2c. TLS and HTTP/3 belong at a reverse proxy. Preserve validators, ranges, identity archive bytes and `no-transform`; do not add HTTP compression to archive responses. No rate limiter or browser CORS policy is installed.
+
+For Docker:
+
+```sh
+docker build -t bushline-tiles:local tileserver
+BUSHLINE_DATA_DIR="$HOME/.local/share/bushline/tiles" ./tileserver/scripts/docker-smoke.sh
+# From tileserver/, after assembling the fixture:
+docker compose up --build
+```
+
+Compose mounts data read-only and binds the published port to loopback. The container runs as UID/GID 65534, with a read-only root filesystem and no capabilities. Ensure directory traversal and file-read permissions permit that UID. Docker is Linux-based; archive streaming opens independent cursors through `/proc/self/fd`, while tile reads use Unix positional I/O. This implementation is Linux-oriented.
+
+## Store layout and publication
+
+```text
+current.json
+objects/<lowercase-sha256>.pmtiles
+releases/<release>/release.json
+releases/<release>/layers/<layer>.json
+releases/<release>/layers/<layer>/cells.json
+```
+
+`current.json` contains the exact `/v1/release` JSON bytes. A release's immutable `release.json` preserves its original publication record. Only the current pointer's `retained` list determines access to older releases; older pointers' own retained lists are not followed recursively. Object access uses the union of references from that set of releases. Unlisted files remain inaccessible even if they exist on disk.
+
+Each request reads the bounded current pointer and obtains one `Arc` snapshot containing all verified layer/index metadata and the object allowlist. A pointer change is detected on the next request, without a timer or restart. Snapshot construction verifies metadata SHA-256, byte sizes, limits, IDs, URLs, index order/uniqueness and coordinate/zoom bounds before installing it. Metadata size/mtime changes invalidate the cache; metadata routes also verify their exact bytes. An invalid new pointer fails closed with 503 instead of silently continuing to serve the old current release. In-flight requests keep their existing snapshot through completion.
+
+`assemble` writes content-addressed objects, fsyncs them, stages and fsyncs metadata, renames the immutable release directory, validates the candidate, and finally fsyncs and atomically renames `current.json`. Publication should have one writer; the serving process needs only read access. Never edit published files in place. An interrupted build can leave unreferenced objects or `.stage-*`/temporary files; they are never served. Remove abandoned staging files before retrying within the same long-running library process. Existing release IDs are rejected.
+
+Keep dropped objects and release directories until in-flight reads have drained. No automatic garbage collector deletes them. `--retain` specifies the **complete** retained set for the new pointer, not an incremental addition. Without it, all older releases immediately become inaccessible to new requests. To roll back, atomically restore a previously verified pointer whose metadata/objects remain present.
+
+Tile requests look up PMTiles cumulative Hilbert IDs through root/leaf directories and send the stored bytes with positional reads. There is no tile decode or re-encode, and no tile-payload cache. The archive-handle LRU holds 32 parsed archives; each caches its root and up to eight decoded leaves of at most 256 KiB each. Larger leaves are read without retention. A separate LRU holds 64 handles for streaming full/ranged objects. Outstanding requests can keep evicted handles alive. Tile work runs in Tokio's blocking pool; archive bodies stream in bounded chunks with independent cursors, so concurrent ranges cannot corrupt each other's offsets.
+
+Directory/PMTiles metadata decoding is capped at 16 MiB (including decoded entry storage); tile buffers are sized to the requested tile. Release and layer JSON are capped at 256 KiB; cell indexes at 8 MiB. A listed archive missing from storage returns 404 on the object route, matching the backend contract; a tile requiring it returns 503. Missing/invalid publication metadata and object size mismatches return 503. All errors are bodyless and `no-store`.
+
+## Assemble configuration
+
+```sh
+cargo run --locked --release --manifest-path tileserver/Cargo.toml -- assemble \
+  --release 2026.11-dev2 --published 2026-11-01T00:00:00Z \
+  --config /path/to/osm.json --config /path/to/aerial.json \
+  --retain 2026.11-dev1
+```
+
+Repeat `--config` for each layer and `--retain` for each older release. Supply an explicit UTC publication timestamp so rebuild inputs are reproducible. Config JSON rejects unknown fields:
+
+```json
+{
+  "id": "aerial",
+  "name": "Development imagery",
+  "input": "/path/to/source.pmtiles",
+  "cellZoom": 12,
+  "attribution": "Use the actual source attribution",
+  "sources": [{ "id": "survey-id", "licence": "CC-BY-4.0" }],
+  "encoding": { "codec": "aom", "quality": 35 },
+  "tileSize": 512,
+  "schema": null,
+  "description": "Development coverage only"
+}
+```
+
+`input` resolves against the process working directory, not the config's directory. The format, tile compression, zoom limits and layer bounds come from the input header; vector `vector_layers` comes from archive metadata. Vector configs must supply `schema`. Sources and encoding are preserved verbatim. All configured source IDs are attached to every cell; assemble cannot infer per-tile survey ownership. Build separate appropriately scoped inputs/configs when that distinction matters.
+
+Splitting expands run-length entries into actual Hilbert IDs, partitions below/at `cellZoom`, and writes sorted PMTiles v3 directories with adaptive leaf fanout. Payload bytes are copied unchanged, including gzip MVT. Objects contain canonical raster `{}` metadata or vector `vector_layers`, header bounds computed from their own tiles, and no release-specific data. Therefore changing a release name or tiles in another cell does not change an unchanged cell's object hash. PMTiles files themselves need not match the input archive's layout or hash. Cells advertise their actual min/max stored zoom; no missing zoom is synthesized. Cells are sorted by x then y. Aerial at minzoom/cellZoom 12 has no overview.
+
+Committed fixtures are `tileserver/fixtures/{osm,topo50,aerial}.json`. The script overrides only input paths. Default release ID is `2026.11-dev1`; override with `BUSHLINE_FIXTURE_RELEASE` for later builds. Additional CLI flags, including `--retain`, are forwarded.
+
+## Fixture rights and fidelity
+
+Attribution/licence/source facts were copied from the two source manifests and checked against Anchorage processing/validation records and the retained licence notices. This pipeline rearranges existing approved fixture bytes; it does not fetch hosted tiles or original imagery. No public OSM tile server is used.
+
+- OSM: Protomaps v4.15.2 dated 2026-10-31, OSM replication timestamp retained, ODbL-1.0/Produced Work attribution and licence links, plus Natural Earth public-domain credit. The archive's vector-layer schema is retained.
+- Topo50: BP25 GeoTif v1-05, LINZ CC BY 4.0 credit and modifications retained. Its HTTP modification date is explicitly **not** a survey date. Existing PNG bytes remain PNG; untested AVIF q75 conversion is outside assemble.
+- Aerial: Tasman District Council licensor, Aerial Surveys producer, LINZ host/processor, CC BY 4.0, NZ capture dates 6 December 2024–27 March 2025. AVIF q35, AOM speed 8, 8-bit 4:2:0 and lossless alpha settings remain recorded. Source resolution is 0.25 m; the original fixture explicitly records z18's 1.109× resampling and 0.2255 m output pixels. Assemble preserves that caveat and performs no additional upsampling. These are historic aerial photos, not current conditions.
+
+The source manifests and provenance remain development inputs in the main checkout. Fixture layer descriptions retain partial-coverage and readiness caveats. This server does not provide a MapLibre style, glyphs, sprites, routing or elevation data and does not make an offline navigation-readiness claim.
+
+## Validation and measured results
+
+Run:
+
+```sh
+cargo fmt --manifest-path tileserver/Cargo.toml --check
+cargo clippy --locked --manifest-path tileserver/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path tileserver/Cargo.toml
+BUSHLINE_FIXTURE_ROOT=/path/to/main-checkout \
+  cargo test --locked --manifest-path tileserver/Cargo.toml -- --include-ignored --nocapture
+```
+
+The normal CI suite uses generated tiny PMTiles inputs and real ephemeral TCP listeners. The opt-in fixture test requires ignored local data and is run separately, not skipped as evidence of correctness. Both were run successfully during implementation. It checks every one of the 72 OSM, 183 PNG and 750 AVIF input tiles against assembled archives and actual HTTP responses: **1,005 tiles**, with **12 byte-deterministic object hashes** across two releases. Synthetic tests also check distinct cell maxzoom, immutable IDs, leaf directories with 20,000 entries and concurrent positional readers.
+
+Archive HTTP tests port the removed Worker's 27 parameterized cases to `/v1/o/*`, including its 100,003-byte transport fixture and an empty-object edge case. Coverage includes clamping, suffix/open/one-byte ranges, oversized decimal offsets, malformed/inverted/multiple/long ranges, ignored date conditions, strong/weak/list/star validators, If-Match precedence, If-Range mismatch before unsatisfiable-range handling, HEAD, bodyless 304 without Content-Length, resume reconstruction, headers, size mismatch and unpublished/missing artifacts. Other tests cover 200/204/404/405/503, exact gzip bytes, metadata conditions, h2c, pointer swaps under requests, retained/dropped releases and objects, corrupt/oversized/missing metadata, paths, encoded paths and queries.
+
+Docker was built locally and the non-root/read-only container smoke test verifies health, release, all three layers, full archive SHA-256, byte ranges and live tiles.
+
+Measured on 2026-11-01: **48,132 requests/s**, **p50 0.259 ms**, **p99 1.482 ms**, **zero errors** across **320,000 requests** at concurrency **16** in **6.648 s**, after 100 warmup requests. The request was the 852-byte aerial z18/257097/163806 tile, with warm OS page cache and directory/handle caches. Raw results and context: [warm-aerial.json](../tileserver/benchmarks/warm-aerial.json).
+
+Machine: AMD Ryzen 9 5900X (12 cores / 24 logical CPUs), 62 GiB visible RAM, x86_64 Linux 7.2.9-1-MANJARO, Rust 1.98.1 release build. The native Linux server and Rust client shared the machine; HTTP/1.1 loopback, no TLS/proxy, info-level JSON request logs written to a local file, no CPU pinning. This single repeated small tile is a warm-read smoke measurement, not a claim about cold reads, large tiles, nationwide workloads, uplink capacity, Android performance or battery. The reproducible client measures complete response bodies using persistent pooled HTTP connections:
+
+```sh
+cargo run --locked --release --manifest-path tileserver/Cargo.toml --example load -- \
+  http://127.0.0.1:8088/v1/r/2026.11-dev2/t/aerial/18/257097/163806 \
+  16 20000 /tmp/bushline-load.json
+```
+
+## Contract questions
+
+1. TileJSON's `tileSize` for MVT has no source pixel dimensions (the source manifest says null). The fixture declares 512 as the renderer convention; raster sizes are factual 256/512. The contract requires one tile size but does not define vector semantics.
+2. The API allows 204 tiles and also says all immutable responses have strong ETags. Empty tiles use SHA-256 of empty bytes as their validator; matching If-None-Match returns 304. Neither contract defines a distinct no-data validator.
+3. `published` is passed through from the assembler's explicit argument. The contract supplies an RFC3339 example without a formal grammar or timestamp validation rule.
+4. The contract has no empty-overview representation. When there are no stored tiles below `cellZoom`, overview is omitted; ordinary inputs with minzoom equal to cellZoom follow the explicit rule.
+5. Cell `sourceIds` cannot be spatially inferred from the specified small layer config. All configured sources are conservatively listed; no false survey precision is invented.
+
+## Known gaps and limits
+
+- No nationwide assembly, reverse-proxy deployment, Android decode/projection test, device performance or battery test is claimed. The existing aerial fixture's resampling caveat is retained; nationwide source-resolution policy remains unchanged.
+- PMTiles input internal compression supports none/gzip; Brotli/zstd archives must first be repackaged without changing tile payloads. Accepted tile formats/compression match the API (PNG/WebP/AVIF/MVT, gzip only for MVT). Deeply nested directories beyond four levels and oversized directories/metadata are rejected.
+- Assembly indexes all input tile entries and all groups in memory; it streams tile payloads individually but is not yet an external-sort nationwide build pipeline. Very large overview indexes need memory sizing. Deduplication is at whole-object level, not within the rewritten archive.
+- The store is trusted, immutable, operator-managed storage. Metadata hashes are checked on load; object hashes are computed on publication. Serving checks object sizes and archive structure, not a full SHA-256 scan per read. Same-size on-disk payload corruption needs filesystem integrity monitoring or an external scrub. Do not mutate objects under their content-addressed names.
+- One publication writer at a time; no cross-process publication lock or automated garbage collection. Failed attempts may leave staging data. Retention is an access policy, not disk reclamation.
+- Cargo.lock uses valid compact TOML package tables to keep every committed file below 400 lines; unlocked Cargo commands may regenerate its formatting.

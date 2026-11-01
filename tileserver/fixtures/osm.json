@@ -1,0 +1,45 @@
+{
+  "id": "osm",
+  "name": "osm — partial Anchorage development fixture",
+  "input": "data/anchorage/objects/bd81057e7754c7dfbe4863e2836f24b5234cb32c6f0e9c9618c61b80b3b1ff49.pmtiles",
+  "cellZoom": 12,
+  "attribution": "Protomaps basemap; © OpenStreetMap contributors; © OpenStreetMap contributors; Natural Earth",
+  "sources": [
+    {
+      "id": "protomaps",
+      "url": "https://build.protomaps.com/20261031.pmtiles",
+      "buildDate": "2026-10-31",
+      "version": "4.15.2",
+      "acquiredAt": "2026-10-31T22:55:50Z",
+      "licence": "ODbL-1.0 Produced Work",
+      "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
+      "attribution": "Protomaps basemap; © OpenStreetMap contributors",
+      "changes": "Bounded z0–14 tile extraction",
+      "catalogueRecordPath": "data/anchorage/provenance/protomaps-selected.json"
+    },
+    {
+      "id": "osm",
+      "url": "https://www.openstreetmap.org/copyright",
+      "licence": "ODbL-1.0",
+      "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
+      "attribution": "© OpenStreetMap contributors",
+      "sourceDate": "2026-10-31T04:00:00Z",
+      "sourceDateMeaning": "OSM replication timestamp"
+    },
+    {
+      "id": "natural-earth",
+      "url": "https://www.naturalearthdata.com/about/terms-of-use/",
+      "licence": "Public domain",
+      "attribution": "Natural Earth",
+      "sourceDate": null,
+      "sourceDateMeaning": "Version not identified by upstream archive metadata"
+    }
+  ],
+  "encoding": {},
+  "tileSize": 512,
+  "description": "Partial integration coverage around Anchorage; NOT the complete Abel Tasman Coast Track; native rendering/style dependencies not complete.",
+  "schema": {
+    "name": "protomaps-basemap",
+    "version": "4.15.2"
+  }
+}

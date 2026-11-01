@@ -1,0 +1,57 @@
+{
+  "id": "aerial",
+  "name": "Aerial photos around Anchorage, Abel Tasman (bounded test area, not the whole park) — development fixture",
+  "input": "data/native-imagery/objects/85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb.pmtiles",
+  "cellZoom": 12,
+  "attribution": "Aerial imagery: © Tasman District Council; Aerial Surveys; Toitū Te Whenua LINZ, CC BY 4.0. Tasman 0.25 m Rural Aerial Photos (2024–2025), captured 6 December 2024 – 27 March 2025.",
+  "sources": [
+    {
+      "id": "tasman_2024-2025_0.25m",
+      "title": "Tasman 0.25m Rural Aerial Photos (2024-2025)",
+      "licensors": [
+        "Tasman District Council"
+      ],
+      "producers": [
+        "Aerial Surveys"
+      ],
+      "licence": "CC-BY-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "captureStart": "2024-12-06",
+      "captureEnd": "2025-03-27",
+      "resolutionMetres": 0.25,
+      "captureUtc": [
+        "2024-12-05T11:00:00Z",
+        "2025-03-26T11:00:00Z"
+      ],
+      "projection": {
+        "output": "EPSG:3857 Web Mercator XYZ, 512 px tiles drawn as 256 px style tiles (@2x)",
+        "datum": "NZGD2000 coordinates are used as WGS84 (EPSG:1565 null transform, LINZ-stated accuracy about 1 m). No epoch or deformation model is applied.",
+        "z18GroundMetresPerPx": 0.2255,
+        "atLatitude": -40.9565,
+        "z18VersusSource": "1.109x linear upsample of the 0.25 m source; no added detail",
+        "resampling": "z18 cubic; z12-z17 area average of every covered native pixel (no source overviews, no lossy intermediate)"
+      },
+      "modifications": "Reprojected from NZTM to Web Mercator, cropped to bbox, lossy AVIF RGB, lossless alpha."
+    }
+  ],
+  "encoding": {
+    "quality": 35,
+    "speed": 8,
+    "subsampling": "4:2:0",
+    "max_threads": 1,
+    "codec": "aom",
+    "range": "full",
+    "advanced": {
+      "a:lossless": "1"
+    },
+    "autotiling": false,
+    "tile_rows": 0,
+    "tile_cols": 0,
+    "bitDepth": 8,
+    "alpha": "lossless, binary 0/255",
+    "inputRange": "full-range 8-bit RGB"
+  },
+  "tileSize": 512,
+  "description": "1.109x linear upsample of the 0.25 m source; no added detail",
+  "schema": null
+}

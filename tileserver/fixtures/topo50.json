@@ -1,0 +1,27 @@
+{
+  "id": "topo50",
+  "name": "topo50 — partial Anchorage development fixture",
+  "input": "data/anchorage/objects/af5fdb97425be2f746f32fc150e01dc5c709d9442980826758133b92d439a288.pmtiles",
+  "cellZoom": 12,
+  "attribution": "Sourced from the LINZ Data Service; licensed by Toitū Te Whenua Land Information New Zealand for reuse under CC BY 4.0",
+  "sources": [
+    {
+      "id": "linz-bp25",
+      "url": "https://static.topo.linz.govt.nz/maps/topo50/geotiff/BP25_GeoTifv1-05.tif",
+      "licence": "CC-BY-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "sourceEdition": "BP25 GeoTif v1-05",
+      "sourceDate": "Wed, 18 Sep 2024 00:37:05 GMT",
+      "sourceDateMeaning": "HTTP last modified, not survey date",
+      "acquiredAt": "2026-10-31T22:55:46Z",
+      "sourceSha256": "e913e4275071e7e7a79ff10ddf6c3922391cfb1d458dfb68abe10b09ec4db7bb",
+      "attribution": "Sourced from the LINZ Data Service; licensed by Toitū Te Whenua Land Information New Zealand for reuse under CC BY 4.0",
+      "changes": "Crop, NZTM to Web Mercator, bilinear resampling, PNG RGBA, average overviews z11-15 (GDAL omitted factor 32)",
+      "sourceLegend": "https://www.linz.govt.nz/products-services/maps/new-zealand-topographic-maps/topo50-map-chooser/topo50-map-bp25-motueka"
+    }
+  ],
+  "encoding": {},
+  "tileSize": 256,
+  "description": "Partial integration coverage around Anchorage; NOT the complete Abel Tasman Coast Track; native rendering/style dependencies not complete.",
+  "schema": null
+}
