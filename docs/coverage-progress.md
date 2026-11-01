@@ -6,12 +6,16 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz3` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz3` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
-| `aerial` | `2026.11-nz3` | 8 Tasman/Nelson cells, 396.7 km² valid (about 0.15% of NZ's ~268,000 km²) | Rebuilding under `raster-2`, then tier 1: 1,090 cells, 13,387 unique source items (national parks plus 2 km around Great walk/easy tracks) |
-| `satellite` | `2026.11-nz3` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | 545.4 MB of cells plus an 823 KB overview |
+| `osm` | `2026.11-nz4` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz4` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
+| `aerial` | `2026.11-nz4` | 8 Tasman/Nelson cells, 396.7 km² valid (about 0.15% of NZ's ~268,000 km²) | Tier 1 building: 1,090 cells, 13,387 unique source items (national parks plus 2 km around Great walk/easy tracks) |
+| `satellite` | `2026.11-nz4` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
-`2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `2026.11-nz2`. Before publishing, it was assembled into a scratch store. `ReleaseStoreTest` (the app's parsers) verified 4 layers and 1,909 objects, first in the scratch store and then in the live store. Satellite and aerial tiles were fetched with HTTP 200 and identical bytes, locally and through the tunnel. The store is 1.4 GB.
+`2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
+
+`2026.11-nz4` was published 2026-11-01 11:02:31Z (00:02 NZDT on 2 November), retaining `nz3`. It contains every cell rebuilt under `raster-2`, the full-support alpha fix from review finding #16. Before the live publish it was assembled into a scratch store. `ReleaseStoreTest` (the app's parsers) verified 4 layers and 1,909 objects, first in the scratch store and then in the live store. Satellite and aerial tiles were fetched with HTTP 200, locally and through the tunnel.
+
+Compared with `nz3`, 5 of 8 aerial cells and 48 of 58 satellite cells changed (cells with survey or coast edges), and 0 of 1,836 OSM cells. Phones re-download only the changed cells. The store is 1.9 GB before garbage collection.
 
 ## Satellite base (`satellite-nz`, 2026-11-01)
 
@@ -83,7 +87,7 @@ Sources: 16.83 GB downloaded, about 42 MB of source per valid km². This include
 
 Sparse overview reads cost 1.1–5.4 MB per 0.075–0.1 m item, against tens of MB for whole files. Nelson 2018–19 0.3 m contributed pixels only to Nelson city and cost 2.8 GB. The 20 m pruning margin is conservative around urban edges; tightening it is a candidate saving, but should be measured first.
 
-Throughput while downloading: 99 samples at 30 s intervals, median 3.65 MB/s, mean 4.10 MB/s, p90 6.46 MB/s, with 48 range streams.
+Download throughput rose overnight. The worker's 30 s samples averaged about 12 MB/s around 23:20 NZDT, and its status showed 28 MB/s at 00:02 NZDT (48 range streams), against 3–5 MB/s in the early evening. Measurement-region figures: 99 samples at 30 s intervals, median 3.65 MB/s, mean 4.10 MB/s, p90 6.46 MB/s, with 48 range streams.
 
 ### Estimates from this sample (not measurements)
 
