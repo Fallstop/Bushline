@@ -2,6 +2,7 @@ package nz.bushline.app.shell
 
 import nz.bushline.app.tracking.SectionDraft
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.plan.Leg
 
 /** Sheet heights: Peek is a one-glance summary, Half adds details, Full is for reading. */
 enum class Detent { Peek, Half, Full }
@@ -22,6 +23,9 @@ data class PlanDraft(
     val points: List<LatLon> = emptyList(),
     val follow: Boolean = true,
     val measuring: Boolean = false,
+    /** Legs of the route being edited, by their two waypoints; reused while those points and [follow] are unchanged. */
+    val kept: Map<Pair<LatLon, LatLon>, Leg> = emptyMap(),
+    val keptFollow: Boolean = follow,
 )
 
 /**

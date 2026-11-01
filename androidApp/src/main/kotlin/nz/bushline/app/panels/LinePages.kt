@@ -43,8 +43,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, pack: InstalledPac
             })
             ActionButton("Edit", Icons.Edit, onClick = {
                 // A route drawn with following off must not be re-snapped just by opening it for editing.
-                actions.update { it.startPlan(PlanDraft(routeId = r.id, name = r.name, points = r.waypoints.map { p -> p.latLon },
-                    follow = r.legs.any { l -> l.mode == LegMode.FOLLOWS_LINE })) }
+                actions.update { it.startPlan(PlanMath.editDraft(r)) }
             })
             RoundIcon(Icons.Share, "Share ${r.name} as GPX", { Sharing.gpx(context, r.name, Exchange.routeGpx(r)) })
             RoundIcon(Icons.Frame, "Show the whole route", { BoundingBox.around(r.line)?.let(actions.frame) })

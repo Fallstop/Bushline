@@ -110,4 +110,18 @@ class ShellStateTest {
         assertEquals(listOf(Route.Home, Route.Hut("doc:H")), open.toggle(Route.Layers).stack)
         assertEquals(listOf(Route.Home, Route.Hut("doc:H")), open.open(Route.AddLayer).toggle(Route.Layers).stack)
     }
+
+    @Test fun editingKeepsSavedLegsUntilTheirPointsMove() {
+        val a = LatLon(-41.0, 173.0); val b = LatLon(-41.0, 173.01); val c = LatLon(-41.01, 173.01)
+        val curvy = nz.bushline.shared.plan.Leg(nz.bushline.shared.plan.LegMode.FOLLOWS_LINE,
+            listOf(a, LatLon(-40.995, 173.005), b).map(nz.bushline.shared.plan.Pt::of), listOf("doc:T#0"))
+        val straight = nz.bushline.shared.plan.RoutePlanner.leg(b, c, null)
+        val r = nz.bushline.shared.plan.SavedRoute("r", "R", listOf(a, b, c).map(nz.bushline.shared.plan.Pt::of), listOf(curvy, straight), 1, 1)
+        val draft = nz.bushline.app.shell.PlanMath.editDraft(r)
+        // No tracks loaded at all: the saved following leg is still drawn as saved.
+        assertEquals(listOf(curvy, straight), nz.bushline.app.shell.PlanMath.legs(draft, null))
+        val moved = draft.copy(points = listOf(a, b, LatLon(-41.02, 173.01)))
+        assertEquals(curvy, nz.bushline.app.shell.PlanMath.legs(moved, null).first())
+        assertEquals(nz.bushline.shared.plan.LegMode.STRAIGHT, nz.bushline.app.shell.PlanMath.legs(draft.copy(follow = false), null).first().mode)
+    }
 }

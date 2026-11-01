@@ -31,7 +31,18 @@ object PlanMath {
         return LineGraph(lines(pack)).also { cached = pack to it }
     }
 
-    fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = RoutePlanner.legs(plan.points, graph, plan.follow)
+    /** Saved legs are reused as drawn, so editing on a map without those tracks never rewrites them. */
+    fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
+        plan.kept[a to b]?.takeIf { plan.follow == plan.keptFollow } ?: RoutePlanner.leg(a, b, graph, plan.follow)
+    }
+
+    /** A draft for editing [r]: its waypoints, its follow choice, and its legs as they were saved. */
+    fun editDraft(r: SavedRoute): PlanDraft {
+        val pts = r.waypoints.map { it.latLon }
+        val follow = r.legs.any { it.mode == nz.bushline.shared.plan.LegMode.FOLLOWS_LINE }
+        val kept = if (r.legs.size == pts.size - 1) pts.zipWithNext().zip(r.legs).toMap() else emptyMap()
+        return PlanDraft(routeId = r.id, name = r.name, points = pts, follow = follow, kept = kept, keptFollow = follow)
+    }
 
     /** "Anchorage Access Tracks, Observation Beach Track" for the lines a leg follows. */
     fun along(ids: List<String>, graph: LineGraph?): String =
