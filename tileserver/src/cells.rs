@@ -73,7 +73,8 @@ pub fn from_cells(config: &LayerConfig, manifest: &Path, objects: &Path) -> Resu
     let mut header: Option<[u8; 127]> = None;
     let (mut min, mut max) = (u8::MAX, 0u8);
     let mut bounds = [180f64, 90f64, -180f64, -90f64];
-    let mut take = |a: &Archive| -> Result<()> {
+    // Layer bounds describe the data, so they come from cells: coarse overview tiles always overhang it.
+    let mut take = |a: &Archive, data_bounds: bool| -> Result<()> {
         kind(&a.header)?;
         match header {
             None => header = Some(a.header),
@@ -81,6 +82,9 @@ pub fn from_cells(config: &LayerConfig, manifest: &Path, objects: &Path) -> Resu
                 h[98] == a.header[98] && h[99] == a.header[99],
                 "archives differ in tile type or compression"
             ),
+        }
+        if !data_bounds {
+            return Ok(());
         }
         let b = header_bounds(&a.header);
         bounds = [
@@ -101,7 +105,7 @@ pub fn from_cells(config: &LayerConfig, manifest: &Path, objects: &Path) -> Resu
         );
         let archive =
             Archive::open(&c.path).with_context(|| format!("cell {}", c.path.display()))?;
-        take(&archive)?;
+        take(&archive, true)?;
         let entries = tiles(&archive)?;
         for e in &entries {
             let (z, x, y) = zxy(e.id);
@@ -132,7 +136,7 @@ pub fn from_cells(config: &LayerConfig, manifest: &Path, objects: &Path) -> Resu
         Some(path) => {
             let archive =
                 Archive::open(path).with_context(|| format!("overview {}", path.display()))?;
-            take(&archive)?;
+            take(&archive, false)?;
             let entries = tiles(&archive)?;
             for e in &entries {
                 let z = zxy(e.id).0;
