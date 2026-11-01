@@ -86,28 +86,35 @@ def provenance(records):
 
 
 def planned_cells(layer):
-    """Coordinates of the layer's cells in the queued plans; a release contains only those, so cells
-    dropped from planning (for example when coverage shrinks) leave the next release."""
+    """{(x, y): build key} for the layer's cells in the queued plans, later plans winning. A release
+    publishes exactly these builds, so a cell dropped from planning or rebuilt under different
+    inputs never resurfaces from history."""
     queue = b.STATE / 'control/queue'
     if not queue.exists():
-        return None
-    out = set()
+        raise SystemExit('no plan queue: a release publishes exactly the queued plans')
+    out = {}
+    spec = cell.SPECS[layer]
     for name in filter(None, (l.strip() for l in queue.read_text().splitlines())):
         plan = json.loads((b.STATE / 'plans' / f'{name}.json').read_text())
         if plan.get('layer', 'aerial') == layer:
-            out |= {(c['x'], c['y']) for c in plan['cells']}
+            out.update({(c['x'], c['y']): cell.build_key(c, spec) for c in plan['cells']})
     return out
+
+
+def select(con, planned):
+    """Completed, non-empty records for exactly the planned build keys; unbuilt cells are omitted."""
+    by_cell = {}
+    for xy, key in planned.items():
+        row = con.execute('SELECT record FROM cells WHERE key = ?', (key,)).fetchone()
+        rec = json.loads(row[0]) if row else None
+        if rec and rec.get('sha256'):
+            by_cell[xy] = rec
+    return by_cell
 
 
 def layer_config(con, work, layer):
     spec = cell.SPECS[layer]
-    rows = con.execute('SELECT record FROM cells WHERE layer = ? ORDER BY finished', (layer,))
-    by_cell = {}
-    for (r,) in rows:  # several plans may build the same cell; the newest record wins, even if empty
-        rec = json.loads(r)
-        by_cell[(rec['x'], rec['y'])] = rec
-    planned = planned_cells(layer)
-    by_cell = {k: rec for k, rec in by_cell.items() if rec.get('sha256') and (planned is None or k in planned)}
+    by_cell = select(con, planned_cells(layer))
     if not by_cell:
         return None
     used = sorted({sid for r in by_cell.values() for sid in r['sourceIds']})

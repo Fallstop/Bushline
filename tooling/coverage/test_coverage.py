@@ -160,18 +160,19 @@ class Acquisition(unittest.TestCase):
 
 
 class Publish(unittest.TestCase):
-    def test_an_empty_newer_rebuild_drops_the_older_cell(self):
+    def test_publishes_exactly_the_planned_builds(self):
         import json as j
         import sqlite3
         import publish
         con = sqlite3.connect(':memory:')
         con.execute('CREATE TABLE cells(key, layer, x, y, plan, sha256, bytes, record, finished)')
-        old = {'x': 1, 'y': 2, 'sha256': 'a' * 64, 'sourceIds': ['s']}
-        new = {'x': 1, 'y': 2, 'sourceIds': []}
-        con.execute("INSERT INTO cells VALUES ('k1','aerial',1,2,'p',?,1,?,'2026-11-01T00:00:00Z')", (old['sha256'], j.dumps(old)))
-        con.execute("INSERT INTO cells VALUES ('k2','aerial',1,2,'p',NULL,NULL,?,'2026-11-02T00:00:00Z')", (j.dumps(new),))
-        with tempfile.TemporaryDirectory() as t:
-            self.assertIsNone(publish.layer_config(con, pathlib.Path(t), 'aerial'))
+        rows = [('empty', None, '2026-11-01'), ('full', 'a' * 64, '2026-11-02'), ('other', 'b' * 64, '2026-11-03')]
+        for key, sha, at in rows:
+            rec = {'x': 1, 'y': 2, 'sourceIds': ['s'] if sha else [], **({'sha256': sha} if sha else {})}
+            con.execute('INSERT INTO cells VALUES (?,?,1,2,?,?,1,?,?)', (key, 'aerial', 'p', sha, j.dumps(rec), at))
+        self.assertEqual(publish.select(con, {(1, 2): 'empty'}), {}, 'a restored empty plan retires newer imagery')
+        self.assertEqual(publish.select(con, {(1, 2): 'full'})[(1, 2)]['sha256'], 'a' * 64, 'not the newest build')
+        self.assertEqual(publish.select(con, {(1, 2): 'unbuilt'}), {})
 
 
 class Order(unittest.TestCase):

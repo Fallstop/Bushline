@@ -30,3 +30,9 @@ Sol did not re-raise any round-1 item and raised three new medium findings.
 | --- | --- | --- | --- |
 | 11 | Medium | `worker.py`: after a cell fails, its held-back downloads can occupy every download thread while the next cell's exempt downloads wait (reproduced with one thread and a full budget). | **Fixed.** A download held back by the scratch budget gives up once no cell in the current lookahead window wants it. Its future is removed, freeing the thread, and it is resubmitted if a later cell needs it. |
 | 12 | Medium | `plan.py`/`publish.py`: a cell dropped by planning, for example when a re-lock removes its only survey, kept its historical record, so obsolete imagery stayed published. | **Fixed.** Planning keeps cells with no surveys, and building them records an empty cell. Publication includes only coordinates in the queued plans, and drops those whose newest record is empty. |
+
+## Round 4 (2026-11-01)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 13 | Medium | `publish.py`: selecting the most recently built record per coordinate ignored which build the queued plan actually wants. Restoring an earlier plan reuses its cached key, but a newer build of a different key was published (reproduced). | **Fixed.** Publication computes each queued plan cell's current build key and publishes exactly that record. Unbuilt and empty cells are omitted, and a later plan wins a shared coordinate. A regression test covers the restored-empty, older-key and unbuilt cases. |
