@@ -80,4 +80,4 @@ Follow-up to #3 (found in operation, 2026-11-01): 2024-era uploads (for example 
 
 ## Outcome
 
-The loop stopped at the 10-round limit. Round 10's single medium finding was fixed and tested. 22 findings in total: 21 fixed and one (#11) superseded by #22's fix. The only deferral is the separate Anchorage fixture renderer's resampling behaviour (#16), which is out of this section's scope and needs its own device re-test. Rust (19 tests), Python (20), shared and Android tile-API tests, and the opt-in store cross-check pass.
+The loop stopped at the 10-round limit. Round 10's single medium finding was fixed and tested. 22 findings in total: 21 fixed and one (#11) superseded by #22's fix. The only deferral is the separate Anchorage fixture renderer's resampling behaviour (#16), which is out of this section's scope and needs its own device re-test. Rust (17 tests), Python (20), shared and Android (257 JUnit tests, plus lint and debug assemble) and the opt-in store cross-check pass.
