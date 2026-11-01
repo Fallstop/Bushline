@@ -154,3 +154,23 @@ async fn real_fixture_equality_and_determinism() {
         hashes.len()
     );
 }
+
+#[test]
+fn published_must_be_utc_z_with_valid_calendar() {
+    use bushline_tiles::assemble::valid_published;
+    for ok in ["2026-11-01T00:00:00Z", "2024-02-29T23:59:59.123456789Z"] {
+        assert!(valid_published(ok), "{ok}");
+    }
+    for bad in [
+        "2026-11-01T13:00:00+13:00",
+        "2026-11-01 00:00:00Z",
+        "2026-02-29T00:00:00Z",
+        "2026-11-01T24:00:00Z",
+        "2026-11-01T00:00:60Z",
+        "2026-11-01T00:00:00.Z",
+        "2026-11-01T00:00:00.1234567890Z",
+        "2026-11-01",
+    ] {
+        assert!(!valid_published(bad), "{bad}");
+    }
+}

@@ -40,6 +40,10 @@ pub fn assemble(
         valid_id(release) && retained.iter().all(|r| valid_id(r) && r != release),
         "invalid release ID"
     );
+    ensure!(
+        valid_published(published),
+        "published must be UTC RFC 3339 ending in Z, e.g. 2026-11-01T00:00:00Z"
+    );
     ensure!(!configs.is_empty(), "no layers");
     let dest = store.join("releases").join(release);
     ensure!(!dest.exists(), "release already exists (immutable)");
@@ -201,4 +205,51 @@ fn valid_source(s: &Value) -> bool {
             .is_some_and(|u| u.starts_with("https://"))
         && names("licensors")
         && names("producers")
+}
+
+/// Same rule the Android client enforces; at most nine fraction digits so clients can parse instants.
+pub fn valid_published(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    let num = |r: std::ops::Range<usize>| s[r].parse::<u32>().unwrap_or(u32::MAX);
+    if b.len() < 20 || !b.ends_with(b"Z") || !digits(0..4) || !digits(5..7) || !digits(8..10) {
+        return false;
+    }
+    if b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+        return false;
+    }
+    if !digits(11..13) || !digits(14..16) || !digits(17..19) {
+        return false;
+    }
+    let fraction = &b[19..b.len() - 1];
+    if !(fraction.is_empty()
+        || fraction.len() >= 2
+            && fraction.len() <= 10
+            && fraction[0] == b'.'
+            && fraction[1..].iter().all(u8::is_ascii_digit))
+    {
+        return false;
+    }
+    let (year, month, day) = (num(0..4), num(5..7), num(8..10));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    (1..=12).contains(&month)
+        && day >= 1
+        && day <= days[month as usize - 1]
+        && num(11..13) <= 23
+        && num(14..16) <= 59
+        && num(17..19) <= 59
 }
