@@ -1,8 +1,10 @@
 pub mod archive;
 pub mod assemble;
+pub mod cells;
 pub mod compat;
 pub mod coords;
 pub mod directory;
+pub mod gc;
 pub mod http;
 pub mod routes;
 pub mod store;

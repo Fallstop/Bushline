@@ -1,0 +1,198 @@
+"""Source COG acquisition from s3://nz-imagery over HTTPS: whole files (SHA-256 verified) or a sparse
+copy holding only the TIFF header plus one overview level, pinned to the object's ETag with If-Match."""
+import json
+import os
+import struct
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+import urllib.error
+import urllib.request
+from pathlib import Path
+import base as b
+
+CHUNK = 8 << 20
+# The Sydney S3 route limits each connection (measured 0.07-1.5 MB/s) but scales with connections:
+# 16 streams 2.8 MB/s, 48 streams 7.1 MB/s on 2026-11-01, so whole files are fetched as parallel ranges.
+STREAMS = int(os.environ.get('BUSHLINE_COVERAGE_STREAMS', '48'))
+ranges = ThreadPoolExecutor(STREAMS, thread_name_prefix='range')
+stats_lock = threading.Lock()
+STATS = {'bytes': 0, 'seconds': 0.0, 'requests': 0, 'retries': 0}
+
+
+def _request(url, method='GET', headers=None):
+    return urllib.request.Request(url, method=method, headers={'User-Agent': b.USER_AGENT, **(headers or {})})
+
+
+def head(url):
+    with urllib.request.urlopen(_request(url, 'HEAD'), timeout=60) as r:
+        return int(r.headers['Content-Length']), r.headers['ETag']
+
+
+def read_range(url, etag, start, end, sink, attempts=6):
+    """Write bytes [start, end) to sink(offset, data); resumes within the range after a failure."""
+    pos = start
+    for attempt in range(attempts):
+        t0 = time.perf_counter()
+        try:
+            req = _request(url, headers={'Range': f'bytes={pos}-{end - 1}', 'If-Match': etag})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                if r.status != 206:
+                    raise RuntimeError(f'{url}: expected 206, got {r.status}')
+                while pos < end:
+                    data = r.read(min(1 << 20, end - pos))
+                    if not data:
+                        break
+                    sink(pos, data)
+                    pos += len(data)
+                    with stats_lock:
+                        STATS['bytes'] += len(data)
+            if pos == end:
+                return
+        except urllib.error.HTTPError as e:
+            if e.code == 412:
+                raise RuntimeError(f'{url}: object changed (ETag {etag} no longer matches); re-lock') from e
+            if e.code not in (429, 500, 502, 503, 504):
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            pass
+        finally:
+            with stats_lock:
+                STATS['seconds'] += time.perf_counter() - t0
+                STATS['requests'] += 1
+        with stats_lock:
+            STATS['retries'] += 1
+        time.sleep(min(120, 3 * 2 ** attempt))
+    raise RuntimeError(f'{url}: range {start}-{end} failed after {attempts} attempts')
+
+
+def whole(item, dest):
+    """Full object as parallel ranges into a preallocated .part with a durable chunk map; activated
+    only after its SHA-256 matches STAC. A changed ETag discards the partial copy."""
+    if dest.exists():
+        return dest
+    size, etag = head(item['url'])
+    part = dest.with_name(dest.name + '.part')
+    meta = dest.with_name(dest.name + '.json')
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    state = json.loads(meta.read_text()) if meta.exists() and part.exists() else {}
+    if state.get('etag') != etag or state.get('size') != size:
+        state = {'etag': etag, 'size': size, 'chunk': CHUNK, 'done': []}
+        with part.open('wb') as f:
+            f.truncate(size)
+    done, lock = set(state['done']), threading.Lock()
+    fd = os.open(part, os.O_RDWR)
+    try:
+        def chunk(start):
+            read_range(item['url'], etag, start, min(size, start + CHUNK), lambda pos, d: os.pwrite(fd, d, pos))
+            os.fsync(fd)
+            with lock:
+                done.add(start)
+                tmp = meta.with_name(meta.name + '.tmp')
+                tmp.write_text(json.dumps({**state, 'done': sorted(done)}))
+                tmp.replace(meta)
+        todo = [s for s in range(0, size, CHUNK) if s not in done]
+        for f in [ranges.submit(chunk, s) for s in todo]:
+            f.result()
+    finally:
+        os.close(fd)
+    if b.sha256_file(part) != item['sha256']:
+        part.unlink()
+        meta.unlink()
+        raise RuntimeError(f"{item['id']}: download does not match STAC SHA-256; discarded")
+    part.replace(dest)
+    meta.unlink()
+    return dest
+
+
+def _ifds(read):
+    """Parse classic or BigTIFF IFDs: list of {tag: values}."""
+    hdr = read(0, 16)
+    if hdr[:2] != b'II':
+        raise RuntimeError('Only little-endian TIFF is supported')
+    big = struct.unpack_from('<H', hdr, 2)[0] == 43
+    fmt = {3: 'H', 4: 'I', 16: 'Q', 18: 'Q', 1: 'B', 2: 'B', 7: 'B', 12: 'd', 5: 'II'}
+    size = {3: 2, 4: 4, 16: 8, 18: 8, 1: 1, 2: 1, 7: 1, 12: 8, 5: 8}
+    off = struct.unpack_from('<Q', hdr, 8)[0] if big else struct.unpack_from('<I', hdr, 4)[0]
+    out = []
+    while off:
+        n = struct.unpack('<Q' if big else '<H', read(off, 8 if big else 2))[0]
+        width = 20 if big else 12
+        raw = read(off + (8 if big else 2), n * width + (8 if big else 4))
+        tags = {}
+        for i in range(n):
+            e = raw[i * width:(i + 1) * width]
+            tag, typ = struct.unpack_from('<HH', e)
+            count = struct.unpack_from('<Q' if big else '<I', e, 4)[0]
+            nbytes = count * size.get(typ, 1)
+            inline = e[12:20] if big else e[8:12]
+            data = inline[:nbytes] if nbytes <= len(inline) else read(
+                struct.unpack('<Q' if big else '<I', inline)[0], nbytes)
+            if tag in (254, 256, 257, 322, 323, 324, 325) and typ in (3, 4, 16):
+                tags[tag] = list(struct.unpack(f'<{count}{fmt[typ]}', data))
+        out.append(tags)
+        off = struct.unpack_from('<Q' if big else '<I', raw, n * width)[0]
+    return out
+
+
+def overview(item, level, dest):
+    """Sparse local COG with the header and overview `level` (0 = first overview) at original offsets."""
+    if dest.exists():
+        return dest
+    size, etag = head(item['url'])
+    part = dest.with_name(dest.name + '.part')
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    cache = {}
+
+    def read(off, n):
+        out, pos = bytearray(), off
+        while pos < off + n:
+            start = pos - pos % (1 << 20)
+            if start not in cache:
+                buf = bytearray()
+                read_range(item['url'], etag, start, min(size, start + (1 << 20)), lambda _, d: buf.extend(d))
+                cache[start] = bytes(buf)
+            take = cache[start][pos - start:off + n - start]
+            if not take:
+                raise RuntimeError(f"{item['id']}: TIFF structure points past the end of the object")
+            out += take
+            pos += len(take)
+        return bytes(out)
+
+    ifds = [d for d in _ifds(read) if not (d.get(254, [0])[0] & 4)]  # drop mask IFDs
+    if level + 1 >= len(ifds):
+        raise RuntimeError(f"{item['id']}: no overview level {level}")
+    tiles = ifds[level + 1]
+    pairs = [(o, c) for o, c in zip(tiles[324], tiles[325]) if c]
+    with part.open('wb') as f:
+        f.truncate(size)
+        for start in sorted(cache):
+            f.seek(start)
+            f.write(cache[start])
+        if pairs:
+            lo = max(0, min(o for o, _ in pairs) - 4)  # GDAL COG block leaders precede each tile
+            hi = min(size, max(o + c for o, c in pairs) + 4)
+
+            f.flush()
+            fd = f.fileno()
+            for fut in [ranges.submit(read_range, item['url'], etag, st, min(hi, st + CHUNK),
+                                      lambda pos, d: os.pwrite(fd, d, pos)) for st in range(lo, hi, CHUNK)]:
+                fut.result()
+        f.flush()
+        os.fsync(f.fileno())
+    dest.with_name(dest.name + '.json').write_text(json.dumps({'etag': etag, 'size': size, 'level': level}))
+    part.replace(dest)
+    return dest
+
+
+def seed(item, seeds, verified):
+    """A pre-existing SHA-256-verified full copy (never deleted by the pipeline), if any."""
+    for d in seeds:
+        p = Path(d) / f"{item['id']}.tiff"
+        if p.is_file():
+            st = p.stat()
+            key = f'{p}:{st.st_size}:{st.st_mtime_ns}'
+            if verified.get(key) == item['sha256'] or b.sha256_file(p) == item['sha256']:
+                verified[key] = item['sha256']
+                return p
+    return None

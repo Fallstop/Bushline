@@ -1,0 +1,19 @@
+[Unit]
+Description=Bushline national coverage builder (see docs/coverage-pipeline.md)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@/tooling
+EnvironmentFile=-%h/.local/share/bushline/coverage/control/env
+ExecStart=@REPO@/tooling/coverage/run.sh worker serve
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=800%
+MemoryHigh=14G
+MemoryMax=16G
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target

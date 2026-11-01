@@ -1,0 +1,210 @@
+"""Resumable coverage worker: download sources ahead, build cells in plan order, checkpoint, evict.
+
+  worker.py run PLAN [PLAN...]   process plans in order (STATE/plans/PLAN.json)
+  worker.py serve                 process plans listed in STATE/control/queue, re-reading it while idle
+
+Durable state is STATE/state.db; a cell counts as done only after its object is fsynced and its row
+committed, so restarts never redo finished cells. Touch STATE/control/pause to pause.
+"""
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import base as b
+import cell
+import fetch
+
+WORKERS = int(os.environ.get('BUSHLINE_COVERAGE_WORKERS', '8'))
+DOWNLOADS = int(os.environ.get('BUSHLINE_COVERAGE_DOWNLOADS', '8'))
+SCRATCH_MAX = int(float(os.environ.get('BUSHLINE_SCRATCH_MAX_GB', '200')) * 1e9)
+MIN_FREE = int(float(os.environ.get('BUSHLINE_MIN_FREE_GB', '300')) * 1e9)
+LOOKAHEAD = int(os.environ.get('BUSHLINE_COVERAGE_LOOKAHEAD', '3'))
+SEEDS = [p for p in os.environ.get('BUSHLINE_COVERAGE_SEEDS', '').split(':') if p]
+SCRATCH = b.STATE / 'scratch'
+CELLS = b.STATE / 'cells/aerial'
+PAUSE = b.STATE / 'control/pause'
+status = {'state': 'starting', 'pid': os.getpid()}
+
+
+def db():
+    con = sqlite3.connect(b.STATE / 'state.db', timeout=60, isolation_level=None)
+    con.execute('PRAGMA journal_mode=WAL')
+    con.execute('PRAGMA synchronous=FULL')
+    con.executescript('''
+      CREATE TABLE IF NOT EXISTS cells(key TEXT PRIMARY KEY, layer TEXT, x INT, y INT, plan TEXT,
+        sha256 TEXT, bytes INT, record TEXT, finished TEXT);
+      CREATE TABLE IF NOT EXISTS failures(key TEXT, x INT, y INT, error TEXT, at TEXT);
+      CREATE TABLE IF NOT EXISTS seeds(key TEXT PRIMARY KEY, sha256 TEXT);
+      CREATE TABLE IF NOT EXISTS downloads(path TEXT PRIMARY KEY, bytes INT, seconds REAL, at TEXT);''')
+    return con
+
+
+def log(event, **kw):
+    line = json.dumps({'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'event': event, **kw})
+    path = b.STATE / 'logs/worker.jsonl'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a') as f:
+        f.write(line + '\n')
+    print(line, flush=True)
+
+
+def write_status(**kw):
+    status.update(kw, updated=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), download=dict(fetch.STATS))
+    b.save_json(b.STATE / 'status.json', status)
+
+
+def heartbeat():
+    """Refresh status.json every 30 s with a rolling download rate, independent of cell progress."""
+    last = (time.monotonic(), fetch.STATS['bytes'])
+    while True:
+        time.sleep(30)
+        now = (time.monotonic(), fetch.STATS['bytes'])
+        write_status(downloadMBps=round((now[1] - last[1]) / (now[0] - last[0]) / 1e6, 2),
+                     scratchGB=round(scratch_bytes() / 1e9, 1), freeGB=round(shutil.disk_usage(b.STATE).free / 1e9))
+        last = now
+
+
+def scratch_bytes():
+    return sum(p.stat().st_blocks * 512 for p in SCRATCH.rglob('*') if p.is_file())
+
+
+def guard(reason_state='running'):
+    """Block while paused or short of disk; returns once work may continue."""
+    while True:
+        free = shutil.disk_usage(b.STATE).free
+        if PAUSE.exists():
+            write_status(state='paused', reason='pause switch')
+        elif free < MIN_FREE:
+            write_status(state='paused', reason=f'free space {free / 1e9:.0f} GB < {MIN_FREE / 1e9:.0f} GB')
+        else:
+            if status.get('state') == 'paused':
+                write_status(state=reason_state, reason=None)
+            return
+        time.sleep(30)
+
+
+def source_path(survey, item):
+    suffix = '.tiff' if survey['level'] < 0 else f".L{survey['level']}.tiff"
+    return SCRATCH / survey['id'] / (item['id'] + suffix)
+
+
+class Sources:
+    """Deduplicated background acquisition with a scratch budget."""
+
+    def __init__(self, con):
+        self.pool = ThreadPoolExecutor(DOWNLOADS)
+        self.futures = {}
+        self.lock = threading.Lock()
+        self.seeded = dict(con.execute('SELECT key, sha256 FROM seeds'))
+
+    def _get(self, survey, item):
+        dest = source_path(survey, item)
+        if dest.exists():
+            return dest
+        if survey['level'] < 0:
+            p = fetch.seed(item, SEEDS, self.seeded)
+            if p:
+                return p
+        while scratch_bytes() > SCRATCH_MAX:
+            write_status(state='waiting', reason='scratch budget full')
+            time.sleep(30)
+        guard()
+        t0 = time.perf_counter()
+        p = fetch.whole(item, dest) if survey['level'] < 0 else fetch.overview(item, survey['level'], dest)
+        # Sparse copies are mostly holes; count allocated blocks, which is what was transferred.
+        log('downloaded', item=item['id'], survey=survey['id'], level=survey['level'],
+            bytes=p.stat().st_blocks * 512, seconds=round(time.perf_counter() - t0, 1))
+        return p
+
+    def request(self, plan_cell):
+        out = {}
+        with self.lock:
+            for s in plan_cell['surveys']:
+                for it in s['items']:
+                    k = it['sha256'] + str(s['level'])
+                    if k not in self.futures:
+                        self.futures[k] = self.pool.submit(self._get, s, it)
+                    out[it['sha256']] = self.futures[k]
+        return out
+
+
+def evict(remaining):
+    """Delete scratch sources no pending cell needs (seeds live outside scratch and are never touched)."""
+    keep = {source_path(s, it) for c in remaining for s in c['surveys'] for it in s['items']}
+    freed = 0
+    for p in SCRATCH.rglob('*'):
+        if not p.is_file():
+            continue
+        base = next((p.with_name(p.name[:-len(x)]) for x in ('.json', '.part', '.etag') if p.name.endswith(x)), p)
+        if base not in keep:
+            freed += p.stat().st_size
+            p.unlink()
+    return freed
+
+
+def run(plans):
+    if not any(t.name == 'heartbeat' for t in threading.enumerate()):
+        threading.Thread(target=heartbeat, name='heartbeat', daemon=True).start()
+    con = db()
+    for name in plans:
+        plan = json.loads((b.STATE / 'plans' / f'{name}.json').read_text())
+        cells = plan['cells']
+        keys = [cell.build_key(c) for c in cells]
+        done = {k for (k,) in con.execute('SELECT key FROM cells')}
+        pending = [(k, c) for k, c in zip(keys, cells) if k not in done]
+        log('plan', plan=name, cells=len(cells), pending=len(pending))
+        src = Sources(con)
+        for i, (key, c) in enumerate(pending):
+            for _, nxt in pending[i:i + LOOKAHEAD]:
+                src.request(nxt)
+            guard()
+            write_status(state='downloading', plan=name, cell=f"{c['x']}/{c['y']}", label=c.get('label'),
+                         done=len(cells) - len(pending) + i, total=len(cells))
+            try:
+                paths = {h: f.result() for h, f in src.request(c).items()}
+                guard()
+                write_status(state='building')
+                rec = cell.build(c, {h: str(p) for h, p in paths.items()}, b.STATE / 'work' / key[:16], CELLS, WORKERS)
+                rec.update(key=key, label=c.get('label'), terrain=c.get('terrain'), tier=c.get('tier'),
+                           surveyInputs=[{'id': s['id'], 'level': s['level'], 'items': len(s['items'])}
+                                         for s in c['surveys']])
+                con.execute('INSERT OR REPLACE INTO cells VALUES (?,?,?,?,?,?,?,?,?)',
+                            (key, 'aerial', c['x'], c['y'], name, rec.get('sha256'), rec.get('bytes'),
+                             json.dumps(rec), time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())))
+                log('cell', **{k: rec[k] for k in ('x', 'y', 'tiles', 'wallS') if k in rec}, bytes=rec.get('bytes'))
+            except Exception as e:  # keep going; failures are retried on the next start
+                con.execute('INSERT INTO failures VALUES (?,?,?,?,?)', (key, c['x'], c['y'], repr(e),
+                                                                     time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())))
+                log('failed', x=c['x'], y=c['y'], error=repr(e), trace=traceback.format_exc()[-2000:])
+            finally:
+                shutil.rmtree(b.STATE / 'work' / key[:16], ignore_errors=True)
+                for h, s in list(src.seeded.items()):
+                    con.execute('INSERT OR REPLACE INTO seeds VALUES (?,?)', (h, s))
+            freed = evict([cc for _, cc in pending[i + 1:]])
+            if freed:
+                log('evicted', bytes=freed)
+        src.pool.shutdown(wait=True)
+    write_status(state='idle', reason='all plans processed')
+
+
+def serve():
+    queue = b.STATE / 'control/queue'
+    while True:
+        plans = [l.strip() for l in queue.read_text().splitlines() if l.strip()] if queue.exists() else []
+        run(plans)
+        time.sleep(300)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['serve']:
+        serve()
+    elif len(sys.argv) >= 3 and sys.argv[1] == 'run':
+        run(sys.argv[2:])
+    else:
+        sys.exit(__doc__)

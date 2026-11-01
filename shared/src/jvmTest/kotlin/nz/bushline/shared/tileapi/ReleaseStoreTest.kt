@@ -1,0 +1,46 @@
+package nz.bushline.shared.tileapi
+
+import java.io.File
+import java.security.MessageDigest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Cross-check a real tile-server store with the app's parsers before publishing it.
+ * Opt-in: BUSHLINE_RELEASE_STORE=<data dir>; BUSHLINE_RELEASE=<id> checks a staged release instead of current.json.
+ */
+class ReleaseStoreTest {
+    private fun sha(f: File): String {
+        val d = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { s -> val buf = ByteArray(1 shl 20); while (true) { val n = s.read(buf); if (n < 0) break; d.update(buf, 0, n) } }
+        return d.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    @Test fun storeParsesWithTheClientRules() {
+        val root = File(System.getenv("BUSHLINE_RELEASE_STORE") ?: return)
+        val pointer = System.getenv("BUSHLINE_RELEASE")?.let { File(root, "releases/$it/release.json") } ?: File(root, "current.json")
+        val release = Release.parse(pointer.readBytes())
+        val objects = mutableSetOf<Blob>()
+        for (ref in release.layers) {
+            val layerBytes = File(root, "releases/${release.id}/layers/${ref.id}.json").readBytes()
+            assertEquals(ref.json.blob, Blob(sha(layerBytes), layerBytes.size.toLong()), "${ref.id} layer JSON")
+            val layer = Layer.parse(layerBytes, release.id, ref.id)
+            val indexBytes = File(root, "releases/${release.id}/layers/${ref.id}/cells.json").readBytes()
+            assertEquals(layer.index.blob, Blob(sha(indexBytes), indexBytes.size.toLong()), "${ref.id} cell index")
+            val index = CellIndex.parse(indexBytes, layer)
+            layer.overview?.let { objects += it.blob }
+            index.cells.forEach { objects += it.archive.blob }
+            println("${ref.id}: ${index.cells.size} cells, z${layer.minZoom}-${layer.maxZoom}, sources ${layer.sourceIds}")
+        }
+        for (blob in objects) {
+            val f = File(root, "objects/${blob.sha256}.pmtiles")
+            assertTrue(f.isFile, "missing object ${blob.sha256}")
+            assertEquals(blob.bytes, f.length(), "object ${blob.sha256} size")
+            assertEquals(blob.sha256, sha(f), "object ${blob.sha256} content")
+        }
+        println("${release.id}: ${release.layers.size} layers, ${objects.size} objects verified")
+    }
+}

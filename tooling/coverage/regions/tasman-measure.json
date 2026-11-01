@@ -1,0 +1,15 @@
+{
+  "name": "tasman-measure",
+  "lock": "aerial-2026.11",
+  "description": "First end-to-end measurement: two z12 cells per terrain type in Tasman/Nelson",
+  "cells": [
+    {"label": "Abel Tasman, Anchorage", "terrain": "forest-coast", "lonlat": [173.058, -40.957]},
+    {"label": "Abel Tasman, Bark Bay", "terrain": "forest-coast", "lonlat": [172.995, -40.93]},
+    {"label": "Riwaka/Motueka valley", "terrain": "farmland", "lonlat": [172.97, -41.10]},
+    {"label": "Waimea plains", "terrain": "farmland", "lonlat": [173.07, -41.33]},
+    {"label": "Mount Arthur, Kahurangi", "terrain": "alpine", "lonlat": [172.71, -41.21]},
+    {"label": "Mount Owen, Kahurangi", "terrain": "alpine", "lonlat": [172.53, -41.55]},
+    {"label": "Nelson city", "terrain": "urban", "lonlat": [173.284, -41.271]},
+    {"label": "Richmond", "terrain": "urban", "lonlat": [173.18, -41.34]}
+  ]
+}

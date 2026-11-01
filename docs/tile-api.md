@@ -80,6 +80,7 @@ Examples are illustrative. [TileJSON 3.0.0](https://github.com/mapbox/tilejson-s
 - `overview` is absent when the layer has no tiles below `cellZoom` (including `cellZoom == minzoom`). Its `minzoom`/`maxzoom` describe the zooms it holds, which may be a subset of `[minzoom, cellZoom)`. Its URL is always `/v1/o/{sha256}.pmtiles`.
 - `tileSize` for raster layers is the tile's pixel size. For MVT it is the renderer convention the style must use (512 for Protomaps tiles).
 - Each `sources[]` entry requires `id` (unique within the layer), non-blank `title` and `licence`, an `https://` `licenceUrl`, and `licensors[]` and `producers[]` arrays of strings (possibly empty). `captureStart`/`captureEnd` (`YYYY-MM-DD`, start ≤ end) and `resolutionMetres` (> 0) are optional. Other fields are allowed and carried as provenance.
+- `encoding` is free-form provenance that clients do not interpret. Raster layers whose quality varies by zoom record it as `qualityByZoom` (zoom → quality), for example the aerial schedule z18 35, z17 50, z16 65, z12–z15 80.
 - `minzoom`/`maxzoom` are within 0–26.
 - At most 256 KiB.
 
@@ -97,7 +98,7 @@ Examples are illustrative. [TileJSON 3.0.0](https://github.com/mapbox/tilejson-s
 }
 ```
 
-Sorted by `x`, then `y`; unique. Absent cells have no data. `sourceIds` lists sources that may contribute to the cell; until the pipeline records survey footprints per cell, it may conservatively list every layer source. At most 8 MiB. Each cell's archive is `/v1/o/{sha256}.pmtiles`.
+Sorted by `x`, then `y`; unique. Absent cells have no data. `sourceIds` lists sources that may contribute to the cell. Cells assembled by the national pipeline list exactly the surveys that drew pixels in them; single-input layers may conservatively list every layer source. At most 8 MiB. Each cell's archive is `/v1/o/{sha256}.pmtiles`.
 
 ### Tiles
 

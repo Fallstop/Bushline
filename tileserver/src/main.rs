@@ -29,6 +29,11 @@ enum Command {
         #[arg(long)]
         retain: Vec<String>,
     },
+    /// List (or with --delete, remove) objects no current or retained release references.
+    Gc {
+        #[arg(long)]
+        delete: bool,
+    },
 }
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -63,6 +68,13 @@ async fn main() -> Result<()> {
                 .map(|p| Ok(serde_json::from_slice(&std::fs::read(p)?)?))
                 .collect::<Result<_>>()?;
             assemble(&dir, &release, &published, &configs, &retain)?;
+        }
+        Command::Gc { delete } => {
+            let (files, bytes) = bushline_tiles::gc::gc(&dir, delete)?;
+            println!(
+                "{files} objects, {bytes} bytes {}",
+                if delete { "removed" } else { "removable" }
+            );
         }
     }
     Ok(())

@@ -1,0 +1,107 @@
+"""Offline tests for the national coverage pipeline (no network, no source imagery)."""
+import io
+import struct
+import unittest
+from unittest import mock
+import numpy as np
+import base as b
+import cell
+import fetch
+import plan
+import render as r
+
+
+def plan_cell(**over):
+    s = {'id': 'a', 'priority': 5, 'minZoom': 12, 'maxZoom': 18, 'top': 18, 'level': -1,
+         'items': [{'sha256': '0' * 64}]}
+    s.update(over)
+    return {'x': 4016, 'y': 2559, 'surveys': [s]}
+
+
+class Ladder(unittest.TestCase):
+    def test_nominal_zoom_never_exceeds_the_accepted_quarter_metre_step(self):
+        self.assertEqual([b.nominal_max_zoom(m) for m in (0.075, 0.25, 0.3, 0.5, 0.75, 1, 2, 10)],
+                         [18, 18, 17, 17, 16, 16, 15, 12])
+        for res in (0.25, 0.3, 0.5, 1.0):
+            z = b.nominal_max_zoom(res)
+            self.assertLessEqual(res / b.ground_m_per_px(z, -47.3), 1.25, 'worst-case resample stays within 1.25x')
+
+    def test_read_level_picks_the_coarsest_level_still_finer_than_target(self):
+        self.assertEqual(plan.read_level(0.25, 18, -41.0), -1)
+        self.assertEqual(plan.read_level(0.075, 18, -41.0), 0)  # 0.15 m ≤ 0.225 m < 0.3 m
+        self.assertEqual(plan.read_level(0.075, 16, -41.0), 2)  # 0.6 m ≤ 0.9 m
+        self.assertEqual(plan.read_level(0.3, 17, -41.0), -1)
+
+    def test_basemaps_min_zoom_is_shifted_for_512_px_tiles(self):
+        self.assertEqual(plan.active_range({'basemapsMinZoom': 14, 'resolutionMetres': 0.075}), (13, 18))
+        self.assertEqual(plan.active_range({'basemapsMinZoom': 0, 'resolutionMetres': 0.3}), (12, 17))
+
+
+class Composite(unittest.TestCase):
+    def test_top_survey_claims_even_where_it_cannot_draw(self):
+        alpha = np.zeros((4, 4), bool)
+        alpha[:, :2] = True
+        under = np.full((4, 4, 3), 50, np.uint8)
+        out, drew = r.composite([('top', None, alpha), ('under', under, np.ones((4, 4), bool))])
+        self.assertTrue((out[:, :2, 3] == 0).all(), 'claimed but undrawable pixels stay transparent')
+        self.assertTrue((out[:, 2:, 3] == 255).all() and (out[:, 2:, :3] == 50).all())
+        self.assertEqual(drew, ['under'])
+
+    def test_box_average_is_exact_and_any_missing_child_hides_the_parent(self):
+        rgb = np.arange(16 * 3, dtype=np.float32).reshape(4, 4, 3)
+        alpha = np.ones((4, 4), bool)
+        alpha[0, 0] = False
+        out, a = r.box(rgb, alpha)
+        self.assertEqual(out.shape, (2, 2, 3))
+        np.testing.assert_allclose(out[1, 1], rgb[2:, 2:].reshape(-1, 3).mean(axis=0))
+        self.assertEqual(a.tolist(), [[False, True], [True, True]])
+
+    def test_upsampled_claims_are_masks_only(self):
+        self.assertEqual(r.upsample_alpha(np.array([[True, False]]), 2).shape, (2, 4))
+
+
+class Keys(unittest.TestCase):
+    def test_build_key_changes_with_quality_items_and_code_but_not_labels(self):
+        base_key = cell.build_key(plan_cell())
+        self.assertEqual(base_key, cell.build_key({**plan_cell(), 'label': 'renamed'}))
+        self.assertNotEqual(base_key, cell.build_key(plan_cell(items=[{'sha256': '1' * 64}])))
+        self.assertNotEqual(base_key, cell.build_key(plan_cell(level=0)))
+        with mock.patch.dict(b.QUALITY_BY_ZOOM, {18: 40}):
+            self.assertNotEqual(base_key, cell.build_key(plan_cell()))
+
+    def test_quality_schedule_is_the_user_decision(self):
+        self.assertEqual({z: b.QUALITY_BY_ZOOM[z] for z in range(12, 19)},
+                         {12: 80, 13: 80, 14: 80, 15: 80, 16: 65, 17: 50, 18: 35})
+        self.assertEqual(b.QUALITY_BY_ZOOM[11], 80)
+
+
+class Tiff(unittest.TestCase):
+    def test_parses_classic_tiff_ifd_chain_with_out_of_line_arrays(self):
+        def ifd(entries, next_off, at):
+            body = struct.pack('<H', len(entries))
+            extra, extra_at = b'', at + 2 + 12 * len(entries) + 4
+            for tag, values in entries:
+                if len(values) == 1:
+                    body += struct.pack('<HHII', tag, 4, 1, values[0])
+                else:
+                    body += struct.pack('<HHII', tag, 4, len(values), extra_at + len(extra))
+                    extra += struct.pack(f'<{len(values)}I', *values)
+            return body + struct.pack('<I', next_off) + extra
+        first = ifd([(256, [1024]), (324, [5000, 6000]), (325, [10, 20])], 200, 8)
+        second = ifd([(254, [1]), (256, [512]), (324, [4000]), (325, [30])], 0, 200)
+        blob = io.BytesIO(b'II*\x00' + struct.pack('<I', 8) + first + b'\0' * (200 - 8 - len(first)) + second)
+        ifds = fetch._ifds(lambda o, n: (blob.seek(o), blob.read(n))[1])
+        self.assertEqual([d[256] for d in ifds], [[1024], [512]])
+        self.assertEqual(ifds[0][324], [5000, 6000])
+        self.assertEqual(ifds[1][254], [1])
+
+
+class Order(unittest.TestCase):
+    def test_hilbert_visits_every_cell_once_with_unit_steps(self):
+        pts = sorted((b.hilbert(x, y, 4), (x, y)) for x in range(16) for y in range(16))
+        self.assertEqual(len({d for d, _ in pts}), 256)
+        self.assertTrue(all(abs(p[1][0] - q[1][0]) + abs(p[1][1] - q[1][1]) == 1 for p, q in zip(pts, pts[1:])))
+
+
+if __name__ == '__main__':
+    unittest.main()
