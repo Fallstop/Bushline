@@ -119,8 +119,10 @@ data class ShellState(
     fun follow(trackId: String) = copy(draft = SectionDraft(trackId)).open(Route.Follow(trackId))
 
     /** Starts drawing; a plan replaces whatever thing was open so the map is free to tap on. */
-    fun startPlan(p: PlanDraft) = copy(stack = stack.filterNot { it.isThing || it == Route.Plan } + Route.Plan,
-        plan = p, detent = Detent.Peek, confirm = null, draft = null)
+    fun startPlan(p: PlanDraft): ShellState {
+        val next = stack.filterNot { it.isThing || it == Route.Plan } + Route.Plan
+        return copy(stack = next, plan = p, detent = Detent.Peek, confirm = null, draft = draft.takeIf { next.any { it is Route.Follow } })
+    }
 
     fun cycleDetent() = copy(detent = when (detent) { Detent.Peek -> Detent.Half; Detent.Half -> Detent.Full; Detent.Full -> Detent.Peek })
 

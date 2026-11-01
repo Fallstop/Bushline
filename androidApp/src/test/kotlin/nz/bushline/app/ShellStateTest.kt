@@ -131,4 +131,11 @@ class ShellStateTest {
         assertTrue(a.session != b.session)
         assertEquals(a.session, a.copy(points = listOf(LatLon(-41.0, 173.0))).session)
     }
+
+    @Test fun measuringFromFollowKeepsTheChosenSection() {
+        val s = ShellState().selectTrack("doc:T").follow("doc:T").copy(draft = nz.bushline.app.tracking.SectionDraft("doc:T", startMetres = 40.0))
+        val back = s.startPlan(PlanDraft(measuring = true)).back()
+        assertEquals(Route.Follow("doc:T"), back.route)
+        assertEquals(40.0, back.draft!!.startMetres, 0.0)
+    }
 }
