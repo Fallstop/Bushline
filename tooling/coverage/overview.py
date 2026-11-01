@@ -4,6 +4,7 @@ Each parent tile is the 2×2 box average of its four children (a missing child p
 pixel), so overview levels are area averages of source-derived pixels, never of decoded AVIF.
 """
 import json
+import os
 import sys
 import numpy as np
 import base as b
@@ -57,8 +58,11 @@ def build(spec, records, out_dir):
     n = max(b.tile_lonlat_bounds(*k)[3] for k in zs)
     pmtiles_out.write(tmp, tiles, (w, s_, e, n), ((w + e) / 2, (s_ + n) / 2, spec.min_zoom), {})
     digest = b.sha256_file(tmp)
+    with tmp.open('rb') as fh:
+        os.fsync(fh.fileno())
     final = out_dir / f'{digest}.pmtiles'
     tmp.replace(final)
+    b.fsync_dir(out_dir)
     return final, digest, stats
 
 
@@ -66,9 +70,10 @@ def ensure(con, spec, records):
     """Cached by the set of cell build keys, so an unchanged layer reuses its overview object."""
     con.execute('CREATE TABLE IF NOT EXISTS overviews(key TEXT PRIMARY KEY, layer TEXT, sha256 TEXT, path TEXT, stats TEXT)')
     key = overview_key(spec, [rec['key'] for rec in records])
-    row = con.execute('SELECT path FROM overviews WHERE key = ?', (key,)).fetchone()
-    if row:
+    row = con.execute('SELECT path, sha256 FROM overviews WHERE key = ?', (key,)).fetchone()
+    if row and os.path.isfile(row[0]) and b.sha256_file(row[0]) == row[1]:
         return row[0]
+    con.execute('DELETE FROM overviews WHERE key = ?', (key,))
     path, digest, stats = build(spec, records, b.STATE / 'cells' / spec.layer)
     con.execute('INSERT INTO overviews VALUES (?,?,?,?,?)', (key, spec.layer, digest, str(path), json.dumps(stats)))
     con.commit()

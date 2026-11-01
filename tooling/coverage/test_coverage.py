@@ -159,6 +159,21 @@ class Acquisition(unittest.TestCase):
         self.assertNotEqual(a, worker.source_path(s, {'id': 'BP25_5000_0101', 'sha256': 'b' * 64}))
 
 
+class Publish(unittest.TestCase):
+    def test_an_empty_newer_rebuild_drops_the_older_cell(self):
+        import json as j
+        import sqlite3
+        import publish
+        con = sqlite3.connect(':memory:')
+        con.execute('CREATE TABLE cells(key, layer, x, y, plan, sha256, bytes, record, finished)')
+        old = {'x': 1, 'y': 2, 'sha256': 'a' * 64, 'sourceIds': ['s']}
+        new = {'x': 1, 'y': 2, 'sourceIds': []}
+        con.execute("INSERT INTO cells VALUES ('k1','aerial',1,2,'p',?,1,?,'2026-11-01T00:00:00Z')", (old['sha256'], j.dumps(old)))
+        con.execute("INSERT INTO cells VALUES ('k2','aerial',1,2,'p',NULL,NULL,?,'2026-11-02T00:00:00Z')", (j.dumps(new),))
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIsNone(publish.layer_config(con, pathlib.Path(t), 'aerial'))
+
+
 class Order(unittest.TestCase):
     def test_hilbert_visits_every_cell_once_with_unit_steps(self):
         pts = sorted((b.hilbert(x, y, 4), (x, y)) for x in range(16) for y in range(16))

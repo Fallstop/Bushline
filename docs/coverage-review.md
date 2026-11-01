@@ -13,3 +13,13 @@ Sloop review of `main...t3/national-coverage` (national imagery pipeline, satell
 | 5 | High | `gc.rs`: gc could interleave with a concurrent `assemble` and delete newly written objects. | **Fixed.** `assemble` and `gc` hold an exclusive `.writer.lock` on the store (`File::lock`, which raises `rust-version` to 1.89; Docker already uses 1.98). A regression test covers it. |
 | 6 | Medium | `worker.py`: the scratch budget can block the current cell's own downloads. Orphans from other plans count against the budget. | **Fixed.** The current cell's sources are exempt from the budget wait; only prefetch waits. Orphaned scratch is evicted at plan start. |
 | 7 | Medium | `publish.py`: provenance was rebuilt from mutable plans, and same-ID surveys from different locks overwrote each other. | **Fixed.** Each cell record stores its lock name and SHA-256 (66 existing rows backfilled from their unchanged plans). Publishing refuses a lock whose bytes changed and refuses conflicting revisions of the same survey ID. |
+
+## Round 2 (2026-11-01)
+
+Sol confirmed no regressions in the round-1 fixes and raised three new medium findings.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 8 | Medium | `publish.py`: rows with an empty archive were filtered out before choosing the newest record per cell, so an emptied rebuild re-published the older imagery. | **Fixed.** The newest record per cell is chosen first, and empty cells are then omitted. A regression test covers it. |
+| 9 | Medium | `fetch.py`: the download chunk checkpoint was renamed without fsync, and a torn checkpoint raised on every retry. | **Fixed.** The checkpoint uses the durable writer (fsync file and directory). An unreadable checkpoint restarts that object's acquisition. |
+| 10 | Medium | `overview.py`: the overview archive was not fsynced before its cache row committed, and cached paths were reused unchecked. | **Fixed.** The archive and its directory are fsynced before the commit. A cached overview is reused only if its file still has the recorded SHA-256; otherwise it is rebuilt. |

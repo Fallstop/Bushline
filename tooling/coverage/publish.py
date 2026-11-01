@@ -87,11 +87,12 @@ def provenance(records):
 
 def layer_config(con, work, layer):
     spec = cell.SPECS[layer]
-    rows = con.execute('SELECT record FROM cells WHERE layer = ? AND sha256 IS NOT NULL ORDER BY finished', (layer,))
+    rows = con.execute('SELECT record FROM cells WHERE layer = ? ORDER BY finished', (layer,))
     by_cell = {}
-    for (r,) in rows:  # several plans may build the same cell; the newest record wins
+    for (r,) in rows:  # several plans may build the same cell; the newest record wins, even if empty
         rec = json.loads(r)
         by_cell[(rec['x'], rec['y'])] = rec
+    by_cell = {k: rec for k, rec in by_cell.items() if rec.get('sha256')}
     if not by_cell:
         return None
     used = sorted({sid for r in by_cell.values() for sid in r['sourceIds']})

@@ -114,7 +114,10 @@ def whole(item, dest):
     part = dest.with_name(dest.name + '.part')
     meta = dest.with_name(dest.name + '.json')
     dest.parent.mkdir(parents=True, exist_ok=True)
-    state = json.loads(meta.read_text()) if meta.exists() and part.exists() else {}
+    try:
+        state = json.loads(meta.read_text()) if meta.exists() and part.exists() else {}
+    except ValueError:  # a torn checkpoint: start this object again rather than wedge on it
+        state = {}
     if state.get('etag') != etag or state.get('size') != size or state.get('url') != url:
         state = {'etag': etag, 'size': size, 'url': url, 'chunk': CHUNK, 'done': []}
         with part.open('wb') as f:
@@ -127,9 +130,7 @@ def whole(item, dest):
             os.fsync(fd)
             with lock:
                 done.add(start)
-                tmp = meta.with_name(meta.name + '.tmp')
-                tmp.write_text(json.dumps({**state, 'done': sorted(done)}))
-                tmp.replace(meta)
+                b.save_json(meta, {**state, 'done': sorted(done)}, indent=None)
         gather([ranges.submit(chunk, s) for s in range(0, size, CHUNK) if s not in done])
     finally:
         os.close(fd)
