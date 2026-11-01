@@ -38,7 +38,7 @@ Immutable means `Cache-Control: public, max-age=31536000, immutable, no-transfor
 }
 ```
 
-At most 256 KiB. `sha256` and `bytes` describe the exact layer JSON bytes; clients verify them.
+At most 256 KiB. `published` is a UTC RFC 3339 timestamp ending in `Z`. `sha256` and `bytes` describe the exact layer JSON bytes; clients verify them.
 
 ### Layer JSON
 
@@ -77,7 +77,10 @@ Examples are illustrative. [TileJSON 3.0.0](https://github.com/mapbox/tilejson-s
 
 - `kind`: `raster` or `vector`. `format`: `avif`, `webp`, `png` or `mvt`. `tileCompression`: `none` or `gzip` (MVT only).
 - Vector layers also carry TileJSON `vector_layers` and a `bushline.schema` such as `{ "name": "protomaps-basemap", "version": "4.15.2" }`.
-- `overview` is absent when `cellZoom` equals `minzoom`. Its URL is always `/v1/o/{sha256}.pmtiles`.
+- `overview` is absent when the layer has no tiles below `cellZoom` (including `cellZoom == minzoom`). Its `minzoom`/`maxzoom` describe the zooms it holds, which may be a subset of `[minzoom, cellZoom)`. Its URL is always `/v1/o/{sha256}.pmtiles`.
+- `tileSize` for raster layers is the tile's pixel size. For MVT it is the renderer convention the style must use (512 for Protomaps tiles).
+- Each `sources[]` entry requires `id` (unique within the layer), non-blank `title` and `licence`, an `https://` `licenceUrl`, and `licensors[]` and `producers[]` arrays of strings (possibly empty). `captureStart`/`captureEnd` (`YYYY-MM-DD`, start ≤ end) and `resolutionMetres` (> 0) are optional. Other fields are allowed and carried as provenance.
+- `minzoom`/`maxzoom` are within 0–26.
 - At most 256 KiB.
 
 ### Cell index
@@ -94,12 +97,12 @@ Examples are illustrative. [TileJSON 3.0.0](https://github.com/mapbox/tilejson-s
 }
 ```
 
-Sorted by `x`, then `y`; unique. Absent cells have no data. At most 8 MiB. Each cell's archive is `/v1/o/{sha256}.pmtiles`.
+Sorted by `x`, then `y`; unique. Absent cells have no data. `sourceIds` lists sources that may contribute to the cell; until the pipeline records survey footprints per cell, it may conservatively list every layer source. At most 8 MiB. Each cell's archive is `/v1/o/{sha256}.pmtiles`.
 
 ### Tiles
 
 - `200` with the exact tile bytes stored in the archive. `Content-Type`: `image/avif`, `image/webp`, `image/png` or `application/vnd.mapbox-vector-tile`. For `tileCompression: gzip` the stored gzip bytes are sent with `Content-Encoding: gzip`; the server never re-encodes or re-compresses.
-- `204` with no body for a tile inside the layer's zoom range that has no data: no cell, no tile in the cell, or above the cell's `maxzoom`. Renderers draw nothing and lower layers show through.
+- `204` with no body for a tile inside the layer's zoom range that has no data: no cell, no tile in the cell, or above the cell's `maxzoom`. Renderers draw nothing and lower layers show through. Its ETag is the strong validator of the empty body (`"sha256-e3b0c442…b855"`, the SHA-256 of zero bytes).
 - `404` for an unknown release or layer, `z` outside `[minzoom, maxzoom]`, or `x`/`y` outside `[0, 2^z)`.
 - `Range` is ignored on tile routes.
 

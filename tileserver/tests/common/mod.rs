@@ -68,7 +68,7 @@ pub fn source(path: &Path, gzip: bool) {
     f.write_all(&data).unwrap();
 }
 pub fn config(path: &Path, gzip: bool) -> LayerConfig {
-    serde_json::from_value(json!({"id":if gzip{"osm"}else{"png"},"name":"test fixture","input":path,"cellZoom":12,"attribution":"test","sources":[{"id":"test"}],"encoding":{},"tileSize":256,"schema":{"name":"test","version":"1"}})).unwrap()
+    serde_json::from_value(json!({"id":if gzip{"osm"}else{"png"},"name":"test fixture","input":path,"cellZoom":12,"attribution":"test","sources":[{"id":"test","title":"Test source","licence":"CC-BY-4.0","licenceUrl":"https://creativecommons.org/licenses/by/4.0/","licensors":[],"producers":[]}],"encoding":{},"tileSize":256,"schema":{"name":"test","version":"1"}})).unwrap()
 }
 pub fn build(dir: &Path, release: &str, retained: &[String]) {
     let src = dir.join("input.pmtiles");

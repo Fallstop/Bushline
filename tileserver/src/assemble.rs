@@ -65,6 +65,10 @@ pub fn assemble(
             config.tile_size > 0 && !config.sources.is_empty(),
             "missing tile size/sources"
         );
+        ensure!(
+            config.sources.iter().all(valid_source),
+            "each source needs id, title, licence, https licenceUrl, licensors[] and producers[]"
+        );
         let (kind, format) = match source.header[99] {
             1 => ("vector", "mvt"),
             2 => ("raster", "png"),
@@ -181,4 +185,20 @@ pub fn assemble(
     // Validate the complete candidate before changing the live pointer.
     crate::store::Snapshot::load(store, pointer.clone())?;
     atomic(&store.join("current.json"), &pointer)
+}
+
+fn valid_source(s: &Value) -> bool {
+    let text = |k: &str| s[k].as_str().is_some_and(|v| !v.trim().is_empty());
+    let names = |k: &str| {
+        s[k].as_array()
+            .is_some_and(|a| a.iter().all(Value::is_string))
+    };
+    text("id")
+        && text("title")
+        && text("licence")
+        && s["licenceUrl"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("https://"))
+        && names("licensors")
+        && names("producers")
 }

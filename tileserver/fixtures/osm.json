@@ -7,6 +7,7 @@
   "sources": [
     {
       "id": "protomaps",
+      "title": "Protomaps basemap build 2026-10-31 (schema 4.15.2)",
       "url": "https://build.protomaps.com/20261031.pmtiles",
       "buildDate": "2026-10-31",
       "version": "4.15.2",
@@ -15,24 +16,41 @@
       "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
       "attribution": "Protomaps basemap; © OpenStreetMap contributors",
       "changes": "Bounded z0–14 tile extraction",
-      "catalogueRecordPath": "data/anchorage/provenance/protomaps-selected.json"
+      "catalogueRecordPath": "data/anchorage/provenance/protomaps-selected.json",
+      "licensors": [
+        "OpenStreetMap contributors"
+      ],
+      "producers": [
+        "Protomaps"
+      ]
     },
     {
       "id": "osm",
+      "title": "OpenStreetMap",
       "url": "https://www.openstreetmap.org/copyright",
       "licence": "ODbL-1.0",
       "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
       "attribution": "© OpenStreetMap contributors",
       "sourceDate": "2026-10-31T04:00:00Z",
-      "sourceDateMeaning": "OSM replication timestamp"
+      "sourceDateMeaning": "OSM replication timestamp",
+      "licensors": [
+        "OpenStreetMap contributors"
+      ],
+      "producers": []
     },
     {
       "id": "natural-earth",
+      "title": "Natural Earth",
       "url": "https://www.naturalearthdata.com/about/terms-of-use/",
       "licence": "Public domain",
+      "licenceUrl": "https://www.naturalearthdata.com/about/terms-of-use/",
       "attribution": "Natural Earth",
       "sourceDate": null,
-      "sourceDateMeaning": "Version not identified by upstream archive metadata"
+      "sourceDateMeaning": "Version not identified by upstream archive metadata",
+      "licensors": [],
+      "producers": [
+        "Natural Earth"
+      ]
     }
   ],
   "encoding": {},
