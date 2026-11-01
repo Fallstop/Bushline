@@ -55,24 +55,3 @@ jobs:
             androidApp/build/reports/
             shared/build/reports/
           retention-days: 14
-
-  prototype:
-    name: Alidade prototype flows
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: prototypes/02
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
-      - name: Install headless Chromium
-        run: uv run --with playwright python -m playwright install --with-deps chromium
-      - name: Bundle is up to date
-        run: |
-          uv run tools/build.py
-          git diff --exit-code index.html
-      - name: Interaction flows, touch targets and console
-        run: uv run --with playwright tools/flows.py /tmp/bl02
-      - name: Map area measurement
-        run: uv run --with playwright tools/measure.py --assert

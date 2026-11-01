@@ -2,8 +2,8 @@
 
 - Read README.md for product scope and current phase.
 - All design and UI implementation must use Opus 5.5 at High effort, per the user.
-- The user previewed the three prototypes and selected option 02 (Alidade). Proceed with native implementation, reducing bulky chrome and panels to reveal more map. No further design-selection approval is needed.
-- Keep prototype/demo data clearly distinguishable from live navigation or downloaded coverage.
+- The user previewed three HTML prototypes (since removed) and selected option 02 (Alidade); see docs/alidade-design.md. Proceed with native implementation, reducing bulky chrome and panels to reveal more map. No further design-selection approval is needed.
+- Keep demo data clearly distinguishable from live navigation or downloaded coverage.
 - Native Android 16+ (minSdk 36) is the initial target; Kotlin Multiplatform is a candidate, not a reason to use a WebView app.
 - Validate offline redistribution rights and attribution for every map/data provider before integration.
 - Never bulk-download from public OSM tile servers.

@@ -13,7 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 
-/** Alidade tokens, carried over from prototypes/02 (base.css). */
+/** Alidade tokens, carried over from the Alidade prototype; see docs/alidade-design.md. */
 object Alidade {
     val Ink = Color(0xFF13222E)
     val Ink2 = Color(0xFF3D4E59)
