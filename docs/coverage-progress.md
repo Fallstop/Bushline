@@ -8,7 +8,7 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 | --- | --- | --- | --- |
 | `osm` | `2026.11-nz3` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
 | `topo50` | `2026.11-nz3` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
-| `aerial` | `2026.11-nz3` | 8 Tasman/Nelson cells, 396.7 km² valid (about 0.15% of NZ's ~268,000 km²) | National pipeline output; tier 1 (national parks, Great Walks) planning next |
+| `aerial` | `2026.11-nz3` | 8 Tasman/Nelson cells, 396.7 km² valid (about 0.15% of NZ's ~268,000 km²) | Rebuilding under `raster-2`, then tier 1: 1,090 cells, 13,387 unique source items (national parks plus 2 km around Great walk/easy tracks) |
 | `satellite` | `2026.11-nz3` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | 545.4 MB of cells plus an 823 KB overview |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `2026.11-nz2`. Before publishing, it was assembled into a scratch store. `ReleaseStoreTest` (the app's parsers) verified 4 layers and 1,909 objects, first in the scratch store and then in the live store. Satellite and aerial tiles were fetched with HTTP 200 and identical bytes, locally and through the tunnel. The store is 1.4 GB.
@@ -90,3 +90,7 @@ Throughput while downloading: 99 samples at 30 s intervals, median 3.65 MB/s, me
 - **Aerial output:** about 0.75–1.05 MB/km² for rural and alpine land. 0.3 m surveys have no z18, and Mount Owen was 0.74. Urban is about 1.6 MB/km² but under 1% of land. Over roughly 268,000 km² that is **about 200–280 GB**, plus captured sea.
 - **Source download:** at ~40 MB/km² that is about 10.7 TB. At the measured 4.1 MB/s mean this is **about 30 days** of continuous download. This is the critical path.
 - **CPU:** about 1.9 s of wall time per km² with 8 workers, or about 6 days nationally. It overlaps with downloading.
+
+## Tier 1 plan (`aerial-tier1`, 2026-11-01)
+
+1,090 z12 cells: national parks plus 2 km around DOC "Great walk/easy tramping track" tracks, ordered by Hilbert index. The most-used surveys are Southland 2005–2011 0.75 m (much of Fiordland, z16 maximum), West Coast 2024–2026 0.2 m and Otago 2017–2019 0.3 m. Replanning with corrected hidden-survey pruning (review finding #19) cut survey uses from 2,033 to 1,537 and unique source items from 15,937 to 13,387.
