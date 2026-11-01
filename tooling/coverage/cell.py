@@ -109,7 +109,9 @@ def block_job(args):
     for s in surveys:
         ds = _ds(s['vrt'])
         # The finest zoom gets its own warp (cubic where it upsamples); the rest box down from one level.
-        zr = min(s['top'], mz - 1)
+        # A survey visible only below the block zoom (hidden above by a later-starting survey) is
+        # still rendered at the block zoom, a downsample, so it can box down to the cell zoom.
+        zr = max(bz, min(s['top'], mz - 1))
         f = 1 << (zr - bz)
         a = r.warp(ds, zr, bx * f, by * f, f, s['res'], lat)
         levels = {zr: (a[:, :, :3], a[:, :, 3] == 255)}
@@ -124,8 +126,10 @@ def block_job(args):
         for z in range(bz, mz + 1):
             if z < s['minZoom']:
                 continue
-            if z in levels:
+            if z in levels and z <= s['top']:
                 per_zoom[z].append((s['id'], levels[z][0], levels[z][1]))
+            elif z in levels:
+                per_zoom[z].append((s['id'], None, levels[z][1]))
             else:
                 top = max(levels)
                 per_zoom[z].append((s['id'], None, r.upsample_alpha(levels[top][1], 1 << (z - top))))

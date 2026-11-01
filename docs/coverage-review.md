@@ -36,3 +36,10 @@ Sol did not re-raise any round-1 item and raised three new medium findings.
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 13 | Medium | `publish.py`: selecting the most recently built record per coordinate ignored which build the queued plan actually wants. Restoring an earlier plan reuses its cached key, but a newer build of a different key was published (reproduced). | **Fixed.** Publication computes each queued plan cell's current build key and publishes exactly that record. Unbuilt and empty cells are omitted, and a later plan wins a shared coordinate. A regression test covers the restored-empty, older-key and unbuilt cases. |
+
+## Round 5 (2026-11-01)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 14 | Medium | `cell.py`: a survey visible only at z12 (hidden from z13 by a later-starting urban survey) has `top` below the block zoom, giving a negative shift that failed the whole cell (reproduced through `plan_cell` and `block_job`). | **Fixed.** Such a survey is rendered at the block zoom, which is a downsample, and boxed down. It draws only at zooms up to its `top` and only claims above. For every previous plan `top` ≥ 15 and all rendered levels are ≤ `top`, so output is unchanged (the golden test passes without a `RENDER_VERSION` bump). A regression test covers it. |
+| 15 | Medium | `worker.py`: eviction treated in-flight checkpoint temp files (`*.json.<pid>.<tid>.tmp`) as orphans, so the checkpoint rename failed (reproduced). | **Fixed.** Eviction never touches `*.tmp` files, which are renamed within moments. |

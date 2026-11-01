@@ -159,6 +159,16 @@ class Acquisition(unittest.TestCase):
         self.assertNotEqual(a, worker.source_path(s, {'id': 'BP25_5000_0101', 'sha256': 'b' * 64}))
 
 
+class LowTop(unittest.TestCase):
+    def test_survey_visible_only_below_the_block_zoom_renders_without_error(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            c, sources = golden.plan_cell(t)
+            c['surveys'][1].update(top=12, maxZoom=17)  # coarse survey hidden from z13 up
+            rec = cell.build(c, sources, t / 'work', t / 'out', 2)
+        self.assertGreater(rec['tiles'], 0)
+
+
 class Publish(unittest.TestCase):
     def test_publishes_exactly_the_planned_builds(self):
         import json as j

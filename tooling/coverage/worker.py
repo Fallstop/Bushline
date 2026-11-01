@@ -152,7 +152,7 @@ def evict(remaining):
     keep = {source_path(s, it) for c in remaining for s in c['surveys'] for it in s['items']}
     freed = 0
     for p in SCRATCH.rglob('*'):
-        if not p.is_file():
+        if not p.is_file() or p.name.endswith('.tmp'):  # in-flight checkpoint writes are renamed shortly
             continue
         base = next((p.with_name(p.name[:-len(x)]) for x in ('.json', '.part', '.etag') if p.name.endswith(x)), p)
         if base not in keep:
