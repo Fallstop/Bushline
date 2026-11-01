@@ -68,7 +68,7 @@ data class Layer(
             val bounds = o.a("bounds").map { it.jsonPrimitive.also { v -> require(!v.isString) }.double }
             require(bounds.size == 4)
             val overview = b["overview"]?.jsonObject?.let { archive(it) }
-            require(if (cell == min) overview == null else overview != null && overview.minZoom >= min && overview.maxZoom < cell && overview.maxZoom <= max)
+            require(overview == null || cell > min && overview.minZoom >= min && overview.maxZoom < cell && overview.maxZoom <= max)
             val index = b.getValue("cells").jsonObject
             val sources = b.a("sources").map { it.jsonObject }
             val ids = sources.map { it.s("id") }

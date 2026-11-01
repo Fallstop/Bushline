@@ -82,3 +82,34 @@ fn leaf_directories_and_concurrent_positional_reads() {
     }
     assert_eq!(output.entries().unwrap().len(), entries.len());
 }
+
+#[test]
+fn oversized_tile_entry_is_rejected_before_allocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let length = bushline_tiles::archive::MAX_TILE_BYTES + 1;
+    let root = encode(&[Entry {
+        id: 0,
+        offset: 0,
+        length,
+        run: 1,
+    }]);
+    let mut header = [0u8; 127];
+    header[..8].copy_from_slice(b"PMTiles\x03");
+    let data_offset = 127 + root.len() as u64;
+    let fields = [127, root.len() as u64, data_offset, 0, data_offset, 0];
+    let fields = fields.into_iter().chain([data_offset, length, 1, 1, 1]);
+    for (i, n) in fields.enumerate() {
+        header[8 + 8 * i..16 + 8 * i].copy_from_slice(&n.to_le_bytes());
+    }
+    (header[96], header[97], header[98], header[99]) = (1, 1, 1, 2);
+    let path = dir.path().join("sparse.pmtiles");
+    let mut f = fs::File::create(&path).unwrap();
+    f.write_all(&header).unwrap();
+    f.write_all(&root).unwrap();
+    // Sparse: the declared tile section exists on disk without being written.
+    f.set_len(data_offset + length).unwrap();
+    drop(f);
+    let archive = Archive::open(&path).unwrap();
+    let error = archive.tile(0).unwrap_err().to_string();
+    assert!(error.contains("tile entry exceeds limit"), "{error}");
+}

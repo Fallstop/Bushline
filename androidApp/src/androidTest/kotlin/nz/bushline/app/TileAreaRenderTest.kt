@@ -37,7 +37,7 @@ class TileAreaRenderTest {
             val release = metadata.refresh()
             val polygon = AreaPlanner.bounds(Bounds(check.lon - 0.00001, check.lat - 0.00001, check.lon + 0.00001, check.lat + 0.00001))
             val plan = AreaPlanner.plan(release.indices, polygon, z..z)
-            DownloadStore(File(root, "areas"), transport, safetyReserveBytes = 0).use { s -> AreaStore(s, metadata).install("test", "r1", plan, release) }
+            DownloadStore(File(root, "areas"), transport, safetyReserveBytes = 0).use { s -> AreaStore(s, metadata).use { it.install("test", "r1", plan, release) } }
             val store = DownloadStore(File(root, "areas"), transport, safetyReserveBytes = 0)
             val areas = AreaStore(store, metadata)
             assertNotNull(metadata.lastVerified())
@@ -71,7 +71,7 @@ class TileAreaRenderTest {
                 }
             } finally {
                 ImageryProbe.graph(rule.activity).tiles.startHttpForTest()
-                MapLibre.setConnected(null); offline.cache!!.close(); store.close()
+                MapLibre.setConnected(null); offline.cache!!.close(); areas.close(); store.close()
             }
         }
     }

@@ -26,6 +26,8 @@ class ResolutionTest {
         assertArrayEquals(oldBytes, resolver.resolve("old", "aerial", Tile(1, 0, 0))!!.bytes)
         assertArrayEquals(newBytes, resolver.resolve("unknown", "aerial", Tile(1, 0, 0))!!.bytes)
         assertNull(resolver.resolve("old", "aerial", Tile(1, 1, 1))!!.bytes)
+        // An installed index that is not the requested release must not answer "empty" for the network.
+        assertNull(resolver.resolve("unknown", "aerial", Tile(1, 1, 1)))
         assertNull(resolver.resolve("old", "aerial", Tile(0, 0, 0)))
         assertNull(resolver.resolve("old", "missing", Tile(1, 0, 0)))
     }

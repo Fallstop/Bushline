@@ -41,18 +41,22 @@ class TileClientTest {
         var areas = AreaStore(store, metadata)
         areas.install("test", "r1", all, r)
         assertArrayEquals(fake.gzipMvt, areas.resolve("r1", "osm", Tile(1, 0, 0))!!.bytes)
+        // Installs hold the store monitor for whole transfers; tile resolution must not wait on it.
+        var resolved: InstalledTile? = null
+        synchronized(store) { Thread { resolved = areas.resolve("r1", "osm", Tile(1, 0, 0)) }.apply { start(); join(5_000) } }
+        assertArrayEquals(fake.gzipMvt, resolved!!.bytes)
         val lease = areas.acquire("test")!!
         val file = lease.pack.files.values.first()
         areas.delete("test"); assertTrue(file.exists()); lease.close(); store.collectGarbage(); assertFalse(file.exists())
         areas.install("test", "r1", all, r)
         assertThrows(IllegalStateException::class.java) { areas.install("test", "r2", all, r, { error("interrupted") }) }
         assertEquals("r1", store.installedManifest("test")!!.revision)
-        store.close()
+        areas.close(); store.close()
         store = DownloadStore(storeDir, transport, safetyReserveBytes = 0)
         areas = AreaStore(store, metadata)
         assertEquals("r1", store.installedManifest("test")!!.revision)
         assertNotNull(areas.resolve("r1", "aerial", Tile(1, 0, 0)))
-        store.close()
+        areas.close(); store.close()
     }
     @Test fun installedWinsOfflineAndGzipIsDecodedOnBothPaths() = FakeRelease().use { fake ->
         val origin = fake.server.url("/").toString().removeSuffix("/")

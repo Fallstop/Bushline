@@ -12,6 +12,7 @@ class LayerTest {
         val l = layer()
         assertEquals(512, l.tileSize); assertEquals(100, l.overview!!.blob.bytes)
         assertEquals(1, CellIndex.parse(index(), l).cells.single().x)
+        assertNull(layer(text.replace("\"overview\":{\"sha256\":\"$hash\",\"bytes\":100,\"minzoom\":0,\"maxzoom\":0},", "")).overview)
     }
     @Test fun rejectsInvalidLayerMetadata() {
         listOf(text.replace("\"none\"", "\"gzip\""), text.replace("\"raster\"", "\"vector\""),

@@ -68,21 +68,27 @@ fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTil
 /** Callers hold archive leases throughout resolve; file readers cannot outlive the callback. */
 class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : InstalledTiles {
     data class InstalledLayer(val index: CellIndex, val published: String, val files: Map<String, File>)
+    private val indexes = java.util.concurrent.ConcurrentHashMap<File, PmTilesIndex>()
     override fun resolve(release: String, layer: String, tile: Tile): InstalledTile? {
         val choices = candidates().filter { it.index.layer.id == layer }
             .sortedWith(compareByDescending<InstalledLayer> { it.index.layer.release == release }.thenByDescending { it.published.removeSuffix("Z").padEnd(30, '0') })
         for (candidate in choices) {
             val l = candidate.index.layer
             if (tile.z !in l.minZoom..l.maxZoom) continue
+            // Only the requested release's index proves a tile is empty; an older one may lack newer cells.
+            val authoritative = l.release == release
             val address = tile.cell(l.cellZoom)
-            val archive = if (address == null) l.overview else {
+            val archive = if (address == null) {
+                l.overview ?: if (authoritative) return InstalledTile(null, l.format, l.compression) else continue
+            } else {
                 val cell = candidate.index.cells.find { it.x == address.first && it.y == address.second }
-                    ?: return InstalledTile(null, l.format, l.compression)
-                if (tile.z !in cell.archive.minZoom..cell.archive.maxZoom) return InstalledTile(null, l.format, l.compression)
+                if (cell == null || tile.z !in cell.archive.minZoom..cell.archive.maxZoom) {
+                    if (authoritative) return InstalledTile(null, l.format, l.compression) else continue
+                }
                 cell.archive
             }
             val file = archive?.let { candidate.files[it.blob.sha256] } ?: continue
-            val pm = PmTilesIndex.open(file)
+            val pm = indexes.getOrPut(file) { PmTilesIndex.open(file) }
             require(pm.header.tileCompression == if (l.compression == "gzip") 2 else 1)
             return InstalledTile(pm.tile(tile.z, tile.x.toLong(), tile.y.toLong()), l.format, l.compression)
         }

@@ -9,6 +9,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub const MAX_TILE_BYTES: u64 = 32 * 1024 * 1024;
+
 type LeafCache = Mutex<LruCache<(u64, u64), Arc<Vec<Entry>>>>;
 
 pub struct Archive {
@@ -104,6 +106,8 @@ impl Archive {
                     .is_some_and(|n| n <= field(&self.header, 64)),
                 "tile outside section"
             );
+            // Tile reads allocate the whole entry, so a corrupt length must not size the buffer.
+            ensure!(e.length <= MAX_TILE_BYTES, "tile entry exceeds limit");
             return Ok(Some((field(&self.header, 56) + e.offset, e.length)));
         }
         anyhow::bail!("directory nesting exceeds limit")
