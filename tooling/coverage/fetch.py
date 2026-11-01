@@ -24,9 +24,20 @@ def _request(url, method='GET', headers=None):
     return urllib.request.Request(url, method=method, headers={'User-Agent': b.USER_AGENT, **(headers or {})})
 
 
-def head(url):
-    with urllib.request.urlopen(_request(url, 'HEAD'), timeout=60) as r:
-        return int(r.headers['Content-Length']), r.headers['ETag']
+def head(url, attempts=6):
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(_request(url, 'HEAD'), timeout=60) as r:
+                return int(r.headers['Content-Length']), r.headers['ETag']
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            if attempt == attempts - 1:
+                raise
+        with stats_lock:
+            STATS['retries'] += 1
+        time.sleep(min(120, 3 * 2 ** attempt))
 
 
 def read_range(url, etag, start, end, sink, attempts=6):
