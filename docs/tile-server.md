@@ -30,6 +30,18 @@ docker compose up --build
 
 Compose mounts data read-only and binds the published port to loopback. The container runs as UID/GID 65534, with a read-only root filesystem and no capabilities. Ensure directory traversal and file-read permissions permit that UID. Docker is Linux-based; archive streaming opens independent cursors through `/proc/self/fd`, while tile reads use Unix positional I/O. This implementation is Linux-oriented.
 
+## Development release and long-lived dev server
+
+`tileserver/scripts/dev-release.sh` builds the development release: **NZ-wide OSM vector** plus the Anchorage Topo50 and aerial fixtures. It extracts Protomaps build `20261031` (schema 4.15.2, the schema the app's style accepts) for bbox `166.3,-47.4,178.7,-34.3` at z0–14 into `$BUSHLINE_SOURCES_DIR` (default `~/.local/share/bushline/sources`) and checks it against a pinned SHA-256; re-extraction was measured to be byte-identical. Measured on 2026-11-01: 36 range requests, 328 MB transferred, a 314 MB archive with 599,348 tiles; assembled with `cellZoom` 10 into 1,836 cells. The Chatham Islands are excluded until the client supports antimeridian bounds.
+
+```sh
+BUSHLINE_FIXTURE_ROOT="$PWD" BUSHLINE_RELEASE=2026.11-nz1 ./tileserver/scripts/dev-release.sh
+```
+
+A long-lived development server runs as its own Docker Compose project kept **outside the repository**, because it names a personal hostname and tunnel: the `tiles` service (built from `tileserver/`, data mounted read-only, published on `127.0.0.1:8088`) and a pinned `cloudflare/cloudflared` service with a dedicated named tunnel, both `restart: unless-stopped`. Create the tunnel with its own config file. `cloudflared tunnel route dns` honours a `tunnel:` key in `~/.cloudflared/config.yml` over its argument, so pass an explicit `--config` and the new tunnel's UUID, and check the logged tunnel ID.
+
+Verified through the tunnel: metadata hashes, `206`/`If-Range`/`416` archive ranges with strong ETags intact, `304` on the release, `204` outside coverage, and `Content-Encoding: gzip` MVT for clients that accept gzip (Cloudflare decompresses for clients that do not; archives are never encoded). Point a debug build at it with `-Pbushline.apiOrigin=<origin>`; keep the origin in the ignored `.env` as `BUSHLINE_API_ORIGIN`.
+
 ## Store layout and publication
 
 ```text

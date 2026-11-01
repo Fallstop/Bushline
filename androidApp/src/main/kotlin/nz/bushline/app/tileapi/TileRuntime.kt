@@ -40,8 +40,14 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
             areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)
             state.value = metadata.lastVerified()
-            if (origin != null) state.value = metadata.refreshOrInstalled()
+            if (origin != null) state.value = refreshed()
         }
     }
-    fun refresh() = scope.launch(Dispatchers.IO) { state.value = metadata.refreshOrInstalled() }
+    fun refresh() = scope.launch(Dispatchers.IO) { state.value = refreshed() }
+
+    /** Falls back to the last verified release, but says why: a silent fallback hides server faults. */
+    private fun refreshed(): VerifiedRelease? = try { metadata.refresh() } catch (e: Exception) {
+        android.util.Log.w("TileRuntime", "Release refresh failed; using installed metadata", e)
+        metadata.lastVerified()
+    }
 }

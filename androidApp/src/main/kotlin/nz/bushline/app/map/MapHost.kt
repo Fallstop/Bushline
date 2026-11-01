@@ -129,7 +129,7 @@ fun MapHost(
 
     LaunchedEffect(mapView, pack, tileRelease) {
         val m = suspendCancellableCoroutine { cont -> mapView.getMapAsync { cont.resume(it) } }
-        configure(m, pack)
+        configure(m, pack, tileRelease)
         val ratio = mapView.pixelRatio
         m.addOnCameraMoveListener { cameraCallback(readout(m, ratio)) }
         m.addOnCameraIdleListener { cameraCallback(readout(m, ratio)) }
@@ -220,7 +220,7 @@ private fun addImagery(s: Style, imagery: ImageryPack, basemap: Basemap, overlay
     )
 }
 
-private fun configure(m: MapLibreMap, pack: InstalledPack) {
+private fun configure(m: MapLibreMap, pack: InstalledPack, release: nz.bushline.app.tileapi.VerifiedRelease?) {
     with(m.uiSettings) {
         // Bushline draws its own compass, scale and full source credits.
         isAttributionEnabled = false
@@ -230,8 +230,15 @@ private fun configure(m: MapLibreMap, pack: InstalledPack) {
     }
     val b = pack.manifest.bounds
     val limit = b.expandedBy(0.08)
-    m.setLatLngBoundsForCameraTarget(LatLngBounds.from(limit.north, limit.east, limit.south, limit.west))
-    m.setMinZoomPreference(9.0)
+    // A verified release can cover far more than the bundled pack, so let the camera reach all of it.
+    val served = release?.indices?.map { it.layer.bounds }?.takeIf { it.isNotEmpty() }
+    if (served != null) {
+        m.setLatLngBoundsForCameraTarget(LatLngBounds.from(served.maxOf { it.north }, served.maxOf { it.east }, served.minOf { it.south }, served.minOf { it.west }))
+        m.setMinZoomPreference(4.0)
+    } else {
+        m.setLatLngBoundsForCameraTarget(LatLngBounds.from(limit.north, limit.east, limit.south, limit.west))
+        m.setMinZoomPreference(9.0)
+    }
     m.setMaxZoomPreference(16.5)
     m.cameraPosition = CameraPosition.Builder().target(LatLng(b.center.lat, b.center.lon)).zoom(13.2).build()
 }
