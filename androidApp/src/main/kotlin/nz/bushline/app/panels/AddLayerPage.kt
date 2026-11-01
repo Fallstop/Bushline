@@ -99,8 +99,11 @@ fun ColumnScope.AlignPage(uri: String, actions: ShellActions, nav: PageNav) {
             val project = MapBridge.fromScreen
             if (r == null || project == null) { problem = "The map isn't ready yet."; return@ActionButton }
             val corners = listOf(PointF(r.left, r.top), PointF(r.right, r.top), PointF(r.right, r.bottom), PointF(r.left, r.bottom)).map(project)
-            actions.live.yours.pinImage(uri.toUri(), name, corners)
-            actions.update { it.back().back() }
+            problem = null
+            actions.live.yours.pinImage(uri.toUri(), name, corners) { ok ->
+                if (ok) actions.update { it.back().back() }
+                else problem = "Couldn't pin it: the picture is unreadable, over 40 MB, or storage is full. Your alignment is kept."
+            }
         }) }
     }
 }

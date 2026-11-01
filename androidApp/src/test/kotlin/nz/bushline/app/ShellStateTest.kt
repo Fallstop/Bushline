@@ -88,6 +88,22 @@ class ShellStateTest {
         assertEquals(listOf(Route.Home, Route.SavedRoute("r")), s.stack)
     }
 
+    @Test fun aFollowDraftSurvivesAToolOpenedOverIt() {
+        val s = ShellState().selectTrack("doc:T").follow("doc:T").copy(draft = nz.bushline.app.tracking.SectionDraft("doc:T", startMetres = 40.0))
+        val back = s.toggle(Route.Layers).toggle(Route.Layers)
+        assertEquals(Route.Follow("doc:T"), back.route)
+        assertEquals(40.0, back.draft!!.startMetres, 0.0)
+    }
+
+    @Test fun backAsksBeforeDroppingAPlanWorthKeeping() {
+        val s = ShellState().startPlan(PlanDraft(points = listOf(LatLon(-41.0, 173.0), LatLon(-41.0, 173.01))))
+        val asked = s.backOrConfirm()
+        assertEquals(nz.bushline.app.shell.Confirm.DiscardPlan, asked.confirm)
+        assertEquals(Route.Plan, asked.route)
+        assertNull(asked.backOrConfirm().confirm)
+        assertEquals(Route.Home, ShellState().startPlan(PlanDraft(measuring = true, points = s.plan!!.points)).backOrConfirm().route)
+    }
+
     @Test fun toolButtonsToggleTheirPageAndAnythingOpenedFromIt() {
         val open = ShellState().selectHut("doc:H").toggle(Route.Layers)
         assertEquals(Route.Layers, open.route)

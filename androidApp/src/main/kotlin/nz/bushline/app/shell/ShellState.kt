@@ -84,7 +84,7 @@ data class ShellState(
             r.isThing && route.isThing -> stack.dropLast(1) + r
             else -> stack + r
         }
-        return copy(stack = next, detent = at, confirm = null, draft = draft.takeIf { r is Route.Follow })
+        return copy(stack = next, detent = at, confirm = null, draft = draft.takeIf { next.any { it is Route.Follow } })
     }
 
     /** A tool button opens its page, or closes it (and anything opened from it) when it is already open. */
@@ -94,7 +94,14 @@ data class ShellState(
         if (stack.size == 1) return if (detent != Detent.Peek || query.isNotEmpty()) copy(detent = Detent.Peek, query = "") else this
         val next = stack.dropLast(1)
         return copy(stack = next, detent = defaultDetent(next.last()), confirm = null,
-            draft = draft.takeIf { next.last() is Route.Follow }, plan = plan.takeIf { Route.Plan in next })
+            draft = draft.takeIf { next.any { it is Route.Follow } }, plan = plan.takeIf { Route.Plan in next })
+    }
+
+    /** Back from a plan worth keeping asks first, like its Close button; a second Back cancels the question. */
+    fun backOrConfirm(): ShellState = when {
+        confirm != null -> copy(confirm = null)
+        route == Route.Plan && plan?.let { !it.measuring && it.points.size >= 2 } == true -> copy(confirm = Confirm.DiscardPlan)
+        else -> back()
     }
 
     fun home() = copy(stack = listOf(Route.Home), detent = Detent.Peek, confirm = null, draft = null, plan = null)

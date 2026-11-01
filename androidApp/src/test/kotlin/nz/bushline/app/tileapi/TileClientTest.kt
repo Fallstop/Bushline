@@ -3,6 +3,7 @@ package nz.bushline.app.tileapi
 import nz.bushline.app.download.*
 import nz.bushline.shared.tileapi.*
 import okhttp3.Request
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -83,6 +84,19 @@ class TileClientTest {
         assertEquals(1, fake.server.requestCount)
         assertTrue(cache.listFiles()!!.isNotEmpty())
         http.cache!!.close()
+    }
+    @Test fun userLayersNeedOnlyTheNetworkNotABushlineOrigin() {
+        var up = true
+        val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false },
+            userHosts = { setOf("tiles.example.nz") }, networkUp = { up })
+        val http = okhttp3.OkHttpClient.Builder().addInterceptor(tiles).addInterceptor { chain ->
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("stub")
+                .body("png".toByteArray().toResponseBody()).build()
+        }.build()
+        val request = Request.Builder().url("https://tiles.example.nz/3/7/4.png").build()
+        http.newCall(request).execute().use { assertEquals(200, it.code) }
+        up = false
+        assertThrows(java.io.IOException::class.java) { http.newCall(request).execute() }
     }
     @Test fun origins() {
         assertEquals("http://127.0.0.1:8088", ApiOrigin.validate("http://127.0.0.1:8088", true))

@@ -77,5 +77,5 @@ data class YoursActions(
     val putLayer: (UserLayer) -> Unit = {},
     val removeLayer: (String) -> Unit = {},
     /** Copies a picked image into app storage and pins it over [corners]; reports a problem as text. */
-    val pinImage: (android.net.Uri, String, List<LatLon>) -> Unit = { _, _, _ -> },
+    val pinImage: (android.net.Uri, String, List<LatLon>, done: (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(true) },
 )

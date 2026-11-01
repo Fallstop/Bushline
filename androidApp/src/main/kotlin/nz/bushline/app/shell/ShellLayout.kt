@@ -134,7 +134,7 @@ fun BushlineLayout(
         ) { route -> SheetPages(route, state, pack, actions, live) }
 
         BackHandler(enabled = state.stack.size > 1 || state.detent != Detent.Peek || state.confirm != null || state.query.isNotEmpty()) {
-            actions.update { if (it.confirm != null) it.copy(confirm = null) else it.back() }
+            actions.update { it.backOrConfirm() }
         }
     }
 }

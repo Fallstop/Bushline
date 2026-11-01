@@ -28,10 +28,10 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     /** Set from the user's own tile layers; the interceptor lets only these extra hosts through. */
     @Volatile var userHosts: Set<String> = emptySet()
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
-        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, {
-            origin != null && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        }, { userHosts })
+        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null && networkUp() }, { userHosts }, ::networkUp)
+
+    private fun networkUp() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
     internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
 

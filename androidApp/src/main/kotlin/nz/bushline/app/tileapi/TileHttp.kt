@@ -30,13 +30,15 @@ class TileInterceptor(
     private val online: () -> Boolean,
     /** HTTPS hosts of tile layers the user added themselves; fetched live only, never installed. */
     private val userHosts: () -> Set<String> = { emptySet() },
+    /** Any internet at all; user layers don't depend on a Bushline origin being configured. */
+    private val networkUp: () -> Boolean = online,
 ) : Interceptor {
     private val trusted = origin.toHttpUrl()
     private val route = Regex("/v1/r/([a-z0-9][a-z0-9._-]{0,63})/t/([a-z0-9][a-z0-9._-]{0,63})/(\\d+)/(\\d+)/(\\d+)")
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (request.url.scheme == "https" && request.url.host != trusted.host && request.url.host in userHosts()) {
-            if (!online()) throw IOException("User layer unavailable offline")
+            if (!networkUp()) throw IOException("User layer unavailable offline")
             return chain.proceed(request)
         }
         if (request.url.scheme != trusted.scheme || request.url.host != trusted.host || request.url.port != trusted.port) throw IOException("Unexpected tile origin")
@@ -67,10 +69,10 @@ class TileInterceptor(
 }
 
 fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTiles, online: () -> Boolean,
-    userHosts: () -> Set<String> = { emptySet() }): OkHttpClient =
+    userHosts: () -> Set<String> = { emptySet() }, networkUp: () -> Boolean = online): OkHttpClient =
     OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .cache(Cache(cacheDirectory, 128L * 1024 * 1024))
-        .addInterceptor(TileInterceptor(origin, installed, online, userHosts)).build()
+        .addInterceptor(TileInterceptor(origin, installed, online, userHosts, networkUp)).build()
 
 /** Callers hold archive leases throughout resolve; file readers cannot outlive the callback. */
 class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : InstalledTiles {
