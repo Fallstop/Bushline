@@ -29,6 +29,7 @@ SEEDS = [p for p in os.environ.get('BUSHLINE_COVERAGE_SEEDS', '').split(':') if 
 SCRATCH = b.STATE / 'scratch'
 PAUSE = b.STATE / 'control/pause'
 status = {'state': 'starting', 'pid': os.getpid()}
+status_lock = threading.Lock()
 
 
 def db():
@@ -54,8 +55,9 @@ def log(event, **kw):
 
 
 def write_status(**kw):
-    status.update(kw, updated=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), download=dict(fetch.STATS))
-    b.save_json(b.STATE / 'status.json', status)
+    with status_lock:
+        status.update(kw, updated=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), download=dict(fetch.STATS))
+        b.save_json(b.STATE / 'status.json', status)
 
 
 def heartbeat():
@@ -145,7 +147,7 @@ def evict(remaining):
             continue
         base = next((p.with_name(p.name[:-len(x)]) for x in ('.json', '.part', '.etag') if p.name.endswith(x)), p)
         if base not in keep:
-            freed += p.stat().st_size
+            freed += p.stat().st_blocks * 512
             p.unlink()
     return freed
 
@@ -164,6 +166,7 @@ def run(plans):
         log('plan', plan=name, cells=len(cells), pending=len(pending))
         src = Sources(con)
         for i, (key, c) in enumerate(pending):
+            failed = False
             for _, nxt in pending[i:i + LOOKAHEAD]:
                 src.request(nxt)
             guard()
@@ -186,11 +189,12 @@ def run(plans):
                 con.execute('INSERT INTO failures VALUES (?,?,?,?,?)', (key, c['x'], c['y'], repr(e),
                                                                      time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())))
                 log('failed', x=c['x'], y=c['y'], error=repr(e), trace=traceback.format_exc()[-2000:])
+                failed = True
             finally:
                 shutil.rmtree(b.STATE / 'work' / key[:16], ignore_errors=True)
                 for h, s in list(src.seeded.items()):
                     con.execute('INSERT OR REPLACE INTO seeds VALUES (?,?)', (h, s))
-            freed = evict([cc for _, cc in pending[i + 1:]])
+            freed = evict([cc for _, cc in pending[i if failed else i + 1:]])  # keep a failed cell's sources
             if freed:
                 log('evicted', bytes=freed)
         src.pool.shutdown(wait=True)

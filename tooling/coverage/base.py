@@ -4,6 +4,7 @@ import importlib.util
 import json
 import math
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -66,7 +67,7 @@ def canonical(value):
 def save_json(path, value, indent=1):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.tmp')
+    tmp = path.with_name(f'{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')  # threads share STATE files
     with tmp.open('w') as f:
         f.write(json.dumps(value, indent=indent, ensure_ascii=False) + '\n')
         f.flush()
