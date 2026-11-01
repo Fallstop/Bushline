@@ -15,7 +15,7 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 
 `2026.11-nz4` was published 2026-11-01 11:02:31Z (00:02 NZDT on 2 November), retaining `nz3`. It contains every cell rebuilt under `raster-2`, the full-support alpha fix from review finding #16. Before the live publish it was assembled into a scratch store. `ReleaseStoreTest` (the app's parsers) verified 4 layers and 1,909 objects, first in the scratch store and then in the live store. Satellite and aerial tiles were fetched with HTTP 200, locally and through the tunnel.
 
-Compared with `nz3`, 5 of 8 aerial cells and 48 of 58 satellite cells changed (cells with survey or coast edges), and 0 of 1,836 OSM cells. Phones re-download only the changed cells. The store is 1.9 GB before garbage collection.
+Compared with `nz3`, 5 of 8 aerial cells and 48 of 58 satellite cells changed (cells with survey or coast edges), and 0 of 1,836 OSM cells. Phones re-download only the changed cells. The store is 1.9 GB. After `nz2` was dropped, `bushline-tiles gc --delete` removed 4 objects (8,491,249 bytes) used only by `nz2`, its fixture archives. The live store was re-verified afterwards (1,909 objects).
 
 ## Satellite base (`satellite-nz`, 2026-11-01)
 
@@ -98,3 +98,9 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
 ## Tier 1 plan (`aerial-tier1`, 2026-11-01)
 
 1,090 z12 cells: national parks plus 2 km around DOC "Great walk/easy tramping track" tracks, ordered by Hilbert index. The most-used surveys are Southland 2005–2011 0.75 m (much of Fiordland, z16 maximum), West Coast 2024–2026 0.2 m and Otago 2017–2019 0.3 m. Replanning with corrected hidden-survey pruning (review finding #19) cut survey uses from 2,033 to 1,537 and unique source items from 15,937 to 13,387.
+
+### Tier 1 first measurements (2026-11-02, 00:02–00:33 NZDT)
+
+- 13 cells in 31 minutes, all 5,461-tile cells except at coasts, of 44–98 MB each (about 75 MB typical). Cell wall time was 99–162 s with 8 block workers.
+- Downloads averaged 23.8 MB/s (13 samples) and kept ahead of the builder. Overnight, **CPU is the bottleneck** at the 8-thread workstation cap, not the network.
+- Estimate (not a measurement): at about 2.2 min per cell, the remaining ~1,070 tier-1 cells take about **40 hours** and produce about **75 GB**.
