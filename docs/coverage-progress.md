@@ -60,7 +60,7 @@ Bytes per km² of that zoom's valid area, by terrain:
 
 z18 is 35–46% of a cell's bytes; z17 is 26–33%. The alpine z18 figure comes from Mount Arthur only, because Mount Owen's 0.3 m survey stops at z17.
 
-Sources: 16.83 GB downloaded, about 42 MB of source per valid km². This includes about 1.8 GB downloaded twice for Richmond, after a fixed bug evicted a failed cell's sources. It also includes the 20 Abel Tasman seed COGs, which were not downloaded.
+Sources: 16.83 GB downloaded, about 42 MB of source per valid km². This includes about 1.8 GB downloaded twice for Richmond, after a fixed bug evicted a failed cell's sources. It excludes the 20 Abel Tasman COGs read from the local seed copy.
 
 | Survey and read level | Files | Bytes |
 | --- | ---: | ---: |
