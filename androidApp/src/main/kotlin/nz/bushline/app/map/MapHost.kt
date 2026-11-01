@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks2
 import android.content.res.Resources
 import android.graphics.RectF
 import android.content.res.Configuration
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +86,8 @@ fun MapHost(
     onDestroyed: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val tileRuntime = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles
+    val tileRelease by tileRuntime.release.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember { MapView(context).apply { onCreate(null) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -124,19 +127,20 @@ fun MapHost(
         }
     }
 
-    LaunchedEffect(mapView, pack) {
+    LaunchedEffect(mapView, pack, tileRelease) {
         val m = suspendCancellableCoroutine { cont -> mapView.getMapAsync { cont.resume(it) } }
         configure(m, pack)
         val ratio = mapView.pixelRatio
         m.addOnCameraMoveListener { cameraCallback(readout(m, ratio)) }
         m.addOnCameraIdleListener { cameraCallback(readout(m, ratio)) }
         m.addOnMapClickListener { point -> tapCallback(hitTest(m, point)); true }
-        val json = AlidadeStyle.build(
+        val localJson = AlidadeStyle.build(
             template = context.assets.open(AlidadeStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() },
             vector = pack.file("vector"), topo = pack.file("topo"),
             tracksGeoJson = pack.file("doc-tracks").readText(), hutsGeoJson = pack.file("doc-huts").readText(),
             coverageGeoJson = coverageMask(pack, basemap, imagery),
         )
+        val json = tileRelease?.let { nz.bushline.app.tileapi.LayerSources.wireStyle(localJson, it, tileRuntime.renderOrigin) } ?: localJson
         style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
         map = m
         cameraCallback(readout(m, ratio))
@@ -193,7 +197,7 @@ fun MapHost(
     AndroidView(
         factory = { mapView },
         modifier = modifier.semantics {
-            contentDescription = "Offline map: " + if (pack.origin == PackOrigin.Bundled) "included pack" else "downloaded pack"
+            contentDescription = if (tileRelease != null) "Map: unified tile API" else "Offline map: " + if (pack.origin == PackOrigin.Bundled) "included pack" else "downloaded pack"
         },
     )
 }

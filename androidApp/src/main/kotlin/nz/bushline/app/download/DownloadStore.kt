@@ -146,7 +146,7 @@ class DownloadStore(
 
     private fun manifest(hash: String): HostedManifest {
         requireHash(hash)
-        val bytes = File(manifests, "$hash.json").boundedBytes(METADATA_LIMIT)
+        val bytes = File(manifests, "$hash.json").boundedBytes(64 * 1024 * 1024)
         require(sha256(bytes) == hash) { "Stored manifest corrupted" }
         return HostedManifest.parse(bytes)
     }

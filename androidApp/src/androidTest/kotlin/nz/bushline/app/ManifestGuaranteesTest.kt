@@ -36,6 +36,6 @@ class ManifestGuaranteesTest {
 
     @Test fun productionBuildCarriesNoPackOriginByDefault() {
         // The public backend is not deployed; a configured origin must be bare HTTPS (checked at build time).
-        assertTrue(BuildConfig.PACK_ORIGIN.isEmpty() || BuildConfig.PACK_ORIGIN.startsWith("https://"))
+        assertTrue(BuildConfig.API_ORIGIN.isEmpty() || BuildConfig.API_ORIGIN.startsWith("https://"))
     }
 }

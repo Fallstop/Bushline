@@ -1,0 +1,47 @@
+package nz.bushline.app.tileapi
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import nz.bushline.app.download.*
+import nz.bushline.app.BuildConfig
+import org.maplibre.android.MapLibre
+import org.maplibre.android.module.http.HttpRequestUtil
+import java.io.File
+
+/** Process owner. Metadata, installed objects and evictable live responses have distinct roots. */
+class TileRuntime(context: Context, private val scope: CoroutineScope) {
+    val origin = BuildConfig.API_ORIGIN.takeIf { it.isNotEmpty() }?.let { ApiOrigin.validate(it, BuildConfig.DEBUG) }
+    val renderOrigin = origin ?: "https://bushline.invalid"
+    private val transport = origin?.let { OriginHttpTransport(it, BuildConfig.DEBUG) }
+        ?: DownloadTransport { _, _ -> throw java.io.IOException("No API origin configured") }
+    private val root = File(context.noBackupFilesDir, "tile-api").apply { mkdirs() }
+    val metadata = MetadataClient(transport, File(root, "metadata"))
+    private val state = MutableStateFlow<VerifiedRelease?>(null)
+    val release = state.asStateFlow()
+    @Volatile var areas: AreaStore? = null
+        private set
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
+        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, {
+            origin != null && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        })
+
+    internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
+
+    fun start() {
+        HttpRequestUtil.setOkHttpClient(client)
+        // Native reachability must allow HTTP dispatch; the interceptor enforces offline policy.
+        MapLibre.setConnected(true)
+        scope.launch(Dispatchers.IO) {
+            areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)
+            state.value = metadata.lastVerified()
+            if (origin != null) state.value = metadata.refreshOrInstalled()
+        }
+    }
+    fun refresh() = scope.launch(Dispatchers.IO) { state.value = metadata.refreshOrInstalled() }
+}

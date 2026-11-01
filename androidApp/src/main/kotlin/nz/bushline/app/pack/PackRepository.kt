@@ -18,7 +18,6 @@ import nz.bushline.app.download.DownloadStopped
 import nz.bushline.app.download.DownloadStore
 import nz.bushline.app.download.DownloadControl
 import nz.bushline.app.download.DownloadTransport
-import nz.bushline.app.download.HostedMetadataClient
 import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.pack.PackManifest
 import java.io.File
@@ -48,8 +47,11 @@ class PackRepository(
     private val io: CoroutineDispatcher,
     private val network: CoroutineDispatcher = Dispatchers.IO,
     private val openStore: (File, DownloadTransport) -> DownloadStore = { dir, t -> DownloadStore(dir, t) },
+    private val catalogueLoader: (suspend () -> List<HostedManifest>)? = null,
+    private val checkRelease: () -> Unit = {},
     private val readiness: (PackManifest) -> Readiness = { RenderBinding.evaluate(it, assetExists) },
 ) {
+    private var testCatalogue: List<HostedManifest>? = null
     private val _library = MutableStateFlow(LibraryState(
         catalogue = if (server.configured) CatalogueState.Idle else CatalogueState.NotConfigured,
         selection = MapSource.decode(prefs.load()),
@@ -86,18 +88,19 @@ class PackRepository(
     }
 
     fun checkCatalogue() {
-        if (!server.configured) return _library.update { it.copy(catalogue = CatalogueState.NotConfigured) }
-        _library.update { it.copy(catalogue = CatalogueState.Loading) }
-        scope.launch {
+        val loader: (suspend () -> List<HostedManifest>)? = catalogueLoader ?: testCatalogue?.let { entries -> { entries } }
+        if (loader == null) {
+            checkRelease()
+            _library.update { it.copy(catalogue = CatalogueState.NotConfigured) }
+        } else {
+            _library.update { it.copy(catalogue = CatalogueState.Loading) }
+            scope.launch {
             val next = withContext(network) {
-                try {
-                    val client = HostedMetadataClient(server)
-                    val catalogue = client.catalogue()
-                    val fetched = catalogue.packs.map { ref -> runCatching { available(client.manifest(catalogue, ref)) } }
-                    CatalogueState.Loaded(fetched.mapNotNull { it.getOrNull() }, fetched.count { it.isFailure })
-                } catch (e: Exception) { CatalogueState.Failed(friendly(e)) }
+                try { CatalogueState.Loaded(loader().map(::available), 0) }
+                catch (e: Exception) { CatalogueState.Failed(friendly(e)) }
             }
             _library.update { it.copy(catalogue = next) }
+            }
         }
     }
 
@@ -242,7 +245,8 @@ class PackRepository(
     }
 
     /** Instrumentation only: points the store at a controlled server (or none) and resets catalogue state to match. */
-    internal fun useServerForTest(transport: DownloadTransport?) {
+    internal fun useServerForTest(transport: DownloadTransport?, manifests: List<HostedManifest>? = null) {
+        testCatalogue = manifests
         server.replaceForTest(transport)
         _library.update { it.copy(catalogue = if (server.configured) CatalogueState.Idle else CatalogueState.NotConfigured) }
     }

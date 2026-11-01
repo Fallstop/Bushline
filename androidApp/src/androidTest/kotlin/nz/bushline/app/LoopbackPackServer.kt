@@ -28,6 +28,7 @@ class LoopbackPackServer(assets: AssetManager, private val chunkDelayMillis: Lon
     val origin = "http://127.0.0.1:${socket.localPort}"
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val routes = mutableMapOf<String, ByteArray>()
+    val manifest: nz.bushline.shared.download.HostedManifest
     val totalObjectBytes: Long
 
     init {
@@ -50,6 +51,7 @@ class LoopbackPackServer(assets: AssetManager, private val chunkDelayMillis: Lon
             "components" to JsonArray(hostedComponents),
             "delivery" to JsonObject(mapOf("mode" to JsonPrimitive("same-origin-objects"), "hosted" to JsonPrimitive(true))),
         )).toString().toByteArray()
+        manifest = nz.bushline.shared.download.HostedManifest.parse(hosted)
         val manifestUrl = "/v1/packs/$packId/$revision/manifest.json"
         routes[manifestUrl] = hosted
         routes["/v1/catalogue"] = """{"schemaVersion":1,"packs":[{"packId":"$packId","revision":"$revision","url":"$manifestUrl",

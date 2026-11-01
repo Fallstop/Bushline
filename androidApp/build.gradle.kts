@@ -8,16 +8,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-/**
- * Pack server origin, e.g. -Pbushline.packOrigin=https://maps.example.nz. Empty (the default) builds
- * an app whose catalogue honestly reports downloads as unavailable. Only bare trusted HTTPS
- * origins are accepted: no path, query, credentials or tokens can be baked into the APK.
- */
-val packOrigin: String = providers.gradleProperty("bushline.packOrigin").getOrElse("").trim().also { o ->
+val apiOrigin = providers.gradleProperty("bushline.apiOrigin").getOrElse("").trim().also { o ->
     if (o.isNotEmpty()) {
         val u = URI(o)
-        require(u.scheme == "https" && !u.host.isNullOrBlank() && u.rawUserInfo == null && u.rawPath.orEmpty() in setOf("", "/") &&
-            u.rawQuery == null && u.rawFragment == null) { "bushline.packOrigin must be https://host[:port] only, got $o" }
+        require((u.scheme == "https" && !u.host.isNullOrBlank() && u.rawUserInfo == null &&
+            u.rawPath.orEmpty().isEmpty() && u.rawQuery == null && u.rawFragment == null) || o == "http://127.0.0.1:8088")
     }
 }
 
@@ -32,7 +27,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "PACK_ORIGIN", "\"$packOrigin\"")
+        buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
     }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -58,6 +53,8 @@ kotlin {
 
 dependencies {
     implementation(project(":shared"))
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -184,5 +181,11 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(stageFixture, StageFixtureTask::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(stageImagery, StageImageryTask::outputDir)
+    }
+}
+
+gradle.taskGraph.whenReady {
+    if (allTasks.any { it.project == project && it.name.contains("Release") }) {
+        require(apiOrigin.isEmpty() || apiOrigin.startsWith("https://")) { "Release API origin requires HTTPS" }
     }
 }

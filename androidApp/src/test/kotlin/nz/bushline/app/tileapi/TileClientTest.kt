@@ -1,0 +1,86 @@
+package nz.bushline.app.tileapi
+
+import nz.bushline.app.download.*
+import nz.bushline.shared.tileapi.*
+import okhttp3.Request
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class TileClientTest {
+    private fun dir() = Files.createTempDirectory("tile-client").toFile()
+    private fun client(fake: FakeRelease, root: File) = MetadataClient(OriginHttpTransport(fake.server.url("/").toString().replace("localhost", "127.0.0.1"), true), root)
+    @Test fun verifiedMetadataPersistsAndRejectsTampering() = FakeRelease().use { fake ->
+        val root = dir(); val c = client(fake, root)
+        val release = c.refresh()
+        assertEquals(3, release.indices.size)
+        assertEquals("r1", client(fake, root).lastVerified()!!.release.id)
+        fake.corruptPath = "/v1/r/r1/layers/aerial.json"
+        assertThrows(IllegalArgumentException::class.java) { c.refresh() }
+        assertEquals("r1", c.lastVerified()!!.release.id)
+        val layer = release.indices.first().layer
+        assertThrows(IllegalArgumentException::class.java) { verify(byteArrayOf(), layer.index.blob) }
+        assertThrows(IllegalArgumentException::class.java) { CellIndex.parse(ByteArray(INDEX_LIMIT + 1), layer) }
+        assertThrows(IllegalArgumentException::class.java) { Layer.parse(ByteArray(JSON_LIMIT + 1), "r1", "aerial") }
+        val index = fake.paths.getValue(layer.index.url).decodeToString()
+        assertThrows(IllegalArgumentException::class.java) { CellIndex.parse(index.replace("\"x\":0", "\"x\":2").toByteArray(), layer) }
+        Unit
+    }
+    @Test fun polygonPlanDedupeDiffAndAreaDurability() = FakeRelease().use { fake ->
+        val root = dir(); val metadata = client(fake, File(root, "metadata")); val r = metadata.refresh()
+        val polygon = AreaPlanner.bounds(Bounds(-170.0, 5.0, -10.0, 70.0))
+        val all = AreaPlanner.plan(r.indices, polygon, 0..1)
+        assertEquals(6, all.objects.size)
+        assertEquals(all.totalBytes, all.downloadBytes)
+        val dedupe = AreaPlanner.plan(r.indices, polygon, 0..1, all.objects.map { it.sha256 }.toSet(), setOf("old"))
+        assertEquals(0, dedupe.downloadBytes); assertEquals(setOf("old"), dedupe.removedHashes)
+        val transport = OriginHttpTransport(fake.server.url("/").toString().replace("localhost", "127.0.0.1"), true)
+        val storeDir = File(root, "areas")
+        var store = DownloadStore(storeDir, transport, safetyReserveBytes = 0)
+        var areas = AreaStore(store, metadata)
+        areas.install("test", "r1", all, r)
+        assertArrayEquals(fake.gzipMvt, areas.resolve("r1", "osm", Tile(1, 0, 0))!!.bytes)
+        val lease = areas.acquire("test")!!
+        val file = lease.pack.files.values.first()
+        areas.delete("test"); assertTrue(file.exists()); lease.close(); store.collectGarbage(); assertFalse(file.exists())
+        areas.install("test", "r1", all, r)
+        assertThrows(IllegalStateException::class.java) { areas.install("test", "r2", all, r, { error("interrupted") }) }
+        assertEquals("r1", store.installedManifest("test")!!.revision)
+        store.close()
+        store = DownloadStore(storeDir, transport, safetyReserveBytes = 0)
+        areas = AreaStore(store, metadata)
+        assertEquals("r1", store.installedManifest("test")!!.revision)
+        assertNotNull(areas.resolve("r1", "aerial", Tile(1, 0, 0)))
+        store.close()
+    }
+    @Test fun installedWinsOfflineAndGzipIsDecodedOnBothPaths() = FakeRelease().use { fake ->
+        val origin = fake.server.url("/").toString().removeSuffix("/")
+        var online = false
+        var local: InstalledTile? = InstalledTile(fake.gzipMvt, "mvt", "gzip")
+        val cache = dir()
+        val http = tileHttpClient(cache, origin, InstalledTiles { _, _, _ -> local }, { online })
+        val request = Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()
+        http.newCall(request).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()) }
+        assertEquals(0, fake.server.requestCount)
+        local = InstalledTile(null, "mvt", "gzip")
+        http.newCall(request).execute().use { assertEquals(204, it.code) }
+        local = null
+        assertThrows(java.io.IOException::class.java) { http.newCall(request).execute() }
+        assertEquals(0, fake.server.requestCount)
+        online = true
+        http.newCall(request).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()); assertNull(it.header("Content-Encoding")) }
+        assertEquals(1, fake.server.requestCount)
+        http.newCall(request).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()) }
+        assertEquals(1, fake.server.requestCount)
+        assertTrue(cache.listFiles()!!.isNotEmpty())
+        http.cache!!.close()
+    }
+    @Test fun origins() {
+        assertEquals("http://127.0.0.1:8088", ApiOrigin.validate("http://127.0.0.1:8088", true))
+        listOf("http://127.0.0.1:8089", "http://localhost:8088", "https://example.org/", "https://user@example.org", "https://example.org?q=1").forEach {
+            assertThrows(IllegalArgumentException::class.java) { ApiOrigin.validate(it, true) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { ApiOrigin.validate("http://127.0.0.1:8088", false) }
+    }
+}
