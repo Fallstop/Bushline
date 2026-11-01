@@ -19,10 +19,14 @@ pub fn check_layer(layer: &Value) -> Result<()> {
             "overview zooms out of range"
         );
     }
+    ensure!(layer["name"].is_string(), "name must be a string");
     ensure!(
-        text(&layer["name"]) || layer["name"].is_string(),
-        "name must be a string"
+        b["tileSize"]
+            .as_u64()
+            .is_some_and(|n| (1..=i32::MAX as u64).contains(&n)),
+        "tileSize must be within 1..=2147483647"
     );
+    ensure!(depth(layer) <= 64, "layer JSON nests deeper than 64 levels");
     ensure!(
         layer["attribution"].is_string(),
         "attribution must be a string"
@@ -65,8 +69,21 @@ pub fn check_layer(layer: &Value) -> Result<()> {
     Ok(())
 }
 
+/// Kotlin's `isBlank` also treats U+001C..U+001F as whitespace.
 fn text(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| !s.trim().is_empty())
+    v.as_str().is_some_and(|s| {
+        !s.chars()
+            .all(|c| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+    })
+}
+
+/// Nesting depth as the Android parser counts it: each object or array opens a level.
+fn depth(v: &Value) -> usize {
+    match v {
+        Value::Object(o) => 1 + o.values().map(depth).max().unwrap_or(0),
+        Value::Array(a) => 1 + a.iter().map(depth).max().unwrap_or(0),
+        _ => 0,
+    }
 }
 
 fn valid_source(s: &Value) -> bool {

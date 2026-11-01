@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 fn layer() -> Value {
     json!({"name":"Test","attribution":"Test","minzoom":0,"maxzoom":14,"bounds":[170.0,-45.0,175.0,-40.0],
-        "bushline":{"kind":"raster","cellZoom":12,"sources":[{"id":"a","title":"A","licence":"CC-BY-4.0",
+        "bushline":{"kind":"raster","cellZoom":12,"tileSize":512,"sources":[{"id":"a","title":"A","licence":"CC-BY-4.0",
         "licenceUrl":"https://creativecommons.org/licenses/by/4.0/","licensors":[],"producers":[],
         "captureStart":"2024-12-06","captureEnd":"2025-03-27","resolutionMetres":0.25}]}})
 }
@@ -15,7 +15,16 @@ fn accepts_client_valid_layer() {
 
 #[test]
 fn rejects_what_the_android_parser_rejects() {
-    let cases: [fn(&mut Value); 8] = [
+    let cases: [fn(&mut Value); 11] = [
+        |l| l["bushline"]["tileSize"] = json!(2_147_483_648u64),
+        |l| l["bushline"]["sources"][0]["title"] = json!("\u{1c} \u{1f}"),
+        |l| {
+            let mut deep = json!(1);
+            for _ in 0..64 {
+                deep = json!([deep]);
+            }
+            l["bushline"]["encoding"] = deep;
+        },
         |l| {
             let s = l["bushline"]["sources"][0].clone();
             l["bushline"]["sources"].as_array_mut().unwrap().push(s);
