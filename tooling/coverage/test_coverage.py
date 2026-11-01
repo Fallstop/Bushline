@@ -233,6 +233,23 @@ class Publish(unittest.TestCase):
         self.assertEqual(publish.select(con, {(1, 2): 'unbuilt'}), {})
 
 
+class Pinning(unittest.TestCase):
+    def test_sparse_reads_need_a_multihash_or_a_version_older_than_the_lock(self):
+        import datetime as dt
+        item = {'id': 'X', 'url': 'https://example.invalid/x.tiff', 'sha256': 'c' * 64}
+        lock = dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc)
+        old = lock - dt.timedelta(days=500)
+
+        def check(multihash, version, modified):
+            with mock.patch.object(fetch, 'head', return_value=(10, '"e"', version, multihash, modified)):
+                return fetch.pinned(item, True, lock)
+        self.assertTrue(check(None, 'v1', old)[2].endswith('?versionId=v1'))
+        self.assertTrue(check('1220' + 'c' * 64, 'v1', lock + dt.timedelta(days=1)))
+        for bad in [(None, 'v1', lock + dt.timedelta(days=1)), (None, None, old), ('1220' + 'd' * 64, 'v1', old)]:
+            with self.assertRaises(RuntimeError):
+                check(*bad)
+
+
 class Order(unittest.TestCase):
     def test_hilbert_visits_every_cell_once_with_unit_steps(self):
         pts = sorted((b.hilbert(x, y, 4), (x, y)) for x in range(16) for y in range(16))

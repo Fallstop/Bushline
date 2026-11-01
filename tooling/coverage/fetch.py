@@ -1,5 +1,6 @@
 """Source COG acquisition from s3://nz-imagery over HTTPS: whole files (SHA-256 verified) or a sparse
 copy holding only the TIFF header plus one overview level, pinned to the object's ETag with If-Match."""
+import email.utils
 import json
 import os
 import struct
@@ -26,12 +27,14 @@ def _request(url, method='GET', headers=None):
 
 
 def head(url, attempts=6):
-    """(size, etag, version id, S3 metadata multihash) of the current object version."""
+    """(size, etag, version id, S3 metadata multihash, Last-Modified) of the current object version."""
     for attempt in range(attempts):
         try:
             with urllib.request.urlopen(_request(url, 'HEAD'), timeout=60) as r:
                 h = r.headers
-                return int(h['Content-Length']), h['ETag'], h.get('x-amz-version-id'), h.get('x-amz-meta-multihash')
+                modified = email.utils.parsedate_to_datetime(h['Last-Modified']) if h.get('Last-Modified') else None
+                return (int(h['Content-Length']), h['ETag'], h.get('x-amz-version-id'), h.get('x-amz-meta-multihash'),
+                        modified)
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
                 raise
@@ -43,15 +46,21 @@ def head(url, attempts=6):
         time.sleep(min(120, 3 * 2 ** attempt))
 
 
-def pinned(item, require_identity):
-    """HEAD the object and pin reads to its immutable S3 version. LINZ stores the STAC multihash as
-    object metadata, so a mismatch means the object changed after locking. Sparse copies cannot be
-    hashed whole, so they require that proof; whole files are additionally SHA-256 checked."""
-    size, etag, version, multihash = head(item['url'])
+def pinned(item, require_identity, locked_at=None):
+    """HEAD the object and pin reads to its immutable S3 version.
+
+    LINZ stores the STAC multihash as object metadata on newer uploads; a mismatch means the object
+    changed after locking. Older uploads lack it. The bucket is versioned, so any overwrite creates a
+    new version with a new Last-Modified: a version last modified before the lock was created is the
+    object the locked checksum described. Sparse copies cannot be hashed whole, so they need one of
+    these proofs; whole files are additionally SHA-256 checked."""
+    size, etag, version, multihash, modified = head(item['url'])
     if multihash is not None and b.multihash_sha256(multihash) != item['sha256']:
         raise RuntimeError(f"{item['id']}: S3 object no longer matches the locked SHA-256; re-lock")
-    if require_identity and (multihash is None or version is None):
-        raise RuntimeError(f"{item['id']}: no S3 version/multihash to pin a partial read to")
+    if require_identity:
+        predates = locked_at is not None and modified is not None and modified < locked_at
+        if version is None or (multihash is None and not predates):
+            raise RuntimeError(f"{item['id']}: cannot prove this S3 version is the locked asset; re-lock")
     url = item['url'] + (f'?versionId={urllib.parse.quote(version)}' if version else '')
     return size, etag, url
 
@@ -174,11 +183,11 @@ def _ifds(read):
     return out
 
 
-def overview(item, level, dest):
+def overview(item, level, dest, locked_at=None):
     """Sparse local COG with the header and overview `level` (0 = first overview) at original offsets."""
     if dest.exists():
         return dest
-    size, etag, url = pinned(item, require_identity=True)
+    size, etag, url = pinned(item, require_identity=True, locked_at=locked_at)
     part = dest.with_name(dest.name + '.part')
     dest.parent.mkdir(parents=True, exist_ok=True)
     cache = {}

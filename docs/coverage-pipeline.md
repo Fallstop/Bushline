@@ -67,7 +67,7 @@ z12 is the satellite's finest zoom because its pixels are 13–16 m at NZ latitu
 `fetch.py` reads `https://nz-imagery.s3.ap-southeast-2.amazonaws.com/` (the registry's bulk channel; never LINZ Basemaps tiles):
 
 - **Whole COG** when a survey is read at native resolution: 8 MiB ranges in a shared pool of `BUSHLINE_COVERAGE_STREAMS` (default 48) connections. The Sydney route limits each connection but scales with connections; see measurements. Ranges are written into a preallocated `.part` file with a durable chunk map and pinned to the object's ETag with `If-Match`. The file is activated only after its whole-file SHA-256 matches STAC.
-- **Sparse overview copy** when a coarser level suffices: the TIFF header/IFDs plus that overview's contiguous tile bytes, written at their original offsets, with `If-Match` on every range. Whole-file STAC checksums cannot cover a partial copy, so integrity rests on the pinned ETag and GDAL decoding.
+- **Sparse overview copy** when a coarser level suffices: the TIFF header/IFDs plus that overview's contiguous tile bytes, written at their original offsets. Every range reads one pinned S3 `versionId` with `If-Match`. A whole-file checksum cannot cover a partial copy, so identity is proven first: by `x-amz-meta-multihash` equal to the locked SHA-256 (newer LINZ uploads), or else by the version's `Last-Modified` predating the lock (the bucket is versioned, so overwrites get new versions). Otherwise the read is refused and a re-lock is needed.
 - **Seeds** (`BUSHLINE_COVERAGE_SEEDS`, colon-separated directories) are pre-existing full copies, used in place after a SHA-256 check and never deleted.
 
 Sources live in `STATE/scratch` and are deleted once no pending cell needs them. Original imagery is not retained.
