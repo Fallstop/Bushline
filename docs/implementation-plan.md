@@ -17,9 +17,9 @@ Run sloop with GPT-6.1 Sol High at completed section boundaries; judge findings 
 ## Current environment
 
 - Repository: https://github.com/Fallstop/Bushline (private).
-- Local root: /home/fallstop/Documents/projects/Bushline.
-- Android SDK: /home/fallstop/Android/Sdk.
-- JDK candidate: /home/fallstop/.local/share/JetBrains/Toolbox/apps/android-studio/jbr.
+- Local root: $HOME/Documents/projects/Bushline.
+- Android SDK: $HOME/Android/Sdk.
+- JDK candidate: $HOME/.local/share/JetBrains/Toolbox/apps/android-studio/jbr.
 - Device discovery initially reported no emulator and `avdmanager list avd` failed; JDK was not on PATH. Resolve toolchain and repeat device discovery before native UI testing.
 
 ## Engineering guidance

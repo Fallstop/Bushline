@@ -1,0 +1,21 @@
+{
+  "source": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Public_Conservation_Land_FHV/FeatureServer/0",
+  "owner": "DOC_admin",
+  "service_item": "70821c29f6c84b56bbc3f792f5d39d79",
+  "exact_name": "Abel Tasman National Park",
+  "feature_ids": [
+    15870
+  ],
+  "area_m2": 235615549.43220973,
+  "bounds": [
+    1585831.9072,
+    5458351.48330092,
+    1605977.4716,
+    5485553.9654009
+  ],
+  "buffer_m": 0,
+  "components": 44,
+  "holes": 0,
+  "license": "CC-BY-4.0",
+  "attribution": "Crown Copyright: Department of Conservation Te Papa Atawhai 2026"
+}

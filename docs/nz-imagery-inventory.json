@@ -1,0 +1,1330 @@
+{
+  "observedAtUtc": "2026-11-01T00:20:08Z",
+  "scope": "RGB NZTM COGs matching current aerial composite layers; includes overlap, excludes unmatched layers, bathymetry and hillshade",
+  "configUrl": "https://raw.githubusercontent.com/linz/basemaps-config/master/config/tileset/aerial.json",
+  "configSha256": "22ea381a6044e5e3d3c7527d8bb3ba096ef718c12b1ab28c428c8998b63d62a3",
+  "catalogueSha256": "69447fa11c1b5ff479675ce13bd0128d6898827ecf36c7b32c6136b92428adb1",
+  "bytes": 16353305076864,
+  "objects": 224546,
+  "metadataBodyBytes": 154399597,
+  "metadataRequests": 518,
+  "unmatched": [
+    {
+      "name": "chatham-islands-digital-globe-2014-2019-0.5m",
+      "title": "Chatham Islands 0.5m Satellite Imagery (2014-2019)"
+    },
+    {
+      "name": "auckland-islands-satellite-2014-2021-0.5m",
+      "title": "Auckland Islands 0.5m Satellite Imagery (2014-2021)"
+    },
+    {
+      "name": "antipodes-islands-satellite-2019-2020-0.5m",
+      "title": "Antipodes Islands 0.5m Satellite Imagery (2019-2020)"
+    },
+    {
+      "name": "bounty-islands-satellite-2020-0.5m",
+      "title": "Bounty Islands 0.5m Satellite Imagery (2020)"
+    },
+    {
+      "name": "campbell-island-motu-ihupuku-satellite-2015-2020-0.5m",
+      "title": "Campbell Island/Motu Ihupuku 0.5m Satellite Imagery (2015-2020)"
+    },
+    {
+      "name": "kermadec-islands-satellite-2020-2021-0.5m",
+      "title": "Kermadec Islands 0.5m Satellite Imagery (2020-2021)"
+    },
+    {
+      "name": "nz-nearshore-islands-satellite-2010-2021-0.5m",
+      "title": "New Zealand Nearshore Islands 0.5m Satellite Imagery (2010-2021)"
+    },
+    {
+      "name": "snares-islands-tini-heke-satellite-2019-2020-0.5m",
+      "title": "Snares Islands/Tini Heke 0.5m Satellite Imagery (2019-2020)"
+    },
+    {
+      "name": "canterbury-waitaki-2021-0.3m",
+      "title": "Canterbury - Waitaki 0.3m Rural Aerial Photos (2021)"
+    },
+    {
+      "name": "canterbury-mackenzie-2021-0.3m",
+      "title": "Canterbury - Mackenzie 0.3m Rural Aerial Photos (2021)"
+    }
+  ],
+  "excluded": [
+    "gebco-2020-305.75m",
+    "geographx-nz-dem-2012-8m",
+    "geographx-nz-texture-shade-2012-8m"
+  ],
+  "collections": [
+    {
+      "name": "ashburton-2023-2024-0.075m",
+      "title": "Ashburton 0.075m Urban Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/ashburton_2023-2024_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 3074,
+      "bytes": 55410175770,
+      "pages": 7,
+      "listingSha256": "10c321872a9ee81ac67a360aa9c931857b416ff11c596a0ca916e297d1416f15"
+    },
+    {
+      "name": "ashburton-2025-0.075m",
+      "title": "Ashburton 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/ashburton_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 873,
+      "bytes": 60208304784,
+      "pages": 2,
+      "listingSha256": "af8bd101bfbd62e067723f04dc525a0f6701fce49519787b571adb619ee3bf40"
+    },
+    {
+      "name": "auckland-2024-0.075m",
+      "title": "Auckland 0.075m Urban Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/auckland/auckland_2024_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 17739,
+      "bytes": 1425411200762,
+      "pages": 36,
+      "listingSha256": "1050f5f1d2af2a02349216305a6d418ab7401d4f3964fdff450429a001a9b868"
+    },
+    {
+      "name": "banks-peninsula-2025-0.075m",
+      "title": "Banks Peninsula 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/banks-peninsula_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 2084,
+      "bytes": 35438488794,
+      "pages": 5,
+      "listingSha256": "4fa015740031affee64e91c3105bea30768ac6a641a16cbd8a94d27b014d71ee"
+    },
+    {
+      "name": "bay-of-plenty-2016-2017-0.3m",
+      "title": "Bay of Plenty 0.3m Rural Aerial Photos (2016-2017)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2016-2017_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1377,
+      "bytes": 188777379680,
+      "pages": 3,
+      "listingSha256": "d243a6708e7032b83277fe47ce21deb8de78bcb1d79feb06abbb0ee3967b396b"
+    },
+    {
+      "name": "bay-of-plenty-2021-2022-0.2m",
+      "title": "Bay of Plenty 0.2m Rural Aerial Photos (2021-2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2021-2022_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 6064,
+      "bytes": 321399658384,
+      "pages": 13,
+      "listingSha256": "9a0b5d9731b61ddf09c76857549852000f3a8fcb37fbda674a8728ed035f26bc"
+    },
+    {
+      "name": "bay-of-plenty-2023-0.1m",
+      "title": "Bay of Plenty 0.1m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2023_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 2684,
+      "bytes": 117614822424,
+      "pages": 6,
+      "listingSha256": "0d4d87f4ce1b4f156652e340796073f815efe6accac7a4bb394be4cdb04f0adc"
+    },
+    {
+      "name": "bay-of-plenty-2024-0.2m",
+      "title": "Bay of Plenty West 0.2m Rural Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2024_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 5338,
+      "bytes": 232865411640,
+      "pages": 11,
+      "listingSha256": "45e2401610a48a6f7783bc2ebfd16cb7004b25205bb55cf5dbdfd69664adadd2"
+    },
+    {
+      "name": "bay-of-plenty-2025-0.1m",
+      "title": "Bay of Plenty 0.1m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2025_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 351,
+      "bytes": 223639542286,
+      "pages": 1,
+      "listingSha256": "cd03f9d806a4ef608acaeee74b1ef119c48735f51235815e7bb679e709ab400f"
+    },
+    {
+      "name": "bay-of-plenty-2026-0.1m",
+      "title": "Bay of Plenty Severe Weather 0.1m Aerial Photos (2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2026_0.1m/rgb/2193/collection.json",
+      "category": "Event",
+      "objects": 127,
+      "bytes": 135532489616,
+      "pages": 1,
+      "listingSha256": "a56a5d2ce49012b0be166da40d666ab8f802d2455ad378c109b10e0038805f5f"
+    },
+    {
+      "name": "bay-of-plenty-east-2024-2025-0.2m",
+      "title": "Bay of Plenty East 0.2m Rural Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty-east_2024-2025_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 5943,
+      "bytes": 307633448724,
+      "pages": 12,
+      "listingSha256": "7978842fb28bdd2be65cedb3cf7d15ef584e7969e862c974585167a593838092"
+    },
+    {
+      "name": "buller-2024-2025-0.075m",
+      "title": "Buller 0.075m Urban Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/buller_2024-2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 408,
+      "bytes": 30948523962,
+      "pages": 1,
+      "listingSha256": "e0e157b73c75e38f330a45ac91ee90d3e5883b9d108c9717c4b0b7a912dd83fd"
+    },
+    {
+      "name": "canterbury-2013-2014-0.4m",
+      "title": "Canterbury 0.4m Rural Aerial Photos (2013-2014)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2013-2014_0.4m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2067,
+      "bytes": 127173481280,
+      "pages": 5,
+      "listingSha256": "dae2e7a652744969ee1d0335b0acecba3418b6f449e7c480f24dc70c4567edd5"
+    },
+    {
+      "name": "canterbury-2014-2015-0.3m",
+      "title": "Canterbury 0.3m Rural Aerial Photos (2014-2015)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2014-2015_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1661,
+      "bytes": 203048051232,
+      "pages": 4,
+      "listingSha256": "1edf35b4c8228cbdfc42d46be547ba107f1f3b44ccc7b47cb6bf087f3ff359ad"
+    },
+    {
+      "name": "canterbury-2015-2016-0.3m",
+      "title": "Canterbury 0.3m Rural Aerial Photos (2015-2016)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2015-2016_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1893,
+      "bytes": 190882078978,
+      "pages": 4,
+      "listingSha256": "835168f0186cf2010b95b842b7b36616e2627c09dee25e3d98e1f91718bddad5"
+    },
+    {
+      "name": "canterbury-2016-2018-0.3m",
+      "title": "Canterbury 0.3m Rural Aerial Photos (2017-2018)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2017-2018_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2467,
+      "bytes": 249504876598,
+      "pages": 5,
+      "listingSha256": "83e62360890b4d91a50237978a7293b68e82a084a567e3f52c7c800d4c124a41"
+    },
+    {
+      "name": "canterbury-2019-0.3m",
+      "title": "Canterbury 0.3m Rural Aerial Photos (2018-2019)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2019_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 727,
+      "bytes": 76704238770,
+      "pages": 2,
+      "listingSha256": "f03c490e7fc23c3242765f48ba848e9feabe5fcf404e9c746fecf31be9049b22"
+    },
+    {
+      "name": "canterbury-2020-0.3m",
+      "title": "Canterbury 0.3m Rural Aerial Photos (2020)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 681,
+      "bytes": 64454195388,
+      "pages": 2,
+      "listingSha256": "11ee810083dae4c9657bb765b02b417600abb2f1d8cd79ce85eb73ea55adf9b8"
+    },
+    {
+      "name": "canterbury-2020-2021-0.2m",
+      "title": "Canterbury 0.2m Rural Aerial Photos (2020-2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020-2021_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1198,
+      "bytes": 250145398240,
+      "pages": 3,
+      "listingSha256": "30f71531d24e8939586ec797f497903ec47773e9f64e3ff264e2a76385b7dc40"
+    },
+    {
+      "name": "canterbury-2022-0.3m",
+      "title": "Canterbury 0.3m Rural Aerial Photos (2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2022_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2184,
+      "bytes": 293124110024,
+      "pages": 5,
+      "listingSha256": "419b4a23f61f83e4edfefbdbaae86b74ee671bfa237253a7a229fbfe76159f98"
+    },
+    {
+      "name": "canterbury-2023-0.3m",
+      "title": "Canterbury 0.3m Rural Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2023_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 169,
+      "bytes": 20703001772,
+      "pages": 1,
+      "listingSha256": "5d6b46bf1fe5e32f44328f070f2b14cc9d706507a126af810226c59bfc86dfd6"
+    },
+    {
+      "name": "canterbury-2024-0.2m",
+      "title": "Canterbury 0.2m Rural Aerial Photos (2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2024_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1752,
+      "bytes": 558996085820,
+      "pages": 4,
+      "listingSha256": "3e18855e23426d1b8cc0964e0893c7a52acd2a762b83886aa261a52bb3260b9a"
+    },
+    {
+      "name": "canterbury-2025-0.25m",
+      "title": "Canterbury 0.25m Rural Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2025_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2105,
+      "bytes": 362372861562,
+      "pages": 5,
+      "listingSha256": "ac562c321b879b2238f465c3cc457777ac688f8c83935eecd97b441ccb4bba6f"
+    },
+    {
+      "name": "cardrona-2025-0.05m",
+      "title": "Cardrona 0.05m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/cardrona_2025_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 30,
+      "bytes": 3842564102,
+      "pages": 1,
+      "listingSha256": "21faced1dd05474502f537c20bb6bf036fb7518a568c19d51415eb56202b2d3f"
+    },
+    {
+      "name": "carterton-2025-0.075m",
+      "title": "Carterton 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/carterton_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 350,
+      "bytes": 6376203446,
+      "pages": 1,
+      "listingSha256": "57f5830d2ace87136dbecd6c2478cb5d24ae42ad4c9a83c0e0d6b0e3f0a51f3e"
+    },
+    {
+      "name": "christchurch-2023-0.075m",
+      "title": "Christchurch 0.075m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2023_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 6854,
+      "bytes": 144857203384,
+      "pages": 14,
+      "listingSha256": "e42d20ca9b4e7af49cdeb3b73958becb657ea26d4fb23cb7bf2f2aa47d123ceb"
+    },
+    {
+      "name": "christchurch-2025-0.05m",
+      "title": "Christchurch 0.05m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2025_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 190,
+      "bytes": 7895769234,
+      "pages": 1,
+      "listingSha256": "36092a7eff5dadbdc6df14e6f633444032e135b088a4697428804df42c1d1aa9"
+    },
+    {
+      "name": "christchurch-2025-0.075m",
+      "title": "Christchurch 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 8182,
+      "bytes": 154035930604,
+      "pages": 17,
+      "listingSha256": "21cae3dd3a2c1f460088f01489c5d60d4740103f06b0ae0a738266bc880b65f5"
+    },
+    {
+      "name": "dunedin-2018-2019-0.1m",
+      "title": "Dunedin 0.1m Urban Aerial Photos (2018-2019)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/dunedin_2018-2019_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1372,
+      "bytes": 61603248622,
+      "pages": 3,
+      "listingSha256": "40fa7f4a821417ca0062cc27fe12b87abd397aa2034ee71f66374ab5874e041b"
+    },
+    {
+      "name": "gisborne-2024-2025-0.1m",
+      "title": "Gisborne 0.1m Rural Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2024-2025_0.1m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 18145,
+      "bytes": 827779157642,
+      "pages": 37,
+      "listingSha256": "f7dc93856dc9c64475e3b6a23f2d7e037d7d5d03c5172e8c31c920df3ee67dfb"
+    },
+    {
+      "name": "gisborne-2024-2025-0.2m",
+      "title": "Gisborne 0.2m Rural Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2024-2025_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 7045,
+      "bytes": 88503322280,
+      "pages": 15,
+      "listingSha256": "1b041f4ba093a674c2ca68d0f29177fbe937e6aec6b5f3390e3be436a8043874"
+    },
+    {
+      "name": "gisborne-2025-0.05m",
+      "title": "Gisborne 0.05m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2025_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 393,
+      "bytes": 73746406104,
+      "pages": 1,
+      "listingSha256": "96f080120ad343cfed47dd6864411c8a6e0c7f80ac56d2250618c42173271df8"
+    },
+    {
+      "name": "grey-2025-0.075m",
+      "title": "Grey 0.075m Urban Aerial Photos (2025-2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/grey_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 598,
+      "bytes": 40485547166,
+      "pages": 2,
+      "listingSha256": "361184d9fe3d7ea79b77619b885f933fdf2e0c86bc59f9acff22ead970938c46"
+    },
+    {
+      "name": "hamilton-2024-2025-0.05m",
+      "title": "Hamilton 0.05m Urban Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2024-2025_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1470,
+      "bytes": 299011507836,
+      "pages": 3,
+      "listingSha256": "0db9177941a7e70e7dd0c88a56f16ac92769be75ac97fdbfc9ab013589290dec"
+    },
+    {
+      "name": "hamilton-2025-0.05m",
+      "title": "Hamilton 0.05m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2025_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1470,
+      "bytes": 364107693734,
+      "pages": 3,
+      "listingSha256": "8a7968bffc3b498744b4531c688285c7a1855cff466739f98d8b485ae7629355"
+    },
+    {
+      "name": "hauraki-2025-0.125m",
+      "title": "Hauraki 0.125m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hauraki_2025_0.125m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 51,
+      "bytes": 18147726558,
+      "pages": 1,
+      "listingSha256": "55aceb7e459d0d381008108ffbff5506001c9168d240ad7bbad3a529c254999c"
+    },
+    {
+      "name": "hawkes-bay-2024-2025-0.1m",
+      "title": "Hawke's Bay 0.1m Urban Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2024-2025_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 2183,
+      "bytes": 90893318132,
+      "pages": 5,
+      "listingSha256": "fd17bd210398b4120e6ab353d6d26ab3fdaee451dc26a8a17e4f43470f11f0f8"
+    },
+    {
+      "name": "hawkes-bay-2025-2026-0.2m",
+      "title": "Hawke's Bay 0.2m Rural Aerial Photos (2025-2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2025-2026_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1843,
+      "bytes": 575825430080,
+      "pages": 4,
+      "listingSha256": "7f0a68cbd5e2e9206b830e272506e99b548383839b43673aa6bbb19efc381945"
+    },
+    {
+      "name": "hurunui-2018-2019-0.075m",
+      "title": "Hurunui 0.075m Urban Aerial Photos (2018-2019)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui_2018-2019_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 2954,
+      "bytes": 41645871220,
+      "pages": 6,
+      "listingSha256": "e155be5620263b34bc589cad1275b97f5e744b8d8278fa5e8555a13a2523018c"
+    },
+    {
+      "name": "hurunui-2023-0.075m",
+      "title": "Hurunui 0.075m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui_2023_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 755,
+      "bytes": 16134944668,
+      "pages": 2,
+      "listingSha256": "168bbba5ee5b4b212c59db250daea2447a4d820feadfe7f77c7e237b72e6438b"
+    },
+    {
+      "name": "hutt-city-2025-0.075m",
+      "title": "Hutt City 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/hutt-city_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1276,
+      "bytes": 25648549588,
+      "pages": 3,
+      "listingSha256": "7915e46cb7ebb68b77c9ac0f75f64b9a0d80c33159ed824db0956b06ce56233d"
+    },
+    {
+      "name": "invercargill-2022-0.05m",
+      "title": "Invercargill 0.05m Urban Aerial Photos (2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/invercargill_2022_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 911,
+      "bytes": 33627732032,
+      "pages": 2,
+      "listingSha256": "81b09d965bbff56e4da15f53b14af879e222ccb79ca52a5f864f82a5b42421f7"
+    },
+    {
+      "name": "invercargill-2022-0.1m",
+      "title": "Invercargill 0.1m Urban Aerial Photos (2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/invercargill_2022_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1696,
+      "bytes": 81888956332,
+      "pages": 4,
+      "listingSha256": "c06e717fe4971a28c37b5b04c8d4bd15fa692a1bcd15541238570421eb0df649"
+    },
+    {
+      "name": "kaikoura-2023-0.05m",
+      "title": "Kaikoura 0.05m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura_2023_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 105,
+      "bytes": 3582057428,
+      "pages": 1,
+      "listingSha256": "15809ed6039b57d384d1574504979d6aae52e2e32b83b4c2383c8f03b5768794"
+    },
+    {
+      "name": "kaikoura-post-earthquake-2016-2017-0.3m",
+      "title": "Kaik\u014dura Earthquake 0.3m Rural Aerial Photos (2016-2017)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura-earthquake_2016-2017_0.3m/rgb/2193/collection.json",
+      "category": "Event",
+      "objects": 1648,
+      "bytes": 179077578648,
+      "pages": 4,
+      "listingSha256": "35a8722f962a11e284a98e0239b272a6dfdc966d529f3f4d6db0d5d6079dbc72"
+    },
+    {
+      "name": "kapiti-coast-2025-0.075m",
+      "title": "Kapiti Coast 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/kapiti-coast_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 725,
+      "bytes": 54104010156,
+      "pages": 2,
+      "listingSha256": "f93dbfc23e9ef89c0f3ad9278813ca05a3a5758144a52edcfc504fb576f07aaf"
+    },
+    {
+      "name": "levin-2024-0.05m",
+      "title": "Levin 0.05m Urban Aerial Photos (2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/levin_2024_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 505,
+      "bytes": 72202815340,
+      "pages": 2,
+      "listingSha256": "6d67e435cefa3ba21720dbf0a49422b0fd857817f0187add19234daeeecbc9ff"
+    },
+    {
+      "name": "mackenzie-2025-2026-0.075m",
+      "title": "Mackenzie 0.075m Urban Aerial Photos (2025-2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2025-2026_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 430,
+      "bytes": 30243036530,
+      "pages": 1,
+      "listingSha256": "b1a4a63e5fd62c155e87287fa13294ac7ceb847025021310ae1acc6f251e46e4"
+    },
+    {
+      "name": "manawatu-2022-2023-0.1m",
+      "title": "Manawatu 0.1m Urban Aerial Photos (2022-2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu_2022-2023_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1426,
+      "bytes": 43716827966,
+      "pages": 3,
+      "listingSha256": "b09f7f7d11e33086074522a1d6bc7315a124e438a9ccf2ea8e6072f31f246f04"
+    },
+    {
+      "name": "manawatu-whanganui-2021-2022-0.3m",
+      "title": "Manawat\u016b-Whanganui 0.3m Rural Aerial Photos (2021-2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2021-2022_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2916,
+      "bytes": 345470081600,
+      "pages": 6,
+      "listingSha256": "a291061ad81eeaa080a61db2d3d818abe1b662f2d1cd8dd2375f54933110784e"
+    },
+    {
+      "name": "manawatu-whanganui-2023-2024-0.2m",
+      "title": "Manawat\u016b-Whanganui 0.2m Rural Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2023-2024_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 398,
+      "bytes": 127839178460,
+      "pages": 1,
+      "listingSha256": "2d16a123d02d06fc79f410ad769fbda791f55e39eff450a9f0a2b13d75d0fa9b"
+    },
+    {
+      "name": "manawatu-whanganui-2026-0.1m",
+      "title": "Manawat\u016b-Whanganui 0.1m Urban Aerial Photos (2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2026_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 42,
+      "bytes": 16670431380,
+      "pages": 1,
+      "listingSha256": "d05d578d85f5dd4ea4aa6d0a0c3226507630d5440b2a88d6b93766f8a2e18bae"
+    },
+    {
+      "name": "marlborough-2021-2022-0.25m",
+      "title": "Marlborough 0.25m Rural Aerial Photos (2021-2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2021-2022_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 5939,
+      "bytes": 199586636432,
+      "pages": 12,
+      "listingSha256": "bf6133106974d2e47b22675f3c3a4308e5cedee0772bd8d2f5e2df2741d32795"
+    },
+    {
+      "name": "marlborough-2023-0.075m",
+      "title": "Marlborough 0.075m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2023_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 3484,
+      "bytes": 68756136898,
+      "pages": 7,
+      "listingSha256": "6f93e3cb93998f62187cc2c133b47aa4a29b96dd390e8d245bdf7909b50de64a"
+    },
+    {
+      "name": "marlborough-2023-0.25m",
+      "title": "Marlborough 0.25m Rural Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2023_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 3569,
+      "bytes": 116612704716,
+      "pages": 8,
+      "listingSha256": "404925cb34e1a6a82a1a6b8d5d77cd715f0d637d81238495cb2da8e779148f3e"
+    },
+    {
+      "name": "masterton-2025-0.075m",
+      "title": "Masterton 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/masterton_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1070,
+      "bytes": 21399143566,
+      "pages": 3,
+      "listingSha256": "92f65c87c4d2805b4b42e39f262f99e2b1b7c1c2f2f4cf1b43a910a17b68bcd0"
+    },
+    {
+      "name": "matamata-piako-2025-0.075m",
+      "title": "Matamata-Piako 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/matamata-piako_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 308,
+      "bytes": 20440270820,
+      "pages": 1,
+      "listingSha256": "43be0bfad5023678475e9d6985eb9086a2a2bca468bb24f0bd5ba31662893f9f"
+    },
+    {
+      "name": "napier-2024-2025-0.05m",
+      "title": "Napier 0.05m Urban Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/napier_2024-2025_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 530,
+      "bytes": 22555166982,
+      "pages": 2,
+      "listingSha256": "4846c4ebeed622900780cc8be202a1c13fafde4103f242cfd10ee9e8a3d925aa"
+    },
+    {
+      "name": "nelson-2018-2019-0.3m",
+      "title": "Nelson 0.3m Rural Aerial Photos (2018-2019)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2018-2019_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 80,
+      "bytes": 9889449122,
+      "pages": 1,
+      "listingSha256": "c90b212c236e06539b44ff32b8edb922637f17835a7f8ca13859dcdd5c8848d5"
+    },
+    {
+      "name": "nelson-2025-0.075m",
+      "title": "Nelson 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 997,
+      "bytes": 85959845326,
+      "pages": 2,
+      "listingSha256": "42aaf2596da3843a5b77d8fa4185186cc99b5dc9f48c8a868b2a82a77ba00ed0"
+    },
+    {
+      "name": "new-zealand-2025-2026-10m",
+      "title": "New Zealand 10m Satellite Imagery (2025-2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/new-zealand/new-zealand_2025-2026_10m/rgb/2193/collection.json",
+      "category": "Satellite Imagery",
+      "objects": 508,
+      "bytes": 6803038382,
+      "pages": 2,
+      "listingSha256": "3e72fb566c9a4ebe9ce8e8f79af58fbc48fb34b5e5fbeae0244b057934dff254"
+    },
+    {
+      "name": "northland-2014-2015-0.1m",
+      "title": "Northland 0.1m Urban Aerial Photos (2014-2015)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2014-2015_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 6550,
+      "bytes": 54239940558,
+      "pages": 14,
+      "listingSha256": "8d15ba1ba9b95572ca9f92dd058eda768803093b456f0fd3055dadda9a612693"
+    },
+    {
+      "name": "northland-2014-2016-0.4m",
+      "title": "Northland 0.4m Rural Aerial Photos (2014-2016)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2014-2016_0.4m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2465,
+      "bytes": 140321662274,
+      "pages": 5,
+      "listingSha256": "65cb0a61720b2a2f95d5ff399891c8d27862fa072c7fde10f3f77b43c596d22f"
+    },
+    {
+      "name": "northland-2016-0.1m",
+      "title": "Northland 0.1m Urban Aerial Photos (2016)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2016_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 3289,
+      "bytes": 30122446924,
+      "pages": 7,
+      "listingSha256": "9e9fcb0e4d8de75686e8a78bf5b10d9f707be2c3d3ec17650c9dac6f1db52688"
+    },
+    {
+      "name": "northland-2023-2024-0.3m",
+      "title": "Northland 0.3m Rural Aerial Photos (2023-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2023-2024_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1904,
+      "bytes": 198977914062,
+      "pages": 4,
+      "listingSha256": "d86977f29510235a25e99cc38fe8ffbdbdbbbc7f2aff9e39fdad9ed1e28ae4e9"
+    },
+    {
+      "name": "otago-2017-2019-0.3m",
+      "title": "Otago 0.3m Rural Aerial Photos (2017-2019)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2017-2019_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2328,
+      "bytes": 303140017580,
+      "pages": 5,
+      "listingSha256": "d0b5a0fcf58549c5238b27963b31913148a508c97b4f12cb4688d0d539ca7dda"
+    },
+    {
+      "name": "otago-2018-0.1m",
+      "title": "Otago 0.1m Urban Aerial Photos (2018)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2018_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 898,
+      "bytes": 26180051872,
+      "pages": 2,
+      "listingSha256": "84629a1620a4c35a50b2f94a73791b40c53473b87708e218291975f57bc14da1"
+    },
+    {
+      "name": "otago-2023-2024-0.1m",
+      "title": "Otago 0.1m Urban Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2023-2024_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1621,
+      "bytes": 73797078504,
+      "pages": 4,
+      "listingSha256": "536a729e6df23040222be9bb5225ee99b1485452902640d64417facaf5edecfe"
+    },
+    {
+      "name": "otago-2023-2024-0.2m",
+      "title": "Otago 0.2m Rural Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2023-2024_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 489,
+      "bytes": 149571476692,
+      "pages": 1,
+      "listingSha256": "e49ad37292624e48e49b8273bd10f613002a8e3ddd481a4abc757e9ae3ba1ff0"
+    },
+    {
+      "name": "otago-2025-0.2m",
+      "title": "Otago 0.2m Rural Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2025_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2164,
+      "bytes": 646077236980,
+      "pages": 5,
+      "listingSha256": "0f67277b563520947b3a8051190cee8001403e9fd86d2480c35b80eae9420403"
+    },
+    {
+      "name": "otorohanga-2025-0.125m",
+      "title": "\u014ctorohanga 0.125m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/otorohanga_2025_0.125m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 8,
+      "bytes": 2149466792,
+      "pages": 1,
+      "listingSha256": "18934a0933480e5529b19afc64c89a8dddbe8c75a692232da44c5dd7b7a15f25"
+    },
+    {
+      "name": "palmerston-north-2024-0.1m",
+      "title": "Palmerston North 0.1m Urban Aerial Photos (2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/palmerston-north_2024_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 841,
+      "bytes": 28572053650,
+      "pages": 2,
+      "listingSha256": "0f42e2ab765f2ba8af73c1c1acf9b1dae37772bea9366bbf25c57b83f38b60ad"
+    },
+    {
+      "name": "porirua-2024-0.1m",
+      "title": "Porirua 0.1m Urban Aerial Photos (2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2024_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 667,
+      "bytes": 33271905040,
+      "pages": 2,
+      "listingSha256": "267f88fc9a8c3c10165d4e1fe20ee623bd9858baf0dcda645123c3f7e61a1260"
+    },
+    {
+      "name": "porirua-2025-0.075m",
+      "title": "Porirua 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 258,
+      "bytes": 19088918814,
+      "pages": 1,
+      "listingSha256": "e73d31553cbc376402a519f0673cebe63939b5afd0321222e5609022e8cfb121"
+    },
+    {
+      "name": "queenstown-2021-0.1m",
+      "title": "Queenstown 0.1m Urban Aerial Photos (2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2021_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 498,
+      "bytes": 28345180426,
+      "pages": 1,
+      "listingSha256": "b4fff3d478ef1fabaf4dabeb61f5abdfe96353ee3c00cdec118b8fff21b25770"
+    },
+    {
+      "name": "queenstown-2026-0.1m",
+      "title": "Queenstown 0.1m Urban Aerial Photos (2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2026_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 57,
+      "bytes": 41527137384,
+      "pages": 1,
+      "listingSha256": "5e25234ad170377c93da32b33827ec04e6ed8415a5fe5539e11141b30e10ffed"
+    },
+    {
+      "name": "queenstown-lakes-2022-2023-0.1m",
+      "title": "Queenstown Lakes 0.1m Urban Aerial Photos (2022-2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown-lakes_2022-2023_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 166,
+      "bytes": 4455885272,
+      "pages": 1,
+      "listingSha256": "a3047d3745dca6f88b961eaf8caf59df4e1b7897053df43a1a5962d59b2fffd9"
+    },
+    {
+      "name": "rangitikei-2021-0.125m",
+      "title": "Rangit\u012bkei 0.125m Urban Aerial Photos (2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/rangitikei_2021_0.125m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 951,
+      "bytes": 23689714034,
+      "pages": 2,
+      "listingSha256": "2a3f3b0c6e1e3479d06654aab219b2f55da89fed3f5e3006f74abea378f40607"
+    },
+    {
+      "name": "selwyn-2025-0.2m",
+      "title": "Selwyn 0.2m Rural Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/selwyn_2025_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 629,
+      "bytes": 116628741946,
+      "pages": 2,
+      "listingSha256": "09b48b7579e044f407f0cc0320c3624e4c2a019240077fd7ae1591a67df42df2"
+    },
+    {
+      "name": "south-waikato-2025-0.1m",
+      "title": "South Waikato 0.1m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/south-waikato_2025_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 42,
+      "bytes": 20303810816,
+      "pages": 1,
+      "listingSha256": "723526cad0c20d668d934d4b235abdc272c407ba8d0ce84c35a1f0efafa55039"
+    },
+    {
+      "name": "south-wairarapa-2021-0.075m",
+      "title": "South Wairarapa 0.075m Urban Aerial Photos (2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2021_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 763,
+      "bytes": 16131417602,
+      "pages": 2,
+      "listingSha256": "5f29a32ec167a677cb4d8feaa1824925793e9038c514fe38b16b527ba428ec83"
+    },
+    {
+      "name": "south-wairarapa-2025-0.075m",
+      "title": "South Wairarapa 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 763,
+      "bytes": 11973201198,
+      "pages": 2,
+      "listingSha256": "92889794fc0bb4bee0074ed166971a9e1d5a743135d663d2aeba697b4ecad0f0"
+    },
+    {
+      "name": "southland-2005-2011-0.75m",
+      "title": "Southland 0.75m Rural Aerial Photos (2005-2011)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2005-2011_0.75m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1096,
+      "bytes": 108716179734,
+      "pages": 3,
+      "listingSha256": "65ec9badcdb0deb6da4ae1e4d763fe68ccf9ece0ae909f669f2191f9a6bdeee5"
+    },
+    {
+      "name": "southland-2023-0.1m",
+      "title": "Southland 0.1m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2023_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 3484,
+      "bytes": 32155244590,
+      "pages": 7,
+      "listingSha256": "1b6d486dedbc55ec8549604f87e7173b8eda96ff811c394cda1fdaf32223bcf9"
+    },
+    {
+      "name": "southland-2023-0.25m",
+      "title": "Southland 0.25m Rural Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2023_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2139,
+      "bytes": 373847923112,
+      "pages": 5,
+      "listingSha256": "6ee16722e36c5c92998110ce884f6e87e0e7a23b83d9380c7d9f167a3e4153fc"
+    },
+    {
+      "name": "southland-central-otago-2013-2014-0.4m",
+      "title": "Southland & Central Otago 0.4m Rural Aerial Photos (2013-2014)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland-central-otago_2013-2014_0.4m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2516,
+      "bytes": 167294253802,
+      "pages": 6,
+      "listingSha256": "6eea0f478242458cb061f1304c892e24cadb6abd7ce9329e8a564075f24eb9d0"
+    },
+    {
+      "name": "southland-central-otago-2015-2017-0.4m",
+      "title": "Southland & Central Otago 0.4m Rural Aerial Photos (2015-2017)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland-central-otago_2015-2017_0.4m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1491,
+      "bytes": 110281764554,
+      "pages": 3,
+      "listingSha256": "914bdf4d7db5d8200b9b7e905708f7df1cbd430b04ea410afc7c6b656d9bdab7"
+    },
+    {
+      "name": "taranaki-2021-2022-0.25m",
+      "title": "Taranaki 0.25m Rural Aerial Photos (2021-2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2021-2022_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 955,
+      "bytes": 176835720866,
+      "pages": 2,
+      "listingSha256": "8060a8399fc218bb65c50e62616a513e5e83b75616e8998a98d23ffacf9e88b6"
+    },
+    {
+      "name": "taranaki-2022-0.05m",
+      "title": "Taranaki 0.05m Urban Aerial Photos (2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 31,
+      "bytes": 1165721784,
+      "pages": 1,
+      "listingSha256": "32463a78f19f5122d78abd0aa84c82f927af8f63e75b8990a264f5f5553c65fd"
+    },
+    {
+      "name": "taranaki-2022-0.1m",
+      "title": "Taranaki 0.1m Urban Aerial Photos (2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 2982,
+      "bytes": 30996359636,
+      "pages": 6,
+      "listingSha256": "d099ce891f749b32dd30282e0907da9c6714a33378cb116f3a238ce66f8c79ae"
+    },
+    {
+      "name": "taranaki-2022-2023-0.05m",
+      "title": "Taranaki 0.05m Urban Aerial Photos (2022-2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022-2023_0.05m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 66,
+      "bytes": 2723282274,
+      "pages": 1,
+      "listingSha256": "cb9ec7f281f8d2c2018467af0f3ed0ac928d6121a28b329c0307095009bd9f9d"
+    },
+    {
+      "name": "taranaki-2022-2023-0.1m",
+      "title": "Taranaki 0.1m Urban Aerial Photos (2022-2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022-2023_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1227,
+      "bytes": 12549999538,
+      "pages": 3,
+      "listingSha256": "d103aafb0a5b4c55088aa9899b4d944c453e20beac83fc6eeeadfb3673b4c3df"
+    },
+    {
+      "name": "tararua-2024-0.1m",
+      "title": "Tararua 0.1m Urban Aerial Photos (2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/tararua_2024_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 533,
+      "bytes": 14366240076,
+      "pages": 2,
+      "listingSha256": "81ac82f326ac29498c0a3a488d0b27de67b20760871993a2a15381a42d357f8a"
+    },
+    {
+      "name": "tasman-2004-2005-1m",
+      "title": "Tasman 1m Rural Aerial Photos (2004-2005)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2004-2005_1m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 129,
+      "bytes": 5799965952,
+      "pages": 1,
+      "listingSha256": "af317620a790b5da4f5efbb23067e374b4a1d7ce0d14059e4d6e3fcf6ff321f2"
+    },
+    {
+      "name": "tasman-2020-0.3m",
+      "title": "Tasman 0.3m Rural Aerial Photos (2020)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2020_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 734,
+      "bytes": 87248022924,
+      "pages": 2,
+      "listingSha256": "59bfd18cc8f073aa29435c83c381862f7843f88ea175e76eaa3db334819a6768"
+    },
+    {
+      "name": "tasman-2022-2023-0.25m",
+      "title": "Tasman 0.25m Rural Aerial Photos (2022-2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2022-2023_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 331,
+      "bytes": 63953129414,
+      "pages": 1,
+      "listingSha256": "6a570fd84ef69a9c1bcd6fe98dbb07e7e088f321ec7d56375ce7b6b2e979bb45"
+    },
+    {
+      "name": "tasman-2023-0.075m",
+      "title": "Tasman 0.075m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2023_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 115,
+      "bytes": 9268730174,
+      "pages": 1,
+      "listingSha256": "523bd19bc9f970633df7f08ee91f9865735616b74f88d15cc9018a3b5e7e1bdd"
+    },
+    {
+      "name": "tasman-2023-0.1m",
+      "title": "Tasman 0.1m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2023_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 638,
+      "bytes": 26772251518,
+      "pages": 2,
+      "listingSha256": "37acae3759521201e78fea38af40383fe89fa3007f321a663172d8a1810c6cb0"
+    },
+    {
+      "name": "tasman-2024-2025-0.25m",
+      "title": "Tasman 0.25m Rural Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 647,
+      "bytes": 93849222280,
+      "pages": 2,
+      "listingSha256": "0d3345d6e0a7183d60d98d957b738f54d78fc356835369fe7e4bb5fc7cc55e18"
+    },
+    {
+      "name": "taupo-2019-0.1m",
+      "title": "Taup\u014d 0.1m Urban Aerial Photos (2019)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2019_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 103,
+      "bytes": 6601095838,
+      "pages": 1,
+      "listingSha256": "3f449c5c47385a28a3b768439a3683a07c2791f497bd130710de3f0be08536ae"
+    },
+    {
+      "name": "taupo-2021-0.1m",
+      "title": "Taup\u014d 0.1m Urban Aerial Photos (2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2021_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 164,
+      "bytes": 6705865180,
+      "pages": 1,
+      "listingSha256": "711f72a789e7838ca76e67d1329da1584f13d9c6c557c827daeac9c145ff0bad"
+    },
+    {
+      "name": "taupo-2023-0.075m",
+      "title": "Taup\u014d 0.075m Urban Aerial Photos (2023)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2023_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1776,
+      "bytes": 39716078854,
+      "pages": 4,
+      "listingSha256": "dfae52945498e2bd58eff75285a64bafc0406956756dc8898fdc3bc22e98e848"
+    },
+    {
+      "name": "taupo-2025-0.1m",
+      "title": "Taup\u014d 0.1m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2025_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 61,
+      "bytes": 24198690856,
+      "pages": 1,
+      "listingSha256": "9f79f5e0fa3311712d7939b799bee438999ec03a19edba3fc6943a21baa08cc5"
+    },
+    {
+      "name": "tauranga-2025-0.1m",
+      "title": "Tauranga 0.1m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/tauranga_2025_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 902,
+      "bytes": 53230609926,
+      "pages": 2,
+      "listingSha256": "f71555b6b119bfac4c2dc83b6769344d9a143059e7ee5080b0b16525a3017fe8"
+    },
+    {
+      "name": "thames-coromandel-2025-0.1m",
+      "title": "Thames-Coromandel 0.1m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/thames-coromandel_2025_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 103,
+      "bytes": 30481258858,
+      "pages": 1,
+      "listingSha256": "a2b94a7d1ebe960e82d7935b9f78ab422049d3fad81b7c0430438dafcfcc15b2"
+    },
+    {
+      "name": "timaru-2025-0.075m",
+      "title": "Timaru 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/timaru_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 351,
+      "bytes": 22583202484,
+      "pages": 1,
+      "listingSha256": "8d60099626898129db6eff3a4cb18f9e3c4db96a39f57b031c0940ded95e653e"
+    },
+    {
+      "name": "upper-hutt-2025-0.075m",
+      "title": "Upper Hutt 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/upper-hutt_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 448,
+      "bytes": 9162539996,
+      "pages": 1,
+      "listingSha256": "e4104f4e62a77c86deaa4e62a1f39c738ce08ddf0dd8353ee8f8f661488817ba"
+    },
+    {
+      "name": "waikato-2017-2019-0.3m",
+      "title": "Waikato 0.3m Rural Aerial Photos (2016-2019)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2016-2019_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 3668,
+      "bytes": 336630920726,
+      "pages": 8,
+      "listingSha256": "be32494f6678c5ca13ff96c3fec5c8e8b97c6e9492b97ac8fd2d2f30f5b2fad2"
+    },
+    {
+      "name": "waikato-2021-0.1m",
+      "title": "Waikato District 0.1m Urban Aerial Photos (2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 944,
+      "bytes": 50205132652,
+      "pages": 2,
+      "listingSha256": "ae432090d3be9ef42b2e06445e8c6351ca3593f30e4b681be12d74b4b60c0980"
+    },
+    {
+      "name": "waikato-2021-2023-0.3m",
+      "title": "Waikato 0.3m Rural Aerial Photos (2021-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021-2023_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 3733,
+      "bytes": 471191913710,
+      "pages": 8,
+      "listingSha256": "94ce767bf558177d1d7e6f8dde03a309f26393647bf8d25aa251bb245cc5cd7d"
+    },
+    {
+      "name": "waikato-2023-2024-0.3m",
+      "title": "Waikato 0.3m Rural Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2023-2024_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 2090,
+      "bytes": 264280385032,
+      "pages": 5,
+      "listingSha256": "35982e96a12b4c235c94939934ea4e7668d31dc47dc49e56619c9fde83ee24a7"
+    },
+    {
+      "name": "waikato-2025-2026-0.075m",
+      "title": "Waikato 0.075m Urban Aerial Photos (2025-2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2025-2026_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 668,
+      "bytes": 44601856766,
+      "pages": 2,
+      "listingSha256": "f0dc3465e28bf324bb17cfc86959a1c8be6a00406056ce5443c318806ca20d13"
+    },
+    {
+      "name": "waimakariri-2025-0.04m",
+      "title": "Waimakariri 0.04m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2025_0.04m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 3886,
+      "bytes": 293084322316,
+      "pages": 8,
+      "listingSha256": "d16c8dadc0447d8c7e2b02586a688fd6b72e4dbb003b93c02e1725a2aabdae56"
+    },
+    {
+      "name": "waimakariri-2025-0.25m",
+      "title": "Waimakariri 0.25m Rural Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2025_0.25m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 122,
+      "bytes": 54823973264,
+      "pages": 1,
+      "listingSha256": "1bf75a604d41e42519fd2fa2e71d4c8247c09507b543aa94075f556a1bc64d4c"
+    },
+    {
+      "name": "waimate-2025-0.075m",
+      "title": "Waimate 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimate_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 2304,
+      "bytes": 38433927736,
+      "pages": 5,
+      "listingSha256": "7eddba9f3a2e6bbc5adf161d761c8c93b4e352b3f8f818aaecef880ec79c84d4"
+    },
+    {
+      "name": "waipa-2021-0.1m",
+      "title": "Waipa 0.1m Urban Aerial Photos (2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waipa_2021_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 2889,
+      "bytes": 153789400664,
+      "pages": 6,
+      "listingSha256": "6bec9049d709f895f2b6bee15eefe510a8b01b1e3ebfadc3563e2d3099b3cf83"
+    },
+    {
+      "name": "waipa-2026-0.1m",
+      "title": "Waipa 0.1m Urban Aerial Photos (2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waipa_2026_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 95,
+      "bytes": 43404445266,
+      "pages": 1,
+      "listingSha256": "660d02be07b2ea87cfc920276659746ede2740101b711b96364b54a7845eeb2c"
+    },
+    {
+      "name": "waitaki-2023-2024-0.075m",
+      "title": "Waitaki 0.075m Urban Aerial Photos (2023-2024)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waitaki_2023-2024_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 1527,
+      "bytes": 27803469806,
+      "pages": 4,
+      "listingSha256": "88f0b9b517cecbc091907f143b9e7a116c67c1fcd09d27ade5d124675d91afa9"
+    },
+    {
+      "name": "waitomo-2025-0.125m",
+      "title": "Waitomo 0.125m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waitomo_2025_0.125m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 40,
+      "bytes": 9489857552,
+      "pages": 1,
+      "listingSha256": "e5d1a755e464edd59812d7d1aa2e40c44d9d01926093ba52a87f32fb23094387"
+    },
+    {
+      "name": "wellington-2025-0.075m",
+      "title": "Wellington 0.075m Urban Aerial Photos (2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 505,
+      "bytes": 39712024596,
+      "pages": 2,
+      "listingSha256": "f94d0c1991fb9ee5760f38a36c986a6874e484101cb6d9bab7dda2c8783800bd"
+    },
+    {
+      "name": "wellington-2025-0.2m",
+      "title": "Wellington 0.2m Rural Aerial Photos (2025-2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1074,
+      "bytes": 332519283106,
+      "pages": 3,
+      "listingSha256": "9acbf7a5171cf84735c1ea0688d638d5e6c6ae6ab5584a3b1914c944ce372a5b"
+    },
+    {
+      "name": "west-coast-2015-2016-0.3m",
+      "title": "West Coast 0.3m Rural Aerial Photos (2015-2016)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2015-2016_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1346,
+      "bytes": 176247408764,
+      "pages": 3,
+      "listingSha256": "d5bbfb02a8b529309f35e261871a66730751fac65cd8b5535907c6fa82031f1c"
+    },
+    {
+      "name": "west-coast-2016-2017-0.3m",
+      "title": "West Coast 0.3m Rural Aerial Photos (2016-2017)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2016-2017_0.3m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1261,
+      "bytes": 135067781804,
+      "pages": 3,
+      "listingSha256": "5b794110bee66212dc69b972ed2860f9c11d5506a9b2b1818812a3388f060c9e"
+    },
+    {
+      "name": "west-coast-2024-2026-0.2m",
+      "title": "West Coast 0.2m Rural Aerial Photos (2024-2026)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2024-2026_0.2m/rgb/2193/collection.json",
+      "category": "Rural Aerial Photos",
+      "objects": 1474,
+      "bytes": 429575860880,
+      "pages": 3,
+      "listingSha256": "66ff20e4a244e7486a82ba6e08173824f579a20a28d38b96dcf84767872e0d2a"
+    },
+    {
+      "name": "westland-2024-0.075m",
+      "title": "Westland 0.075m Urban Aerial Photos (2024-2025)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/westland_2024_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 120,
+      "bytes": 8604450016,
+      "pages": 1,
+      "listingSha256": "85670440beeb2d77a03f64e831702f54d9f24e0bdcf027c9419e84d062bbb58f"
+    },
+    {
+      "name": "whanganui-2022-0.075m",
+      "title": "Whanganui 0.075m Urban Aerial Photos (2022)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/whanganui_2022_0.075m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 896,
+      "bytes": 46256362016,
+      "pages": 2,
+      "listingSha256": "b3275b1a78ff9bef31758140747ed471d8ff37706eff19d4ba5cb82a320eecb2"
+    },
+    {
+      "name": "\u014dtorohanga-urban-2021-0.1m",
+      "title": "\u014ctorohanga 0.1m Urban Aerial Photos (2021)",
+      "source": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/otorohanga_2021_0.1m/rgb/2193/collection.json",
+      "category": "Urban Aerial Photos",
+      "objects": 117,
+      "bytes": 5560368546,
+      "pages": 1,
+      "listingSha256": "ebb5a99e6294d0d40c37c63737efae6673ed6aa4298a11438cf815845c1eba53"
+    }
+  ]
+}

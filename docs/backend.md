@@ -1,49 +1,16 @@
 # Map serving backend
 
-Implemented under `server/`: a Cloudflare Worker with a private R2 binding, explicit publication preparation, and local R2 tests. The existing Docker geospatial pipeline remains responsible for preprocessing. No UI, native code, cloud resource, account, key or deployment was changed by this work.
+## Status
 
-**Not publicly released.** The repository and Anchorage artifacts currently have private distribution. This API is deliberately a **public licensed map catalogue once approved and deployed**; it has no user authentication. Do not enable a public route, workers.dev, preview URL, R2 public access or r2.dev for these artifacts yet. Source notices, redistribution review and the DOC licence-badge ambiguity remain public-release gates. Keep the underlying bucket private even after the Worker is released.
+2026-11-01: the user retired the Cloudflare Worker + R2 backend. Bushline will be served from a self-hosted Docker host with multi-terabyte storage, for both live map viewing and offline pack downloads. The empty `bushline-maps` R2 bucket was deleted; the Worker was never deployed. The TypeScript Worker, publishers and their tests were removed from the repository (last present in commit `cc0b3e3`).
 
-## Local setup and verification
+The replacement server is not built yet. Until it is, `bushline.packOrigin` stays empty and in-app downloads remain unavailable.
 
-Run from `server/`, with Node 24+ and pnpm (tested Node 24.13.1, pnpm 11.28.4):
-
-```sh
-cd /home/fallstop/Documents/projects/Bushline/server
-pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
-WRANGLER_SEND_METRICS=false pnpm bundle
-```
-
-`bundle` runs **Wrangler deploy --dry-run**, producing ignored `.build/` files without deployment. Tests run the serving Worker in Cloudflare's workerd runtime and use real local R2 storage, not a mocked bucket. Separate Node tests exercise the disk verifier and publisher against Miniflare R2, including persistence across runtime restarts. No Cloudflare login is required for these commands.
-
-Restore the six private artifacts using the process in [map-fixture.md](map-fixture.md), if absent. Preparation fails if any are missing or corrupted; it never downloads replacements. Then:
-
-```sh
-# Verify only: no output files, R2 writes or network acquisition.
-pnpm prepare-publish --input anchorage.publication.json --dry-run
-
-# Create a NEW stage directory and import into local R2 only.
-pnpm prepare-publish --input anchorage.publication.json \
-  --stage .staging/anchorage-1 --local
-
-# Serve the same persisted local bucket on loopback.
-WRANGLER_SEND_METRICS=false pnpm dev
-# In another terminal:
-curl -i http://127.0.0.1:8787/v1/catalogue
-curl -I http://127.0.0.1:8787/objects/bd81057e7754c7dfbe4863e2836f24b5234cb32c6f0e9c9618c61b80b3b1ff49.pmtiles
-curl -i -H 'Range: bytes=100-199' \
-  http://127.0.0.1:8787/objects/bd81057e7754c7dfbe4863e2836f24b5234cb32c6f0e9c9618c61b80b3b1ff49.pmtiles
-```
-
-Stop dev before further local imports. Local state is ignored under `server/.wrangler/state/v3/`. To use another state directory, pass the same `--persist-to DIRECTORY` to preparation and `pnpm dev --persist-to DIRECTORY`. The local importer uses the pinned Miniflare `resourcePersistencePath` API and the same bucket identity as Wrangler; the legacy `r2Persist` option is not used. Its temporary loopback-only PUT handler exists only inside the importer process and is not part of the serving Worker.
-
-Stages are never reused or overwritten: choose a new directory for each preparation. `--stage` alone creates files without importing. With neither `--stage` nor `--local`, preparation is a dry run. `--local` requires a stage and cannot combine with `--dry-run`. There is deliberately **no remote-upload switch**.
+The Android download core (`docs/download-core.md`) implements the contract below and the Worker's 27 HTTP tests validated it. Any replacement server must keep it, or the client must change in the same section. Origin hostnames, server addresses and credentials belong in ignored local configuration, not in this repository.
 
 ## HTTP contract for Android
 
-Only `GET` and `HEAD` are accepted; other methods return `405` with `Allow: GET, HEAD`. Responses use UTF-8 JSON for metadata. URLs are case-sensitive; query strings, percent-encoded paths, unsupported suffixes and unknown routes return `404`. There is no URL proxy, upload endpoint, arbitrary bucket listing or public access to internal R2 keys. Native clients need no CORS; browser cross-origin access is not configured.
+Only `GET` and `HEAD` are accepted; other methods return `405` with `Allow: GET, HEAD`. Responses use UTF-8 JSON for metadata. URLs are case-sensitive; query strings, percent-encoded paths, unsupported suffixes and unknown routes return `404`. There is no URL proxy, upload endpoint or arbitrary storage listing. Native clients need no CORS; browser cross-origin access is not configured.
 
 | Route | Meaning |
 | --- | --- |
@@ -51,7 +18,7 @@ Only `GET` and `HEAD` are accepted; other methods return `405` with `Allow: GET,
 | `/v1/packs/<packId>/<revision>/manifest.json` | An immutable prepared hosted manifest, only if referenced by the current catalogue. |
 | `/objects/<64-lowercase-hex-sha256>.<extension>` | An immutable artifact, only if referenced by the current catalogue. |
 
-IDs and revisions match `[a-z0-9][a-z0-9._-]{0,95}`. Allowed object extensions: `pmtiles`, `geojson`, `json`, `txt`, `png`, `webp`, `pbf`. Fixture format `text` maps to extension `txt`. Object filenames, SHA-256 and lengths come from the verified publication record. R2 multipart ETags are **not** SHA-256 identifiers.
+IDs and revisions match `[a-z0-9][a-z0-9._-]{0,95}`. Allowed object extensions: `pmtiles`, `geojson`, `json`, `txt`, `png`, `webp`, `pbf`. Fixture format `text` maps to extension `txt`. Object filenames, SHA-256 and lengths come from the verified publication record. Storage-layer ETags are **not** SHA-256 identifiers.
 
 Every successful artifact response includes:
 
@@ -132,65 +99,8 @@ Catalogue schema:
 }
 ```
 
-The catalogue ETag is SHA-256 of its actual serialized bytes and its cache policy is `public, max-age=0, must-revalidate, no-transform`. Pack manifests are immutable and verified against catalogue length/hash on each read. The Worker checks their component references against the catalogue. Storage keys are `objects/<hash>.<extension>`, `manifests/<hosted-manifest-hash>.json`, and the final mutable pointer `catalogue/v1.json`.
+The catalogue ETag is SHA-256 of its actual serialized bytes and its cache policy is `public, max-age=0, must-revalidate, no-transform`. Pack manifests are immutable and verified against catalogue length/hash on each read. The Worker checks their component references against the catalogue. Storage keys were `objects/<hash>.<extension>`, `manifests/<hosted-manifest-hash>.json`, and the final mutable pointer `catalogue/v1.json`; publish the pointer last.
 
-## Restricted publication workflow
+## Limits carried by the client
 
-`server/anchorage.publication.json` explicitly names the one fixture and all six approved artifacts. `repositoryRoot` resolves relative to the command's working directory; fixture/artifact paths resolve under that root. For additional revisions supply additional `fixtures` entries. No directory scanning, globs, network fetches, implicit raw inputs or bucket discovery occurs.
-
-Preparation verifies every supplied component filename, extension, declared size and streaming SHA-256; rejects missing/extra artifacts and duplicate identities; preserves the fixture; then copies artifacts and writes prepared manifests. It verifies staged copies again. `plan.json` records exact storage keys, hashes, lengths and local paths for operator review. It is a staging receipt, not a remotely executable manifest. The CLI does not accept arbitrary plan files for publication.
-
-Local publication re-verifies the whole stage before any bucket write. Uploads stream with known Content-Length and R2's SHA-256 checksum validation. Existing immutable objects must have matching size and stored SHA-256 checksum; otherwise publication fails. New writes are create-if-absent. It writes every artifact and manifest before replacing the catalogue with a conditional write against the prior pointer ETag (or create-if-absent). Concurrent conflicts fail; rerun with a fresh stage. A failed run may leave unreachable immutable objects, but must not advertise incomplete data.
-
-A new catalogue snapshot must retain all previously published pack revisions and objects. Changing provenance or any hosted-manifest bytes under an existing pack/revision is rejected. Publish a new revision and include older fixture inputs in the snapshot. Garbage collection, emergency takedown/purge and revision retirement require a separate reviewed operator procedure; immutable cached files cannot be recalled by deleting a pointer.
-
-## Production configuration and deployment (not executed)
-
-`server/wrangler.jsonc` contains a deliberately non-production bucket placeholder, no account ID, no routes, `workers_dev: false`, and `preview_urls: false`. The binding name **MAPS** is real code configuration; `replace-with-approved-private-map-bucket` is explicitly a placeholder, not an existing resource. Local R2 uses that literal identifier only for local storage.
-
-After publication approval and account/bucket provisioning by the owner:
-
-1. Copy `wrangler.jsonc` to `wrangler.production.jsonc` inside `server/`. Set `account_id` to the actual Cloudflare account ID and `r2_buckets[0].bucket_name` to the actual private bucket. Keep `binding: MAPS`. Configure the approved domain with `routes: [{"pattern":"<actual-map-hostname>","custom_domain":true}]` only at the public-release gate. Do not put placeholders into a deployment. Use an owner-provided least-privilege API token or Wrangler login outside the repository; no runtime secret is required for the R2 binding.
-2. Prepare the complete intended snapshot locally using `--stage` without `--local`; review the plan, source notices and rights. **Remote artifact publication is not implemented in this change.** A reviewed operator/uploader must implement the same size/hash/checksum, immutable create-if-absent, old-revision retention and catalogue-last conditional-write contract before this can become a populated production service. Do not bulk-copy a directory or upload the catalogue first. Large multipart upload support is also outstanding.
-3. Verify configuration and build locally, then deploy only when explicitly authorized:
-
-```sh
-# From server/, once a REAL production config has been completed:
-WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy \
-  --config wrangler.production.jsonc --dry-run --outdir .build/production
-
-# Future authorized deployment; NOT run during implementation:
-pnpm exec wrangler deploy --config wrangler.production.jsonc
-```
-
-4. Verify the approved origin's catalogue, manifests, exact ranges and end-to-end hashes before configuring Android to use it. Repeat a resume test through the actual CDN and ensure no transformation/compression changes the byte representation. Keep R2 direct/public access disabled so the allowlist cannot be bypassed.
-
-Unresolved: actual Cloudflare account/bucket/domain, provisioning and scoped credentials, production quota/budget decisions, remote uploader, monitoring/alerting and public redistribution clearance. No resources or credentials were created and no remote upload/deployment was attempted. The service will return `503` until a valid catalogue exists.
-
-## Limits, streaming and measured verification
-
-Each input/hosted manifest and catalogue is capped at **256 KiB**. A catalogue holds at most 256 pack revisions and 1,024 object references; each manifest has 1–128 components. This is a deliberately small first deployment; a nationwide catalogue needs versioned pagination/sharding before exceeding these bounds. Sizes must be non-negative safe integers. Binary map bodies do not have that metadata-size cap.
-
-The Worker reads bounded metadata, uses R2 `head`, and returns the R2 `get` body stream directly. It never buffers or hashes whole map archives per request. R2's internal ETag and version guard the head/get race; the published SHA-256 remains the client identity. Serving trusts the restricted publisher and bucket writer permissions for binary integrity. Clients still verify the final full-file hash. Failed conditions/HEAD avoid fetching map bodies. There is no in-process whole-pack cache, Cache API copy or upstream fetch.
-
-The importer hashes through file streams and uploads file-backed streams with known length, without loading whole archives into JavaScript memory. Only metadata JSON is buffered. Local import uses single-object puts; production multipart transfer, very large archives and high concurrency have not been validated. Disk staging requires an additional copy of the selected artifacts. Streaming is a design property here, **not a measured peak-memory or throughput claim**.
-
-Verification on 2026-11-01:
-
-- TypeScript checks for both Worker and Node tooling; Worker bundle dry run.
-- 27 workerd/R2 HTTP tests: full/partial bytes, inclusive offsets, suffix/open-ended/clamped ranges, unsatisfiable and malformed/multiple ranges, strong/weak/date If-Range behavior, HEAD, missing/private objects, conditions, bounded/corrupt metadata, manifest references, and resumed SHA-256 reconstruction.
-- 7 publisher tests against local R2/disk: dry-run, correct import/idempotence, corrupted size/hash, missing/extra explicit artifacts, false readiness, changed staged bytes, immutable conflict, pointer-last failure and persistence after reopening the runtime.
-- Actual Anchorage import plus Wrangler loopback HTTP smoke: all **6 objects / 8,736,681 bytes** reconstructed from two ranges per object, all six SHA-256 values matched. Hosted manifest remained not integration-ready. The dev process was stopped afterward.
-
-The local smoke caught and fixed a Miniflare persistence-option change that in-memory tests alone did not detect; the regression now has a restart test. Self-review also corrected conditional-error cache headers and verified that no published SHA identity comes from R2's ETag. The workerd oversize-body cancellation test may print a `reader canceled` diagnostic; Node dependencies may print a `punycode` deprecation warning. Neither is reported as a production benchmark.
-
-No global latency, bandwidth cost, memory, battery, device-rendering or production-availability claim is made. Parent-owned sloop review and publication remain outstanding; no subagents, commits, pushes or PRs were created for this implementation.
-
-## Verified upstream references
-
-Current documentation and package metadata were checked on 2026-11-01. Exact direct dependency pins and transitive integrity records live in `server/package.json` and `server/pnpm-lock.yaml`. The current Cloudflare guide uses `@cloudflare/vitest-plugin`, not the superseded pool package. Pinned versions: plugin 1.4.11, Wrangler 4.156.0, Miniflare 5.20261023.3-beta (the Wrangler/plugin version), Vitest 5.0.5, TypeScript 7.0.2, Workers types 5.20261031.1, tsx 4.23.15 and Node types 26.6.6. pnpm allows only the required esbuild/workerd install scripts; the dated Workers types package has an explicit release-age exception.
-
-- [Cloudflare Workers Vitest setup](https://developers.cloudflare.com/workers/testing/vitest-integration/write-your-first-test/): current plugin configuration and real Worker entrypoint tests.
-- [R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/): streaming bodies, ranges, checksums and conditional writes.
-- [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): R2 binding and route configuration.
-- [Cloudflare workers-sdk](https://github.com/cloudflare/workers-sdk): installed Wrangler/Miniflare source verified for shared local persistence and known-length uploads.
+Each manifest and catalogue is capped at **256 KiB**; a catalogue holds at most 256 pack revisions and 1,024 object references, and each manifest has 1–128 components. A nationwide catalogue needs versioned pagination or sharding before it exceeds these bounds. The client also caps objects at 64 GiB, 1,024 components and 512 GiB of logical bytes per pack.

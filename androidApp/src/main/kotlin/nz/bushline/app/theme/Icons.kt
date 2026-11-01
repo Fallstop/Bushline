@@ -1,0 +1,45 @@
+package nz.bushline.app.theme
+
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+
+/** Stroke icons drawn from the same path data as the Alidade prototype's SVG symbols. */
+object Icons {
+    private fun circle(cx: Float, cy: Float, r: Float) = "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0"
+
+    private fun icon(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        paths.forEach {
+            addPath(
+                pathData = PathParser().parsePathString(it).toNodes(), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+
+    val Layers = icon("layers", "M12 3 2.5 8 12 13l9.5-5L12 3Z", "M2.5 12.5 12 17.5l9.5-5", "M2.5 16.5 12 21.5l9.5-5")
+    val Plus = icon("plus", "M12 5v14M5 12h14")
+    val Minus = icon("minus", "M5 12h14")
+    val North = icon("north", "M12 2.5 17 20l-5-3.2L7 20 12 2.5Z")
+    val Map = icon("map", "M9 4 3 6.5v13.5L9 17.5l6 2.5 6-2.5V4L15 6.5 9 4Z", "M9 4v13.5", "M15 6.5V20")
+    val Pack = icon("pack", "M12 3v11m0 0-4-4m4 4 4-4", "M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15")
+    val Route = icon("route", circle(6f, 18f, 2.5f), circle(18f, 6f, 2.5f), "M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5")
+    val Sky = icon("sky", circle(12f, 12f, 9f), circle(12f, 12f, 4.5f), circle(16f, 7f, 1.2f), circle(7f, 14f, 1.2f))
+    val Back = icon("back", "M15 5l-7 7 7 7")
+    val Close = icon("close", "M6 6l12 12M18 6 6 18")
+    val Chevron = icon("chev", "M6 15l6-6 6 6")
+    val Hut = icon("hut", "M3 11 12 4l9 7v9H3v-9Z", "M10 20v-5h4v5")
+    val Frame = icon("frame", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", circle(12f, 12f, 2f))
+    val Info = icon("info", circle(12f, 12f, 9f), "M12 11v6M12 7.5v.5")
+    val Locate = icon("locate", circle(12f, 12f, 6.5f), circle(12f, 12f, 1.6f), "M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22")
+    val Pause = icon("pause", "M8.5 5v14M15.5 5v14")
+    val Play = icon("play", "M7 5l12 7-12 7V5Z")
+    val Stop = icon("stop", "M6.5 6.5h11v11h-11z")
+    val Trash = icon("trash", "M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13")
+    val Download = icon("download", "M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5", "M4 19.5h16")
+    val Check = icon("check", "M5 12.5l4.5 4.5L19 7.5")
+}

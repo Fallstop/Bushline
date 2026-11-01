@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PW_CORE || '/home/fallstop/Documents/projects/codeslop/node_modules/.pnpm/playwright-core@1.60.0/node_modules/playwright-core');
+const { chromium } = require(process.env.PW_CORE || 'playwright-core');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const width = +(process.argv[2] || 400), outDir = process.argv[3] || '/tmp';
 const browser = await chromium.launch();

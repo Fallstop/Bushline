@@ -1,5 +1,7 @@
 # NZ offline map and data engineering plan
 
+> Serving recommendations below (Worker + R2, provider streaming) are superseded by [nationwide-sources.md](nationwide-sources.md): Bushline now serves its own tiles from a self-hosted Docker server.
+
 Research/access date: **2026-11-01 (Pacific/Auckland)**. Engineering research only; concept02 and the Android Compose/KMP/MapLibre Native foundation remain the implementation direction. Read `AGENTS.md`, `README.md`, and `docs/implementation-plan.md`. No app changes, credentials obtained, bulk tile downloads, backend builds, deployments, or device benchmarks were performed. HTTP checks below fetched public documentation, metadata, and bounded feature samples only. Recommendations are engineering proposals, not measured results.
 
 ## Decision

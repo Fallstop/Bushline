@@ -1,0 +1,9 @@
+{
+  "command": "./tooling/terrain/run.sh (cache-only; all processing regenerated)",
+  "comparedEntries": 46,
+  "deviceTestsRun": false,
+  "logSha256": "ff4bc10287ed175d1889d3db2055ae1336209528671183be2a8ba504e953dba2",
+  "offlineRebuildByteIdentical": true,
+  "testsPassed": 7,
+  "unchangedTransferLedger": true
+}

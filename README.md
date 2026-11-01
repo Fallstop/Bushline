@@ -2,6 +2,8 @@
 
 An offline-first hiking map, starting in Aotearoa New Zealand.
 
+Try the temporary [imagery comparison explorer](https://bushline-imagery-lab-20261101.fallstop.workers.dev/): 94 AVIF/WebP encoding modes across three real Abel Tasman scenes, with resolution, tile-size, storage and processing comparisons. [Method and verification](docs/imagery-explorer.md).
+
 ## Status
 
 Native implementation underway. The user previewed the three concepts and selected **02 (Alidade)**, with a request to reduce bulky controls and panels so substantially more map remains visible. The HTML prototypes remain demonstrations, not navigation capabilities.
@@ -17,7 +19,8 @@ Native implementation underway. The user previewed the three concepts and select
 - Position, orientation, compass, accuracy, elevation and progress on an elevation profile.
 - Advanced GNSS information, including satellites used in a fix.
 - Android first; evaluate Kotlin Multiplatform for shared domain/data logic and future iOS/web clients.
-- Backend on Cloudflare Workers or a CapRover Docker container.
+- Self-hosted Docker tile server for live browsing and offline downloads.
+- Nationwide NZ browsing and offline areas served from Bushline's own AVIF tiles; see [source strategy](docs/nationwide-sources.md).
 
 ## Delivery sequence
 

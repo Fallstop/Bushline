@@ -1,0 +1,2358 @@
+{
+  "scope": "Entire exact DOC Abel Tasman National Park, no buffer",
+  "integration_ready": false,
+  "source_count": 54,
+  "sources": [
+    {
+      "id": "BN25_5000_0804",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5485200.0,
+        1597600.0000000019,
+        5488800.0
+      ],
+      "bytes": 92722252,
+      "disk_bytes": 92725248,
+      "received_bytes": 92722252
+    },
+    {
+      "id": "BN25_5000_0805",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5485200.0,
+        1600000.000000001,
+        5488800.0
+      ],
+      "bytes": 92300504,
+      "disk_bytes": 92303360,
+      "received_bytes": 92300504
+    },
+    {
+      "id": "BN25_5000_0902",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1590400.0000000019,
+        5481600.000000002,
+        1592800.0000000019,
+        5485200.000000002
+      ],
+      "bytes": 92883728,
+      "disk_bytes": 92884992,
+      "received_bytes": 92883728
+    },
+    {
+      "id": "BN25_5000_0904",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5481600.000000002,
+        1597600.0000000019,
+        5485200.000000002
+      ],
+      "bytes": 122261706,
+      "disk_bytes": 122265600,
+      "received_bytes": 122261706
+    },
+    {
+      "id": "BN25_5000_0905",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5481600.000000002,
+        1600000.000000001,
+        5485200.000000002
+      ],
+      "bytes": 135485266,
+      "disk_bytes": 135487488,
+      "received_bytes": 135485266
+    },
+    {
+      "id": "BN25_5000_0906",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5481600.000000002,
+        1602400.0000000019,
+        5485200.000000002
+      ],
+      "bytes": 95189142,
+      "disk_bytes": 95191040,
+      "received_bytes": 95189142
+    },
+    {
+      "id": "BN25_5000_1002",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1590400.0000000019,
+        5477999.999999999,
+        1592800.0000000019,
+        5481599.999999999
+      ],
+      "bytes": 133298470,
+      "disk_bytes": 133300224,
+      "received_bytes": 133298470
+    },
+    {
+      "id": "BN25_5000_1003",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1592800.000000001,
+        5477999.999999999,
+        1595200.000000001,
+        5481599.999999999
+      ],
+      "bytes": 134637484,
+      "disk_bytes": 134639616,
+      "received_bytes": 134637484
+    },
+    {
+      "id": "BN25_5000_1004",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5477999.999999999,
+        1597600.0000000019,
+        5481599.999999999
+      ],
+      "bytes": 140193708,
+      "disk_bytes": 140193792,
+      "received_bytes": 140193708
+    },
+    {
+      "id": "BN25_5000_1005",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5477999.999999999,
+        1600000.000000001,
+        5481599.999999999
+      ],
+      "bytes": 142886108,
+      "disk_bytes": 142888960,
+      "received_bytes": 142886108
+    },
+    {
+      "id": "BN25_5000_1006",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5477999.999999999,
+        1602400.0000000019,
+        5481599.999999999
+      ],
+      "bytes": 103400236,
+      "disk_bytes": 103403520,
+      "received_bytes": 103400236
+    },
+    {
+      "id": "BP24_5000_0310",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1585600.0000000019,
+        5467200.0,
+        1588000.0000000019,
+        5470800.0
+      ],
+      "bytes": 146656836,
+      "disk_bytes": 146657280,
+      "received_bytes": 146656836
+    },
+    {
+      "id": "BP24_5000_0410",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1585600.0000000019,
+        5463600.000000002,
+        1588000.0000000019,
+        5467200.000000002
+      ],
+      "bytes": 145903266,
+      "disk_bytes": 145903616,
+      "received_bytes": 145903266
+    },
+    {
+      "id": "BP24_5000_0510",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1585600.0000000019,
+        5459999.999999999,
+        1588000.0000000019,
+        5463599.999999999
+      ],
+      "bytes": 151344926,
+      "disk_bytes": 151347200,
+      "received_bytes": 151344926
+    },
+    {
+      "id": "BP25_5000_0102",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1590400.0000000019,
+        5474400.000000001,
+        1592800.0000000019,
+        5478000.000000001
+      ],
+      "bytes": 152351130,
+      "disk_bytes": 152354816,
+      "received_bytes": 152351130
+    },
+    {
+      "id": "BP25_5000_0103",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1592800.000000001,
+        5474400.000000001,
+        1595200.000000001,
+        5478000.000000001
+      ],
+      "bytes": 145559262,
+      "disk_bytes": 145559552,
+      "received_bytes": 145559262
+    },
+    {
+      "id": "BP25_5000_0104",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5474400.000000001,
+        1597600.0000000019,
+        5478000.000000001
+      ],
+      "bytes": 143411874,
+      "disk_bytes": 143413248,
+      "received_bytes": 143411874
+    },
+    {
+      "id": "BP25_5000_0105",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5474400.000000001,
+        1600000.000000001,
+        5478000.000000001
+      ],
+      "bytes": 135773084,
+      "disk_bytes": 135774208,
+      "received_bytes": 135773084
+    },
+    {
+      "id": "BP25_5000_0106",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5474400.000000001,
+        1602400.0000000019,
+        5478000.000000001
+      ],
+      "bytes": 126179616,
+      "disk_bytes": 126181376,
+      "received_bytes": 126179616
+    },
+    {
+      "id": "BP25_5000_0107",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1602400.0,
+        5474400.000000001,
+        1604800.0,
+        5478000.000000001
+      ],
+      "bytes": 125918372,
+      "disk_bytes": 125919232,
+      "received_bytes": 125918372
+    },
+    {
+      "id": "BP25_5000_0108",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1604800.0000000019,
+        5474400.000000001,
+        1607200.0000000019,
+        5478000.000000001
+      ],
+      "bytes": 92626312,
+      "disk_bytes": 92626944,
+      "received_bytes": 92626312
+    },
+    {
+      "id": "BP25_5000_0201",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1588000.000000001,
+        5470800.000000003,
+        1590400.000000001,
+        5474400.000000003
+      ],
+      "bytes": 153383332,
+      "disk_bytes": 153387008,
+      "received_bytes": 153383332
+    },
+    {
+      "id": "BP25_5000_0202",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1590400.0000000019,
+        5470800.000000003,
+        1592800.0000000019,
+        5474400.000000003
+      ],
+      "bytes": 147849308,
+      "disk_bytes": 147853312,
+      "received_bytes": 147849308
+    },
+    {
+      "id": "BP25_5000_0203",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1592800.000000001,
+        5470800.000000003,
+        1595200.000000001,
+        5474400.000000003
+      ],
+      "bytes": 151105938,
+      "disk_bytes": 151109632,
+      "received_bytes": 151105938
+    },
+    {
+      "id": "BP25_5000_0204",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5470800.000000003,
+        1597600.0000000019,
+        5474400.000000003
+      ],
+      "bytes": 143745576,
+      "disk_bytes": 143749120,
+      "received_bytes": 143745576
+    },
+    {
+      "id": "BP25_5000_0205",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5470800.000000003,
+        1600000.000000001,
+        5474400.000000003
+      ],
+      "bytes": 138776878,
+      "disk_bytes": 138780672,
+      "received_bytes": 138776878
+    },
+    {
+      "id": "BP25_5000_0206",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5470800.000000003,
+        1602400.0000000019,
+        5474400.000000003
+      ],
+      "bytes": 149407202,
+      "disk_bytes": 149409792,
+      "received_bytes": 149407202
+    },
+    {
+      "id": "BP25_5000_0207",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1602400.0,
+        5470800.000000003,
+        1604800.0,
+        5474400.000000003
+      ],
+      "bytes": 137548540,
+      "disk_bytes": 137551872,
+      "received_bytes": 137548540
+    },
+    {
+      "id": "BP25_5000_0208",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1604800.0000000019,
+        5470800.000000003,
+        1607200.0000000019,
+        5474400.000000003
+      ],
+      "bytes": 98628300,
+      "disk_bytes": 98631680,
+      "received_bytes": 98628300
+    },
+    {
+      "id": "BP25_5000_0301",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1588000.000000001,
+        5467200.0,
+        1590400.000000001,
+        5470800.0
+      ],
+      "bytes": 152516200,
+      "disk_bytes": 152518656,
+      "received_bytes": 152516200
+    },
+    {
+      "id": "BP25_5000_0302",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1590400.0000000019,
+        5467200.0,
+        1592800.0000000019,
+        5470800.0
+      ],
+      "bytes": 150129940,
+      "disk_bytes": 150130688,
+      "received_bytes": 150129940
+    },
+    {
+      "id": "BP25_5000_0303",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1592800.000000001,
+        5467200.0,
+        1595200.000000001,
+        5470800.0
+      ],
+      "bytes": 155832960,
+      "disk_bytes": 155836416,
+      "received_bytes": 155832960
+    },
+    {
+      "id": "BP25_5000_0304",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5467200.0,
+        1597600.0000000019,
+        5470800.0
+      ],
+      "bytes": 148946064,
+      "disk_bytes": 148946944,
+      "received_bytes": 148946064
+    },
+    {
+      "id": "BP25_5000_0305",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5467200.0,
+        1600000.000000001,
+        5470800.0
+      ],
+      "bytes": 145706816,
+      "disk_bytes": 145707008,
+      "received_bytes": 145706816
+    },
+    {
+      "id": "BP25_5000_0306",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5467200.0,
+        1602400.0000000019,
+        5470800.0
+      ],
+      "bytes": 145923292,
+      "disk_bytes": 145924096,
+      "received_bytes": 145923292
+    },
+    {
+      "id": "BP25_5000_0307",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1602400.0,
+        5467200.0,
+        1604800.0,
+        5470800.0
+      ],
+      "bytes": 138387522,
+      "disk_bytes": 138391552,
+      "received_bytes": 138387522
+    },
+    {
+      "id": "BP25_5000_0308",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1604800.0000000019,
+        5467200.0,
+        1607200.0000000019,
+        5470800.0
+      ],
+      "bytes": 101108168,
+      "disk_bytes": 101109760,
+      "received_bytes": 101108168
+    },
+    {
+      "id": "BP25_5000_0401",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1588000.000000001,
+        5463600.000000002,
+        1590400.000000001,
+        5467200.000000002
+      ],
+      "bytes": 154629016,
+      "disk_bytes": 154632192,
+      "received_bytes": 154629016
+    },
+    {
+      "id": "BP25_5000_0402",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1590400.0000000019,
+        5463600.000000002,
+        1592800.0000000019,
+        5467200.000000002
+      ],
+      "bytes": 152393520,
+      "disk_bytes": 152395776,
+      "received_bytes": 152393520
+    },
+    {
+      "id": "BP25_5000_0403",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1592800.000000001,
+        5463600.000000002,
+        1595200.000000001,
+        5467200.000000002
+      ],
+      "bytes": 152718968,
+      "disk_bytes": 152719360,
+      "received_bytes": 152718968
+    },
+    {
+      "id": "BP25_5000_0404",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5463600.000000002,
+        1597600.0000000019,
+        5467200.000000002
+      ],
+      "bytes": 147447732,
+      "disk_bytes": 147447808,
+      "received_bytes": 147447732
+    },
+    {
+      "id": "BP25_5000_0405",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5463600.000000002,
+        1600000.000000001,
+        5467200.000000002
+      ],
+      "bytes": 150436644,
+      "disk_bytes": 150437888,
+      "received_bytes": 150436644
+    },
+    {
+      "id": "BP25_5000_0406",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5463600.000000002,
+        1602400.0000000019,
+        5467200.000000002
+      ],
+      "bytes": 140412930,
+      "disk_bytes": 140414976,
+      "received_bytes": 140412930
+    },
+    {
+      "id": "BP25_5000_0407",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1602400.0,
+        5463600.000000002,
+        1604800.0,
+        5467200.000000002
+      ],
+      "bytes": 133229998,
+      "disk_bytes": 133230592,
+      "received_bytes": 133229998
+    },
+    {
+      "id": "BP25_5000_0408",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1604800.0000000019,
+        5463600.000000002,
+        1607200.0000000019,
+        5467200.000000002
+      ],
+      "bytes": 110991220,
+      "disk_bytes": 110993408,
+      "received_bytes": 110991220
+    },
+    {
+      "id": "BP25_5000_0501",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1588000.000000001,
+        5459999.999999999,
+        1590400.000000001,
+        5463599.999999999
+      ],
+      "bytes": 155262128,
+      "disk_bytes": 155262976,
+      "received_bytes": 155262128
+    },
+    {
+      "id": "BP25_5000_0502",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1590400.0000000019,
+        5459999.999999999,
+        1592800.0000000019,
+        5463599.999999999
+      ],
+      "bytes": 156491132,
+      "disk_bytes": 156491776,
+      "received_bytes": 156491132
+    },
+    {
+      "id": "BP25_5000_0503",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1592800.000000001,
+        5459999.999999999,
+        1595200.000000001,
+        5463599.999999999
+      ],
+      "bytes": 158137898,
+      "disk_bytes": 158138368,
+      "received_bytes": 158137898
+    },
+    {
+      "id": "BP25_5000_0504",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1595200.0000000019,
+        5459999.999999999,
+        1597600.0000000019,
+        5463599.999999999
+      ],
+      "bytes": 159855778,
+      "disk_bytes": 159858688,
+      "received_bytes": 159855778
+    },
+    {
+      "id": "BP25_5000_0505",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1597600.000000001,
+        5459999.999999999,
+        1600000.000000001,
+        5463599.999999999
+      ],
+      "bytes": 149127312,
+      "disk_bytes": 149131264,
+      "received_bytes": 149127312
+    },
+    {
+      "id": "BP25_5000_0506",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5459999.999999999,
+        1602400.0000000019,
+        5463599.999999999
+      ],
+      "bytes": 125401474,
+      "disk_bytes": 125403136,
+      "received_bytes": 125401474
+    },
+    {
+      "id": "BP25_5000_0507",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1602400.0,
+        5459999.999999999,
+        1604800.0,
+        5463599.999999999
+      ],
+      "bytes": 111809976,
+      "disk_bytes": 111812608,
+      "received_bytes": 111809976
+    },
+    {
+      "id": "BP25_5000_0508",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1604800.0000000019,
+        5459999.999999999,
+        1607200.0000000019,
+        5463599.999999999
+      ],
+      "bytes": 116715016,
+      "disk_bytes": 116715520,
+      "received_bytes": 116715016
+    },
+    {
+      "id": "BP25_5000_0606",
+      "width": 9600,
+      "height": 14400,
+      "bands": 4,
+      "dtype": [
+        "uint8",
+        "uint8",
+        "uint8",
+        "uint8"
+      ],
+      "compression": "WEBP",
+      "resolution": [
+        0.25,
+        0.25
+      ],
+      "overviews": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "image_structure": {
+        "LAYOUT": "COG",
+        "COMPRESSION": "WEBP",
+        "INTERLEAVE": "PIXEL",
+        "COMPRESSION_REVERSIBILITY": "LOSSLESS"
+      },
+      "bounds": [
+        1600000.0000000019,
+        5456400.000000001,
+        1602400.0000000019,
+        5460000.000000001
+      ],
+      "bytes": 127015542,
+      "disk_bytes": 127016960,
+      "received_bytes": 127015542
+    }
+  ],
+  "source_bytes": 7312055602,
+  "received_source_body_bytes": 7312055602,
+  "source_disk_bytes": 7312162816,
+  "retained_metadata_body_bytes": 2272972,
+  "vector_park_area_m2": 235615549.43220973,
+  "raster_park_pixels": 3769845879,
+  "raster_park_area_m2": 235615367.4375,
+  "source_valid_park_pixels": 3769845879,
+  "source_valid_area_m2": 235615367.4375,
+  "missing_park_pixels": 0,
+  "missing_area_m2": 0.0,
+  "coverage_fraction": 1.0,
+  "clipped_valid_raw_rgba_equivalent_bytes": 15079383516,
+  "levels": [
+    {
+      "level": 0,
+      "resolution_m": 0.25,
+      "tile_count": 4074,
+      "bytes": 78420547,
+      "container_overhead_bytes": 1296740,
+      "valid_pixels": 3769845879,
+      "encode": {
+        "count": 4074,
+        "sum_s": 262.438668315983,
+        "median_s": 0.04483518350025406,
+        "p95_s": 0.13735485309991874,
+        "max_s": 0.22253969200028223
+      },
+      "decode": {
+        "count": 4074,
+        "sum_s": 46.17426923698076,
+        "median_s": 0.011011702499899911,
+        "p95_s": 0.016272751799942854,
+        "max_s": 0.026639385000180482
+      }
+    },
+    {
+      "level": 1,
+      "resolution_m": 0.5,
+      "tile_count": 1116,
+      "bytes": 25453681,
+      "container_overhead_bytes": 386260,
+      "valid_pixels": 942236916,
+      "encode": {
+        "count": 1116,
+        "sum_s": 93.36391346299024,
+        "median_s": 0.05751356049995593,
+        "p95_s": 0.14949197924988766,
+        "max_s": 0.22186114499982068
+      },
+      "decode": {
+        "count": 1116,
+        "sum_s": 15.856213495001157,
+        "median_s": 0.013676949499767943,
+        "p95_s": 0.020721131000300375,
+        "max_s": 0.03703845600011846
+      }
+    },
+    {
+      "level": 2,
+      "resolution_m": 1.0,
+      "tile_count": 317,
+      "bytes": 7446888,
+      "container_overhead_bytes": 119415,
+      "valid_pixels": 235447082,
+      "encode": {
+        "count": 317,
+        "sum_s": 31.339372764000018,
+        "median_s": 0.11490929100000358,
+        "p95_s": 0.1562699127995984,
+        "max_s": 0.22346869500006505
+      },
+      "decode": {
+        "count": 317,
+        "sum_s": 4.241933298002095,
+        "median_s": 0.01286401700008355,
+        "p95_s": 0.01910030160033784,
+        "max_s": 0.02349671899992245
+      }
+    },
+    {
+      "level": 3,
+      "resolution_m": 2.0,
+      "tile_count": 97,
+      "bytes": 2089314,
+      "container_overhead_bytes": 39230,
+      "valid_pixels": 58805742,
+      "encode": {
+        "count": 97,
+        "sum_s": 11.089644340997438,
+        "median_s": 0.12173265699993863,
+        "p95_s": 0.16019246959995143,
+        "max_s": 0.2067171479998251
+      },
+      "decode": {
+        "count": 97,
+        "sum_s": 1.3816842670012193,
+        "median_s": 0.01349520699977802,
+        "p95_s": 0.02121798720008881,
+        "max_s": 0.037913370999831386
+      }
+    },
+    {
+      "level": 4,
+      "resolution_m": 4.0,
+      "tile_count": 33,
+      "bytes": 505377,
+      "container_overhead_bytes": 14035,
+      "valid_pixels": 14673631,
+      "encode": {
+        "count": 33,
+        "sum_s": 4.121296151999104,
+        "median_s": 0.12313601699997889,
+        "p95_s": 0.17505239180009083,
+        "max_s": 0.18838043899995682
+      },
+      "decode": {
+        "count": 33,
+        "sum_s": 0.41070579200049906,
+        "median_s": 0.012771651999628375,
+        "p95_s": 0.016423584400035905,
+        "max_s": 0.017214563000379712
+      }
+    },
+    {
+      "level": 5,
+      "resolution_m": 8.0,
+      "tile_count": 13,
+      "bytes": 166903,
+      "container_overhead_bytes": 5590,
+      "valid_pixels": 3654645,
+      "encode": {
+        "count": 13,
+        "sum_s": 1.6515578809994622,
+        "median_s": 0.12019748199963942,
+        "p95_s": 0.18228916979996937,
+        "max_s": 0.18610496400015109
+      },
+      "decode": {
+        "count": 13,
+        "sum_s": 0.15381878999914989,
+        "median_s": 0.01227504400003454,
+        "p95_s": 0.014671571599865273,
+        "max_s": 0.014846434999981284
+      }
+    },
+    {
+      "level": 6,
+      "resolution_m": 16.0,
+      "tile_count": 5,
+      "bytes": 38565,
+      "container_overhead_bytes": 2150,
+      "valid_pixels": 906676,
+      "encode": {
+        "count": 5,
+        "sum_s": 0.6497621339995021,
+        "median_s": 0.11300126600008298,
+        "p95_s": 0.1715295397997579,
+        "max_s": 0.17193199699977413
+      },
+      "decode": {
+        "count": 5,
+        "sum_s": 0.056901806000496435,
+        "median_s": 0.010759827000129008,
+        "p95_s": 0.014403568399939105,
+        "max_s": 0.01441071399995053
+      }
+    },
+    {
+      "level": 7,
+      "resolution_m": 32.0,
+      "tile_count": 4,
+      "bytes": 48813,
+      "container_overhead_bytes": 1720,
+      "valid_pixels": 223410,
+      "encode": {
+        "count": 4,
+        "sum_s": 0.4552807709992521,
+        "median_s": 0.11374144699993849,
+        "p95_s": 0.1296835596496521,
+        "max_s": 0.1299419509996369
+      },
+      "decode": {
+        "count": 4,
+        "sum_s": 0.040154273000553076,
+        "median_s": 0.010753229000329156,
+        "p95_s": 0.011313170699986585,
+        "max_s": 0.011314982999920176
+      }
+    }
+  ],
+  "avif_bytes": 114170088,
+  "index_bytes": 5889665,
+  "avif_container_overhead_bytes": 1865140,
+  "avif_plus_index_bytes": 120059753,
+  "tile_directory_disk_bytes": 131731456,
+  "tile_count": 5659,
+  "padded_base_pixels": 4271898624,
+  "peak_worker_rss_kib": 244088,
+  "encode_run": {
+    "start": 1793493961.1107895,
+    "elapsed_s": 462.76311683654785,
+    "workers": 4,
+    "options": {
+      "quality": 35,
+      "speed": 8,
+      "subsampling": "4:2:0",
+      "max_threads": 1,
+      "codec": "aom",
+      "range": "full",
+      "advanced": {
+        "a:lossless": "1"
+      },
+      "autotiling": false,
+      "tile_rows": 0,
+      "tile_cols": 0
+    },
+    "bit_depth": 8,
+    "decoder_threads": 1,
+    "decoder": "dav1d",
+    "python": "3.12.14 (main, Sep  1 2026, 14:16:52) [Clang 22.1.3 ]",
+    "pillow": "12.0.0",
+    "libavif": "1.3.0",
+    "rasterio": "1.4.3",
+    "gdal": "3.9.3",
+    "numpy": "2.5.4",
+    "codecs": "dav1d [dec]:1.5.1-0-g42b2b24, aom [enc]:v3.12.1",
+    "identity": "c62259943a39a4fecb0018e84bb6f26d510b26d3168ba9fd9f0f7eab16bfc8fa"
+  },
+  "download_run": {
+    "start": 1793493241.0372696,
+    "elapsed_s": 717.2338733673096
+  },
+  "validation": {
+    "all_sources_sha256": true,
+    "all_avif_decoded": true,
+    "all_alpha_exact": true,
+    "sampled_rebuilt_tiles": 26,
+    "pilot_full_cog_match": true,
+    "seconds": 78.72611832618713
+  },
+  "disk": {
+    "current_allocated_bytes": 7483277312,
+    "note": "No bulk intermediate mosaic; this retained footprint is a lower bound on peak. Worker RSS is per-process high-water, not aggregate peak."
+  }
+}

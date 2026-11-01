@@ -39,8 +39,14 @@ BL.routes = (() => {
     const r = A.route(R.id), [a, b] = section(r), st = G.stats(r.pts, a, b), list = stops(r);
     const opt = (sel, lim) => list.map((s) => `<option value="${s.i}" ${s.i === sel ? 'selected' : ''} ${lim(s.i) ? '' : 'disabled'}>${G.esc(s.name)}</option>`).join('');
     host().innerHTML = `
-      <div class="card-head"><button class="icon-btn" data-act="rt-back" aria-label="Back to routes"><svg class="ic"><use href="#i-back"/></svg></button>
-        <div><p class="eyebrow">${r.kind}</p><h2>${G.esc(r.name)}</h2></div></div>
+      <div class="sum">
+        <div class="card-head slim"><button class="icon-btn" data-act="rt-back" aria-label="Back to routes"><svg class="ic"><use href="#i-back"/></svg></button>
+          <div><p class="eyebrow">${r.kind} · section ${G.fmt.km(st.dist)}</p><h2>${G.esc(r.name)}</h2></div></div>
+        <button class="spark-line" data-act="sheet" aria-label="Route ${G.fmt.km(r.len)}, ascent ${G.fmt.m(r.up)}, about ${G.fmt.dur(r.hours)}. Show elevation profile and section options."><span class="line"><b>${G.fmt.km(r.len)}</b> · ↑ ${G.fmt.m(r.up)} · ${G.fmt.dur(r.hours)}</span>${BL.profile.spark(r, 72, 24)}</button>
+        <div class="act-row" style="margin-top:6px">
+          <button class="btn primary grow" data-act="rt-follow"><svg class="ic"><use href="#i-play"/></svg>Follow section</button>
+          <button class="btn" data-act="rt-download"><svg class="ic"><use href="#i-pack"/></svg>Download</button></div></div>
+      <div class="more">
       <p class="blurb">${G.esc(r.blurb || '')}</p>
       <div class="stats4"><div><small>Distance</small><b>${G.fmt.km(r.len)}</b></div><div><small>Ascent</small><b>${G.fmt.m(r.up)}</b></div>
         <div><small>Descent</small><b>${G.fmt.m(r.down)}</b></div><div><small>Time</small><b>${G.fmt.dur(r.hours)}</b></div></div>
@@ -51,14 +57,11 @@ BL.routes = (() => {
         <label><small>From</small><select data-sec="a" aria-label="Section start">${opt(a, (i) => i < b)}</select></label>
         <label><small>To</small><select data-sec="b" aria-label="Section end">${opt(b, (i) => i > a)}</select></label></div>
       <p class="sec-sum"><b>${G.fmt.km(st.dist)}</b> · ↑ ${G.fmt.m(st.up)} · ↓ ${G.fmt.m(st.down)} · about ${G.fmt.dur(st.hours)}</p>
-      <div class="btn-row two">
-        <button class="btn primary" data-act="rt-follow"><svg class="ic"><use href="#i-play"/></svg>Follow section</button>
-        <button class="btn" data-act="rt-download"><svg class="ic"><use href="#i-pack"/></svg>Download corridor</button></div>
       ${r.pois.length ? `<h3 class="eyebrow sect">Huts & landmarks</h3><ul class="list">${r.pois.map(({ poi, i }) => `<li>
         <button class="row" data-act="${D.HUTS[poi.id] ? 'hut' : 'rt-poi'}" data-id="${poi.id}" data-i="${i}">
         <span class="poi-ic t-${poi.type}" aria-hidden="true"></span><span class="row-main"><b>${poi.name}</b>
         <small>${D.HUTS[poi.id] ? `${D.HUTS[poi.id].bunks} bunks · ` : ''}${G.fmt.m(r.pts[i].e)}</small></span>
-        <span class="row-num"><b>${G.fmt.km(r.pts[i].d)}</b><small>along</small></span></button></li>`).join('')}</ul>` : ''}`;
+        <span class="row-num"><b>${G.fmt.km(r.pts[i].d)}</b><small>along</small></span></button></li>`).join('')}</ul>` : ''}</div>`;
     requestAnimationFrame(() => BL.profile.render($('rtPf'), r, {
       section: [a, b], height: 150,
       onScrub: (i) => M.scrub(i === null ? null : r.pts[i]),
@@ -92,19 +95,19 @@ BL.routes = (() => {
   }
   function open(id) {
     R.view = 'detail'; R.id = id;
-    if (S.tab !== 'routes') A.setTab('routes', 'half'); else render();
+    if (S.tab !== 'routes') A.setTab('routes', 'peek'); else { render(); A.setSheet('peek'); }
     const r = A.route(id);
-    V.fit(r.pts.map((p) => p.x), r.pts.map((p) => p.y), 24);
+    requestAnimationFrame(() => V.fit(r.pts.map((p) => p.x), r.pts.map((p) => p.y), 24));
   }
 
   Object.assign(A.actions, {
     'open-route': (el) => open(el.dataset.id),
-    'rt-back': () => { R.view = 'list'; render(); },
+    'rt-back': () => { R.view = 'list'; render(); if (S.sheet === 'peek') A.setSheet('half'); },
     'rt-plot': () => { A.setTab('map'); A.actions['plot-start'](); },
     'rt-follow': () => { const r = A.route(R.id); BL.follow.start(r, section(r)); },
     'rt-download': () => { BL.packs.setRoute(R.id); A.setTab('packs'); },
     'rt-poi': (el) => { const r = A.route(R.id), p = r.pts[+el.dataset.i]; M.scrub(p); V.set({ cx: p.x, cy: p.y }); },
-    hut: (el) => { R.back = S.tab === 'routes' ? R.view : 'list'; R.view = 'hut'; R.hut = el.dataset.id; if (S.tab !== 'routes') A.setTab('routes', 'half'); else render(); },
+    hut: (el) => { R.back = S.tab === 'routes' ? R.view : 'list'; R.view = 'hut'; R.hut = el.dataset.id; if (S.tab !== 'routes') A.setTab('routes', 'half'); else { render(); if (S.sheet === 'peek') A.setSheet('half'); } },
     'hut-back': () => { R.view = R.back === 'detail' && R.id ? 'detail' : 'list'; render(); },
     'hut-end': (el) => {
       const r = S.routes.find((x) => x.pois.some((q) => q.poi.id === el.dataset.id)), at = r.pois.find((q) => q.poi.id === el.dataset.id);

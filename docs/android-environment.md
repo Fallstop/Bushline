@@ -7,7 +7,7 @@ platform SDK or build-tools files were changed by the test agent. No commit/push
 ## JDK 21
 
 Eclipse Temurin **21.0.13+9 LTS**, installed separately at
-`/home/fallstop/.local/share/bushline/jdk21`. Both `java -version` and
+`$HOME/.local/share/bushline/jdk21`. Both `java -version` and
 `javac -version` passed. Android Studio's existing Java 25 JBR was untouched.
 
 The release was resolved from the [official Adoptium API](https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse).
@@ -21,8 +21,8 @@ Exact installation commands (run once; the destination must not already exist):
 
 ```sh
 set -e
-mkdir -p /home/fallstop/.local/share/bushline/downloads
-cd /home/fallstop/.local/share/bushline/downloads
+mkdir -p $HOME/.local/share/bushline/downloads
+cd $HOME/.local/share/bushline/downloads
 curl --fail --location --silent --show-error \
   'https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse' \
   -o temurin21-metadata.json
@@ -36,12 +36,12 @@ sha256sum -c OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz.sha256.txt
 printf '%s  %s\n' \
   d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c \
   OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz | sha256sum -c -
-test ! -e /home/fallstop/.local/share/bushline/jdk21
-mkdir /home/fallstop/.local/share/bushline/jdk21
+test ! -e $HOME/.local/share/bushline/jdk21
+mkdir $HOME/.local/share/bushline/jdk21
 tar -xzf OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz \
-  --strip-components=1 -C /home/fallstop/.local/share/bushline/jdk21
-/home/fallstop/.local/share/bushline/jdk21/bin/java -version
-/home/fallstop/.local/share/bushline/jdk21/bin/javac -version
+  --strip-components=1 -C $HOME/.local/share/bushline/jdk21
+$HOME/.local/share/bushline/jdk21/bin/java -version
+$HOME/.local/share/bushline/jdk21/bin/javac -version
 ```
 
 ## Shell environment for builds and SDK commands
@@ -49,8 +49,8 @@ tar -xzf OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz \
 Use these exports in each build shell; shell profiles were not edited:
 
 ```sh
-export JAVA_HOME=/home/fallstop/.local/share/bushline/jdk21
-export ANDROID_HOME=/home/fallstop/Android/Sdk
+export JAVA_HOME=$HOME/.local/share/bushline/jdk21
+export ANDROID_HOME=$HOME/Android/Sdk
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 ```
@@ -68,21 +68,21 @@ location of your Java installation.
 ```
 
 The running device hub had no `JAVA_HOME`, but its existing `PATH` included
-`/home/fallstop/.local/bin`. A new symlink makes Java available without restarting
+`$HOME/.local/bin`. A new symlink makes Java available without restarting
 the hub, changing system packages, editing SDK tools or replacing another JDK:
 
 ```sh
-test ! -e /home/fallstop/.local/bin/java
-test ! -L /home/fallstop/.local/bin/java
-ln -s /home/fallstop/.local/share/bushline/jdk21/bin/java \
-  /home/fallstop/.local/bin/java
-/home/fallstop/Android/Sdk/cmdline-tools/latest/bin/avdmanager list avd
+test ! -e $HOME/.local/bin/java
+test ! -L $HOME/.local/bin/java
+ln -s $HOME/.local/share/bushline/jdk21/bin/java \
+  $HOME/.local/bin/java
+$HOME/Android/Sdk/cmdline-tools/latest/bin/avdmanager list avd
 ```
 
 The last command then succeeded. The symlink is user-wide: programs searching
 the same `PATH` can now find Java 21. To undo just this repair, first verify
-`readlink /home/fallstop/.local/bin/java` still points to the JDK above, then run
-`rm /home/fallstop/.local/bin/java`. Discovery would again require Java through
+`readlink $HOME/.local/bin/java` still points to the JDK above, then run
+`rm $HOME/.local/bin/java`. Discovery would again require Java through
 the hub's environment. No `/usr/bin` links or system alternatives were changed.
 
 ## System image and AVD
@@ -101,16 +101,16 @@ not a basis for hardware performance or battery claims.
 
 AVD files:
 
-- `/home/fallstop/.android/avd/Bushline_Test.ini`
-- `/home/fallstop/.android/avd/Bushline_Test.avd/config.ini`
+- `$HOME/.android/avd/Bushline_Test.ini`
+- `$HOME/.android/avd/Bushline_Test.avd/config.ini`
 
 Only this system image was requested from the stable channel:
 
 ```sh
 sdkmanager --sdk_root="$ANDROID_HOME" --channel=0 \
   'system-images;android-36;google_apis;x86_64'
-test ! -e /home/fallstop/.android/avd/Bushline_Test.ini
-test ! -e /home/fallstop/.android/avd/Bushline_Test.avd
+test ! -e $HOME/.android/avd/Bushline_Test.ini
+test ! -e $HOME/.android/avd/Bushline_Test.avd
 printf 'no\n' | avdmanager create avd --name Bushline_Test \
   --package 'system-images;android-36;google_apis;x86_64' \
   --device pixel_6a --sdcard 512M
@@ -121,7 +121,7 @@ The AVD was configured before boot with this exact script:
 ```sh
 node <<'JS'
 const fs = require('fs');
-const path = '/home/fallstop/.android/avd/Bushline_Test.avd/config.ini';
+const path = '$HOME/.android/avd/Bushline_Test.avd/config.ini';
 const settings = {
   'avd.id': 'Bushline_Test',
   'avd.name': 'Bushline_Test',
@@ -169,7 +169,7 @@ booted the emulator and reported it shown in the Device panel.
 Exact command returned by `device_open` for this thread:
 
 ```text
-/home/fallstop/.codeslop/userdata/device/targets/t3-b06d27a9844dc2a9395793c5/agent-device
+$HOME/.codeslop/userdata/device/targets/t3-b06d27a9844dc2a9395793c5/agent-device
 ```
 
 It is already bound to the device/session; no extra targeting flags are needed.
@@ -177,7 +177,7 @@ Its returned target metadata was:
 
 ```text
 --platform android --serial emulator-5554
---config /home/fallstop/.codeslop/userdata/device/hosts/25bf8e1a2393f1108d37029b.json
+--config $HOME/.codeslop/userdata/device/hosts/25bf8e1a2393f1108d37029b.json
 --session t3-b06d27a9844dc2a9395793c5
 ```
 

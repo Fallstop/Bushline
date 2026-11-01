@@ -1,0 +1,268 @@
+[
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 126002,
+    "decodedMaskBytes": 7876,
+    "encoding": "<i2",
+    "height": {
+      "bytes": 17021,
+      "localPath": "data/anchorage-terrain/objects/87a444fb4ecb1d034231ed399a0ba8544b0e811c395aca36108e6986962a8b88.bin.gz",
+      "sha256": "87a444fb4ecb1d034231ed399a0ba8544b0e811c395aca36108e6986962a8b88"
+    },
+    "heightRows": 251,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-251-dm",
+    "quantizationMaxAbsMetres": 0.05000000000001137,
+    "quantizationRmseMetres": 0.03695645612780678,
+    "scaleMetres": 0.1,
+    "validPosts": 24360,
+    "validity": {
+      "bytes": 276,
+      "localPath": "data/anchorage-terrain/objects/076d64c886031c25f7b66e4c52dd26cc60825bfc6878b1827f746e5ba09c9813.valid.gz",
+      "sha256": "076d64c886031c25f7b66e4c52dd26cc60825bfc6878b1827f746e5ba09c9813"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 251
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 252004,
+    "decodedMaskBytes": 7876,
+    "encoding": "<i4",
+    "height": {
+      "bytes": 27715,
+      "localPath": "data/anchorage-terrain/objects/5fcd62d6e3d8c816b6c8a8d2a29f3c5f9a7181bb7be2782ef81500c0858ccd94.bin.gz",
+      "sha256": "5fcd62d6e3d8c816b6c8a8d2a29f3c5f9a7181bb7be2782ef81500c0858ccd94"
+    },
+    "heightRows": 251,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-251-cm",
+    "quantizationMaxAbsMetres": 0.005000000000002558,
+    "quantizationRmseMetres": 0.002435895059558831,
+    "scaleMetres": 0.01,
+    "validPosts": 24360,
+    "validity": {
+      "bytes": 276,
+      "localPath": "data/anchorage-terrain/objects/076d64c886031c25f7b66e4c52dd26cc60825bfc6878b1827f746e5ba09c9813.valid.gz",
+      "sha256": "076d64c886031c25f7b66e4c52dd26cc60825bfc6878b1827f746e5ba09c9813"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 251
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 252004,
+    "decodedMaskBytes": 7876,
+    "encoding": "<f4",
+    "height": {
+      "bytes": 39961,
+      "localPath": "data/anchorage-terrain/objects/fcc6634e5f42a6c9f32be19d555f3bb0de9c8c9c6c0e7e84585d715854150e29.bin.gz",
+      "sha256": "fcc6634e5f42a6c9f32be19d555f3bb0de9c8c9c6c0e7e84585d715854150e29"
+    },
+    "heightRows": 251,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-251-float",
+    "quantizationMaxAbsMetres": 0.0,
+    "quantizationRmseMetres": 0.0,
+    "scaleMetres": 1,
+    "validPosts": 24360,
+    "validity": {
+      "bytes": 276,
+      "localPath": "data/anchorage-terrain/objects/076d64c886031c25f7b66e4c52dd26cc60825bfc6878b1827f746e5ba09c9813.valid.gz",
+      "sha256": "076d64c886031c25f7b66e4c52dd26cc60825bfc6878b1827f746e5ba09c9813"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 251
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 502002,
+    "decodedMaskBytes": 31376,
+    "encoding": "<i2",
+    "height": {
+      "bytes": 65688,
+      "localPath": "data/anchorage-terrain/objects/ec30cda6c292783ad0d5824b6c92ddb8d2e325626c54d0e69d3c1c1dcd284b02.bin.gz",
+      "sha256": "ec30cda6c292783ad0d5824b6c92ddb8d2e325626c54d0e69d3c1c1dcd284b02"
+    },
+    "heightRows": 501,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-501-dm",
+    "quantizationMaxAbsMetres": 0.05000000000001137,
+    "quantizationRmseMetres": 0.03692191588982202,
+    "scaleMetres": 0.1,
+    "validPosts": 99828,
+    "validity": {
+      "bytes": 406,
+      "localPath": "data/anchorage-terrain/objects/d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677.valid.gz",
+      "sha256": "d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 501
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 1004004,
+    "decodedMaskBytes": 31376,
+    "encoding": "<i4",
+    "height": {
+      "bytes": 106706,
+      "localPath": "data/anchorage-terrain/objects/5482bfd17b3187b63c96e91cf8e57de5f2bd13f93e42537d2fec944aff69c2cd.bin.gz",
+      "sha256": "5482bfd17b3187b63c96e91cf8e57de5f2bd13f93e42537d2fec944aff69c2cd"
+    },
+    "heightRows": 501,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-501-cm",
+    "quantizationMaxAbsMetres": 0.005000000000009663,
+    "quantizationRmseMetres": 0.0024385777445499455,
+    "scaleMetres": 0.01,
+    "validPosts": 99828,
+    "validity": {
+      "bytes": 406,
+      "localPath": "data/anchorage-terrain/objects/d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677.valid.gz",
+      "sha256": "d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 501
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 1004004,
+    "decodedMaskBytes": 31376,
+    "encoding": "<f4",
+    "height": {
+      "bytes": 159075,
+      "localPath": "data/anchorage-terrain/objects/16f608695d9a382c4b69d00530576ccdd40b4ad9f4285de9065a1d1b468fa2b4.bin.gz",
+      "sha256": "16f608695d9a382c4b69d00530576ccdd40b4ad9f4285de9065a1d1b468fa2b4"
+    },
+    "heightRows": 501,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-501-float",
+    "quantizationMaxAbsMetres": 0.0,
+    "quantizationRmseMetres": 0.0,
+    "scaleMetres": 1,
+    "validPosts": 99828,
+    "validity": {
+      "bytes": 406,
+      "localPath": "data/anchorage-terrain/objects/d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677.valid.gz",
+      "sha256": "d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 501
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 502002,
+    "decodedMaskBytes": 31376,
+    "encoding": "<i2",
+    "height": {
+      "bytes": 66384,
+      "localPath": "data/anchorage-terrain/objects/50b77d9437e6c36990bb8269685d80908acac3b276e1833a62ba9d83569b0aab.bin.gz",
+      "sha256": "50b77d9437e6c36990bb8269685d80908acac3b276e1833a62ba9d83569b0aab"
+    },
+    "heightRows": 501,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzgd2000-ellipsoidal-501-dm",
+    "operation": "h_NZGD2000 = H_NZVD2016 + N_NZGeoid2016",
+    "quantizationMaxAbsMetres": 0.049999319769653994,
+    "quantizationRmseMetres": 0.028654945613548786,
+    "rendererReady": false,
+    "scaleMetres": 0.1,
+    "validPosts": 99828,
+    "validSeparationRangeMetres": [
+      16.9571663232,
+      17.562219056000053
+    ],
+    "validity": {
+      "bytes": 406,
+      "localPath": "data/anchorage-terrain/objects/d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677.valid.gz",
+      "sha256": "d87e30e10aa7f1884ff80abacfa7c90a0691b7ee3ccee3784b70a2383d2e8677"
+    },
+    "verticalCrs": "NZGD2000 ellipsoidal (EPSG:4959 3D)",
+    "width": 501
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 2004002,
+    "decodedMaskBytes": 125251,
+    "encoding": "<i2",
+    "height": {
+      "bytes": 249006,
+      "localPath": "data/anchorage-terrain/objects/311c0fa9217dda87f6531abec3cb5731b2ddb9be97ee82e9b9e01c27e2eb681b.bin.gz",
+      "sha256": "311c0fa9217dda87f6531abec3cb5731b2ddb9be97ee82e9b9e01c27e2eb681b"
+    },
+    "heightRows": 1001,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-1001-dm",
+    "quantizationMaxAbsMetres": 0.05000000000001137,
+    "quantizationRmseMetres": 0.036888012402442966,
+    "scaleMetres": 0.1,
+    "validPosts": 404924,
+    "validity": {
+      "bytes": 900,
+      "localPath": "data/anchorage-terrain/objects/155f801e3c497a7ce26619758c389cd869f65c0437d00eb903e6a9ed621ecc8b.valid.gz",
+      "sha256": "155f801e3c497a7ce26619758c389cd869f65c0437d00eb903e6a9ed621ecc8b"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 1001
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 4008004,
+    "decodedMaskBytes": 125251,
+    "encoding": "<i4",
+    "height": {
+      "bytes": 408397,
+      "localPath": "data/anchorage-terrain/objects/a4aa089c9fc62a3948bbb62dbe90cb184c991b2881dbfc1cc17e10740b256b8f.bin.gz",
+      "sha256": "a4aa089c9fc62a3948bbb62dbe90cb184c991b2881dbfc1cc17e10740b256b8f"
+    },
+    "heightRows": 1001,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-1001-cm",
+    "quantizationMaxAbsMetres": 0.005000000000009663,
+    "quantizationRmseMetres": 0.002441163654762314,
+    "scaleMetres": 0.01,
+    "validPosts": 404924,
+    "validity": {
+      "bytes": 900,
+      "localPath": "data/anchorage-terrain/objects/155f801e3c497a7ce26619758c389cd869f65c0437d00eb903e6a9ed621ecc8b.valid.gz",
+      "sha256": "155f801e3c497a7ce26619758c389cd869f65c0437d00eb903e6a9ed621ecc8b"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 1001
+  },
+  {
+    "byteOrder": "little",
+    "compression": "gzip",
+    "decodedHeightBytes": 4008004,
+    "decodedMaskBytes": 125251,
+    "encoding": "<f4",
+    "height": {
+      "bytes": 630124,
+      "localPath": "data/anchorage-terrain/objects/07cbb541c2c0ae2157748a6d62cf949e13241efa8ef95a46f16804c841a2004c.bin.gz",
+      "sha256": "07cbb541c2c0ae2157748a6d62cf949e13241efa8ef95a46f16804c841a2004c"
+    },
+    "heightRows": 1001,
+    "horizontalCrs": "EPSG:4167",
+    "id": "nzvd2016-1001-float",
+    "quantizationMaxAbsMetres": 0.0,
+    "quantizationRmseMetres": 0.0,
+    "scaleMetres": 1,
+    "validPosts": 404924,
+    "validity": {
+      "bytes": 900,
+      "localPath": "data/anchorage-terrain/objects/155f801e3c497a7ce26619758c389cd869f65c0437d00eb903e6a9ed621ecc8b.valid.gz",
+      "sha256": "155f801e3c497a7ce26619758c389cd869f65c0437d00eb903e6a9ed621ecc8b"
+    },
+    "verticalCrs": "EPSG:7839",
+    "width": 1001
+  }
+]

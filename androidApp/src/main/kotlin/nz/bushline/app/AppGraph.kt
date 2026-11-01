@@ -1,0 +1,62 @@
+package nz.bushline.app
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import nz.bushline.app.imagery.ImageryRepository
+import nz.bushline.app.pack.FixtureInstaller
+import nz.bushline.app.pack.PackRepository
+import nz.bushline.app.pack.PackServer
+import nz.bushline.app.pack.SelectionPrefs
+import nz.bushline.app.tracking.AndroidTrackingClock
+import nz.bushline.app.tracking.CompassHub
+import nz.bushline.app.tracking.LocationHub
+import nz.bushline.app.tracking.SessionStore
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * Process-lifetime owners. Nothing here belongs to an Activity or composition: the download store,
+ * the recording journal and the location source must survive rotation and outlive the UI.
+ */
+class AppGraph(context: Context) {
+    private val app = context.applicationContext
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private fun serial(name: String) = Executors.newSingleThreadExecutor { r -> Thread(r, name).apply { isDaemon = true } }
+        .asCoroutineDispatcher()
+
+    /** Location data and boot identities must not travel through backups. */
+    private val privateRoot = app.noBackupFilesDir
+
+    val packs = PackRepository(
+        scope = appScope,
+        storeDir = File(privateRoot, "pack-store"),
+        server = PackServer(BuildConfig.PACK_ORIGIN),
+        bundledInstaller = { FixtureInstaller(app).install() },
+        assetExists = { path -> runCatching { app.assets.open(path).close() }.isSuccess },
+        prefs = object : SelectionPrefs {
+            private val p = app.getSharedPreferences("map", Context.MODE_PRIVATE)
+            override fun load() = p.getString("source", null)
+            override fun save(value: String) = p.edit { putString("source", value) }
+        },
+        io = serial("bushline-pack-store"),
+    )
+
+    /** Bundled aerial imagery: verified copy in filesDir/imagery, then an on-device AVIF decode probe. */
+    val imagery = ImageryRepository(appScope, Dispatchers.IO, File(app.filesDir, "imagery"), app.assets::open)
+
+    private val clock = { AndroidTrackingClock.from(app) }
+    val location = LocationHub(app, clock)
+    val compass = CompassHub(app, clock)
+    val sessions = SessionStore(File(privateRoot, "recordings").apply { mkdirs() }, clock, appScope, serial("bushline-recording"))
+
+    fun start() {
+        packs.start()
+        imagery.start()
+        sessions.recover()
+    }
+}

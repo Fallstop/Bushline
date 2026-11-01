@@ -13,18 +13,18 @@ BL.explore = (() => {
     if (S.mode === 'plot') return renderPlot();
     if (poiOpen) return renderPoi(poiOpen);
     panel().innerHTML = `
-      <div class="readout">
-        <div><p class="eyebrow">Under crosshair</p><p class="big"><span id="xElev">–</span><small>m</small></p>
-          <p class="mono" id="xGrid">–</p></div>
-        <div class="readout-side"><p class="eyebrow">From you</p><p class="mid" id="xDist">–</p><p class="mono" id="xBrg">–</p></div>
-      </div>
-      <div class="btn-row two">
-        <button class="btn" data-act="plot-start"><svg class="ic"><use href="#i-pen"/></svg>Plot a route</button>
-        <button class="btn" data-act="save-area"><svg class="ic"><use href="#i-pack"/></svg>Save this area</button>
-      </div>
-      <h3 class="eyebrow sect">Nearby · from crosshair</h3>
-      <ul class="list" id="nearList"></ul>
-      <p class="fine">Your position, terrain, huts and tracks are simulated for this concept.</p>`;
+      <div class="sum"><button class="readout-btn" data-act="sheet" aria-label="Crosshair readout. Show nearby places and map actions.">
+        <span><span class="eyebrow">Crosshair</span><span class="mid"><span id="xElev">–</span><small>m</small></span></span>
+        <span><span class="mono" id="xGrid">–</span></span>
+        <span class="from"><span class="eyebrow">From you</span><b id="xDist">–</b><span class="mono" id="xBrg">–</span></span></button></div>
+      <div class="more">
+        <div class="btn-row two">
+          <button class="btn" data-act="plot-start"><svg class="ic"><use href="#i-pen"/></svg>Plot a route</button>
+          <button class="btn" data-act="save-area"><svg class="ic"><use href="#i-pack"/></svg>Save this area</button>
+        </div>
+        <h3 class="eyebrow sect">Nearby · from crosshair</h3>
+        <ul class="list" id="nearList"></ul>
+        <p class="fine">Your position, terrain, huts and tracks are simulated for this concept.</p></div>`;
     readout();
   }
 
@@ -34,7 +34,7 @@ BL.explore = (() => {
     const dist = Math.hypot(v.cx - S.me.x, v.cy - S.me.y) * G.MPU, brg = G.bearing(S.me, { x: v.cx, y: v.cy });
     if (!$('xElev')) return;
     $('xElev').textContent = G.fmt.num(e);
-    $('xGrid').textContent = `E ${G.fmt.grid(g.e)} · N ${G.fmt.grid(g.n)}`;
+    $('xGrid').innerHTML = `E ${G.fmt.grid(g.e)}<br>N ${G.fmt.grid(g.n)}`;
     $('xDist').textContent = G.fmt.km(dist);
     $('xBrg').textContent = dist < 15 ? 'Here' : `${G.fmt.deg(brg)} ${G.cardinal(brg)}`;
     const near = D.POIS.map((p) => ({ p, d: Math.hypot(p.x - v.cx, p.y - v.cy) * G.MPU, b: G.bearing({ x: v.cx, y: v.cy }, p) }))
@@ -49,24 +49,25 @@ BL.explore = (() => {
     const routes = S.routes.filter((r) => r.pois.some((q) => q.poi.id === id));
     const d = Math.hypot(p.x - S.me.x, p.y - S.me.y) * G.MPU, b = G.bearing(S.me, p);
     panel().innerHTML = `
-      <div class="card-head">${icon(p.type)}<div><p class="eyebrow">${TYPE[p.type]}</p><h2>${p.name}</h2></div>
-        <button class="icon-btn" data-act="poi-close" aria-label="Close ${p.name}"><svg class="ic"><use href="#i-close"/></svg></button></div>
-      <dl class="facts">
+      <div class="sum">
+        <div class="card-head slim">${icon(p.type)}<div><p class="eyebrow">${TYPE[p.type]}</p><h2>${p.name}</h2></div>
+          <button class="icon-btn" data-act="poi-close" aria-label="Close ${p.name}"><svg class="ic"><use href="#i-close"/></svg></button></div>
+        <p class="line"><b>${G.fmt.m(e)}</b> · ${G.fmt.km(d)} ${G.fmt.deg(b)} from you</p>
+        <div class="act-row wrap">
+          ${D.HUTS[id] ? `<button class="btn" data-act="hut" data-id="${id}"><svg class="ic"><use href="#i-hut"/></svg>Hut details</button>` : ''}
+          ${routes.map((r) => `<button class="btn" data-act="open-route" data-id="${r.id}"><svg class="ic"><use href="#i-route"/></svg>${G.esc(r.short || r.name)}</button>`).join('')}
+          <button class="btn" data-act="plot-to" data-id="${id}"><svg class="ic"><use href="#i-pen"/></svg>Plot from you</button>
+        </div></div>
+      <div class="more"><dl class="facts">
         <div><dt>Elevation</dt><dd>${G.fmt.m(e)}</dd></div>
         <div><dt>From you</dt><dd>${G.fmt.km(d)} · ${G.fmt.deg(b)}</dd></div>
         <div class="wide"><dt>NZTM grid</dt><dd class="mono">E ${G.fmt.grid(g.e)} · N ${G.fmt.grid(g.n)}</dd></div>
-      </dl>
-      <div class="btn-row two">
-        ${D.HUTS[id] ? `<button class="btn" data-act="hut" data-id="${id}"><svg class="ic"><use href="#i-hut"/></svg>Hut details</button>` : ''}
-        ${routes.map((r) => `<button class="btn" data-act="open-route" data-id="${r.id}"><svg class="ic"><use href="#i-route"/></svg>${G.esc(r.short || r.name)}</button>`).join('')}
-        <button class="btn" data-act="plot-to" data-id="${id}"><svg class="ic"><use href="#i-pen"/></svg>Plot from you</button>
-      </div>`;
+      </dl></div>`;
   }
   function openPoi(id) {
     const p = D.POIS.find((q) => q.id === id);
     poiOpen = id;
     if (S.tab !== 'map') A.setTab('map'); else render();
-    if (S.sheet === 'peek') A.setSheet('half');
     V.set({ cx: p.x, cy: p.y, s: Math.max(V.state.s, 1.1) });
     M.scrub({ x: p.x, y: p.y });
   }
@@ -98,19 +99,21 @@ BL.explore = (() => {
   function renderPlot() {
     const r = plotRoute();
     M.plot(plot.pts.map((p) => [p.x, p.y]), r ? r.pts : null);
+    const n = plot.pts.length;
     panel().innerHTML = `
-      <div class="card-head"><div><p class="eyebrow">New route · ${plot.pts.length} point${plot.pts.length === 1 ? '' : 's'}</p><h2>Plot a route</h2></div>
-        <button class="icon-btn" data-act="plot-cancel" aria-label="Cancel plotting"><svg class="ic"><use href="#i-close"/></svg></button></div>
-      <p class="hint">${plot.pts.length ? 'Keep tapping the map to extend the route.' : 'Tap the map to drop your first point.'}</p>
-      <div class="stats4">
-        <div><small>Distance</small><b>${r ? G.fmt.km(r.len) : '–'}</b></div><div><small>Ascent</small><b>${r ? G.fmt.m(r.up) : '–'}</b></div>
-        <div><small>Descent</small><b>${r ? G.fmt.m(r.down) : '–'}</b></div><div><small>Time</small><b>${r ? G.fmt.dur(r.hours) : '–'}</b></div></div>
-      <div class="pf" id="plotPf">${r ? '' : '<p class="empty">Add a second point to see the elevation profile.</p>'}</div>
-      <button class="toggle-row" data-act="plot-snap" aria-pressed="${plot.snap}"><span><b>Snap to tracks</b><small>Within 60 m, then follow the track</small></span><i class="switch"></i></button>
-      <div class="btn-row four">
-        <button class="btn" data-act="plot-undo" ${plot.pts.length ? '' : 'disabled'}><svg class="ic"><use href="#i-undo"/></svg>Undo</button>
-        <button class="btn" data-act="plot-clear" ${plot.pts.length ? '' : 'disabled'}><svg class="ic"><use href="#i-trash"/></svg>Clear</button>
-        <button class="btn primary wide" data-act="plot-save" ${r ? '' : 'disabled'}><svg class="ic"><use href="#i-check"/></svg>Save route</button>
+      <div class="sum">
+        <div class="card-head slim"><div><p class="eyebrow">New route · ${n} point${n === 1 ? '' : 's'}</p>
+          <h2>${n ? 'Tap the map to extend' : 'Tap the map to start'}</h2></div>
+          <button class="icon-btn" data-act="plot-cancel" aria-label="Cancel plotting"><svg class="ic"><use href="#i-close"/></svg></button></div>
+        <p class="line">${r ? `<b>${G.fmt.km(r.len)}</b> · ↑ ${G.fmt.m(r.up)} · ↓ ${G.fmt.m(r.down)} · ${G.fmt.dur(r.hours)}` : 'Distance, climb and time appear after two points.'}</p>
+        <div class="act-row">
+          <button class="btn" data-act="plot-undo" ${n ? '' : 'disabled'}><svg class="ic"><use href="#i-undo"/></svg>Undo</button>
+          <button class="btn" data-act="plot-clear" ${n ? '' : 'disabled'}><svg class="ic"><use href="#i-trash"/></svg>Clear</button>
+          <button class="btn primary grow" data-act="plot-save" ${r ? '' : 'disabled'}><svg class="ic"><use href="#i-check"/></svg>Save route</button>
+        </div></div>
+      <div class="more">
+        <div class="pf" id="plotPf">${r ? '' : '<p class="empty">Add a second point to see the elevation profile.</p>'}</div>
+        <button class="toggle-row" data-act="plot-snap" aria-pressed="${plot.snap}"><span><b>Snap to tracks</b><small>Within 60 m, then follow the track</small></span><i class="switch"></i></button>
       </div>`;
     if (r) BL.profile.render($('plotPf'), r, { height: 110, labels: false });
   }
@@ -119,7 +122,7 @@ BL.explore = (() => {
     plot = { pts: seed ? [seed] : [], snap: plot.snap };
     if (S.layer === '3d') { V.set({ tilt: 0 }); A.toast('3D pauses while plotting'); }
     A.mode('plot');
-    A.setSheet('half');
+    A.setSheet('peek');
     renderPlot();
   }
   function endPlot(rerender = true) {

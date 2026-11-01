@@ -10,20 +10,39 @@ out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/bl02")
 out.mkdir(parents=True, exist_ok=True)
 exe = glob.glob(str(pathlib.Path.home() / ".cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell"))
 problems, seen_acts = [], set()
+# Sky-plot satellites are exempt: they are a dense diagram with the signal list as their larger alternative.
+TARGETS_JS = """() => [...document.querySelectorAll('#app button, #app select, #app [role=button]')].filter((el) => {
+  const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+  if (!r.width || cs.visibility === 'hidden' || el.closest('[hidden]') || el.classList.contains('sat')) return false;
+  if (r.bottom <= 0 || r.top >= innerHeight) return false;
+  const named = (el.getAttribute('aria-label') || el.textContent).trim().length > 0;
+  return r.width < 44 || r.height < 44 || !named;
+}).map((el) => (el.dataset.act || el.tagName) + ':' + Math.round(el.getBoundingClientRect().width) + 'x' + Math.round(el.getBoundingClientRect().height))"""
 
 
 def run(width):
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=exe[0] if exe else None)
-        pg = b.new_page(viewport={"width": width, "height": 860}, device_scale_factor=2)
+        pg = b.new_page(viewport={"width": width, "height": 860 if width > 400 else 844 if width == 390 else 800}, device_scale_factor=2)
         pg.on("console", lambda m: problems.append(f"{width}px {m.type}: {m.text}") if m.type in ("error", "warning") else None)
         pg.on("pageerror", lambda e: problems.append(f"{width}px pageerror: {e}"))
         pg.goto((root / "index.html").as_uri())
         pg.wait_for_timeout(600)
 
         def act(sel, wait=250):
-            pg.locator(sel).first.click()
+            # Controls folded into the plate must be reachable by expanding it, never stranded.
+            for _ in range(3):
+                if pg.locator(sel).locator("visible=true").count():
+                    break
+                pg.locator("#edge").click()
+                pg.wait_for_timeout(350)
+            pg.locator(sel).locator("visible=true").first.click()
             pg.wait_for_timeout(wait)
+
+        def collapse():
+            while pg.get_attribute("#app", "data-sheet") != "peek":
+                pg.locator("#edge").click()
+                pg.wait_for_timeout(350)
 
         def shot(name):
             acts = pg.eval_on_selector_all("[data-act]", "els => els.map(e => e.dataset.act)")
@@ -31,6 +50,9 @@ def run(width):
             missing = pg.evaluate("[...document.querySelectorAll('[data-act]')].map(e => e.dataset.act).filter(a => !BL.app.actions[a])")
             if missing:
                 problems.append(f"{width}px {name}: unhandled actions {sorted(set(missing))}")
+            small = pg.evaluate(TARGETS_JS)
+            if small:
+                problems.append(f"{width}px {name}: targets under 44 px or unnamed {small[:6]}")
             pg.screenshot(path=str(out / f"{width}-{name}.png"))
 
         def tap_map(x, y):
@@ -55,13 +77,13 @@ def run(width):
         for x, y in [(150, 230), (215, 300), (260, 250), (300, 320)]:
             tap_map(x, y)
         shot("08-plot")
-        act("[data-act=plot-undo]"); act("[data-act=plot-snap]"); tap_map(310, 260)
+        act("[data-act=plot-undo]"); act("[data-act=plot-snap]"); collapse(); tap_map(310, 260)
         act("[data-act=plot-save]", 700); shot("09-saved-route")
 
         act("[data-act=tab][data-tab=packs]", 900); shot("10-packs-plan")
         act("[data-act=width][data-w='5000']"); act("[data-act=pk-layer][data-id=img]"); act("[data-act=maxz][data-z='16']")
         act("[data-act=sheet]", 400); shot("11-packs-full")
-        act("[data-act=area][data-v=grid]"); tap_map(120, 200); shot("12-packs-grid")
+        act("[data-act=area][data-v=grid]"); collapse(); tap_map(120, 200); shot("12-packs-grid")
         act("[data-act=cells-visible]")
         act("[data-act=area][data-v=corridor]"); act("[data-act=width][data-w='1000']"); act("[data-act=pk-layer][data-id=img]")
         act("[data-act=dl-start]", 4000); shot("13-download")
@@ -79,7 +101,7 @@ def run(width):
         if pg.locator("[data-act=rt-back]").count(): act("[data-act=rt-back]")
         shot("19-routes")
         act("[data-act=open-route][data-id=tac]", 800); shot("20-route-detail")
-        pg.select_option("select[data-sec=b]", index=3); pg.wait_for_timeout(300)
+        act("[data-act=sheet]", 400); pg.select_option("select[data-sec=b]", index=3); pg.wait_for_timeout(300)
         act("[data-act=sheet]", 400); shot("21-route-full")
         act("[data-act=rt-back]"); act("[data-act=open-route][data-id=tnc]", 600)
         act("[data-act=hut][data-id=ohut]", 600); shot("22-hut")
@@ -89,7 +111,7 @@ def run(width):
         act("[data-act=f-speed]"); act("[data-act=f-fix][data-s='1']"); pg.wait_for_timeout(1500)
         act("[data-act=f-off]", 600); shot("24-off-route")
         act("[data-act=f-rejoin]", 300); act("[data-act=orient-f]", 700); shot("25-north-up")
-        act("[data-act=sheet]", 400); act("[data-act=f-play]"); act("[data-act=f-play]")
+        act("#simChip"); act("#simChip"); shot("25b-sim-chip")
         act("[data-act=sheet]", 400); act("[data-act=sheet]", 400)
         act("[data-act=f-speed]")  # 60 → 300
         pg.wait_for_function("document.querySelector('.done-card')", timeout=90000)
@@ -101,7 +123,8 @@ def run(width):
         b.close()
 
 
-for w in (430, 360):
+for w in (430, 390, 360):
     run(w)
 print("actions seen in UI:", len(seen_acts))
-print("\n".join(problems) or "no console errors or warnings")
+print("\n".join(problems) or "no console errors, warnings, small targets or unhandled actions")
+sys.exit(1 if problems else 0)

@@ -1,0 +1,297 @@
+{
+  "options": {
+    "quality": 35,
+    "speed": 8,
+    "subsampling": "4:2:0",
+    "max_threads": 1,
+    "codec": "aom",
+    "range": "full",
+    "advanced": {
+      "a:lossless": "1"
+    },
+    "autotiling": false,
+    "tile_rows": 0,
+    "tile_cols": 0
+  },
+  "source_sha256": "4a062e2fee6fd91220f026e7c40d4c8454a9cdeff4a4676f288d54081e927104",
+  "native_m": 0.25,
+  "records": [
+    {
+      "name": "hut",
+      "rect": [
+        0,
+        300,
+        256,
+        556
+      ],
+      "quality": 30,
+      "bytes": 1694,
+      "original_png_bytes": 105500,
+      "encode_s": 0.009773517999974501,
+      "decode_and_png_save_s": 0.01514737000002242,
+      "rgb_rmse": 6.719643608815291,
+      "rgb_mae": 5.1207631429036455,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604813.0000000019,
+        5465985.500000002,
+        1604877.0000000019,
+        5466049.500000002
+      ]
+    },
+    {
+      "name": "hut",
+      "rect": [
+        0,
+        300,
+        256,
+        556
+      ],
+      "quality": 35,
+      "bytes": 2024,
+      "original_png_bytes": 105500,
+      "encode_s": 0.00942617399982737,
+      "decode_and_png_save_s": 0.01651618799996868,
+      "rgb_rmse": 6.123596861098271,
+      "rgb_mae": 4.6659088134765625,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604813.0000000019,
+        5465985.500000002,
+        1604877.0000000019,
+        5466049.500000002
+      ]
+    },
+    {
+      "name": "hut",
+      "rect": [
+        0,
+        300,
+        256,
+        556
+      ],
+      "quality": 40,
+      "bytes": 2444,
+      "original_png_bytes": 105500,
+      "encode_s": 0.010223827000118035,
+      "decode_and_png_save_s": 0.017590672000096674,
+      "rgb_rmse": 5.497211095999896,
+      "rgb_mae": 4.2196044921875,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604813.0000000019,
+        5465985.500000002,
+        1604877.0000000019,
+        5466049.500000002
+      ]
+    },
+    {
+      "name": "forest",
+      "rect": [
+        80,
+        530,
+        336,
+        786
+      ],
+      "quality": 30,
+      "bytes": 1011,
+      "original_png_bytes": 96016,
+      "encode_s": 0.0033004270001129044,
+      "decode_and_png_save_s": 0.012369408000040494,
+      "rgb_rmse": 5.612885718058437,
+      "rgb_mae": 4.371124267578125,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604833.0000000019,
+        5465928.000000002,
+        1604897.0000000019,
+        5465992.000000002
+      ]
+    },
+    {
+      "name": "forest",
+      "rect": [
+        80,
+        530,
+        336,
+        786
+      ],
+      "quality": 35,
+      "bytes": 1272,
+      "original_png_bytes": 96016,
+      "encode_s": 0.004153783999981897,
+      "decode_and_png_save_s": 0.014011960999823714,
+      "rgb_rmse": 5.1447576513077955,
+      "rgb_mae": 4.0038503011067705,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604833.0000000019,
+        5465928.000000002,
+        1604897.0000000019,
+        5465992.000000002
+      ]
+    },
+    {
+      "name": "forest",
+      "rect": [
+        80,
+        530,
+        336,
+        786
+      ],
+      "quality": 40,
+      "bytes": 1593,
+      "original_png_bytes": 96016,
+      "encode_s": 0.004732893999971566,
+      "decode_and_png_save_s": 0.014235713000061878,
+      "rgb_rmse": 4.6995391186859905,
+      "rgb_mae": 3.656529744466146,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604833.0000000019,
+        5465928.000000002,
+        1604897.0000000019,
+        5465992.000000002
+      ]
+    },
+    {
+      "name": "coast",
+      "rect": [
+        280,
+        30,
+        536,
+        286
+      ],
+      "quality": 30,
+      "bytes": 4706,
+      "original_png_bytes": 72296,
+      "encode_s": 0.009165574000007837,
+      "decode_and_png_save_s": 0.008928406999984873,
+      "rgb_rmse": 4.230028687869068,
+      "rgb_mae": 2.539911905924479,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604883.0000000019,
+        5466053.000000002,
+        1604947.0000000019,
+        5466117.000000002
+      ]
+    },
+    {
+      "name": "coast",
+      "rect": [
+        280,
+        30,
+        536,
+        286
+      ],
+      "quality": 35,
+      "bytes": 5950,
+      "original_png_bytes": 72296,
+      "encode_s": 0.009671886999967683,
+      "decode_and_png_save_s": 0.009900356999878568,
+      "rgb_rmse": 3.5247963415883303,
+      "rgb_mae": 2.2894439697265625,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604883.0000000019,
+        5466053.000000002,
+        1604947.0000000019,
+        5466117.000000002
+      ]
+    },
+    {
+      "name": "coast",
+      "rect": [
+        280,
+        30,
+        536,
+        286
+      ],
+      "quality": 40,
+      "bytes": 7223,
+      "original_png_bytes": 72296,
+      "encode_s": 0.010622476999969876,
+      "decode_and_png_save_s": 0.01125310499992338,
+      "rgb_rmse": 2.985359069595157,
+      "rgb_mae": 2.002904256184896,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604883.0000000019,
+        5466053.000000002,
+        1604947.0000000019,
+        5466117.000000002
+      ]
+    },
+    {
+      "name": "visible-path",
+      "rect": [
+        450,
+        310,
+        706,
+        566
+      ],
+      "quality": 30,
+      "bytes": 1397,
+      "original_png_bytes": 101167,
+      "encode_s": 0.006078878999915105,
+      "decode_and_png_save_s": 0.014457661000051303,
+      "rgb_rmse": 6.253408087722129,
+      "rgb_mae": 4.779795328776042,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604925.5000000019,
+        5465983.000000002,
+        1604989.5000000019,
+        5466047.000000002
+      ]
+    },
+    {
+      "name": "visible-path",
+      "rect": [
+        450,
+        310,
+        706,
+        566
+      ],
+      "quality": 35,
+      "bytes": 1681,
+      "original_png_bytes": 101167,
+      "encode_s": 0.00637847400003011,
+      "decode_and_png_save_s": 0.014590460999897914,
+      "rgb_rmse": 5.784808079495945,
+      "rgb_mae": 4.4508819580078125,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604925.5000000019,
+        5465983.000000002,
+        1604989.5000000019,
+        5466047.000000002
+      ]
+    },
+    {
+      "name": "visible-path",
+      "rect": [
+        450,
+        310,
+        706,
+        566
+      ],
+      "quality": 40,
+      "bytes": 2060,
+      "original_png_bytes": 101167,
+      "encode_s": 0.008013733000098,
+      "decode_and_png_save_s": 0.015483693999840398,
+      "rgb_rmse": 5.185414090225522,
+      "rgb_mae": 4.001302083333333,
+      "alpha_exact": true,
+      "bounds_nztm": [
+        1604925.5000000019,
+        5465983.000000002,
+        1604989.5000000019,
+        5466047.000000002
+      ]
+    }
+  ],
+  "choice": "quality35: intentionally heavy compression; not a matched-quality codec comparison"
+}

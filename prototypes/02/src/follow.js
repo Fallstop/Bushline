@@ -25,8 +25,7 @@ BL.follow = (() => {
     o.setAttribute('aria-pressed', 'true'); o.setAttribute('aria-label', 'Heading up. Switch to north up.');
     A.mode('follow');
     document.querySelectorAll('.sheet > .panel').forEach((p) => { p.hidden = p.id !== 'panel-follow'; });
-    $('rose').hidden = false;
-    A.setSheet('half');
+    A.setSheet('peek');
     M.cells(null);
     if (V.state.tilt) V.set({ tilt: 0 });
     takeFix();
@@ -70,7 +69,6 @@ BL.follow = (() => {
     F.heading = (F.fix.along + sway + 360) % 360;
     A.setHeading(F.heading);
     M.puck({ x: F.fix.x, y: F.fix.y, acc: F.fix.acc, heading: F.heading });
-    $('roseNeedle').style.transform = `rotate(${-V.state.rot}deg)`;
   }
 
   function live() {
@@ -87,8 +85,9 @@ BL.follow = (() => {
     A.setBug(brg);
     $('gnssAcc').textContent = `±${F.fix.acc} m`;
     return {
-      next: `<p class="eyebrow">Next · ${G.esc(nx.name)}</p>
-        <p class="f-big">${G.fmt.km(toNext.dist)}<small>↑ ${G.fmt.m(toNext.up)} · ${G.fmt.deg(brg)} ${G.cardinal(brg)}</small></p>`,
+      next: `<span><span class="eyebrow">Next · ${G.esc(nx.name)}</span>
+        <span class="f-big">${G.fmt.km(toNext.dist)}<small>↑ ${G.fmt.m(toNext.up)} · ${G.fmt.deg(brg)} ${G.cardinal(brg)}</small></span></span>
+        <span class="f-eta"><span class="eyebrow">Arrive</span><b>${G.fmt.clock(F.clock + rest.hours * 60)}</b><small>${G.fmt.kmShort(rest.dist)} km left</small></span>`,
       grid: `<div><small>Elevation</small><b>${G.fmt.num(F.fix.e)}<i>m</i></b><em>GNSS ±${F.fix.acc + 3} m</em></div>
         <div><small>Accuracy</small><b>±${F.fix.acc}<i>m</i></b><em id="fNextFix">Next fix in ${F.fixEvery} s</em></div>
         <div><small>To end</small><b>${G.fmt.kmShort(rest.dist)}<i>km</i></b><em>↑ ${G.fmt.m(rest.up)} left</em></div>
@@ -105,6 +104,7 @@ BL.follow = (() => {
   }
   function drawTrack() {
     const i = F.fix.i;
+    BL.profile.render($('fStrip'), F.route, { section: [F.a, F.b], pos: i, travelled: i, height: 40, strip: true });
     BL.profile.render($('fPf'), F.route, { section: [F.a, F.b], pos: i, travelled: i, height: 104, labels: true });
     if (Math.abs(i - (F.drawn ?? -99)) > 2) { M.route(F.route, { section: [F.a, F.b], travelled: i }); F.drawn = i; }
   }
@@ -118,13 +118,14 @@ BL.follow = (() => {
         <h2>${G.fmt.km(all.dist)} in ${G.fmt.dur((F.clock - F.startClock) / 60)}</h2>
         <p class="blurb">↑ ${G.fmt.m(all.up)} · ↓ ${G.fmt.m(all.down)} · arrived ${G.fmt.clock(F.clock)}</p>
         <div class="btn-row two"><button class="btn primary" data-act="f-end">Finish</button><button class="btn" data-act="f-restart">Walk it again</button></div></div>`;
+      $('simChip').hidden = true;
       return;
     }
     const p = parts();
     host.innerHTML = `
-      <div class="f-next"><div id="fNext">${p.next}</div>
-        <button class="icon-btn solid" data-act="f-play" aria-label="${F.playing ? 'Pause simulated walk' : 'Resume simulated walk'}">
-          <svg class="ic"><use href="#i-${F.playing ? 'pause' : 'play'}"/></svg></button></div>
+      <div class="sum f-sum"><div class="pf strip" id="fStrip" aria-label="Section progress on the elevation profile"></div>
+        <button class="f-row" id="fNext" data-act="sheet" aria-label="Next waypoint and arrival. Show follow controls.">${p.next}</button></div>
+      <div class="more">
       <div class="f-grid" id="fGrid">${p.grid}</div>
       <div class="pf" id="fPf"></div>
       <div class="btn-row four">
@@ -134,14 +135,23 @@ BL.follow = (() => {
         <button class="btn sm danger" data-act="f-end">End</button></div>
       <h3 class="eyebrow sect">Position fixes</h3>
       <div class="chips" role="group" aria-label="Fix interval">${[1, 5, 15].map((s) => `<button class="chip" data-act="f-fix" data-s="${s}" aria-pressed="${F.fixEvery === s}">Every ${s} s</button>`).join('')}</div>
-      <p class="fine">Fewer fixes should save battery; this concept does not measure it. The compass stays live between fixes.</p>`;
+      <p class="fine">Fewer fixes should save battery; this concept does not measure it. The compass stays live between fixes.</p></div>`;
+    simChip();
     F.drawn = null;
     drawTrack();
   }
 
+  // On-map chip both labels the walk as simulated and carries its pause control.
+  function simChip() {
+    const c = $('simChip');
+    c.hidden = false;
+    c.setAttribute('aria-label', `${F.playing ? 'Pause' : 'Resume'} simulated walk at ${F.speed} times`);
+    c.innerHTML = `<svg class="ic"><use href="#i-${F.playing ? 'pause' : 'play'}"/></svg><span>Simulated walk<small>${F.speed}× · ${F.playing ? 'tap to pause' : 'paused'}</small></span>`;
+  }
+
   function end(msg = 'Following ended') {
     clearInterval(timer);
-    $('banner').hidden = true; $('rose').hidden = true;
+    $('banner').hidden = true; $('simChip').hidden = true;
     const r = F.route;
     F = null;
     A.setBug(null);
@@ -172,12 +182,6 @@ BL.follow = (() => {
     'f-restart': () => { const { route, a, b } = F; start(route, [a, b]); },
   });
 
-  function init() {
-    const rose = document.createElement('div');
-    rose.className = 'rose'; rose.id = 'rose'; rose.hidden = true;
-    rose.setAttribute('aria-hidden', 'true');
-    rose.innerHTML = '<div id="roseNeedle"><b>N</b><i></i></div>';
-    $('app').append(rose);
-  }
+  function init() {}
   return { init, start, refresh: () => F && render(), position: () => (F ? F.fix : S.me) };
 })();

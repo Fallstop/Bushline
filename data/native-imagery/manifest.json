@@ -1,0 +1,287 @@
+{
+ "manifestVersion": 1,
+ "packId": "nz-abel-anchorage-aerial",
+ "revision": "anchorage-aerial-2026.11.01.1",
+ "kind": "aerial-imagery",
+ "label": "Aerial photos around Anchorage, Abel Tasman (bounded test area, not the whole park)",
+ "generated": "2026-11-01",
+ "object": {
+  "localPath": "data/native-imagery/objects/85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb.pmtiles",
+  "bytes": 3164186,
+  "sha256": "85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb",
+  "format": "pmtiles",
+  "archiveVersion": 3,
+  "tileType": "avif",
+  "tileCompression": "none",
+  "tileSizePx": 512,
+  "styleTileSize": 256,
+  "minZoom": 12,
+  "maxZoom": 18,
+  "tileCount": 750,
+  "bbox": [
+   173.04,
+   -40.968,
+   173.07,
+   -40.945
+  ],
+  "tileContents": 750
+ },
+ "encoding": {
+  "quality": 35,
+  "speed": 8,
+  "subsampling": "4:2:0",
+  "max_threads": 1,
+  "codec": "aom",
+  "range": "full",
+  "advanced": {
+   "a:lossless": "1"
+  },
+  "autotiling": false,
+  "tile_rows": 0,
+  "tile_cols": 0,
+  "bitDepth": 8,
+  "alpha": "lossless, binary 0/255",
+  "inputRange": "full-range 8-bit RGB"
+ },
+ "source": {
+  "title": "Tasman 0.25m Rural Aerial Photos (2024-2025)",
+  "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/collection.json",
+  "collectionId": "01JXXM4JBZGGRP69V3NF63NCRZ",
+  "license": "CC-BY-4.0",
+  "providers": [
+   {
+    "name": "Toitū Te Whenua Land Information New Zealand",
+    "roles": [
+     "host",
+     "processor"
+    ]
+   },
+   {
+    "name": "Aerial Surveys",
+    "roles": [
+     "producer"
+    ]
+   },
+   {
+    "name": "Tasman District Council",
+    "roles": [
+     "licensor"
+    ]
+   }
+  ],
+  "kind": "aerial photographs (not satellite imagery, not current conditions)",
+  "crs": "EPSG:2193 NZTM2000 (NZGD2000)",
+  "resolutionMetres": 0.25,
+  "captureUtc": [
+   "2024-12-05T11:00:00Z",
+   "2025-03-26T11:00:00Z"
+  ],
+  "captureNz": "6 December 2024 – 27 March 2025",
+  "items": [
+   {
+    "id": "BP25_5000_0307",
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0307.tiff",
+    "bytes": 138387522,
+    "sha256": "b4cf134a84b9d5b0e981f63521044d78d87cab23a4ddab0bd3389d0153ce5bcf",
+    "etag": "\"e7b300c10c6961d8b85f6a4fe1996960-12\"",
+    "capture_start": "2024-12-05T11:00:00Z",
+    "capture_end": "2025-03-26T11:00:00Z"
+   },
+   {
+    "id": "BP25_5000_0308",
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0308.tiff",
+    "bytes": 101108168,
+    "sha256": "4cab6456e0b09cb0f29de50a476914931d0a5a8014299abed3b675d0a0e6778e",
+    "etag": "\"f33b0ecf6cf5f8cb3393d9140f9f6950-9\"",
+    "capture_start": "2024-12-05T11:00:00Z",
+    "capture_end": "2025-03-26T11:00:00Z"
+   },
+   {
+    "id": "BP25_5000_0407",
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0407.tiff",
+    "bytes": 133229998,
+    "sha256": "a81097f582c4497b203080870d01e408f3275baa77d9a1887931b4aa3edb5c39",
+    "etag": "\"c74247736087944b305098350c437918-11\"",
+    "capture_start": "2024-12-05T11:00:00Z",
+    "capture_end": "2025-03-26T11:00:00Z"
+   },
+   {
+    "id": "BP25_5000_0408",
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0408.tiff",
+    "bytes": 110991220,
+    "sha256": "ecf9a672d4ad00c5f66684c28e24c327805246b1f63b8b3ba4654088fa5c8819",
+    "etag": "\"0a915539f14ad0d71f881b837ad601a3-10\"",
+    "capture_start": "2024-12-05T11:00:00Z",
+    "capture_end": "2025-03-26T11:00:00Z"
+   }
+  ]
+ },
+ "projection": {
+  "output": "EPSG:3857 Web Mercator XYZ, 512 px tiles drawn as 256 px style tiles (@2x)",
+  "datum": "NZGD2000 coordinates are used as WGS84 (EPSG:1565 null transform, LINZ-stated accuracy about 1 m). No epoch or deformation model is applied.",
+  "z18GroundMetresPerPx": 0.2255,
+  "atLatitude": -40.9565,
+  "z18VersusSource": "1.109x linear upsample of the 0.25 m source; no added detail",
+  "resampling": "z18 cubic; z12-z17 area average of every covered native pixel (no source overviews, no lossy intermediate)"
+ },
+ "coverage": {
+  "validCoverage": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      173.04000020027163,
+      -40.94499971070049
+     ],
+     [
+      173.04000020027163,
+      -40.9680006735249
+     ],
+     [
+      173.07000070810315,
+      -40.9680006735249
+     ],
+     [
+      173.07000070810315,
+      -40.94499971070049
+     ],
+     [
+      173.04000020027163,
+      -40.94499971070049
+     ]
+    ]
+   ]
+  },
+  "areaSquareMetresMercator": 11322720.4,
+  "note": "Opaque where every z18 pixel had full native-source support and its centre lies inside bbox. Sea inside bbox is captured imagery. Everything outside is transparent, not imagery."
+ },
+ "nodata": "Source alpha 0, partial warp support and outside-bbox pixels become alpha 0 with RGB 0.",
+ "attribution": "Aerial imagery: © Tasman District Council; Aerial Surveys; Toitū Te Whenua LINZ, CC BY 4.0. Tasman 0.25 m Rural Aerial Photos (2024–2025), captured 6 December 2024 – 27 March 2025.",
+ "modifications": "Reprojected from NZTM to Web Mercator, cropped to bbox, lossy AVIF RGB, lossless alpha.",
+ "probe": {
+  "z": 18,
+  "x": 257097,
+  "y": 163806,
+  "sha256": "1680b5ad88cef265b02efdbfca503b639929d411f7688154c6e02c8c1e05800b",
+  "bytes": 852,
+  "width": 512,
+  "height": 512,
+  "opaquePixels": 124582,
+  "alphaSha256": "9b634fae13242ff8396c4b9644e78bbb607b4b8e1a66efac6d12a35f8a51b240"
+ },
+ "colourChecks": [
+  {
+   "name": "blue",
+   "lon": 173.06526795,
+   "lat": -40.94849747,
+   "rgb": [
+    63,
+    120,
+    130
+   ],
+   "windowPx": 15,
+   "maxChannelStd": 3.0
+  },
+  {
+   "name": "bright",
+   "lon": 173.05812255,
+   "lat": -40.95661665,
+   "rgb": [
+    255,
+    253,
+    241
+   ],
+   "windowPx": 15,
+   "maxChannelStd": 3.0
+  },
+  {
+   "name": "dark",
+   "lon": 173.04022685,
+   "lat": -40.9545748,
+   "rgb": [
+    42,
+    70,
+    84
+   ],
+   "windowPx": 15,
+   "maxChannelStd": 3.0
+  }
+ ],
+ "measurements": {
+  "totalBytes": 3164186,
+  "perZoom": {
+   "12": {
+    "tiles": 2,
+    "bytes": 2403,
+    "groundMetresPerPx": 14.4315
+   },
+   "13": {
+    "tiles": 4,
+    "bytes": 5541,
+    "groundMetresPerPx": 7.2157
+   },
+   "14": {
+    "tiles": 6,
+    "bytes": 14163,
+    "groundMetresPerPx": 3.6079
+   },
+   "15": {
+    "tiles": 16,
+    "bytes": 59861,
+    "groundMetresPerPx": 1.8039
+   },
+   "16": {
+    "tiles": 49,
+    "bytes": 320313,
+    "groundMetresPerPx": 0.902
+   },
+   "17": {
+    "tiles": 144,
+    "bytes": 742125,
+    "groundMetresPerPx": 0.451
+   },
+   "18": {
+    "tiles": 529,
+    "bytes": 2017702,
+    "groundMetresPerPx": 0.2255
+   }
+  },
+  "buildWallS": 71.0,
+  "tiles": {
+   "render": {
+    "n": 750,
+    "median_ms": 90.81,
+    "p95_ms": 580.75,
+    "sum_s": 257.014
+   },
+   "encode": {
+    "n": 750,
+    "median_ms": 22.91,
+    "p95_ms": 33.54,
+    "sum_s": 15.258
+   },
+   "decode": {
+    "n": 750,
+    "median_ms": 1.91,
+    "p95_ms": 2.59,
+    "sum_s": 1.382
+   }
+  },
+  "runtime": {
+   "pillow": "12.0.0",
+   "libavif": "1.3.0",
+   "codecs": "dav1d [dec]:1.5.1-0-g42b2b24, aom [enc]:v3.12.1",
+   "rasterio": "1.4.3",
+   "gdal": "3.9.3",
+   "numpy": "2.5.4",
+   "workers": 4,
+   "codec_threads": 1,
+   "cpu": "AMD Ryzen 9 5900X 12-Core Processor, 24 logical CPUs"
+  },
+  "note": "Desktop build-machine timings; not device decode or battery."
+ },
+ "provenance": {
+  "tileInventory": "data/native-imagery/provenance/tiles.json",
+  "validation": "data/native-imagery/provenance/validation.json"
+ }
+}

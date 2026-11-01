@@ -1,0 +1,15 @@
+{
+  "dependenciesDownloaded": false,
+  "gdalImage": "ghcr.io/osgeo/gdal@sha256:dab1ba40a7e1bae196db8ce29263f53478f24068eb07e6bb8ac3b2b8000dd9d0",
+  "mapsUvLockSha256": "35f11c604c116fa79156e71bd23b0d276336a421715b1ba83ae935df990caac2",
+  "packages": {
+    "numpy": "2.5.4",
+    "pillow": "12.0.0",
+    "pmtiles": "3.7.0",
+    "rasterio": "1.4.3",
+    "shapely": "2.1.2"
+  },
+  "pmtilesSha256": "a7e9ae10184d109c83f456ccdf6df4f3e2a64ba6cf69d9ed0f9f1840305055c1",
+  "processingNetwork": "Docker --network=none; Python input restore cache-only unless explicit --acquire",
+  "python": "3.12.14"
+}

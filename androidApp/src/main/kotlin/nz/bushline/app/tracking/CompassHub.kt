@@ -1,0 +1,61 @@
+package nz.bushline.app.tracking
+
+import android.content.Context
+import android.hardware.SensorManager
+import android.view.Surface
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import nz.bushline.shared.tracking.OrientationSnapshot
+import nz.bushline.shared.tracking.ScreenRotation
+import nz.bushline.shared.tracking.TrackingClock
+import kotlin.math.abs
+
+data class LiveCompass(val state: OrientationState = OrientationState.STOPPED, val reading: OrientationSnapshot? = null)
+
+/**
+ * Magnetic compass for the heading tape. Main looper only. The owner starts it only while the
+ * user wants it and the app is visible, so the sensor never runs in the background.
+ */
+class CompassHub(private val context: Context, private val clockFactory: () -> TrackingClock) {
+    private val _live = MutableStateFlow(LiveCompass())
+    val live: StateFlow<LiveCompass> = _live.asStateFlow()
+    private var source: AndroidOrientationSource? = null
+    private var on = false
+
+    fun setActive(active: Boolean) {
+        if (active == on) return
+        on = active
+        if (active) (source ?: create())?.start(SAMPLING_MICROS) else source?.stop()
+    }
+
+    private fun create(): AndroidOrientationSource? {
+        val manager = context.getSystemService(SensorManager::class.java)
+        val clock = runCatching { clockFactory() }.getOrNull()
+        if (manager == null || clock == null) { _live.value = LiveCompass(OrientationState.UNAVAILABLE); return null }
+        return AndroidOrientationSource(manager, clock, ::rotation, ::onReading, { s -> _live.value = _live.value.copy(state = s) })
+            .also { source = it }
+    }
+
+    /** Small changes are dropped so the bezel does not redraw at the full sensor rate. */
+    private fun onReading(r: OrientationSnapshot?) {
+        val last = _live.value.reading
+        if (r != null && last != null && r.accuracy == last.accuracy && r.screenRotation == last.screenRotation &&
+            abs(delta(r.magneticHeadingDegrees, last.magneticHeadingDegrees)) < 1.0 &&
+            r.time.elapsedNanos - last.time.elapsedNanos < 1_000_000_000L) return
+        _live.value = _live.value.copy(reading = r)
+    }
+
+    private fun rotation(): ScreenRotation = when (ContextCompat.getDisplayOrDefault(context).rotation) {
+        Surface.ROTATION_90 -> ScreenRotation.ROTATION_90
+        Surface.ROTATION_180 -> ScreenRotation.ROTATION_180
+        Surface.ROTATION_270 -> ScreenRotation.ROTATION_270
+        else -> ScreenRotation.ROTATION_0
+    }
+
+    companion object {
+        const val SAMPLING_MICROS = 200_000
+        fun delta(a: Double, b: Double): Double = ((a - b + 540) % 360) - 180
+    }
+}

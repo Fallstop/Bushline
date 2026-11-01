@@ -5,21 +5,30 @@ BL.profile = (() => {
   const SYM = { hut: 'M-4 1L0-3 4 1V4H-4Z', peak: 'M0-4L4 3H-4Z', lake: 'M0-3.5A3.5 3.5 0 1 1 0 3.5A3.5 3.5 0 1 1 0-3.5Z' };
 
   // opts: { section:[a,b], pos:index, travelled:index, height, labels:bool, onScrub(i|null) }
+  // Hidden hosts (collapsed plate) render at a fallback width, then redraw once they are laid out.
+  const ro = new ResizeObserver((entries) => entries.forEach(({ target }) => {
+    const last = target.__pf;
+    if (last && target.clientWidth && Math.abs(target.clientWidth - last.W) > 8) render(target, last.route, last.opts);
+  }));
+
   function render(host, route, opts = {}) {
-    const W = Math.max(host.clientWidth, 280), H = opts.height || 150;
-    const padL = 40, padR = 10, padT = opts.labels === false ? 10 : 24, padB = 22;
+    const W = Math.max(host.clientWidth, opts.strip ? 200 : 280), H = opts.height || 150;
+    const padL = opts.strip ? 2 : 40, padR = opts.strip ? 2 : 10, padT = opts.strip ? 4 : opts.labels === false ? 10 : 24, padB = opts.strip ? 4 : 22;
+    host.__pf = { W, route, opts };
+    ro.observe(host);
     const pts = route.pts, maxD = route.len;
-    const lo = Math.floor((route.minE - 60) / 250) * 250, hi = Math.ceil((route.maxE + 40) / 250) * 250;
+    const lo = opts.strip ? route.minE - 30 : Math.floor((route.minE - 60) / 250) * 250;
+    const hi = opts.strip ? route.maxE + 30 : Math.ceil((route.maxE + 40) / 250) * 250;
     const X = (d) => padL + (d / maxD) * (W - padL - padR), Y = (e) => padT + (1 - (e - lo) / (hi - lo)) * (H - padT - padB);
     const line = (a, b) => pts.slice(a, b + 1).map((p, k) => `${k ? 'L' : 'M'}${X(p.d).toFixed(1)} ${Y(p.e).toFixed(1)}`).join('');
     const area = (a, b) => `${line(a, b)}L${X(pts[b].d).toFixed(1)} ${H - padB}L${X(pts[a].d).toFixed(1)} ${H - padB}Z`;
     const yStep = hi - lo > 1000 ? 500 : 250;
     let grid = '';
-    for (let e = lo; e <= hi; e += yStep) {
+    for (let e = lo; !opts.strip && e <= hi; e += yStep) {
       grid += `<line x1="${padL}" x2="${W - padR}" y1="${Y(e)}" y2="${Y(e)}" class="pf-grid"/><text x="${padL - 6}" y="${Y(e) + 3.5}" class="pf-ax" text-anchor="end">${G.fmt.num(e)}</text>`;
     }
     const kmStep = maxD > 12000 ? 5000 : maxD > 5000 ? 2000 : 1000;
-    for (let d = 0; d <= maxD; d += kmStep) grid += `<text x="${X(d)}" y="${H - 6}" class="pf-ax" text-anchor="${d ? 'middle' : 'start'}">${d / 1000}${d ? '' : ' km'}</text>`;
+    for (let d = 0; !opts.strip && d <= maxD; d += kmStep) grid += `<text x="${X(d)}" y="${H - 6}" class="pf-ax" text-anchor="${d ? 'middle' : 'start'}">${d / 1000}${d ? '' : ' km'}</text>`;
     const [a, b] = opts.section || [0, pts.length - 1];
     let marks = `<path d="${area(0, pts.length - 1)}" class="pf-area"/>`;
     if (opts.section) marks += `<path d="${area(a, b)}" class="pf-sec-area"/>`;
@@ -27,7 +36,7 @@ BL.profile = (() => {
     if (opts.section) marks += `<path d="${line(a, b)}" class="pf-sec-line"/>`;
     if (opts.travelled > a) marks += `<path d="${line(a, opts.travelled)}" class="pf-done"/>`;
     let pois = '';
-    if (opts.labels !== false) {
+    if (opts.labels !== false && !opts.strip) {
       let lastRight = -99;
       route.pois.forEach(({ poi, i }) => {
         const x = X(pts[i].d), y = Y(pts[i].e), name = shortName(poi.name), w = name.length * 5.3;

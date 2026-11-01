@@ -205,3 +205,48 @@
 .snr-row.used .snr-bar i { background: var(--ink); }
 .snr-row b { text-align: right; font-weight: 600; }
 .snr-row em { font-style: normal; font-size: 10px; }
+
+/* Compact summaries shown at peek height */
+.sum { padding: 2px 0 0; }
+.more > :first-child { margin-top: 12px; }
+.readout-btn {
+  width: 100%; min-height: 52px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  padding: 2px 0 4px; border: 0; background: none; text-align: left;
+}
+.readout-btn .eyebrow { margin-bottom: 1px; }
+.readout-btn .mid { font-size: 26px; line-height: 1; }
+.readout-btn .mid small { font-size: 13px; color: var(--ink3); margin-left: 2px; font-weight: 500; }
+.readout-btn .mono { font-size: 11px; line-height: 1.35; }
+.readout-btn .from { text-align: right; }
+.readout-btn .from b { display: block; font: 600 17px/1.1 var(--f-disp); font-variant-numeric: tabular-nums; }
+.card-head.slim { margin: 0 0 4px; min-height: 48px; }
+.card-head.slim h2 { font-size: 18px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-head.slim .poi-ic { width: 28px; height: 28px; }
+.line { font: 500 12.5px/1.35 var(--f-mono); color: var(--ink2); font-variant-numeric: tabular-nums; margin: 0 0 8px; }
+.line b { font: 600 15px/1 var(--f-disp); color: var(--ink); }
+.spark-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.spark-line .line { margin: 0; }
+.act-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 2px; margin: 0 -2px; }
+.act-row .btn { flex: 0 0 auto; min-height: 48px; padding: 0 14px; font-size: 13.5px; }
+.act-row .btn.grow { flex: 1 1 auto; }
+.pk-sum { width: 100%; min-height: 48px; display: block; padding: 0 0 6px; border: 0; background: none; text-align: left; }
+.pk-sum b { font-size: 14.5px; }
+.pk-sum small { display: block; font-size: 12px; color: var(--ink3); }
+.dl-sum { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.dl-sum .dl-meter { margin: 0; flex: 1; }
+.dl-sum .dl-meter > b { font-size: 38px; }
+
+/* Following: profile strip plus one line of the numbers that matter between glances */
+.f-sum { display: grid; gap: 4px; }
+.pf.strip { margin: 0; min-height: 40px; }
+.f-row { width: 100%; min-height: 52px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; border: 0; background: none; padding: 0; text-align: left; }
+.f-row .eyebrow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-row .f-big { font-size: 28px; }
+.f-row .f-big small { display: inline; margin: 0 0 0 6px; font-size: 12.5px; }
+.f-row .f-eta { text-align: right; }
+.f-row .f-eta b { display: block; font: 600 20px/1.1 var(--f-disp); font-variant-numeric: tabular-nums; }
+.f-row .f-eta small { font: 500 11px/1.2 var(--f-mono); color: var(--ink3); }
+.readout-btn .eyebrow, .readout-btn .mid, .readout-btn .mono, .f-row .eyebrow, .f-row .f-big, .pk-sum .eyebrow, .f-eta .eyebrow { display: block; }
+.act-row.wrap { flex-wrap: wrap; overflow: visible; }
+.act-row .btn { white-space: nowrap; }
+.spark-line { width: 100%; min-height: 44px; border: 0; background: none; padding: 0; text-align: left; }

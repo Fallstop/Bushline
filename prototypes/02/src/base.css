@@ -20,15 +20,18 @@
     "Arial Narrow", "DejaVu Sans Condensed", var(--font-sans, system-ui), sans-serif;
   --f-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", var(--font-sans, sans-serif), sans-serif;
   --f-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --plate-h: 260px;
+  --plate-h: 132px;
+  --top-h: 66px;
+  --app-h: 844px;
 
   position: relative;
   width: 100%;
   max-width: 430px;
-  height: 844px;
+  /* Phones get the whole viewport; wider windows show a framed 844 px device. */
+  height: 100dvh;
   margin: 0 auto;
   overflow: hidden;
-  border-radius: 24px;
+  border-radius: 0;
   background: var(--mist);
   color: var(--ink);
   font: 14px/1.4 var(--f-body);
@@ -36,6 +39,11 @@
   -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+html, body { margin: 0; background: #c9d3d0; }
+@media (min-width: 500px) {
+  body { padding: 16px 0; }
+  .bl-app { height: 844px; border-radius: 24px; }
 }
 .bl-app *, .bl-app *::before, .bl-app *::after { box-sizing: border-box; }
 .bl-app [hidden] { display: none !important; }
@@ -151,7 +159,7 @@
   display: none;
   position: absolute;
   left: 50%;
-  top: calc(84px + (100% - 84px - var(--plate-h)) / 2);
+  top: calc(var(--top-h) + (100% - var(--top-h) - var(--plate-h)) / 2);
   width: 36px;
   height: 36px;
   transform: translate(-50%, -50%);

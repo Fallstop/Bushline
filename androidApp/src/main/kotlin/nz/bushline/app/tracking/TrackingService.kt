@@ -1,0 +1,155 @@
+package nz.bushline.app.tracking
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import nz.bushline.app.BushlineApplication
+import nz.bushline.shared.tracking.GapReason
+import nz.bushline.shared.tracking.SessionState
+
+/**
+ * Foreground service of type location that keeps a recording alive while the screen is off. It
+ * starts only from a visible user action, posts its notification immediately, never restarts
+ * itself (no START_STICKY: a recovered session waits, paused, for the user) and holds no wake lock.
+ * While paused it stays in the foreground without location so Resume from the notification works.
+ */
+class TrackingService : Service() {
+    private lateinit var scope: CoroutineScope
+    private var attached = false
+    private var staleRefresh: Job? = null
+    private val graph get() = (application as BushlineApplication).graph
+    private lateinit var notifications: RecordingNotification
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        scope = MainScope()
+        notifications = RecordingNotification(this)
+        scope.launch {
+            graph.sessions.state.collect { ui ->
+                if (attached && ui?.state == SessionState.STOPPED) finish()
+                else if (attachedOrPaused(ui)) present(ui!!)
+            }
+        }
+        scope.launch {
+            graph.location.live.collect { live ->
+                if (!attached) return@collect
+                when (live.source) {
+                    LocationSourceState.PROVIDER_DISABLED -> graph.sessions.markGap(GapReason.PROVIDER_DISABLED)
+                    LocationSourceState.PERMISSION_REQUIRED -> graph.sessions.markGap(GapReason.PERMISSION_LOST)
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START, ACTION_RESUME -> {
+                if (!enterForeground()) return START_NOT_STICKY
+                scope.launch {
+                    val token = if (intent.action == ACTION_START) graph.sessions.startPrepared() else graph.sessions.resume()
+                    if (token == null) finish() else attach(token)
+                }
+            }
+            ACTION_PAUSE -> scope.launch {
+                // Pause is written before the source stops, so later fixes can't enter the journal.
+                graph.sessions.pause()
+                detach()
+                if (graph.sessions.state.value?.state != SessionState.PAUSED) finish()
+            }
+            ACTION_STOP -> scope.launch {
+                graph.sessions.stop()
+                detach()
+                finish()
+            }
+            else -> stopSelf(startId)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun enterForeground(): Boolean = try {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        ServiceCompat.startForeground(this, RecordingNotification.ID, notifications.starting(), type)
+        true
+    } catch (e: Exception) {
+        // Missing location permission or a background start the platform refused.
+        stopSelf()
+        false
+    }
+
+    private fun attach(token: Long) {
+        graph.location.setRecordingSink { fix -> graph.sessions.accept(fix, token) }
+        graph.location.setDemand(LocationDemand.RECORDING, true)
+        attached = true
+        graph.sessions.state.value?.let(::present)
+    }
+
+    /**
+     * Posts the shared status and re-evaluates fresh position classifications when the fix turns
+     * 30 s old, so silence alone expires both matched and non-matched states. One pending
+     * delay at most; no wake lock, so a sleeping CPU may refresh it late but never early.
+     */
+    private fun present(ui: RecordingUi) {
+        val now = graph.location.now()
+        notifications.update(ui, now)
+        staleRefresh?.cancel()
+        val wait = FollowStatusRules.nanosUntilStale(ui, now) ?: return
+        staleRefresh = scope.launch {
+            delay(wait / 1_000_000 + 1)
+            graph.sessions.state.value?.takeIf(::attachedOrPaused)?.let(::present)
+        }
+    }
+
+    private fun detach() {
+        if (!attached) return
+        attached = false
+        graph.location.setRecordingSink(null)
+        graph.location.setDemand(LocationDemand.RECORDING, false)
+    }
+
+    private fun finish() {
+        staleRefresh?.cancel()
+        detach()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun attachedOrPaused(ui: RecordingUi?) = ui != null && (attached || ui.state == SessionState.PAUSED) && ui.state != SessionState.STOPPED
+
+    override fun onDestroy() {
+        // Destroyed without the user stopping (system or test teardown): keep the journal honest.
+        if (attached) graph.sessions.let { s -> graph.appScope.launch { s.pause() } }
+        detach()
+        NotificationManagerCompat.from(this).cancel(RecordingNotification.ID)
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_START = "nz.bushline.app.tracking.START"
+        const val ACTION_RESUME = "nz.bushline.app.tracking.RESUME"
+        const val ACTION_PAUSE = "nz.bushline.app.tracking.PAUSE"
+        const val ACTION_STOP = "nz.bushline.app.tracking.STOP"
+
+        fun intent(context: Context, action: String) = Intent(context, TrackingService::class.java).setAction(action)
+
+        /** Only from a visible UI action: the platform refuses location services started from the background. */
+        fun startForeground(context: Context, action: String) = ContextCompat.startForegroundService(context, intent(context, action))
+
+        fun send(context: Context, action: String) { context.startService(intent(context, action)) }
+    }
+}

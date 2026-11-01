@@ -1,0 +1,11 @@
+{
+  "controlsCount": 16,
+  "exception": "A2LD differs by 2.986mm; other 15 controls within 0.5mm. Not silently corrected; 3.1mm test threshold records observed mismatch, not geoid accuracy.",
+  "frameGate": "No WGS84 realisation/epoch transformation or bounded frame approximation established. Candidate remains NZGD2000 ellipsoidal; never feed to WGS84-only adapter as-is. No EGM96.",
+  "gtxMaxAbsDifferenceMetres": 1.9042968730786924e-06,
+  "gtxUsage": "Cross-check only; unsupported alternate format. All conversions use authoritative SID.",
+  "maxAbsControlResidualMetres": 0.002985518909838447,
+  "officialAndPinnedGithubSidIdentical": true,
+  "operation": "h_NZGD2000 = H_NZVD2016 + N; bilinear, 1 arcminute SID grid",
+  "sidMemberSha256": "c642bfd1b9f1bfaa417840ae28a9c6a4ae057033bc54469c89bd81c820a8499d"
+}

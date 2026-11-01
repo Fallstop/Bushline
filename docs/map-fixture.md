@@ -34,7 +34,7 @@ Verify restored files against the committed manifest before use; skipping an exi
 Requirements: Linux x86_64, an existing Python 3.12 installation discoverable by `uv`, `uv`, Docker daemon access, and internet for uncached inputs. Python downloads are disabled to avoid an unbudgeted runtime download. No global Python/GDAL installation is needed.
 
 ```bash
-cd /home/fallstop/Documents/projects/Bushline
+cd $HOME/Documents/projects/Bushline
 ./tooling/maps/run.sh
 
 # Validation alone; no network needed after the build:

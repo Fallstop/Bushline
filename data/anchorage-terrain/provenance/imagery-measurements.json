@@ -1,0 +1,102 @@
+{
+  "comparedPixels": 3377374,
+  "comparison": "1024 nearest drape expanded to 2048 vs 2048 source-overview warp; pre terrain mask",
+  "products": [
+    {
+      "bytes": 876442,
+      "encoding": "PNG RGBA",
+      "header": {
+        "bounds": [
+          173,
+          -41.02,
+          173.1,
+          -40.92
+        ],
+        "center": [
+          173.05,
+          -40.97,
+          13
+        ],
+        "maxzoom": 13,
+        "minzoom": 11,
+        "tile_compression": "none",
+        "tile_type": "png"
+      },
+      "horizontalCrs": "EPSG:3857",
+      "id": "aerial-pmtiles-z13",
+      "localPath": "data/anchorage-terrain/objects/3364fac1cae85914b90831446168104ff71e5407aa39aff5b20c1ef1cf9b4607.pmtiles",
+      "sha256": "3364fac1cae85914b90831446168104ff71e5407aa39aff5b20c1ef1cf9b4607",
+      "tileSize": 256,
+      "verification": "passed (official pmtiles verify)"
+    },
+    {
+      "bytes": 3059148,
+      "encoding": "PNG RGBA",
+      "header": {
+        "bounds": [
+          173,
+          -41.02,
+          173.1,
+          -40.92
+        ],
+        "center": [
+          173.05,
+          -40.97,
+          14
+        ],
+        "maxzoom": 14,
+        "minzoom": 11,
+        "tile_compression": "none",
+        "tile_type": "png"
+      },
+      "horizontalCrs": "EPSG:3857",
+      "id": "aerial-pmtiles-z14",
+      "localPath": "data/anchorage-terrain/objects/8e4f26e9efb837b01229ac2e50e860501d42b1f37d924ada84a761d8d8b11545.pmtiles",
+      "sha256": "8e4f26e9efb837b01229ac2e50e860501d42b1f37d924ada84a761d8d8b11545",
+      "tileSize": 256,
+      "verification": "passed (official pmtiles verify)"
+    },
+    {
+      "bounds": [
+        173.0,
+        -41.02,
+        173.1,
+        -40.92
+      ],
+      "bytes": 635684,
+      "encoding": "PNG RGBA",
+      "height": 1024,
+      "horizontalCrs": "EPSG:4167",
+      "id": "terrain-drape-1024",
+      "localPath": "data/anchorage-terrain/objects/c45a9d27544fd6ee7053a3a6da5367a9e65489a3f30df5640f420ba4a201d607.png",
+      "mask": "source overview alpha==255 AND all four enclosing default DEM posts valid",
+      "rowOrder": "north-to-south",
+      "samplePositions": "pixel centres; bbox is outer pixel edges",
+      "sha256": "c45a9d27544fd6ee7053a3a6da5367a9e65489a3f30df5640f420ba4a201d607",
+      "validPixels": 405574,
+      "width": 1024
+    },
+    {
+      "bounds": [
+        173.0,
+        -41.02,
+        173.1,
+        -40.92
+      ],
+      "bytes": 2095381,
+      "encoding": "PNG RGBA",
+      "height": 2048,
+      "horizontalCrs": "EPSG:4167",
+      "id": "terrain-drape-2048",
+      "localPath": "data/anchorage-terrain/objects/3f3553c2db6a65cd99281b8e3edf1f8fbfb3514c610484e818b0261ae0903517.png",
+      "mask": "source overview alpha==255 AND all four enclosing default DEM posts valid",
+      "rowOrder": "north-to-south",
+      "samplePositions": "pixel centres; bbox is outer pixel edges",
+      "sha256": "3f3553c2db6a65cd99281b8e3edf1f8fbfb3514c610484e818b0261ae0903517",
+      "validPixels": 1619690,
+      "width": 2048
+    }
+  ],
+  "rgbMeanAbs8bit": 4.292801744787519,
+  "rgbRmse8bit": 8.668516687221487
+}

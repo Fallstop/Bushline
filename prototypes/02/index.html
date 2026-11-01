@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bushline · Alidade concept</title>
 <style>
 /* --- base.css --- */
@@ -28,15 +28,18 @@
     "Arial Narrow", "DejaVu Sans Condensed", var(--font-sans, system-ui), sans-serif;
   --f-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", var(--font-sans, sans-serif), sans-serif;
   --f-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --plate-h: 260px;
+  --plate-h: 132px;
+  --top-h: 66px;
+  --app-h: 844px;
 
   position: relative;
   width: 100%;
   max-width: 430px;
-  height: 844px;
+  /* Phones get the whole viewport; wider windows show a framed 844 px device. */
+  height: 100dvh;
   margin: 0 auto;
   overflow: hidden;
-  border-radius: 24px;
+  border-radius: 0;
   background: var(--mist);
   color: var(--ink);
   font: 14px/1.4 var(--f-body);
@@ -44,6 +47,11 @@
   -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+html, body { margin: 0; background: #c9d3d0; }
+@media (min-width: 500px) {
+  body { padding: 16px 0; }
+  .bl-app { height: 844px; border-radius: 24px; }
 }
 .bl-app *, .bl-app *::before, .bl-app *::after { box-sizing: border-box; }
 .bl-app [hidden] { display: none !important; }
@@ -159,7 +167,7 @@
   display: none;
   position: absolute;
   left: 50%;
-  top: calc(84px + (100% - 84px - var(--plate-h)) / 2);
+  top: calc(var(--top-h) + (100% - var(--top-h) - var(--plate-h)) / 2);
   width: 36px;
   height: 36px;
   transform: translate(-50%, -50%);
@@ -182,8 +190,8 @@
 .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .ic .solid, symbol .solid { fill: currentColor; }
 
-.bezel { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; display: grid; grid-template-columns: 56px 1fr 48px; gap: 8px; }
-.glass, .gnss-chip, .tape, .map-ctl, .rose, .concept-tag {
+.bezel { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 5; display: grid; grid-template-columns: 56px 1fr 48px 48px; gap: 6px; }
+.glass, .gnss-chip, .tape, .map-ctl, .concept-tag, .sim-chip {
   background: var(--glass);
   -webkit-backdrop-filter: blur(10px) saturate(1.3);
   backdrop-filter: blur(10px) saturate(1.3);
@@ -197,8 +205,8 @@
 .gnss-acc { font: 500 10.5px/1 var(--f-mono); color: var(--ink2); }
 .gnss-chip[data-state="No fix"] .gnss-state, .gnss-chip[data-state="2D"] .gnss-state { color: var(--marker-ink); }
 
-.tape { position: relative; height: 48px; border-radius: 14px; overflow: hidden; }
-.tape::before, .tape::after { content: ""; position: absolute; top: 0; bottom: 0; width: 26px; z-index: 1; pointer-events: none; }
+.tape { position: relative; height: 48px; border-radius: 14px; overflow: hidden; min-width: 0; }
+.tape::before, .tape::after { content: ""; position: absolute; top: 0; bottom: 0; width: 22px; z-index: 1; pointer-events: none; }
 .tape::before { left: 0; background: linear-gradient(90deg, rgba(246, 249, 248, 0.95), transparent); }
 .tape::after { right: 0; background: linear-gradient(-90deg, rgba(246, 249, 248, 0.95), transparent); }
 .tape-strip { position: absolute; left: 0; top: 0; height: 100%; width: 1px; }
@@ -219,64 +227,75 @@
   background: var(--marker); clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
+/* Honesty label sits where map attribution lives; the same slot carries it in the native app. */
 .concept-tag {
-  position: absolute; top: 64px; left: 10px; z-index: 5; pointer-events: none;
-  padding: 4px 9px; border-radius: 999px; font: 500 10.5px/1.2 var(--f-body); color: var(--ink2); box-shadow: none;
+  position: absolute; left: 8px; bottom: calc(var(--plate-h) + 8px); z-index: 4; pointer-events: none; max-width: calc(100% - 76px);
+  padding: 3px 8px; border-radius: 7px; font: 500 10.5px/1.25 var(--f-body); color: var(--ink2); box-shadow: none;
+  transition: bottom 0.28s ease;
 }
-[data-mode="follow"] .concept-tag { top: 64px; }
+[data-mode="follow"] .concept-tag { display: none; }
+.sim-chip {
+  position: absolute; left: 8px; bottom: calc(var(--plate-h) + 8px); z-index: 4; min-height: 48px; padding: 0 14px 0 10px;
+  display: flex; align-items: center; gap: 8px; border-radius: 14px; font: 600 12.5px/1.15 var(--f-body); text-align: left;
+  transition: bottom 0.28s ease;
+}
+.sim-chip small { display: block; font: 500 10.5px/1.2 var(--f-body); color: var(--ink3); }
+.sim-chip .ic { width: 20px; height: 20px; }
 
 .banner {
-  position: absolute; top: 92px; left: 10px; right: 10px; z-index: 6; display: flex; align-items: center; gap: 10px;
-  padding: 8px 8px 8px 14px; border-radius: 14px; background: #fff4ec; border-left: 5px solid var(--marker);
+  position: absolute; top: 64px; left: 8px; right: 8px; z-index: 6; display: flex; align-items: center; gap: 10px;
+  padding: 6px 6px 6px 14px; border-radius: 14px; background: #fff4ec; border-left: 5px solid var(--marker);
   box-shadow: 0 6px 20px rgba(19, 34, 46, 0.16); font-size: 13.5px;
 }
 .banner span { flex: 1; }
 
 .map-ctl {
-  position: absolute; right: 10px; bottom: calc(var(--plate-h) + 12px); z-index: 4; display: flex; flex-direction: column;
+  position: absolute; right: 8px; bottom: calc(var(--plate-h) + 8px); z-index: 4; display: flex; flex-direction: column;
   border-radius: 14px; overflow: hidden; transition: bottom 0.28s ease, opacity 0.2s;
 }
 .map-ctl .icon-btn + .icon-btn { border-top: 1px solid var(--line2); border-radius: 0; }
 .orient .ic { transition: transform 0.2s; }
-[data-sheet="full"] .map-ctl, [data-sheet="full"] .rose { opacity: 0; pointer-events: none; }
-
-.rose { position: absolute; left: 10px; bottom: calc(var(--plate-h) + 12px); z-index: 4; width: 52px; height: 52px; border-radius: 50%; transition: bottom 0.28s; }
-#roseNeedle { position: absolute; inset: 0; }
-#roseNeedle b { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); font: 700 11px/1 var(--f-disp); }
-#roseNeedle i { position: absolute; left: 50%; top: 18px; width: 12px; height: 26px; transform: translateX(-50%);
-  background: linear-gradient(var(--marker) 50%, var(--ink3) 50%); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+[data-sheet="full"] .map-ctl, [data-sheet="full"] .concept-tag, [data-sheet="full"] .sim-chip { opacity: 0; pointer-events: none; }
 
 .icon-btn { width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 12px; background: transparent; padding: 0; flex: none; }
 .icon-btn.glass { border-radius: 14px; }
 .icon-btn.solid { width: 56px; height: 56px; border-radius: 50%; background: var(--ink); color: #fff; }
 
-/* Baseplate sheet: its top edge is a live scale ruler and the expand control. */
+/* Baseplate: its top edge is a live scale ruler; the grab button sits on that edge so content keeps full width. */
 .plate {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-direction: column;
   background: var(--plate); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  border-radius: 22px 22px 0 0; border-top: 1px solid rgba(19, 34, 46, 0.14);
-  box-shadow: 0 -10px 30px rgba(19, 34, 46, 0.14);
+  border-radius: 18px 18px 0 0; border-top: 1px solid rgba(19, 34, 46, 0.14);
+  box-shadow: 0 -6px 22px rgba(19, 34, 46, 0.12); padding-bottom: env(safe-area-inset-bottom);
 }
-.edge { position: relative; display: flex; align-items: stretch; width: 100%; height: 40px; padding: 0 6px 0 16px; border: 0; background: none; flex: none; }
+.edge { position: relative; display: flex; align-items: stretch; height: 30px; padding: 0 60px 0 14px; flex: none; }
 .ruler { position: relative; flex: 1; }
 .ruler-scale { position: absolute; inset: 0; }
-.ruler i { position: absolute; top: 0; width: 1px; height: 6px; background: var(--ink3); }
-.ruler i.major { height: 12px; width: 1.5px; background: var(--ink); }
-.ruler b { position: absolute; top: 15px; transform: translateX(-50%); font: 500 10px/1 var(--f-mono); color: var(--ink2); white-space: nowrap; }
+.ruler i { position: absolute; top: 0; width: 1px; height: 5px; background: var(--ink3); }
+.ruler i.major { height: 10px; width: 1.5px; background: var(--ink); }
+.ruler b { position: absolute; top: 13px; transform: translateX(-50%); font: 500 10px/1 var(--f-mono); color: var(--ink2); white-space: nowrap; }
 .ruler b:first-of-type { transform: none; }
-.ruler-note { position: absolute; top: 13px; left: 0; font: 500 11px/1 var(--f-mono); color: var(--ink3); }
-.edge-chev { align-self: center; width: 40px; height: 32px; padding: 5px 9px; border-radius: 10px; background: var(--tint); transition: transform 0.25s; }
+.ruler-note { position: absolute; top: 11px; left: 0; font: 500 11px/1 var(--f-mono); color: var(--ink3); }
+.grab { position: absolute; right: 4px; top: -9px; width: 56px; height: 48px; display: grid; place-items: center; border: 0; padding: 0; background: none; }
+.edge-chev { width: 44px; height: 28px; padding: 4px 11px; border-radius: 10px; background: var(--tint); border: 1px solid var(--line2); transition: transform 0.25s; }
+.grab:hover .edge-chev { background: #e3e9e6; }
 [data-sheet="full"] .edge-chev { transform: rotate(180deg); }
 
-.sheet { position: relative; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; height: 150px; transition: height 0.28s ease; scrollbar-width: thin; }
-[data-sheet="half"] .sheet { height: 372px; }
-[data-sheet="full"] .sheet { height: 608px; }
-[data-mode="follow"][data-sheet="peek"] .sheet { height: 170px; }
-[data-mode="follow"][data-sheet="half"] .sheet { height: 416px; }
+.sheet { position: relative; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 10px; scrollbar-width: thin;
+  height: auto; max-height: 176px; transition: height 0.28s ease, max-height 0.28s ease; interpolate-size: allow-keywords; }
+[data-sheet="half"] .sheet { height: calc(var(--app-h) * 0.42); max-height: none; }
+[data-sheet="full"] .sheet { height: calc(var(--app-h) - var(--top-h) - 30px - 52px); max-height: none; }
+[data-mode="follow"][data-sheet="half"] .sheet { height: calc(var(--app-h) * 0.48); }
+[data-mode="follow"][data-sheet="full"] .sheet { height: calc(var(--app-h) - var(--top-h) - 30px); }
+/* Peek shows each panel's summary only; details appear when the plate grows. */
+[data-sheet="peek"] .panel .more { display: none; }
+[data-sheet="peek"] .panel:has(.sum) { padding-top: 0; }
+:not([data-sheet="peek"]) > .plate .sum-only { display: none; }
 
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); height: 62px; border-top: 1px solid var(--line2); flex: none; }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); height: 52px; border-top: 1px solid var(--line2); flex: none; }
 .tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  border: 0; background: none; color: var(--ink3); font: 650 11px/1 var(--f-disp); letter-spacing: 0.1em; text-transform: uppercase; }
+  border: 0; background: none; color: var(--ink3); font: 650 10.5px/1 var(--f-disp); letter-spacing: 0.1em; text-transform: uppercase; }
+.tabs .ic { width: 20px; height: 20px; }
 .tabs button[aria-selected="true"] { color: var(--ink); }
 .tabs button[aria-selected="true"]::before { content: ""; position: absolute; top: -1px; width: 30px; height: 3px; border-radius: 0 0 3px 3px; background: var(--marker); }
 [data-mode="follow"] .tabs { display: none; }
@@ -324,7 +343,7 @@
 .seg.main { margin: 0 0 12px; }
 
 .toast {
-  position: absolute; left: 12px; right: 12px; bottom: calc(var(--plate-h) + 12px); z-index: 9; display: flex; align-items: center; gap: 10px;
+  position: absolute; left: 8px; right: 8px; bottom: calc(var(--plate-h) + 8px); z-index: 9; display: flex; align-items: center; gap: 10px;
   justify-content: space-between; padding: 8px 8px 8px 16px; min-height: 48px; border-radius: 14px; background: var(--ink); color: #fff; font-size: 13.5px;
   opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 0.2s, transform 0.2s, bottom 0.28s;
 }
@@ -332,7 +351,7 @@
 .toast button { min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.12); color: #ffc29c; font-weight: 700; }
 
 .layers-pop {
-  position: absolute; top: 66px; left: 10px; right: 10px; z-index: 8; max-height: 640px; overflow-y: auto; padding: 12px 14px 14px;
+  position: absolute; top: 62px; left: 8px; right: 8px; z-index: 8; max-height: calc(100% - 62px - var(--plate-h) - 8px); overflow-y: auto; padding: 12px 14px 14px;
   border-radius: 18px; background: var(--plate); box-shadow: 0 16px 40px rgba(19, 34, 46, 0.25); border: 1px solid rgba(19, 34, 46, 0.12);
 }
 .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -553,6 +572,51 @@
 .snr-row.used .snr-bar i { background: var(--ink); }
 .snr-row b { text-align: right; font-weight: 600; }
 .snr-row em { font-style: normal; font-size: 10px; }
+
+/* Compact summaries shown at peek height */
+.sum { padding: 2px 0 0; }
+.more > :first-child { margin-top: 12px; }
+.readout-btn {
+  width: 100%; min-height: 52px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  padding: 2px 0 4px; border: 0; background: none; text-align: left;
+}
+.readout-btn .eyebrow { margin-bottom: 1px; }
+.readout-btn .mid { font-size: 26px; line-height: 1; }
+.readout-btn .mid small { font-size: 13px; color: var(--ink3); margin-left: 2px; font-weight: 500; }
+.readout-btn .mono { font-size: 11px; line-height: 1.35; }
+.readout-btn .from { text-align: right; }
+.readout-btn .from b { display: block; font: 600 17px/1.1 var(--f-disp); font-variant-numeric: tabular-nums; }
+.card-head.slim { margin: 0 0 4px; min-height: 48px; }
+.card-head.slim h2 { font-size: 18px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-head.slim .poi-ic { width: 28px; height: 28px; }
+.line { font: 500 12.5px/1.35 var(--f-mono); color: var(--ink2); font-variant-numeric: tabular-nums; margin: 0 0 8px; }
+.line b { font: 600 15px/1 var(--f-disp); color: var(--ink); }
+.spark-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.spark-line .line { margin: 0; }
+.act-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 2px; margin: 0 -2px; }
+.act-row .btn { flex: 0 0 auto; min-height: 48px; padding: 0 14px; font-size: 13.5px; }
+.act-row .btn.grow { flex: 1 1 auto; }
+.pk-sum { width: 100%; min-height: 48px; display: block; padding: 0 0 6px; border: 0; background: none; text-align: left; }
+.pk-sum b { font-size: 14.5px; }
+.pk-sum small { display: block; font-size: 12px; color: var(--ink3); }
+.dl-sum { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.dl-sum .dl-meter { margin: 0; flex: 1; }
+.dl-sum .dl-meter > b { font-size: 38px; }
+
+/* Following: profile strip plus one line of the numbers that matter between glances */
+.f-sum { display: grid; gap: 4px; }
+.pf.strip { margin: 0; min-height: 40px; }
+.f-row { width: 100%; min-height: 52px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; border: 0; background: none; padding: 0; text-align: left; }
+.f-row .eyebrow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-row .f-big { font-size: 28px; }
+.f-row .f-big small { display: inline; margin: 0 0 0 6px; font-size: 12.5px; }
+.f-row .f-eta { text-align: right; }
+.f-row .f-eta b { display: block; font: 600 20px/1.1 var(--f-disp); font-variant-numeric: tabular-nums; }
+.f-row .f-eta small { font: 500 11px/1.2 var(--f-mono); color: var(--ink3); }
+.readout-btn .eyebrow, .readout-btn .mid, .readout-btn .mono, .f-row .eyebrow, .f-row .f-big, .pk-sum .eyebrow, .f-eta .eyebrow { display: block; }
+.act-row.wrap { flex-wrap: wrap; overflow: visible; }
+.act-row .btn { white-space: nowrap; }
+.spark-line { width: 100%; min-height: 44px; border: 0; background: none; padding: 0; text-align: left; }
 </style>
 </head>
 <body>
@@ -598,28 +662,30 @@
       <div class="tape-strip" id="tapeStrip"></div>
       <div class="tape-read"><b id="tapeDeg">042°</b><span id="tapeCard">NE</span></div>
     </div>
+    <button class="icon-btn glass orient" data-act="orient" aria-label="North up. Switch to heading up." aria-pressed="false">
+      <svg class="ic" id="orientIc"><use href="#i-north"/></svg></button>
     <button class="icon-btn glass" data-act="layers" aria-label="Map layers" aria-expanded="false" id="layersBtn">
       <svg class="ic"><use href="#i-layers"/></svg>
     </button>
   </header>
-  <p class="concept-tag">Interactive concept · simulated data</p>
+  <p class="concept-tag" id="conceptTag">Concept · simulated terrain, position &amp; data</p>
+  <button class="sim-chip" id="simChip" data-act="f-play" hidden></button>
   <div class="banner" id="banner" role="alert" hidden></div>
 
   <div class="map-ctl" id="mapCtl">
     <button class="icon-btn" data-act="zoom-in" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
     <button class="icon-btn" data-act="zoom-out" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
-    <button class="icon-btn orient" data-act="orient" aria-label="North up. Switch to heading up." aria-pressed="false">
-      <svg class="ic" id="orientIc"><use href="#i-north"/></svg></button>
     <button class="icon-btn" data-act="locate" aria-label="Centre on simulated position"><svg class="ic"><use href="#i-locate"/></svg></button>
   </div>
 
   <section class="layers-pop" id="layersPop" aria-label="Map layers" hidden></section>
 
   <section class="plate" id="plate">
-    <button class="edge" id="edge" data-act="sheet" aria-label="Expand panel">
+    <div class="edge">
       <span class="ruler" id="ruler" aria-hidden="true"></span>
-      <svg class="ic edge-chev"><use href="#i-chev"/></svg>
-    </button>
+      <button class="grab" id="edge" data-act="sheet" aria-label="Show details" aria-expanded="false" aria-controls="sheet">
+        <svg class="ic edge-chev"><use href="#i-chev"/></svg></button>
+    </div>
     <div class="sheet" id="sheet">
       <div class="panel" id="panel-map" role="tabpanel" aria-label="Map"></div>
       <div class="panel" id="panel-packs" role="tabpanel" aria-label="Packs" hidden></div>
@@ -1345,21 +1411,30 @@ BL.profile = (() => {
   const SYM = { hut: 'M-4 1L0-3 4 1V4H-4Z', peak: 'M0-4L4 3H-4Z', lake: 'M0-3.5A3.5 3.5 0 1 1 0 3.5A3.5 3.5 0 1 1 0-3.5Z' };
 
   // opts: { section:[a,b], pos:index, travelled:index, height, labels:bool, onScrub(i|null) }
+  // Hidden hosts (collapsed plate) render at a fallback width, then redraw once they are laid out.
+  const ro = new ResizeObserver((entries) => entries.forEach(({ target }) => {
+    const last = target.__pf;
+    if (last && target.clientWidth && Math.abs(target.clientWidth - last.W) > 8) render(target, last.route, last.opts);
+  }));
+
   function render(host, route, opts = {}) {
-    const W = Math.max(host.clientWidth, 280), H = opts.height || 150;
-    const padL = 40, padR = 10, padT = opts.labels === false ? 10 : 24, padB = 22;
+    const W = Math.max(host.clientWidth, opts.strip ? 200 : 280), H = opts.height || 150;
+    const padL = opts.strip ? 2 : 40, padR = opts.strip ? 2 : 10, padT = opts.strip ? 4 : opts.labels === false ? 10 : 24, padB = opts.strip ? 4 : 22;
+    host.__pf = { W, route, opts };
+    ro.observe(host);
     const pts = route.pts, maxD = route.len;
-    const lo = Math.floor((route.minE - 60) / 250) * 250, hi = Math.ceil((route.maxE + 40) / 250) * 250;
+    const lo = opts.strip ? route.minE - 30 : Math.floor((route.minE - 60) / 250) * 250;
+    const hi = opts.strip ? route.maxE + 30 : Math.ceil((route.maxE + 40) / 250) * 250;
     const X = (d) => padL + (d / maxD) * (W - padL - padR), Y = (e) => padT + (1 - (e - lo) / (hi - lo)) * (H - padT - padB);
     const line = (a, b) => pts.slice(a, b + 1).map((p, k) => `${k ? 'L' : 'M'}${X(p.d).toFixed(1)} ${Y(p.e).toFixed(1)}`).join('');
     const area = (a, b) => `${line(a, b)}L${X(pts[b].d).toFixed(1)} ${H - padB}L${X(pts[a].d).toFixed(1)} ${H - padB}Z`;
     const yStep = hi - lo > 1000 ? 500 : 250;
     let grid = '';
-    for (let e = lo; e <= hi; e += yStep) {
+    for (let e = lo; !opts.strip && e <= hi; e += yStep) {
       grid += `<line x1="${padL}" x2="${W - padR}" y1="${Y(e)}" y2="${Y(e)}" class="pf-grid"/><text x="${padL - 6}" y="${Y(e) + 3.5}" class="pf-ax" text-anchor="end">${G.fmt.num(e)}</text>`;
     }
     const kmStep = maxD > 12000 ? 5000 : maxD > 5000 ? 2000 : 1000;
-    for (let d = 0; d <= maxD; d += kmStep) grid += `<text x="${X(d)}" y="${H - 6}" class="pf-ax" text-anchor="${d ? 'middle' : 'start'}">${d / 1000}${d ? '' : ' km'}</text>`;
+    for (let d = 0; !opts.strip && d <= maxD; d += kmStep) grid += `<text x="${X(d)}" y="${H - 6}" class="pf-ax" text-anchor="${d ? 'middle' : 'start'}">${d / 1000}${d ? '' : ' km'}</text>`;
     const [a, b] = opts.section || [0, pts.length - 1];
     let marks = `<path d="${area(0, pts.length - 1)}" class="pf-area"/>`;
     if (opts.section) marks += `<path d="${area(a, b)}" class="pf-sec-area"/>`;
@@ -1367,7 +1442,7 @@ BL.profile = (() => {
     if (opts.section) marks += `<path d="${line(a, b)}" class="pf-sec-line"/>`;
     if (opts.travelled > a) marks += `<path d="${line(a, opts.travelled)}" class="pf-done"/>`;
     let pois = '';
-    if (opts.labels !== false) {
+    if (opts.labels !== false && !opts.strip) {
       let lastRight = -99;
       route.pois.forEach(({ poi, i }) => {
         const x = X(pts[i].d), y = Y(pts[i].e), name = shortName(poi.name), w = name.length * 5.3;
@@ -1464,15 +1539,17 @@ BL.app = (() => {
 
   function setSheet(state) {
     S.sheet = state; app.dataset.sheet = state;
-    const label = { peek: 'Expand panel', half: 'Expand panel fully', full: 'Collapse panel' }[state];
+    const label = { peek: 'Show details', half: 'Expand panel fully', full: 'Collapse panel' }[state];
     $('edge').setAttribute('aria-label', label);
+    $('edge').setAttribute('aria-expanded', String(state !== 'peek'));
     requestAnimationFrame(syncInsets);
     setTimeout(syncInsets, 320);
   }
   function syncInsets() {
     const h = $('plate').offsetHeight;
     app.style.setProperty('--plate-h', `${h}px`);
-    V.setInsets(S.mode === 'follow' ? 70 : 84, h);
+    app.style.setProperty('--app-h', `${app.clientHeight}px`);
+    V.setInsets(64, h);
   }
 
   function setTab(tab, sheet) {
@@ -1482,7 +1559,7 @@ BL.app = (() => {
     document.querySelectorAll('.tabs [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
     ['map', 'packs', 'routes', 'sky'].forEach((t) => { $(`panel-${t}`).hidden = t !== tab; });
     if (prev !== tab && panels[prev] && panels[prev].hide) panels[prev].hide();
-    setSheet(sheet || { map: 'peek', packs: 'half', routes: 'half', sky: 'full' }[tab]);
+    setSheet(sheet || { map: 'peek', packs: 'peek', routes: 'half', sky: 'full' }[tab]);
     if (panels[tab]) panels[tab].show();
     $('sheet').scrollTop = 0;
   }
@@ -1582,7 +1659,8 @@ BL.app = (() => {
     });
     app.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('layersPop').hidden) actions.layers(); });
     V.onTap((w, target) => { if (panels[S.tab] && panels[S.tab].tap && S.mode !== 'follow') panels[S.tab].tap(w, target); });
-    new ResizeObserver(syncInsets).observe($('plate'));
+    const ro = new ResizeObserver(syncInsets);
+    ro.observe($('plate')); ro.observe(app);
     applyOverlays();
     ['explore', 'packs', 'storage', 'routes', 'follow', 'sky'].forEach((m) => BL[m] && BL[m].init && BL[m].init());
     setTab('map');
@@ -1617,18 +1695,18 @@ BL.explore = (() => {
     if (S.mode === 'plot') return renderPlot();
     if (poiOpen) return renderPoi(poiOpen);
     panel().innerHTML = `
-      <div class="readout">
-        <div><p class="eyebrow">Under crosshair</p><p class="big"><span id="xElev">–</span><small>m</small></p>
-          <p class="mono" id="xGrid">–</p></div>
-        <div class="readout-side"><p class="eyebrow">From you</p><p class="mid" id="xDist">–</p><p class="mono" id="xBrg">–</p></div>
-      </div>
-      <div class="btn-row two">
-        <button class="btn" data-act="plot-start"><svg class="ic"><use href="#i-pen"/></svg>Plot a route</button>
-        <button class="btn" data-act="save-area"><svg class="ic"><use href="#i-pack"/></svg>Save this area</button>
-      </div>
-      <h3 class="eyebrow sect">Nearby · from crosshair</h3>
-      <ul class="list" id="nearList"></ul>
-      <p class="fine">Your position, terrain, huts and tracks are simulated for this concept.</p>`;
+      <div class="sum"><button class="readout-btn" data-act="sheet" aria-label="Crosshair readout. Show nearby places and map actions.">
+        <span><span class="eyebrow">Crosshair</span><span class="mid"><span id="xElev">–</span><small>m</small></span></span>
+        <span><span class="mono" id="xGrid">–</span></span>
+        <span class="from"><span class="eyebrow">From you</span><b id="xDist">–</b><span class="mono" id="xBrg">–</span></span></button></div>
+      <div class="more">
+        <div class="btn-row two">
+          <button class="btn" data-act="plot-start"><svg class="ic"><use href="#i-pen"/></svg>Plot a route</button>
+          <button class="btn" data-act="save-area"><svg class="ic"><use href="#i-pack"/></svg>Save this area</button>
+        </div>
+        <h3 class="eyebrow sect">Nearby · from crosshair</h3>
+        <ul class="list" id="nearList"></ul>
+        <p class="fine">Your position, terrain, huts and tracks are simulated for this concept.</p></div>`;
     readout();
   }
 
@@ -1638,7 +1716,7 @@ BL.explore = (() => {
     const dist = Math.hypot(v.cx - S.me.x, v.cy - S.me.y) * G.MPU, brg = G.bearing(S.me, { x: v.cx, y: v.cy });
     if (!$('xElev')) return;
     $('xElev').textContent = G.fmt.num(e);
-    $('xGrid').textContent = `E ${G.fmt.grid(g.e)} · N ${G.fmt.grid(g.n)}`;
+    $('xGrid').innerHTML = `E ${G.fmt.grid(g.e)}<br>N ${G.fmt.grid(g.n)}`;
     $('xDist').textContent = G.fmt.km(dist);
     $('xBrg').textContent = dist < 15 ? 'Here' : `${G.fmt.deg(brg)} ${G.cardinal(brg)}`;
     const near = D.POIS.map((p) => ({ p, d: Math.hypot(p.x - v.cx, p.y - v.cy) * G.MPU, b: G.bearing({ x: v.cx, y: v.cy }, p) }))
@@ -1653,24 +1731,25 @@ BL.explore = (() => {
     const routes = S.routes.filter((r) => r.pois.some((q) => q.poi.id === id));
     const d = Math.hypot(p.x - S.me.x, p.y - S.me.y) * G.MPU, b = G.bearing(S.me, p);
     panel().innerHTML = `
-      <div class="card-head">${icon(p.type)}<div><p class="eyebrow">${TYPE[p.type]}</p><h2>${p.name}</h2></div>
-        <button class="icon-btn" data-act="poi-close" aria-label="Close ${p.name}"><svg class="ic"><use href="#i-close"/></svg></button></div>
-      <dl class="facts">
+      <div class="sum">
+        <div class="card-head slim">${icon(p.type)}<div><p class="eyebrow">${TYPE[p.type]}</p><h2>${p.name}</h2></div>
+          <button class="icon-btn" data-act="poi-close" aria-label="Close ${p.name}"><svg class="ic"><use href="#i-close"/></svg></button></div>
+        <p class="line"><b>${G.fmt.m(e)}</b> · ${G.fmt.km(d)} ${G.fmt.deg(b)} from you</p>
+        <div class="act-row wrap">
+          ${D.HUTS[id] ? `<button class="btn" data-act="hut" data-id="${id}"><svg class="ic"><use href="#i-hut"/></svg>Hut details</button>` : ''}
+          ${routes.map((r) => `<button class="btn" data-act="open-route" data-id="${r.id}"><svg class="ic"><use href="#i-route"/></svg>${G.esc(r.short || r.name)}</button>`).join('')}
+          <button class="btn" data-act="plot-to" data-id="${id}"><svg class="ic"><use href="#i-pen"/></svg>Plot from you</button>
+        </div></div>
+      <div class="more"><dl class="facts">
         <div><dt>Elevation</dt><dd>${G.fmt.m(e)}</dd></div>
         <div><dt>From you</dt><dd>${G.fmt.km(d)} · ${G.fmt.deg(b)}</dd></div>
         <div class="wide"><dt>NZTM grid</dt><dd class="mono">E ${G.fmt.grid(g.e)} · N ${G.fmt.grid(g.n)}</dd></div>
-      </dl>
-      <div class="btn-row two">
-        ${D.HUTS[id] ? `<button class="btn" data-act="hut" data-id="${id}"><svg class="ic"><use href="#i-hut"/></svg>Hut details</button>` : ''}
-        ${routes.map((r) => `<button class="btn" data-act="open-route" data-id="${r.id}"><svg class="ic"><use href="#i-route"/></svg>${G.esc(r.short || r.name)}</button>`).join('')}
-        <button class="btn" data-act="plot-to" data-id="${id}"><svg class="ic"><use href="#i-pen"/></svg>Plot from you</button>
-      </div>`;
+      </dl></div>`;
   }
   function openPoi(id) {
     const p = D.POIS.find((q) => q.id === id);
     poiOpen = id;
     if (S.tab !== 'map') A.setTab('map'); else render();
-    if (S.sheet === 'peek') A.setSheet('half');
     V.set({ cx: p.x, cy: p.y, s: Math.max(V.state.s, 1.1) });
     M.scrub({ x: p.x, y: p.y });
   }
@@ -1702,19 +1781,21 @@ BL.explore = (() => {
   function renderPlot() {
     const r = plotRoute();
     M.plot(plot.pts.map((p) => [p.x, p.y]), r ? r.pts : null);
+    const n = plot.pts.length;
     panel().innerHTML = `
-      <div class="card-head"><div><p class="eyebrow">New route · ${plot.pts.length} point${plot.pts.length === 1 ? '' : 's'}</p><h2>Plot a route</h2></div>
-        <button class="icon-btn" data-act="plot-cancel" aria-label="Cancel plotting"><svg class="ic"><use href="#i-close"/></svg></button></div>
-      <p class="hint">${plot.pts.length ? 'Keep tapping the map to extend the route.' : 'Tap the map to drop your first point.'}</p>
-      <div class="stats4">
-        <div><small>Distance</small><b>${r ? G.fmt.km(r.len) : '–'}</b></div><div><small>Ascent</small><b>${r ? G.fmt.m(r.up) : '–'}</b></div>
-        <div><small>Descent</small><b>${r ? G.fmt.m(r.down) : '–'}</b></div><div><small>Time</small><b>${r ? G.fmt.dur(r.hours) : '–'}</b></div></div>
-      <div class="pf" id="plotPf">${r ? '' : '<p class="empty">Add a second point to see the elevation profile.</p>'}</div>
-      <button class="toggle-row" data-act="plot-snap" aria-pressed="${plot.snap}"><span><b>Snap to tracks</b><small>Within 60 m, then follow the track</small></span><i class="switch"></i></button>
-      <div class="btn-row four">
-        <button class="btn" data-act="plot-undo" ${plot.pts.length ? '' : 'disabled'}><svg class="ic"><use href="#i-undo"/></svg>Undo</button>
-        <button class="btn" data-act="plot-clear" ${plot.pts.length ? '' : 'disabled'}><svg class="ic"><use href="#i-trash"/></svg>Clear</button>
-        <button class="btn primary wide" data-act="plot-save" ${r ? '' : 'disabled'}><svg class="ic"><use href="#i-check"/></svg>Save route</button>
+      <div class="sum">
+        <div class="card-head slim"><div><p class="eyebrow">New route · ${n} point${n === 1 ? '' : 's'}</p>
+          <h2>${n ? 'Tap the map to extend' : 'Tap the map to start'}</h2></div>
+          <button class="icon-btn" data-act="plot-cancel" aria-label="Cancel plotting"><svg class="ic"><use href="#i-close"/></svg></button></div>
+        <p class="line">${r ? `<b>${G.fmt.km(r.len)}</b> · ↑ ${G.fmt.m(r.up)} · ↓ ${G.fmt.m(r.down)} · ${G.fmt.dur(r.hours)}` : 'Distance, climb and time appear after two points.'}</p>
+        <div class="act-row">
+          <button class="btn" data-act="plot-undo" ${n ? '' : 'disabled'}><svg class="ic"><use href="#i-undo"/></svg>Undo</button>
+          <button class="btn" data-act="plot-clear" ${n ? '' : 'disabled'}><svg class="ic"><use href="#i-trash"/></svg>Clear</button>
+          <button class="btn primary grow" data-act="plot-save" ${r ? '' : 'disabled'}><svg class="ic"><use href="#i-check"/></svg>Save route</button>
+        </div></div>
+      <div class="more">
+        <div class="pf" id="plotPf">${r ? '' : '<p class="empty">Add a second point to see the elevation profile.</p>'}</div>
+        <button class="toggle-row" data-act="plot-snap" aria-pressed="${plot.snap}"><span><b>Snap to tracks</b><small>Within 60 m, then follow the track</small></span><i class="switch"></i></button>
       </div>`;
     if (r) BL.profile.render($('plotPf'), r, { height: 110, labels: false });
   }
@@ -1723,7 +1804,7 @@ BL.explore = (() => {
     plot = { pts: seed ? [seed] : [], snap: plot.snap };
     if (S.layer === '3d') { V.set({ tilt: 0 }); A.toast('3D pauses while plotting'); }
     A.mode('plot');
-    A.setSheet('half');
+    A.setSheet('peek');
     renderPlot();
   }
   function endPlot(rerender = true) {
@@ -1871,36 +1952,51 @@ BL.packs = (() => {
         <svg class="ic"><use href="#i-pack"/></svg>${sel.length ? `Download ${G.fmt.mb(est.total)}` : 'Choose an area first'}</button>`;
   }
 
+  function meter(dl) {
+    return `<div class="dl-meter"><b>${Math.floor((dl.done / dl.total) * 100)}<small>%</small></b>
+        <span><span>${G.fmt.mb(dl.done)} of ${G.fmt.mb(dl.total)}</span><small>${dl.state === 'run' ? `${dl.rate.toFixed(1)} MB/s · ${Math.ceil((dl.total - dl.done) / dl.rate)} s left` : 'Resumes from the last saved tile'}</small></span></div>`;
+  }
   function live(dl) {
-    const pct = dl.done / dl.total, layers = Object.keys(dl.est.mb);
+    const layers = Object.keys(dl.est.mb);
     const phase = dl.zDone[12] >= 1 ? `Overview ready. The pack already works offline while detail fills in (z${dl.curZ}).` : 'Fetching the overview first so the area is usable quickly.';
-    return `<div class="dl-meter"><b>${Math.floor(pct * 100)}<small>%</small></b>
-        <span><span>${G.fmt.mb(dl.done)} of ${G.fmt.mb(dl.total)}</span><small>${dl.state === 'run' ? `${dl.rate.toFixed(1)} MB/s · ${Math.ceil((dl.total - dl.done) / dl.rate)} s left` : 'Resumes from the last saved tile'}</small></span></div>
-      <div class="stack">${layers.map((k) => `<i style="flex:${dl.est.mb[k]};--c:${layerById(k).color};--f:${((dl.byLayer[k] / dl.est.mb[k]) * 100).toFixed(1)}%"></i>`).join('')}</div>
+    return `<div class="stack">${layers.map((k) => `<i style="flex:${dl.est.mb[k]};--c:${layerById(k).color};--f:${((dl.byLayer[k] / dl.est.mb[k]) * 100).toFixed(1)}%"></i>`).join('')}</div>
       <ul class="legend">${layers.map((k) => `<li><i class="sw" style="--c:${layerById(k).color}"></i>${layerById(k).name}<b>${G.fmt.mb(dl.byLayer[k])} / ${G.fmt.mb(dl.est.mb[k])}</b></li>`).join('')}</ul>
       <p class="phase">${phase}</p>${pyramid(dl.est, dl)}`;
   }
   function renderDl() {
     const dl = P.dl;
     const state = dl.state === 'run' ? 'Downloading' : dl.state === 'offline' ? 'Waiting for connection' : 'Paused';
-    return `
+    const run = dl.state === 'run';
+    return `<div class="sum">
       <div class="dl-head"><p class="eyebrow"><span class="dot ${dl.state}"></span>${state} · simulated</p><h2>${G.esc(dl.name)}</h2></div>
-      <div id="dlLive">${live(dl)}</div>
+      <div class="dl-sum"><div id="dlMeter">${meter(dl)}</div>
+        <button class="icon-btn solid" data-act="dl-toggle" aria-label="${run ? 'Pause download' : 'Resume download'}"><svg class="ic"><use href="#i-${run ? 'pause' : 'play'}"/></svg></button></div></div>
+      <div class="more">${head()}<div id="dlLive">${live(dl)}</div>
       ${P.confirm ? `<div class="confirm" role="alertdialog" aria-label="Cancel download"><p>Cancel this download? Tiles fetched so far are discarded.</p>
         <div class="btn-row two"><button class="btn danger" data-act="dl-discard">Discard download</button><button class="btn" data-act="dl-keep">Keep downloading</button></div></div>`
-    : `<div class="btn-row three">
-        <button class="btn primary" data-act="dl-toggle"><svg class="ic"><use href="#i-${dl.state === 'run' ? 'pause' : 'play'}"/></svg>${dl.state === 'run' ? 'Pause' : 'Resume'}</button>
-        <button class="btn" data-act="dl-signal" ${dl.state === 'run' ? '' : 'disabled'}>Drop signal</button>
-        <button class="btn" data-act="dl-cancel">Cancel</button></div>`}`;
+    : `<div class="btn-row two">
+        <button class="btn" data-act="dl-signal" ${run ? '' : 'disabled'}>Drop signal</button>
+        <button class="btn" data-act="dl-cancel">Cancel download</button></div>`}</div>`;
+  }
+
+  const head = () => `<div class="seg main" role="group" aria-label="Packs view">
+      <button data-act="pk-view" data-v="plan" aria-pressed="${P.view === 'plan'}">${P.dl ? 'Download' : 'New pack'}</button>
+      <button data-act="pk-view" data-v="storage" aria-pressed="${P.view === 'storage'}">Storage · ${BL.storage.list.length}</button></div>`;
+  function planSum() {
+    const sel = selection(), est = estimate(sel, chosenLayers(), P.maxZ), r = A.route(P.routeId);
+    const what = P.area === 'corridor' ? `${r.short || r.name} · ${P.width < 1000 ? P.width + ' m' : P.width / 1000 + ' km'} corridor` : `${sel.length} map cells`;
+    return `<div class="sum"><button class="pk-sum" data-act="sheet" aria-label="${G.esc(what)}. Change area, layers or detail.">
+        <span class="eyebrow">New offline pack · simulated</span><b>${G.esc(what)}</b>
+        <small>${chosenLayers().map((k) => layerById(k).name).join(' · ')} · to z${P.maxZ} · ${Math.round(est.areaKm2)} km²</small></button>
+      <div class="act-row sum-only"><button class="btn primary grow" data-act="dl-start" ${sel.length && est.total > 0 ? '' : 'disabled'}>
+          <svg class="ic"><use href="#i-pack"/></svg>${sel.length ? `Download ${G.fmt.mb(est.total)}` : 'Choose an area first'}</button>
+        <button class="btn" data-act="pk-view" data-v="storage">Storage · ${BL.storage.list.length}</button></div></div>`;
   }
 
   function render() {
     const host = $('panel-packs');
-    const head = `<div class="seg main" role="group" aria-label="Packs view">
-      <button data-act="pk-view" data-v="plan" aria-pressed="${P.view === 'plan'}">${P.dl ? 'Download' : 'New pack'}</button>
-      <button data-act="pk-view" data-v="storage" aria-pressed="${P.view === 'storage'}">Storage · ${BL.storage.list.length}</button></div>`;
-    if (P.view === 'storage') { host.innerHTML = head + '<div id="storageHost"></div>'; BL.storage.render($('storageHost')); }
-    else host.innerHTML = head + (P.dl ? renderDl() : renderPlan());
+    if (P.view === 'storage') { host.innerHTML = head() + '<div id="storageHost"></div>'; BL.storage.render($('storageHost')); }
+    else host.innerHTML = P.dl ? renderDl() : planSum() + `<div class="more">${head()}${renderPlan()}</div>`;
     drawMap();
   }
 
@@ -1947,7 +2043,7 @@ BL.packs = (() => {
     }
     if (dl.ti >= dl.tasks.length) return finish();
     const host = $('dlLive');
-    if (host && S.tab === 'packs' && P.view === 'plan') host.innerHTML = live(dl);
+    if (host && S.tab === 'packs' && P.view === 'plan') { host.innerHTML = live(dl); $('dlMeter').innerHTML = meter(dl); }
     drawMap();
     tabBadge();
   }
@@ -1964,7 +2060,7 @@ BL.packs = (() => {
   }
 
   Object.assign(A.actions, {
-    'pk-view': (el) => { P.view = el.dataset.v; render(); },
+    'pk-view': (el) => { P.view = el.dataset.v; render(); if (P.view === 'storage' && S.sheet === 'peek') A.setSheet('half'); },
     area: (el) => { if (el.dataset.v === 'grid' && P.area === 'corridor') P.cells = new Set(selection()); P.area = el.dataset.v; render(); },
     'pk-route': (el) => { P.routeId = el.dataset.id; render(); fitSelection(); },
     width: (el) => { P.width = +el.dataset.w; render(); },
@@ -1987,7 +2083,7 @@ BL.packs = (() => {
   });
 
   function selectVisible() {
-    const vp = $('viewport'), a = V.toWorld(0, 84), b = V.toWorld(vp.clientWidth, vp.clientHeight - V.state.bottom);
+    const vp = $('viewport'), a = V.toWorld(0, 64), b = V.toWorld(vp.clientWidth, vp.clientHeight - V.state.bottom);
     P.area = 'grid'; P.view = 'plan'; P.cells = new Set();
     for (let id = 0; id < G.COLS * G.ROWS; id++) {
       const c = G.cellCenter(id);
@@ -2172,8 +2268,14 @@ BL.routes = (() => {
     const r = A.route(R.id), [a, b] = section(r), st = G.stats(r.pts, a, b), list = stops(r);
     const opt = (sel, lim) => list.map((s) => `<option value="${s.i}" ${s.i === sel ? 'selected' : ''} ${lim(s.i) ? '' : 'disabled'}>${G.esc(s.name)}</option>`).join('');
     host().innerHTML = `
-      <div class="card-head"><button class="icon-btn" data-act="rt-back" aria-label="Back to routes"><svg class="ic"><use href="#i-back"/></svg></button>
-        <div><p class="eyebrow">${r.kind}</p><h2>${G.esc(r.name)}</h2></div></div>
+      <div class="sum">
+        <div class="card-head slim"><button class="icon-btn" data-act="rt-back" aria-label="Back to routes"><svg class="ic"><use href="#i-back"/></svg></button>
+          <div><p class="eyebrow">${r.kind} · section ${G.fmt.km(st.dist)}</p><h2>${G.esc(r.name)}</h2></div></div>
+        <button class="spark-line" data-act="sheet" aria-label="Route ${G.fmt.km(r.len)}, ascent ${G.fmt.m(r.up)}, about ${G.fmt.dur(r.hours)}. Show elevation profile and section options."><span class="line"><b>${G.fmt.km(r.len)}</b> · ↑ ${G.fmt.m(r.up)} · ${G.fmt.dur(r.hours)}</span>${BL.profile.spark(r, 72, 24)}</button>
+        <div class="act-row" style="margin-top:6px">
+          <button class="btn primary grow" data-act="rt-follow"><svg class="ic"><use href="#i-play"/></svg>Follow section</button>
+          <button class="btn" data-act="rt-download"><svg class="ic"><use href="#i-pack"/></svg>Download</button></div></div>
+      <div class="more">
       <p class="blurb">${G.esc(r.blurb || '')}</p>
       <div class="stats4"><div><small>Distance</small><b>${G.fmt.km(r.len)}</b></div><div><small>Ascent</small><b>${G.fmt.m(r.up)}</b></div>
         <div><small>Descent</small><b>${G.fmt.m(r.down)}</b></div><div><small>Time</small><b>${G.fmt.dur(r.hours)}</b></div></div>
@@ -2184,14 +2286,11 @@ BL.routes = (() => {
         <label><small>From</small><select data-sec="a" aria-label="Section start">${opt(a, (i) => i < b)}</select></label>
         <label><small>To</small><select data-sec="b" aria-label="Section end">${opt(b, (i) => i > a)}</select></label></div>
       <p class="sec-sum"><b>${G.fmt.km(st.dist)}</b> · ↑ ${G.fmt.m(st.up)} · ↓ ${G.fmt.m(st.down)} · about ${G.fmt.dur(st.hours)}</p>
-      <div class="btn-row two">
-        <button class="btn primary" data-act="rt-follow"><svg class="ic"><use href="#i-play"/></svg>Follow section</button>
-        <button class="btn" data-act="rt-download"><svg class="ic"><use href="#i-pack"/></svg>Download corridor</button></div>
       ${r.pois.length ? `<h3 class="eyebrow sect">Huts & landmarks</h3><ul class="list">${r.pois.map(({ poi, i }) => `<li>
         <button class="row" data-act="${D.HUTS[poi.id] ? 'hut' : 'rt-poi'}" data-id="${poi.id}" data-i="${i}">
         <span class="poi-ic t-${poi.type}" aria-hidden="true"></span><span class="row-main"><b>${poi.name}</b>
         <small>${D.HUTS[poi.id] ? `${D.HUTS[poi.id].bunks} bunks · ` : ''}${G.fmt.m(r.pts[i].e)}</small></span>
-        <span class="row-num"><b>${G.fmt.km(r.pts[i].d)}</b><small>along</small></span></button></li>`).join('')}</ul>` : ''}`;
+        <span class="row-num"><b>${G.fmt.km(r.pts[i].d)}</b><small>along</small></span></button></li>`).join('')}</ul>` : ''}</div>`;
     requestAnimationFrame(() => BL.profile.render($('rtPf'), r, {
       section: [a, b], height: 150,
       onScrub: (i) => M.scrub(i === null ? null : r.pts[i]),
@@ -2225,19 +2324,19 @@ BL.routes = (() => {
   }
   function open(id) {
     R.view = 'detail'; R.id = id;
-    if (S.tab !== 'routes') A.setTab('routes', 'half'); else render();
+    if (S.tab !== 'routes') A.setTab('routes', 'peek'); else { render(); A.setSheet('peek'); }
     const r = A.route(id);
-    V.fit(r.pts.map((p) => p.x), r.pts.map((p) => p.y), 24);
+    requestAnimationFrame(() => V.fit(r.pts.map((p) => p.x), r.pts.map((p) => p.y), 24));
   }
 
   Object.assign(A.actions, {
     'open-route': (el) => open(el.dataset.id),
-    'rt-back': () => { R.view = 'list'; render(); },
+    'rt-back': () => { R.view = 'list'; render(); if (S.sheet === 'peek') A.setSheet('half'); },
     'rt-plot': () => { A.setTab('map'); A.actions['plot-start'](); },
     'rt-follow': () => { const r = A.route(R.id); BL.follow.start(r, section(r)); },
     'rt-download': () => { BL.packs.setRoute(R.id); A.setTab('packs'); },
     'rt-poi': (el) => { const r = A.route(R.id), p = r.pts[+el.dataset.i]; M.scrub(p); V.set({ cx: p.x, cy: p.y }); },
-    hut: (el) => { R.back = S.tab === 'routes' ? R.view : 'list'; R.view = 'hut'; R.hut = el.dataset.id; if (S.tab !== 'routes') A.setTab('routes', 'half'); else render(); },
+    hut: (el) => { R.back = S.tab === 'routes' ? R.view : 'list'; R.view = 'hut'; R.hut = el.dataset.id; if (S.tab !== 'routes') A.setTab('routes', 'half'); else { render(); if (S.sheet === 'peek') A.setSheet('half'); } },
     'hut-back': () => { R.view = R.back === 'detail' && R.id ? 'detail' : 'list'; render(); },
     'hut-end': (el) => {
       const r = S.routes.find((x) => x.pois.some((q) => q.poi.id === el.dataset.id)), at = r.pois.find((q) => q.poi.id === el.dataset.id);
@@ -2289,8 +2388,7 @@ BL.follow = (() => {
     o.setAttribute('aria-pressed', 'true'); o.setAttribute('aria-label', 'Heading up. Switch to north up.');
     A.mode('follow');
     document.querySelectorAll('.sheet > .panel').forEach((p) => { p.hidden = p.id !== 'panel-follow'; });
-    $('rose').hidden = false;
-    A.setSheet('half');
+    A.setSheet('peek');
     M.cells(null);
     if (V.state.tilt) V.set({ tilt: 0 });
     takeFix();
@@ -2334,7 +2432,6 @@ BL.follow = (() => {
     F.heading = (F.fix.along + sway + 360) % 360;
     A.setHeading(F.heading);
     M.puck({ x: F.fix.x, y: F.fix.y, acc: F.fix.acc, heading: F.heading });
-    $('roseNeedle').style.transform = `rotate(${-V.state.rot}deg)`;
   }
 
   function live() {
@@ -2351,8 +2448,9 @@ BL.follow = (() => {
     A.setBug(brg);
     $('gnssAcc').textContent = `±${F.fix.acc} m`;
     return {
-      next: `<p class="eyebrow">Next · ${G.esc(nx.name)}</p>
-        <p class="f-big">${G.fmt.km(toNext.dist)}<small>↑ ${G.fmt.m(toNext.up)} · ${G.fmt.deg(brg)} ${G.cardinal(brg)}</small></p>`,
+      next: `<span><span class="eyebrow">Next · ${G.esc(nx.name)}</span>
+        <span class="f-big">${G.fmt.km(toNext.dist)}<small>↑ ${G.fmt.m(toNext.up)} · ${G.fmt.deg(brg)} ${G.cardinal(brg)}</small></span></span>
+        <span class="f-eta"><span class="eyebrow">Arrive</span><b>${G.fmt.clock(F.clock + rest.hours * 60)}</b><small>${G.fmt.kmShort(rest.dist)} km left</small></span>`,
       grid: `<div><small>Elevation</small><b>${G.fmt.num(F.fix.e)}<i>m</i></b><em>GNSS ±${F.fix.acc + 3} m</em></div>
         <div><small>Accuracy</small><b>±${F.fix.acc}<i>m</i></b><em id="fNextFix">Next fix in ${F.fixEvery} s</em></div>
         <div><small>To end</small><b>${G.fmt.kmShort(rest.dist)}<i>km</i></b><em>↑ ${G.fmt.m(rest.up)} left</em></div>
@@ -2369,6 +2467,7 @@ BL.follow = (() => {
   }
   function drawTrack() {
     const i = F.fix.i;
+    BL.profile.render($('fStrip'), F.route, { section: [F.a, F.b], pos: i, travelled: i, height: 40, strip: true });
     BL.profile.render($('fPf'), F.route, { section: [F.a, F.b], pos: i, travelled: i, height: 104, labels: true });
     if (Math.abs(i - (F.drawn ?? -99)) > 2) { M.route(F.route, { section: [F.a, F.b], travelled: i }); F.drawn = i; }
   }
@@ -2382,13 +2481,14 @@ BL.follow = (() => {
         <h2>${G.fmt.km(all.dist)} in ${G.fmt.dur((F.clock - F.startClock) / 60)}</h2>
         <p class="blurb">↑ ${G.fmt.m(all.up)} · ↓ ${G.fmt.m(all.down)} · arrived ${G.fmt.clock(F.clock)}</p>
         <div class="btn-row two"><button class="btn primary" data-act="f-end">Finish</button><button class="btn" data-act="f-restart">Walk it again</button></div></div>`;
+      $('simChip').hidden = true;
       return;
     }
     const p = parts();
     host.innerHTML = `
-      <div class="f-next"><div id="fNext">${p.next}</div>
-        <button class="icon-btn solid" data-act="f-play" aria-label="${F.playing ? 'Pause simulated walk' : 'Resume simulated walk'}">
-          <svg class="ic"><use href="#i-${F.playing ? 'pause' : 'play'}"/></svg></button></div>
+      <div class="sum f-sum"><div class="pf strip" id="fStrip" aria-label="Section progress on the elevation profile"></div>
+        <button class="f-row" id="fNext" data-act="sheet" aria-label="Next waypoint and arrival. Show follow controls.">${p.next}</button></div>
+      <div class="more">
       <div class="f-grid" id="fGrid">${p.grid}</div>
       <div class="pf" id="fPf"></div>
       <div class="btn-row four">
@@ -2398,14 +2498,23 @@ BL.follow = (() => {
         <button class="btn sm danger" data-act="f-end">End</button></div>
       <h3 class="eyebrow sect">Position fixes</h3>
       <div class="chips" role="group" aria-label="Fix interval">${[1, 5, 15].map((s) => `<button class="chip" data-act="f-fix" data-s="${s}" aria-pressed="${F.fixEvery === s}">Every ${s} s</button>`).join('')}</div>
-      <p class="fine">Fewer fixes should save battery; this concept does not measure it. The compass stays live between fixes.</p>`;
+      <p class="fine">Fewer fixes should save battery; this concept does not measure it. The compass stays live between fixes.</p></div>`;
+    simChip();
     F.drawn = null;
     drawTrack();
   }
 
+  // On-map chip both labels the walk as simulated and carries its pause control.
+  function simChip() {
+    const c = $('simChip');
+    c.hidden = false;
+    c.setAttribute('aria-label', `${F.playing ? 'Pause' : 'Resume'} simulated walk at ${F.speed} times`);
+    c.innerHTML = `<svg class="ic"><use href="#i-${F.playing ? 'pause' : 'play'}"/></svg><span>Simulated walk<small>${F.speed}× · ${F.playing ? 'tap to pause' : 'paused'}</small></span>`;
+  }
+
   function end(msg = 'Following ended') {
     clearInterval(timer);
-    $('banner').hidden = true; $('rose').hidden = true;
+    $('banner').hidden = true; $('simChip').hidden = true;
     const r = F.route;
     F = null;
     A.setBug(null);
@@ -2436,13 +2545,7 @@ BL.follow = (() => {
     'f-restart': () => { const { route, a, b } = F; start(route, [a, b]); },
   });
 
-  function init() {
-    const rose = document.createElement('div');
-    rose.className = 'rose'; rose.id = 'rose'; rose.hidden = true;
-    rose.setAttribute('aria-hidden', 'true');
-    rose.innerHTML = '<div id="roseNeedle"><b>N</b><i></i></div>';
-    $('app').append(rose);
-  }
+  function init() {}
   return { init, start, refresh: () => F && render(), position: () => (F ? F.fix : S.me) };
 })();
 /* --- sky.js --- */

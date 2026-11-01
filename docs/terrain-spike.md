@@ -143,7 +143,7 @@ All release APKs use R8 plus resource shrinking, minSdk 26, all four ABIs, and d
 ## Reproduce
 
 ```sh
-export JAVA_HOME=/home/fallstop/.local/share/bushline/jdk21 ANDROID_HOME=/home/fallstop/Android/Sdk
+export JAVA_HOME=$HOME/.local/share/bushline/jdk21 ANDROID_HOME=$HOME/Android/Sdk
 cd spikes/terrain   # local.properties (sdk.dir) is gitignored; create it or rely on ANDROID_HOME
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ./gradlew :app:connectedDebugAndroidTest              # needs an idle, uncontended device

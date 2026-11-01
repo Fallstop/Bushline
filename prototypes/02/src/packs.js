@@ -96,36 +96,51 @@ BL.packs = (() => {
         <svg class="ic"><use href="#i-pack"/></svg>${sel.length ? `Download ${G.fmt.mb(est.total)}` : 'Choose an area first'}</button>`;
   }
 
+  function meter(dl) {
+    return `<div class="dl-meter"><b>${Math.floor((dl.done / dl.total) * 100)}<small>%</small></b>
+        <span><span>${G.fmt.mb(dl.done)} of ${G.fmt.mb(dl.total)}</span><small>${dl.state === 'run' ? `${dl.rate.toFixed(1)} MB/s · ${Math.ceil((dl.total - dl.done) / dl.rate)} s left` : 'Resumes from the last saved tile'}</small></span></div>`;
+  }
   function live(dl) {
-    const pct = dl.done / dl.total, layers = Object.keys(dl.est.mb);
+    const layers = Object.keys(dl.est.mb);
     const phase = dl.zDone[12] >= 1 ? `Overview ready. The pack already works offline while detail fills in (z${dl.curZ}).` : 'Fetching the overview first so the area is usable quickly.';
-    return `<div class="dl-meter"><b>${Math.floor(pct * 100)}<small>%</small></b>
-        <span><span>${G.fmt.mb(dl.done)} of ${G.fmt.mb(dl.total)}</span><small>${dl.state === 'run' ? `${dl.rate.toFixed(1)} MB/s · ${Math.ceil((dl.total - dl.done) / dl.rate)} s left` : 'Resumes from the last saved tile'}</small></span></div>
-      <div class="stack">${layers.map((k) => `<i style="flex:${dl.est.mb[k]};--c:${layerById(k).color};--f:${((dl.byLayer[k] / dl.est.mb[k]) * 100).toFixed(1)}%"></i>`).join('')}</div>
+    return `<div class="stack">${layers.map((k) => `<i style="flex:${dl.est.mb[k]};--c:${layerById(k).color};--f:${((dl.byLayer[k] / dl.est.mb[k]) * 100).toFixed(1)}%"></i>`).join('')}</div>
       <ul class="legend">${layers.map((k) => `<li><i class="sw" style="--c:${layerById(k).color}"></i>${layerById(k).name}<b>${G.fmt.mb(dl.byLayer[k])} / ${G.fmt.mb(dl.est.mb[k])}</b></li>`).join('')}</ul>
       <p class="phase">${phase}</p>${pyramid(dl.est, dl)}`;
   }
   function renderDl() {
     const dl = P.dl;
     const state = dl.state === 'run' ? 'Downloading' : dl.state === 'offline' ? 'Waiting for connection' : 'Paused';
-    return `
+    const run = dl.state === 'run';
+    return `<div class="sum">
       <div class="dl-head"><p class="eyebrow"><span class="dot ${dl.state}"></span>${state} · simulated</p><h2>${G.esc(dl.name)}</h2></div>
-      <div id="dlLive">${live(dl)}</div>
+      <div class="dl-sum"><div id="dlMeter">${meter(dl)}</div>
+        <button class="icon-btn solid" data-act="dl-toggle" aria-label="${run ? 'Pause download' : 'Resume download'}"><svg class="ic"><use href="#i-${run ? 'pause' : 'play'}"/></svg></button></div></div>
+      <div class="more">${head()}<div id="dlLive">${live(dl)}</div>
       ${P.confirm ? `<div class="confirm" role="alertdialog" aria-label="Cancel download"><p>Cancel this download? Tiles fetched so far are discarded.</p>
         <div class="btn-row two"><button class="btn danger" data-act="dl-discard">Discard download</button><button class="btn" data-act="dl-keep">Keep downloading</button></div></div>`
-    : `<div class="btn-row three">
-        <button class="btn primary" data-act="dl-toggle"><svg class="ic"><use href="#i-${dl.state === 'run' ? 'pause' : 'play'}"/></svg>${dl.state === 'run' ? 'Pause' : 'Resume'}</button>
-        <button class="btn" data-act="dl-signal" ${dl.state === 'run' ? '' : 'disabled'}>Drop signal</button>
-        <button class="btn" data-act="dl-cancel">Cancel</button></div>`}`;
+    : `<div class="btn-row two">
+        <button class="btn" data-act="dl-signal" ${run ? '' : 'disabled'}>Drop signal</button>
+        <button class="btn" data-act="dl-cancel">Cancel download</button></div>`}</div>`;
+  }
+
+  const head = () => `<div class="seg main" role="group" aria-label="Packs view">
+      <button data-act="pk-view" data-v="plan" aria-pressed="${P.view === 'plan'}">${P.dl ? 'Download' : 'New pack'}</button>
+      <button data-act="pk-view" data-v="storage" aria-pressed="${P.view === 'storage'}">Storage · ${BL.storage.list.length}</button></div>`;
+  function planSum() {
+    const sel = selection(), est = estimate(sel, chosenLayers(), P.maxZ), r = A.route(P.routeId);
+    const what = P.area === 'corridor' ? `${r.short || r.name} · ${P.width < 1000 ? P.width + ' m' : P.width / 1000 + ' km'} corridor` : `${sel.length} map cells`;
+    return `<div class="sum"><button class="pk-sum" data-act="sheet" aria-label="${G.esc(what)}. Change area, layers or detail.">
+        <span class="eyebrow">New offline pack · simulated</span><b>${G.esc(what)}</b>
+        <small>${chosenLayers().map((k) => layerById(k).name).join(' · ')} · to z${P.maxZ} · ${Math.round(est.areaKm2)} km²</small></button>
+      <div class="act-row sum-only"><button class="btn primary grow" data-act="dl-start" ${sel.length && est.total > 0 ? '' : 'disabled'}>
+          <svg class="ic"><use href="#i-pack"/></svg>${sel.length ? `Download ${G.fmt.mb(est.total)}` : 'Choose an area first'}</button>
+        <button class="btn" data-act="pk-view" data-v="storage">Storage · ${BL.storage.list.length}</button></div></div>`;
   }
 
   function render() {
     const host = $('panel-packs');
-    const head = `<div class="seg main" role="group" aria-label="Packs view">
-      <button data-act="pk-view" data-v="plan" aria-pressed="${P.view === 'plan'}">${P.dl ? 'Download' : 'New pack'}</button>
-      <button data-act="pk-view" data-v="storage" aria-pressed="${P.view === 'storage'}">Storage · ${BL.storage.list.length}</button></div>`;
-    if (P.view === 'storage') { host.innerHTML = head + '<div id="storageHost"></div>'; BL.storage.render($('storageHost')); }
-    else host.innerHTML = head + (P.dl ? renderDl() : renderPlan());
+    if (P.view === 'storage') { host.innerHTML = head() + '<div id="storageHost"></div>'; BL.storage.render($('storageHost')); }
+    else host.innerHTML = P.dl ? renderDl() : planSum() + `<div class="more">${head()}${renderPlan()}</div>`;
     drawMap();
   }
 
@@ -172,7 +187,7 @@ BL.packs = (() => {
     }
     if (dl.ti >= dl.tasks.length) return finish();
     const host = $('dlLive');
-    if (host && S.tab === 'packs' && P.view === 'plan') host.innerHTML = live(dl);
+    if (host && S.tab === 'packs' && P.view === 'plan') { host.innerHTML = live(dl); $('dlMeter').innerHTML = meter(dl); }
     drawMap();
     tabBadge();
   }
@@ -189,7 +204,7 @@ BL.packs = (() => {
   }
 
   Object.assign(A.actions, {
-    'pk-view': (el) => { P.view = el.dataset.v; render(); },
+    'pk-view': (el) => { P.view = el.dataset.v; render(); if (P.view === 'storage' && S.sheet === 'peek') A.setSheet('half'); },
     area: (el) => { if (el.dataset.v === 'grid' && P.area === 'corridor') P.cells = new Set(selection()); P.area = el.dataset.v; render(); },
     'pk-route': (el) => { P.routeId = el.dataset.id; render(); fitSelection(); },
     width: (el) => { P.width = +el.dataset.w; render(); },
@@ -212,7 +227,7 @@ BL.packs = (() => {
   });
 
   function selectVisible() {
-    const vp = $('viewport'), a = V.toWorld(0, 84), b = V.toWorld(vp.clientWidth, vp.clientHeight - V.state.bottom);
+    const vp = $('viewport'), a = V.toWorld(0, 64), b = V.toWorld(vp.clientWidth, vp.clientHeight - V.state.bottom);
     P.area = 'grid'; P.view = 'plan'; P.cells = new Set();
     for (let id = 0; id < G.COLS * G.ROWS; id++) {
       const c = G.cellCenter(id);

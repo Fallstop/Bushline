@@ -1,0 +1,149 @@
+{
+ "packSha256": "85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb",
+ "tilesChecked": 750,
+ "allAlphaBinaryAndExact": true,
+ "noOpaqueOutsideBbox": true,
+ "sourcesVerified": [
+  "BP25_5000_0307",
+  "BP25_5000_0308",
+  "BP25_5000_0407",
+  "BP25_5000_0408"
+ ],
+ "nzgd2000VersusWgs84NztmMetres": 0.0,
+ "analyticVersusProjMercatorMetres": 9.313225746154785e-10,
+ "registration": [
+  {
+   "tile": [
+    18,
+    257088,
+    163817
+   ],
+   "warpShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftPx": [
+    0.04,
+    0.04
+   ],
+   "decodedShiftMetres": 0.0128,
+   "rgbRmseDecodedVsReference": 4.525,
+   "rgbRmseDecodedVsWarp": 4.778
+  },
+  {
+   "tile": [
+    18,
+    257084,
+    163811
+   ],
+   "warpShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftPx": [
+    0.03,
+    0.04
+   ],
+   "decodedShiftMetres": 0.0113,
+   "rgbRmseDecodedVsReference": 5.001,
+   "rgbRmseDecodedVsWarp": 5.351
+  },
+  {
+   "tile": [
+    18,
+    257079,
+    163823
+   ],
+   "warpShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftPx": [
+    0.03,
+    0.03
+   ],
+   "decodedShiftMetres": 0.0096,
+   "rgbRmseDecodedVsReference": 5.294,
+   "rgbRmseDecodedVsWarp": 5.646
+  },
+  {
+   "tile": [
+    18,
+    257086,
+    163816
+   ],
+   "warpShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftMetres": 0.0,
+   "rgbRmseDecodedVsReference": 2.64,
+   "rgbRmseDecodedVsWarp": 2.776
+  },
+  {
+   "tile": [
+    18,
+    257095,
+    163818
+   ],
+   "warpShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftPx": [
+    0.05,
+    0.02
+   ],
+   "decodedShiftMetres": 0.0121,
+   "rgbRmseDecodedVsReference": 5.13,
+   "rgbRmseDecodedVsWarp": 5.454
+  },
+  {
+   "tile": [
+    18,
+    257077,
+    163810
+   ],
+   "warpShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftPx": [
+    0.02,
+    0.04
+   ],
+   "decodedShiftMetres": 0.0101,
+   "rgbRmseDecodedVsReference": 5.222,
+   "rgbRmseDecodedVsWarp": 5.572
+  },
+  {
+   "tile": [
+    18,
+    257077,
+    163823
+   ],
+   "warpShiftPx": [
+    -0.0,
+    -0.0
+   ],
+   "decodedShiftPx": [
+    0.03,
+    0.01
+   ],
+   "decodedShiftMetres": 0.0071,
+   "rgbRmseDecodedVsReference": 5.339,
+   "rgbRmseDecodedVsWarp": 5.73
+  }
+ ],
+ "features": {
+  "hutPixel": [
+   7038.6,
+   6059.3
+  ],
+  "hutOpaque": true
+ }
+}

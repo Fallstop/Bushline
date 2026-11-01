@@ -1,0 +1,32 @@
+{
+  "crs": "EPSG:2193",
+  "overviewFactor": 16,
+  "sha256": "277095fab270033c8d6a4171153520730b397be37d19b7e77dd402ead72dc3ad",
+  "shape": [
+    4,
+    900,
+    600
+  ],
+  "source": "imagery-BP25_5000_0507",
+  "sourceColorInterp": [
+    "3",
+    "4",
+    "5",
+    "6"
+  ],
+  "sourceNodata": null,
+  "sourceOverviews": [
+    2,
+    4,
+    8,
+    16,
+    32
+  ],
+  "validPixels": 540000,
+  "window": [
+    0,
+    0,
+    9600,
+    14400
+  ]
+}

@@ -1,0 +1,108 @@
+package nz.bushline.app.tracking
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import nz.bushline.shared.tracking.*
+
+data class LocationRequestIntent(val intervalMillis: Long = 5_000, val minDistanceMetres: Float = 3f,
+                                 val diagnostics: Boolean = false) {
+    init { require(intervalMillis > 0 && minDistanceMetres.isFinite() && minDistanceMetres >= 0) }
+}
+enum class LocationSourceState { STOPPED, REQUESTING, PERMISSION_REQUIRED, HARDWARE_UNAVAILABLE, PROVIDER_DISABLED, ERROR }
+
+/** All methods and callbacks use the supplied looper; no threads, service, or permission UI are created. */
+class AndroidLocationSource(
+    private val context: Context,
+    private val manager: LocationManager,
+    private val clock: TrackingClock,
+    private val onFix: (PositionFix) -> Unit,
+    private val onGnss: (GnssSnapshot?) -> Unit,
+    private val onState: (LocationSourceState) -> Unit,
+    private val handler: Handler = Handler(Looper.getMainLooper()),
+) {
+    var state = LocationSourceState.STOPPED
+        private set
+    var diagnosticsAvailable = false
+        private set
+    private var generation = 0L
+    private var listener: LocationListener? = null
+    private var gnss: GnssStatus.Callback? = null
+
+    @Suppress("MissingPermission")
+    fun start(intent: LocationRequestIntent = LocationRequestIntent()) {
+        checkThread()
+        stop()
+        if (state == LocationSourceState.ERROR) return
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            publish(LocationSourceState.PERMISSION_REQUIRED); return
+        }
+        try {
+            if (LocationManager.GPS_PROVIDER !in manager.allProviders) {
+                publish(LocationSourceState.HARDWARE_UNAVAILABLE); return
+            }
+            if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                publish(LocationSourceState.PROVIDER_DISABLED); return
+            }
+            val token = generation
+            val callbacks = object : LocationListener {
+                override fun onLocationChanged(location: Location) = guarded(token) {
+                    LocationMapping.map(location, clock.now().bootId)?.let(onFix)
+                }
+                override fun onProviderDisabled(provider: String) = guarded(token) {
+                    fail(LocationSourceState.PROVIDER_DISABLED)
+                }
+                override fun onProviderEnabled(provider: String) = Unit
+                @Deprecated("Legacy callback")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            }
+            listener = callbacks
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intent.intervalMillis,
+                intent.minDistanceMetres, callbacks, handler.looper)
+            if (intent.diagnostics) {
+                val callback = object : GnssStatus.Callback() {
+                    override fun onSatelliteStatusChanged(status: GnssStatus) = guarded(token) {
+                        onGnss(LocationMapping.satellites(status, clock.now()))
+                    }
+                    override fun onStopped() = guarded(token) { onGnss(null) }
+                }
+                gnss = callback
+                diagnosticsAvailable = manager.registerGnssStatusCallback(callback, handler)
+                if (!diagnosticsAvailable) { manager.unregisterGnssStatusCallback(callback); gnss = null }
+            }
+            publish(LocationSourceState.REQUESTING)
+        } catch (_: SecurityException) { fail(LocationSourceState.PERMISSION_REQUIRED) }
+        catch (_: RuntimeException) { fail(LocationSourceState.ERROR) }
+    }
+
+    fun stop() {
+        checkThread()
+        generation++
+        var failed = false
+        listener?.let {
+            try { manager.removeUpdates(it); listener = null } catch (_: RuntimeException) { failed = true }
+        }
+        gnss?.let {
+            try { manager.unregisterGnssStatusCallback(it); gnss = null } catch (_: RuntimeException) { failed = true }
+        }
+        diagnosticsAvailable = false
+        onGnss(null)
+        publish(if (failed) LocationSourceState.ERROR else LocationSourceState.STOPPED)
+    }
+    private fun guarded(token: Long, action: () -> Unit) {
+        if (token != generation || listener == null) return
+        try { action() }
+        catch (_: SecurityException) { fail(LocationSourceState.PERMISSION_REQUIRED) }
+        catch (_: RuntimeException) { fail(LocationSourceState.ERROR) }
+    }
+    private fun fail(value: LocationSourceState) { stop(); publish(value) }
+    private fun publish(value: LocationSourceState) { state = value; onState(value) }
+    private fun checkThread() { check(Looper.myLooper() == handler.looper) }
+}

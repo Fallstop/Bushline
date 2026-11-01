@@ -27,15 +27,17 @@ BL.app = (() => {
 
   function setSheet(state) {
     S.sheet = state; app.dataset.sheet = state;
-    const label = { peek: 'Expand panel', half: 'Expand panel fully', full: 'Collapse panel' }[state];
+    const label = { peek: 'Show details', half: 'Expand panel fully', full: 'Collapse panel' }[state];
     $('edge').setAttribute('aria-label', label);
+    $('edge').setAttribute('aria-expanded', String(state !== 'peek'));
     requestAnimationFrame(syncInsets);
     setTimeout(syncInsets, 320);
   }
   function syncInsets() {
     const h = $('plate').offsetHeight;
     app.style.setProperty('--plate-h', `${h}px`);
-    V.setInsets(S.mode === 'follow' ? 70 : 84, h);
+    app.style.setProperty('--app-h', `${app.clientHeight}px`);
+    V.setInsets(64, h);
   }
 
   function setTab(tab, sheet) {
@@ -45,7 +47,7 @@ BL.app = (() => {
     document.querySelectorAll('.tabs [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
     ['map', 'packs', 'routes', 'sky'].forEach((t) => { $(`panel-${t}`).hidden = t !== tab; });
     if (prev !== tab && panels[prev] && panels[prev].hide) panels[prev].hide();
-    setSheet(sheet || { map: 'peek', packs: 'half', routes: 'half', sky: 'full' }[tab]);
+    setSheet(sheet || { map: 'peek', packs: 'peek', routes: 'half', sky: 'full' }[tab]);
     if (panels[tab]) panels[tab].show();
     $('sheet').scrollTop = 0;
   }
@@ -145,7 +147,8 @@ BL.app = (() => {
     });
     app.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('layersPop').hidden) actions.layers(); });
     V.onTap((w, target) => { if (panels[S.tab] && panels[S.tab].tap && S.mode !== 'follow') panels[S.tab].tap(w, target); });
-    new ResizeObserver(syncInsets).observe($('plate'));
+    const ro = new ResizeObserver(syncInsets);
+    ro.observe($('plate')); ro.observe(app);
     applyOverlays();
     ['explore', 'packs', 'storage', 'routes', 'follow', 'sky'].forEach((m) => BL[m] && BL[m].init && BL[m].init());
     setTab('map');

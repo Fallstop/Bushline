@@ -1,0 +1,41 @@
+[
+  {
+    "conservativeValidPosts": 24360,
+    "interpolationVsNative1mSamples": {
+      "comparedPosts": 382864,
+      "maxAbsMetres": 26.571796141830454,
+      "p95AbsMetres": 5.090278891757963,
+      "rmseMetres": 2.0983684830663494
+    },
+    "nativeValidPosts": 25728,
+    "postSamplingProcessingErrorMetres": 0.0,
+    "postsPerSide": 251,
+    "supportRadiusMetres": 66
+  },
+  {
+    "conservativeValidPosts": 99828,
+    "interpolationVsNative1mSamples": {
+      "comparedPosts": 395840,
+      "maxAbsMetres": 22.077925004454375,
+      "p95AbsMetres": 2.2461820232202334,
+      "rmseMetres": 0.9663196341424779
+    },
+    "nativeValidPosts": 102597,
+    "postSamplingProcessingErrorMetres": 0.0,
+    "postsPerSide": 501,
+    "supportRadiusMetres": 34
+  },
+  {
+    "conservativeValidPosts": 404924,
+    "interpolationVsNative1mSamples": {
+      "comparedPosts": 403184,
+      "maxAbsMetres": 11.547459883974092,
+      "p95AbsMetres": 1.01693719391297,
+      "rmseMetres": 0.4723777714615073
+    },
+    "nativeValidPosts": 410341,
+    "postSamplingProcessingErrorMetres": 0.0,
+    "postsPerSide": 1001,
+    "supportRadiusMetres": 18
+  }
+]

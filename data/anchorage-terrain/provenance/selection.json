@@ -1,0 +1,328 @@
+{
+  "dem": [
+    {
+      "advertisedWholeCogSha256": "e5e75162e322ef5c9a9d28e800dc2ee4238ee0d913bbe3d4127d1b1982eaa288",
+      "id": "BP25_10000_0204",
+      "metadata": "dem/BP25_10000_0204.json",
+      "metadataSha256": "0fb99121bfde8bddcddcfbf7784a03a4b340f5c27a25ce4c45fccf7b75204280",
+      "properties": {
+        "created": "2024-03-14T00:00:00Z",
+        "datetime": null,
+        "end_datetime": "2023-08-16T12:00:00Z",
+        "start_datetime": "2023-08-06T12:00:00Z",
+        "updated": "2024-03-14T00:00:00Z"
+      },
+      "url": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/BP25_10000_0204.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "badf85844f5557febe99e5d2de09a10ab424e516704bc82151c4eedadb43f84c",
+      "id": "BP25_10000_0303",
+      "metadata": "dem/BP25_10000_0303.json",
+      "metadataSha256": "2fd76717a7fbd94680cd0d001e029460197ec793726b195b498f0a8d9e45fc1e",
+      "properties": {
+        "created": "2024-03-14T00:00:00Z",
+        "datetime": null,
+        "end_datetime": "2023-08-16T12:00:00Z",
+        "start_datetime": "2023-08-06T12:00:00Z",
+        "updated": "2024-03-14T00:00:00Z"
+      },
+      "url": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/BP25_10000_0303.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "2700391ea9da5ebf72fbdbed1044eccfd8f85d7905614af6f879628129e518ff",
+      "id": "BP25_10000_0304",
+      "metadata": "dem/BP25_10000_0304.json",
+      "metadataSha256": "b304f75624f60aa17f0a9968a392f9f5d23b76e4157f0ef7607e2aaaa1aff9d2",
+      "properties": {
+        "created": "2024-03-14T00:00:00Z",
+        "datetime": null,
+        "end_datetime": "2023-08-16T12:00:00Z",
+        "start_datetime": "2023-08-06T12:00:00Z",
+        "updated": "2024-03-14T00:00:00Z"
+      },
+      "url": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/BP25_10000_0304.tiff"
+    }
+  ],
+  "imagery": [
+    {
+      "advertisedWholeCogSha256": "447e8745f766ff351a80281d2ed04b85203cd6b3d192ec37d6df3d6472006a1e",
+      "id": "BP25_5000_0305",
+      "metadata": "imagery/BP25_5000_0305.json",
+      "metadataSha256": "2306b64f16170a046dbae0c460c1338aaf00ee72dbb8878ad4f713d8a2b7bc31",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0305.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "af4d42dd739fe13131e8c6bc58b5d22ce45e11e2deae487f31bd4e544c747ab3",
+      "id": "BP25_5000_0306",
+      "metadata": "imagery/BP25_5000_0306.json",
+      "metadataSha256": "071baebcf28d99ebe68c1b72e721fab1bdd636f61c97e9d4c474d83449455583",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0306.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "b4cf134a84b9d5b0e981f63521044d78d87cab23a4ddab0bd3389d0153ce5bcf",
+      "id": "BP25_5000_0307",
+      "metadata": "imagery/BP25_5000_0307.json",
+      "metadataSha256": "1cf98cc44b57a65615e33803473e66f4201c3ec23527b68e465d87dd53aafde5",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0307.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "4cab6456e0b09cb0f29de50a476914931d0a5a8014299abed3b675d0a0e6778e",
+      "id": "BP25_5000_0308",
+      "metadata": "imagery/BP25_5000_0308.json",
+      "metadataSha256": "3a52f95f62451f315db1e7a300dedaef49bf7a3e78d5abc7b6a67847b3d7d674",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0308.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "dadd6eaa7060c79b7816ad16b2f04fdcb771ff9d5c7330f28ae39f0c548f9559",
+      "id": "BP25_5000_0405",
+      "metadata": "imagery/BP25_5000_0405.json",
+      "metadataSha256": "7d4b95d9e1d00b9cd3f44f16a1ae0ad21f82e4c4c27574ee825272f519bac84f",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0405.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "4f7f84a7de6a36df8b42aa9f4430ee7b43a5fb99bea778a97e6e9869a3fdb3c3",
+      "id": "BP25_5000_0406",
+      "metadata": "imagery/BP25_5000_0406.json",
+      "metadataSha256": "8d802143a66cee792b3c4866f0f10fc6c0f24e2fda8c33a2ea5b3502bea723d1",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0406.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "a81097f582c4497b203080870d01e408f3275baa77d9a1887931b4aa3edb5c39",
+      "id": "BP25_5000_0407",
+      "metadata": "imagery/BP25_5000_0407.json",
+      "metadataSha256": "42b9b75c1d97ce79b5975e36b3b70a05b56c2669077b79a77d72b994cab1bf6b",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0407.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "ecf9a672d4ad00c5f66684c28e24c327805246b1f63b8b3ba4654088fa5c8819",
+      "id": "BP25_5000_0408",
+      "metadata": "imagery/BP25_5000_0408.json",
+      "metadataSha256": "d4e552a45ee1466fe3c14f243ddc488834487dfb74e38a77e03289dc8af1c053",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0408.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "6b50e8ba033c53dfba59e9632eaa53a05b8bd5ea0c9714ad4f899f4744ecb753",
+      "id": "BP25_5000_0505",
+      "metadata": "imagery/BP25_5000_0505.json",
+      "metadataSha256": "25eb72abb29ca86da4e853092f9e28dbbd406ae6efbc9cc96995a13b86013520",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0505.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "e654ac2c57125bd6dc5c51e773784d07de68cca03f977fd3bf6e27eb52bb70b4",
+      "id": "BP25_5000_0506",
+      "metadata": "imagery/BP25_5000_0506.json",
+      "metadataSha256": "2810e06f91fcc77055abc1a2e43ff8906dbcc168cfce0ab97c8535f1a37deb1c",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0506.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "327e658304b64603af2372d95e41381947410cb43655b2d2857260cc6b7502ef",
+      "id": "BP25_5000_0507",
+      "metadata": "imagery/BP25_5000_0507.json",
+      "metadataSha256": "970cfa3ca34f35f2c982f1d292a09253f93b346985a801f615bd24e764bf6948",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0507.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "d7a0590f9600a56eec5dafd6115a08e98a79da2bad2ba64dd00546c917ba1162",
+      "id": "BP25_5000_0508",
+      "metadata": "imagery/BP25_5000_0508.json",
+      "metadataSha256": "ad2ecae373ca392ea7242defbfa1bab057453e0da24b4976bbf10ff45ad787f4",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0508.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "4ff099c67b62df0e8993f4e7120acfec28665a3ec3070f6947f5fa3a8343151c",
+      "id": "BP25_5000_0605",
+      "metadata": "imagery/BP25_5000_0605.json",
+      "metadataSha256": "02f1246d68d1867064915bd04f99a73ccba965668e13e423a78966109ce07ae6",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0605.tiff"
+    },
+    {
+      "advertisedWholeCogSha256": "beae5f97202490039cec485d353bfd1e2c954147b68de9ec6dc2cabb11142d94",
+      "id": "BP25_5000_0606",
+      "metadata": "imagery/BP25_5000_0606.json",
+      "metadataSha256": "26f8558e95a49010d197723f8ee3cf964be7884416e5780c3a2e59fdcd860105",
+      "properties": {
+        "created": "2025-06-17T00:20:32Z",
+        "datetime": null,
+        "end_datetime": "2025-03-26T11:00:00Z",
+        "processing:datetime": "2025-06-17T00:20:32Z",
+        "processing:software": {
+          "gdal": "GDAL 3.9.0, released 2024/05/07",
+          "linz/topo-imagery": "https://github.com/linz/topo-imagery/commit/dfbc5666d3c98dd5cf23687fc68f44481b09fd96"
+        },
+        "processing:version": "v7.7.0",
+        "start_datetime": "2024-12-05T11:00:00Z",
+        "updated": "2025-06-17T00:20:32Z"
+      },
+      "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0606.tiff"
+    }
+  ]
+}

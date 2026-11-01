@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Bushline · Alidade concept</title>
 <style>
 /*@inline:base.css*/
@@ -53,28 +53,30 @@
       <div class="tape-strip" id="tapeStrip"></div>
       <div class="tape-read"><b id="tapeDeg">042°</b><span id="tapeCard">NE</span></div>
     </div>
+    <button class="icon-btn glass orient" data-act="orient" aria-label="North up. Switch to heading up." aria-pressed="false">
+      <svg class="ic" id="orientIc"><use href="#i-north"/></svg></button>
     <button class="icon-btn glass" data-act="layers" aria-label="Map layers" aria-expanded="false" id="layersBtn">
       <svg class="ic"><use href="#i-layers"/></svg>
     </button>
   </header>
-  <p class="concept-tag">Interactive concept · simulated data</p>
+  <p class="concept-tag" id="conceptTag">Concept · simulated terrain, position &amp; data</p>
+  <button class="sim-chip" id="simChip" data-act="f-play" hidden></button>
   <div class="banner" id="banner" role="alert" hidden></div>
 
   <div class="map-ctl" id="mapCtl">
     <button class="icon-btn" data-act="zoom-in" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
     <button class="icon-btn" data-act="zoom-out" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
-    <button class="icon-btn orient" data-act="orient" aria-label="North up. Switch to heading up." aria-pressed="false">
-      <svg class="ic" id="orientIc"><use href="#i-north"/></svg></button>
     <button class="icon-btn" data-act="locate" aria-label="Centre on simulated position"><svg class="ic"><use href="#i-locate"/></svg></button>
   </div>
 
   <section class="layers-pop" id="layersPop" aria-label="Map layers" hidden></section>
 
   <section class="plate" id="plate">
-    <button class="edge" id="edge" data-act="sheet" aria-label="Expand panel">
+    <div class="edge">
       <span class="ruler" id="ruler" aria-hidden="true"></span>
-      <svg class="ic edge-chev"><use href="#i-chev"/></svg>
-    </button>
+      <button class="grab" id="edge" data-act="sheet" aria-label="Show details" aria-expanded="false" aria-controls="sheet">
+        <svg class="ic edge-chev"><use href="#i-chev"/></svg></button>
+    </div>
     <div class="sheet" id="sheet">
       <div class="panel" id="panel-map" role="tabpanel" aria-label="Map"></div>
       <div class="panel" id="panel-packs" role="tabpanel" aria-label="Packs" hidden></div>

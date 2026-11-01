@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android build, unit tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-37.0 build-tools;36.0.0"
+
+      - uses: astral-sh/setup-uv@v10
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Fixture objects are a pinned private release (build input, not an app endpoint);
+      # the script checks every size and SHA-256 against the committed manifest.
+      - name: Restore offline fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/fetch-fixture.sh
+
+      - name: Shared tests (JVM + Android host)
+        run: ./gradlew :shared:allTests --console=plain
+
+      - name: App unit tests, lint and debug APK
+        run: ./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bushline-debug
+          path: |
+            androidApp/build/outputs/apk/debug/*.apk
+            androidApp/build/reports/
+            shared/build/reports/
+          retention-days: 14
+
+  prototype:
+    name: Alidade prototype flows
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: prototypes/02
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: Install headless Chromium
+        run: uv run --with playwright python -m playwright install --with-deps chromium
+      - name: Bundle is up to date
+        run: |
+          uv run tools/build.py
+          git diff --exit-code index.html
+      - name: Interaction flows, touch targets and console
+        run: uv run --with playwright tools/flows.py /tmp/bl02
+      - name: Map area measurement
+        run: uv run --with playwright tools/measure.py --assert

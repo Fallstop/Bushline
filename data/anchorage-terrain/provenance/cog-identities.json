@@ -1,0 +1,104 @@
+{
+  "dem-BP25_10000_0204": {
+    "etag": "\"5a90f6c0db8276a25395802974ed6c91-2\"",
+    "key": "dem-BP25_10000_0204",
+    "size": 19588361,
+    "url": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/BP25_10000_0204.tiff"
+  },
+  "dem-BP25_10000_0303": {
+    "etag": "\"13efb0a1dd66e80d9d90708487b539b4-3\"",
+    "key": "dem-BP25_10000_0303",
+    "size": 32893532,
+    "url": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/BP25_10000_0303.tiff"
+  },
+  "dem-BP25_10000_0304": {
+    "etag": "\"a738876c6cdec5288bffadb0f5aaffaf\"",
+    "key": "dem-BP25_10000_0304",
+    "size": 3487849,
+    "url": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/BP25_10000_0304.tiff"
+  },
+  "imagery-BP25_5000_0305": {
+    "etag": "\"e9c8af647f8976bc15e29f30bd810d68-12\"",
+    "key": "imagery-BP25_5000_0305",
+    "size": 145706816,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0305.tiff"
+  },
+  "imagery-BP25_5000_0306": {
+    "etag": "\"aa698465ba505c754e60fdefa5421847-12\"",
+    "key": "imagery-BP25_5000_0306",
+    "size": 145923292,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0306.tiff"
+  },
+  "imagery-BP25_5000_0307": {
+    "etag": "\"e7b300c10c6961d8b85f6a4fe1996960-12\"",
+    "key": "imagery-BP25_5000_0307",
+    "size": 138387522,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0307.tiff"
+  },
+  "imagery-BP25_5000_0308": {
+    "etag": "\"f33b0ecf6cf5f8cb3393d9140f9f6950-9\"",
+    "key": "imagery-BP25_5000_0308",
+    "size": 101108168,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0308.tiff"
+  },
+  "imagery-BP25_5000_0405": {
+    "etag": "\"1efc891785f87e49304ed8d0bba3dcb1-13\"",
+    "key": "imagery-BP25_5000_0405",
+    "size": 150436644,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0405.tiff"
+  },
+  "imagery-BP25_5000_0406": {
+    "etag": "\"fa532ce18d13d8ae2c189c9b5d2f9f89-12\"",
+    "key": "imagery-BP25_5000_0406",
+    "size": 140412930,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0406.tiff"
+  },
+  "imagery-BP25_5000_0407": {
+    "etag": "\"c74247736087944b305098350c437918-11\"",
+    "key": "imagery-BP25_5000_0407",
+    "size": 133229998,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0407.tiff"
+  },
+  "imagery-BP25_5000_0408": {
+    "etag": "\"0a915539f14ad0d71f881b837ad601a3-10\"",
+    "key": "imagery-BP25_5000_0408",
+    "size": 110991220,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0408.tiff"
+  },
+  "imagery-BP25_5000_0505": {
+    "etag": "\"f9b3e72c14dbf9f24aec74c3242130b5-13\"",
+    "key": "imagery-BP25_5000_0505",
+    "size": 149127312,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0505.tiff"
+  },
+  "imagery-BP25_5000_0506": {
+    "etag": "\"9a74feda99d29d523f05f79cfd24f619-11\"",
+    "key": "imagery-BP25_5000_0506",
+    "size": 125401474,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0506.tiff"
+  },
+  "imagery-BP25_5000_0507": {
+    "etag": "\"b66d9075ca66425bc7be125426850e2d-10\"",
+    "key": "imagery-BP25_5000_0507",
+    "size": 111809976,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0507.tiff"
+  },
+  "imagery-BP25_5000_0508": {
+    "etag": "\"8e9c2d6417e4acc840502a40b4f31417-10\"",
+    "key": "imagery-BP25_5000_0508",
+    "size": 116715016,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0508.tiff"
+  },
+  "imagery-BP25_5000_0605": {
+    "etag": "\"76013a9865eeb54684296fecd13ca160-12\"",
+    "key": "imagery-BP25_5000_0605",
+    "size": 146452036,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0605.tiff"
+  },
+  "imagery-BP25_5000_0606": {
+    "etag": "\"8b019559a2649e2817067ea749c40571-11\"",
+    "key": "imagery-BP25_5000_0606",
+    "size": 127015542,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0606.tiff"
+  }
+}

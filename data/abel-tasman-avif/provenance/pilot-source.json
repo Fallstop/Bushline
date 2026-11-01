@@ -1,0 +1,26 @@
+{
+  "source": {
+    "etag": "\"0a915539f14ad0d71f881b837ad601a3-10\"",
+    "key": "imagery-BP25_5000_0408",
+    "size": 110991220,
+    "url": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/BP25_5000_0408.tiff"
+  },
+  "boundsNztm": [
+    1604813.0000000019,
+    5465924.500000002,
+    1605013.0000000019,
+    5466124.500000002
+  ],
+  "window": [
+    52,
+    4302,
+    800,
+    800
+  ],
+  "widthMetres": 200,
+  "nativeMetres": 0.25,
+  "site": "Anchorage Hut, Abel Tasman National Park",
+  "resampling": "BOX area average, nearest expansion for pixel visibility; same original aerial capture, not the actual satellite product",
+  "capture": "2024-2025",
+  "attribution": "Tasman District Council; Aerial Surveys; Toit\u016b Te Whenua LINZ, CC BY 4.0"
+}

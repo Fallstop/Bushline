@@ -1,0 +1,28 @@
+{
+  "crs": "EPSG:2193",
+  "overviewFactor": 1,
+  "sha256": "61c0b687c1ce97a57366b3cdf75daa5d7afd6e29194e07d85d8ecabaeac589df",
+  "shape": [
+    1,
+    4615,
+    2432
+  ],
+  "source": "dem-BP25_10000_0303",
+  "sourceColorInterp": [
+    "1"
+  ],
+  "sourceNodata": -9999.0,
+  "sourceOverviews": [
+    2,
+    4,
+    8,
+    16
+  ],
+  "validPixels": 8366720,
+  "window": [
+    2368,
+    0,
+    2432,
+    4615
+  ]
+}
