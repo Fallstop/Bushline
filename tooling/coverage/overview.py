@@ -5,14 +5,12 @@ pixel), so overview levels are area averages of source-derived pixels, never of 
 """
 import json
 import os
-import sys
 import numpy as np
 import base as b
 import cell
 import render as r
 
-sys.path.insert(0, str(b.REPO / 'tooling/native-imagery'))
-import pmtiles_out  # noqa: E402
+pmtiles_out = b.native_imagery('pmtiles_out')
 
 
 def overview_key(spec, cell_keys):

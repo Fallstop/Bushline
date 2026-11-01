@@ -6,8 +6,8 @@ cell zoom, so coarse levels also come from exact area averages, never from decod
 """
 from dataclasses import asdict, dataclass
 import io
+import multiprocessing
 import os
-import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
@@ -16,14 +16,14 @@ from PIL import AvifImagePlugin, Image, _avif, features
 import base as b
 import render as r
 
-sys.path.insert(0, str(b.REPO / 'tooling/native-imagery'))
-import pmtiles_out  # noqa: E402  (shared deterministic PMTiles writer)
+pmtiles_out = b.native_imagery('pmtiles_out')
 
 AvifImagePlugin.DEFAULT_MAX_THREADS = 1
 AvifImagePlugin.DECODE_CODEC_CHOICE = 'dav1d'
 # Bump when rendered pixels or archive bytes change; test_coverage's golden cell enforces this.
 RENDER_VERSION = 'raster-2'
 _open = {}
+BLOCK_TIMEOUT_S = int(os.environ.get('BUSHLINE_BLOCK_TIMEOUT_S', '1800'))
 
 
 @dataclass(frozen=True)
@@ -175,17 +175,28 @@ def build(plan_cell, sources, work, out_dir, workers, spec=AERIAL):
     tiles, stats, drew, block_s = {}, {}, set(), []
     size = f * b.TILE_PX
     mosaics = {}
-    with ProcessPoolExecutor(workers, initializer=_init) as pool:
-        for (bx, by), t, st, d, zb, secs in pool.map(block_job, jobs, chunksize=1):
-            tiles.update(t)
-            merge(stats, st)
-            drew |= d
-            block_s.append(secs)
-            ox, oy = (bx - x * f) * b.TILE_PX, (by - y * f) * b.TILE_PX
-            for sid, (rgb, al) in zb.items():
-                m = mosaics.setdefault(sid, (np.zeros((size, size, 3), np.float32), np.zeros((size, size), bool)))
-                m[0][oy:oy + b.TILE_PX, ox:ox + b.TILE_PX] = rgb
-                m[1][oy:oy + b.TILE_PX, ox:ox + b.TILE_PX] = al
+    # forkserver: forking the threaded worker process (downloads, heartbeat) can copy a held lock
+    # into a child that then deadlocks; the watchdog turns any hang into a retryable cell failure.
+    pool = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context('forkserver'), initializer=_init)
+    futures = [pool.submit(block_job, job) for job in jobs]
+    try:
+        results = [f.result(timeout=BLOCK_TIMEOUT_S) for f in futures]
+    except BaseException:
+        for proc in list(getattr(pool, '_processes', {}).values()):
+            proc.kill()
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    pool.shutdown()
+    for (bx, by), t, st, d, zb, secs in results:
+        tiles.update(t)
+        merge(stats, st)
+        drew |= d
+        block_s.append(secs)
+        ox, oy = (bx - x * f) * b.TILE_PX, (by - y * f) * b.TILE_PX
+        for sid, (rgb, al) in zb.items():
+            m = mosaics.setdefault(sid, (np.zeros((size, size, 3), np.float32), np.zeros((size, size), bool)))
+            m[0][oy:oy + b.TILE_PX, ox:ox + b.TILE_PX] = rgb
+            m[1][oy:oy + b.TILE_PX, ox:ox + b.TILE_PX] = al
     lat = (b.tile_lonlat_bounds(cz, x, y)[1] + b.tile_lonlat_bounds(cz, x, y)[3]) / 2
     order = [s['id'] for s in surveys if s['id'] in mosaics]
     composite = None

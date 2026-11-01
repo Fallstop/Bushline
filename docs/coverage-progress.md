@@ -113,3 +113,7 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
 - Published aerial cells average **1.3 MB/km²** (282 cells, 14,237 km², 18.6 GB). That is higher than the measurement region (1.14), because national-park terrain is detailed and mostly 0.2–0.25 m imagery reaching z18.
 - Estimates (not measurements): the remaining ~810 tier-1 cells take about **20 hours** at this pace. At 1.3 MB/km², all of NZ would be about **350 GB** if this terrain mix held. Lowland 0.3 m regions, which stop at z17, should come in lower.
 
+
+## Incidents
+
+- **2026-11-02, about 10:28–11:12 NZDT: worker stalled about 45 minutes** at tier-1 cell 3961/2653. One block-worker child was blocked in `futex_do_wait` (no OOM). The block pool was fork-started from the threaded worker process (download pool, heartbeat), and forking with threads can copy a held lock into a child that then deadlocks. **Fixed:** block workers now start with `forkserver`, and a watchdog (`BUSHLINE_BLOCK_TIMEOUT_S`, default 1,800 s) kills the pool and fails the cell for retry if a block hangs. `pmtiles_out` is loaded by file path instead of putting `tooling/native-imagery` on `sys.path`, because its `render.py` would shadow ours in forkserver children. The golden render test confirms byte-identical output. The stalled cell completed immediately after the restart.

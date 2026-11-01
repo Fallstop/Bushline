@@ -24,14 +24,16 @@ CELL_ZOOM = 12
 MAX_ZOOM = 18
 
 
-def _native_imagery():
-    spec = importlib.util.spec_from_file_location('ni_common', REPO / 'tooling/native-imagery/common.py')
+def native_imagery(name):
+    """A tooling/native-imagery module by path, without putting that directory (whose render.py
+    shadows ours) on sys.path, which forkserver children would inherit."""
+    spec = importlib.util.spec_from_file_location(f'ni_{name}', REPO / f'tooling/native-imagery/{name}.py')
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-_ni = _native_imagery()
+_ni = native_imagery('common')
 # The user's graded schedule (2026-11-01); anything coarser than z12 uses the z12 quality.
 QUALITY_BY_ZOOM = {z: _ni.QUALITY_BY_ZOOM.get(z, _ni.QUALITY_BY_ZOOM[12]) for z in range(0, MAX_ZOOM + 1)}
 AVIF_OPTIONS = dict(_ni.OPTIONS)
