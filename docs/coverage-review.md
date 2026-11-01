@@ -16,7 +16,7 @@ Sloop review of `main...t3/national-coverage` (national imagery pipeline, satell
 
 ## Round 2 (2026-11-01)
 
-Sol confirmed no regressions in the round-1 fixes and raised three new medium findings.
+Sol did not re-raise any round-1 item and raised three new medium findings.
 
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
