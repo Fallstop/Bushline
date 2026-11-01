@@ -33,6 +33,7 @@ class PackRepositoryTest {
     private fun repo(server: FakePackServer?, renderable: Boolean = true, dir: File = File(temp.root, "store")) = PackRepository(
         scope = main, storeDir = dir,
         server = PackServer(null).apply { server?.let { replaceForTest(it) } },
+        catalogueLoader = server?.let { fake -> { fake.packs.map { it.manifest } } },
         bundledInstaller = { PackState.Ready(bundled) },
         assetExists = { true }, prefs = prefs,
         io = Executors.newSingleThreadExecutor().asCoroutineDispatcher(),

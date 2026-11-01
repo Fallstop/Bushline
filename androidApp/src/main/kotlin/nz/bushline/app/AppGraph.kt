@@ -32,10 +32,13 @@ class AppGraph(context: Context) {
     /** Location data and boot identities must not travel through backups. */
     private val privateRoot = app.noBackupFilesDir
 
+    val tiles = nz.bushline.app.tileapi.TileRuntime(app, appScope)
+
     val packs = PackRepository(
         scope = appScope,
         storeDir = File(privateRoot, "pack-store"),
-        server = PackServer(BuildConfig.PACK_ORIGIN),
+        server = PackServer(null),
+        checkRelease = { tiles.refresh() },
         bundledInstaller = { FixtureInstaller(app).install() },
         assetExists = { path -> runCatching { app.assets.open(path).close() }.isSuccess },
         prefs = object : SelectionPrefs {
@@ -55,6 +58,7 @@ class AppGraph(context: Context) {
     val sessions = SessionStore(File(privateRoot, "recordings").apply { mkdirs() }, clock, appScope, serial("bushline-recording"))
 
     fun start() {
+        tiles.start()
         packs.start()
         imagery.start()
         sessions.recover()

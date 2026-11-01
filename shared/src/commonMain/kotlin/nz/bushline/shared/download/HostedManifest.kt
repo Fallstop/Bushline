@@ -19,46 +19,9 @@ data class ObjectRef(val url: String, val sha256: String, val bytes: Long) {
     init {
         requireHash(sha256)
         require(bytes in 1..OBJECT_LIMIT) { "Invalid object size" }
-        require(extensions.any { url == "/objects/$sha256.$it" }) { "Invalid object URL" }
+        require((extensions.any { url == "/objects/$sha256.$it" } || url == "/v1/o/$sha256.pmtiles")) { "Invalid object URL" }
     }
     val etag: String get() = "\"sha256-$sha256\""
-}
-
-data class ManifestRef(
-    val packId: String, val revision: String, val url: String, val sha256: String, val bytes: Long,
-) {
-    init {
-        requireIdentity(packId)
-        requireIdentity(revision)
-        requireHash(sha256)
-        require(bytes in 1..METADATA_LIMIT.toLong())
-        require(url == "/v1/packs/$packId/$revision/manifest.json")
-    }
-}
-
-class HostedCatalogue private constructor(
-    val packs: List<ManifestRef>, val objects: List<ObjectRef>, val originalJson: String,
-) {
-    fun validate(manifest: HostedManifest) {
-        require(packs.any { it.packId == manifest.packId && it.revision == manifest.revision })
-        require(manifest.components.all { c -> c.objectRef in objects }) { "Unlisted object" }
-    }
-
-    companion object {
-        fun parse(bytes: ByteArray): HostedCatalogue {
-            val (text, root) = metadata(bytes)
-            require(root.number("schemaVersion") == 1L) { "Unsupported catalogue schema" }
-            val packs = root.array("packs").map {
-                val o = it.jsonObject
-                ManifestRef(o.string("packId"), o.string("revision"), o.string("url"), o.string("sha256"), o.number("bytes"))
-            }
-            val objects = root.array("objects").map { reference(it.jsonObject) }
-            require(packs.map { it.packId to it.revision }.distinct().size == packs.size)
-            require(objects.map { it.url }.distinct().size == objects.size)
-            require(objects.groupBy { it.sha256 }.values.all { list -> list.map { it.bytes }.distinct().size == 1 })
-            return HostedCatalogue(packs, objects, text)
-        }
-    }
 }
 
 data class HostedComponent(val id: String, val format: String, val objectRef: ObjectRef)
@@ -81,8 +44,31 @@ class HostedManifest private constructor(
     fun fixtureProjection(): PackManifest = PackManifest.parse(sourceManifestJson)
 
     companion object {
+        fun area(id: String, revision: String, objects: List<nz.bushline.shared.tileapi.Blob>, metadata: String = ""): HostedManifest {
+            requireIdentity(id); requireIdentity(revision)
+            return parse(buildJsonObject {
+                put("metadata", metadata)
+                put("areaVersion", 1); put("packId", id); put("revision", revision)
+                putJsonArray("objects") { objects.sortedBy { it.sha256 }.forEach { b -> add(buildJsonObject {
+                    put("sha256", b.sha256); put("bytes", b.bytes)
+                }) } }
+            }.toString().encodeToByteArray())
+        }
+        private fun parseArea(text: String, root: JsonObject): HostedManifest {
+            require(root.number("areaVersion") == 1L)
+            val id = root.string("packId").also(::requireIdentity)
+            val revision = root.string("revision").also(::requireIdentity)
+            val components = root.array("objects").map {
+                val o = it.jsonObject; val hash = o.string("sha256")
+                HostedComponent(hash, "pmtiles", ObjectRef("/v1/o/$hash.pmtiles", hash, o.number("bytes")))
+            }
+            require(components.map { it.id }.distinct().size == components.size)
+            return HostedManifest(id, revision, components, text, root.string("metadata"), "", false, false)
+        }
         fun parse(bytes: ByteArray): HostedManifest {
-            val (text, root) = metadata(bytes)
+            val (text, root) = metadata(bytes, 64 * 1024 * 1024)
+            if (root["areaVersion"] != null) return parseArea(text, root)
+            require(bytes.size <= METADATA_LIMIT)
             require(root.number("schemaVersion") == 1L) { "Unsupported hosted schema" }
             val id = root.string("packId").also(::requireIdentity)
             val revision = root.string("revision").also(::requireIdentity)
@@ -139,8 +125,8 @@ class HostedManifest private constructor(
 }
 
 private fun reference(o: JsonObject) = ObjectRef(o.string("url"), o.string("sha256"), o.number("bytes"))
-private fun metadata(bytes: ByteArray): Pair<String, JsonObject> {
-    require(bytes.size in 1..METADATA_LIMIT) { "Metadata exceeds 256 KiB" }
+private fun metadata(bytes: ByteArray, limit: Int = METADATA_LIMIT): Pair<String, JsonObject> {
+    require(bytes.size in 1..limit) { "Metadata exceeds 256 KiB" }
     val text = bytes.decodeToString(throwOnInvalidSequence = true)
     var depth = 0
     var quoted = false

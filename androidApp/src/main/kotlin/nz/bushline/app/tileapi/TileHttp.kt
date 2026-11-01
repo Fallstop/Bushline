@@ -1,0 +1,91 @@
+package nz.bushline.app.tileapi
+
+import nz.bushline.app.imagery.PmTilesIndex
+import nz.bushline.shared.tileapi.*
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import java.io.File
+import java.io.IOException
+import java.net.URI
+import java.util.zip.GZIPInputStream
+
+object ApiOrigin {
+    fun validate(origin: String, debug: Boolean): String {
+        val u = URI(origin)
+        require((u.scheme == "https" && !u.host.isNullOrBlank() && u.rawUserInfo == null &&
+            u.rawPath.orEmpty().isEmpty() && u.rawQuery == null && u.rawFragment == null) ||
+            (debug && origin == "http://127.0.0.1:8088")) { "Invalid API origin" }
+        return origin
+    }
+}
+data class InstalledTile(val bytes: ByteArray?, val format: String, val compression: String)
+fun interface InstalledTiles { fun resolve(release: String, layer: String, tile: Tile): InstalledTile? }
+
+/** Application interceptor runs before the evictable HTTP cache. Offline misses never reach DNS. */
+class TileInterceptor(
+    private val origin: String,
+    private val installed: InstalledTiles,
+    private val online: () -> Boolean,
+) : Interceptor {
+    private val trusted = origin.toHttpUrl()
+    private val route = Regex("/v1/r/([a-z0-9][a-z0-9._-]{0,63})/t/([a-z0-9][a-z0-9._-]{0,63})/(\\d+)/(\\d+)/(\\d+)")
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.url.scheme != trusted.scheme || request.url.host != trusted.host || request.url.port != trusted.port) throw IOException("Unexpected tile origin")
+        val match = route.matchEntire(request.url.encodedPath) ?: return chain.proceed(request)
+        if (request.url.query != null) throw IOException("Unexpected tile query")
+        val (release, layer, zs, xs, ys) = match.destructured
+        val tile = try { Tile(zs.toInt(), xs.toInt(), ys.toInt()) } catch (e: Exception) { throw IOException("Invalid tile", e) }
+        val local = installed.resolve(release, layer, tile)
+        if (local != null) {
+            val bytes = local.bytes?.let { if (local.compression == "gzip") gunzip(it) else it }
+            return Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(if (bytes == null) 204 else 200).message("Installed tile")
+                .body((bytes ?: byteArrayOf()).toResponseBody(contentType(local.format).toMediaType())).build()
+        }
+        if (!online()) throw IOException("Tile unavailable offline")
+        // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
+        val response = chain.proceed(request.newBuilder().header("Accept-Encoding", "gzip").build())
+        if (response.header("Content-Encoding")?.equals("gzip", true) != true) return response
+        return response.use { r -> r.newBuilder().removeHeader("Content-Encoding").removeHeader("Content-Length")
+            .body(gunzip(r.body!!.bytes()).toResponseBody(r.body!!.contentType())).build() }
+    }
+    private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { input ->
+        val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
+        while (true) { val n = input.read(buffer); if (n < 0) break; require(out.size() + n <= 32 * 1024 * 1024); out.write(buffer, 0, n) }
+        out.toByteArray()
+    }
+    private fun contentType(format: String) = if (format == "mvt") "application/vnd.mapbox-vector-tile" else "image/$format"
+}
+
+fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTiles, online: () -> Boolean): OkHttpClient =
+    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .cache(Cache(cacheDirectory, 128L * 1024 * 1024))
+        .addInterceptor(TileInterceptor(origin, installed, online)).build()
+
+/** Callers hold archive leases throughout resolve; file readers cannot outlive the callback. */
+class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : InstalledTiles {
+    data class InstalledLayer(val index: CellIndex, val published: String, val files: Map<String, File>)
+    override fun resolve(release: String, layer: String, tile: Tile): InstalledTile? {
+        val choices = candidates().filter { it.index.layer.id == layer }
+            .sortedWith(compareByDescending<InstalledLayer> { it.index.layer.release == release }.thenByDescending { it.published.removeSuffix("Z").padEnd(30, '0') })
+        for (candidate in choices) {
+            val l = candidate.index.layer
+            if (tile.z !in l.minZoom..l.maxZoom) continue
+            val address = tile.cell(l.cellZoom)
+            val archive = if (address == null) l.overview else {
+                val cell = candidate.index.cells.find { it.x == address.first && it.y == address.second }
+                    ?: return InstalledTile(null, l.format, l.compression)
+                if (tile.z !in cell.archive.minZoom..cell.archive.maxZoom) return InstalledTile(null, l.format, l.compression)
+                cell.archive
+            }
+            val file = archive?.let { candidate.files[it.blob.sha256] } ?: continue
+            val pm = PmTilesIndex.open(file)
+            require(pm.header.tileCompression == if (l.compression == "gzip") 2 else 1)
+            return InstalledTile(pm.tile(tile.z, tile.x.toLong(), tile.y.toLong()), l.format, l.compression)
+        }
+        return null
+    }
+}

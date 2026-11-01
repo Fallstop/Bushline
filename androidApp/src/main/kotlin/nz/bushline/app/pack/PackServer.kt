@@ -12,7 +12,7 @@ class NoPackServer : IOException("No pack server configured")
 /**
  * The store is created once with this transport; the origin behind it can be absent (no public
  * server yet) or swapped by instrumentation for a loopback test server. Production origins come
- * only from the build-time `bushline.packOrigin` property and must be plain trusted HTTPS.
+ * only from the build-time `bushline.apiOrigin` property and must be plain trusted HTTPS.
  */
 class PackServer(origin: String?) : DownloadTransport {
     @Volatile private var delegate: DownloadTransport? = origin?.takeIf { it.isNotBlank() }?.let {

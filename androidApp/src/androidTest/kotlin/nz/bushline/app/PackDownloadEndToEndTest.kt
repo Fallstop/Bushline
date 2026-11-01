@@ -41,7 +41,7 @@ class PackDownloadEndToEndTest {
     @Before fun serve() {
         // 64 KiB per 25 ms keeps the 8.7 MB transfer slow enough to pause from the UI.
         server = LoopbackPackServer(InstrumentationRegistry.getInstrumentation().targetContext.assets, chunkDelayMillis = 25)
-        graph.packs.useServerForTest(OriginHttpTransport(server.origin, allowLoopbackHttpForTests = true))
+        graph.packs.useServerForTest(OriginHttpTransport(server.origin, allowLoopbackHttpForTests = true), listOf(server.manifest))
         cleanUp()
     }
 
