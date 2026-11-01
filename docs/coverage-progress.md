@@ -6,16 +6,18 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz4` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz4` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
-| `aerial` | `2026.11-nz4` | 8 Tasman/Nelson cells, 396.7 km² valid (about 0.15% of NZ's ~268,000 km²) | Tier 1 building: 1,090 cells, 13,387 unique source items (national parks plus 2 km around Great walk/easy tracks) |
-| `satellite` | `2026.11-nz4` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz5` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz5` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
+| `aerial` | `2026.11-nz5` | **282 cells, 14,237 km² valid (about 5.3% of NZ's ~268,000 km²)**, 18.6 GB, from 32 surveys | Tier 1 continues: 1,090 cells |
+| `satellite` | `2026.11-nz5` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
 `2026.11-nz4` was published 2026-11-01 11:02:31Z (00:02 NZDT on 2 November), retaining `nz3`. It contains every cell rebuilt under `raster-2`, the full-support alpha fix from review finding #16. Before the live publish it was assembled into a scratch store. `ReleaseStoreTest` (the app's parsers) verified 4 layers and 1,909 objects, first in the scratch store and then in the live store. Satellite and aerial tiles were fetched with HTTP 200, locally and through the tunnel.
 
-Compared with `nz3`, 5 of 8 aerial cells and 48 of 58 satellite cells changed (cells with survey or coast edges), and 0 of 1,836 OSM cells. Phones re-download only the changed cells. The store is 1.9 GB. After `nz2` was dropped, `bushline-tiles gc --delete` removed 4 objects (8,491,249 bytes) used only by `nz2`, its fixture archives. The live store was re-verified afterwards (1,909 objects).
+`2026.11-nz5` was published 2026-11-01 17:37:38Z (06:37 NZDT on 2 November), retaining `nz4`. It adds 274 tier-1 cells (national parks and Great Walks so far: Canterbury, West Coast, Marlborough, Wellington, Otago and Tasman). It was assembled into a scratch store on `/home` and cross-checked (2,181 objects), then published live and re-verified (2,183 objects; the worker finished two more cells in between). Tier-1 tiles and archives were fetched with HTTP 200, locally and through the tunnel.
+
+For `nz4`: compared with `nz3`, 5 of 8 aerial cells and 48 of 58 satellite cells changed (cells with survey or coast edges), and 0 of 1,836 OSM cells. Phones re-download only the changed cells. The store is 1.9 GB. After `nz2` was dropped, `bushline-tiles gc --delete` removed 4 objects (8,491,249 bytes) used only by `nz2`, its fixture archives. The live store was re-verified afterwards (1,909 objects).
 
 ## Satellite base (`satellite-nz`, 2026-11-01)
 
@@ -104,3 +106,10 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
 - 13 cells in 31 minutes, all 5,461-tile cells except at coasts, of 44–98 MB each (about 75 MB typical). Cell wall time was 99–162 s with 8 block workers.
 - Downloads averaged 23.8 MB/s (13 samples) and kept ahead of the builder. Overnight, **CPU is the bottleneck** at the 8-thread workstation cap, not the network.
 - Estimate (not a measurement): at about 2.2 min per cell, the remaining ~1,070 tier-1 cells take about **40 hours** and produce about **75 GB**.
+
+### Tier 1 overnight (2026-11-02, 00:02–06:35 NZDT)
+
+- 272 cells in 6.5 hours, **about 1.45 min per cell** (CPU-bound at 8 threads). No failures.
+- Published aerial cells average **1.3 MB/km²** (282 cells, 14,237 km², 18.6 GB). That is higher than the measurement region (1.14), because national-park terrain is detailed and mostly 0.2–0.25 m imagery reaching z18.
+- Estimates (not measurements): the remaining ~810 tier-1 cells take about **20 hours** at this pace. At 1.3 MB/km², all of NZ would be about **350 GB** if this terrain mix held. Lowland 0.3 m regions, which stop at z17, should come in lower.
+
