@@ -79,7 +79,8 @@ class Keys(unittest.TestCase):
 class Golden(unittest.TestCase):
     # Synthetic two-survey cell. If this hash changes, rendered bytes changed: bump cell.RENDER_VERSION
     # (so existing cells rebuild) and update the hash in the same commit.
-    EXPECTED = {'raster-1': '54a53fad344d8753156f07484cea5482a4a7fa7656ca9dabdbb8fa4a04cf1e09'}
+    EXPECTED = {'raster-1': '54a53fad344d8753156f07484cea5482a4a7fa7656ca9dabdbb8fa4a04cf1e09',
+                'raster-2': 'a17d708e93a30129b14005b016ccd18ac8568d1418003e4ee4287655499d8407'}  # full-support alpha at mosaic edges and gaps
 
     def test_rendered_bytes_match_the_render_version(self):
         if 'aom [enc]:v3.12.1' not in cell._avif.codec_versions():
@@ -157,6 +158,53 @@ class Acquisition(unittest.TestCase):
         s = {'id': 'survey', 'level': -1}
         a = worker.source_path(s, {'id': 'BP25_5000_0101', 'sha256': 'a' * 64})
         self.assertNotEqual(a, worker.source_path(s, {'id': 'BP25_5000_0101', 'sha256': 'b' * 64}))
+
+
+class Support(unittest.TestCase):
+    def test_partially_supported_output_pixels_are_transparent(self):
+        import rasterio
+        from rasterio.transform import from_origin
+        z, x, y = 16, 64289, 40940
+        left, bottom, right, top = b.tile_bounds(z, x, y)
+        step = (right - left) / 1024  # source at twice the output resolution
+        data = np.full((4, 1024, 1024), 200, np.uint8)
+        data[3] = 255
+        data[3, :, 0] = 0  # first source column missing: output column 0 has only half support
+        with tempfile.TemporaryDirectory() as t:
+            path = pathlib.Path(t) / 'src.tif'
+            with rasterio.open(path, 'w', driver='GTiff', width=1024, height=1024, count=4, dtype='uint8',
+                               crs='EPSG:3857', transform=from_origin(left, top, step, step)) as d:
+                d.write(data)
+            with rasterio.open(path) as d:
+                out = r.warp(d, z, x, y, 1, 0.01, -41.0)
+        self.assertTrue((out[:, 0, 3] == 0).all(), 'half-supported pixels must not be opaque')
+        self.assertTrue((out[:, 1:, 3] == 255).all())
+        self.assertTrue((out[:, 0, :3] == 0).all())
+
+
+class Edges(unittest.TestCase):
+    def test_opaque_pixels_lie_wholly_inside_the_source_mosaic(self):
+        import rasterio
+        from rasterio.warp import transform
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            item = golden.raster(t / 'edge.tif', 0.1, 600, 400, 3)
+            with rasterio.open(t / 'edge.tif') as d:
+                bounds = d.bounds
+            res = r.survey_vrt([t / 'edge.tif'], -1, t / 'edge.vrt')
+            lon, lat = (item['bounds'][0] + item['bounds'][2]) / 2, (item['bounds'][1] + item['bounds'][3]) / 2
+            x, y = b.lonlat_to_tile(lon, lat, 17)
+            with rasterio.open(t / 'edge.vrt', OVERVIEW_LEVEL='NONE') as ds:
+                out = r.warp(ds, 17, x, y, 1, res, lat)
+        rows, cols = np.nonzero(out[:, :, 3])
+        self.assertGreater(len(rows), 1000)
+        left, _, right, top = b.tile_bounds(17, x, y)
+        step = (right - left) / b.TILE_PX
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):  # every corner of every opaque pixel
+            ex, ny = transform('EPSG:3857', 'EPSG:2193', left + (cols + dx) * step, top - (rows + dy) * step)
+            ex, ny = np.array(ex), np.array(ny)
+            inside = (ex >= bounds.left + 600 * 0.1 / 8) & (ex <= bounds.right) & (ny >= bounds.bottom) & (ny <= bounds.top)
+            self.assertTrue(inside.all(), 'an opaque pixel overhangs the source or its missing strip')
 
 
 class LowTop(unittest.TestCase):

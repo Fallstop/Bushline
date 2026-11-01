@@ -22,7 +22,7 @@ import pmtiles_out  # noqa: E402  (shared deterministic PMTiles writer)
 AvifImagePlugin.DEFAULT_MAX_THREADS = 1
 AvifImagePlugin.DECODE_CODEC_CHOICE = 'dav1d'
 # Bump when rendered pixels or archive bytes change; test_coverage's golden cell enforces this.
-RENDER_VERSION = 'raster-1'
+RENDER_VERSION = 'raster-2'
 _open = {}
 
 

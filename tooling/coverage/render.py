@@ -15,6 +15,9 @@ from rasterio.warp import reproject
 import base as b
 
 
+PAD = 2
+
+
 def survey_vrt(paths, level, path):
     """Mosaic VRT of one survey's local COGs at overview `level` (-1 = native). One grid per survey."""
     infos = []
@@ -28,10 +31,12 @@ def survey_vrt(paths, level, path):
     res = infos[0][4]
     if any(abs(i[4][0] - res[0]) > 1e-9 or abs(i[4][1] - res[1]) > 1e-9 for i in infos):
         raise RuntimeError(f'{path}: items differ in resolution')
-    left = min(i[1].left for i in infos)
-    top = max(i[1].top for i in infos)
-    width = round((max(i[1].right for i in infos) - left) / res[0])
-    height = round((top - min(i[1].bottom for i in infos)) / res[1])
+    # A border of empty (alpha 0) pixels makes output pixels that overhang the mosaic edge count as
+    # unsupported in warp()'s `min` support mask; resampling otherwise just ignores area off the raster.
+    left = min(i[1].left for i in infos) - PAD * res[0]
+    top = max(i[1].top for i in infos) + PAD * res[1]
+    width = round((max(i[1].right for i in infos) - left) / res[0]) + PAD
+    height = round((top - min(i[1].bottom for i in infos)) / res[1]) + PAD
 
     def px(v, r):
         n = round(v / r)
@@ -66,8 +71,18 @@ def warp(ds, z, x0, y0, n, source_res, lat):
         dst_transform=Affine(step, 0, left, 0, -step, top), dst_crs='EPSG:3857', dst_alpha=4,
         resampling=Resampling.cubic if upsample else Resampling.average, num_threads=1, warp_mem_limit=256,
     )
+    # GDAL's alpha-aware resampling averages only valid source pixels, so its output alpha can be 255
+    # for a pixel only partly covered. Warp the alpha band as plain data with `min` as well: 255 only
+    # when every contributing source pixel is valid (full support, the documented rule).
+    support = np.zeros((size, size), dtype=np.uint8)
+    reproject(
+        source=rasterio.band(ds, 4), destination=support,
+        src_transform=ds.transform, src_crs=ds.crs, src_nodata=None,
+        dst_transform=Affine(step, 0, left, 0, -step, top), dst_crs='EPSG:3857', dst_nodata=None,
+        resampling=Resampling.min, num_threads=1, warp_mem_limit=256, init_dest_nodata=False,
+    )
     a = np.moveaxis(dst, 0, -1).copy()
-    keep = a[:, :, 3] == 255
+    keep = (a[:, :, 3] == 255) & (support == 255)
     a[:, :, 3] = np.where(keep, 255, 0)
     a[~keep, :3] = 0
     return a
