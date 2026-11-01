@@ -52,7 +52,7 @@ class ImageryMemoryTest {
     private fun choose(name: String) {
         rule.onNodeWithContentDescription("Map layers").performClick()
         rule.onNodeWithText(name).performClick()
-        rule.onNodeWithContentDescription("Close layers").performClick()
+        rule.onNodeWithContentDescription("Close Map layers").performClick()
         rule.waitForIdle()
     }
 

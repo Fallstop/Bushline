@@ -1,0 +1,66 @@
+package nz.bushline.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.unit.DpSize
+import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.pack.PackState
+import nz.bushline.app.shell.BushlineLayout
+import nz.bushline.app.shell.LiveActions
+import nz.bushline.app.shell.LiveUi
+import nz.bushline.app.shell.ShellActions
+import nz.bushline.app.shell.ShellState
+import nz.bushline.app.shell.YoursActions
+import nz.bushline.app.theme.AlidadeTheme
+import nz.bushline.shared.plan.SavedRoute
+import org.junit.Assert.assertTrue
+
+/** What the chrome asked the app to do during a test. */
+class Captured {
+    var state: ShellState? = null
+    val routes = mutableListOf<SavedRoute>()
+}
+
+/** The chrome over a plain box standing in for the map, so these run without GL or the real fixture. */
+fun ComposeContentTestRule.launchChrome(
+    initial: ShellState, live: LiveUi = LiveUi(), pack: InstalledPack = TEST_PACK, window: DpSize? = null,
+): Captured {
+    val captured = Captured()
+    setContent {
+        var state by remember { mutableStateOf(initial) }
+        captured.state = state
+        val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(yours = YoursActions(saveRoute = { r, done -> captured.routes += r; done(true) })))
+        AlidadeTheme {
+            Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
+                BushlineLayout(state, PackState.Ready(pack), actions, live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+            }
+        }
+    }
+    return captured
+}
+
+/** The map has a camera once the ruler has a scale. */
+fun ComposeTestRule.waitForMap(ms: Long = 30_000) = waitUntil(ms) {
+    onAllNodes(hasContentDescription("Scale ruler", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+}
+
+fun ComposeTestRule.assertTouchTargets() {
+    val minPx = density.density * 47.5f
+    val small = onAllNodes(hasClickAction()).fetchSemanticsNodes().filter { it.size.width < minPx || it.size.height < minPx }
+        .map { (it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)).toString() + " " + it.size }
+    assertTrue("Small targets: $small", small.isEmpty())
+}

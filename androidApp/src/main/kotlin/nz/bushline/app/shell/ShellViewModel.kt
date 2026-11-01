@@ -1,5 +1,6 @@
 package nz.bushline.app.shell
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.Application
 import android.content.Intent
@@ -24,11 +25,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nz.bushline.app.BushlineApplication
 import nz.bushline.app.pack.MapPackState
+import nz.bushline.app.library.ImagePin
 import nz.bushline.app.pack.PackState
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
@@ -48,7 +51,9 @@ sealed interface LocationAction {
     data object Resume : LocationAction
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+@OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = (app as BushlineApplication).graph
     private val _state = MutableStateFlow(ShellState())
@@ -83,15 +88,15 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val live: StateFlow<LiveUi> = combine(
-        combine(graph.location.live, graph.compass.live, graph.sessions.state, ::Triple),
-        combine(graph.packs.library, graph.imagery.state, ::Pair), ticker, blocked, notificationsAllowed,
-    ) { (loc, compass, rec), (library, imagery), now, blockedNow, notify ->
-        LiveUi(loc, compass, rec, library, now, blockedNow, notify, imagery)
+        // Pages read the compass as text; twice a second is plenty, and the tape reads it at full rate.
+        combine(graph.location.live, graph.compass.live.sample(500), graph.sessions.state, ::Triple),
+        combine(graph.packs.library, graph.imagery.state, graph.library.state, graph.library.walks, ::Quad), ticker, blocked, notificationsAllowed,
+    ) { (loc, compass, rec), (library, imagery, yours, walks), now, blockedNow, notify ->
+        LiveUi(loc, compass, rec, library, now, blockedNow, notify, imagery, yours, walks)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(
         locate = ::locate,
-        toggleCompass = { update { it.copy(compass = !it.compass) } },
         showSatellites = { request(LocationAction.Satellites) },
         startFollowing = { def, title -> request(LocationAction.Follow(def, title)) },
         pauseFollowing = { TrackingService.send(app, TrackingService.ACTION_PAUSE) },
@@ -110,11 +115,33 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             delete = { id -> update { it.copy(confirm = null) }; graph.packs.delete(id) },
             select = graph.packs::select,
         ),
+        yours = YoursActions(
+            savePlace = { p, done -> graph.library.update(done) { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
+            deletePlace = { id -> graph.library.update { f -> f.copy(places = f.places.filterNot { it.id == id }) } },
+            saveRoute = { r, done -> graph.library.update(done) { f -> f.copy(routes = f.routes.filterNot { it.id == r.id } + r) } },
+            deleteRoute = { id -> graph.library.update { f -> f.copy(routes = f.routes.filterNot { it.id == id }) } },
+            deleteWalk = { id -> graph.library.deleteWalk(id) },
+            putLayer = { l -> graph.library.update { f -> f.copy(layers = f.layers.map { if (it.id == l.id) l else it }.let { if (it.any { x -> x.id == l.id }) it else it + l }) } },
+            removeLayer = { id ->
+                graph.library.state.value.layers.firstOrNull { it.id == id }?.file?.let { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), it).delete() }
+                graph.library.update { f -> f.copy(layers = f.layers.filterNot { it.id == id }) }
+            },
+            pinImage = { uri, name, corners, done ->
+                viewModelScope.launch {
+                    val l = ImagePin.pin(getApplication(), uri, name, corners) ?: return@launch done(false)
+                    graph.library.update({ ok ->
+                        if (!ok) java.io.File(nz.bushline.app.map.LayerFiles.dir(app), l.file!!).delete()
+                        done(ok)
+                    }) { f -> f.copy(layers = f.layers + l) }
+                }
+            },
+        ),
     )
 
     init {
+        headingUp()
         viewModelScope.launch {
-            combine(foreground, _state) { fg, s -> Triple(fg && s.locate, fg && s.skyLive && s.tab == Tab.Sky, fg && s.compass) }
+            combine(foreground, _state) { fg, s -> Triple(fg && s.locate, fg && s.route == Route.Position, fg) }
                 .distinctUntilChanged()
                 .collect { (map, sky, compass) ->
                     graph.location.setDemand(LocationDemand.MAP, map)
@@ -139,7 +166,24 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         command(MapCommand.Frame(e.west, e.south, e.east, e.north))
     }
 
-    fun onCamera(c: CameraReadout) = _state.update { it.copy(camera = c) }
+    /** Full-rate camera for the instruments; [state] only follows it at rest, so pages don't recompose per frame. */
+    private val _liveCamera = MutableStateFlow<CameraReadout?>(null)
+    val liveCamera: StateFlow<CameraReadout?> = _liveCamera.asStateFlow()
+
+    private val cameraPrefs = app.getSharedPreferences("map", android.content.Context.MODE_PRIVATE)
+
+    /** Where the map was last at rest, so the app reopens there instead of on the bundled area. */
+    val savedCamera: CameraReadout? = cameraPrefs.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
+        ?.takeIf { it.size == 4 }?.let { (lat, lon, zoom, bearing) -> CameraReadout(LatLon(lat, lon), zoom, bearing, 0.0) }
+
+    fun onCamera(c: CameraReadout, idle: Boolean) {
+        _liveCamera.value = c
+        if (idle || _state.value.camera == null) _state.update { it.copy(camera = c) }
+        if (idle) cameraPrefs.edit { putString("camera", "${c.target.lat},${c.target.lon},${c.zoom},${if (_state.value.headingUp) 0.0 else c.bearing}") }
+    }
+
+    /** Full-rate compass for the heading tape only. */
+    val compass: StateFlow<nz.bushline.app.tracking.LiveCompass> = graph.compass.live
 
     /** Sensors run only while visible; grants and notification settings may have changed meanwhile. */
     fun setForeground(on: Boolean) {
@@ -191,16 +235,30 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         when (action) {
             LocationAction.Locate -> { update { it.copy(locate = true) }; centreOnNextFix = true }
-            LocationAction.Satellites -> update { it.copy(skyLive = true) }
+            LocationAction.Satellites -> update { it.open(Route.Position) }
             is LocationAction.Follow -> {
                 graph.sessions.prepare(action.section, action.title)
                 TrackingService.startForeground(app, TrackingService.ACTION_START)
-                update { it.copy(tab = Tab.Map, detent = Detent.Peek, draft = null, selectedTrackId = null, selectedHutId = null) }
+                update { it.home() }
                 val start = nz.bushline.app.tracking.SectionChoice.startPoint(action.section)
                 command(MapCommand.CenterOn(start.lat, start.lon))
             }
             LocationAction.Resume -> TrackingService.startForeground(app, TrackingService.ACTION_RESUME)
         }
+    }
+
+    /** In heading-up mode the map turns with the phone, against true north, a degree at a time. */
+    private fun headingUp() = viewModelScope.launch {
+        var last = Double.NaN
+        combine(graph.compass.live, _state.map { it.headingUp }.distinctUntilChanged()) { c, on -> c.takeIf { on } }
+            .collect { c ->
+                val at = graph.location.live.value.fix?.point ?: _state.value.camera?.target
+                val h = nz.bushline.app.tracking.TrueNorth.of(c?.reading, at) ?: return@collect
+                if (last.isNaN() || kotlin.math.abs(((h.degrees - last + 540) % 360) - 180) >= 0.2) {
+                    last = h.degrees
+                    command(MapCommand.Rotate(h.degrees))
+                }
+            }
     }
 
     private fun locate() {

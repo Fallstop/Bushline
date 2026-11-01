@@ -6,7 +6,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import nz.bushline.app.imagery.ImageryRepository
+import nz.bushline.app.library.LibraryStore
+import nz.bushline.shared.tracking.SessionState
 import nz.bushline.app.pack.FixtureInstaller
 import nz.bushline.app.pack.PackRepository
 import nz.bushline.app.pack.PackServer
@@ -56,11 +61,20 @@ class AppGraph(context: Context) {
     val location = LocationHub(app, clock)
     val compass = CompassHub(app, clock)
     val sessions = SessionStore(File(privateRoot, "recordings").apply { mkdirs() }, clock, appScope, serial("bushline-recording"))
+    val library = LibraryStore(File(privateRoot, "library"), File(privateRoot, "recordings"), appScope, serial("bushline-library"),
+        active = sessions::activeJournal)
 
     fun start() {
         tiles.start()
         packs.start()
         imagery.start()
         sessions.recover()
+        library.start()
+        appScope.launch {
+            library.state.map { f -> f.layers.mapNotNull { l -> l.url?.let { runCatching { java.net.URI(it.replace(Regex("[{}]"), "")).host }.getOrNull() } }.toSet() }
+                .distinctUntilChanged().collect { tiles.userHosts = it }
+        }
+        // A walk joins the library as soon as its recording stops.
+        appScope.launch { sessions.state.map { it?.state }.distinctUntilChanged().collect { if (it == SessionState.STOPPED) library.rescanWalks() } }
     }
 }

@@ -6,7 +6,7 @@ Try the temporary [imagery comparison explorer](https://bushline-imagery-lab-202
 
 ## Status
 
-Native implementation underway. The user previewed the three concepts and selected **02 (Alidade)**, with a request to reduce bulky controls and panels so substantially more map remains visible. The HTML prototypes have been removed; the design direction is in [docs/alidade-design.md](docs/alidade-design.md).
+Native implementation underway, following option 02 (Alidade). The second native pass rebuilt the app around the user's own routes, places and walks: plan routes that follow the track network, measure from the ruler, a true-north compass on the heading tape, sharing as GPX or coordinates, and your own map layers. See [docs/alidade-design.md](docs/alidade-design.md).
 
 ## Product scope
 

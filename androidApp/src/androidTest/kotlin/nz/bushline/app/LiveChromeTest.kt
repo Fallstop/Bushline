@@ -1,41 +1,29 @@
 package nz.bushline.app
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nz.bushline.app.pack.CatalogueState
 import nz.bushline.app.pack.LibraryState
 import nz.bushline.app.pack.PackState
-import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
-import nz.bushline.app.shell.ShellActions
+import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
-import nz.bushline.app.shell.Tab
-import nz.bushline.app.theme.AlidadeTheme
 import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.LocationAccess
@@ -45,7 +33,14 @@ import nz.bushline.app.tracking.OrientationState
 import nz.bushline.app.tracking.RecordingUi
 import nz.bushline.app.tracking.SectionChoice
 import nz.bushline.app.tracking.SectionDraft
+import nz.bushline.app.tracking.TrueNorth
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.plan.LibraryFile
+import nz.bushline.shared.plan.Pt
+import nz.bushline.shared.plan.RecordedPoint
+import nz.bushline.shared.plan.RecordingSummary
+import nz.bushline.shared.plan.RoutePlanner
+import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.tracking.*
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,17 +56,7 @@ class LiveChromeTest {
     private fun fix(ageSeconds: Long) = PositionFix(-40.96, 173.055, now.copy(elapsedNanos = now.elapsedNanos - ageSeconds * 1_000_000_000),
         "test", false, 6.0, Height(41.0, HeightDatum.WGS84_ELLIPSOID), 9.0, bearingDegreesTrue = 88.0)
     private val section = SectionChoice.definition(TEST_PACK.tracks.single(), "r", SectionDraft("doc:M", partIndex = 0))
-
-    private fun launch(initial: ShellState, live: LiveUi) {
-        rule.setContent {
-            var state by remember { mutableStateOf(initial) }
-            AlidadeTheme {
-                BushlineLayout(state, PackState.Ready(TEST_PACK), ShellActions({ state = it(state) }, {}, {}), live) {
-                    Box(Modifier.fillMaxSize().background(Color.LightGray))
-                }
-            }
-        }
-    }
+    private val full = ShellState(camera = camera, detent = Detent.Full)
 
     private fun recording(status: ProjectionStatus?, fixAge: Long, state: SessionState = SessionState.ACTIVE) = RecordingUi(
         "s", "Two Part Track (part 1)", state, section, status,
@@ -79,48 +64,38 @@ class LiveChromeTest {
         fixCount = 4,
     )
 
-    private fun assertTargets() {
-        val minPx = with(rule.density) { 47.5f * density }
-        val small = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().filter { it.size.width < minPx || it.size.height < minPx }
-            .map { (it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)).toString() + " " + it.size }
-        assertTrue("Small targets: $small", small.isEmpty())
-    }
-
     @Test fun followStripSaysStaleInsteadOfOnSectionAndKeepsHeightsHonest() {
         val live = LiveUi(LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(45), demands = setOf(LocationDemand.RECORDING)),
             recording = recording(ProjectionStatus.MATCHED, fixAge = 45), now = now)
-        launch(ShellState(camera = camera), live)
+        rule.launchChrome(full, live)
         rule.onNodeWithText("NO RECENT FIX").assertIsDisplayed()
         rule.onNodeWithText("last matched · 300 m of", substring = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Pause recording").assertIsDisplayed()
-        rule.onNodeWithTag("crosshair").assertDoesNotExist()
-        rule.onNodeWithTag("grab").performClick()
         rule.onNodeWithText("Unknown: this track has no verified elevation data").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("above the WGS84 ellipsoid, not sea level", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("088° true, from GNSS movement").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Part 1 of 2, not joined").performScrollTo().assertIsDisplayed()
-        assertTargets()
+        rule.assertTouchTargets()
         rule.onNode(hasText("End") and hasClickAction()).performScrollTo().performClick()
         rule.onNodeWithText("End this recording?", substring = true).performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun pausedAndOffRouteStatesNeverClaimProgressIsCurrent() {
-        launch(ShellState(camera = camera), LiveUi(recording = recording(ProjectionStatus.OFF_ROUTE, 2), now = now))
+    @Test fun offRouteNeverClaimsProgressIsCurrent() {
+        rule.launchChrome(ShellState(camera = camera), LiveUi(recording = recording(ProjectionStatus.OFF_ROUTE, 2), now = now))
         rule.onNodeWithText("OFF ROUTE").assertIsDisplayed()
         rule.onNodeWithContentDescription("Off route. last matched", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("last matched ·", substring = true).assertIsDisplayed()
     }
 
-    @Test fun packsSayDownloadsAreUnavailableWithoutAServer() {
+    @Test fun offlineMapsSayDownloadsAreUnavailableWithoutAServer() {
         val live = LiveUi(library = LibraryState(bundled = PackState.Ready(TEST_PACK), catalogue = CatalogueState.NotConfigured))
-        launch(ShellState(camera = camera).selectTab(Tab.Packs).copy(detent = Detent.Full), live)
-        rule.onNodeWithText("Downloading more packs isn't available yet", substring = true).performScrollTo().assertIsDisplayed()
+        rule.launchChrome(full.open(Route.Offline).copy(detent = Detent.Full), live)
+        rule.onNodeWithText("Downloads aren't available in this build yet.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Included with the app", substring = true).performScrollTo().assertIsDisplayed()
-        assertTrue(rule.onAllNodesWithText("Check for packs").fetchSemanticsNodes().isEmpty())
-        assertTargets()
+        assertTrue(rule.onAllNodesWithText("Check for maps").fetchSemanticsNodes().isEmpty())
+        rule.assertTouchTargets()
     }
 
-    @Test fun skyShowsReportedSatellitesOnlyWhenAskedAndMarksStaleness() {
+    @Test fun positionShowsSatellitesUsedAndConstellations() {
         val sats = listOf(
             SatelliteSnapshot(5, "GPS", true, 45.0, 60.0, 38.0, null),
             SatelliteSnapshot(12, "GALILEO", true, 200.0, 20.0, 30.0, 1.57542e9),
@@ -128,32 +103,61 @@ class LiveChromeTest {
         )
         val live = LiveUi(LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(1), gnss = GnssSnapshot(now, sats),
             diagnosticsAvailable = true, demands = setOf(LocationDemand.SKY)), now = now)
-        launch(ShellState(camera = camera).selectTab(Tab.Sky).copy(skyLive = true), live)
-        rule.onNodeWithText("2 used · 3 reported").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Sky plot: 2 satellites with positions, 2 used in the fix").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("No position or signal reported").performScrollTo().assertIsDisplayed()
-        assertTargets()
+        rule.launchChrome(full.open(Route.Position).copy(detent = Detent.Full), live)
+        rule.onNodeWithText("2/3").assertIsDisplayed()
+        val plot = rule.onNodeWithContentDescription("Sky plot: 2 satellites with positions, 2 used in the fix").performScrollTo()
+        val b = plot.fetchSemanticsNode().boundsInRoot
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("plot $b outside window $root", b.top >= root.top && b.bottom <= root.bottom)
+        rule.onNodeWithText("Galileo 1/1").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("GLONASS 0/1").performScrollTo().assertIsDisplayed()
+        rule.assertTouchTargets()
     }
 
-    @Test fun headingTapeKeepsMapRotationAndMagneticCompassApart() {
+    @Test fun compassSharesTheTrueNorthTapeAndCorrectsForDeclination() {
         val reading = OrientationSnapshot(now, 68.4, 0.0, 0.0, HeadingAccuracy.MEDIUM, 12.0, ScreenRotation.ROTATION_0)
-        launch(ShellState(camera = camera.copy(bearing = 30.0), compass = true), LiveUi(compass = LiveCompass(OrientationState.LISTENING, reading), now = now))
-        rule.onNode(isToggleable() and hasClickAction()).assert(androidx.compose.ui.test.SemanticsMatcher("map then compass") { n ->
+        val expected = TrueNorth.of(reading, LatLon(-41.0, 173.1))!!
+        assertTrue("NZ declination is easterly", expected.declination in 18.0..28.0)
+        rule.launchChrome(ShellState(camera = camera.copy(bearing = 30.0)),
+            LiveUi(compass = LiveCompass(OrientationState.LISTENING, reading), now = now))
+        rule.onNode(androidx.compose.ui.test.hasTestTag("bezel")).assert(SemanticsMatcher("map then heading") { n ->
             val d = n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty()
-            d.startsWith("Map rotated 030°") && d.contains("Compass 068° magnetic, accuracy medium, within about 12°")
+            val shown = Regex("Heading (\\d{3})° true\\.").find(d)?.groupValues?.get(1)?.toDouble()
+            d.startsWith("Map 030° NE true.") && shown != null && kotlin.math.abs(shown - expected.degrees) <= 1.5
         })
-        rule.onNodeWithText("068°M").assertIsDisplayed()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Map rotated")).assert(SemanticsMatcher("compass button") { n ->
+            n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty().startsWith("Map rotated 030°")
+        })
     }
 
-    @Test fun sectionPickerOffersSeparatePartsDirectionsAndAStartAction() {
-        launch(ShellState(camera = camera).selectTrack("doc:M").copy(draft = SectionDraft("doc:M"), detent = Detent.Full), LiveUi(now = now))
-        rule.onNodeWithText("Follow a section".uppercase()).assertIsDisplayed()
-        rule.onNode(hasText("Start following") and hasClickAction()).assertIsDisplayed()
-        rule.onNodeWithText("they are not joined", substring = true).performScrollTo().assertIsDisplayed()
-        rule.onNode(hasText("Part 2", substring = true) and hasClickAction()).performScrollTo().performClick()
-        rule.onNodeWithText("Part 2 of 2", substring = true).assertIsDisplayed()
-        rule.onNode(hasText("Start at the north end") and hasClickAction()).performScrollTo().performClick()
-        rule.onNodeWithText("Clipped at the pack edge", substring = true).performScrollTo().assertIsDisplayed()
-        assertTargets()
+    @Test fun sectionPickerOffersSeparatePartsAndAStartAction() {
+        rule.launchChrome(ShellState(camera = camera).follow("doc:M").copy(detent = Detent.Full), LiveUi(now = now))
+        rule.onNodeWithText("FOLLOW A SECTION").assertIsDisplayed()
+        rule.onNode(hasText("Start") and hasClickAction()).assertIsDisplayed()
+        rule.onNodeWithText("parts are not joined", substring = true, ignoreCase = true).performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("Part 2") and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText("PART 2 OF 2", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Clipped at the map edge", substring = true).performScrollTo().assertIsDisplayed()
+        rule.assertTouchTargets()
+    }
+
+    @Test fun savedRouteCanBeFollowedEditedAndShared() {
+        val pts = listOf(LatLon(-40.96, 173.05), LatLon(-40.96, 173.06))
+        val r = SavedRoute("r1", "Ridge loop", pts.map(Pt::of), RoutePlanner.legs(pts, null), 1, 1)
+        rule.launchChrome(full.open(Route.SavedRoute("r1")).copy(detent = Detent.Full), LiveUi(yours = LibraryFile(routes = listOf(r))))
+        rule.onNodeWithText("YOUR ROUTE").assertIsDisplayed()
+        rule.onNode(hasText("Follow") and hasClickAction()).assertIsDisplayed()
+        rule.onNode(hasText("Edit") and hasClickAction()).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Share Ridge loop as GPX").assertIsDisplayed()
+        rule.onNodeWithText("cross-country", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun walkKeepsItsGapsAsGaps() {
+        val runs = listOf(listOf(RecordedPoint(LatLon(-40.96, 173.05), 1_000, 5.0)), listOf(RecordedPoint(LatLon(-40.961, 173.05), 61_000, 5.0)))
+        rule.launchChrome(full.open(Route.Recording("w1")).copy(detent = Detent.Full),
+            LiveUi(walks = listOf(RecordingSummary("w1", "Morning walk", 1_000, 61_000, runs, true))))
+        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        rule.onNodeWithText("1, kept as gaps", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("Share GPX") and hasClickAction()).assertIsDisplayed()
     }
 }

@@ -90,7 +90,7 @@ class AlidadeStyleTest {
         assertTrue(AlidadeStyle.isVisible("vec-place-label", Basemap.Vector, o))
         assertFalse(AlidadeStyle.isVisible("doc-track-label", Basemap.Topo, o.copy(docTracks = false)))
         assertFalse(AlidadeStyle.isVisible("doc-hut", Basemap.Topo, o.copy(huts = false)))
-        assertFalse(AlidadeStyle.isVisible("coverage-mask", Basemap.Topo, o.copy(coverage = false)))
+        assertFalse("coverage shading is retired", AlidadeStyle.isVisible("coverage-mask", Basemap.Topo, o))
     }
 
     @Test fun selectedTrackLayersExistInTemplate() {

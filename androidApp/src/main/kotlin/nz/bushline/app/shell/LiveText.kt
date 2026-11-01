@@ -26,17 +26,15 @@ object LiveText {
             loc.source == LocationSourceState.PROVIDER_DISABLED -> Readout("off", "Location is turned off in system settings", true)
             loc.source == LocationSourceState.HARDWARE_UNAVAILABLE -> Readout("n/a", "This device has no GNSS receiver", true)
             loc.source == LocationSourceState.ERROR -> Readout("error", "Location stopped because of an error", true)
-            fix == null -> Readout("…", rejectionNote(loc.rejection) ?: "Searching for a GNSS fix")
+            fix == null -> Readout("…", rejectionNote(loc.rejection) ?: "Finding your position")
             !live.isFresh(fix) -> Readout("old", "Last fix ${age(live, fix)} old. Waiting for a new one.", true)
             else -> {
                 val acc = fix.horizontalAccuracyMetres
                 Readout(acc?.let { "±${it.roundToInt()} m" } ?: "±?",
-                    "GNSS fix " + (acc?.let { "within about ${it.roundToInt()} metres (68% confidence)" } ?: "with unknown accuracy"))
+                    "Position " + (acc?.let { "within about ${it.roundToInt()} metres (68% confidence)" } ?: "with unknown accuracy"))
             }
         }
     }
-
-    fun chipLabel(live: LiveUi) = if (live.recording?.state == SessionState.ACTIVE) "REC" else "GNSS"
 
     fun rejectionNote(r: FixRejection?): String? = when (r) {
         FixRejection.MOCK -> "Ignoring positions from a mock location app"

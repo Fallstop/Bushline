@@ -22,12 +22,12 @@ class MapSpaceTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     @Test fun exploreKeepsMostOfTheScreenForTheMap() {
-        rule.waitUntil(30_000) { rule.onAllNodesWithText("Inside").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForMap()
         rule.waitForIdle()
         val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val chrome = listOf(
             rule.onNodeWithTag("bezel").fetchSemanticsNode().boundsInRoot,
-            rule.onNodeWithTag("controls").fetchSemanticsNode().boundsInRoot,
+            rule.onNodeWithTag("locate").fetchSemanticsNode().boundsInRoot,
             rule.onNodeWithContentDescription("Map data:", substring = true).fetchSemanticsNode().boundsInRoot,
             rule.onNodeWithTag("plate", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot,
         )

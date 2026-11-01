@@ -1,42 +1,38 @@
 package nz.bushline.app.panels
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import nz.bushline.app.imagery.ImageryState
 import nz.bushline.app.imagery.imageryPack
 import nz.bushline.app.pack.PackState
-import nz.bushline.app.theme.Icons
+import nz.bushline.app.shell.PageNav
+import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.theme.Type
-import nz.bushline.shared.format.Units
 
 @Composable
-fun ColumnScope.CreditsPanel(pack: PackState, onClose: () -> Unit, imagery: ImageryState = ImageryState.NotIncluded) {
-    CardHead(
-        eyebrow = "Sources & licences", title = "Map credits",
-        trailing = { IconAction(Icons.Close, "Close credits", onClose) },
-    )
+fun ColumnScope.CreditsPanel(pack: PackState, nav: PageNav, imagery: ImageryState = ImageryState.NotIncluded) {
+    PeekArea { Header("Sources & licences", null, nav) }
     val manifest = (pack as? PackState.Ready)?.pack?.manifest
     manifest?.sources?.forEach { s ->
-        Section(s.id.replace('-', ' '))
-        Text(s.attribution, style = Type.label)
-        listOfNotNull(s.licence, s.licenceUrl).joinToString(" · ").ifEmpty { null }?.let { Text(it, style = Type.mono) }
-        s.changes?.let { Text("Changes: $it", style = Type.small) }
+        Credit(s.id.replace('-', ' '), s.attribution, listOfNotNull(s.licence, s.licenceUrl).joinToString(" · "), s.changes?.let { "Changes: $it" })
     }
     imageryPack(imagery)?.manifest?.let { m ->
-        Section("Aerial imagery")
-        Text(m.attribution, style = Type.label)
-        Text("${m.licence} · ${m.sourceTitle}", style = Type.mono)
-        Text("Changes: reprojected to Web Mercator, cropped to ${"%.1f".format(m.coverageAreaKm2)} km² around Anchorage, " +
-            "lossy AVIF colour with lossless transparency. Photos may be out of date.", style = Type.small)
+        Credit("Aerial imagery", m.attribution, "${m.licence} · ${m.sourceTitle}",
+            "Changes: reprojected, cropped to ${"%.1f".format(m.coverageAreaKm2)} km², lossy AVIF colour. Photos may be out of date.")
     }
-    Section("Map labels")
-    Text("Noto Sans glyphs © The Noto Project Authors, SIL Open Font License 1.1, via protomaps/basemaps-assets.", style = Type.body)
-    Section("Renderer")
-    Text("MapLibre Native for Android 13.7.1, BSD 2-Clause.", style = Type.body)
-    Note(
-        if (manifest == null) "No pack is loaded."
-        else "Full licence texts ship with the pack (${Units.bytes(manifest.component("attribution")?.bytes ?: 0)}). " +
-            "Data dates and processing are recorded in its provenance file.",
-    )
+    Credit("Map labels", "Noto Sans © The Noto Project Authors", "SIL Open Font License 1.1", null)
+    Credit("Renderer", "MapLibre Native for Android 13.7.1", "BSD 2-Clause", null)
+    if (manifest == null) Note("No map is loaded.")
+}
+
+@Composable
+private fun Credit(title: String, who: String, licence: String, changes: String?) {
+    Section(title)
+    Text(who, style = Type.label)
+    if (licence.isNotEmpty()) Text(licence, style = Type.mono)
+    changes?.let { Text(it, style = Type.small, modifier = Modifier.padding(top = 2.dp)) }
 }

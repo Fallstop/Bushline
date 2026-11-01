@@ -55,7 +55,7 @@ class ImageryStyleTest {
             .contains("cannot read AVIF"))
         assertEquals("Not in this build", AerialText.card(ImageryState.NotIncluded))
         val facts = AerialText.facts(m)
-        assertTrue(facts.any { it.startsWith("Source 0.25 m") && it.contains("no added detail") })
-        assertTrue(facts.any { it.contains("around Anchorage only") })
+        assertTrue(facts.contains("0.25 m source"))
+        assertTrue(facts.any { it.contains("around Anchorage") })
     }
 }

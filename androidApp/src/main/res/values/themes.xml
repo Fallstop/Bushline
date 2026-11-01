@@ -2,7 +2,10 @@
 <resources>
     <style name="Theme.Bushline" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/mist</item>
+        <!-- Ink splash with the alidade mark, matching the launcher icon. -->
+        <item name="android:windowSplashScreenBackground">@color/launcher_ink</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
     </style>
-    <color name="mist">#FFE4EAE7</color>
-    <color name="launcher_ink">#FF13222E</color>
+    <color name="mist">#FFE8E5E1</color>
+    <color name="launcher_ink">#FF2A211B</color>
 </resources>

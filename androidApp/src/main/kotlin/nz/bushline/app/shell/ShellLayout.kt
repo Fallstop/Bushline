@@ -1,153 +1,157 @@
 package nz.bushline.app.shell
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import nz.bushline.app.map.MapInsets
 import nz.bushline.app.pack.PackState
-import nz.bushline.app.panels.CreditsPanel
-import nz.bushline.app.panels.ExplorePanel
-import nz.bushline.app.panels.FollowPanel
-import nz.bushline.app.panels.PacksPanel
-import nz.bushline.app.panels.RoutesPanel
-import nz.bushline.app.panels.SkyPanel
 import nz.bushline.app.theme.Alidade
+import nz.bushline.app.theme.Icons
+import nz.bushline.app.tracking.LiveCompass
+import nz.bushline.app.tracking.TrueNorth
+import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.tracking.SessionState
+import kotlin.math.roundToInt
 
 /** The map with its chrome drawn over it. [map] is a slot so tests can stand in a plain box. */
 @Composable
-fun BushlineLayout(state: ShellState, pack: PackState, actions: ShellActions, live: LiveUi = LiveUi(), map: @Composable (MapInsets) -> Unit) {
+fun BushlineLayout(
+    state: ShellState, pack: PackState, actions: ShellActions, live: LiveUi = LiveUi(),
+    // Full-rate instruments, read only by the tape and ruler so the rest doesn't recompose per frame.
+    camera: () -> CameraReadout? = { state.camera },
+    compass: () -> LiveCompass = { live.compass },
+    map: @Composable (MapInsets) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Alidade.Mist)) {
         val density = LocalDensity.current
-        var plateHeight by remember { mutableIntStateOf(0) }
-        val topPx = WindowInsets.statusBars.getTop(density) + with(density) { 64.dp.roundToPx() }
+        val sheet = remember { SheetController() }
+        var sheetInset by remember { mutableIntStateOf(0) }
+        val statusPx = WindowInsets.statusBars.getTop(density)
         val navPx = WindowInsets.navigationBars.getBottom(density)
-        // Wide, short windows (landscape) put the plate in a left column so the map keeps its height.
+        val topPx = statusPx + with(density) { 64.dp.roundToPx() }
+        // Wide, short windows (landscape) give the sheet a fixed column so the map keeps its width.
         val side = maxWidth > maxHeight && maxWidth >= 600.dp
-        val plateWidth = if (side) SIDE_PLATE_WIDTH else maxWidth
-        val plateWidthPx = with(density) { plateWidth.roundToPx() }
-        val insets = if (side) MapInsets(left = plateWidthPx, top = topPx) else MapInsets(top = topPx, bottom = plateHeight)
-        val ready = (pack as? PackState.Ready)?.pack
-        val following = live.recording != null && state.tab == Tab.Map && state.selectedHutId == null
+        val sheetWidth = if (side) SIDE_SHEET_WIDTH else maxWidth
+        val insets = if (side) MapInsets(left = with(density) { sheetWidth.roundToPx() }, top = topPx) else MapInsets(top = topPx, bottom = sheetInset)
 
         map(insets)
-
-        // Centred on your own position, the reticle would hide the position dot it is aiming at.
-        val onSelf = live.location.fix?.let { state.locate && ShellViewModel.isCentred(state, it.point) } == true
-        if (ready != null && state.tab == Tab.Map && state.selectedHutId == null && !state.creditsOpen && !following && !onSelf) {
-            val r = with(density) { 18.dp.roundToPx() }
-            val cy = topPx + (constraints.maxHeight - topPx - insets.bottom) / 2
-            val cx = (insets.left + constraints.maxWidth) / 2
-            Crosshair(Modifier.offset { IntOffset(cx - r, cy - r) }.testTag("crosshair"))
+        (state.route as? Route.Align)?.let { a ->
+            AlignOverlay(a.uri, with(density) { topPx.toDp() }, with(density) { sheetInset.toDp() })
         }
 
-        // Later siblings draw and take touches above earlier ones: controls, plate, bezel, then layers.
-        val plateDp = if (side) 0.dp else with(density) { plateHeight.toDp() }
-        val top = with(density) { topPx.toDp() }
-        val nav = with(density) { navPx.toDp() }
-        if (state.detent != Detent.Full) {
-            // Short windows leave no band for the column; pinch zoom still works.
-            if (maxHeight - top - plateDp - GRAB_OVERHANG - 6.dp >= CONTROLS_HEIGHT) {
-                MapControls(
-                    onZoomIn = { actions.command(MapCommand.ZoomBy(1.0)) },
-                    onZoomOut = { actions.command(MapCommand.ZoomBy(-1.0)) },
-                    onLocate = actions.live.locate,
-                    locateLabel = locateLabel(state, live),
-                    locating = state.locate,
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = 8.dp, bottom = if (side) nav + 8.dp else plateDp + GRAB_OVERHANG + 6.dp),
-                )
-            }
-            AttributionChip(
-                when (state.basemap) {
-                    Basemap.Topo -> "Topo50 LINZ CC BY 4.0 · © OpenStreetMap · DOC"
-                    Basemap.Vector -> "© OpenStreetMap contributors · Protomaps · DOC"
-                    Basemap.Aerial -> "Aerial © TDC, Aerial Surveys, LINZ CC BY 4.0 · © OSM · DOC"
+        val at = live.location.fix?.point ?: state.camera?.target
+        val coarse = at?.let { LatLon((it.lat * 10).roundToInt() / 10.0, (it.lon * 10).roundToInt() / 10.0) }
+        // The instrument row drops into place on launch while the sheet rises to meet it.
+        val entered = remember { MutableTransitionState(false).apply { targetState = true } }
+        AnimatedVisibility(entered, enter = slideInVertically(tween(420, delayMillis = 80)) { -it * 2 } + fadeIn(tween(300, delayMillis = 80))) {
+        Row(Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompassButton(
+                bearing = { camera()?.bearing ?: 0.0 },
+                headingUp = state.headingUp,
+                recording = live.recording?.state?.takeIf { it != SessionState.STOPPED },
+                onClick = {
+                    val rotated = camera()?.bearing?.let { b -> val d = ((b % 360) + 360) % 360; d > 0.5 && d < 359.5 } == true
+                    // Heading up turns off back to north; a hand-rotated map returns to north first.
+                    when {
+                        state.headingUp -> { actions.update { it.toggleHeadingUp() }; actions.command(MapCommand.ResetNorth) }
+                        rotated -> actions.command(MapCommand.ResetNorth)
+                        else -> actions.update { it.toggleHeadingUp() }
+                    }
                 },
-                onClick = { actions.update { it.openCredits() } },
-                modifier = Modifier.align(Alignment.BottomStart)
-                    .padding(start = if (side) plateWidth + 8.dp else 8.dp, bottom = if (side) nav + 2.dp else plateDp + 2.dp),
             )
+            Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.weight(1f))
+            Island(Icons.Layers, "Map layers", { actions.update { it.toggle(Route.Layers) } }, Modifier.testTag("layers-button"),
+                active = Route.Layers in state.stack, activeFill = Alidade.Line2)
+        }
         }
 
-        Baseplate(
-            detent = state.detent,
-            metersPerPixel = state.camera?.metersPerPixel,
-            tab = state.tab,
-            halfHeight = maxHeight * 0.42f,
-            fullHeight = maxHeight - top - 30.dp - 53.dp - nav,
-            onGrab = { actions.update { it.cycleDetent() } },
-            onDetent = { d -> actions.update { it.copy(detent = d) } },
-            onTab = { t -> actions.update { it.selectTab(t) } },
-            onPlateHeight = { plateHeight = it },
-            modifier = Modifier.align(Alignment.BottomStart).width(plateWidth),
-        ) { expanded ->
-            when {
-                state.creditsOpen -> CreditsPanel(pack, onClose = { actions.update { it.closeCredits() } }, imagery = live.imagery)
-                following -> FollowPanel(state, live, ready, expanded, actions)
-                state.tab == Tab.Map -> ExplorePanel(state, ready, expanded, actions, live)
-                state.tab == Tab.Routes -> RoutesPanel(state, ready, expanded, actions, live)
-                state.tab == Tab.Packs -> PacksPanel(state, pack, expanded, actions, live)
-                else -> SkyPanel(state, expanded, actions, live)
+        // Credit and locate ride on the sheet's top edge and fade out as it rises past half.
+        var rowPx by remember { mutableIntStateOf(0) }
+        val gap = with(density) { 8.dp.toPx() }
+        val fadeSpan = with(density) { 96.dp.toPx() }
+        val visible by remember(side) { derivedStateOf { side || controlsAlpha(sheet, fadeSpan) > 0.05f } }
+        if (visible) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = if (side) sheetWidth + 8.dp else 8.dp, end = 12.dp)
+                    .onSizeChanged { rowPx = it.height }
+                    .offset {
+                        val y = if (side) sheet.containerPx - rowPx - gap - navPx else sheet.top - rowPx - gap
+                        IntOffset(0, y.roundToInt())
+                    }
+                    .graphicsLayer { alpha = if (side) 1f else controlsAlpha(sheet, fadeSpan) },
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    AttributionChip(attribution(state.basemap), onClick = { actions.update { it.open(Route.Credits) } })
+                }
+                Island(Icons.Locate, locateLabel(state, live), actions.live.locate, Modifier.testTag("locate"),
+                    tint = if (state.locate) Alidade.Fix else Alidade.Ink,
+                    active = state.locate && live.location.fix?.let { ShellViewModel.isCentred(state, it.point) } == true)
             }
         }
 
-        TopBezel(
-            bearing = state.camera?.bearing ?: 0.0, layersOpen = state.layersOpen,
-            onGnss = { actions.update { it.selectTab(Tab.Sky) } },
-            onCompass = { actions.command(MapCommand.ResetNorth) },
-            onLayers = { actions.update { it.toggleLayers() } },
-            modifier = Modifier.statusBarsPadding().padding(8.dp),
-            gnssLabel = LiveText.chipLabel(live),
-            gnss = LiveText.position(live),
-            compass = LiveText.compass(live, state.compass),
-            onTape = actions.live.toggleCompass,
-        )
+        MapSheet(
+            controller = sheet,
+            stack = state.stack,
+            detent = state.detent,
+            onDetent = { d -> actions.update { it.copy(detent = d) } },
+            onInset = { sheetInset = it },
+            topLimitPx = statusPx + with(density) { 8.dp.roundToPx() },
+            modifier = Modifier.width(sheetWidth),
+            metersPerPixel = { camera()?.metersPerPixel },
+            onMeasure = { actions.update { s -> if (s.planning) s else s.startPlan(PlanDraft(measuring = true)) } },
+        ) { route -> SheetPages(route, state, pack, actions, live) }
 
-        if (state.confirm != null) BackHandler { actions.update { it.copy(confirm = null) } }
-        if (state.draft != null && state.confirm == null && !state.layersOpen) BackHandler { actions.update { it.copy(draft = null) } }
-
-        if (state.layersOpen) {
-            val close = { actions.update { it.toggleLayers() } }
-            BackHandler(onBack = close)
-            LayersPanel(
-                state.basemap, state.overlays,
-                modifier = Modifier.align(Alignment.TopEnd).padding(start = 8.dp, end = 8.dp, top = top)
-                    .widthIn(max = 440.dp).heightIn(max = (maxHeight - top - nav - 8.dp).coerceAtLeast(120.dp)),
-                onBasemap = { b -> actions.update { it.copy(basemap = b) } },
-                onOverlays = { o -> actions.update { it.copy(overlays = o) } },
-                onClose = close,
-                trackCount = ready?.tracks?.size,
-                hutNames = ready?.huts?.map { it.name },
-                imagery = live.imagery,
-                onShowImagery = { b -> actions.frame(b) },
-            )
+        BackHandler(enabled = state.stack.size > 1 || state.detent != Detent.Peek || state.confirm != null || state.query.isNotEmpty()) {
+            actions.update { it.backOrConfirm() }
         }
     }
 }
 
-private val CONTROLS_HEIGHT = 146.dp
-private val SIDE_PLATE_WIDTH = 400.dp
+private val SIDE_SHEET_WIDTH = 400.dp
+
+/** 1 while the sheet sits at or below half height, fading to 0 over [span] as it rises. */
+private fun controlsAlpha(sheet: SheetController, span: Float): Float {
+    val half = sheet.anchor(Detent.Half) ?: sheet.anchor(Detent.Full) ?: return 1f
+    return ((sheet.top - (half - span)) / span).coerceIn(0f, 1f)
+}
+
+private fun attribution(b: Basemap) = when (b) {
+    Basemap.Topo -> "Topo50 LINZ CC BY 4.0 · © OpenStreetMap · DOC"
+    Basemap.Vector -> "© OpenStreetMap contributors · Protomaps · DOC"
+    Basemap.Aerial -> "Aerial © TDC, Aerial Surveys, LINZ CC BY 4.0 · © OSM · DOC"
+}
 
 private fun locateLabel(state: ShellState, live: LiveUi): String {
     val fix = live.location.fix

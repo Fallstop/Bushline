@@ -12,8 +12,12 @@ import android.os.Handler
 import android.os.Looper
 import nz.bushline.shared.tracking.*
 
+/**
+ * [gnssOnly] keeps to the GPS provider, as recording and satellite views need. Otherwise the fused
+ * provider answers too, so the map can show where you are indoors within a second or two.
+ */
 data class LocationRequestIntent(val intervalMillis: Long = 5_000, val minDistanceMetres: Float = 3f,
-                                 val diagnostics: Boolean = false) {
+                                 val diagnostics: Boolean = false, val gnssOnly: Boolean = true) {
     init { require(intervalMillis > 0 && minDistanceMetres.isFinite() && minDistanceMetres >= 0) }
 }
 enum class LocationSourceState { STOPPED, REQUESTING, PERMISSION_REQUIRED, HARDWARE_UNAVAILABLE, PROVIDER_DISABLED, ERROR }
@@ -51,6 +55,8 @@ class AndroidLocationSource(
             if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 publish(LocationSourceState.PROVIDER_DISABLED); return
             }
+            val provider = if (!intent.gnssOnly && LocationManager.FUSED_PROVIDER in manager.allProviders &&
+                manager.isProviderEnabled(LocationManager.FUSED_PROVIDER)) LocationManager.FUSED_PROVIDER else LocationManager.GPS_PROVIDER
             val token = generation
             val callbacks = object : LocationListener {
                 override fun onLocationChanged(location: Location) = guarded(token) {
@@ -64,8 +70,11 @@ class AndroidLocationSource(
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
             }
             listener = callbacks
-            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intent.intervalMillis,
-                intent.minDistanceMetres, callbacks, handler.looper)
+            manager.requestLocationUpdates(provider, intent.intervalMillis, intent.minDistanceMetres, callbacks, handler.looper)
+            // A recent position is shown at once; the display policy drops it if it is too old.
+            if (provider == LocationManager.FUSED_PROVIDER) manager.getLastKnownLocation(provider)?.let { last ->
+                handler.post { guarded(token) { LocationMapping.map(last, clock.now().bootId)?.let(onFix) } }
+            }
             if (intent.diagnostics) {
                 val callback = object : GnssStatus.Callback() {
                     override fun onSatelliteStatusChanged(status: GnssStatus) = guarded(token) {

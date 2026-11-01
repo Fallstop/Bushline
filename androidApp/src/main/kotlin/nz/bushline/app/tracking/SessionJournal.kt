@@ -104,7 +104,7 @@ internal class SessionJournal(
         }
     }
     companion object {
-        private const val MAX_RECORD_BYTES = 4 * 1024 * 1024
-        private fun crc(bytes: ByteArray) = CRC32().apply { update(bytes) }.value.toInt()
+        internal const val MAX_RECORD_BYTES = 4 * 1024 * 1024
+        internal fun crc(bytes: ByteArray) = CRC32().apply { update(bytes) }.value.toInt()
     }
 }

@@ -8,6 +8,12 @@ import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.FollowStatusRules
 import nz.bushline.app.tracking.RecordingUi
 import nz.bushline.shared.download.HostedManifest
+import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.plan.LibraryFile
+import nz.bushline.shared.plan.RecordingSummary
+import nz.bushline.shared.plan.SavedPlace
+import nz.bushline.shared.plan.SavedRoute
+import nz.bushline.shared.plan.UserLayer
 import nz.bushline.shared.tracking.ClockReading
 import nz.bushline.shared.tracking.PositionFix
 import nz.bushline.shared.tracking.SectionDefinition
@@ -24,6 +30,9 @@ data class LiveUi(
     val locationBlocked: Boolean = false,
     val notificationsAllowed: Boolean = true,
     val imagery: ImageryState = ImageryState.NotIncluded,
+    /** The user's own places, routes and layers, plus finished walks read from their journals. */
+    val yours: LibraryFile = LibraryFile(),
+    val walks: List<RecordingSummary> = emptyList(),
 ) {
     fun ageSeconds(fix: PositionFix): Long? = now?.takeIf { it.bootId == fix.time.bootId }
         ?.let { ((it.elapsedNanos - fix.time.elapsedNanos) / 1_000_000_000L).coerceAtLeast(0) }
@@ -45,7 +54,6 @@ data class PackActions(
 
 data class LiveActions(
     val locate: () -> Unit = {},
-    val toggleCompass: () -> Unit = {},
     val showSatellites: () -> Unit = {},
     val startFollowing: (SectionDefinition, String) -> Unit = { _, _ -> },
     val pauseFollowing: () -> Unit = {},
@@ -55,4 +63,19 @@ data class LiveActions(
     val openLocationSettings: () -> Unit = {},
     val openAppSettings: () -> Unit = {},
     val packs: PackActions = PackActions(),
+    val yours: YoursActions = YoursActions(),
+)
+
+/** Changes to the user's own things. Every call persists before the state flow updates. */
+data class YoursActions(
+    val savePlace: (SavedPlace, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },
+    val deletePlace: (String) -> Unit = {},
+    /** [done] reports whether the route reached storage, so a draft is only dropped once it is safe. */
+    val saveRoute: (SavedRoute, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },
+    val deleteRoute: (String) -> Unit = {},
+    val deleteWalk: (String) -> Unit = {},
+    val putLayer: (UserLayer) -> Unit = {},
+    val removeLayer: (String) -> Unit = {},
+    /** Copies a picked image into app storage and pins it over [corners]; reports a problem as text. */
+    val pinImage: (android.net.Uri, String, List<LatLon>, done: (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(true) },
 )

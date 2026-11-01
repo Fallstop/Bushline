@@ -91,6 +91,9 @@ class SessionStore(
         }
     }
 
+    /** The journal an unfinished session is writing, if any. */
+    fun activeJournal(): String? = runCatching { pointer.readLines().firstOrNull()?.removeSuffix(".btrack") }.getOrNull()
+
     /** UI hands over the chosen section before starting the service (no large Binder extras). */
     @Synchronized fun prepare(section: SectionDefinition, title: String) { pending = section to title }
 
@@ -195,6 +198,8 @@ class SessionStore(
     }
 
     private fun writePointer(file: File, title: String) {
+        // The title outlives the pointer so the library can name finished recordings.
+        File(dir, file.nameWithoutExtension + ".title").writeText(title.replace('\n', ' '))
         val tmp = File(dir, "current~tmp")
         tmp.outputStream().use { it.write("${file.name}\n${title.replace('\n', ' ')}".toByteArray()); it.fd.sync() }
         check(tmp.renameTo(pointer))

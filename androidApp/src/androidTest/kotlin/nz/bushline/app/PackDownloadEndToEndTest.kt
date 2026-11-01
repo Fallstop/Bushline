@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -62,15 +63,23 @@ class PackDownloadEndToEndTest {
         catch (e: Throwable) { throw AssertionError("Timed out: $what. Library ${graph.packs.library.value}", e) }
 
     private fun tap(text: String) = rule.onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
+    private fun tapIcon(label: String) = rule.onNode(hasContentDescription(label, substring = true) and hasClickAction()).performScrollTo().performClick()
+    private val vm get() = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
+
+    /** Offline maps through the Library, opened to full height so every row is on screen. */
+    private fun openOffline() {
+        rule.onNodeWithContentDescription("Library").performClick()
+        tap("Offline maps")
+        rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
+    }
 
     @Test fun downloadPauseResumeVerifyRenderAndDeleteThroughTheUi() {
-        waitFor(what = "bundled map") { rule.onAllNodesWithText("Inside").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNode(hasText("PACKS")).performClick()
-        rule.onNodeWithTag("grab").performClick() // Half → Full
-        tap("Check for packs")
-        waitFor(what = "catalogue") { rule.onAllNodesWithText("Download 8.7 MB").fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodesWithText("same revision as the included pack", substring = true).fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
-        tap("Download 8.7 MB")
+        waitFor(what = "bundled map") { rule.onAllNodes(hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
+        openOffline()
+        tap("Check for maps")
+        waitFor(what = "catalogue") { rule.onAllNodes(hasContentDescription(", 8.7 MB", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("same as the included map", substring = true).fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        tapIcon(", 8.7 MB")
         tap("Download")
 
         waitFor(what = "durable progress past 15%") {
@@ -78,27 +87,26 @@ class PackDownloadEndToEndTest {
                 n.config.getOrNull(SemanticsProperties.ContentDescription)?.first()?.substringBefore('%')?.toIntOrNull()?.let { it >= 15 } == true
             }
         }
-        tap("Pause")
+        tapIcon("Pause download")
         waitFor(what = "paused job") { graph.packs.library.value.jobs.any { it.state == DownloadState.PAUSED && !it.live } }
         val paused = graph.packs.library.value.jobs.single()
         assertTrue("paused offset is durable and partial: ${paused.durableBytes}", paused.durableBytes in 1 until server.totalObjectBytes)
-        tap("Resume")
+        tapIcon("Resume download")
         waitFor(60_000, "installed pack") { graph.packs.library.value.let { it.downloaded.isNotEmpty() && it.jobs.isEmpty() } }
         assertTrue("resume used a byte range: ${server.requests}", server.requests.any { it.contains("bytes=") })
         assertEquals(server.totalObjectBytes, graph.packs.library.value.usage!!.uniqueObjectBytes)
 
-        tap("Show on map")
+        tap("Show")
         waitFor(what = "downloaded map") { rule.onAllNodesWithContentDescription("Offline map: downloaded pack").fetchSemanticsNodes().isNotEmpty() }
         val handle = (graph.packs.map.value as MapPackState.Ready).handle
         assertTrue(handle.pack.origin is PackOrigin.Downloaded)
         assertTrue("map reads the download store, not the bundled copy", handle.pack.file("vector").path.contains("pack-store/objects"))
-        rule.onNode(hasText("MAP")).performClick()
-        waitFor(what = "crosshair inside downloaded pack") { rule.onAllNodesWithText("Inside").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { vm.update { it.home() } }
+        waitFor(what = "camera on downloaded pack") { rule.onAllNodes(hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
         assertTrue("renderer drew vector tiles from the downloaded pack", RenderProbe.renderedFeatureCount(rule.activity) > 0)
 
-        rule.onNode(hasText("PACKS")).performClick()
-        rule.onNodeWithTag("grab").performClick()
-        tap("Delete")
+        openOffline()
+        tapIcon("Delete ")
         tap("Delete 8.7 MB")
         waitFor(what = "fallback to included map") { rule.onAllNodesWithContentDescription("Offline map: included pack").fetchSemanticsNodes().isNotEmpty() }
         waitFor(what = "objects freed after map teardown") { graph.packs.library.value.usage?.uniqueObjectBytes == 0L }
