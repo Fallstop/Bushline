@@ -115,7 +115,8 @@ def main():
     spec = cellmod.SPECS[region.get('layer', 'aerial')]
     surveys = [sv for sv in lock['surveys'] if eligible(sv, region, spec)]
     cells = [plan_cell(x, y, meta, surveys, spec) for (x, y), meta in sorted(cells_for(region, spec, surveys).items())]
-    cells = [c for c in cells if c['surveys']]
+    # Cells with no surveys stay in the plan: building them records an empty cell, which retires
+    # imagery an earlier lock produced there.
     cells.sort(key=lambda c: (c['tier'], c['hilbert']))
     for c in cells:
         print(f"{c['x']}/{c['y']} {c['terrain']:<12} " + ', '.join(

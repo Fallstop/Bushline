@@ -108,6 +108,7 @@ class Sources:
         self.lock = threading.Lock()
         self.seeded = dict(con.execute('SELECT key, sha256 FROM seeds'))
         self.required = set()  # current cell: exempt from the scratch budget so it can always finish
+        self.wanted = set()  # current cell plus lookahead; held-back downloads outside it give up
 
     def _get(self, survey, item):
         dest = source_path(survey, item)
@@ -118,6 +119,10 @@ class Sources:
             if p:
                 return p
         while scratch_bytes() > SCRATCH_MAX and item['sha256'] not in self.required:
+            if item['sha256'] not in self.wanted:  # e.g. left over from a failed cell: free the thread
+                with self.lock:
+                    self.futures.pop(item['sha256'] + str(survey['level']), None)
+                raise RuntimeError(f"{item['id']}: abandoned while waiting for scratch space")
             write_status(state='waiting', reason='scratch budget full')
             time.sleep(30)
         guard()
@@ -174,7 +179,9 @@ def run(plans):
         src = Sources(con)
         for i, (key, c) in enumerate(pending):
             failed = False
-            for _, nxt in pending[i:i + LOOKAHEAD]:
+            window = [cc for _, cc in pending[i:i + LOOKAHEAD]]
+            src.wanted = {it['sha256'] for cc in window for sv in cc['surveys'] for it in sv['items']}
+            for nxt in window:
                 src.request(nxt)
             guard()
             write_status(state='downloading', plan=name, cell=f"{c['x']}/{c['y']}", label=c.get('label'),

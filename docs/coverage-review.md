@@ -23,3 +23,10 @@ Sol did not re-raise any round-1 item and raised three new medium findings.
 | 8 | Medium | `publish.py`: rows with an empty archive were filtered out before choosing the newest record per cell, so an emptied rebuild re-published the older imagery. | **Fixed.** The newest record per cell is chosen first, and empty cells are then omitted. A regression test covers it. |
 | 9 | Medium | `fetch.py`: the download chunk checkpoint was renamed without fsync, and a torn checkpoint raised on every retry. | **Fixed.** The checkpoint uses the durable writer (fsync file and directory). An unreadable checkpoint restarts that object's acquisition. |
 | 10 | Medium | `overview.py`: the overview archive was not fsynced before its cache row committed, and cached paths were reused unchecked. | **Fixed.** The archive and its directory are fsynced before the commit. A cached overview is reused only if its file still has the recorded SHA-256; otherwise it is rebuilt. |
+
+## Round 3 (2026-11-01)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 11 | Medium | `worker.py`: after a cell fails, its held-back downloads can occupy every download thread while the next cell's exempt downloads wait (reproduced with one thread and a full budget). | **Fixed.** A download held back by the scratch budget gives up once no cell in the current lookahead window wants it. Its future is removed, freeing the thread, and it is resubmitted if a later cell needs it. |
+| 12 | Medium | `plan.py`/`publish.py`: a cell dropped by planning, for example when a re-lock removes its only survey, kept its historical record, so obsolete imagery stayed published. | **Fixed.** Planning keeps cells with no surveys, and building them records an empty cell. Publication includes only coordinates in the queued plans, and drops those whose newest record is empty. |

@@ -100,7 +100,7 @@ A cell is done only after its archive is fsynced, renamed to its SHA-256 name an
 
 ## Publishing
 
-`publish.py RELEASE --retain PREVIOUS` writes a cells manifest and aerial layer config from `state.db`. The config carries per-survey sources with licensors, producers, NZ-local capture dates, true resolution and the pinned collection hash. It then runs `bushline-tiles assemble` with the OSM and Topo50 configs. Per-cell `sourceIds` are the surveys that drew at least one pixel in that cell.
+`publish.py RELEASE --retain PREVIOUS` writes a cells manifest and aerial layer config from `state.db`. The config carries per-survey sources with licensors, producers, NZ-local capture dates, true resolution and the pinned collection hash. It then runs `bushline-tiles assemble` with the OSM and Topo50 configs. Per-cell `sourceIds` are the surveys that drew at least one pixel in that cell. A release contains only coordinates in the queued plans (`STATE/control/queue`), using each coordinate's newest record. A cell whose newest build is empty (for example, after a re-lock removes its only survey) is left out, as is a cell no longer planned. Keep a plan queued for as long as its cells belong in releases.
 
 `assemble` accepts `"cells": "<manifest>"` instead of `"input"`. It validates every tile against its cell and the layer's source IDs, then reuses the canonical object writer. `bushline-tiles gc [--delete]` removes objects no current or retained release references, and refuses within 10 minutes of a pointer change.
 
