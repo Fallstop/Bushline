@@ -30,7 +30,7 @@ At 3–7 MB/s, the estimated ~9.2 TB of source reads would take 15–35 days of 
 
 - `linz/basemaps-config` commit `581b44a87dfbd946ced1027c610b586ffa71c838`.
 - 130 surveys pinned. 7 basemaps layers have no RGB EPSG:2193 collection in `nz-imagery` (Chatham, Auckland, Antipodes, Bounty, Campbell, Kermadec and Snares islands satellite imagery). Three were matched by alias: Waitaki 0.3 m, Mackenzie 0.3 m and nearshore islands 0.5 m.
-- Planning fetched about 3,400 item JSONs at roughly 4 items/s. National planning needs item footprints derived from LINZ sheet codes instead, so that item JSON is fetched only for items actually used.
+- Planning first fetched about 3,400 item JSONs at roughly 4 items/s. Item footprints now come from LINZ sheet codes instead, so item JSON is fetched only for items that survive the spatial filter. The grid was fitted on 1,044 STAC footprints and matches all 54 Abel Tasman COG bounds exactly.
 
 ## Measurement region `tasman-measure`
 

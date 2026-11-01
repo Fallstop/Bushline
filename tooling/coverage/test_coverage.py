@@ -118,6 +118,19 @@ class Tiff(unittest.TestCase):
         self.assertEqual(ifds[1][254], [1])
 
 
+class Sheets(unittest.TestCase):
+    def test_sheet_grid_matches_linz_item_footprints(self):
+        import stac
+        self.assertEqual(stac.sheet_bounds('CG04'), (1084000, 4830000, 1108000.0, 4866000))  # STAC CG04
+        # Bounds of the real COG (all 54 Abel Tasman COGs matched exactly on 2026-11-01).
+        self.assertEqual(stac.sheet_bounds('BN25_5000_0804'), (1595200.0, 5485200.0, 1597600.0, 5488800.0))
+        fine, parent = stac.sheet_bounds('BN25_1000_3616'), stac.sheet_bounds('BN25_5000_0804')
+        self.assertEqual((fine[2] - fine[0], fine[3] - fine[1]), (480.0, 720.0))
+        self.assertTrue(parent[0] <= fine[0] and fine[2] <= parent[2] and parent[1] <= fine[1] and fine[3] <= parent[3])
+        self.assertIsNone(stac.sheet_bounds('CI04'))
+        self.assertIsNone(stac.sheet_bounds('BP25_3000_0101'))
+
+
 class Order(unittest.TestCase):
     def test_hilbert_visits_every_cell_once_with_unit_steps(self):
         pts = sorted((b.hilbert(x, y, 4), (x, y)) for x in range(16) for y in range(16))

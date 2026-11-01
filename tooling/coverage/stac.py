@@ -1,11 +1,45 @@
 """Verified STAC access: collection, capture area and items, each checked against its pinned hash."""
 import json
+import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import shapely
-from shapely.geometry import shape
+from rasterio.warp import transform_geom
+from shapely.geometry import box, mapping, shape
 import base as b
+
+# LINZ NZTopo50 sheet grid (verified against 1,044 item footprints, 2026-11-01): 24 x 36 km sheets,
+# columns east from 988,000 E, letter-pair rows (no I/O) south from 6,810,000 N; NAME_SCALE_RRCC tiles
+# divide a sheet into 50000/SCALE rows and columns.
+LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+SHEET = re.compile(r'^([A-HJ-NP-Z]{2})(\d{2})(?:_(\d+)_(\d+))?$')
+
+
+def sheet_bounds(name):
+    """NZTM (left, bottom, right, top) of a LINZ tile name, or None if it is not on the sheet grid."""
+    m = SHEET.match(name)
+    if not m:
+        return None
+    letters, col, scale, idx = m.groups()
+    left = 988000 + int(col) * 24000
+    top = 6810000 - (LETTERS.index(letters[0]) * 24 + LETTERS.index(letters[1])) * 36000
+    w, h = 24000.0, 36000.0
+    if scale:
+        f = 50000 // int(scale)
+        if f * int(scale) != 50000 or len(idx) % 2:
+            return None
+        w, h = w / f, h / f
+        k = len(idx) // 2
+        left += (int(idx[k:]) - 1) * w
+        top -= (int(idx[:k]) - 1) * h
+    return left, top - h, left + w, top
+
+
+def lonlat(bounds_nztm):
+    """Lon/lat polygon of an NZTM rectangle, densified so curved edges stay within metres."""
+    ring = shapely.segmentize(box(*bounds_nztm), 200)
+    return shape(transform_geom('EPSG:2193', 'EPSG:4326', mapping(ring), precision=-1))
 
 
 def load_lock(name):
@@ -29,30 +63,36 @@ def capture_area(survey):
 
 
 def items(survey, within=None, threads=8):
-    """Items of a survey (optionally only those whose STAC geometry meets `within`), checksum-verified.
+    """Items of a survey (optionally only those whose footprint meets `within`), checksum-verified.
 
-    Item geometry is only known after fetching, so every item of an intersecting collection is fetched
-    once; bodies are cached under STATE/meta and re-verified against the collection's link checksum."""
+    Footprints come from the sheet grid where the item name allows it, so only items that survive the
+    spatial filter are fetched; other names fall back to fetching the item for its geometry."""
     c = collection(survey)
     links = [l for l in c['links'] if l['rel'] == 'item']
 
-    def one(link):
+    def fetch(link):
         url = urllib.parse.urljoin(survey['collection'], link['href'])
-        item = json.loads(b.cached(url, b.multihash_sha256(link['file:checksum'])))
+        return url, json.loads(b.cached(url, b.multihash_sha256(link['file:checksum'])))
+
+    def footprint(link):
+        name = link['href'].rsplit('/', 1)[-1].removesuffix('.json')
+        nztm = sheet_bounds(name)
+        return lonlat(nztm) if nztm else shape(fetch(link)[1]['geometry'])
+
+    with ThreadPoolExecutor(threads) as pool:
+        feet = list(pool.map(footprint, links))
+    chosen = [(l, g) for l, g in zip(links, feet) if within is None or g.intersects(within)]
+
+    def one(pair):
+        link, geom = pair
+        url, item = fetch(link)
         assets = [a for a in item['assets'].values() if a.get('type', '').startswith('image/tiff')]
         if len(assets) != 1:
             raise RuntimeError(f'{url}: expected one TIFF asset, found {len(assets)}')
         a = assets[0]
-        return {
-            'survey': survey['id'],
-            'id': item['id'],
-            'url': urllib.parse.urljoin(url, a['href']),
-            'sha256': b.multihash_sha256(a['file:checksum']),
-            'geometry': shape(item['geometry']),
-        }
+        return {'survey': survey['id'], 'id': item['id'], 'url': urllib.parse.urljoin(url, a['href']),
+                'sha256': b.multihash_sha256(a['file:checksum']), 'geometry': geom}
 
     with ThreadPoolExecutor(threads) as pool:
-        out = list(pool.map(one, links))
-    if within is not None:
-        out = [i for i in out if i['geometry'].intersects(within)]
+        out = list(pool.map(one, chosen))
     return sorted(out, key=lambda i: i['id'])
