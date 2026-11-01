@@ -10,7 +10,7 @@
 - Full NZ map and imagery coverage is required, served from Bushline's own self-hosted Docker server for both live browsing and offline areas. Raster layers are AVIF derivatives; source originals are not retained on the server. Cloudflare hosting is retired. See docs/nationwide-sources.md.
 - Never commit server hostnames, addresses, ports, SSH users, account IDs or credentials; keep them in ignored local configuration.
 - Measure performance and battery claims; do not invent benchmark results.
-- The user selected AVIF quality 35 at 0.25 m as the imagery default after using the comparison explorer. Preserve true source resolution and dates; do not label upsampled/coarser source imagery as native 0.25 m. The benchmark used AOM speed 8, 8-bit 4:2:0 and lossless alpha. Native decoding, projection and tile packaging still require device validation before general rollout.
+- Aerial imagery AVIF quality is graded by zoom (user decision 2026-11-01): q35 at the finest level (z18, 0.25 m), q50 at z17, q65 at z16, q80 at z15 and coarser. The finest level was chosen in the comparison explorer; zoomed-out levels were raised after q35 looked poor there. Preserve true source resolution and dates; do not label upsampled/coarser source imagery as native 0.25 m. The benchmark used AOM speed 8, 8-bit 4:2:0 and lossless alpha. Native decoding, projection and tile packaging still require device validation before general rollout.
 - Use sloop at section boundaries. Reviewers must not edit; keep a finding ledger.
 - Keep hand-written files under 400 lines (generated lockfiles are exempt) and comments limited to non-obvious reasons.
 - Do not commit secrets, signing material, local SDK paths, build output or dependencies.

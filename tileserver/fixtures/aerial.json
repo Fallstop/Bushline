@@ -1,7 +1,7 @@
 {
   "id": "aerial",
   "name": "Aerial photos around Anchorage, Abel Tasman (bounded test area, not the whole park) — development fixture",
-  "input": "data/native-imagery/objects/85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb.pmtiles",
+  "input": "data/native-imagery/objects/4e541f41eb9f35b441aee82971056abdfc21caad47f4a9723eaf180cab0868d8.pmtiles",
   "cellZoom": 12,
   "attribution": "Aerial imagery: © Tasman District Council; Aerial Surveys; Toitū Te Whenua LINZ, CC BY 4.0. Tasman 0.25 m Rural Aerial Photos (2024–2025), captured 6 December 2024 – 27 March 2025.",
   "sources": [
@@ -35,7 +35,6 @@
     }
   ],
   "encoding": {
-    "quality": 35,
     "speed": 8,
     "subsampling": "4:2:0",
     "max_threads": 1,
@@ -49,7 +48,16 @@
     "tile_cols": 0,
     "bitDepth": 8,
     "alpha": "lossless, binary 0/255",
-    "inputRange": "full-range 8-bit RGB"
+    "inputRange": "full-range 8-bit RGB",
+    "qualityByZoom": {
+      "12": 80,
+      "13": 80,
+      "14": 80,
+      "15": 80,
+      "16": 65,
+      "17": 50,
+      "18": 35
+    }
   },
   "tileSize": 512,
   "description": "1.109x linear upsample of the 0.25 m source; no added detail",

@@ -24,9 +24,9 @@ def _init(vrt):
     _ds = sources.open_native(vrt)
 
 
-def encode(a):
+def encode(a, z):
     buf = io.BytesIO()
-    Image.fromarray(a).save(buf, format='AVIF', **c.OPTIONS)
+    Image.fromarray(a).save(buf, format='AVIF', **c.options(z))
     return buf.getvalue()
 
 
@@ -42,7 +42,7 @@ def job(zxy):
     opaque = int(np.count_nonzero(a[:, :, 3]))
     if opaque == 0:
         return zxy, None, dict(render_s=t1 - t0)
-    data = encode(a)
+    data = encode(a, zxy[0])
     t2 = time.perf_counter()
     d = decode(data)
     t3 = time.perf_counter()

@@ -5,7 +5,7 @@
 The user replaced the earlier free-tier design (direct streaming from LINZ Basemaps and OpenFreeMap, plus a Cloudflare R2 store for small packs). Instead:
 
 - **One self-hosted Docker server** with multi-terabyte storage serves every Bushline layer. The same tiles back live map browsing and offline downloads.
-- **AVIF everywhere for raster layers.** Bushline keeps its own AVIF derivatives, not the source originals. This saves server disk, transfer time and phone storage. Imagery defaults to AVIF quality 35 at 0.25 m (`docs/abel-tasman-avif.md`). The user proposed quality 75 for Topo50, still to be checked for label and line legibility (see below).
+- **AVIF everywhere for raster layers.** Bushline keeps its own AVIF derivatives, not the source originals. This saves server disk, transfer time and phone storage. Imagery is AVIF graded by zoom: q35 at the finest 0.25 m level (`docs/abel-tasman-avif.md`), higher quality zoomed out (see Encoding rules). The user proposed quality 75 for Topo50, still to be checked for label and line legibility (see below).
 - **One schema per layer**, built from bulk open-data sources. No third-party tile API, API key or per-provider style is part of the app.
 - The Cloudflare backend is retired; see `docs/backend.md`. Server hostnames, addresses and credentials stay out of this repository.
 
@@ -36,7 +36,7 @@ Measured sizes (`docs/nas-hosting-assessment.md`): the configured LINZ imagery s
 ## Encoding rules
 
 - Never upsample. Each region keeps its true source resolution and capture date; coarser surveys stay coarse.
-- Imagery: AVIF q35, AOM speed 8, 8-bit 4:2:0, lossless alpha (the benchmark settings).
+- Imagery: AVIF graded by zoom: q35 at z18 (0.25 m), q50 at z17, q65 at z16, q80 at z15 and coarser; AOM speed 8, 8-bit 4:2:0, lossless alpha. Measured on the Anchorage sample (6.46 km²): 824 KB/km², 1.68× all-q35, with roughly half the RGB error on zoomed-out levels. Quality per zoom is part of each cell's build key.
 - Topo50: the user's proposed AVIF q75 is untested. Thin coloured contours and small labels are where 4:2:0 chroma and lossy coding fail first. Compare q75 at 4:4:4 with lossless WebP on dense sheets before adopting it.
 - Elevation stays lossless numeric data (a grid for profiles, optionally lossless RGB-DEM tiles for hillshade), never lossy AVIF.
 - Vector tiles stay MVT.

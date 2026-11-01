@@ -1,14 +1,14 @@
 {
  "manifestVersion": 1,
  "packId": "nz-abel-anchorage-aerial",
- "revision": "anchorage-aerial-2026.11.01.1",
+ "revision": "anchorage-aerial-2026.11.01.2",
  "kind": "aerial-imagery",
  "label": "Aerial photos around Anchorage, Abel Tasman (bounded test area, not the whole park)",
  "generated": "2026-11-01",
  "object": {
-  "localPath": "data/native-imagery/objects/85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb.pmtiles",
-  "bytes": 3164186,
-  "sha256": "85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb",
+  "localPath": "data/native-imagery/objects/4e541f41eb9f35b441aee82971056abdfc21caad47f4a9723eaf180cab0868d8.pmtiles",
+  "bytes": 5323078,
+  "sha256": "4e541f41eb9f35b441aee82971056abdfc21caad47f4a9723eaf180cab0868d8",
   "format": "pmtiles",
   "archiveVersion": 3,
   "tileType": "avif",
@@ -27,7 +27,6 @@
   "tileContents": 750
  },
  "encoding": {
-  "quality": 35,
   "speed": 8,
   "subsampling": "4:2:0",
   "max_threads": 1,
@@ -39,6 +38,15 @@
   "autotiling": false,
   "tile_rows": 0,
   "tile_cols": 0,
+  "qualityByZoom": {
+   "12": 80,
+   "13": 80,
+   "14": 80,
+   "15": 80,
+   "16": 65,
+   "17": 50,
+   "18": 35
+  },
   "bitDepth": 8,
   "alpha": "lossless, binary 0/255",
   "inputRange": "full-range 8-bit RGB"
@@ -208,36 +216,36 @@
   }
  ],
  "measurements": {
-  "totalBytes": 3164186,
+  "totalBytes": 5323078,
   "perZoom": {
    "12": {
     "tiles": 2,
-    "bytes": 2403,
+    "bytes": 7653,
     "groundMetresPerPx": 14.4315
    },
    "13": {
     "tiles": 4,
-    "bytes": 5541,
+    "bytes": 26321,
     "groundMetresPerPx": 7.2157
    },
    "14": {
     "tiles": 6,
-    "bytes": 14163,
+    "bytes": 102876,
     "groundMetresPerPx": 3.6079
    },
    "15": {
     "tiles": 16,
-    "bytes": 59861,
+    "bytes": 406501,
     "groundMetresPerPx": 1.8039
    },
    "16": {
     "tiles": 49,
-    "bytes": 320313,
+    "bytes": 1093143,
     "groundMetresPerPx": 0.902
    },
    "17": {
     "tiles": 144,
-    "bytes": 742125,
+    "bytes": 1666722,
     "groundMetresPerPx": 0.451
    },
    "18": {
@@ -246,25 +254,25 @@
     "groundMetresPerPx": 0.2255
    }
   },
-  "buildWallS": 71.0,
+  "buildWallS": 80.46,
   "tiles": {
    "render": {
     "n": 750,
-    "median_ms": 90.81,
-    "p95_ms": 580.75,
-    "sum_s": 257.014
+    "median_ms": 89.09,
+    "p95_ms": 573.64,
+    "sum_s": 291.955
    },
    "encode": {
     "n": 750,
-    "median_ms": 22.91,
-    "p95_ms": 33.54,
-    "sum_s": 15.258
+    "median_ms": 23.63,
+    "p95_ms": 48.65,
+    "sum_s": 18.004
    },
    "decode": {
     "n": 750,
-    "median_ms": 1.91,
-    "p95_ms": 2.59,
-    "sum_s": 1.382
+    "median_ms": 2.0,
+    "p95_ms": 4.09,
+    "sum_s": 1.56
    }
   },
   "runtime": {

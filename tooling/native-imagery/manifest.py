@@ -94,7 +94,7 @@ def write(r, timing, runtime):
                     archiveVersion=3, tileType='avif', tileCompression='none', tileSizePx=c.TILE_PX, styleTileSize=256,
                     minZoom=c.MIN_ZOOM, maxZoom=c.MAX_ZOOM, tileCount=len(r['tiles']), bbox=list(c.BBOX),
                     tileContents=r['header']['tile_contents_count']),
-        encoding=dict(**{k: v for k, v in c.OPTIONS.items()}, bitDepth=8, alpha='lossless, binary 0/255',
+        encoding=dict(**{k: v for k, v in c.OPTIONS.items()}, qualityByZoom={str(z): q for z, q in sorted(c.QUALITY_BY_ZOOM.items())}, bitDepth=8, alpha='lossless, binary 0/255',
                       inputRange='full-range 8-bit RGB'),
         source=dict(title=lic['title'], collection=sel['collection'], collectionId=lic['id'], license=lic['license'],
                     providers=lic['providers'], kind='aerial photographs (not satellite imagery, not current conditions)',

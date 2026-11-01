@@ -5,8 +5,8 @@ package nz.bushline.app.imagery
  * formats are not enough: only archives that passed the on-device render test are accepted.
  */
 object ImageryBinding {
-    /** Anchorage aerial, revision anchorage-aerial-2026.11.01.1 (tooling/native-imagery). */
-    val TESTED: Set<String> = setOf("85c8ad39fd38298e6550e7162e9748ce60d00ea71b3c3dc418e93f1ce6b8c1fb")
+    /** Anchorage aerial, revision anchorage-aerial-2026.11.01.2, graded quality (tooling/native-imagery). */
+    val TESTED: Set<String> = setOf("4e541f41eb9f35b441aee82971056abdfc21caad47f4a9723eaf180cab0868d8")
 
     fun problem(m: ImageryManifest, tested: Set<String> = TESTED): String? = when {
         m.component.format != "pmtiles" -> "imagery is not a PMTiles archive"
