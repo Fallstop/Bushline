@@ -119,7 +119,7 @@ Gradle prints repeated "Failed connection handshake … Did not receive connecti
 
 ## Measured map space
 
-- **Prototype**, 390×844: explore went from 57.9% to 73.5% of the window, and following from 30.2% to 70.8%. At 360×800: explore 60.5%\* to 71.8%, following 31.5%\* to 69.1%. Full table and method are in `prototypes/02/DESIGN.md`; \* marks the clipped baseline frame described there.
+- **Prototype**, 390×844: explore went from 57.9% to 73.5% of the window, and following from 30.2% to 70.8%. At 360×800: explore 60.5%\* to 71.8%, following 31.5%\* to 69.1%. The full table and method were in the removed `prototypes/02/DESIGN.md` (commit `13f30da^`); \* marks the clipped baseline frame.
 - **Native**, emulator 411×914 dp, explore at peek after the map loads: **70.6%** of the screen is unobstructed map. Method: `MapSpaceTest` subtracts the union of the bezel (395×48 dp), the controls (48×146 dp), the credit chip (242×48 dp touch bounds) and the plate (411×177.5 dp, including the 3-button navigation inset) from the root bounds. There is no native baseline: the previous design was never built natively.
 
 ## Limitations and seams for the next sections

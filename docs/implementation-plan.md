@@ -30,7 +30,7 @@ Provider investigation must distinguish data licensing from hosted API download 
 
 ## Prototype review status
 
-Fieldbook (03) passed its smoke run; sloop identified four edge cases, recorded in prototype-review.md. Further work on unselected concepts was stopped when the user chose 02. Re-check actual files before reporting those fixes as complete.
+Fieldbook (03) passed its smoke run; sloop identified four edge cases, recorded in the since-removed prototype-review.md. The prototypes were removed on 2026-11-01.
 
 ## Terrain feasibility
 
