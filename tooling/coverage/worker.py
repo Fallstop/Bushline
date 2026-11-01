@@ -6,7 +6,6 @@
 Durable state is STATE/state.db; a cell counts as done only after its object is fsynced and its row
 committed, so restarts never redo finished cells. Touch STATE/control/pause to pause.
 """
-import datetime as dt
 import json
 import os
 import shutil
@@ -103,8 +102,7 @@ def source_path(survey, item):
 class Sources:
     """Deduplicated background acquisition with a scratch budget."""
 
-    def __init__(self, con, locked_at=None):
-        self.locked_at = locked_at
+    def __init__(self, con):
         self.pool = ThreadPoolExecutor(DOWNLOADS)
         self.futures = {}
         self.lock = threading.Lock()
@@ -129,7 +127,10 @@ class Sources:
             time.sleep(30)
         guard()
         t0 = time.perf_counter()
-        p = fetch.whole(item, dest) if survey['level'] < 0 else fetch.overview(item, survey['level'], dest, self.locked_at)
+        try:
+            p = fetch.whole(item, dest) if survey['level'] < 0 else fetch.overview(item, survey['level'], dest)
+        except fetch.Unverifiable:  # GDAL reads the needed overview level from the verified whole file
+            p = fetch.whole(item, source_path({**survey, 'level': -1}, item))
         # Sparse copies are mostly holes; count allocated blocks, which is what was transferred.
         log('downloaded', item=item['id'], survey=survey['id'], level=survey['level'],
             bytes=p.stat().st_blocks * 512, seconds=round(time.perf_counter() - t0, 1))
@@ -178,8 +179,7 @@ def run(plans):
         log('plan', plan=name, cells=len(cells), pending=len(pending))
         if pending:  # orphans from earlier plans would otherwise count against the scratch budget
             evict([c for _, c in pending])
-        lock = json.loads((b.LOCKS / f"{plan['lock']}.json").read_text())
-        src = Sources(con, dt.datetime.fromisoformat(lock['createdUtc'].replace('Z', '+00:00')))
+        src = Sources(con)
         for i, (key, c) in enumerate(pending):
             failed = False
             window = [cc for _, cc in pending[i:i + LOOKAHEAD]]

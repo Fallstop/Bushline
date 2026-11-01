@@ -79,16 +79,19 @@ def plan_cell(x, y, meta, surveys, spec=cellmod.AERIAL):
         bw, bs, be, bn = sv['bbox']
         if be < w or bw > e or bn < s or bs > n:
             continue
-        cap = stac.capture_area(sv).intersection(cell.buffer(1e-3))
+        full = stac.capture_area(sv)
+        cap = full.intersection(cell.buffer(1e-3))
         if cap.area > MIN_AREA_DEG2:
-            cands.append((sv, lo, hi, cap))
+            # As a hider, clip wider than the grown survey so shrinking it cannot open a false ring.
+            hider = full.intersection(cell.buffer(1e-3 + 3 * HIDE_MARGIN_DEG)).buffer(-HIDE_MARGIN_DEG)
+            cands.append((sv, lo, hi, cap, hider))
     cands.sort(key=lambda c: -c[0]['priority'])
     chosen = []
-    for i, (sv, lo, hi, cap) in enumerate(cands):
+    for i, (sv, lo, hi, cap, _) in enumerate(cands):
         grown = cap.buffer(HIDE_MARGIN_DEG)
         draw, union = [], None
         for z in range(lo, hi + 1):
-            hiders = [c[3].buffer(-HIDE_MARGIN_DEG) for c in cands[:i] if c[1] <= z]
+            hiders = [c[4] for c in cands[:i] if c[1] <= z]
             vis = grown.difference(shapely.union_all(hiders)) if hiders else grown
             if vis.area > MIN_AREA_DEG2:
                 draw.append(z)
@@ -98,7 +101,8 @@ def plan_cell(x, y, meta, surveys, spec=cellmod.AERIAL):
         items = stac.items(sv, within=union)
         if not items:
             continue
-        level = read_level(sv['resolutionMetres'], max(draw), s)
+        # cell.block_job renders at least at the block zoom, so read a level fine enough for it.
+        level = read_level(sv['resolutionMetres'], max(max(draw), spec.block_zoom), s)
         chosen.append({
             'id': sv['id'], 'priority': sv['priority'], 'minZoom': lo, 'maxZoom': hi, 'top': max(draw),
             'resolutionMetres': sv['resolutionMetres'], 'level': level,

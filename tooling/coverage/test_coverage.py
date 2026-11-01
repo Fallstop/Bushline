@@ -234,20 +234,34 @@ class Publish(unittest.TestCase):
 
 
 class Pinning(unittest.TestCase):
-    def test_sparse_reads_need_a_multihash_or_a_version_older_than_the_lock(self):
-        import datetime as dt
+    def test_sparse_reads_need_a_matching_multihash_and_version(self):
         item = {'id': 'X', 'url': 'https://example.invalid/x.tiff', 'sha256': 'c' * 64}
-        lock = dt.datetime(2026, 11, 1, tzinfo=dt.timezone.utc)
-        old = lock - dt.timedelta(days=500)
 
-        def check(multihash, version, modified):
-            with mock.patch.object(fetch, 'head', return_value=(10, '"e"', version, multihash, modified)):
-                return fetch.pinned(item, True, lock)
-        self.assertTrue(check(None, 'v1', old)[2].endswith('?versionId=v1'))
-        self.assertTrue(check('1220' + 'c' * 64, 'v1', lock + dt.timedelta(days=1)))
-        for bad in [(None, 'v1', lock + dt.timedelta(days=1)), (None, None, old), ('1220' + 'd' * 64, 'v1', old)]:
-            with self.assertRaises(RuntimeError):
+        def check(multihash, version):
+            with mock.patch.object(fetch, 'head', return_value=(10, '"e"', version, multihash, None)):
+                return fetch.pinned(item, True)
+        self.assertTrue(check('1220' + 'c' * 64, 'v1')[2].endswith('?versionId=v1'))
+        for bad in [(None, 'v1'), ('1220' + 'c' * 64, None)]:
+            with self.assertRaises(fetch.Unverifiable):  # caller falls back to a verified whole file
                 check(*bad)
+        with self.assertRaises(RuntimeError):
+            check('1220' + 'd' * 64, 'v1')
+
+    def test_low_top_surveys_read_a_level_fine_enough_for_the_block_zoom(self):
+        from shapely.geometry import box as poly
+        x, y = 4016, 2559
+        w, s, e, n = b.tile_lonlat_bounds(12, x, y)
+        everywhere = poly(w - 0.1, s - 0.1, e + 0.1, n + 0.1)
+        rural = {'id': 'rural', 'priority': 1, 'basemapsMinZoom': 0, 'resolutionMetres': 0.3, 'bbox': list(everywhere.bounds)}
+        urban = {'id': 'urban', 'priority': 9, 'basemapsMinZoom': 14, 'resolutionMetres': 0.075, 'bbox': list(everywhere.bounds)}
+        item = {'id': 'I', 'url': 'u', 'sha256': 'f' * 64, 'geometry': everywhere}
+        areas = {'rural': everywhere, 'urban': everywhere.buffer(0.05)}  # urban fully covers rural
+        with mock.patch.object(plan.stac, 'capture_area', side_effect=lambda sv: areas[sv['id']]), \
+                mock.patch.object(plan.stac, 'items', return_value=[item]):
+            got = {sv['id']: sv for sv in plan.plan_cell(x, y, {'tier': 0}, [rural, urban])['surveys']}
+        self.assertEqual(got['rural']['top'], 12, 'hidden from z13 by the urban survey')
+        self.assertEqual(got['rural']['level'], plan.read_level(0.3, cell.AERIAL.block_zoom, s))
+        self.assertLess(got['rural']['level'], plan.read_level(0.3, 12, s), 'not the coarse z12 level')
 
 
 class Order(unittest.TestCase):

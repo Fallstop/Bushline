@@ -46,21 +46,21 @@ def head(url, attempts=6):
         time.sleep(min(120, 3 * 2 ** attempt))
 
 
-def pinned(item, require_identity, locked_at=None):
+class Unverifiable(RuntimeError):
+    """The object has no metadata tying it to the locked checksum, so only a whole-file read will do."""
+
+
+def pinned(item, require_identity):
     """HEAD the object and pin reads to its immutable S3 version.
 
-    LINZ stores the STAC multihash as object metadata on newer uploads; a mismatch means the object
-    changed after locking. Older uploads lack it. The bucket is versioned, so any overwrite creates a
-    new version with a new Last-Modified: a version last modified before the lock was created is the
-    object the locked checksum described. Sparse copies cannot be hashed whole, so they need one of
-    these proofs; whole files are additionally SHA-256 checked."""
-    size, etag, version, multihash, modified = head(item['url'])
+    LINZ stores the STAC multihash as object metadata (on all but some 2024-era uploads); a mismatch
+    means the object changed after locking. Sparse copies cannot be hashed whole, so they need that
+    proof; without it, Unverifiable tells the caller to fetch and SHA-256-check the whole file."""
+    size, etag, version, multihash, _ = head(item['url'])
     if multihash is not None and b.multihash_sha256(multihash) != item['sha256']:
         raise RuntimeError(f"{item['id']}: S3 object no longer matches the locked SHA-256; re-lock")
-    if require_identity:
-        predates = locked_at is not None and modified is not None and modified < locked_at
-        if version is None or (multihash is None and not predates):
-            raise RuntimeError(f"{item['id']}: cannot prove this S3 version is the locked asset; re-lock")
+    if require_identity and (multihash is None or version is None):
+        raise Unverifiable(f"{item['id']}: no S3 multihash/version to pin a partial read to")
     url = item['url'] + (f'?versionId={urllib.parse.quote(version)}' if version else '')
     return size, etag, url
 
@@ -183,11 +183,11 @@ def _ifds(read):
     return out
 
 
-def overview(item, level, dest, locked_at=None):
+def overview(item, level, dest):
     """Sparse local COG with the header and overview `level` (0 = first overview) at original offsets."""
     if dest.exists():
         return dest
-    size, etag, url = pinned(item, require_identity=True, locked_at=locked_at)
+    size, etag, url = pinned(item, require_identity=True)
     part = dest.with_name(dest.name + '.part')
     dest.parent.mkdir(parents=True, exist_ok=True)
     cache = {}
