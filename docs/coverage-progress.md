@@ -8,8 +8,8 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 | --- | --- | --- | --- |
 | `osm` | `2026.11-nz2` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
 | `topo50` | `2026.11-nz2` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
-| `aerial` | `2026.11-nz2` | Anchorage fixture only | National pipeline: measurement region in progress |
-| `satellite` | — | — | 10 m 2025–2026 national base: next |
+| `aerial` | `2026.11-nz2` | Anchorage fixture only | 8 measurement cells built (396.7 km²), not yet published |
+| `satellite` | — | — | 58 z8 cells, 508 COGs (6.8 GB) downloading since 22:11 NZDT |
 
 ## Download throughput (S3 `nz-imagery`, ap-southeast-2, IPv4)
 
@@ -34,4 +34,50 @@ At 3–7 MB/s, the estimated ~9.2 TB of source reads would take 15–35 days of 
 
 ## Measurement region `tasman-measure`
 
-Eight z12 cells, two each of forest/coast, farmland, alpine and urban. Results are recorded here as cells complete.
+Eight z12 cells, two each of forest/coast, farmland, alpine and urban, completed 2026-11-01 between 19:48 and 22:11 NZDT. Graded AVIF (z18 q35, z17 q50, z16 q65, z12–z15 q80), AOM speed 8, 4:2:0, lossless alpha, 512 px Web Mercator. Valid area is the z12 alpha-valid area; it includes captured sea where a survey covers water.
+
+| Cell | Terrain | Surveys that drew pixels | Max zoom | Tiles | Bytes | Valid km² | MB/km² | Wall s | Block CPU s |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4011/2568 Mount Owen | alpine | Tasman 2020 0.3 m | 17 | 1,365 | 39,701,992 | 53.63 | 0.74 | 31.1 | 220.9 |
+| 4013/2563 Mount Arthur | alpine | Tasman 2024–25 0.25 m | 18 | 5,461 | 65,466,978 | 54.17 | 1.21 | 77.9 | 581.4 |
+| 4016/2561 Riwaka/Motueka | farmland | Tasman 2023 0.1 m; 2024–25 0.25 m | 18 | 5,461 | 56,754,389 | 54.39 | 1.04 | 127.2 | 952.7 |
+| 4017/2565 Waimea plains | farmland | Tasman 2023 0.075 m and 0.1 m; 2024–25 0.25 m | 18 | 5,461 | 55,615,337 | 53.95 | 1.03 | 89.3 | 647.3 |
+| 4016/2559 Bark Bay | forest-coast | Tasman 2024–25 0.25 m | 18 | 5,461 | 54,420,487 | 54.61 | 1.00 | 99.3 | 732.3 |
+| 4017/2559 Anchorage | forest-coast | Tasman 2024–25 0.25 m | 18 | 1,891 | 8,196,666 | 17.92 | 0.46 | 22.9 | 146.5 |
+| 4019/2564 Nelson city | urban | Nelson 2025 0.075 m; Tasman 2024–25 0.25 m; Nelson 2018–19 0.3 m | 18 | 5,426 | 86,472,737 | 54.06 | 1.60 | 149.8 | 1,129.0 |
+| 4018/2565 Richmond | urban | Nelson 2025 0.075 m; Tasman 2023 0.075 m; 2024–25 0.25 m | 18 | 5,461 | 87,356,558 | 53.95 | 1.62 | 153.0 | 1,129.2 |
+
+Total **454.0 MB for 396.7 km² = 1.14 MB/km²**. Rebuilding 4016/2559 reproduced its archive byte for byte. Wall time is with 8 block workers under `nice 19`. Block CPU is the sum of block-job elapsed seconds, not measured CPU time.
+
+Bytes per km² of that zoom's valid area, by terrain:
+
+| Terrain | km² | MB/km² | z12 | z13 | z14 | z15 | z16 | z17 | z18 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| alpine | 107.8 | 0.98 | 1.2 KB | 5.3 KB | 23.1 KB | 94.2 KB | 236.9 KB | 358.7 KB | 509.5 KB |
+| farmland | 108.3 | 1.04 | 1.2 KB | 4.7 KB | 17.5 KB | 68.6 KB | 169.3 KB | 298.1 KB | 477.5 KB |
+| forest-coast | 72.5 | 0.86 | 0.9 KB | 4.2 KB | 19.1 KB | 72.5 KB | 172.6 KB | 256.8 KB | 336.6 KB |
+| urban | 108.0 | 1.61 | 1.4 KB | 6.1 KB | 24.5 KB | 96.6 KB | 254.1 KB | 482.8 KB | 748.0 KB |
+
+z18 is 35–46% of a cell's bytes; z17 is 26–33%. The alpine z18 figure comes from Mount Arthur only, because Mount Owen's 0.3 m survey stops at z17.
+
+Sources: 16.83 GB downloaded, about 42 MB of source per valid km². This includes about 1.8 GB downloaded twice for Richmond, after a fixed bug evicted a failed cell's sources. It also includes the 20 Abel Tasman seed COGs, which were not downloaded.
+
+| Survey and read level | Files | Bytes |
+| --- | ---: | ---: |
+| Tasman 2024–25 0.25 m, native, whole COGs | 65 | 9.143 GB |
+| Nelson 2018–19 0.3 m, native | 23 | 2.789 GB |
+| Tasman 2020 0.3 m, native | 12 | 1.507 GB |
+| Nelson 2025 0.075 m, overview 0 (sparse) | 262 | 1.426 GB |
+| Tasman 2023 0.075 m, overview 0 (sparse) | 209 | 1.250 GB |
+| Tasman 2023 0.1 m, overview 0 (sparse) | 127 | 0.427 GB |
+| Tasman 2004–05 1 m, native | 4 | 0.274 GB |
+
+Sparse overview reads cost 1.1–5.4 MB per 0.075–0.1 m item, against tens of MB for whole files. Nelson 2018–19 0.3 m contributed pixels only to Nelson city and cost 2.8 GB. The 20 m pruning margin is conservative around urban edges; tightening it is a candidate saving, but should be measured first.
+
+Throughput while downloading: 99 samples at 30 s intervals, median 3.65 MB/s, mean 4.10 MB/s, p90 6.46 MB/s, with 48 range streams.
+
+### Estimates from this sample (not measurements)
+
+- **Aerial output:** about 0.75–1.05 MB/km² for rural and alpine land. 0.3 m surveys have no z18, and Mount Owen was 0.74. Urban is about 1.6 MB/km² but under 1% of land. Over roughly 268,000 km² that is **about 200–280 GB**, plus captured sea.
+- **Source download:** at ~40 MB/km² that is about 10.7 TB. At the measured 4.1 MB/s mean this is **about 30 days** of continuous download. This is the critical path.
+- **CPU:** about 1.9 s of wall time per km² with 8 workers, or about 6 days nationally. It overlaps with downloading.
