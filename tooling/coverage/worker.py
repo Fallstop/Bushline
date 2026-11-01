@@ -64,8 +64,11 @@ def heartbeat():
     while True:
         time.sleep(30)
         now = (time.monotonic(), fetch.STATS['bytes'])
-        write_status(downloadMBps=round((now[1] - last[1]) / (now[0] - last[0]) / 1e6, 2),
-                     scratchGB=round(scratch_bytes() / 1e9, 1), freeGB=round(shutil.disk_usage(b.STATE).free / 1e9))
+        rate = round((now[1] - last[1]) / (now[0] - last[0]) / 1e6, 2)
+        write_status(downloadMBps=rate, scratchGB=round(scratch_bytes() / 1e9, 1),
+                     freeGB=round(shutil.disk_usage(b.STATE).free / 1e9))
+        with (b.STATE / 'logs/rate.tsv').open('a') as f:  # time-of-day throughput profile
+            f.write(f"{status['updated']}\t{status.get('state')}\t{rate}\t{fetch.STREAMS}\n")
         last = now
 
 
