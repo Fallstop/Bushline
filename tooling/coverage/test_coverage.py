@@ -264,6 +264,30 @@ class Pinning(unittest.TestCase):
         self.assertLess(got['rural']['level'], plan.read_level(0.3, 12, s), 'not the coarse z12 level')
 
 
+class Budget(unittest.TestCase):
+    def test_over_budget_prefetch_never_blocks_the_current_cells_downloads(self):
+        import sqlite3
+        import worker
+        con = sqlite3.connect(':memory:')
+        con.execute('CREATE TABLE seeds(key, sha256)')
+        survey = {'id': 's', 'level': -1, 'items': [{'id': 'A', 'sha256': 'a' * 64}]}
+        ahead = {'id': 's', 'level': -1, 'items': [{'id': 'B', 'sha256': 'b' * 64}]}
+        with tempfile.TemporaryDirectory() as t, \
+                mock.patch.object(worker, 'SCRATCH', pathlib.Path(t)), mock.patch.object(worker, 'DOWNLOADS', 1), \
+                mock.patch.object(worker, 'scratch_bytes', return_value=10 ** 15), \
+                mock.patch.object(worker, 'guard'), mock.patch.object(worker, 'write_status'), \
+                mock.patch.object(worker, 'log'), \
+                mock.patch.object(worker.fetch, 'whole', side_effect=lambda item, dest: (
+                    dest.parent.mkdir(parents=True, exist_ok=True), dest.write_bytes(b'x'), dest)[2]):
+            src = worker.Sources(con)
+            prefetch = src.request({'surveys': [ahead]})
+            with self.assertRaises(worker.Deferred):
+                prefetch['b' * 64].result(timeout=5)
+            current = src.request({'surveys': [survey]}, current=True)
+            self.assertTrue(str(current['a' * 64].result(timeout=5)).endswith('.tiff'))
+            src.pool.shutdown()
+
+
 class SharedFallback(unittest.TestCase):
     def test_concurrent_whole_file_requests_for_one_destination_run_once(self):
         import threading

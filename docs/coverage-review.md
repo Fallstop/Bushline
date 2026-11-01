@@ -28,7 +28,7 @@ Sol did not re-raise any round-1 item and raised three new medium findings.
 
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
-| 11 | Medium | `worker.py`: after a cell fails, its held-back downloads can occupy every download thread while the next cell's exempt downloads wait (reproduced with one thread and a full budget). | **Fixed.** A download held back by the scratch budget gives up once no cell in the current lookahead window wants it. Its future is removed, freeing the thread, and it is resubmitted if a later cell needs it. |
+| 11 | Medium | `worker.py`: after a cell fails, its held-back downloads can occupy every download thread while the next cell's exempt downloads wait (reproduced with one thread and a full budget). | **Fixed**, then superseded by #22. |
 | 12 | Medium | `plan.py`/`publish.py`: a cell dropped by planning, for example when a re-lock removes its only survey, kept its historical record, so obsolete imagery stayed published. | **Fixed.** Planning keeps cells with no surveys, and building them records an empty cell. Publication includes only coordinates in the queued plans, and drops those whose newest record is empty. |
 
 ## Round 4 (2026-11-01)
@@ -71,3 +71,13 @@ Follow-up to #3 (found in operation, 2026-11-01): 2024-era uploads (for example 
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 21 | Medium | `worker.py`/`fetch.py`: futures were deduplicated by checksum and level, but different overview levels of an unverifiable item fall back to the same whole-file paths, so two acquisitions raced and one failed renaming `.part` (reproduced). | **Fixed.** `fetch.whole` takes a per-destination lock, and the existing "destination already complete" check runs inside it, so a second caller reuses the verified file. A regression test covers it. |
+
+## Round 10 (2026-11-01)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 22 | Medium | `worker.py`: #11 was incomplete. A failed current-cell download retried behind still-wanted, budget-blocked lookahead downloads could wait forever (reproduced with one download thread). | **Fixed.** No executor thread waits on the scratch budget any more. An over-budget prefetch raises `Deferred` immediately and drops its future, and the lookahead resubmits it after eviction. Current-cell downloads are exempt. A regression test runs one download thread with an over-budget prefetch ahead of a current download. |
+
+## Outcome
+
+The loop stopped at the 10-round limit. Round 10's single medium finding was fixed and tested. 22 findings in total: 21 fixed and one (#11) superseded by #22's fix. The only deferral is the separate Anchorage fixture renderer's resampling behaviour (#16), which is out of this section's scope and needs its own device re-test. Rust (19 tests), Python (20), shared and Android tile-API tests, and the opt-in store cross-check pass.
