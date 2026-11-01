@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.content.pm.PackageManager
 import androidx.core.app.NotificationManagerCompat
@@ -172,11 +171,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         val precise = graph.location.live.value.access == LocationAccess.PRECISE
         // Recording controls live in the notification; ask for it once per launch, but never require it.
         val askNotifications = (action is LocationAction.Follow || action == LocationAction.Resume) && !notificationsAskedThisLaunch &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (askNotifications) notificationsAskedThisLaunch = true
         if (precise && !askNotifications) return run(action)
-        if (precise && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (precise) {
             pending = action
             permissionChannel.trySend(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
             return
@@ -185,7 +183,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         if (blocked.value) return actions.openAppSettings()
         pending = action
         val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (action is LocationAction.Follow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms += Manifest.permission.POST_NOTIFICATIONS
+        if (action is LocationAction.Follow) perms += Manifest.permission.POST_NOTIFICATIONS
         permissionChannel.trySend(perms.toTypedArray())
     }
 

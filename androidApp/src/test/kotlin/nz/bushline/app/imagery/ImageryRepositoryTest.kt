@@ -42,7 +42,7 @@ class ImageryRepositoryTest {
         assertEquals(0.25, pack.manifest.sourceResolutionMetres, 0.0)
     }
 
-    /** API 26–30 platform decoders return null for AVIF; MapLibre would draw nothing. */
+    /** A platform decoder that returns null for AVIF would make MapLibre draw nothing. */
     @Test fun unsupportedWhenThePlatformCannotDecodeAvif() {
         val s = repo(decode = { null }).install()
         assertTrue("$s", s is ImageryState.Unsupported)

@@ -40,7 +40,7 @@ Measured sizes (`docs/nas-hosting-assessment.md`): the configured LINZ imagery s
 - Topo50: the user's proposed AVIF q75 is untested. Thin coloured contours and small labels are where 4:2:0 chroma and lossy coding fail first. Compare q75 at 4:4:4 with lossless WebP on dense sheets before adopting it.
 - Elevation stays lossless numeric data (a grid for profiles, optionally lossless RGB-DEM tiles for hillshade), never lossy AVIF.
 - Vector tiles stay MVT.
-- AVIF decoding in the pinned MapLibre Android renderer, on Android versions down to `minSdk` 26, is unproven. That is the gating test in `docs/native-section3-plan.md`.
+- The app targets Android 16+ (`minSdk` 36), where the platform decodes AVIF. The pinned MapLibre renderer's AVIF path, exact alpha and decode cost still need the device tests in `docs/native-section3-plan.md`.
 
 ## Integration checks
 

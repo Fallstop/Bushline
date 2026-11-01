@@ -2,7 +2,6 @@ package nz.bushline.app.panels
 
 import android.content.Context
 import android.location.LocationManager
-import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -90,7 +89,6 @@ private fun constellationName(c: String) = when (c) {
 }
 
 private fun gnssHardware(context: Context): Pair<String?, Int?> {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null to null
     val lm = context.getSystemService(LocationManager::class.java) ?: return null to null
     return lm.gnssHardwareModelName to lm.gnssYearOfHardware.takeIf { it > 0 }
 }

@@ -16,7 +16,7 @@ Versions were checked against official sources on 2026-11-01:
 - **AGP 9.3.1**: developer.android.com AGP 9.3 notes. It needs Gradle ≥ 9.5.0, JDK 17+ and build-tools 36.0.0, and supports up to API 37. AGP 9.5.0 exists, but it is outside Kotlin 2.4.21's tested range.
 - **Gradle 9.7.0**: wrapper pinned with `distributionSha256Sum` from services.gradle.org. This is the highest Gradle in Kotlin's tested range.
 - **JDK 21** (Temurin, `$HOME/.local/share/bushline/jdk21`, set as `JAVA_HOME`). The shared module uses `jvmToolchain(21)`; the app compiles to Java 21 bytecode.
-- **SDK**: compileSdk/targetSdk 37 (`platforms;android-37.0`), minSdk 26, build-tools 36.0.0. All were already installed; no SDK packages were added.
+- **SDK**: compileSdk/targetSdk 37 (`platforms;android-37.0`), minSdk 26 at the time (raised to 36, Android 16, on 2026-11-01), build-tools 36.0.0. All were already installed; no SDK packages were added.
 - **Libraries** (Google Maven and Maven Central metadata):
   - Compose BOM 2026.09.00, activity-compose 1.13.0, lifecycle 2.11.0, core-ktx 1.19.1;
   - MapLibre Android SDK 13.7.1 (minSdk 23; PMTiles supported since 11.7);

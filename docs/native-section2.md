@@ -209,7 +209,7 @@ The visual review found and led to these fixes:
   - real GNSS reception, used-in-fix behaviour and accuracy;
   - magnetometer calibration and interference on a real compass (the emulator's rotation vector was not exercised visually);
   - screen-off delivery, Doze, OEM kills, reboot recovery on a device;
-  - API 26 behaviour;
+  - behaviour on the minimum supported Android 16 (API 36);
   - permission revocation while recording. Revoking kills the process, so instrumentation cannot test it; recovery covers the result, and the denial paths are host-tested;
   - physical storage failure and ENOSPC.
 - **Battery:** no measurements. 5 s / 3 m is a request intent, not a saving.

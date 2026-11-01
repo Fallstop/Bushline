@@ -4,7 +4,7 @@ The user selected AVIF Q35 at 0.25 m on 1 November 2026. Use the benchmark's AOM
 
 ## Work in progress
 
-1. Opus 5.5 High owns native imagery integration: prove AVIF decoding through the actual pinned renderer on the emulator, produce a bounded correctly georeferenced test pack from already-downloaded source COGs, integrate the imagery layer into compact Alidade, and test offline rendering and lifecycle/storage behavior. Preserve Android API 26 compatibility; document any imagery-specific capability limit. Do not assume browser AVIF support proves MapLibre support or treat the experimental NZTM directory as an XYZ archive.
+1. Opus 5.5 High owns native imagery integration: prove AVIF decoding through the actual pinned renderer on the emulator, produce a bounded correctly georeferenced test pack from already-downloaded source COGs, integrate the imagery layer into compact Alidade, and test offline rendering and lifecycle/storage behavior. The minimum is Android 16 (API 36) since 2026-11-01; document any imagery-specific capability limit. Do not assume browser AVIF support proves MapLibre support or treat the experimental NZTM directory as an XYZ archive.
 2. A separate core implementation prepares KMP elevation sampling and gap-aware route profiles from the reviewed NZVD2016 grid. Its coordinate contract must explicitly retain NZGD2000; no relabelling as WGS84 or substituting GNSS ellipsoidal heights. This core has no design/UI/device scope. UI integration follows its reviewed handoff.
 3. Apply sloop to each completed section, then measure supported native decoding/rendering costs before increasing coverage or claiming performance gains.
 
