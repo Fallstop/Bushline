@@ -13,6 +13,8 @@ import sqlite3
 import subprocess
 from zoneinfo import ZoneInfo
 import base as b
+import cell
+import overview
 import stac
 
 NZ = ZoneInfo('Pacific/Auckland')
@@ -40,41 +42,61 @@ def source_entry(s, lock_name):
     }
 
 
-def attribution(sources):
+LAYERS = {
+    'aerial': {'name': 'Aerial imagery — partial national build (development)', 'prefix': 'Aerial imagery',
+               'description': 'Partial coverage: {n} z12 cells from the national pipeline. Historic aerial photos, '
+                              'not current conditions; per-cell sourceIds name the contributing surveys.'},
+    'satellite': {'name': 'Satellite imagery 10 m (2025–2026)', 'prefix': 'Satellite imagery',
+                  # Conservative extra notice for ESA-produced imagery; STAC itself names only Planet/ESA/LINZ.
+                  'note': ' Contains modified Copernicus Sentinel data 2025–2026.',
+                  'description': 'National 10 m base drawn beneath aerial imagery ({n} z8 cells plus overview). '
+                                 'Coarse satellite mosaic, not current conditions.'},
+}
+
+
+def attribution(layer, sources):
     names = []
     for s in sources:
         for n in s['licensors'] + s['producers']:
             if n not in names:
                 names.append(n)
-    return ('Aerial imagery: © ' + '; '.join(names) + '; Toitū Te Whenua LINZ, CC BY 4.0. '
-            'Dates and resolution vary by survey; see sources.')
+    t = LAYERS[layer]
+    return (f"{t['prefix']}: © " + '; '.join(names) + '; Toitū Te Whenua LINZ, CC BY 4.0.' + t.get('note', '')
+            + ' Dates and resolution vary by survey; see sources.')
 
 
-def aerial_config(con, work):
-    rows = [json.loads(r) for (r,) in con.execute("SELECT record FROM cells WHERE layer='aerial' AND sha256 IS NOT NULL")]
+def layer_config(con, work, layer):
+    spec = cell.SPECS[layer]
+    rows = con.execute('SELECT record FROM cells WHERE layer = ? AND sha256 IS NOT NULL ORDER BY finished', (layer,))
     by_cell = {}
-    for r in rows:  # several plans may build the same cell; the newest record wins
-        by_cell[(r['x'], r['y'])] = r
+    for (r,) in rows:  # several plans may build the same cell; the newest record wins
+        rec = json.loads(r)
+        by_cell[(rec['x'], rec['y'])] = rec
+    if not by_cell:
+        return None
     used = sorted({sid for r in by_cell.values() for sid in r['sourceIds']})
     lock_names = sorted({json.loads((b.STATE / 'plans' / f'{p}.json').read_text())['lock']
-                         for (p,) in con.execute("SELECT DISTINCT plan FROM cells WHERE layer='aerial'")})
+                         for (p,) in con.execute('SELECT DISTINCT plan FROM cells WHERE layer = ?', (layer,))})
     surveys = {s['id']: (s, n) for n in lock_names for s in stac.load_lock(n)['surveys']}
     sources = [source_entry(*surveys[sid]) for sid in used]
-    manifest = {'overview': None, 'cells': [
-        {'x': x, 'y': y, 'path': r['path'], 'sourceIds': r['sourceIds']} for (x, y), r in sorted(by_cell.items())]}
-    b.save_json(work / 'aerial-cells.json', manifest)
+    records = [r for _, r in sorted(by_cell.items())]
+    ov = overview.ensure(con, spec, records) if spec.min_zoom < spec.cell_zoom else None
+    manifest = {'overview': ov, 'cells': [
+        {'x': r['x'], 'y': r['y'], 'path': r['path'], 'sourceIds': r['sourceIds']} for r in records]}
+    b.save_json(work / f'{layer}-cells.json', manifest)
+    t = LAYERS[layer]
     config = {
-        'id': 'aerial', 'name': 'Aerial imagery — partial national build (development)',
-        'cells': str(work / 'aerial-cells.json'), 'cellZoom': b.CELL_ZOOM, 'tileSize': b.TILE_PX,
-        'attribution': attribution(sources), 'sources': sources, 'schema': None,
+        'id': layer, 'name': t['name'],
+        'cells': str(work / f'{layer}-cells.json'), 'cellZoom': spec.cell_zoom, 'tileSize': b.TILE_PX,
+        'attribution': attribution(layer, sources), 'sources': sources, 'schema': None,
         'encoding': {**b.AVIF_OPTIONS, 'bitDepth': 8, 'alpha': 'lossless, binary 0/255',
-                     'inputRange': 'full-range 8-bit RGB', 'qualityByZoom': {str(z): b.QUALITY_BY_ZOOM[z]
-                                                                            for z in range(12, 19)}},
-        'description': f'Partial coverage: {len(by_cell)} z12 cells from the national pipeline. Historic aerial '
-                       'photos, not current conditions; per-cell sourceIds name the contributing surveys.',
+                     'inputRange': 'full-range 8-bit RGB',
+                     'qualityByZoom': {str(z): b.QUALITY_BY_ZOOM[z] for z in range(spec.min_zoom, spec.max_zoom + 1)}},
+        'description': t['description'].format(n=len(by_cell)),
     }
-    b.save_json(work / 'aerial.json', config)
-    return len(by_cell), used
+    b.save_json(work / f'{layer}.json', config)
+    print(f'{layer}: {len(by_cell)} cells, overview {ov is not None}, sources {used}')
+    return layer
 
 
 def main():
@@ -86,20 +108,20 @@ def main():
     work = b.STATE / 'publish' / args.release
     work.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(b.STATE / 'state.db')
-    cells, used = aerial_config(con, work)
+    rasters = [n for n in (layer_config(con, work, layer) for layer in LAYERS) if n]
     osm = json.loads((b.REPO / 'tileserver/releases/dev-nz/osm.json').read_text())
     osm['input'] = os.path.join(SOURCES_DIR, osm['input'])
     b.save_json(work / 'osm.json', osm)
     topo = json.loads((b.REPO / 'tileserver/fixtures/topo50.json').read_text())
     topo['input'] = os.path.join(os.environ.get('BUSHLINE_FIXTURE_ROOT', str(b.REPO)), topo['input'])
     b.save_json(work / 'topo50.json', topo)
-    print(f'aerial: {cells} cells, sources {used}; configs in {work}')
+    print(f'configs in {work}')
     if args.dry_run:
         return
     published = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     cmd = ['cargo', 'run', '--locked', '--release', '--manifest-path', str(b.REPO / 'tileserver/Cargo.toml'), '--',
            'assemble', '--release', args.release, '--published', published,
-           *[a for n in ('osm', 'topo50', 'aerial') for a in ('--config', str(work / f'{n}.json'))],
+           *[a for n in ('osm', 'topo50', *rasters) for a in ('--config', str(work / f'{n}.json'))],
            *[a for r in args.retain for a in ('--retain', r)]]
     subprocess.run(cmd, check=True)
 

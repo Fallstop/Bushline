@@ -33,7 +33,27 @@ Alpha is binary (full warp support only); a box-averaged parent is valid only if
 
 ## Build keys and reuse
 
-`cell.build_key` hashes: the cell; SHA-256 of `base.py`, `render.py`, `cell.py` and the PMTiles writer; libavif, codec, GDAL and NumPy versions; the encoder options and per-zoom quality; tile size; and each survey's ID, priority, zoom range, read level and ordered item SHA-256s. A cell whose key is already in `state.db` is not rebuilt. When a lock update changes only some collections, only cells using them get new keys. `assemble` rewrites each cell through the same canonical writer, so an unchanged cell keeps its object hash across releases and phones skip it.
+`cell.build_key` hashes:
+- the layer spec and cell;
+- `cell.RENDER_VERSION`;
+- the PMTiles writer's SHA-256;
+- the libavif, codec, GDAL and NumPy versions;
+- the encoder options and per-zoom quality;
+- tile size;
+- each survey's ID, priority, zoom range, read level and ordered item SHA-256s.
+
+A cell whose key is already in `state.db` is not rebuilt. When a lock update changes only some collections, only cells using them get new keys. `assemble` rewrites each cell through the same canonical writer, so an unchanged cell keeps its object hash across releases and phones skip it.
+
+`RENDER_VERSION` replaces hashing the source files, so refactors that do not change output do not force a national rebuild. A golden test in `test_coverage.py` renders a synthetic two-survey cell and fails if its bytes change while `RENDER_VERSION` stays the same. Rebuilding a real cell (Abel Tasman 4016/2559) also reproduced its object byte for byte.
+
+## Layers
+
+| Layer | Spec (min / cell / block / max zoom) | Sources | Overview |
+| --- | --- | --- | --- |
+| `aerial` | 12 / 12 / 15 / 18 | every lock survey finer than 5 m | none: the satellite base covers lower zooms |
+| `satellite` | 0 / 8 / 10 / 12 | `new-zealand-2025-2026-10m` (`regions/satellite-nz.json`, `cover: capture`) | `overview.py` box-averages the saved z8 composites down to z0 |
+
+z12 is the satellite's finest zoom because its pixels are 13–16 m at NZ latitudes, against a 10 m source; z13 would upsample. The app draws `satellite` directly beneath `aerial` (layer `imagery-satellite-raster`, sharing the aerial basemap's visibility). Aerial gaps therefore show the national base, and MapLibre overzooms satellite z12 client-side.
 
 ## Acquisition
 

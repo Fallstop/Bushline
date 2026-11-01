@@ -10,7 +10,7 @@ object LayerSources {
         val sources = (root.getValue("sources") as JsonObject).toMutableMap()
         for (index in release.indices) {
             val layer = index.layer
-            val sourceId = when (layer.id) { "osm" -> "vector"; "topo50" -> "topo"; "aerial" -> "imagery"; else -> continue }
+            val sourceId = when (layer.id) { "osm" -> "vector"; "topo50" -> "topo"; "aerial" -> "imagery"; "satellite" -> "satellite"; else -> continue }
             if (layer.kind == "vector") {
                 val schema = layer.original["bushline"] as JsonObject
                 val binding = schema["schema"] as JsonObject
@@ -27,10 +27,17 @@ object LayerSources {
             }
         }
         val layers = (root.getValue("layers") as JsonArray).toMutableList()
+        fun at(id: String) = layers.indexOfFirst { (it as JsonObject)["id"].toString() == "\"$id\"" }
         if ("imagery" in sources) {
             val aerial = Json.parseToJsonElement("""{"id":"imagery-raster","type":"raster","source":"imagery","paint":{"raster-fade-duration":0}}""")
-            val at = layers.indexOfFirst { (it as JsonObject)["id"].toString() == "\"topo-raster\"" }
-            layers.add(if (at < 0) layers.size else at, aerial)
+            val below = at("topo-raster")
+            layers.add(if (below < 0) layers.size else below, aerial)
+        }
+        if ("satellite" in sources) {
+            // Directly beneath aerial (the imagery- prefix shares its visibility), so aerial gaps show the national base.
+            val satellite = Json.parseToJsonElement("""{"id":"imagery-satellite-raster","type":"raster","source":"satellite","paint":{"raster-fade-duration":0}}""")
+            val below = at("imagery-raster").takeIf { it >= 0 } ?: at("topo-raster")
+            layers.add(if (below < 0) layers.size else below, satellite)
         }
         return JsonObject(root + mapOf("sources" to JsonObject(sources), "layers" to JsonArray(layers))).toString()
     }

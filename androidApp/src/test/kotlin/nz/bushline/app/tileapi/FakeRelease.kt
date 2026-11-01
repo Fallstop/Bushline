@@ -9,14 +9,14 @@ import java.io.Closeable
 import java.util.zip.GZIPOutputStream
 
 /** Generated, self-contained release; object responses implement strong If-Range resume. */
-class FakeRelease : Closeable {
+class FakeRelease(layers: List<Pair<String, String>> = listOf("aerial" to "avif", "topo50" to "png", "osm" to "mvt")) : Closeable {
     val server = MockWebServer()
     val paths = mutableMapOf<String, ByteArray>()
     val rawMvt = byteArrayOf(26, 0)
     val gzipMvt = java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(rawMvt) } }.toByteArray()
     var corruptPath: String? = null
     init {
-        val entries = listOf("aerial" to "avif", "topo50" to "png", "osm" to "mvt").map { (id, format) ->
+        val entries = layers.map { (id, format) ->
             val data = when (format) {
                 "mvt" -> gzipMvt
                 "avif" -> java.util.Base64.getDecoder().decode("AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMG1kYXQSAAoIGAAGiAhoNCAyGhTHh4ZlAgggnlAAAABIWtlc1jBuBm5UyS8o")

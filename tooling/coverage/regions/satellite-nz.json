@@ -1,0 +1,8 @@
+{
+  "name": "satellite-nz",
+  "layer": "satellite",
+  "lock": "aerial-2026.11",
+  "description": "National 10 m satellite base (2025-2026) drawn beneath aerial; every z8 cell meeting its capture area",
+  "cover": "capture",
+  "surveys": ["new-zealand-2025-2026-10m"]
+}

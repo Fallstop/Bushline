@@ -27,7 +27,6 @@ MIN_FREE = int(float(os.environ.get('BUSHLINE_MIN_FREE_GB', '300')) * 1e9)
 LOOKAHEAD = int(os.environ.get('BUSHLINE_COVERAGE_LOOKAHEAD', '3'))
 SEEDS = [p for p in os.environ.get('BUSHLINE_COVERAGE_SEEDS', '').split(':') if p]
 SCRATCH = b.STATE / 'scratch'
-CELLS = b.STATE / 'cells/aerial'
 PAUSE = b.STATE / 'control/pause'
 status = {'state': 'starting', 'pid': os.getpid()}
 
@@ -155,7 +154,8 @@ def run(plans):
     for name in plans:
         plan = json.loads((b.STATE / 'plans' / f'{name}.json').read_text())
         cells = plan['cells']
-        keys = [cell.build_key(c) for c in cells]
+        spec = cell.SPECS[plan.get('layer', 'aerial')]
+        keys = [cell.build_key(c, spec) for c in cells]
         done = {k for (k,) in con.execute('SELECT key FROM cells')}
         pending = [(k, c) for k, c in zip(keys, cells) if k not in done]
         log('plan', plan=name, cells=len(cells), pending=len(pending))
@@ -170,12 +170,13 @@ def run(plans):
                 paths = {h: f.result() for h, f in src.request(c).items()}
                 guard()
                 write_status(state='building')
-                rec = cell.build(c, {h: str(p) for h, p in paths.items()}, b.STATE / 'work' / key[:16], CELLS, WORKERS)
+                rec = cell.build(c, {h: str(p) for h, p in paths.items()}, b.STATE / 'work' / key[:16],
+                                 b.STATE / 'cells' / spec.layer, WORKERS, spec)
                 rec.update(key=key, label=c.get('label'), terrain=c.get('terrain'), tier=c.get('tier'),
                            surveyInputs=[{'id': s['id'], 'level': s['level'], 'items': len(s['items'])}
                                          for s in c['surveys']])
                 con.execute('INSERT OR REPLACE INTO cells VALUES (?,?,?,?,?,?,?,?,?)',
-                            (key, 'aerial', c['x'], c['y'], name, rec.get('sha256'), rec.get('bytes'),
+                            (key, spec.layer, c['x'], c['y'], name, rec.get('sha256'), rec.get('bytes'),
                              json.dumps(rec), time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())))
                 log('cell', **{k: rec[k] for k in ('x', 'y', 'tiles', 'wallS') if k in rec}, bytes=rec.get('bytes'))
             except Exception as e:  # keep going; failures are retried on the next start

@@ -8,19 +8,26 @@ import sys
 import shapely
 from shapely.geometry import box as bbox_poly
 import base as b
+import cell as cellmod
 import stac
 
 # Hiders are shrunk and the survey's own footprint grown before pruning, so generalised capture
 # areas cannot drop pixels that the per-pixel composite would have shown (~20 m at NZ latitudes).
 HIDE_MARGIN_DEG = 2e-4
 MIN_AREA_DEG2 = 1e-9
-MAX_SATELLITE_RES_M = 5.0  # the 10 m satellite mosaic is its own layer, not part of aerial
+MAX_AERIAL_RES_M = 5.0  # the 10 m satellite mosaic is its own layer, not part of aerial
 
 
-def active_range(s):
+def active_range(s, spec=cellmod.AERIAL):
     """Zooms where a survey claims pixels: basemaps minZoom is for 256 px tiles, ours are 512 px."""
-    lo = max(b.CELL_ZOOM, s['basemapsMinZoom'] - 1)
-    return lo, b.nominal_max_zoom(s['resolutionMetres'])
+    lo = max(spec.min_zoom, s['basemapsMinZoom'] - 1)
+    return lo, min(spec.max_zoom, b.nominal_max_zoom(s['resolutionMetres']))
+
+
+def eligible(sv, region, spec):
+    if 'surveys' in region:
+        return sv['id'] in region['surveys']
+    return spec.layer == 'aerial' and sv['resolutionMetres'] < MAX_AERIAL_RES_M
 
 
 def read_level(res, zoom, south_lat):
@@ -32,11 +39,21 @@ def read_level(res, zoom, south_lat):
     return level
 
 
-def cells_for(region):
+def cells_for(region, spec, surveys):
     out = {}
+    if region.get('cover') == 'capture':
+        area = shapely.union_all([stac.capture_area(sv) for sv in surveys])
+        w, s, e, n = area.bounds
+        x0, y0 = b.lonlat_to_tile(w, n, spec.cell_zoom)
+        x1, y1 = b.lonlat_to_tile(e, s, spec.cell_zoom)
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                if area.intersects(bbox_poly(*b.tile_lonlat_bounds(spec.cell_zoom, x, y))):
+                    out[(x, y)] = {'label': region['name'], 'terrain': 'all', 'tier': 0}
+        return out
     for entry in region['cells']:
         lon, lat = entry['lonlat']
-        x0, y0 = b.lonlat_to_tile(lon, lat, b.CELL_ZOOM)
+        x0, y0 = b.lonlat_to_tile(lon, lat, spec.cell_zoom)
         n = entry.get('n', 1)
         for dx in range(n):
             for dy in range(n):
@@ -45,13 +62,13 @@ def cells_for(region):
     return out
 
 
-def plan_cell(x, y, meta, surveys):
-    w, s, e, n = b.tile_lonlat_bounds(b.CELL_ZOOM, x, y)
+def plan_cell(x, y, meta, surveys, spec=cellmod.AERIAL):
+    w, s, e, n = b.tile_lonlat_bounds(spec.cell_zoom, x, y)
     cell = bbox_poly(w, s, e, n)
     cands = []
     for sv in surveys:
-        lo, hi = active_range(sv)
-        if sv['resolutionMetres'] >= MAX_SATELLITE_RES_M or hi < 15 or lo > hi:
+        lo, hi = active_range(sv, spec)
+        if hi < spec.block_zoom or lo > hi:
             continue
         bw, bs, be, bn = sv['bbox']
         if be < w or bw > e or bn < s or bs > n:
@@ -82,20 +99,23 @@ def plan_cell(x, y, meta, surveys):
             'items': [{'id': it['id'], 'url': it['url'], 'sha256': it['sha256'],
                        'bounds': list(it['geometry'].bounds)} for it in items],
         })
-    return {'x': x, 'y': y, **meta, 'hilbert': b.hilbert(x, y), 'surveys': chosen}
+    return {'x': x, 'y': y, **meta, 'hilbert': b.hilbert(x, y, spec.cell_zoom), 'surveys': chosen}
 
 
 def main():
     name = sys.argv[1]
     region = json.loads((b.REPO / 'tooling/coverage/regions' / f'{name}.json').read_text())
     lock = stac.load_lock(region['lock'])
-    cells = [plan_cell(x, y, meta, lock['surveys']) for (x, y), meta in sorted(cells_for(region).items())]
+    spec = cellmod.SPECS[region.get('layer', 'aerial')]
+    surveys = [sv for sv in lock['surveys'] if eligible(sv, region, spec)]
+    cells = [plan_cell(x, y, meta, surveys, spec) for (x, y), meta in sorted(cells_for(region, spec, surveys).items())]
+    cells = [c for c in cells if c['surveys']]
     cells.sort(key=lambda c: (c['tier'], c['hilbert']))
     for c in cells:
         print(f"{c['x']}/{c['y']} {c['terrain']:<12} " + ', '.join(
             f"{s['id']}[z{s['minZoom']}-{s['top']} L{s['level']} {len(s['items'])} items]" for s in c['surveys']),
             file=sys.stderr)
-    b.save_json(b.STATE / 'plans' / f'{name}.json', {'region': name, 'lock': region['lock'],
+    b.save_json(b.STATE / 'plans' / f'{name}.json', {'region': name, 'layer': spec.layer, 'lock': region['lock'],
                                                      'lockSha256': b.sha256_file(b.LOCKS / f"{region['lock']}.json"),
                                                      'cells': cells})
 

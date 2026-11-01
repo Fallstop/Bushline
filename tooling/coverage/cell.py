@@ -1,15 +1,15 @@
-"""Build one aerial cell (z12 tile, zooms 12-18) into a PMTiles archive from local source COGs.
+"""Build one raster cell (e.g. aerial: z12 tile, zooms 12-18) into a PMTiles archive from local COGs.
 
-Work is split into the 64 z15 blocks of the cell. Each block job renders z15-z18 and returns its
-float z15 arrays per survey; the parent assembles them into z14-z12 so coarse levels also come from
-exact area averages, never from decoded AVIF.
+Work is split into the cell's blocks (aerial: 64 z15 blocks). Each block job renders the block zoom
+and finer and returns float block-zoom arrays per survey; the parent box-averages them down to the
+cell zoom, so coarse levels also come from exact area averages, never from decoded AVIF.
 """
+from dataclasses import asdict, dataclass
 import io
 import os
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 import numpy as np
 import rasterio
 from PIL import AvifImagePlugin, Image, _avif, features
@@ -21,21 +21,35 @@ import pmtiles_out  # noqa: E402  (shared deterministic PMTiles writer)
 
 AvifImagePlugin.DEFAULT_MAX_THREADS = 1
 AvifImagePlugin.DECODE_CODEC_CHOICE = 'dav1d'
-BLOCK_ZOOM = 15
-CODE = ('base.py', 'render.py', 'cell.py')
+# Bump when rendered pixels or archive bytes change; test_coverage's golden cell enforces this.
+RENDER_VERSION = 'raster-1'
 _open = {}
 
 
-def build_key(plan_cell):
+@dataclass(frozen=True)
+class Spec:
+    layer: str
+    min_zoom: int  # layer minimum; below cell_zoom the layer has an overview
+    cell_zoom: int
+    block_zoom: int
+    max_zoom: int
+
+
+AERIAL = Spec('aerial', 12, 12, 15, 18)
+SATELLITE = Spec('satellite', 0, 8, 10, 12)
+SPECS = {s.layer: s for s in (AERIAL, SATELLITE)}
+
+
+def build_key(plan_cell, spec=AERIAL):
     """Hash of everything that determines the cell's bytes; unchanged key ⇒ reuse the cell object."""
-    here = Path(__file__).parent
     ident = {
-        'layer': 'aerial', 'cell': [b.CELL_ZOOM, plan_cell['x'], plan_cell['y']],
-        'code': {n: b.sha256((here / n).read_bytes()) for n in CODE},
+        'spec': asdict(spec), 'cell': [spec.cell_zoom, plan_cell['x'], plan_cell['y']],
+        'renderVersion': RENDER_VERSION,
         'pmtilesWriter': b.sha256((b.REPO / 'tooling/native-imagery/pmtiles_out.py').read_bytes()),
         'codec': {'libavif': features.version('avif'), 'codecs': _avif.codec_versions(),
                   'gdal': rasterio.__gdal_version__, 'numpy': np.__version__},
-        'encoding': {'options': b.AVIF_OPTIONS, 'qualityByZoom': b.QUALITY_BY_ZOOM},
+        'encoding': {'options': b.AVIF_OPTIONS,
+                     'qualityByZoom': {z: b.QUALITY_BY_ZOOM[z] for z in range(spec.cell_zoom, spec.max_zoom + 1)}},
         'tilePx': b.TILE_PX,
         'surveys': [{k: s[k] for k in ('id', 'priority', 'minZoom', 'maxZoom', 'top', 'level')}
                     | {'items': [i['sha256'] for i in s['items']]} for s in plan_cell['surveys']],
@@ -86,25 +100,28 @@ def encode_level(layers, z, x0, y0, tiles, stats, drew_all, lat):
 
 
 def block_job(args):
-    (bx, by), surveys = args
-    lat = b.merc_to_lonlat(0, (b.tile_bounds(BLOCK_ZOOM, bx, by)[1] + b.tile_bounds(BLOCK_ZOOM, bx, by)[3]) / 2)[1]
+    spec, (bx, by), surveys = args
+    bz, mz = spec.block_zoom, spec.max_zoom
+    lat = b.merc_to_lonlat(0, (b.tile_bounds(bz, bx, by)[1] + b.tile_bounds(bz, bx, by)[3]) / 2)[1]
     t0 = time.perf_counter()
-    per_zoom = {z: [] for z in range(BLOCK_ZOOM, b.MAX_ZOOM + 1)}
-    z15 = {}
+    per_zoom = {z: [] for z in range(bz, mz + 1)}
+    zb = {}
     for s in surveys:
         ds = _ds(s['vrt'])
-        zr = min(s['top'], 17)
-        f = 1 << (zr - BLOCK_ZOOM)
+        # The finest zoom gets its own warp (cubic where it upsamples); the rest box down from one level.
+        zr = min(s['top'], mz - 1)
+        f = 1 << (zr - bz)
         a = r.warp(ds, zr, bx * f, by * f, f, s['res'], lat)
         levels = {zr: (a[:, :, :3], a[:, :, 3] == 255)}
         cur = r.to_float(a)
-        for z in range(zr - 1, BLOCK_ZOOM - 1, -1):
+        for z in range(zr - 1, bz - 1, -1):
             cur = r.box(*cur)
             levels[z] = cur
-        if s['top'] == 18:
-            a18 = r.warp(ds, 18, bx * 8, by * 8, 8, s['res'], lat)
-            levels[18] = (a18[:, :, :3], a18[:, :, 3] == 255)
-        for z in range(BLOCK_ZOOM, b.MAX_ZOOM + 1):
+        if s['top'] == mz:
+            n = 1 << (mz - bz)
+            am = r.warp(ds, mz, bx * n, by * n, n, s['res'], lat)
+            levels[mz] = (am[:, :, :3], am[:, :, 3] == 255)
+        for z in range(bz, mz + 1):
             if z < s['minZoom']:
                 continue
             if z in levels:
@@ -112,13 +129,13 @@ def block_job(args):
             else:
                 top = max(levels)
                 per_zoom[z].append((s['id'], None, r.upsample_alpha(levels[top][1], 1 << (z - top))))
-        rgb15, al15 = levels[BLOCK_ZOOM] if zr > BLOCK_ZOOM else r.to_float(a)
-        z15[s['id']] = (rgb15.astype(np.float32), al15)
+        rgb_b, al_b = levels[bz] if zr > bz else r.to_float(a)
+        zb[s['id']] = (rgb_b.astype(np.float32), al_b)
     tiles, stats, drew = {}, {}, set()
     for z, layers in per_zoom.items():
-        f = 1 << (z - BLOCK_ZOOM)
+        f = 1 << (z - bz)
         encode_level(layers, z, bx * f, by * f, tiles, stats, drew, lat)
-    return (bx, by), tiles, stats, drew, z15, time.perf_counter() - t0
+    return (bx, by), tiles, stats, drew, zb, time.perf_counter() - t0
 
 
 def merge(into, stats):
@@ -128,8 +145,10 @@ def merge(into, stats):
             t[k] += s[k]
 
 
-def build(plan_cell, sources, work, out_dir, workers):
-    """sources: {item sha256: local path}. Returns the cell record (object path, hashes, stats)."""
+def build(plan_cell, sources, work, out_dir, workers, spec=AERIAL):
+    """sources: {item sha256: local path}. Returns the cell record (object path, hashes, stats).
+
+    For layers with an overview, the cell-zoom composite is also saved as `<object>.npz` for overview.py."""
     t_start = time.perf_counter()
     x, y = plan_cell['x'], plan_cell['y']
     work.mkdir(parents=True, exist_ok=True)
@@ -139,37 +158,41 @@ def build(plan_cell, sources, work, out_dir, workers):
         res = r.survey_vrt([sources[i['sha256']] for i in s['items']], s['level'], vrt)
         surveys.append({**{k: s[k] for k in ('id', 'minZoom', 'top')}, 'vrt': str(vrt), 'res': res,
                         'items': s['items']})
-    f = 1 << (BLOCK_ZOOM - b.CELL_ZOOM)
+    cz, bz = spec.cell_zoom, spec.block_zoom
+    f = 1 << (bz - cz)
     jobs = []
     for by in range(y * f, (y + 1) * f):
         for bx in range(x * f, (x + 1) * f):
-            w, s_, e, n = b.tile_lonlat_bounds(BLOCK_ZOOM, bx, by)
+            w, s_, e, n = b.tile_lonlat_bounds(bz, bx, by)
             hit = [s for s in surveys if any(i['bounds'][0] < e and i['bounds'][2] > w and i['bounds'][1] < n
                                              and i['bounds'][3] > s_ for i in s['items'])]
             if hit:
-                jobs.append(((bx, by), [{k: v for k, v in s.items() if k != 'items'} for s in hit]))
+                jobs.append((spec, (bx, by), [{k: v for k, v in s.items() if k != 'items'} for s in hit]))
     tiles, stats, drew, block_s = {}, {}, set(), []
     size = f * b.TILE_PX
     mosaics = {}
     with ProcessPoolExecutor(workers, initializer=_init) as pool:
-        for (bx, by), t, st, d, z15, secs in pool.map(block_job, jobs, chunksize=1):
+        for (bx, by), t, st, d, zb, secs in pool.map(block_job, jobs, chunksize=1):
             tiles.update(t)
             merge(stats, st)
             drew |= d
             block_s.append(secs)
             ox, oy = (bx - x * f) * b.TILE_PX, (by - y * f) * b.TILE_PX
-            for sid, (rgb, al) in z15.items():
+            for sid, (rgb, al) in zb.items():
                 m = mosaics.setdefault(sid, (np.zeros((size, size, 3), np.float32), np.zeros((size, size), bool)))
                 m[0][oy:oy + b.TILE_PX, ox:ox + b.TILE_PX] = rgb
                 m[1][oy:oy + b.TILE_PX, ox:ox + b.TILE_PX] = al
-    lat = (b.tile_lonlat_bounds(b.CELL_ZOOM, x, y)[1] + b.tile_lonlat_bounds(b.CELL_ZOOM, x, y)[3]) / 2
+    lat = (b.tile_lonlat_bounds(cz, x, y)[1] + b.tile_lonlat_bounds(cz, x, y)[3]) / 2
     order = [s['id'] for s in surveys if s['id'] in mosaics]
-    for z in range(BLOCK_ZOOM - 1, b.CELL_ZOOM - 1, -1):
+    composite = None
+    for z in range(bz - 1, cz - 1, -1):
         mosaics = {sid: r.box(*m) for sid, m in mosaics.items()}
         layers = [(sid, *mosaics[sid]) for sid in order
                   if next(s for s in surveys if s['id'] == sid)['minZoom'] <= z]
-        g = 1 << (z - b.CELL_ZOOM)
+        g = 1 << (z - cz)
         encode_level(layers, z, x * g, y * g, tiles, stats, drew, lat)
+        if z == cz and layers and spec.min_zoom < cz:
+            composite = r.composite(layers)[0]
     record = {'x': x, 'y': y, 'tiles': len(tiles), 'perZoom': {str(z): stats[z] for z in sorted(stats)},
               'sourceIds': [s['id'] for s in surveys if s['id'] in drew],
               'wallS': 0.0, 'blockSumS': sum(block_s), 'workers': workers}
@@ -178,14 +201,16 @@ def build(plan_cell, sources, work, out_dir, workers):
         return record
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = out_dir / f'.cell-{x}-{y}-{os.getpid()}.pmtiles'
-    bounds = b.tile_lonlat_bounds(b.CELL_ZOOM, x, y)
-    centre = ((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 15)
+    bounds = b.tile_lonlat_bounds(cz, x, y)
+    centre = ((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, bz)
     pmtiles_out.write(tmp, tiles, bounds, centre, {})
     digest = b.sha256_file(tmp)
     with tmp.open('rb') as fh:
         os.fsync(fh.fileno())
     final = out_dir / f'{digest}.pmtiles'
     tmp.replace(final)
+    if composite is not None:
+        np.savez_compressed(out_dir / f'{digest}.npz', rgba=composite)
     record.update(sha256=digest, bytes=final.stat().st_size, path=str(final),
                   wallS=time.perf_counter() - t_start)
     return record

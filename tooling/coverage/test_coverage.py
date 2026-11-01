@@ -1,12 +1,15 @@
 """Offline tests for the national coverage pipeline (no network, no source imagery)."""
 import io
+import pathlib
 import struct
+import tempfile
 import unittest
 from unittest import mock
 import numpy as np
 import base as b
 import cell
 import fetch
+import golden
 import plan
 import render as r
 
@@ -61,13 +64,32 @@ class Composite(unittest.TestCase):
 
 
 class Keys(unittest.TestCase):
-    def test_build_key_changes_with_quality_items_and_code_but_not_labels(self):
+    def test_build_key_changes_with_inputs_quality_and_layer_but_not_labels(self):
         base_key = cell.build_key(plan_cell())
         self.assertEqual(base_key, cell.build_key({**plan_cell(), 'label': 'renamed'}))
         self.assertNotEqual(base_key, cell.build_key(plan_cell(items=[{'sha256': '1' * 64}])))
         self.assertNotEqual(base_key, cell.build_key(plan_cell(level=0)))
+        self.assertNotEqual(base_key, cell.build_key(plan_cell(), cell.SATELLITE))
         with mock.patch.dict(b.QUALITY_BY_ZOOM, {18: 40}):
             self.assertNotEqual(base_key, cell.build_key(plan_cell()))
+        with mock.patch.object(cell, 'RENDER_VERSION', 'raster-x'):
+            self.assertNotEqual(base_key, cell.build_key(plan_cell()))
+
+
+class Golden(unittest.TestCase):
+    # Synthetic two-survey cell. If this hash changes, rendered bytes changed: bump cell.RENDER_VERSION
+    # (so existing cells rebuild) and update the hash in the same commit.
+    EXPECTED = {'raster-1': '54a53fad344d8753156f07484cea5482a4a7fa7656ca9dabdbb8fa4a04cf1e09'}
+
+    def test_rendered_bytes_match_the_render_version(self):
+        if 'aom [enc]:v3.12.1' not in cell._avif.codec_versions():
+            self.skipTest('golden bytes are pinned to aom v3.12.1 (the tooling/maps lock)')
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            c, sources = golden.plan_cell(t)
+            rec = cell.build(c, sources, t / 'work', t / 'out', 2)
+        self.assertEqual(rec['sourceIds'], ['fine', 'coarse'])
+        self.assertEqual(rec['sha256'], self.EXPECTED[cell.RENDER_VERSION])
 
     def test_quality_schedule_is_the_user_decision(self):
         self.assertEqual({z: b.QUALITY_BY_ZOOM[z] for z in range(12, 19)},
