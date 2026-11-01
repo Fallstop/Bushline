@@ -1,0 +1,9 @@
+{
+  "name": "aerial-tier1",
+  "layer": "aerial",
+  "lock": "aerial-2026.11",
+  "description": "Highest hiking value: national parks and 2 km around DOC Great walk/easy tramping tracks",
+  "cover": "tiers",
+  "tiers": [1],
+  "docSnapshot": "doc-20261101"
+}

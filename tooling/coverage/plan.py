@@ -10,6 +10,7 @@ from shapely.geometry import box as bbox_poly
 import base as b
 import cell as cellmod
 import stac
+import tiers
 
 # Hiders are shrunk and the survey's own footprint grown before pruning, so generalised capture
 # areas cannot drop pixels that the per-pixel composite would have shown (~20 m at NZ latitudes).
@@ -41,15 +42,20 @@ def read_level(res, zoom, south_lat):
 
 def cells_for(region, spec, surveys):
     out = {}
-    if region.get('cover') == 'capture':
+    if region.get('cover') in ('capture', 'tiers'):
         area = shapely.union_all([stac.capture_area(sv) for sv in surveys])
+        areas = tiers.tier_areas(region['docSnapshot']) if region['cover'] == 'tiers' else None
         w, s, e, n = area.bounds
         x0, y0 = b.lonlat_to_tile(w, n, spec.cell_zoom)
         x1, y1 = b.lonlat_to_tile(e, s, spec.cell_zoom)
         for x in range(x0, x1 + 1):
             for y in range(y0, y1 + 1):
-                if area.intersects(bbox_poly(*b.tile_lonlat_bounds(spec.cell_zoom, x, y))):
-                    out[(x, y)] = {'label': region['name'], 'terrain': 'all', 'tier': 0}
+                poly = bbox_poly(*b.tile_lonlat_bounds(spec.cell_zoom, x, y))
+                if not area.intersects(poly):
+                    continue
+                t = tiers.tier(poly, areas) if areas else 0
+                if areas is None or t in region['tiers']:
+                    out[(x, y)] = {'label': region['name'], 'terrain': 'all', 'tier': t}
         return out
     for entry in region['cells']:
         lon, lat = entry['lonlat']

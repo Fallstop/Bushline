@@ -62,37 +62,44 @@ def capture_area(survey):
     return _capture(survey['captureArea'], survey['captureAreaSha256'])
 
 
-def items(survey, within=None, threads=8):
-    """Items of a survey (optionally only those whose footprint meets `within`), checksum-verified.
-
-    Footprints come from the sheet grid where the item name allows it, so only items that survive the
-    spatial filter are fetched; other names fall back to fetching the item for its geometry."""
-    c = collection(survey)
+@lru_cache(maxsize=256)
+def _footprints(collection_url, collection_sha):
+    """(links, footprints, STRtree) for one collection, computed once per process."""
+    c = json.loads(b.cached(collection_url, collection_sha))
     links = [l for l in c['links'] if l['rel'] == 'item']
-
-    def fetch(link):
-        url = urllib.parse.urljoin(survey['collection'], link['href'])
-        return url, json.loads(b.cached(url, b.multihash_sha256(link['file:checksum'])))
 
     def footprint(link):
         name = link['href'].rsplit('/', 1)[-1].removesuffix('.json')
         nztm = sheet_bounds(name)
-        return lonlat(nztm) if nztm else shape(fetch(link)[1]['geometry'])
+        return lonlat(nztm) if nztm else shape(_fetch(collection_url, link)[1]['geometry'])
 
-    with ThreadPoolExecutor(threads) as pool:
+    with ThreadPoolExecutor(8) as pool:
         feet = list(pool.map(footprint, links))
-    chosen = [(l, g) for l, g in zip(links, feet) if within is None or g.intersects(within)]
+    return links, feet, shapely.STRtree(feet)
 
-    def one(pair):
-        link, geom = pair
-        url, item = fetch(link)
+
+def _fetch(collection_url, link):
+    url = urllib.parse.urljoin(collection_url, link['href'])
+    return url, json.loads(b.cached(url, b.multihash_sha256(link['file:checksum'])))
+
+
+def items(survey, within=None, threads=16):
+    """Items of a survey (optionally only those whose footprint meets `within`), checksum-verified.
+
+    Footprints come from the sheet grid where the item name allows it, so only items that survive the
+    spatial filter are fetched; other names fall back to fetching the item for its geometry."""
+    links, feet, tree = _footprints(survey['collection'], survey['collectionSha256'])
+    hits = range(len(links)) if within is None else sorted(tree.query(within, predicate='intersects'))
+
+    def one(i):
+        url, item = _fetch(survey['collection'], links[i])
         assets = [a for a in item['assets'].values() if a.get('type', '').startswith('image/tiff')]
         if len(assets) != 1:
             raise RuntimeError(f'{url}: expected one TIFF asset, found {len(assets)}')
         a = assets[0]
         return {'survey': survey['id'], 'id': item['id'], 'url': urllib.parse.urljoin(url, a['href']),
-                'sha256': b.multihash_sha256(a['file:checksum']), 'geometry': geom}
+                'sha256': b.multihash_sha256(a['file:checksum']), 'geometry': feet[i]}
 
     with ThreadPoolExecutor(threads) as pool:
-        out = list(pool.map(one, chosen))
+        out = list(pool.map(one, hits))
     return sorted(out, key=lambda i: i['id'])

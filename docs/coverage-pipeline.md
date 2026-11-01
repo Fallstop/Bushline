@@ -23,6 +23,13 @@ Regions (`tooling/coverage/regions/*.json`) list z12 cells. `plan.py REGION` wri
 4. Items are the survey's STAC items meeting its visible area. The read level is the coarsest COG level still finer than the finest drawn zoom's pixels at the cell's southern edge. For example, 0.075 m reads its first overview (0.15 m) for z18.
 5. Cells are ordered by tier, then Hilbert index, so neighbouring cells reuse cached sources.
 
+Tiers come from `tiers.py` and DOC open data (CC BY 4.0, used only to order work, never to clip imagery). Snapshots are fetched with geometry generalised to about 100 m into `STATE/doc/<snapshot>`.
+- Tier 1: national parks (`S4_NATIONAL_PARK` in DOC Public Conservation Land), plus 2 km around tracks whose `WEB_CATEGORY_TRACK` is "Great walk/easy tramping track". DOC has no dedicated Great Walk flag; the buffer also catches Great Walks outside national parks, such as Lake Waikaremoana in Te Urewera.
+- Tier 2: all other public conservation land.
+- Tier 3: everything else with imagery.
+
+Regions with `"cover": "tiers"` select every cell of the listed tiers that meets the layer's capture areas.
+
 ## Rendering a cell
 
 `cell.py` renders the cell's 64 z15 blocks in parallel worker processes. In each block, each survey is warped once at its finest drawn zoom ≤ z17 with GDAL `average`, or `cubic` where the target pixel is finer than the source. A survey that reaches z18 is warped again at z18. Coarser zooms are exact float 2×2 box averages of those arrays, never of decoded AVIF. z14–z12 are box-averaged in the parent from per-survey z15 mosaics.
