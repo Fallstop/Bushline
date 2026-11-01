@@ -68,7 +68,7 @@ data class LiveActions(
 
 /** Changes to the user's own things. Every call persists before the state flow updates. */
 data class YoursActions(
-    val savePlace: (SavedPlace) -> Unit = {},
+    val savePlace: (SavedPlace, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },
     val deletePlace: (String) -> Unit = {},
     /** [done] reports whether the route reached storage, so a draft is only dropped once it is safe. */
     val saveRoute: (SavedRoute, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },

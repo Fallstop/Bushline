@@ -116,7 +116,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             select = graph.packs::select,
         ),
         yours = YoursActions(
-            savePlace = { p -> graph.library.update { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
+            savePlace = { p, done -> graph.library.update(done) { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
             deletePlace = { id -> graph.library.update { f -> f.copy(places = f.places.filterNot { it.id == id }) } },
             saveRoute = { r, done -> graph.library.update(done) { f -> f.copy(routes = f.routes.filterNot { it.id == r.id } + r) } },
             deleteRoute = { id -> graph.library.update { f -> f.copy(routes = f.routes.filterNot { it.id == id }) } },

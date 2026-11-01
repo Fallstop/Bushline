@@ -124,4 +124,11 @@ class ShellStateTest {
         assertEquals(curvy, nz.bushline.app.shell.PlanMath.legs(moved, null).first())
         assertEquals(nz.bushline.shared.plan.LegMode.STRAIGHT, nz.bushline.app.shell.PlanMath.legs(draft.copy(follow = false), null).first().mode)
     }
+
+    @Test fun eachDrawingSessionKeepsItsOwnIdentityThroughEdits() {
+        val a = PlanDraft()
+        val b = PlanDraft()
+        assertTrue(a.session != b.session)
+        assertEquals(a.session, a.copy(points = listOf(LatLon(-41.0, 173.0))).session)
+    }
 }

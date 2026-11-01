@@ -77,7 +77,7 @@ fun ColumnScope.PositionPage(state: ShellState, actions: ShellActions, live: Liv
     }
     val fix = loc.fix
     if (fix != null && live.isFresh(fix)) PointActions("My position", fix.point, actions) {
-        actions.live.yours.savePlace(newPlace("Where I was, ${Formats.time(System.currentTimeMillis())}", fix.point))
+        newPlace("Where I was, ${Formats.time(System.currentTimeMillis())}", fix.point)
     }
     if (fix != null) {
         val g = Nztm.forward(fix.point)

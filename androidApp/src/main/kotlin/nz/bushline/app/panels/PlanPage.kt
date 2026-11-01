@@ -87,8 +87,11 @@ fun ColumnScope.PlanPage(state: ShellState, pack: InstalledPack?, actions: Shell
                 actions.live.yours.saveRoute(saved) { ok ->
                     // Points added while the write ran are not lost: keep drawing, now as edits to the saved route.
                     if (ok) actions.update { s ->
-                        if (s.plan?.points != plan.points || s.plan.follow != plan.follow) s.copy(plan = s.plan?.copy(routeId = saved.id, name = saved.name))
-                        else s.copy(plan = null, stack = s.stack.filterNot { it == Route.Plan }).open(Route.SavedRoute(saved.id))
+                        when {
+                            s.plan?.session != plan.session -> s
+                            s.plan.points != plan.points || s.plan.follow != plan.follow -> s.copy(plan = s.plan.copy(routeId = saved.id, name = saved.name))
+                            else -> s.copy(plan = null, stack = s.stack.filterNot { it == Route.Plan }).open(Route.SavedRoute(saved.id))
+                        }
                     }
                     else saveFailed = true
                 }

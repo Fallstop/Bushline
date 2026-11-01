@@ -63,16 +63,26 @@ fun fromYou(live: LiveUi, p: LatLon): String? = live.location.fix?.takeIf { live
     "${Units.distance(Geodesy.distance(f.point, p))} ${Geo.compassWord(Geodesy.bearing(f.point, p))} of you"
 }
 
-/** The same four things for every point: keep it, start a route from it, send it, copy it. */
+/**
+ * The same four things for every point: keep it, start a route from it, send it, copy it. Saving
+ * opens the kept place only once it is on disk; until then the point stays, with any error.
+ */
 @Composable
-fun PointActions(name: String, at: LatLon, actions: ShellActions, onSave: (() -> Unit)?) {
+fun PointActions(name: String, at: LatLon, actions: ShellActions, place: (() -> SavedPlace)?) {
     val context = LocalContext.current
+    var failed by remember { mutableStateOf(false) }
     ActionRow {
-        if (onSave != null) ActionButton("Save", Icons.Pin, primary = true, onClick = onSave)
+        if (place != null) ActionButton("Save", Icons.Pin, primary = true, onClick = {
+            val p = place()
+            failed = false
+            actions.live.yours.savePlace(p) { ok -> if (ok) actions.update { it.open(Route.Place(p.id)) } else failed = true }
+        })
         ActionButton("Plan from here", Icons.Route, onClick = { actions.update { it.startPlan(PlanDraft(points = listOf(at))) } })
         RoundIcon(Icons.Share, "Share $name", { Sharing.text(context, name, Exchange.placeText(name, at)) })
         RoundIcon(Icons.Copy, "Copy coordinates", { Sharing.copy(context, name, Exchange.coordinates(at)) })
     }
+    if (failed) Text("Couldn't save: the device's storage refused it.", style = Type.small.copy(color = Alidade.MarkerInk),
+        modifier = Modifier.padding(top = 6.dp))
 }
 
 fun newPlace(name: String, at: LatLon) = SavedPlace(UUID.randomUUID().toString(), name, Pt.of(at), createdMillis = System.currentTimeMillis())
@@ -89,11 +99,7 @@ fun placeName(at: LatLon, pack: InstalledPack?): String {
 fun ColumnScope.PinPage(at: LatLon, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     PeekArea {
         Header(grid(at), fromYou(live, at) ?: Exchange.coordinates(at), nav, kicker = "Dropped pin · NZTM")
-        PointActions("Pin", at, actions) {
-            val p = newPlace(placeName(at, pack), at)
-            actions.live.yours.savePlace(p)
-            actions.update { it.open(Route.Place(p.id)) }
-        }
+        PointActions("Pin", at, actions) { newPlace(placeName(at, pack), at) }
     }
     Section("Location")
     Fact("Lat, lon", Units.latLon(at.lat, at.lon))
@@ -106,10 +112,10 @@ fun ColumnScope.PlacePage(id: String, state: ShellState, pack: InstalledPack?, a
     val at = place.at.latLon
     PeekArea {
         Header(place.name, listOfNotNull(fromYou(live, at), grid(at)).joinToString(" · "), nav, kicker = "Your place")
-        PointActions(place.name, at, actions, onSave = null)
+        PointActions(place.name, at, actions, place = null)
     }
     Section("Name")
-    NameField(place.name) { actions.live.yours.savePlace(place.copy(name = it)) }
+    NameField(place.name) { actions.live.yours.savePlace(place.copy(name = it)) {} }
     Section("Location")
     Fact("Lat, lon", Units.latLon(at.lat, at.lon))
     Fact("Saved", Formats.time(place.createdMillis))
@@ -127,11 +133,7 @@ fun ColumnScope.HutPage(id: String, pack: InstalledPack?, actions: ShellActions,
     PeekArea {
         Header(hut.name, listOfNotNull(bunkLabel(hut.bunks), fromYou(live, hut.position)).joinToString(" · ").ifEmpty { null }, nav,
             kicker = hut.kind ?: "DOC hut")
-        PointActions(hut.name, hut.position, actions) {
-            val p = newPlace(hut.name, hut.position)
-            actions.live.yours.savePlace(p)
-            actions.update { it.open(Route.Place(p.id)) }
-        }
+        PointActions(hut.name, hut.position, actions) { newPlace(hut.name, hut.position) }
     }
     if (hut.facilities.isNotEmpty() || hut.userStatus != null) {
         FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

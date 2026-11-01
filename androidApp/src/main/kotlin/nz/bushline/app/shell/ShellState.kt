@@ -26,7 +26,11 @@ data class PlanDraft(
     /** Legs of the route being edited, by their two waypoints; reused while those points and [follow] are unchanged. */
     val kept: Map<Pair<LatLon, LatLon>, Leg> = emptyMap(),
     val keptFollow: Boolean = follow,
-)
+    /** Tells one drawing session from another, so a late save result only touches its own plan. */
+    val session: Long = nextSession(),
+) {
+    companion object { private var counter = 0L; @Synchronized fun nextSession() = ++counter }
+}
 
 /**
  * A page in the sheet. The sheet is a back stack over the map: things and tools are pushed onto it,
