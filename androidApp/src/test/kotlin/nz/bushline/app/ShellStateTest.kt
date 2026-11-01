@@ -138,4 +138,15 @@ class ShellStateTest {
         assertEquals(Route.Follow("doc:T"), back.route)
         assertEquals(40.0, back.draft!!.startMetres, 0.0)
     }
+
+    @Test fun aToolButtonNeverClosesAPlanDrawnOverIt() {
+        val plan = PlanDraft(points = listOf(LatLon(-41.0, 173.0), LatLon(-41.0, 173.01)))
+        val s = ShellState().open(Route.Layers).selectTrack("doc:T").startPlan(plan)
+        assertEquals(listOf(Route.Home, Route.Layers, Route.Plan), s.stack)
+        val forward = s.toggle(Route.Layers)
+        assertEquals(listOf(Route.Home, Route.Plan, Route.Layers), forward.stack)
+        assertEquals(plan, forward.plan)
+        assertEquals(Route.Plan, forward.toggle(Route.Layers).route)
+        assertEquals(plan, forward.toggle(Route.Layers).plan)
+    }
 }
