@@ -53,10 +53,15 @@ class Transparency(unittest.TestCase):
         keep[10:90, 7:101] = True
         a[..., 3] = np.where(keep, 255, 0)
         a[~keep, :3] = 0
-        d = build.decode(build.encode(a))
-        self.assertTrue(np.array_equal(d[..., 3], a[..., 3]))
-        # A decoder that does not premultiply shows this colour at the edge; lossy coding keeps it small.
-        self.assertLess(float(d[~keep, :3].mean()), 12)
+        for z in sorted(c.QUALITY_BY_ZOOM):
+            with self.subTest(z=z):
+                d = build.decode(build.encode(a, z))
+                self.assertTrue(np.array_equal(d[..., 3], a[..., 3]))
+                # A decoder that does not premultiply shows this colour at the edge; lossy coding keeps it small.
+                self.assertLess(float(d[~keep, :3].mean()), 12)
+
+    def test_every_zoom_has_a_quality(self):
+        self.assertEqual(set(c.QUALITY_BY_ZOOM), set(range(c.MIN_ZOOM, c.MAX_ZOOM + 1)))
 
 
 class Archive(unittest.TestCase):

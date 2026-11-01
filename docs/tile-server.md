@@ -30,6 +30,18 @@ docker compose up --build
 
 Compose mounts data read-only and binds the published port to loopback. The container runs as UID/GID 65534, with a read-only root filesystem and no capabilities. Ensure directory traversal and file-read permissions permit that UID. Docker is Linux-based; archive streaming opens independent cursors through `/proc/self/fd`, while tile reads use Unix positional I/O. This implementation is Linux-oriented.
 
+## Development release and long-lived dev server
+
+`tileserver/scripts/dev-release.sh` builds the development release: **NZ-wide OSM vector** plus the Anchorage Topo50 and aerial fixtures. It extracts Protomaps build `20261031` (schema 4.15.2, the schema the app's style accepts) for bbox `166.3,-47.4,178.7,-34.3` at z0–14 into `$BUSHLINE_SOURCES_DIR` (default `~/.local/share/bushline/sources`) and checks it against a pinned SHA-256; re-extraction was measured to be byte-identical. Measured on 2026-11-01: 36 range requests, 328 MB transferred, a 314 MB archive with 599,348 tiles; assembled with `cellZoom` 10 into 1,836 cells. The Chatham Islands are excluded until the client supports antimeridian bounds.
+
+```sh
+BUSHLINE_FIXTURE_ROOT="$PWD" BUSHLINE_RELEASE=2026.11-nz1 ./tileserver/scripts/dev-release.sh
+```
+
+A long-lived development server runs as its own Docker Compose project kept **outside the repository**, because it names a personal hostname and tunnel: the `tiles` service (built from `tileserver/`, data mounted read-only, published on `127.0.0.1:8088`) and a pinned `cloudflare/cloudflared` service with a dedicated named tunnel, both `restart: unless-stopped`. Create the tunnel with its own config file. `cloudflared tunnel route dns` honours a `tunnel:` key in `~/.cloudflared/config.yml` over its argument, so pass an explicit `--config` and the new tunnel's UUID, and check the logged tunnel ID.
+
+Verified through the tunnel: metadata hashes, `206`/`If-Range`/`416` archive ranges with strong ETags intact, `304` on the release, `204` outside coverage, and `Content-Encoding: gzip` MVT for clients that accept gzip (Cloudflare decompresses for clients that do not; archives are never encoded). Point a debug build at it with `-Pbushline.apiOrigin=<origin>`; keep the origin in the ignored `.env` as `BUSHLINE_API_ORIGIN`.
+
 ## Store layout and publication
 
 ```text
@@ -71,7 +83,7 @@ Repeat `--config` for each layer and `--retain` for each older release. Supply a
   "cellZoom": 12,
   "attribution": "Use the actual source attribution",
   "sources": [{ "id": "survey-id", "licence": "CC-BY-4.0" }],
-  "encoding": { "codec": "aom", "quality": 35 },
+  "encoding": { "codec": "aom", "qualityByZoom": { "17": 50, "18": 35 } },
   "tileSize": 512,
   "schema": null,
   "description": "Development coverage only"
@@ -90,7 +102,7 @@ Attribution/licence/source facts were copied from the two source manifests and c
 
 - OSM: Protomaps v4.15.2 dated 2026-10-31, OSM replication timestamp retained, ODbL-1.0/Produced Work attribution and licence links, plus Natural Earth public-domain credit. The archive's vector-layer schema is retained.
 - Topo50: BP25 GeoTif v1-05, LINZ CC BY 4.0 credit and modifications retained. Its HTTP modification date is explicitly **not** a survey date. Existing PNG bytes remain PNG; untested AVIF q75 conversion is outside assemble.
-- Aerial: Tasman District Council licensor, Aerial Surveys producer, LINZ host/processor, CC BY 4.0, NZ capture dates 6 December 2024–27 March 2025. AVIF q35, AOM speed 8, 8-bit 4:2:0 and lossless alpha settings remain recorded. Source resolution is 0.25 m; the original fixture explicitly records z18's 1.109× resampling and 0.2255 m output pixels. Assemble preserves that caveat and performs no additional upsampling. These are historic aerial photos, not current conditions.
+- Aerial: Tasman District Council licensor, Aerial Surveys producer, LINZ host/processor, CC BY 4.0, NZ capture dates 6 December 2024–27 March 2025. AVIF graded by zoom (q35 at z18, q50 z17, q65 z16, q80 z12–15), AOM speed 8, 8-bit 4:2:0 and lossless alpha settings remain recorded. Source resolution is 0.25 m; the original fixture explicitly records z18's 1.109× resampling and 0.2255 m output pixels. Assemble preserves that caveat and performs no additional upsampling. These are historic aerial photos, not current conditions.
 
 The source manifests and provenance remain development inputs in the main checkout. Fixture layer descriptions retain partial-coverage and readiness caveats. This server does not provide a MapLibre style, glyphs, sprites, routing or elevation data and does not make an offline navigation-readiness claim.
 

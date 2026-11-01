@@ -170,6 +170,7 @@ fun MapHost(
     }
     LaunchedEffect(ready, pack, tileRelease) {
         val m = ready ?: return@LaunchedEffect
+        cameraLimit(m, tileRelease)
         val shownBasemap = basemap
         val shownImagery = imagery
         // The style inlines the pack's DOC GeoJSON; building it is too heavy for the main thread.
@@ -308,8 +309,24 @@ private fun addImagery(s: Style, imagery: ImageryPack, basemap: Basemap, overlay
     )
 }
 
-/** New Zealand's mainland and outlying islands within the tile server's layer bounds. */
+/** New Zealand's mainland and outlying islands. */
 private val NZ = LatLngBounds.from(-34.0, 179.0, -47.5, 166.0)
+
+/**
+ * The whole country is always reachable: your position or a pasted coordinate may lie outside every
+ * installed map, and an empty map there is more honest than a camera that refuses to go. A verified
+ * release that serves more than that widens the limit to everything it covers.
+ */
+private fun cameraLimit(m: MapLibreMap, release: nz.bushline.app.tileapi.VerifiedRelease?) {
+    val served = release?.indices?.map { it.layer.bounds }.orEmpty()
+    m.setLatLngBoundsForCameraTarget(LatLngBounds.from(
+        maxOf(NZ.latitudeNorth, served.maxOfOrNull { it.north } ?: NZ.latitudeNorth),
+        maxOf(NZ.longitudeEast, served.maxOfOrNull { it.east } ?: NZ.longitudeEast),
+        minOf(NZ.latitudeSouth, served.minOfOrNull { it.south } ?: NZ.latitudeSouth),
+        minOf(NZ.longitudeWest, served.minOfOrNull { it.west } ?: NZ.longitudeWest),
+    ))
+    m.setMinZoomPreference(4.0)
+}
 
 private fun configure(m: MapLibreMap, pack: InstalledPack, initial: CameraReadout?) {
     with(m.uiSettings) {
@@ -320,10 +337,7 @@ private fun configure(m: MapLibreMap, pack: InstalledPack, initial: CameraReadou
         isTiltGesturesEnabled = false
     }
     val b = pack.manifest.bounds
-    // The whole country is always reachable: your position or a pasted coordinate may lie outside
-    // every installed map, and an empty map there is more honest than a camera that refuses to go.
-    m.setLatLngBoundsForCameraTarget(NZ)
-    m.setMinZoomPreference(4.5)
+    cameraLimit(m, null)
     m.setMaxZoomPreference(16.5)
     // Reopen where the user left off; the first ever launch starts on the bundled map.
     m.cameraPosition = initial?.let { CameraPosition.Builder().target(LatLng(it.target.lat, it.target.lon)).zoom(it.zoom).bearing(it.bearing).build() }
