@@ -144,6 +144,9 @@ class Sources:
             for s in plan_cell['surveys']:
                 for it in s['items']:
                     k = it['sha256'] + str(s['level'])
+                    f = self.futures.get(k)
+                    if f is not None and f.done() and (f.exception() or not Path(f.result()).exists()):
+                        del self.futures[k]  # failed earlier, or its file has since been evicted
                     if k not in self.futures:
                         self.futures[k] = self.pool.submit(self._get, s, it)
                     out[it['sha256']] = self.futures[k]
@@ -152,7 +155,9 @@ class Sources:
 
 def evict(remaining):
     """Delete scratch sources no pending cell needs (seeds live outside scratch and are never touched)."""
-    keep = {source_path(s, it) for c in remaining for s in c['surveys'] for it in s['items']}
+    # A sparse item may have fallen back to a verified whole file (fetch.Unverifiable): keep both forms.
+    keep = {source_path({**s, 'level': lv}, it) for c in remaining for s in c['surveys'] for it in s['items']
+            for lv in {s['level'], -1}}
     freed = 0
     for p in SCRATCH.rglob('*'):
         if not p.is_file() or p.name.endswith('.tmp'):  # in-flight checkpoint writes are renamed shortly

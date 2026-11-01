@@ -264,6 +264,21 @@ class Pinning(unittest.TestCase):
         self.assertLess(got['rural']['level'], plan.read_level(0.3, 12, s), 'not the coarse z12 level')
 
 
+class Eviction(unittest.TestCase):
+    def test_whole_file_fallbacks_of_sparse_items_survive_while_needed(self):
+        import worker
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(worker, 'SCRATCH', pathlib.Path(t)):
+            s = {'id': 'urban', 'level': 0, 'items': [{'id': 'BP25_1000_0101', 'sha256': 'e' * 64}]}
+            fallback = worker.source_path({**s, 'level': -1}, s['items'][0])
+            orphan = pathlib.Path(t) / 'urban' / 'gone.tiff'
+            fallback.parent.mkdir(parents=True)
+            for p in (fallback, fallback.with_name(fallback.name + '.part'), orphan):
+                p.write_bytes(b'x')
+            worker.evict([{'surveys': [s]}])
+            self.assertTrue(fallback.exists() and fallback.with_name(fallback.name + '.part').exists())
+            self.assertFalse(orphan.exists())
+
+
 class Order(unittest.TestCase):
     def test_hilbert_visits_every_cell_once_with_unit_steps(self):
         pts = sorted((b.hilbert(x, y, 4), (x, y)) for x in range(16) for y in range(16))
