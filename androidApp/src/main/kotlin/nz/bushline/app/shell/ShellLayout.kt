@@ -91,10 +91,8 @@ fun BushlineLayout(
                 },
             )
             Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.weight(1f))
-            Island(Icons.Locate, locateLabel(state, live), actions.live.locate, Modifier.testTag("locate"),
-                tint = if (state.locate) Alidade.Fix else Alidade.Ink,
-                active = state.locate && live.location.fix?.let { ShellViewModel.isCentred(state, it.point) } == true)
-            Island(Icons.Layers, "Map layers", { actions.update { it.open(Route.Layers) } }, Modifier.testTag("layers-button"))
+            Island(Icons.Layers, "Map layers", { actions.update { it.toggle(Route.Layers) } }, Modifier.testTag("layers-button"),
+                active = Route.Layers in state.stack, activeFill = Alidade.Line2)
         }
         }
 
@@ -114,7 +112,12 @@ fun BushlineLayout(
                     .graphicsLayer { alpha = if (side) 1f else controlsAlpha(sheet, fadeSpan) },
                 verticalAlignment = Alignment.Bottom,
             ) {
-                AttributionChip(attribution(state.basemap), onClick = { actions.update { it.open(Route.Credits) } })
+                Box(Modifier.weight(1f)) {
+                    AttributionChip(attribution(state.basemap), onClick = { actions.update { it.open(Route.Credits) } })
+                }
+                Island(Icons.Locate, locateLabel(state, live), actions.live.locate, Modifier.testTag("locate"),
+                    tint = if (state.locate) Alidade.Fix else Alidade.Ink,
+                    active = state.locate && live.location.fix?.let { ShellViewModel.isCentred(state, it.point) } == true)
             }
         }
 

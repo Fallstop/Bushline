@@ -56,11 +56,11 @@ fun MapButton(
 /** A square button matching the bezel, so instruments read as one row of separate pieces. */
 @Composable
 fun Island(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-           tint: Color = Alidade.Ink, active: Boolean = false) {
+           tint: Color = Alidade.Ink, active: Boolean = false, activeFill: Color = Alidade.FixTint) {
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier.size(48.dp).shadow(6.dp, shape, ambientColor = Alidade.Ink.copy(alpha = 0.25f))
-            .background(if (active) Alidade.FixTint else Alidade.Sheet, shape).border(1.dp, Alidade.Ink.copy(alpha = 0.12f), shape)
+            .background(if (active) activeFill else Alidade.Sheet, shape).border(1.dp, Alidade.Ink.copy(alpha = 0.12f), shape)
             .clip(shape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp)) }

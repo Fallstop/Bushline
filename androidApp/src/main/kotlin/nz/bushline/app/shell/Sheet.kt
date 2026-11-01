@@ -81,8 +81,11 @@ class SheetController {
     var containerPx by mutableIntStateOf(0)
         internal set
 
+    /** Hides the jump when anchors move under a settled sheet, decaying to zero; never affects dragging. */
+    internal val correction = Animatable(0f)
+
     /** Sheet top in container pixels; reading it from a layout or draw lambda avoids recomposing per frame. */
-    val top: Float get() = drag.offset.takeUnless { it.isNaN() } ?: containerPx.toFloat()
+    val top: Float get() = (drag.offset.takeUnless { it.isNaN() } ?: containerPx.toFloat()) + correction.value
 
     fun anchor(d: Detent): Float? = drag.anchors.positionOf(d).takeUnless { it.isNaN() }
 }
@@ -149,23 +152,25 @@ fun MapSheet(
             if (half > peekH + slop) put(Detent.Half, half)
             if (fitH > maxOf(half, peekH) + slop) put(Detent.Full, fitH)
         }
-        // Where a drag or fling left the sheet, until the requested detent catches up with it.
-        var userDetent by remember { mutableStateOf<Detent?>(null) }
-        LaunchedEffect(detent) { userDetent = null }
-        val wanted = coerce(userDetent ?: detent, heights.keys)
-        val targetH = heights.getValue(wanted)
+        val wanted = coerce(detent, heights.keys)
 
-        // Page changes move the sheet with one animation from wherever it is, so a new page's height
-        // and its detent never chase each other; other detents stay put for dragging.
-        val shown = remember { Animatable(0f) }
+        // Anchors are always the true heights, so a drag never fights an animation. When a new page
+        // moves them, the sheet's logical position jumps and a decaying visual offset hides the jump.
         val fresh = measured == stack.last()
-        LaunchedEffect(targetH, fresh) {
-            if (!fresh) return@LaunchedEffect
-            if (!drag.isAnimationRunning && !shown.isRunning) shown.snapTo(h - controller.top)
-            shown.animateTo(targetH.toFloat(), HeightSpring)
+        val anchors = remember(heights, h) { DraggableAnchors { heights.forEach { (d, v) -> d at (h - v).toFloat() } } }
+        LaunchedEffect(anchors, fresh) {
+            if (!fresh && drag.anchors.size > 0) return@LaunchedEffect
+            val before = controller.top
+            val target = if (drag.anchors.size == 0 || drag.settledValue == drag.targetValue) wanted else drag.targetValue
+            drag.updateAnchors(anchors, target)
+            val after = drag.offset.takeUnless { it.isNaN() } ?: return@LaunchedEffect
+            controller.correction.snapTo(before - after)
+            controller.correction.animateTo(0f, HeightSpring)
         }
-        val anchors = DraggableAnchors { heights.forEach { (d, v) -> d at h - if (d == wanted) shown.value else v.toFloat() } }
-        LaunchedEffect(anchors, wanted) { drag.updateAnchors(anchors, wanted) }
+        // A requested detent (page default, search focus) animates there; a user's settle is already there.
+        LaunchedEffect(wanted, fresh) {
+            if (fresh && drag.anchors.hasPositionFor(wanted) && drag.targetValue != wanted) drag.animateTo(wanted, SnapSpring)
+        }
 
         val report by rememberUpdatedState(onDetent)
         val requested by rememberUpdatedState(detent)
@@ -173,7 +178,7 @@ fun MapSheet(
         // A settle onto the fallback for a detent that isn't measured yet is not a user's choice.
         LaunchedEffect(drag) {
             snapshotFlow { drag.settledValue }.drop(1).collect { d ->
-                if (drag.anchors.hasPositionFor(requested) || d != coerce(requested, available)) { userDetent = d; report(d) }
+                if (requested in available || d != coerce(requested, available)) report(d)
             }
         }
         val settled = drag.settledValue

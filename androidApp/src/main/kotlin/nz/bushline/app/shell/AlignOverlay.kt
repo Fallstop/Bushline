@@ -1,5 +1,6 @@
 package nz.bushline.app.shell
 
+import androidx.core.net.toUri
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -37,7 +38,7 @@ fun AlignOverlay(uri: String, top: Dp, bottom: Dp) {
     LaunchedEffect(uri) {
         image = withContext(Dispatchers.IO) {
             runCatching {
-                val u = android.net.Uri.parse(uri)
+                val u = uri.toUri()
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, bounds) }
                 var sample = 1

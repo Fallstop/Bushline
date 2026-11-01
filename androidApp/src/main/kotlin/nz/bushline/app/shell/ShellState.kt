@@ -87,6 +87,9 @@ data class ShellState(
         return copy(stack = next, detent = at, confirm = null, draft = draft.takeIf { r is Route.Follow })
     }
 
+    /** A tool button opens its page, or closes it (and anything opened from it) when it is already open. */
+    fun toggle(r: Route): ShellState = if (r in stack) copy(stack = stack.take(stack.indexOf(r) + 1)).back() else open(r)
+
     fun back(): ShellState {
         if (stack.size == 1) return if (detent != Detent.Peek || query.isNotEmpty()) copy(detent = Detent.Peek, query = "") else this
         val next = stack.dropLast(1)

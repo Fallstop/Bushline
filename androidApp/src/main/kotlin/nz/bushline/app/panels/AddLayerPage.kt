@@ -1,5 +1,6 @@
 package nz.bushline.app.panels
 
+import androidx.core.net.toUri
 import android.graphics.PointF
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -98,7 +99,7 @@ fun ColumnScope.AlignPage(uri: String, actions: ShellActions, nav: PageNav) {
             val project = MapBridge.fromScreen
             if (r == null || project == null) { problem = "The map isn't ready yet."; return@ActionButton }
             val corners = listOf(PointF(r.left, r.top), PointF(r.right, r.top), PointF(r.right, r.bottom), PointF(r.left, r.bottom)).map(project)
-            actions.live.yours.pinImage(android.net.Uri.parse(uri), name, corners)
+            actions.live.yours.pinImage(uri.toUri(), name, corners)
             actions.update { it.back().back() }
         }) }
     }

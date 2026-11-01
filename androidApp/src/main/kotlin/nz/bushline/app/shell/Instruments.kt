@@ -106,7 +106,7 @@ fun CompassButton(bearing: () -> Double, headingUp: Boolean, recording: SessionS
             }.testTag("compass"),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.North, null, tint = if (headingUp) Color.White else Alidade.Marker, modifier = Modifier.size(22.dp).rotate(-deg.toFloat()))
+        Icon(Icons.North, null, tint = if (headingUp) Color.White else Alidade.Ink, modifier = Modifier.size(22.dp).rotate(-deg.toFloat()))
         if (recording != null) {
             Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(9.dp)
                 .background(if (recording == SessionState.ACTIVE) Alidade.Marker else Alidade.Ink3, CircleShape)
@@ -194,6 +194,8 @@ fun RulerEdge(metersPerPixel: () -> Double?, modifier: Modifier = Modifier) {
     }) {
         val mpp = metersPerPixel ?: return@Canvas
         val ticks = nz.bushline.shared.map.ScaleRuler.ticks(mpp, size.width.toDouble(), minMajorSpacing = MIN_MAJOR_SPACING_DP * density)
+        // Long labels at country scale would run into each other; a label that would touch the last one is skipped.
+        var lastRight = Float.NEGATIVE_INFINITY
         ticks.forEachIndexed { i, t ->
             val x = t.offset.toFloat()
             drawLine(if (t.major) Alidade.Ink else Alidade.Ink3, Offset(x, 0f), Offset(x, (if (t.major) 9 else 5) * density),
@@ -201,7 +203,10 @@ fun RulerEdge(metersPerPixel: () -> Double?, modifier: Modifier = Modifier) {
             t.label?.let {
                 val layout = measurer.measure(it, style)
                 val left = (if (i == 0) x else x - layout.size.width / 2).coerceAtMost(size.width - layout.size.width)
-                drawText(layout, topLeft = Offset(left, 11 * density))
+                if (left >= lastRight + 8 * density) {
+                    drawText(layout, topLeft = Offset(left, 11 * density))
+                    lastRight = left + layout.size.width
+                }
             }
         }
     }

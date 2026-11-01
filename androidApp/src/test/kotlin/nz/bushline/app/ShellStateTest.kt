@@ -87,4 +87,11 @@ class ShellStateTest {
         val s = ShellState().open(Route.Place("p")).open(Route.SavedRoute("r"))
         assertEquals(listOf(Route.Home, Route.SavedRoute("r")), s.stack)
     }
+
+    @Test fun toolButtonsToggleTheirPageAndAnythingOpenedFromIt() {
+        val open = ShellState().selectHut("doc:H").toggle(Route.Layers)
+        assertEquals(Route.Layers, open.route)
+        assertEquals(listOf(Route.Home, Route.Hut("doc:H")), open.toggle(Route.Layers).stack)
+        assertEquals(listOf(Route.Home, Route.Hut("doc:H")), open.open(Route.AddLayer).toggle(Route.Layers).stack)
+    }
 }

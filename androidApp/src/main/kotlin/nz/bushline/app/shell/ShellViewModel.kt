@@ -1,5 +1,6 @@
 package nz.bushline.app.shell
 
+import androidx.core.content.edit
 import android.Manifest
 import android.app.Application
 import android.content.Intent
@@ -171,7 +172,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     fun onCamera(c: CameraReadout, idle: Boolean) {
         _liveCamera.value = c
         if (idle || _state.value.camera == null) _state.update { it.copy(camera = c) }
-        if (idle) cameraPrefs.edit().putString("camera", "${c.target.lat},${c.target.lon},${c.zoom},${if (_state.value.headingUp) 0.0 else c.bearing}").apply()
+        if (idle) cameraPrefs.edit { putString("camera", "${c.target.lat},${c.target.lon},${c.zoom},${if (_state.value.headingUp) 0.0 else c.bearing}") }
     }
 
     /** Full-rate compass for the heading tape only. */
