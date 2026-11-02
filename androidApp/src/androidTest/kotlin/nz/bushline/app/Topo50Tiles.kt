@@ -7,16 +7,29 @@ import android.graphics.ImageDecoder
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import nz.bushline.shared.tileapi.Tile
+import kotlinx.serialization.json.*
 import java.nio.ByteBuffer
 import kotlin.math.*
 
 /** The two LINZ Topo50 test tiles in androidTest assets/topo50 (provenance in its README). */
 object Topo50Tiles {
-    data class Probe(val what: String, val x: Int, val y: Int)
-    data class TestTile(val sheet: String, val tile: Tile, val probes: List<Probe>) {
+    /** A texel, with its colour in the desktop decode, the nearest-chroma decode and the lossless reference. */
+    data class Probe(val what: String, val x: Int, val y: Int, val desktop: List<Int>, val nearest: List<Int>, val reference: List<Int>)
+    data class TestTile(val sheet: String, val tile: Tile, private val probeNames: List<Pair<String, Pair<Int, Int>>>) {
         val name = "${tile.z}-${tile.x}-${tile.y}"
         fun avif() = asset("$name.avif")
         fun png() = asset("$name.png")
+        /** The desktop decode (bilinear chroma) or `avifdec -u nearest` at [SAMPLE] texels, as a [SAMPLE_N]² PNG. */
+        fun sample(kind: String) = asset("$name-$kind.png")
+        val expected by lazy { EXPECTED.getValue("tiles").jsonObject.getValue(name).jsonObject }
+        val probes by lazy {
+            val colours = expected.getValue("probes").jsonArray.associate { e ->
+                val o = e.jsonObject
+                fun c(k: String) = o.getValue(k).jsonArray.map { it.jsonPrimitive.int }
+                (o.getValue("x").jsonPrimitive.int to o.getValue("y").jsonPrimitive.int) to Triple(c("desktop"), c("nearest"), c("reference"))
+            }
+            probeNames.map { (what, xy) -> val (d, n, r) = colours.getValue(xy); Probe(what, xy.first, xy.second, d, n, r) }
+        }
 
         /** Latitude and longitude of a position in tile pixels; texel (x, y) has its centre at x + 0.5, y + 0.5. */
         fun latLon(px: Double, py: Double): Pair<Double, Double> {
@@ -27,18 +40,26 @@ object Topo50Tiles {
         }
     }
 
-    // Picked on the desktop: thin (1-2 px) features where q75 4:4:4 is within 6 of the reference
-    // and q75 4:2:0 is 30 or more away, so a decoder that drops or mangles chroma fails here.
+    // Picked on the desktop: thin (1-2 px) coloured features where q75 4:4:4 is within 6 of the reference
+    // and q75 4:2:0 is 30 or more away, so chroma upsampling and YUV-to-RGB conversion show most here.
     val TILES = listOf(
         TestTile("BX15 v1-09", Tile(13, 7967, 5200), listOf(
-            Probe("blue glacier contour", 98, 385), Probe("blue contour", 220, 276), Probe("blue contour", 168, 262),
-            Probe("black label 'R'", 491, 141), Probe("black label 'Po'", 361, 432), Probe("brown rock contour", 287, 241),
-            Probe("brown contour", 413, 474), Probe("dark green label 'g'", 448, 163))),
+            "blue glacier contour" to (98 to 385), "blue contour" to (220 to 276), "blue contour" to (168 to 262),
+            "black label 'R'" to (491 to 141), "black label 'Po'" to (361 to 432), "brown rock contour" to (287 to 241),
+            "brown contour" to (413 to 474), "dark green label 'g'" to (448 to 163))),
         TestTile("BQ31 v2-04", Tile(13, 8073, 5129), listOf(
-            Probe("black label 'P'", 44, 329), Probe("black label 'oria'", 198, 314), Probe("blue italic label 'Ba'", 430, 300),
-            Probe("blue italic label 'Ba'", 475, 190), Probe("thin brown contour", 314, 405), Probe("brown contour", 267, 317),
-            Probe("thin green line", 98, 401), Probe("thin green line", 109, 460))),
+            "black label 'P'" to (44 to 329), "black label 'oria'" to (198 to 314), "blue italic label 'Ba'" to (430 to 300),
+            "blue italic label 'Ba'" to (475 to 190), "thin brown contour" to (314 to 405), "brown contour" to (267 to 317),
+            "thin green line" to (98 to 401), "thin green line" to (109 to 460))),
     )
+
+    /** Written by tooling/topo50-codec/android_tiles.py with the AVIFs and desktop samples. */
+    val EXPECTED by lazy { Json.parseToJsonElement(asset("expected.json").decodeToString()).jsonObject }
+
+    const val SAMPLE_N = 128
+    /** Sample pixel (i, j) is texel (4i + j % 4, 4j + i % 4): every 4 × 4 phase equally, so both texels of each chroma pair count. */
+    val SAMPLE = IntArray(SAMPLE_N * SAMPLE_N) { k -> val i = k % SAMPLE_N; val j = k / SAMPLE_N; (4 * j + i % 4) * 512 + 4 * i + j % 4 }
+    fun sample(px: IntArray) = IntArray(SAMPLE.size) { px[SAMPLE[it]] }
 
     fun asset(name: String): ByteArray =
         InstrumentationRegistry.getInstrumentation().context.assets.open("topo50/$name").use { it.readBytes() }

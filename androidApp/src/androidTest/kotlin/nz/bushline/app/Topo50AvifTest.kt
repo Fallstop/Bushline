@@ -22,15 +22,17 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.module.http.HttpRequestUtil
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.max
 
 /**
- * Topo50 as published: AVIF q75 with full 4:4:4 chroma (AV1 profile 1). Proves Android's platform
- * decoders and MapLibre, via the tile API path and the app's `topo50` → `topo` source wiring, show
- * thin coloured contours and small text in their reference colours.
+ * Topo50 as published (`topo50-2`): AVIF q75 4:2:0, encoded by the pipeline's own `topo50.encode`.
+ * [platformDecodeMatchesDesktop420] is the publishing gate: Android's platform decoders must give the pixels of
+ * the desktop decode the encoding was judged on. [mapLibreDrawsTileApiTopo50Layer] checks that MapLibre, via the
+ * tile API path and the app's `topo50` → `topo` source wiring, draws what the platform decoded.
  *
- * On the Android 16 emulator (2026-11-03) both tests fail: the platform decodes AVIF through Codec2
- * c2.android.av1-dav1d into YUV420Flexible, so 4:4:4 chroma is averaged 2×2 before RGB conversion,
- * and MapLibre draws exactly that bitmap. Keep these as the gate for publishing Topo50 as 4:4:4 AVIF.
+ * On the Android 16 emulator (2026-11-03) the gate fails: the platform output is bit-identical to libavif with
+ * nearest-neighbour chroma upsampling ([platformDecodeIsNearestChroma420]), while the desktop decode (libavif's
+ * default, via libyuv) upsamples chroma bilinearly. The dav1d planes are the same; thin coloured lines differ by up to 19.
  */
 @RunWith(AndroidJUnit4::class)
 class Topo50AvifTest {
@@ -38,11 +40,18 @@ class Topo50AvifTest {
 
     companion object {
         const val TAG = "BushlineTopo50"
-        // Desktop decodes of these tiles: RMSE 3.57 and 3.25; the codec study's worst sheet mean is 3.79,
-        // and 4:2:0 gives 11.5-18.2. Only YUV-to-RGB rounding may differ between conforming AV1 decoders.
-        const val MAX_RMSE = 4.0
-        // Probe pixels are within 6 of the reference on the desktop and 30+ away at 4:2:0.
-        const val MAX_PROBE = 16
+        // Both sides run dav1d, so the planes are bit-exact; only chroma upsampling and YUV-to-RGB rounding may
+        // differ. Measured on the desktop: avifdec bilinear vs Pillow 0.00 (max 0); nearest vs bilinear chroma
+        // 7.55-9.02 (max 69-85); a BT.709 instead of BT.601 matrix ~3 (max 12-14). So 1.5 and 6 allow rounding
+        // differences only. The RMSE is over a 1/16 sample of texels: within 0.1 of the full tile on both tiles.
+        const val MAX_DESKTOP_RMSE = 1.5
+        const val MAX_DESKTOP_PROBE = 6
+        // Sanity bound against the lossless reference: desktop decodes give 18.21 and 11.48, nearest chroma 17.70
+        // and 11.96, the codec study's worst 4:2:0 sheet mean 18.17. A wrong file or colour space fails here.
+        const val MAX_REFERENCE_RMSE = 20.0
+        // MapLibre at z17 (16 dp per texel, 3×3 px mean) and z13 (24×24 texel block means): measured within 5 and 6
+        // of the platform decode; the GL texture path (linear filtering, premultiplication) adds small rounding.
+        const val MAX_RENDER_PROBE = 8
         const val MAX_BLOCK = 8
     }
 
@@ -59,39 +68,68 @@ class Topo50AvifTest {
         File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun platformDecodesFullChromaAvif() {
+    private fun times(decode: () -> Topo50Tiles.Decoded) =
+        (1..5).map { decode().also { d -> d.bitmap.recycle() }.millis }.sorted()
+    private fun List<Double>.text() = "median %.1f ms (%s)".format(this[size / 2], joinToString { "%.1f".format(it) })
+
+    /** One expected decode: its sampled texels, probe colours and bounds. */
+    private class Expected(val kind: String, val maxRmse: Double, val maxProbe: Int, val probe: (Topo50Tiles.Probe) -> List<Int>)
+
+    @Test fun platformDecodeMatchesDesktop420() =
+        checkPlatform(Expected("desktop", MAX_DESKTOP_RMSE, MAX_DESKTOP_PROBE) { it.desktop }, timed = true)
+
+    /** Explains a gate failure: measured bit-identical (RMSE 0, max 0); 1 level allows a rounding change. */
+    @Test fun platformDecodeIsNearestChroma420() = checkPlatform(Expected("nearest", 0.5, 1) { it.nearest }, timed = false)
+
+    private fun checkPlatform(e: Expected, timed: Boolean) {
         for (t in Topo50Tiles.TILES) {
             val avif = t.avif()
             val av1c = avif.indexOfSequence("av1C".toByteArray())
-            assertEquals("${t.name}: not AV1 profile 1, 4:4:4", "8121", avif.copyOfRange(av1c + 4, av1c + 6).hex())
+            assertEquals("${t.name}: av1C profile", 0, (avif[av1c + 5].toInt() and 255) ushr 5)
+            assertEquals("${t.name}: av1C 8-bit, subsampling 1/1", 0b0000_1100, avif[av1c + 6].toInt() and 0b0111_1100)
+            assertEquals("${t.name}: bytes as built", t.expected.getValue("avifBytes").jsonPrimitive.int, avif.size)
             val ref = Topo50Tiles.pixels(Topo50Tiles.imageDecoder(t.png()).bitmap)
+            val want = Topo50Tiles.pixels(Topo50Tiles.imageDecoder(t.sample(e.kind)).bitmap)
+            assertEquals(Topo50Tiles.SAMPLE.size, want.size)
             val first = Topo50Tiles.imageDecoder(avif)
-            val times = (1..5).map { Topo50Tiles.imageDecoder(avif).also { d -> d.bitmap.recycle() }.millis }.sorted()
             val bmp = first.bitmap
             assertEquals("${t.name}: mime", "image/avif", first.mime)
             assertEquals(512, bmp.width); assertEquals(512, bmp.height)
-            val px = Topo50Tiles.pixels(bmp)
-            expect(px.all { it ushr 24 == 255 }, "${t.name}: ImageDecoder output has non-opaque pixels")
-            dump("${t.name}-imagedecoder", bmp)
-            val err = Topo50Tiles.error(px, ref)
-            Log.i(TAG, "API ${Build.VERSION.SDK_INT} ${Build.MODEL} ${t.name} ${t.sheet} ImageDecoder ${bmp.config} ${bmp.colorSpace?.name} " +
-                "hasAlpha=${bmp.hasAlpha()}: $err; " + "decode first %.1f ms, then median %.1f ms (%s)".format(first.millis, times[2], times.joinToString { "%.1f".format(it) }))
-            expect(err.rmse <= MAX_RMSE, "${t.name}: ImageDecoder $err, limit RMSE $MAX_RMSE")
-            for (p in t.probes) {
-                val got = Topo50Tiles.rgb(px[p.y * 512 + p.x]); val want = Topo50Tiles.rgb(ref[p.y * 512 + p.x])
-                Log.i(TAG, "${t.name} decode ${p.what} (${p.x},${p.y}): reference $want decoded $got diff ${Topo50Tiles.maxDiff(got, want)}")
-                expect(Topo50Tiles.maxDiff(got, want) <= MAX_PROBE, "${t.name} decode ${p.what} (${p.x},${p.y}): reference $want decoded $got")
-            }
             val factory = Topo50Tiles.bitmapFactory(avif)
+            assertEquals(512, factory.bitmap.width); assertEquals(512, factory.bitmap.height)
+            if (timed) {
+                Log.i(TAG, "API ${Build.VERSION.SDK_INT} ${Build.MODEL} ${t.name} ${t.sheet} ${avif.size} B; ImageDecoder ${bmp.config} " +
+                    "${bmp.colorSpace?.name} hasAlpha=${bmp.hasAlpha()}; decode first %.1f ms, then ".format(first.millis) +
+                    times { Topo50Tiles.imageDecoder(avif) }.text())
+                Log.i(TAG, "${t.name} BitmapFactory ${factory.bitmap.config}; decode first %.1f ms, then ".format(factory.millis) +
+                    times { Topo50Tiles.bitmapFactory(avif) }.text())
+            }
+            val px = Topo50Tiles.pixels(bmp)
             val fpx = Topo50Tiles.pixels(factory.bitmap)
-            val ferr = Topo50Tiles.error(fpx, ref)
-            Log.i(TAG, "${t.name} BitmapFactory ${factory.bitmap.width}x${factory.bitmap.height} ${factory.bitmap.config}: $ferr, " +
-                "%.1f ms".format(factory.millis) + ", identical to ImageDecoder: ${fpx.contentEquals(px)}")
-            assertEquals(512, factory.bitmap.width)
-            expect(ferr.rmse <= MAX_RMSE && fpx.all { it ushr 24 == 255 }, "${t.name}: BitmapFactory $ferr, limit RMSE $MAX_RMSE")
+            Log.i(TAG, "${t.name} BitmapFactory identical to ImageDecoder: ${fpx.contentEquals(px)}")
+            dump("${t.name}-imagedecoder", bmp)
+            for ((decoder, p) in listOf("ImageDecoder" to px, "BitmapFactory" to fpx)) checkDecode(t, decoder, p, e, want, ref)
             bmp.recycle(); factory.bitmap.recycle()
         }
         assertNoFailures()
+    }
+
+    private fun checkDecode(t: TestTile, decoder: String, px: IntArray, e: Expected, want: IntArray, ref: IntArray) {
+        expect(px.all { it ushr 24 == 255 }, "${t.name}: $decoder output has non-opaque pixels")
+        val vsWant = Topo50Tiles.error(Topo50Tiles.sample(px), want)
+        val vsRef = Topo50Tiles.error(px, ref)
+        val desk = t.expected.getValue("desktopVsReference").jsonObject
+        Log.i(TAG, "${t.name} $decoder vs ${e.kind} 4:2:0 decode (${want.size} sampled texels): $vsWant; " +
+            "vs lossless reference: $vsRef (desktop decode: RMSE ${desk["rmse"]}, max ${desk["max"]})")
+        expect(vsWant.rmse <= e.maxRmse, "${t.name}: $decoder vs ${e.kind} $vsWant, limit RMSE ${e.maxRmse}")
+        expect(vsRef.rmse <= MAX_REFERENCE_RMSE, "${t.name}: $decoder vs reference $vsRef, limit RMSE $MAX_REFERENCE_RMSE")
+        var worst = 0
+        for (p in t.probes) {
+            val got = Topo50Tiles.rgb(px[p.y * 512 + p.x]); val exp = e.probe(p); val diff = Topo50Tiles.maxDiff(got, exp); worst = max(worst, diff)
+            Log.i(TAG, "${t.name} $decoder ${p.what} (${p.x},${p.y}): ${e.kind} $exp decoded $got diff $diff; reference ${p.reference}")
+            expect(diff <= e.maxProbe, "${t.name} $decoder ${p.what} (${p.x},${p.y}): ${e.kind} $exp decoded $got, limit ${e.maxProbe}")
+        }
+        Log.i(TAG, "${t.name} $decoder worst probe diff vs ${e.kind} $worst")
     }
 
     @Test fun mapLibreDrawsTileApiTopo50Layer() {
@@ -110,7 +148,6 @@ class Topo50AvifTest {
     private fun renderOne(map: org.maplibre.android.maps.MapLibreMap, t: TestTile, holdMs: Long) {
         val avif = t.avif()
         val decoded = Topo50Tiles.pixels(Topo50Tiles.imageDecoder(avif).bitmap)
-        val ref = Topo50Tiles.pixels(Topo50Tiles.imageDecoder(t.png()).bitmap)
         TileApiFixture(t.tile, avif, layer = "topo50", attribution = "LINZ Topo50 ${t.sheet}; CC BY 4.0; test fixture").use { fake ->
             val root = File(rule.activity.cacheDir, "topo50-proof-${System.nanoTime()}").apply { mkdirs() }
             val transport = OriginHttpTransport(fake.origin, true)
@@ -130,7 +167,7 @@ class Topo50AvifTest {
                 val styleJson = wiredStyle(release, fake.origin)
                 ImageryProbe.onMain { map.setMaxZoomPreference(20.0); map.setStyle(Style.Builder().fromJson(styleJson)) }
                 val before = fake.requests.size
-                checkProbes(map, t, decoded, ref)
+                checkProbes(map, t, decoded)
                 checkBlocks(map, t, decoded, holdMs)
                 assertTrue("no tile came from the installed area", served.get() > 0)
                 assertEquals("network policy consulted", 0, network.get())
@@ -157,17 +194,16 @@ class Topo50AvifTest {
     }
 
     /** At z17 each texel is 16 dp, so a 3×3 px sample at its centre measures that texel alone. */
-    private fun checkProbes(map: org.maplibre.android.maps.MapLibreMap, t: TestTile, decoded: IntArray, ref: IntArray) {
+    private fun checkProbes(map: org.maplibre.android.maps.MapLibreMap, t: TestTile, decoded: IntArray) {
         for (p in t.probes) {
             val (lat, lon) = t.latLon(p.x + 0.5, p.y + 0.5)
             ImageryProbe.move(rule.activity, map, lat, lon, 17.0)
             val (sx, sy) = ImageryProbe.screen(map, lat, lon)
-            val dec = Topo50Tiles.rgb(decoded[p.y * 512 + p.x]); val want = Topo50Tiles.rgb(ref[p.y * 512 + p.x])
-            val got = ImageryProbe.untilRendered(map, sample = { ImageryProbe.rgb(it, sx, sy, 1).toList() }) { Topo50Tiles.maxDiff(it, dec) <= MAX_PROBE }
-            Log.i(TAG, "${t.name} render ${p.what} (${p.x},${p.y}) at $sx,$sy: reference $want decoded $dec drew $got; " +
-                "drawn-decoded ${Topo50Tiles.maxDiff(got, dec)} drawn-reference ${Topo50Tiles.maxDiff(got, want)}")
-            expect(Topo50Tiles.maxDiff(got, dec) <= MAX_PROBE, "${t.name} render ${p.what}: decoded $dec, drew $got")
-            expect(Topo50Tiles.maxDiff(got, want) <= 2 * MAX_PROBE, "${t.name} render ${p.what}: reference $want, drew $got")
+            val dec = Topo50Tiles.rgb(decoded[p.y * 512 + p.x])
+            val got = ImageryProbe.untilRendered(map, sample = { ImageryProbe.rgb(it, sx, sy, 1).toList() }) { Topo50Tiles.maxDiff(it, dec) <= MAX_RENDER_PROBE }
+            Log.i(TAG, "${t.name} render ${p.what} (${p.x},${p.y}) at $sx,$sy: decoded $dec desktop ${p.desktop} drew $got; " +
+                "drawn-decoded ${Topo50Tiles.maxDiff(got, dec)} drawn-desktop ${Topo50Tiles.maxDiff(got, p.desktop)}")
+            expect(Topo50Tiles.maxDiff(got, dec) <= MAX_RENDER_PROBE, "${t.name} render ${p.what}: decoded $dec, drew $got")
         }
     }
 
