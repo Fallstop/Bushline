@@ -1,5 +1,6 @@
 """Source COG acquisition from s3://nz-imagery over HTTPS: whole files (SHA-256 verified) or a sparse
 copy holding only the TIFF header plus one overview level, pinned to the object's ETag with If-Match."""
+import contextlib
 import email.utils
 import json
 import os
@@ -19,6 +20,8 @@ CHUNK = 8 << 20
 STREAMS = int(os.environ.get('BUSHLINE_COVERAGE_STREAMS', '48'))
 ranges = ThreadPoolExecutor(STREAMS, thread_name_prefix='range')
 stats_lock = threading.Lock()
+# LINZ's static map site is not the S3 bulk channel; keep its concurrent connections modest.
+HOST_STREAMS = {'static.topo.linz.govt.nz': threading.BoundedSemaphore(8)}
 STATS = {'bytes': 0, 'seconds': 0.0, 'requests': 0, 'retries': 0}
 
 
@@ -84,7 +87,8 @@ def read_range(url, etag, start, end, sink, attempts=6):
         t0 = time.perf_counter()
         try:
             req = _request(url, headers={'Range': f'bytes={pos}-{end - 1}', 'If-Match': etag})
-            with urllib.request.urlopen(req, timeout=120) as r:
+            with HOST_STREAMS.get(urllib.parse.urlsplit(url).hostname, contextlib.nullcontext()), \
+                    urllib.request.urlopen(req, timeout=120) as r:
                 if r.status != 206:
                     raise RuntimeError(f'{url}: expected 206, got {r.status}')
                 while pos < end:
@@ -248,7 +252,7 @@ def overview(item, level, dest):
 def seed(item, seeds, verified):
     """A pre-existing SHA-256-verified full copy (never deleted by the pipeline), if any."""
     for d in seeds:
-        p = Path(d) / f"{item['id']}.tiff"
+        p = Path(d) / item.get('file', f"{item['id']}.tiff")
         if p.is_file():
             st = p.stat()
             key = f'{p}:{st.st_size}:{st.st_mtime_ns}'

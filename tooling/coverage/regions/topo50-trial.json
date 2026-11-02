@@ -1,0 +1,11 @@
+{
+  "name": "topo50-trial",
+  "layer": "topo50",
+  "lock": "topo50-2026-11-02",
+  "description": "Measured Topo50 trial: one z10 cell each at Wellington (urban, harbour), Aoraki / Mount Cook (alpine) and Tongariro (mixed)",
+  "cells": [
+    {"label": "Wellington", "terrain": "urban", "lonlat": [174.78, -41.29]},
+    {"label": "Aoraki / Mount Cook", "terrain": "alpine", "lonlat": [170.14, -43.6]},
+    {"label": "Tongariro", "terrain": "mixed", "lonlat": [175.6, -39.15]}
+  ]
+}

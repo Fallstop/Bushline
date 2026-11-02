@@ -1,9 +1,9 @@
-"""Write the aerial cells manifest and layer config from state.db, then assemble a release.
+"""Write raster cell manifests and layer configs from state.db, then assemble a release.
 
   publish.py RELEASE [--retain R ...] [--dry-run]
 
-Other layers come from tileserver/releases/dev-nz/osm.json (input in the sources dir) and the
-Topo50 fixture, exactly as tileserver/scripts/dev-release.sh builds them.
+OSM comes from tileserver/releases/dev-nz/osm.json (input in the sources dir). Topo50 comes from its
+national cells when any are built, otherwise from the Anchorage fixture as in tileserver/scripts/dev-release.sh.
 """
 import argparse
 import datetime as dt
@@ -16,9 +16,10 @@ import base as b
 import cell
 import overview
 import stac
+import topo50
 
 NZ = ZoneInfo('Pacific/Auckland')
-SOURCES_DIR = os.environ.get('BUSHLINE_SOURCES_DIR', os.path.expanduser('~/.local/share/bushline/sources'))
+SOURCES_DIR = str(b.SOURCES)
 
 
 def nz_date(utc):
@@ -62,7 +63,14 @@ LAYERS = {
                   'note': ' © Planet. Contains modified Copernicus Sentinel data 2025–2026.',
                   'description': 'National 10 m base drawn beneath aerial imagery ({n} z8 cells plus overview). '
                                  'Coarse satellite mosaic, not current conditions.'},
+    'topo50': {'name': 'NZ Topo50 maps (1:50,000)',
+               'description': 'National Topo50 sheets ({n} z10 cells plus a z8-z9 overview); Chatham Islands not '
+                              'included. Per-sheet editions are in sources; per-cell sourceIds name the sheets.'},
 }
+# LINZ's wording for adapted LINZ-owned data (linz.govt.nz "Attributing LINZ data").
+TOPO50_ATTRIBUTION = ('Topo50 maps: contains data sourced from the LINZ Data Service '
+                      f'({topo50.LAYER_URL}) licensed for reuse under CC BY 4.0 '
+                      '(https://creativecommons.org/licenses/by/4.0/); reprojected and re-encoded by Bushline.')
 
 
 def attribution(layer, sources):
@@ -77,17 +85,23 @@ def attribution(layer, sources):
             'Dates and resolution vary by survey; see sources.')
 
 
+def lock_of(rec, checked):
+    """Name of the lock a cell was built with, refusing a lock edited since; locks are immutable once used."""
+    name, digest = rec.get('lock'), rec.get('lockSha256')
+    if not name or not digest:
+        raise SystemExit(f"cell {rec['x']}/{rec['y']} has no lock provenance")
+    if name not in checked:
+        checked[name] = b.sha256_file(b.LOCKS / f'{name}.json')
+    if checked[name] != digest:
+        raise SystemExit(f'lock {name} changed after cells were built with it; add a new lock instead')
+    return name
+
+
 def provenance(records):
-    """Survey metadata from the exact locks each cell was built with; locks are immutable once used."""
+    """Survey metadata from the exact locks each cell was built with."""
     out, checked = {}, {}
     for rec in records:
-        name, digest = rec.get('lock'), rec.get('lockSha256')
-        if not name or not digest:
-            raise SystemExit(f"cell {rec['x']}/{rec['y']} has no lock provenance")
-        if name not in checked:
-            checked[name] = b.sha256_file(b.LOCKS / f'{name}.json')
-        if checked[name] != digest:
-            raise SystemExit(f'lock {name} changed after cells were built with it; add a new lock instead')
+        name = lock_of(rec, checked)
         for s in stac.load_lock(name)['surveys']:
             if s['id'] in rec['sourceIds']:
                 prev = out.get(s['id'])
@@ -124,15 +138,44 @@ def select(con, planned):
     return by_cell
 
 
+def sheet_sources(records):
+    """One source per sheet that drew pixels, with its locked edition; one lock per layer."""
+    names = {lock_of(rec, {}) for rec in records}
+    if len(names) != 1:
+        raise SystemExit(f'topo50 cells come from several locks {sorted(names)}; rebuild them under one')
+    lock = topo50.load_lock(names.pop())
+    used = {sid for r in records for sid in r['sourceIds']}
+    return [{'id': s['code'], 'title': f"NZ Topo50 {s['title']}", 'licensors': [lock['licensor']], 'producers': [],
+             'licence': lock['licence'], 'licenceUrl': lock['licenceUrl'], 'edition': s['edition'],
+             'url': s['url'], 'lastModified': s['lastModified'], 'sha256': s['sha256']}
+            for s in lock['sheets'] if s['code'] in used]
+
+
+def encoding(layer, spec):
+    if layer == 'topo50':
+        return {**topo50.OPTIONS, 'bitDepth': 8, 'inputRange': 'full-range 8-bit RGB',
+                'alpha': 'lossless, binary 0/255; only tiles at the edge of the sheet union have alpha',
+                'qualityByZoom': {str(z): topo50.OPTIONS['quality'] for z in range(spec.min_zoom, spec.max_zoom + 1)},
+                'resampling': 'GDAL average NZTM to Web Mercator at z13; 2x2 box averages below; never upsampled',
+                'sourceResolutionMetres': stac.TOPO50_RES_M, 'neatLineReplacedMetres': topo50.FRAME_M}
+    return {**b.AVIF_OPTIONS, 'bitDepth': 8, 'alpha': 'lossless, binary 0/255', 'inputRange': 'full-range 8-bit RGB',
+            'qualityByZoom': {str(z): b.QUALITY_BY_ZOOM[z] for z in range(spec.min_zoom, spec.max_zoom + 1)}}
+
+
 def layer_config(con, work, layer):
     spec = cell.SPECS[layer]
     by_cell = select(con, planned_cells(layer))
     if not by_cell:
         return None
-    used = sorted({sid for r in by_cell.values() for sid in r['sourceIds']})
-    surveys = provenance(by_cell.values())
-    sources = [source_entry(*surveys[sid]) for sid in used]
     records = [r for _, r in sorted(by_cell.items())]
+    if layer == 'topo50':
+        sources = sheet_sources(records)
+        credit = TOPO50_ATTRIBUTION
+    else:
+        surveys = provenance(by_cell.values())
+        sources = [source_entry(*surveys[sid]) for sid in sorted({s for r in records for s in r['sourceIds']})]
+        credit = attribution(layer, sources)
+    used = [s['id'] for s in sources]
     ov = overview.ensure(con, spec, records) if spec.min_zoom < spec.cell_zoom else None
     manifest = {'overview': ov, 'cells': [
         {'x': r['x'], 'y': r['y'], 'path': r['path'], 'sourceIds': r['sourceIds']} for r in records]}
@@ -141,14 +184,11 @@ def layer_config(con, work, layer):
     config = {
         'id': layer, 'name': t['name'],
         'cells': str(work / f'{layer}-cells.json'), 'cellZoom': spec.cell_zoom, 'tileSize': b.TILE_PX,
-        'attribution': attribution(layer, sources), 'sources': sources, 'schema': None,
-        'encoding': {**b.AVIF_OPTIONS, 'bitDepth': 8, 'alpha': 'lossless, binary 0/255',
-                     'inputRange': 'full-range 8-bit RGB',
-                     'qualityByZoom': {str(z): b.QUALITY_BY_ZOOM[z] for z in range(spec.min_zoom, spec.max_zoom + 1)}},
+        'attribution': credit, 'sources': sources, 'schema': None, 'encoding': encoding(layer, spec),
         'description': t['description'].format(n=len(by_cell)),
     }
     b.save_json(work / f'{layer}.json', config)
-    print(f'{layer}: {len(by_cell)} cells, overview {ov is not None}, sources {used}')
+    print(f'{layer}: {len(by_cell)} cells, overview {ov is not None}, {len(used)} sources: {used[:20]}')
     return layer
 
 
@@ -165,16 +205,17 @@ def main():
     osm = json.loads((b.REPO / 'tileserver/releases/dev-nz/osm.json').read_text())
     osm['input'] = os.path.join(SOURCES_DIR, osm['input'])
     b.save_json(work / 'osm.json', osm)
-    topo = json.loads((b.REPO / 'tileserver/fixtures/topo50.json').read_text())
-    topo['input'] = os.path.join(os.environ.get('BUSHLINE_FIXTURE_ROOT', str(b.REPO)), topo['input'])
-    b.save_json(work / 'topo50.json', topo)
+    if 'topo50' not in rasters:  # the fixture stands in until national Topo50 cells exist
+        topo = json.loads((b.REPO / 'tileserver/fixtures/topo50.json').read_text())
+        topo['input'] = os.path.join(os.environ.get('BUSHLINE_FIXTURE_ROOT', str(b.REPO)), topo['input'])
+        b.save_json(work / 'topo50.json', topo)
     print(f'configs in {work}')
     if args.dry_run:
         return
     published = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     cmd = ['cargo', 'run', '--locked', '--release', '--manifest-path', str(b.REPO / 'tileserver/Cargo.toml'), '--',
            'assemble', '--release', args.release, '--published', published,
-           *[a for n in ('osm', 'topo50', *rasters) for a in ('--config', str(work / f'{n}.json'))],
+           *[a for n in ('osm', *({'topo50'} - set(rasters)), *rasters) for a in ('--config', str(work / f'{n}.json'))],
            *[a for r in args.retain for a in ('--retain', r)]]
     subprocess.run(cmd, check=True)
 

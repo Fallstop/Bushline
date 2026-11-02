@@ -13,6 +13,7 @@ import base as b
 # columns east from 988,000 E, letter-pair rows (no I/O) south from 6,810,000 N; NAME_SCALE_RRCC tiles
 # divide a sheet into 50000/SCALE rows and columns.
 LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+TOPO50_RES_M = 25.4 / 300 * 50  # Topo50 GeoTIFFs: 300 dpi at 1:50,000 = 4.2333 m pixels
 SHEET = re.compile(r'^([A-HJ-NP-Z]{2})(\d{2})(?:_(\d+)_(\d+))?$')
 
 

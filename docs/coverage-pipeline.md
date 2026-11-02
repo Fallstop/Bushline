@@ -59,6 +59,7 @@ A cell whose key is already in `state.db` is not rebuilt. When a lock update cha
 | --- | --- | --- | --- |
 | `aerial` | 12 / 12 / 15 / 18 | every lock survey finer than 5 m | none: the satellite base covers lower zooms |
 | `satellite` | 0 / 8 / 10 / 12 | `new-zealand-2025-2026-10m` (`regions/satellite-nz.json`, `cover: capture`) | `overview.py` box-averages the saved z8 composites down to z0 |
+| `topo50` | 8 / 10 / 12 / 13 | every Topo50 sheet in `lock/topo50-*.json` (`regions/topo50-nz.json`, `cover: sheets`); see [Topo50](#topo50) | `overview.py` box-averages the saved z10 composites down to z8 |
 
 z12 is the satellite's finest zoom because its pixels are 13–16 m at NZ latitudes, against a 10 m source; z13 would upsample. The app draws `satellite` directly beneath `aerial` (layer `imagery-satellite-raster`, sharing the aerial basemap's visibility). Aerial gaps therefore show the national base, and MapLibre overzooms satellite z12 client-side.
 
@@ -100,7 +101,7 @@ A cell is done only after its archive is fsynced, renamed to its SHA-256 name an
 
 ## Publishing
 
-`publish.py RELEASE --retain PREVIOUS` writes a cells manifest and aerial layer config from `state.db`. The config carries per-survey sources with licensors, producers, NZ-local capture dates, true resolution and the pinned collection hash. It then runs `bushline-tiles assemble` with the OSM and Topo50 configs. Per-cell `sourceIds` are the surveys that drew at least one pixel in that cell.
+`publish.py RELEASE --retain PREVIOUS` writes a cells manifest and layer config per raster layer from `state.db` (Topo50: see [Topo50](#topo50)). The config carries per-survey sources with licensors, producers, NZ-local capture dates, true resolution and the pinned collection hash. It then runs `bushline-tiles assemble` with the OSM and Topo50 configs. Per-cell `sourceIds` are the surveys that drew at least one pixel in that cell.
 
 Attribution follows LINZ's rule for imagery it hosts but does not own (verified 2026-11-02):
 
@@ -111,3 +112,83 @@ Attribution follows LINZ's rule for imagery it hosts but does not own (verified 
 `assemble` accepts `"cells": "<manifest>"` instead of `"input"`. It validates every tile against its cell and the layer's source IDs, then reuses the canonical object writer. `bushline-tiles gc [--delete]` removes objects no current or retained release references, and refuses within 10 minutes of a pointer change.
 
 Before publishing, verify that the app parses the release (shared tileapi tests or a cross-check against real server output). Publication remains a manual step.
+
+## Topo50
+
+`topo50_lock.py`, `topo50.py` (claims, planning, keys, encoding) and `topo50_render.py` build the national `topo50` layer from LINZ's Topo50 GeoTIFF sheets ([layer 50767](https://data.linz.govt.nz/layer/50767-nz-topo50-maps/), CC BY 4.0). The encoding was measured in [topo50-codec.md](topo50-codec.md).
+
+### Lock
+
+`topo50_lock.py NAME` writes `lock/NAME.json`:
+
+- **Sheet list.** LINZ's map chooser index, `https://www.linz.govt.nz/api/charts/topo?_format=json&type=853` (the JSON behind the website's Topo50 map chooser; no key). It lists every sheet with its footprint polygon. The lock records the index's SHA-256.
+- **Chatham Islands excluded.** The six sheets CI01–CI06 lie across the antimeridian, which Bushline's NZ bounds and planning do not handle. They are listed under `index.excluded`.
+- **Footprints.** The index polygons, transformed to NZTM. Every corner is within 0.45 m of a whole metre and every edge is grid-aligned; the lock stores the rounded rings. Every footprint is a 24 × 36 km rectangle; 15 index rings carry extra collinear vertices. Regular sheets match `stac.sheet_bounds` exactly. The 41 extended or combined sheets (`BM25ptBN25`, `AX32ptsAX31AY31AY32`, `CJ07CK07`, …) are the same size but off the grid.
+- **Editions.** The newest `<code>_GeoTifvM-mm.tif` on the bulk channel `static.topo.linz.govt.nz`, found by HEAD from the newest candidate down: majors 3 to 1, minors 15 to 0, and upwards past a hit at the top of the window. Superseded editions are sometimes still present (BX15 v1-08, BH34 v1-05), so the first hit from the top wins. A hit at major 3 stops the lock. Probes run 8 at a time, with retries and backoff. Each sheet's page on linz.govt.nz names the same edition; five pages checked by hand agreed. A crawl of all pages is not possible: after a short burst, linz.govt.nz answered 403 to every page request for over an hour, whatever the user agent, while the JSON index stayed available.
+- **Bytes.** Each GeoTIFF is downloaded once into `~/.local/share/bushline/sources/topo50/` (outside the repo), with If-Match on the probed ETag and resumable `.part` files. The lock records its URL, edition, bytes, ETag, Last-Modified (the file's HTTP date, not a survey date), SHA-256, raster bounds and size. A footprint must lie inside its raster. Re-runs reuse the crawl and verified files.
+
+`lock/topo50-2026-11-02.json` (crawled 2026-11-02 09:39 UTC):
+
+- 445 sheets (451 in the index, less the six Chatham sheets): 373 at edition v1, 72 at v2.
+- 41 sheets are off the regular grid (extended or combined).
+- Every GeoTIFF is 5671 × 8505 px RGB, uncompressed: 144,699,046 or 144,699,048 bytes, **64,391,076,236 bytes (64.39 GB) in total**.
+- Last-Modified dates run from 2022-07-11 to 2026-10-01.
+- BQ31, BX15 and BH34 have the SHA-256s measured independently in the codec comparison.
+- Download: 63.96 GB was fetched (the three codec sheets were already local), from 22:40 to 00:35 NZDT on 2026-11-02/03, at 6 and then 8 connections, alongside the production aerial build's ~15 MB/s. That is about 9 MB/s overall. Single connections ran at 0.5–1.1 MB/s.
+
+### Claims and planning
+
+Sheets overlap: 41 pairs in the lock. Each `pt` sheet repeats part of a neighbouring square that has its own sheet (for example `BM25ptBN25` covers 288 km² of BN25), and the `pts` sheets overlap two or three neighbours. `topo50.claims` splits the union of footprints into disjoint claims, deterministically:
+
+1. A sheet's home squares are the sheet codes before `pt`/`pts` in its name (`BM25` for `BM25ptBN25`, both squares for `CJ07CK07`). Each sheet first claims its footprint inside its home squares. Home squares never overlap.
+2. Extensions then claim what no home part covers, in sheet-code order.
+
+So the regular sheet of a square wins over an extension into it. Because claims are disjoint, compositing is a sum and does not depend on sheet order.
+
+`regions/topo50-nz.json` (`"cover": "sheets"`) plans every z10 cell that meets a claim; `regions/topo50-trial.json` lists trial cells. `plan.py` writes each sheet as a source with one item, its GeoTIFF, plus its edition, footprint and claim (NZTM WKT). Per-cell `sourceIds` are the sheets whose claimed pixels reach an opaque z13 pixel.
+
+### Rendering
+
+Spec: min zoom 8, cell zoom 10, block zoom 12, max zoom 13.
+
+- **z13 is the finest zoom.** The sheets are 4.2333 m per pixel (300 dpi at 1:50,000). z13 is 6.9–7.4 m per pixel at NZ latitudes; z14 would upsample everywhere.
+- **Cells are z10** (about 30 km square on the ground at NZ latitudes). A full cell holds 85 tiles at z10–z13. The national plan has 547 cells, each meeting 1–6 sheets. A Topo50 offline area is then a few z10 cells of 8–16 MB each (trial below), and a cell takes about 10 s to build with 4 workers.
+- **z8–z9 come from the overview** (`overview.py`, box averages of each cell's saved z10 composite). They are regional views, 14–28× coarser than the sheets: labels are illegible, but bush, farmland, water and ice stay visible, so the Topo50 basemap does not go blank one or two zoom steps out from a route. Coarser than z8, a 1:50,000 map is only texture, and the layer draws nothing. The overview costs little because each level has a quarter of the tiles of the one above.
+- **Each sheet is warped on its own** into each z12 block's 1024 × 1024 z13 pixels; the sheets are not on one pixel grid, so there is no VRT mosaic. A sheet's window (block plus 16 source pixels) is read from the raster and padded with zeros outside it, so GDAL never normalises over a partial source area. Two float bands go through GDAL `average` (area-weighted) from NZTM to EPSG:3857: colour × claim mask, and the claim mask (pixel centre inside the claim). Colour is Σ premultiplied colour / Σ mask over the block's sheets: an area average of the claimed source pixels. Joins need no seam rule. Where two grids meet, the summed mask is not exactly 1 (0.72–1.16 in the synthetic test), which only reweights neighbouring source pixels.
+- **Alpha** is exact and binary, from geometry: a z13 pixel is opaque only if its centre is inside the union of claims and the union's boundary does not touch it. `holesPx` counts opaque-eligible pixels no claimed source pixel reached (expected 0). RGB under alpha 0 is black.
+- **Neat lines.** Each GeoTIFF draws its map frame along the footprint edge: a 1–2 pixel cyan line plus anti-aliasing. Left as it is, every join would show a 24 × 36 km grid of lines. `topo50_frame.py LOCK` measures how far the line reaches on each side of every sheet: rows whose median red, over the middle 60% of a side, is below 60% of the interior's. The deepest line pixel centre lies 4.23 m inside at the top and left, 8.2 m at the bottom and 9.7 m at the right, on all 445 sheets in the lock. `FRAME_M` places each side's cut midway to the first clean pixel: 6.35, 6.35, 10.3 and 11.8 m. Pixels inside those bands are replaced by the nearest clean pixel of the same sheet, by 4-neighbour propagation in a fixed order. Nothing under the line survives in either sheet. The replaced band is copied edge content, not data: about 18 m (2–3 z13 pixels) across a join. It is faint, and visible mostly where contours are dense, as a slight step in lines crossing the join.
+- **Coarser zooms** are exact 2×2 box averages of the z13 floats (a parent is opaque only if all four children are): z12 in the block job, z11 and z10 in the parent.
+- **Encoding** (user decision 2026-11-02): AVIF quality 75 at every zoom, 4:4:4, AOM speed 8, 8-bit, full range, one thread, no autotiling. Fully opaque tiles are RGB with no alpha plane; only tiles at the union's edge carry a lossless alpha plane. Every tile is decoded back and its alpha compared.
+
+### Trial (2026-11-03)
+
+Three z10 cells built from the committed lock by `plan.py topo50-trial` and `worker.py run topo50-trial`, with `BUSHLINE_COVERAGE_DIR` set to a scratch directory. The worker ran with 4 processes under `nice -n 19 ionice -c3` while the production aerial build used 8 threads (load average 8.9–10.0). Opaque area is per-tile opaque pixels × ground pixel area at the block's centre latitude.
+
+| Cell | Sheets | Tiles | Bytes | Opaque km² | KB/km² (z10–z13) | z13 KB/km² | z12 KB/km² | Wall s | Block-task Σ s |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| Wellington 1009/641 | BQ31, BQ32 | 85 (15 with alpha) | 7,776,563 | 775.0 | 10.03 | 6.94 | 2.33 | 8.2 | 26.2 |
+| Aoraki / Mount Cook 995/650 | BX14, BX15, BY14, BY15 | 85 | 15,750,438 | 800.3 | 19.68 | 13.86 | 4.39 | 10.7 | 36.4 |
+| Tongariro 1011/633 | BH34, BH35, BJ34, BJ35 | 85 | 10,381,492 | 918.9 | 11.30 | 7.33 | 2.89 | 10.4 | 33.8 |
+| Total | 10 sheets | 255 | 33,908,493 | 2,494.3 | 13.59 | | | 29.4 | 96.4 |
+
+- The worker run took 30.3 s wall, including the first SHA-256 check of the 10 seeded sheets.
+- Every tile decodes as AV1 profile 1 with no chroma subsampling. `holesPx` was 0 in every cell.
+- Rebuilding gave byte-identical cells: the same three objects were built under a provisional lock earlier.
+- The z13 rates match the codec comparison's AVIF q75 4:4:4 figures per sheet (BQ31 6.1, BX15 12.9, BH34 8.7 KB/km²). The cells mix several sheets, sea and land.
+- The z8–z9 overview from these three cells has 6 tiles: 129,183 tile bytes in a 129,352-byte archive.
+- `publish.py` assembled a scratch release, with `BUSHLINE_DATA_DIR` set to a scratch store. The server accepted the layer: AVIF, 512 px, z8–z13, cell zoom 10, overview z8–z9. Its layer JSON was 5,844 bytes with 10 sources. Substituting all 445 sheet sources gives **191,688 bytes**, 73% of the 256 KiB limit.
+
+National figures, labelled as estimates:
+
+- The plan has 547 cells. At about 10 s each with 4 workers, that is about 1.5 h of building.
+- The claims cover 373,776 km² (NZTM, including sea inside sheets). At the trial's 10.0–19.7 KB/km², that would be 3.7–7.4 GB. The three trial cells are dense (city, alpine contours, forest and tracks), and sea and farmland should compress better, so the real total is likely nearer the low end. Not measured.
+
+### Keys and acquisition
+
+`topo50.build_key` hashes the spec and cell, `topo50.RENDER_VERSION`, the PMTiles writer, codec, GDAL and NumPy versions, the encoding (options, alpha, `FRAME_M`), tile size, and per sheet (sorted by code) its footprint, claim and SHA-256. It has its own render version and golden test (`test_topo50.py`: three synthetic sheets on different grids, one an extension). Aerial and satellite keys are unchanged: all 5,092 keys of the queued production plans are identical before and after this change.
+
+The worker takes the lock's downloads from `~/.local/share/bushline/sources/topo50/` as seeds (SHA-256 checked once, never deleted). Otherwise it fetches whole files from `static.topo.linz.govt.nz` like other whole COGs: ranges pinned with If-Match, SHA-256 checked against the lock, at most 8 connections to that host.
+
+### Publishing
+
+When the queued plans include built Topo50 cells, `publish.py` builds the `topo50` layer from them instead of the Anchorage fixture. Attribution follows LINZ's wording for adapted LINZ-owned data: "Topo50 maps: contains data sourced from the LINZ Data Service (layer 50767 URL) licensed for reuse under CC BY 4.0 (licence URL); reprojected and re-encoded by Bushline." Each sheet that drew pixels is a source with its title, licensor (Toitū Te Whenua Land Information New Zealand), licence, edition, GeoTIFF URL, Last-Modified and SHA-256. A layer must come from one lock.

@@ -13,6 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 STATE = Path(os.environ.get('BUSHLINE_COVERAGE_DIR', Path.home() / '.local/share/bushline/coverage'))
 LOCKS = REPO / 'tooling/coverage/lock'
+SOURCES = Path(os.environ.get('BUSHLINE_SOURCES_DIR', Path.home() / '.local/share/bushline/sources'))
 S3 = 'https://nz-imagery.s3.ap-southeast-2.amazonaws.com/'
 BASEMAPS = 'https://raw.githubusercontent.com/linz/basemaps-config/{commit}/config/tileset/aerial.json'
 USER_AGENT = 'bushline-coverage/1 (+https://github.com/fallstop; bulk COG access per registry.opendata.aws/nz-imagery)'

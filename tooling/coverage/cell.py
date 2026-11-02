@@ -37,11 +37,16 @@ class Spec:
 
 AERIAL = Spec('aerial', 12, 12, 15, 18)
 SATELLITE = Spec('satellite', 0, 8, 10, 12)
-SPECS = {s.layer: s for s in (AERIAL, SATELLITE)}
+# z13 is Topo50's finest zoom that never upsamples its 4.23 m pixels; z8-z9 come from the overview.
+TOPO50 = Spec('topo50', 8, 10, 12, 13)
+SPECS = {s.layer: s for s in (AERIAL, SATELLITE, TOPO50)}
 
 
 def build_key(plan_cell, spec=AERIAL):
     """Hash of everything that determines the cell's bytes; unchanged key ⇒ reuse the cell object."""
+    if spec.layer == 'topo50':
+        import topo50
+        return topo50.build_key(plan_cell, spec)
     ident = {
         'spec': asdict(spec), 'cell': [spec.cell_zoom, plan_cell['x'], plan_cell['y']],
         'renderVersion': RENDER_VERSION,
@@ -79,18 +84,22 @@ def encode(rgba, z):
     return data
 
 
-def encode_level(layers, z, x0, y0, tiles, stats, drew_all, lat):
+def encode_level(layers, z, x0, y0, tiles, stats, drew_all, lat, enc=encode):
     if not layers:
         return
     out, drew = r.composite(layers)
     drew_all.update(drew)
+    add_tiles(out, z, x0, y0, tiles, stats, lat, enc)
+
+
+def add_tiles(out, z, x0, y0, tiles, stats, lat, enc=encode):
     px_m2 = b.ground_m_per_px(z, lat) ** 2
     for zxy, t in r.split(out, z, x0, y0):
         valid = int(np.count_nonzero(t[:, :, 3]))
         if valid == 0:
             continue
         t0 = time.perf_counter()
-        data = encode(np.ascontiguousarray(t), z)
+        data = enc(np.ascontiguousarray(t), z)
         s = stats.setdefault(z, {'tiles': 0, 'bytes': 0, 'validKm2': 0.0, 'encodeS': 0.0})
         s['tiles'] += 1
         s['bytes'] += len(data)
@@ -153,6 +162,9 @@ def build(plan_cell, sources, work, out_dir, workers, spec=AERIAL):
     """sources: {item sha256: local path}. Returns the cell record (object path, hashes, stats).
 
     For layers with an overview, the cell-zoom composite is also saved as `<object>.npz` for overview.py."""
+    if spec.layer == 'topo50':
+        import topo50_render
+        return topo50_render.build(plan_cell, sources, work, out_dir, workers, spec)
     t_start = time.perf_counter()
     x, y = plan_cell['x'], plan_cell['y']
     work.mkdir(parents=True, exist_ok=True)
@@ -175,19 +187,7 @@ def build(plan_cell, sources, work, out_dir, workers, spec=AERIAL):
     tiles, stats, drew, block_s = {}, {}, set(), []
     size = f * b.TILE_PX
     mosaics = {}
-    # forkserver: forking the threaded worker process (downloads, heartbeat) can copy a held lock
-    # into a child that then deadlocks; the watchdog turns any hang into a retryable cell failure.
-    pool = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context('forkserver'), initializer=_init)
-    futures = [pool.submit(block_job, job) for job in jobs]
-    try:
-        results = [f.result(timeout=BLOCK_TIMEOUT_S) for f in futures]
-    except BaseException:
-        for proc in list(getattr(pool, '_processes', {}).values()):
-            proc.kill()
-        pool.shutdown(wait=False, cancel_futures=True)
-        raise
-    pool.shutdown()
-    for (bx, by), t, st, d, zb, secs in results:
+    for (bx, by), t, st, d, zb, secs in run_blocks(block_job, jobs, workers):
         tiles.update(t)
         merge(stats, st)
         drew |= d
@@ -211,6 +211,29 @@ def build(plan_cell, sources, work, out_dir, workers, spec=AERIAL):
     record = {'x': x, 'y': y, 'tiles': len(tiles), 'perZoom': {str(z): stats[z] for z in sorted(stats)},
               'sourceIds': [s['id'] for s in surveys if s['id'] in drew],
               'wallS': 0.0, 'blockSumS': sum(block_s), 'workers': workers}
+    return write_cell(record, tiles, composite, out_dir, spec, t_start)
+
+
+def run_blocks(fn, jobs, workers):
+    """fn(job) for every job in worker processes; results in job order."""
+    # forkserver: forking the threaded worker process (downloads, heartbeat) can copy a held lock
+    # into a child that then deadlocks; the watchdog turns any hang into a retryable cell failure.
+    pool = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context('forkserver'), initializer=_init)
+    futures = [pool.submit(fn, job) for job in jobs]
+    try:
+        results = [f.result(timeout=BLOCK_TIMEOUT_S) for f in futures]
+    except BaseException:
+        for proc in list(getattr(pool, '_processes', {}).values()):
+            proc.kill()
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    pool.shutdown()
+    return results
+
+
+def write_cell(record, tiles, composite, out_dir, spec, t_start):
+    """Write the cell archive (and overview input) under its SHA-256 name; completes the record."""
+    x, y, cz, bz = record['x'], record['y'], spec.cell_zoom, spec.block_zoom
     if not tiles:
         record['wallS'] = time.perf_counter() - t_start
         return record
