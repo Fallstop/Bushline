@@ -1,0 +1,9 @@
+{
+  "name": "aerial-tier2",
+  "layer": "aerial",
+  "lock": "aerial-2026.11",
+  "description": "All other public conservation land (DOC), after national parks and Great Walks",
+  "cover": "tiers",
+  "tiers": [2],
+  "docSnapshot": "doc-20261101"
+}
