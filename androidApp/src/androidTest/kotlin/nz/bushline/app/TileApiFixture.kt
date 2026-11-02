@@ -10,8 +10,9 @@ import java.security.MessageDigest
 import java.util.Collections
 import kotlin.concurrent.thread
 
-/** One genuine AVIF cell, generated metadata and a loopback server independent of tileserver/. */
-class TileApiFixture(val tile: nz.bushline.shared.tileapi.Tile, val avif: ByteArray) : AutoCloseable {
+/** One genuine AVIF cell of [layer], generated metadata and a loopback server independent of tileserver/. */
+class TileApiFixture(val tile: nz.bushline.shared.tileapi.Tile, val avif: ByteArray, val layer: String = "aerial",
+                     val attribution: String = "Bundled Tasman imagery; CC BY 4.0; test fixture") : AutoCloseable {
     private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
     val origin = "http://127.0.0.1:${socket.localPort}"
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -20,14 +21,14 @@ class TileApiFixture(val tile: nz.bushline.shared.tileapi.Tile, val avif: ByteAr
         val archive = archive(tile, avif)
         val hash = sha(archive)
         objects["/v1/o/$hash.pmtiles"] = archive
-        val index = """{"schemaVersion":1,"layer":"aerial","release":"device-r1","cellZoom":${tile.z},"cells":[{"x":${tile.x},"y":${tile.y},"sha256":"$hash","bytes":${archive.size},"minzoom":${tile.z},"maxzoom":${tile.z},"sourceIds":[]}]}""".toByteArray()
-        val indexUrl = "/v1/r/device-r1/layers/aerial/cells.json"
+        val index = """{"schemaVersion":1,"layer":"$layer","release":"device-r1","cellZoom":${tile.z},"cells":[{"x":${tile.x},"y":${tile.y},"sha256":"$hash","bytes":${archive.size},"minzoom":${tile.z},"maxzoom":${tile.z},"sourceIds":[]}]}""".toByteArray()
+        val indexUrl = "/v1/r/device-r1/layers/$layer/cells.json"
         objects[indexUrl] = index
-        val layer = """{"tilejson":"3.0.0","name":"Test fixture","tiles":["/v1/r/device-r1/t/aerial/{z}/{x}/{y}"],"minzoom":${tile.z},"maxzoom":${tile.z},"bounds":[-180,-85,180,85],"attribution":"Bundled Tasman imagery; CC BY 4.0; test fixture","bushline":{"kind":"raster","format":"avif","tileCompression":"none","tileSize":512,"cellZoom":${tile.z},"cells":{"url":"$indexUrl","sha256":"${sha(index)}","bytes":${index.size},"count":1},"sources":[]}}""".toByteArray()
-        val layerUrl = "/v1/r/device-r1/layers/aerial.json"
-        objects[layerUrl] = layer
-        objects["/v1/release"] = """{"schemaVersion":1,"release":"device-r1","published":"2026-11-01T00:00:00Z","retained":[],"layers":[{"id":"aerial","url":"$layerUrl","sha256":"${sha(layer)}","bytes":${layer.size}}]}""".toByteArray()
-        objects["/v1/r/device-r1/t/aerial/${tile.z}/${tile.x}/${tile.y}"] = avif
+        val tileJson = """{"tilejson":"3.0.0","name":"Test fixture","tiles":["/v1/r/device-r1/t/$layer/{z}/{x}/{y}"],"minzoom":${tile.z},"maxzoom":${tile.z},"bounds":[-180,-85,180,85],"attribution":"$attribution","bushline":{"kind":"raster","format":"avif","tileCompression":"none","tileSize":512,"cellZoom":${tile.z},"cells":{"url":"$indexUrl","sha256":"${sha(index)}","bytes":${index.size},"count":1},"sources":[]}}""".toByteArray()
+        val layerUrl = "/v1/r/device-r1/layers/$layer.json"
+        objects[layerUrl] = tileJson
+        objects["/v1/release"] = """{"schemaVersion":1,"release":"device-r1","published":"2026-11-01T00:00:00Z","retained":[],"layers":[{"id":"$layer","url":"$layerUrl","sha256":"${sha(tileJson)}","bytes":${tileJson.size}}]}""".toByteArray()
+        objects["/v1/r/device-r1/t/$layer/${tile.z}/${tile.x}/${tile.y}"] = avif
         thread(isDaemon = true) {
             while (!socket.isClosed) try {
                 socket.accept().use { connection ->
