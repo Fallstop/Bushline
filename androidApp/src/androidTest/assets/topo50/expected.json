@@ -1,0 +1,346 @@
+{
+ "encoder": "tooling/coverage/topo50.py topo50-2 {'quality': 75, 'subsampling': '4:2:0', 'speed': 8, 'max_threads': 1, 'codec': 'aom', 'range': 'full', 'autotiling': False, 'tile_rows': 0, 'tile_cols': 0}",
+ "decoder": "Pillow 12.0.0, libavif 1.3.0, dav1d [dec]:1.5.1-0-g42b2b24, aom [enc]:v3.12.1",
+ "nearest": "Version: 1.4.2 (dav1d [dec]:1.5.4, aom [enc/dec]:v3.15.1, rav1e [enc]:0.8.1 (UNKNOWN), svt [enc]:v4.2.0)",
+ "sample": "texel (4i + j % 4, 4j + i % 4) at sample pixel (i, j)",
+ "tiles": {
+  "13-7967-5200": {
+   "avifBytes": 136312,
+   "desktopVsReference": {
+    "rmse": 18.21,
+    "sampleRmse": 18.26,
+    "max": 128
+   },
+   "nearestVsReference": {
+    "rmse": 17.7
+   },
+   "nearestVsDesktop": {
+    "rmse": 9.02,
+    "max": 85
+   },
+   "probes": [
+    {
+     "x": 98,
+     "y": 385,
+     "desktop": [
+      22,
+      118,
+      158
+     ],
+     "nearest": [
+      7,
+      123,
+      172
+     ],
+     "reference": [
+      0,
+      133,
+      190
+     ]
+    },
+    {
+     "x": 220,
+     "y": 276,
+     "desktop": [
+      106,
+      152,
+      168
+     ],
+     "nearest": [
+      99,
+      154,
+      175
+     ],
+     "reference": [
+      68,
+      167,
+      209
+     ]
+    },
+    {
+     "x": 168,
+     "y": 262,
+     "desktop": [
+      31,
+      105,
+      132
+     ],
+     "nearest": [
+      18,
+      109,
+      142
+     ],
+     "reference": [
+      2,
+      124,
+      169
+     ]
+    },
+    {
+     "x": 491,
+     "y": 141,
+     "desktop": [
+      35,
+      0,
+      0
+     ],
+     "nearest": [
+      21,
+      0,
+      0
+     ],
+     "reference": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "x": 361,
+     "y": 432,
+     "desktop": [
+      0,
+      29,
+      49
+     ],
+     "nearest": [
+      0,
+      24,
+      40
+     ],
+     "reference": [
+      7,
+      15,
+      18
+     ]
+    },
+    {
+     "x": 287,
+     "y": 241,
+     "desktop": [
+      202,
+      147,
+      54
+     ],
+     "nearest": [
+      211,
+      146,
+      38
+     ],
+     "reference": [
+      227,
+      143,
+      7
+     ]
+    },
+    {
+     "x": 413,
+     "y": 474,
+     "desktop": [
+      172,
+      157,
+      115
+     ],
+     "nearest": [
+      179,
+      156,
+      100
+     ],
+     "reference": [
+      204,
+      150,
+      48
+     ]
+    },
+    {
+     "x": 448,
+     "y": 163,
+     "desktop": [
+      56,
+      73,
+      0
+     ],
+     "nearest": [
+      48,
+      77,
+      0
+     ],
+     "reference": [
+      0,
+      87,
+      55
+     ]
+    }
+   ]
+  },
+  "13-8073-5129": {
+   "avifBytes": 109676,
+   "desktopVsReference": {
+    "rmse": 11.48,
+    "sampleRmse": 11.58,
+    "max": 103
+   },
+   "nearestVsReference": {
+    "rmse": 11.96
+   },
+   "nearestVsDesktop": {
+    "rmse": 7.55,
+    "max": 69
+   },
+   "probes": [
+    {
+     "x": 44,
+     "y": 329,
+     "desktop": [
+      33,
+      0,
+      0
+     ],
+     "nearest": [
+      15,
+      0,
+      0
+     ],
+     "reference": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "x": 198,
+     "y": 314,
+     "desktop": [
+      62,
+      37,
+      0
+     ],
+     "nearest": [
+      47,
+      41,
+      19
+     ],
+     "reference": [
+      44,
+      44,
+      43
+     ]
+    },
+    {
+     "x": 430,
+     "y": 300,
+     "desktop": [
+      55,
+      130,
+      162
+     ],
+     "nearest": [
+      48,
+      132,
+      169
+     ],
+     "reference": [
+      17,
+      147,
+      205
+     ]
+    },
+    {
+     "x": 475,
+     "y": 190,
+     "desktop": [
+      33,
+      120,
+      163
+     ],
+     "nearest": [
+      30,
+      121,
+      166
+     ],
+     "reference": [
+      0,
+      139,
+      202
+     ]
+    },
+    {
+     "x": 314,
+     "y": 405,
+     "desktop": [
+      144,
+      129,
+      87
+     ],
+     "nearest": [
+      151,
+      128,
+      72
+     ],
+     "reference": [
+      178,
+      127,
+      37
+     ]
+    },
+    {
+     "x": 267,
+     "y": 317,
+     "desktop": [
+      158,
+      149,
+      92
+     ],
+     "nearest": [
+      162,
+      148,
+      85
+     ],
+     "reference": [
+      190,
+      141,
+      35
+     ]
+    },
+    {
+     "x": 98,
+     "y": 401,
+     "desktop": [
+      122,
+      94,
+      0
+     ],
+     "nearest": [
+      111,
+      98,
+      3
+     ],
+     "reference": [
+      79,
+      109,
+      40
+     ]
+    },
+    {
+     "x": 109,
+     "y": 460,
+     "desktop": [
+      117,
+      81,
+      0
+     ],
+     "nearest": [
+      107,
+      85,
+      0
+     ],
+     "reference": [
+      50,
+      102,
+      46
+     ]
+    }
+   ]
+  }
+ }
+}
