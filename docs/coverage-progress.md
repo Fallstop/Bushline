@@ -6,16 +6,18 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz5` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz5` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
-| `aerial` | `2026.11-nz5` | **282 cells, 14,237 km² valid (about 5.3% of NZ's ~268,000 km²)**, 18.6 GB, from 32 surveys | Tier 1 continues: 1,090 cells |
-| `satellite` | `2026.11-nz5` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz6` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz6` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
+| `aerial` | `2026.11-nz6` | **Tier 1 complete: 1,094 cells, 52,638 km² valid (about 19.6% of NZ's ~268,000 km²)**, 51.2 GB, 67 surveys | Tier 2 (other conservation land) planning |
+| `satellite` | `2026.11-nz6` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
 `2026.11-nz4` was published 2026-11-01 11:02:31Z (00:02 NZDT on 2 November), retaining `nz3`. It contains every cell rebuilt under `raster-2`, the full-support alpha fix from review finding #16. Before the live publish it was assembled into a scratch store. `ReleaseStoreTest` (the app's parsers) verified 4 layers and 1,909 objects, first in the scratch store and then in the live store. Satellite and aerial tiles were fetched with HTTP 200, locally and through the tunnel.
 
 `2026.11-nz5` was published 2026-11-01 17:37:38Z (06:37 NZDT on 2 November), retaining `nz4`. It adds 274 tier-1 cells (national parks and Great Walks so far: Canterbury, West Coast, Marlborough, Wellington, Otago and Tasman). It was assembled into a scratch store on `/home` and cross-checked (2,181 objects), then published live and re-verified (2,183 objects; the worker finished two more cells in between). Tier-1 tiles and archives were fetched with HTTP 200, locally and through the tunnel.
+
+`2026.11-nz6` was published 2026-11-02 06:06:57Z (19:06 NZDT), retaining `nz5`. Tier 1 is complete: all 1,090 tier-1 cells plus the 4 measurement-only cells, from 67 surveys. The aerial layer JSON is 65,163 bytes (limit 256 KiB). It was assembled into a scratch store (2 min 22 s) and cross-checked (2,995 objects), then published live and re-verified (2,995). A Tongariro z16 tile was fetched with HTTP 200, locally and through the tunnel. The store is 49 GB; `/home` has 936 GB free.
 
 For `nz4`: compared with `nz3`, 5 of 8 aerial cells and 48 of 58 satellite cells changed (cells with survey or coast edges), and 0 of 1,836 OSM cells. Phones re-download only the changed cells. The store is 1.9 GB. After `nz2` was dropped, `bushline-tiles gc --delete` removed 4 objects (8,491,249 bytes) used only by `nz2`, its fixture archives. The live store was re-verified afterwards (1,909 objects).
 
@@ -117,3 +119,10 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
 ## Incidents
 
 - **2026-11-02, about 10:28–11:12 NZDT: worker stalled about 45 minutes** at tier-1 cell 3961/2653. One block-worker child was blocked in `futex_do_wait` (no OOM). The block pool was fork-started from the threaded worker process (download pool, heartbeat), and forking with threads can copy a held lock into a child that then deadlocks. **Fixed:** block workers now start with `forkserver`, and a watchdog (`BUSHLINE_BLOCK_TIMEOUT_S`, default 1,800 s) kills the pool and fails the cell for retry if a block hangs. `pmtiles_out` is loaded by file path instead of putting `tooling/native-imagery` on `sys.path`, because its `render.py` would shadow ours in forkserver children. The golden render test confirms byte-identical output. The stalled cell completed immediately after the restart.
+
+## Tier 1 complete (2026-11-02, 00:02–19:03 NZDT)
+
+- 1,090 cells in about 19 hours (including a 45-minute stall, see Incidents). There were **0 cell failures after the forkserver fix**, and 0 empty cells.
+- Aerial totals (tier 1 plus the measurement region): 1,094 cells, 52,638 km² valid, 51.2 GB, **0.97 MB/km²**. Cells by maximum zoom: z16 325 (mostly Fiordland at 0.75 m), z17 242 (0.3–0.5 m), z18 527 (0.25 m or finer).
+- Pace varied from about 1.5 min per cell for 0.2–0.25 m alpine cells to about 0.25 min for z16 Fiordland cells. The overnight download (10–32 MB/s) stayed ahead of the 8-thread builder.
+- Estimate (not a measurement): at about 1 MB/km², all of NZ's land is roughly **260–350 GB** of aerial cells.
