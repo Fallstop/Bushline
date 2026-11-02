@@ -174,6 +174,25 @@ class Lock(unittest.TestCase):
             (pathlib.Path(d) / (sheet['file'] + '.part')).write_bytes(new[:4])
             (pathlib.Path(d) / (sheet['file'] + '.part.etag')).write_text('"new"')
             self.assertEqual(topo50_lock.download(sheet), b.sha256(new))
+    def test_a_layer_spanning_two_locks_publishes_unless_a_shared_sheet_differs(self):
+        import publish
+        sheet = lambda code, sha: {'code': code, 'title': code, 'edition': 'v1-00', 'url': f'u/{code}',
+                                   'lastModified': 't', 'sha256': sha}
+        common = {'licensor': 'LINZ', 'licence': 'CC BY 4.0', 'licenceUrl': 'l'}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(b, 'LOCKS', pathlib.Path(d)):
+            def lock(name, *sheets):
+                path = pathlib.Path(d) / f'{name}.json'
+                path.write_text(json.dumps({**common, 'sheets': list(sheets)}))
+                return b.sha256_file(path)
+            old = lock('topo50-old', sheet('AA01', 'a'), sheet('AA02', 'b'))
+            new = lock('topo50-new', sheet('AA01', 'a'), sheet('AA02', 'c'))
+            kept = {'x': 0, 'y': 0, 'lock': 'topo50-old', 'lockSha256': old, 'sourceIds': ['AA01']}
+            rebuilt = {'x': 1, 'y': 0, 'lock': 'topo50-new', 'lockSha256': new, 'sourceIds': ['AA01', 'AA02']}
+            got = publish.sheet_sources([kept, rebuilt])
+            self.assertEqual([(s['id'], s['sha256']) for s in got], [('AA01', 'a'), ('AA02', 'c')])
+            stale = {'x': 2, 'y': 0, 'lock': 'topo50-old', 'lockSha256': old, 'sourceIds': ['AA02']}
+            with self.assertRaises(SystemExit):
+                publish.sheet_sources([kept, rebuilt, stale])
 
 if __name__ == '__main__':
     unittest.main()

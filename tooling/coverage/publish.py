@@ -139,16 +139,26 @@ def select(con, planned):
 
 
 def sheet_sources(records):
-    """One source per sheet that drew pixels, with its locked edition; one lock per layer."""
-    names = {lock_of(rec, {}) for rec in records}
-    if len(names) != 1:
-        raise SystemExit(f'topo50 cells come from several locks {sorted(names)}; rebuild them under one')
-    lock = topo50.load_lock(names.pop())
-    used = {sid for r in records for sid in r['sourceIds']}
+    """One source per sheet that drew pixels, from the lock each cell was built with. A new lock that
+    changes some sheets rebuilds only the cells using them, so a layer can span locks; build keys pin
+    each sheet's SHA-256, so cells naming one sheet can disagree only if something is inconsistent."""
+    out, checked, locks = {}, {}, {}
+    for rec in records:
+        name = lock_of(rec, checked)
+        if name not in locks:
+            locks[name] = topo50.load_lock(name)
+        lock = locks[name]
+        for s in lock['sheets']:
+            if s['code'] not in rec['sourceIds']:
+                continue
+            prev = out.get(s['code'])
+            if prev and prev[0]['sha256'] != s['sha256']:
+                raise SystemExit(f"sheet {s['code']} differs between locks {prev[2]} and {name}")
+            out[s['code']] = (s, lock, name)
     return [{'id': s['code'], 'title': f"NZ Topo50 {s['title']}", 'licensors': [lock['licensor']], 'producers': [],
              'licence': lock['licence'], 'licenceUrl': lock['licenceUrl'], 'edition': s['edition'],
              'url': s['url'], 'lastModified': s['lastModified'], 'sha256': s['sha256']}
-            for s in lock['sheets'] if s['code'] in used]
+            for _, (s, lock, _) in sorted(out.items())]
 
 
 def encoding(layer, spec):

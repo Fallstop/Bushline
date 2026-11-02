@@ -91,3 +91,9 @@ Sloop review of `7a604cb..t3/national-coverage`: the national Topo50 layer, the 
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 23 | High | `topo50_lock.py`: a `.part` had no record of which ETag it was started with. If LINZ replaced a sheet between an interrupted download and its resumption, the new object's suffix was appended to the old prefix and the hybrid was hashed and locked (reproduced). | **Fixed.** A `.part.etag` file records the ETag; a partial whose record is missing or different is deleted and the download restarts. A regression test reproduces `OLD!new!` on the old code. **Committed lock checked:** 15 of 445 sheets were resumed downloads. 5 match their S3 multipart ETag exactly (105 MiB parts). The other 10 were downloaded again whole, and their SHA-256 matched the lock. No rebuild is needed. |
+
+## Round 2 (2026-11-03)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 24 | Medium | `publish.py`: Topo50 publication required every cell to come from one lock. A new lock that changes some sheets rebuilds only the cells using them, and unchanged cells keep their cached records under the old lock, so publication then aborted, and re-running the worker could not fix it (reproduced). | **Fixed.** Sheet sources are resolved from the lock each record was built with, as aerial provenance already is. Publication stops only if one sheet has different SHA-256s across locks; build keys pin each sheet's hash, so that means something is inconsistent. A regression test covers a layer spanning two locks and a conflicting sheet, and fails on the old code. For the 547 live records the sources are identical to before. |
