@@ -6,10 +6,10 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz6` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz6` (Anchorage PNG fixture) | National AVIF q75 4:4:4 cells built, **not published** | Android 16's AVIF decoder outputs 4:2:0, so 4:4:4 shows 4:2:0 colours; waiting on the user's format choice |
-| `aerial` | `2026.11-nz6` | **Tier 1 complete: 1,094 cells, 52,638 km² valid (about 19.6% of NZ's ~268,000 km²)**, 51.2 GB, 67 surveys | Tier 2 (other conservation land) planning |
-| `satellite` | `2026.11-nz6` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz7` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz7` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz7` | **1,284 cells, 62,017 km² valid (about 23.1% of NZ)**, 61.1 GB, 78 surveys | Tier 1 done; tier 2 (other conservation land, 3,935 cells) building |
+| `satellite` | `2026.11-nz7` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
@@ -133,3 +133,15 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
 - Build: **547 z10 cells, 39,013 tiles, 4.18 GB, 46.4 min of cell wall time, 0 failures.** The cells cover 373,612 km² of opaque area at z10, sea inside sheets included, at **11.2 KB/km²**.
 - **Not published.** A device check on the Android 16 emulator (branch `test/topo50-avif-444`, `90ca522`) showed the platform AV1 decoder (`c2.android.av1-dav1d`) outputs only 4:2:0. 4:4:4 tiles therefore decode with 4:2:0 colour shifts: RMSE 17.5 and 11.8 against 3.6 and 3.3 on the desktop, and 14 of 16 thin-feature probes are out of tolerance. MapLibre renders exactly the decoded colours. A physical device is not yet tested.
 - Options are with the user: lossless WebP (estimated about 9 GB from the comparison's 2.2× ratio), AVIF 4:2:0, keeping 4:4:4, or decoding AVIF in the app.
+
+## `2026.11-nz7` (2026-11-02 18:35:20Z, 07:35 NZDT on 3 November)
+
+- **National Topo50 published**, replacing the Anchorage PNG fixture.
+  - Rebuilt at q75 4:2:0 (`topo50-2`) in about 70 minutes from local sheets.
+  - 547 cells, 2.90 GB, 7.8 KB/km² of opaque area (the 4:4:4 build was 4.18 GB).
+  - The Android gate (`Topo50AvifTest`, Bushline_DevServer) passes. Android's platform decode is a faithful 4:2:0 decode with nearest-neighbour chroma, and is as close to the lossless reference as the desktop decode (see docs/topo50-codec.md).
+- Aerial now has 1,284 cells (tier 1 plus the first 190 tier-2 cells), from 78 surveys.
+- Verification:
+  - The trial store's cross-check verified 3,728 objects; the live store was re-verified with 3,728.
+  - An Aoraki z13 Topo50 tile was served as 136,267 bytes of AVIF, locally and through the tunnel.
+  - `nz6` is retained, and the store is 61 GB.
