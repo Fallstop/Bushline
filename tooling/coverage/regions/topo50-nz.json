@@ -1,0 +1,7 @@
+{
+  "name": "topo50-nz",
+  "layer": "topo50",
+  "lock": "topo50-2026-11-02",
+  "description": "National Topo50 1:50,000 maps: every z10 cell meeting a sheet claim (Chatham Islands excluded)",
+  "cover": "sheets"
+}

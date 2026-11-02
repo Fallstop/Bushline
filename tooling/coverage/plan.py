@@ -11,6 +11,7 @@ import base as b
 import cell as cellmod
 import stac
 import tiers
+import topo50
 
 # Hiders are shrunk and the survey's own footprint grown before pruning, so generalised capture
 # areas cannot drop pixels that the per-pixel composite would have shown (~20 m at NZ latitudes).
@@ -115,10 +116,13 @@ def plan_cell(x, y, meta, surveys, spec=cellmod.AERIAL):
 def main():
     name = sys.argv[1]
     region = json.loads((b.REPO / 'tooling/coverage/regions' / f'{name}.json').read_text())
-    lock = stac.load_lock(region['lock'])
     spec = cellmod.SPECS[region.get('layer', 'aerial')]
-    surveys = [sv for sv in lock['surveys'] if eligible(sv, region, spec)]
-    cells = [plan_cell(x, y, meta, surveys, spec) for (x, y), meta in sorted(cells_for(region, spec, surveys).items())]
+    if spec.layer == 'topo50':  # sheets, not STAC surveys: each sheet is a source with one GeoTIFF item
+        _, cells = topo50.plan(region, spec)
+    else:
+        lock = stac.load_lock(region['lock'])
+        surveys = [sv for sv in lock['surveys'] if eligible(sv, region, spec)]
+        cells = [plan_cell(x, y, meta, surveys, spec) for (x, y), meta in sorted(cells_for(region, spec, surveys).items())]
     # Cells with no surveys stay in the plan: building them records an empty cell, which retires
     # imagery an earlier lock produced there.
     cells.sort(key=lambda c: (c['tier'], c['hilbert']))

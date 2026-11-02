@@ -9,11 +9,15 @@ import numpy as np
 import base as b
 import cell
 import render as r
+import topo50
 
 pmtiles_out = b.native_imagery('pmtiles_out')
 
 
 def overview_key(spec, cell_keys):
+    if spec.layer == 'topo50':
+        return b.sha256(b.canonical({'overviewOf': sorted(cell_keys), 'renderVersion': topo50.RENDER_VERSION,
+                                     'encoding': topo50.encoding()}))
     return b.sha256(b.canonical({'overviewOf': sorted(cell_keys), 'renderVersion': cell.RENDER_VERSION,
                                  'quality': {z: b.QUALITY_BY_ZOOM[z] for z in range(spec.min_zoom, spec.cell_zoom)}}))
 
@@ -42,7 +46,7 @@ def build(spec, records, out_dir):
                 continue
             parents[(x, y)] = (prgb, palpha)
             rgba, _ = r.composite([('layer', prgb, palpha)])
-            data = cell.encode(rgba, z)
+            data = (topo50.encode if spec.layer == 'topo50' else cell.encode)(rgba, z)
             tiles[(z, x, y)] = data
             s = stats.setdefault(str(z), {'tiles': 0, 'bytes': 0})
             s['tiles'] += 1
