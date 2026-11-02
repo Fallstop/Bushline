@@ -150,6 +150,30 @@ class Lock(unittest.TestCase):
         size = len(json.dumps(layer, separators=(',', ':'), ensure_ascii=False).encode())
         self.assertLess(size, 240 * 1024, 'leaves room for the rest of the layer JSON under 256 KiB')
 
+    def test_a_partial_from_another_etag_is_discarded_not_resumed(self):
+        import topo50_lock
+        new = b'NEW!new!'
+        sheet = {'file': 'AA01_GeoTifv1-00.tif', 'etag': '"new"', 'bytes': len(new)}
+
+        def serve(req, timeout):
+            start = int(req.get_header('Range').split('=')[1].rstrip('-'))
+            resp = io.BytesIO(new[start:])
+            resp.status = 206
+            resp.__enter__ = lambda: resp
+            return mock.MagicMock(__enter__=lambda _: resp, __exit__=lambda *a: None)
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(topo50_lock, 'SRC', pathlib.Path(d)), \
+                mock.patch('urllib.request.urlopen', serve):
+            (pathlib.Path(d) / (sheet['file'] + '.part')).write_bytes(b'OLD!')
+            digest = topo50_lock.download(sheet)
+            self.assertEqual((pathlib.Path(d) / sheet['file']).read_bytes(), new)
+            self.assertEqual(digest, b.sha256(new))
+            # A partial started for the same ETag is resumed.
+            (pathlib.Path(d) / sheet['file']).unlink()
+            (pathlib.Path(d) / (sheet['file'] + '.json')).unlink()
+            (pathlib.Path(d) / (sheet['file'] + '.part')).write_bytes(new[:4])
+            (pathlib.Path(d) / (sheet['file'] + '.part.etag')).write_text('"new"')
+            self.assertEqual(topo50_lock.download(sheet), b.sha256(new))
 
 if __name__ == '__main__':
     unittest.main()

@@ -114,6 +114,13 @@ def download(sheet):
             return meta['sha256']
     part = dest.with_name(dest.name + '.part')
     SRC.mkdir(parents=True, exist_ok=True)
+    # A partial is resumed only for the ETag it was started with; appending another version's suffix
+    # would hash and lock a hybrid file.
+    owner = part.with_name(part.name + '.etag')
+    if part.exists() and (not owner.exists() or owner.read_text() != sheet['etag']):
+        part.unlink()
+    if not part.exists():
+        owner.write_text(sheet['etag'])
     got, t0 = 0, time.perf_counter()
     for attempt in range(8):
         have = part.stat().st_size if part.exists() else 0
@@ -140,6 +147,7 @@ def download(sheet):
         raise SystemExit(f"{sheet['file']}: got {part.stat().st_size} of {sheet['bytes']} bytes")
     digest = b.sha256_file(part)
     part.replace(dest)
+    owner.unlink(missing_ok=True)
     st = dest.stat()
     b.save_json(side, {'sha256': digest, 'etag': sheet['etag'], 'bytes': st.st_size, 'mtimeNs': st.st_mtime_ns,
                        'downloadedBytes': got, 'downloadSeconds': round(time.perf_counter() - t0, 1)})  # this run only

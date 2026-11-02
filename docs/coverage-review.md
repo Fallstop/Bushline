@@ -81,3 +81,13 @@ Follow-up to #3 (found in operation, 2026-11-01): 2024-era uploads (for example 
 ## Outcome
 
 The loop stopped at the 10-round limit. Round 10's single medium finding was fixed and tested. 22 findings in total: 21 fixed and one (#11) superseded by #22's fix. The only deferral is the separate Anchorage fixture renderer's resampling behaviour (#16), which is out of this section's scope and needs its own device re-test. Rust (17 tests), Python (20), shared and Android (257 JUnit tests, plus lint and debug assemble) and the opt-in store cross-check pass.
+
+# Topo50 section review ledger
+
+Sloop review of `7a604cb..t3/national-coverage`: the national Topo50 layer, the forkserver block pool and watchdog, LINZ-style attribution, the stretched z17 aerial fallback in the app, and the Topo50 AVIF device tests. Reviewer: GPT-6.1 Sol at high effort. Reviewers did not edit.
+
+## Round 1 (2026-11-03)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 23 | High | `topo50_lock.py`: a `.part` had no record of which ETag it was started with. If LINZ replaced a sheet between an interrupted download and its resumption, the new object's suffix was appended to the old prefix and the hybrid was hashed and locked (reproduced). | **Fixed.** A `.part.etag` file records the ETag; a partial whose record is missing or different is deleted and the download restarts. A regression test reproduces `OLD!new!` on the old code. **Committed lock checked:** 15 of 445 sheets were resumed downloads. 5 match their S3 multipart ETag exactly (105 MiB parts). The other 10 were downloaded again whole, and their SHA-256 matched the lock. No rebuild is needed. |
