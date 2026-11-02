@@ -26,6 +26,13 @@ object LayerSources {
                 put("attribution", JsonPrimitive(layer.attribution))
             }
         }
+        // Same aerial tiles capped one zoom lower: where a z18 tile is transparent (the top survey there is
+        // coarser than 0.25 m), MapLibre stretches the z17 tile beneath it instead of showing satellite.
+        val aerialSource = sources["imagery"] as? JsonObject
+        val aerialMax = aerialSource?.get("maxzoom")?.jsonPrimitive?.int
+        if (aerialSource != null && aerialMax != null && aerialMax > aerialSource.getValue("minzoom").jsonPrimitive.int) {
+            sources["imagery-fallback"] = JsonObject(aerialSource - "attribution" + ("maxzoom" to JsonPrimitive(aerialMax - 1)))
+        }
         val layers = (root.getValue("layers") as JsonArray).toMutableList()
         fun at(id: String) = layers.indexOfFirst { (it as JsonObject)["id"].toString() == "\"$id\"" }
         if ("imagery" in sources) {
@@ -38,6 +45,10 @@ object LayerSources {
             val satellite = Json.parseToJsonElement("""{"id":"imagery-satellite-raster","type":"raster","source":"satellite","paint":{"raster-fade-duration":0}}""")
             val below = at("imagery-raster").takeIf { it >= 0 } ?: at("topo-raster")
             layers.add(if (below < 0) layers.size else below, satellite)
+        }
+        if ("imagery-fallback" in sources) {
+            val fallback = Json.parseToJsonElement("""{"id":"imagery-fallback-raster","type":"raster","source":"imagery-fallback","paint":{"raster-fade-duration":0}}""")
+            layers.add(at("imagery-raster"), fallback)
         }
         return JsonObject(root + mapOf("sources" to JsonObject(sources), "layers" to JsonArray(layers))).toString()
     }

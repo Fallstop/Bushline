@@ -25,15 +25,26 @@ class LayerSourcesTest {
         assertTrue("satellite" in sources && "imagery" in sources)
         assertTrue(sources.getValue("satellite").jsonObject.getValue("tiles").jsonArray.single().jsonPrimitive.content.endsWith("/t/satellite/{z}/{x}/{y}"))
         val order = ids(s)
-        assertEquals(order.indexOf("imagery-raster") - 1, order.indexOf("imagery-satellite-raster"))
+        assertEquals(listOf("imagery-satellite-raster", "imagery-fallback-raster", "imagery-raster", "topo-raster"),
+            order.filter { it.startsWith("imagery-") || it == "topo-raster" })
         assertEquals(order.indexOf("topo-raster") - 1, order.indexOf("imagery-raster"))
+        assertEquals(order.indexOf("imagery-raster") - 2, order.indexOf("imagery-satellite-raster"))
+    }
+
+    @Test fun aerialFallbackReusesTheTilesOneZoomLower() {
+        val sources = wired(listOf("aerial" to "avif")).getValue("sources").jsonObject
+        val aerial = sources.getValue("imagery").jsonObject
+        val fallback = sources.getValue("imagery-fallback").jsonObject
+        assertEquals(aerial.getValue("tiles"), fallback.getValue("tiles"))
+        assertEquals(aerial.getValue("maxzoom").jsonPrimitive.int - 1, fallback.getValue("maxzoom").jsonPrimitive.int)
+        assertTrue("attribution" !in fallback)
     }
 
     @Test fun satelliteAloneSitsBeneathTopoAndUnknownLayersStayUnwired() {
         val s = wired(listOf("satellite" to "avif", "elevation" to "png"))
         val order = ids(s)
         assertEquals(order.indexOf("topo-raster") - 1, order.indexOf("imagery-satellite-raster"))
-        assertTrue("imagery-raster" !in order)
+        assertTrue("imagery-raster" !in order && "imagery-fallback-raster" !in order)
         assertTrue("elevation" !in s.getValue("sources").jsonObject)
     }
 }
