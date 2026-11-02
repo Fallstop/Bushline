@@ -158,7 +158,7 @@ Spec: min zoom 8, cell zoom 10, block zoom 12, max zoom 13.
 - **Alpha** is exact and binary, from geometry: a z13 pixel is opaque only if its centre is inside the union of claims and the union's boundary does not touch it. `holesPx` counts opaque-eligible pixels no claimed source pixel reached (expected 0). RGB under alpha 0 is black.
 - **Neat lines.** Each GeoTIFF draws its map frame along the footprint edge: a 1–2 pixel cyan line plus anti-aliasing. Left as it is, every join would show a 24 × 36 km grid of lines. `topo50_frame.py LOCK` measures how far the line reaches on each side of every sheet: rows whose median red, over the middle 60% of a side, is below 60% of the interior's. The deepest line pixel centre lies 4.23 m inside at the top and left, 8.2 m at the bottom and 9.7 m at the right, on all 445 sheets in the lock. `FRAME_M` places each side's cut midway to the first clean pixel: 6.35, 6.35, 10.3 and 11.8 m. Pixels inside those bands are replaced by the nearest clean pixel of the same sheet, by 4-neighbour propagation in a fixed order. Nothing under the line survives in either sheet. The replaced band is copied edge content, not data: about 18 m (2–3 z13 pixels) across a join. It is faint, and visible mostly where contours are dense, as a slight step in lines crossing the join.
 - **Coarser zooms** are exact 2×2 box averages of the z13 floats (a parent is opaque only if all four children are): z12 in the block job, z11 and z10 in the parent.
-- **Encoding** (user decision 2026-11-02): AVIF quality 75 at every zoom, 4:4:4, AOM speed 8, 8-bit, full range, one thread, no autotiling. Fully opaque tiles are RGB with no alpha plane; only tiles at the union's edge carry a lossless alpha plane. Every tile is decoded back and its alpha compared.
+- **Encoding** (user decision 2026-11-03, `topo50-2`; 4:4:4 in `topo50-1` was dropped because Android 16 decodes AVIF only as 4:2:0): AVIF quality 75 at every zoom, 4:2:0, AOM speed 8, 8-bit, full range, one thread, no autotiling. Fully opaque tiles are RGB with no alpha plane; only tiles at the union's edge carry a lossless alpha plane. Every tile is decoded back and its alpha compared.
 
 ### Trial (2026-11-03)
 
@@ -174,7 +174,7 @@ Three z10 cells built from the committed lock by `plan.py topo50-trial` and `wor
 - The worker run took 30.3 s wall, including the first SHA-256 check of the 10 seeded sheets.
 - Every tile decodes as AV1 profile 1 with no chroma subsampling. `holesPx` was 0 in every cell.
 - Rebuilding gave byte-identical cells: the same three objects were built under a provisional lock earlier.
-- The z13 rates match the codec comparison's AVIF q75 4:4:4 figures per sheet (BQ31 6.1, BX15 12.9, BH34 8.7 KB/km²). The cells mix several sheets, sea and land.
+- The trial z13 rates (built at 4:4:4, `topo50-1`) matched the codec comparison's AVIF q75 4:4:4 figures per sheet (BQ31 6.1, BX15 12.9, BH34 8.7 KB/km²). The cells mix several sheets, sea and land.
 - The z8–z9 overview from these three cells has 6 tiles: 129,183 tile bytes in a 129,352-byte archive.
 - `publish.py` assembled a scratch release, with `BUSHLINE_DATA_DIR` set to a scratch store. The server accepted the layer: AVIF, 512 px, z8–z13, cell zoom 10, overview z8–z9. Its layer JSON was 5,844 bytes with 10 sources. Substituting all 445 sheet sources gives **191,688 bytes**, 73% of the 256 KiB limit.
 

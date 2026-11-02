@@ -21,9 +21,10 @@ import base as b
 import stac
 
 # Bump when Topo50 pixels or archive bytes change; test_topo50's golden cell enforces this.
-RENDER_VERSION = 'topo50-1'
-# User decision 2026-11-02: one quality at every zoom, full chroma (4:2:0 shifted thin coloured lines).
-OPTIONS = dict(quality=75, subsampling='4:4:4', speed=8, max_threads=1, codec='aom', range='full',
+RENDER_VERSION = 'topo50-2'
+# User decision 2026-11-03: q75 4:2:0 at every zoom "for now". 4:4:4 (topo50-1) was chosen first, but Android
+# 16's platform AV1 decoder outputs only 4:2:0, so full chroma cost 40% more bytes for no visible gain there.
+OPTIONS = dict(quality=75, subsampling='4:2:0', speed=8, max_threads=1, codec='aom', range='full',
                autotiling=False, tile_rows=0, tile_cols=0)
 ALPHA = {'a:lossless': '1'}  # only edge tiles of the sheet union carry alpha
 # Each sheet's neat line (1-2 px plus anti-aliasing) runs along its footprint edge. Measured with
@@ -149,7 +150,7 @@ def build_key(plan_cell, spec):
 
 
 def encode(rgba, z):
-    """AVIF q75 4:4:4; fully opaque tiles are encoded as RGB without an alpha plane."""
+    """AVIF q75 4:2:0; fully opaque tiles are encoded as RGB without an alpha plane."""
     opaque = bool((rgba[:, :, 3] == 255).all())
     im = Image.fromarray(np.ascontiguousarray(rgba[:, :, :3]) if opaque else rgba)
     buf = io.BytesIO()

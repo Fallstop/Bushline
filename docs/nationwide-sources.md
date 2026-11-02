@@ -5,7 +5,7 @@
 The user replaced the earlier free-tier design (direct streaming from LINZ Basemaps and OpenFreeMap, plus a Cloudflare R2 store for small packs). Instead:
 
 - **One self-hosted Docker server** with multi-terabyte storage serves every Bushline layer. The same tiles back live map browsing and offline downloads.
-- **AVIF everywhere for raster layers.** Bushline keeps its own AVIF derivatives, not the source originals. This saves server disk, transfer time and phone storage. Imagery is AVIF graded by zoom: q35 at the finest 0.25 m level (`docs/abel-tasman-avif.md`), higher quality zoomed out (see Encoding rules). Topo50 is AVIF q75 with full 4:4:4 chroma (user decision 2026-11-02, see below).
+- **AVIF everywhere for raster layers.** Bushline keeps its own AVIF derivatives, not the source originals. This saves server disk, transfer time and phone storage. Imagery is AVIF graded by zoom: q35 at the finest 0.25 m level (`docs/abel-tasman-avif.md`), higher quality zoomed out (see Encoding rules). Topo50 is AVIF q75 4:2:0 for now (user decision 2026-11-03, see below).
 - **One schema per layer**, built from bulk open-data sources. No third-party tile API, API key or per-provider style is part of the app.
 - The Cloudflare backend is retired; see `docs/backend.md`. Server hostnames, addresses and credentials stay out of this repository.
 
@@ -37,7 +37,11 @@ Measured sizes (`docs/nas-hosting-assessment.md`): the configured LINZ imagery s
 
 - Never upsample. Each region keeps its true source resolution and capture date; coarser surveys stay coarse.
 - Imagery: AVIF graded by zoom: q35 at z18 (0.25 m), q50 at z17, q65 at z16, q80 at z15 and coarser; AOM speed 8, 8-bit 4:2:0, lossless alpha. Measured on the Anchorage sample (6.46 km²): 824 KB/km², 1.68× all-q35, with roughly half the RGB error on zoomed-out levels. Quality per zoom is part of each cell's build key.
-- Topo50 (user decision 2026-11-02, after the measured comparison in `docs/topo50-codec.md`): AVIF quality 75 at every zoom, 4:4:4 chroma, AOM speed 8, 8-bit, full range, one thread; opaque RGB, with lossless alpha only on tiles at the edge of the sheet union. 4:2:0 was rejected because it shifts the colour of thin contours and roads. z13 is the finest zoom, since the sheets are 4.2333 m per pixel and z14 would upsample. Coarser zooms are area averages (GDAL `average` from NZTM at z13, then 2×2 box averages). **Still to verify:** Android 16 and the pinned MapLibre build must decode 4:4:4 AVIF (AV1 profile 1) on a device; neither that nor its decode cost has been tested.
+- Topo50 (user decision 2026-11-03, "for now"): AVIF quality 75 at every zoom, **4:2:0**, AOM speed 8, 8-bit, full range, one thread; opaque RGB, with lossless alpha only on tiles at the edge of the sheet union. z13 is the finest zoom, since the sheets are 4.2333 m per pixel and z14 would upsample. Coarser zooms are area averages (GDAL `average` from NZTM at z13, then 2×2 box averages).
+  - History: on 2026-11-02 the user chose q75 4:4:4 after the comparison in `docs/topo50-codec.md`, where 4:2:0 visibly shifts thin coloured contours and roads.
+  - A device check on the Android 16 emulator (branch `test/topo50-avif-444`) found that the platform AV1 decoder (`c2.android.av1-dav1d`) outputs only 4:2:0, so 4:4:4 tiles displayed with the same shifts while costing 40% more bytes.
+  - Options not taken for now: lossless WebP (exact, about 2× the size), and decoding AVIF in the app (correct 4:4:4, but app work).
+  - 4:2:0 AVIF is the same decode path as the device-validated aerial imagery.
 - Elevation stays lossless numeric data (a grid for profiles, optionally lossless RGB-DEM tiles for hillshade), never lossy AVIF.
 - Vector tiles stay MVT.
 - The app targets Android 16+ (`minSdk` 36), where the platform decodes AVIF. The pinned MapLibre renderer's AVIF path, exact alpha and decode cost still need the device tests in `docs/native-section3-plan.md`.

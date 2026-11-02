@@ -65,7 +65,8 @@ class Rendering(unittest.TestCase):
 
     def test_golden_cell_bytes_match_the_render_version(self):
         # If this hash changes, Topo50 bytes changed: bump topo50.RENDER_VERSION and update the hash.
-        expected = {'topo50-1': 'd1db3bea95b8f2075e030700700352f1a93bb9291b1b0d6398f81f3969d16267'}
+        expected = {'topo50-1': 'd1db3bea95b8f2075e030700700352f1a93bb9291b1b0d6398f81f3969d16267',
+                    'topo50-2': '8fb8ad087f57249e6278bc874674fa9c151ebd04f4a3f26799bb16ebf36095f8'}  # 4:2:0
         if 'aom [enc]:v3.12.1' not in cell._avif.codec_versions():
             self.skipTest('golden bytes are pinned to aom v3.12.1 (the tooling/maps lock)')
         with tempfile.TemporaryDirectory() as t:
@@ -79,14 +80,14 @@ class Rendering(unittest.TestCase):
 
 
 class Encoding(unittest.TestCase):
-    def test_tiles_are_q75_full_chroma_and_alpha_only_where_needed(self):
+    def test_tiles_are_q75_420_and_alpha_only_where_needed(self):
         self.assertEqual({k: topo50.OPTIONS[k] for k in ('quality', 'subsampling', 'speed', 'max_threads', 'range')},
-                         {'quality': 75, 'subsampling': '4:4:4', 'speed': 8, 'max_threads': 1, 'range': 'full'})
+                         {'quality': 75, 'subsampling': '4:2:0', 'speed': 8, 'max_threads': 1, 'range': 'full'})
         rgba = np.zeros((512, 512, 4), np.uint8)
         rgba[..., 0] = np.arange(512)[None] // 2
         rgba[..., 3] = 255
         opaque = topo50.encode(rgba, 13)
-        self.assertEqual(topo50.av1c(opaque), (1, 0, 0), 'AV1 profile 1, no chroma subsampling')
+        self.assertEqual(topo50.av1c(opaque), (0, 1, 1), 'AV1 profile 0, 4:2:0 (what Android 16 decodes)')
         with Image.open(io.BytesIO(opaque)) as im:
             self.assertEqual(im.mode, 'RGB')
         rgba[:, :10] = 0
