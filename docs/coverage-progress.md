@@ -7,7 +7,7 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
 | `osm` | `2026.11-nz6` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz6` | Anchorage fixture only | National build waits on the q75 4:4:4 vs lossless WebP comparison |
+| `topo50` | `2026.11-nz6` (Anchorage PNG fixture) | National AVIF q75 4:4:4 cells built, **not published** | Android 16's AVIF decoder outputs 4:2:0, so 4:4:4 shows 4:2:0 colours; waiting on the user's format choice |
 | `aerial` | `2026.11-nz6` | **Tier 1 complete: 1,094 cells, 52,638 km² valid (about 19.6% of NZ's ~268,000 km²)**, 51.2 GB, 67 surveys | Tier 2 (other conservation land) planning |
 | `satellite` | `2026.11-nz6` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
@@ -126,3 +126,10 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
 - Aerial totals (tier 1 plus the measurement region): 1,094 cells, 52,638 km² valid, 51.2 GB, **0.97 MB/km²**. Cells by maximum zoom: z16 325 (mostly Fiordland at 0.75 m), z17 242 (0.3–0.5 m), z18 527 (0.25 m or finer).
 - Pace varied from about 1.5 min per cell for 0.2–0.25 m alpine cells to about 0.25 min for z16 Fiordland cells. The overnight download (10–32 MB/s) stayed ahead of the 8-thread builder.
 - Estimate (not a measurement): at about 1 MB/km², all of NZ's land is roughly **260–350 GB** of aerial cells.
+
+## National Topo50 (2026-11-03, 00:43–01:45 NZDT)
+
+- Lock `topo50-2026-11-02`: 445 sheets from LINZ's map-chooser index (the 6 Chatham Islands sheets are excluded). Editions were confirmed by HEAD probes; 64.39 GB of GeoTIFFs were downloaded once into `~/.local/share/bushline/sources/topo50/`.
+- Build: **547 z10 cells, 39,013 tiles, 4.18 GB, 46.4 min of cell wall time, 0 failures.** The cells cover 373,612 km² of opaque area at z10, sea inside sheets included, at **11.2 KB/km²**.
+- **Not published.** A device check on the Android 16 emulator (branch `test/topo50-avif-444`, `90ca522`) showed the platform AV1 decoder (`c2.android.av1-dav1d`) outputs only 4:2:0. 4:4:4 tiles therefore decode with 4:2:0 colour shifts: RMSE 17.5 and 11.8 against 3.6 and 3.3 on the desktop, and 14 of 16 thin-feature probes are out of tolerance. MapLibre renders exactly the decoded colours. A physical device is not yet tested.
+- Options are with the user: lossless WebP (estimated about 9 GB from the comparison's 2.2× ratio), AVIF 4:2:0, keeping 4:4:4, or decoding AVIF in the app.
