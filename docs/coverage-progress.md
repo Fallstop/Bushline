@@ -26,7 +26,7 @@ For `nz4`: compared with `nz3`, 5 of 8 aerial cells and 48 of 58 satellite cells
 - 508 source COGs, 6.80 GB, downloaded between 09:11:30Z and 09:34:29Z: **about 4.9 MB/s** with 48 streams.
 - 58 cells, 545.4 MB, 7.0 min of cell wall time, no failures.
 - The overview (z0–7) is box-averaged from the saved z8 composites.
-- Attribution copies STAC `providers` (licensor Planet, producer European Space Agency, host LINZ, CC BY 4.0). A conservative "Contains modified Copernicus Sentinel data 2025–2026" notice is added. It still needs checking against the LINZ Data Service listing before any public release.
+- Attribution was verified on 2026-11-02 against LINZ's layer 125334 metadata, LINZ's imagery attribution guidance and the Copernicus Sentinel legal notice. Copyright is Planet's alone. LINZ is credited as the source, not as an owner. The mosaic is ESA Sentinel-2A/2B, so "Contains modified Copernicus Sentinel data 2025–2026" is kept, because the notice says it *shall* accompany adapted data. ESA is not a copyright holder. LINZ's layer description has a copy-paste date error ("September 2023 - April 2024"); STAC and the layer's opening sentence both say 1 September 2025 to 30 April 2026.
 
 ## Download throughput (S3 `nz-imagery`, ap-southeast-2, IPv4)
 

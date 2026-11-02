@@ -36,33 +36,45 @@ def source_entry(s, lock_name):
         'maxZoom': b.nominal_max_zoom(s['resolutionMetres']),
         'hosts': s['hosts'], 'collection': s['collection'], 'collectionSha256': s['collectionSha256'],
         'lock': lock_name,
+        # LINZ's required form for imagery it hosts but does not own (linz.govt.nz "Attributing elevation or
+        # aerial imagery data"); producers and LINZ are not copyright holders.
+        'attribution': f"Sourced from the LINZ Data Service{LDS_URLS.get(s['id'], '')} and licensed by "
+                       f"{', '.join(licensors)} for reuse under CC BY 4.0",
+        'attributionGuide': LINZ_GUIDE,
         'modifications': 'Reprojected from NZTM to Web Mercator 512 px tiles, lossy AVIF RGB graded by zoom, '
                          'lossless binary alpha; coarser zooms area-averaged from source, never upsampled '
                          'beyond the 0.25 m→z18 step.',
     }
 
 
+LINZ_GUIDE = 'https://www.linz.govt.nz/data/licensing-and-using-data/attributing-elevation-or-aerial-imagery-data'
+LDS_URLS = {  # LINZ Data Service layer pages, where known (CC BY 4.0 asks for a link to the material)
+    'new-zealand-2025-2026-10m': ' (https://data.linz.govt.nz/layer/125334-new-zealand-10m-satellite-imagery-2025-2026/)',
+}
+
 LAYERS = {
     'aerial': {'name': 'Aerial imagery — partial national build (development)', 'prefix': 'Aerial imagery',
                'description': 'Partial coverage: {n} z12 cells from the national pipeline. Historic aerial photos, '
                               'not current conditions; per-cell sourceIds name the contributing surveys.'},
     'satellite': {'name': 'Satellite imagery 10 m (2025–2026)', 'prefix': 'Satellite imagery',
-                  # Conservative extra notice for ESA-produced imagery; STAC itself names only Planet/ESA/LINZ.
-                  'note': ' Contains modified Copernicus Sentinel data 2025–2026.',
+                  # LINZ: copyright is Planet's; the mosaic is Sentinel-2, whose legal notice says the
+                  # "Contains modified Copernicus Sentinel data" wording shall accompany adapted data.
+                  'note': ' © Planet. Contains modified Copernicus Sentinel data 2025–2026.',
                   'description': 'National 10 m base drawn beneath aerial imagery ({n} z8 cells plus overview). '
                                  'Coarse satellite mosaic, not current conditions.'},
 }
 
 
 def attribution(layer, sources):
-    names = []
+    licensors = []
     for s in sources:
-        for n in s['licensors'] + s['producers']:
-            if n not in names:
-                names.append(n)
+        for n in s['licensors']:
+            if n not in licensors:
+                licensors.append(n)
     t = LAYERS[layer]
-    return (f"{t['prefix']}: © " + '; '.join(names) + '; Toitū Te Whenua LINZ, CC BY 4.0.' + t.get('note', '')
-            + ' Dates and resolution vary by survey; see sources.')
+    return (f"{t['prefix']}: contains data sourced from the LINZ Data Service, licensed by {', '.join(licensors)} "
+            f"for reuse under CC BY 4.0; reprojected and re-encoded by Bushline.{t.get('note', '')} "
+            'Dates and resolution vary by survey; see sources.')
 
 
 def provenance(records):

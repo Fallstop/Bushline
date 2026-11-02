@@ -100,7 +100,13 @@ A cell is done only after its archive is fsynced, renamed to its SHA-256 name an
 
 ## Publishing
 
-`publish.py RELEASE --retain PREVIOUS` writes a cells manifest and aerial layer config from `state.db`. The config carries per-survey sources with licensors, producers, NZ-local capture dates, true resolution and the pinned collection hash. It then runs `bushline-tiles assemble` with the OSM and Topo50 configs. Per-cell `sourceIds` are the surveys that drew at least one pixel in that cell. A release publishes exactly the build keys of the queued plans (`STATE/control/queue`; a later plan wins for a shared coordinate). Each planned cell's current key is looked up in `state.db`; cells not yet built under that key are left out, and so are empty ones (for example, after a re-lock removes a cell's only survey). Nothing resurfaces from older builds. Keep a plan queued for as long as its cells belong in releases.
+`publish.py RELEASE --retain PREVIOUS` writes a cells manifest and aerial layer config from `state.db`. The config carries per-survey sources with licensors, producers, NZ-local capture dates, true resolution and the pinned collection hash. It then runs `bushline-tiles assemble` with the OSM and Topo50 configs. Per-cell `sourceIds` are the surveys that drew at least one pixel in that cell.
+
+Attribution follows LINZ's rule for imagery it hosts but does not own (verified 2026-11-02):
+
+- Each source carries `"Sourced from the LINZ Data Service [(layer URL)] and licensed by <licensors> for reuse under CC BY 4.0"`, plus a link to LINZ's attribution guide.
+- The layer string names licensors only and states that Bushline modified the data. Producers and LINZ are not copyright holders.
+- Satellite adds "© Planet" and the Copernicus Sentinel modified-data notice. A release publishes exactly the build keys of the queued plans (`STATE/control/queue`; a later plan wins for a shared coordinate). Each planned cell's current key is looked up in `state.db`; cells not yet built under that key are left out, and so are empty ones (for example, after a re-lock removes a cell's only survey). Nothing resurfaces from older builds. Keep a plan queued for as long as its cells belong in releases.
 
 `assemble` accepts `"cells": "<manifest>"` instead of `"input"`. It validates every tile against its cell and the layer's source IDs, then reuses the canonical object writer. `bushline-tiles gc [--delete]` removes objects no current or retained release references, and refuses within 10 minutes of a pointer change.
 
