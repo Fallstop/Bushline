@@ -97,3 +97,7 @@ Sloop review of `7a604cb..t3/national-coverage`: the national Topo50 layer, the 
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 24 | Medium | `publish.py`: Topo50 publication required every cell to come from one lock. A new lock that changes some sheets rebuilds only the cells using them, and unchanged cells keep their cached records under the old lock, so publication then aborted, and re-running the worker could not fix it (reproduced). | **Fixed.** Sheet sources are resolved from the lock each record was built with, as aerial provenance already is. Publication stops only if one sheet has different SHA-256s across locks; build keys pin each sheet's hash, so that means something is inconsistent. A regression test covers a layer spanning two locks and a conflicting sheet, and fails on the old code. For the 547 live records the sources are identical to before. |
+
+## Round 3 (2026-11-03) and outcome
+
+Sol replied `LGTM`, so the loop stopped after three rounds. Two findings were raised, both fixed with regression tests, and neither changed published output. Python (33 tests), Android unit tests and lint, and the device-test compile pass. The section was fast-forwarded to `main` at `d85ca5c`.
