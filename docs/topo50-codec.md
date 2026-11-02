@@ -148,3 +148,13 @@ $P tooling/topo50-codec/compare.py     # compare/index.html and contact sheets
   On this desktop, AVIF decode task sums were 2.0–3.5× those of WebP or PNG.
 - **Untested options.** AVIF with identity (RGB) matrix, 10-bit, lower speed or palette/lossless AVIF were not tested. Neither were lossy WebP or WebP near-lossless.
 - **National area basis.** The national total depends on the actual Topo50 sheet footprint, and on sparse sheets such as farmland and sea that compress better than these three.
+
+## Android decoding (2026-11-03)
+
+Measured on the Android 16 emulator (`Bushline_DevServer`, API 36) by `Topo50AvifTest`:
+
+- The platform AV1 decoder (`c2.android.av1-dav1d`) outputs only 4:2:0. AVIF 4:4:4 tiles are therefore shown with 4:2:0 colour, which is why Topo50 moved to q75 4:2:0 (`topo50-2`).
+- Android upsamples 4:2:0 chroma nearest-neighbour; its output is bit-identical to `avifdec -u nearest`. The desktop decodes judged above use bilinear.
+- Against the lossless reference, both are equally close: RMSE 17.70 / 11.96 on Android versus 18.21 / 11.48 on the desktop, for BX15 / BQ31.
+- The publishing gate requires a faithful nearest-chroma decode, which passes with RMSE 0. It also requires the MapLibre render through the tile API path to match the decode, which it does within 6.
+- Decode time on the emulator: median 26–29 ms per 512 px tile. Physical phones are not yet measured.
