@@ -58,7 +58,6 @@ sealed interface Route {
     data object NewArea : Route
     data class Area(val id: String) : Route
     data object Position : Route
-    /** Map data sources and licences, open-source notices and the version, on one page. */
     data object About : Route
     data object Plan : Route
     /** Lining the map up under a picked image before pinning it; [uri] is the picked content. */

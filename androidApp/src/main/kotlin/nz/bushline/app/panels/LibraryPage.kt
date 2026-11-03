@@ -74,7 +74,6 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
     Quiet("About Bushline", "Map sources, licences, open-source notices and version") { open(Route.About) }
 }
 
-/** A kind of thing you own: its mark, what there is, and how many. */
 @Composable
 private fun Shelf(icon: ImageVector, tint: Color, ink: Color, title: String, count: Int, detail: String, tag: String, last: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp).testTag(tag),
