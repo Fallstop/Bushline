@@ -28,7 +28,6 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
         return null
     }
 
-    /** The current TEXT, decoded; at most [maxChars] characters are kept. */
     fun text(maxChars: Int): String {
         val to = minOf(textTo, textFrom + maxChars * 4)
         val raw = b.decodeToString(textFrom, to)

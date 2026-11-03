@@ -83,14 +83,12 @@ fun ImportGpxRow(actions: ShellActions) {
     NavRow(ImportIcon, "Import GPX", "Tracks, routes and waypoints from other apps", pick)
 }
 
-/** A document with an arrow coming in, drawn like the rest of the Alidade stroke icons. */
 val ImportIcon: ImageVector = ImageVector.Builder("import", 24.dp, 24.dp, 24f, 24f).apply {
     listOf("M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5l-6-6Z", "M13.5 3.5v6h6", "M12 11.5v6m0 0-2.5-2.5M12 17.5l2.5-2.5")
         .forEach { addPath(PathParser().parsePathString(it).toNodes(), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,
             strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
 }.build()
 
-/** A thing in the file that can be kept or left: its kind, what it is, and a tick. */
 @Composable
 fun PickRow(
     title: String, detail: String?, figure: String?, icon: ImageVector, tint: Color, ink: Color,

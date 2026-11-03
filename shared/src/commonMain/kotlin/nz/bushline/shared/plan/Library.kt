@@ -28,7 +28,6 @@ data class SavedRoute(
     val legs: List<Leg>,
     val createdMillis: Long,
     val updatedMillis: Long,
-    /** Set when the route came from a file rather than being drawn here. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val imported: ImportedFrom? = null,
 ) {
     // Worked out once per route: an imported line can have 100,000 points, and lists ask on every recomposition.

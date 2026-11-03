@@ -57,7 +57,8 @@
                 <data android:mimeType="text/xml" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
-            <!-- File managers that pass a path but a vague or missing type. -->
+            <!-- File managers that pass a path but a vague type. The pattern matcher's ".*" stops at the
+                 first dot, so names with more dots each need their own pattern. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -68,6 +69,12 @@
                 <data android:pathPattern=".*\\.GPX" />
                 <data android:pathPattern=".*\\..*\\.gpx" />
                 <data android:pathPattern=".*\\..*\\.GPX" />
+                <data android:pathPattern=".*\\..*\\..*\\.gpx" />
+                <data android:pathPattern=".*\\..*\\..*\\.GPX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.gpx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.GPX" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.gpx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.GPX" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

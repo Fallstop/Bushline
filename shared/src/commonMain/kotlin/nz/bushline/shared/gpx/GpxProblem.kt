@@ -33,7 +33,6 @@ sealed class GpxProblem(val message: String) {
 
     data object NoUsablePoints : GpxProblem("None of the points in this file have usable coordinates.")
 
-    /** The file could not be opened or read at all; [detail] says why. */
     class Unreadable(val detail: String) : GpxProblem("Couldn't open the file: $detail")
 
     enum class Format(val message: String) {

@@ -12,7 +12,6 @@ import nz.bushline.shared.plan.Pt
 import nz.bushline.shared.plan.SavedPlace
 import nz.bushline.shared.plan.SavedRoute
 
-/** One file someone handed to Bushline, and what reading it gave. */
 data class ReceivedGpx(val name: String?, val bytes: Long, val result: GpxResult)
 
 /**
