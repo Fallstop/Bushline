@@ -29,11 +29,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import nz.bushline.app.imagery.ImageryState
-import nz.bushline.app.imagery.imageryPack
+import androidx.compose.ui.text.style.TextOverflow
 import nz.bushline.app.map.BasemapPreview
-import nz.bushline.app.pack.InstalledPack
-import nz.bushline.app.shell.AerialText
+import nz.bushline.app.map.LayerFacts
+import nz.bushline.app.map.view
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
@@ -48,26 +47,30 @@ import nz.bushline.shared.plan.UserLayer
 
 /** Basemap previews of the current view, DOC data on or off, and layers the user brought. */
 @Composable
-fun ColumnScope.LayersPage(state: ShellState, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val imagery = live.imagery
+fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
+    val facts = LayerFacts.of(live.release, state.basemap, state.camera?.view())
     Column(Modifier.semantics { paneTitle = "Map layers" }.testTag("layers")) {
         PeekArea {
             Header("Map layers", null, nav)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Basemap.entries.forEach { b ->
-                    // Aerial comes from the tile server too; where it has no photos the vector fills show through.
                     BaseTile(b, b == state.basemap, true, state, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
                 }
             }
-            imageryPack(imagery)?.manifest?.takeIf { state.basemap == Basemap.Aerial }?.let { m ->
-                Text(AerialText.facts(m).joinToString(" · "), style = Type.small, modifier = Modifier.padding(top = 8.dp))
+            Column(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) {}.testTag("layer-facts")) {
+                facts.here?.let { Text(it, style = Type.small.copy(color = Alidade.Ink), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                facts.coverage?.let { Text(it, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }
         Section("On the map")
+        docMissing(live.doc)?.let { Note(it) }
         Toggle("DOC tracks", state.overlays.docTracks) { v -> actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) } }
-        Toggle("Huts & shelters", state.overlays.huts, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
+        Toggle("Huts", state.overlays.huts) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
+        Toggle("Campsites", state.overlays.campsites) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
+        HillshadeToggle(state, live, actions)
         Section("Your layers")
         live.yours.layers.forEach { l -> UserLayerRow(l, actions) }
+        if (live.yours.layers.isNotEmpty()) NavRow(Icons.Edit, "Manage your layers", "Rename or delete them") { actions.update { it.open(Route.YourLayers) } }
         NavRow(Icons.Plus, "Add a layer", "Tile service or a picture of a map") { actions.update { it.open(Route.AddLayer) } }
     }
 }
@@ -76,7 +79,7 @@ fun ColumnScope.LayersPage(state: ShellState, pack: InstalledPack?, actions: She
 private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellState, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.clip(shape).selectable(on, enabled = enabled, role = Role.RadioButton, onClick = onClick).alpha(if (enabled) 1f else 0.45f)) {
-        BasemapPreview(b, state.camera, 112, 72,
+        BasemapPreview(b, state.camera, 112, 72, relief = state.overlays.hillshade, modifier =
             Modifier.fillMaxWidth().height(72.dp).clip(shape).border(if (on) 2.5.dp else 1.dp, if (on) Alidade.Ink else Alidade.Line, shape))
         Text(b.label, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink2), modifier = Modifier.padding(top = 5.dp, bottom = 2.dp, start = 2.dp))
     }
@@ -91,7 +94,6 @@ private fun UserLayerRow(l: UserLayer, actions: ShellActions) {
             Text(l.name, style = Type.label, maxLines = 1)
             Text(if (l.kind == UserLayer.Kind.IMAGE) "Pinned image" else "Live tiles · online only", style = Type.small)
         }
-        RoundIcon(Icons.Trash, "Remove ${l.name}", { actions.live.yours.removeLayer(l.id) })
         Switch(l.visible, onCheckedChange = { put(l.copy(visible = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink),
             modifier = Modifier.scale(0.82f).semantics { contentDescription = "Show ${l.name}" })
     }

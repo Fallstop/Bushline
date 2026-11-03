@@ -35,10 +35,64 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
 - Licence: CC BY 4.0, as recorded in `nationwide-sources.md` (release gate: the item's old 3.0 badge).
 - Transport: an additive tile API extension. A release can list datasets, each a verified JSON descriptor with content-addressed objects. Clients built before the extension must keep verifying releases that carry it.
 
+## Progress log
+
+- 2026-11-03: W1 merged (`eb801c9`).
+  - The steward published `2026.11-nz8` with the DOC dataset (descriptor `293aa0d2…`), with aerial at about 30.5% of NZ.
+- 2026-11-03: W3 merged (`bb9eba6`).
+  - Retiring the demo pack waited for W2's merge; done on `t3/retire-pack` ([offline-areas.md](offline-areas.md#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f)).
+  - Open follow-up for W3: area progress is shown twice while downloading.
+- 2026-11-03: W2 merged (`3a9c39f`).
+  - The style comes from the release alone, DOC data comes from `graph.doc` (with campsites), and text and credits come from metadata.
+  - Visual fixes: sea colours, low-zoom place names.
+  - Measured on the emulator: slim DOC copies cut map load from 1.35–1.71 s to 0.65–0.70 s, and native heap from +333 MB to +44 MB.
+  - Open follow-up: later launches take 3.4–6.6 s to show stored DOC data, against about 1 s of parsing.
+- 2026-11-03: W3 is retiring the demo pack on top of W2. W5 (GPX import) started.
+- 2026-11-03: W4 merged (PR #1, `4dadc36`).
+  - CI is green again.
+  - Release build: R8, signing from local config, a `benchmark` build type, arm64-v8a and x86_64 only.
+  - Also an icon and splash, open-source notices, and StrictMode in debug builds.
+  - Pixel 9 Pro: cold start 276 ms. Map frame p99 8.5 ms on Topo50 and 16.7 ms on aerial. PSS 388 MB on Topo50 and 512 MB on aerial; memory is the next performance target. arm64 download 20.9 MB.
+- 2026-11-03: W2 started `t3/offline-idle`, after W3 found the map never goes idle once a release is stored. It checks retries and battery offline, and recovery when the network returns.
+- 2026-11-03: W3's demo-pack retirement merged (`a9410eb`).
+  - The arm64 download is 7.3 MB, down from 20.9 MB. The release APK is 31.5 MB unsigned.
+- 2026-11-03: started three workstreams:
+  - W6: AV1 hardware decoding deep dive, on the user's Pixel.
+  - W7: Library and navigation information architecture. User feedback: "Library" held only utilities and two licence pages, while saved items and layers were hard to find.
+  - W8: elevation hillshade and profiles, on the `nz9` sample. National `nz10` is building.
+- 2026-11-03: W5 merged (`41457b7`): GPX import.
+  - Open with, share to, or pick a file, then preview and save. Tracks become Routes with imported legs. Waypoints become Places. Timed tracks keep their times and are never faked as Walks.
+  - The parser is hardened: no DTDs, plus size and point limits.
+  - Also fixes framing app-wide: frames now fit inside the sheet padding.
+- 2026-11-04: W8 merged (`10f4363`): elevation.
+  - Hillshade on OSM (on) and Topo50 (lighter), never on aerial. Offline areas can include an Elevation chip.
+  - Terrain profiles for tracks, routes, walks, imports and following. Gaps stay gaps; NZVD2016 is shown only where the data is LiDAR-only, and "unverified" over the 8 m base.
+  - Waiting on the national re-check in `nz10`.
+- Open follow-ups, for a later polish and performance pass:
+  - Online tiles barely reach the HTTP cache (696 KB after several profiles).
+  - Plan-mode taps lag on the emulator.
+  - CompassHub logs about 20 warnings a second.
+  - PSS is 388–512 MB on the Pixel.
+  - Stored DOC data takes 3.4–6.6 s to show on later launches.
+  - The aerial edge-registration and memory proofs lost when the fixture went need replacing.
+  - W6's AV1 hardware decoding: a build plan is pending its report.
+- 2026-11-04: W2's offline-idle fix merged (`1717e40`).
+  - A map at rest offline makes 8 interceptor calls in the first minute, then none.
+  - Tiles reload about 2.4 s after the network returns.
+- 2026-11-04: W7 merged (`c56a617`): Library is now Yours (routes, places, walks) plus Maps (your layers, offline), with About Bushline replacing two licence pages.
+- 2026-11-04: started W9 (polish and performance: the open follow-ups above, plus three device tests failing since W8) and W10 (README and screenshots).
+- 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
+  - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
+  - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.
+  - Metadata: a new optional `bushline.dem` field. Vertical datum is recorded per source, and only where verified.
+  - The steward measures a four-cell sample before the full build.
+- 2026-11-03: the user's Pixel 9 Pro (Android 17) is connected for real-device evidence.
+  - Rules: never uninstall or clear the app; release-like builds use an `applicationIdSuffix`.
+
 ## Phase 2 (after phase 1 merges)
 
-- Search: NZ Gazetteer place names plus DOC names, offline.
-- Elevation: a lossless national elevation layer (hillshade plus route and track profiles).
+- Search: NZ Gazetteer place names plus DOC names, offline. The steward builds the place-names dataset after the elevation sample.
+- Elevation: hillshade plus route and track profiles from the `elevation` layer. This includes a device check of `raster-dem` with lossless WebP.
 - GPX import (open with / share to Bushline).
 - Snapping to OSM paths through a server routing graph.
 - README screenshots from the production build against real data.

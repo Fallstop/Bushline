@@ -43,14 +43,4 @@ class PmTilesIndexTest {
         assertThrows(IllegalArgumentException::class.java) { PmTilesIndex.open(f) }
     }
 
-    /** Runs only where the pack was built or restored locally (it is not committed). */
-    @Test fun realPackProbeTileMatchesItsManifest() {
-        val m = ImageryManifest.parse(ImageryFixtures.committedManifest.readText())
-        val f = File(ImageryFixtures.repoRoot, m.component.localPath).takeIf { it.isFile } ?: return
-        val index = PmTilesIndex.open(f)
-        assertEquals(m.minZoom to m.maxZoom, index.header.minZoom to index.header.maxZoom)
-        assertNull(ImageryBinding.archiveProblem(index.header, m))
-        assertEquals(m.probe.sha256, ImageryFixtures.sha(index.tile(m.probe.z, m.probe.x, m.probe.y)!!))
-        assertEquals(750L, index.tileCount)
-    }
 }

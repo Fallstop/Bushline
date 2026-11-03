@@ -1,21 +1,16 @@
 package nz.bushline.app.map
 
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
-import kotlin.math.exp
-import kotlin.math.abs
-import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.MutableStateFlow
 import android.content.ComponentCallbacks2
-import android.content.res.Resources
-import android.graphics.PointF
-import android.graphics.RectF
 import android.content.res.Configuration
-import androidx.compose.runtime.collectAsState
+import android.graphics.PointF
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,56 +19,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
-import nz.bushline.app.imagery.ImageryPack
-import nz.bushline.app.pack.InstalledPack
-import nz.bushline.app.pack.PackOrigin
+import kotlinx.coroutines.withContext
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.MapCommand
 import nz.bushline.app.shell.Overlays
+import nz.bushline.app.theme.Alidade
+import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.plan.UserLayer
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.LineLayer
-import nz.bushline.shared.plan.UserLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.android.style.sources.RasterSource
 import kotlin.coroutines.resume
 
-/** Feature hit by a tap on the map, resolved to DOC asset IDs. */
-sealed interface MapTap {
-    data class Track(val assetId: String) : MapTap
-    data class Hut(val assetId: String) : MapTap
-    data class Place(val id: String) : MapTap
-    data object You : MapTap
-    data object Nothing : MapTap
-}
-
-/** A tap and where it landed; plan mode uses the location, explore mode the feature. */
-data class Tapped(val what: MapTap, val at: LatLon)
-
-/** Insets in physical pixels that the map should keep clear when centring and framing. */
-data class MapInsets(val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0)
-
-/** Live features drawn above the pack: all GeoJSON strings built by [AlidadeStyle]. */
+/** Live features drawn above the basemap: all GeoJSON strings built by [AlidadeStyle] and [UserOverlays]. */
 data class MapOverlayData(
     val section: String = AlidadeStyle.EMPTY,
     val position: String = AlidadeStyle.EMPTY,
@@ -85,14 +66,16 @@ data class MapOverlayData(
 )
 
 /**
- * Hosts a real MapLibre Native [MapView]. The view is created once per composition and its
- * lifecycle follows the hosting LifecycleOwner, so GL resources pause with the activity and are
- * released exactly once when the composable leaves. [onDestroyed] runs after that release, which
- * is when the pack's files may stop being pinned for this reader.
+ * Hosts a real MapLibre Native [MapView] drawing the verified tile [release] and the [doc] snapshot.
+ * The view is created once per composition and its lifecycle follows the hosting LifecycleOwner, so
+ * GL resources pause with the activity and are released exactly once when the composable leaves.
  */
 @Composable
 fun MapHost(
-    pack: InstalledPack,
+    release: VerifiedRelease?,
+    /** False until the persisted release has been read; the style waits so it is built once. */
+    releaseKnown: Boolean,
+    doc: DocSnapshot?,
     basemap: Basemap,
     overlays: Overlays,
     selectedTrackAssetId: String?,
@@ -104,16 +87,18 @@ fun MapHost(
     modifier: Modifier = Modifier,
     onLongPress: (LatLon) -> Unit = {},
     live: MapOverlayData = MapOverlayData(),
-    imagery: ImageryPack? = null,
     userLayers: List<UserLayer> = emptyList(),
     initialCamera: CameraReadout? = null,
-    onDestroyed: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val tileRuntime = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles
-    val tileRelease by tileRuntime.release.collectAsState()
+    val tiles = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles
+    val origin = tiles.renderOrigin
+    val reloads by tiles.reloads.collectAsState()
+    val shownBasemap by rememberUpdatedState(basemap)
+    val shownOverlays by rememberUpdatedState(overlays)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val mapView = remember { MapView(context).apply { onCreate(null) } }
+    val density = LocalDensity.current.density
+    val mapView = remember { MapView(context, mapOptions()).apply { onCreate(null) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val cameraCallback by rememberUpdatedState(onCamera)
@@ -148,60 +133,55 @@ fun MapHost(
             if (current.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
             if (current.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
             MapBridge.fromScreen = null
+            MapBridge.style.value = null
             mapView.onDestroy()
-            onDestroyed()
         }
     }
 
-    // Listeners and the starting camera are set once; only the style follows the pack and release.
+    // Listeners and the starting camera are set once; only the style follows the release.
     var ready by remember { mutableStateOf<MapLibreMap?>(null) }
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(mapView) {
         val m = suspendCancellableCoroutine { cont -> mapView.getMapAsync { cont.resume(it) } }
-        configure(m, pack, initialCamera)
+        MapCamera.configure(m, initialCamera)
         val ratio = mapView.pixelRatio
-        m.addOnCameraMoveListener { cameraCallback(readout(m, ratio), false) }
-        m.addOnCameraIdleListener { cameraCallback(readout(m, ratio), true) }
-        m.addOnMapClickListener { point -> tapCallback(Tapped(hitTest(m, point), LatLon(point.latitude, point.longitude))); true }
+        m.addOnCameraMoveListener { cameraCallback(MapCamera.readout(m, ratio), false) }
+        m.addOnCameraIdleListener { cameraCallback(MapCamera.readout(m, ratio), true) }
+        m.addOnMapClickListener { point -> tapCallback(Tapped(MapCamera.hitTest(m, point), LatLon(point.latitude, point.longitude))); true }
         m.addOnMapLongClickListener { p -> longPressCallback(LatLon(p.latitude, p.longitude)); true }
         mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) revealed = true }
+        if (nz.bushline.app.BuildConfig.DEBUG) FrameStats.attach(mapView)
         MapBridge.fromScreen = { p -> m.projection.fromScreenLocation(p).let { LatLon(it.latitude, it.longitude) } }
         ready = m
     }
-    LaunchedEffect(ready, pack, tileRelease) {
+    // A refresh that verifies the same release must not reload the style and blank the map.
+    val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
+    // reloads: the network is back after offline misses, which MapLibre would otherwise leave empty.
+    LaunchedEffect(ready, styleKey, releaseKnown, reloads) {
         val m = ready ?: return@LaunchedEffect
-        cameraLimit(m, tileRelease)
-        val shownBasemap = basemap
-        val shownImagery = imagery
-        // The style inlines the pack's DOC GeoJSON; building it is too heavy for the main thread.
+        if (!releaseKnown) return@LaunchedEffect
+        MapCamera.limit(m, release)
         val json = withContext(Dispatchers.Default) {
-            val localJson = AlidadeStyle.build(
-                template = context.assets.open(AlidadeStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() },
-                vector = pack.file("vector"), topo = pack.file("topo"),
-                tracksGeoJson = pack.file("doc-tracks").readText(), hutsGeoJson = pack.file("doc-huts").readText(),
-                coverageGeoJson = coverageMask(pack, shownBasemap, shownImagery),
-            )
-            tileRelease?.let { nz.bushline.app.tileapi.LayerSources.wireStyle(localJson, it, tileRuntime.renderOrigin) } ?: localJson
+            val started = SystemClock.elapsedRealtimeNanos()
+            val template = context.assets.open(AlidadeStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() }
+            AlidadeStyle.build(template, release, origin, basemap = shownBasemap, overlays = shownOverlays, generation = reloads).also {
+                Log.i("MapHost", "Style built in %.1f ms (%d bytes)".format((SystemClock.elapsedRealtimeNanos() - started) / 1e6, it.length))
+            }
         }
         MapBridge.style.value = json
+        // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
+        style = null
         style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
-            .also(UserOverlays::install)
+            .also { UserOverlays.install(it); DocSymbols.install(it, density) }
         map = m
-        cameraCallback(readout(m, mapView.pixelRatio), true)
+        cameraCallback(MapCamera.readout(m, mapView.pixelRatio), true)
     }
     // If tiles never finish (offline, outside every map), the cover still lifts.
-    LaunchedEffect(map) { if (map != null) { kotlinx.coroutines.delay(1500); revealed = true } }
-
-    // Imagery may finish installing after the style loads, so it is added to the live style.
-    LaunchedEffect(imagery) { MapBridge.localImagery = imagery?.let { it.file to it.manifest.styleTileSize } }
-    LaunchedEffect(style, imagery) {
-        val s = style ?: return@LaunchedEffect
-        if (imagery != null && s.getSource(AlidadeStyle.IMAGERY_SOURCE) == null) addImagery(s, imagery, basemap, overlays)
-    }
+    LaunchedEffect(map) { if (map != null) { delay(1500); revealed = true } }
 
     LaunchedEffect(map, basemap) { map?.setMaxZoomPreference(AlidadeStyle.maxZoom(basemap)) }
 
-    LaunchedEffect(style, basemap, overlays, imagery) {
+    LaunchedEffect(style, basemap, overlays) {
         val s = style ?: return@LaunchedEffect
         for (layer in s.layers) {
             // Overlays and user layers manage their own visibility (UserOverlays.syncLayers).
@@ -211,8 +191,18 @@ fun MapHost(
         }
     }
 
-    LaunchedEffect(style, basemap, imagery) {
-        style?.getSourceAs<GeoJsonSource>("coverage")?.setGeoJson(coverageMask(pack, basemap, imagery))
+    LaunchedEffect(style, doc) {
+        val s = style ?: return@LaunchedEffect
+        val files = doc?.let { d -> withContext(Dispatchers.IO) {
+            runCatching { DocMapFiles.prepare(d, java.io.File(context.cacheDir, "doc-map")) }
+                .onFailure { Log.w("MapHost", "DOC map files not written", it) }.getOrNull()
+        } }.orEmpty()
+        // A newer style may have replaced this one while the files were written; the old one throws.
+        if (!s.isFullyLoaded) return@LaunchedEffect
+        listOf(DocMapFiles.TRACKS, DocMapFiles.HUTS, DocMapFiles.CAMPSITES).forEach { id ->
+            val source = s.getSourceAs<GeoJsonSource>(id) ?: return@forEach
+            files[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
+        }
     }
     LaunchedEffect(style, live.section) { style?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
     LaunchedEffect(style, live.position) { style?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
@@ -221,7 +211,14 @@ fun MapHost(
     LaunchedEffect(style, live.plan) { style?.let { UserOverlays.set(it, UserOverlays.PLAN, live.plan) } }
     LaunchedEffect(style, live.shown) { style?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
     LaunchedEffect(style, live.places) { style?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
-    LaunchedEffect(style, userLayers) { style?.let { UserOverlays.syncLayers(it, userLayers, LayerFiles.dir(context)) } }
+    LaunchedEffect(style, userLayers) {
+        val s = style ?: return@LaunchedEffect
+        val missing = UserOverlays.missingImages(s, userLayers)
+        val images = if (missing.isEmpty()) emptyMap() else withContext(Dispatchers.IO) { UserOverlays.decodeImages(missing, LayerFiles.dir(context)) }
+        if (!s.isFullyLoaded) return@LaunchedEffect
+        UserOverlays.syncLayers(s, userLayers, images)
+    }
+    LaunchedEffect(style) { style?.let { s -> ProfileMarker.install(s); ProfileMarker.at.collect { ProfileMarker.show(s, it) } } }
 
     LaunchedEffect(style, selectedTrackAssetId) {
         val s = style ?: return@LaunchedEffect
@@ -229,9 +226,14 @@ fun MapHost(
         AlidadeStyle.SELECTED_TRACK_LAYERS.forEach { s.getLayerAs<LineLayer>(it)?.setFilter(filter) }
     }
 
-    // Padding changes keep the map visually still: the target moves to the new visible centre instead.
+    val framed = remember(density) { FramedBox(density) }
+    // Padding changes keep the map visually still: the target moves to the new visible centre instead,
+    // unless a box was just framed, which is fitted again to the new visible area. That is a move, not an
+    // animation, so the heading-up follower can't cancel it.
     LaunchedEffect(map, insets) {
         val m = map ?: return@LaunchedEffect
+        val pad = doubleArrayOf(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble())
+        framed.bounds?.let { box -> framed.fit(m, box, pad)?.let { m.moveCamera(CameraUpdateFactory.newCameraPosition(it)); return@LaunchedEffect } }
         val w = mapView.width.toFloat()
         val h = mapView.height.toFloat()
         val target = if (w > 0 && h > 0) m.projection.fromScreenLocation(
@@ -240,147 +242,26 @@ fun MapHost(
             .padding(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble()).build()))
     }
 
-    // Heading-up: compass readings arrive in steps; the map eases toward the latest one every frame
-    // along the shortest arc, and stops asking for frames once it has caught up.
-    val bearingTarget = remember { MutableStateFlow<Double?>(null) }
-    // moveCamera cancels running animations, so the follower waits while centring or framing runs.
-    val animating = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    val animation = remember {
-        object : MapLibreMap.CancelableCallback {
-            override fun onCancel() = animating.set(false)
-            override fun onFinish() = animating.set(false)
-        }
-    }
-    fun animate(m: MapLibreMap, update: org.maplibre.android.camera.CameraUpdate, ms: Int) {
-        animating.set(true)
-        m.animateCamera(update, ms, animation)
-    }
-    LaunchedEffect(map) {
-        val m = map ?: return@LaunchedEffect
-        while (true) {
-            val target = bearingTarget.first { it != null }!!
-            var last = 0L
-            var settled = false
-            while (!settled && bearingTarget.value == target) {
-                withFrameNanos { now ->
-                    val dt = if (last == 0L) 1.0 / 60 else (now - last) / 1e9
-                    last = now
-                    val current = m.cameraPosition.bearing
-                    val delta = ((target - current + 540) % 360) - 180
-                    settled = abs(delta) < 0.05
-                    if (!settled && !animating.get()) m.moveCamera(CameraUpdateFactory.bearingTo(current + delta * (1 - exp(-dt / 0.12))))
-                    if (animating.get()) settled = false
-                }
-            }
-            if (settled) bearingTarget.first { it != target }
-        }
-    }
+    CameraDriver(map, commands, framed)
 
-    LaunchedEffect(map, commands) {
-        val m = map ?: return@LaunchedEffect
-        commands.collect { c ->
-            when (c) {
-                is MapCommand.ZoomBy -> animate(m, CameraUpdateFactory.zoomBy(c.delta), 250)
-                MapCommand.ResetNorth -> { bearingTarget.value = null; animate(m, CameraUpdateFactory.bearingTo(0.0), 300) }
-                is MapCommand.Rotate -> bearingTarget.value = c.bearing
-                // Heading-up centring lands already turned to the latest heading, so nothing jumps after.
-                is MapCommand.CenterOn -> animate(m, CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
-                    .target(LatLng(c.lat, c.lon)).zoom(maxOf(m.cameraPosition.zoom, c.minZoom))
-                    .bearing(bearingTarget.value ?: m.cameraPosition.bearing).build()), 450)
-                is MapCommand.Frame -> animate(m, 
-                    CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(c.north, c.east, c.south, c.west), 24), 450)
-            }
-        }
-    }
-
-    val cover by androidx.compose.animation.core.animateFloatAsState(if (revealed) 0f else 1f,
-        androidx.compose.animation.core.tween(450), label = "reveal")
-    androidx.compose.foundation.layout.Box(modifier) {
+    val cover by animateFloatAsState(if (revealed) 0f else 1f, tween(450), label = "reveal")
+    Box(modifier) {
         AndroidView(
             factory = { mapView },
-            modifier = Modifier.matchParentSize().semantics {
-                contentDescription = if (tileRelease != null) "Map: unified tile API" else "Offline map: " + if (pack.origin == PackOrigin.Bundled) "included pack" else "downloaded pack"
-            },
+            modifier = Modifier.matchParentSize().semantics { contentDescription = description(release, doc) },
         )
         // A SurfaceView ignores alpha, so the map is revealed by fading a mist cover away instead.
-        if (cover > 0f) androidx.compose.foundation.layout.Box(Modifier.matchParentSize().graphicsLayer { alpha = cover }
-            .background(nz.bushline.app.theme.Alidade.Mist))
+        if (cover > 0f) Box(Modifier.matchParentSize().graphicsLayer { alpha = cover }.background(Alidade.Mist))
     }
 }
 
-private fun coverageMask(pack: InstalledPack, basemap: Basemap, imagery: ImageryPack?) =
-    AlidadeStyle.shownCoverage(basemap, pack.coverage, imagery?.manifest).maskGeoJson(AlidadeStyle.coverageComponent(basemap))
+private fun description(release: VerifiedRelease?, doc: DocSnapshot?): String =
+    if (release != null) "Map" else "Map with no basemap"
 
 /**
- * MapLibre decodes each AVIF tile with the platform decoder on its worker threads and keeps decoded
- * tiles in its own viewport-sized cache; ImageryRepository only exposes packs that passed the probe.
+ * Explicit options: MapView(context) builds them with createFromAttributes, which StrictMode caught
+ * reading the disk on the main thread (resources, drawables and filesDir). Bushline draws its own
+ * compass, scale and credits, and has no use for MapLibre's defaults there.
  */
-private fun addImagery(s: Style, imagery: ImageryPack, basemap: Basemap, overlays: Overlays) {
-    s.addSource(RasterSource(AlidadeStyle.IMAGERY_SOURCE, AlidadeStyle.localRasterUrl(imagery.file), imagery.manifest.styleTileSize))
-    val visible = AlidadeStyle.isVisible(AlidadeStyle.IMAGERY_LAYER, basemap, overlays)
-    s.addLayerBelow(
-        RasterLayer(AlidadeStyle.IMAGERY_LAYER, AlidadeStyle.IMAGERY_SOURCE).withProperties(
-            PropertyFactory.rasterFadeDuration(0f), PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE),
-        ),
-        AlidadeStyle.IMAGERY_BELOW,
-    )
-}
-
-/** New Zealand's mainland and outlying islands. */
-private val NZ = LatLngBounds.from(-34.0, 179.0, -47.5, 166.0)
-
-/**
- * The whole country is always reachable: your position or a pasted coordinate may lie outside every
- * installed map, and an empty map there is more honest than a camera that refuses to go. A verified
- * release that serves more than that widens the limit to everything it covers.
- */
-private fun cameraLimit(m: MapLibreMap, release: nz.bushline.app.tileapi.VerifiedRelease?) {
-    val served = release?.indices?.map { it.layer.bounds }.orEmpty()
-    m.setLatLngBoundsForCameraTarget(LatLngBounds.from(
-        maxOf(NZ.latitudeNorth, served.maxOfOrNull { it.north } ?: NZ.latitudeNorth),
-        maxOf(NZ.longitudeEast, served.maxOfOrNull { it.east } ?: NZ.longitudeEast),
-        minOf(NZ.latitudeSouth, served.minOfOrNull { it.south } ?: NZ.latitudeSouth),
-        minOf(NZ.longitudeWest, served.minOfOrNull { it.west } ?: NZ.longitudeWest),
-    ))
-    m.setMinZoomPreference(4.0)
-}
-
-private fun configure(m: MapLibreMap, pack: InstalledPack, initial: CameraReadout?) {
-    with(m.uiSettings) {
-        // Bushline draws its own compass, scale and full source credits.
-        isAttributionEnabled = false
-        isLogoEnabled = false
-        isCompassEnabled = false
-        isTiltGesturesEnabled = false
-    }
-    val b = pack.manifest.bounds
-    cameraLimit(m, null)
-    m.setMaxZoomPreference(16.5)
-    // Reopen where the user left off; the first ever launch starts on the bundled map.
-    m.cameraPosition = initial?.let { CameraPosition.Builder().target(LatLng(it.target.lat, it.target.lon)).zoom(it.zoom).bearing(it.bearing).build() }
-        ?: CameraPosition.Builder().target(LatLng(b.center.lat, b.center.lon)).zoom(13.2).build()
-}
-
-/**
- * [pixelRatio] is the MapView's own ratio: MapLibre reports metres per logical pixel and scales
- * screen points by this ratio in Projection, so dividing gives metres per physical pixel.
- */
-private fun readout(m: MapLibreMap, pixelRatio: Float): CameraReadout {
-    val p = m.cameraPosition
-    val t = p.target ?: LatLng(0.0, 0.0)
-    val mpp = m.projection.getMetersPerPixelAtLatitude(t.latitude) / pixelRatio
-    return CameraReadout(LatLon(t.latitude, t.longitude), p.zoom, p.bearing, mpp)
-}
-
-private fun hitTest(m: MapLibreMap, point: LatLng): MapTap {
-    val s = m.projection.toScreenLocation(point)
-    // Tracks are a few pixels wide; search a finger-sized box rather than a single point.
-    val r = 22f * Resources.getSystem().displayMetrics.density
-    val box = RectF(s.x - r, s.y - r, s.x + r, s.y + r)
-    if (m.queryRenderedFeatures(box, "position-dot").isNotEmpty()) return MapTap.You
-    m.queryRenderedFeatures(box, *UserOverlays.TAPPABLE).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Place(it) }
-    val features = m.queryRenderedFeatures(box, *AlidadeStyle.TAPPABLE_LAYERS)
-    features.firstOrNull { it.getStringProperty("kind") == "huts" }?.let { return MapTap.Hut(it.getStringProperty("assetId")) }
-    features.firstOrNull { it.hasProperty("assetId") }?.let { return MapTap.Track(it.getStringProperty("assetId")) }
-    return MapTap.Nothing
-}
+private fun mapOptions() = org.maplibre.android.maps.MapLibreMapOptions()
+    .compassEnabled(false).logoEnabled(false).attributionEnabled(false).tiltGesturesEnabled(false)

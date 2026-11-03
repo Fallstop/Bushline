@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -70,7 +71,7 @@ fun Island(icon: ImageVector, description: String, onClick: () -> Unit, modifier
 @Composable
 fun AttributionChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Show sources and licences", onClick = onClick)
+        modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Show sources and licences", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = "Map data: $text. Show sources and licences." },
         contentAlignment = Alignment.BottomStart,
     ) {

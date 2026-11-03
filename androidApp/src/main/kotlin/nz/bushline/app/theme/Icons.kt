@@ -33,7 +33,9 @@ object Icons {
     val Close = icon("close", "M6 6l12 12M18 6 6 18")
     val Chevron = icon("chev", "M6 15l6-6 6 6")
     val Hut = icon("hut", "M3 11 12 4l9 7v9H3v-9Z", "M10 20v-5h4v5")
+    val Tent = icon("tent", "M2.5 20 12 4l9.5 16h-19Z", "M9.5 20 12 15l2.5 5")
     val Frame = icon("frame", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", circle(12f, 12f, 2f))
+    val Notices = icon("notices", "M6.5 3h8l3.5 3.5V21h-11.5V3Z", "M14.5 3v3.5H18", "M9.5 11h5M9.5 14.5h5M9.5 18h3")
     val Info = icon("info", circle(12f, 12f, 9f), "M12 11v6M12 7.5v.5")
     val Locate = icon("locate", circle(12f, 12f, 6.5f), circle(12f, 12f, 1.6f), "M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22")
     val Pause = icon("pause", "M8.5 5v14M15.5 5v14")
@@ -52,5 +54,8 @@ object Icons {
     val Walk = icon("walk", circle(13.5f, 4.5f, 1.8f), "M10 21l2-6 3 3v3", "M8 11l3-3h3l2 4 3 1", "M11 8l-1.5 5.5L12 15")
     val Edit = icon("edit", "M4 20h4L19 9l-4-4L4 16v4Z", "M13.5 6.5l4 4")
     val Image = icon("image", "M3.5 5.5h17v13h-17z", circle(8.5f, 10f, 1.6f), "M20.5 15.5 15 11l-7 7.5")
+    /** Books on a shelf, one leaning: the Library, where everything you keep lives. */
+    val Library = icon("library", "M4.5 4h3.5v16H4.5z", "M10 4h3.5v16H10z", "M15.6 5.3l3.2-.8 3.2 14.6-3.2.8z", "M4.5 8h3.5M10 8h3.5")
+    val More = icon("more", circle(5.5f, 12f, 0.9f), circle(12f, 12f, 0.9f), circle(18.5f, 12f, 0.9f))
     val Swap = icon("swap", "M7 4v16m0 0-3.5-3.5M7 20l3.5-3.5", "M17 20V4m0 0-3.5 3.5M17 4l3.5 3.5")
 }

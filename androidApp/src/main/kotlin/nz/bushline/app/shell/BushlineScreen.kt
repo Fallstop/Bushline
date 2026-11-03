@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,18 +20,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import nz.bushline.app.imagery.ImageryState
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.map.AlidadeStyle
 import nz.bushline.app.map.MapHost
 import nz.bushline.app.map.MapOverlayData
 import nz.bushline.app.map.MapTap
 import nz.bushline.app.map.UserOverlays
 import nz.bushline.shared.geo.LatLon
-import nz.bushline.app.pack.CatalogueState
-import nz.bushline.app.pack.InstalledPack
-import nz.bushline.app.pack.MapPackHandle
-import nz.bushline.app.pack.MapPackState
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.tracking.SectionChoice
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.geo.BoundingBox
@@ -49,8 +42,6 @@ data class ShellActions(
 @Composable
 fun BushlineScreen(vm: ShellViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val pack by vm.pack.collectAsStateWithLifecycle()
-    val mapPack by vm.mapPack.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
     val actions = remember(vm) { ShellActions(vm::update, vm::command, { vm.frame(it) }, vm.actions) }
     val activity = LocalActivity.current
@@ -66,56 +57,40 @@ fun BushlineScreen(vm: ShellViewModel) {
 
     val camera = vm.liveCamera.collectAsStateWithLifecycle()
     val compass = vm.compass.collectAsStateWithLifecycle()
-    BushlineLayout(state, pack, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
-        val handle = (mapPack as? MapPackState.Ready)?.handle
-        if (handle == null) PackPlaceholder(pack)
-        else LeasedMap(handle) { ready, released ->
-            val graph = remember(ready) { PlanMath.graph(ready) }
-            val legs = remember(state.plan?.points, state.plan?.follow, graph) { state.plan?.let { PlanMath.legs(it, graph) }.orEmpty() }
-            MapHost(
-                pack = ready, basemap = state.basemap, overlays = state.overlays,
-                selectedTrackAssetId = ready.tracks.firstOrNull { it.id == state.selectedTrackId }?.assetId,
-                insets = insets, commands = vm.commands, onCamera = vm::onCamera,
-                onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, ready, graph?.lines.orEmpty()) } },
-                onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
-                modifier = Modifier.fillMaxSize(),
-                live = overlayData(state, live, ready, legs),
-                userLayers = live.yours.layers,
-                initialCamera = vm.savedCamera,
-                imagery = (live.imagery as? ImageryState.Ready)?.pack,
-                onDestroyed = released,
-            )
-        }
-    }
-}
-
-/**
- * Holds a reference on [handle] for exactly as long as a map view draws it: taken when the view is
- * created, given back by MapHost after the view is destroyed, so a store lease never closes early.
- */
-@Composable
-private fun LeasedMap(handle: MapPackHandle, content: @Composable (InstalledPack, () -> Unit) -> Unit) {
-    key(handle) {
-        var held by remember { mutableStateOf(false) }
-        DisposableEffect(Unit) {
-            held = handle.retain()
-            onDispose { }
-        }
-        if (held) content(handle.pack, handle::release)
+    val map by vm.mapRelease.collectAsStateWithLifecycle()
+    val outlines = nz.bushline.app.panels.areaOutlines(state.route)
+    val importing = nz.bushline.app.panels.importPreview(state.route)
+    BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
+        val doc = live.doc
+        // Only planning snaps to tracks, so the graph is not built until a plan starts.
+        val graph by PlanMath.rememberGraph(doc.takeIf { state.plan != null })
+        val legs by PlanLegs.remember(state.plan, graph)
+        MapHost(
+            release = map.release, releaseKnown = map.known, doc = doc, basemap = state.basemap, overlays = state.overlays,
+            selectedTrackAssetId = state.selectedTrackId?.let { doc?.track(it)?.assetId },
+            insets = insets, commands = vm.commands, onCamera = vm::onCamera,
+            onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, doc, PlanLegs.candidates(graph, at)) } },
+            onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
+            modifier = Modifier.fillMaxSize(),
+            live = overlayData(state, live, doc, legs, outlines).let { d -> importing?.let { d.copy(plan = it) } ?: d },
+            userLayers = live.yours.layers,
+            initialCamera = vm.savedCamera,
+        )
+        if (map.known && map.release == null) NoMapNotice(vm.hasServer, insets, actions.live.refreshMap)
     }
 }
 
 /** While planning every tap adds a point; otherwise taps open what they hit, or close what was open. */
-private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, pack: InstalledPack, lines: List<nz.bushline.shared.plan.Snappable>): ShellState {
+private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, doc: DocSnapshot?, lines: List<nz.bushline.shared.plan.Snappable>): ShellState {
     val plan = s.plan
     if (s.planning && plan != null && s.route == Route.Plan) {
-        val hut = (tap as? MapTap.Hut)?.let { h -> pack.huts.firstOrNull { it.assetId == h.assetId }?.position }
+        val hut = (tap as? MapTap.Hut)?.let { h -> doc?.pointByAsset(h.assetId)?.position }
         return s.copy(plan = plan.copy(points = plan.points + PlanMath.place(at, plan, lines, hut)), confirm = null)
     }
     if (s.route is Route.Align) return s
     return when (tap) {
-        is MapTap.Track -> pack.tracks.firstOrNull { it.assetId == tap.assetId }?.let { s.selectTrack(it.id) } ?: s
-        is MapTap.Hut -> pack.huts.firstOrNull { it.assetId == tap.assetId }?.let { s.selectHut(it.id) } ?: s
+        is MapTap.Track -> doc?.trackByAsset(tap.assetId)?.let { s.selectTrack(it.id) } ?: s
+        is MapTap.Hut -> doc?.pointByAsset(tap.assetId)?.let { s.selectHut(it.id) } ?: s
         is MapTap.Place -> s.open(Route.Place(tap.id))
         MapTap.You -> s.open(Route.Position)
         MapTap.Nothing -> when {
@@ -126,12 +101,11 @@ private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, pack: InstalledPack
     }
 }
 
-private fun overlayData(state: ShellState, live: LiveUi, pack: InstalledPack, legs: List<nz.bushline.shared.plan.Leg>): MapOverlayData {
+private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs: List<nz.bushline.shared.plan.Leg>, outlines: String): MapOverlayData {
     val sectionDef = live.recording?.takeIf { it.problem == null }?.section ?: state.draft?.let { d ->
-        pack.tracks.firstOrNull { it.id == d.trackId }?.let { SectionChoice.definition(it, pack.manifest.revision, d) }
+        doc?.track(d.trackId)?.let { SectionChoice.definition(it, doc.revision, d) }
     }
     val fix = live.location.fix
-    val available = (live.library.catalogue as? CatalogueState.Loaded)?.packs?.takeIf { state.route == Route.Offline }
     return MapOverlayData(
         section = sectionDef?.let { AlidadeStyle.lineGeoJson(SectionChoice.line(it)) } ?: AlidadeStyle.EMPTY,
         position = AlidadeStyle.positionGeoJson(fix, fix != null && live.isFresh(fix)),
@@ -139,20 +113,8 @@ private fun overlayData(state: ShellState, live: LiveUi, pack: InstalledPack, le
         plan = state.plan?.takeIf { state.planning }?.let { UserOverlays.planGeoJson(legs, it.points) } ?: savedRoute(state, live),
         shown = shownLine(state, live),
         places = UserOverlays.placesGeoJson(live.yours.places.map { it.id to it.at.latLon }),
-        available = available?.flatMap { it.coverage.outlineFeatures("topo", it.packId) }?.takeIf { it.isNotEmpty() }
-            ?.let { """{"type":"FeatureCollection","features":[${it.joinToString(",")}]}""" } ?: AlidadeStyle.EMPTY,
+        available = outlines,
     )
-}
-
-@Composable
-private fun PackPlaceholder(pack: PackState) {
-    val text = when (pack) {
-        PackState.Loading -> ""
-        PackState.NotBundled -> "This build has no offline pack. Restore the fixture with scripts/fetch-fixture.sh and rebuild."
-        is PackState.Failed -> "The offline pack failed verification and was not loaded.\n${pack.reason}"
-        is PackState.Ready -> ""
-    }
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text(text, style = Type.body) }
 }
 
 /** A saved route keeps its waypoints and dashed straight legs, drawn the way it was planned. */

@@ -30,9 +30,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nz.bushline.app.BushlineApplication
-import nz.bushline.app.pack.MapPackState
 import nz.bushline.app.library.ImagePin
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
 import nz.bushline.app.tracking.TrackingService
@@ -51,7 +49,8 @@ sealed interface LocationAction {
     data object Resume : LocationAction
 }
 
-private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+/** Read together so the map never sees "known" before the release that came with it. */
+data class MapRelease(val known: Boolean, val release: nz.bushline.app.tileapi.VerifiedRelease?)
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class ShellViewModel(app: Application) : AndroidViewModel(app) {
@@ -59,14 +58,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(ShellState())
     val state: StateFlow<ShellState> = _state.asStateFlow()
 
-    val mapPack: StateFlow<MapPackState> = graph.packs.map
-    val pack: StateFlow<PackState> = graph.packs.map.map { m ->
-        when (m) {
-            MapPackState.Loading -> PackState.Loading
-            is MapPackState.Unavailable -> m.bundled
-            is MapPackState.Ready -> PackState.Ready(m.handle.pack)
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, PackState.Loading)
+    /** The release the map draws, or null with known = false until the persisted release has been read. */
+    val mapRelease: StateFlow<MapRelease> = combine(graph.tiles.loaded, graph.tiles.release) { known, r -> MapRelease(known || r != null, r) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, MapRelease(false, null))
+    /** Whether this build can fetch a release at all; without one only installed metadata can draw. */
+    val hasServer: Boolean = graph.tiles.origin != null
 
     private val commandChannel = Channel<MapCommand>(Channel.BUFFERED)
     val commands = commandChannel.receiveAsFlow()
@@ -90,9 +86,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     val live: StateFlow<LiveUi> = combine(
         // Pages read the compass as text; twice a second is plenty, and the tape reads it at full rate.
         combine(graph.location.live, graph.compass.live.sample(500), graph.sessions.state, ::Triple),
-        combine(graph.packs.library, graph.imagery.state, graph.library.state, graph.library.walks, ::Quad), ticker, blocked, notificationsAllowed,
-    ) { (loc, compass, rec), (library, imagery, yours, walks), now, blockedNow, notify ->
-        LiveUi(loc, compass, rec, library, now, blockedNow, notify, imagery, yours, walks)
+        combine(graph.library.state, graph.library.walks, ::Pair),
+        combine(graph.tiles.release, graph.doc, ::Pair), combine(ticker, blocked, notificationsAllowed, ::Triple),
+    ) { (loc, compass, rec), (yours, walks), (release, doc), (now, blockedNow, notify) ->
+        LiveUi(loc, compass, rec, now, blockedNow, notify, release, doc, yours, walks)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(
@@ -105,32 +102,26 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         dismissFollowing = { graph.sessions.dismiss() },
         openLocationSettings = { settings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
         openAppSettings = { settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
-        packs = PackActions(
-            checkCatalogue = graph.packs::checkCatalogue,
-            download = { m -> update { it.copy(confirm = null) }; graph.packs.download(m) },
-            pause = graph.packs::pause,
-            cancel = graph.packs::cancel,
-            resume = { graph.packs.resume(it) },
-            discard = { graph.packs.discard(it) },
-            delete = { id -> update { it.copy(confirm = null) }; graph.packs.delete(id) },
-            select = graph.packs::select,
-        ),
+        refreshMap = { graph.tiles.refresh() },
         yours = YoursActions(
             savePlace = { p, done -> graph.library.update(done) { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
             deletePlace = { id -> graph.library.update { f -> f.copy(places = f.places.filterNot { it.id == id }) } },
             saveRoute = { r, done -> graph.library.update(done) { f -> f.copy(routes = f.routes.filterNot { it.id == r.id } + r) } },
             deleteRoute = { id -> graph.library.update { f -> f.copy(routes = f.routes.filterNot { it.id == id }) } },
             deleteWalk = { id -> graph.library.deleteWalk(id) },
+            renameWalk = { id, title -> graph.library.renameWalk(id, title) },
             putLayer = { l -> graph.library.update { f -> f.copy(layers = f.layers.map { if (it.id == l.id) l else it }.let { if (it.any { x -> x.id == l.id }) it else it + l }) } },
             removeLayer = { id ->
-                graph.library.state.value.layers.firstOrNull { it.id == id }?.file?.let { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), it).delete() }
+                graph.library.state.value.layers.firstOrNull { it.id == id }?.file?.let { name ->
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), name).delete() }
+                }
                 graph.library.update { f -> f.copy(layers = f.layers.filterNot { it.id == id }) }
             },
             pinImage = { uri, name, corners, done ->
                 viewModelScope.launch {
                     val l = ImagePin.pin(getApplication(), uri, name, corners) ?: return@launch done(false)
                     graph.library.update({ ok ->
-                        if (!ok) java.io.File(nz.bushline.app.map.LayerFiles.dir(app), l.file!!).delete()
+                        if (!ok) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), l.file!!).delete() }
                         done(ok)
                     }) { f -> f.copy(layers = f.layers + l) }
                 }
@@ -172,9 +163,24 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
 
     private val cameraPrefs = app.getSharedPreferences("map", android.content.Context.MODE_PRIVATE)
 
-    /** Where the map was last at rest, so the app reopens there instead of on the bundled area. */
+    /** Where the map was last at rest, so the app reopens there. */
     val savedCamera: CameraReadout? = cameraPrefs.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
         ?.takeIf { it.size == 4 }?.let { (lat, lon, zoom, bearing) -> CameraReadout(LatLon(lat, lon), zoom, bearing, 0.0) }
+
+    init {
+        // The basemap is a standing choice, like the camera, so it survives a restart.
+        cameraPrefs.getString("basemap", null)?.let { b -> Basemap.entries.firstOrNull { it.name == b } }?.let { b -> _state.update { it.copy(basemap = b) } }
+        viewModelScope.launch { _state.map { it.basemap }.distinctUntilChanged().collect { b -> cameraPrefs.edit { putString("basemap", b.name) } } }
+        if (!cameraPrefs.getBoolean("hillshade", true)) _state.update { it.copy(overlays = it.overlays.copy(hillshade = false)) }
+        viewModelScope.launch { _state.map { it.overlays.hillshade }.distinctUntilChanged().collect { h -> cameraPrefs.edit { putBoolean("hillshade", h) } } }
+        // With nothing saved the map opens on the whole country, or on you when that is already allowed.
+        if (savedCamera == null) {
+            val nz = nz.bushline.app.map.MapCamera.MAINLAND
+            command(MapCommand.Frame(nz.west, nz.south, nz.east, nz.north, animate = false))
+            graph.location.refreshAccess()
+            if (graph.location.live.value.access == LocationAccess.PRECISE) run(LocationAction.Locate)
+        }
+    }
 
     fun onCamera(c: CameraReadout, idle: Boolean) {
         _liveCamera.value = c

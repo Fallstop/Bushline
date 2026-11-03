@@ -122,7 +122,8 @@ class RecorderTest {
         val clock = TestClock()
         val first = RouteSessionRecorder.start(directory(), testSection(), clock)
         first.close()
-        RandomAccessFile(first.file, "rw").use { it.seek(it.length() - 1); it.writeByte(123) }
+        // Flipping a bit always changes the byte; writing a fixed value left it unchanged about 1 run in 256.
+        RandomAccessFile(first.file, "rw").use { val at = it.length() - 1; it.seek(at); val b = it.read(); it.seek(at); it.write(b xor 1) }
         val corrupt = first.file.readBytes()
         try { RouteSessionRecorder.reopen(first.file, clock).close(); fail("CRC must fail") }
         catch (_: IllegalStateException) { }

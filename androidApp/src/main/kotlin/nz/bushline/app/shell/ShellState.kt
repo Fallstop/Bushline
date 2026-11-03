@@ -9,12 +9,21 @@ enum class Detent { Peek, Half, Full }
 
 enum class Basemap(val label: String) { Topo("Topo50"), Vector("OSM"), Aerial("Aerial") }
 
-data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true)
+data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val campsites: Boolean = true, val hillshade: Boolean = true)
 
-enum class YoursFilter(val label: String) { All("All"), Routes("Routes"), Places("Places"), Recordings("Walks") }
+/** The three kinds of thing the user makes; each has its own list in the Library. */
+enum class YourKind(val label: String, val one: String) { Routes("Routes", "route"), Places("Places", "place"), Walks("Walks", "walk") }
 
-/** What the map camera reports; metersPerPixel is per physical pixel at the camera target. */
-data class CameraReadout(val target: LatLon, val zoom: Double, val bearing: Double, val metersPerPixel: Double)
+enum class ListSort(val label: String) { Recent("Recent"), Nearby("Nearby") }
+
+/** Search and order of the Library lists, kept here so they survive opening an item and coming back. */
+data class ListView(val query: String = "", val sort: ListSort = ListSort.Recent)
+
+/** What the map camera reports; metersPerPixel is per physical pixel at the camera target, [bounds] what is on screen. */
+data class CameraReadout(
+    val target: LatLon, val zoom: Double, val bearing: Double, val metersPerPixel: Double,
+    val bounds: nz.bushline.shared.geo.BoundingBox? = null,
+)
 
 /** A route being drawn. Measuring is the same thing, just not kept unless the user asks. */
 data class PlanDraft(
@@ -38,12 +47,18 @@ data class PlanDraft(
  */
 sealed interface Route {
     data object Home : Route
+    /** Everything the user owns, then the quieter utilities. */
     data object Library : Route
+    data class Yours(val kind: YourKind) : Route
+    data object YourLayers : Route
     data object Layers : Route
     data object AddLayer : Route
     data object Offline : Route
+    /** Choosing an area to download; the frame over the map is the selection. */
+    data object NewArea : Route
+    data class Area(val id: String) : Route
     data object Position : Route
-    data object Credits : Route
+    data object About : Route
     data object Plan : Route
     /** Lining the map up under a picked image before pinning it; [uri] is the picked content. */
     data class Align(val uri: String) : Route
@@ -55,6 +70,8 @@ sealed interface Route {
     data class Place(val id: String) : Route
     data class SavedRoute(val id: String) : Route
     data class Recording(val id: String) : Route
+    /** Previewing a GPX file before it joins Yours; [id] is its session in GpxInbox. */
+    data class ImportGpx(val id: String) : Route
 
     /** Something on the map; opening another one replaces it rather than piling up. */
     val isThing get() = this is Hut || this is Track || this is Pin || this is Place || this is SavedRoute || this is Recording
@@ -74,7 +91,7 @@ data class ShellState(
     val plan: PlanDraft? = null,
     val confirm: Confirm? = null,
     val query: String = "",
-    val filter: YoursFilter = YoursFilter.All,
+    val list: ListView = ListView(),
 ) {
     val route: Route get() = stack.last()
 
@@ -124,6 +141,9 @@ data class ShellState(
 
     fun home() = copy(stack = listOf(Route.Home), detent = Detent.Peek, confirm = null, draft = null, plan = null)
 
+    /** Opens a Library list with a fresh search; the chosen order stays. */
+    fun showYours(kind: YourKind) = copy(list = list.copy(query = "")).open(Route.Yours(kind))
+
     fun selectTrack(id: String) = open(Route.Track(id))
     fun selectHut(id: String) = open(Route.Hut(id))
     fun follow(trackId: String) = copy(draft = SectionDraft(trackId)).open(Route.Follow(trackId))
@@ -140,7 +160,7 @@ data class ShellState(
 
     companion object {
         fun defaultDetent(r: Route) = when {
-            r == Route.Home || r == Route.Plan || r.isThing -> Detent.Peek
+            r == Route.Home || r == Route.Plan || r == Route.NewArea || r.isThing -> Detent.Peek
             else -> Detent.Half
         }
     }
@@ -161,5 +181,5 @@ sealed interface MapCommand {
     data object ResetNorth : MapCommand
     /** Turns the map without animation; used many times a second in heading-up mode. */
     data class Rotate(val bearing: Double) : MapCommand
-    data class Frame(val west: Double, val south: Double, val east: Double, val north: Double) : MapCommand
+    data class Frame(val west: Double, val south: Double, val east: Double, val north: Double, val animate: Boolean = true) : MapCommand
 }

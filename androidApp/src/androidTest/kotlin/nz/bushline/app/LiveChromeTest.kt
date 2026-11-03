@@ -16,9 +16,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import nz.bushline.app.pack.CatalogueState
-import nz.bushline.app.pack.LibraryState
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
@@ -55,7 +52,7 @@ class LiveChromeTest {
     private val now = ClockReading("test-boot", 500_000_000_000, 1)
     private fun fix(ageSeconds: Long) = PositionFix(-40.96, 173.055, now.copy(elapsedNanos = now.elapsedNanos - ageSeconds * 1_000_000_000),
         "test", false, 6.0, Height(41.0, HeightDatum.WGS84_ELLIPSOID), 9.0, bearingDegreesTrue = 88.0)
-    private val section = SectionChoice.definition(TEST_PACK.tracks.single(), "r", SectionDraft("doc:M", partIndex = 0))
+    private val section = SectionChoice.definition(TEST_DOC.tracks.single(), "r", SectionDraft("doc:M", partIndex = 0))
     private val full = ShellState(camera = camera, detent = Detent.Full)
 
     private fun recording(status: ProjectionStatus?, fixAge: Long, state: SessionState = SessionState.ACTIVE) = RecordingUi(
@@ -86,12 +83,24 @@ class LiveChromeTest {
         rule.onNodeWithContentDescription("Off route. last matched", substring = true).assertIsDisplayed()
     }
 
-    @Test fun offlineMapsSayDownloadsAreUnavailableWithoutAServer() {
-        val live = LiveUi(library = LibraryState(bundled = PackState.Ready(TEST_PACK), catalogue = CatalogueState.NotConfigured))
-        rule.launchChrome(full.open(Route.Offline).copy(detent = Detent.Full), live)
-        rule.onNodeWithText("Downloads aren't available in this build yet.").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Included with the app", substring = true).performScrollTo().assertIsDisplayed()
-        assertTrue(rule.onAllNodesWithText("Check for maps").fetchSemanticsNodes().isEmpty())
+    @Test fun offlineMapsSayWhatTheBuildCanDownloadAndWhatIsKept() {
+        val graph = (androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as BushlineApplication).graph
+        rule.launchChrome(full.open(Route.Offline).copy(detent = Detent.Full))
+        rule.waitUntil(10_000) { !graph.offline.state.value.opening }
+        if (graph.offline.state.value.configured) rule.onNode(hasText("Download an area") and hasClickAction()).assertIsDisplayed()
+        else rule.onNodeWithText("This build has no map server", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("DOC tracks and huts").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("free on this phone", substring = true).performScrollTo().assertIsDisplayed()
+        rule.assertTouchTargets()
+    }
+
+    @Test fun choosingAnAreaFramesTheViewWithFourResizeCorners() {
+        rule.launchChrome(ShellState(camera = camera).open(Route.NewArea))
+        rule.onNodeWithContentDescription("Area to download", substring = true).assertIsDisplayed()
+        listOf("top left", "top right", "bottom right", "bottom left").forEach {
+            rule.onNodeWithContentDescription("Resize area, $it corner").assertIsDisplayed()
+        }
+        rule.onNodeWithText("Download area").assertIsDisplayed()
         rule.assertTouchTargets()
     }
 
@@ -156,7 +165,8 @@ class LiveChromeTest {
         val runs = listOf(listOf(RecordedPoint(LatLon(-40.96, 173.05), 1_000, 5.0)), listOf(RecordedPoint(LatLon(-40.961, 173.05), 61_000, 5.0)))
         rule.launchChrome(full.open(Route.Recording("w1")).copy(detent = Detent.Full),
             LiveUi(walks = listOf(RecordingSummary("w1", "Morning walk", 1_000, 61_000, runs, true))))
-        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        // The title shows twice: in the header and in the Name field below it.
+        rule.onAllNodesWithText("Morning walk")[0].assertIsDisplayed()
         rule.onNodeWithText("1, kept as gaps", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNode(hasText("Share GPX") and hasClickAction()).assertIsDisplayed()
     }

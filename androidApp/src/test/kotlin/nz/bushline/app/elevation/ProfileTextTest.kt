@@ -1,0 +1,52 @@
+package nz.bushline.app.elevation
+
+import nz.bushline.app.map.ReleaseSources
+import nz.bushline.app.panels.ProfileText
+import nz.bushline.shared.elevation.DemAlignment
+import nz.bushline.shared.elevation.DemProfileResult
+import nz.bushline.shared.elevation.DemProfiles
+import nz.bushline.shared.elevation.DemSampler
+import nz.bushline.shared.elevationpolicy.PolicyDate
+import nz.bushline.shared.elevationpolicy.SourceKind
+import nz.bushline.shared.geo.LatLon
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProfileTextTest {
+    private val index = DemFixture.index()
+    private fun profile(from: LatLon, to: LatLon, seaX: Int? = null) = (DemProfiles.build(listOf(listOf(from, to)),
+        DemSampler(index, DemFixture.tiles(index, seaX)), DemAlignment(SourceKind.MAP_SELECTION, "r1", "x"), PolicyDate(2026, 11, 3)) as DemProfileResult.Ready).profile
+    private val lidar = ReleaseSources.cellBounds(10, DemFixture.LIDAR_X, DemFixture.Y)
+    private val base = ReleaseSources.cellBounds(10, DemFixture.BASE_X, DemFixture.Y)
+    private val mid = (lidar.south + lidar.north) / 2
+
+    @Test fun lidarOnlyIsNzvd2016AndSaysNothingUnverified() {
+        val t = ProfileText(profile(LatLon(mid, lidar.west + 0.05), LatLon(mid, lidar.west + 0.15)), index)
+        assertEquals("Heights NZVD2016", t.datumFlag())
+        assertFalse(t.datumWarn)
+        assertNull(t.unverifiedSources())
+        assertEquals("LINZ, CC BY 4.0", t.credit())
+        assertTrue(t.notes().isEmpty())
+    }
+
+    @Test fun crossingIntoTheBaseIsMixedAndNamesTheUnverifiedSource() {
+        val p = profile(LatLon(mid, lidar.east - 0.05), LatLon(mid, base.west + 0.05))
+        val t = ProfileText(p, index)
+        assertTrue(t.datumWarn)
+        assertTrue(t.datumFlag(), t.datumFlag().startsWith("NZVD2016 for ") && "datum unverified for" in t.datumFlag())
+        assertEquals("New Zealand Contour-Interpolated 8m DEM: no vertical datum stated", t.unverifiedSources())
+        assertEquals("LINZ, CC BY 4.0", t.credit())
+    }
+
+    @Test fun seaIsAGapWithItsLengthAndClimbIsQualified() {
+        val p = profile(LatLon(mid, base.west + 0.01), LatLon(mid, base.east - 0.01), seaX = DemFixture.BASE_X)
+        val t = ProfileText(p, index)
+        assertTrue(t.noDataMetres > 3000)
+        assertTrue(t.notes().any { it.startsWith("No elevation data for ") && it.endsWith("left as a gap.") })
+        assertTrue(t.notes().any { it.startsWith("Climb and descent count the covered") })
+        assertTrue(t.description().contains("Height datum unverified"))
+    }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icons have one colour, so the bushline becomes a gap. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:pathData="M54,25 L66,42 L70.5,37.5 L79.66,58 L34.12,58 Z" />
+    <path android:fillColor="#FF000000" android:fillType="evenOdd"
+        android:pathData="M31.71,62 L81.45,62 L102,108 L4,108 Z M32.2,62 h2.8 v9 h-2.8 Z M39,62 h2.8 v5 h-2.8 Z M45.8,62 h2.8 v5 h-2.8 Z M52.6,62 h2.8 v9 h-2.8 Z M59.4,62 h2.8 v5 h-2.8 Z M66.2,62 h2.8 v5 h-2.8 Z M73,62 h2.8 v9 h-2.8 Z" />
+</vector>

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,7 +35,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.shell.track
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveText
 import nz.bushline.app.shell.LiveUi
@@ -50,9 +52,10 @@ import nz.bushline.app.tracking.FollowStatusRules
 import nz.bushline.app.tracking.FollowText
 import nz.bushline.app.tracking.FollowTone
 import nz.bushline.app.tracking.RecordingUi
+import nz.bushline.app.tracking.SectionChoice
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.LatLon
-import nz.bushline.shared.route.ElevationProfile
+import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.tracking.GapReason
 import nz.bushline.shared.tracking.HeightDatum
 import nz.bushline.shared.tracking.SessionState
@@ -62,9 +65,9 @@ import kotlin.math.roundToInt
 /** Following: one glanceable strip of where you are along the section and whether to trust it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, pack: InstalledPack?, actions: ShellActions) {
+fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, actions: ShellActions) {
     val ui = live.recording ?: return
-    val track = pack?.tracks?.firstOrNull { it.id == ui.section.routeId }
+    val track = doc?.track(ui.section.routeId)
     val status = FollowStatusRules.of(ui, live.now)
     if (ui.state == SessionState.STOPPED) return EndedCard(ui, actions)
     PeekArea {
@@ -112,7 +115,7 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, pack: InstalledPack
     if (flags.isNotEmpty()) FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         flags.forEach { (t, w) -> Flag(t, w) }
     }
-    Profile(ui)
+    Profile(ui, status.trusted, live)
     Section("Position")
     val fix = ui.lastFix
     Fact("Last fix", fix?.let { "${LiveText.age(live, it)} ago · " + (it.horizontalAccuracyMetres?.let { a -> "±${a.roundToInt()} m" } ?: "accuracy unknown") } ?: "None yet")
@@ -178,16 +181,19 @@ private fun SectionBar(ui: RecordingUi, trusted: Boolean) {
     }
 }
 
-/** An elevation cursor only when every vertex carries a verified height of one datum. */
+/** Terrain along the section from the map's elevation data, with you placed on it by your matched distance. */
 @Composable
-private fun Profile(ui: RecordingUi) {
-    val heights = ui.section.vertices.map { it.elevation }
-    val datum = heights.firstOrNull()?.datum
-    val profile = if (heights.all { it != null && it.datum == datum } && datum != HeightDatum.SOURCE_UNKNOWN)
-        ElevationProfile.from(ui.section.vertices.map { LatLon(it.latitude, it.longitude, it.elevation!!.metres) }) else null
-    Section("Elevation")
-    if (profile == null) return Text("Unknown: this track has no verified elevation data", style = Type.meta)
-    ProfileChart(profile, height = 72.dp, highlight = ui.section.startMetres..ui.section.endMetres, cursor = ui.lastAccepted?.originalDistanceMetres)
+private fun Profile(ui: RecordingUi, trusted: Boolean, live: LiveUi) {
+    val line = remember(ui.section) { listOf(SectionChoice.line(ui.section)) }
+    // The same coordinate claims as the route and track pages make for the same geometry.
+    val route = live.yours.routes.firstOrNull { "route:${it.id}" == ui.section.routeId }
+    val source = when {
+        !ui.section.routeId.startsWith("route:") -> SourceKind.DOC_OUT_SR_4326
+        route?.legs?.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } == true -> SourceKind.DOCUMENTED_GEOMETRY
+        else -> SourceKind.MAP_SELECTION
+    }
+    val you = ui.lastAccepted?.let { if (ui.lengthMetres > 0) it.sectionTravelledMetres / ui.lengthMetres else 0.0 }
+    ElevationSection(line, source, youFraction = you, youTrusted = trusted, compact = true)
 }
 
 @Composable

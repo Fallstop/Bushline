@@ -38,15 +38,20 @@ class LibraryStore(
     val state: StateFlow<LibraryFile> = _state.asStateFlow()
     private val _walks = MutableStateFlow<List<RecordingSummary>>(emptyList())
     val walks: StateFlow<List<RecordingSummary>> = _walks.asStateFlow()
+    private val _loaded = MutableStateFlow(false)
+    /** True once the file has been read (or found unreadable), so callers can compare against it. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
     /** Set when an existing file couldn't be read; it is then never overwritten. */
-    @Volatile private var readOnly = false
+    @Volatile var readOnly = false
+        private set
 
     fun start() = scope.launch(io) {
         dir.mkdirs()
         _state.value = runCatching { if (file.isFile) LibraryCodec.decode(file.readText()) else LibraryFile() }
-            .getOrElse { readOnly = true; _problem.value = "Your saved places and routes couldn't be read. Nothing was changed."; return@launch }
+            .getOrElse { readOnly = true; _problem.value = "Your saved places and routes couldn't be read. Nothing was changed."; _loaded.value = true; return@launch }
+        _loaded.value = true
         rescanWalks()
     }
 
@@ -84,6 +89,20 @@ class LibraryStore(
         File(recordings, "$id.btrack").delete()
         File(recordings, "$id.title").delete()
         _walks.value = _walks.value.filterNot { it.id == id }
+    }
+
+    /** A walk's name lives beside its journal, so the journal itself is never rewritten. */
+    fun renameWalk(id: String, title: String) = scope.launch(io) {
+        val name = title.replace('\n', ' ').trim()
+        // A rename saved as its page closes can arrive after the walk was deleted; it must not leave a stray title.
+        if (id.contains('/') || id.contains("..") || name.isEmpty() || !File(recordings, "$id.btrack").isFile) return@launch
+        val ok = runCatching {
+            val tmp = File(recordings, "$id.title~tmp")
+            FileOutputStream(tmp).use { it.write(name.toByteArray()); it.fd.sync() }
+            check(tmp.renameTo(File(recordings, "$id.title")))
+        }.isSuccess
+        if (ok) _walks.value = _walks.value.map { if (it.id == id) it.copy(title = name) else it }
+        else _problem.value = "Couldn't save: this device's storage refused the write."
     }
 
     private fun summarise(f: File): RecordingSummary? {

@@ -1,0 +1,78 @@
+# Release build
+
+Workstream W4, 2026-11-03. How a minified, signed Bushline release is configured and built, and what was checked on a device. Measured sizes and timings are in [performance.md](performance.md).
+
+## Building
+
+```sh
+export JAVA_HOME=$HOME/.local/share/bushline/jdk21 ANDROID_HOME=$HOME/Android/Sdk
+./gradlew :androidApp:assembleRelease -Pbushline.apiOrigin=https://… -Pbushline.signingFile=/path/outside/repo/signing.properties
+./gradlew :androidApp:bundleRelease   -Pbushline.apiOrigin=https://… -Pbushline.signingFile=…   # AAB for Play
+```
+
+- `bushline.apiOrigin` must be HTTPS for any release or benchmark task. A **signed** release also refuses to build without one, since such an app could not show a live map.
+- `-Pbushline.allowUnsignedRelease=true` builds an unsigned, uninstallable APK when no signing is configured. CI uses it to prove that R8 and resource shrinking still succeed, with neither a key nor an origin. The flag does not turn signing off: if signing values are present, the build signs and then needs an origin.
+
+## Benchmark build
+
+`./gradlew :androidApp:assembleBenchmark -Pbushline.apiOrigin=https://…` builds release code (R8, shrinking, not debuggable). It is signed with this machine's **debug** key, uses the id `nz.bushline.app.bench` and the version name suffix `-bench`, and installs beside a phone's debug app. It exists for measurements such as cold start and frames on a real phone, and must never be distributed: a real release cannot update it. Its origin follows the release rule (HTTPS only).
+
+**On a phone that holds someone's data**, never uninstall `nz.bushline.app` or clear it. Debug builds go on with `adb install -r`. Since this branch, a normal debug build is versionCode 10000 or more. Installing an older-scheme build (versionCode 1) over it then needs `adb install -r -d`, not an uninstall. To keep a phone replaceable by older-scheme branches, build its debug APK with `-Pbushline.version=0.0.0 -Pbushline.build=1`, as the Pixel measurements did.
+
+## Signing
+
+Signing is read from environment variables first, then from a properties file. Neither is ever committed.
+
+| Environment variable | Properties key |
+| --- | --- |
+| `BUSHLINE_KEYSTORE` (relative paths resolve against the repository root) | `storeFile` (relative paths resolve against the properties file) |
+| `BUSHLINE_KEYSTORE_PASSWORD` | `storePassword` |
+| `BUSHLINE_KEY_ALIAS` | `keyAlias` |
+| `BUSHLINE_KEY_PASSWORD` | `keyPassword` |
+
+An empty environment variable counts as unset. The default file is `release-signing.properties` at the repository root, which is git-ignored, as are `*.jks`, `*.keystore`, `*.p12` and `*.pfx`. `-Pbushline.signingFile=` points somewhere else. Android Studio's Generate Signed Bundle / APK passes `android.injected.signing.*` properties; those count as configured. If a packaging task (`packageRelease`, `signReleaseBundle`, `packageReleaseUniversalApk`) runs without all four values, the build stops and names the variables to set. A configured keystore path that does not exist is also an error.
+
+The device checks below used a throwaway RSA-3072 key, made with `keytool -genkeypair` outside the repository (subject "Bushline throwaway test key, Not for distribution"). It must never sign anything that is distributed. A real upload key and Play App Signing enrolment are still open.
+
+## Versions
+
+`bushline.version` in `gradle.properties` holds `MAJOR.MINOR.PATCH`. `-Pbushline.build=N` (0–99, default 0) separates builds of the same version. The versionCode packs these into two-digit groups: 0.1.0 build 0 is `10000`, 0.1.0 build 3 is `10003`, 1.2.3 is `1020300`. Minor and patch must stay below 100. Debug builds append `-debug` to the version name, so the Library footer shows which kind is installed.
+
+## R8 and resource shrinking
+
+`isMinifyEnabled` and `isShrinkResources` are on for release, with `proguard-android-optimize.txt` plus `androidApp/proguard-rules.pro`:
+
+- **OkHttp 4.12, kotlinx.serialization 1.12 and coroutines 1.11** ship their R8 rules inside their jars (`META-INF/proguard`, `META-INF/com.android.tools/r8`). Bushline adds nothing for them. App code parses JSON through generated serializers or `JsonElement`, not reflection.
+- **MapLibre Native 13.7.1.** The AAR's consumer rules keep only a handful of classes, but the C++ side (jni.hpp) looks up Java classes, fields, constructors and callbacks by name. Bushline keeps `org.maplibre.android.**` whole. It costs 0.57 MB of dex (3.55 MB against 2.98 MB with only the library's own rules, measured on this build). A narrower rule set would need every JNI path exercised, including rare error callbacks, and a crash there would only show up in the field.
+- `SourceFile` and `LineNumberTable` are kept so stack traces map back with `build/outputs/mapping/release/mapping.txt`. **Archive that file with every signed APK or AAB, named by versionCode.** Each build writes its own mapping. The `mapping.txt` that CI uploads comes from an unsigned smoke build and is kept for 14 days, so it is not the one for a shipped build. Play also receives the mapping inside an AAB.
+
+Every build type packages only arm64-v8a and x86_64 (`abiFilters` in `defaultConfig`). Phones that run minSdk 36 are 64-bit, x86_64 keeps the emulators working, and each 32-bit renderer is another 10–13 MB. Every native library in the app (MapLibre and `androidx.graphics.path`) ships 64-bit builds. Upload the AAB (`bundleRelease`): Play then serves each phone one ABI. That download measured 20.9 MB for arm64 with the demo pack still bundled, and 7.3 MB after it was retired ([performance.md](performance.md)).
+
+## Open-source notices
+
+The AboutLibraries Gradle plugin (`com.mikepenz.aboutlibraries.plugin.android` 15.3.0) writes `res/raw/aboutlibraries.json` for each variant from its resolved runtime dependencies. Bushline parses it with its own small reader, `notices/Notices.kt`; there is no runtime dependency. BOM entries are excluded, and a dependency without a declared licence fails the build (`requireLicense`). `strictMode = FAIL` with an allow-list also stops the build when a new dependency brings any licence other than Apache-2.0, BSD-2-Clause or MPL-2.0, until its notice obligations have been reviewed. BSD and MIT texts in the generated JSON are SPDX templates with `<year> <owner>` placeholders. Before such a licence or library is allowed, its real copyright notice must be vendored under `assets/notices` and listed on the page.
+
+These notices are vendored or written by hand:
+
+- `assets/notices/maplibre-native-android.md`: MapLibre Native's `platform/android/LICENSE.md` at tag `android-v13.7.1`, verbatim. It covers most C++ components inside `libmaplibre.so` (Boost, earcut, geojson-vt, protozero, RapidJSON, FreeType, FSST and others), but not all of them.
+- `assets/notices/maplibre-native-components.md` fills the gaps. The library's symbols and C++ namespaces show ICU 61.1, glslang, Vulkan Memory Allocator, Vulkan-Headers, PMTiles (`pmtiles::`), the MapLibre Tile decoder (`mlt::`) and jni.hpp (`jni::`), which upstream's Android notice omits. Their licences were copied from the commits that `android-v13.7.1` pins, followed by the FastPFOR, SIMDe, nlohmann/json and HarfBuzz entries from the root `LICENSES.core.md` at that tag. **When MapLibre is upgraded, refresh both files and check the `.so` for new components** (list the C++ namespaces in its demangled symbols and search its strings for library names, as was done here).
+- `assets/notices/maplibre-gestures-android.md`: the gestures library's `LICENSE.md` at tag `0.0.4`, verbatim, for its BSD copyright lines.
+- The Public Suffix List, which OkHttp embeds (`okhttp3/internal/publicsuffix`) under MPL-2.0 although its POM says Apache-2.0. The page names it, gives its source address and shows the MPL-2.0 text, which the plugin adds through `additionalLicenses`.
+- `assets/glyphs/OFL.txt`: the Noto Sans licence, which already ships next to the glyphs.
+
+The notices are the second half of Library → About Bushline, after the map data sources and licences (see [library-ia.md](library-ia.md)).
+
+## Icon and splash
+
+The launcher icon is adaptive: a bark-ink peak on paper `#faf9f7`, ruled at its bushline by a red-ochre `#b5432a` baseplate edge, with graduations hanging below it like the ruler on the sheet. The monochrome layer for themed icons is the same peak, with the bushline as a gap. The splash is the same mark on paper.
+
+## Device verification (2026-11-03)
+
+Signed minified release on AVD `Bushline_Release` (Pixel 6a profile, Android 16, x86_64, SwiftShader), built against the dev tile server:
+
+- The Topo50 map renders, and national Topo50 streams outside the bundled pack (Nelson).
+- Aerial and OSM basemaps render from the server.
+- Hut and track pages open.
+- A followed-section recording starts as a location foreground service and ends ("Done", service gone).
+- The Library opens, as do the notices page and its expandable MapLibre Native text.
+- No crash or R8-related exception in the app's logcat.

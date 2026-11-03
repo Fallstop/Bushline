@@ -15,14 +15,14 @@ import java.util.concurrent.TimeUnit
 object RenderProbe {
     private val LAYERS = arrayOf("vec-earth", "vec-water", "vec-wood", "vec-road", "vec-path", "doc-track")
 
-    fun renderedFeatureCount(activity: Activity, timeoutMs: Long = 20_000): Int {
+    fun renderedFeatureCount(activity: Activity, timeoutMs: Long = 20_000, layers: Array<String> = LAYERS): Int {
         val view = find(activity.window.decorView) ?: return 0
         val map = awaitMap(view) ?: return 0
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         var count = 0
         while (SystemClock.uptimeMillis() < deadline) {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                count = map.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), *LAYERS).size
+                count = map.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), *layers).size
             }
             if (count > 0) return count
             Thread.sleep(250)

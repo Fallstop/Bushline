@@ -36,7 +36,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.shell.track
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
@@ -58,13 +59,13 @@ import nz.bushline.shared.tracking.TravelDirection
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.SectionPicker(trackId: String, state: ShellState, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val track = pack?.tracks?.firstOrNull { it.id == trackId }
+fun ColumnScope.SectionPicker(trackId: String, state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
+    val track = doc?.track(trackId)
     val draft = state.draft?.takeIf { it.trackId == trackId && track != null && it.partIndex in track.parts.indices }
     if (track == null || draft == null) return Header("Follow", null, nav)
     val set = { d: SectionDraft -> actions.update { it.copy(draft = d) } }
     val length = SectionChoice.partLength(track, draft.partIndex)
-    val def = SectionChoice.definition(track, pack.manifest.revision, draft)
+    val def = SectionChoice.definition(track, doc.revision, draft)
     val busy = live.recording?.let { it.state != SessionState.STOPPED } == true
     PeekArea {
         Header(track.name, "${Units.distance(def.endMetres - def.startMetres)} from the ${SectionChoice.endName(track, draft.partIndex, draft.direction)}",

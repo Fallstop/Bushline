@@ -9,10 +9,12 @@ import java.io.Closeable
 import java.util.zip.GZIPOutputStream
 
 /** Generated, self-contained release; object responses implement strong If-Range resume. */
+/** [changed] cells get different archive bytes, as a newer release would publish them. */
 class FakeRelease(
     layers: List<Pair<String, String>> = listOf("aerial" to "avif", "topo50" to "png", "osm" to "mvt"),
     /** GeoJSON per file ID, published as the `doc` dataset when not empty. */
     doc: Map<String, String> = emptyMap(),
+    val release: String = "r1", changed: Set<Pair<Int, Int>> = emptySet(),
 ) : Closeable {
     val server = MockWebServer()
     val paths = mutableMapOf<String, ByteArray>()
@@ -29,7 +31,8 @@ class FakeRelease(
                 else -> java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQi9IAAAE6AKFJLpBmAAAAAElFTkSuQmCC")
             }
             fun archive(z: Int, x: Long, y: Long): Blob {
-                val bytes = ImageryFixtures.archive(listOf(Triple(z, x, y)), listOf(data), false).also {
+                val tile = if (z == 1 && (x.toInt() to y.toInt()) in changed) data + byteArrayOf(0) else data
+                val bytes = ImageryFixtures.archive(listOf(Triple(z, x, y)), listOf(tile), false).also {
                     it[98] = if (format == "mvt") 2 else 1
                     it[99] = when (format) { "avif" -> 5; "png" -> 2; else -> 1 }
                 }
@@ -41,16 +44,16 @@ class FakeRelease(
                 val b = archive(1, x.toLong(), y.toLong())
                 """{"x":$x,"y":$y,${obj(b)},"minzoom":1,"maxzoom":1,"sourceIds":[]}"""
             }
-            val index = """{"schemaVersion":1,"layer":"$id","release":"r1","cellZoom":1,"cells":[${cells.joinToString(",")}]}""".toByteArray()
-            val indexPath = "/v1/r/r1/layers/$id/cells.json"; paths[indexPath] = index
+            val index = """{"schemaVersion":1,"layer":"$id","release":"$release","cellZoom":1,"cells":[${cells.joinToString(",")}]}""".toByteArray()
+            val indexPath = "/v1/r/$release/layers/$id/cells.json"; paths[indexPath] = index
             val vector = if (format == "mvt") ""","vector_layers":[{"id":"earth","fields":{}}]""" else ""
             val schema = if (format == "mvt") ""","schema":{"name":"protomaps-basemap","version":"4.15.2"}""" else ""
-            val layer = """{"tilejson":"3.0.0","name":"Test $id","tiles":["/v1/r/r1/t/$id/{z}/{x}/{y}"],"minzoom":0,"maxzoom":1,"bounds":[-180,-85,180,85],"attribution":"Test fixture"$vector,"bushline":{"kind":"${if (format == "mvt") "vector" else "raster"}","format":"$format","tileCompression":"${if (format == "mvt") "gzip" else "none"}","tileSize":1,"cellZoom":1,"overview":{${obj(overview)},"minzoom":0,"maxzoom":0},"cells":{"url":"$indexPath","sha256":"${sha256(index)}","bytes":${index.size},"count":3},"sources":[]$schema}}""".toByteArray()
-            val path = "/v1/r/r1/layers/$id.json"; paths[path] = layer
+            val layer = """{"tilejson":"3.0.0","name":"Test $id","tiles":["/v1/r/$release/t/$id/{z}/{x}/{y}"],"minzoom":0,"maxzoom":1,"bounds":[-180,-85,180,85],"attribution":"Test fixture"$vector,"bushline":{"kind":"${if (format == "mvt") "vector" else "raster"}","format":"$format","tileCompression":"${if (format == "mvt") "gzip" else "none"}","tileSize":1,"cellZoom":1,"overview":{${obj(overview)},"minzoom":0,"maxzoom":0},"cells":{"url":"$indexPath","sha256":"${sha256(index)}","bytes":${index.size},"count":3},"sources":[]$schema}}""".toByteArray()
+            val path = "/v1/r/$release/layers/$id.json"; paths[path] = layer
             """{"id":"$id","url":"$path","sha256":"${sha256(layer)}","bytes":${layer.size}}"""
         }
         val datasets = if (doc.isEmpty()) "" else ""","datasets":[${FakeDatasets.publish(doc, paths)}]"""
-        paths["/v1/release"] = """{"schemaVersion":1,"release":"r1","published":"2026-11-01T00:00:00Z","retained":[],"layers":[${entries.joinToString(",")}]$datasets}""".toByteArray()
+        paths["/v1/release"] = """{"schemaVersion":1,"release":"$release","published":"2026-11-0${if (release == "r1") 1 else 2}T00:00:00Z","retained":[],"layers":[${entries.joinToString(",")}]$datasets}""".toByteArray()
         paths["/v1/r/r1/t/osm/1/0/0"] = gzipMvt
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {

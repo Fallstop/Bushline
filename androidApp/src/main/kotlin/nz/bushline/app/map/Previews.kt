@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,6 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.Style
 import org.maplibre.android.snapshotter.MapSnapshotter
-import java.io.File
 
 /**
  * What the live map knows that other screens need: its style (for previews) and a way to turn a
@@ -42,29 +42,30 @@ import java.io.File
 object MapBridge {
     val style = MutableStateFlow<String?>(null)
     @Volatile var fromScreen: ((PointF) -> LatLon)? = null
-    @Volatile var localImagery: Pair<File, Int>? = null
     /** Root-coordinate bounds of the image being lined up, written by its overlay. */
     @Volatile var alignRect: Rect? = null
 }
 
 /** The current view drawn in [basemap], so the layer choice shows real map rather than a swatch. */
 @Composable
-fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heightDp: Int, modifier: Modifier = Modifier) {
+fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heightDp: Int, modifier: Modifier = Modifier, relief: Boolean = true) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
+    // Zoomed out by the width ratio, so the small preview shows as much as the map does.
+    val zoomOut = kotlin.math.log2(LocalWindowInfo.current.containerSize.width / density / widthDp.toDouble()).coerceAtLeast(0.0)
     val json by MapBridge.style.collectAsState()
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     // Rounded so small pans don't re-render; previews are glances, not instruments.
     val key = camera?.let { Triple((it.target.lat * 200).toInt(), (it.target.lon * 200).toInt(), it.zoom.toInt()) }
-    DisposableEffect(basemap, json, key) {
-        val style = json?.let { forBasemap(it, basemap) }
+    DisposableEffect(basemap, json, key, relief) {
+        val style = json?.let { forBasemap(it, basemap, relief) }
         val cam = camera
         val snapshotter = if (style != null && cam != null) MapSnapshotter(context,
             MapSnapshotter.Options(widthDp, heightDp).withPixelRatio(density).withLogo(false)
                 .withStyleBuilder(Style.Builder().fromJson(style))
-                .withCameraPosition(CameraPosition.Builder().target(LatLng(cam.target.lat, cam.target.lon)).zoom(cam.zoom - 1.0).build()),
+                .withCameraPosition(CameraPosition.Builder().target(LatLng(cam.target.lat, cam.target.lon)).zoom((cam.zoom - zoomOut).coerceAtLeast(0.0)).build()),
         ) else null
-        snapshotter?.start({ bitmap = it.bitmap }, { })
+        snapshotter?.start({ bitmap = it.bitmap }, { e -> android.util.Log.w("BasemapPreview", "$basemap preview failed: $e") })
         onDispose { snapshotter?.cancel() }
     }
     Box(modifier.background(Alidade.Line2)) {
@@ -72,23 +73,15 @@ fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heigh
     }
 }
 
-/** The live style with only [basemap]'s layers visible, plus local imagery when the style lacks it. */
-private fun forBasemap(style: String, basemap: Basemap): String {
+/** The live style with only [basemap]'s layers visible. */
+private fun forBasemap(style: String, basemap: Basemap, relief: Boolean): String {
     val root = Json.parseToJsonElement(style).jsonObject
-    val sources = (root["sources"] as JsonObject).toMutableMap()
-    val layers = (root["layers"] as JsonArray).map { it.jsonObject }.toMutableList()
-    val local = MapBridge.localImagery
-    if ("imagery" !in sources && local != null) {
-        sources["imagery"] = JsonObject(mapOf("type" to JsonPrimitive("raster"), "url" to JsonPrimitive(AlidadeStyle.pmtiles(local.first)),
-            "tileSize" to JsonPrimitive(local.second)))
-        val at = layers.indexOfFirst { (it["id"] as? JsonPrimitive)?.content == AlidadeStyle.IMAGERY_BELOW }.coerceAtLeast(0)
-        layers.add(at, Json.parseToJsonElement("""{"id":"imagery-raster","type":"raster","source":"imagery"}""").jsonObject)
-    }
+    val layers = (root["layers"] as JsonArray).map { it.jsonObject }
     val shown = layers.map { l ->
         val id = (l["id"] as JsonPrimitive).content
-        val visible = AlidadeStyle.isVisible(id, basemap, Overlays()) && !id.startsWith("doc-") && !id.startsWith("position")
+        val visible = AlidadeStyle.isVisible(id, basemap, Overlays(hillshade = relief)) && !id.startsWith("doc-") && !id.startsWith("position")
         val layout = ((l["layout"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()).apply { put("visibility", JsonPrimitive(if (visible) "visible" else "none")) }
         JsonObject(l + ("layout" to JsonObject(layout)))
     }
-    return JsonObject(root + mapOf("sources" to JsonObject(sources), "layers" to JsonArray(shown))).toString()
+    return JsonObject(root + ("layers" to JsonArray(shown))).toString()
 }

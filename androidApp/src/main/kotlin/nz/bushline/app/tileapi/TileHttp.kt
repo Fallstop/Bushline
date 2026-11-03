@@ -27,19 +27,28 @@ fun interface InstalledTiles { fun resolve(release: String, layer: String, tile:
 class TileInterceptor(
     private val origin: String,
     private val installed: InstalledTiles,
+    /** Whether live tiles may be fetched at all when the network is up, i.e. an origin is configured. */
     private val online: () -> Boolean,
     /** HTTPS hosts of tile layers the user added themselves; fetched live only, never installed. */
     private val userHosts: () -> Set<String> = { emptySet() },
     /** Any internet at all; user layers don't depend on a Bushline origin being configured. */
     private val networkUp: () -> Boolean = online,
+    /**
+     * Told of each tile answered empty because it could not be had, so the map can be reloaded once the network
+     * is back. The flag says the network was down at the time, as opposed to a fetch that failed while it was up.
+     */
+    private val missed: (networkDown: Boolean) -> Unit = {},
 ) : Interceptor {
     private val trusted = origin.toHttpUrl()
     private val route = Regex("/v1/r/([a-z0-9][a-z0-9._-]{0,63})/t/([a-z0-9][a-z0-9._-]{0,63})/(\\d+)/(\\d+)/(\\d+)")
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
+        // A reload generation's URL fragment must not reach OkHttp: its cache key includes the fragment.
+        val request = chain.request().let { r -> if (r.url.fragment == null) r else r.newBuilder().url(r.url.newBuilder().fragment(null).build()).build() }
+        // Read once: a network that returns mid-request must not hide this tile's miss from the reload.
+        val up = networkUp()
         if (request.url.scheme == "https" && request.url.host != trusted.host && request.url.host in userHosts()) {
-            if (!networkUp()) throw IOException("User layer unavailable offline")
-            return chain.proceed(request)
+            if (!up) return offlineMiss(request, up)
+            return fetch(chain, request)
         }
         if (request.url.scheme != trusted.scheme || request.url.host != trusted.host || request.url.port != trusted.port) throw IOException("Unexpected tile origin")
         val match = route.matchEntire(request.url.encodedPath) ?: return chain.proceed(request)
@@ -53,26 +62,63 @@ class TileInterceptor(
                 .code(if (bytes == null) 204 else 200).message("Installed tile")
                 .body((bytes ?: byteArrayOf()).toResponseBody(contentType(local.format).toMediaType())).build()
         }
-        if (!online()) throw IOException("Tile unavailable offline")
         // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
-        val response = chain.proceed(request.newBuilder().header("Accept-Encoding", "gzip").build())
+        val gzip = request.newBuilder().header("Accept-Encoding", "gzip").build()
+        // Offline, the HTTP cache still holds tiles seen online, whatever reload generation MapLibre asked for.
+        if (!(up && online())) return cached(chain, gzip)?.let(::decoded) ?: offlineMiss(request, up)
+        return decoded(fetch(chain, gzip))
+    }
+
+    private fun decoded(response: Response): Response {
         if (response.header("Content-Encoding")?.equals("gzip", true) != true) return response
         return response.use { r -> r.newBuilder().removeHeader("Content-Encoding").removeHeader("Content-Length")
             .body(gunzip(r.body!!.bytes()).toResponseBody(r.body!!.contentType())).build() }
     }
+
+    /** FORCE_CACHE never touches the network; OkHttp answers 504 when the tile is not cached. */
+    private fun cached(chain: Interceptor.Chain, request: Request): Response? = try {
+        chain.proceed(request.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build()).takeIf { it.code != 504 || run { it.close(); false } }
+    } catch (e: IOException) { if (chain.call().isCanceled()) throw e; null }
+    /**
+     * MapLibre 13.7.1 never retries a tile whose request threw, but such a tile also never counts as
+     * loaded, so the map never reports idle. A 404 is "no data here" to MapLibre: the tile loads empty and
+     * idle fires. no-store keeps it out of every cache, so a later request asks again.
+     */
+    private fun offlineMiss(request: Request, up: Boolean): Response {
+        // With the network up and no fetch tried (no origin configured) a reload cannot help.
+        if (!up) missed(true)
+        return empty(request)
+    }
+
+    private fun empty(request: Request): Response {
+        return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(OFFLINE_MISS).message("Unavailable offline")
+            .header("Cache-Control", "no-store").body(byteArrayOf().toResponseBody(null)).build()
+    }
+
+    /**
+     * A network failure becomes an empty tile too, so the map still reaches idle; it is not retried either way.
+     * The body is read here, inside the guard: proceed() returns at the headers, and a body cut off later
+     * would otherwise fail in MapLibre exactly as an offline miss used to.
+     */
+    private fun fetch(chain: Interceptor.Chain, request: Request): Response = try {
+        chain.proceed(request).use { r -> r.newBuilder().body(r.body!!.bytes().toResponseBody(r.body!!.contentType())).build() }
+    } catch (e: IOException) { if (chain.call().isCanceled()) throw e; missed(!networkUp()); empty(request) }
+
     private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { input ->
         val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
         while (true) { val n = input.read(buffer); if (n < 0) break; require(out.size() + n <= 32 * 1024 * 1024); out.write(buffer, 0, n) }
         out.toByteArray()
     }
     private fun contentType(format: String) = if (format == "mvt") "application/vnd.mapbox-vector-tile" else "image/$format"
+
+    companion object { const val OFFLINE_MISS = 404 }
 }
 
 fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTiles, online: () -> Boolean,
-    userHosts: () -> Set<String> = { emptySet() }, networkUp: () -> Boolean = online): OkHttpClient =
+    userHosts: () -> Set<String> = { emptySet() }, networkUp: () -> Boolean = online, missed: (Boolean) -> Unit = {}): OkHttpClient =
     OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .cache(Cache(cacheDirectory, 128L * 1024 * 1024))
-        .addInterceptor(TileInterceptor(origin, installed, online, userHosts, networkUp)).build()
+        .addInterceptor(TileInterceptor(origin, installed, online, userHosts, networkUp, missed)).build()
 
 /** Callers hold archive leases throughout resolve; file readers cannot outlive the callback. */
 class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : InstalledTiles {
