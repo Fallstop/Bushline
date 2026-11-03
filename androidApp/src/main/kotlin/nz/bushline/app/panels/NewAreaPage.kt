@@ -125,6 +125,7 @@ fun layerFacts(l: LayerQuote): String {
         "aerial" -> if (l.cells == 0) "No aerial imagery here yet; satellite fills in" else
             listOfNotNull(coverage(l.coverage), res, years).joinToString(" · ")
         "satellite" -> listOfNotNull(res, years, "fills gaps in aerial").joinToString(" · ")
+        "elevation" -> if (l.cells == 0) "No elevation data here" else listOfNotNull("Hillshade and profiles", res?.let { "$it source" }, years).joinToString(" · ")
         "osm" -> "Roads, paths and place names · always included"
         else -> l.name
     }

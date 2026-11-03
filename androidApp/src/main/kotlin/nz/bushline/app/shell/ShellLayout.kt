@@ -116,8 +116,8 @@ fun BushlineLayout(
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Box(Modifier.weight(1f)) {
-                    val credit = remember(live.release, state.basemap, state.camera, live.doc) {
-                        MapCredits.line(live.release, state.basemap, state.camera?.view(), live.doc)
+                    val credit = remember(live.release, state.basemap, state.camera, live.doc, state.overlays.hillshade) {
+                        MapCredits.line(live.release, state.basemap, state.camera?.view(), live.doc, state.overlays.hillshade)
                     }
                     AttributionChip(credit, onClick = { actions.update { it.open(Route.Credits) } })
                 }

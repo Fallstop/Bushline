@@ -66,7 +66,8 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
         docMissing(live.doc)?.let { Note(it) }
         Toggle("DOC tracks", state.overlays.docTracks) { v -> actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) } }
         Toggle("Huts", state.overlays.huts) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
-        Toggle("Campsites", state.overlays.campsites, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
+        Toggle("Campsites", state.overlays.campsites) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
+        HillshadeToggle(state, live, actions)
         Section("Your layers")
         live.yours.layers.forEach { l -> UserLayerRow(l, actions) }
         NavRow(Icons.Plus, "Add a layer", "Tile service or a picture of a map") { actions.update { it.open(Route.AddLayer) } }

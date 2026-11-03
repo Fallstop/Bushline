@@ -28,14 +28,15 @@ object MapCredits {
         Basemap.Aerial -> listOf("aerial", "satellite", "osm")
     }
 
-    private val LABELS = mapOf("topo50" to "Topo50", "aerial" to "Aerial", "satellite" to "Satellite")
+    private val LABELS = mapOf("topo50" to "Topo50", "aerial" to "Aerial", "satellite" to "Satellite", "elevation" to "Elevation")
     private val SHORT = mapOf("Toitū Te Whenua Land Information New Zealand" to "Toitū Te Whenua LINZ")
 
     fun index(release: VerifiedRelease?, layer: String): CellIndex? = release?.indices?.firstOrNull { it.layer.id == layer }
 
-    /** The one-line credit under the map: who made what is on screen now. */
-    fun line(release: VerifiedRelease?, basemap: Basemap, view: MapView?, doc: DocSnapshot?): String {
-        val parts = layers(basemap).mapNotNull { id ->
+    /** The one-line credit under the map: who made what is on screen now, including drawn [relief]. */
+    fun line(release: VerifiedRelease?, basemap: Basemap, view: MapView?, doc: DocSnapshot?, relief: Boolean = false): String {
+        val drawn = layers(basemap) + listOfNotNull("elevation".takeIf { relief && basemap != Basemap.Aerial })
+        val parts = drawn.mapNotNull { id ->
             val index = index(release, id) ?: return@mapNotNull null
             val sources = (if (view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else ReleaseSources.of(index.layer))
                 ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
