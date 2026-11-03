@@ -6,10 +6,10 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz7` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz7` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz7` | **1,284 cells, 62,017 km² valid (about 23.1% of NZ)**, 61.1 GB, 78 surveys | Tier 1 done; tier 2 (other conservation land, 3,935 cells) building |
-| `satellite` | `2026.11-nz7` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz8` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz8` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz8` | **1,671 cells, about 82,000 km² valid (about 30.5% of NZ)**, 81 surveys | Tier 1 done; tier 2 (other conservation land, 3,935 cells) building |
+| `satellite` | `2026.11-nz8` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
@@ -145,3 +145,17 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
   - The trial store's cross-check verified 3,728 objects; the live store was re-verified with 3,728.
   - An Aoraki z13 Topo50 tile was served as 136,267 bytes of AVIF, locally and through the tunnel.
   - `nz6` is retained, and the store is 61 GB.
+
+## `2026.11-nz8` (2026-11-03 07:12:28Z, 20:12 NZDT)
+
+- **First release with a dataset:** W1's national DOC snapshot `doc-2026-11-03` (tracks 3,257, huts 953, campsites 327; three gzip GeoJSON objects, the largest 1,405,591 bytes). The config was built in the main checkout from the committed lock.
+- **Server first:** the dev server's `tiles` image was rebuilt from `main` at `eb801c9`, with the dataset routes. The previous image is tagged `bushline-tiles:pre-datasets-cd7d2410` for rollback. It served `nz7` unchanged before the publish.
+- Aerial: 1,671 cells from 81 surveys, tier 1 plus the first 577 tier-2 cells. Topo50 and satellite are unchanged.
+- **Trial:** published into a reflink copy of the live store, then:
+  - `ReleaseStoreTest` verified 4 layers, 4,110 objects and 1 dataset (`doc 2026-11-03: tracks 3257, huts 953, campsites 327`);
+  - against that store served on a loopback port, `DatasetCompatibilityTest` (3), `DatasetStoreTest` (6) and `DocRepositoryTest` (5) all ran and passed.
+- **Live:** the same checks passed: 4,115 objects and 1 dataset verified, and the 14 dataset tests ran with none skipped.
+- **Over HTTP**, locally and through the tunnel:
+  - the descriptor and the tracks object returned 200 with strong `sha256-` ETags and no `Content-Encoding`;
+  - the tunnel bytes hash to the object's SHA-256.
+- `nz7` is retained (200), and the store is 87 GB.
