@@ -31,6 +31,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     @Volatile var areas: AreaStore? = null
         private set
     private val areasOpened = java.util.concurrent.CountDownLatch(1)
+    private val firstRefresh = MutableStateFlow(false)
+    /** True once the first refresh from the server has finished (or at once without an origin); device tests wait for it. */
+    val refreshDone = firstRefresh.asStateFlow()
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     /** Set from the user's own tile layers; the interceptor lets only these extra hosts through. */
     @Volatile var userHosts: Set<String> = emptySet()
@@ -96,6 +99,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
                 areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
             } finally { areasOpened.countDown() }
             if (origin != null) state.value = refreshed()
+            firstRefresh.value = true
         }
     }
     fun refresh() = scope.launch(Dispatchers.IO) { state.value = refreshed() }

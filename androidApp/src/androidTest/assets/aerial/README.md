@@ -35,4 +35,7 @@ seams. The two Tasman tiles carry detail for colour and decode checks.
 
 Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes, as the release records them:
 reprojected from NZTM to Web Mercator 512 px tiles, lossy AVIF RGB graded by zoom, lossless binary alpha.
-These are z18 tiles; their 0.2 and 0.25 m source resolutions are not upsampled.
+
+A z18 texel is about 0.205 m on the ground at the Otago tiles (46.6° S) and 0.226 m at the Tasman ones
+(40.9° S). So the Otago 0.2 m survey is at about its own resolution, while the Tasman 0.25 m survey is
+resampled about 11% finer than captured: these tiles carry no more detail than 0.25 m.

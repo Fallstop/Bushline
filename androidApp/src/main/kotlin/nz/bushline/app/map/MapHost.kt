@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -141,6 +142,7 @@ fun MapHost(
             if (current.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
             MapBridge.fromScreen = null
             MapBridge.style.value = null
+            MapBridge.restyling.value = false
             mapView.onDestroy()
         }
     }
@@ -171,24 +173,34 @@ fun MapHost(
     // Ready before the style where possible, so the style that loads gets DOC in the same step. Until the
     // snapshot is parsed (seconds in a debug build), the copies written for the stored one last time are drawn.
     val stored by graph.docStored.collectAsState()
-    val docFiles by produceState<Map<String, java.io.File>?>(null, doc, stored) {
+    // The copies live in cacheDir, which Android may clear while the app runs; a style finding them gone asks again.
+    var docRewrites by remember { mutableIntStateOf(0) }
+    val docFiles by produceState<DocCopies?>(null, doc, stored, docRewrites) {
         val root = java.io.File(context.cacheDir, "doc-map")
+        val ref = stored
         value = withContext(Dispatchers.IO) {
             when {
                 doc != null -> runCatching { Perf.span("doc.mapFiles") { DocMapFiles.prepare(doc, root) } }
                     .onFailure { Log.w("MapHost", "DOC map files not written", it) }.getOrNull().orEmpty()
-                stored != null -> DocMapFiles.existing(stored!!, root)
+                ref != null -> DocMapFiles.existing(ref, root)
                 else -> emptyMap()
             }
-        }
+        }?.let { DocCopies(docRewrites, it) }
     }
     val docSources = remember { DocSources() }
+    suspend fun applyDoc(s: Style) {
+        val copies = docFiles ?: return
+        val present = withContext(Dispatchers.IO) { copies.files.values.all { it.isFile } }
+        if (!present) { if (copies.generation == docRewrites) docRewrites++; return }
+        if (s.isFullyLoaded) docSources.apply(s, copies)
+    }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
     // reloads: the network is back after offline misses, which MapLibre would otherwise leave empty.
     LaunchedEffect(ready, styleKey, releaseKnown, reloads) {
         val m = ready ?: return@LaunchedEffect
         if (!releaseKnown) return@LaunchedEffect
+        MapBridge.restyling.value = true
         MapCamera.limit(m, release)
         val json = withContext(Dispatchers.Default) {
             val started = SystemClock.elapsedRealtimeNanos()
@@ -201,7 +213,9 @@ fun MapHost(
         // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
         style = null
         style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
-            .also { UserOverlays.install(it); DocSymbols.install(it, density); Perf.mark("style.loaded"); docSources.apply(it, docFiles) }
+            .also { UserOverlays.install(it); DocSymbols.install(it, density); Perf.mark("style.loaded") }
+        applyDoc(style!!)
+        MapBridge.restyling.value = false
         map = m
         cameraCallback(MapCamera.readout(m, mapView.pixelRatio), true)
     }
@@ -220,7 +234,7 @@ fun MapHost(
         }
     }
 
-    LaunchedEffect(style, docFiles) { style.ready()?.let { docSources.apply(it, docFiles) } }
+    LaunchedEffect(style, docFiles) { style.ready()?.let { applyDoc(it) } }
     LaunchedEffect(style, live.section) { style.ready()?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
     LaunchedEffect(style, live.position) { style.ready()?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
     LaunchedEffect(style, live.available) { style.ready()?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }
@@ -277,19 +291,22 @@ fun MapHost(
     }
 }
 
-/** Points the style's DOC sources at the slim files once per style and set of files: MapLibre re-reads a file on every setUri. */
+/** Slim DOC copies for the map, numbered so a rewrite of the same paths is applied again. */
+private data class DocCopies(val generation: Int, val files: Map<String, java.io.File>)
+
+/** Points the style's DOC sources at the slim copies once per style and set of copies: MapLibre re-reads a file on every setUri. */
 private class DocSources {
     private var style: Style? = null
-    private var files: Map<String, java.io.File>? = null
+    private var copies: DocCopies? = null
 
-    fun apply(s: Style, prepared: Map<String, java.io.File>?) {
-        if (prepared == null || (s === style && prepared == files)) return
+    fun apply(s: Style, prepared: DocCopies) {
+        if (s === style && prepared == copies) return
         listOf(DocMapFiles.TRACKS, DocMapFiles.HUTS, DocMapFiles.CAMPSITES).forEach { id ->
             val source = s.getSourceAs<GeoJsonSource>(id) ?: return@forEach
-            prepared[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
+            prepared.files[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
         }
-        style = s; files = prepared
-        if (prepared.isNotEmpty()) Perf.mark("doc.onMap")
+        style = s; copies = prepared
+        if (prepared.files.isNotEmpty()) Perf.mark("doc.onMap")
     }
 }
 

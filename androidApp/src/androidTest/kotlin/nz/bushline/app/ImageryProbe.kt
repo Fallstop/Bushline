@@ -34,13 +34,20 @@ object ImageryProbe {
     fun settledMap(rule: androidx.compose.ui.test.junit4.ComposeTestRule, activity: Activity): MapLibreMap {
         rule.waitUntil(30_000) { RenderProbe.find(activity.window.decorView) != null }
         val m = map(activity)
-        rule.waitUntil(30_000) {
+        // A release refresh that finds a newer release restyles the map; let that happen first.
+        fun settled(): Boolean {
             var ready = false
-            onMain { ready = graph(activity).tiles.loaded.value && nz.bushline.app.map.MapBridge.style.value != null && m.style?.isFullyLoaded == true }
-            ready
+            onMain {
+                val tiles = graph(activity).tiles
+                ready = tiles.loaded.value && tiles.refreshDone.value && !nz.bushline.app.map.MapBridge.restyling.value &&
+                    nz.bushline.app.map.MapBridge.style.value != null && m.style?.isFullyLoaded == true
+            }
+            return ready
         }
+        rule.waitUntil(60_000) { settled() }
         // The effects keyed on the new style run on the next composition; let them finish first.
         rule.waitForIdle()
+        rule.waitUntil(30_000) { settled() }
         return m
     }
 
