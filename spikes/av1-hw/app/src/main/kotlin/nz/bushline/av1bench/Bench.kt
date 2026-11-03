@@ -2,6 +2,7 @@ package nz.bushline.av1bench
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.Context
 import android.os.Bundle
 import android.os.Debug
 import android.os.Process
@@ -28,10 +29,7 @@ class Bench : Instrumentation() {
     override fun onStart() {
         val out = Bundle()
         try {
-            val result = run()
-            val label = args.getString("label") ?: args.getString("mode")!!
-            val dir = File(context.getExternalFilesDir(null), "results").apply { mkdirs() }
-            File(dir, "$label.json").writeText(result.toString(1))
+            val result = Runner(context, args).runAndSave()
             out.putString("summary", result.optJSONObject("summary")?.toString() ?: result.toString().take(4000))
             finish(Activity.RESULT_OK, out)
         } catch (e: Throwable) {
@@ -39,6 +37,43 @@ class Bench : Instrumentation() {
             out.putString("error", Log.getStackTraceString(e))
             finish(Activity.RESULT_CANCELED, out)
         }
+    }
+
+    companion object {
+        const val TAG = "av1bench"
+        const val HW = "c2.google.av1.decoder"
+        const val SW = "c2.android.av1-dav1d.decoder"
+    }
+}
+
+/**
+ * Same benchmark from a launched Activity, so it runs in the top-app cpuset and boosts like a map being panned:
+ * `am start -n nz.bushline.av1bench/.BenchActivity --es mode decode ...`; writes files/results/<label>.json.
+ */
+class BenchActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val args = intent.extras ?: Bundle()
+        Thread {
+            val dir = File(getExternalFilesDir(null), "results").apply { mkdirs() }
+            val label = args.getString("label") ?: args.getString("mode") ?: "run"
+            try { Runner(this, args).runAndSave() } catch (e: Throwable) {
+                Log.e(Bench.TAG, "bench failed", e)
+                File(dir, "$label.error").writeText(Log.getStackTraceString(e))
+            }
+            runOnUiThread { finish() }
+        }.start()
+    }
+}
+
+class Runner(private val context: Context, private val args: Bundle) {
+    fun runAndSave(): JSONObject {
+        val result = run()
+        val label = args.getString("label") ?: args.getString("mode")!!
+        val dir = File(context.getExternalFilesDir(null), "results").apply { mkdirs() }
+        File(dir, "$label.json.tmp").apply { writeText(result.toString(1)); renameTo(File(dir, "$label.json")) }
+        return result
     }
 
     private fun arg(k: String, d: String) = args.getString(k) ?: d
@@ -60,7 +95,8 @@ class Bench : Instrumentation() {
             val codecs = parts[0].split('+')
             CodecRoute(codecs[0], codecs.getOrElse(1) { SW }, perTile = kind == "pertile",
                 toBitmap = parts.getOrNull(1) != "rgba", premultiplied = arg("premul", "true").toBoolean(),
-                bilinear = arg("bilinear", "false").toBoolean())
+                bilinear = arg("bilinear", "false").toBoolean(), priority = args.getString("priority")?.toInt(),
+                operatingRate = args.getString("rate")?.toInt())
         }
     }
 
@@ -89,6 +125,8 @@ class Bench : Instrumentation() {
         val groupOf = List(threads) { ArrayList<String>() }
         val stop = AtomicBoolean(false)
         val marker = File(context.getExternalFilesDir(null), "running").apply { writeText(spec) }
+        // Idle holds give the power trace a baseline in the same screen and process state as the run.
+        Thread.sleep(arg("idleBeforeMs", "0").toLong())
         val cpu0 = Process.getElapsedCpuTime()
         val t0 = SystemClock.elapsedRealtimeNanos()
         val workers = List(threads) { k ->
@@ -106,11 +144,19 @@ class Bench : Instrumentation() {
         }
         if (seconds > 0) { Thread.sleep((seconds * 1000).toLong()); stop.set(true) }
         workers.forEach { it.join() }
-        val wall = SystemClock.elapsedRealtimeNanos() - t0
+        val t1 = SystemClock.elapsedRealtimeNanos()
+        val wall = t1 - t0
         val cpu = Process.getElapsedCpuTime() - cpu0
+        Thread.sleep(arg("idleAfterMs", "0").toLong())
         marker.delete()
         val setupNs = routes.sumOf { (it as? CodecRoute)?.setupNs ?: 0L } - setupBefore
         val sessions = routes.sumOf { (it as? CodecRoute)?.sessions ?: 0 } - sessionsBefore
+        val stages = JSONObject()
+        for (k in listOf("decode", "convert", "bitmap")) {
+            // Warm-up passes are included here; they are a small share of a multi-pass run.
+            val v = routes.flatMap { (it as? CodecRoute)?.stageNs?.get(k).orEmpty() }
+            if (v.isNotEmpty()) stages.put(k, Stats.of(v))
+        }
         routes.forEach { it.close() }
         val stale = routes.sumOf { (it as? CodecRoute)?.staleTotal ?: 0 }
         val all = lat.flatten()
@@ -120,9 +166,10 @@ class Bench : Instrumentation() {
         val summary = JSONObject().put("route", spec).put("threads", threads).put("tiles", all.size)
             .put("wallMs", wall / 1e6).put("tilesPerSec", all.size / (wall / 1e9)).put("appCpuMs", cpu)
             .put("appCpuMsPerTile", cpu.toDouble() / all.size).put("latency", Stats.of(all))
-            .put("newSessions", sessions).put("staleFrames", stale).put("setupMsTotal", setupNs / 1e6)
+            .put("bootStartNs", t0).put("bootEndNs", t1).put("newSessions", sessions).put("staleFrames", stale).put("setupMsTotal", setupNs / 1e6)
             .put("javaHeapKb", (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1024)
             .put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
+        summary.put("stages", stages)
         return JSONObject().put("summary", summary).put("groups", groups)
             .put("raw", JSONArray(all.map { it / 1000 })) // microseconds
     }
@@ -149,11 +196,7 @@ class Bench : Instrumentation() {
         return JSONObject().put("summary", res)
     }
 
-    companion object {
-        const val TAG = "av1bench"
-        const val HW = "c2.google.av1.decoder"
-        const val SW = "c2.android.av1-dav1d.decoder"
-    }
+    private companion object { const val HW = Bench.HW; const val SW = Bench.SW }
 }
 
 object Stats {

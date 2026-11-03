@@ -2,6 +2,8 @@
 // Fixed-point BT.601 or BT.709 matrices, full or limited range, nearest or bilinear chroma.
 #include <jni.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace {
 
@@ -24,10 +26,33 @@ extern "C" JNIEXPORT void JNICALL Java_nz_bushline_av1bench_Yuv_convert(
         JNIEnv* env, jclass, jobject yBuf, jint yStride, jobject uBuf, jobject vBuf, jint uvStride, jint uvPixel,
         jint w, jint h, jobject aBuf, jint aStride, jint matrix, jboolean full, jboolean bilinear, jboolean bgra,
         jboolean premultiply, jbyteArray out, jint outOffset) {
-    auto* Y = (const uint8_t*)env->GetDirectBufferAddress(yBuf);
-    auto* U = (const uint8_t*)env->GetDirectBufferAddress(uBuf);
-    auto* V = (const uint8_t*)env->GetDirectBufferAddress(vBuf);
-    auto* A = aBuf ? (const uint8_t*)env->GetDirectBufferAddress(aBuf) : nullptr;
+    auto* srcY = (const uint8_t*)env->GetDirectBufferAddress(yBuf);
+    auto* srcU = (const uint8_t*)env->GetDirectBufferAddress(uBuf);
+    auto* srcV = (const uint8_t*)env->GetDirectBufferAddress(vBuf);
+    auto* srcA = aBuf ? (const uint8_t*)env->GetDirectBufferAddress(aBuf) : nullptr;
+    // Codec output may be uncached for the CPU; scattered per-pixel reads from it cost ~40 ms per tile on Tensor G4.
+    // Copy each plane with sequential memcpy first, then convert from cached memory.
+    const int chRows = (h + 1) / 2;
+    const size_t uvBytes = (size_t)(chRows - 1) * uvStride + (size_t)((w + 1) / 2 - 1) * uvPixel + 1;
+    const size_t uvSpan = (srcV > srcU ? (size_t)(srcV - srcU) : (size_t)(srcU - srcV)) + uvBytes;
+    // The last row may be shorter than the stride, so copy (h - 1) strides plus one row width.
+    const size_t yBytes = (size_t)yStride * (h - 1) + w, aBytes = srcA ? (size_t)aStride * (h - 1) + w : 0;
+    const bool interleaved = uvPixel == 2 && (srcV == srcU + 1 || srcU == srcV + 1);
+    uint8_t* scratch = (uint8_t*)malloc(yBytes + aBytes + (interleaved ? uvSpan : 2 * uvBytes));
+    memcpy(scratch, srcY, yBytes);
+    const uint8_t* Y = scratch;
+    const uint8_t* A = nullptr;
+    if (srcA) { memcpy(scratch + yBytes, srcA, aBytes); A = scratch + yBytes; }
+    uint8_t* uv = scratch + yBytes + aBytes;
+    const uint8_t *U, *V;
+    if (interleaved) {
+        const uint8_t* lo = srcU < srcV ? srcU : srcV;
+        memcpy(uv, lo, uvSpan);
+        U = uv + (srcU - lo); V = uv + (srcV - lo);
+    } else {
+        memcpy(uv, srcU, uvBytes); memcpy(uv + uvBytes, srcV, uvBytes);
+        U = uv; V = uv + uvBytes;
+    }
     auto* dst = (uint8_t*)env->GetPrimitiveArrayCritical(out, nullptr) + outOffset;
     const Matrix m = makeMatrix(matrix, full);
     const int ri = bgra ? 2 : 0, bi = bgra ? 0 : 2;
@@ -65,4 +90,5 @@ extern "C" JNIEXPORT void JNICALL Java_nz_bushline_av1bench_Yuv_convert(
         }
     }
     env->ReleasePrimitiveArrayCritical(out, dst - outOffset, 0);
+    free(scratch);
 }

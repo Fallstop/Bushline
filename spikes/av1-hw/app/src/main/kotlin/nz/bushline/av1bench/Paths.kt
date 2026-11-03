@@ -36,6 +36,8 @@ class CodecRoute(
     private val toBitmap: Boolean = true,
     private val premultiplied: Boolean = true,
     private val bilinear: Boolean = false,
+    private val priority: Int? = null,
+    private val operatingRate: Int? = null,
 ) : Route {
     override val label = buildString {
         append(if (perTile) "pertile:" else "session:"); append(colorCodec); append("+"); append(alphaCodec)
@@ -47,36 +49,53 @@ class CodecRoute(
     var setupNs = 0L; private set
     var sessions = 0; private set
     var staleTotal = 0; private set
+    /** Per-tile stage times: waiting for decoded frames, YUV conversion, BitmapFactory on the BMP. */
+    val stageNs = mapOf("decode" to ArrayList<Long>(), "convert" to ArrayList<Long>(), "bitmap" to ArrayList<Long>())
     private fun CodecSession.retire() { staleTotal += stale; close() }
 
     private fun session(current: CodecSession?, name: String, t: Tile, item: Av1Item): CodecSession {
         if (current != null && !perTile) return current
         current?.retire()
-        return CodecSession(name, t.avif.width, t.avif.height, item.av1c).also { setupNs += it.setupNs; sessions++ }
+        return CodecSession(name, t.avif.width, t.avif.height, item.av1c, priority = priority, operatingRate = operatingRate).also { setupNs += it.setupNs; sessions++ }
     }
 
     /** Output RGBA/BGRA for the last tile (BMP header first when [toBitmap]). */
     fun lastPixels(): ByteArray = buffer
 
-    override fun decode(t: Tile): Bitmap {
+    /** Decodes into the reused buffer: a complete BMP when [toBitmap], else raw RGBA after the header gap. */
+    fun bmp(t: Tile): ByteArray {
         val a = t.avif
         val size = Bmp.size(a.width, a.height)
         if (buffer.size != size) buffer = ByteArray(size)
         val c = session(color, colorCodec, t, a.color).also { color = it }
         val al = a.alpha
+        var convertNs = 0L
+        val t0 = System.nanoTime()
+        fun convert(img: android.media.Image, aimg: android.media.Image?) {
+            val c0 = System.nanoTime()
+            Yuv.convert(img, aimg, a.nclx, buffer, Bmp.HEADER, toBitmap, bilinear)
+            convertNs = System.nanoTime() - c0
+        }
         if (al == null) {
-            c.decode(a.color.data) { img -> Yuv.convert(img, null, a.nclx, buffer, Bmp.HEADER, toBitmap, bilinear) }
+            c.decode(a.color.data) { img -> convert(img, null) }
         } else {
             val s = session(alpha, alphaCodec, t, al).also { alpha = it }
-            s.decode(al.data) { aimg ->
-                c.decode(a.color.data) { img -> Yuv.convert(img, aimg, a.nclx, buffer, Bmp.HEADER, toBitmap, bilinear) }
-            }
+            s.decode(al.data) { aimg -> c.decode(a.color.data) { img -> convert(img, aimg) } }
         }
+        stageNs.getValue("decode") += System.nanoTime() - t0 - convertNs
+        stageNs.getValue("convert") += convertNs
         if (perTile) { color?.retire(); color = null; alpha?.retire(); alpha = null }
+        if (toBitmap) Bmp.header(buffer, a.width, a.height, al != null)
+        return buffer
+    }
+
+    override fun decode(t: Tile): Bitmap {
+        bmp(t)
         if (!toBitmap) return EMPTY
-        Bmp.header(buffer, a.width, a.height, al != null)
         val o = BitmapFactory.Options().apply { inPremultiplied = premultiplied }
+        val b0 = System.nanoTime()
         return requireNotNull(BitmapFactory.decodeByteArray(buffer, 0, buffer.size, o)) { "BMP decode failed ${t.name}" }
+            .also { stageNs.getValue("bitmap") += System.nanoTime() - b0 }
     }
 
     override fun close() { color?.retire(); alpha?.retire(); color = null; alpha = null }
