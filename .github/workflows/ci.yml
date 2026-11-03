@@ -34,19 +34,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # The next two steps go once t3/retire-pack removes the bundled Anchorage pack and imagery.
-      # Fixture objects are a pinned private release (build input, not an app endpoint);
-      # the script checks every size and SHA-256 against the committed manifest.
-      - name: Restore offline fixture
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./scripts/fetch-fixture.sh
-
-      # The bounded aerial pack is a local build input that CI does not have; Gradle still wants its
-      # input directory to exist, and the app then builds without imagery and says so.
-      - name: Mark the imagery pack absent
-        run: mkdir -p data/native-imagery/objects
-
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain
 

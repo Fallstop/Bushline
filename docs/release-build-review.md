@@ -12,7 +12,7 @@ Section review for branch `t3/release-build`. Reviewers read `git diff origin/ma
 | 4 | Signing edge cases: relative env path base, empty env var shadowing the file, `allowUnsignedRelease` with signing env set | Low | Valid | Blank env vars count as unset. `BUSHLINE_KEYSTORE` resolves against the repository root. Docs describe all three. |
 | 5 | `.gitignore` misses `*.p12` and `*.pfx` | Low | Valid | Added. |
 | 6 | The 76 KB MapLibre notice was one `Text`, with raw markdown links | Low | Valid | One `Text` per paragraph, links shown as "name (url)", hard wraps reflowed, rule lines dropped. Expanding it on the emulator: worst frame 50 ms of 120 (SwiftShader). Unit tests added. |
-| 7 | R8 turns `it::class.simpleName` fallbacks into obfuscated names (`ImageryRepository.kt:72`, `FixtureInstaller.kt:29`) | Low | Valid, but outside W4's files | Reported to the lead for the owners (imagery and `pack/*`, which W3 is retiring). |
+| 7 | R8 turns `it::class.simpleName` fallbacks into obfuscated names (`ImageryRepository.kt:72`, `FixtureInstaller.kt:29`) | Low | Valid, but outside W4's files | Reported to the lead for the owners (imagery and `pack/*`, which W3 is retiring). Resolved: both files removed on `t3/retire-pack`. |
 | — | Libraries without a licence would vanish from the grouped page | Latent | Valid | `requireLicense = true` fails the build instead. |
 
 ## Round 2

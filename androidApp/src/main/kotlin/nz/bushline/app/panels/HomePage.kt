@@ -142,7 +142,7 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
         mine.forEachIndexed { i, it -> ItemRow(it, i == mine.lastIndex) { done(); actions.update { s -> s.open(it.route) }; it.frame(actions) } }
     }
     if (found.isNotEmpty()) {
-        Section(if (doc?.demo == true) "DOC · demo data" else "DOC tracks, huts and campsites")
+        Section("DOC tracks, huts and campsites")
         found.forEachIndexed { i, n ->
             ListRow(n.name, n.kind.label, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}", onClick = {
                 done()
@@ -153,7 +153,12 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
         }
     }
     if (coordinate == null && mine.isEmpty() && found.isEmpty() && searched) {
-        Text("Nothing called “$q”. Coordinates work too: -41.29, 174.78 or an NZTM pair.", style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
+        // With no DOC data on the phone, "nothing called" would wrongly say the hut or track does not exist.
+        val missing = docMissing(doc)
+        if (doc != null || missing != null) {
+            Text((missing?.let { "$it " } ?: "Nothing called “$q”. ") + "Coordinates work too: -41.29, 174.78 or an NZTM pair.",
+                style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
+        }
     }
 }
 

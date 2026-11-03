@@ -104,7 +104,6 @@ fun ColumnScope.TrackPage(id: String, doc: DocSnapshot?, actions: ShellActions, 
         }
     }
     val flags = listOfNotNull(
-        if (doc.demo) DEMO_FLAG to true else null,
         if (t.isDefaultGeometry) "Script-generated geometry" to true else null,
         if (t.clipped) "Clipped at map edge" to true else null,
         if (t.parts.size > 1) "${t.parts.size} parts, not joined" to false else null,

@@ -83,10 +83,8 @@ fun ColumnScope.AreaRow(a: AreaUi, offline: OfflineAreas, controls: Boolean = tr
     HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = 44.dp))
 }
 
-/** The running download keeps its controls at the top of the page; its row just says how far it is. */
+/** The running download's progress and controls sit once, at the top of the page; its row keeps its usual facts. */
 fun areaFacts(a: AreaUi): String {
-    val j = a.job
-    if (j != null && j.phase == JobPhase.Running && j.totalBytes > 0) return "${if (j.update) "Updating" else "Downloading"} · ${(j.doneBytes * 100 / j.totalBytes)}%"
     val i = a.installed ?: return layerList(a.record.layers)
     return "${Units.bytes(i.bytes)} · ${layerList(a.record.layers)}"
 }

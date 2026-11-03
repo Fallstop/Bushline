@@ -21,8 +21,6 @@ import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.download.StorageUsage
 import nz.bushline.app.offline.AreaDraft
 import nz.bushline.app.offline.JobPhase
-import nz.bushline.app.pack.PackState
-import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.Route
@@ -35,14 +33,14 @@ import nz.bushline.shared.format.Units
 
 /** Offline maps: the areas on this phone, their downloads, what is always kept, and the space it all takes. */
 @Composable
-fun ColumnScope.OfflinePage(state: ShellState, live: LiveUi, actions: ShellActions, nav: PageNav) {
+fun ColumnScope.OfflinePage(state: ShellState, actions: ShellActions, nav: PageNav) {
     val offline = offlineAreas()
     val ui by offline.state.collectAsStateWithLifecycle()
     val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
     val doc by graph.doc.collectAsStateWithLifecycle()
     // The national DOC files are counted with the areas: they are offline map data too.
     val docBytes by produceState(0L, doc) {
-        value = withContext(Dispatchers.IO) { doc?.takeIf { !it.demo }?.let { d -> listOfNotNull(d.tracksFile, d.hutsFile, d.campsitesFile).sumOf { it.length() } } ?: 0L }
+        value = withContext(Dispatchers.IO) { doc?.let { d -> listOfNotNull(d.tracksFile, d.hutsFile, d.campsitesFile).sumOf { it.length() } } ?: 0L }
     }
     if (state.route == Route.Offline) LaunchedEffect(Unit) { offline.draft.value = null }
     val installed = ui.installed
@@ -68,18 +66,31 @@ fun ColumnScope.OfflinePage(state: ShellState, live: LiveUi, actions: ShellActio
     ui.areas.forEach { a -> AreaRow(a, offline, controls = a !== active) { actions.update { it.open(Route.Area(a.id)) } } }
     Section("Always offline")
     DocRow(doc, docBytes)
-    // The Anchorage demo still backs the local style until the release-backed map lands; it goes with it.
-    (live.library.bundled as? PackState.Ready)?.pack?.let { p ->
-        KeptRow(Icons.Pack, "Anchorage demo", "Demo data included with this test build · ${Units.bytes(p.bytesOnDisk)}")
-    }
     Section("Storage")
     Storage(ui.usage, docBytes)
+}
+
+/** Why DOC data is missing, or null while it loads or once it is here; shared by search and Layers. */
+@Composable
+fun docMissing(doc: DocSnapshot?): String? {
+    val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
+    val checked by graph.docChecked.collectAsStateWithLifecycle()
+    val stored by graph.doc.collectAsStateWithLifecycle()
+    val loaded by graph.tiles.loaded.collectAsStateWithLifecycle()
+    val release by graph.tiles.release.collectAsStateWithLifecycle()
+    // The page's doc and the graph's arrive by different routes; either one present means it is here.
+    return when {
+        doc != null || stored != null || !checked || !loaded -> null
+        graph.tiles.origin == null -> "This build has no map server, so DOC tracks and huts can't be downloaded."
+        release == null -> "DOC tracks and huts aren't on this phone yet; they arrive with the map."
+        release?.datasets?.none { it.dataset.id == "doc" } == true -> "The current map release has no DOC tracks and huts."
+        else -> "DOC tracks and huts haven't downloaded yet; they're retried whenever the map refreshes."
+    }
 }
 
 @Composable
 private fun DocRow(doc: DocSnapshot?, bytes: Long) = KeptRow(Icons.Hut, "DOC tracks and huts", when {
     doc == null -> "Not on this phone yet"
-    doc.demo -> "Demo data around Anchorage; the national set will be kept offline"
     else -> listOfNotNull("National, kept offline", bytes.takeIf { it > 0 }?.let { Units.bytes(it) },
         doc.snapshotDate?.let { "from DOC $it" }).joinToString(" · ")
 })
