@@ -145,6 +145,7 @@ fun MapHost(
         m.addOnMapClickListener { point -> tapCallback(Tapped(MapCamera.hitTest(m, point), LatLon(point.latitude, point.longitude))); true }
         m.addOnMapLongClickListener { p -> longPressCallback(LatLon(p.latitude, p.longitude)); true }
         mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) revealed = true }
+        if (nz.bushline.app.BuildConfig.DEBUG) FrameStats.attach(mapView)
         MapBridge.fromScreen = { p -> m.projection.fromScreenLocation(p).let { LatLon(it.latitude, it.longitude) } }
         ready = m
     }
@@ -205,6 +206,7 @@ fun MapHost(
     LaunchedEffect(style, live.shown) { style?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
     LaunchedEffect(style, live.places) { style?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
     LaunchedEffect(style, userLayers) { style?.let { UserOverlays.syncLayers(it, userLayers, LayerFiles.dir(context)) } }
+    LaunchedEffect(style) { style?.let { s -> ProfileMarker.install(s); ProfileMarker.at.collect { ProfileMarker.show(s, it) } } }
 
     LaunchedEffect(style, selectedTrackAssetId) {
         val s = style ?: return@LaunchedEffect
