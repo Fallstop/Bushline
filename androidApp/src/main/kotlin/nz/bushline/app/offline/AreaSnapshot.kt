@@ -63,6 +63,26 @@ internal object AreaUiBuilder {
         }.toMap()
     }
 
+    /** Records for store areas that have none, framed by the cells they hold. */
+    fun orphans(snap: StoreSnap, known: Set<String>): List<AreaRecord> =
+        (snap.installed.keys + snap.jobs.keys - known).mapNotNull { id ->
+            val m = snap.installed[id]?.manifest ?: snap.jobs.getValue(id).manifest
+            val meta = snap.installed[id]?.metadata ?: return@mapNotNull null
+            val hashes = m.components.map { it.objectRef.sha256 }.toSet()
+            val cells = meta.indices.flatMap { i -> i.cells.filter { it.archive.blob.sha256 in hashes }.map { i.layer to it } }
+            if (cells.isEmpty()) return@mapNotNull null
+            val bounds = cells.map { (l, c) -> nz.bushline.shared.tileapi.Tile(l.cellZoom, c.x, c.y) }.map(::tileBounds)
+            val ring = AreaPlanner.bounds(nz.bushline.shared.tileapi.Bounds(bounds.minOf { it[0] }, bounds.minOf { it[1] }, bounds.maxOf { it[2] }, bounds.maxOf { it[3] }))
+            // Its old revision counter is unknown; starting high keeps new revisions clear of used ones.
+            AreaRecord(id, "Offline area", ring, cells.map { it.first.id }.toSet(), 0, wanted = false, next = 1000)
+        }
+
+    private fun tileBounds(t: nz.bushline.shared.tileapi.Tile): DoubleArray {
+        val n = (1L shl t.z).toDouble()
+        fun lat(y: Double) = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(Math.PI * (1 - 2 * y / n))))
+        return doubleArrayOf(t.x / n * 360 - 180, lat(t.y + 1.0), (t.x + 1) / n * 360 - 180, lat(t.y.toDouble()))
+    }
+
     fun build(
         recs: Map<String, AreaRecord>, snap: StoreSnap, running: Running?, failures: Map<String, String>, notes: Map<String, String>,
         offers: Map<String, UpdateUi>, networkUp: Boolean, configured: Boolean, release: String?,
@@ -78,7 +98,8 @@ internal object AreaUiBuilder {
                 InstalledUi(r.metadata.release.id, r.metadata.release.published, unique.sumOf { it.objectRef.bytes },
                     unique.filter { it.objectRef.sha256 !in others }.sumOf { it.objectRef.bytes }, quoteOf(rec, r))
             }
-            AreaUi(rec, installed, job(rec, snap, running, failures[rec.id], notes[rec.id], networkUp), offers[rec.id].takeIf { snap.jobs[rec.id] == null })
+            AreaUi(rec, installed, job(rec, snap, running, failures[rec.id], notes[rec.id], networkUp),
+                offers[rec.id].takeIf { snap.jobs[rec.id] == null && !rec.updateRequested })
         }
         val installedBytes = snap.installed.values.flatMap { it.manifest.components.map { c -> c.objectRef } }.distinctBy { it.sha256 }.sumOf { it.bytes }
         return OfflineUi(false, configured, release, areas, snap.usage, snap.hashes, installedBytes = installedBytes)

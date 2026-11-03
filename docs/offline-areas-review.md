@@ -45,3 +45,19 @@ No round 1 or 2 fix was re-reported.
 | 3 | Low | A second tap on Download while the page animated away created a duplicate area and popped Offline maps too | Valid | `confirm` takes the draft atomically and reports whether it did; the page goes back only on the accepted tap |
 | 4 | Low | The 404 message told an installed area's failed update to "download the area again" | Valid | Updates get "This update is no longer on the server. Discard it to get the latest one." |
 | 5 | Low | The row could show "Update · 0 B" | Valid | Shows "Update" when nothing needs downloading, like the area page |
+
+## Round 4 (2026-11-03, branch at `ba56c80`)
+
+The round 3 fixes were confirmed as described. Round 4 is the last allowed by the loop, so the loop stops here with these findings fixed, but without a clean round.
+
+| # | Severity | Finding | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | After repeated retries the scheduler's exponential backoff could hold a pending job for hours; Resume or reopening the app did nothing | Valid | A user Resume or app start replaces a pending job (only when none is attached in this process) so it can start now |
+| 2 | Medium–low | A 404 for a dropped release did not refresh metadata, so the advised Discard → Update hit the same 404 | Valid | A 404 failure, and Discard after one, refresh the release; offers recompute when it changes |
+| 3 | Low–medium | The server-error count ignored progress, so three spread-out 502s stopped a download that was advancing | Valid | A run that made durable progress clears the count |
+| 4 | Low | Discard landing as an install completed could delete the record and leave an invisible installed receipt; an unreadable record had the same effect | Valid | `exclusive` re-reads the store after joining the transfer. At start, installed receipts without a record are adopted as "Offline area", framed by their cells; job-only orphans are discarded. Covered in `AreaUpdateTest` |
+| 5 | Low | An update requested but not yet prepared still showed its offer | Valid | The offer is hidden while `updateRequested` |
+
+## Outcome
+
+Four rounds, 30 findings, all fixed: 1 judged plausible (round 1 #3) and the rest valid. Round 1 #12 was fixed in copy and the open issues rather than code. No round came back clean, so the loop ended at the four-round limit.

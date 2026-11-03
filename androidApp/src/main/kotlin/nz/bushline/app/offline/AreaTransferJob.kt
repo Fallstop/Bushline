@@ -22,9 +22,13 @@ import nz.bushline.shared.format.Units
 class AreaJobs(private val context: Context) {
     private val scheduler = context.getSystemService(JobScheduler::class.java)
 
-    /** False when Android refused, e.g. because the app is not visible to the user. */
-    fun ensure(estimatedBytes: Long): Boolean {
-        if (scheduler.getPendingJob(JOB_ID) != null) return true
+    /**
+     * False when Android refused, e.g. because the app is not visible to the user. [replace] swaps a
+     * job still waiting out a failure backoff for one that can start now; only call it when the job
+     * is not running in this process, since scheduling the same ID stops a running one.
+     */
+    fun ensure(estimatedBytes: Long, replace: Boolean = false): Boolean {
+        if (!replace && scheduler.getPendingJob(JOB_ID) != null) return true
         val info = JobInfo.Builder(JOB_ID, ComponentName(context, AreaTransferJob::class.java))
             .setUserInitiated(true)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

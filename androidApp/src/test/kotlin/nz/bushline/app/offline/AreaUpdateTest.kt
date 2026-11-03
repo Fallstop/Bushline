@@ -53,6 +53,10 @@ class AreaUpdateTest {
         assertEquals(changed.map { "/v1/o/${it.sha256}.pmtiles" }.toSet(), objectRequests.toSet())
         assertEquals("r2.2", areas.store.installedManifest("a1")!!.revision)
         assertTrue(AreaUiBuilder.offers(mapOf("a1" to rec), StoreSnap.read(areas, decode), r2).isEmpty())
+        // A receipt whose record was lost is adopted, framed by the cells it holds.
+        val adopted = AreaUiBuilder.orphans(StoreSnap.read(areas, decode), emptySet()).single()
+        assertEquals("a1", adopted.id); assertEquals(layers, adopted.layers)
+        assertTrue(AreaUiBuilder.orphans(StoreSnap.read(areas, decode), setOf("a1")).isEmpty())
         areas.close(); areas.store.close()
     }
 

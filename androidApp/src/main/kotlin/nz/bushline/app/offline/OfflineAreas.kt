@@ -61,6 +61,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     @Volatile private var host: TransferHost? = null
     @Volatile private var running: Running? = null
     private var transfer: Job? = null
+    /** The user just asked for downloads (Resume, app opened): a pending job waiting out a backoff is replaced. */
+    private var nudge = false
 
     private val _state = MutableStateFlow(OfflineUi(configured = tiles.origin != null))
     val state: StateFlow<OfflineUi> = _state.asStateFlow()
@@ -76,6 +78,11 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             while (tiles.areas == null) delay(50)
             areas = tiles.areas!!
             recs = records.load().toMutableMap()
+            // Receipts whose record was lost (a discard racing completion, an unreadable file) stay visible and deletable.
+            val found = StoreSnap.read(areas, ::decode)
+            AreaUiBuilder.orphans(found, recs.keys).forEach { put(it) }
+            // A pending download with no record and nothing installed cannot be shown or resumed: reclaim it.
+            (found.jobs.keys - found.installed.keys - recs.keys).forEach { areas.discard(it) }
             settle()
             while (true) {
                 run(commands.receive())
@@ -90,7 +97,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         })
         // Scheduling a user-initiated job is only allowed while the app is visible.
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) { post {} }
+            override fun onActivityStarted(activity: Activity) { post { nudge = true } }
             override fun onActivityCreated(a: Activity, b: Bundle?) = Unit
             override fun onActivityResumed(a: Activity) = Unit
             override fun onActivityPaused(a: Activity) = Unit
@@ -130,7 +137,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         recs.values.filter { it.wanted }.forEach { put(it.copy(wanted = false)) }
         running?.control?.pause()
     }
-    fun resume(id: String) = post { failures.remove(id); serverErrors.remove(id); recs[id]?.let { put(it.copy(wanted = true)) } }
+    fun resume(id: String) = post { nudge = true; failures.remove(id); serverErrors.remove(id); recs[id]?.let { put(it.copy(wanted = true)) } }
     fun cancel(id: String) = post {
         recs[id]?.let { put(it.copy(wanted = false)) }
         running?.takeIf { it.id == id }?.control?.cancel()
@@ -145,6 +152,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     fun discard(id: String) = post {
         exclusive(id) {
             areas.discard(id)
+            if (failures[id]?.contains("no longer on the server") == true) tiles.refresh()
             failures.remove(id); notes.remove(id)
             val rec = recs[id] ?: return@exclusive
             if (snap.installed[id] == null) forget(id) else put(rec.copy(wanted = false, updateRequested = false))
@@ -167,6 +175,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     private suspend fun exclusive(id: String, block: () -> Unit) {
         running?.let { r -> if (r.id == id) r.control.cancel() else r.control.pause() }
         transfer?.join()
+        // The transfer may have just installed: decide on the store as it is now.
+        snap = StoreSnap.read(areas, ::decode)
         block()
     }
 
@@ -195,7 +205,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         val h = host
         for (next in recs.values.filter { it.wanted }.sortedBy { it.created }) {
             if (h == null) {
-                if (!scheduler.ensure(snap.jobs[next.id]?.manifest?.totalUniqueBytes ?: 0)) {
+                val replace = nudge.also { nudge = false }
+                if (!scheduler.ensure(snap.jobs[next.id]?.manifest?.totalUniqueBytes ?: 0, replace)) {
                     notes[next.id] = "Android didn't start the download. Open Bushline to continue."
                     publish()
                 }
@@ -241,6 +252,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         val unique = manifest.components.map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }
         val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name)
+        val startDone = r.done
         running = r
         failures.remove(rec.id); notes.remove(rec.id)
         publish()
@@ -258,11 +270,13 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
                 }
                 areas.refresh()
             }
-            post { ended(rec.id, result.exceptionOrNull()) }
+            post { ended(rec.id, result.exceptionOrNull(), progressed = r.done > startDone) }
         }
     }
 
-    private fun ended(id: String, failure: Throwable?) {
+    private fun ended(id: String, failure: Throwable?, progressed: Boolean) {
+        // Errors spread over a download that keeps advancing are not a server in trouble.
+        if (progressed) serverErrors.remove(id)
         transfer = null; running = null
         val rec = recs[id] ?: return
         when {
@@ -282,6 +296,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             }
             else -> {
                 Log.w(TAG, "Download $id failed", failure)
+                // A dropped release means this phone's metadata is stale too; fresh metadata makes the next offer good.
+                if (failure.message?.startsWith("Object HTTP 404") == true) tiles.refresh()
                 failures[id] = describe(failure, update = snap.installed[id] != null); put(rec.copy(wanted = false))
             }
         }
