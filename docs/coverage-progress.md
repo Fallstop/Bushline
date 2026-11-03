@@ -186,3 +186,16 @@ These are four z10 cells (zooms 10–13), built from the `elevation-2026-11-03` 
   - The trial store passed `ReleaseStoreTest` (5 layers, 4,134 objects, 1 dataset) and the legacy-client `DatasetCompatibilityTest`. The live store passed the same checks.
   - An Aoraki z13 tile (7967/5200, 244,892 bytes, `image/webp`) is byte-identical locally and through the tunnel. Its heights run from 1,836.9 to 3,715.5 m with no gaps.
 - **Datum:** 7 LiDAR sources record NZVD2016 under `verticalDatumScope: national-layer`; LINZ states it for the national LiDAR 1 m DEM, not per survey. The 8 m base records `unverified`, because LINZ states no vertical datum for it.
+
+## National elevation (`elevation-nz`) and `2026.11-nz10` (2026-11-03 12:38:25Z)
+
+- **Build:** all 459 z10 cells, from 09:04Z to 12:28Z, with no failures. Tier 2 was paused for that time and then resumed by itself.
+  - Sources: 10,383 downloads, 136.0 GB, about 11.1 MB/s. That is 9,992 LiDAR 4 m overviews plus all 449 tiles of the 8 m base. All were deleted after use; scratch peaked under 10 GB.
+  - Cell wall time totalled 25 minutes, so downloads set the pace.
+- **Output:** 4.37 GB for 273,927 km² of valid z13 area (16.0 KB/km²); 84 of the 90 locked sources drew pixels.
+  - z10: 459 tiles, 0.09 GB. z11: 1,585, 0.31 GB. z12: 5,784, 1.00 GB. z13: 22,007, 2.97 GB.
+  - The z5–9 overview holds 141 tiles (24.3 MB) at z9.
+  - The layer JSON is 127,700 bytes.
+- **`2026.11-nz10`** (retaining `nz9`) adds national elevation to everything in `nz9`.
+  - The trial store passed `ReleaseStoreTest` (5 layers, 4,610 objects, 1 dataset), and so did the live store (4,611 objects).
+  - A Ruapehu z13 tile (8091/5069, 193,818 bytes) and a z6 overview tile return 200, byte-identical locally and through the tunnel. The Ruapehu tile spans 1,545.4–2,789.0 m (the summit is 2,797 m, at about 7 m pixels) with no gaps.
