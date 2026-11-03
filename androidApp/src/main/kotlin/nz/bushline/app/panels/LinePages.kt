@@ -18,7 +18,6 @@ import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.track
-import androidx.compose.runtime.getValue
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
@@ -37,7 +36,6 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
     val r = live.yours.routes.firstOrNull { it.id == id } ?: return Header("Route removed", null, nav)
     val context = LocalContext.current
     val busy = live.recording?.let { it.state != SessionState.STOPPED } == true
-    val graph by PlanMath.rememberGraph(doc)
     PeekArea {
         Header(r.name, "${Units.distance(r.length)} · ${routeFacts(r)}", nav, kicker = "Your route")
         ActionRow {
@@ -55,7 +53,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
     }
     Section("Legs")
     r.legs.forEachIndexed { i, leg ->
-        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + if (leg.mode == LegMode.FOLLOWS_LINE) " along ${PlanMath.along(leg.lineIds, graph)}" else " straight")
+        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + if (leg.mode == LegMode.FOLLOWS_LINE) " along ${PlanMath.along(leg.lineIds, doc)}" else " straight")
     }
     Section("Elevation")
     Text("Not available yet: elevation data isn't in this map.", style = Type.meta)

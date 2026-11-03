@@ -34,6 +34,11 @@ class DocQueriesTest {
         assertTrue(doc.near(LatLon(-41.5, 173.05), 1_000.0, 5).isEmpty())
     }
 
+    @Test fun legsNameTheirTracksWithoutTheGraph() {
+        assertEquals("Ridge Track", PlanMath.along(listOf("doc:T#0", "doc:T#1"), doc))
+        assertEquals("tracks", PlanMath.along(listOf("doc:gone#0"), doc))
+    }
+
     @Test fun slimCopiesAreTrustedOnlyOnceMarkedComplete() {
         val root = Files.createTempDirectory("docmap").toFile()
         val files = DocMapFiles.prepare(doc, root)

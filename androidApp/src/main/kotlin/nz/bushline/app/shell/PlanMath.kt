@@ -55,9 +55,12 @@ object PlanMath {
         return PlanDraft(routeId = r.id, name = r.name, points = pts, follow = follow, kept = kept, keptFollow = follow)
     }
 
-    /** "Anchorage Access Tracks, Observation Beach Track" for the lines a leg follows. */
-    fun along(ids: List<String>, graph: LineGraph?): String =
-        ids.mapNotNull { id -> graph?.lines?.firstOrNull { it.id == id }?.name }.distinct().joinToString(", ").ifEmpty { "tracks" }
+    /**
+     * "Anchorage Access Tracks, Observation Beach Track" for the lines a leg follows, by track ID
+     * ("<track id>#<part>"), so showing a saved route never builds the national graph.
+     */
+    fun along(ids: List<String>, doc: DocSnapshot?): String =
+        ids.mapNotNull { id -> doc?.track(id.substringBeforeLast('#'))?.name }.distinct().joinToString(", ").ifEmpty { "tracks" }
 
     /** Where a tap lands: on a hut if it hit one, else on a nearby line when following, else exactly there. */
     fun place(at: LatLon, plan: PlanDraft, lines: List<Snappable>, hut: LatLon? = null): LatLon =

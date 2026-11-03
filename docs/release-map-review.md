@@ -15,3 +15,12 @@ Sloop loop for W2 ([release-map.md](release-map.md)). Reviewers run as Claude Op
 | 7 | Low | The ledger linked from release-map.md did not exist | Valid | This file |
 
 Tests added: `DocQueriesTest` (pin naming, nearest ordering, marker rewrite) and the `drawn` cases in `MapCreditsTest`.
+
+## Round 2 (head `e2b8458`)
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Low | Opening a saved route built the whole national route graph (0.9–1.5 s, then held for the process) just to name the tracks each leg follows, contradicting release-map.md | Valid | `PlanMath.along` names tracks by ID from the snapshot; only planning builds the graph |
+| 2 | Low | While a national search ran, the page said "Nothing called “q”", and later keystrokes could show the previous query's results | Valid | Results carry their query; the empty text shows only for a finished search of the current query |
+
+Test added: `DocQueriesTest.legsNameTheirTracksWithoutTheGraph`.

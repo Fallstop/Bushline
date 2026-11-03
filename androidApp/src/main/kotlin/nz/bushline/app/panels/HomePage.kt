@@ -125,9 +125,12 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
     val mine = yourItems(YoursFilter.All, live, centre).filter { it.title.contains(q, true) }
     val from = centre ?: MapCamera.MAINLAND.center
     // National DOC has about 140,000 track vertices: too much to measure on the main thread per keystroke.
-    val found by produceState(emptyList<DocNear>(), q, doc, from) {
-        value = withContext(Dispatchers.Default) { doc?.near(from, Double.MAX_VALUE, 30) { it.contains(q, true) }.orEmpty() }
+    val result by produceState<Pair<String, List<DocNear>>?>(null, q, doc, from) {
+        value = q to withContext(Dispatchers.Default) { doc?.near(from, Double.MAX_VALUE, 30) { it.contains(q, true) }.orEmpty() }
     }
+    // Results of an earlier query, or none yet, are not shown as "nothing called" this one.
+    val searched = result?.first == q || doc == null
+    val found = result?.takeIf { it.first == q }?.second.orEmpty()
     if (coordinate != null) {
         Section("Coordinates")
         ListRow("Go to ${Exchange.coordinates(coordinate)}", "Drops a pin there", null, onClick = {
@@ -149,7 +152,7 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
             }, leading = { KindMark(n.kind) }, divider = i != found.lastIndex)
         }
     }
-    if (coordinate == null && mine.isEmpty() && found.isEmpty()) {
+    if (coordinate == null && mine.isEmpty() && found.isEmpty() && searched) {
         Text("Nothing called “$q”. Coordinates work too: -41.29, 174.78 or an NZTM pair.", style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
     }
 }
