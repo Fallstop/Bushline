@@ -58,6 +58,8 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // minSdk 36 phones are 64-bit; x86_64 keeps the emulators. Each 32-bit renderer is another 10-13 MB.
+        ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
     }
 
@@ -76,8 +78,6 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
-            // No Android 16 device is 32-bit x86; dropping it saves 13 MB of renderer per APK.
-            ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
         // Release code and shrinking under the debug key and its own id, so it installs beside a phone's debug app.
         create("benchmark") {

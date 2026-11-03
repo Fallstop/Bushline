@@ -40,7 +40,7 @@ The device checks below used a throwaway RSA-3072 key, made with `keytool -genke
 - **MapLibre Native 13.7.1.** The AAR's consumer rules keep only a handful of classes, but the C++ side (jni.hpp) looks up Java classes, fields, constructors and callbacks by name. Bushline keeps `org.maplibre.android.**` whole. It costs 0.57 MB of dex (3.55 MB against 2.98 MB with only the library's own rules, measured on this build). A narrower rule set would need every JNI path exercised, including rare error callbacks, and a crash there would only show up in the field.
 - `SourceFile` and `LineNumberTable` are kept so stack traces map back with `build/outputs/mapping/release/mapping.txt`. **Archive that file with every signed APK or AAB, named by versionCode.** Each build writes its own mapping. The `mapping.txt` that CI uploads comes from an unsigned smoke build and is kept for 14 days, so it is not the one for a shipped build. Play also receives the mapping inside an AAB.
 
-Release APKs carry no 32-bit x86 renderer (`abiFilters` arm64-v8a, armeabi-v7a, x86_64). No Android 16 device is 32-bit x86, and the library is 13.4 MB.
+Every build type packages only arm64-v8a and x86_64 (`abiFilters` in `defaultConfig`). Phones that run minSdk 36 are 64-bit, x86_64 keeps the emulators working, and each 32-bit renderer is another 10–13 MB. Every native library in the app (MapLibre and `androidx.graphics.path`) ships 64-bit builds. Upload the AAB (`bundleRelease`): Play then serves each phone one ABI. That download measured 20.9 MB for arm64 ([performance.md](performance.md)).
 
 ## Open-source notices
 

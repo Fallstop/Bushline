@@ -34,6 +34,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # The next two steps go once t3/retire-pack removes the bundled Anchorage pack and imagery.
       # Fixture objects are a pinned private release (build input, not an app endpoint);
       # the script checks every size and SHA-256 against the committed manifest.
       - name: Restore offline fixture
@@ -52,9 +53,9 @@ jobs:
       - name: App unit tests, lint and debug APK
         run: ./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
 
-      # Proves R8 and resource shrinking still build; CI has no signing key, so the APK is unsigned.
+      # Proves R8 and resource shrinking still build; CI has no signing key, so the APK and AAB are unsigned.
       - name: Minified release (unsigned)
-        run: ./gradlew :androidApp:assembleRelease -Pbushline.allowUnsignedRelease=true --console=plain
+        run: ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease -Pbushline.allowUnsignedRelease=true --console=plain
 
       - uses: actions/upload-artifact@v7
         if: always()
