@@ -54,19 +54,17 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
     val focus = LocalFocusManager.current
     val undo = rememberUndo()
     var renaming by remember { mutableStateOf<String?>(null) }
-    // Walks hold every fix; working out their outlines on each keystroke or detent change is wasted.
-    val mine = remember(live.yours, live.walks, centre, kind) { yourItems(live, centre, listOf(kind)) }
-    val all = mine.filterNot { it.id in undo.gone }
+    // Items are built once per library change and measured once per map position, never per keystroke or frame.
+    val mine = remember(live.yours, live.walks, kind) { yourItems(live, listOf(kind)) }
+    val near = remember(mine, centre) { distances(mine, centre) }
+    val all = remember(mine, centre) { withBearings(mine, centre) }.filterNot { it.id in undo.gone }
     val kept = all.filterNot { it.id == undo.pending?.id }
-    val shown = remember(all, state.list, centre) { arrange(all, state.list.query, state.list.sort, centre) }
+    val shown = remember(all, state.list.query, state.list.sort, near) { arrange(all, state.list.query, state.list.sort, near) }
     // Sorted by distance, every row says how far it is; otherwise only places do, as their figure.
-    val away = remember(all, centre, state.list.sort) {
-        if (state.list.sort != ListSort.Nearby || centre == null) emptyMap()
-        else all.filter { it.kind != YourKind.Places }.associate { it.id to it.distanceFrom(centre)?.let { d -> if (d < 50) "here" else "${Units.distance(d)} away" } }
-    }
+    val nearby = state.list.sort == ListSort.Nearby
     val import = gpxPicker()
     PeekArea {
-        Header(kind.label, listMeta(kind, kept, live), nav)
+        Header(kind.label, listMeta(kind, kept), nav)
         if (all.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SearchField(state.list.query,
                 onQuery = { q -> actions.update { it.copy(list = it.list.copy(query = q)) } },
@@ -89,7 +87,8 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
         when (item.id) {
             undo.pending?.id -> UndoBar(undo)
             renaming -> RenameField(item.title) { name -> name?.let { rename(item, it, live, actions) }; renaming = null }
-            else -> ManagedRow(item, away[item.id], divider = i != shown.lastIndex,
+            else -> ManagedRow(item, near[item.id]?.takeIf { nearby && item.point == null }?.let { if (it < 50) "here" else "${Units.distance(it)} away" },
+                divider = i != shown.lastIndex,
                 open = { actions.update { s -> s.open(item.route) }; item.frame(actions) },
                 choices = listOf(
                     MenuChoice("Rename", Icons.Edit) { renaming = item.id },
@@ -117,14 +116,13 @@ private fun ManagedRow(item: YourItem, away: String?, divider: Boolean, open: ()
     if (divider) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = 44.dp))
 }
 
-private fun listMeta(kind: YourKind, items: List<YourItem>, live: LiveUi): String {
+private fun listMeta(kind: YourKind, items: List<YourItem>): String {
     val n = items.size
     if (n == 0) return "None yet"
-    val ids = items.map { it.id }.toSet()
     val count = "$n ${if (n == 1) kind.one else kind.label.lowercase()}"
     return when (kind) {
-        YourKind.Routes -> "$count · ${Units.distance(live.yours.routes.filter { it.id in ids }.sumOf { it.length })} planned"
-        YourKind.Walks -> "$count · ${Units.distance(live.walks.filter { it.id in ids }.sumOf { it.distance })} walked"
+        YourKind.Routes -> "$count · ${Units.distance(items.sumOf { it.metres })} planned"
+        YourKind.Walks -> "$count · ${Units.distance(items.sumOf { it.metres })} walked"
         YourKind.Places -> count
     }
 }

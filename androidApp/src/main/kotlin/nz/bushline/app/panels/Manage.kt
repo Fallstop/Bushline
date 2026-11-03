@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.delay
 import nz.bushline.app.shell.ListSort
 import nz.bushline.app.theme.Alidade
@@ -77,16 +80,22 @@ class UndoState {
     fun finish() { pending?.let { gone = gone + it.id; it.commit() }; pending = null }
 }
 
+/** Whether a screen reader is exploring by touch; provided by tests, otherwise read from Android. */
+val LocalScreenReader = compositionLocalOf<Boolean?> { null }
+
 @Composable
 fun rememberUndo(): UndoState {
     val undo = remember { UndoState() }
     // Longer when the user set Android's "Time to take action". With a screen reader the row's focus is lost on delete, so
-    // the undo then waits for leaving the page or the next deletion instead of a timer.
+    // the undo then waits for leaving the page, the app going to the background, or the next deletion instead of a timer.
     val wait = LocalAccessibilityManager.current
         ?.calculateRecommendedTimeoutMillis(UNDO_MILLIS, containsIcons = false, containsText = true, containsControls = true) ?: UNDO_MILLIS
     val context = LocalContext.current
-    val reader = remember(context) { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
+    val reader = LocalScreenReader.current
+        ?: remember(context) { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
     DisposableEffect(undo) { onDispose { undo.finish() } }
+    // A process killed in the background never disposes the page; finishing here keeps a deletion from coming back.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { undo.finish() }
     LaunchedEffect(undo.pending, reader) { if (undo.pending != null && !reader) { delay(wait); undo.finish() } }
     return undo
 }

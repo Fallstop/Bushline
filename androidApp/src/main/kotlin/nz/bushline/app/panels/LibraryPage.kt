@@ -15,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +47,7 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
     val y = live.yours
     val open = { r: Route -> actions.update { it.open(r) } }
     val list = { k: YourKind -> actions.update { it.showYours(k) } }
+    val walked = remember(live.walks) { live.walks.sumOf { it.distance } }
     PeekArea { Header("Library", "Kept on this phone, ready without signal", nav) }
     Section("Yours")
     Shelf(Icons.Route, Alidade.Tint, Alidade.Ink, "Routes", y.routes.size,
@@ -53,7 +55,7 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
     Shelf(Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk, "Places", y.places.size,
         y.places.maxByOrNull { it.createdMillis }?.let { "Newest: ${it.name}" } ?: "Long-press the map to drop a pin", "shelf-places") { list(YourKind.Places) }
     Shelf(Icons.Walk, Alidade.FixTint, Alidade.Fix, "Walks", live.walks.size,
-        if (live.walks.isEmpty()) "Recorded when you follow a route" else "${Units.distance(live.walks.sumOf { it.distance })} walked", "shelf-walks",
+        if (live.walks.isEmpty()) "Recorded when you follow a route" else "${Units.distance(walked)} walked", "shelf-walks",
         last = true) { list(YourKind.Walks) }
     Section("Maps")
     val shown = y.layers.count { it.visible }

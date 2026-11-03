@@ -39,8 +39,10 @@ data class YourItem(
     val sortKey: Long,
     val bounds: BoundingBox?,
     val point: LatLon?,
-    /** The parts of a route or walk; a walk's gaps stay gaps. */
+    /** The parts of a route or walk, split where it has gaps. */
     val lines: List<List<LatLon>> = emptyList(),
+    /** Length of a route or walk, for totals. */
+    val metres: Double = 0.0,
 ) {
     fun frame(actions: ShellActions) {
         bounds?.let(actions.frame) ?: point?.let { actions.command(MapCommand.CenterOn(it.lat, it.lon)) }
@@ -51,15 +53,19 @@ data class YourItem(
         ?: lines.mapNotNull { part ->
             if (part.size == 1) Geodesy.distance(from, part[0]) else RoutePlanner.project(from, Snappable("", "", part))?.offset
         }.minOrNull()
+
+    /** Never more than [distanceFrom], and cheap: the distance to the item's box. */
+    fun boxDistanceFrom(from: LatLon): Double? = point?.let { Geodesy.distance(from, it) }
+        ?: bounds?.let { b -> Geodesy.distance(from, LatLon(from.lat.coerceIn(b.south, b.north), from.lon.coerceIn(b.west, b.east))) }
 }
 
-fun yourItems(live: LiveUi, centre: LatLon?, kinds: Collection<YourKind> = YourKind.entries): List<YourItem> {
+/** Built once per library change; nothing here depends on where the map is. */
+fun yourItems(live: LiveUi, kinds: Collection<YourKind> = YourKind.entries): List<YourItem> {
     val y = live.yours
     val routes = if (YourKind.Routes in kinds) y.routes.map { routeItem(it) } else emptyList()
     val places = if (YourKind.Places in kinds) y.places.map { p ->
         val at = p.at.latLon
-        YourItem(Route.Place(p.id), YourKind.Places, p.id, p.name, grid(at), Geo.away(centre, at), Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk,
-            p.createdMillis, null, at)
+        YourItem(Route.Place(p.id), YourKind.Places, p.id, p.name, grid(at), null, Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk, p.createdMillis, null, at)
     } else emptyList()
     val walks = if (YourKind.Walks in kinds) live.walks.map { walkItem(it) } else emptyList()
     return (routes + places + walks).sortedByDescending { it.sortKey }
@@ -67,34 +73,51 @@ fun yourItems(live: LiveUi, centre: LatLon?, kinds: Collection<YourKind> = YourK
 
 fun routeItem(r: SavedRoute) = YourItem(
     Route.SavedRoute(r.id), YourKind.Routes, r.id, r.name, routeFacts(r), Units.distance(r.length), Icons.Route, Alidade.Tint, Alidade.Ink,
-    r.updatedMillis, r.bounds, null, listOf(r.line),
+    r.updatedMillis, r.bounds, null, RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) }.filter { it.isNotEmpty() }, r.length,
 )
 
 fun walkItem(w: RecordingSummary): YourItem {
     val parts = w.runs.map { run -> run.map { it.at } }
+    val metres = w.distance
     return YourItem(
         Route.Recording(w.id), YourKind.Walks, w.id, w.title, Formats.day(w.startedMillis) + " · " + Formats.duration(w.endedMillis - w.startedMillis),
-        Units.distance(w.distance), Icons.Walk, Alidade.FixTint, Alidade.Fix, w.startedMillis, BoundingBox.around(parts.flatten()), null, parts,
+        Units.distance(metres), Icons.Walk, Alidade.FixTint, Alidade.Fix, w.startedMillis, BoundingBox.around(parts.flatten()), null, parts, metres,
     )
 }
 
-/** Library lists: matching [query] by name, newest first or nearest [centre] first (newest breaking ties). */
-fun arrange(items: List<YourItem>, query: String, sort: ListSort, centre: LatLon?): List<YourItem> {
+/**
+ * Metres from [centre] to each item, worked out once per map position. Only items whose box comes within
+ * [exactWithin] are measured to their line; further ones use the box, which is close enough at that range.
+ */
+fun distances(items: List<YourItem>, centre: LatLon?, exactWithin: Double = 25_000.0): Map<String, Double> {
+    centre ?: return emptyMap()
+    return items.mapNotNull { i ->
+        val box = i.boxDistanceFrom(centre) ?: return@mapNotNull null
+        i.id to (if (box > exactWithin || i.point != null) box else i.distanceFrom(centre) ?: box)
+    }.toMap()
+}
+
+/** Places carry how far and which way they are from the map centre as their figure. */
+fun withBearings(items: List<YourItem>, centre: LatLon?): List<YourItem> =
+    if (centre == null) items else items.map { i -> i.point?.let { i.copy(figure = Geo.away(centre, it)) } ?: i }
+
+/** Library lists: matching [query] by name, newest first or nearest first by [near] (newest breaking ties). */
+fun arrange(items: List<YourItem>, query: String, sort: ListSort, near: Map<String, Double>): List<YourItem> {
     val q = query.trim()
     val found = if (q.isEmpty()) items else items.filter { it.title.contains(q, ignoreCase = true) }
     val recent = found.sortedByDescending { it.sortKey }
-    if (sort == ListSort.Recent || centre == null) return recent
-    return recent.map { it to (it.distanceFrom(centre) ?: Double.MAX_VALUE) }.sortedBy { it.second }.map { it.first }
+    if (sort == ListSort.Recent || near.isEmpty()) return recent
+    return recent.sortedBy { near[it.id] ?: Double.MAX_VALUE }
 }
 
 /**
  * Home's short list: what is around the map first, nearest first, then the most recent of the rest.
  * The full lists with search and sorting live in the Library.
  */
-fun quickYours(items: List<YourItem>, centre: LatLon?, limit: Int = 5, nearMetres: Double = 25_000.0): List<YourItem> {
+fun quickYours(items: List<YourItem>, near: Map<String, Double>, limit: Int = 5, nearMetres: Double = 25_000.0): List<YourItem> {
     val recent = items.sortedByDescending { it.sortKey }
-    val near = centre?.let { c -> recent.mapNotNull { i -> i.distanceFrom(c)?.takeIf { it <= nearMetres }?.let { i to it } }.sortedBy { it.second }.map { it.first } }.orEmpty()
-    return (near + recent.filterNot { it in near }).take(limit)
+    val close = recent.filter { (near[it.id] ?: Double.MAX_VALUE) <= nearMetres }.sortedBy { near[it.id] }
+    return (close + recent.filterNot { it in close }).take(limit)
 }
 
 fun routeFacts(r: SavedRoute): String = listOfNotNull(

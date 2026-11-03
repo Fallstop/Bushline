@@ -90,8 +90,9 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
 /** A short list of your things around the map and from lately; managing them is the Library's job. */
 @Composable
 private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: LiveUi) {
-    val all = remember(live.yours, live.walks, centre) { yourItems(live, centre) }
-    val items = remember(all, centre) { quickYours(all, centre) }
+    val all = remember(live.yours, live.walks) { yourItems(live) }
+    val near = remember(all, centre) { distances(all, centre) }
+    val items = remember(all, near, centre) { withBearings(quickYours(all, near), centre) }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Eyebrow("Yours", Modifier.weight(1f).semantics { heading() })
         if (all.isNotEmpty()) Text(if (all.size > items.size) "All ${all.size} in Library" else "Library",
@@ -110,8 +111,8 @@ private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: Live
 @Composable
 private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, done: () -> Unit) {
     val coordinate = Exchange.parse(q)
-    val all = remember(live.yours, live.walks, centre) { yourItems(live, centre) }
-    val mine = all.filter { it.title.contains(q, true) }
+    val all = remember(live.yours, live.walks) { yourItems(live) }
+    val mine = withBearings(all.filter { it.title.contains(q, true) }, centre)
     val from = centre ?: MapCamera.MAINLAND.center
     // National DOC has about 140,000 track vertices: too much to measure on the main thread per keystroke.
     val result by produceState<Pair<String, List<DocNear>>?>(null, q, doc, from) {

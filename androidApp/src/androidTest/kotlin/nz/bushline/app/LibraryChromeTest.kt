@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nz.bushline.app.panels.LocalScreenReader
 import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
@@ -66,7 +68,7 @@ class LibraryChromeTest {
         listOf(listOf(RecordedPoint(LatLon(-40.95, 173.05), 1_000, 5.0), RecordedPoint(LatLon(-40.951, 173.05), 61_000, 5.0))), true))
 
     /** The chrome over a stand-in map, with a library that really changes when the pages ask it to. */
-    private fun launch(initial: ShellState, start: LibraryFile = LibraryFile(routes = listOf(route), places = places)) {
+    private fun launch(initial: ShellState, start: LibraryFile = LibraryFile(routes = listOf(route), places = places), reader: Boolean = false) {
         library = start
         rule.setContent {
             var s by remember { mutableStateOf(initial) }
@@ -83,7 +85,9 @@ class LibraryChromeTest {
             )
             val actions = ShellActions({ s = it(s) }, {}, {}, LiveActions(yours = yours))
             AlidadeTheme {
-                BushlineLayout(s, actions, LiveUi(yours = lib, walks = walks.filterNot { it.id in deletedWalks }, doc = TEST_DOC)) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+                CompositionLocalProvider(LocalScreenReader provides reader) {
+                    BushlineLayout(s, actions, LiveUi(yours = lib, walks = walks.filterNot { it.id in deletedWalks }, doc = TEST_DOC)) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+                }
             }
         }
     }
@@ -178,6 +182,19 @@ class LibraryChromeTest {
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         assertTrue(library.places.isEmpty())
+    }
+
+    @Test fun withAScreenReaderTheUndoWaitsForTheUserNotATimer() {
+        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Places).copy(detent = Detent.Full), reader = true)
+        rule.onNodeWithContentDescription("More for Car park").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.mainClock.advanceTimeBy(60_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("Undo").assertIsDisplayed()
+        assertTrue(library.places.any { it.id == "p2" })
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitForIdle()
+        assertTrue(library.places.none { it.id == "p2" })
     }
 
     @Test fun anEmptyListTeachesHowToMakeTheFirstOne() {

@@ -13,6 +13,7 @@ import nz.bushline.shared.plan.RecordingSummary
 import nz.bushline.shared.plan.SavedPlace
 import nz.bushline.shared.plan.SavedRoute
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class YourItemsTest {
@@ -32,13 +33,14 @@ class YourItemsTest {
     )
 
     @Test fun listsOneKindNewestFirst() {
-        assertEquals(listOf("p-far", "p-near"), arrange(yourItems(live, abelTasman, listOf(YourKind.Places)), "", ListSort.Recent, abelTasman).map { it.id })
-        assertEquals(listOf("r-far", "p-far", "r-near", "p-near", "w"), yourItems(live, abelTasman).map { it.id })
+        val places = yourItems(live, listOf(YourKind.Places))
+        assertEquals(listOf("p-far", "p-near"), arrange(places, "", ListSort.Recent, distances(places, abelTasman)).map { it.id })
+        assertEquals(listOf("r-far", "p-far", "r-near", "p-near", "w"), yourItems(live).map { it.id })
     }
 
     @Test fun nearbyPutsWhatIsAroundTheMapFirstAndCountsBeingInsideARouteAsHere() {
-        val items = yourItems(live, abelTasman, listOf(YourKind.Routes))
-        assertEquals(listOf("r-near", "r-far"), arrange(items, "", ListSort.Nearby, abelTasman).map { it.id })
+        val items = yourItems(live, listOf(YourKind.Routes))
+        assertEquals(listOf("r-near", "r-far"), arrange(items, "", ListSort.Nearby, distances(items, abelTasman)).map { it.id })
         assertEquals(0.0, items.first { it.id == "r-near" }.distanceFrom(LatLon(-40.955, 173.05))!!, 0.001)
     }
 
@@ -47,16 +49,30 @@ class YourItemsTest {
         val loop = SavedRoute("loop", "Valley loop", ring.map(Pt::of), ring.zipWithNext().map { (a, b) -> Leg(LegMode.STRAIGHT, listOf(Pt.of(a), Pt.of(b))) }, 1, 1)
         val inside = routeItem(loop).distanceFrom(LatLon(-41.1, 173.1))!!
         assertEquals(8_400.0, inside, 300.0)
+        // Far beyond the exact range only the box is measured, which is never more than the line.
+        val far = LatLon(-43.0, 173.1)
+        assertTrue(distances(listOf(routeItem(loop)), far, exactWithin = 1_000.0).values.single() <= routeItem(loop).distanceFrom(far)!!)
+    }
+
+    @Test fun anImportedRoutesGapIsNotPartOfIt() {
+        val a = listOf(Pt(-41.0, 173.0), Pt(-41.0, 173.05))
+        val b = listOf(Pt(-41.0, 173.3), Pt(-41.0, 173.35))
+        val legs = listOf(Leg(LegMode.IMPORTED, a), Leg(LegMode.STRAIGHT, listOf(a.last(), b.first())), Leg(LegMode.IMPORTED, b))
+        val item = routeItem(SavedRoute("g", "Two parts", a + b, legs, 1, 1))
+        assertEquals(2, item.lines.size)
+        assertTrue(item.distanceFrom(LatLon(-41.0, 173.175))!! > 9_000)
     }
 
     @Test fun searchMatchesNamesWithoutCase() {
-        assertEquals(listOf("r-near"), arrange(yourItems(live, abelTasman), "coast", ListSort.Recent, abelTasman).map { it.id })
-        assertEquals(emptyList<String>(), arrange(yourItems(live, abelTasman), "hut", ListSort.Recent, abelTasman).map { it.id })
+        assertEquals(listOf("r-near"), arrange(yourItems(live), "coast", ListSort.Recent, emptyMap()).map { it.id })
+        assertEquals(emptyList<String>(), arrange(yourItems(live), "hut", ListSort.Recent, emptyMap()).map { it.id })
     }
 
     @Test fun homeShowsNearbyThingsFirstThenTheMostRecent() {
-        val quick = quickYours(yourItems(live, abelTasman), abelTasman, limit = 4)
+        val all = yourItems(live)
+        val quick = quickYours(all, distances(all, abelTasman), limit = 4)
         assertEquals(listOf("r-near", "p-near", "r-far", "p-far"), quick.map { it.id })
-        assertEquals(listOf("r-far", "p-far"), quickYours(yourItems(live, null), null, limit = 2).map { it.id })
+        assertEquals(listOf("r-far", "p-far"), quickYours(all, distances(all, null), limit = 2).map { it.id })
+        assertEquals("139 m SE", withBearings(all, abelTasman).first { it.id == "p-near" }.figure)
     }
 }

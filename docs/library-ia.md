@@ -11,7 +11,7 @@ The reasoning is in [alidade-design.md](alidade-design.md#navigation). This page
 | Your layers | `Route.YourLayers` | `panels/YourLayersPage.kt` |
 | About Bushline | `Route.About` (replaces `Credits` and `Notices`) | `panels/AboutPage.kt`, with `MapSources` in `CreditsPanel.kt` and `OpenSourceNotices` in `NoticesPage.kt` |
 
-Deletion is deferred (`Pending` and `UndoState` in `panels/Manage.kt`). Leaving the page finishes a pending delete. So does anything that recreates the activity: rotation, dark mode and density are handled in place (`configChanges`), but a locale or font-scale change is not. That is accepted.
+Deletion is deferred (`Pending` and `UndoState` in `panels/Manage.kt`). A pending delete finishes after its timer (none with a screen reader, which `LocalScreenReader` overrides in tests), on the next delete, on leaving the page, or when the app stops. So does anything that recreates the activity: rotation, dark mode and density are handled in place (`configChanges`), but a locale or font-scale change is not. That is accepted.
 
 The lists' search and sort live in `ShellState.list`, so they survive opening an item and coming back. Opening a list from the Library clears the search and keeps the sort.
 
