@@ -75,7 +75,7 @@ class TileClientTest {
         local = InstalledTile(null, "mvt", "gzip")
         http.newCall(request).execute().use { assertEquals(204, it.code) }
         local = null
-        assertThrows(java.io.IOException::class.java) { http.newCall(request).execute() }
+        http.newCall(request).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code); assertEquals("no-store", it.header("Cache-Control")) }
         assertEquals(0, fake.server.requestCount)
         online = true
         http.newCall(request).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()); assertNull(it.header("Content-Encoding")) }
@@ -96,7 +96,7 @@ class TileClientTest {
         val request = Request.Builder().url("https://tiles.example.nz/3/7/4.png").build()
         http.newCall(request).execute().use { assertEquals(200, it.code) }
         up = false
-        assertThrows(java.io.IOException::class.java) { http.newCall(request).execute() }
+        http.newCall(request).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
     }
     @Test fun origins() {
         assertEquals("http://127.0.0.1:8088", ApiOrigin.validate("http://127.0.0.1:8088", true))

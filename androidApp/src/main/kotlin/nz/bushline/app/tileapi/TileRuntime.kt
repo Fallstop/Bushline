@@ -2,10 +2,12 @@ package nz.bushline.app.tileapi
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import nz.bushline.app.download.*
 import nz.bushline.app.BuildConfig
 import org.maplibre.android.MapLibre
@@ -31,8 +33,16 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     /** Set from the user's own tile layers; the interceptor lets only these extra hosts through. */
     @Volatile var userHosts: Set<String> = emptySet()
+    private val missedOffline = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val reconnected = MutableStateFlow(0)
+    /**
+     * Counts returns of the network after tiles were answered as offline misses. MapLibre keeps those
+     * tiles empty until they are requested again, so the map reloads its style when this changes.
+     */
+    val reloads = reconnected.asStateFlow()
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
-        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null && networkUp() }, { userHosts }, ::networkUp)
+        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null && networkUp() }, { userHosts }, ::networkUp,
+        missed = { missedOffline.set(true) })
 
     private fun networkUp() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
@@ -43,6 +53,14 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         HttpRequestUtil.setOkHttpClient(client)
         // Native reachability must allow HTTP dispatch; the interceptor enforces offline policy.
         MapLibre.setConnected(true)
+        connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            // The interceptor asks for the active network, so wait until it reports internet too.
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && networkUp() && missedOffline.getAndSet(false)) {
+                    reconnected.update { it + 1 }
+                }
+            }
+        })
         scope.launch(Dispatchers.IO) {
             areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)
             state.value = installed()

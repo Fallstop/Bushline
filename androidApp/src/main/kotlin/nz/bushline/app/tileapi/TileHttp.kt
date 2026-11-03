@@ -32,13 +32,15 @@ class TileInterceptor(
     private val userHosts: () -> Set<String> = { emptySet() },
     /** Any internet at all; user layers don't depend on a Bushline origin being configured. */
     private val networkUp: () -> Boolean = online,
+    /** Told of every tile answered with [offlineMiss], so the map can be reloaded once the network is back. */
+    private val missed: () -> Unit = {},
 ) : Interceptor {
     private val trusted = origin.toHttpUrl()
     private val route = Regex("/v1/r/([a-z0-9][a-z0-9._-]{0,63})/t/([a-z0-9][a-z0-9._-]{0,63})/(\\d+)/(\\d+)/(\\d+)")
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (request.url.scheme == "https" && request.url.host != trusted.host && request.url.host in userHosts()) {
-            if (!networkUp()) throw IOException("User layer unavailable offline")
+            if (!networkUp()) return offlineMiss(request)
             return chain.proceed(request)
         }
         if (request.url.scheme != trusted.scheme || request.url.host != trusted.host || request.url.port != trusted.port) throw IOException("Unexpected tile origin")
@@ -53,26 +55,39 @@ class TileInterceptor(
                 .code(if (bytes == null) 204 else 200).message("Installed tile")
                 .body((bytes ?: byteArrayOf()).toResponseBody(contentType(local.format).toMediaType())).build()
         }
-        if (!online()) throw IOException("Tile unavailable offline")
+        if (!online()) return offlineMiss(request)
         // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
         val response = chain.proceed(request.newBuilder().header("Accept-Encoding", "gzip").build())
         if (response.header("Content-Encoding")?.equals("gzip", true) != true) return response
         return response.use { r -> r.newBuilder().removeHeader("Content-Encoding").removeHeader("Content-Length")
             .body(gunzip(r.body!!.bytes()).toResponseBody(r.body!!.contentType())).build() }
     }
+    /**
+     * MapLibre 13.7.1 never retries a tile whose request threw, but such a tile also never counts as
+     * loaded, so the map never reports idle. A 404 is "no data here" to MapLibre: the tile loads empty and
+     * idle fires. no-store keeps it out of every cache, so a later request asks again.
+     */
+    private fun offlineMiss(request: Request): Response {
+        missed()
+        return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(OFFLINE_MISS).message("Unavailable offline")
+            .header("Cache-Control", "no-store").body(byteArrayOf().toResponseBody(null)).build()
+    }
+
     private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { input ->
         val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
         while (true) { val n = input.read(buffer); if (n < 0) break; require(out.size() + n <= 32 * 1024 * 1024); out.write(buffer, 0, n) }
         out.toByteArray()
     }
     private fun contentType(format: String) = if (format == "mvt") "application/vnd.mapbox-vector-tile" else "image/$format"
+
+    companion object { const val OFFLINE_MISS = 404 }
 }
 
 fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTiles, online: () -> Boolean,
-    userHosts: () -> Set<String> = { emptySet() }, networkUp: () -> Boolean = online): OkHttpClient =
+    userHosts: () -> Set<String> = { emptySet() }, networkUp: () -> Boolean = online, missed: () -> Unit = {}): OkHttpClient =
     OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .cache(Cache(cacheDirectory, 128L * 1024 * 1024))
-        .addInterceptor(TileInterceptor(origin, installed, online, userHosts, networkUp)).build()
+        .addInterceptor(TileInterceptor(origin, installed, online, userHosts, networkUp, missed)).build()
 
 /** Callers hold archive leases throughout resolve; file readers cannot outlive the callback. */
 class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : InstalledTiles {

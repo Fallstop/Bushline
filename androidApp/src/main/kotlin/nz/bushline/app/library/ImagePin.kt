@@ -21,7 +21,7 @@ object ImagePin {
     suspend fun pin(context: Context, uri: Uri, name: String, corners: List<LatLon>): UserLayer? = withContext(Dispatchers.IO) {
         require(corners.size == 4)
         val id = UUID.randomUUID().toString()
-        val file = File(LayerFiles.dir(context), "$id.img")
+        val file = File(LayerFiles.dir(context).apply { mkdirs() }, "$id.img")
         val ok = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 file.outputStream().use { out ->

@@ -29,15 +29,34 @@ object AlidadeStyle {
      * first), glyphs from the APK and DOC data from local [docFiles] (source ID to file). A null
      * [release] gives a style with no basemap at all, which the screen reports rather than hides.
      */
-    fun build(template: String, release: VerifiedRelease?, origin: String, docFiles: Map<String, File> = emptyMap()): String {
+    fun build(
+        template: String, release: VerifiedRelease?, origin: String, docFiles: Map<String, File> = emptyMap(),
+        basemap: Basemap? = null, overlays: Overlays = Overlays(),
+    ): String {
         val root = Json.parseToJsonElement(template).jsonObject
         val sources = (root.getValue("sources") as JsonObject).toMutableMap()
         val urls = docFiles.filterValues { it.isAbsolute }.mapValues { fileUrl(it.value) }
         urls.forEach { (id, url) -> sources[id] = JsonObject(sources.getValue(id).jsonObject + ("data" to JsonPrimitive(url))) }
         val withDoc = JsonObject(root + ("sources" to JsonObject(sources))).toString()
-        return LayerSources.wireStyle(withDoc, release, origin).also { s ->
+        val wired = LayerSources.wireStyle(withDoc, release, origin)
+        return (if (basemap == null) wired else withVisibility(wired, basemap, overlays)).also { s ->
             networkReferences(s, origin, urls.values.toSet()).let { check(it.isEmpty()) { "Style would reach outside the release: $it" } }
         }
+    }
+
+    /**
+     * MapLibre requests tiles for every visible layer as soon as a style loads, so hidden basemaps are
+     * hidden in the JSON itself: otherwise each launch in Topo fetched satellite tiles it never drew.
+     */
+    private fun withVisibility(style: String, basemap: Basemap, overlays: Overlays): String {
+        val root = Json.parseToJsonElement(style).jsonObject
+        val layers = (root.getValue("layers") as JsonArray).map { l ->
+            val o = l.jsonObject
+            val id = (o["id"] as JsonPrimitive).content
+            val layout = ((o["layout"] as? JsonObject).orEmpty()) + ("visibility" to JsonPrimitive(if (isVisible(id, basemap, overlays)) "visible" else "none"))
+            JsonObject(o + ("layout" to JsonObject(layout)))
+        }
+        return JsonObject(root + ("layers" to JsonArray(layers))).toString()
     }
 
     fun fileUrl(file: File) = "file://${file.absolutePath}"

@@ -1,5 +1,6 @@
 package nz.bushline.app.map
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.Leg
@@ -94,8 +95,15 @@ object UserOverlays {
 
     fun pointGeoJson(p: LatLon?): String = collection(listOfNotNull(p?.let { feature("{}", point(it)) }))
 
+    /** Pinned images [syncLayers] still has to add, decoded from [files]. Reads and decodes from disk: call off the main thread. */
+    fun decodeImages(layers: List<UserLayer>, files: File): Map<String, Bitmap> =
+        layers.filter { it.kind == UserLayer.Kind.IMAGE }.mapNotNull { l -> decode(l, files)?.let { l.id to it } }.toMap()
+
+    /** Layers whose image source is not in [s] yet. */
+    fun missingImages(s: Style, layers: List<UserLayer>) = layers.filter { it.kind == UserLayer.Kind.IMAGE && s.getSource(USER + it.id) == null }
+
     /** Brings the style's user rasters in line with [layers]: added, re-ordered, restyled or removed. */
-    fun syncLayers(s: Style, layers: List<UserLayer>, files: File) {
+    fun syncLayers(s: Style, layers: List<UserLayer>, images: Map<String, Bitmap>) {
         val wanted = layers.map { USER + it.id }.toSet()
         s.layers.map { it.id }.filter { it.startsWith(USER) && it !in wanted }.forEach { s.removeLayer(it) }
         s.sources.map { it.id }.filter { it.startsWith(USER) && it !in wanted }.forEach { s.removeSource(it) }
@@ -105,7 +113,10 @@ object UserOverlays {
             if (s.getSource(id) == null) {
                 val source = when (l.kind) {
                     UserLayer.Kind.TILES -> l.url?.takeIf(UserLayer::validTileUrl)?.let { RasterSource(id, TileSet("2.2.0", it), 256) }
-                    UserLayer.Kind.IMAGE -> image(id, l, files)
+                    UserLayer.Kind.IMAGE -> images[l.id]?.takeIf { l.corners.size == 4 }?.let { bmp ->
+                        val c = l.corners.map { LatLng(it.lat, it.lon) }
+                        ImageSource(id, LatLngQuad(c[0], c[1], c[2], c[3]), bmp)
+                    }
                 } ?: continue
                 s.addSource(source)
                 s.addLayerBelow(RasterLayer(id, id), below)
@@ -115,15 +126,12 @@ object UserOverlays {
         }
     }
 
-    private fun image(id: String, l: UserLayer, files: File): ImageSource? {
+    private fun decode(l: UserLayer, files: File): Bitmap? {
         val f = l.file?.let { File(files, it) }?.takeIf { it.isFile && it.parentFile == files } ?: return null
-        if (l.corners.size != 4) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(f.path, it) }
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
-        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val c = l.corners.map { LatLng(it.lat, it.lon) }
-        return ImageSource(id, LatLngQuad(c[0], c[1], c[2], c[3]), bmp)
+        return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     private fun feature(props: String, geometry: String) = """{"type":"Feature","properties":$props,"geometry":$geometry}"""
