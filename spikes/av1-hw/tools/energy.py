@@ -26,7 +26,14 @@ data_sources { config { name: "android.power" android_power_config { battery_pol
   battery_counters: BATTERY_COUNTER_CURRENT battery_counters: BATTERY_COUNTER_VOLTAGE } } }
 duration_ms: %d
 """
-CODEC_PROCS = ("media.swcodec", "google.hardware.media.c2@2.0-service")
+CODEC_PROCS = ("media.swcodec", "google.hardware.media.c2@2.0-service")  # names on the Pixel 9 Pro
+RESULTS = os.environ.get("AV1_RESULTS", os.path.expanduser("~/.cache/bushline-av1/results"))
+
+
+def codec_procs():
+    """The platform software codec process plus every vendor Codec2 HAL process (names differ by vendor)."""
+    names = [l.split()[-1] for l in adb("shell", "ps -A -o NAME", check=False).splitlines()[1:]]
+    return ["media.swcodec"] + sorted({n for n in names if "media.c2" in n})
 
 
 def adb(*a, check=True, inp=None):
@@ -36,7 +43,7 @@ def adb(*a, check=True, inp=None):
 def proc_cpu():
     """utime+stime in ms for the codec service processes (CLK_TCK is 100 on this phone)."""
     out = {}
-    for name in CODEC_PROCS:
+    for name in codec_procs():
         pid = adb("shell", "pidof", name, check=False).strip().split(" ")[0]
         if pid:
             f = adb("shell", "cat", f"/proc/{pid}/stat").split(") ")[1].split()
@@ -48,7 +55,7 @@ def pss():
     """TOTAL PSS in KB of the bench app and the codec services, sampled late in the idle-after window."""
     out = {}
     pids = {"app": adb("shell", "pidof", "nz.bushline.av1bench", check=False).strip()}
-    pids.update({n: adb("shell", "pidof", n, check=False).strip().split(" ")[0] for n in CODEC_PROCS})
+    pids.update({n: adb("shell", "pidof", n, check=False).strip().split(" ")[0] for n in codec_procs()})
     for name, pid in pids.items():
         if not pid:
             continue
@@ -105,8 +112,8 @@ def main():
     time.sleep(3)
     local = os.path.join(OUT, f"{label}.pftrace")
     adb("pull", remote, local)
-    result = json.load(open(os.path.expanduser(f"~/.cache/bushline-av1/results/{label}.json")))
-    codec = {k: cpu1.get(k, 0) - cpu0.get(k, 0) for k in CODEC_PROCS}
+    result = json.load(open(os.path.join(RESULTS, f"{label}.json")))
+    codec = {k: cpu1.get(k, 0) - cpu0.get(k, 0) for k in cpu1}
     report(analyse(label, result["summary"], local, codec, memory, cpu_window="timed"), run.stdout + run.stderr)
 
 
@@ -123,7 +130,10 @@ def analyse(label, s, trace, codec, memory, cpu_window="activity"):
                "after": (t1 + margin, t1 + after_ms * 1_000_000 - tail)}
     run_s = (t1 - t0) / 1e9
     per_rail = {}
-    for name, series in rails(trace).items():
+    series_by_rail = rails(trace)
+    if not series_by_rail:
+        raise SystemExit(f"{label}: the trace has no power rails (no ODPM on this phone?); energy cannot be measured")
+    for name, series in series_by_rail.items():
         idle = {k: (at(series, b) - at(series, a)) / ((b - a) / 1e9) for k, (a, b) in windows.items()}
         idle["mean"] = (idle["before"] + idle["after"]) / 2
         e_run = at(series, t1) - at(series, t0)
@@ -138,7 +148,7 @@ def analyse(label, s, trace, codec, memory, cpu_window="activity"):
                "socIdleMw": {b: sum(v["idleUw"][b] for v in soc.values()) / 1e3 for b in ("before", "after", "mean")},
                "appCpuMsPerTile": s["appCpuMs"] / n,
                "codecCpuMs": codec, "codecCpuWindow": cpu_window, "codecCpuMsPerTile": {k: v / (n + warm) for k, v in codec.items()} if codec else None,
-               "pssKb": memory, "latency": s["latency"], "tilesPerSec": s["tilesPerSec"]}
+               "pssKb": memory, "latency": s.get("latency"), "tilesPerSec": s.get("tilesPerSec")}
     if codec:
         summary["totalCpuMsPerTile"] = summary["appCpuMsPerTile"] + sum(summary["codecCpuMsPerTile"].values())
     return {"summary": summary, "rails": per_rail}
@@ -161,7 +171,7 @@ def reanalyse(label, results=os.path.expanduser("~/.cache/bushline-av1/phone-fin
     old = json.load(open(path))["summary"] if os.path.exists(path) else {}
     s = json.load(open(os.path.join(results, f"{label}.json")))["summary"]
     codec = old.get("codecCpuMs") or None
-    if codec and any(k not in CODEC_PROCS for k in codec):
+    if codec and "mediaswcodec" in codec:
         codec = None  # recorded under an old process name that never matched: counters were not collected
     report(analyse(label, s, os.path.join(OUT, f"{label}.pftrace"), codec or None, old.get("pssKb"),
                    old.get("codecCpuWindow", "activity")))

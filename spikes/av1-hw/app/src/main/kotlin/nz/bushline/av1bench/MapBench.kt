@@ -54,11 +54,10 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
         }
         val builder = Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("cached")
         if (bytes == null) return builder.code(204).body(ByteArray(0).toResponseBody(null)).build()
-        if (routes.isEmpty()) {
-            served.incrementAndGet()
-            return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
-        }
         val call = chain.call()
+        // OkHttp drops responses to cancelled calls, so only live calls count as tiles handed to MapLibre.
+        fun deliver(r: Response) = r.also { if (!call.isCanceled()) served.incrementAndGet() }
+        if (routes.isEmpty()) return deliver(builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build())
         val (route, exec) = pool[Math.floorMod(nextRoute.getAndIncrement(), pool.size)]
         val bmp = try {
             exec.submit<ByteArray?> {
@@ -72,13 +71,12 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
         } catch (e: java.util.concurrent.ExecutionException) {
             fallbacks.incrementAndGet()
             Log.w(Bench.TAG, "decode failed, platform fallback", e.cause)
-            served.incrementAndGet()
-            return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
+            return deliver(builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build())
         }
-        served.incrementAndGet()
-        return builder.code(200).body(bmp.toResponseBody("image/bmp".toMediaType())).build()
+        return deliver(builder.code(200).body(bmp.toResponseBody("image/bmp".toMediaType())).build())
     }
 
+    fun stale() = pool.sumOf { (r, e) -> e.submit<Int> { r.staleNow() }.get() }
     fun close() = pool.forEach { (r, e) -> e.submit { r.close() }.get(); e.shutdown() }
 }
 
@@ -90,7 +88,7 @@ class MapBenchActivity : Activity() {
     private lateinit var mapView: MapView
     private lateinit var interceptor: TileCacheInterceptor
     /** One rendered frame: camera step, whether the camera was still animating, time, MapLibre encode/render ms. */
-    private class Frame(val step: Int, val animating: Boolean, val ns: Long, val encodeMs: Double, val renderMs: Double)
+    private class Frame(val step: Int, val animating: Boolean, val ns: Long, val encodeS: Double, val renderS: Double)
     private val frames = java.util.Collections.synchronizedList(ArrayList<Frame>())
     @Volatile private var step = -1
     @Volatile private var animating = false
@@ -145,6 +143,18 @@ class MapBenchActivity : Activity() {
         // tools/energy.py reads codec-process CPU when this marker appears and disappears.
         val marker = File(getExternalFilesDir(null), "running").apply { writeText("map") }
         val cpu0 = Process.getElapsedCpuTime()
+        val gc0 = GC_STATS.associateWith { Debug.getRuntimeStat(it)?.toLongOrNull() ?: 0L }
+        var pssMax = 0
+        var heapMaxKb = 0L
+        // Transient copies peak during tile bursts, so memory is sampled through the flight, not only at its end.
+        val sampler = Thread {
+            while (!Thread.currentThread().isInterrupted) {
+                val rt = Runtime.getRuntime()
+                heapMaxKb = maxOf(heapMaxKb, (rt.totalMemory() - rt.freeMemory() + Debug.getNativeHeapAllocatedSize()) / 1024)
+                pssMax = maxOf(pssMax, Debug.getPss().toInt())
+                try { Thread.sleep(500) } catch (_: InterruptedException) { break }
+            }
+        }.apply { start() }
         val t0 = SystemClock.elapsedRealtimeNanos()
         val served0 = interceptor.served.get()
         val decodes0 = synchronized(interceptor.decodeNs) { interceptor.decodeNs.size }
@@ -181,6 +191,8 @@ class MapBenchActivity : Activity() {
         val t1 = SystemClock.elapsedRealtimeNanos()
         val cpu = Process.getElapsedCpuTime() - cpu0
         marker.delete()
+        sampler.interrupt(); sampler.join()
+        val gc = JSONObject().apply { for (k in GC_STATS) put(k, (Debug.getRuntimeStat(k)?.toLongOrNull() ?: 0L) - gc0.getValue(k)) }
         val pss = Debug.getPss()
         Thread.sleep(args.getString("idleAfterMs")?.toLong() ?: 0)
         // Jank only while the camera moves: afterwards MapLibre draws only when a tile arrives, so gaps there are waits.
@@ -190,24 +202,25 @@ class MapBenchActivity : Activity() {
         val gaps = gapsOf(true)
         val waits = gapsOf(false)
         val anim = all.filter { it.animating }
-        fun ms(v: List<Double>) = Stats.of(v.map { (it * 1e6).toLong() })
+        // The legacy frame listener reports MapLibre's encode and render times in seconds.
+        fun seconds(v: List<Double>) = Stats.of(v.map { (it * 1e9).toLong() })
         fun stepStats(k: String) = Stats.of((0 until steps.length()).map { steps.getJSONObject(it) }
             .filter { !it.isNull(k) }.map { (it.getDouble(k) * 1e6).toLong() })
         val summary = JSONObject().put("route", args.getString("route") ?: "platform").put("layer", layer)
             .put("bootStartNs", t0).put("bootEndNs", t1).put("wallMs", (t1 - t0) / 1e6).put("appCpuMs", cpu)
             .put("frames", all.size).put("frameInterval", Stats.of(gaps)).put("postAnimationGaps", Stats.of(waits))
-            .put("encodeMs", ms(anim.map { it.encodeMs })).put("renderMs", ms(anim.map { it.renderMs }))
+            .put("encode", seconds(anim.map { it.encodeS })).put("render", seconds(anim.map { it.renderS }))
             .put("over8ms", gaps.count { it > 8_400_000L }.toDouble() / gaps.size.coerceAtLeast(1))
             .put("over16ms", gaps.count { it > 16_700_000L }.toDouble() / gaps.size.coerceAtLeast(1))
             .put("toIdle", stepStats("toIdleMs")).put("afterAnimation", stepStats("afterAnimationMs"))
             .put("timeouts", timeouts).put("fallbacks", interceptor.fallbacks.get())
             .put("decodes", decodeNs.size).put("decode", Stats.of(decodeNs))
             .put("fetchedFromServer", interceptor.fetched)
-            .put("pssKb", pss).put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
+            .put("pssKb", pss).put("pssMaxKb", pssMax).put("heapMaxKb", heapMaxKb).put("gc", gc)
+            .put("refreshHz", display?.refreshRate).put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
             .put("sessions", args.getString("sessions")?.toInt() ?: 1).put("skippedCancelled", interceptor.skippedCancelled.get())
-            // Shape-compatible with tools/energy.py; "tiles" counts tiles served on every route, so per-tile energy compares.
-            .put("tiles", served.coerceAtLeast(1)).put("latency", Stats.of(gaps)).put("tilesPerSec", 0)
-            .put("threads", 1).put("newSessions", 0).put("setupMsTotal", 0).put("staleFrames", 0)
+            // "tiles" counts tiles handed to MapLibre on every route, so per-tile energy compares across routes.
+            .put("tiles", served.coerceAtLeast(1)).put("staleFrames", interceptor.stale())
             .put("appCpuMsPerTile", cpu.toDouble() / served.coerceAtLeast(1)).put("warmupTiles", 0)
             .put("settings", JSONObject().apply { for (k in args.keySet()) put(k, args.get(k)?.toString()) })
         val label = args.getString("label") ?: "map"
@@ -224,6 +237,7 @@ class MapBenchActivity : Activity() {
     override fun onDestroy() { mapView.onDestroy(); interceptor.close(); super.onDestroy() }
 
     companion object {
+        private val GC_STATS = listOf("art.gc.gc-count", "art.gc.gc-time", "art.gc.blocking-gc-count", "art.gc.blocking-gc-time")
         private fun cam(lat: Double, lon: Double, z: Double) = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(z).build()
         /** Twelve camera positions, so eleven timed steps. Zoom values are MapLibre zooms. */
         val FLIGHTS = mapOf(

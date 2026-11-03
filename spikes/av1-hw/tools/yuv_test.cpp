@@ -1,5 +1,5 @@
 // Host check that the plane-copy path of yuvToRgba matches direct reads for every plane layout the spike handles.
-// Build and run: c++ -O2 -std=c++17 -I app/src/main/cpp tools/yuv_test.cpp -o /tmp/yuv_test && /tmp/yuv_test
+// Build and run: c++ -O2 -std=c++17 -fsanitize=address,undefined -I app/src/main/cpp tools/yuv_test.cpp -o /tmp/yuv_test && /tmp/yuv_test
 #include <stdio.h>
 #include <vector>
 #include "yuv_core.h"

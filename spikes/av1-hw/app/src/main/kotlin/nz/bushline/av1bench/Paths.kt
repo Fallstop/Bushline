@@ -54,6 +54,7 @@ class CodecRoute(
     /** Per-tile stage times: waiting for decoded frames, YUV conversion, BitmapFactory on the BMP. */
     val stageNs = mapOf("decode" to ArrayList<Long>(), "convert" to ArrayList<Long>(), "bitmap" to ArrayList<Long>())
     private fun CodecSession.retire() { staleTotal += stale; close() }
+    fun staleNow() = staleTotal + (color?.stale ?: 0) + (alpha?.stale ?: 0)
 
     private fun session(current: CodecSession?, name: String, t: Tile, item: Av1Item): CodecSession {
         if (current != null && !perTile && current.width == t.avif.width && current.height == t.avif.height) return current

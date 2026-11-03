@@ -79,3 +79,24 @@ Reviewer: a fresh delegated Opus 5.5 (high effort), read-only. Verdict: NOT CLEA
 | 13 | nit | Hardware/dav1d bit identity could not be reproduced from committed files. | fixed: `compare.py` reports pairwise byte equality; the committed correctness file shows 76/76 |
 | 14 | nit | Imprecise statements: 12–21 ms, "more CPU", 12-step, the `pss()` docstring. | fixed |
 | 15 | nit | `energy.py` used a constant idle time and a fixed results folder; stage 1 named no layers and had no zero-fetch rule. | fixed: windows come from the run's settings (`AV1_IDLE_MS` for new runs); results folder argument; aerial and Topo50; `fetchedFromServer` 0 required |
+
+## Round 4 (2026-11-04), final round
+
+Reviewer: a fresh delegated Opus 5.5 (high effort), read-only. Verdict: NOT CLEAN (0 blocker, 0 major, 5 minor, 7 nits). All the minor findings were in the stage-1 gate tooling and plan. The reviewer reproduced every committed latency, energy and correctness figure, including running a patched `--reanalyse` in `/tmp`. It also confirmed the MapLibre idle and fade behaviour that the gate relies on.
+
+| # | Severity | Finding | Verdict |
+| --- | --- | --- | --- |
+| 1 | minor | MapLibre's frame-listener times are in seconds, and MapBench treated them as milliseconds. | fixed: converted from seconds; fields renamed `encode` and `render` |
+| 2 | minor | "Tiles served" counted responses to cancelled calls, on the platform route too (OkHttp drops those). Round-3 #6 was only partly fixed. | fixed: every route counts only calls still live at hand-off; the doc states the remaining edge (cancelled after hand-off) |
+| 3 | minor | The recommended "2 colour + 1 alpha" could not be run by MapBench. | fixed: the table lists the two runnable configurations (2 shared, or 2 + 2) |
+| 4 | minor | The memory gate read PSS only at the end, not the transient peak, and nothing about GC. | fixed: PSS and heap sampled every 0.5 s (maximum reported), ART GC count and time deltas, and the gate uses `pssMaxKb` and `gc` |
+| 5 | minor | `energy.py` would give silent zeros on phones without ODPM, and assumed Google's Codec2 HAL. | fixed: it stops when there are no rails; Codec2 HAL processes are found by `*media.c2*`; the doc says energy may be Pixel-only |
+| 6 | nit | The refresh rate was not recorded. | fixed: `refreshHz`, and the gate requires 120 or like-for-like |
+| 7 | nit | SurfaceFlinger polling inside energy windows biases energy. | fixed: SurfaceFlinger data comes from separate flights |
+| 8 | nit | "Most of the time" overstated the codec lifecycle share; "about 2.5 tiles/s" is a ceiling. | fixed: "about half"; "up to 2.5 tiles/s" |
+| 9 | nit | Run-count wording. | fixed: "both energy runs" |
+| 10 | nit | MapBench wrote placeholder zeros that looked like measurements. | fixed: placeholders removed; the real stale-frame count reported |
+| 11 | nit | Tooling polish: `mapsummary` lacked `afterAnimation`; the `yuv_test` build line had no ASan; `energy.py` ignored `AV1_RESULTS`. | fixed |
+| 12 | nit | "Small MapLibre patch" understated a source build and fork. | fixed: the build and fork cost is in the design bullet |
+
+The loop stops here, as agreed: four rounds. Round 4 had no blocker or major finding, and all twelve findings were fixed after it. These fixes were not reviewed again. Every finding across the four rounds was accepted; none was rejected.
