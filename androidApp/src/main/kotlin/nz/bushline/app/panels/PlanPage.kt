@@ -73,7 +73,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                         .joinToString(" · "), style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
                 }
             }
-            if (plan.points.isNotEmpty() && plan.points.lastIndex !in pinned) RoundIcon(Icons.Undo, "Undo last point", { set { it.copy(points = it.points.dropLast(1)) } })
+            if (plan.points.isNotEmpty() && plan.points.lastIndex !in pinned) RoundIcon(Icons.Undo, "Undo last point", { set { d -> if (d.points.lastIndex in PlanMath.pinned(d)) d else d.copy(points = d.points.dropLast(1)) } })
             RoundIcon(Icons.Close, if (plan.measuring) "Stop measuring" else "Close plan", close)
         }
         if (state.confirm == Confirm.DiscardPlan) {
@@ -124,7 +124,9 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             }
             // Removing a point that ends an imported line would replace that line with a straight one.
             if (i in pinned) Box(Modifier.size(48.dp))
-            else RoundIcon(Icons.Close, "Remove point ${i + 1}", { set { d -> d.copy(points = d.points.filterIndexed { j, _ -> j != i }) } })
+            else RoundIcon(Icons.Close, "Remove point ${i + 1}", {
+                set { d -> if (i in PlanMath.pinned(d)) d else d.copy(points = d.points.filterIndexed { j, _ -> j != i }) }
+            })
         }
     }
     if (pinned.isNotEmpty()) Note("Points at the ends of an imported line stay, so the line itself is never lost.")

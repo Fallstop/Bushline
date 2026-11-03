@@ -6,7 +6,6 @@ import nz.bushline.app.shell.PlanLegs
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
-import nz.bushline.app.shell.YoursFilter
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.gpx.GpxReader
 import nz.bushline.shared.gpx.ImportDraft
@@ -46,16 +45,17 @@ class ImportPageTest {
     @Test fun savingOneRouteOpensItAndSavingSeveralThingsShowsYours() {
         val saved = draft.build(draft.initial(LibraryFile()), 1) { "id" }
         val importing = ShellState().open(Route.Library).open(Route.ImportGpx("s"))
-        val many = importing.afterImport(saved)
+        val many = importing.afterImport("s", saved)
         assertEquals(listOf(Route.Home), many.stack)
         assertEquals(Detent.Half, many.detent)
-        assertEquals(YoursFilter.All, many.filter)
-        val one = importing.afterImport(saved.copy(places = emptyList()))
+        val one = importing.afterImport("s", saved.copy(places = emptyList()))
         assertEquals(listOf(Route.Home, Route.Library, Route.SavedRoute("id")), one.stack)
-        val place = importing.afterImport(ImportDraft.Saved(emptyList(), listOf(SavedPlace("p", "Hut", Pt(-41.0, 173.0), "", 1))))
+        val place = importing.afterImport("s", ImportDraft.Saved(emptyList(), listOf(SavedPlace("p", "Hut", Pt(-41.0, 173.0), "", 1))))
         assertEquals(Route.Place("p"), place.route)
-        val planning = ShellState().startPlan(PlanDraft()).open(Route.ImportGpx("s")).afterImport(saved)
+        val planning = ShellState().startPlan(PlanDraft()).open(Route.ImportGpx("s")).afterImport("s", saved)
         assertEquals(Route.Plan, planning.route)
+        val newer = importing.open(Route.ImportGpx("t")).afterImport("s", saved)
+        assertEquals(listOf(Route.Home, Route.Library, Route.ImportGpx("t")), newer.stack)
     }
 
     @Test fun choosingAnotherFileReplacesTheFailedPreviewInsteadOfStacking() {
@@ -83,6 +83,8 @@ class ImportPageTest {
         val second = PlanMath.section(r, LatLon(-41.03, 173.0))!!
         assertEquals("part-1", first.partId)
         assertEquals("part-2", second.partId)
+        assertEquals("standing at the end of part 1 starts part 2", "part-2", PlanMath.section(r, LatLon(-41.01, 173.0))!!.partId)
+        assertEquals("part-1", PlanMath.section(r, null)!!.partId)
         assertEquals(-41.02, second.vertices.first().latitude, 1e-9)
     }
 

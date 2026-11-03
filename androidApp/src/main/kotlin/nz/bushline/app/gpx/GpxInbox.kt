@@ -39,6 +39,15 @@ object GpxInbox {
     const val MAX_FILES = 20
     /** Types the system picker offers; apps label .gpx inconsistently, so XML and binary are included. */
     val PICK_TYPES = arrayOf("application/gpx+xml", "application/x-gpx+xml", "application/xml", "text/xml", "application/octet-stream")
+    /**
+     * Imported points kept in Yours in total. They all live in library.json, which is read at every
+     * start and rewritten on every change; a 90,000-point import made it 6 MB.
+     */
+    const val MAX_HELD_POINTS = 300_000
+
+    private fun importedPoints(routes: List<nz.bushline.shared.plan.SavedRoute>) =
+        routes.sumOf { r -> r.legs.sumOf { if (it.mode == nz.bushline.shared.plan.LegMode.IMPORTED) it.points.size else 0 } }
+
     /** Bytes held at once for one import, across all its files. */
     const val MAX_TOTAL_BYTES = 50L * 1024 * 1024
     private const val KEEP_SESSIONS = 4
@@ -100,17 +109,26 @@ object GpxInbox {
         }
     }
 
-    /** One file at a time, letting go of each file's bytes once read; points are capped across the import. */
+    /** One file at a time, letting go of each file's bytes once read; the per-file limits also hold across the import. */
     private fun parseEach(received: MutableList<Loaded>): List<ReceivedGpx> {
         var points = 0
+        var lines = 0
+        var places = 0
         return received.indices.map { i ->
             val l = received[i]
             received[i] = Loaded(l.name, null, l.problem)
             val result = l.problem?.let { GpxResult.Failed(it) } ?: GpxReader.read(l.bytes!!, LIMITS)
-            val read = (result as? GpxResult.Read)?.file?.lines?.sumOf { it.pointCount } ?: 0
-            val kept = if (read > 0 && points + read > LIMITS.maxPoints) GpxResult.Failed(GpxProblem.TooManyTogether(LIMITS.maxPoints))
-            else result.also { points += read }
-            ReceivedGpx(l.name, l.bytes?.size?.toLong() ?: 0, kept)
+            val f = (result as? GpxResult.Read)?.file
+            val p = f?.lines?.sumOf { it.pointCount } ?: 0
+            val over = when {
+                f == null -> null
+                points + p > LIMITS.maxPoints -> GpxProblem.TooManyTogether(LIMITS.maxPoints)
+                lines + f.lines.size > LIMITS.maxLines -> GpxProblem.TooManyTogether(LIMITS.maxLines, "tracks and routes")
+                places + f.waypoints.size > LIMITS.maxWaypoints -> GpxProblem.TooManyTogether(LIMITS.maxWaypoints, "waypoints")
+                else -> null
+            }
+            if (f != null && over == null) { points += p; lines += f.lines.size; places += f.waypoints.size }
+            ReceivedGpx(l.name, l.bytes?.size?.toLong() ?: 0, over?.let { GpxResult.Failed(it) } ?: result)
         }
     }
 
@@ -128,9 +146,16 @@ object GpxInbox {
         val choice = s.choice ?: return
         if (s.saving) return
         val saved = draft.build(choice, System.currentTimeMillis()) { UUID.randomUUID().toString() }
+        val library = (context.applicationContext as BushlineApplication).graph.library
+        val held = importedPoints(library.state.value.routes)
+        val adding = importedPoints(saved.routes)
+        if (held + adding > MAX_HELD_POINTS) return set(id) {
+            it.copy(problem = "Yours already holds ${Units.number(held.toDouble())} imported points, and this adds ${Units.number(adding.toDouble())}. " +
+                "Bushline keeps them under ${Units.number(MAX_HELD_POINTS.toDouble())} so it stays quick to open: delete an imported route first, or keep fewer lines.")
+        }
         set(id) { it.copy(saving = true, problem = null) }
         val started = System.nanoTime()
-        (context.applicationContext as BushlineApplication).graph.library.update({ ok ->
+        library.update({ ok ->
             Log.i(TAG, "saved ${saved.routes.size} route(s), ${saved.places.size} place(s): ok=$ok in ${(System.nanoTime() - started) / 1_000_000} ms")
             if (ok) discard(id) else set(id) { it.copy(saving = false, problem = "Couldn't save: this device's storage refused the write. Nothing was changed.") }
             done(saved.takeIf { ok })

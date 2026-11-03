@@ -51,7 +51,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
             RoundIcon(Icons.Frame, "Show the whole route", { BoundingBox.around(r.line)?.let(actions.frame) })
         }
         if (busy) Note("End the current recording to follow this.")
-        else if (RoutePlanner.parts(r.legs).size > 1) Note("Follow guides one part at a time, the one nearest you; the gaps between parts aren't followed.")
+        else if (RoutePlanner.parts(r.legs).size > 1) Note("Follow guides one part at a time: the one you're on or next to, else the first. The gaps between parts aren't followed.")
     }
     Section("Legs")
     r.legs.forEachIndexed { i, leg ->

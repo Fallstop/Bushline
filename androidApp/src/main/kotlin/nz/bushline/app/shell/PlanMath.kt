@@ -97,6 +97,8 @@ object PlanMath {
             (i < p.lastIndex && plan.kept[p[i] to p[i + 1]]?.mode == nz.bushline.shared.plan.LegMode.IMPORTED)
     }.toSet()
 
+    private const val END_METRES = 50.0
+
     /** Vertices one followed section may carry; the recording journal holds the section in one record. */
     const val FOLLOW_VERTICES = 20_000
 
@@ -106,7 +108,9 @@ object PlanMath {
      */
     fun section(r: SavedRoute, near: LatLon? = null): SectionDefinition? {
         val parts = RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) }.filter { it.size >= 2 }
-        val i = if (near == null || parts.size <= 1) 0 else parts.indices.minBy { nz.bushline.shared.geo.Polyline.distanceTo(near, parts[it]) }
+        val nearest = if (near == null || parts.size <= 1) 0 else parts.indices.minBy { nz.bushline.shared.geo.Polyline.distanceTo(near, parts[it]) }
+        // Standing at the end of one part means it is done: the walker is starting the next.
+        val i = if (near != null && nearest < parts.lastIndex && Geodesy.distance(near, parts[nearest].last()) < END_METRES) nearest + 1 else nearest
         val pts = densify(RoutePlanner.simplify(parts.getOrNull(i) ?: return null, FOLLOW_VERTICES))
         val v = pts.map { TrackVertex(it.lat, it.lon) }
         val length = nz.bushline.shared.geo.Polyline.length(pts)

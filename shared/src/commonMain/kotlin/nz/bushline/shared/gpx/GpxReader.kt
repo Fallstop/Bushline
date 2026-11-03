@@ -30,6 +30,8 @@ data class GpxLimits(
     val maxBytes: Long = 25L * 1024 * 1024,
     val maxPoints: Int = 100_000,
     val maxWaypoints: Int = 5_000,
+    /** Tracks and routes; each becomes a row in the preview and possibly a route of its own. */
+    val maxLines: Int = 200,
     val maxDepth: Int = 64,
     val maxText: Int = 4_000,
 )
@@ -109,7 +111,9 @@ object GpxReader {
         }
 
         private fun addLine(kind: GpxLine.Kind, f: Fields, segments: List<List<Pt>>) {
-            if (segments.isEmpty()) empty++ else lines += GpxLine(kind, f.name, f.desc ?: f.cmt, f.type, segments)
+            if (segments.isEmpty()) { empty++; return }
+            if (lines.size >= limits.maxLines) throw GpxFailure(GpxProblem.TooManyLines(limits.maxLines))
+            lines += GpxLine(kind, f.name, f.desc ?: f.cmt, f.type, segments)
         }
 
         private fun addWaypoint(w: GpxWaypoint) {
@@ -173,16 +177,16 @@ object GpxReader {
         /** The text of a leaf element, trimmed; markup inside it is skipped, not read. */
         private fun text(): String? {
             var out: StringBuilder? = null
+            var cut = false
             while (true) {
                 when (sc.next()) {
                     XmlScanner.Event.TEXT -> {
-                        val t = sc.text(limits.maxText + 1)
                         val o = out ?: StringBuilder().also { out = it }
-                        if (o.length <= limits.maxText) o.append(t)
+                        if (o.length <= limits.maxText) { o.append(sc.text(limits.maxText + 1)); cut = cut || sc.textCut } else cut = true
                     }
                     XmlScanner.Event.START -> skip()
                     XmlScanner.Event.END, XmlScanner.Event.EOF -> return out?.toString()
-                        ?.let { if (it.length > limits.maxText) it.take(limits.maxText - 1) + "…" else it }?.trim()?.ifEmpty { null }
+                        ?.let { if (cut || it.length > limits.maxText) it.take(limits.maxText - 1).trimEnd() + "…" else it }?.trim()?.ifEmpty { null }
                 }
             }
         }

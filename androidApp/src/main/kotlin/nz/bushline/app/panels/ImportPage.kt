@@ -21,7 +21,6 @@ import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
-import nz.bushline.app.shell.YoursFilter
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
@@ -61,7 +60,7 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
             kicker = if (d.files.size > 1) "${d.files.size} GPX files" else "GPX file")
         ActionRow {
             if (!sum.empty) ActionButton(if (s.saving) "Saving…" else "Save to Yours", Icons.Check, primary = true, onClick = {
-                GpxInbox.save(context, id) { saved -> saved?.let { done -> actions.update { it.afterImport(done) } } }
+                GpxInbox.save(context, id) { saved -> saved?.let { done -> actions.update { it.afterImport(id, done) } } }
             })
             if (!s.saving) ActionButton("Discard", null, onClick = discard)
             RoundIcon(Icons.Frame, "Show it all on the map", { show(d, actions) })
@@ -161,15 +160,18 @@ private fun show(d: ImportDraft, actions: ShellActions) {
 }
 
 /**
- * After saving: one route or one place opens its own page; several things go back to Yours, where
- * they now sit at the top. A plan in progress underneath is left alone.
+ * After saving import [id]: one route or one place opens its own page; several things go back to
+ * Yours, where they now sit at the top. A plan in progress underneath is left alone, and if another
+ * page (such as a newer import) is on top, only this import's page is removed.
  */
-fun ShellState.afterImport(saved: ImportDraft.Saved): ShellState {
-    val base = if (route is Route.ImportGpx) back() else this
+fun ShellState.afterImport(id: String, saved: ImportDraft.Saved): ShellState {
+    val page = Route.ImportGpx(id)
+    if (route != page) return copy(stack = stack.filterNot { it == page })
+    val base = back()
     return when {
         saved.routes.size == 1 && saved.places.isEmpty() -> base.open(Route.SavedRoute(saved.routes[0].id))
         saved.routes.isEmpty() && saved.places.size == 1 -> base.open(Route.Place(saved.places[0].id))
         base.plan != null -> base
-        else -> base.home().copy(detent = Detent.Half, filter = YoursFilter.All)
+        else -> base.home().copy(detent = Detent.Half)
     }
 }

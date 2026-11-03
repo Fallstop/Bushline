@@ -28,9 +28,16 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
         return null
     }
 
+    /** Set by [text] when it stopped before the end of the current TEXT. */
+    var textCut = false
+        private set
+
     fun text(maxChars: Int): String {
         val to = minOf(textTo, textFrom + maxChars * 4)
-        val raw = b.decodeToString(textFrom, to)
+        textCut = to < textTo
+        var raw = b.decodeToString(textFrom, to)
+        // A reference cut in half would otherwise be kept as literal text.
+        if (textCut && !cdata) raw.lastIndexOf('&').takeIf { it >= 0 && ';' !in raw.substring(it) }?.let { raw = raw.substring(0, it) }
         return (if (cdata) raw else unescape(raw)).let { if (it.length > maxChars) it.take(maxChars) else it }
     }
 
