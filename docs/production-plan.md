@@ -42,6 +42,12 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
 - 2026-11-03: W3 merged (`bb9eba6`).
   - Retiring the demo pack waits until W2 merges.
   - Open follow-up for W3: area progress is shown twice while downloading.
+- 2026-11-03: W2 merged (`3a9c39f`).
+  - The style comes from the release alone, DOC data comes from `graph.doc` (with campsites), and text and credits come from metadata.
+  - Visual fixes: sea colours, low-zoom place names.
+  - Measured on the emulator: slim DOC copies cut map load from 1.35–1.71 s to 0.65–0.70 s, and native heap from +333 MB to +44 MB.
+  - Open follow-up: later launches take 3.4–6.6 s to show stored DOC data, against about 1 s of parsing.
+- 2026-11-03: W3 is retiring the demo pack on top of W2. W5 (GPX import) started.
 - 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
   - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
   - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.
