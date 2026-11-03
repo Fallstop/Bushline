@@ -27,9 +27,11 @@ def nz_date(utc):
     return dt.datetime.fromisoformat(utc.replace('Z', '+00:00')).astimezone(NZ).date().isoformat()
 
 
-DEM_MODIFICATIONS = ('Reprojected from NZTM to Web Mercator 512 px tiles; area-averaged (bilinear only where the 8 m base '
-                     'is finer than z13 pixels); heights quantised to 0.1 m in lossless Terrain-RGB WebP; no data '
-                     'is alpha 0.')
+DEM_MODIFICATIONS = ('Reprojected from NZTM to Web Mercator 512 px tiles. LiDAR (read at its 4 m overview) is '
+                     'area-averaged to z13; the 8 m base is bilinear-resampled at z13, whose 6.5-7.9 m pixels are '
+                     'up to 1.23x finer (the same ladder step as 0.25 m imagery at z18). Coarser zooms are means of '
+                     'valid z13 heights. Heights are quantised to 0.1 m in lossless Terrain-RGB WebP; no data is '
+                     'alpha 0.')
 
 
 def source_entry(s, lock_name):
@@ -78,7 +80,7 @@ LAYERS = {
                   'note': ' © Planet. Contains modified Copernicus Sentinel data 2025–2026.',
                   'description': 'National 10 m base drawn beneath aerial imagery ({n} z8 cells plus overview). '
                                  'Coarse satellite mosaic, not current conditions.'},
-    'elevation': {'name': 'Elevation (DEM) — measurement sample (development)', 'prefix': 'Elevation',
+    'elevation': {'name': 'Elevation (DEM)', 'prefix': 'Elevation',
                   'description': 'Terrain-RGB heights for hillshade and profiles ({n} z10 cells plus a z5-z9 overview). '
                                  '1 m LiDAR (read at 4 m) over the 8 m contour DEM; vertical datum per source.'},
     'topo50': {'name': 'NZ Topo50 maps (1:50,000)',
@@ -182,8 +184,8 @@ def sheet_sources(records):
 def encoding(layer, spec):
     if layer == 'elevation':
         return {'format': 'webp', 'lossless': True, 'webp': er.WEBP, 'tileType': 'raster-dem',
-                'heightStepMetres': er.INTERVAL, 'resampling': 'GDAL average NZTM to Web Mercator at z13 (bilinear '
-                'where upsampling); full-support priority composite; mean of valid children below',
+                'heightStepMetres': er.INTERVAL, 'resampling': 'GDAL average NZTM to Web Mercator at z13 for LiDAR, bilinear for the '
+                'coarser 8 m base; full-support priority composite; mean of valid children below',
                 'nodata': 'alpha 0 over the 0 m colour', 'sourceReadMetres': {'dem_1m': 4.0, 'dem_8m': 8.0}}
     if layer == 'topo50':
         return {**topo50.OPTIONS, 'bitDepth': 8, 'inputRange': 'full-range 8-bit RGB',

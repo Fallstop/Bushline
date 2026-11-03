@@ -19,7 +19,7 @@ import cell
 import elevation_render as er
 
 pmtiles_out = b.native_imagery('pmtiles_out')
-# Bump when heights, encoding or archive bytes change; test_elevation's golden cell enforces this.
+# Bump when heights, encoding, cell or overview bytes change; test_elevation pins a golden cell and overview.
 RENDER_VERSION = 'dem-1'
 _open = {}
 

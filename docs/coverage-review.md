@@ -101,3 +101,15 @@ Sloop review of `7a604cb..t3/national-coverage`: the national Topo50 layer, the 
 ## Round 3 (2026-11-03) and outcome
 
 Sol replied `LGTM`, so the loop stopped after three rounds. Two findings were raised, both fixed with regression tests, and neither changed published output. Python (33 tests), Android unit tests and lint, and the device-test compile pass. The section was fast-forwarded to `main` at `d85ca5c`.
+
+# Elevation section review ledger
+
+Sloop review of `eb801c9..t3/national-coverage`: the national elevation layer (lock, renderer, cells, overview, publish metadata, the `bushline.dem` passthrough in `assemble`). Reviewer: Opus 5.5 at high effort (user decision 2026-11-03, replacing GPT-6.1 Sol). Reviewers did not edit.
+
+## Round 1 (2026-11-03)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 25 | Medium | `publish.py`: the per-source `modifications` text said the 8 m base was area-averaged, with bilinear "only where the base is finer than z13 pixels". z13 pixels are 6.5–7.9 m everywhere in NZ, so the base is bilinear-resampled in every cell. The text described the reverse of the code, and contradicted `encoding.resampling`. | **Fixed.** The text now says LiDAR is area-averaged, and the 8 m base is bilinear-resampled at up to 1.23× (the ladder step already accepted for 0.25 m imagery at z18). `encoding.resampling` says the same. Metadata only: tiles and build keys are unchanged, and the next release carries the corrected text. |
+| 26 | Low | `publish.py`: the national layer was still named "measurement sample (development)". | **Fixed.** It is now "Elevation (DEM)". |
+| 27 | Low | `test_elevation.py`: the golden test pinned only the cell archive. An overview-only change would pass, and `overview_key` (cell keys, version, encoding) would reuse the stale cached overview. | **Fixed.** The golden test pins the overview digest as well, and the `RENDER_VERSION` comment names both. Its determinism was checked with two builds. |

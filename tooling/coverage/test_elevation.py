@@ -100,8 +100,10 @@ class Pixels(unittest.TestCase):
 
 class Cells(unittest.TestCase):
     def test_golden_cell_bytes_match_the_render_version(self):
-        # If this hash changes, elevation bytes changed: bump elevation.RENDER_VERSION and update the hash.
-        expected = {'dem-1': 'f022614ce6eb847fb88068e74e95670af61225266f3f5130810eea562b05e37b'}
+        # If either hash changes, elevation bytes changed: bump elevation.RENDER_VERSION and update both.
+        # The overview is pinned too, because overview_key reuses a cached overview until the version changes.
+        expected = {'dem-1': ('f022614ce6eb847fb88068e74e95670af61225266f3f5130810eea562b05e37b',
+                              'fc741ca70f89af1d56a2dde4c465b80193f04573ec0704da98129d811bce139b')}
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             c, sources = plan_cell(t)
@@ -115,7 +117,7 @@ class Cells(unittest.TestCase):
         self.assertEqual(sorted(ov[2], key=int), ['5', '6', '7', '8', '9'])
         if features.version('webp') != '1.6.0':
             self.skipTest('golden bytes are pinned to libwebp 1.6.0 (the tooling/maps lock)')
-        self.assertEqual(rec['sha256'], expected[elevation.RENDER_VERSION], rec['sha256'])
+        self.assertEqual((rec['sha256'], ov[1]), expected[elevation.RENDER_VERSION])
 
     def test_key_covers_sources_levels_and_encoding(self):
         c = {'x': 1, 'y': 2, 'surveys': [{'id': 'a', 'priority': 3, 'level': 1, 'items': [{'sha256': 'f' * 64}]}]}
