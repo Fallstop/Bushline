@@ -101,12 +101,17 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     }
 
     /** Takes the drafted area, records it and queues its download. */
-    fun confirm(name: String, selected: Set<String>) = post {
-        val ring = draft.value?.ring ?: return@post
+    fun confirm(name: String, selected: Set<String>) {
+        // Read now: the page closes at once and the Offline maps page clears the draft.
+        val ring = draft.value?.ring ?: return
+        draft.value = null
+        post { record(name, selected, ring) }
+    }
+
+    private fun record(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>) {
         val id = AreaRecords.newId(System.currentTimeMillis(), kotlin.random.Random.nextLong())
         val rec = AreaRecord(id, name.trim().ifEmpty { "Offline area" }, ring, selected, System.currentTimeMillis(), wanted = true)
         put(rec)
-        draft.value = null
         if (running == null) prepare(rec)
     }
 

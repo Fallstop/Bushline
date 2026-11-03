@@ -1,0 +1,61 @@
+# Offline areas
+
+Workstream W3, branch `t3/offline-areas`, started 2026-11-03. Replaces the pack catalogue on the Offline maps page with areas on the unified tile API. Review ledger: [offline-areas-review.md](offline-areas-review.md).
+
+## What the user sees
+
+- **Offline maps** (Library → Offline maps). The Peek holds the page title with a count and size, the running download with its Pause control, and **Download an area**. Below it: *Areas on this phone* (each row shows the ring's shape as its mark, the name, size and layers, and an *Update · 12 MB* flag when one is offered), *Always offline* (DOC tracks and huts; until W1 lands it says the data is a demo around Anchorage), and *Storage* (Bushline's bytes against free space, with unfinished downloads called out). While this page, the area page or the chooser is open, area outlines are drawn on the map. They are not a map overlay the user has to manage (design decision 9).
+- **Download area** (the chooser). A frame over the map is the selection. It starts as "this view", the map visible between the instrument row and the sheet. It follows that view while the sheet rests at Peek. Dragging a corner, or raising the sheet, fixes it. Moving or zooming the map under the frame changes the area; only the four corners take touches. The frame shows its size (e.g. "3.4 × 4.7 km"). The Peek holds the default name, layer chips with their exact size each, and **Download 145.2 MB** with the free space. OSM is always included. A layer with no cells in the area reads "none here" and cannot be chosen. At Half the page adds a name field, a fact per layer and the dedupe note ("19 MB of this is already on this phone"). For aerial the facts are the share of the area inside aerial cells ("covers up to 80% of the area"), the true survey resolution ("0.25 m", or a range such as "0.075–0.25 m") and the capture years. They say that archives are whole tiles, so a slightly smaller frame often costs the same.
+- **Area page**: name (edited in place, like places), size and layers, *Show on map*, delete with an inline confirmation stating what it frees, an *Update* section with the exact transfer size when a newer release changes the area's archives, and facts: per-layer details, size and the part shared with other areas, release and publication date, and dimensions.
+- **Notification** while downloading: name, "87.2 MB of 145.2 MB", a progress bar and **Pause**. Tapping it opens the app.
+
+Default names come from what is in the area. The first choice is a DOC track with at least half its vertices inside, using national DOC data only (demo data never names a download). Otherwise it is the Topo50 sheet under the centre, from LINZ's 24 × 36 km NZTM sheet grid and the titles in the release's topo50 sources (e.g. "Tōtaranui"). The last fallback is "Area at …". Names are made unique with a number.
+
+## How it works
+
+- `shared/offline`: `AreaQuotes.quote` plans each layer separately for its bytes, download bytes after installed-hash dedupe, cell count and coverage share. Coverage is the ring clipped against each cell in Web Mercator (Sutherland–Hodgman), so it is an upper bound for imagery whose cells are partly surveyed. It also plans the selected layers together through `AreaPlanner` for the exact total and download. Sources are read from each layer's `bushline.sources`, filtered to the cells' `sourceIds`. `AreaNames` and `AreaGeometry` hold the naming and the ring size and outline helpers.
+- `offline/OfflineAreas` (one per process, in `AppGraph`): a single worker thread for every `DownloadStore` call, and a separate transfer thread, because `installBlocking` holds the store's monitor for a whole transfer. While a transfer runs, nothing on the worker touches the store. A delete or discard pauses the running transfer, does its work and lets the queue resume.
+- **Records** (`tile-api/area-info/<id>.json`, atomic writes): name, ring, layers, creation time, a revision counter, `wanted` and `updateRequested`. The store's receipt remains the truth for objects and metadata. `wanted` survives process death, which separates a user pause from a system stop.
+- **Prepare, then transfer.** Confirming a new area or an update runs `AreaStore.install` with a check that stops immediately. This creates a durable PAUSED store job with the exact objects, after the store's space check and before any network. The transfer then resumes that job's own manifest, never a re-plan, so a release refresh cannot change the bytes of an immutable revision. Revisions are `<release>.<n>`.
+- **Background**: one user-initiated data transfer job (`AreaTransferJob`, `RUN_USER_INITIATED_JOBS`, any network), scheduled while the app is visible: on confirm, on resume, and on every activity start while anything is wanted. It calls `setNotification`, which is updated at most twice a second, and `updateTransferredNetworkBytes`. When the system stops it (network lost, quota), it pauses the transfer and asks to be rescheduled. The area stays wanted, so the next run resumes from the store's journal. A network `IOException` finishes the job with reschedule. Other failures (space, verification, a 404 for a dropped release) stop the area and show a reason with Retry and Discard.
+- **Updates**: when the verified release differs from an area's receipt, the area is re-planned against the new release with the installed hashes and its own previous hashes. An offer appears only if the archive set differs. A new release name over identical archives renders identically and is not offered. The old revision stays installed and in use until the new one verifies (the store's failed-update retention).
+- **Progress** counts only durable bytes. Archives already installed by other areas are subtracted from both done and total, so "of 145.2 MB" is what this download fetches.
+
+## Changes outside W3's files (for W2)
+
+Each is a few lines:
+
+- `shell/ShellState.kt`: `Route.NewArea`, `Route.Area(id)`; NewArea defaults to Peek.
+- `shell/SheetPages.kt`: the three Offline routes map to `OfflinePage`, `NewAreaPage`, `AreaPage`.
+- `shell/ShellLayout.kt`: draws `AreaFrame` over the map on `Route.NewArea`, like `AlignOverlay`.
+- `shell/BushlineScreen.kt`: `MapOverlayData.available` now carries area outlines (`areaOutlines(route)`) instead of catalogue pack outlines. The existing `available-edge` style layer draws them as blue dashes; W2 may restyle it (ink would suit Kōkōwai better than fix blue).
+- `panels/LibraryPage.kt`: the Offline maps row reads area count and bytes.
+- `AppGraph.kt`: `val offline` and `offline.start()`. `AndroidManifest.xml`: the permission, job service and pause receiver.
+- Camera and projection are read only through the existing `MapBridge.fromScreen` hook. `MapHost` is unchanged.
+
+## Evidence (2026-11-03, `Bushline_DevServer`, Android 16, release `2026.11-nz7`)
+
+Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
+
+- **Real download**: a 3.4 × 4.7 km frame near Tonga Quarry, Abel Tasman. Quote 145.2 MB: Topo50 12.3 MB, aerial 121.3 MB, satellite 3.3 MB, OSM 8.2 MB, including the three national overviews. Nine archives installed; their file sizes sum to the quote.
+- **Backgrounding**: after Home, the notification advanced from 23.4 to 44.5 MB over about 20 s (one observation, about 1 MB/s, while the dev server's uplink is shared with the coverage worker; not a throughput claim). `dumpsys jobscheduler` showed the user-initiated job with `HAS_FOREGROUND_EXEMPTION`.
+- **Pause and resume across backgrounding and process death**: Pause tapped in the notification with the app in the background. The notification went, the store job was PAUSED, and a 21.6 MB journalled partial remained. `am kill` removed the process. On reopening, the page showed "Paused · 88.9 MB of 145.2 MB". Resume continued the same partial (23.1 MB a few seconds later, not restarted) and installed the area.
+- **Cold start offline**: Wi-Fi and mobile data off, force-stop, live tile cache directory deleted. Topo50 at about z14 and aerial at about z15 rendered inside the area; `cache/live-tiles` was not recreated.
+- **Delete**: the inline confirmation said "Frees 145.2 MB". Afterwards `objects/`, `active/` and `area-info/` were empty.
+- **Update diff**: not constructible on the device without a second release. `AreaUpdateTest` publishes r2 with one changed cell per layer. The offer equals the three changed archives' bytes ("6" archives changed: three new, three replaced). Applying it fetches exactly those three objects and keeps r1 installed until r2 verifies.
+
+## Tests
+
+- Host: `./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug`. Shared JVM 83/83 and Android JVM 145/145 pass; lint has no errors. New tests: `AreaTest` (quotes, coverage, dedupe, sources, resolution and years, ring size, sheet codes, naming) and `AreaUpdateTest` (update diff and transfer, records).
+- Device, targeted classes: `LiveChromeTest` (rewritten offline-page test, new frame test), `ChromeSemanticsTest`, `TileAreaRenderTest`, `TileHttpHookTest`, `OfflineMapSmokeTest` and `AvifRenderProofTest` pass, with two exceptions:
+  - `OfflineMapSmokeTest` failed once with a saved camera left at Abel Tasman by manual testing. It passes on a clean install.
+  - `AvifRenderProofTest.transparentOutsideCoverageAndEdgesRegistered` failed twice straight after a reinstall ("east: edge blurred over 14 px"), then passed twice. Main passed once. It is reported as a possible cold-start timing flake, not as proven unrelated.
+- `PackDownloadEndToEndTest` and `LoopbackPackServer` were removed with the catalogue UI they drove.
+
+## Open issues
+
+- Resuming re-hashes archives already fetched for that job (the store's conservative design). A long aerial download that is paused often pays this each time.
+- Downloads use any network. There is no Wi-Fi-only choice yet.
+- The worker waits for `TileRuntime.areas` with no timeout. If the area store cannot open, the page stays at "Checking…".
+- Area selection is a screen rectangle (a rotated map gives a rotated quad). There is no free polygon.
+- Retiring the demo pack waits for W2's merge (see the production plan).
