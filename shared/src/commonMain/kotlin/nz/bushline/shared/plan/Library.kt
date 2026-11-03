@@ -1,5 +1,7 @@
 package nz.bushline.shared.plan
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import nz.bushline.shared.geo.LatLon
@@ -16,6 +18,7 @@ data class SavedPlace(
 )
 
 /** A planned route: the waypoints the user placed and the legs between them, exactly as drawn. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class SavedRoute(
     val id: String,
@@ -24,12 +27,18 @@ data class SavedRoute(
     val legs: List<Leg>,
     val createdMillis: Long,
     val updatedMillis: Long,
+    /** Set when the route came from a file rather than being drawn here. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val imported: ImportedFrom? = null,
 ) {
     val line: List<LatLon> get() = RoutePlanner.line(legs)
     val length: Double get() = legs.sumOf { it.length }
     /** Share of the distance that follows a mapped line rather than going cross-country. */
     val followedShare: Double get() = if (length <= 0) 0.0 else legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length } / length
 }
+
+/** Where an imported route came from, as the file itself said. */
+@Serializable
+data class ImportedFrom(val file: String? = null, val creator: String? = null, val importedMillis: Long)
 
 /** One walked run between gaps; runs are never joined across a gap. */
 data class RecordedPoint(val at: LatLon, val wallMillis: Long, val accuracy: Double?)

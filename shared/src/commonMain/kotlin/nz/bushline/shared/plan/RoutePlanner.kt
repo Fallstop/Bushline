@@ -1,21 +1,36 @@
 package nz.bushline.shared.plan
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Polyline
 import kotlin.math.cos
 
-/** A point that survives serialization; [LatLon] stays a plain geometry type. */
+/**
+ * A point that survives serialization; [LatLon] stays a plain geometry type. Height and time are
+ * only ever set from an imported file, and are left out of the JSON when absent.
+ */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Pt(val lat: Double, val lon: Double) {
-    val latLon get() = LatLon(lat, lon)
+data class Pt(
+    val lat: Double,
+    val lon: Double,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val ele: Double? = null,
+    /** UTC epoch milliseconds, as recorded by whatever made the file. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val t: Long? = null,
+) {
+    val latLon get() = LatLon(lat, lon, ele)
     companion object { fun of(p: LatLon) = Pt(p.lat, p.lon) }
 }
 
-/** How a leg got its shape. Straight legs are drawn dashed: nobody should mistake them for a path. */
+/**
+ * How a leg got its shape. Straight legs are drawn dashed: nobody should mistake them for a path.
+ * Imported legs are someone else's line, kept exactly as given and never re-routed.
+ */
 @Serializable
-enum class LegMode { STRAIGHT, FOLLOWS_LINE }
+enum class LegMode { STRAIGHT, FOLLOWS_LINE, IMPORTED }
 
 @Serializable
 data class Leg(val mode: LegMode, val points: List<Pt>, val lineIds: List<String> = emptyList()) {

@@ -25,11 +25,41 @@ object Exchange {
     /** geo: URI so other map apps can open the point directly. */
     fun geoUri(name: String, p: LatLon) = "geo:${fmt(p.lat)},${fmt(p.lon)}?q=${fmt(p.lat)},${fmt(p.lon)}(${name.replace(Regex("[()\\n]"), " ")})"
 
+    /** Heights and times travel with the points that have them, which only imported lines do. */
     fun routeGpx(r: SavedRoute): String = gpx(r.name) {
-        r.waypoints.forEachIndexed { i, w -> append(wpt(w.latLon, "${i + 1}")) }
-        append("<trk><name>${esc(r.name)}</name><trkseg>")
-        r.line.forEach { append("<trkpt lat=\"${fmt(it.lat)}\" lon=\"${fmt(it.lon)}\"/>") }
-        append("</trkseg></trk>")
+        r.waypoints.forEachIndexed { i, w -> append(wpt(w.latLon, "${i + 1}", ROUTE_POINT)) }
+        append("<trk><name>${esc(r.name)}</name>")
+        segments(r.legs).ifEmpty { listOf(emptyList()) }.forEach { seg ->
+            append("<trkseg>")
+            seg.forEach { p ->
+                append("<trkpt lat=\"${coord(p.lat)}\" lon=\"${coord(p.lon)}\"")
+                if (p.ele == null && p.t == null) append("/>") else {
+                    append(">")
+                    p.ele?.let { append("<ele>${height(it)}</ele>") }
+                    p.t?.let { append("<time>${iso(it)}</time>") }
+                    append("</trkpt>")
+                }
+            }
+            append("</trkseg>")
+        }
+        append("</trk>")
+    }
+
+    /** Marks a route's own numbered points, so importing the file back doesn't offer them as places. */
+    const val ROUTE_POINT = "Route point"
+
+    /**
+     * The route as track segments. A straight leg between two imported legs is the gap between two
+     * segments of the file it came from, so it is written as a segment break, not as a line.
+     */
+    fun segments(legs: List<Leg>): List<List<Pt>> {
+        val out = mutableListOf(mutableListOf<Pt>())
+        legs.forEachIndexed { i, l ->
+            val gap = l.mode == LegMode.STRAIGHT && legs.getOrNull(i - 1)?.mode == LegMode.IMPORTED && legs.getOrNull(i + 1)?.mode == LegMode.IMPORTED
+            if (gap) out += mutableListOf<Pt>()
+            else out.last().let { seg -> seg += if (seg.isEmpty()) l.points else l.points.drop(1) }
+        }
+        return out.filter { it.isNotEmpty() }
     }
 
     /** Each run is its own segment, so a gap in the recording stays a gap in the file. */
@@ -70,11 +100,22 @@ object Exchange {
         append("</gpx>\n")
     }
 
-    private fun wpt(p: LatLon, name: String) = "<wpt lat=\"${fmt(p.lat)}\" lon=\"${fmt(p.lon)}\"><name>${esc(name)}</name></wpt>"
+    private fun wpt(p: LatLon, name: String, type: String? = null) = buildString {
+        append("<wpt lat=\"${coord(p.lat)}\" lon=\"${coord(p.lon)}\">")
+        p.ele?.let { append("<ele>${height(it)}</ele>") }
+        append("<name>${esc(name)}</name>")
+        type?.let { append("<type>${esc(it)}</type>") }
+        append("</wpt>")
+    }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     private fun fmt(v: Double) = Units.fixed(v, 6)
+
+    /** Seven places (about 1 cm) in GPX, so an imported line goes back out as precisely as most apps write it. */
+    private fun coord(v: Double) = Units.fixed(v, 7)
+
+    private fun height(v: Double) = Units.fixed(v, 2).trimEnd('0').trimEnd('.')
 
     /** UTC ISO 8601 without a platform date library, so this stays common code. */
     fun iso(millis: Long): String {
