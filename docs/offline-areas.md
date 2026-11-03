@@ -47,8 +47,9 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
 
 ## Tests
 
-- Host: `./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug`. Shared JVM 83/83 and Android JVM 145/145 pass; lint has no errors. New tests: `AreaTest` (quotes, coverage, dedupe, sources, resolution and years, ring size, sheet codes, naming) and `AreaUpdateTest` (update diff and transfer, records).
-- Device, targeted classes: `LiveChromeTest` (rewritten offline-page test, new frame test), `ChromeSemanticsTest`, `TileAreaRenderTest`, `TileHttpHookTest`, `OfflineMapSmokeTest` and `AvifRenderProofTest` pass, with two exceptions:
+- Host: `./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug`. After the review fixes and the rebase onto W1: shared JVM 89/89 and Android JVM 159/159 pass; lint has no errors. New tests: `AreaTest` (quotes, coverage, dedupe, sources, resolution and years, ring size, sheet codes, naming) and `AreaUpdateTest` (update diff and transfer, records).
+- Device, final run after the review fixes: all 25 tests of the six classes below pass, `AvifRenderProofTest` included.
+- Device, earlier runs, targeted classes: `LiveChromeTest` (rewritten offline-page test, new frame test), `ChromeSemanticsTest`, `TileAreaRenderTest`, `TileHttpHookTest`, `OfflineMapSmokeTest` and `AvifRenderProofTest` pass, with two exceptions:
   - `OfflineMapSmokeTest` failed once with a saved camera left at Abel Tasman by manual testing. It passes on a clean install.
   - `AvifRenderProofTest.transparentOutsideCoverageAndEdgesRegistered` failed twice straight after a reinstall ("east: edge blurred over 14 px"), then passed twice. Main passed once. It is reported as a possible cold-start timing flake, not as proven unrelated.
 - `PackDownloadEndToEndTest` and `LoopbackPackServer` were removed with the catalogue UI they drove.
