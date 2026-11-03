@@ -29,11 +29,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import nz.bushline.app.imagery.ImageryState
-import nz.bushline.app.imagery.imageryPack
+import androidx.compose.ui.text.style.TextOverflow
 import nz.bushline.app.map.BasemapPreview
-import nz.bushline.app.pack.InstalledPack
-import nz.bushline.app.shell.AerialText
+import nz.bushline.app.map.LayerFacts
+import nz.bushline.app.map.view
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
@@ -48,24 +47,25 @@ import nz.bushline.shared.plan.UserLayer
 
 /** Basemap previews of the current view, DOC data on or off, and layers the user brought. */
 @Composable
-fun ColumnScope.LayersPage(state: ShellState, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val imagery = live.imagery
+fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
+    val facts = LayerFacts.of(live.release, state.basemap, state.camera?.view())
     Column(Modifier.semantics { paneTitle = "Map layers" }.testTag("layers")) {
         PeekArea {
             Header("Map layers", null, nav)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Basemap.entries.forEach { b ->
-                    // Aerial comes from the tile server too; where it has no photos the vector fills show through.
                     BaseTile(b, b == state.basemap, true, state, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
                 }
             }
-            imageryPack(imagery)?.manifest?.takeIf { state.basemap == Basemap.Aerial }?.let { m ->
-                Text(AerialText.facts(m).joinToString(" · "), style = Type.small, modifier = Modifier.padding(top = 8.dp))
+            Column(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) {}.testTag("layer-facts")) {
+                facts.here?.let { Text(it, style = Type.small.copy(color = Alidade.Ink), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                facts.coverage?.let { Text(it, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }
-        Section("On the map")
+        Section(if (live.doc?.demo == true) "On the map · DOC demo data" else "On the map")
         Toggle("DOC tracks", state.overlays.docTracks) { v -> actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) } }
-        Toggle("Huts & shelters", state.overlays.huts, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
+        Toggle("Huts", state.overlays.huts) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
+        Toggle("Campsites", state.overlays.campsites, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
         Section("Your layers")
         live.yours.layers.forEach { l -> UserLayerRow(l, actions) }
         NavRow(Icons.Plus, "Add a layer", "Tile service or a picture of a map") { actions.update { it.open(Route.AddLayer) } }

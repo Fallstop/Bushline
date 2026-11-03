@@ -1,5 +1,6 @@
 package nz.bushline.app
 
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.pack.InstalledPack
 import nz.bushline.app.pack.PackCoverage
 import nz.bushline.shared.doc.DocFeatures
@@ -24,3 +25,8 @@ val TEST_PACK = InstalledPack(
     huts = emptyList(),
     coverage = TEST_COVERAGE,
 )
+
+/** The same DOC record as the chrome reads it, labelled as demo data like the bundled bridge. */
+fun testDoc(pack: InstalledPack) = DocSnapshot(pack.tracks, pack.huts, emptyList(), java.io.File("t"), java.io.File("h"), null, "r", null, "DOC", demo = true)
+
+val TEST_DOC = testDoc(TEST_PACK)

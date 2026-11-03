@@ -34,7 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.shell.track
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveText
 import nz.bushline.app.shell.LiveUi
@@ -62,9 +63,9 @@ import kotlin.math.roundToInt
 /** Following: one glanceable strip of where you are along the section and whether to trust it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, pack: InstalledPack?, actions: ShellActions) {
+fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, actions: ShellActions) {
     val ui = live.recording ?: return
-    val track = pack?.tracks?.firstOrNull { it.id == ui.section.routeId }
+    val track = doc?.track(ui.section.routeId)
     val status = FollowStatusRules.of(ui, live.now)
     if (ui.state == SessionState.STOPPED) return EndedCard(ui, actions)
     PeekArea {
