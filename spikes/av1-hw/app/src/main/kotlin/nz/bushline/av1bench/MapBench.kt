@@ -30,10 +30,14 @@ import java.util.concurrent.Executors
  * Tile bytes from a local file cache (filled from the dev server on first use), like an installed offline area.
  * With a codec route, AVIF is decoded here on one long-lived session and MapLibre receives an uncompressed BMP.
  */
-class TileCacheInterceptor(private val dir: File, private val route: CodecRoute?) : Interceptor {
-    private val decoder = Executors.newSingleThreadExecutor { Thread(it, "tile-decode") }
+class TileCacheInterceptor(private val dir: File, private val routes: List<CodecRoute>) : Interceptor {
+    // One thread per session; each thread owns one route, so a session is never used concurrently.
+    private val pool = routes.map { r -> r to Executors.newSingleThreadExecutor { Thread(it, "tile-decode") } }
+    private val nextRoute = java.util.concurrent.atomic.AtomicInteger()
     val decodeNs = ArrayList<Long>()
-    var fetched = 0; private set
+    @Volatile var fetched = 0; private set
+    val served = java.util.concurrent.atomic.AtomicInteger()
+    val skippedCancelled = java.util.concurrent.atomic.AtomicInteger()
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
@@ -49,17 +53,22 @@ class TileCacheInterceptor(private val dir: File, private val route: CodecRoute?
         }
         val builder = Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("cached")
         if (bytes == null) return builder.code(204).body(ByteArray(0).toResponseBody(null)).build()
-        if (route == null) return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
-        val bmp = decoder.submit<ByteArray> {
+        served.incrementAndGet()
+        if (routes.isEmpty()) return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
+        val call = chain.call()
+        val (route, exec) = pool[Math.floorMod(nextRoute.getAndIncrement(), pool.size)]
+        val bmp = exec.submit<ByteArray?> {
+            // MapLibre cancels many requests while panning; don't spend a shared session on those.
+            if (call.isCanceled()) { skippedCancelled.incrementAndGet(); return@submit null }
             val t0 = System.nanoTime()
             val out = route.bmp(Tile(key, "map", bytes)).copyOf()
             synchronized(decodeNs) { decodeNs += System.nanoTime() - t0 }
             out
-        }.get()
+        }.get() ?: throw java.io.IOException("Canceled")
         return builder.code(200).body(bmp.toResponseBody("image/bmp".toMediaType())).build()
     }
 
-    fun close() { decoder.submit { route?.close() }.get(); decoder.shutdown() }
+    fun close() = pool.forEach { (r, e) -> e.submit { r.close() }.get(); e.shutdown() }
 }
 
 /**
@@ -69,20 +78,21 @@ class TileCacheInterceptor(private val dir: File, private val route: CodecRoute?
 class MapBenchActivity : Activity() {
     private lateinit var mapView: MapView
     private lateinit var interceptor: TileCacheInterceptor
-    private val frames = ArrayList<Long>()
+    private val frames = java.util.Collections.synchronizedList(ArrayList<Long>())
     private val steps = JSONArray()
-    private var recording = false
+    @Volatile private var recording = false
     private val args by lazy { intent.extras ?: Bundle() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val spec = args.getString("route") ?: "platform"
-        val route = if (spec == "platform") null else spec.removePrefix("session:").split('+')
-            .let { CodecRoute(it[0], it.getOrElse(1) { Bench.SW }) }
+        val sessions = args.getString("sessions")?.toInt() ?: 1
+        val routes = if (spec == "platform") emptyList() else spec.removePrefix("session:").split('+')
+            .let { c -> List(sessions) { CodecRoute(c[0], c.getOrElse(1) { Bench.SW }) } }
         val layer = args.getString("layer") ?: "aerial"
         val cache = File(filesDir, "tiles/$layer").apply { mkdirs() }
-        interceptor = TileCacheInterceptor(cache, route)
+        interceptor = TileCacheInterceptor(cache, routes)
         MapLibre.getInstance(this)
         HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(interceptor).build())
         mapView = MapView(this)
@@ -136,7 +146,7 @@ class MapBenchActivity : Activity() {
         val t1 = SystemClock.elapsedRealtimeNanos()
         val cpu = Process.getElapsedCpuTime() - cpu0
         Thread.sleep(args.getString("idleAfterMs")?.toLong() ?: 0)
-        val gaps = frames.zipWithNext { a, b -> b - a }.filter { it < 250_000_000L }
+        val gaps = synchronized(frames) { frames.toList() }.zipWithNext { a, b -> b - a }.filter { it < 250_000_000L }
         val summary = JSONObject().put("route", args.getString("route") ?: "platform").put("layer", layer)
             .put("bootStartNs", t0).put("bootEndNs", t1).put("wallMs", (t1 - t0) / 1e6).put("appCpuMs", cpu)
             .put("frames", frames.size).put("frameInterval", Stats.of(gaps))
@@ -146,10 +156,11 @@ class MapBenchActivity : Activity() {
             .put("decodes", interceptor.decodeNs.size).put("decode", Stats.of(interceptor.decodeNs))
             .put("fetchedFromServer", interceptor.fetched)
             .put("pssKb", Debug.getPss()).put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
-            // Shape-compatible with tools/energy.py, which reads latency, tiles and tilesPerSec.
-            .put("tiles", interceptor.decodeNs.size.coerceAtLeast(1)).put("latency", Stats.of(gaps)).put("tilesPerSec", 0)
+            .put("sessions", args.getString("sessions")?.toInt() ?: 1).put("skippedCancelled", interceptor.skippedCancelled.get())
+            // Shape-compatible with tools/energy.py; "tiles" counts tiles served on every route, so per-tile energy compares.
+            .put("tiles", interceptor.served.get().coerceAtLeast(1)).put("latency", Stats.of(gaps)).put("tilesPerSec", 0)
             .put("threads", 1).put("newSessions", 0).put("setupMsTotal", 0).put("staleFrames", 0)
-            .put("appCpuMsPerTile", 0)
+            .put("appCpuMsPerTile", 0).put("warmupTiles", 0)
         val label = args.getString("label") ?: "map"
         val dir = File(getExternalFilesDir(null), "results").apply { mkdirs() }
         File(dir, "$label.json.tmp").apply { writeText(JSONObject().put("summary", summary).put("steps", steps).toString(1)); renameTo(File(dir, "$label.json")) }

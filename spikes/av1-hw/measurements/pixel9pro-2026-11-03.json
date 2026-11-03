@@ -8,7 +8,7 @@
  },
  "date": "2026-11-03",
  "release": "2026.11-nz9",
- "note": "Summaries only; raw per-tile latencies stay outside the repository. Runs whose labels start with f- and session-hw, hw-prio0, sw-prio0, sw-rate use the final converter; platform runs do not depend on it.",
+ "note": "Summaries only; raw per-tile latencies stay outside the repository. Runs whose labels start with f- and session-hw, hw-prio0, sw-prio0, sw-rate use the final converter; platform runs do not depend on it. prefix-session-hw-rgba is the hardware session before the plane copy in yuv.cpp (slow in-place reads). Energy is recomputed by tools/energy.py --reanalyse against before, after and mean idle baselines; e1-platform has no codec-process CPU (the process name was wrong in that run).",
  "decode": {
   "platform-t1": {
    "route": "platform",
@@ -839,6 +839,49 @@
      "p99Ms": 12.826701,
      "maxMs": 29.021241,
      "minMs": 0.993327
+    }
+   }
+  },
+  "prefix-session-hw-rgba": {
+   "route": "session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder:rgba",
+   "threads": 1,
+   "tiles": 516,
+   "wallMs": 29506.933771,
+   "tilesPerSec": 17.487415127732962,
+   "appCpuMs": 27454,
+   "appCpuMsPerTile": 53.20542635658915,
+   "latency": {
+    "n": 516,
+    "meanMs": 57.17790920930233,
+    "p50Ms": 56.682251,
+    "p95Ms": 80.450276,
+    "p99Ms": 96.364624,
+    "maxMs": 103.018473,
+    "minMs": 26.869833
+   },
+   "newSessions": 0,
+   "staleFrames": 0,
+   "setupMsTotal": 0,
+   "javaHeapKb": 28130,
+   "nativeHeapKb": 13166,
+   "stages": {
+    "decode": {
+     "n": 774,
+     "meanMs": 7.709245636950905,
+     "p50Ms": 5.957763,
+     "p95Ms": 20.407471,
+     "p99Ms": 24.392863,
+     "maxMs": 44.751872,
+     "minMs": 2.912924
+    },
+    "convert": {
+     "n": 774,
+     "meanMs": 48.44052239147287,
+     "p50Ms": 50.72701,
+     "p95Ms": 62.976807,
+     "p99Ms": 76.726603,
+     "maxMs": 86.85734,
+     "minMs": 17.742391
     }
    }
   }
@@ -1968,15 +2011,19 @@
     "route": "platform",
     "tiles": 258,
     "runS": 44.807542788,
-    "socNetMj": 7341.934768363291,
-    "socNetUjPerTile": 28457.111505284076,
-    "socRunMw": 0.0004876370226998807,
-    "socIdleMw": 323.78213775114506,
-    "codecCpuMs": {
-     "mediaswcodec": 0,
-     "google.hardware.media.c2@2.0-service": 0
+    "socNetMjPerTile": {
+     "before": 22.65043580327807,
+     "after": 34.263787207290086,
+     "mean": 28.457111505284082
     },
-    "appCpuMs": 20775,
+    "socRunMw": 487.63702269988073,
+    "socIdleMw": {
+     "before": 357.2167391129221,
+     "after": 290.347536389368,
+     "mean": 323.782137751145
+    },
+    "appCpuMsPerTile": 80.52325581395348,
+    "codecCpuMsPerTile": null,
     "pssKb": {
      "app": 96890,
      "google.hardware.media.c2@2.0-service": 7662
@@ -1990,34 +2037,129 @@
      "maxMs": 312.496175,
      "minMs": 66.911865
     },
-    "tilesPerSec": 5.757959128013052,
-    "totalCpuMsPerTile": 80.52325581395348
+    "tilesPerSec": 5.757959128013052
    },
-   "railsNetMj": {
-    "power.S12S_VDD_AUR_uws": 2.2,
-    "aoc.logic": -6.1,
-    "camera": 15.3,
-    "cpu.big": 768.4,
-    "cpu.little": 2662.1,
-    "cpu.mid": 1363.1,
-    "cpu.mid.mem": 336.4,
-    "ddr.a": 28.7,
-    "ddr.b": 137.8,
-    "ddr.c": 453.5,
-    "display": -60.5,
-    "gpu": -3.1,
-    "ldo.main.a": 222.2,
-    "ldo.main.b": 30.4,
-    "ldo.sub": 461.0,
-    "memory.interface": 516.8,
-    "modem": 16.5,
-    "multimedia": -0.9,
-    "radio.frontend": 8.6,
-    "system.fabric": 100.9,
-    "tpu": 0.0,
-    "udfps": 0.1,
-    "ufs": 270.9,
-    "wifi.bt": 59.2
+   "railsNetMjByBaseline": {
+    "power.S12S_VDD_AUR_uws": {
+     "before": 2.0,
+     "after": 2.5,
+     "mean": 2.2
+    },
+    "aoc.logic": {
+     "before": -24.0,
+     "after": 11.7,
+     "mean": -6.1
+    },
+    "camera": {
+     "before": 14.0,
+     "after": 16.6,
+     "mean": 15.3
+    },
+    "cpu.big": {
+     "before": 752.3,
+     "after": 784.6,
+     "mean": 768.4
+    },
+    "cpu.little": {
+     "before": 2275.8,
+     "after": 3048.5,
+     "mean": 2662.1
+    },
+    "cpu.mid": {
+     "before": 638.2,
+     "after": 2088.1,
+     "mean": 1363.1
+    },
+    "cpu.mid.mem": {
+     "before": 248.1,
+     "after": 424.6,
+     "mean": 336.4
+    },
+    "ddr.a": {
+     "before": 22.6,
+     "after": 34.8,
+     "mean": 28.7
+    },
+    "ddr.b": {
+     "before": 127.8,
+     "after": 147.8,
+     "mean": 137.8
+    },
+    "ddr.c": {
+     "before": 411.8,
+     "after": 495.2,
+     "mean": 453.5
+    },
+    "display": {
+     "before": 11.3,
+     "after": -132.2,
+     "mean": -60.5
+    },
+    "gpu": {
+     "before": 1.5,
+     "after": -7.8,
+     "mean": -3.1
+    },
+    "ldo.main.a": {
+     "before": 178.6,
+     "after": 265.8,
+     "mean": 222.2
+    },
+    "ldo.main.b": {
+     "before": 21.1,
+     "after": 39.7,
+     "mean": 30.4
+    },
+    "ldo.sub": {
+     "before": 418.4,
+     "after": 503.6,
+     "mean": 461.0
+    },
+    "memory.interface": {
+     "before": 452.4,
+     "after": 581.1,
+     "mean": 516.8
+    },
+    "modem": {
+     "before": -45.4,
+     "after": 78.5,
+     "mean": 16.5
+    },
+    "multimedia": {
+     "before": 1.6,
+     "after": -3.5,
+     "mean": -0.9
+    },
+    "radio.frontend": {
+     "before": 1.6,
+     "after": 15.7,
+     "mean": 8.6
+    },
+    "system.fabric": {
+     "before": 76.6,
+     "after": 125.2,
+     "mean": 100.9
+    },
+    "tpu": {
+     "before": 0.0,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "udfps": {
+     "before": -0.0,
+     "after": 0.1,
+     "mean": 0.1
+    },
+    "ufs": {
+     "before": 241.2,
+     "after": 300.7,
+     "mean": 270.9
+    },
+    "wifi.bt": {
+     "before": -191.9,
+     "after": 310.3,
+     "mean": 59.2
+    }
    }
   },
   "e1-session-hw-t4": {
@@ -2026,15 +2168,19 @@
     "route": "session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 6192,
     "runS": 21.648575003,
-    "socNetMj": 20610.44452736771,
-    "socNetUjPerTile": 3328.560162688583,
-    "socRunMw": 1358.1369737501493,
-    "socIdleMw": 406.0907293894206,
-    "codecCpuMs": {
-     "media.swcodec": 8180,
-     "google.hardware.media.c2@2.0-service": 12660
+    "socNetMjPerTile": {
+     "before": 3.074280174586699,
+     "after": 3.5828401507904664,
+     "mean": 3.328560162688583
     },
-    "appCpuMs": 60028,
+    "socRunMw": 1358.1369737501493,
+    "socIdleMw": {
+     "before": 478.8207675609248,
+     "after": 333.3606912179164,
+     "mean": 406.0907293894206
+    },
+    "appCpuMsPerTile": 9.694444444444445,
+    "codecCpuMsPerTile": null,
     "pssKb": {
      "app": 106644,
      "media.swcodec": 21733,
@@ -2049,34 +2195,129 @@
      "maxMs": 53.438476,
      "minMs": 6.119873
     },
-    "tilesPerSec": 286.0234449215216,
-    "totalCpuMsPerTile": 13.060077519379846
+    "tilesPerSec": 286.0234449215216
    },
-   "railsNetMj": {
-    "power.S12S_VDD_AUR_uws": 5.4,
-    "aoc.logic": 6.6,
-    "camera": 17.2,
-    "cpu.big": 3264.9,
-    "cpu.little": 3544.4,
-    "cpu.mid": 6823.0,
-    "cpu.mid.mem": 103.8,
-    "ddr.a": 385.8,
-    "ddr.b": -70.2,
-    "ddr.c": 2119.3,
-    "display": -16.9,
-    "gpu": 0.0,
-    "ldo.main.a": 672.3,
-    "ldo.main.b": 57.1,
-    "ldo.sub": -184.4,
-    "memory.interface": 2646.8,
-    "modem": 88.1,
-    "multimedia": 12.7,
-    "radio.frontend": -11.5,
-    "system.fabric": 1334.4,
-    "tpu": 0.0,
-    "udfps": 0.0,
-    "ufs": -106.0,
-    "wifi.bt": -93.5
+   "railsNetMjByBaseline": {
+    "power.S12S_VDD_AUR_uws": {
+     "before": 5.4,
+     "after": 5.3,
+     "mean": 5.4
+    },
+    "aoc.logic": {
+     "before": 6.6,
+     "after": 6.5,
+     "mean": 6.6
+    },
+    "camera": {
+     "before": 25.0,
+     "after": 9.4,
+     "mean": 17.2
+    },
+    "cpu.big": {
+     "before": 3288.6,
+     "after": 3241.1,
+     "mean": 3264.9
+    },
+    "cpu.little": {
+     "before": 2792.9,
+     "after": 4295.9,
+     "mean": 3544.4
+    },
+    "cpu.mid": {
+     "before": 6569.7,
+     "after": 7076.3,
+     "mean": 6823.0
+    },
+    "cpu.mid.mem": {
+     "before": -36.9,
+     "after": 244.5,
+     "mean": 103.8
+    },
+    "ddr.a": {
+     "before": 376.2,
+     "after": 395.5,
+     "mean": 385.8
+    },
+    "ddr.b": {
+     "before": -104.1,
+     "after": -36.3,
+     "mean": -70.2
+    },
+    "ddr.c": {
+     "before": 2015.9,
+     "after": 2222.6,
+     "mean": 2119.3
+    },
+    "display": {
+     "before": -4.8,
+     "after": -28.9,
+     "mean": -16.9
+    },
+    "gpu": {
+     "before": -0.0,
+     "after": 0.1,
+     "mean": 0.0
+    },
+    "ldo.main.a": {
+     "before": 618.6,
+     "after": 726.1,
+     "mean": 672.3
+    },
+    "ldo.main.b": {
+     "before": 53.1,
+     "after": 61.1,
+     "mean": 57.1
+    },
+    "ldo.sub": {
+     "before": -246.2,
+     "after": -122.7,
+     "mean": -184.4
+    },
+    "memory.interface": {
+     "before": 2502.4,
+     "after": 2791.2,
+     "mean": 2646.8
+    },
+    "modem": {
+     "before": 52.7,
+     "after": 123.5,
+     "mean": 88.1
+    },
+    "multimedia": {
+     "before": 14.4,
+     "after": 11.0,
+     "mean": 12.7
+    },
+    "radio.frontend": {
+     "before": -14.3,
+     "after": -8.6,
+     "mean": -11.5
+    },
+    "system.fabric": {
+     "before": 1326.6,
+     "after": 1342.2,
+     "mean": 1334.4
+    },
+    "tpu": {
+     "before": 0.0,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "udfps": {
+     "before": 0.1,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "ufs": {
+     "before": -141.9,
+     "after": -70.1,
+     "mean": -106.0
+    },
+    "wifi.bt": {
+     "before": 58.4,
+     "after": -245.4,
+     "mean": -93.5
+    }
    }
   },
   "e1-session-sw": {
@@ -2085,15 +2326,19 @@
     "route": "session:c2.android.av1-dav1d.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 516,
     "runS": 34.047335221,
-    "socNetMj": 2684.3366497706693,
-    "socNetUjPerTile": 5202.20280963308,
-    "socRunMw": 424.8713697317534,
-    "socIdleMw": 346.03005565102615,
-    "codecCpuMs": {
-     "media.swcodec": 33540,
-     "google.hardware.media.c2@2.0-service": 0
+    "socNetMjPerTile": {
+     "before": 1.3170938452149896,
+     "after": 9.087311774051173,
+     "mean": 5.202202809633081
     },
-    "appCpuMs": 12843,
+    "socRunMw": 424.8713697317534,
+    "socIdleMw": {
+     "before": 404.9103237432922,
+     "after": 287.14978755875995,
+     "mean": 346.03005565102615
+    },
+    "appCpuMsPerTile": 24.88953488372093,
+    "codecCpuMsPerTile": null,
     "pssKb": {
      "app": 99126,
      "media.swcodec": 18427,
@@ -2108,34 +2353,129 @@
      "maxMs": 121.599731,
      "minMs": 23.670654
     },
-    "tilesPerSec": 15.15537109294055,
-    "totalCpuMsPerTile": 89.88953488372093
+    "tilesPerSec": 15.15537109294055
    },
-   "railsNetMj": {
-    "power.S12S_VDD_AUR_uws": 0.8,
-    "aoc.logic": 4.0,
-    "camera": 1.8,
-    "cpu.big": 31.4,
-    "cpu.little": 1558.2,
-    "cpu.mid": 543.2,
-    "cpu.mid.mem": 97.6,
-    "ddr.a": 19.8,
-    "ddr.b": 22.0,
-    "ddr.c": 94.6,
-    "display": -32.0,
-    "gpu": -0.4,
-    "ldo.main.a": 102.9,
-    "ldo.main.b": 23.3,
-    "ldo.sub": 12.9,
-    "memory.interface": 192.1,
-    "modem": -101.8,
-    "multimedia": -2.9,
-    "radio.frontend": -1.3,
-    "system.fabric": 30.2,
-    "tpu": 0.0,
-    "udfps": -0.0,
-    "ufs": -44.4,
-    "wifi.bt": 23.1
+   "railsNetMjByBaseline": {
+    "power.S12S_VDD_AUR_uws": {
+     "before": -0.3,
+     "after": 1.9,
+     "mean": 0.8
+    },
+    "aoc.logic": {
+     "before": 0.8,
+     "after": 7.1,
+     "mean": 4.0
+    },
+    "camera": {
+     "before": 2.8,
+     "after": 0.7,
+     "mean": 1.8
+    },
+    "cpu.big": {
+     "before": 51.1,
+     "after": 11.6,
+     "mean": 31.4
+    },
+    "cpu.little": {
+     "before": 625.3,
+     "after": 2491.2,
+     "mean": 1558.2
+    },
+    "cpu.mid": {
+     "before": 246.2,
+     "after": 840.2,
+     "mean": 543.2
+    },
+    "cpu.mid.mem": {
+     "before": -62.3,
+     "after": 257.6,
+     "mean": 97.6
+    },
+    "ddr.a": {
+     "before": 14.3,
+     "after": 25.3,
+     "mean": 19.8
+    },
+    "ddr.b": {
+     "before": -5.3,
+     "after": 49.2,
+     "mean": 22.0
+    },
+    "ddr.c": {
+     "before": 5.1,
+     "after": 184.1,
+     "mean": 94.6
+    },
+    "display": {
+     "before": -56.5,
+     "after": -7.5,
+     "mean": -32.0
+    },
+    "gpu": {
+     "before": 0.5,
+     "after": -1.3,
+     "mean": -0.4
+    },
+    "ldo.main.a": {
+     "before": 39.9,
+     "after": 165.8,
+     "mean": 102.9
+    },
+    "ldo.main.b": {
+     "before": 8.1,
+     "after": 38.4,
+     "mean": 23.3
+    },
+    "ldo.sub": {
+     "before": -138.4,
+     "after": 164.2,
+     "mean": 12.9
+    },
+    "memory.interface": {
+     "before": 51.8,
+     "after": 332.4,
+     "mean": 192.1
+    },
+    "modem": {
+     "before": -32.6,
+     "after": -171.0,
+     "mean": -101.8
+    },
+    "multimedia": {
+     "before": -1.6,
+     "after": -4.3,
+     "mean": -2.9
+    },
+    "radio.frontend": {
+     "before": 7.9,
+     "after": -10.5,
+     "mean": -1.3
+    },
+    "system.fabric": {
+     "before": -9.9,
+     "after": 70.2,
+     "mean": 30.2
+    },
+    "tpu": {
+     "before": 0.0,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "udfps": {
+     "before": 0.0,
+     "after": -0.1,
+     "mean": -0.0
+    },
+    "ufs": {
+     "before": -146.0,
+     "after": 57.3,
+     "mean": -44.4
+    },
+    "wifi.bt": {
+     "before": 38.0,
+     "after": 8.2,
+     "mean": 23.1
+    }
    }
   },
   "e2-platform": {
@@ -2144,15 +2484,19 @@
     "route": "platform",
     "tiles": 258,
     "runS": 42.649866558,
-    "socNetMj": 4307.388649918401,
-    "socNetUjPerTile": 16695.304844644965,
-    "socRunMw": 455.42424247901295,
-    "socIdleMw": 354.4300542777266,
-    "codecCpuMs": {
-     "media.swcodec": 47950,
-     "google.hardware.media.c2@2.0-service": 10
+    "socNetMjPerTile": {
+     "before": 21.923897862282136,
+     "after": 11.466711827007792,
+     "mean": 16.695304844644966
     },
-    "appCpuMs": 19438,
+    "socRunMw": 455.42424247901295,
+    "socIdleMw": {
+     "before": 322.80095183455944,
+     "after": 386.05915672089367,
+     "mean": 354.4300542777266
+    },
+    "appCpuMsPerTile": 75.34108527131782,
+    "codecCpuMsPerTile": null,
     "pssKb": {
      "app": 100337,
      "media.swcodec": 16191,
@@ -2167,34 +2511,129 @@
      "maxMs": 293.195597,
      "minMs": 88.328735
     },
-    "tilesPerSec": 6.049256910315138,
-    "totalCpuMsPerTile": 261.2325581395349
+    "tilesPerSec": 6.049256910315138
    },
-   "railsNetMj": {
-    "power.S12S_VDD_AUR_uws": 1.1,
-    "aoc.logic": -9.8,
-    "camera": 12.7,
-    "cpu.big": 360.6,
-    "cpu.little": 1678.7,
-    "cpu.mid": 429.2,
-    "cpu.mid.mem": 378.9,
-    "ddr.a": 40.8,
-    "ddr.b": 92.3,
-    "ddr.c": 363.0,
-    "display": -13.5,
-    "gpu": -0.4,
-    "ldo.main.a": 253.2,
-    "ldo.main.b": 26.1,
-    "ldo.sub": -41.5,
-    "memory.interface": 772.9,
-    "modem": 59.2,
-    "multimedia": -4.0,
-    "radio.frontend": 6.4,
-    "system.fabric": 70.1,
-    "tpu": 0.0,
-    "udfps": 0.2,
-    "ufs": -102.8,
-    "wifi.bt": -478.0
+   "railsNetMjByBaseline": {
+    "power.S12S_VDD_AUR_uws": {
+     "before": 1.8,
+     "after": 0.4,
+     "mean": 1.1
+    },
+    "aoc.logic": {
+     "before": -11.9,
+     "after": -7.8,
+     "mean": -9.8
+    },
+    "camera": {
+     "before": 38.9,
+     "after": -13.5,
+     "mean": 12.7
+    },
+    "cpu.big": {
+     "before": 302.2,
+     "after": 419.0,
+     "mean": 360.6
+    },
+    "cpu.little": {
+     "before": 2019.8,
+     "after": 1337.7,
+     "mean": 1678.7
+    },
+    "cpu.mid": {
+     "before": 1187.0,
+     "after": -328.6,
+     "mean": 429.2
+    },
+    "cpu.mid.mem": {
+     "before": 380.0,
+     "after": 377.7,
+     "mean": 378.9
+    },
+    "ddr.a": {
+     "before": 41.3,
+     "after": 40.3,
+     "mean": 40.8
+    },
+    "ddr.b": {
+     "before": 102.3,
+     "after": 82.3,
+     "mean": 92.3
+    },
+    "ddr.c": {
+     "before": 397.8,
+     "after": 328.3,
+     "mean": 363.0
+    },
+    "display": {
+     "before": 4.9,
+     "after": -31.9,
+     "mean": -13.5
+    },
+    "gpu": {
+     "before": 1.5,
+     "after": -2.3,
+     "mean": -0.4
+    },
+    "ldo.main.a": {
+     "before": 290.6,
+     "after": 215.7,
+     "mean": 253.2
+    },
+    "ldo.main.b": {
+     "before": 21.0,
+     "after": 31.2,
+     "mean": 26.1
+    },
+    "ldo.sub": {
+     "before": 37.0,
+     "after": -120.1,
+     "mean": -41.5
+    },
+    "memory.interface": {
+     "before": 858.4,
+     "after": 687.4,
+     "mean": 772.9
+    },
+    "modem": {
+     "before": 4.0,
+     "after": 114.4,
+     "mean": 59.2
+    },
+    "multimedia": {
+     "before": 1.3,
+     "after": -9.2,
+     "mean": -4.0
+    },
+    "radio.frontend": {
+     "before": 8.8,
+     "after": 4.1,
+     "mean": 6.4
+    },
+    "system.fabric": {
+     "before": 79.3,
+     "after": 60.8,
+     "mean": 70.1
+    },
+    "tpu": {
+     "before": 0.0,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "udfps": {
+     "before": -0.0,
+     "after": 0.3,
+     "mean": 0.2
+    },
+    "ufs": {
+     "before": -51.4,
+     "after": -154.2,
+     "mean": -102.8
+    },
+    "wifi.bt": {
+     "before": -245.9,
+     "after": -710.1,
+     "mean": -478.0
+    }
    }
   },
   "e2-session-hw": {
@@ -2203,15 +2642,19 @@
     "route": "session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 1032,
     "runS": 20.128818329,
-    "socNetMj": 8374.32322703818,
-    "socNetUjPerTile": 8114.654289765678,
-    "socRunMw": 715.7369129061115,
-    "socIdleMw": 299.7004079229491,
-    "codecCpuMs": {
-     "media.swcodec": 1650,
-     "google.hardware.media.c2@2.0-service": 2920
+    "socNetMjPerTile": {
+     "before": 8.099054762108786,
+     "after": 8.130253817422568,
+     "mean": 8.114654289765678
     },
-    "appCpuMs": 15529,
+    "socRunMw": 715.7369129061115,
+    "socIdleMw": {
+     "before": 300.5001922062976,
+     "after": 298.9006236396006,
+     "mean": 299.7004079229491
+    },
+    "appCpuMsPerTile": 15.047480620155039,
+    "codecCpuMsPerTile": null,
     "pssKb": {
      "app": 101659,
      "media.swcodec": 16429,
@@ -2226,34 +2669,129 @@
      "maxMs": 157.203166,
      "minMs": 6.974975
     },
-    "tilesPerSec": 51.26977565857288,
-    "totalCpuMsPerTile": 19.475775193798448
+    "tilesPerSec": 51.26977565857288
    },
-   "railsNetMj": {
-    "power.S12S_VDD_AUR_uws": 0.5,
-    "aoc.logic": -3.8,
-    "camera": 1.8,
-    "cpu.big": 331.2,
-    "cpu.little": 3180.1,
-    "cpu.mid": 1844.8,
-    "cpu.mid.mem": 113.5,
-    "ddr.a": 67.8,
-    "ddr.b": 203.0,
-    "ddr.c": 521.0,
-    "display": 7.6,
-    "gpu": 1.3,
-    "ldo.main.a": 277.6,
-    "ldo.main.b": 18.4,
-    "ldo.sub": 536.2,
-    "memory.interface": 666.9,
-    "modem": 51.3,
-    "multimedia": 3.0,
-    "radio.frontend": -16.1,
-    "system.fabric": 334.6,
-    "tpu": 0.0,
-    "udfps": 0.5,
-    "ufs": 278.8,
-    "wifi.bt": 26.9
+   "railsNetMjByBaseline": {
+    "power.S12S_VDD_AUR_uws": {
+     "before": 0.5,
+     "after": 0.6,
+     "mean": 0.5
+    },
+    "aoc.logic": {
+     "before": -3.4,
+     "after": -4.3,
+     "mean": -3.8
+    },
+    "camera": {
+     "before": 8.1,
+     "after": -4.5,
+     "mean": 1.8
+    },
+    "cpu.big": {
+     "before": 316.6,
+     "after": 345.8,
+     "mean": 331.2
+    },
+    "cpu.little": {
+     "before": 3183.6,
+     "after": 3176.6,
+     "mean": 3180.1
+    },
+    "cpu.mid": {
+     "before": 1855.4,
+     "after": 1834.3,
+     "mean": 1844.8
+    },
+    "cpu.mid.mem": {
+     "before": 99.5,
+     "after": 127.5,
+     "mean": 113.5
+    },
+    "ddr.a": {
+     "before": 68.8,
+     "after": 66.8,
+     "mean": 67.8
+    },
+    "ddr.b": {
+     "before": 204.8,
+     "after": 201.2,
+     "mean": 203.0
+    },
+    "ddr.c": {
+     "before": 527.5,
+     "after": 514.4,
+     "mean": 521.0
+    },
+    "display": {
+     "before": 3.6,
+     "after": 11.6,
+     "mean": 7.6
+    },
+    "gpu": {
+     "before": 1.3,
+     "after": 1.3,
+     "mean": 1.3
+    },
+    "ldo.main.a": {
+     "before": 280.8,
+     "after": 274.4,
+     "mean": 277.6
+    },
+    "ldo.main.b": {
+     "before": 17.9,
+     "after": 18.9,
+     "mean": 18.4
+    },
+    "ldo.sub": {
+     "before": 528.0,
+     "after": 544.5,
+     "mean": 536.2
+    },
+    "memory.interface": {
+     "before": 664.5,
+     "after": 669.3,
+     "mean": 666.9
+    },
+    "modem": {
+     "before": 39.1,
+     "after": 63.5,
+     "mean": 51.3
+    },
+    "multimedia": {
+     "before": 1.6,
+     "after": 4.4,
+     "mean": 3.0
+    },
+    "radio.frontend": {
+     "before": -19.1,
+     "after": -13.0,
+     "mean": -16.1
+    },
+    "system.fabric": {
+     "before": 333.5,
+     "after": 335.6,
+     "mean": 334.6
+    },
+    "tpu": {
+     "before": 0.0,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "udfps": {
+     "before": 0.5,
+     "after": 0.4,
+     "mean": 0.5
+    },
+    "ufs": {
+     "before": 277.9,
+     "after": 279.7,
+     "mean": 278.8
+    },
+    "wifi.bt": {
+     "before": -10.4,
+     "after": 64.1,
+     "mean": 26.9
+    }
    }
   },
   "e2-session-sw": {
@@ -2262,15 +2800,19 @@
     "route": "session:c2.android.av1-dav1d.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 516,
     "runS": 33.729572771,
-    "socNetMj": 2888.3003387793465,
-    "socNetUjPerTile": 5597.48127670416,
-    "socRunMw": 431.57217493597506,
-    "socIdleMw": 345.94107731167765,
-    "codecCpuMs": {
-     "media.swcodec": 33370,
-     "google.hardware.media.c2@2.0-service": 10
+    "socNetMjPerTile": {
+     "before": 1.6187882112106662,
+     "after": 9.576174342197653,
+     "mean": 5.597481276704161
     },
-    "appCpuMs": 12702,
+    "socRunMw": 431.57217493597506,
+    "socIdleMw": {
+     "before": 406.80771311916624,
+     "after": 285.07444150418894,
+     "mean": 345.9410773116776
+    },
+    "appCpuMsPerTile": 24.61627906976744,
+    "codecCpuMsPerTile": null,
     "pssKb": {
      "app": 101257,
      "media.swcodec": 18415,
@@ -2285,34 +2827,129 @@
      "maxMs": 123.403035,
      "minMs": 21.225586
     },
-    "tilesPerSec": 15.298148111844638,
-    "totalCpuMsPerTile": 89.3062015503876
+    "tilesPerSec": 15.298148111844638
    },
-   "railsNetMj": {
-    "power.S12S_VDD_AUR_uws": 0.5,
-    "aoc.logic": -0.6,
-    "camera": -2.6,
-    "cpu.big": 50.5,
-    "cpu.little": 1785.7,
-    "cpu.mid": 526.5,
-    "cpu.mid.mem": 84.5,
-    "ddr.a": 25.2,
-    "ddr.b": 24.0,
-    "ddr.c": 112.9,
-    "display": -3.4,
-    "gpu": 0.9,
-    "ldo.main.a": 111.3,
-    "ldo.main.b": 22.2,
-    "ldo.sub": -40.6,
-    "memory.interface": 209.7,
-    "modem": -30.1,
-    "multimedia": 2.9,
-    "radio.frontend": 7.5,
-    "system.fabric": 36.8,
-    "tpu": 0.0,
-    "udfps": -0.5,
-    "ufs": -63.6,
-    "wifi.bt": 4.0
+   "railsNetMjByBaseline": {
+    "power.S12S_VDD_AUR_uws": {
+     "before": 1.5,
+     "after": -0.5,
+     "mean": 0.5
+    },
+    "aoc.logic": {
+     "before": -2.1,
+     "after": 1.0,
+     "mean": -0.6
+    },
+    "camera": {
+     "before": -18.1,
+     "after": 12.9,
+     "mean": -2.6
+    },
+    "cpu.big": {
+     "before": 27.3,
+     "after": 73.8,
+     "mean": 50.5
+    },
+    "cpu.little": {
+     "before": 767.5,
+     "after": 2803.8,
+     "mean": 1785.7
+    },
+    "cpu.mid": {
+     "before": 318.1,
+     "after": 734.9,
+     "mean": 526.5
+    },
+    "cpu.mid.mem": {
+     "before": -74.1,
+     "after": 243.2,
+     "mean": 84.5
+    },
+    "ddr.a": {
+     "before": 19.5,
+     "after": 30.8,
+     "mean": 25.2
+    },
+    "ddr.b": {
+     "before": -7.8,
+     "after": 55.8,
+     "mean": 24.0
+    },
+    "ddr.c": {
+     "before": 6.0,
+     "after": 219.8,
+     "mean": 112.9
+    },
+    "display": {
+     "before": 20.2,
+     "after": -27.1,
+     "mean": -3.4
+    },
+    "gpu": {
+     "before": 1.6,
+     "after": 0.1,
+     "mean": 0.9
+    },
+    "ldo.main.a": {
+     "before": 47.3,
+     "after": 175.4,
+     "mean": 111.3
+    },
+    "ldo.main.b": {
+     "before": 8.1,
+     "after": 36.3,
+     "mean": 22.2
+    },
+    "ldo.sub": {
+     "before": -189.8,
+     "after": 108.6,
+     "mean": -40.6
+    },
+    "memory.interface": {
+     "before": 64.9,
+     "after": 354.4,
+     "mean": 209.7
+    },
+    "modem": {
+     "before": -24.5,
+     "after": -35.6,
+     "mean": -30.1
+    },
+    "multimedia": {
+     "before": 1.9,
+     "after": 4.0,
+     "mean": 2.9
+    },
+    "radio.frontend": {
+     "before": 14.0,
+     "after": 1.0,
+     "mean": 7.5
+    },
+    "system.fabric": {
+     "before": 7.6,
+     "after": 65.9,
+     "mean": 36.8
+    },
+    "tpu": {
+     "before": 0.0,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "udfps": {
+     "before": -0.2,
+     "after": -0.9,
+     "mean": -0.5
+    },
+    "ufs": {
+     "before": -160.7,
+     "after": 33.5,
+     "mean": -63.6
+    },
+    "wifi.bt": {
+     "before": 107.9,
+     "after": -99.9,
+     "mean": 4.0
+    }
    }
   }
  },
@@ -2461,5 +3098,21 @@
    "adaptive": true,
    "secureRequired": false
   }
- ]
+ ],
+ "runSettings": {
+  "note": "Settings were not written into results at the time; these are from the command log.",
+  "platform-t1": "passes 1, warmup 1",
+  "platform-t4": "passes 1, threads 4",
+  "f-pertile-*": "passes 1",
+  "f-session-*": "passes 3; -t2/-t4 threads 2/4",
+  "session-hw": "passes 2",
+  "hw-prio0": "passes 2, KEY_PRIORITY 0, KEY_OPERATING_RATE 240",
+  "sw-prio0": "passes 2, KEY_PRIORITY 0",
+  "sw-rate": "passes 2, KEY_PRIORITY 0, KEY_OPERATING_RATE 240",
+  "e*-platform": "passes 1",
+  "e*-session-hw": "passes 4",
+  "e*-session-sw": "passes 2",
+  "e*-session-hw-t4": "passes 6, threads 4",
+  "all": "warmup 1 pass per thread; premul true; nearest chroma"
+ }
 }

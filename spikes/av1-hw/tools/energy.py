@@ -1,10 +1,12 @@
 """Energy and codec-process CPU for one benchmark run, from the Pixel's on-device power rails (ODPM via Perfetto).
 
 Usage: python3 -I energy.py <label> <seconds budget> [--es key value ...]   (extras are passed to tools/run.sh)
+       python3 -I energy.py --reanalyse <label>   (recompute a stored run offline)
 
 Method: Perfetto samples every rail's cumulative energy (uWs) every 100 ms. The app idles idleBeforeMs/idleAfterMs
 around the timed run in the same Activity, and reports the run's boot-clock start/end (Perfetto's default clock).
-Net energy = rail energy in the run window minus the mean idle power of the two idle windows times the run time.
+Net energy = rail energy in the run window minus idle power times run time, reported against the idle window
+before the run, the one after it, and their mean, because the two windows can differ (background CPU work).
 Display, modem, radio, Wi-Fi, camera and fingerprint rails are reported but left out of the SoC total.
 """
 import json, os, subprocess, sys, time
@@ -91,33 +93,58 @@ def main():
     local = os.path.join(OUT, f"{label}.pftrace")
     adb("pull", remote, local)
     result = json.load(open(os.path.expanduser(f"~/.cache/bushline-av1/results/{label}.json")))
-    s = result["summary"]
+    codec = {k: cpu1.get(k, 0) - cpu0.get(k, 0) for k in CODEC_PROCS}
+    report(analyse(label, result["summary"], local, codec, memory), run.stdout + run.stderr)
+
+
+def analyse(label, s, trace, codec, memory):
+    """Net SoC energy against three idle baselines: the window before the run, after it, and their mean."""
     t0, t1, n = s["bootStartNs"], s["bootEndNs"], s["tiles"]
     margin = 500_000_000
-    idle = [(t0 - IDLE_MS * 1_000_000 + margin, t0 - margin), (t1 + margin, t1 + IDLE_MS * 1_000_000 - margin)]
+    windows = {"before": (t0 - IDLE_MS * 1_000_000 + margin, t0 - margin),
+               "after": (t1 + margin, t1 + IDLE_MS * 1_000_000 - margin)}
+    run_s = (t1 - t0) / 1e9
     per_rail = {}
-    for name, series in rails(local).items():
+    for name, series in rails(trace).items():
+        idle = {k: (at(series, b) - at(series, a)) / ((b - a) / 1e9) for k, (a, b) in windows.items()}
+        idle["mean"] = (idle["before"] + idle["after"]) / 2
         e_run = at(series, t1) - at(series, t0)
-        p_idle = sum(at(series, b) - at(series, a) for a, b in idle) / sum((b - a) / 1e9 for a, b in idle)
-        per_rail[name] = {"runUj": e_run, "idleUw": p_idle, "netUj": e_run - p_idle * (t1 - t0) / 1e9}
+        per_rail[name] = {"runUj": e_run, "idleUw": idle, "netUj": {k: e_run - p * run_s for k, p in idle.items()}}
     soc = {k: v for k, v in per_rail.items() if not any(x in k for x in NON_SOC)}
-    net = sum(v["netUj"] for v in soc.values())
-    summary = {"label": label, "route": s["route"], "tiles": n, "runS": (t1 - t0) / 1e9,
-               "socNetMj": net / 1e3, "socNetUjPerTile": net / n,
-               "socRunMw": sum(v["runUj"] for v in soc.values()) / ((t1 - t0) / 1e9) / 1e3,
-               "socIdleMw": sum(v["idleUw"] for v in soc.values()) / 1e3,
-               "codecCpuMs": {k: cpu1.get(k, 0) - cpu0.get(k, 0) for k in CODEC_PROCS},
-               "appCpuMs": s["appCpuMs"], "pssKb": memory, "latency": s["latency"], "tilesPerSec": s["tilesPerSec"]}
-    summary["totalCpuMsPerTile"] = (s["appCpuMs"] + sum(summary["codecCpuMs"].values())) / n
-    json.dump({"summary": summary, "rails": per_rail, "runOutput": run.stdout + run.stderr},
-              open(os.path.join(OUT, f"{label}.json"), "w"), indent=1)
-    top = sorted(soc.items(), key=lambda kv: -kv[1]["netUj"])[:5]
-    print(f"{label:24} n={n} run={summary['runS']:.1f}s SoC net={summary['socNetMj']:.0f} mJ "
-          f"= {summary['socNetUjPerTile']/1e3:.2f} mJ/tile; SoC {summary['socRunMw']:.0f} mW run vs "
-          f"{summary['socIdleMw']:.0f} mW idle; cpu/tile {summary['totalCpuMsPerTile']:.1f} ms "
-          f"(codec procs {summary['codecCpuMs']}); pss {memory}; top: " +
-          ", ".join(f"{k.replace('power.rails.', '')} {v['netUj']/1e3:.0f}" for k, v in top))
+    net = {b: sum(v["netUj"][b] for v in soc.values()) for b in ("before", "after", "mean")}
+    # Codec-process CPU is read around the whole Activity run, so it also covers the warm-up pass.
+    warm = s.get("warmupTiles", 258 * s.get("threads", 1))
+    summary = {"label": label, "route": s["route"], "tiles": n, "runS": run_s,
+               "socNetMjPerTile": {b: v / n / 1e3 for b, v in net.items()},
+               "socRunMw": sum(v["runUj"] for v in soc.values()) / run_s / 1e3,
+               "socIdleMw": {b: sum(v["idleUw"][b] for v in soc.values()) / 1e3 for b in ("before", "after", "mean")},
+               "appCpuMsPerTile": s["appCpuMs"] / n,
+               "codecCpuMsPerTile": {k: v / (n + warm) for k, v in codec.items()} if codec else None,
+               "pssKb": memory, "latency": s["latency"], "tilesPerSec": s["tilesPerSec"]}
+    if codec:
+        summary["totalCpuMsPerTile"] = summary["appCpuMsPerTile"] + sum(summary["codecCpuMsPerTile"].values())
+    return {"summary": summary, "rails": per_rail}
+
+
+def report(result, run_output=""):
+    s = result["summary"]
+    json.dump({**result, "runOutput": run_output}, open(os.path.join(OUT, f"{s['label']}.json"), "w"), indent=1)
+    e = s["socNetMjPerTile"]; i = s["socIdleMw"]
+    cpu = f"{s['totalCpuMsPerTile']:.1f}" if "totalCpuMsPerTile" in s else "n/a"
+    print(f"{s['label']:22} n={s['tiles']} run={s['runS']:.1f}s mJ/tile before/mean/after baseline "
+          f"{e['before']:.1f}/{e['mean']:.1f}/{e['after']:.1f}; SoC run {s['socRunMw']:.0f} mW, idle before/after "
+          f"{i['before']:.0f}/{i['after']:.0f} mW; cpu/tile {cpu} ms (app {s['appCpuMsPerTile']:.1f}); pss {s['pssKb']}")
+
+
+def reanalyse(label):
+    """Recompute a stored run from its trace, its result file and the recorded codec CPU and PSS."""
+    old = json.load(open(os.path.join(OUT, f"{label}.json")))["summary"]
+    s = json.load(open(os.path.expanduser(f"~/.cache/bushline-av1/phone-final/results/{label}.json")))["summary"]
+    codec = old.get("codecCpuMs") or None
+    if codec and any(k not in CODEC_PROCS for k in codec):
+        codec = None  # recorded under an old process name that never matched: counters were not collected
+    report(analyse(label, s, os.path.join(OUT, f"{label}.pftrace"), codec or None, old.get("pssKb")))
 
 
 if __name__ == "__main__":
-    main()
+    reanalyse(sys.argv[2]) if sys.argv[1] == "--reanalyse" else main()

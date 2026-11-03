@@ -104,16 +104,18 @@ class CodecRoute(
 }
 
 /** Only the BMP hand-off: what BitmapFactory costs once the app already holds BGRA pixels. */
-class BmpRoute(private val tiles: List<Tile>) : Route {
+class BmpRoute(tiles: List<Tile>) : Route {
     override val label = "bmp-only"
-    private val bmps = HashMap<String, ByteArray>()
+    // At most 32 distinct 1 MiB BMPs, reused cyclically, so the spike runs in a normal heap like the app.
+    private val bmps = ArrayList<ByteArray>()
+    private var next = 0
     init {
         CodecRoute("c2.android.av1-dav1d.decoder", "c2.android.av1-dav1d.decoder").use { r ->
-            for (t in tiles) { r.decode(t); bmps[t.name] = r.lastPixels().copyOf() }
+            for (t in tiles.take(32)) { r.bmp(t); Bmp.header(r.lastPixels(), t.avif.width, t.avif.height, t.avif.alpha != null); bmps += r.lastPixels().copyOf() }
         }
     }
     override fun decode(t: Tile): Bitmap {
-        val b = bmps.getValue(t.name)
+        val b = bmps[next++ % bmps.size]
         return BitmapFactory.decodeByteArray(b, 0, b.size)!!
     }
 }

@@ -169,7 +169,10 @@ class Runner(private val context: Context, private val args: Bundle) {
             .put("bootStartNs", t0).put("bootEndNs", t1).put("newSessions", sessions).put("staleFrames", stale).put("setupMsTotal", setupNs / 1e6)
             .put("javaHeapKb", (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1024)
             .put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
-        summary.put("stages", stages)
+        summary.put("stages", stages).put("warmupTiles", warmup * tiles.size * threads)
+        val settings = JSONObject()
+        for (k in args.keySet()) settings.put(k, args.get(k)?.toString())
+        summary.put("settings", settings)
         return JSONObject().put("summary", summary).put("groups", groups)
             .put("raw", JSONArray(all.map { it / 1000 })) // microseconds
     }

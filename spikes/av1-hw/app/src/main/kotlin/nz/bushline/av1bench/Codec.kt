@@ -51,7 +51,7 @@ class CodecSession(val name: String, w: Int, h: Int, csd: ByteArray, lowLatency:
         val want = pts
         while (!queue(payload)) {
             check(System.nanoTime() < deadline) { "$name: no input buffer" }
-            drainOne(1_000)?.let { (idx, _) -> codec.releaseOutputBuffer(idx, false) }
+            drainOne(1_000)?.let { (idx, _) -> codec.releaseOutputBuffer(idx, false); stale++ }
         }
         while (true) {
             check(System.nanoTime() < deadline) { "$name: no output within 2 s" }
