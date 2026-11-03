@@ -32,7 +32,6 @@ import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
-/** What each status button does. */
 fun statusAction(a: StatusAction, actions: ShellActions): () -> Unit = when (a) {
     StatusAction.OfflineMaps -> { { actions.update { it.open(Route.Offline) } } }
     StatusAction.Retry -> actions.live.refreshMap

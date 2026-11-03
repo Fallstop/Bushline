@@ -5,7 +5,6 @@ import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationSourceState
 import nz.bushline.shared.tracking.FixRejection
 
-/** What a status line's button does; the shell maps each to an action. */
 enum class StatusAction(val label: String) {
     OfflineMaps("Offline maps"), Retry("Try again"), AllowLocation("Allow"), AllowPrecise("Allow precise"),
     LocationSettings("Turn on"), AppSettings("Settings"), InternetSettings("Internet settings"),
@@ -18,7 +17,6 @@ data class StatusLine(val text: String, val action: StatusAction? = null, val al
 data class NoMapText(val title: String, val body: String, val action: StatusAction?, val busy: Boolean = false)
 
 object StatusText {
-    /** Seconds without a first fix before the line explains what slows GPS down. */
     const val SLOW_FIX_SECONDS = 20L
 
     /**

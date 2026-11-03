@@ -103,8 +103,9 @@ fun PageHeader(
         if (onBack != null) RoundIcon(Icons.Back, "Back", onBack, Modifier.padding(end = 2.dp))
         Column(Modifier.weight(1f).padding(start = if (onBack == null) 2.dp else 0.dp)) {
             kicker?.let { Eyebrow(it) }
-            Text(title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-            meta?.let { Text(it, style = Type.meta, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp)) }
+            val lines = if (largeText()) 5 else 2
+            Text(title, style = Type.title, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            meta?.let { Text(it, style = Type.meta, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp)) }
         }
         if (onClose != null) RoundIcon(Icons.Close, closeLabel, onClose)
     }
@@ -159,10 +160,11 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
 @Composable
 fun Fact(label: String, value: String) {
     // Large text stacks the label over its value, since a fixed label column would wrap word by word.
-    if (largeText()) Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+    // One swipe reads "NZTM, E 1604091 N 5470556".
+    if (largeText()) Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}) {
         Text(label, style = Type.meta)
         Text(value, style = Type.body.copy(color = Alidade.Ink))
-    } else Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
+    } else Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 7.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
         Text(label, style = Type.meta, modifier = Modifier.width(112.dp))
         Text(value, style = Type.body.copy(color = Alidade.Ink), modifier = Modifier.weight(1f))
     }

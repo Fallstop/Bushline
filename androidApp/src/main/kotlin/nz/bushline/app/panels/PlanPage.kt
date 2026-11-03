@@ -1,5 +1,7 @@
 package nz.bushline.app.panels
 
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,7 +116,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             else if (RoutePlanner.isGap(legs, i - 1)) "gap between parts, not counted"
             else "straight, ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
         } ?: "Start"
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(26.dp).background(if (i == 0) Alidade.Ink else Alidade.Tint, CircleShape), contentAlignment = Alignment.Center) {
                 Text("${i + 1}", style = Type.number.copy(fontSize = 13.sp, color = if (i == 0) Alidade.Paper else Alidade.Ink))
             }

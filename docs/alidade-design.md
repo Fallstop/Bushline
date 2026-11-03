@@ -60,6 +60,25 @@ Decided 2026-11-03 after the user opened the old menu page, called Library, and 
 
 Relief shading and terrain profiles come from the release's `elevation` layer: relief under every line on OSM and (lighter) Topo50, never over aerial photos; profiles you can scrub, with gaps kept and the height datum stated. See [elevation-profiles.md](elevation-profiles.md).
 
+## First run and edge states
+
+Added 2026-11-04 (W11). Accessibility findings are in [accessibility.md](accessibility.md).
+
+- **One page, once.** A new install opens on the map of New Zealand with a **Welcome** page in the sheet. It is a page, not a slideshow or a tab: the map stays above it, and back, its close button ("Skip introduction") or any start leaves it for good. It has three parts:
+  - "Maps for your own hikes", with one line on Topo50, aerial photos and DOC data.
+  - A legend headed *Without signal*. Its swatches are drawn the way the map draws those things: a dashed area outline for "Areas you download", a DOC track with a hut dot for "DOC tracks, huts and campsites" (all of New Zealand, kept on this phone), and bare grid paper for "Everywhere else" (browsing needs signal, so download before you go).
+  - *Start here*: Find a place (focuses search and opens the keyboard), Plan a route, and Download an area for a trip (the chooser, with Offline maps under it so a confirmed download lands on its progress).
+
+  It closes with one line saying location is asked for only when it is needed. Installs that already have a saved camera never see the page, so updates do not show it.
+- **No map yet.** If there is no stored release, the welcome page says why in place of the starts: offline ("Connect to Wi-Fi or mobile data and the map appears by itself", with Internet settings), the server not answering (Try again), or still fetching. Afterwards the same text is the floating no-map card. A first launch without signal now gets its map, DOC data and starts by itself when the network returns; before, it waited for Try again.
+- **Location is explained when asked for.** Showing your position, the Position page and following each open a question page before Android's dialog. It says what the position is for, that GPS needs sky and not signal, that the position stays on the phone, and that location stops when you leave Bushline unless a walk is recording. The page tells you which choice to make in Android's dialog: While using the app with Precise on, or "Change to precise location" when only approximate is allowed. Once Android has stopped asking, the page gives the Settings steps and an Open settings button instead.
+- **A status slip, only when something is wrong.** Under the instrument row, one sentence says why the map or your position is not what you would expect, with one action:
+  - Location problems, shown only once you have asked to see your position: approximate only (Allow precise), turned off (Turn on), not allowed (Allow or Settings), "Finding your position…", then after 20 s an explanation that GPS needs open sky, or a stale fix with its age.
+  - Network problems: "Offline · downloaded areas and DOC data still work", one quiet line that opens Offline maps, or the server not answering (Try again).
+
+  It is hidden while the welcome page, the location question, the area chooser or image alignment is open, and absent when all is well, so it never becomes chrome to manage.
+- **Storage.** The area chooser says what to do when an area does not fit (turn off a layer, make the frame smaller, or free space). It warns when a download would leave under 1 GB free. A download stopped by a full disk says to free space and retry, and that it carries on from where it stopped.
+
 ## Not yet
 
 - Snapping to OSM paths and roads needs a routing graph from the tile server.

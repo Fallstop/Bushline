@@ -153,7 +153,8 @@ private val SIDE_SHEET_WIDTH = 400.dp
 
 /** 1 while the sheet sits at or below half height, fading to 0 over [span] as it rises. */
 private fun controlsAlpha(sheet: SheetController, span: Float): Float {
-    val half = sheet.anchor(Detent.Half) ?: sheet.anchor(Detent.Full) ?: return 1f
+    // Without a Half detent (a tall summary at large text sizes) they fade as soon as the sheet leaves Peek.
+    val half = sheet.anchor(Detent.Half) ?: sheet.anchor(Detent.Peek) ?: return 1f
     return ((sheet.top - (half - span)) / span).coerceIn(0f, 1f)
 }
 
