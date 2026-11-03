@@ -39,7 +39,9 @@ AERIAL = Spec('aerial', 12, 12, 15, 18)
 SATELLITE = Spec('satellite', 0, 8, 10, 12)
 # z13 is Topo50's finest zoom that never upsamples its 4.23 m pixels; z8-z9 come from the overview.
 TOPO50 = Spec('topo50', 8, 10, 12, 13)
-SPECS = {s.layer: s for s in (AERIAL, SATELLITE, TOPO50)}
+# z13 (~7 m) is reached by LiDAR's 4 m overview and, nominally, the 8 m base; z5-z9 come from the overview.
+ELEVATION = Spec('elevation', 5, 10, 12, 13)
+SPECS = {s.layer: s for s in (AERIAL, SATELLITE, TOPO50, ELEVATION)}
 
 
 def build_key(plan_cell, spec=AERIAL):
@@ -47,6 +49,9 @@ def build_key(plan_cell, spec=AERIAL):
     if spec.layer == 'topo50':
         import topo50
         return topo50.build_key(plan_cell, spec)
+    if spec.layer == 'elevation':
+        import elevation
+        return elevation.build_key(plan_cell, spec)
     ident = {
         'spec': asdict(spec), 'cell': [spec.cell_zoom, plan_cell['x'], plan_cell['y']],
         'renderVersion': RENDER_VERSION,
@@ -165,6 +170,9 @@ def build(plan_cell, sources, work, out_dir, workers, spec=AERIAL):
     if spec.layer == 'topo50':
         import topo50_render
         return topo50_render.build(plan_cell, sources, work, out_dir, workers, spec)
+    if spec.layer == 'elevation':
+        import elevation
+        return elevation.build(plan_cell, sources, work, out_dir, workers, spec)
     t_start = time.perf_counter()
     x, y = plan_cell['x'], plan_cell['y']
     work.mkdir(parents=True, exist_ok=True)

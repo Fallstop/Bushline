@@ -1,0 +1,11 @@
+{
+ "name": "elevation-measure",
+ "layer": "elevation",
+ "lock": "elevation-2026-11-03",
+ "cells": [
+  {"label": "Aoraki / Mount Cook", "terrain": "alpine", "lonlat": [170.14, -43.6]},
+  {"label": "Ashburton plains", "terrain": "plains", "lonlat": [171.75, -43.9]},
+  {"label": "Doubtful Sound (no LiDAR)", "terrain": "fiord-8m", "lonlat": [167.0, -45.35]},
+  {"label": "Kaikoura coast", "terrain": "coast", "lonlat": [173.68, -42.4]}
+ ]
+}

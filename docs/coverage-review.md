@@ -101,3 +101,31 @@ Sloop review of `7a604cb..t3/national-coverage`: the national Topo50 layer, the 
 ## Round 3 (2026-11-03) and outcome
 
 Sol replied `LGTM`, so the loop stopped after three rounds. Two findings were raised, both fixed with regression tests, and neither changed published output. Python (33 tests), Android unit tests and lint, and the device-test compile pass. The section was fast-forwarded to `main` at `d85ca5c`.
+
+# Elevation section review ledger
+
+Sloop review of `eb801c9..t3/national-coverage`: the national elevation layer (lock, renderer, cells, overview, publish metadata, the `bushline.dem` passthrough in `assemble`). Reviewer: Opus 5.5 at high effort (user decision 2026-11-03, replacing GPT-6.1 Sol). Reviewers did not edit.
+
+## Round 1 (2026-11-03)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 25 | Medium | `publish.py`: the per-source `modifications` text said the 8 m base was area-averaged, with bilinear "only where the base is finer than z13 pixels". z13 pixels are 6.5–7.9 m everywhere in NZ, so the base is bilinear-resampled in every cell. The text described the reverse of the code, and contradicted `encoding.resampling`. | **Fixed.** The text now says LiDAR is area-averaged, and the 8 m base is bilinear-resampled at up to 1.23× (the ladder step already accepted for 0.25 m imagery at z18). `encoding.resampling` says the same. Metadata only: tiles and build keys are unchanged, and the next release carries the corrected text. |
+| 26 | Low | `publish.py`: the national layer was still named "measurement sample (development)". | **Fixed.** It is now "Elevation (DEM)". |
+| 27 | Low | `test_elevation.py`: the golden test pinned only the cell archive. An overview-only change would pass, and `overview_key` (cell keys, version, encoding) would reuse the stale cached overview. | **Fixed.** The golden test pins the overview digest as well, and the `RENDER_VERSION` comment names both. Its determinism was checked with two builds. |
+
+## Round 2 (2026-11-03)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 28 | Low | `publish.py`: the `modifications` text said coarser zooms are "means of valid z13 heights", but `box` takes an unweighted mean of the valid children one level at a time. Where children are partly no data (coasts, lake edges, survey gaps), a mean of means differs: 500.25 m against 800.1 m in the reviewer's 4×4 example. | **Fixed (wording).** The text now says each coarser zoom is the unweighted mean of its valid children, level by level, and that coastal pixels lean towards partly covered children. Weighting by pixel count was declined: profiles read z13, which is exact, and it would need `dem-2` and a national rebuild for a coastal-only, coarse-zoom difference. |
+
+## Round 3 (2026-11-03)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 29 | Medium | `elevation_render.py` / `docs/tile-api.md`: no data is alpha 0 over the 0 m colour. Decoders that premultiply alpha zero that colour, and Mapbox Terrain-RGB reads (0,0,0) as −10,000 m. The reviewer believes MapLibre Native's raster-dem decode premultiplies (from memory of its source, not run). If so, MapLibre hillshade over `nz10` draws ~10 km cliffs at every coast, lake edge and survey gap. Simulated with Pillow's premultiplied conversion. | **Open: decision needed (blast-radius stop).** The doc no longer claims MapLibre draws gaps flat. It says premultiplying decoders break, and that clients must rewrite alpha-0 pixels before MapLibre until this is resolved. A data-side fix changes the approved `alpha0` contract and tile bytes (`dem-2`), re-downloading about 136 GB for a national rebuild. Options and a recommendation went to the lead. |
+
+## Outcome so far
+
+Three rounds, 5 findings: #25–#28 fixed, #29 open pending a decision. The loop stopped at #29 because fixing it changes an approved contract and needs a national rebuild.

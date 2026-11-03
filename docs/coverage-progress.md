@@ -2,14 +2,16 @@
 
 Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipeline.md). Estimates are labelled as such.
 
-## Current state (2026-11-01)
+## Current state (2026-11-03, `2026.11-nz10`)
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz7` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz7` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz7` | **1,284 cells, 62,017 km² valid (about 23.1% of NZ)**, 61.1 GB, 78 surveys | Tier 1 done; tier 2 (other conservation land, 3,935 cells) building |
-| `satellite` | `2026.11-nz7` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz10` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz10` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz10` | **1,707 cells, about 83,900 km² valid (about 31.3% of NZ)**, 81 surveys | Tier 1 done; tier 2 (other conservation land, 3,935 cells) building |
+| `elevation` | `2026.11-nz10` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
+| dataset `doc` | `2026.11-nz10` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
+| `satellite` | `2026.11-nz10` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
@@ -145,3 +147,57 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
   - The trial store's cross-check verified 3,728 objects; the live store was re-verified with 3,728.
   - An Aoraki z13 Topo50 tile was served as 136,267 bytes of AVIF, locally and through the tunnel.
   - `nz6` is retained, and the store is 61 GB.
+
+## `2026.11-nz8` (2026-11-03 07:12:28Z, 20:12 NZDT)
+
+- **First release with a dataset:** W1's national DOC snapshot `doc-2026-11-03` (tracks 3,257, huts 953, campsites 327; three gzip GeoJSON objects, the largest 1,405,591 bytes). The config was built in the main checkout from the committed lock.
+- **Server first:** the dev server's `tiles` image was rebuilt from `main` at `eb801c9`, with the dataset routes. The previous image is tagged `bushline-tiles:pre-datasets-cd7d2410` for rollback. It served `nz7` unchanged before the publish.
+- Aerial: 1,671 cells from 81 surveys, tier 1 plus the first 577 tier-2 cells. Topo50 and satellite are unchanged.
+- **Trial:** published into a reflink copy of the live store, then:
+  - `ReleaseStoreTest` verified 4 layers, 4,110 objects and 1 dataset (`doc 2026-11-03: tracks 3257, huts 953, campsites 327`);
+  - against that store served on a loopback port, `DatasetCompatibilityTest` (3), `DatasetStoreTest` (6) and `DocRepositoryTest` (5) all ran and passed.
+- **Live:** the same checks passed: 4,115 objects and 1 dataset verified, and the 14 dataset tests ran with none skipped.
+- **Over HTTP**, locally and through the tunnel:
+  - the descriptor and the tracks object returned 200 with strong `sha256-` ETags and no `Content-Encoding`;
+  - the tunnel bytes hash to the object's SHA-256.
+- `nz7` is retained (200), and the store is 87 GB.
+
+## Elevation measurement (`elevation-measure`, 2026-11-03) and `2026.11-nz9`
+
+These are four z10 cells (zooms 10–13), built from the `elevation-2026-11-03` lock (90 sources: 89 LiDAR 1 m DEMs read at their 4 m overview, plus the 8 m contour DEM as the base). Tier 2 paused for about 4 minutes, from 07:51Z to 07:55Z.
+
+| Cell | Terrain | Tiles | Bytes | Valid z13 km² | KB/km² | Wall (8 workers) | Block CPU sum |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 995/650 | Alpine (Aoraki) | 85 | 19.07 MB | 800 | 23.8 | 4.8 s | 26.3 s |
+| 987/657 | Fiord (Southland LiDAR + 8 m base) | 85 | 14.78 MB | 716 | 20.6 | 3.2 s | 15.6 s |
+| 1000/651 | Plains (Ashburton) | 83 | 4.79 MB | 735 | 6.5 | 3.4 s | 17.4 s |
+| 1006/645 | Coast (Kaikōura, mostly sea) | 15 | 0.66 MB | 65 | 10.2 | 2.2 s | 6.6 s |
+
+- **Mean tile size by zoom** (z10 / z11 / z12 / z13):
+  - alpine 317 / 294 / 259 / 210 KB;
+  - fiord 308 / 273 / 221 / 154 KB;
+  - plains 82 / 71 / 62 / 56 KB.
+- **Lossless WebP** (quality 80, method 4) took 6–13 s of encode time per full cell, most of the block time.
+- **Sources:** 133 objects, 1.80 GB. That is 1.44 GB of LiDAR 4 m overviews (117 items, about 12.3 MB each, half the whole-file mean) and 0.36 GB of whole 8 m tiles. The LiDAR overview compresses much worse than full resolution, so source bytes are about 5× my pre-measurement guess.
+- **Overview** (z5–9) of the four cells: 295 KB.
+- **National estimate (459 z10 cells, 432 touching LiDAR):**
+  - output about 4 GB (range 1.6–6.4 GB at the plains-to-alpine rates over 268,000 km²);
+  - sources about 90–150 GB, with items shared between neighbouring cells counted once;
+  - CPU about 30–40 minutes. Downloads dominate: about 2–4 hours at 8–15 MB/s.
+- **`2026.11-nz9`** (published 08:05:49Z, retaining `nz8`) carries these four cells as layer `elevation`, with `bushline.dem` = Mapbox Terrain-RGB (baseShift −10000, interval 0.1, nodata alpha 0).
+  - The trial store passed `ReleaseStoreTest` (5 layers, 4,134 objects, 1 dataset) and the legacy-client `DatasetCompatibilityTest`. The live store passed the same checks.
+  - An Aoraki z13 tile (7967/5200, 244,892 bytes, `image/webp`) is byte-identical locally and through the tunnel. Its heights run from 1,836.9 to 3,715.5 m with no gaps.
+- **Datum:** 7 LiDAR sources record NZVD2016 under `verticalDatumScope: national-layer`; LINZ states it for the national LiDAR 1 m DEM, not per survey. The 8 m base records `unverified`, because LINZ states no vertical datum for it.
+
+## National elevation (`elevation-nz`) and `2026.11-nz10` (2026-11-03 12:38:25Z)
+
+- **Build:** all 459 z10 cells, from 09:04Z to 12:28Z, with no failures. Tier 2 was paused for that time and then resumed by itself.
+  - Sources: 10,383 downloads, 136.0 GB, about 11.1 MB/s. That is 9,992 LiDAR 4 m overviews plus all 449 tiles of the 8 m base. All were deleted after use; scratch peaked under 10 GB.
+  - Cell wall time totalled 25 minutes, so downloads set the pace.
+- **Output:** 4.37 GB for 273,927 km² of valid z13 area (16.0 KB/km²); 84 of the 90 locked sources drew pixels.
+  - z10: 459 tiles, 0.09 GB. z11: 1,585, 0.31 GB. z12: 5,784, 1.00 GB. z13: 22,007, 2.97 GB.
+  - The z5–9 overview holds 141 tiles (24.3 MB) at z9.
+  - The layer JSON is 127,700 bytes.
+- **`2026.11-nz10`** (retaining `nz9`) adds national elevation to everything in `nz9`.
+  - The trial store passed `ReleaseStoreTest` (5 layers, 4,610 objects, 1 dataset), and so did the live store (4,611 objects).
+  - A Ruapehu z13 tile (8091/5069, 193,818 bytes) and a z6 overview tile return 200, byte-identical locally and through the tunnel. The Ruapehu tile spans 1,545.4–2,789.0 m (the summit is 2,797 m, at about 7 m pixels) with no gaps.

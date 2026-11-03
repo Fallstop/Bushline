@@ -1,0 +1,3175 @@
+{
+ "schemaVersion": 1,
+ "name": "elevation-2026-11-03",
+ "layer": "elevation",
+ "createdUtc": "2026-11-03T07:43:51Z",
+ "basemapsConfig": {
+  "commit": "581b44a87dfbd946ced1027c610b586ffa71c838",
+  "url": "https://raw.githubusercontent.com/linz/basemaps-config/581b44a87dfbd946ced1027c610b586ffa71c838/config/tileset/elevation.json",
+  "sha256": "51aa8e447c59fc7faf6af9ad5675030476f5dc5af1f743f1086fba5a84936df2",
+  "order": "later layers draw on top"
+ },
+ "catalogueSha256": "ad9b0d5f7d97fe79c19cc3f1bca1dd047062c8409e95ab821e1846d3ff681db2",
+ "unmatched": [],
+ "excluded": [],
+ "surveys": [
+  {
+   "id": "new-zealand_2012_dem_8m",
+   "priority": 0,
+   "title": "New Zealand Contour-Interpolated 8m DEM",
+   "category": null,
+   "basemapsMinZoom": 0,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/new-zealand/new-zealand-contour/dem_8m/2193/collection.json",
+   "collectionSha256": "228bb47ff11ffb05d050f4ee5174cbfd967e085414e800e9fc97c2b5097bd134",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/new-zealand/new-zealand-contour/dem_8m/2193/capture-area.geojson",
+   "captureAreaSha256": "4ce76325ad8f219fa0a6e453169065d160fab372e991a86b99975f98271c825d",
+   "resolutionMetres": 8.0,
+   "captureStartUtc": "2011-12-31T11:00:00Z",
+   "captureEndUtc": "2011-12-31T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "producers": [
+    "Geographx"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    166.3157485,
+    -47.5345307,
+    178.6357959,
+    -34.0291036
+   ],
+   "product": "dem_8m",
+   "verticalDatum": "unverified",
+   "verticalDatumScope": "none-stated",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/51768-nz-8m-digital-elevation-model-2012/: no vertical datum stated (only EPSG:2193 and \"within ±10 metres vertically\"; interpolated from Topo50 20 m contours)."
+  },
+  {
+   "id": "wellington_2013-2014_dem_1m",
+   "priority": 1,
+   "title": "Wellington LiDAR 1m DEM (2013-2014)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2013-2014/dem_1m/2193/collection.json",
+   "collectionSha256": "5e4dc6f06fa8c962aeecfd72e3bf0ea207156b3f95ecf675a1d42328fdd4bd24",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2013-2014/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "4a2d73001331c2bb990e7747994903693358c158fa6aeb5a45b30ecf7727f5ac",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2012-12-31T11:00:00Z",
+   "captureEndUtc": "2014-12-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Greater Wellington Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.5749311,
+    -41.6707333,
+    176.3820697,
+    -40.6067447
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "manawatu-whanganui_2015-2016_dem_1m",
+   "priority": 2,
+   "title": "Manawatū-Whanganui LiDAR 1m DEM (2015-2016)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2015-2016/dem_1m/2193/collection.json",
+   "collectionSha256": "094cd5e7bc4d71b0acbeb85ba3fd328c7aa56f14b19e6194e21900b66a8a1fe6",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2015-2016/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "11d1d2409fcfc3f67720ac89838badd2092318252f484bd8c6b36cbdec589172",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2015-12-26T11:00:00Z",
+   "captureEndUtc": "2016-12-16T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Horizons Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.7100346,
+    -40.765512,
+    176.0833559,
+    -38.7557257
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "auckland-south_2016-2017_dem_1m",
+   "priority": 3,
+   "title": "Auckland South LiDAR 1m DEM (2016-2017)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-south_2016-2017/dem_1m/2193/collection.json",
+   "collectionSha256": "8227eeda5fef5e3bc71a7d0f99448030789d5331070e701d38bfdd0df7837a58",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-south_2016-2017/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "3c0191c1f0c51f8a0f6d92ba421ad83d74579ef2296e433be7e86ceb506ac3ff",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2016-09-21T12:00:00Z",
+   "captureEndUtc": "2017-06-21T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Auckland Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.4837264,
+    -37.3346925,
+    175.3504479,
+    -36.8082191
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "auckland-north_2016-2018_dem_1m",
+   "priority": 4,
+   "title": "Auckland North LiDAR 1m DEM (2016-2018)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-north_2016-2018/dem_1m/2193/collection.json",
+   "collectionSha256": "614114259f8acc43a01064beb7433aedaa568ffac146f81644cde86e4abd72d9",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-north_2016-2018/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "39942a5b46234c077a134693078b0265e8a0e8cdf63d900c81177515eb470b13",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2016-08-15T12:00:00Z",
+   "captureEndUtc": "2018-08-08T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Auckland Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.1503643,
+    -37.0772518,
+    175.5940431,
+    -36.0228458
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "palmerston-north_2018_dem_1m",
+   "priority": 5,
+   "title": "Manawatū-Whanganui - Palmerston North LiDAR 1m DEM (2018)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/palmerston-north_2018/dem_1m/2193/collection.json",
+   "collectionSha256": "61e94f9fef5dd52888a74233864afed99f890bba3368bd54ec27ecf4493805c2",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/palmerston-north_2018/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "22d94cc07325fe3e19d637b041da276fd6796bea4e34a7be0fb578cb76e98f6d",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2018-08-28T12:00:00Z",
+   "captureEndUtc": "2018-09-27T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Palmerston North City Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.4592799,
+    -40.5620358,
+    175.8008159,
+    -40.231557
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "huntly_2015-2019_dem_1m",
+   "priority": 6,
+   "title": "Waikato - Huntly LiDAR 1m DEM (2015-2019)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/huntly_2015-2019/dem_1m/2193/collection.json",
+   "collectionSha256": "c9dde84be3e455ce366949d7b9ae0c484b1a5cbbe14baffd764d5cc62ccea4f2",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/huntly_2015-2019/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "95532dc957e00f26de996c8726b5d9d2d69b300cf24c66f76535e4d151c4430a",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2015-01-31T11:00:00Z",
+   "captureEndUtc": "2019-01-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waikato Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.6525807,
+    -37.6503992,
+    175.688171,
+    -37.196423
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "thames_2017-2019_dem_1m",
+   "priority": 7,
+   "title": "Waikato - Thames LiDAR 1m DEM (2017-2019)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/thames_2017-2019/dem_1m/2193/collection.json",
+   "collectionSha256": "7982665edeb5dd5f407494b8f261a7a1d738aec1119f4972d70f7b2e2f5a682a",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/thames_2017-2019/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "bf1b806cd6dbc104e9d7f48c0e9f20d983c833fd24505e7147c50f81d6171710",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2017-07-01T12:00:00Z",
+   "captureEndUtc": "2019-02-03T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waikato Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.5102693,
+    -37.4459782,
+    175.7400516,
+    -37.0581599
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "reporoa-and-upper-piako-river_2019_dem_1m",
+   "priority": 8,
+   "title": "Waikato - Reporoa and Upper Piako River LiDAR 1m DEM (2019)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/reporoa-and-upper-piako-river_2019/dem_1m/2193/collection.json",
+   "collectionSha256": "cda1309e5fdda5b8abb085650c4891295807ec2ed9d5a34e0209b8bd66591a16",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/reporoa-and-upper-piako-river_2019/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c58388c02869136abf95af099954b6f191f55b31199b819f48431d841c568627",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2019-04-15T12:00:00Z",
+   "captureEndUtc": "2019-04-16T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waikato Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.584141,
+    -38.5310391,
+    176.5480563,
+    -37.6392367
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "northland_2018-2020_dem_1m",
+   "priority": 9,
+   "title": "Northland LiDAR 1m DEM (2018-2020)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/northland/northland_2018-2020/dem_1m/2193/collection.json",
+   "collectionSha256": "7fcc7628d6f7e2fadc8a845362aee68a93a32a96b7d41f2eae116b7bb102931f",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/northland/northland_2018-2020/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "a855275a1bc109b152aa0648cc70308bac86a0774dff54928f4e9781dd503e62",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2018-11-30T11:00:00Z",
+   "captureEndUtc": "2020-01-31T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Northland Regional Council"
+   ],
+   "producers": [
+    "RPS"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.9837701,
+    -36.4327099,
+    174.8350624,
+    -34.0962294
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "rangitikei-river_2021_dem_1m",
+   "priority": 10,
+   "title": "Manawatū-Whanganui - Rangitīkei River LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/rangitikei-river_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "f2f8c140a0cc35426479edcc90fffde216c8a6a597ae95404544414d0a190266",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/rangitikei-river_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "06ad930421414a8f69be5077b2a8387141fc8d35d42ba0b7975cec01abfba46a",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-01-30T11:00:00Z",
+   "captureEndUtc": "2021-02-01T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Horizons Regional Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1726498,
+    -40.3745087,
+    176.0571022,
+    -39.7061852
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "whanganui-urban_2020-2021_dem_1m",
+   "priority": 11,
+   "title": "Manawatū-Whanganui - Whanganui Urban LiDAR 1m DEM (2020-2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/whanganui-urban_2020-2021/dem_1m/2193/collection.json",
+   "collectionSha256": "b2ec6af4d2b488729aa3ddd4d491c7d8948865de8efc49ab8e01721c2ea4ad13",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/whanganui-urban_2020-2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "ee926561bab6f6c32b4f9846fed070a5c120cb25e82ad33f6219290d385aae50",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-09-07T12:00:00Z",
+   "captureEndUtc": "2021-02-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Whanganui District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.8799205,
+    -40.0534343,
+    175.386853,
+    -39.7867148
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "waikato_2021_dem_1m",
+   "priority": 12,
+   "title": "Waikato LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "64b1220dec8c0c5a06120cbc3d4713bc7a37227d8248adb2f6c48916935a00f7",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "fe02d6de97d1b29b7148d9156ac980ee47a5eac56d1110992e93bffa1dc279ff",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-01-04T11:00:00Z",
+   "captureEndUtc": "2021-03-25T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waikato Regional Council"
+   ],
+   "producers": [
+    "Ocean Infinity"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.5702773,
+    -39.329461,
+    176.7362937,
+    -36.4037416
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "taranaki_2021_dem_1m",
+   "priority": 13,
+   "title": "Taranaki LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "abae065bd367d8180196f302d77075218430c98ca938edc1fc5b7cf502a33eba",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "f9a389e3cecc1e36bee704d4cec2e1e992da551f9dd606e44ebd22cd3391b309",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-04-02T11:00:00Z",
+   "captureEndUtc": "2021-10-15T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taranaki Regional Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.6951122,
+    -39.9290771,
+    175.0828484,
+    -38.6936157
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "hutt-city_2021_dem_1m",
+   "priority": 14,
+   "title": "Wellington - Hutt City LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/hutt-city_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "c1a2165d4404556b6c7caddfb88ba858d720d1c2abb8f74b4353a0986575c0ef",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/hutt-city_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "e1dc00d6a8019789c90f86804c62ba6ff723aac58cabc834200c92251b7ce4f9",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-03-22T11:00:00Z",
+   "captureEndUtc": "2021-03-26T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hutt City Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.802131,
+    -41.3527997,
+    175.034859,
+    -41.0906186
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "upper-hutt-city_2021_dem_1m",
+   "priority": 15,
+   "title": "Wellington - Upper Hutt City LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/upper-hutt-city_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "50bea38afe0dfc285d2eb7877bc4a021e04a6614c5b04591784aa32497498f14",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/upper-hutt-city_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "7c7972ea114de61f34d33020c4c72222f2d9244a09716c50b21b52ca5acbf221",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-03-24T11:00:00Z",
+   "captureEndUtc": "2021-03-26T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Upper Hutt City Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.9717275,
+    -41.2212486,
+    175.2023473,
+    -41.0237366
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "bay-of-plenty_2019-2022_dem_1m",
+   "priority": 16,
+   "title": "Bay of Plenty LiDAR 1m DEM (2019-2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2019-2022/dem_1m/2193/collection.json",
+   "collectionSha256": "7d734bced92e0192282a637611a6fc2d073e12372499e599d2be689934bc31ab",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2019-2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "848732a4444cfbec24af748221618c3f4dee1aa63673bad102e2e45d4276d947",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2019-10-26T11:00:00Z",
+   "captureEndUtc": "2022-10-23T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.7942516,
+    -38.909689,
+    178.1384604,
+    -37.2338091
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "tauranga_2022_dem_1m",
+   "priority": 17,
+   "title": "Bay of Plenty - Tauranga LiDAR 1m DEM (2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/tauranga_2022/dem_1m/2193/collection.json",
+   "collectionSha256": "ce2a0bd67fe119e6f9f44b68a669afa177d276214adc48e8bd95d78e2ea5ec24",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/tauranga_2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "04b9ff9447f515775e415ca7b7b4f0739bf91a9abed049910c97dd274b211419",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-12-01T11:00:00Z",
+   "captureEndUtc": "2022-12-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.9696946,
+    -37.8919503,
+    176.4623641,
+    -37.562256
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "manawatu-whanganui_2022-2023_dem_1m",
+   "priority": 18,
+   "title": "Manawatū-Whanganui LiDAR 1m DEM (2022-2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2022-2023/dem_1m/2193/collection.json",
+   "collectionSha256": "b99d094b313a2d64cac4735b31a9991532a9c5376cb947ca6837b94aff0c1b5d",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2022-2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "e99ce9e172f6cfb20bb22f0cecd1178e2276e66fe478c02e246d8b6119150688",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-07-01T12:00:00Z",
+   "captureEndUtc": "2023-10-31T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Horizons Regional Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.052043,
+    -40.6229895,
+    176.1338432,
+    -39.984514
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "porirua_2023_dem_1m",
+   "priority": 19,
+   "title": "Wellington - Porirua LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "a04700ac533505caf4e20fe14d07e82968477f60fdc6920208ee4817f55b7df1",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c9ba2450b90ac5b7c07e7106f1ee833f823a8c585bef3d32b32fadbda6b0df57",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-01-17T11:00:00Z",
+   "captureEndUtc": "2023-04-15T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Porirua City Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.7415177,
+    -41.2240674,
+    175.0308433,
+    -40.9619694
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "hamilton_2023_dem_1m",
+   "priority": 20,
+   "title": "Waikato - Hamilton LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "583d8122382e9b6c144d8464d92836388705b894df492d9939f022bf84a79200",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "acf33f48b082f8eb5db6d6d141d875a105f091adf8d6ed90651190904898715e",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-11-09T11:00:00Z",
+   "captureEndUtc": "2023-11-09T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hamilton City Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.0930298,
+    -37.9097967,
+    175.4295474,
+    -37.5845465
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "gisborne_2023_dem_1m",
+   "priority": 21,
+   "title": "Gisborne LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "6cbbcf5d462023654e05fe052f92aade6305e9957563aab16bbe75b4bd2ba67e",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "3d26fc48f5ab8be755782e2f58ef8f9eca88e7834a5e62d29b41eff0b16bd370",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-09-10T12:00:00Z",
+   "captureEndUtc": "2023-12-15T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "National Institute of Water and Atmospheric Research"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    177.1042804,
+    -38.9989083,
+    178.6355576,
+    -37.4863429
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "hawkes-bay_2023_dem_1m",
+   "priority": 22,
+   "title": "Hawke's Bay LiDAR 1m DEM (2023-2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "33b39fecc86b642782d374136fd358029f17a2b4918739183dffa8447a6d5e48",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "da20447dc11b54d85c2750ba0b24430f0d8ec3542021a6dd9c8e92f716525611",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-09-19T12:00:00Z",
+   "captureEndUtc": "2024-04-26T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "National Institute of Water and Atmospheric Research"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.0260349,
+    -40.4739342,
+    178.0283496,
+    -38.5592701
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "waikato_2024_dem_1m",
+   "priority": 23,
+   "title": "Waikato LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "392c59a3ae844fbfd4066f1462be68d95e15f97583a38016a3071456607cdbed",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "b15c018151c40132a97c6c49c7fdffa489a99421dfa6bbbef32a076465c441dd",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-01-20T11:00:00Z",
+   "captureEndUtc": "2024-05-16T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Regional Software Holdings Limited"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.6540045,
+    -37.8985301,
+    175.9722922,
+    -36.4119692
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "bay-of-plenty_2024_dem_1m",
+   "priority": 24,
+   "title": "Bay of Plenty LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "041d944cf3dba4856313bec9c73d38a9c7f328b28d240eda93ba4b83b496600a",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "bd01afb9968b273ad270894ecbda7d2a336a8440644b1c64a5c01c8c17ba2712",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-01-31T11:00:00Z",
+   "captureEndUtc": "2024-04-29T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Regional Software Holdings Limited"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.8509111,
+    -38.11634,
+    177.3479462,
+    -37.3721055
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "manawatu-whanganui_2024_dem_1m",
+   "priority": 25,
+   "title": "Manawatū-Whanganui LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "350c86684b1bff27cf5e36985868d93399b4f94a1f969edbfdb93715a7b24b15",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "d9b1e5d75dd51d8106b0b7bd2690c4d18c625eb3bf52cfd2195f2608c087ffb4",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-01-25T11:00:00Z",
+   "captureEndUtc": "2024-05-03T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Regional Software Holdings Limited"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.4452746,
+    -40.8042299,
+    176.6551272,
+    -39.7031899
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "northland_2024_dem_1m",
+   "priority": 26,
+   "title": "Northland LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/northland/northland_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "c0753f09195b994f295c90d42c9ba88a145c7d65ff1251c0097ce359e76565e2",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/northland/northland_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "66a1b9396db3f70987491af1741ad92ea266b8c52ce74388ff978b071bf834d5",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-04-17T12:00:00Z",
+   "captureEndUtc": "2024-06-27T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Regional Software Holdings Limited"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.718208,
+    -36.4327099,
+    174.6290608,
+    -35.453677
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "auckland-part-1_2024_dem_1m",
+   "priority": 27,
+   "title": "Auckland Part 1 LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-part-1_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "3191d5d3d71b711dd77a846acd9c1bf3051460c9a3ebcb4b3bb9ed53a4373e55",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-part-1_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "e8cf34b3cf1a08d751dc76a7c2607d89408beacf00502305a5f002568fab3a03",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-04-29T12:00:00Z",
+   "captureEndUtc": "2024-06-26T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Regional Software Holdings Limited"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.3677505,
+    -37.3346925,
+    175.0281809,
+    -36.5514359
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "tasman_2008-2015_dem_1m",
+   "priority": 28,
+   "title": "Nelson and Tasman LiDAR 1m DEM (2008-2015)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2008-2015/dem_1m/2193/collection.json",
+   "collectionSha256": "c3529de9ae1255307a2b6c190acad484ab94defcf2bbce687ae1853df0bc371b",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2008-2015/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "ddd347b83466a903c197a87b6d6ba39320239fd7ead5a7403dd40641eecc48b5",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2008-04-30T12:00:00Z",
+   "captureEndUtc": "2015-12-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Nelson City Council",
+    "Tasman District Council"
+   ],
+   "producers": [
+    "NZ Aerial Mapping",
+    "Aerial Surveys",
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.2197649,
+    -41.8218466,
+    173.6014303,
+    -40.4594477
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "canterbury_2010_dem_1m",
+   "priority": 29,
+   "title": "Canterbury LiDAR 1m DEM (2010)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2010/dem_1m/2193/collection.json",
+   "collectionSha256": "a91fd863a86b4d91a099027d0f21032a29c5f70b2a29b9cf07aaa554f0cc4882",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2010/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "fb834636cd1aefc93d06e075b515d4192454243e7324a48679b1ecc96d48408c",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2010-03-17T11:00:00Z",
+   "captureEndUtc": "2010-03-31T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "NZ Aerial Mapping"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.983072,
+    -44.6605991,
+    172.4941877,
+    -43.4992178
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "hurunui-rivers_2013_dem_1m",
+   "priority": 30,
+   "title": "Canterbury - Hurunui Rivers LiDAR 1m DEM (2013)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui-rivers_2013/dem_1m/2193/collection.json",
+   "collectionSha256": "8e9df036b1a7a8b341eff6ff6730139309f27ebddc855f33d1a513d0d4d60a16",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui-rivers_2013/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "4ffae81bb77943dfe3560f765a6f1df0741925ce676aba622d242c8ce1c68b73",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2013-05-11T12:00:00Z",
+   "captureEndUtc": "2013-05-29T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.500061,
+    -42.9241895,
+    173.3815101,
+    -42.4698929
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "timaru-rivers_2014_dem_1m",
+   "priority": 31,
+   "title": "Canterbury - Timaru Rivers LiDAR 1m DEM (2014)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/timaru-rivers_2014/dem_1m/2193/collection.json",
+   "collectionSha256": "18a9103dedb2532de54755bf2cdd09b44fcbddd106e9c753bfd39731f6fa1fb0",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/timaru-rivers_2014/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "2fad12a26fe84c99f847508f11e3aca46f0f8d05e1cd9f2ec32a93639c913b06",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2014-07-06T12:00:00Z",
+   "captureEndUtc": "2014-08-03T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.1055033,
+    -44.3393238,
+    171.5311798,
+    -43.8821696
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "blenheim_2014_dem_1m",
+   "priority": 32,
+   "title": "Marlborough - Blenheim LiDAR 1m DEM (2014)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/marlborough/blenheim_2014/dem_1m/2193/collection.json",
+   "collectionSha256": "133d817a980a4d3b617303a8d323082a30802c0b2c690f153542b749952dc654",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/marlborough/blenheim_2014/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "a41bda26e7b4f340e1844ae6dd5f26175099c1dd73fb1b38aa4752fe522487fe",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2014-02-22T11:00:00Z",
+   "captureEndUtc": "2014-05-02T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Marlborough District Council"
+   ],
+   "producers": [
+    "NZ Aerial Mapping",
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.5463195,
+    -41.6882374,
+    174.18235,
+    -41.3624698
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "richmond-and-motueka_2015_dem_1m",
+   "priority": 33,
+   "title": "Tasman - Richmond and Motueka LiDAR 1m DEM (2015)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/richmond-and-motueka_2015/dem_1m/2193/collection.json",
+   "collectionSha256": "e4eb939a11077b8833e694b456db1fc47e2881e83725b9a066682392ff5d93f5",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/richmond-and-motueka_2015/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "48b4240283634c1ab1d22bd940369e6ae37502484e8066352f76c7427c06e8d9",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2015-11-12T11:00:00Z",
+   "captureEndUtc": "2015-11-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.914164,
+    -41.4976164,
+    173.2582727,
+    -41.0435943
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "hawarden_2015_dem_1m",
+   "priority": 34,
+   "title": "Canterbury - Hawarden LiDAR 1m DEM (2015)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/hawarden_2015/dem_1m/2193/collection.json",
+   "collectionSha256": "68b5f6fb7f28a725ad1c86cefcaead8d707ed8bc5ae19c8c489e155e5cc4d5d5",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/hawarden_2015/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "4bc4521c8027f45f64130b005578e1317e28ced6aa60fa2e8b7373a161b0fd25",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2015-03-31T11:00:00Z",
+   "captureEndUtc": "2015-03-31T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.6172892,
+    -42.988754,
+    172.7356,
+    -42.8587487
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "christchurch-and-selwyn_2015_dem_1m",
+   "priority": 35,
+   "title": "Canterbury - Christchurch and Selwyn LiDAR 1m DEM (2015)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch-and-selwyn_2015/dem_1m/2193/collection.json",
+   "collectionSha256": "e9f7805f854e534580274f584bbb61192e9ac6943035ca6f80564a45e8b09680",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch-and-selwyn_2015/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "04392b58b698322f87840f9126029543c16dda7f9e7116c76935e618471e1e9a",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2015-10-04T11:00:00Z",
+   "captureEndUtc": "2015-10-06T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.6032562,
+    -43.959082,
+    172.8513887,
+    -43.2425921
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "mackenzie_2015_dem_1m",
+   "priority": 36,
+   "title": "Canterbury - Mackenzie LiDAR 1m DEM (2015)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2015/dem_1m/2193/collection.json",
+   "collectionSha256": "ce88163b539ca4ec91d6a9facc3b202a50c321fd135a5e15d6e1187422f1b1fc",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2015/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "d4d3463394f6e8f7917d5aed08f82cd11705f012bf5b0c284aedae01afa92856",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2015-02-09T11:00:00Z",
+   "captureEndUtc": "2015-02-10T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.9006493,
+    -44.5118652,
+    170.5154636,
+    -43.9938781
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "abel-tasman-and-golden-bay_2016_dem_1m",
+   "priority": 37,
+   "title": "Tasman - Abel Tasman and Golden Bay LiDAR 1m DEM (2016)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2016/dem_1m/2193/collection.json",
+   "collectionSha256": "e3cdfec28ea4a8cf15e223ab7bb8d663ab638974bfef5347c615abb031f027bc",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2016/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "a57875c2d6f78b06029600863fe479ee52de2b2f7c604be824a5550ca86d8869",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2016-12-12T11:00:00Z",
+   "captureEndUtc": "2016-12-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.6868094,
+    -41.1733388,
+    173.0857515,
+    -40.7188997
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "otago_2016_dem_1m",
+   "priority": 38,
+   "title": "Otago LiDAR 1m DEM (2016)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/otago_2016/dem_1m/2193/collection.json",
+   "collectionSha256": "51746f27127cbb740a3778546309b6722872b536f49caec85b58bb3aaca76e8b",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/otago_2016/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "22935f6f6bcda5ddde62fd60522f7e4815423a2b910d3b974bf23b920a9cdbfe",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2016-03-01T11:00:00Z",
+   "captureEndUtc": "2016-04-09T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.8244481,
+    -46.4456066,
+    171.2058988,
+    -44.6725407
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "queenstown_2016_dem_1m",
+   "priority": 39,
+   "title": "Otago - Queenstown LiDAR 1m DEM (2016)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2016/dem_1m/2193/collection.json",
+   "collectionSha256": "f24ef88335f7e4d9361d5d6261a6709e24270192b39ce24293719822e102246f",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2016/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "0e1d70f0e3437b9a59d97512c0fd85413317f9fe446d2500dd0d086e6bf9402b",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2016-02-29T11:00:00Z",
+   "captureEndUtc": "2016-04-20T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.5763338,
+    -45.1811534,
+    168.9551722,
+    -44.9134657
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "kaikoura_2016-2017_dem_1m",
+   "priority": 40,
+   "title": "Canterbury - Kaikōura LiDAR 1m DEM (2016-2017)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura_2016-2017/dem_1m/2193/collection.json",
+   "collectionSha256": "da88f586d8cc222da859abfd3aa82831bfd422b9b37eccec96f93fa455b25abb",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura_2016-2017/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "7e3c797095ff919b97a68c5f2f6efee62def9853e5c5223b1792f41cb70fbc2e",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2016-12-01T11:00:00Z",
+   "captureEndUtc": "2017-01-05T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.8534169,
+    -42.7942424,
+    174.3002884,
+    -41.4927001
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "canterbury_2016-2017_dem_1m",
+   "priority": 41,
+   "title": "Canterbury LiDAR 1m DEM (2016-2017)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2016-2017/dem_1m/2193/collection.json",
+   "collectionSha256": "8d1f41f648b6873f3e5a639c0d713d3cab8a1063970dc6d2b2ec7bacdd879739",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2016-2017/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "cfac86b951e7987884dc626d589ddcbadb9c5589de33cae47549ab4b4aecf1ea",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2016-10-31T11:00:00Z",
+   "captureEndUtc": "2017-01-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.7662116,
+    -45.432701,
+    172.672706,
+    -43.4392042
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "golden-bay_2017_dem_1m",
+   "priority": 42,
+   "title": "Tasman - Golden Bay LiDAR 1m DEM (2017)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/golden-bay_2017/dem_1m/2193/collection.json",
+   "collectionSha256": "462507361ac56871be19a96d60935c65ac2a188abc29c0c01effddf273eb45f6",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/golden-bay_2017/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "270491bd89e1b97ab03408d1da07d971428b4d6cf85f19c6874575a22d9dccd5",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2017-11-23T11:00:00Z",
+   "captureEndUtc": "2017-12-15T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.401518,
+    -41.8218757,
+    173.2014805,
+    -40.4590873
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "marlborough_2018_dem_1m",
+   "priority": 43,
+   "title": "Marlborough LiDAR 1m DEM (2018)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2018/dem_1m/2193/collection.json",
+   "collectionSha256": "74490fdb6891c90a62fdf51a2e4d6a83b2580a5a9c851c29ab4fa7e35f50f64a",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2018/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "1bead08e7cd674269ee3a7448827ecdac617779180b3ffa2136bba55e85bc4fd",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2018-05-25T12:00:00Z",
+   "captureEndUtc": "2018-09-11T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Marlborough District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.2590459,
+    -41.948916,
+    174.2425113,
+    -41.2327826
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "motueka-river-valley_2018-2019_dem_1m",
+   "priority": 44,
+   "title": "Tasman - Motueka River Valley LiDAR 1m DEM (2018-2019)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/motueka-river-valley_2018-2019/dem_1m/2193/collection.json",
+   "collectionSha256": "10f65db416adef945c95a0465d38d60a60e639a6113a59983c37064f3eba3b8c",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/motueka-river-valley_2018-2019/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "aa35367b5abd9a671b92ca64cb52283b2ccc89d6c14a02ee244bb41e8c7e0be9",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2018-11-14T11:00:00Z",
+   "captureEndUtc": "2019-02-12T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.5686916,
+    -41.4975302,
+    173.1434853,
+    -41.0435377
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "christchurch-and-ashley-river_2018-2019_dem_1m",
+   "priority": 45,
+   "title": "Canterbury - Christchurch and Ashley River LiDAR 1m DEM (2018-2019)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch-and-ashley-river_2018-2019/dem_1m/2193/collection.json",
+   "collectionSha256": "64382f1f92c4d552bb8c0e749a5c808159c6b92b6f4125e822da19d94f654c3a",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch-and-ashley-river_2018-2019/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "8d2a42956525a4d71ed3a296cdb62181d76127140f235f8ab9211e521ea53b10",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2018-07-19T12:00:00Z",
+   "captureEndUtc": "2019-02-28T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3758499,
+    -43.7020304,
+    172.8513887,
+    -43.1818868
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "canterbury_2018-2019_dem_1m",
+   "priority": 46,
+   "title": "Canterbury LiDAR 1m DEM (2018-2019)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2018-2019/dem_1m/2193/collection.json",
+   "collectionSha256": "00fea3c56cce2603b7de2ebd7c260367d0d306f5ce7f567ef183c36e3befcbdc",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2018-2019/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "baf6c982cefd9f4b39df1f5c250f316aa6b01836fdc08fee778d60b0abbc80df",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2018-03-13T11:00:00Z",
+   "captureEndUtc": "2019-04-30T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.6822667,
+    -44.98452,
+    173.1465831,
+    -42.5999333
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "balclutha_2020_dem_1m",
+   "priority": 47,
+   "title": "Otago - Balclutha LiDAR 1m DEM (2020)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/balclutha_2020/dem_1m/2193/collection.json",
+   "collectionSha256": "6ff5751385fec42ad009f7b270579fcc8a577a56bbe1983529ba942eae2508d8",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/balclutha_2020/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "a137e1639ca8b9454530c728d902046cbf9081cffb089db9cd4360463e5efe2f",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-01-15T11:00:00Z",
+   "captureEndUtc": "2020-01-17T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.5984967,
+    -46.4456066,
+    169.9866335,
+    -46.1150135
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "christchurch_2020-2021_dem_1m",
+   "priority": 48,
+   "title": "Canterbury - Christchurch LiDAR 1m DEM (2020-2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2020-2021/dem_1m/2193/collection.json",
+   "collectionSha256": "71e2966a6814d135283461d4c6d926f79d07ac6425c491cd8a4ba555185fa77a",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2020-2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "cdf1eb5ca45af0a9480bd187022948b9be59f812addd4078d2fb2fd399e899c4",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-12-17T11:00:00Z",
+   "captureEndUtc": "2021-02-16T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Christchurch City Council",
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3758499,
+    -43.7020304,
+    172.8513887,
+    -43.376959
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "nelson_2021_dem_1m",
+   "priority": 49,
+   "title": "Nelson LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "8693c9e7e090dcc93bb522809c8a91c75f47680bc354153338fa1792369615a7",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "e9e3bb74d994ee9cedd17359c96e7b11c38fbf29096f4dae001641671137961c",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-01-09T11:00:00Z",
+   "captureEndUtc": "2021-06-23T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Nelson City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.1432012,
+    -41.4325902,
+    173.657408,
+    -41.0417549
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "central-otago_2021_dem_1m",
+   "priority": 50,
+   "title": "Otago - Central Otago LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/central-otago_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "b9866cce5c7f1b72dbc26d6fab65fd768bcd33158f2cf2ad6e6f54b6a95bca97",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/central-otago_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "5bfeb2b89f9bb4e37ee36bae76b25a934ecf0be130c5ef562b4716dbfc2502a6",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-05-21T12:00:00Z",
+   "captureEndUtc": "2021-05-26T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Ministry of Business, Innovation and Employment"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.2729518,
+    -45.7897267,
+    169.7222606,
+    -45.3350418
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "coastal-catchments_2021_dem_1m",
+   "priority": 51,
+   "title": "Otago - Coastal Catchments LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/coastal-catchments_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "08e53804f8fbd8189c5534eee4f81bd06f9aa2f0a6100093be85396c962d12ce",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/coastal-catchments_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "228cb7b22ba37af6fd142598575bacc15a3d89fa16dc7f2f66d7f99af09a4eba",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-06-24T12:00:00Z",
+   "captureEndUtc": "2021-09-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.1442885,
+    -46.691381,
+    171.2058988,
+    -44.8508836
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "dunedin-and-mosgiel_2021_dem_1m",
+   "priority": 52,
+   "title": "Otago - Dunedin and Mosgiel LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/dunedin-and-mosgiel_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "319972b009f478835864e9149dcf5ad4c13e395918ae87e2707af76e445b3476",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/dunedin-and-mosgiel_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "1e8262a6357b4ab5a085b00e950e98a3a4eaeaa6982a818b807b8b03e920a20e",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-06-23T12:00:00Z",
+   "captureEndUtc": "2021-06-23T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.3063778,
+    -45.9445839,
+    170.5595063,
+    -45.8095509
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "queenstown_2021_dem_1m",
+   "priority": 53,
+   "title": "Otago - Queenstown LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "4e04d7f849d91e7fb5009762ffeba290c707b336b080fffdc628f9ba3bbe5d51",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "d3f4e184d3229ce6066cd5b64bcb3620b1f380a831da0a6e684f3b1ed2ee6745",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-03-12T11:00:00Z",
+   "captureEndUtc": "2021-03-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown-Lakes District Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.5763338,
+    -45.1165141,
+    168.8945028,
+    -44.9157948
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "stewart-island-rakiura-oban_2021_dem_1m",
+   "priority": 54,
+   "title": "Stewart Island / Rakiura - Oban LiDAR 1m DEM (2021)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/southland/stewart-island-rakiura-oban_2021/dem_1m/2193/collection.json",
+   "collectionSha256": "672d9587264f0f2b20989db0bc6dcd17a18b941debd8a041153541fcc1879b1f",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/southland/stewart-island-rakiura-oban_2021/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c3478a8823c9c4b53ae87b539e783db18c8f67812dfccc9321018d3f1903803e",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2021-09-02T12:00:00Z",
+   "captureEndUtc": "2021-09-02T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Southland"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.0465809,
+    -46.970433,
+    168.1839243,
+    -46.8359485
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "tasman_2020-2022_dem_1m",
+   "priority": 55,
+   "title": "Tasman LiDAR 1m DEM (2020-2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2020-2022/dem_1m/2193/collection.json",
+   "collectionSha256": "b2ec2d690ef75c878fdb40afe9bf93e789534ba5bc56063575fb69b812e5e59a",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2020-2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "d023e05660a2c3ea0e366e943e89d03fe030da7ca325ac558d25d5bf34e083d6",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-01-27T11:00:00Z",
+   "captureEndUtc": "2022-01-29T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.0435002,
+    -42.3395863,
+    173.3166108,
+    -40.5883396
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "marlborough_2020-2022_dem_1m",
+   "priority": 56,
+   "title": "Marlborough LiDAR 1m DEM (2020-2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2020-2022/dem_1m/2193/collection.json",
+   "collectionSha256": "7fc8c9a1af0d5354bb6b96b822aece874bbbc9ecc126c02c81b2a65b8e093f48",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2020-2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c293a77fe08b943fd42d4285fc427118313d49f4ad8b3deb182fae29ba119b05",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-02-09T11:00:00Z",
+   "captureEndUtc": "2022-02-14T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Marlborough District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.6801711,
+    -42.5351814,
+    174.458987,
+    -40.6496832
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "west-coast_2020-2022_dem_1m",
+   "priority": 57,
+   "title": "West Coast LiDAR 1m DEM (2020-2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2020-2022/dem_1m/2193/collection.json",
+   "collectionSha256": "a31cae7c7ce6bc55482007d7e086dcec3da50d2e3dc6c2fce4a55e71bca6575b",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2020-2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "e7b9d04c935aaec78e9ebd90d907cccf20eef9b6d73b9457583f97098a999528",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-05-15T12:00:00Z",
+   "captureEndUtc": "2024-07-10T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "West Coast Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.0352097,
+    -44.5233786,
+    172.742493,
+    -40.7163816
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "tasman-bay_2022_dem_1m",
+   "priority": 58,
+   "title": "Tasman - Tasman Bay LiDAR 1m DEM (2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/tasman-bay_2022/dem_1m/2193/collection.json",
+   "collectionSha256": "0bbedb51c8ef2f6165e18c799e3f5b68e19c49dd6a38349379e37b78d8c0b824",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/tasman-bay_2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "a1bd1d897ec19d2298cf12453c82f15bd7ccf47c3060263a7a915b424e790a70",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-10-13T11:00:00Z",
+   "captureEndUtc": "2022-11-06T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.913651,
+    -41.5624698,
+    173.2582727,
+    -41.0435943
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "top-of-the-south-flood_2022_dem_1m",
+   "priority": 59,
+   "title": "Nelson and Tasman - Top of the South Flood LiDAR 1m DEM (2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/nelson/top-of-the-south-flood_2022/dem_1m/2193/collection.json",
+   "collectionSha256": "093cbefe3a83038883a0ca6bd12d992b1905501d6bad9f2e717cfce066893106",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/nelson/top-of-the-south-flood_2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c3991dcde6694e44d091f543fcfc2356f2795e936e60ec67d4dce1d3565849e0",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-08-22T12:00:00Z",
+   "captureEndUtc": "2022-09-05T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Nelson City Council",
+    "Tasman District Council",
+    "Waka Kotahi",
+    "National Emergency Management Agency"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.7437525,
+    -41.5623833,
+    173.715274,
+    -40.7839011
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "kaikoura-and-waimakariri_2022_dem_1m",
+   "priority": 60,
+   "title": "Canterbury - Kaikōura and Waimakariri LiDAR 1m DEM (2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura-and-waimakariri_2022/dem_1m/2193/collection.json",
+   "collectionSha256": "7c953a27b0aed1bc4113f34e2b13a7aab156322cdcd87c922b1ffe9297f299f8",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura-and-waimakariri_2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "15f4164f6579dc27b12488ab9a6aeb7c40fa629ed3028f6cd46e3f5056874936",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-05-01T12:00:00Z",
+   "captureEndUtc": "2022-09-14T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.0213315,
+    -43.506864,
+    173.9594288,
+    -42.0772793
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "central-otago_2022-2023_dem_1m",
+   "priority": 61,
+   "title": "Otago - Central Otago LiDAR 1m DEM (2022-2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/central-otago_2022-2023/dem_1m/2193/collection.json",
+   "collectionSha256": "6b61855fa666e6db005ff2e45300703cd290a4bfa9abf901fd9211feb745c51c",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/central-otago_2022-2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "692863e1c6a729b2ae895812ab38479c55d159b2d84eece16e417def901d6acc",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-06-21T12:00:00Z",
+   "captureEndUtc": "2023-01-08T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.0452978,
+    -45.532782,
+    170.1155572,
+    -44.5604602
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "wanaka_2022-2023_dem_1m",
+   "priority": 62,
+   "title": "Otago - Wanaka LiDAR 1m DEM (2022-2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/wanaka_2022-2023/dem_1m/2193/collection.json",
+   "collectionSha256": "54b5f926a2f46f3f7fdaa73b288645a90f88c499bb0a6f07c3f58cd3b3cbcfa8",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/wanaka_2022-2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "9e03aa3f97b6c3b9c3d3025b0e1ab48f1ba400a80ae3be7fa52371b56fdca728",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-11-26T11:00:00Z",
+   "captureEndUtc": "2023-01-10T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown-Lakes District Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.0896929,
+    -44.8099309,
+    169.3439075,
+    -44.5472619
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "abel-tasman-and-golden-bay_2023_dem_1m",
+   "priority": 63,
+   "title": "Tasman - Abel Tasman and Golden Bay LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "2c2bff700cba4a7029d0e1ffc76607fcf40380517d614d90cd4ec80604e67434",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/abel-tasman-and-golden-bay_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "2e42e69f3ffa27bdff3995e93471f0c1f8ad0b5f6f0c31d1f09829a0ba9fa2b7",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-08-06T12:00:00Z",
+   "captureEndUtc": "2023-08-16T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.401518,
+    -41.1084811,
+    173.0857515,
+    -40.589008
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "waimea-dam_2023_dem_1m",
+   "priority": 64,
+   "title": "Tasman - Waimea Dam LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/waimea-dam_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "1a2fccbfe65c6afd3ee4a5c60e731b1f39d8e2c7c70c9824b517a1bb150fad85",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/waimea-dam_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "28f391ae3fde2da713cf3683525beff208987a7cc04e8366b61504d553f92c1a",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-03-08T11:00:00Z",
+   "captureEndUtc": "2023-03-08T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.143628,
+    -41.4975302,
+    173.2012794,
+    -41.4325902
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "banks-peninsula_2023_dem_1m",
+   "priority": 65,
+   "title": "Canterbury - Banks Peninsula LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/banks-peninsula_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "f6a9997d2f82f58c83c982b040ecfe72dd1feb88cd7622f56b4f0bb8c63e6318",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/banks-peninsula_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "edd46eb0cebaf22c3d1ad75ce1c12bd529960cd24051a7ef48946450c7e1a285",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-02-17T11:00:00Z",
+   "captureEndUtc": "2023-08-14T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3127142,
+    -43.9615254,
+    173.149415,
+    -43.5722488
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "selwyn_2023_dem_1m",
+   "priority": 66,
+   "title": "Canterbury - Selwyn LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/selwyn_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "02e79d940d63e08f1108aec3c5402172ce0ee821a8f4dd9f6cf5e6a63511f430",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/selwyn_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "feaa32a589b7657eefdf7e51e155e528c8bde12aee0270a94d9b749bf3860695",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-03-23T11:00:00Z",
+   "captureEndUtc": "2023-05-03T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.6032562,
+    -43.959082,
+    172.6730573,
+    -43.2425921
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "waimakariri_2023_dem_1m",
+   "priority": 67,
+   "title": "Canterbury - Waimakariri LiDAR 1m DEM (2023)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2023/dem_1m/2193/collection.json",
+   "collectionSha256": "6ae6e82211941c0fc1ab660ce503e0b695be2291890a1683b267cb388ae319db",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "7faa642c46168e9d0488c1072fe4afa1bb818d43eb37f55e775e6cd6e0809bb0",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2023-06-13T12:00:00Z",
+   "captureEndUtc": "2023-07-16T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.0213315,
+    -43.506864,
+    172.7333572,
+    -43.3090661
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "southland_2020-2023_dem_1m",
+   "priority": 68,
+   "title": "Southland LiDAR 1m DEM (2020-2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/southland/southland_2020-2023/dem_1m/2193/collection.json",
+   "collectionSha256": "d4a76b08df58a897646be4533383ef0d38b466762039a595329d179cedbfdad1",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/southland/southland_2020-2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "d68276753555b8431377a9a01577e0040578e0eff344fb7285e06e3d33cbf66e",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-12-14T11:00:00Z",
+   "captureEndUtc": "2024-01-29T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Southland"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    167.1806453,
+    -46.6893848,
+    169.3363348,
+    -44.6247872
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "canterbury_2020-2023_dem_1m",
+   "priority": 69,
+   "title": "Canterbury LiDAR 1m DEM (2020-2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020-2023/dem_1m/2193/collection.json",
+   "collectionSha256": "e8debcae5b8350fdd5206923e330f5970710f05415e17e6719328bbd19272884",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020-2023/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "6997f885d48f337c7179e4a72813b517152b974bcde7cefbfc13a0618cc052ea",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2020-04-30T12:00:00Z",
+   "captureEndUtc": "2025-03-19T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.4839839,
+    -45.1015354,
+    174.0724206,
+    -41.8817418
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "auckland-part-2_2024_dem_1m",
+   "priority": 70,
+   "title": "Auckland Part 2 LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-part-2_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "4eda5b9d4a3a1104919580a78314e5de994951d366bc4c7b983de2007ab9e779",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/auckland/auckland-part-2_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "7753fba70494105bca5e5e9a5843736d297feff4fed82eb6be55379e84a8eab1",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-06-25T12:00:00Z",
+   "captureEndUtc": "2024-11-03T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Regional Software Holdings Limited"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.1503643,
+    -37.3298549,
+    175.5940431,
+    -36.0228458
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "motueka-river-valley_2024_dem_1m",
+   "priority": 71,
+   "title": "Tasman - Motueka River Valley LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/motueka-river-valley_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "0c615e6d211dfed5a1897e91d933fd1fd3c7856b95ff05387e9dc5aa1b182025",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/tasman/motueka-river-valley_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "344556bbd17496c92f798e530bb7aa9cbd3a3e31a8a5d5f3bacf9a8fe4d7e604",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-11-26T11:00:00Z",
+   "captureEndUtc": "2024-12-15T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.5691212,
+    -41.4975302,
+    173.0286971,
+    -41.1083109
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "tauranga_2025_dem_1m",
+   "priority": 72,
+   "title": "Bay of Plenty - Tauranga LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/tauranga_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "0d4e8e32bd5aeeaa30a37047d8427a7f466f76f9419c3c86d90e337a804ed75e",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/tauranga_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c44c5a5e6a475c820224b84a6e410aabf1cd658989e2df8f11261c08b089def9",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-02-11T11:00:00Z",
+   "captureEndUtc": "2025-03-01T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.9696946,
+    -37.8919503,
+    176.4623641,
+    -37.562256
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "whanganui-river-catchment_2025_dem_1m",
+   "priority": 73,
+   "title": "Manawatū-Whanganui - Whanganui River Catchment LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/whanganui-river-catchment_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "dcea56f5d1158c72acf7ba060807c882b5731fc1d6adaac7d959dbe5fbb09f03",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/whanganui-river-catchment_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "960be2ea6ee548f08a27f9a704e80b0863a61aeec05b53ca296c74cc49ea73cb",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-02-07T11:00:00Z",
+   "captureEndUtc": "2025-06-29T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Ngā Tāngata Tiaki o Whanganui"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.7100346,
+    -40.0534343,
+    175.7437045,
+    -38.4195775
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "nelson_2025_dem_1m",
+   "priority": 74,
+   "title": "Nelson LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "ccbd9159fec47ebc2690e43b05e2f8264a367d627943274f3d7b5c741cbb3d14",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "e864a32685ed6bd812048edee43ba5bf59fbbcdc008fff69d54f4ee5196a104e",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-05-19T12:00:00Z",
+   "captureEndUtc": "2025-05-22T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Nelson City Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.1432012,
+    -41.4325902,
+    173.6014303,
+    -41.0420661
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "dannevirke_2022_dem_1m",
+   "priority": 75,
+   "title": "Manawatū-Whanganui - Dannevirke LiDAR 1m DEM (2022)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/dannevirke_2022/dem_1m/2193/collection.json",
+   "collectionSha256": "6f6b4643efec1a8820bccab17009065281940f26be33dd3d71dc1520f3102734",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/dannevirke_2022/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "0dcde7b4444579eb9d59c525c8b4834bdd52443025e706a491e85503ca3156e6",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2022-07-02T12:00:00Z",
+   "captureEndUtc": "2022-10-21T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tararua District Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.0686761,
+    -40.2891839,
+    176.1338432,
+    -40.0933545
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "christchurch_2024-2025_dem_1m",
+   "priority": 76,
+   "title": "Canterbury - Christchurch LiDAR 1m DEM (2024-2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2024-2025/dem_1m/2193/collection.json",
+   "collectionSha256": "5f460e46b8aa9955fdfaa6983c070fd95046ef9ef67f200073d31ed0f28b3af9",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2024-2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "89fa33fa8fee565dd7ae2d05a9b7c54cf4fb31b2e0a887bdd099c2b81407a43f",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-12-09T11:00:00Z",
+   "captureEndUtc": "2025-01-19T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3758499,
+    -43.7020304,
+    172.8513887,
+    -43.376959
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "levin_2024_dem_1m",
+   "priority": 77,
+   "title": "Manawatū-Whanganui - Levin LiDAR 1m DEM (2024)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/levin_2024/dem_1m/2193/collection.json",
+   "collectionSha256": "ff79b7039d42eb589fab69b99de78cb4b1add25ac867aefc6caf4f82aa6c80fe",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/levin_2024/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "5b477c5a77be6d62417623b3097e2948ea4bc6a1ed471ea8b7a0b714d629312b",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-12-05T11:00:00Z",
+   "captureEndUtc": "2024-12-27T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "New Zealand Transport Agency Waka Kotahi"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1305536,
+    -40.8292918,
+    175.3599279,
+    -40.5656245
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "cardrona_2025_dem_1m",
+   "priority": 78,
+   "title": "Otago - Cardrona LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/cardrona_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "b0bcf34a423edc22d5669611a088815f718f09282b4a3d65a7283b69650f0d6f",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/cardrona_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c4b14bc72776649f398cfc4d7510fa75fe0aaca907d5e4c98e6dc7076c97a8a1",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-03-11T11:00:00Z",
+   "captureEndUtc": "2025-03-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown-Lakes District Council"
+   ],
+   "producers": [
+    "Recon"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.9551722,
+    -44.9311993,
+    169.0853206,
+    -44.7976505
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "kingston_2025_dem_1m",
+   "priority": 79,
+   "title": "Otago - Kingston LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/kingston_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "ab62b4bfcbf2cd42e935f0ce305055e1564eca16a37adbde3a54a3324f5bf026",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/otago/kingston_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "c62ef53f3d1982264fed6cae20f0f85e8baf05641c02ac810338af1b82bb887e",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-03-12T11:00:00Z",
+   "captureEndUtc": "2025-03-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown-Lakes District Council"
+   ],
+   "producers": [
+    "Recon"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.6784259,
+    -45.3750644,
+    168.8054722,
+    -45.3058699
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "oroua_2025_dem_1m",
+   "priority": 80,
+   "title": "Manawatū-Whanganui - Oroua LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/oroua_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "280ce61e5e2cae07a656f27caa069783d7528cdf3bdb401e24cee0e32773e8f9",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/oroua_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "febd8b5eb657a3f6dc7dc96350319584b1853167b85a811ded2873f2a267acb5",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-07-07T12:00:00Z",
+   "captureEndUtc": "2025-07-24T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Horizons Regional Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.3440563,
+    -40.5008146,
+    176.181127,
+    -39.7118532
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "kapiti-coast_2024-2025_dem_1m",
+   "priority": 81,
+   "title": "Wellington - Kāpiti Coast LiDAR 1m DEM (2024-2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/kapiti-coast_2024-2025/dem_1m/2193/collection.json",
+   "collectionSha256": "c6a0820c4276a9c1b562dbdef98a1d7f00b155d24552bc36412dca74dccbb926",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/kapiti-coast_2024-2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "9250c8c33a2cacbea7431c7de0e04c66ae4993629c3ab5f98d0d11b881bcea34",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2024-12-28T11:00:00Z",
+   "captureEndUtc": "2025-01-20T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Kāpiti Coast District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.9089866,
+    -41.0277519,
+    175.2506622,
+    -40.6337799
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "wellington-city_2025_dem_1m",
+   "priority": 82,
+   "title": "Wellington - Wellington City LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "8f41154aeea01e7be21bc6a77f45ee79a284630a1253c253d145f04c5bb343f7",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "ec08f04519f109635fddfd6f3d23a957d13a69129a18cbf58f0b43174ff99e63",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-01-22T11:00:00Z",
+   "captureEndUtc": "2025-02-07T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Wellington City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.6877591,
+    -41.4202865,
+    174.9202826,
+    -41.0935096
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "south-wairarapa_2025_dem_1m",
+   "priority": 83,
+   "title": "Wellington - South Wairarapa LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "7db023fecf7f0872ca6efe92fcaa348783a3694a622a2f08ee1360b8bc1a12c4",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "5b2c5d4e2b998daef8d233079c981be8500d0f4c4ea69d82cb92c3f3b8fe2882",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-05-21T12:00:00Z",
+   "captureEndUtc": "2025-07-23T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Greater Wellington Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.034859,
+    -41.4763206,
+    175.5502985,
+    -41.0180826
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "upper-hutt-city_2025_dem_1m",
+   "priority": 84,
+   "title": "Wellington - Upper Hutt City LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/upper-hutt-city_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "5a2637d529c5da0a8e5dd0d4c03ad191c6822b5251a7eaad68a606e965c383f1",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/upper-hutt-city_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "89e418c8034d7a310332acb90862de8a8bd7a66ac1b444344b06121a3cc76671",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-01-20T11:00:00Z",
+   "captureEndUtc": "2025-01-20T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Upper Hutt City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.9717275,
+    -41.2212486,
+    175.2023473,
+    -41.0237366
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "hutt-city_2025_dem_1m",
+   "priority": 85,
+   "title": "Wellington - Hutt City LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/hutt-city_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "d94b4265e1321242b4d7323531004511c34793f1a4187cd33c9c737b86679773",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/hutt-city_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "e8fdf6323f10f6394400f135153fc55849b05ad4e1a429b37885ff5c32990f45",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-01-22T11:00:00Z",
+   "captureEndUtc": "2025-02-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hutt City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.802131,
+    -41.3527997,
+    175.034859,
+    -41.0906186
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "horowhenua_2025_dem_1m",
+   "priority": 86,
+   "title": "Manawatū-Whanganui - Horowhenua LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/horowhenua_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "8782f7999ba5f306e1a9885cf37671c741dae4a2fd95f778d7bb6d1ceceac124",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/horowhenua_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "f782c8a9cb0ef28999447cff1ac5ae4df1ce935bac56d5d6854ba8dff9803c36",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-04-24T12:00:00Z",
+   "captureEndUtc": "2025-05-04T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Horowhenua District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.0717669,
+    -40.765512,
+    175.5771907,
+    -40.3676282
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "hamilton_2025_dem_1m",
+   "priority": 87,
+   "title": "Waikato - Hamilton LiDAR 1m DEM (2025)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2025/dem_1m/2193/collection.json",
+   "collectionSha256": "7a0ebcf6b2c6aef07dde0e6616b2f91cc148fd0a8f127b37189ed61a9222599d",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2025/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "2daf9baa3a72784c6b132f227418d9274693d28804be5cd2cff1edcb3b2e35f5",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2025-11-21T11:00:00Z",
+   "captureEndUtc": "2025-11-28T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hamilton City Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.0930298,
+    -37.9097967,
+    175.4295474,
+    -37.5845465
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "mackenzie_2026_dem_1m",
+   "priority": 88,
+   "title": "Canterbury - Mackenzie LiDAR 1m DEM (2026)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2026/dem_1m/2193/collection.json",
+   "collectionSha256": "03d1ca92890e49d4502d3f5dfb0acdfcaa1bdfe73800c3271bccc9814537f233",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2026/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "95bddcea53db07c296c448a3268f7af71313c6bc0d19c30c5bc6b31073d7e7cc",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2026-04-19T12:00:00Z",
+   "captureEndUtc": "2026-05-02T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Ministry for Cities, Environment, Regions and Transport"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.9006493,
+    -44.5118652,
+    170.7024097,
+    -43.7389647
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  },
+  {
+   "id": "waimate_2026_dem_1m",
+   "priority": 89,
+   "title": "Canterbury - Waimate LiDAR 1m DEM (2026)",
+   "category": null,
+   "basemapsMinZoom": 9,
+   "collection": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/waimate_2026/dem_1m/2193/collection.json",
+   "collectionSha256": "a219b61d4a776276e656a226c207a3b3cebfa767cf260bda60e48bf882e08e74",
+   "captureArea": "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/canterbury/waimate_2026/dem_1m/2193/capture-area.geojson",
+   "captureAreaSha256": "492bd5d5ad4097c16ed9b06769167925987a22fb9113f7d3bddbb8dc116e9107",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2026-04-29T12:00:00Z",
+   "captureEndUtc": "2026-04-30T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Ministry for Cities, Environment, Regions and Transport"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.7779704,
+    -45.046277,
+    171.2820667,
+    -44.3357061
+   ],
+   "product": "dem_1m",
+   "verticalDatum": "NZVD2016",
+   "verticalDatumScope": "national-layer",
+   "verticalDatumEvidence": "https://data.linz.govt.nz/layer/121859-new-zealand-lidar-1m-dem/: \"Vertical datum is NZVD2016.\" LINZ states this for its national LiDAR 1m DEM, assembled from these surveys; the survey collections do not restate it."
+  }
+ ]
+}
