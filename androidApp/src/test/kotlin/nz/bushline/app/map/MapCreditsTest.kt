@@ -47,6 +47,9 @@ class MapCreditsTest {
         // Two sources or fewer are always listed in full.
         assertEquals(2, c[0].inView.size)
         assertEquals(listOf("CC BY 4.0"), c[0].licences)
+        assertTrue(c[0].drawn)
+        assertFalse("Aerial does not draw Topo50", c[3].drawn)
+        assertFalse("aerial photos start at z12", MapCredits.credits(r, Basemap.Aerial, country)[0].drawn)
     }
 
     @Test fun layersPageSaysWhatIsCoveredAndWhatIsHere() {

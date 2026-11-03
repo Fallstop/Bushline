@@ -13,7 +13,11 @@ import java.util.Locale
 data class MapView(val bounds: BoundingBox, val zoom: Double)
 
 /** One release layer on the credits page: its own attribution plus the sources drawing the view. */
-data class LayerCredit(val name: String, val attribution: String, val inView: List<SourceInfo>, val total: Int, val licences: List<String>)
+data class LayerCredit(
+    val name: String, val attribution: String, val inView: List<SourceInfo>, val total: Int, val licences: List<String>,
+    /** False when the shown basemap does not draw this layer at this zoom, so "in view" means nothing. */
+    val drawn: Boolean,
+)
 
 /** Credits and coverage wording, all read from the verified release and the DOC snapshot. */
 object MapCredits {
@@ -61,10 +65,9 @@ object MapCredits {
         val order = layers(basemap)
         return release.indices.sortedBy { order.indexOf(it.layer.id).let { i -> if (i < 0) order.size else i } }.map { index ->
             val all = ReleaseSources.of(index.layer)
-            val drawn = index.layer.id in order && view != null
-            val inView = if (drawn) ReleaseSources.inView(index, view!!.bounds, view.zoom).orEmpty() else emptyList()
-            LayerCredit(index.layer.name, index.layer.attribution, if (all.size <= 3) all else inView, all.size,
-                all.map { licence(it.licence) }.distinct())
+            val here = if (index.layer.id in order && view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else null
+            LayerCredit(index.layer.name, index.layer.attribution, if (all.size <= 3) all else here.orEmpty(), all.size,
+                all.map { licence(it.licence) }.distinct(), drawn = here != null)
         }
     }
 

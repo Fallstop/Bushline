@@ -32,10 +32,12 @@ fun DocSnapshot.near(from: LatLon, withinMetres: Double, limit: Int, match: (Str
         if (d > withinMetres) null else DocNear(p.id, p.name, kind, d, Geodesy.bearing(from, p.position), p.position)
     }
     val trackItems = tracks.filter { t -> match(t.name) && t.bounds?.expandedBy(degrees)?.contains(from) != false }.mapNotNull { t ->
-        val d = Polyline.distanceToParts(from, t.parts)
-        if (d > withinMetres) return@mapNotNull null
+        Polyline.distanceToParts(from, t.parts).takeIf { it <= withinMetres }?.let { t to it }
+    }
+    // Only the tracks that make the list need their nearest vertex for a bearing.
+    val tracksKept = trackItems.sortedBy { it.second }.take(limit).map { (t, d) ->
         val nearest = t.parts.flatten().minBy { Geodesy.distance(from, it) }
         DocNear(t.id, t.name, DocKind.Track, d, Geodesy.bearing(from, nearest), nearest)
     }
-    return (pointItems + trackItems).sortedBy { it.distance }.take(limit)
+    return (pointItems + tracksKept).sortedBy { it.distance }.take(limit)
 }

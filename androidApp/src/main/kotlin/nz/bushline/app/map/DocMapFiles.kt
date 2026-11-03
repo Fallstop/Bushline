@@ -17,18 +17,25 @@ object DocMapFiles {
     const val HUTS = "doc-huts"
     const val CAMPSITES = "doc-campsites"
 
-    /** Source ID to slim file; written to [root] if this revision has none yet. Call off the main thread. */
-    fun prepare(doc: DocSnapshot, root: File): Map<String, File> {
+    /**
+     * Source ID to slim file; written to [root] if this revision has none yet. Call off the main thread.
+     * Synchronized because a cancelled caller's write keeps running while a restarted one begins.
+     */
+    @Synchronized fun prepare(doc: DocSnapshot, root: File): Map<String, File> {
         val dir = File(root, digest(doc.revision + "\n" + doc.tracksFile.absolutePath))
         val files = mapOf(TRACKS to File(dir, "tracks.geojson"), HUTS to File(dir, "huts.geojson"), CAMPSITES to File(dir, "campsites.geojson"))
-        if (files.values.all { it.isFile }) return files
+        // The marker is written last, so a copy interrupted by process death is rewritten, never trusted.
+        val complete = File(dir, "complete")
+        if (complete.isFile) return files
         root.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
+        dir.deleteRecursively()
         dir.mkdirs()
         write(files.getValue(TRACKS), doc.tracks.map { t ->
             feature(t.assetId, t.name, """{"type":"MultiLineString","coordinates":[${t.parts.joinToString(",") { line(it) }}]}""")
         })
         write(files.getValue(HUTS), doc.huts.map(::point))
         write(files.getValue(CAMPSITES), doc.campsites.map(::point))
+        check(complete.createNewFile()) { "Could not mark $dir complete" }
         return files
     }
 
@@ -43,7 +50,6 @@ object DocMapFiles {
     /** Six decimals (about 0.1 m) without String.format, which made writing the national copies take 1.7 s. */
     private fun micro(v: Double): String = (Math.round(v * 1e6) / 1e6).toString()
 
-    /** Written aside and renamed, so a half-written file is never mistaken for a finished one. */
     private fun write(file: File, features: List<String>) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.bufferedWriter().use { w ->

@@ -190,6 +190,8 @@ fun MapHost(
             runCatching { DocMapFiles.prepare(d, java.io.File(context.cacheDir, "doc-map")) }
                 .onFailure { Log.w("MapHost", "DOC map files not written", it) }.getOrNull()
         } }.orEmpty()
+        // A newer style may have replaced this one while the files were written; the old one throws.
+        if (!s.isFullyLoaded) return@LaunchedEffect
         listOf(DocMapFiles.TRACKS, DocMapFiles.HUTS, DocMapFiles.CAMPSITES).forEach { id ->
             val source = s.getSourceAs<GeoJsonSource>(id) ?: return@forEach
             files[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)

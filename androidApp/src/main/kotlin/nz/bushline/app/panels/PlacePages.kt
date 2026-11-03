@@ -87,12 +87,10 @@ fun newPlace(name: String, at: LatLon) = SavedPlace(UUID.randomUUID().toString()
 
 /** A default name from what is nearby, so a saved pin is recognisable without typing. */
 fun placeName(at: LatLon, doc: DocSnapshot?): String {
-    val near = doc?.near(at, 400.0, 1)?.firstOrNull()
-    return when {
-        near != null && near.kind != DocKind.Track -> "Near ${near.name}"
-        near != null && near.distance < 150 -> "On ${near.name}"
-        else -> "Pin, ${Formats.day(System.currentTimeMillis())}"
-    }
+    val near = doc?.near(at, 400.0, 20).orEmpty()
+    near.firstOrNull { it.kind != DocKind.Track }?.let { return "Near ${it.name}" }
+    near.firstOrNull { it.kind == DocKind.Track && it.distance < 150 }?.let { return "On ${it.name}" }
+    return "Pin, ${Formats.day(System.currentTimeMillis())}"
 }
 
 @Composable

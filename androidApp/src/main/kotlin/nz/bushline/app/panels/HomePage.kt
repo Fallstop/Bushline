@@ -41,6 +41,11 @@ import androidx.compose.ui.unit.sp
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.map.MapCamera
 import nz.bushline.app.shell.DocKind
+import nz.bushline.app.shell.DocNear
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import nz.bushline.app.shell.near
 import nz.bushline.app.shell.track
 import nz.bushline.app.shell.Detent
@@ -119,7 +124,10 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
     val coordinate = Exchange.parse(q)
     val mine = yourItems(YoursFilter.All, live, centre).filter { it.title.contains(q, true) }
     val from = centre ?: MapCamera.MAINLAND.center
-    val found = doc?.near(from, Double.MAX_VALUE, 30) { it.contains(q, true) }.orEmpty()
+    // National DOC has about 140,000 track vertices: too much to measure on the main thread per keystroke.
+    val found by produceState(emptyList<DocNear>(), q, doc, from) {
+        value = withContext(Dispatchers.Default) { doc?.near(from, Double.MAX_VALUE, 30) { it.contains(q, true) }.orEmpty() }
+    }
     if (coordinate != null) {
         Section("Coordinates")
         ListRow("Go to ${Exchange.coordinates(coordinate)}", "Drops a pin there", null, onClick = {

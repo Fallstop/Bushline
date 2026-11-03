@@ -45,8 +45,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         MapLibre.setConnected(true)
         scope.launch(Dispatchers.IO) {
             areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)
-            state.value = runCatching { metadata.lastVerified() }
-                .onFailure { android.util.Log.w("TileRuntime", "Persisted release unreadable", it) }.getOrNull()
+            state.value = installed()
             known.value = true
             if (origin != null) state.value = refreshed()
         }
@@ -56,6 +55,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     /** Falls back to the last verified release, but says why: a silent fallback hides server faults. */
     private fun refreshed(): VerifiedRelease? = try { metadata.refresh() } catch (e: Exception) {
         android.util.Log.w("TileRuntime", "Release refresh failed; using installed metadata", e)
-        metadata.lastVerified()
+        installed()
     }
+
+    private fun installed(): VerifiedRelease? = runCatching { metadata.lastVerified() }
+        .onFailure { android.util.Log.w("TileRuntime", "Persisted release unreadable", it) }.getOrNull()
 }

@@ -52,7 +52,12 @@ private fun LayerBlock(c: LayerCredit) {
     c.inView.forEachIndexed { i, s -> SourceRow(s, divider = i != c.inView.lastIndex) }
     val rest = c.total - c.inView.size
     val noun = if (rest == 1) "source" else "sources"
-    if (rest > 0) Note((if (c.inView.isEmpty()) "$rest $noun, none in view" else "$rest more $noun elsewhere") + " · " + c.licences.joinToString(", "))
+    val where = when {
+        c.inView.isNotEmpty() -> "$rest more $noun elsewhere"
+        c.drawn -> "$rest $noun, none in view"
+        else -> "$rest $noun"
+    }
+    if (rest > 0) Note(where + " · " + c.licences.joinToString(", "))
 }
 
 @Composable
