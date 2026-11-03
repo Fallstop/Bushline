@@ -165,7 +165,8 @@ class LiveChromeTest {
         val runs = listOf(listOf(RecordedPoint(LatLon(-40.96, 173.05), 1_000, 5.0)), listOf(RecordedPoint(LatLon(-40.961, 173.05), 61_000, 5.0)))
         rule.launchChrome(full.open(Route.Recording("w1")).copy(detent = Detent.Full),
             LiveUi(walks = listOf(RecordingSummary("w1", "Morning walk", 1_000, 61_000, runs, true))))
-        rule.onNodeWithText("Morning walk").assertIsDisplayed()
+        // The title shows twice: in the header and in the Name field below it.
+        rule.onAllNodesWithText("Morning walk")[0].assertIsDisplayed()
         rule.onNodeWithText("1, kept as gaps", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNode(hasText("Share GPX") and hasClickAction()).assertIsDisplayed()
     }

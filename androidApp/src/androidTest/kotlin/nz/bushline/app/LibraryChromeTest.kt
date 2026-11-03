@@ -79,8 +79,7 @@ class LibraryChromeTest {
     }
 
     @Test fun libraryHoldsYourThingsFirstAndUtilitiesBelow() {
-        launch(ShellState(camera = camera, detent = Detent.Full))
-        rule.onNodeWithContentDescription("Library").performClick()
+        launch(ShellState(camera = camera).open(Route.Library).copy(detent = Detent.Full))
         rule.onNodeWithTag("shelf-routes").assertIsDisplayed()
         rule.onNodeWithTag("shelf-places").assertIsDisplayed()
         rule.onNodeWithTag("shelf-layers").performScrollTo().assertIsDisplayed()
@@ -124,6 +123,10 @@ class LibraryChromeTest {
         launch(ShellState(camera = camera, detent = Detent.Full))
         rule.onNodeWithText("Swim stop").assertIsDisplayed()
         rule.onNodeWithTag("all-yours").performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Library, state!!.route)
+        rule.onNodeWithContentDescription("Close Library").performClick()
+        rule.onNodeWithContentDescription("Library").performClick()
         rule.waitForIdle()
         assertEquals(Route.Library, state!!.route)
     }
