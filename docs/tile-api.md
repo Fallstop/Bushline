@@ -163,7 +163,7 @@ Error responses have no body and `Cache-Control: no-store`. A server whose store
 - Resolve tiles offline-first: an installed cell or overview for the same layer and tile wins over the network, preferring the requested release, then the newest installed release. Live tiles go through a bounded, evictable HTTP cache that is separate from installed offline areas.
 - MapLibre must receive decompressed MVT bytes on both the network and the installed path.
 - Persist the last verified release and layer metadata so a cold offline start can build the map.
-- Verify each dataset descriptor against the pointer's record with the rest of the release metadata. Verify a dataset object's SHA-256 and size, then its decompressed `content` SHA-256 and size, before using it. Keep the last fully installed dataset so a cold offline start has it; a newer release's dataset replaces it only once all its files verify.
+- Verify each dataset descriptor against the pointer's record with the rest of the release metadata. A dataset that fails to fetch, verify or parse is skipped rather than failing the release, so layers keep updating. Verify a dataset object's SHA-256 and size, then its decompressed `content` SHA-256 and size, before using it. Keep the last fully installed dataset so a cold offline start has it; a newer release's dataset replaces it only once all its files verify.
 
 ## Origins
 

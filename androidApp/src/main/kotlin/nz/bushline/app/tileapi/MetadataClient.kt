@@ -26,16 +26,23 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
             CellIndex.parse(cells, layer)
             bytes to cells
         }
-        val datasets = release.datasets.map { ref ->
-            fetch(ref.json.url, JSON_LIMIT).also { verify(it, ref.json.blob); Dataset.parse(it, ref.id, ref.json.blob.sha256) }
+        // Datasets are optional reference data: one this build cannot verify or read is skipped, so it
+        // never holds back layer updates.
+        val datasets = release.datasets.mapNotNull { ref ->
+            try {
+                ref.id to fetch(ref.json.url, JSON_LIMIT).also { verify(it, ref.json.blob); Dataset.parse(it, ref.id, ref.json.blob.sha256) }
+            } catch (e: Exception) {
+                android.util.Log.w("MetadataClient", "Skipping dataset ${ref.id} of ${release.id}", e)
+                null
+            }
         }
         val envelope = buildJsonObject {
             put("pointer", pointer.decodeToString())
             putJsonArray("layers") { layers.forEach { (layer, cells) -> add(buildJsonObject {
                 put("layer", layer.decodeToString()); put("cells", cells.decodeToString())
             }) } }
-            putJsonArray("datasets") { release.datasets.zip(datasets).forEach { (ref, bytes) -> add(buildJsonObject {
-                put("id", ref.id); put("descriptor", bytes.decodeToString())
+            putJsonArray("datasets") { datasets.forEach { (id, bytes) -> add(buildJsonObject {
+                put("id", id); put("descriptor", bytes.decodeToString())
             }) } }
         }.toString().toByteArray()
         require(envelope.size <= 64 * 1024 * 1024) { "Release metadata exceeds local snapshot capacity" }
@@ -59,7 +66,7 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
             val cells = o.getValue("cells").jsonPrimitive.content.toByteArray().also { verify(it, layer.index.blob) }
             CellIndex.parse(cells, layer)
         }
-        // Snapshots written before datasets existed lack descriptors; those datasets wait for the next refresh.
+        // Descriptors are absent for datasets skipped at refresh and in snapshots written before datasets existed.
         val stored = root["datasets"]?.jsonArray?.associate { item ->
             item.jsonObject.let { it.getValue("id").jsonPrimitive.content to it.getValue("descriptor").jsonPrimitive.content }
         }.orEmpty()

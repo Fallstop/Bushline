@@ -4,7 +4,7 @@ Workstream W1 of [production-plan.md](production-plan.md), 2026-11-03. The natio
 
 ## Snapshot `doc-2026-11-03`
 
-`tooling/maps/doc_national.py snapshot` fetched the three public ArcGIS FeatureServers in one sequential pass with a 1 s pause between requests: 22 requests between 06:09:20Z and 06:11:03Z. Each layer pass requests the layer and item metadata, the count, the IDs, the GeoJSON pages (`outSR=4326`, `outFields=*`, `geometryPrecision=6`, ordered by `OBJECTID`, page size = `maxRecordCount` 2000), then the IDs and layer metadata again. The snapshot fails if the pages do not return exactly the listed IDs or the source changed in the meantime. `tooling/maps/lock/doc-2026-11-03.json` pins every response's URL, fetch time, bytes and SHA-256, along with the item licence evidence, counts and output hashes. Raw pages (8.0 MB) and outputs are in the ignored `data/doc-national/`.
+`tooling/maps/doc_national.py snapshot` fetched the three public ArcGIS FeatureServers in one sequential pass with a 1 s pause between requests: 22 requests between 06:10:19Z and 06:11:03Z. Each layer pass requests the layer and item metadata, the count, the IDs, the GeoJSON pages (`outSR=4326`, `outFields=*`, `geometryPrecision=6`, ordered by `OBJECTID`, page size = `maxRecordCount` 2000), then the IDs and layer metadata again. The snapshot fails if the pages do not return exactly the listed IDs or the source changed in the meantime. `tooling/maps/lock/doc-2026-11-03.json` pins every response's URL, fetch time, bytes and SHA-256, along with the item licence evidence, counts and output hashes. Raw pages (8.0 MB) and outputs are in the ignored `data/doc-national/`.
 
 | Layer | Source features | Pages | Published | GeoJSON | gzip object |
 | --- | --- | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ The descriptor's `sources` name the licensor, licence, service and item URLs, ac
 - **Compatibility.** `DatasetCompatibilityTest` runs frozen copies of the `a587781` parser and `MetadataClient` (`androidApp/src/test/.../legacy/`) against a release that carries datasets. The old client verifies it without requesting any dataset route. A metadata snapshot can move between old and new builds in either direction. The same test passed against the scratch server.
 - **Server.** `assemble --dataset <config>` (and `publish.py --dataset`) validates each GeoJSON file, gzips it, writes it to `dataset-objects/`, and checks the descriptor against the client rules. The routes reuse the archive validator, Range and cache code. `gc` now sweeps `dataset-objects/` as well.
 - **Client.**
-  - `MetadataClient` verifies descriptors with the rest of the release and keeps them in `verified.json`.
+  - `MetadataClient` verifies descriptors with the rest of the release and keeps them in `verified.json`. A descriptor it cannot fetch, verify or read is skipped, so a dataset never holds back layer updates.
   - `DatasetStore` (`tile-api/datasets/`) downloads each object, checks its SHA-256 and size, unpacks it and checks the content SHA-256 and size. It records the dataset as installed only after every file verifies, re-verifies the files on a cold start, and prunes unreferenced files at startup.
   - `DocRepository` parses on `Dispatchers.IO` and publishes, in order of preference: the current release's snapshot; the last installed one (`demo = false`); the pack demo (`demo = true`). The demo appears only after a stored snapshot has been ruled out. A failed download keeps what is shown and is retried on the next metadata refresh.
 
@@ -60,7 +60,7 @@ Android parse time and memory for the full set are not measured. The national tr
 
 For the data steward, the single writer of the live store. Run from a checkout of `main` that includes this branch. `publish.py` and `assemble` come from that checkout, so the coverage worktree needs rebasing before it can pass `--dataset`.
 
-1. **Deploy the server first.** Rebuild and restart the dev server's `tiles` service from this checkout, in its external Compose project. A server built before datasets ignores the new key but 404s the descriptor route, so new app builds would fail to refresh and keep their last metadata (older builds are unaffected).
+1. **Deploy the server first.** Rebuild and restart the dev server's `tiles` service from this checkout, in its external Compose project. A server built before datasets ignores the new key but 404s the descriptor route. New app builds then skip the dataset and keep their stored DOC data (older builds are unaffected).
 2. **Get the outputs.** Either rebuild the pinned snapshot from its raw pages (copy them from this worktree's `data/doc-national/raw/2026-11-03/`, 8.0 MB):
 
    ```sh

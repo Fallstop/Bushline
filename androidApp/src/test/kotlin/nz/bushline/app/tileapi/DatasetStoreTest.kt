@@ -20,8 +20,19 @@ class DatasetStoreTest {
         assertEquals(FakeDatasets.ATTRIBUTION, v.dataset.attribution)
         assertEquals(v.dataset, MetadataClient(offline, root).lastVerified()!!.datasets.single().dataset)
         fake.corruptPath = FakeDatasets.DESCRIPTOR
-        assertThrows(IllegalArgumentException::class.java) { MetadataClient(transport(fake), root).refresh() }
-        assertEquals(v.dataset.revision, MetadataClient(offline, root).lastVerified()!!.datasets.single().dataset.revision)
+        val skipped = MetadataClient(transport(fake), root).refresh()
+        assertEquals("a bad descriptor never blocks the layers", 3, skipped.indices.size)
+        assertEquals(emptyList<VerifiedDataset>(), skipped.datasets)
+        fake.corruptPath = null
+        val original = fake.paths.getValue(FakeDatasets.DESCRIPTOR)
+        val unreadable = original.decodeToString().replace("\"geojson\"", "\"fgb\"").toByteArray()
+        fake.paths[FakeDatasets.DESCRIPTOR] = unreadable
+        val pointer = fake.paths.getValue("/v1/release").decodeToString()
+        fake.paths["/v1/release"] = pointer.replace("\"${v.dataset.revision}\",\"bytes\":${original.size}",
+            "\"${nz.bushline.app.download.sha256(unreadable)}\",\"bytes\":${unreadable.size}").also { assertNotEquals(pointer, it) }.toByteArray()
+        assertEquals(emptyList<VerifiedDataset>(), MetadataClient(transport(fake), root).refresh().datasets)
+        fake.paths.remove(FakeDatasets.DESCRIPTOR)
+        assertEquals(3, MetadataClient(transport(fake), root).refresh().indices.size)
     }
 
     @Test fun installVerifiesFilesAndSurvivesARestart() = FakeRelease(doc = FakeDatasets.all).use { fake ->
