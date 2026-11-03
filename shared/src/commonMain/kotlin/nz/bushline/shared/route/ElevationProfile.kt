@@ -29,6 +29,14 @@ data class ElevationProfile(val samples: List<ProfileSample>, val ascent: Double
         /** Changes smaller than this are treated as noise when totalling climb. */
         const val HYSTERESIS_M = 4.0
 
+        /** Parts end to end, with nothing counted between them; null unless every part has a profile. */
+        fun fromParts(parts: List<List<LatLon>>): ElevationProfile? {
+            val each = parts.map { from(it) ?: return null }.ifEmpty { return null }
+            var offset = 0.0
+            val samples = each.flatMap { p -> p.samples.map { it.copy(distance = it.distance + offset) }.also { offset += p.length } }
+            return ElevationProfile(samples, each.sumOf { it.ascent }, each.sumOf { it.descent })
+        }
+
         /** Null when any vertex lacks elevation: a partial profile would misstate climb. */
         fun from(points: List<LatLon>): ElevationProfile? {
             if (points.size < 2 || points.any { it.ele == null }) return null
