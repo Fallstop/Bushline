@@ -80,7 +80,19 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
   - Chrome tests build DOC data directly (`TestDoc.kt`).
   - `AvifRenderProofTest`, `ImageryMemoryTest` and `ImageryDecodeCostTest` were removed. They need the 5.3 MB bundled Anchorage aerial pack, an uncommitted build input. AVIF decoding and rendering stay proven by `Topo50AvifTest` and `TileAreaRenderTest`; the aerial edge-registration and memory measurements are not re-proven.
   - The unit tests of the removed code went with it.
-- **APK, debug, no origin, measured:** 100,356,816 bytes on main `3a9c39f`, 86,267,340 after: −14,089,476 bytes (−14.0%). The earlier 99,557,965 baseline was from main before W2.
+- **After rebasing onto W4's release build (main `4dadc36`), measured 2026-11-03.** Release builds are unsigned without an origin. The benchmark build has the dev origin and the debug key. The download size is from bundletool 1.18.3 with W4's device spec: arm64-v8a, en-NZ, 480 dpi, SDK 36.
+
+  | Artefact | main `4dadc36` | this branch | change |
+  | --- | ---: | ---: | ---: |
+  | Release APK (unsigned) | 45,398,855 B | 31,498,375 B | −13,900,480 B |
+  | Benchmark APK | 45,423,439 B | 31,506,575 B | −13,916,864 B |
+  | Release AAB (unsigned) | 28,936,332 B | 15,293,469 B | −13,642,863 B |
+  | **arm64 download from the AAB** | 20,921,497 B | **7,304,766 B** | −13,616,731 B |
+  | Debug APK (no origin) | 77,436,503 B | 63,363,407 B | −14,073,096 B |
+
+  CI no longer restores the fixture. The shared `RealFixtureTest` therefore skips there; it still runs where `data/anchorage/objects` is present.
+  W4's StrictMode finding about `InstalledPack.bytesOnDisk` being read during composition is gone with the pack. The DOC size on Offline maps is read on `Dispatchers.IO`.
+- **APK, debug, no origin, measured before W4 merged:** 100,356,816 bytes on main `3a9c39f`, 86,267,340 after: −14,089,476 bytes (−14.0%). The earlier 99,557,965 baseline was from main before W2.
 - **Upgrade on a device** (`Bushline_Test`, 2026-11-03, driven through instrumentation and adb only, because the agent-device UI session was held elsewhere):
   - Main's build with the origin ran first and created `files/packs` (8.6 MB), `files/imagery` (5.2 MB), `no_backup/pack-store` and `no_backup/tile-api`.
   - This branch was then installed over it with data kept. After its first start, `packs`, `imagery` and `pack-store` were gone. `library`, `recordings`, `user-layers`, `tile-api` (with the national DOC dataset) and the saved camera remained.
