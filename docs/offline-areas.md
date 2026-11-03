@@ -62,7 +62,7 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
 - The job is not persisted across reboots: after a restart, downloads continue when Bushline is next opened (the chooser says so).
 - The worker waits for `TileRuntime.areas` with no timeout. If the area store cannot open, the page stays at "Checking…".
 - Area selection is a screen rectangle (a rotated map gives a rotated quad). There is no free polygon.
-- Retiring the demo pack waits for W2's merge (see the production plan).
+- The demo pack is retired: see [the retirement section](#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f).
 
 ## Demo pack retirement (2026-11-03, branch `t3/retire-pack` from main `3a9c39f`)
 

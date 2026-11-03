@@ -24,9 +24,16 @@ class RetiredPackTest {
         )
         left.forEach { it.parentFile!!.mkdirs(); it.writeText("old") }
         val prefs = context.getSharedPreferences("map", Context.MODE_PRIVATE)
+        // These are the app's real preferences (clean() reads that file), so a device's own camera is put back.
+        val camera = prefs.getString("camera", null)
         prefs.edit(commit = true) { putString("source", "downloaded:anchorage"); putString("camera", "-40.9,173.0,13.0,0.0") }
         val areas = File(context.noBackupFilesDir, "tile-api").apply { mkdirs() }
+        try { check(prefs, areas) } finally {
+            prefs.edit(commit = true) { if (camera == null) remove("camera") else putString("camera", camera) }
+        }
+    }
 
+    private fun check(prefs: android.content.SharedPreferences, areas: File) {
         RetiredPack.clean(context)
 
         assertFalse(File(context.noBackupFilesDir, "pack-store").exists())

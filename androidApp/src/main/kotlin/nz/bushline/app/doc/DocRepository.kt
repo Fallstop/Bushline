@@ -27,10 +27,14 @@ class DocRepository(
 ) {
     private val national = MutableStateFlow<DocSnapshot?>(null)
     val snapshot: StateFlow<DocSnapshot?> = national.asStateFlow()
+    private val checkedFlow = MutableStateFlow(false)
+    /** True once the stored snapshot has been looked for, so a null [snapshot] means absent, not loading. */
+    val checked: StateFlow<Boolean> = checkedFlow.asStateFlow()
 
     fun start() {
         scope.launch(io) {
             load("stored") { store.installed(DATASET)?.let(::snapshot) }
+            checkedFlow.value = true
             runCatching { store.prune() }.onFailure { Log.w(TAG, "Pruning DOC files failed", it) }
             // Every refresh retries a dataset that failed to download, e.g. while offline.
             releases.mapNotNull { r -> r?.datasets?.firstOrNull { it.dataset.id == DATASET } }

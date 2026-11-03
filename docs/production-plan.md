@@ -40,7 +40,7 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
 - 2026-11-03: W1 merged (`eb801c9`).
   - The steward published `2026.11-nz8` with the DOC dataset (descriptor `293aa0d2…`), with aerial at about 30.5% of NZ.
 - 2026-11-03: W3 merged (`bb9eba6`).
-  - Retiring the demo pack waits until W2 merges.
+  - Retiring the demo pack waited for W2's merge; done on `t3/retire-pack` ([offline-areas.md](offline-areas.md#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f)).
   - Open follow-up for W3: area progress is shown twice while downloading.
 - 2026-11-03: W2 merged (`3a9c39f`).
   - The style comes from the release alone, DOC data comes from `graph.doc` (with campsites), and text and credits come from metadata.

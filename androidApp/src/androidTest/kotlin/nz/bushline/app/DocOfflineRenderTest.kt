@@ -47,7 +47,9 @@ class DocOfflineRenderTest {
                 initialCamera = CameraReadout(LatLon(-40.96, 173.05), 14.0, 0.0, 0.0))
         }
         rule.waitUntil(30_000) { RenderProbe.find(rule.activity.window.decorView) != null }
-        val drawn = RenderProbe.renderedFeatureCount(rule.activity, timeoutMs = 30_000, layers = arrayOf("doc-track", "doc-hut"))
+        // Polled inside waitUntil, which also advances the test's frame clock: MapHost applies DOC files in an effect.
+        var drawn = 0
+        runCatching { rule.waitUntil(30_000) { drawn = RenderProbe.renderedFeatureCount(rule.activity, timeoutMs = 200, layers = arrayOf("doc-track", "doc-hut")); drawn > 0 } }
         assertTrue("no DOC features drawn from the stored files", drawn > 0)
         dir.deleteRecursively()
     }

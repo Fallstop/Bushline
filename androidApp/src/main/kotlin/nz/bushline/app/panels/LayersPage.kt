@@ -63,7 +63,7 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
             }
         }
         Section("On the map")
-        if (live.doc == null) Note("DOC tracks, huts and campsites aren't on this phone yet; they arrive with the map.")
+        docMissing(live.doc)?.let { Note(it) }
         Toggle("DOC tracks", state.overlays.docTracks) { v -> actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) } }
         Toggle("Huts", state.overlays.huts) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
         Toggle("Campsites", state.overlays.campsites, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }

@@ -38,6 +38,7 @@ class AppGraph(context: Context) {
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
     private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets)
     val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
+    val docChecked: StateFlow<Boolean> = docs.checked
 
     /** Offline areas on the unified tile API: choosing, downloading in the background, updating. */
     val offline = nz.bushline.app.offline.OfflineAreas(app as android.app.Application, tiles, appScope, doc)

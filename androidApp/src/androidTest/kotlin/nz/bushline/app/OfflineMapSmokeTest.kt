@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.AfterClass
+import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -31,11 +32,10 @@ class OfflineMapSmokeTest {
         rule.waitForMap()
         val tiles = (rule.activity.application as BushlineApplication).graph.tiles
         rule.waitUntil(10_000) { tiles.loaded.value }
-        // A release persisted by an earlier build with a server stays on the device; then there is a map.
-        if (tiles.release.value == null) {
-            rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
-            rule.onNodeWithTag("no-map").assertIsDisplayed()
-            rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
-        }
+        // A release persisted by an earlier build with a server stays on the device; then this case is not testable there.
+        assumeTrue("a stored release is on this device", tiles.release.value == null)
+        rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
+        rule.onNodeWithTag("no-map").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
     }
 }

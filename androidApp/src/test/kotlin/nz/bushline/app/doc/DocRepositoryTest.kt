@@ -33,7 +33,7 @@ class DocRepositoryTest {
 
     @Test fun nothingWithoutAnyNationalSnapshot() {
         val r = repo(offline, MutableStateFlow(null))
-        Thread.sleep(500)
+        wait { r.checked.first { it } }
         assertNull("no bundled stand-in: a phone that never fetched a release has no DOC data", r.snapshot.value)
     }
 

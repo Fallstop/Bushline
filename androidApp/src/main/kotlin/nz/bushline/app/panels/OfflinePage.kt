@@ -70,6 +70,21 @@ fun ColumnScope.OfflinePage(state: ShellState, actions: ShellActions, nav: PageN
     Storage(ui.usage, docBytes)
 }
 
+/** Why DOC data is missing, or null while it loads or once it is here; shared by search and Layers. */
+@Composable
+fun docMissing(doc: DocSnapshot?): String? {
+    val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
+    val checked by graph.docChecked.collectAsStateWithLifecycle()
+    val release by graph.tiles.release.collectAsStateWithLifecycle()
+    return when {
+        doc != null || !checked -> null
+        graph.tiles.origin == null -> "This build has no map server, so DOC tracks and huts can't be downloaded."
+        release == null -> "DOC tracks and huts aren't on this phone yet; they arrive with the map."
+        release?.datasets?.none { it.dataset.id == "doc" } == true -> "The current map release has no DOC tracks and huts."
+        else -> "DOC tracks and huts haven't downloaded yet; they're retried whenever the map refreshes."
+    }
+}
+
 @Composable
 private fun DocRow(doc: DocSnapshot?, bytes: Long) = KeptRow(Icons.Hut, "DOC tracks and huts", when {
     doc == null -> "Not on this phone yet"

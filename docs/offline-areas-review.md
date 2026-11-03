@@ -72,3 +72,15 @@ Four rounds, 30 findings, all fixed: 1 judged plausible (round 1 #3) and the res
 | 2 | Medium (test) | The smoke test's DOC check read `graph.doc` once, racing the stored-snapshot load and the style rebuild, and on a clean device nothing proved DOC draws offline | Valid | New `DocOfflineRenderTest` composes the real `MapHost` with a local DOC fixture, no release and MapLibre offline, and polls until features draw. The smoke test checks only the "no map" state. It no longer moves the map, so the pre-existing "never became idle" failure with a stored release no longer shows; that failure is not fixed |
 | 3 | Low | CI still restores the retired fixture | Not valid | Shared `RealFixtureTest` still reads `data/anchorage` when present, and CI is W4's |
 | 4 | Low | Stale wording about packs in `data_extraction_rules.xml`, `release-map.md`, `doc-national.md`, `native-foundation.md` | Valid | Comment rewritten; the doc passages are marked superseded with a link to the retirement section |
+
+## Retirement round 2 (2026-11-03, branch at `5e863c9`)
+
+| # | Severity | Finding | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | Low | The new "not on this phone yet" wording also showed while a stored DOC snapshot was still loading | Valid | `DocRepository.checked` (true once the stored snapshot has been looked for) is exposed as `AppGraph.docChecked`; nothing is said until it is set |
+| 2 | Low | "They arrive with the map" is untrue for a build without a server or a release without a DOC dataset | Valid | One helper, `docMissing(doc)`, picks the reason: no server in this build, no release yet, release has no DOC dataset, or not downloaded yet (retried on refresh). Search and Layers use it with their own `doc` |
+| 3 | Low | `RetiredPackTest` overwrote the app's real saved camera | Valid | The original camera is restored, or removed if there was none |
+| 4 | Low (test) | `DocRepositoryTest` slept 500 ms instead of waiting for the stored load | Valid | Waits on `checked` |
+| 5 | Low (test/docs) | The smoke test passed silently on a device with a stored release; two docs still said the retirement was pending | Valid | `assumeTrue` skips it there; both doc lines point to the retirement section |
+
+While verifying these, `DocOfflineRenderTest` failed consistently. In a Compose UI test, recomposition advances only when the test synchronises, and `RenderProbe`'s own polling does not, so `MapHost`'s DOC effect could stay unapplied. The earlier pass was timing. The test now polls inside `rule.waitUntil` and passed 4 of 4 runs, then within the 27-test device run.
