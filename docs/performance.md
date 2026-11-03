@@ -196,7 +196,7 @@ Method: cold launches (`am force-stop`, 3 s pause, `am start -W`) with the natio
 
 | Build | Before: `doc.onMap` | After: `doc.onMap` |
 | --- | --- | --- |
-| Benchmark (warm runs) | 1,179–1,444 ms (5 runs) | 788–1,108 ms (3 runs; the 2 straight after install took 1,668–1,826 ms); 657–1,313 ms (5 runs) after review round 1, `doc.onMap` within 6 ms of `style.loaded` |
+| Benchmark (warm runs) | 1,179–1,444 ms (5 runs) | 788–1,108 ms (3 runs; the 2 straight after install took 1,668–1,826 ms); final code (review round 3): 725–1,627 ms (4 runs), `doc.onMap` within 2 ms of `style.loaded` |
 | Debug, one area installed | 2,340–3,757 ms (6 runs) | 1,664–2,848 ms (5 runs) |
 
 Where the time went, before:

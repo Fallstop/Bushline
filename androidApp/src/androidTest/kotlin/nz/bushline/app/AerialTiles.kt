@@ -62,9 +62,10 @@ class AerialArea(activity: Activity) : AutoCloseable {
     private val areas = AreaStore(store, metadata)
     /** Requests the server had seen once the area was installed; nothing after that may reach it. */
     val requestsAfterInstall: Int
+    /** Tiles answered from the installed area with data, not as empty. */
     val served = AtomicInteger()
     private val client = tileHttpClient(File(root, "cache"), fake.origin,
-        InstalledTiles { r, l, t -> served.incrementAndGet(); areas.resolve(r, l, t) }, { false })
+        InstalledTiles { r, l, t -> areas.resolve(r, l, t)?.also { if (it.bytes != null) served.incrementAndGet() } }, { false })
     private val graph = (activity.application as BushlineApplication).graph
 
     init {

@@ -36,6 +36,9 @@ class MapMemoryProbe {
         val basemap = args.getString("mapMemory")
         assumeTrue("opt-in: -e mapMemory Topo50|Aerial", basemap != null)
         val map = ImageryProbe.settledMap(rule, rule.activity)
+        val layer = if (basemap == "Aerial") "aerial" else "topo50"
+        assumeTrue("the release has no $layer layer, so the views would measure nothing",
+            ImageryProbe.graph(rule.activity).tiles.release.value?.indices?.any { it.layer.id == layer } == true)
         rule.onNodeWithContentDescription("Map layers").performClick()
         rule.onNodeWithText(basemap!!).performClick()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

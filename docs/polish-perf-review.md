@@ -31,3 +31,15 @@ Reviews run with Opus 5.5 at high effort, one new delegate per round; reviewers 
 | R3-1 | Low/Medium | The one-rewrite-per-snapshot cap blocked recovery from a second cache clear in the same process | Fixed: a rewrite is asked for only from a generation whose files were all there, so consecutive failed rewrites stop and later clears still recover |
 | R3-2 | Low | Every style load waited for the IO existence check before `map = m` and `restyling = false` | Fixed: the restyle applies the copies synchronously; only the `(style, docFiles)` effect checks they exist |
 | R3-3 | Low | Graph rebuild time quoted three ways; "about 70 MB" against a 48–75 MiB table | Fixed: timings named by host and build; range quoted. Also `PlanLegs.forget` keeps the last released graph when called twice (reviewer's nit) |
+
+## Round 4 (final)
+
+No high or medium findings; the reviewer found no correctness or threading issues left.
+
+| # | Severity | Finding | Decision |
+| --- | --- | --- | --- |
+| L1 | Low | The benchmark DOC row quoted the round 1 timing, not the final code's | Fixed: final code 725–1,627 ms, `doc.onMap` within 2 ms of `style.loaded` |
+| L2 | Low | `AerialArea.served` counted resolve calls, so the memory test could pass having drawn nothing | Fixed: counts only tiles answered with data |
+| L3 | Low | `MapMemoryProbe` did not check the basemap's layer was in the release | Fixed: skips by assumption when it is not |
+
+Stopped after four rounds, as planned.
