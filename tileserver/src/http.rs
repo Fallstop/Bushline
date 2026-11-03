@@ -116,6 +116,7 @@ pub async fn object(
     file: Arc<std::fs::File>,
     size: u64,
     hash: &str,
+    mime: &str,
 ) -> Response<Body> {
     let etag = format!("\"sha256-{hash}\"");
     if let Some(r) = precondition(headers, &etag, IMMUTABLE) {
@@ -144,7 +145,7 @@ pub async fn object(
         })
         .header("etag", etag)
         .header("cache-control", IMMUTABLE)
-        .header("content-type", "application/vnd.pmtiles")
+        .header("content-type", mime)
         .header("accept-ranges", "bytes")
         .header("x-content-type-options", "nosniff")
         .header("content-length", length);
