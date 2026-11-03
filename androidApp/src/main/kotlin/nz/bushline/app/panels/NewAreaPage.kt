@@ -34,7 +34,6 @@ import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.offline.AreaGeometry
-import nz.bushline.shared.offline.AreaQuote
 import nz.bushline.shared.offline.AreaQuotes
 import nz.bushline.shared.offline.LayerQuote
 import kotlin.math.roundToInt
@@ -136,11 +135,6 @@ private fun sheetNames(l: LayerQuote) = l.sources.map { it.title.substringAfter(
 private fun coverage(f: Double): String {
     val pct = (f * 100).roundToInt()
     return when { pct >= 100 -> "covers up to all of the area"; pct < 1 -> "covers under 1% of the area"; else -> "covers up to $pct% of the area" }
-}
-
-/** True for a quote whose aerial share is worth stating in a list row. */
-fun AreaQuote.aerialSummary(): String? = layer("aerial")?.takeIf { it.cells > 0 && "aerial" in selected }?.let { l ->
-    listOfNotNull(AreaQuotes.resolution(l.sources), coverage(l.coverage)).joinToString(" · ")
 }
 
 @Composable

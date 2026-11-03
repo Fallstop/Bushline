@@ -13,7 +13,6 @@ internal fun merc(p: Point): Merc {
     return Merc((p.lon + 180) / 360, (1 - ln(tan(lat) + 1 / cos(lat)) / PI) / 2)
 }
 
-/** Absolute shoelace area. */
 internal fun area(ring: List<Merc>): Double =
     abs(ring.indices.sumOf { i -> val a = ring[i]; val b = ring[(i + 1) % ring.size]; a.x * b.y - b.x * a.y }) / 2
 
@@ -40,7 +39,6 @@ internal fun clip(ring: List<Merc>, left: Double, top: Double, right: Double, bo
     return out
 }
 
-/** Size facts about a selection ring, for labels. */
 data class RingSize(val widthKm: Double, val heightKm: Double, val areaKm2: Double)
 
 object AreaGeometry {
@@ -70,7 +68,6 @@ object AreaGeometry {
         return yes
     }
 
-    /** A closed GeoJSON LineString feature for an outline layer. */
     fun outlineFeature(ring: List<Point>, id: String): String {
         val coords = (ring + ring.first()).joinToString(",") { "[${it.lon},${it.lat}]" }
         return """{"type":"Feature","properties":{"id":"${id.replace("\"", "")}"},"geometry":{"type":"LineString","coordinates":[$coords]}}"""

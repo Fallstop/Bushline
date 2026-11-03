@@ -112,9 +112,10 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         Log.w(TAG, "Offline area command failed", e)
     }
 
-    /** Takes the drafted area, records it and queues its download. */
-    /** [ring] is the one the shown size was quoted for, not a newer frame still being quoted. */
-    /** False when this draft was already confirmed, e.g. by a second tap while the page leaves. */
+    /**
+     * Records the drafted area and queues it. [ring] is the one the shown size was quoted for, not a
+     * newer frame. False when the draft was already confirmed, e.g. by a second tap as the page leaves.
+     */
     fun confirm(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>): Boolean {
         if (draft.compareAndSet(draft.value ?: return false, null).not()) return false
         post { record(name, selected, ring) }

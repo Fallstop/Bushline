@@ -9,7 +9,7 @@ enum class JobPhase { Queued, Starting, WaitingForNetwork, Running, Paused, Canc
 /** [doneBytes] counts durable (fsynced and journalled) bytes this job has fetched, never an unsynced tail. */
 data class AreaJobUi(val phase: JobPhase, val doneBytes: Long, val totalBytes: Long, val message: String?, val update: Boolean)
 
-/** [ownBytes] is what deleting the area frees: archives no other area uses. */
+/** [ownBytes] is what deleting the area frees: archives that no other area or pending download keeps. */
 data class InstalledUi(val release: String, val published: String, val bytes: Long, val ownBytes: Long, val quote: AreaQuote?)
 
 /** A newer release changes this area's archives; [downloadBytes] is the exact transfer after dedupe. */

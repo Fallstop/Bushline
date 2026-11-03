@@ -10,7 +10,6 @@ import nz.bushline.shared.offline.AreaQuote
 import nz.bushline.shared.offline.AreaQuotes
 import nz.bushline.shared.tileapi.AreaPlanner
 
-/** An area receipt with the verified release it was installed from. */
 internal data class Receipt(val manifest: HostedManifest, val metadata: VerifiedRelease) {
     val hashes get() = manifest.components.map { it.objectRef.sha256 }.toSet()
 }

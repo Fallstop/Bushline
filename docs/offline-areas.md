@@ -42,6 +42,7 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
 - **Pause and resume across backgrounding and process death**: Pause tapped in the notification with the app in the background. The notification went, the store job was PAUSED, and a 21.6 MB journalled partial remained. `am kill` removed the process. On reopening, the page showed "Paused · 88.9 MB of 145.2 MB". Resume continued the same partial (23.1 MB a few seconds later, not restarted) and installed the area.
 - **Cold start offline**: Wi-Fi and mobile data off, force-stop, live tile cache directory deleted. Topo50 at about z14 and aerial at about z15 rendered inside the area; `cache/live-tiles` was not recreated.
 - **Delete**: the inline confirmation said "Frees 145.2 MB". Afterwards `objects/`, `active/` and `area-info/` were empty.
+- **After the four review rounds, on `2026.11-nz8`** (the first release with W1's DOC dataset): a Topo50 + OSM area near Torrent Bay, quoted at 20.6 MB with Aerial and Satellite turned off, downloaded and installed. Its default name came from a national DOC track ("Anchorage Track Junc To Torrent Bay"). The page showed "DOC tracks and huts: National, kept offline · 11.2 MB · from DOC 2026-11-03", and storage read 33.2 MB used (the area, the DOC files and metadata).
 - **Update diff**: not constructible on the device without a second release. `AreaUpdateTest` publishes r2 with one changed cell per layer. The offer equals the three changed archives' bytes and counts three changed files. Applying it fetches exactly those three objects and keeps r1 installed until r2 verifies.
 
 ## Tests
@@ -54,7 +55,6 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
 
 ## Open issues
 
-- The national DOC row is unproven on a device: the dev server's `2026.11-nz7` publishes no datasets yet, so the page showed the demo wording (2026-11-03).
 
 - Resuming re-hashes archives already fetched for that job (the store's conservative design). A long aerial download that is paused often pays this each time.
 - Downloads use any network. There is no Wi-Fi-only choice yet.
