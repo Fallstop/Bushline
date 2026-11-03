@@ -11,7 +11,9 @@ import nz.bushline.app.panels.HomePage
 import nz.bushline.app.panels.HutPage
 import nz.bushline.app.panels.LayersPage
 import nz.bushline.app.panels.LibraryPage
-import nz.bushline.app.panels.PacksPanel
+import nz.bushline.app.panels.AreaPage
+import nz.bushline.app.panels.NewAreaPage
+import nz.bushline.app.panels.OfflinePage
 import nz.bushline.app.panels.PinPage
 import nz.bushline.app.panels.PlacePage
 import nz.bushline.app.panels.PlanPage
@@ -36,7 +38,9 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, pack: PackState, act
         Route.Layers -> LayersPage(state, ready, actions, live, nav)
         Route.AddLayer -> AddLayerPage(actions, nav)
         is Route.Align -> AlignPage(route.uri, actions, nav)
-        Route.Offline -> PacksPanel(state, pack, actions, live, nav)
+        Route.Offline -> OfflinePage(state, live, actions, nav)
+        Route.NewArea -> NewAreaPage(actions, nav)
+        is Route.Area -> AreaPage(route.id, state, actions, nav)
         Route.Position -> PositionPage(state, actions, live, nav)
         Route.Credits -> CreditsPanel(pack, nav, live.imagery)
         is Route.Hut -> HutPage(route.id, ready, actions, live, nav)

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import nz.bushline.app.BuildConfig
@@ -23,15 +25,14 @@ import nz.bushline.shared.format.Units
 /** Everything that is not the map. New areas of the app are added here, not as tabs. */
 @Composable
 fun ColumnScope.LibraryPage(pack: PackState, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val lib = live.library
-    val count = (if (lib.bundled is PackState.Ready) 1 else 0) + lib.downloaded.size
-    val bytes = ((lib.bundled as? PackState.Ready)?.pack?.bytesOnDisk ?: 0) + lib.downloaded.sumOf { it.logicalBytes }
+    val offline by offlineAreas().state.collectAsStateWithLifecycle()
+    val count = offline.installed.size
     PeekArea { Header("Library", null, nav) }
     val open = { r: Route -> actions.update { it.open(r) } }
     NavRow(Icons.Pack, "Offline maps", when {
-        lib.busy -> "Downloading…"
-        count == 0 -> "None on this device"
-        else -> "$count on this device · ${Units.bytes(bytes)}"
+        offline.busy -> "Downloading…"
+        count == 0 -> "Download areas to use without signal"
+        else -> "$count area${if (count == 1) "" else "s"} · ${Units.bytes(offline.usage?.uniqueObjectBytes ?: 0)}"
     }) { open(Route.Offline) }
     Divider()
     NavRow(Icons.Sky, "Position & satellites", LiveText.position(live).description) { open(Route.Position) }
