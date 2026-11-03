@@ -14,7 +14,7 @@ class MapCreditsTest {
     private val anchorage = MapView(BoundingBox(172.98, -41.0, 173.08, -40.92), 13.0)
     private val wellington = MapView(BoundingBox(174.7, -41.33, 174.85, -41.25), 14.0)
     private val country = MapView(BoundingBox(166.0, -47.5, 179.0, -34.0), 5.0)
-    private val demo = DocSnapshot(emptyList(), emptyList(), emptyList(), File("t"), File("h"), null, "rev", null, "DOC", demo = true)
+    private val doc = DocSnapshot(emptyList(), emptyList(), emptyList(), File("t"), File("h"), null, "rev", null, "DOC")
 
     @Test fun aerialCreditNamesOnlyTheSurveysInView() {
         val line = MapCredits.line(r, Basemap.Aerial, anchorage, null)
@@ -34,9 +34,9 @@ class MapCreditsTest {
     }
 
     @Test fun topoCreditUsesTheLicensorAndLicenceFromMetadata() {
-        assertEquals("Topo50: Toitū Te Whenua LINZ CC BY 4.0 · © OpenStreetMap contributors · DOC (demo data)",
-            MapCredits.line(r, Basemap.Topo, anchorage, demo))
-        assertEquals("DOC (demo data)", MapCredits.line(null, Basemap.Topo, anchorage, demo))
+        assertEquals("Topo50: Toitū Te Whenua LINZ CC BY 4.0 · © OpenStreetMap contributors · DOC",
+            MapCredits.line(r, Basemap.Topo, anchorage, doc))
+        assertEquals("DOC", MapCredits.line(null, Basemap.Topo, anchorage, doc))
         assertEquals("No map loaded", MapCredits.line(null, Basemap.Topo, anchorage, null))
     }
 

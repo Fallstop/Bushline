@@ -39,7 +39,7 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         Route.Layers -> LayersPage(state, actions, live, nav)
         Route.AddLayer -> AddLayerPage(actions, nav)
         is Route.Align -> AlignPage(route.uri, actions, nav)
-        Route.Offline -> OfflinePage(state, live, actions, nav)
+        Route.Offline -> OfflinePage(state, actions, nav)
         Route.NewArea -> NewAreaPage(actions, nav)
         is Route.Area -> AreaPage(route.id, state, actions, nav)
         Route.Position -> PositionPage(state, actions, live, nav)
