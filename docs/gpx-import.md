@@ -28,7 +28,7 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
 - **Library → Import GPX** uses the system picker (`OpenMultipleDocuments`) with the same types.
 - **Library → Import GPX** registers its result in `MainActivity`, so a pick still arrives if Bushline is killed while the picker is open.
 - Up to 20 files per share are read; past that the page says how many were left out.
-- One import holds at most 50 MiB and 100,000 track and route points across all its files. Files are parsed one at a time and their bytes dropped. A file past either budget is refused with a reason; the others still import.
+- One import holds at most 50 MiB, 100,000 track and route points, 200 tracks and routes and 5,000 waypoints across all its files. Files are parsed one at a time and their bytes dropped. A file past either budget is refused with a reason; the others still import.
 
 ## Reading (shared, pure Kotlin)
 
@@ -37,7 +37,7 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
 - **Hardening.**
   - Any `<!DOCTYPE` is refused before an entity can be read; that covers billion laughs and external entities.
   - Only the five predefined entities and numeric references are expanded. Others stay as written.
-  - Limits: depth 64, 25 MiB per file (also checked from `OpenableColumns.SIZE` before reading), 100,000 track and route points, 5,000 waypoints, 4,000 characters per text field.
+  - Limits: depth 64, 25 MiB per file (also checked from `OpenableColumns.SIZE` before reading), 100,000 track and route points, 200 tracks and routes, 5,000 waypoints, 4,000 characters per text field.
   - Limits fail honestly. The one exception is a text field (name, description) longer than 4,000 characters: it is cut, and ends in "…".
 - **Robustness.**
   - Extensions and unknown elements are skipped.
@@ -56,12 +56,15 @@ Edit keeps imported legs as they are. Points that end an imported leg can't be r
 
 ## Following an imported route
 
-Follow guides one part at a time: the part nearest the walker's position, else the first. A gap between parts is never followed, and the route page says so. The elevation profile is drawn part after part, with nothing counted between them. A followed part carries at most 20,000 vertices, because the recording journal stores the section in one record (4 MiB, about 66 bytes per vertex). Longer parts are simplified with Douglas–Peucker, the tolerance doubling from 0.5 m until they fit. On the emulator, following the 90,000-point import wrote a 64 KB journal start. Fix-processing cost per vertex has not been measured on a phone.
+Follow guides one part at a time: the part the walker is on or nearest to, else the first. Within 50 m of a part's end, the next part is taken. A gap between parts is never followed, and the route page says so. The elevation profile is drawn part after part, with nothing counted between them. A followed part carries at most 20,000 vertices, because the recording journal stores the section in one record (4 MiB, about 66 bytes per vertex). Longer parts are simplified with Douglas–Peucker, the tolerance doubling from 0.5 m until they fit. On the emulator, following the 90,000-point import wrote a 64 KB journal start. Fix-processing cost per vertex has not been measured on a phone.
 
 ## Open issues
 
 - Editing a route that joins two imported lines with identical end points can swap one line for the other: the plan keys kept legs by their ends.
-- The first map overlay for a very large saved route is built on the main thread, once per route instance; not measured on a phone.
+- A large route's map overlay is built on the main thread: in full once per route, then only for legs that change while editing. Not measured on a phone.
+- The Home list and the places overlay redraw every saved place; many thousands of imported places will cost frame time. Not measured.
+- Imported geometry lives in `library.json` (capped at 300,000 points held). Per-route files would remove the cap.
+- Importing Bushline's own export of a planned route turns its dashed straight legs into solid imported lines. The geometry is exact, but the "not a path" mark is lost.
 - Release-build parse timing comes from the R8 `benchmark` variant on the emulator only.
 
 ## Preview page
@@ -77,13 +80,13 @@ Follow guides one part at a time: the part nearest the walker's position, else t
 - **On the map:** kept lines in route ink (gaps dashed) and places as open rings until saved, built off the main thread.
 - A file that can't be read gets a page that says why for each file, with Choose another file and Close.
 
-Saving writes everything in one library update. One route or one place then opens its page; several things show Yours.
+Saving writes everything in one library update. Save is refused, with the reason, if Yours would then hold more than 300,000 imported points: they all live in `library.json`, which is read at every start and rewritten on every change. One route or one place then opens its page; several things show Yours.
 
 ## Round trip
 
 `Exchange.routeGpx` now writes `ele` and `time` where points have them, and seven decimal places (about 1 cm). Each imported leg goes out as its own `trkseg`; the dashed leg between two of them is a segment break, not a line. Tests:
 
-- export → import → export is byte-identical for the Garmin, Strava, route-only and messy samples;
+- export → import → export is byte-identical for the Garmin, Strava, route-only and messy samples, including sub-second times;
 - an imported Garmin track exports the original segments exactly;
 - a planned route comes back with its geometry within 1e-7°.
 

@@ -163,4 +163,16 @@ class GpxReaderTest {
         assertEquals(5.0, decimal("+5"))
         for (bad in listOf("", "NaN", "Infinity", "0x1p3", "1d", "12,5", "1e999", "north")) assertNull(decimal(bad), bad)
     }
+
+    @Test fun tooManyTracksFailRatherThanFloodThePreview() {
+        val trks = (1..11).joinToString("") { "<trk><trkseg><trkpt lat=\"-41\" lon=\"173.$it\"/><trkpt lat=\"-41.1\" lon=\"173.$it\"/></trkseg></trk>" }
+        assertEquals(10, fails<GpxProblem.TooManyLines>("<gpx>$trks</gpx>", GpxLimits(maxLines = 10)).limit)
+    }
+
+    @Test fun aFieldCutByTheByteLimitSaysSoAndDropsAHalfReference() {
+        val desc = "&#20013;".repeat(3_000)
+        val got = ok("<gpx><wpt lat=\"-41\" lon=\"173\"><desc>$desc</desc></wpt></gpx>").waypoints.single().desc!!
+        assertTrue(got.endsWith("…"), got.takeLast(12))
+        assertTrue(got.dropLast(1).all { it == '\u4E2D' }, "no stray reference text: ${got.takeLast(12)}")
+    }
 }

@@ -38,3 +38,18 @@ The round 1 fixes were confirmed; #2 and #3 had small leftovers (findings 6 and 
 | 9 | L | Bushline listed itself in its own GPX export share sheet | Valid. Fixed: the chooser excludes `GpxReceiverActivity`. |
 | 10 | L | Editing a joined route whose two imported legs share both ends could swap one line for the other (`kept` is keyed by end points) | Valid, deferred. It needs the plan's kept-leg keying (shared with the planner) to change, and it only happens when two lines with identical ends are deliberately joined. Recorded as an open issue in `gpx-import.md`. |
 | — | — | Doc said nothing is truncated, but text fields are cut at 4,000 characters | Valid. Fixed: a cut field ends in "…" and the doc says so. |
+
+## Round 3
+
+All round 2 fixes were confirmed and the deferral of round 2 #10 was judged still reasonable.
+
+| # | Sev | Finding | Verdict |
+| --- | --- | --- | --- |
+| 1 | M | No limit on lines, or on waypoints across files: one file of 50,000 two-point tracks, or 20 × 5,000 waypoints, flooded the preview and Yours | Valid. Fixed: at most 200 tracks and routes per file and per import, and 5,000 waypoints per import (`GpxLimits.maxLines`, `GpxInbox.parseEach`). Test for the per-file line limit. The Home list and places overlay still redraw every place; that pre-dates this work and is an open issue. |
+| 2 | L | Standing at the end of part 1, Follow picked part 1 again; with no fix the note's "nearest you" was wrong | Valid. Fixed: within 50 m of a part's end, Follow takes the next part. The note now says "the one you're on or next to, else the first". Test. |
+| 3 | L | Undo and Remove guards were checked at draw time but applied to the newest state | Valid. Fixed: both check `PlanMath.pinned` inside the update. |
+| 4 | L | `afterImport` closed whichever import page was on top | Valid. Fixed: it takes the saved session's id; if another page is on top, only that import's page is removed. Test. |
+| 5 | L | A field cut by the byte limit had no "…" and could end in half a reference | Valid. Fixed: the scanner reports a cut (`textCut`) and drops a trailing partial reference; the reader marks the field. Test with 3,000 `&#20013;`. |
+| 6 | L | Editing a big imported route rebuilt all its GeoJSON on the main thread on every change | Valid. Fixed: each leg's feature is cached by identity, so an edit writes out only new legs. The doc's open issue is corrected. |
+| 7 | L | Importing Bushline's own export turns a planned route's dashed straight legs into solid imported lines | Valid; recorded as a known limitation in `gpx-import.md`. Fixing it needs a Bushline-specific marker in exported segments. |
+| 8 | L | No cumulative limit on imported geometry in `library.json` | Valid. Fixed in part: Save refuses past 300,000 imported points held in Yours, with a reason (`GpxInbox.MAX_HELD_POINTS`). Storing imported geometry outside `library.json` is listed as the real fix. |
