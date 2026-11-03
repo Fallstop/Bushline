@@ -13,13 +13,9 @@ The reasoning is in [alidade-design.md](alidade-design.md#navigation). This page
 
 The lists' search and sort live in `ShellState.list`, so they survive opening an item and coming back. Opening a list from the Library clears the search and keeps the sort.
 
-## GPX import hook
+## GPX import
 
-`panels/ImportHook.kt` has `importGpx()`, which returns null, so the button is hidden. When `t3/gpx-import` merges:
-
-- return `gpxPicker()` there, and the Routes list shows Import GPX beside Plan a route;
-- drop its `ImportGpxRow()` from the Library page;
-- `afterImport` in its `ImportPage.kt` sets `filter = YoursFilter.All`, which no longer exists. Several saved things should go to `base.showYours(YourKind.Routes)` instead, where they are newest first.
+The Routes list's Import GPX button calls `gpxPicker()` from `panels/ImportParts.kt`; the Library page has no import row of its own. After saving, `afterImport` (`panels/ImportPage.kt`) opens one route or place directly; several things open Library → Routes (or Places when only places were saved) with a fresh search and Recent order, so they sit at the top.
 
 ## Launcher labels
 

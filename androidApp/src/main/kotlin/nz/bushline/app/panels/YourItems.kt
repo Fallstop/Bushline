@@ -61,7 +61,7 @@ fun yourItems(live: LiveUi, centre: LatLon?, kinds: Collection<YourKind> = YourK
 
 fun routeItem(r: SavedRoute) = YourItem(
     Route.SavedRoute(r.id), YourKind.Routes, r.id, r.name, routeFacts(r), Units.distance(r.length), Icons.Route, Alidade.Tint, Alidade.Ink,
-    r.updatedMillis, BoundingBox.around(r.line), null,
+    r.updatedMillis, r.bounds, null,
 )
 
 fun walkItem(w: RecordingSummary) = YourItem(
@@ -90,9 +90,9 @@ fun quickYours(items: List<YourItem>, centre: LatLon?, limit: Int = 5, nearMetre
 }
 
 fun routeFacts(r: SavedRoute): String = listOfNotNull(
-    "${r.waypoints.size} points",
+    if (r.imported != null) "from GPX" else "${r.waypoints.size} points",
     when {
-        r.legs.isEmpty() -> null
+        r.legs.isEmpty() || r.legs.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } -> null
         r.followedShare >= 0.995 -> "all on tracks"
         r.followedShare <= 0.005 -> "cross-country"
         else -> "${(r.followedShare * 100).roundToInt()}% on tracks"

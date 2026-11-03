@@ -70,6 +70,8 @@ sealed interface Route {
     data class Place(val id: String) : Route
     data class SavedRoute(val id: String) : Route
     data class Recording(val id: String) : Route
+    /** Previewing a GPX file before it joins Yours; [id] is its session in GpxInbox. */
+    data class ImportGpx(val id: String) : Route
 
     /** Something on the map; opening another one replaces it rather than piling up. */
     val isThing get() = this is Hut || this is Track || this is Pin || this is Place || this is SavedRoute || this is Recording

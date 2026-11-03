@@ -26,6 +26,7 @@ Together they are **Yours**. Home shows a few of them; the **Library** holds the
 8. **Bring your own map.** Layers lists *Your layers*: an XYZ tile URL (HTTPS, fetched live, never saved offline), or a picture of a map. The picture is held still on screen while you move the map under it until they match, then pinned by its four corners through the map's own projection. Precise multi-point georeferencing can come later; this already handles scans and sign boards.
 9. **No coverage shading toggle.** Offline coverage matters when choosing downloads, so it is shown on Offline maps, not as a map overlay you must manage.
 10. **Layer choices are real previews** of the current view in each basemap (MapLibre snapshots), not swatches.
+11. **Bring your own hikes.** A GPX file opened with or shared to Bushline is previewed on the map, then saved: tracks and routes become Routes whose legs are the file's own lines (solid, never re-routed), waypoints become Places. A timed track stays a Route that keeps its times; a Walk is only ever a Bushline recording. See [gpx-import.md](gpx-import.md).
 
 ## Navigation
 
@@ -33,7 +34,7 @@ Decided 2026-11-03 after the user opened the old menu page, called Library, and 
 
 - **Library is where everything you own lives.** The button beside search (books on a shelf, labelled Library) opens it. *Yours* comes first: Routes, Places and Walks, each with a count. Then *Maps*: Your layers and Offline maps. Library is the name map apps already use for this, and it is what the user expected to find there.
 - **Each kind opens to a list you can look after.** The lists can be searched and sorted by Recent or Nearby (distance from the map centre, 0 when the map is on the route). Tapping a row opens the thing and shows it on the map. The row's "⋯" menu holds Rename, Share and Delete. Delete can be undone for six seconds, so there is no confirmation step. Routes and places are deleted at once and put back on undo, so the map updates straight away. A walk's journal, or a layer's picture, is only removed once the undo has passed. An empty list teaches how to make the first one: plan a route, long-press for a pin, follow a route to record a walk, add a layer.
-- **Ways to add a route sit together.** The Routes list has Plan a route and, once GPX import merges, Import GPX beside it.
+- **Ways to add a route sit together.** The Routes list has Plan a route and Import GPX side by side. After saving several things from a GPX file, the Library list for their kind opens, newest first.
 - **Home keeps search and a short Yours list**: up to five items, the ones around the map first (nearest first), then the most recent. "All N in Library" leads to the full lists. Home no longer has filter chips; managing things is the Library's job.
 - **Your layers have a manager.** It can show or hide each layer, set its opacity, rename it, and delete it with undo. The Layers sheet keeps the quick switches and links to the manager. Reordering is left out: the map adds each layer once, so a new order would mean rebuilding the style for little gain.
 - **Utilities are quieter.** Below a rule, as plain rows with no mark: Position & satellites (also opened by tapping your position dot) and About Bushline.
@@ -59,5 +60,4 @@ Decided 2026-11-03 after the user opened the old menu page, called Library, and 
 
 - Snapping to OSM paths and roads needs a routing graph from the tile server.
 - Elevation profiles for user routes need DEM data in the map.
-- GPX import (open with / share to Bushline).
 - Free polygon area selection and a Wi-Fi-only download choice (areas are a framed rectangle today; see [offline-areas.md](offline-areas.md)).

@@ -54,6 +54,16 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
   - Also an icon and splash, open-source notices, and StrictMode in debug builds.
   - Pixel 9 Pro: cold start 276 ms. Map frame p99 8.5 ms on Topo50 and 16.7 ms on aerial. PSS 388 MB on Topo50 and 512 MB on aerial; memory is the next performance target. arm64 download 20.9 MB.
 - 2026-11-03: W2 started `t3/offline-idle`, after W3 found the map never goes idle once a release is stored. It checks retries and battery offline, and recovery when the network returns.
+- 2026-11-03: W3's demo-pack retirement merged (`a9410eb`).
+  - The arm64 download is 7.3 MB, down from 20.9 MB. The release APK is 31.5 MB unsigned.
+- 2026-11-03: started three workstreams:
+  - W6: AV1 hardware decoding deep dive, on the user's Pixel.
+  - W7: Library and navigation information architecture. User feedback: "Library" held only utilities and two licence pages, while saved items and layers were hard to find.
+  - W8: elevation hillshade and profiles, on the `nz9` sample. National `nz10` is building.
+- 2026-11-03: W5 merged (`41457b7`): GPX import.
+  - Open with, share to, or pick a file, then preview and save. Tracks become Routes with imported legs. Waypoints become Places. Timed tracks keep their times and are never faked as Walks.
+  - The parser is hardened: no DTDs, plus size and point limits.
+  - Also fixes framing app-wide: frames now fit inside the sheet padding.
 - 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
   - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
   - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.

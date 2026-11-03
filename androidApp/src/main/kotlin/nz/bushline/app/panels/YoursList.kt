@@ -56,7 +56,7 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
     var hidden by remember { mutableStateOf(setOf<String>()) }
     val all = yourItems(live, centre, listOf(kind)).filterNot { it.id in hidden }
     val shown = arrange(all, state.list.query, state.list.sort, centre)
-    val import = importGpx()
+    val import = gpxPicker()
     PeekArea {
         Header(kind.label, listMeta(kind, all, live), nav)
         if (all.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -70,11 +70,11 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
         }
         if (kind == YourKind.Routes) ActionRow {
             ActionButton("Plan a route", Icons.Route, primary = true, onClick = { actions.update { it.startPlan(PlanDraft()) } })
-            import?.let { ActionButton("Import GPX", Icons.Download, onClick = it) }
+            ActionButton("Import GPX", ImportIcon, onClick = import)
         }
         UndoBar(undo)
     }
-    if (all.isEmpty()) return Teach(kind, import != null)
+    if (all.isEmpty()) return Teach(kind)
     if (shown.isEmpty()) return Text("No ${kind.label.lowercase()} called “${state.list.query.trim()}”.", style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
     val context = LocalContext.current
     shown.forEachIndexed { i, item ->
@@ -125,11 +125,11 @@ private fun listMeta(kind: YourKind, items: List<YourItem>, live: LiveUi): Strin
 
 /** What to do to make the first one, since an empty list is where people look for it. */
 @Composable
-private fun ColumnScope.Teach(kind: YourKind, canImport: Boolean) {
+private fun ColumnScope.Teach(kind: YourKind) {
     val (title, how) = when (kind) {
         YourKind.Routes -> "Plan your first route" to
-            "Tap Plan a route, then tap the map to add points. Legs follow DOC tracks where both ends are on one, and are drawn dashed where they go cross-country." +
-            if (canImport) " Routes from other apps come in with Import GPX." else ""
+            "Tap Plan a route, then tap the map to add points. Legs follow DOC tracks where both ends are on one, and are drawn dashed where they go cross-country. " +
+            "Routes from other apps come in with Import GPX."
         YourKind.Places -> "Keep a place" to
             "Long-press anywhere on the map to drop a pin, then tap Save. To keep where you are, tap your blue dot and Save. Huts and campsites have Save too."
         YourKind.Walks -> "Record a walk" to

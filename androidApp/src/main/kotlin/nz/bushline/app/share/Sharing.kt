@@ -26,15 +26,17 @@ object Sharing {
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        })
+        }, exclude = arrayOf(android.content.ComponentName(context, nz.bushline.app.gpx.GpxReceiverActivity::class.java)))
     }
 
     fun copy(context: Context, label: String, text: String) {
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
-    private fun launch(context: Context, intent: Intent) =
-        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** [exclude] keeps Bushline's own GPX import out of its export's share sheet. */
+    private fun launch(context: Context, intent: Intent, exclude: Array<android.content.ComponentName> = emptyArray()) =
+        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .apply { if (exclude.isNotEmpty()) putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, exclude) })
 
     private fun safeName(s: String) = s.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().take(60).ifEmpty { "bushline" }
 }

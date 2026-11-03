@@ -40,6 +40,7 @@ import nz.bushline.app.theme.Type
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.RoutePlanner
 
 /**
  * Drawing a route, or measuring one. Taps on the map add points; a leg follows a track when both of
@@ -50,7 +51,9 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     val plan = state.plan ?: return PageHeader("Nothing to plan", onClose = { actions.update { it.back() } })
     val graph by PlanMath.rememberGraph(doc)
     val legs by PlanLegs.remember(plan, graph)
-    val length = legs.sumOf { it.length }
+    val length = RoutePlanner.length(legs)
+    // Read from the plan itself, not the legs worked out in the background, so a quick second tap can't slip past.
+    val pinned = remember(plan.points, plan.kept) { PlanMath.pinned(plan) }
     val followed = legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length }
     val existing = plan.routeId?.let { id -> live.yours.routes.firstOrNull { it.id == id } }
     val set = { f: (nz.bushline.app.shell.PlanDraft) -> nz.bushline.app.shell.PlanDraft -> actions.update { s -> s.copy(plan = s.plan?.let(f)) } }
@@ -70,7 +73,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                         .joinToString(" · "), style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
                 }
             }
-            if (plan.points.isNotEmpty()) RoundIcon(Icons.Undo, "Undo last point", { set { it.copy(points = it.points.dropLast(1)) } })
+            if (plan.points.isNotEmpty() && plan.points.lastIndex !in pinned) RoundIcon(Icons.Undo, "Undo last point", { set { d -> if (d.points.lastIndex in PlanMath.pinned(d)) d else d.copy(points = d.points.dropLast(1)) } })
             RoundIcon(Icons.Close, if (plan.measuring) "Stop measuring" else "Close plan", close)
         }
         if (state.confirm == Confirm.DiscardPlan) {
@@ -107,6 +110,8 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
         val leg = legs.getOrNull(i - 1)
         val detail = leg?.let {
             Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, doc)}"
+            else if (it.mode == LegMode.IMPORTED) "as imported"
+            else if (RoutePlanner.isGap(legs, i - 1)) "gap between parts, not counted"
             else "straight, ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
         } ?: "Start"
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -117,9 +122,14 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 Text(detail, style = Type.label, maxLines = 1)
                 Text(grid(p), style = Type.mono)
             }
-            RoundIcon(Icons.Close, "Remove point ${i + 1}", { set { d -> d.copy(points = d.points.filterIndexed { j, _ -> j != i }) } })
+            // Removing a point that ends an imported line would replace that line with a straight one.
+            if (i in pinned) Box(Modifier.size(48.dp))
+            else RoundIcon(Icons.Close, "Remove point ${i + 1}", {
+                set { d -> if (i in PlanMath.pinned(d)) d else d.copy(points = d.points.filterIndexed { j, _ -> j != i }) }
+            })
         }
     }
+    if (pinned.isNotEmpty()) Note("Points at the ends of an imported line stay, so the line itself is never lost.")
     if (legs.any { it.mode == LegMode.STRAIGHT }) Note("Dashed legs are straight lines, not paths. Check the ground before you go.")
 }
 

@@ -212,9 +212,14 @@ fun MapHost(
         AlidadeStyle.SELECTED_TRACK_LAYERS.forEach { s.getLayerAs<LineLayer>(it)?.setFilter(filter) }
     }
 
-    // Padding changes keep the map visually still: the target moves to the new visible centre instead.
+    val framed = remember(density) { FramedBox(density) }
+    // Padding changes keep the map visually still: the target moves to the new visible centre instead,
+    // unless a box was just framed, which is fitted again to the new visible area. That is a move, not an
+    // animation, so the heading-up follower can't cancel it.
     LaunchedEffect(map, insets) {
         val m = map ?: return@LaunchedEffect
+        val pad = doubleArrayOf(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble())
+        framed.bounds?.let { box -> framed.fit(m, box, pad)?.let { m.moveCamera(CameraUpdateFactory.newCameraPosition(it)); return@LaunchedEffect } }
         val w = mapView.width.toFloat()
         val h = mapView.height.toFloat()
         val target = if (w > 0 && h > 0) m.projection.fromScreenLocation(
@@ -223,7 +228,7 @@ fun MapHost(
             .padding(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble()).build()))
     }
 
-    CameraDriver(map, commands)
+    CameraDriver(map, commands, framed)
 
     val cover by animateFloatAsState(if (revealed) 0f else 1f, tween(450), label = "reveal")
     Box(modifier) {
