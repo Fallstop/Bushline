@@ -9,7 +9,7 @@ enum class Detent { Peek, Half, Full }
 
 enum class Basemap(val label: String) { Topo("Topo50"), Vector("OSM"), Aerial("Aerial") }
 
-data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val campsites: Boolean = true)
+data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val campsites: Boolean = true, val hillshade: Boolean = true)
 
 /** The three kinds of thing the user makes; each has its own list in the Library. */
 enum class YourKind(val label: String, val one: String) { Routes("Routes", "route"), Places("Places", "place"), Walks("Walks", "walk") }

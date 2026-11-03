@@ -169,6 +169,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         // The basemap is a standing choice, like the camera, so it survives a restart.
         cameraPrefs.getString("basemap", null)?.let { b -> Basemap.entries.firstOrNull { it.name == b } }?.let { b -> _state.update { it.copy(basemap = b) } }
         viewModelScope.launch { _state.map { it.basemap }.distinctUntilChanged().collect { b -> cameraPrefs.edit { putString("basemap", b.name) } } }
+        if (!cameraPrefs.getBoolean("hillshade", true)) _state.update { it.copy(overlays = it.overlays.copy(hillshade = false)) }
+        viewModelScope.launch { _state.map { it.overlays.hillshade }.distinctUntilChanged().collect { h -> cameraPrefs.edit { putBoolean("hillshade", h) } } }
         // With nothing saved the map opens on the whole country, or on you when that is already allowed.
         if (savedCamera == null) {
             val nz = nz.bushline.app.map.MapCamera.MAINLAND

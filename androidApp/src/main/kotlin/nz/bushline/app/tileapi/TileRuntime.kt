@@ -37,6 +37,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     private fun networkUp() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
+    /** The map's own tile client, so elevation profiles read tiles under the same installed-first, offline rules. */
+    val http: okhttp3.OkHttpClient get() = client
+
     internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
 
     fun start() {

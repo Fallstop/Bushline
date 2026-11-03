@@ -29,7 +29,8 @@ import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.plan.Exchange
 import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.RoutePlanner
-import nz.bushline.shared.route.ElevationProfile
+import nz.bushline.shared.elevationpolicy.SourceKind
+import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.tracking.SessionState
 
 @Composable
@@ -88,6 +89,8 @@ fun ColumnScope.WalkPage(id: String, state: ShellState, actions: ShellActions, l
     Fact("Ended", Formats.time(w.endedMillis) + if (w.finished) "" else " · not ended properly")
     Fact("Fixes", "${w.fixCount} saved on this device")
     if (w.runs.size > 1) Fact("Gaps", "${w.runs.size - 1}, kept as gaps: the line is never joined across them")
+    val runs = androidx.compose.runtime.remember(w.runs) { w.runs.map { run -> run.map { LatLon(it.at.lat, it.at.lon) } } }
+    ElevationSection(runs, SourceKind.GNSS, title = "Terrain under your walk")
     Section("Name")
     NameField(w.title) { actions.live.yours.renameWalk(w.id, it) }
     DeleteRow("walk", state.confirm == Confirm.Delete(Route.Recording(id)),
@@ -119,8 +122,7 @@ fun ColumnScope.TrackPage(id: String, doc: DocSnapshot?, actions: ShellActions, 
     if (flags.isNotEmpty()) FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         flags.forEach { (text, warn) -> Flag(text, warn) }
     }
-    val profile = t.parts.singleOrNull()?.let { ElevationProfile.from(it) }
-    if (profile != null) { Section("Elevation"); ProfileChart(profile) }
+    ElevationSection(t.parts, SourceKind.DOC_OUT_SR_4326)
     Section("DOC record")
     t.first("PUBLIC_USE")?.let { Fact("Public use", it) }
     Fact("Geometry", t.qualityNote ?: "Not given")
