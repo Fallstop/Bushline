@@ -88,6 +88,21 @@ Examples are illustrative. [TileJSON 3.0.0](https://github.com/mapbox/tilejson-s
 - `minzoom`/`maxzoom` are within 0–26.
 - At most 256 KiB.
 
+#### Elevation (`bushline.dem`)
+
+A raster layer whose tiles are heights, not pictures, carries an optional `dem` object; imagery layers omit the key. The first such layer has ID `elevation`:
+
+```json
+"dem": { "encoding": "mapbox", "baseShift": -10000.0, "interval": 0.1, "nodata": "alpha0", "unit": "metre",
+         "verticalDatum": "per source (sources[].verticalDatum)" }
+```
+
+- `encoding` names the RGB packing, matching MapLibre `raster-dem`: `mapbox` means height = `baseShift + (R × 65536 + G × 256 + B) × interval` metres. `baseShift` and `interval` are given explicitly so a client never has to assume them.
+- `format` is `webp` (lossless) or `png`; `assemble` refuses a `dem` on AVIF or vector layers. Tiles are 512 px.
+- `nodata: "alpha0"`: pixels with no height (sea, gaps between surveys) have alpha 0 over the RGB of 0 m. MapLibre hillshade ignores alpha and draws them flat; elevation profiles must read alpha and report no data.
+- Heights are quantised to `interval` (0.1 m). Each `sources[]` entry records `verticalDatum` (`NZVD2016` or `unverified`), `verticalDatumScope` and `verticalDatumEvidence` (what LINZ states and where). Profiles should show the datum of the source under the line, and say when it is unverified.
+- Clients that predate `dem` see an ordinary raster layer with an unknown ID, which they ignore.
+
 ### Cell index
 
 ```json

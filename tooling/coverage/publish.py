@@ -14,6 +14,7 @@ import subprocess
 from zoneinfo import ZoneInfo
 import base as b
 import cell
+import elevation_render as er
 import overview
 import stac
 import topo50
@@ -26,8 +27,21 @@ def nz_date(utc):
     return dt.datetime.fromisoformat(utc.replace('Z', '+00:00')).astimezone(NZ).date().isoformat()
 
 
+DEM_MODIFICATIONS = ('Reprojected from NZTM to Web Mercator 512 px tiles; area-averaged (bilinear only where the 8 m base '
+                     'is finer than z13 pixels); heights quantised to 0.1 m in lossless Terrain-RGB WebP; no data '
+                     'is alpha 0.')
+
+
 def source_entry(s, lock_name):
     licensors = s['licensors'] or ['Toitū Te Whenua Land Information New Zealand']
+    if 'product' in s:  # elevation lock
+        return {**_entry(s, lock_name, licensors), 'modifications': DEM_MODIFICATIONS, 'product': s['product'],
+                'maxZoom': cell.ELEVATION.max_zoom,
+                **{k: s[k] for k in ('verticalDatum', 'verticalDatumScope', 'verticalDatumEvidence')}}
+    return _entry(s, lock_name, licensors)
+
+
+def _entry(s, lock_name, licensors):
     return {
         'id': s['id'], 'title': s['title'], 'licensors': licensors, 'producers': s['producers'],
         'licence': s['licence'], 'licenceUrl': s['licenceUrl'],
@@ -51,6 +65,7 @@ def source_entry(s, lock_name):
 LINZ_GUIDE = 'https://www.linz.govt.nz/data/licensing-and-using-data/attributing-elevation-or-aerial-imagery-data'
 LDS_URLS = {  # LINZ Data Service layer pages, where known (CC BY 4.0 asks for a link to the material)
     'new-zealand-2025-2026-10m': ' (https://data.linz.govt.nz/layer/125334-new-zealand-10m-satellite-imagery-2025-2026/)',
+    'new-zealand_2012_dem_8m': ' (https://data.linz.govt.nz/layer/51768-nz-8m-digital-elevation-model-2012/)',
 }
 
 LAYERS = {
@@ -63,6 +78,9 @@ LAYERS = {
                   'note': ' © Planet. Contains modified Copernicus Sentinel data 2025–2026.',
                   'description': 'National 10 m base drawn beneath aerial imagery ({n} z8 cells plus overview). '
                                  'Coarse satellite mosaic, not current conditions.'},
+    'elevation': {'name': 'Elevation (DEM) — measurement sample (development)', 'prefix': 'Elevation',
+                  'description': 'Terrain-RGB heights for hillshade and profiles ({n} z10 cells plus a z5-z9 overview). '
+                                 '1 m LiDAR (read at 4 m) over the 8 m contour DEM; vertical datum per source.'},
     'topo50': {'name': 'NZ Topo50 maps (1:50,000)',
                'description': 'National Topo50 sheets ({n} z10 cells plus a z8-z9 overview); Chatham Islands not '
                               'included. Per-sheet editions are in sources; per-cell sourceIds name the sheets.'},
@@ -162,6 +180,11 @@ def sheet_sources(records):
 
 
 def encoding(layer, spec):
+    if layer == 'elevation':
+        return {'format': 'webp', 'lossless': True, 'webp': er.WEBP, 'tileType': 'raster-dem',
+                'heightStepMetres': er.INTERVAL, 'resampling': 'GDAL average NZTM to Web Mercator at z13 (bilinear '
+                'where upsampling); full-support priority composite; mean of valid children below',
+                'nodata': 'alpha 0 over the 0 m colour', 'sourceReadMetres': {'dem_1m': 4.0, 'dem_8m': 8.0}}
     if layer == 'topo50':
         return {**topo50.OPTIONS, 'bitDepth': 8, 'inputRange': 'full-range 8-bit RGB',
                 'alpha': 'lossless, binary 0/255; only tiles at the edge of the sheet union have alpha',
@@ -197,6 +220,9 @@ def layer_config(con, work, layer):
         'attribution': credit, 'sources': sources, 'schema': None, 'encoding': encoding(layer, spec),
         'description': t['description'].format(n=len(by_cell)),
     }
+    if layer == 'elevation':
+        config['dem'] = {'encoding': 'mapbox', 'baseShift': er.BASE_SHIFT, 'interval': er.INTERVAL, 'nodata': 'alpha0',
+                         'unit': 'metre', 'verticalDatum': 'per source (sources[].verticalDatum)'}
     b.save_json(work / f'{layer}.json', config)
     print(f'{layer}: {len(by_cell)} cells, overview {ov is not None}, {len(used)} sources: {used[:20]}')
     return layer

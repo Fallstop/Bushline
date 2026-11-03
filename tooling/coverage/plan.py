@@ -29,6 +29,8 @@ def active_range(s, spec=cellmod.AERIAL):
 def eligible(sv, region, spec):
     if 'surveys' in region:
         return sv['id'] in region['surveys']
+    if spec.layer == 'elevation':
+        return True
     return spec.layer == 'aerial' and sv['resolutionMetres'] < MAX_AERIAL_RES_M
 
 
@@ -119,6 +121,9 @@ def main():
     spec = cellmod.SPECS[region.get('layer', 'aerial')]
     if spec.layer == 'topo50':  # sheets, not STAC surveys: each sheet is a source with one GeoTIFF item
         _, cells = topo50.plan(region, spec)
+    elif spec.layer == 'elevation':
+        import elevation
+        _, cells = elevation.plan(region, spec)
     else:
         lock = stac.load_lock(region['lock'])
         surveys = [sv for sv in lock['surveys'] if eligible(sv, region, spec)]

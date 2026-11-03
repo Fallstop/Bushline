@@ -15,6 +15,9 @@ pmtiles_out = b.native_imagery('pmtiles_out')
 
 
 def overview_key(spec, cell_keys):
+    if spec.layer == 'elevation':
+        import elevation
+        return elevation.overview_key(spec, cell_keys)
     if spec.layer == 'topo50':
         return b.sha256(b.canonical({'overviewOf': sorted(cell_keys), 'renderVersion': topo50.RENDER_VERSION,
                                      'encoding': topo50.encoding()}))
@@ -76,7 +79,11 @@ def ensure(con, spec, records):
     if row and os.path.isfile(row[0]) and b.sha256_file(row[0]) == row[1]:
         return row[0]
     con.execute('DELETE FROM overviews WHERE key = ?', (key,))
-    path, digest, stats = build(spec, records, b.STATE / 'cells' / spec.layer)
+    if spec.layer == 'elevation':
+        import elevation
+        path, digest, stats = elevation.build_overview(spec, records, b.STATE / 'cells' / spec.layer)
+    else:
+        path, digest, stats = build(spec, records, b.STATE / 'cells' / spec.layer)
     con.execute('INSERT INTO overviews VALUES (?,?,?,?,?)', (key, spec.layer, digest, str(path), json.dumps(stats)))
     con.commit()
     print(f'{spec.layer} overview {digest}: {stats}')

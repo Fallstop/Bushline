@@ -34,6 +34,9 @@ pub struct LayerConfig {
     pub schema: Option<Value>,
     #[serde(default)]
     pub description: String,
+    /// Raster DEM decoding (`bushline.dem` in the layer JSON); absent for imagery and vector layers.
+    #[serde(default)]
+    pub dem: Option<Value>,
 }
 pub use crate::compat::valid_published;
 
@@ -111,6 +114,10 @@ pub fn assemble_with(
             &index_bytes,
         )?;
         let mut ext = json!({"kind":kind,"format":format,"tileCompression":compression,"tileSize":config.tile_size,"encoding":config.encoding,"cellZoom":config.cell_zoom,"sources":config.sources,"cells":{"url":format!("/v1/r/{release}/layers/{}/cells.json",config.id),"sha256":hash(&index_bytes),"bytes":index_bytes.len(),"count":records.len()}});
+        if let Some(dem) = &config.dem {
+            ensure!(kind == "raster" && format != "avif", "{}: a DEM layer needs lossless raster tiles", config.id);
+            ext["dem"] = dem.clone();
+        }
         if let Some(overview) = parts.overview {
             ext["overview"] = overview;
         }

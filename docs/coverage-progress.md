@@ -159,3 +159,30 @@ Download throughput rose overnight. The worker's 30 s samples averaged about 12 
   - the descriptor and the tracks object returned 200 with strong `sha256-` ETags and no `Content-Encoding`;
   - the tunnel bytes hash to the object's SHA-256.
 - `nz7` is retained (200), and the store is 87 GB.
+
+## Elevation measurement (`elevation-measure`, 2026-11-03) and `2026.11-nz9`
+
+These are four z10 cells (zooms 10–13), built from the `elevation-2026-11-03` lock (90 sources: 89 LiDAR 1 m DEMs read at their 4 m overview, plus the 8 m contour DEM as the base). Tier 2 paused for about 4 minutes, from 07:51Z to 07:55Z.
+
+| Cell | Terrain | Tiles | Bytes | Valid z13 km² | KB/km² | Wall (8 workers) | Block CPU sum |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 995/650 | Alpine (Aoraki) | 85 | 19.07 MB | 800 | 23.8 | 4.8 s | 26.3 s |
+| 987/657 | Fiord (Southland LiDAR + 8 m base) | 85 | 14.78 MB | 716 | 20.6 | 3.2 s | 15.6 s |
+| 1000/651 | Plains (Ashburton) | 83 | 4.79 MB | 735 | 6.5 | 3.4 s | 17.4 s |
+| 1006/645 | Coast (Kaikōura, mostly sea) | 15 | 0.66 MB | 65 | 10.2 | 2.2 s | 6.6 s |
+
+- **Mean tile size by zoom** (z10 / z11 / z12 / z13):
+  - alpine 317 / 294 / 259 / 210 KB;
+  - fiord 308 / 273 / 221 / 154 KB;
+  - plains 82 / 71 / 62 / 56 KB.
+- **Lossless WebP** (quality 80, method 4) took 6–13 s of encode time per full cell, most of the block time.
+- **Sources:** 133 objects, 1.80 GB. That is 1.44 GB of LiDAR 4 m overviews (117 items, about 12.3 MB each, half the whole-file mean) and 0.36 GB of whole 8 m tiles. The LiDAR overview compresses much worse than full resolution, so source bytes are about 5× my pre-measurement guess.
+- **Overview** (z5–9) of the four cells: 295 KB.
+- **National estimate (459 z10 cells, 432 touching LiDAR):**
+  - output about 4 GB (range 1.6–6.4 GB at the plains-to-alpine rates over 268,000 km²);
+  - sources about 90–150 GB, with items shared between neighbouring cells counted once;
+  - CPU about 30–40 minutes. Downloads dominate: about 2–4 hours at 8–15 MB/s.
+- **`2026.11-nz9`** (published 08:05:49Z, retaining `nz8`) carries these four cells as layer `elevation`, with `bushline.dem` = Mapbox Terrain-RGB (baseShift −10000, interval 0.1, nodata alpha 0).
+  - The trial store passed `ReleaseStoreTest` (5 layers, 4,134 objects, 1 dataset) and the legacy-client `DatasetCompatibilityTest`. The live store passed the same checks.
+  - An Aoraki z13 tile (7967/5200, 244,892 bytes, `image/webp`) is byte-identical locally and through the tunnel. Its heights run from 1,836.9 to 3,715.5 m with no gaps.
+- **Datum:** 7 LiDAR sources record NZVD2016 under `verticalDatumScope: national-layer`; LINZ states it for the national LiDAR 1 m DEM, not per survey. The 8 m base records `unverified`, because LINZ states no vertical datum for it.
