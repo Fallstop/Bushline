@@ -81,3 +81,9 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
   - `AvifRenderProofTest`, `ImageryMemoryTest` and `ImageryDecodeCostTest` were removed. They need the 5.3 MB bundled Anchorage aerial pack, an uncommitted build input. AVIF decoding and rendering stay proven by `Topo50AvifTest` and `TileAreaRenderTest`; the aerial edge-registration and memory measurements are not re-proven.
   - The unit tests of the removed code went with it.
 - **APK, debug, no origin, measured:** 100,356,816 bytes on main `3a9c39f`, 86,267,340 after: −14,089,476 bytes (−14.0%). The earlier 99,557,965 baseline was from main before W2.
+- **Upgrade on a device** (`Bushline_Test`, 2026-11-03, driven through instrumentation and adb only, because the agent-device UI session was held elsewhere):
+  - Main's build with the origin ran first and created `files/packs` (8.6 MB), `files/imagery` (5.2 MB), `no_backup/pack-store` and `no_backup/tile-api`.
+  - This branch was then installed over it with data kept. After its first start, `packs`, `imagery` and `pack-store` were gone. `library`, `recordings`, `user-layers`, `tile-api` (with the national DOC dataset) and the saved camera remained.
+  - A second round from main's build reproduced the same result.
+- **Fresh install** (no origin) and **installed-area cold render**: `OfflineMapSmokeTest`, `TileAreaRenderTest` and `Topo50AvifTest` pass on a clean install.
+- **Pre-existing on main, not caused by this branch:** on a device that has stored a release and the national DOC dataset, `OfflineMapSmokeTest` fails with "map never became idle". This happens with the network off or on, and main's own build and test fail the same way on that device.
