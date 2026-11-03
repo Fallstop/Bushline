@@ -13,14 +13,23 @@ fn dem_decoding_is_published_on_lossless_raster_layers_only() {
     let mut layer = config(&png, false);
     layer.dem = Some(dem.clone());
     assemble(dir.path(), "dem-a", "2026-11-03T00:00:00Z", &[layer], &[]).unwrap();
-    let doc: Value = serde_json::from_slice(&fs::read(dir.path().join("releases/dem-a/layers/png.json")).unwrap()).unwrap();
+    let doc: Value = serde_json::from_slice(
+        &fs::read(dir.path().join("releases/dem-a/layers/png.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(doc["bushline"]["dem"], dem);
     assert_eq!(doc["bushline"]["format"], "png");
 
     let plain = config(&png, false);
     assemble(dir.path(), "dem-b", "2026-11-03T00:00:00Z", &[plain], &[]).unwrap();
-    let doc: Value = serde_json::from_slice(&fs::read(dir.path().join("releases/dem-b/layers/png.json")).unwrap()).unwrap();
-    assert!(doc["bushline"].get("dem").is_none(), "imagery layers carry no dem field");
+    let doc: Value = serde_json::from_slice(
+        &fs::read(dir.path().join("releases/dem-b/layers/png.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        doc["bushline"].get("dem").is_none(),
+        "imagery layers carry no dem field"
+    );
 
     let mvt = dir.path().join("mvt.pmtiles");
     source(&mvt, true);

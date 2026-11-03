@@ -115,7 +115,11 @@ pub fn assemble_with(
         )?;
         let mut ext = json!({"kind":kind,"format":format,"tileCompression":compression,"tileSize":config.tile_size,"encoding":config.encoding,"cellZoom":config.cell_zoom,"sources":config.sources,"cells":{"url":format!("/v1/r/{release}/layers/{}/cells.json",config.id),"sha256":hash(&index_bytes),"bytes":index_bytes.len(),"count":records.len()}});
         if let Some(dem) = &config.dem {
-            ensure!(kind == "raster" && format != "avif", "{}: a DEM layer needs lossless raster tiles", config.id);
+            ensure!(
+                kind == "raster" && format != "avif",
+                "{}: a DEM layer needs lossless raster tiles",
+                config.id
+            );
             ext["dem"] = dem.clone();
         }
         if let Some(overview) = parts.overview {
