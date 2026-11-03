@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Cross-check a real tile-server store with the app's parsers before publishing it.
+ * Cross-check a real tile-server store, including its datasets, with the app's parsers before publishing it.
  * Opt-in: BUSHLINE_RELEASE_STORE=<data dir>; BUSHLINE_RELEASE=<id> checks a staged release instead of current.json.
  */
 class ReleaseStoreTest {
@@ -41,6 +41,18 @@ class ReleaseStoreTest {
             assertEquals(blob.bytes, f.length(), "object ${blob.sha256} size")
             assertEquals(blob.sha256, sha(f), "object ${blob.sha256} content")
         }
-        println("${release.id}: ${release.layers.size} layers, ${objects.size} objects verified")
+        for (ref in release.datasets) {
+            val bytes = File(root, "releases/${release.id}/datasets/${ref.id}.json").readBytes()
+            assertEquals(ref.json.blob, Blob(sha(bytes), bytes.size.toLong()), "${ref.id} dataset descriptor")
+            val dataset = Dataset.parse(bytes, ref.id, sha(bytes))
+            for (file in dataset.files) {
+                val f = File(root, "dataset-objects/${file.blob.sha256}.geojson.gz")
+                assertEquals(file.blob, Blob(sha(f), f.length()), "${ref.id}/${file.id} object")
+                val content = java.util.zip.GZIPInputStream(f.inputStream()).use { it.readBytes() }
+                assertEquals(file.content, Blob(sha(content), content.size.toLong()), "${ref.id}/${file.id} content")
+            }
+            println("${ref.id} ${dataset.snapshotDate}: ${dataset.files.joinToString { "${it.id} ${it.features}" }}")
+        }
+        println("${release.id}: ${release.layers.size} layers, ${objects.size} objects, ${release.datasets.size} datasets verified")
     }
 }

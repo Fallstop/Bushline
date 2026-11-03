@@ -35,6 +35,9 @@ pub struct Snapshot {
     pub pointer: Vec<u8>,
     pub layers: BTreeMap<(String, String), Layer>,
     pub objects: BTreeMap<String, u64>,
+    /// Dataset descriptors by (release, dataset) and the gzip objects they reference.
+    pub datasets: BTreeMap<(String, String), Metadata>,
+    pub dataset_objects: BTreeMap<String, u64>,
     records: Vec<Metadata>,
 }
 fn text(v: &Value) -> Result<&str> {
@@ -81,6 +84,8 @@ impl Snapshot {
             pointer,
             layers: BTreeMap::new(),
             objects: BTreeMap::new(),
+            datasets: BTreeMap::new(),
+            dataset_objects: BTreeMap::new(),
             records: Vec::new(),
         };
         for release in releases {
@@ -205,8 +210,44 @@ impl Snapshot {
                     "duplicate layer"
                 );
             }
+            out.load_datasets(&path, &release, &r)?;
         }
         Ok(out)
+    }
+    fn load_datasets(&mut self, path: &Path, release: &str, r: &Value) -> Result<()> {
+        let Some(records) = r.get("datasets") else {
+            return Ok(());
+        };
+        let records = records
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("datasets must be an array"))?;
+        for record in records {
+            let id = text(&record["id"])?;
+            ensure!(valid_id(id), "invalid dataset");
+            ensure!(
+                record["url"] == format!("/v1/r/{release}/datasets/{id}.json"),
+                "invalid dataset URL"
+            );
+            let meta = verified(
+                path.join("datasets").join(format!("{id}.json")),
+                record,
+                crate::datasets::DESCRIPTOR_LIMIT,
+            )?;
+            let v: Value = serde_json::from_slice(&meta.bytes)?;
+            ensure!(v["id"] == id, "dataset ID mismatch");
+            for (h, n) in crate::datasets::objects(&v)? {
+                if let Some(old) = self.dataset_objects.insert(h, n) {
+                    ensure!(old == n, "conflicting dataset object size");
+                }
+            }
+            ensure!(
+                self.datasets
+                    .insert((release.to_owned(), id.to_owned()), meta)
+                    .is_none(),
+                "duplicate dataset"
+            );
+        }
+        Ok(())
     }
     fn object(&mut self, v: &Value) -> Result<()> {
         let h = text(&v["sha256"])?;
@@ -241,6 +282,7 @@ impl Store {
                 && s.records
                     .iter()
                     .chain(s.layers.values().flat_map(|l| [&l.meta, &l.index]))
+                    .chain(s.datasets.values())
                     .all(|m| {
                         fs::metadata(&m.path).is_ok_and(|stat| {
                             stat.len() == m.stamp.0 && stat.modified().ok() == Some(m.stamp.1)
@@ -256,15 +298,26 @@ impl Store {
     pub fn object_path(&self, h: &str) -> PathBuf {
         self.dir.join("objects").join(format!("{h}.pmtiles"))
     }
+    pub fn dataset_path(&self, h: &str) -> PathBuf {
+        self.dir
+            .join(crate::datasets::OBJECTS)
+            .join(format!("{h}.geojson.gz"))
+    }
     pub fn object_file(&self, h: &str, size: u64) -> Result<Arc<File>> {
-        let path = self.object_path(h);
+        self.open_file(self.object_path(h), size)
+    }
+    pub fn dataset_file(&self, h: &str, size: u64) -> Result<Arc<File>> {
+        self.open_file(self.dataset_path(h), size)
+    }
+    fn open_file(&self, path: PathBuf, size: u64) -> Result<Arc<File>> {
         ensure!(fs::metadata(&path)?.len() == size, "object size mismatch");
+        let key = path.to_string_lossy().into_owned();
         let mut files = self.files.lock().unwrap();
-        if let Some(f) = files.get(h) {
+        if let Some(f) = files.get(&key) {
             return Ok(f.clone());
         }
         let f = Arc::new(File::open(path)?);
-        files.put(h.to_owned(), f.clone());
+        files.put(key, f.clone());
         Ok(f)
     }
     pub fn archive(&self, h: &str, size: u64) -> Result<Arc<Archive>> {

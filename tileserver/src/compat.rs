@@ -69,6 +69,74 @@ pub fn check_layer(layer: &Value) -> Result<()> {
     Ok(())
 }
 
+/// Dataset descriptor rules shared with `shared/.../tileapi/Datasets.kt`.
+pub fn check_dataset(d: &Value) -> Result<()> {
+    use crate::datasets::{CONTENT_LIMIT, MAX_FILES, object_url};
+    ensure!(d["schemaVersion"] == 1, "dataset schemaVersion must be 1");
+    ensure!(
+        d["id"].as_str().is_some_and(crate::valid_id),
+        "invalid dataset ID"
+    );
+    ensure!(
+        text(&d["name"]) && text(&d["attribution"]),
+        "dataset needs a name and attribution"
+    );
+    ensure!(
+        d["snapshotDate"].as_str().is_some_and(valid_date),
+        "snapshotDate must be YYYY-MM-DD"
+    );
+    ensure!(depth(d) <= 64, "dataset JSON nests deeper than 64 levels");
+    let files = d["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    ensure!(
+        (1..=MAX_FILES).contains(&files.len()),
+        "a dataset needs 1-{MAX_FILES} files"
+    );
+    let mut ids = HashSet::new();
+    for f in files {
+        let id = f["id"].as_str().unwrap_or_default();
+        ensure!(
+            crate::valid_id(id) && ids.insert(id),
+            "dataset file IDs must be valid and unique"
+        );
+        let sha = f["sha256"].as_str().unwrap_or_default();
+        let positive = |v: &Value, max: u64| v.as_u64().is_some_and(|n| (1..=max).contains(&n));
+        ensure!(
+            f["format"] == "geojson" && f["compression"] == "gzip",
+            "dataset files must be gzip GeoJSON"
+        );
+        ensure!(
+            crate::valid_hash(sha) && f["url"] == object_url(sha),
+            "dataset file {id} needs a hash and its object URL"
+        );
+        ensure!(
+            positive(&f["bytes"], CONTENT_LIMIT)
+                && positive(&f["content"]["bytes"], CONTENT_LIMIT)
+                && f["content"]["sha256"]
+                    .as_str()
+                    .is_some_and(crate::valid_hash),
+            "dataset file {id} needs object and content sizes within 64 MiB"
+        );
+        ensure!(
+            f["features"].as_u64().is_some_and(|n| n <= i32::MAX as u64),
+            "dataset file {id} needs a feature count"
+        );
+    }
+    let sources = d["sources"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    ensure!(
+        !sources.is_empty() && sources.iter().all(valid_source),
+        "each dataset source needs id, title, licence, https licenceUrl, licensors[] and producers[]"
+    );
+    let ids: HashSet<_> = sources.iter().map(|s| &s["id"]).collect();
+    ensure!(
+        ids.len() == sources.len(),
+        "dataset source IDs must be unique"
+    );
+    Ok(())
+}
+
 /// Kotlin's `isBlank` also treats U+001C..U+001F as whitespace.
 fn text(v: &Value) -> bool {
     v.as_str().is_some_and(|s| {

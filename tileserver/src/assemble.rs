@@ -44,6 +44,17 @@ pub fn assemble(
     configs: &[LayerConfig],
     retained: &[String],
 ) -> Result<()> {
+    assemble_with(store, release, published, configs, &[], retained)
+}
+
+pub fn assemble_with(
+    store: &Path,
+    release: &str,
+    published: &str,
+    configs: &[LayerConfig],
+    datasets: &[crate::datasets::DatasetConfig],
+    retained: &[String],
+) -> Result<()> {
     ensure!(
         valid_id(release)
             && retained.iter().all(|r| valid_id(r) && r != release)
@@ -64,6 +75,8 @@ pub fn assemble(
         .join(format!(".stage-{}", std::process::id()));
     fs::create_dir(&stage)?;
     fs::create_dir(stage.join("layers"))?;
+    // Datasets first: a bad dataset config should fail before hours of layer rewriting.
+    let datasets = crate::datasets::stage(datasets, store, &stage, release)?;
     let mut layers = Vec::new();
     let mut ids = BTreeSet::new();
     for config in configs {
@@ -121,9 +134,12 @@ pub fn assemble(
         layers.push(json!({"id":config.id,"url":format!("/v1/r/{release}/layers/{}.json",config.id),"sha256":hash(&bytes),"bytes":bytes.len()}));
     }
     layers.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    let pointer = serde_json::to_vec(
-        &json!({"schemaVersion":1,"release":release,"published":published,"retained":retained,"layers":layers}),
-    )?;
+    let mut record = json!({"schemaVersion":1,"release":release,"published":published,"retained":retained,"layers":layers});
+    // Omitted when empty, so releases without datasets keep their exact pre-extension bytes.
+    if !datasets.is_empty() {
+        record["datasets"] = json!(datasets);
+    }
+    let pointer = serde_json::to_vec(&record)?;
     ensure!(pointer.len() <= 256 * 1024, "release exceeds 256 KiB");
     atomic(&stage.join("release.json"), &pointer)?;
     sync_dir(&stage.join("layers"))?;

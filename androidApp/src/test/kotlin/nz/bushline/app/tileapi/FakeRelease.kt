@@ -9,12 +9,18 @@ import java.io.Closeable
 import java.util.zip.GZIPOutputStream
 
 /** Generated, self-contained release; object responses implement strong If-Range resume. */
-class FakeRelease(layers: List<Pair<String, String>> = listOf("aerial" to "avif", "topo50" to "png", "osm" to "mvt")) : Closeable {
+class FakeRelease(
+    layers: List<Pair<String, String>> = listOf("aerial" to "avif", "topo50" to "png", "osm" to "mvt"),
+    /** GeoJSON per file ID, published as the `doc` dataset when not empty. */
+    doc: Map<String, String> = emptyMap(),
+) : Closeable {
     val server = MockWebServer()
     val paths = mutableMapOf<String, ByteArray>()
     val rawMvt = byteArrayOf(26, 0)
     val gzipMvt = java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(rawMvt) } }.toByteArray()
     var corruptPath: String? = null
+    private val requested = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    fun requestedPaths(): List<String> = requested.toList()
     init {
         val entries = layers.map { (id, format) ->
             val data = when (format) {
@@ -43,11 +49,13 @@ class FakeRelease(layers: List<Pair<String, String>> = listOf("aerial" to "avif"
             val path = "/v1/r/r1/layers/$id.json"; paths[path] = layer
             """{"id":"$id","url":"$path","sha256":"${sha256(layer)}","bytes":${layer.size}}"""
         }
-        paths["/v1/release"] = """{"schemaVersion":1,"release":"r1","published":"2026-11-01T00:00:00Z","retained":[],"layers":[${entries.joinToString(",")}]}""".toByteArray()
+        val datasets = if (doc.isEmpty()) "" else ""","datasets":[${FakeDatasets.publish(doc, paths)}]"""
+        paths["/v1/release"] = """{"schemaVersion":1,"release":"r1","published":"2026-11-01T00:00:00Z","retained":[],"layers":[${entries.joinToString(",")}]$datasets}""".toByteArray()
         paths["/v1/r/r1/t/osm/1/0/0"] = gzipMvt
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
+                requested += path
                 val bytes = paths[path] ?: return MockResponse().setResponseCode(404).setHeader("Cache-Control", "no-store")
                 val hash = sha256(bytes); val tag = "\"sha256-$hash\""
                 val start = if (request.getHeader("If-Range") == tag) request.getHeader("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0 else 0
