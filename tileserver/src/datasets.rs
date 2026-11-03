@@ -72,7 +72,6 @@ fn gzip(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(gz.finish()?)
 }
 
-/// Writes a content-addressed object unless an identical one is already present.
 fn store_object(objects: &Path, sha256: &str, bytes: &[u8]) -> Result<()> {
     let path = objects.join(format!("{sha256}.geojson.gz"));
     if path.is_file() && fs::read(&path).is_ok_and(|b| hash(&b) == sha256) {
@@ -81,7 +80,6 @@ fn store_object(objects: &Path, sha256: &str, bytes: &[u8]) -> Result<()> {
     atomic(&path, bytes)
 }
 
-/// Validates a config, writes its gzip objects and returns the exact descriptor bytes.
 /// Descriptors hold no release ID, so unchanged data keeps its descriptor hash across releases.
 pub fn build(config: &DatasetConfig, store: &Path) -> Result<Vec<u8>> {
     ensure!(valid_id(&config.id), "invalid dataset ID {}", config.id);
@@ -122,7 +120,6 @@ pub fn build(config: &DatasetConfig, store: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Stages descriptors and returns the release pointer's `datasets` records.
 pub fn stage(
     configs: &[DatasetConfig],
     store: &Path,
@@ -150,7 +147,6 @@ pub fn stage(
     Ok(records)
 }
 
-/// The objects a verified descriptor references: (sha256, bytes).
 pub fn objects(descriptor: &Value) -> Result<Vec<(String, u64)>> {
     compat::check_dataset(descriptor)?;
     descriptor["files"]

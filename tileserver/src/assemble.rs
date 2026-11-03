@@ -75,6 +75,8 @@ pub fn assemble_with(
         .join(format!(".stage-{}", std::process::id()));
     fs::create_dir(&stage)?;
     fs::create_dir(stage.join("layers"))?;
+    // Datasets first: a bad dataset config should fail before hours of layer rewriting.
+    let datasets = crate::datasets::stage(datasets, store, &stage, release)?;
     let mut layers = Vec::new();
     let mut ids = BTreeSet::new();
     for config in configs {
@@ -133,7 +135,6 @@ pub fn assemble_with(
     }
     layers.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     let mut record = json!({"schemaVersion":1,"release":release,"published":published,"retained":retained,"layers":layers});
-    let datasets = crate::datasets::stage(datasets, store, &stage, release)?;
     // Omitted when empty, so releases without datasets keep their exact pre-extension bytes.
     if !datasets.is_empty() {
         record["datasets"] = json!(datasets);
