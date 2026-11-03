@@ -178,6 +178,13 @@ object RoutePlanner {
     fun legs(points: List<LatLon>, graph: LineGraph?, follow: Boolean = true): List<Leg> =
         points.zipWithNext().map { (a, b) -> leg(a, b, graph, follow) }
 
+    /** A straight leg between two imported legs is the gap between two segments of a file, not a way to walk. */
+    fun isGap(legs: List<Leg>, i: Int): Boolean = legs[i].mode == LegMode.STRAIGHT &&
+        legs.getOrNull(i - 1)?.mode == LegMode.IMPORTED && legs.getOrNull(i + 1)?.mode == LegMode.IMPORTED
+
+    /** Distance along the legs, leaving out gaps in imported lines. */
+    fun length(legs: List<Leg>): Double = legs.indices.filterNot { isGap(legs, it) }.sumOf { legs[it].length }
+
     /** The route as one line, with each shared leg end written once. */
     fun line(legs: List<Leg>): List<LatLon> = buildList {
         legs.forEachIndexed { i, l -> addAll((if (i == 0) l.points else l.points.drop(1)).map { it.latLon }) }

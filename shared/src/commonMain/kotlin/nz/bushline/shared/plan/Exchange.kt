@@ -56,7 +56,7 @@ object Exchange {
         val out = mutableListOf(mutableListOf<Pt>())
         legs.forEachIndexed { i, l ->
             val prev = legs.getOrNull(i - 1)?.mode
-            if (l.mode == LegMode.STRAIGHT && prev == LegMode.IMPORTED && legs.getOrNull(i + 1)?.mode == LegMode.IMPORTED) {
+            if (RoutePlanner.isGap(legs, i)) {
                 out += mutableListOf<Pt>()
                 return@forEachIndexed
             }

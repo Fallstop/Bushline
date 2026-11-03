@@ -40,6 +40,7 @@ import nz.bushline.app.theme.Type
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.RoutePlanner
 
 /**
  * Drawing a route, or measuring one. Taps on the map add points; a leg follows a track when both of
@@ -50,7 +51,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     val plan = state.plan ?: return PageHeader("Nothing to plan", onClose = { actions.update { it.back() } })
     val graph by PlanMath.rememberGraph(doc)
     val legs by PlanLegs.remember(plan, graph)
-    val length = legs.sumOf { it.length }
+    val length = RoutePlanner.length(legs)
     val followed = legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length }
     val existing = plan.routeId?.let { id -> live.yours.routes.firstOrNull { it.id == id } }
     val set = { f: (nz.bushline.app.shell.PlanDraft) -> nz.bushline.app.shell.PlanDraft -> actions.update { s -> s.copy(plan = s.plan?.let(f)) } }
@@ -108,6 +109,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
         val detail = leg?.let {
             Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, doc)}"
             else if (it.mode == LegMode.IMPORTED) "as imported"
+            else if (RoutePlanner.isGap(legs, i - 1)) "gap between parts, not counted"
             else "straight, ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
         } ?: "Start"
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {

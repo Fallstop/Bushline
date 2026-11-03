@@ -32,7 +32,7 @@ data class SavedRoute(
 ) {
     // Worked out once per route: an imported line can have 100,000 points, and lists ask on every recomposition.
     val line: List<LatLon> by lazy { RoutePlanner.line(legs) }
-    val length: Double by lazy { legs.sumOf { it.length } }
+    val length: Double by lazy { RoutePlanner.length(legs) }
     val bounds: BoundingBox? by lazy { BoundingBox.around(line) }
     /** Share of the distance that follows a mapped line rather than going cross-country. */
     val followedShare: Double by lazy { if (length <= 0) 0.0 else legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length } / length }

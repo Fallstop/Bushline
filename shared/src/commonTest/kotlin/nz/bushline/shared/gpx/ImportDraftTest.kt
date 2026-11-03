@@ -33,6 +33,8 @@ class ImportDraftTest {
         assertTrue(r.line.all { it.ele != null }, "heights survive, bridge included")
         assertEquals("Routeburn.gpx", r.imported?.file)
         assertEquals("eTrex 32x", r.imported?.creator)
+        val walked = r.legs.filter { it.mode == LegMode.IMPORTED }.sumOf { it.length }
+        assertEquals(walked, r.length, 1e-6, "the gap between segments isn't counted")
         r.legs.zipWithNext().forEach { (a, b) -> assertEquals(a.points.last(), b.points.first()) }
     }
 

@@ -28,6 +28,7 @@ import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.plan.Exchange
 import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.route.ElevationProfile
 import nz.bushline.shared.tracking.SessionState
 
@@ -56,7 +57,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
         Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + when (leg.mode) {
             LegMode.FOLLOWS_LINE -> " along ${PlanMath.along(leg.lineIds, doc)}"
             LegMode.IMPORTED -> " as imported"
-            LegMode.STRAIGHT -> " straight"
+            LegMode.STRAIGHT -> if (RoutePlanner.isGap(r.legs, i)) " gap between parts, not counted" else " straight"
         })
     }
     RouteElevation(r)
