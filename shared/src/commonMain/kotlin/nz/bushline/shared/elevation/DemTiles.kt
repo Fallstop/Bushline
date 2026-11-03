@@ -95,7 +95,7 @@ class DemSampler(
     fun pixelMetres(latitude: Double): Double =
         2 * PI * 6_378_137.0 * cos(latitude * PI / 180) / (tileSize.toDouble() * (1 shl zooms.first))
 
-    /** True once a finer tile was unavailable and a coarser zoom answered instead. */
+    /** True once a finer tile was unavailable and a coarser zoom's height stood in. */
     var degraded = false
         private set
 
@@ -114,7 +114,7 @@ class DemSampler(
                 Corners.OutOfRange -> continue
                 Corners.Unavailable -> unavailable = true
                 // A hole at a coarser zoom says nothing about the finer tile that could not be read.
-                Corners.NoData -> return if (unavailable) { degraded = true; DemPoint.Missing(DemGap.NOT_ON_PHONE) } else DemPoint.Missing(DemGap.NO_DATA)
+                Corners.NoData -> return DemPoint.Missing(if (unavailable) DemGap.NOT_ON_PHONE else DemGap.NO_DATA)
                 is Corners.Height -> {
                     if (unavailable) degraded = true
                     return DemPoint.Height(r.metres, z, if (r.verified) HeightDatumStatus.NZVD2016 else HeightDatumStatus.UNVERIFIED)

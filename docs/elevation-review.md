@@ -55,3 +55,21 @@ No high or medium findings. 22 of the 23 round-1 fixes held; #9 held only in par
 | 13 | Nit | An empty 200 counted as authoritative no-data. | **Fixed.** Treated as unavailable; 204 is the empty signal. |
 
 Verification: `:shared:allTests` (JVM 139, Android host 134), `:androidApp:testDebugUnitTest` (159), `lintDebug` and `assembleDebug` pass. On the device, the offline 20.6 km profile was re-measured and cross-checked.
+
+## Round 3 (2026-11-04)
+
+No high or medium findings. All round-2 fixes held except #12, which round 2's #7 fix partly undid. There were 9 findings, all low or nit. The decision on each:
+
+| # | Severity | Finding | Decision |
+| --- | --- | --- | --- |
+| 1 | Low | A kept list of covered indices was not counted by the cache's `sizeOf`. | **Fixed.** Min/max are computed in one loop over a `covered(i)` test; nothing extra is kept. |
+| 2 | Low | File heights' highest, lowest and readout came from a thinned series that could skip a summit. | **Fixed.** New `FileProfile` keeps every point for totals and the readout; the drawing thins by bucket min/max. Climb and descent come from the same parts. Test: `FileProfileTest`. |
+| 3 | Nit | "Coarser grid" note shown when the coarser zoom gave only a hole. | **Fixed.** `degraded` is set only when a coarser height stood in. |
+| 4 | Nit | `elevationAt` returned lone heights at exact sample distances. | **Fixed.** Exact samples answer only when covered. Test: `loneHeightsAreNotReportedAndNeighbourCellsAreRecorded`. |
+| 5 | Nit | Sparse sampling ignored the datum of the checks inside an interval. | **Fixed.** New interval-unverified bit; such an interval is never counted NZVD2016. Test: `anUnverifiedStretchInsideASparseIntervalIsNotCountedVerified`. |
+| 6 | Nit | "Terrain here" shown for an untrusted match. | **Fixed.** It reads "At last match". |
+| 7 | Nit | TalkBack read a position before any touch. | **Fixed.** The hint is read until the mark is set. |
+| 8 | Nit | Tiles prefetched for lines about to be refused. | **Fixed.** `DemProfiles.refusal` (policy date, source, part cap, length, policy area) runs before any fetch. |
+| 9 | Nit | Round-2 #4 and #7 untested. | **Fixed.** Covered by the test for #4 above. |
+
+Verification: `:shared:allTests` (JVM 141, Android host 136), `:androidApp:testDebugUnitTest` (161), `lintDebug` and `assembleDebug` pass. On the device the file-heights view renders with full-resolution totals.

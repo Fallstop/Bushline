@@ -80,13 +80,14 @@ class ProfileService(context: Context, private val tiles: TileRuntime) {
         cached()?.let { return@withContext it }
         lock.withLock {
             cached()?.let { return@withLock it }
+            val today = LocalDate.now(ZoneId.of("Pacific/Auckland")).let { PolicyDate(it.year, it.monthValue, it.dayOfMonth) }
+            DemProfiles.refusal(parts, source, today)?.let { return@withLock ProfileState.Refused(it) }
             val s = store?.takeIf { it.layer == index.layer } ?: DemTileStore(tiles.http, tiles.renderOrigin, index.layer, encoding).also { store = it }
             val started = SystemClock.elapsedRealtimeNanos()
             coroutineScope {
                 tilesAlong(parts, index).take(s.capacity).map { (z, x, y) -> async(fetching) { s.fetch(z, x, y) } }.awaitAll()
             }
             val fetched = SystemClock.elapsedRealtimeNanos()
-            val today = LocalDate.now(ZoneId.of("Pacific/Auckland")).let { PolicyDate(it.year, it.monthValue, it.dayOfMonth) }
             val built = DemProfiles.build(parts, DemSampler(index, s), DemAlignment(source, index.layer.release, index.layer.index.blob.sha256), today,
                 check = { ensureActive() })
             when (built) {

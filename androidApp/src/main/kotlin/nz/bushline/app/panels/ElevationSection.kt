@@ -62,7 +62,7 @@ fun ElevationSection(
     val state by produceState<ProfileState>(ProfileState.Loading, parts, source, loaded, release?.release?.id, offline.installedHashes, retry) {
         value = graph.profiles.profile(parts, source)
     }
-    val file = remember(fileHeights) { fileHeights?.let { ProfileSeries.ofParts(it) } }
+    val file = remember(fileHeights) { fileHeights?.let { FileProfile.of(it) } }
     var useFile by rememberSaveable(parts) { mutableStateOf(false) }
     // Read only by the readout and the chart's drawing, so scrubbing does not recompose the section.
     val cursor = remember(parts) { mutableStateOf<Double?>(null) }
@@ -90,7 +90,7 @@ fun ElevationSection(
     }
     if (compact && you != null) {
         val (up, down) = p.climb(you, p.length)
-        Stats(listOf("Terrain here" to (p.elevationAt(you)?.let { "${Units.number(it)} m" } ?: "—"),
+        Stats(listOf((if (youTrusted) "Terrain here" else "At last match") to (p.elevationAt(you)?.let { "${Units.number(it)} m" } ?: "—"),
             "Climb left" to "${Units.number(up)} m", "Descent left" to "${Units.number(down)} m"))
     } else Stats(listOf("Distance" to Units.distance(p.length), "Climb" to "${Units.number(p.ascentMetres)} m",
         "Descent" to "${Units.number(p.descentMetres)} m", "Highest" to "${Units.number(p.maxMetres!!)} m", "Lowest" to "${Units.number(p.minMetres!!)} m"))
@@ -115,18 +115,17 @@ fun ElevationSection(
 }
 
 @Composable
-private fun FileHeights(file: ProfileSeries, parts: List<List<LatLon>>, cursor: MutableState<Double?>) {
-    // Climb counts only parts with a height at every point, each on its own, never across a gap.
-    val climbs = remember(parts) { parts.mapNotNull { nz.bushline.shared.route.ElevationProfile.from(it) } }
-    Stats(listOf("Distance" to Units.distance(file.length), "Climb" to "${Units.number(climbs.sumOf { it.ascent })} m",
-        "Descent" to "${Units.number(climbs.sumOf { it.descent })} m", "Highest" to "${Units.number(file.max!!)} m", "Lowest" to "${Units.number(file.min!!)} m"))
-    Readout(cursor) { heightAt(file, it) }
-    ProfileChart(file, cursor = { cursor.value }, elevationAt = { heightAt(file, it) }, readout = { d -> readout(d) { heightAt(file, it) } },
+private fun FileHeights(file: FileProfile, parts: List<List<LatLon>>, cursor: MutableState<Double?>) {
+    val series = remember(file) { file.series() }
+    Stats(listOf("Distance" to Units.distance(file.length), "Climb" to "${Units.number(file.ascent)} m",
+        "Descent" to "${Units.number(file.descent)} m", "Highest" to "${Units.number(file.max!!)} m", "Lowest" to "${Units.number(file.min!!)} m"))
+    Readout(cursor, file::heightAt)
+    ProfileChart(series, cursor = { cursor.value }, elevationAt = file::heightAt, readout = { d -> readout(d, file::heightAt) },
         onScrub = { d -> cursor.value = d; ProfileMarker.at.value = positionAlong(parts, d) },
         description = "Heights from the imported file, ${Units.number(file.min!!)} to ${Units.number(file.max!!)} metres, datum unknown")
     Row(Modifier.padding(top = 2.dp)) { Flag("Heights from the file · datum unknown", warn = true) }
     Note("These are the heights written in the file, often a phone's GNSS height above the ellipsoid, which can sit tens of metres from sea-level heights. They are shown as they are and never mixed with the map's terrain.")
-    if (file.gaps.isNotEmpty()) Note("Parts of the file without a height at every point are left as gaps.")
+    if (file.hasGaps) Note("Parts of the file without a height at every point are left as gaps; climb counts each complete part on its own.")
 }
 
 @Composable
@@ -168,13 +167,6 @@ private fun Readout(cursor: State<Double?>, heightAt: (Double) -> Double?) {
 @Composable
 private fun RetryRow(onRetry: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) { ActionButton("Try again", null, onClick = onRetry) }
-}
-
-private fun heightAt(s: ProfileSeries, d: Double): Double? {
-    val run = s.runs.firstOrNull { it.first().first <= d && d <= it.last().first } ?: return null
-    val i = run.indexOfFirst { it.first >= d }.coerceAtLeast(1)
-    val (d0, h0) = run[i - 1]; val (d1, h1) = run[i]
-    return if (d1 == d0) h1 else h0 + (h1 - h0) * (d - d0) / (d1 - d0)
 }
 
 /** Where [d] falls along [parts] laid end to end, matching how both profiles count distance. */

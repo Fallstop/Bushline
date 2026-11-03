@@ -42,6 +42,7 @@ class DemProfile internal constructor(
     /**
      * Bit 0: supported from the previous sample. Bit 1: first sample of a part. Bit 2: this sample's
      * tiles are not on this phone. Bit 3: NZVD2016. Bit 4: the interval before it has such tiles.
+     * Bit 5: a check inside the interval before it read unverified heights.
      */
     private val flags: ByteArray,
     val spacingMetres: Double,
@@ -60,12 +61,11 @@ class DemProfile internal constructor(
     fun partStart(i: Int) = flags[i].toInt() and PART != 0
 
     val partStarts: List<Double> = (1 until size).filter(::partStart).map { distance[it] }
-    /** Over covered samples only: a lone height between two gaps is neither drawn nor in the datum totals. */
-    private val covered = (0 until size).filter { i ->
+    /** A lone height between two gaps is neither drawn nor in the datum totals, so it is not reported either. */
+    private fun covered(i: Int) =
         (i > 0 && !partStart(i) && supportedFromPrevious(i)) || (i + 1 < size && !partStart(i + 1) && supportedFromPrevious(i + 1))
-    }
-    val minMetres: Double? = covered.minOfOrNull { height[it] }?.toDouble()
-    val maxMetres: Double? = covered.maxOfOrNull { height[it] }?.toDouble()
+    val minMetres: Double?
+    val maxMetres: Double?
 
     val coveredMetres: Double
     val verifiedMetres: Double
@@ -84,7 +84,7 @@ class DemProfile internal constructor(
             val d = distance[i] - distance[i - 1]
             if (supportedFromPrevious(i)) {
                 covered += d
-                if (flags[i].toInt() and VERIFIED != 0 && flags[i - 1].toInt() and VERIFIED != 0) verified += d
+                if (flags[i].toInt() and VERIFIED != 0 && flags[i - 1].toInt() and VERIFIED != 0 && flags[i].toInt() and INTERVAL_UNVERIFIED == 0) verified += d
             } else {
                 val offline = (flags[i].toInt() or flags[i - 1].toInt()) and OFFLINE != 0 || flags[i].toInt() and INTERVAL_OFFLINE != 0
                 val why = if (offline) DemGap.NOT_ON_PHONE else DemGap.NO_DATA
@@ -94,6 +94,9 @@ class DemProfile internal constructor(
             }
         }
         coveredMetres = covered; verifiedMetres = verified; gaps = holes
+        var lo = Float.NaN; var hi = Float.NaN
+        for (i in 0 until size) if (covered(i)) { if (lo.isNaN() || height[i] < lo) lo = height[i]; if (hi.isNaN() || height[i] > hi) hi = height[i] }
+        minMetres = lo.takeUnless { it.isNaN() }?.toDouble(); maxMetres = hi.takeUnless { it.isNaN() }?.toDouble()
         complete = (0 until size).all { heightAt(it) != null } && (1 until size).all { partStart(it) || supportedFromPrevious(it) }
         val (up, down) = climb(0.0, length)
         ascentMetres = up; descentMetres = down
@@ -126,7 +129,7 @@ class DemProfile internal constructor(
     /** Height at [d], interpolated only across a supported interval. */
     fun elevationAt(d: Double): Double? {
         val i = atJoin(indexAfter(d) ?: return null, d)
-        if (distance[i] == d) return heightAt(i)
+        if (distance[i] == d) return heightAt(i)?.takeIf { covered(i) }
         if (!supportedFromPrevious(i)) return null
         val f = (d - distance[i - 1]) / (distance[i] - distance[i - 1])
         return height[i - 1] * (1 - f) + height[i] * f
@@ -194,6 +197,7 @@ class DemProfile internal constructor(
         internal const val OFFLINE = 4
         internal const val VERIFIED = 8
         internal const val INTERVAL_OFFLINE = 16
+        internal const val INTERVAL_UNVERIFIED = 32
     }
 }
 
@@ -215,11 +219,7 @@ object DemProfiles {
         parts: List<List<LatLon>>, sampler: DemSampler, alignment: DemAlignment, today: PolicyDate, check: () -> Unit = {},
         maxSamples: Int = MAX_SAMPLES,
     ): DemProfileResult {
-        if (today >= NationalDemPolicy.HORIZON_EXCLUSIVE) return DemProfileResult.Refused("The height alignment policy has expired")
-        if (alignment.source == SourceKind.UNKNOWN) return DemProfileResult.Refused("Unknown coordinate source")
-        if (parts.size > MAX_SAMPLES / 4) return DemProfileResult.Refused("Too many separate parts for a profile")
-        if (parts.any { p -> p.any { !NationalDemPolicy.contains(it.lat, it.lon) } })
-            return DemProfileResult.Refused("Part of this line is outside the area where map heights are reviewed")
+        refusal(parts, alignment.source, today)?.let { return DemProfileResult.Refused(it) }
         val lines = parts.filter { it.size >= 2 }.map(::LineWalker).filter { it.length > 0 }
         val total = lines.sumOf { it.length }
         if (lines.isEmpty() || total <= 0) return DemProfileResult.Refused("Too short for a profile")
@@ -237,22 +237,34 @@ object DemProfiles {
                 val d = if (j == n) line.length else line.length * j / n
                 // Interval checks come first: the walker only moves forward.
                 var inside: DemPoint = DemPoint.Missing(DemGap.NO_DATA)
+                var insideUnverified = false
                 if (j > 0 && steps > 1) for (s in 1 until steps) {
                     val at = line.at(line.length * (j - 1 + s.toDouble() / steps) / n)
                     inside = sampler.sample(at.lat, at.lon)
                     if (inside !is DemPoint.Height) break
+                    if (inside.datum != HeightDatumStatus.NZVD2016) insideUnverified = true
                 }
                 val p = line.at(d)
                 val point = sampler.sample(p.lat, p.lon)
                 val supported = j > 0 && prev is DemPoint.Height && point is DemPoint.Height && (steps <= 1 || inside is DemPoint.Height)
                 val offline = (inside as? DemPoint.Missing)?.why == DemGap.NOT_ON_PHONE && steps > 1
-                out.add(start + d, p, point, supported, partStart = j == 0 && k > 0, offline)
+                out.add(start + d, p, point, supported, partStart = j == 0 && k > 0, offline, insideUnverified)
                 prev = point
                 if (j % 256 == 0) check()
             }
             start += line.length
         }
         return DemProfileResult.Ready(out.build(spacing, alignment, sampler.degraded, sampler.contributing.toSet()))
+    }
+
+    /** Why [build] would refuse these parts, checked cheaply before any tile is fetched; null when it would not. */
+    fun refusal(parts: List<List<LatLon>>, source: SourceKind, today: PolicyDate): String? = when {
+        today >= NationalDemPolicy.HORIZON_EXCLUSIVE -> "The height alignment policy has expired"
+        source == SourceKind.UNKNOWN -> "Unknown coordinate source"
+        parts.size > MAX_SAMPLES / 4 -> "Too many separate parts for a profile"
+        parts.sumOf { nz.bushline.shared.geo.Polyline.length(it) } > MAX_LENGTH_METRES -> "Too long for a profile"
+        parts.any { p -> p.any { !NationalDemPolicy.contains(it.lat, it.lon) } } -> "Part of this line is outside the area where map heights are reviewed"
+        else -> null
     }
 
     /** Positions by distance along a polyline, for queries that only move forward. */
@@ -276,9 +288,9 @@ object DemProfiles {
         val height = FloatArray(capacity); val flags = ByteArray(capacity)
         var size = 0; private var coarsest: Int? = null
 
-        fun add(d: Double, p: LatLon, point: DemPoint, supported: Boolean, partStart: Boolean, offlineBefore: Boolean) {
+        fun add(d: Double, p: LatLon, point: DemPoint, supported: Boolean, partStart: Boolean, offlineBefore: Boolean, unverifiedBefore: Boolean) {
             distance[size] = d; lat[size] = p.lat; lon[size] = p.lon
-            var f = if (offlineBefore) DemProfile.INTERVAL_OFFLINE else 0
+            var f = (if (offlineBefore) DemProfile.INTERVAL_OFFLINE else 0) or (if (unverifiedBefore) DemProfile.INTERVAL_UNVERIFIED else 0)
             if (supported) f = f or DemProfile.SUPPORTED
             if (partStart) f = f or DemProfile.PART
             when (point) {

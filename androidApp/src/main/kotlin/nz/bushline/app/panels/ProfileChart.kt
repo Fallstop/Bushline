@@ -53,20 +53,6 @@ data class ProfileSeries(
 
     companion object {
         fun of(p: DemProfile, buckets: Int = 360) = ProfileSeries(p.length, p.runs(buckets), p.gaps.map { it.from..it.to }, p.partStarts)
-
-        /** Heights a file carried, part by part; a part without a height at every point is a gap. */
-        fun ofParts(parts: List<List<LatLon>>): ProfileSeries? {
-            var offset = 0.0
-            val runs = ArrayList<List<Pair<Double, Double>>>(); val gaps = ArrayList<ClosedRange<Double>>(); val starts = ArrayList<Double>()
-            parts.filter { it.size >= 2 }.forEachIndexed { i, part ->
-                if (i > 0) starts += offset
-                val length = nz.bushline.shared.geo.Polyline.length(part)
-                val p = ElevationProfile.from(part)
-                if (p == null) gaps += offset..offset + length else runs += p.downsample(360).map { offset + it.distance to it.elevation }
-                offset += length
-            }
-            return ProfileSeries(offset, runs, gaps, starts).takeIf { runs.isNotEmpty() }
-        }
     }
 }
 
@@ -103,9 +89,9 @@ fun ProfileChart(
         contentDescription = description
         // TalkBack can move along the profile with the volume keys or swipes, as with a slider.
         if (onScrub != null && series.length > 0) {
-            val at = cursor() ?: 0.0
-            progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..series.length.toFloat(), 20)
-            stateDescription = readout(at)
+            val at = cursor()
+            progressBarRangeInfo = ProgressBarRangeInfo((at ?: 0.0).toFloat(), 0f..series.length.toFloat(), 20)
+            stateDescription = at?.let(readout) ?: "Adjust to find a point on the map"
             setProgress { target -> scrub?.invoke(target.toDouble().coerceIn(0.0, series.length)); true }
         }
     }

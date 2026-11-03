@@ -204,7 +204,7 @@ class DemProfileTest {
         val s = DemSampler(index, Tiles { z, x, y -> if (z == 11) DemFetch.Unavailable else tile(z, x, y) { c, _ -> z == 10 && c == holeCol } })
         val inHole = (holeCol + 0.5) / (size * 1024.0) * 360 - 180
         assertEquals(DemPoint.Missing(DemGap.NOT_ON_PHONE), s.sample(start.lat, inHole))
-        assertTrue(s.degraded)
+        assertFalse(s.degraded, "no coarser height stood in")
     }
 
     @Test fun anUnreadableStretchInsideASparseIntervalIsLabelledAsSuch() {
@@ -231,5 +231,34 @@ class DemProfileTest {
         assertIs<DemProfileResult.Refused>(build(listOf(chathams), Tiles { z, x, y -> tile(z, x, y) }))
         val many = List(DemProfiles.MAX_SAMPLES / 4 + 1) { listOf(start, LatLon(start.lat, start.lon + 0.0001)) }
         assertIs<DemProfileResult.Refused>(build(many, Tiles { z, x, y -> tile(z, x, y) }))
+    }
+
+    @Test fun loneHeightsAreNotReportedAndNeighbourCellsAreRecorded() {
+        // Holes either side of one column leave a lone height between two gaps.
+        val c = floor(mx(start.lon) * size * 2048).toInt() + 6
+        val tiles = Tiles { z, x, y -> tile(z, x, y, { col, _ -> z == 11 && (col == c - 1 || col == c + 1) }) }
+        val p = ready(build(listOf(listOf(start, LatLon(start.lat, start.lon + 0.12))), tiles))
+        val lone = (0 until p.size).filter { i -> p.heightAt(i) != null && !p.supportedFromPrevious(i) && (i + 1 >= p.size || !p.supportedFromPrevious(i + 1)) }
+        lone.forEach { i -> assertNull(p.elevationAt(p.distanceAt(i)), "lone height at sample $i") }
+        val covered = (0 until p.size).filter { it !in lone }.mapNotNull { p.heightAt(it) }
+        assertEquals(covered.max(), p.maxMetres!!, 1e-3)
+        // A line just inside the LiDAR cell still records the base cell its bilinear pixels read.
+        val edge = (cx + 1) / 1024.0 * 360 - 180
+        val world = size * 2048.0
+        val inside = ((mx(edge) * world - 0.25) / world) * 360 - 180
+        val q = ready(build(listOf(listOf(LatLon(start.lat, inside), LatLon(start.lat + 0.01, inside))), Tiles { z, x, y -> tile(z, x, y) }))
+        assertTrue(((cx + 1).toLong() shl 32 or cy.toLong()) in q.cells)
+        assertEquals(DatumSummary.UNVERIFIED, q.datum)
+    }
+
+    @Test fun anUnverifiedStretchInsideASparseIntervalIsNotCountedVerified() {
+        // One interval out and back: both ends in the LiDAR cell, only the checks between them reach the base cell.
+        val west = cx / 1024.0 * 360 - 180
+        val line = listOf(LatLon(start.lat, west + 0.02), LatLon(start.lat, west + 0.45), LatLon(start.lat, west + 0.03))
+        val p = ready(DemProfiles.build(listOf(line), DemSampler(index, Tiles { z, x, y -> tile(z, x, y) }), alignment(), today, maxSamples = 3))
+        assertEquals(2, p.size)
+        assertTrue(p.complete)
+        assertEquals(0.0, p.verifiedMetres)
+        assertEquals(DatumSummary.UNVERIFIED, p.datum)
     }
 }
