@@ -14,3 +14,12 @@ Reviews run with Opus 5.5 at high effort, one new delegate per round; reviewers 
 | F6 | Low | 75 m hut snap moves the hut's point, so routes stop short of huts and could attach a hut to a track across a stream | Not changed: the request specified snapping the waypoint with the hut as label. Trade-off and the alternative recorded in docs/performance.md |
 | F7 | Low | Docs pointed to a missing MapLibre subsection; the probe was uncommitted | Fixed: matrix written up, probe committed |
 | F8 | Low | Aerial README said the sources were not upsampled; the Tasman tiles are 0.226 m texels from a 0.25 m survey | Fixed: per-tile ground size stated |
+
+## Round 2
+
+| # | Severity | Finding | Decision |
+| --- | --- | --- | --- |
+| R2-1 | Medium | The `complete` marker can outlive a data file Android cleared, so `prepare` returned the same missing paths and `applyDoc` asked again forever | Fixed: a copy counts as complete only if every file exists; at most one rewrite per snapshot; `DocMapFilesTest.aCopyTheSystemClearedIsWrittenAgainDespiteItsMarker` |
+| R2-2 | Low | 866 junction links: 356 duplicated joins the vertex rule had already made, and only 11 came from ends meeting several records | Fixed: ends already joined to a record at a vertex are skipped; 510 links; docs restated with a back-to-back build timing |
+| R2-3 | Low | `TileHttpHookTest` installed its counting client before waiting for the app's style | Fixed: installed after `settledMap` |
+| R2-4 | Low | A leg still routing when the plan closed could re-adopt the released graph | Fixed: `PlanLegs` refuses a graph it was told to forget (held weakly) |

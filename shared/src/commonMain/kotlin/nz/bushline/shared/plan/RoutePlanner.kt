@@ -108,7 +108,7 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
             for (y in ((minOf(a.lat, b.lat) - pad) / cell).toLong()..((maxOf(a.lat, b.lat) + pad) / cell).toLong())
                 for (x in ((minOf(a.lon, b.lon) - padLon) / cell).toLong()..((maxOf(a.lon, b.lon) + padLon) / cell).toLong())
                     ends[key(y, x)]?.forEach { (li, e) ->
-                        if (li == lj) return@forEach
+                        if (li == lj || joined(id(li, e), lj)) return@forEach
                         val p = lines[li].points[e]
                         val (t, d) = onSegment(p, a, b)
                         val k = (id(li, e).toLong() shl 32) or lj.toLong()
@@ -119,6 +119,9 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
         } }
         best.forEach { (k, hit) -> junction((k ushr 32).toInt(), (k and 0xffffffffL).toInt(), hit.first, hit.second, hit.third) }
     }
+
+    /** Whether [n] already joins line [lj] at one of its vertices. */
+    private fun joined(n: Int, lj: Int) = adj[n].any { (m, _) -> m < node.size && node[m].first == lj }
 
     private fun junction(end: Int, lj: Int, v: Int, t: Double, d: Double) {
         val a = lines[lj].points[v]; val b = lines[lj].points[v + 1]

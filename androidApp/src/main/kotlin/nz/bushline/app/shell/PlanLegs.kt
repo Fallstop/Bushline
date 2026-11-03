@@ -28,21 +28,26 @@ object PlanLegs {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Leg>?) = size > 512
     }
 
-    /** Resets the cache and line bounds when the graph changes (new DOC data, or built at last). */
-    @Synchronized private fun on(graph: LineGraph?) {
-        if (graphOf === graph) return
+    private var released = java.lang.ref.WeakReference<LineGraph>(null)
+
+    /** Resets the cache and line bounds when the graph changes (new DOC data, or built at last); false for a released graph. */
+    @Synchronized private fun on(graph: LineGraph?): Boolean {
+        if (graphOf === graph) return true
+        // A leg still routing for a plan that has closed must not bring its graph back.
+        if (graph != null && graph === released.get()) return false
         graphOf = graph
         cache.clear()
         boxes = graph?.lines?.map { BoundingBox.around(it.points) }.orEmpty()
+        return true
     }
 
     /** Drops the graph's line bounds and every routed leg; the next plan starts afresh. */
-    @Synchronized fun forget() = on(null)
+    @Synchronized fun forget() { released = java.lang.ref.WeakReference(graphOf); on(null) }
 
     /** Lines whose bounds come within [within] metres of [p]; only these are worth projecting onto. */
     fun candidates(graph: LineGraph?, p: LatLon, within: Double = RoutePlanner.SNAP_METRES): List<Snappable> {
         graph ?: return emptyList()
-        val b = synchronized(this) { on(graph); boxes }
+        val b = synchronized(this) { if (on(graph)) boxes else null } ?: return emptyList()
         val dLat = within / 111_000.0
         val dLon = dLat / cos(Math.toRadians(p.lat)).coerceAtLeast(0.2)
         return graph.lines.filterIndexed { i, _ ->
@@ -86,6 +91,6 @@ object PlanLegs {
         val imported = kept.filterValues { it.mode == LegMode.IMPORTED }.keys
         return (imported.map { it.second }.toSet() to imported.map { it.first }.toSet()).also { endsOf = kept to it }
     }
-    @Synchronized private fun cached(k: Key, graph: LineGraph?): Leg? { on(graph); return cache[k] }
+    @Synchronized private fun cached(k: Key, graph: LineGraph?): Leg? = if (on(graph)) cache[k] else null
     @Synchronized private fun store(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) cache[k] = leg }
 }

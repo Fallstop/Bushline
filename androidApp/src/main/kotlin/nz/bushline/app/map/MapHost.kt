@@ -175,6 +175,7 @@ fun MapHost(
     val stored by graph.docStored.collectAsState()
     // The copies live in cacheDir, which Android may clear while the app runs; a style finding them gone asks again.
     var docRewrites by remember { mutableIntStateOf(0) }
+    val rewritesAtSnapshot = remember(doc, stored) { docRewrites }
     val docFiles by produceState<DocCopies?>(null, doc, stored, docRewrites) {
         val root = java.io.File(context.cacheDir, "doc-map")
         val ref = stored
@@ -193,7 +194,8 @@ fun MapHost(
         if (s.isFullyLoaded) docSources.apply(s, copies)
         // Checked after applying: waiting for IO first held DOC back by about half a second after the style loaded.
         val present = withContext(Dispatchers.IO) { copies.files.values.all { it.isFile } }
-        if (!present && copies.generation == docRewrites) docRewrites++
+        // One rewrite per snapshot: a cache that cannot be written must not loop.
+        if (!present && copies.generation == docRewrites && docRewrites == rewritesAtSnapshot) docRewrites++
     }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }

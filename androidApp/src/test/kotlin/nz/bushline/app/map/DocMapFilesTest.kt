@@ -29,4 +29,14 @@ class DocMapFilesTest {
         assertTrue(written.getValue(DocMapFiles.TRACKS).readText().contains("\"assetId\":\"T1\""))
         assertNull("another revision's copies are never used", DocMapFiles.existing(DocFilesRef("r2", doc.tracksFile), root))
     }
+
+    @Test fun aCopyTheSystemClearedIsWrittenAgainDespiteItsMarker() {
+        val root = temp.newFolder("doc-map")
+        val doc = snapshot("r1")
+        val tracks = DocMapFiles.prepare(doc, root).getValue(DocMapFiles.TRACKS)
+        tracks.delete()
+        assertNull("a copy missing its data is not drawn", DocMapFiles.existing(DocFilesRef("r1", doc.tracksFile), root))
+        assertEquals(tracks, DocMapFiles.prepare(doc, root).getValue(DocMapFiles.TRACKS))
+        assertTrue(tracks.isFile)
+    }
 }
