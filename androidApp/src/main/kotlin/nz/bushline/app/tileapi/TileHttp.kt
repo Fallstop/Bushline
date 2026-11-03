@@ -32,16 +32,17 @@ class TileInterceptor(
     private val userHosts: () -> Set<String> = { emptySet() },
     /** Any internet at all; user layers don't depend on a Bushline origin being configured. */
     private val networkUp: () -> Boolean = online,
-    /** Told of every tile answered with [offlineMiss], so the map can be reloaded once the network is back. */
+    /** Told of each tile missed while the network was down, so the map can be reloaded once it is back. */
     private val missed: () -> Unit = {},
 ) : Interceptor {
     private val trusted = origin.toHttpUrl()
     private val route = Regex("/v1/r/([a-z0-9][a-z0-9._-]{0,63})/t/([a-z0-9][a-z0-9._-]{0,63})/(\\d+)/(\\d+)/(\\d+)")
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
+        // A reload generation's URL fragment must not reach OkHttp: its cache key includes the fragment.
+        val request = chain.request().let { r -> if (r.url.fragment == null) r else r.newBuilder().url(r.url.newBuilder().fragment(null).build()).build() }
         if (request.url.scheme == "https" && request.url.host != trusted.host && request.url.host in userHosts()) {
             if (!networkUp()) return offlineMiss(request)
-            return chain.proceed(request)
+            return fetch(chain, request)
         }
         if (request.url.scheme != trusted.scheme || request.url.host != trusted.host || request.url.port != trusted.port) throw IOException("Unexpected tile origin")
         val match = route.matchEntire(request.url.encodedPath) ?: return chain.proceed(request)
@@ -57,7 +58,7 @@ class TileInterceptor(
         }
         if (!online()) return offlineMiss(request)
         // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
-        val response = chain.proceed(request.newBuilder().header("Accept-Encoding", "gzip").build())
+        val response = fetch(chain, request.newBuilder().header("Accept-Encoding", "gzip").build())
         if (response.header("Content-Encoding")?.equals("gzip", true) != true) return response
         return response.use { r -> r.newBuilder().removeHeader("Content-Encoding").removeHeader("Content-Length")
             .body(gunzip(r.body!!.bytes()).toResponseBody(r.body!!.contentType())).build() }
@@ -68,10 +69,15 @@ class TileInterceptor(
      * idle fires. no-store keeps it out of every cache, so a later request asks again.
      */
     private fun offlineMiss(request: Request): Response {
-        missed()
+        // With the network up (no origin configured, or a server that did not answer) a reload cannot help.
+        if (!networkUp()) missed()
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(OFFLINE_MISS).message("Unavailable offline")
             .header("Cache-Control", "no-store").body(byteArrayOf().toResponseBody(null)).build()
     }
+
+    /** A network failure becomes an empty tile too, so the map still reaches idle; it is not retried either way. */
+    private fun fetch(chain: Interceptor.Chain, request: Request): Response =
+        try { chain.proceed(request) } catch (e: IOException) { if (chain.call().isCanceled()) throw e; offlineMiss(request) }
 
     private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { input ->
         val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)

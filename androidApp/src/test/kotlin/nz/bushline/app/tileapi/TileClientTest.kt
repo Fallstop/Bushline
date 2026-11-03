@@ -85,15 +85,40 @@ class TileClientTest {
         assertTrue(cache.listFiles()!!.isNotEmpty())
         http.cache!!.close()
     }
+    @Test fun aReloadFragmentNeverReachesOkHttpSoTheCacheStillAnswers() = FakeRelease().use { fake ->
+        val origin = fake.server.url("/").toString().removeSuffix("/")
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().use { assertEquals(200, it.code) }
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0#1").build()).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()) }
+        assertEquals(1, fake.server.requestCount)
+        http.cache!!.close()
+    }
+
+    @Test fun aServerThatDoesNotAnswerGivesAnEmptyTileButNoReload() {
+        val down = okhttp3.mockwebserver.MockWebServer().apply { start() }
+        val origin = down.url("/").toString().removeSuffix("/")
+        down.shutdown()
+        var missed = 0
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true }, missed = { missed++ })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
+        assertEquals("the network was up, so a reload would not help", 0, missed)
+        http.cache!!.close()
+    }
+
     @Test fun offlineMissesAreEmptyUncacheableAndReported() {
         var missed = 0
-        val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false }, missed = { missed++ })
+        var up = false
+        val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false }, networkUp = { up }, missed = { missed++ })
         val http = okhttp3.OkHttpClient.Builder().addInterceptor(tiles).build()
         http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/osm/3/7/4").build()).execute().use {
             assertEquals(TileInterceptor.OFFLINE_MISS, it.code)
             assertEquals("no-store", it.header("Cache-Control"))
             assertEquals(0, it.body!!.bytes().size)
         }
+        assertEquals(1, missed)
+        // No origin configured: missing with the network up is not something a reload fixes.
+        up = true
+        http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/osm/3/7/5").build()).execute().close()
         assertEquals(1, missed)
     }
 

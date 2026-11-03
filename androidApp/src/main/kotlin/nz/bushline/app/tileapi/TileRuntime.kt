@@ -59,9 +59,10 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         // Native reachability must allow HTTP dispatch; the interceptor enforces offline policy.
         MapLibre.setConnected(true)
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            // The interceptor asks for the active network, so wait until it reports internet too.
+            // Validated, so a captive portal or a link with no upstream does not spend the reload; the
+            // interceptor asks for the active network, so that must report internet too.
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && networkUp() && missedOffline.getAndSet(false)) {
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) && networkUp() && missedOffline.getAndSet(false)) {
                     reconnected.update { it + 1 }
                 }
             }
