@@ -122,8 +122,8 @@ fun ColumnScope.JobLine(a: AreaUi, offline: OfflineAreas, compact: Boolean = fal
     val text = when (job.phase) {
         JobPhase.Running -> "$verb · ${(fraction * 100).toInt()}%$of"
         JobPhase.Queued -> "Queued after the current download"
-        JobPhase.Starting -> "Starting…"
-        JobPhase.WaitingForNetwork -> "Waiting for a connection$of"
+        JobPhase.Starting -> job.message ?: "Starting…"
+        JobPhase.WaitingForNetwork -> job.message ?: "Waiting for a connection$of"
         JobPhase.Paused -> "Paused$of"
         JobPhase.Cancelled -> "Stopped · ${Units.bytes(job.doneBytes)} kept"
         JobPhase.Failed -> job.message ?: "Download failed"

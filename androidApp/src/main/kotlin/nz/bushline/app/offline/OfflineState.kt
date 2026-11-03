@@ -29,6 +29,8 @@ data class OfflineUi(
     val usage: StorageUsage? = null,
     val installedHashes: Set<String> = emptySet(),
     val problem: String? = null,
+    /** Archives of installed areas only, each counted once; unfinished downloads are not areas yet. */
+    val installedBytes: Long = 0,
 ) {
     fun area(id: String) = areas.firstOrNull { it.id == id }
     val installed get() = areas.filter { it.installed != null }
@@ -38,4 +40,7 @@ data class OfflineUi(
 /** The area being chosen. [layers] null means the default: every layer the area has. */
 data class AreaDraft(val ring: List<Point>? = null, val layers: Set<String>? = null, val name: String? = null)
 
-data class QuoteUi(val quote: AreaQuote?, val selected: Set<String>, val suggestedName: String, val problem: String?, val freeBytes: Long?)
+data class QuoteUi(
+    val quote: AreaQuote?, val selected: Set<String>, val suggestedName: String, val problem: String?, val freeBytes: Long?,
+    val ring: List<Point>? = null,
+)

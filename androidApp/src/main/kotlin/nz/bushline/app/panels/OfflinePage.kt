@@ -43,7 +43,7 @@ fun ColumnScope.OfflinePage(state: ShellState, live: LiveUi, actions: ShellActio
     PeekArea {
         Header("Offline maps", when {
             installed.isEmpty() -> "Maps for places without signal"
-            else -> "${installed.size} area${if (installed.size == 1) "" else "s"} · ${Units.bytes(ui.usage?.uniqueObjectBytes ?: 0)} · work without signal"
+            else -> "${installed.size} area${if (installed.size == 1) "" else "s"} · ${Units.bytes(ui.installedBytes)} · work without signal"
         }, nav)
         active?.let { JobLine(it, offline, compact = true) }
         if (ui.configured) ActionRow {

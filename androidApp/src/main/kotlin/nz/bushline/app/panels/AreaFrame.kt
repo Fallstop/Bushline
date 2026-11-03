@@ -20,7 +20,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -53,17 +55,29 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean) {
         val above = with(d) { 76.dp.toPx() }
         val topLimit = with(d) { top.toPx() }
         val w = box.width.toFloat(); val h = box.height.toFloat()
-        val view = Rect(margin, topLimit + margin, w - margin, maxOf(h - with(d) { bottom.toPx() } - above, topLimit + margin + min))
+        val bottomPx = with(d) { bottom.toPx() }
+        val view = Rect(margin, topLimit + margin, w - margin, maxOf(h - bottomPx - above, topLimit + margin + min))
+        val reach = Rect(0f, topLimit, w, view.bottom)
         var rect by remember(box) { mutableStateOf(view) }
         var adjusted by remember(box) { mutableStateOf(false) }
-        LaunchedEffect(follow) { if (!follow) adjusted = true }
-        LaunchedEffect(view) { if (!adjusted) rect = view }
+        // The sheet arrives from a taller page, so a tall inset before it has ever been Peek-sized is
+        // the opening transition; after that, a tall inset means the user raised it.
+        var seenPeek by remember(box) { mutableStateOf(false) }
+        val peekSized = bottomPx <= h * 0.45f
+        LaunchedEffect(follow, peekSized) {
+            if (peekSized) seenPeek = true
+            if (!follow || (seenPeek && !peekSized)) adjusted = true
+        }
+        LaunchedEffect(view, adjusted) { if (!adjusted && (peekSized || !seenPeek)) rect = view }
         var ring by remember { mutableStateOf<List<Point>?>(null) }
         LaunchedEffect(rect, camera) { ringOf(rect)?.let { r -> ring = r; offline.draft.update { it?.copy(ring = r) } } }
 
         Canvas(Modifier.fillMaxSize().testTag("area-frame").semantics {
             contentDescription = "Area to download" + (ring?.let { ", " + AreaGeometry.label(AreaGeometry.size(it)) } ?: "") +
                 ". Move the map to change it."
+            customActions = listOf(1.25f to "Make area larger", 0.8f to "Make area smaller").map { (k, label) ->
+                CustomAccessibilityAction(label) { adjusted = true; rect = scaled(rect, k, min, reach); true }
+            }
         }) {
             drawPath(Path().apply { fillType = PathFillType.EvenOdd; addRect(Rect(0f, 0f, size.width, size.height)); addRect(rect) },
                 Alidade.Ink.copy(alpha = 0.22f))
@@ -90,7 +104,7 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean) {
                     detectDragGestures { change, delta ->
                         change.consume()
                         adjusted = true
-                        rect = resize(rect, i, delta, min, Rect(0f, topLimit, w, h))
+                        rect = resize(rect, i, delta, min, reach)
                     }
                 })
         }
@@ -106,9 +120,19 @@ private fun corners(r: Rect) = listOf(
 
 private fun resize(r: Rect, corner: Int, delta: Offset, min: Float, limit: Rect): Rect {
     var (l, t, rt, b) = listOf(r.left, r.top, r.right, r.bottom)
-    if (corner == 0 || corner == 3) l = (l + delta.x).coerceIn(limit.left, rt - min) else rt = (rt + delta.x).coerceIn(l + min, limit.right)
-    if (corner == 0 || corner == 1) t = (t + delta.y).coerceIn(limit.top, b - min) else b = (b + delta.y).coerceIn(t + min, limit.bottom)
+    if (corner == 0 || corner == 3) l = (l + delta.x).coerceIn(limit.left, maxOf(limit.left, rt - min))
+    else rt = (rt + delta.x).coerceIn(l + min, maxOf(l + min, limit.right))
+    if (corner == 0 || corner == 1) t = (t + delta.y).coerceIn(limit.top, maxOf(limit.top, b - min))
+    else b = (b + delta.y).coerceIn(t + min, maxOf(t + min, limit.bottom))
     return Rect(l, t, rt, b)
+}
+
+/** Grows or shrinks the frame about its centre, kept within [limit] and no smaller than [min]. */
+private fun scaled(r: Rect, k: Float, min: Float, limit: Rect): Rect {
+    val w = (r.width * k).coerceIn(min, limit.width); val h = (r.height * k).coerceIn(min, maxOf(min, limit.height))
+    val cx = r.center.x.coerceIn(limit.left + w / 2, limit.right - w / 2)
+    val cy = r.center.y.coerceIn(limit.top + h / 2, maxOf(limit.top + h / 2, limit.bottom - h / 2))
+    return Rect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
 }
 
 /** The frame's corners through the map's own projection, so a rotated map gives the true ground quad. */

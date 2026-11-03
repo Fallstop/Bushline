@@ -42,7 +42,7 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
 - **Pause and resume across backgrounding and process death**: Pause tapped in the notification with the app in the background. The notification went, the store job was PAUSED, and a 21.6 MB journalled partial remained. `am kill` removed the process. On reopening, the page showed "Paused · 88.9 MB of 145.2 MB". Resume continued the same partial (23.1 MB a few seconds later, not restarted) and installed the area.
 - **Cold start offline**: Wi-Fi and mobile data off, force-stop, live tile cache directory deleted. Topo50 at about z14 and aerial at about z15 rendered inside the area; `cache/live-tiles` was not recreated.
 - **Delete**: the inline confirmation said "Frees 145.2 MB". Afterwards `objects/`, `active/` and `area-info/` were empty.
-- **Update diff**: not constructible on the device without a second release. `AreaUpdateTest` publishes r2 with one changed cell per layer. The offer equals the three changed archives' bytes ("6" archives changed: three new, three replaced). Applying it fetches exactly those three objects and keeps r1 installed until r2 verifies.
+- **Update diff**: not constructible on the device without a second release. `AreaUpdateTest` publishes r2 with one changed cell per layer. The offer equals the three changed archives' bytes and counts three changed files. Applying it fetches exactly those three objects and keeps r1 installed until r2 verifies.
 
 ## Tests
 
@@ -56,6 +56,7 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
 
 - Resuming re-hashes archives already fetched for that job (the store's conservative design). A long aerial download that is paused often pays this each time.
 - Downloads use any network. There is no Wi-Fi-only choice yet.
+- The job is not persisted across reboots: after a restart, downloads continue when Bushline is next opened (the chooser says so).
 - The worker waits for `TileRuntime.areas` with no timeout. If the area store cannot open, the page stays at "Checking…".
 - Area selection is a screen rectangle (a rotated map gives a rotated quad). There is no free polygon.
 - Retiring the demo pack waits for W2's merge (see the production plan).

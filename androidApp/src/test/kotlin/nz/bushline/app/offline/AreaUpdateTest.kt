@@ -39,7 +39,7 @@ class AreaUpdateTest {
         val changed = r2.indices.map { i -> i.cells.single { it.x == 0 && it.y == 0 }.archive.blob }
         assertEquals("r2", offer.release)
         assertEquals(changed.sumOf { it.bytes }, offer.downloadBytes)
-        assertEquals("three new archives and three replaced", 6, offer.changed)
+        assertEquals("one changed cell per layer", 3, offer.changed)
 
         val before = fake.server.requestCount
         val plan = AreaPlanner.plan(r2.indices, ring, AreaQuotes.ALL_ZOOMS, snap.hashes, snap.installed.getValue("a1").hashes)

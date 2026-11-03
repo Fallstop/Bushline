@@ -32,7 +32,7 @@ fun ColumnScope.LibraryPage(pack: PackState, actions: ShellActions, live: LiveUi
     NavRow(Icons.Pack, "Offline maps", when {
         offline.busy -> "Downloading…"
         count == 0 -> "Download areas to use without signal"
-        else -> "$count area${if (count == 1) "" else "s"} · ${Units.bytes(offline.usage?.uniqueObjectBytes ?: 0)}"
+        else -> "$count area${if (count == 1) "" else "s"} · ${Units.bytes(offline.installedBytes)}"
     }) { open(Route.Offline) }
     Divider()
     NavRow(Icons.Sky, "Position & satellites", LiveText.position(live).description) { open(Route.Position) }

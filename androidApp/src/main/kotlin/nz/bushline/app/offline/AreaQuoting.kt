@@ -33,7 +33,7 @@ internal data class Quoting(
                 freeBytes != null && need > freeBytes -> "Needs ${Units.bytes(need)}, but only ${Units.bytes(freeBytes)} is free"
                 else -> null
             }
-            QuoteUi(quote, selected, name, problem, freeBytes)
+            QuoteUi(quote, selected, name, problem, freeBytes, ring)
         } catch (_: IllegalArgumentException) {
             QuoteUi(null, emptySet(), "", "Make the frame larger", freeBytes)
         }

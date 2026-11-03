@@ -38,7 +38,10 @@ internal data class StoreSnap(
 }
 
 /** Live transfer counters, written by the transfer thread and read when publishing. */
-internal class Running(val id: String, val control: nz.bushline.app.download.DownloadControl, durable: Map<String, Long>, val base: Long, val total: Long) {
+internal class Running(
+    val id: String, val host: TransferHost, val control: nz.bushline.app.download.DownloadControl,
+    durable: Map<String, Long>, val base: Long, val total: Long, @Volatile var name: String,
+) {
     private val bytes = java.util.concurrent.ConcurrentHashMap(durable)
     fun progress(sha: String, durable: Long) { bytes[sha] = durable }
     val done: Long get() = (bytes.values.sum() - base).coerceAtLeast(0)
@@ -56,48 +59,51 @@ internal object AreaUiBuilder {
                 ?: return@mapNotNull null
             // Same archives under a new release name render identically: nothing to offer.
             if (plan.objects.map { it.sha256 }.toSet() == receipt.hashes) return@mapNotNull null
-            id to UpdateUi(release.release.id, plan.downloadBytes, plan.missing.size + plan.removedHashes.size)
+            id to UpdateUi(release.release.id, plan.downloadBytes, (plan.objects.map { it.sha256 }.toSet() - receipt.hashes).size)
         }.toMap()
     }
 
     fun build(
-        recs: Map<String, AreaRecord>, snap: StoreSnap, running: Running?, messages: Map<String, String>,
+        recs: Map<String, AreaRecord>, snap: StoreSnap, running: Running?, failures: Map<String, String>, notes: Map<String, String>,
         offers: Map<String, UpdateUi>, networkUp: Boolean, configured: Boolean, release: String?,
         quoteOf: (AreaRecord, Receipt) -> AreaQuote?,
     ): OfflineUi {
         val areas = recs.values.sortedBy { it.created }.map { rec ->
             val receipt = snap.installed[rec.id]
-            val others = snap.installed.filterKeys { it != rec.id }.values.flatMap { it.hashes }.toSet()
+            // Deleting frees only what nothing else keeps: other areas and pending downloads both pin archives.
+            val others = snap.installed.filterKeys { it != rec.id }.values.flatMap { it.hashes }.toSet() +
+                snap.jobs.values.flatMap { j -> j.manifest.components.map { it.objectRef.sha256 } }
             val installed = receipt?.let { r ->
                 val unique = r.manifest.components.distinctBy { it.objectRef.sha256 }
                 InstalledUi(r.metadata.release.id, r.metadata.release.published, unique.sumOf { it.objectRef.bytes },
                     unique.filter { it.objectRef.sha256 !in others }.sumOf { it.objectRef.bytes }, quoteOf(rec, r))
             }
-            AreaUi(rec, installed, job(rec, snap, running, messages, networkUp), offers[rec.id].takeIf { snap.jobs[rec.id] == null })
+            AreaUi(rec, installed, job(rec, snap, running, failures[rec.id], notes[rec.id], networkUp), offers[rec.id].takeIf { snap.jobs[rec.id] == null })
         }
-        return OfflineUi(false, configured, release, areas, snap.usage, snap.hashes)
+        val installedBytes = snap.installed.values.flatMap { it.manifest.components.map { c -> c.objectRef } }.distinctBy { it.sha256 }.sumOf { it.bytes }
+        return OfflineUi(false, configured, release, areas, snap.usage, snap.hashes, installedBytes = installedBytes)
     }
 
-    private fun job(rec: AreaRecord, snap: StoreSnap, running: Running?, messages: Map<String, String>, networkUp: Boolean): AreaJobUi? {
+    private fun job(rec: AreaRecord, snap: StoreSnap, running: Running?, failure: String?, note: String?, networkUp: Boolean): AreaJobUi? {
         val stored = snap.jobs[rec.id]
         val update = snap.installed[rec.id] != null
-        val message = messages[rec.id]
         if (running?.id == rec.id) return AreaJobUi(JobPhase.Running, running.done, running.total - running.base, null, update)
         if (stored == null) {
-            if (rec.wanted) return AreaJobUi(if (running != null) JobPhase.Queued else waiting(networkUp), 0, 0, message, update)
-            return message?.let { AreaJobUi(JobPhase.Failed, 0, 0, it, update) }
+            if (rec.wanted) return AreaJobUi(if (running != null) JobPhase.Queued else waiting(networkUp), 0, 0, note, update)
+            return failure?.let { AreaJobUi(JobPhase.Failed, 0, 0, it, update) }
         }
         val unique = stored.manifest.components.map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }
         val done = ((snap.durable[rec.id]?.values?.sum() ?: 0) - base).coerceAtLeast(0)
         val total = unique.sumOf { it.bytes } - base
+        // The store records an interrupted transfer as FAILED too; only a reason kept this run means Retry.
         val phase = when {
             rec.wanted -> if (running != null) JobPhase.Queued else waiting(networkUp)
+            failure != null -> JobPhase.Failed
             stored.state == DownloadState.CANCELLED -> JobPhase.Cancelled
-            stored.state == DownloadState.FAILED || message != null -> JobPhase.Failed
             else -> JobPhase.Paused
         }
-        return AreaJobUi(phase, done, total, message, update)
+        return AreaJobUi(phase, done, total, if (rec.wanted) note else failure, update)
     }
 
     private fun waiting(networkUp: Boolean) = if (networkUp) JobPhase.Starting else JobPhase.WaitingForNetwork

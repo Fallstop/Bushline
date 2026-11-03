@@ -50,7 +50,10 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     private var recs = mutableMapOf<String, AreaRecord>()
     private var snap = StoreSnap()
     private var offers = emptyMap<String, UpdateUi>()
-    private val messages = mutableMapOf<String, String>()
+    /** Why an area stopped and needs the user (Retry or Discard). */
+    private val failures = mutableMapOf<String, String>()
+    /** Why a wanted area is not moving yet; it still starts by itself. */
+    private val notes = mutableMapOf<String, String>()
     private val decoded = mutableMapOf<String, VerifiedRelease>()
     private val quotes = mutableMapOf<String, AreaQuote?>()
     @Volatile private var host: TransferHost? = null
@@ -101,9 +104,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     }
 
     /** Takes the drafted area, records it and queues its download. */
-    fun confirm(name: String, selected: Set<String>) {
-        // Read now: the page closes at once and the Offline maps page clears the draft.
-        val ring = draft.value?.ring ?: return
+    /** [ring] is the one the shown size was quoted for, not a newer frame still being quoted. */
+    fun confirm(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>) {
         draft.value = null
         post { record(name, selected, ring) }
     }
@@ -124,32 +126,38 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         recs.values.filter { it.wanted }.forEach { put(it.copy(wanted = false)) }
         running?.control?.pause()
     }
-    fun resume(id: String) = post { messages.remove(id); recs[id]?.let { put(it.copy(wanted = true)) } }
+    fun resume(id: String) = post { failures.remove(id); recs[id]?.let { put(it.copy(wanted = true)) } }
     fun cancel(id: String) = post {
         recs[id]?.let { put(it.copy(wanted = false)) }
         running?.takeIf { it.id == id }?.control?.cancel()
     }
-    fun rename(id: String, name: String) = post { recs[id]?.let { put(it.copy(name = name.trim().ifEmpty { it.name })) } }
+    fun rename(id: String, name: String) = post {
+        recs[id]?.let { put(it.copy(name = name.trim().ifEmpty { it.name })) }
+        running?.takeIf { it.id == id }?.name = recs[id]?.name ?: return@post
+    }
     fun update(id: String) = post { recs[id]?.let { put(it.copy(wanted = true, updateRequested = true)) }; if (running == null) recs[id]?.let { prepare(it) } }
 
     /** Drops a pending download; an area that was never installed goes with it. */
     fun discard(id: String) = post {
         exclusive(id) {
             areas.discard(id)
-            messages.remove(id)
+            failures.remove(id); notes.remove(id)
             val rec = recs[id] ?: return@exclusive
             if (snap.installed[id] == null) forget(id) else put(rec.copy(wanted = false, updateRequested = false))
         }
     }
-    fun delete(id: String) = post { exclusive(id) { areas.delete(id); messages.remove(id); forget(id) } }
+    fun delete(id: String) = post { exclusive(id) { areas.delete(id); failures.remove(id); notes.remove(id); forget(id) } }
 
     /** The job started: transfers may run until [detach]. */
     fun attach(h: TransferHost) = post { host = h }
-    /** The system stopped the job. The area stays wanted, so the rescheduled job resumes it from the journal. */
+    /** The system stopped the job. Areas stay wanted, so the rescheduled job resumes them from the journal. */
     fun detach(h: TransferHost) {
-        running?.control?.pause()
-        post { if (host === h) host = null }
+        running?.takeIf { it.host === h }?.control?.pause()
+        // A transfer may have started for [h] between the stop and this command.
+        post { if (host === h) host = null; running?.takeIf { it.host === h }?.control?.pause() }
     }
+    /** The user stopped the job from Android's task manager: that is a pause, not something to restart. */
+    fun stoppedByUser(h: TransferHost) { pauseAll(); detach(h) }
 
     /** Runs [block] with the store free: a transfer of [id] stops, any other one pauses and later resumes. */
     private suspend fun exclusive(id: String, block: () -> Unit) {
@@ -171,27 +179,30 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     }
 
     private fun publish() {
-        _state.value = AreaUiBuilder.build(recs, snap, running, messages, offers, networkUp(), tiles.origin != null, tiles.release.value?.release?.id) { rec, r ->
+        _state.value = AreaUiBuilder.build(recs, snap, running, failures, notes, offers, networkUp(), tiles.origin != null, tiles.release.value?.release?.id) { rec, r ->
             quotes.getOrPut("${rec.id}/${r.manifest.revision}/${rec.layers.sorted()}") {
                 runCatching { AreaQuotes.quote(r.metadata.indices, rec.ring, rec.layers, previous = r.hashes) }.getOrNull()
             }
         }
     }
 
-    private suspend fun pump() {
+    private fun pump() {
         if (transfer != null) return
-        val next = recs.values.filter { it.wanted }.minByOrNull { it.created }
         val h = host
-        if (next == null) { if (h != null) { host = null; h.finish(false) }; return }
-        if (h == null) {
-            if (!scheduler.ensure(snap.jobs[next.id]?.manifest?.totalUniqueBytes ?: 0)) {
-                messages[next.id] = "Android didn't start the download. Open Bushline to continue."
-                publish()
+        for (next in recs.values.filter { it.wanted }.sortedBy { it.created }) {
+            if (h == null) {
+                if (!scheduler.ensure(snap.jobs[next.id]?.manifest?.totalUniqueBytes ?: 0)) {
+                    notes[next.id] = "Android didn't start the download. Open Bushline to continue."
+                    publish()
+                }
+                return
             }
-            return
+            val manifest = prepare(next) ?: continue
+            return start(next, manifest, h)
         }
-        val manifest = prepare(next) ?: return pump()
-        start(next, manifest, h)
+        // Wanted areas still waiting (for the release) keep the job; a release update pumps again.
+        if (h != null && recs.values.none { it.wanted }) { host = null; h.finish(false) }
+        publish()
     }
 
     /** A durable PAUSED store job with exact objects, so the space check and plan happen up front. */
@@ -200,7 +211,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         val release = tiles.release.value
         if (job != null && !(rec.updateRequested && release != null && snap.jobReleases[rec.id] != release.release.id)) return job.manifest
         if (snap.installed[rec.id] != null && !rec.updateRequested) { put(rec.copy(wanted = false)); return null }
-        if (release == null) { messages[rec.id] = "Waiting for the map server"; put(rec.copy(wanted = false)); return null }
+        if (release == null) { notes[rec.id] = "Waiting for the map server"; return null }
         return try {
             if (job != null) areas.discard(rec.id)
             val indices = release.indices.filter { it.layer.id in rec.layers }
@@ -208,12 +219,12 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             val revision = "${release.release.id.take(56)}.${rec.next}"
             put(rec.copy(next = rec.next + 1, updateRequested = false))
             try { areas.install(rec.id, revision, plan, release, check = { throw DownloadStopped(DownloadState.PAUSED) }) } catch (_: DownloadStopped) {}
-            messages.remove(rec.id)
+            failures.remove(rec.id); notes.remove(rec.id)
             snap = StoreSnap.read(areas, ::decode)
             snap.jobs[rec.id]?.manifest
         } catch (e: Exception) {
             Log.w(TAG, "Preparing ${rec.id} failed", e)
-            messages[rec.id] = describe(e)
+            failures[rec.id] = describe(e)
             recs[rec.id]?.let { put(it.copy(wanted = false)) }
             snap = StoreSnap.read(areas, ::decode)
             null
@@ -223,8 +234,9 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     private fun start(rec: AreaRecord, manifest: HostedManifest, h: TransferHost) {
         val unique = manifest.components.map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }
-        val r = Running(rec.id, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes })
+        val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name)
         running = r
+        failures.remove(rec.id); notes.remove(rec.id)
         publish()
         var last = 0L
         transfer = scope.launch(transferThread) {
@@ -234,7 +246,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
                     val now = System.nanoTime()
                     if (now - last >= 500_000_000L) {
                         last = now
-                        h.progress(recs[rec.id]?.name ?: rec.name, r.done, r.total - r.base)
+                        h.progress(r.name, r.done, r.total - r.base)
                         _state.update { s -> s.copy(areas = s.areas.map { a -> if (a.id == rec.id) a.copy(job = a.job?.copy(doneBytes = r.done)) else a }) }
                     }
                 }
@@ -248,11 +260,15 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         transfer = null; running = null
         val rec = recs[id] ?: return
         when {
-            failure == null -> { messages.remove(id); put(rec.copy(wanted = false, updateRequested = false)) }
+            failure == null -> put(rec.copy(wanted = false, updateRequested = false))
             failure is DownloadStopped -> if (failure.state == DownloadState.CANCELLED) put(rec.copy(wanted = false))
+            // A full disk also surfaces as an IOException; retrying that forever would hide the reason.
+            failure is IOException && app.noBackupFilesDir.usableSpace < LOW_SPACE -> {
+                failures[id] = "Not enough free space on this phone"; put(rec.copy(wanted = false))
+            }
             // Network trouble: stay wanted and let the job scheduler retry with backoff when it can.
-            failure is IOException -> { messages[id] = "Connection lost; will retry"; host?.let { host = null; it.finish(true) } }
-            else -> { Log.w(TAG, "Download $id failed", failure); messages[id] = describe(failure); put(rec.copy(wanted = false)) }
+            failure is IOException -> { notes[id] = "Connection lost; will retry"; host?.let { host = null; it.finish(true) } }
+            else -> { Log.w(TAG, "Download $id failed", failure); failures[id] = describe(failure); put(rec.copy(wanted = false)) }
         }
     }
 
@@ -270,5 +286,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         else -> "Download failed"
     }
 
-    private companion object { const val TAG = "OfflineAreas" }
+    private companion object {
+        const val TAG = "OfflineAreas"
+        const val LOW_SPACE = 32L * 1024 * 1024
+    }
 }

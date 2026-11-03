@@ -63,9 +63,10 @@ class AreaTransferJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        host?.let { (application as BushlineApplication).graph.offline.detach(it) }
+        val user = params.stopReason == JobParameters.STOP_REASON_USER
+        host?.let { h -> (application as BushlineApplication).graph.offline.let { if (user) it.stoppedByUser(h) else it.detach(h) } }
         host = null
-        return true
+        return !user
     }
 
     companion object {
