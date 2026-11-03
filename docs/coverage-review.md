@@ -203,3 +203,11 @@ Build after round 7: 45,662 features, 18,674 official.
 | 45 | Low–Medium | Unflagged undersea features of land-majority types (hills, ridges, valleys, basins) skipped the 5 km test and counted as land. Twin Hill (an undersea hill on the Challenger Plateau, at 860 m depth) anchored Megabrick Hill, a register feature about 350 km from land. Ruatōria Re-entrant, Mayor Sea Valleys, Dagg Ridge, Calypso Vents and others were published 10–46 km offshore. | **Fixed.** A feature whose LINZ name or description says it is undersea is a seafloor candidate and never land. The words are "undersea", "submarine", "continental shelf/slope", a "… shelf." or "… slope." prefix, sea valley, re-entrant, or a depth or depth range in metres. On the real CSV this matches 95 unflagged features, and the only land-type match is the undersea Twin Hill. Marine reserves join the sea labels as always-kept, never-land. Megabrick Hill and the listed features are dropped. The Fiordland sound basins (within 5 km of shore), the land Twin Hill and the land Charles Ridge are kept. Tested. |
 
 Build after round 8: 45,646 features, 18,666 official; 534 dropped (494 in the register, 40 unflagged); 178 of 672 register features kept.
+
+## Round 9 (2026-11-04) and outcome
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 46 | Low | Two example distances in `docs/gazetteer.md` were stale or misattributed. Kahutara Spur is 13.3 km after c274d67, not 12.6. The 0.5 km Middle Bank is the one at French Pass; Hokianga's is 1.0 km. | **Fixed (doc only).** Both outcomes were already correct. |
+
+The reviewer checked all 534 dropped features: none is an island, rock, point or other land feature. Every doc count matches the build, the dataset contract holds, and the rebuild is byte-identical. Nine rounds, 17 findings (#30–#46), all fixed. The loop stopped because round 9's only finding was a doc correction. The build is published as `2026.11-nz12`.

@@ -2,17 +2,17 @@
 
 Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipeline.md). Estimates are labelled as such.
 
-## Current state (2026-11-04, `2026.11-nz11`)
+## Current state (2026-11-04, `2026.11-nz12`)
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz11` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz11` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz11` | **1,871 cells, tier 1 plus 785 of 3,935 tier-2 cells** (about 31% of NZ at `nz10`; not re-measured) | Tier 2 (other conservation land) building |
-| `elevation` | `2026.11-nz11` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
-| dataset `doc` | `2026.11-nz11` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
-| dataset `places` | `2026.11-nz11` | NZ Gazetteer: 45,732 features (18,586 with an official name), 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`; schema in [gazetteer.md](gazetteer.md) |
-| `satellite` | `2026.11-nz11` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz12` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz12` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz12` | **1,903 cells, tier 1 plus 817 of 3,935 tier-2 cells** (about 31% of NZ at `nz10`; not re-measured) | Tier 2 (other conservation land) building |
+| `elevation` | `2026.11-nz12` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
+| dataset `doc` | `2026.11-nz12` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
+| dataset `places` | `2026.11-nz12` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
+| `satellite` | `2026.11-nz12` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
@@ -232,3 +232,15 @@ The lead asked whether smaller `elevation` cells would cut the cost of an offlin
 - **Trial store:** `ReleaseStoreTest` passed (5 layers, 4,775 objects, 2 datasets, `places 45732`).
 - **Live store:** passed with 4,778 objects. The legacy client (`DatasetCompatibilityTest`) verifies `nz11` and the current client sees `doc` and `places`.
 - **Over HTTP:** the places object returns 200 locally and through the tunnel, with a strong ETag, no `Content-Encoding` and identical bytes. Unpacked, it hashes to the lock's output SHA-256.
+
+## `2026.11-nz12` (2026-11-03 19:08:48Z, 08:08 NZDT on 4 November)
+
+- **`places` rebuilt** after the Gazetteer review (findings #30–#46 in coverage-review.md).
+  - Undersea and offshore features are decided per feature, with a 5 km distance-to-land test. Features LINZ describes as undersea count as seafloor; harbour banks, coastal reefs and fiord basins are kept; sea and marine-area labels are always kept.
+  - Primary names rank official, recorded, collected, then original Māori or Moriori. Replaced names appear only in `alt`. Features with no name in use are dropped.
+  - Totals: 45,646 features (18,666 official, 534 offshore features dropped). The GeoJSON is 11,922,066 bytes, and a rebuild from the lock is byte-identical.
+  - `nz11` carried the pre-review build: 45,732 features, including Antarctic and offshore names, and replaced names as primaries.
+- **Aerial:** 1,903 cells. Elevation, Topo50, satellite and `doc` are unchanged.
+- **Trial store:** `ReleaseStoreTest` passed (5 layers, 4,803 objects, 2 datasets, `places 45646`).
+- **Live store:** passed with 4,807 objects. The legacy client verifies `nz12` and the current client sees `doc` and `places`.
+- **Over HTTP:** the places object returns 200 and is byte-identical locally and through the tunnel. Unpacked, it hashes to the lock's output.
