@@ -6,7 +6,7 @@ Reviews run with Opus 5.5 at high effort, one new delegate per round; reviewers 
 
 | # | Severity | Finding | Decision |
 | --- | --- | --- | --- |
-| F1 | Medium | A style reload reused the remembered slim DOC paths; if Android cleared `cacheDir` meanwhile, DOC vanished until restart | Fixed: each style checks the copies exist (on IO) and asks for them again if not; copies carry a generation so a rewrite of the same paths is applied |
+| F1 | Medium | A style reload reused the remembered slim DOC paths; if Android cleared `cacheDir` meanwhile, DOC vanished until restart | Fixed: each style checks the copies exist (on IO) and asks for them again if not; copies carry a generation so a rewrite of the same paths is applied. Checking before applying delayed DOC by 440–530 ms after the style (measured), so the check now runs after applying. Cold launch with the copies deleted: rewritten in 824 ms (debug) and drawn |
 | F2 | Medium/Low | `settledMap` could be overtaken by a release refresh restyling the map mid-test | Fixed: `TileRuntime.refreshDone` and `MapBridge.restyling`; tests wait for both |
 | F3 | Low | "Off the path to the map" overstated: every tile request still waits on the area latch | Fixed in docs/performance.md: the style and DOC no longer wait, tiles still do |
 | F4 | Low | `stored!!` read twice across threads in MapHost | Fixed: copied to a local first |

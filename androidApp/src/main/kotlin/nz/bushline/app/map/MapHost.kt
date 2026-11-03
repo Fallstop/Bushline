@@ -190,9 +190,10 @@ fun MapHost(
     val docSources = remember { DocSources() }
     suspend fun applyDoc(s: Style) {
         val copies = docFiles ?: return
-        val present = withContext(Dispatchers.IO) { copies.files.values.all { it.isFile } }
-        if (!present) { if (copies.generation == docRewrites) docRewrites++; return }
         if (s.isFullyLoaded) docSources.apply(s, copies)
+        // Checked after applying: waiting for IO first held DOC back by about half a second after the style loaded.
+        val present = withContext(Dispatchers.IO) { copies.files.values.all { it.isFile } }
+        if (!present && copies.generation == docRewrites) docRewrites++
     }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
