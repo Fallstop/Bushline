@@ -10,8 +10,11 @@ enum class StatusAction(val label: String) {
     LocationSettings("Turn on"), AppSettings("Settings"), InternetSettings("Internet settings"),
 }
 
-/** One plain sentence about why the map or your position is not what you might expect, and what to do. */
-data class StatusLine(val text: String, val action: StatusAction? = null, val alert: Boolean = false)
+/**
+ * One plain sentence about why the map or your position is not what you might expect, and what to do.
+ * [speech] is what TalkBack announces when the line changes; it leaves out figures that tick, such as a fix's age.
+ */
+data class StatusLine(val text: String, val action: StatusAction? = null, val alert: Boolean = false, val speech: String = text)
 
 /** The card shown over a map that has nothing to draw yet. [busy] while a check is running. */
 data class NoMapText(val title: String, val body: String, val action: StatusAction?, val busy: Boolean = false)
@@ -48,7 +51,8 @@ object StatusText {
             // Other rejections (an old or inconsistent fix) are diagnostics; to the user it is still looking.
             fix == null && loc.rejection == FixRejection.MOCK -> StatusLine("Ignoring positions from a mock location app.", alert = true)
             fix == null -> StatusLine(if (slowFix) "Still looking for GPS. It needs open sky; bush, gorges and buildings slow it down." else "Finding your position…")
-            !live.isFresh(fix) -> StatusLine("Your last position is ${LiveText.age(live, fix)} old. Waiting for a new fix.", alert = true)
+            !live.isFresh(fix) -> StatusLine("Your last position is ${LiveText.age(live, fix)} old. Waiting for a new fix.", alert = true,
+                speech = "Your last position is out of date. Waiting for a new fix.")
             else -> null
         }
     }
@@ -57,12 +61,12 @@ object StatusText {
         !hasServer -> NoMapText("No map on this phone yet", "This build has no map server configured, and no map was saved earlier.", null)
         net.checking -> NoMapText("Getting the map", "Bushline is fetching its map of New Zealand. This takes a few seconds.", null, busy = true)
         !net.online -> NoMapText("You're offline",
-            "Bushline needs a connection once to get its map of New Zealand. Connect to Wi-Fi or mobile data and the map appears by itself. " +
-                "Your routes, places and walks are safe.", StatusAction.InternetSettings)
+            "Bushline needs a connection to fetch its map of New Zealand. Connect to Wi-Fi or mobile data and it appears by itself; " +
+                "then download areas for where you'll be without signal. Your routes, places and walks are safe.", StatusAction.InternetSettings)
         net.serverDown -> NoMapText("Can't reach the map server",
             "Your connection works, but Bushline's map server didn't answer. Try again in a few minutes. Your routes, places and walks are safe.",
             StatusAction.Retry)
         else -> NoMapText("No map on this phone yet",
-            "Bushline downloads its map of New Zealand the first time it is online. Your routes, places and walks are safe.", StatusAction.Retry)
+            "Bushline fetches its map of New Zealand when it is online. Your routes, places and walks are safe.", StatusAction.Retry)
     }
 }

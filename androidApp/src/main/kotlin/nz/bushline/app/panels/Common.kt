@@ -200,7 +200,6 @@ fun ListRow(
     if (divider) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = if (leading != null) 44.dp else 0.dp))
 }
 
-/** A row that leads to another page. */
 /**
  * A row's name, facts and figure. With large text the figure joins the facts line and the name may
  * take two lines, so a distance never squeezes a name down to its first letters.
@@ -210,12 +209,13 @@ fun RowScope.RowText(title: String, subtitle: String?, trailing: String?, modifi
     val large = largeText()
     Column(modifier) {
         Text(title, style = Type.label, maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
-        val facts = if (large) listOfNotNull(trailing, subtitle).joinToString(" · ").ifEmpty { null } else subtitle
+        val facts = if (large) listOfNotNull(trailing, subtitle?.ifBlank { null }).joinToString(" · ").ifEmpty { null } else subtitle
         facts?.let { Text(it, style = Type.small, maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis) }
     }
     if (trailing != null && !large) Text(trailing, style = Type.number.copy(fontSize = 15.sp, color = Alidade.Ink2), modifier = Modifier.padding(start = 8.dp))
 }
 
+/** A row that leads to another page. */
 @Composable
 fun NavRow(icon: ImageVector, title: String, detail: String?, onClick: () -> Unit) {
     Row(

@@ -73,6 +73,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val notificationsAllowed = MutableStateFlow(true)
     private var pending: LocationAction? = null
     private var askedFrom = LocationAccess.NONE
+    private val refusals = Refusals()
+    private var sentToSettings = false
     private var centreOnNextFix = false
     private var notificationsAskedThisLaunch = false
 
@@ -107,7 +109,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         endFollowing = { update { it.copy(confirm = null) }; TrackingService.send(app, TrackingService.ACTION_STOP) },
         dismissFollowing = { graph.sessions.dismiss() },
         openLocationSettings = { settings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
-        openAppSettings = { settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
+        openAppSettings = { sentToSettings = true; settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
         refreshMap = { graph.tiles.refresh() },
         yours = YoursActions(
             savePlace = { p, done -> graph.library.update(done) { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
@@ -186,8 +188,9 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             graph.location.refreshAccess()
             if (graph.location.live.value.access == LocationAccess.PRECISE) run(LocationAction.Locate)
         }
-        // First launch only. A saved camera means Bushline has been used before, so an update never shows it.
-        if (savedCamera == null && !cameraPrefs.getBoolean(WELCOMED, false)) {
+        val stored = if (cameraPrefs.contains(WELCOMED)) cameraPrefs.getBoolean(WELCOMED, false) else null
+        if (stored == null) cameraPrefs.edit { putBoolean(WELCOMED, FirstRun.welcomed(null, savedCamera != null)) }
+        if (!FirstRun.welcomed(stored, savedCamera != null)) {
             _state.update { it.open(Route.Welcome) }
             viewModelScope.launch {
                 _state.first { Route.Welcome !in it.stack }
@@ -211,6 +214,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             graph.location.refreshAccess()
             notificationsAllowed.value = NotificationManagerCompat.from(getApplication()).areNotificationsEnabled()
+            if (sentToSettings) { sentToSettings = false; refusals.backFromSettings(); blocked.value = false }
             if (graph.location.live.value.access == LocationAccess.PRECISE) {
                 blocked.value = false
                 // Back from Settings with location now allowed: carry on with what the user was doing.
@@ -226,12 +230,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         val action = pending.also { pending = null }
         val access = graph.location.live.value.access
         if (access == LocationAccess.PRECISE) {
-            blocked.value = false
+            blocked.value = refusals.blocked(askedFrom, access, rationale)
             action?.let(::run)
         } else {
-            // Granting approximate from nothing also reports no rationale, yet Android will still offer the upgrade
-            // to precise; only a request made from approximate that comes back unchanged means it has stopped asking.
-            blocked.value = !rationale && !(access == LocationAccess.APPROXIMATE && askedFrom == LocationAccess.NONE)
+            blocked.value = refusals.blocked(askedFrom, access, rationale)
             // Keep the request visible so the bezel and Sky say "approximate only" rather than "off".
             if (access == LocationAccess.APPROXIMATE && (action == LocationAction.Locate || action == LocationAction.Satellites)) run(action)
         }
@@ -240,13 +242,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun request(action: LocationAction) {
         val precise = graph.location.live.value.access == LocationAccess.PRECISE
-        // Recording controls live in the notification; ask for it once per launch, but never require it.
-        val askNotifications = (action is LocationAction.Follow || action == LocationAction.Resume) && !notificationsAskedThisLaunch &&
-            ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (askNotifications) notificationsAskedThisLaunch = true
+        val askNotifications = wantsNotifications(action)
         if (precise && !askNotifications) return run(action)
         if (precise) {
             pending = action
+            notificationsAskedThisLaunch = true
             permissionChannel.trySend(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
             return
         }
@@ -265,10 +265,15 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         // Android stops showing the dialog after repeated refusals; only Settings can change it then.
         if (blocked.value) return actions.openAppSettings()
         val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (action is LocationAction.Follow) perms += Manifest.permission.POST_NOTIFICATIONS
+        if (wantsNotifications(action)) { perms += Manifest.permission.POST_NOTIFICATIONS; notificationsAskedThisLaunch = true }
         askedFrom = graph.location.live.value.access
         permissionChannel.trySend(perms.toTypedArray())
     }
+
+    /** Recording controls live in the notification; it is asked for once per launch, but never required. */
+    private fun wantsNotifications(action: LocationAction) =
+        (action is LocationAction.Follow || action == LocationAction.Resume) && !notificationsAskedThisLaunch &&
+            ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
     private fun closeAsk() = update { s -> if (s.route is Route.LocationAsk) s.back() else s }
 

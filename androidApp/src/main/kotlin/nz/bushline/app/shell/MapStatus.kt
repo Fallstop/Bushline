@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -58,12 +60,14 @@ fun MapStatusSlip(state: ShellState, live: LiveUi, actions: ShellActions, modifi
     Row(
         modifier.widthIn(max = 460.dp).floating(shape).border(1.dp, Alidade.Ink.copy(alpha = 0.10f), shape).clip(shape)
             .then(if (quiet) Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "show offline maps", onClick = statusAction(line.action!!, actions)) else Modifier)
-            .padding(start = 12.dp, end = if (quiet) 8.dp else 0.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("map-status"),
+            .padding(start = 12.dp, end = if (quiet) 8.dp else 0.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite; contentDescription = line.speech }.testTag("map-status"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val icon = if (line.action == StatusAction.OfflineMaps || line.action == StatusAction.Retry) Icons.NoSignal else Icons.Locate
         Icon(icon, null, tint = if (line.alert) Alidade.MarkerInk else Alidade.Ink2, modifier = Modifier.size(16.dp))
-        Text(line.text, style = Type.small.copy(color = Alidade.Ink), modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp))
+        Text(line.text, style = Type.small.copy(color = Alidade.Ink), modifier = Modifier.weight(1f, fill = false)
+            .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).semantics { hideFromAccessibility() })
         if (quiet) Icon(Icons.Next, null, tint = Alidade.Ink3, modifier = Modifier.size(16.dp))
         else line.action?.let { a ->
             Text(a.label, style = Type.label.copy(color = if (line.alert) Alidade.MarkerInk else Alidade.Ink),

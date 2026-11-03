@@ -57,7 +57,7 @@ fun ColumnScope.LocationAskPage(why: LocationWhy, actions: ShellActions, live: L
     }
     Section("Good to know")
     Reason(Icons.Satellite, "GPS works without signal", "It needs a view of the sky, not a phone network.")
-    Reason(Icons.Locate, "Your position stays on this phone", "Bushline doesn't upload it. You choose what to share.")
+    Reason(Icons.Locate, "Your position stays on this phone", "Bushline never sends it unless you share it. Map tiles for where you look still come from its server unless you downloaded them.")
     Reason(Icons.Pause, "Only while you use it", "Location stops when you leave Bushline, unless a walk is recording.")
 }
 

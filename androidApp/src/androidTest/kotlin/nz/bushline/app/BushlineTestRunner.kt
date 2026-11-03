@@ -5,8 +5,8 @@ import android.content.Context
 import androidx.test.runner.AndroidJUnitRunner
 
 /**
- * Marks the first-run welcome as seen before the app starts, so tests open on Home as an existing user
- * would. [FirstRunTest] clears the mark itself to see the welcome.
+ * Marks the first-run welcome as seen before the app starts, so tests that launch MainActivity open on
+ * Home as an existing user would. FirstRunTest draws the welcome page directly.
  */
 class BushlineTestRunner : AndroidJUnitRunner() {
     override fun callApplicationOnCreate(app: Application) {

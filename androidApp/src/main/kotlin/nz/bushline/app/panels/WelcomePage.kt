@@ -50,12 +50,12 @@ fun ColumnScope.WelcomePage(actions: ShellActions, live: LiveUi, hasServer: Bool
     val offline = offlineAreas()
     val done = { actions.update { it.home() } }
     PeekArea {
-        PageHeader("Maps for your own hikes", "Topo50, aerial photos and DOC tracks and huts for all of Aotearoa New Zealand.",
+        PageHeader("Maps for your own hikes", "Topo50 and DOC tracks and huts for all of Aotearoa New Zealand, with aerial photos for a growing share of it.",
             onClose = done, closeLabel = "Skip introduction", kicker = "Kia ora")
     }
     if (live.release == null) MapMissing(hasServer, live, actions)
     Section("Without signal")
-    Legend({ areaSwatch() }, "Areas you download", "Topo50, aerial and OSM for the trips you choose. They work anywhere.")
+    Legend({ areaSwatch() }, "Areas you download", "The layers you pick for a trip, such as Topo50 and aerial photos. They work anywhere.")
     Legend({ docSwatch() }, "DOC tracks, huts and campsites",
         if (live.doc != null) "All of New Zealand, kept on this phone." else "All of New Zealand, kept on this phone once Bushline is online.")
     Legend({ blankSwatch() }, "Everywhere else", "Browsing the map needs signal, so download an area before you go.")

@@ -64,16 +64,23 @@ class AccessibilityAuditTest {
     @Test fun everyPageNamesItsControlsOnceAndHasAHeading() {
         val problems = mutableListOf<String>()
         val shown = androidx.compose.runtime.mutableStateOf(pages.first().second)
+        val scale = androidx.compose.runtime.mutableFloatStateOf(1f)
         rule.setContent {
             val actions = nz.bushline.app.shell.ShellActions({ shown.value = it(shown.value) }, {}, {})
-            nz.bushline.app.theme.AlidadeTheme {
-                nz.bushline.app.shell.BushlineLayout(shown.value, actions, live) {
-                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize())
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, scale.floatValue)) {
+                nz.bushline.app.theme.AlidadeTheme {
+                    nz.bushline.app.shell.BushlineLayout(shown.value, actions, live) {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize())
+                    }
                 }
             }
         }
-        for ((name, state) in pages) {
-            rule.runOnUiThread { shown.value = state }
+        // Large text changes which rows stack and merge, so each page is walked at 100% and at 200%.
+        for (fontScale in listOf(1f, 2f)) for ((page, state) in pages) {
+            val name = if (fontScale == 1f) page else "$page at 200%"
+            rule.runOnUiThread { shown.value = state; scale.floatValue = fontScale }
             rule.waitForIdle()
             val nodes = rule.onRoot().fetchSemanticsNode().let(::flatten)
             Log.i(TAG, "== $name")
