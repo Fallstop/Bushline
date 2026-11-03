@@ -144,10 +144,6 @@ class AlidadeStyleTest {
         val tiles = Json.parseToJsonElement(reloaded).jsonObject["sources"]!!.jsonObject["topo"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content
         assertEquals("$origin/v1/r/r1/t/topo50/{z}/{x}/{y}#2", tiles)
         assertTrue(AlidadeStyle.networkReferences(reloaded, origin).isEmpty())
-        // OkHttp drops the fragment, so the interceptor sees the same tile route.
-        val url = okhttp3.HttpUrl.Builder().scheme("https").host("tiles.example").encodedPath("/v1/r/r1/t/topo50/3/4/5").fragment("2").build()
-        assertEquals("/v1/r/r1/t/topo50/3/4/5", url.encodedPath)
-        assertEquals(null, url.query)
     }
 
     @Test fun tappableAndSelectedLayersExist() {

@@ -15,7 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 
 /**
  * End to end with the tile client offline, on a fresh device or one that kept a release: the map
- * must reach idle (offline misses load as empty tiles), say so when there is no release, and draw
+ * must reach idle (offline misses load as empty tiles), say so when a build without a server has no release, and draw
  * stored DOC data when there is some. DocOfflineRenderTest covers DOC drawing on a fresh device.
  */
 @RunWith(AndroidJUnit4::class)
@@ -33,7 +33,9 @@ class OfflineMapSmokeTest {
         rule.waitForMap()
         val tiles = tiles()
         rule.waitUntil(10_000) { tiles.loaded.value }
-        if (tiles.release.value == null) {
+        // A build with an origin may still fetch a release at start-up (offlineForTest only covers tiles), so the
+        // notice is checked only where no release can arrive.
+        if (tiles.origin == null && tiles.release.value == null) {
             rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
             rule.onNodeWithTag("no-map").assertIsDisplayed()
             rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()

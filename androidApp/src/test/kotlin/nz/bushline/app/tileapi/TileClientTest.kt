@@ -94,14 +94,29 @@ class TileClientTest {
         http.cache!!.close()
     }
 
-    @Test fun aServerThatDoesNotAnswerGivesAnEmptyTileButNoReload() {
+    @Test fun offlineTilesSeenOnlineComeFromTheCacheWhateverTheReloadGeneration() = FakeRelease().use { fake ->
+        val origin = fake.server.url("/").toString().removeSuffix("/")
+        var online = true
+        var missed = 0
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { online }, networkUp = { online }, missed = { missed++ })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().close()
+        online = false
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0#3").build()).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()) }
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/topo50/1/0/1#3").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
+        assertEquals(1, fake.server.requestCount)
+        assertEquals("only the uncached tile is a miss", 1, missed)
+        http.cache!!.close()
+    }
+
+    @Test fun aServerThatDoesNotAnswerGivesAnEmptyTileAndWaitsForTheNetworksReturn() {
         val down = okhttp3.mockwebserver.MockWebServer().apply { start() }
         val origin = down.url("/").toString().removeSuffix("/")
         down.shutdown()
-        var missed = 0
-        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true }, missed = { missed++ })
+        val missed = mutableListOf<Boolean>()
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true }, missed = { missed += it })
         http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
-        assertEquals("the network was up, so a reload would not help", 0, missed)
+        // Reported as a failure with the network up: it waits for the network's next return, never reloads at once.
+        assertEquals(listOf(false), missed)
         http.cache!!.close()
     }
 

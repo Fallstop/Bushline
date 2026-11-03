@@ -45,9 +45,9 @@ object LayerSources {
     }
 
     /**
-     * [generation] > 0 adds a URL fragment. OkHttp never sends a fragment, so the request, the cache and the
-     * interceptor are unchanged, but MapLibre sees new tiles. Re-setting an identical source would keep its
-     * loaded tiles, including the empty ones answered while offline.
+     * [generation] > 0 adds a URL fragment, so MapLibre sees new tiles: re-setting an identical source would
+     * keep its loaded tiles, including the empty ones answered while offline. TileInterceptor strips the
+     * fragment, so the route and OkHttp's cache key are unchanged.
      */
     private fun sourceJson(layer: Layer, origin: String, generation: Int) = buildJsonObject {
         put("type", JsonPrimitive(layer.kind))

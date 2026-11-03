@@ -47,10 +47,19 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     @Volatile internal var offlineForTest = false
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
         InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null && networkUp() }, { userHosts }, ::networkUp,
-        missed = { missedOffline.set(true) })
+        missed = { down -> missedOffline.set(true); if (down && validated) reloadIfMissed() })
+    /** Whether the default network was last seen validated; a reload follows only its return. */
+    @Volatile private var validated = false
 
     private fun networkUp() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
+    /**
+     * Reloads only when the network is back, so tiles that failed while it was up (a server not answering)
+     * wait for a real return instead of reloading in a loop. A miss from a request that saw the network down
+     * just after it came back reloads at once, since no further return would come for it.
+     */
+    private fun reloadIfMissed() { if (networkUp() && missedOffline.getAndSet(false)) reconnected.update { it + 1 } }
 
     internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
 
@@ -59,13 +68,14 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         // Native reachability must allow HTTP dispatch; the interceptor enforces offline policy.
         MapLibre.setConnected(true)
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            // Validated, so a captive portal or a link with no upstream does not spend the reload; the
-            // interceptor asks for the active network, so that must report internet too.
+            // Validated, so a captive portal or a link with no upstream does not spend the reload.
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) && networkUp() && missedOffline.getAndSet(false)) {
-                    reconnected.update { it + 1 }
-                }
+                val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val returned = now && !validated
+                validated = now
+                if (returned) reloadIfMissed()
             }
+            override fun onLost(network: Network) { validated = false }
         })
         scope.launch(Dispatchers.IO) {
             areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)

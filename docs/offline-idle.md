@@ -35,13 +35,19 @@ Emulator `Bushline_Release`, Android 16, debug build against `2026.11-nz7`/`nz8`
 
 ## Fix
 
-1. **Offline misses are empty tiles.** The interceptor answers an offline miss, for a release tile or a user's own layer, with a 404 marked `Cache-Control: no-store` and an empty body (`TileInterceptor.OFFLINE_MISS`). MapLibre loads it as "no data here", the map goes idle, and nothing is retried. A fetch that fails while the network is up (a server that does not answer, or a captive portal) gets the same empty tile, so the map still goes idle. Such a failure does not arm a reload: with the network up, a reload would only fail again.
-2. **Reload when the network returns.** The interceptor reports each miss made while the network was down. `TileRuntime` listens to the default network. When the network is validated again after a miss, `TileRuntime.reloads` is bumped. Waiting for validation keeps a captive portal from spending the reload. `MapHost` then rebuilds the style with a reload generation, which adds a URL fragment (`…/{y}#1`) to each release source's tiles.
-   - Re-setting an identical style did not work: MapLibre kept the sources' loaded, empty tiles and requested nothing (measured).
+1. **Offline misses are empty tiles.**
+   - Offline, the interceptor first asks OkHttp's `live-tiles` cache with `FORCE_CACHE`, which never touches the network. Tiles seen online still draw, whichever reload generation MapLibre asks for.
+   - A tile that is not cached, or a user's own layer, gets a 404 marked `Cache-Control: no-store` with an empty body (`TileInterceptor.OFFLINE_MISS`). MapLibre loads it as "no data here", the map goes idle, and nothing is retried.
+   - A fetch that fails while the network is up (a server that does not answer, or a captive portal) gets the same empty tile, so the map still goes idle.
+2. **Reload when the network returns.**
+   - The interceptor reports each empty tile, and says whether the network was down.
+   - `TileRuntime` watches the default network and bumps `TileRuntime.reloads` only when that network *returns*: it becomes validated after not being so. Waiting for validation keeps a captive portal from spending the reload. Reloading only on a return means a failure while the network is up waits for the next real return instead of reloading in a loop.
+   - A miss that saw the network down just after it came back reloads at once, because no further return would come for it.
+   - On a reload, `MapHost` rebuilds the style with a reload generation, which adds a URL fragment (`…/{y}#1`) to each release source's tiles. Re-setting an identical style did not work: MapLibre kept the sources' loaded, empty tiles and requested nothing (measured).
    - The interceptor strips the fragment before OkHttp, whose cache key would otherwise include it. So the route check and the HTTP cache see the same request, and tiles that loaded before come back from the cache.
-   - MapLibre's ambient cache stores the new URLs separately. That costs some cache space after each reconnect.
+   - MapLibre's own ambient cache stores each generation's URLs separately. That costs cache space after each reload, but the HTTP cache above still serves those tiles offline.
 3. **Visibility at build time.** `AlidadeStyle.build` takes the shown basemap and overlays and writes each layer's visibility into the JSON. Hidden basemaps no longer fetch at launch.
-4. **Test.** `OfflineMapSmokeTest` sets `TileRuntime.offlineForTest`, a test-only switch that makes the tile client behave offline, instead of disconnecting MapLibre. It passes on a fresh device and on one with a stored `nz8` release and national DOC.
+4. **Test.** `OfflineMapSmokeTest` sets `TileRuntime.offlineForTest`, a test-only switch that makes the tile client behave offline, instead of disconnecting MapLibre. It passes on a fresh device and on one with a stored `nz8` release and national DOC. It checks the no-release notice only in a build without an origin, because the release metadata refresh does not go through the tile client.
 
 ### Measured after the fix
 
@@ -76,5 +82,5 @@ Each should be measured on the phone before it is changed.
 
 ## Open
 
-- Tiles that failed while the network was up stay empty until they are requested again (a pan, a zoom, or the next reload after a real outage). MapLibre would not have retried them either.
+- Tiles that failed while the network was up stay empty until the network next returns, or until they are requested again by a pan or zoom. MapLibre would not have retried them either.
 - Every reconnect after a miss reloads the whole style. The map keeps its camera, but tiles redraw from the caches.

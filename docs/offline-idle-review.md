@@ -10,3 +10,12 @@ Review loop for [offline-idle.md](offline-idle.md). Reviewers run as Claude Opus
 | 2 | Medium | The reload fired on INTERNET without VALIDATED. A captive portal spent it, the misses then threw (the original bug), and no second reload followed | Valid | The reload waits for VALIDATED. A failed fetch while the network is up is answered as an empty tile, so the map still idles |
 | 3 | Low | A build without an origin counted every uncovered tile as a miss with the network up, so each capability change reloaded the style in a loop | Valid | A miss arms a reload only while the network is down. A test covers it |
 | 4 | Low | The linked ledger did not exist | Valid | This file |
+
+## Round 2 (head `36708c9`, after merging main)
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | After a reload, tiles MapLibre had cached under an earlier generation's URLs could not be shown offline: offline misses never asked the HTTP cache | Valid | Offline, the interceptor asks the HTTP cache with `FORCE_CACHE` first. A test covers a cached tile requested with a new fragment while offline |
+| 2 | Low | `OfflineMapSmokeTest` could race the start-up release refresh in a build with an origin, so the no-release check was flaky or silently skipped | Valid | The notice is checked only in a build without an origin, and the doc says why |
+| 3 | Low | Comments said OkHttp drops the fragment, which round 1 had disproved, and test lines asserted only OkHttp's URL parsing | Valid | Comments corrected; those lines removed (`TileClientTest` covers the cache key) |
+| 4 | Low | Miss reports and the reconnect check were unordered: a miss could be lost, or flagged just after the callback and then wait hours for an unrelated capability change | Valid | Reloads follow a return of the network only (not validated → validated). Failed fetches arm a reload. A down-network miss seen just after the return reloads at once |
