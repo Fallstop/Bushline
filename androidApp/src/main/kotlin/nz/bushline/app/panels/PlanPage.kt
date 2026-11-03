@@ -25,10 +25,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PeekArea
+import nz.bushline.app.shell.PlanLegs
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
@@ -45,10 +46,10 @@ import nz.bushline.shared.plan.LegMode
  * its ends are on it, otherwise it is straight and dashed. Measuring is the same, unsaved.
  */
 @Composable
-fun ColumnScope.PlanPage(state: ShellState, pack: InstalledPack?, actions: ShellActions, live: LiveUi) {
+fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi) {
     val plan = state.plan ?: return PageHeader("Nothing to plan", onClose = { actions.update { it.back() } })
-    val graph = remember(pack) { PlanMath.graph(pack) }
-    val legs = remember(plan.points, plan.follow, graph) { PlanMath.legs(plan, graph) }
+    val graph by PlanMath.rememberGraph(doc)
+    val legs by PlanLegs.remember(plan, graph)
     val length = legs.sumOf { it.length }
     val followed = legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length }
     val existing = plan.routeId?.let { id -> live.yours.routes.firstOrNull { it.id == id } }
@@ -82,7 +83,7 @@ fun ColumnScope.PlanPage(state: ShellState, pack: InstalledPack?, actions: Shell
             FollowToggle(plan.follow) { v -> set { it.copy(follow = v) } }
             Box(Modifier.weight(1f))
             if (plan.points.size >= 2) ActionButton(if (plan.measuring) "Keep" else "Save", Icons.Check, primary = true, onClick = {
-                val saved = PlanMath.save(plan, legs, pack, existing = existing)
+                val saved = PlanMath.save(plan, PlanMath.legs(plan, graph), doc, existing = existing)
                 saveFailed = false
                 actions.live.yours.saveRoute(saved) { ok ->
                     // Points added while the write ran are not lost: keep drawing, now as edits to the saved route.
@@ -105,7 +106,7 @@ fun ColumnScope.PlanPage(state: ShellState, pack: InstalledPack?, actions: Shell
     plan.points.forEachIndexed { i, p ->
         val leg = legs.getOrNull(i - 1)
         val detail = leg?.let {
-            Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, graph)}"
+            Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, doc)}"
             else "straight, ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
         } ?: "Start"
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {

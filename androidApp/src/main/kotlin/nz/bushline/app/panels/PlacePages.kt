@@ -1,10 +1,7 @@
 package nz.bushline.app.panels
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,7 +26,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.shell.DocKind
+import nz.bushline.app.shell.near
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
@@ -42,7 +41,6 @@ import nz.bushline.app.share.Sharing
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
-import nz.bushline.shared.doc.Nearby
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
@@ -88,26 +86,26 @@ fun PointActions(name: String, at: LatLon, actions: ShellActions, place: (() -> 
 fun newPlace(name: String, at: LatLon) = SavedPlace(UUID.randomUUID().toString(), name, Pt.of(at), createdMillis = System.currentTimeMillis())
 
 /** A default name from what is nearby, so a saved pin is recognisable without typing. */
-fun placeName(at: LatLon, pack: InstalledPack?): String {
-    val hut = pack?.huts?.minByOrNull { Geodesy.distance(at, it.position) }?.takeIf { Geodesy.distance(at, it.position) < 400 }
-    if (hut != null) return "Near ${hut.name}"
-    val n = pack?.let { Nearby.around(at, it.tracks, emptyList(), 1).firstOrNull() }?.takeIf { it.distance < 150 }
-    return n?.let { "On ${it.name}" } ?: "Pin, ${Formats.day(System.currentTimeMillis())}"
+fun placeName(at: LatLon, doc: DocSnapshot?): String {
+    val near = doc?.near(at, 400.0, 20).orEmpty()
+    near.firstOrNull { it.kind != DocKind.Track }?.let { return "Near ${it.name}" }
+    near.firstOrNull { it.kind == DocKind.Track && it.distance < 150 }?.let { return "On ${it.name}" }
+    return "Pin, ${Formats.day(System.currentTimeMillis())}"
 }
 
 @Composable
-fun ColumnScope.PinPage(at: LatLon, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
+fun ColumnScope.PinPage(at: LatLon, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     PeekArea {
         Header(grid(at), fromYou(live, at) ?: Exchange.coordinates(at), nav, kicker = "Dropped pin · NZTM")
-        PointActions("Pin", at, actions) { newPlace(placeName(at, pack), at) }
+        PointActions("Pin", at, actions) { newPlace(placeName(at, doc), at) }
     }
     Section("Location")
     Fact("Lat, lon", Units.latLon(at.lat, at.lon))
-    NearbyList(at, pack, actions)
+    NearbyList(at, doc, actions)
 }
 
 @Composable
-fun ColumnScope.PlacePage(id: String, state: ShellState, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
+fun ColumnScope.PlacePage(id: String, state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val place = live.yours.places.firstOrNull { it.id == id } ?: return Header("Place removed", null, nav)
     val at = place.at.latLon
     PeekArea {
@@ -119,45 +117,11 @@ fun ColumnScope.PlacePage(id: String, state: ShellState, pack: InstalledPack?, a
     Section("Location")
     Fact("Lat, lon", Units.latLon(at.lat, at.lon))
     Fact("Saved", Formats.time(place.createdMillis))
-    NearbyList(at, pack, actions)
+    NearbyList(at, doc, actions)
     DeleteRow("place", state.confirm == Confirm.Delete(Route.Place(id)),
         ask = { actions.update { it.copy(confirm = Confirm.Delete(Route.Place(id))) } },
         cancel = { actions.update { it.copy(confirm = null) } },
         delete = { actions.live.yours.deletePlace(id); actions.update { it.copy(confirm = null).back() } })
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ColumnScope.HutPage(id: String, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val hut = pack?.huts?.firstOrNull { it.id == id } ?: return Header("Hut not in this map", null, nav)
-    PeekArea {
-        Header(hut.name, listOfNotNull(bunkLabel(hut.bunks), fromYou(live, hut.position)).joinToString(" · ").ifEmpty { null }, nav,
-            kicker = hut.kind ?: "DOC hut")
-        PointActions(hut.name, hut.position, actions) { newPlace(hut.name, hut.position) }
-    }
-    if (hut.facilities.isNotEmpty() || hut.userStatus != null) {
-        FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            hut.userStatus?.let { Flag(it.lowercase().replaceFirstChar(Char::uppercase)) }
-            hut.facilities.forEach { Flag(it) }
-        }
-    }
-    Section("Location")
-    Fact("NZTM", grid(hut.position))
-    Fact("Lat, lon", Units.latLon(hut.position.lat, hut.position.lon))
-    Note("DOC open data from when this map was made. Check DOC for bookings and alerts.")
-}
-
-@Composable
-private fun ColumnScope.NearbyList(at: LatLon, pack: InstalledPack?, actions: ShellActions) {
-    pack ?: return
-    val near = Nearby.around(at, pack.tracks, pack.huts, limit = 3).filter { it.distance < 5_000 }
-    if (near.isEmpty()) return
-    Section("Nearby")
-    near.forEachIndexed { i, n ->
-        ListRow(n.name, null, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}",
-            onClick = { actions.update { if (n.isHut) it.selectHut(n.id) else it.selectTrack(n.id) } },
-            leading = { KindMark(n.isHut) }, divider = i != near.lastIndex)
-    }
 }
 
 /** Edits in place and saves when the keyboard is dismissed or focus leaves. */

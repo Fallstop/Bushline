@@ -9,12 +9,15 @@ enum class Detent { Peek, Half, Full }
 
 enum class Basemap(val label: String) { Topo("Topo50"), Vector("OSM"), Aerial("Aerial") }
 
-data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true)
+data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val campsites: Boolean = true)
 
 enum class YoursFilter(val label: String) { All("All"), Routes("Routes"), Places("Places"), Recordings("Walks") }
 
-/** What the map camera reports; metersPerPixel is per physical pixel at the camera target. */
-data class CameraReadout(val target: LatLon, val zoom: Double, val bearing: Double, val metersPerPixel: Double)
+/** What the map camera reports; metersPerPixel is per physical pixel at the camera target, [bounds] what is on screen. */
+data class CameraReadout(
+    val target: LatLon, val zoom: Double, val bearing: Double, val metersPerPixel: Double,
+    val bounds: nz.bushline.shared.geo.BoundingBox? = null,
+)
 
 /** A route being drawn. Measuring is the same thing, just not kept unless the user asks. */
 data class PlanDraft(
@@ -165,5 +168,5 @@ sealed interface MapCommand {
     data object ResetNorth : MapCommand
     /** Turns the map without animation; used many times a second in heading-up mode. */
     data class Rotate(val bearing: Double) : MapCommand
-    data class Frame(val west: Double, val south: Double, val east: Double, val north: Double) : MapCommand
+    data class Frame(val west: Double, val south: Double, val east: Double, val north: Double, val animate: Boolean = true) : MapCommand
 }

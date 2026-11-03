@@ -35,9 +35,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import nz.bushline.app.map.MapInsets
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
+import nz.bushline.app.map.MapCredits
+import nz.bushline.app.map.view
 import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.TrueNorth
 import nz.bushline.shared.geo.LatLon
@@ -47,7 +48,7 @@ import kotlin.math.roundToInt
 /** The map with its chrome drawn over it. [map] is a slot so tests can stand in a plain box. */
 @Composable
 fun BushlineLayout(
-    state: ShellState, pack: PackState, actions: ShellActions, live: LiveUi = LiveUi(),
+    state: ShellState, actions: ShellActions, live: LiveUi = LiveUi(),
     // Full-rate instruments, read only by the tape and ruler so the rest doesn't recompose per frame.
     camera: () -> CameraReadout? = { state.camera },
     compass: () -> LiveCompass = { live.compass },
@@ -115,7 +116,10 @@ fun BushlineLayout(
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Box(Modifier.weight(1f)) {
-                    AttributionChip(attribution(state.basemap), onClick = { actions.update { it.open(Route.Credits) } })
+                    val credit = remember(live.release, state.basemap, state.camera, live.doc) {
+                        MapCredits.line(live.release, state.basemap, state.camera?.view(), live.doc)
+                    }
+                    AttributionChip(credit, onClick = { actions.update { it.open(Route.Credits) } })
                 }
                 Island(Icons.Locate, locateLabel(state, live), actions.live.locate, Modifier.testTag("locate"),
                     tint = if (state.locate) Alidade.Fix else Alidade.Ink,
@@ -133,7 +137,7 @@ fun BushlineLayout(
             modifier = Modifier.width(sheetWidth),
             metersPerPixel = { camera()?.metersPerPixel },
             onMeasure = { actions.update { s -> if (s.planning) s else s.startPlan(PlanDraft(measuring = true)) } },
-        ) { route -> SheetPages(route, state, pack, actions, live) }
+        ) { route -> SheetPages(route, state, actions, live) }
 
         BackHandler(enabled = state.stack.size > 1 || state.detent != Detent.Peek || state.confirm != null || state.query.isNotEmpty()) {
             actions.update { it.backOrConfirm() }
@@ -147,12 +151,6 @@ private val SIDE_SHEET_WIDTH = 400.dp
 private fun controlsAlpha(sheet: SheetController, span: Float): Float {
     val half = sheet.anchor(Detent.Half) ?: sheet.anchor(Detent.Full) ?: return 1f
     return ((sheet.top - (half - span)) / span).coerceIn(0f, 1f)
-}
-
-private fun attribution(b: Basemap) = when (b) {
-    Basemap.Topo -> "Topo50 LINZ CC BY 4.0 · © OpenStreetMap · DOC"
-    Basemap.Vector -> "© OpenStreetMap contributors · Protomaps · DOC"
-    Basemap.Aerial -> "Aerial © TDC, Aerial Surveys, LINZ CC BY 4.0 · © OSM · DOC"
 }
 
 private fun locateLabel(state: ShellState, live: LiveUi): String {

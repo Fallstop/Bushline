@@ -35,10 +35,25 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
 - Licence: CC BY 4.0, as recorded in `nationwide-sources.md` (release gate: the item's old 3.0 badge).
 - Transport: an additive tile API extension. A release can list datasets, each a verified JSON descriptor with content-addressed objects. Clients built before the extension must keep verifying releases that carry it.
 
+## Progress log
+
+- 2026-11-03: W1 merged (`eb801c9`).
+  - The steward published `2026.11-nz8` with the DOC dataset (descriptor `293aa0d2…`), with aerial at about 30.5% of NZ.
+- 2026-11-03: W3 merged (`bb9eba6`).
+  - Retiring the demo pack waits until W2 merges.
+  - Open follow-up for W3: area progress is shown twice while downloading.
+- 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
+  - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
+  - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.
+  - Metadata: a new optional `bushline.dem` field. Vertical datum is recorded per source, and only where verified.
+  - The steward measures a four-cell sample before the full build.
+- 2026-11-03: the user's Pixel 9 Pro (Android 17) is connected for real-device evidence.
+  - Rules: never uninstall or clear the app; release-like builds use an `applicationIdSuffix`.
+
 ## Phase 2 (after phase 1 merges)
 
-- Search: NZ Gazetteer place names plus DOC names, offline.
-- Elevation: a lossless national elevation layer (hillshade plus route and track profiles).
+- Search: NZ Gazetteer place names plus DOC names, offline. The steward builds the place-names dataset after the elevation sample.
+- Elevation: hillshade plus route and track profiles from the `elevation` layer. This includes a device check of `raster-dem` with lossless WebP.
 - GPX import (open with / share to Bushline).
 - Snapping to OSM paths through a server routing graph.
 - README screenshots from the production build against real data.

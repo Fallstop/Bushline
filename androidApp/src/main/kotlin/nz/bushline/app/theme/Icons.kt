@@ -33,6 +33,7 @@ object Icons {
     val Close = icon("close", "M6 6l12 12M18 6 6 18")
     val Chevron = icon("chev", "M6 15l6-6 6 6")
     val Hut = icon("hut", "M3 11 12 4l9 7v9H3v-9Z", "M10 20v-5h4v5")
+    val Tent = icon("tent", "M2.5 20 12 4l9.5 16h-19Z", "M9.5 20 12 15l2.5 5")
     val Frame = icon("frame", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", circle(12f, 12f, 2f))
     val Notices = icon("notices", "M6.5 3h8l3.5 3.5V21h-11.5V3Z", "M14.5 3v3.5H18", "M9.5 11h5M9.5 14.5h5M9.5 18h3")
     val Info = icon("info", circle(12f, 12f, 9f), "M12 11v6M12 7.5v.5")
