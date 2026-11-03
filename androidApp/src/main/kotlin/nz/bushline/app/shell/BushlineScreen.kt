@@ -59,6 +59,7 @@ fun BushlineScreen(vm: ShellViewModel) {
     val compass = vm.compass.collectAsStateWithLifecycle()
     val map by vm.mapRelease.collectAsStateWithLifecycle()
     val outlines = nz.bushline.app.panels.areaOutlines(state.route)
+    val importing = nz.bushline.app.panels.importPreview(state.route)
     BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
         val doc = live.doc
         // Only planning snaps to tracks, so the graph is not built until a plan starts.
@@ -71,7 +72,7 @@ fun BushlineScreen(vm: ShellViewModel) {
             onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, doc, PlanLegs.candidates(graph, at)) } },
             onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
             modifier = Modifier.fillMaxSize(),
-            live = overlayData(state, live, doc, legs, outlines),
+            live = overlayData(state, live, doc, legs, outlines).let { d -> importing?.let { d.copy(plan = it) } ?: d },
             userLayers = live.yours.layers,
             initialCamera = vm.savedCamera,
         )
