@@ -66,7 +66,6 @@ data class LiveActions(
     val dismissFollowing: () -> Unit = {},
     val openLocationSettings: () -> Unit = {},
     val openAppSettings: () -> Unit = {},
-    /** Asks the server for the current map release again. */
     val refreshMap: () -> Unit = {},
     val packs: PackActions = PackActions(),
     val yours: YoursActions = YoursActions(),

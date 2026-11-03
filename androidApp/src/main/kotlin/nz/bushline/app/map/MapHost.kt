@@ -133,7 +133,7 @@ fun MapHost(
         }
     }
 
-    // Listeners and the starting camera are set once; only the style follows the release and DOC data.
+    // Listeners and the starting camera are set once; only the style follows the release.
     var ready by remember { mutableStateOf<MapLibreMap?>(null) }
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(mapView) {

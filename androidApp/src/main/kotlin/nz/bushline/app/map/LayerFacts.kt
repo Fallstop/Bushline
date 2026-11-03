@@ -65,7 +65,6 @@ object LayerFacts {
         })
     }
 
-    /** Title, true source resolution and capture dates of one survey. */
     fun survey(s: SourceInfo) = listOfNotNull(s.title, s.resolutionMetres?.let { "${MapCredits.resolution(it)} source" }, MapCredits.captured(s))
         .joinToString(" · ")
 
