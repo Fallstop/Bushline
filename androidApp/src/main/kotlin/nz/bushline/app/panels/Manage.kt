@@ -121,8 +121,10 @@ fun MoreMenu(name: String, choices: List<MenuChoice>) {
 fun RenameField(name: String, onDone: (String?) -> Unit) {
     var text by remember(name) { mutableStateOf(name) }
     var focused by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    val finish = { onDone(text.trim().takeIf { it.isNotEmpty() && it != name }) }
+    // Done, the tick and the focus loss as the field leaves can all arrive; only the first counts.
+    val finish = { if (!finished) { finished = true; onDone(text.trim().takeIf { it.isNotEmpty() && it != name }) } }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp).background(Alidade.Tint, RoundedCornerShape(12.dp)).padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
