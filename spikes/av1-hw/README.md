@@ -21,4 +21,8 @@ Routes: `platform`, `session:<colour codec>+<alpha codec>[:rgba]` (long-lived), 
 
 Map flight (not yet measured): `adb reverse tcp:8088 tcp:8088`, then `AV1_ACTIVITY=MapBenchActivity AV1_SUMMARY=mapsummary.py tools/run.sh map-hw --es route "session:${HW}+${SW}" --es layer aerial --es release <id>`. The first run fills the tile cache from the server; later runs read only that cache.
 
-`tools/energy.py` needs Perfetto's `trace_processor_shell` in `~/.cache/bushline-av1/perfetto-dl/`.
+`tools/energy.py` needs Perfetto's `trace_processor_shell` in `~/.cache/bushline-av1/perfetto-dl/`; `--reanalyse <label>` recomputes a stored run against before, after and mean idle baselines.
+
+Converter check on the host: `c++ -O2 -std=c++17 -fsanitize=address -I app/src/main/cpp tools/yuv_test.cpp -o /tmp/yuv_test && /tmp/yuv_test`.
+
+Map flights take `--es sessions N` (decoder sessions, default 1) and skip requests MapLibre has cancelled.
