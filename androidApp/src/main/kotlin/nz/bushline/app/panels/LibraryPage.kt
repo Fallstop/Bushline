@@ -10,7 +10,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import nz.bushline.app.BuildConfig
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.shell.LiveText
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
@@ -24,7 +23,7 @@ import nz.bushline.shared.format.Units
 
 /** Everything that is not the map. New areas of the app are added here, not as tabs. */
 @Composable
-fun ColumnScope.LibraryPage(pack: PackState, actions: ShellActions, live: LiveUi, nav: PageNav) {
+fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
     val offline by offlineAreas().state.collectAsStateWithLifecycle()
     val count = offline.installed.size
     PeekArea { Header("Library", null, nav) }

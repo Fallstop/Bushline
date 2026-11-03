@@ -38,7 +38,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.map.MapCamera
+import nz.bushline.app.shell.DocKind
+import nz.bushline.app.shell.DocNear
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nz.bushline.app.shell.near
+import nz.bushline.app.shell.track
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.MapCommand
@@ -51,7 +60,6 @@ import nz.bushline.app.shell.YoursFilter
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
-import nz.bushline.shared.doc.Nearby
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
@@ -62,7 +70,7 @@ import nz.bushline.shared.plan.Exchange
  * the map and reachable through search; the list here is yours.
  */
 @Composable
-fun ColumnScope.HomePage(state: ShellState, pack: InstalledPack?, actions: ShellActions, live: LiveUi) {
+fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi) {
     val focus = LocalFocusManager.current
     PeekArea {
         Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -79,7 +87,7 @@ fun ColumnScope.HomePage(state: ShellState, pack: InstalledPack?, actions: Shell
         }
     }
     val centre = state.camera?.target
-    if (state.query.isNotBlank()) return Results(state.query.trim(), centre, pack, actions, live) { focus.clearFocus() }
+    if (state.query.isNotBlank()) return Results(state.query.trim(), centre, doc, actions, live) { focus.clearFocus() }
     Yours(state, centre, actions, live)
 }
 
@@ -112,12 +120,17 @@ private fun ColumnScope.Yours(state: ShellState, centre: LatLon?, actions: Shell
 }
 
 @Composable
-private fun ColumnScope.Results(q: String, centre: LatLon?, pack: InstalledPack?, actions: ShellActions, live: LiveUi, done: () -> Unit) {
+private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, done: () -> Unit) {
     val coordinate = Exchange.parse(q)
     val mine = yourItems(YoursFilter.All, live, centre).filter { it.title.contains(q, true) }
-    val from = centre ?: pack?.manifest?.bounds?.center
-    val doc = if (pack == null || from == null) emptyList()
-    else Nearby.around(from, pack.tracks.filter { it.name.contains(q, true) }, pack.huts.filter { it.name.contains(q, true) }, limit = 30)
+    val from = centre ?: MapCamera.MAINLAND.center
+    // National DOC has about 140,000 track vertices: too much to measure on the main thread per keystroke.
+    val result by produceState<Pair<String, List<DocNear>>?>(null, q, doc, from) {
+        value = q to withContext(Dispatchers.Default) { doc?.near(from, Double.MAX_VALUE, 30) { it.contains(q, true) }.orEmpty() }
+    }
+    // Results of an earlier query, or none yet, are not shown as "nothing called" this one.
+    val searched = result?.first == q || doc == null
+    val found = result?.takeIf { it.first == q }?.second.orEmpty()
     if (coordinate != null) {
         Section("Coordinates")
         ListRow("Go to ${Exchange.coordinates(coordinate)}", "Drops a pin there", null, onClick = {
@@ -128,18 +141,18 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, pack: InstalledPack?
         Section("Yours")
         mine.forEachIndexed { i, it -> ItemRow(it, i == mine.lastIndex) { done(); actions.update { s -> s.open(it.route) }; it.frame(actions) } }
     }
-    if (doc.isNotEmpty()) {
-        Section("DOC tracks and huts")
-        doc.forEachIndexed { i, n ->
-            ListRow(n.name, if (n.isHut) "Hut" else "Track", "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}", onClick = {
+    if (found.isNotEmpty()) {
+        Section(if (doc?.demo == true) "DOC · demo data" else "DOC tracks, huts and campsites")
+        found.forEachIndexed { i, n ->
+            ListRow(n.name, n.kind.label, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}", onClick = {
                 done()
-                actions.update { if (n.isHut) it.selectHut(n.id) else it.selectTrack(n.id) }
-                if (n.isHut) pack?.huts?.firstOrNull { it.id == n.id }?.let { actions.command(MapCommand.CenterOn(it.position.lat, it.position.lon)) }
-                else pack?.tracks?.firstOrNull { it.id == n.id }?.bounds?.let(actions.frame)
-            }, leading = { KindMark(n.isHut) }, divider = i != doc.lastIndex)
+                actions.update { if (n.kind == DocKind.Track) it.selectTrack(n.id) else it.selectHut(n.id) }
+                if (n.kind != DocKind.Track) actions.command(MapCommand.CenterOn(n.at.lat, n.at.lon))
+                else doc?.track(n.id)?.bounds?.let(actions.frame)
+            }, leading = { KindMark(n.kind) }, divider = i != found.lastIndex)
         }
     }
-    if (coordinate == null && mine.isEmpty() && doc.isEmpty()) {
+    if (coordinate == null && mine.isEmpty() && found.isEmpty() && searched) {
         Text("Nothing called “$q”. Coordinates work too: -41.29, 174.78 or an NZTM pair.", style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
     }
 }

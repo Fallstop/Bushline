@@ -202,8 +202,10 @@ fun NavRow(icon: ImageVector, title: String, detail: String?, onClick: () -> Uni
 }
 
 @Composable
-fun KindMark(isHut: Boolean) {
-    Box(Modifier.size(32.dp).background(if (isHut) Alidade.Tint else Alidade.Track.copy(alpha = 0.14f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Icon(if (isHut) Icons.Hut else Icons.Route, null, tint = if (isHut) Alidade.Ink else Alidade.Track, modifier = Modifier.size(18.dp))
+fun KindMark(kind: nz.bushline.app.shell.DocKind) {
+    val track = kind == nz.bushline.app.shell.DocKind.Track
+    Box(Modifier.size(32.dp).background(if (track) Alidade.Track.copy(alpha = 0.14f) else Alidade.Tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        val icon = when (kind) { nz.bushline.app.shell.DocKind.Track -> Icons.Route; nz.bushline.app.shell.DocKind.Hut -> Icons.Hut; else -> Icons.Tent }
+        Icon(icon, null, tint = if (track) Alidade.Track else Alidade.Ink, modifier = Modifier.size(18.dp))
     }
 }

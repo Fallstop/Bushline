@@ -17,8 +17,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.unit.DpSize
-import nz.bushline.app.pack.InstalledPack
-import nz.bushline.app.pack.PackState
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.LiveActions
 import nz.bushline.app.shell.LiveUi
@@ -37,7 +36,7 @@ class Captured {
 
 /** The chrome over a plain box standing in for the map, so these run without GL or the real fixture. */
 fun ComposeContentTestRule.launchChrome(
-    initial: ShellState, live: LiveUi = LiveUi(), pack: InstalledPack = TEST_PACK, window: DpSize? = null,
+    initial: ShellState, live: LiveUi = LiveUi(), doc: DocSnapshot = TEST_DOC, window: DpSize? = null,
 ): Captured {
     val captured = Captured()
     setContent {
@@ -46,7 +45,7 @@ fun ComposeContentTestRule.launchChrome(
         val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(yours = YoursActions(saveRoute = { r, done -> captured.routes += r; done(true) })))
         AlidadeTheme {
             Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
-                BushlineLayout(state, PackState.Ready(pack), actions, live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+                BushlineLayout(state, actions, if (live.doc == null) live.copy(doc = doc) else live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
             }
         }
     }

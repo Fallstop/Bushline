@@ -155,11 +155,15 @@ object RoutePlanner {
     /** The tapped point moved onto a nearby line, or left where it was. */
     fun snap(p: LatLon, lines: List<Snappable>, within: Double = SNAP_METRES): LatLon = nearest(p, lines, within)?.point ?: p
 
-    fun leg(from: LatLon, to: LatLon, graph: LineGraph?, follow: Boolean = true, within: Double = SNAP_METRES): Leg {
+    /** [candidates] narrows the lines an end may snap to; national data is too large to project onto in full. */
+    fun leg(
+        from: LatLon, to: LatLon, graph: LineGraph?, follow: Boolean = true, within: Double = SNAP_METRES,
+        candidates: (LatLon) -> List<Snappable> = { graph?.lines.orEmpty() },
+    ): Leg {
         val straight = Leg(LegMode.STRAIGHT, listOf(Pt.of(from), Pt.of(to)))
         if (!follow || graph == null) return straight
-        val a = nearest(from, graph.lines, within) ?: return straight
-        val b = nearest(to, graph.lines, within) ?: return straight
+        val a = nearest(from, candidates(from), within) ?: return straight
+        val b = nearest(to, candidates(to), within) ?: return straight
         val (path, ids) = graph.path(a, b) ?: return straight
         if (path.size < 2) return straight
         // A waypoint off the line (a hut, a saved place) is still where the leg starts or ends.

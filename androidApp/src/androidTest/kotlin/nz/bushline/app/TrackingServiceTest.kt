@@ -16,7 +16,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
-import nz.bushline.app.pack.MapPackState
 import nz.bushline.app.tracking.AndroidTrackingClock
 import nz.bushline.app.tracking.LocationDemand
 import nz.bushline.app.tracking.RecordingNotification
@@ -141,7 +140,7 @@ class TrackingServiceTest {
 
     @Test fun followRunsAsForegroundServiceAndPauseResumeEndAgreeWithTheNotification() {
         waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
-        val track = (graph.packs.map.value as MapPackState.Ready).handle.pack.tracks.first { it.parts.size == 1 }
+        val track = graph.doc.value!!.tracks.first { it.parts.size == 1 }
         // Track names repeat across DOC assets, so select by identity; the rest goes through the UI.
         val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
         rule.runOnUiThread { vm.update { it.selectTrack(track.id) } }
