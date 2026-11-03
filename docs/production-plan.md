@@ -119,14 +119,15 @@ Still running when the lead session paused:
   - Merge its doc and spike, then turn its staged plan into a workstream.
 - The data steward, long-lived:
   - aerial tier 2, about 4 days remaining;
-  - a proposal for smaller `elevation` cells (a 7 × 8 km area costs 48 MB of elevation today);
-  - next, the NZ Gazetteer place-names dataset.
+  - `elevation` cell size measured and kept at z10. Smaller cells only help together with an app change that fetches a DEM area's low-zoom tiles by tile URL instead of the whole overview; see coverage-progress.md, "Elevation cell size";
+  - the NZ Gazetteer `places` dataset is published in `2026.11-nz11` (45,732 features; schema in gazetteer.md);
+  - elevation review finding #29 (alpha-0 no-data under premultiplying decoders) is open, pending a coastal hillshade check on a device.
 
 Next, in priority order:
 1. App-owned AV1 decoding, following W6's plan, with hardware where available and dav1d otherwise. Needs phone runs.
-2. Offline search over Gazetteer place names and DOC names, once the steward publishes the dataset.
+2. Offline search over Gazetteer place names (`places`, published in `2026.11-nz11`) and DOC names.
 3. Phone confirmation of W9's memory, startup and tile-cache numbers, and the AV1 map-flight test. Needs the user's Pixel.
-4. Smaller elevation cells in a new release (steward).
+4. Smaller elevation cells: an app change to fetch DEM overview tiles per area, then the steward's z12 re-cut (measured in coverage-progress.md).
 5. Snapping to OSM paths through a server routing graph.
 6. Production hosting and a Play release. These need the user's decisions on host, domain, signing and store listing.
 

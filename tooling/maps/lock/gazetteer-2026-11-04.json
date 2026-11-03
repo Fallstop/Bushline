@@ -1,0 +1,18 @@
+{
+ "schemaVersion": 1,
+ "name": "gazetteer-2026-11-04",
+ "snapshotDate": "2026-11-04",
+ "source": {
+  "url": "https://gazetteer.linz.govt.nz/gaz.csv",
+  "acquiredAt": "2026-11-03T17:53:54Z",
+  "sha256": "f8efdcc3f8517fb3673634888b37c2273f6b4016806c9bb2bdac21f77d42f18f",
+  "bytes": 20963423
+ },
+ "output": {
+  "sha256": "cd1c784c34f546019ffd73f35432d92659f680dcc6ee280d726cd08ef79b5b6f",
+  "bytes": 11946250,
+  "rows": 54736,
+  "features": 45732,
+  "official": 18586
+ }
+}

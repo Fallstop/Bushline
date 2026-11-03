@@ -1,0 +1,3 @@
+# Raw snapshots and built outputs are reproduced from the committed lock (tooling/maps/lock/gazetteer-*.json).
+/raw/
+/out/
