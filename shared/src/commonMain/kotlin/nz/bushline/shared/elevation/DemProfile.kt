@@ -131,14 +131,6 @@ class DemProfile internal constructor(
         return LatLon(lat[i - 1] + (lat[i] - lat[i - 1]) * f, lon[i - 1] + (lon[i] - lon[i - 1]) * f)
     }
 
-    /** True when the stretch around [d] has NZVD2016 heights; null where there is no height. */
-    fun verifiedAt(d: Double): Boolean? {
-        elevationAt(d) ?: return null
-        val i = indexAfter(d) ?: return null
-        val prev = if (distance[i] == d || i == 0) i else i - 1
-        return flags[i].toInt() and VERIFIED != 0 && flags[prev].toInt() and VERIFIED != 0
-    }
-
     /**
      * Covered stretches thinned to about [buckets] points across the whole length, for drawing. A
      * bucket keeps its highest and lowest heights so a summit is not dropped.

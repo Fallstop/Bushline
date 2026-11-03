@@ -104,7 +104,6 @@ class DemProfileTest {
         val across = ready(build(listOf(listOf(start, LatLon(start.lat, start.lon + 0.4))), tiles))
         assertEquals(DatumSummary.MIXED, across.datum)
         assertTrue(across.verifiedMetres in 1.0..across.coveredMetres - 1)
-        assertEquals(false, across.verifiedAt(across.length - 10))
     }
 
     @Test fun unavailableFallsBackToCoarserZoomButEmptyDoesNot() {

@@ -96,13 +96,17 @@ fun ElevationSection(
     if (!compact) {
         Fact("Sampled", text.sampling())
         text.unverifiedSources()?.let { Fact("Unverified", it) }
+        text.credit()?.let { Fact("Heights from", it) }
         Fact("Alignment", "Approximate: map positions are taken as NZGD2000 with no datum shift")
     }
 }
 
 @Composable
 private fun FileHeights(file: ProfileSeries, parts: List<List<LatLon>>, cursor: Double?, onScrub: (Double) -> Unit) {
-    Stats(listOf("Distance" to Units.distance(file.length), "Highest" to "${Units.number(file.max!!)} m", "Lowest" to "${Units.number(file.min!!)} m"))
+    // Climb counts only parts with a height at every point, each on its own, never across a gap.
+    val climbs = remember(parts) { parts.mapNotNull { nz.bushline.shared.route.ElevationProfile.from(it) } }
+    Stats(listOf("Distance" to Units.distance(file.length), "Climb" to "${Units.number(climbs.sumOf { it.ascent })} m",
+        "Descent" to "${Units.number(climbs.sumOf { it.descent })} m", "Highest" to "${Units.number(file.max!!)} m", "Lowest" to "${Units.number(file.min!!)} m"))
     Readout(cursor?.let { "${Units.distance(it)} · " + (heightAt(file, it)?.let { h -> "${Units.number(h)} m" } ?: "no height here") })
     ProfileChart(file, cursor = cursor, elevationAt = { heightAt(file, it) }, onScrub = onScrub,
         description = "Heights from the imported file, ${Units.number(file.min!!)} to ${Units.number(file.max!!)} metres, datum unknown")

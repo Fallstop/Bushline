@@ -39,7 +39,6 @@ data class DemEncoding(val baseShift: Double, val interval: Double) {
 class DemTile(val size: Int, private val heights: FloatArray) {
     init { require(size > 0 && heights.size == size * size) }
     fun at(column: Int, row: Int): Float = heights[row * size + column]
-    val bytes: Int get() = heights.size * 4
 
     companion object {
         /**
@@ -56,7 +55,6 @@ class DemTile(val size: Int, private val heights: FloatArray) {
     }
 }
 
-/** What fetching one elevation tile gave. */
 sealed interface DemFetch {
     data class Found(val tile: DemTile) : DemFetch
     /** The release has no tile here: sea, or outside coverage. Authoritative, so no coarser zoom is tried. */
@@ -69,7 +67,6 @@ fun interface DemTiles { fun fetch(z: Int, x: Int, y: Int): DemFetch }
 
 enum class HeightDatumStatus { NZVD2016, UNVERIFIED }
 
-/** Why a sample has no height. */
 enum class DemGap { NO_DATA, NOT_ON_PHONE }
 
 sealed interface DemPoint {

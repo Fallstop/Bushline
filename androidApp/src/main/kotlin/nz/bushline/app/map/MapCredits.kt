@@ -33,10 +33,12 @@ object MapCredits {
 
     fun index(release: VerifiedRelease?, layer: String): CellIndex? = release?.indices?.firstOrNull { it.layer.id == layer }
 
+    /** [layers] plus the elevation layer where its relief is drawn; aerial photos never get relief. */
+    fun drawn(basemap: Basemap, relief: Boolean): List<String> = layers(basemap) + listOfNotNull("elevation".takeIf { relief && basemap != Basemap.Aerial })
+
     /** The one-line credit under the map: who made what is on screen now, including drawn [relief]. */
     fun line(release: VerifiedRelease?, basemap: Basemap, view: MapView?, doc: DocSnapshot?, relief: Boolean = false): String {
-        val drawn = layers(basemap) + listOfNotNull("elevation".takeIf { relief && basemap != Basemap.Aerial })
-        val parts = drawn.mapNotNull { id ->
+        val parts = drawn(basemap, relief).mapNotNull { id ->
             val index = index(release, id) ?: return@mapNotNull null
             val sources = (if (view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else ReleaseSources.of(index.layer))
                 ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
@@ -60,8 +62,8 @@ object MapCredits {
     }
 
     /** Every layer of the release, those the shown basemap draws first, with the sources in view. */
-    fun credits(release: VerifiedRelease, basemap: Basemap, view: MapView?): List<LayerCredit> {
-        val order = layers(basemap)
+    fun credits(release: VerifiedRelease, basemap: Basemap, view: MapView?, relief: Boolean = false): List<LayerCredit> {
+        val order = drawn(basemap, relief)
         return release.indices.sortedBy { order.indexOf(it.layer.id).let { i -> if (i < 0) order.size else i } }.map { index ->
             val all = ReleaseSources.of(index.layer)
             val here = if (index.layer.id in order && view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else null
