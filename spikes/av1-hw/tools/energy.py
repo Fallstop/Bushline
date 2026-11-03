@@ -1,7 +1,8 @@
 """Energy and codec-process CPU for one benchmark run, from the Pixel's on-device power rails (ODPM via Perfetto).
 
-Usage: python3 -I energy.py <label> <seconds budget> [--es key value ...]   (extras are passed to tools/run.sh)
-       python3 -I energy.py --reanalyse <label>   (recompute a stored run offline)
+Usage: [AV1_ACTIVITY=MapBenchActivity] python3 -I energy.py <label> <seconds budget> [--es key value ...]
+       python3 -I energy.py --reanalyse <label> [results dir]   (recompute a stored run offline)
+Extras are passed to tools/run.sh; set AV1_IDLE_MS to change the idle windows (default 8000).
 
 Method: Perfetto samples every rail's cumulative energy (uWs) every 100 ms. The app idles idleBeforeMs/idleAfterMs
 around the timed run in the same Activity, and reports the run's boot-clock start/end (Perfetto's default clock).
@@ -16,7 +17,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TP = os.path.expanduser("~/.cache/bushline-av1/perfetto-dl/trace_processor_shell")
 OUT = os.path.expanduser("~/.cache/bushline-av1/energy")
 NON_SOC = ("display", "modem", "radio", "wifi", "camera", "udfps", "VDD_AUR")
-IDLE_MS = 8000
+IDLE_MS = int(os.environ.get("AV1_IDLE_MS", "8000"))
+MARKER = "/sdcard/Android/data/nz.bushline.av1bench/files/running"
+# PSS sampling disturbs the rails, so it happens at the end of the idle-after window, which the baseline excludes.
+PSS_TAIL_MS = 2500
 CONFIG = """buffers { size_kb: 32768 fill_policy: RING_BUFFER }
 data_sources { config { name: "android.power" android_power_config { battery_poll_ms: 100 collect_power_rails: true
   battery_counters: BATTERY_COUNTER_CURRENT battery_counters: BATTERY_COUNTER_VOLTAGE } } }
@@ -41,7 +45,7 @@ def proc_cpu():
 
 
 def pss():
-    """TOTAL PSS in KB of the bench app and the codec services, sampled mid-run."""
+    """TOTAL PSS in KB of the bench app and the codec services, sampled late in the idle-after window."""
     out = {}
     pids = {"app": adb("shell", "pidof", "nz.bushline.av1bench", check=False).strip()}
     pids.update({n: adb("shell", "pidof", n, check=False).strip().split(" ")[0] for n in CODEC_PROCS})
@@ -81,33 +85,42 @@ def main():
     remote = f"/data/misc/perfetto-traces/av1-{label}.pftrace"
     pid = adb("shell", f"perfetto --background --txt -c - -o {remote}", inp=CONFIG % ((budget + 30) * 1000)).strip()
     time.sleep(2)
-    cpu0 = proc_cpu()
     proc = subprocess.Popen([os.path.join(HERE, "run.sh"), label, *extras, "--es", "idleBeforeMs", str(IDLE_MS),
                              "--es", "idleAfterMs", str(IDLE_MS)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    # Sample PSS once the timed run has ended (the marker file disappears), inside the idle-after window.
-    marker = "/sdcard/Android/data/nz.bushline.av1bench/files/running"
-    time.sleep(IDLE_MS / 1000 + 2)
-    while proc.poll() is None and adb("shell", f"test -f {marker} && echo y", check=False).strip() == "y":
-        time.sleep(0.5)
+
+    def marker():
+        return adb("shell", f"test -f {MARKER} && echo y", check=False).strip() == "y"
+    # Codec-process CPU is read at the edges of the timed run, which the app marks with a file.
+    while proc.poll() is None and not marker():
+        time.sleep(0.2)
+    cpu0 = proc_cpu()
+    while proc.poll() is None and marker():
+        time.sleep(0.2)
+    cpu1 = proc_cpu()
+    time.sleep(max(0, IDLE_MS - PSS_TAIL_MS + 500) / 1000)
     memory = pss()
     out, _ = proc.communicate()
     run = subprocess.CompletedProcess(proc.args, proc.returncode, out, "")
-    cpu1 = proc_cpu()
     adb("shell", "kill", pid.splitlines()[-1], check=False)
     time.sleep(3)
     local = os.path.join(OUT, f"{label}.pftrace")
     adb("pull", remote, local)
     result = json.load(open(os.path.expanduser(f"~/.cache/bushline-av1/results/{label}.json")))
     codec = {k: cpu1.get(k, 0) - cpu0.get(k, 0) for k in CODEC_PROCS}
-    report(analyse(label, result["summary"], local, codec, memory), run.stdout + run.stderr)
+    report(analyse(label, result["summary"], local, codec, memory, cpu_window="timed"), run.stdout + run.stderr)
 
 
-def analyse(label, s, trace, codec, memory):
+def analyse(label, s, trace, codec, memory, cpu_window="activity"):
     """Net SoC energy against three idle baselines: the window before the run, after it, and their mean."""
     t0, t1, n = s["bootStartNs"], s["bootEndNs"], s["tiles"]
+    settings = s.get("settings") or {}
+    before_ms = int(settings.get("idleBeforeMs", IDLE_MS))
+    after_ms = int(settings.get("idleAfterMs", IDLE_MS))
     margin = 500_000_000
-    windows = {"before": (t0 - IDLE_MS * 1_000_000 + margin, t0 - margin),
-               "after": (t1 + margin, t1 + IDLE_MS * 1_000_000 - margin)}
+    # Runs from before the PSS move sampled PSS early, so only newer runs need the tail excluded.
+    tail = PSS_TAIL_MS * 1_000_000 if cpu_window == "timed" or "settings" in s else margin
+    windows = {"before": (t0 - before_ms * 1_000_000 + margin, t0 - margin),
+               "after": (t1 + margin, t1 + after_ms * 1_000_000 - tail)}
     run_s = (t1 - t0) / 1e9
     per_rail = {}
     for name, series in rails(trace).items():
@@ -117,14 +130,14 @@ def analyse(label, s, trace, codec, memory):
         per_rail[name] = {"runUj": e_run, "idleUw": idle, "netUj": {k: e_run - p * run_s for k, p in idle.items()}}
     soc = {k: v for k, v in per_rail.items() if not any(x in k for x in NON_SOC)}
     net = {b: sum(v["netUj"][b] for v in soc.values()) for b in ("before", "after", "mean")}
-    # Codec-process CPU is read around the whole Activity run, so it also covers the warm-up pass.
-    warm = s.get("warmupTiles", 258 * s.get("threads", 1))
+    # Older runs read codec CPU around the whole Activity, so it also covers the warm-up pass.
+    warm = 0 if cpu_window == "timed" else s.get("warmupTiles", 258 * s.get("threads", 1))
     summary = {"label": label, "route": s["route"], "tiles": n, "runS": run_s,
                "socNetMj": {b: v / 1e3 for b, v in net.items()}, "socNetMjPerTile": {b: v / n / 1e3 for b, v in net.items()},
                "socRunMw": sum(v["runUj"] for v in soc.values()) / run_s / 1e3,
                "socIdleMw": {b: sum(v["idleUw"][b] for v in soc.values()) / 1e3 for b in ("before", "after", "mean")},
                "appCpuMsPerTile": s["appCpuMs"] / n,
-               "codecCpuMs": codec, "codecCpuMsPerTile": {k: v / (n + warm) for k, v in codec.items()} if codec else None,
+               "codecCpuMs": codec, "codecCpuWindow": cpu_window, "codecCpuMsPerTile": {k: v / (n + warm) for k, v in codec.items()} if codec else None,
                "pssKb": memory, "latency": s["latency"], "tilesPerSec": s["tilesPerSec"]}
     if codec:
         summary["totalCpuMsPerTile"] = summary["appCpuMsPerTile"] + sum(summary["codecCpuMsPerTile"].values())
@@ -141,17 +154,18 @@ def report(result, run_output=""):
           f"{i['before']:.0f}/{i['after']:.0f} mW; cpu/tile {cpu} ms (app {s['appCpuMsPerTile']:.1f}); pss {s['pssKb']}")
 
 
-def reanalyse(label):
+def reanalyse(label, results=os.path.expanduser("~/.cache/bushline-av1/phone-final/results")):
     """Recompute a stored run from its trace, its result file and the recorded codec CPU and PSS."""
     path = os.path.join(OUT, f"{label}.json")
     # A run whose collection crashed has a trace and a result file but no stored counters.
     old = json.load(open(path))["summary"] if os.path.exists(path) else {}
-    s = json.load(open(os.path.expanduser(f"~/.cache/bushline-av1/phone-final/results/{label}.json")))["summary"]
+    s = json.load(open(os.path.join(results, f"{label}.json")))["summary"]
     codec = old.get("codecCpuMs") or None
     if codec and any(k not in CODEC_PROCS for k in codec):
         codec = None  # recorded under an old process name that never matched: counters were not collected
-    report(analyse(label, s, os.path.join(OUT, f"{label}.pftrace"), codec or None, old.get("pssKb")))
+    report(analyse(label, s, os.path.join(OUT, f"{label}.pftrace"), codec or None, old.get("pssKb"),
+                   old.get("codecCpuWindow", "activity")))
 
 
 if __name__ == "__main__":
-    reanalyse(sys.argv[2]) if sys.argv[1] == "--reanalyse" else main()
+    reanalyse(*sys.argv[2:4]) if sys.argv[1] == "--reanalyse" else main()

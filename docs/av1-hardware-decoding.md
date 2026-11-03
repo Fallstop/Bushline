@@ -77,14 +77,15 @@ How the spike implements route C:
    - Each tile is a key frame with its own sequence header, so consecutive tiles form a valid stream. No flush or reconfigure is needed.
    - **Pitfall:** without `KEY_LOW_LATENCY`, the dav1d component holds frames until more input arrives. The first run timed out, and late frames could have been matched to the wrong tile.
    - Set low latency wherever `FEATURE_LowLatency` is advertised, and match each output to its input by timestamp. The spike drops and counts stale frames; there were none in the final runs.
-   - The Pixel's hardware decoder doesn't advertise low latency, but returns each frame without more input.
+   - The Pixel's hardware decoder doesn't advertise low latency, but returns each frame without more input. Other vendors' decoders may hold frames. The probe has to record whether each frame comes out with no further input; if not, try `KEY_LOW_LATENCY` regardless, then end-of-stream plus `flush()` per tile, before giving up on hardware for that phone.
 3. **Conversion** (`yuv.cpp`): fixed-point BT.601 or BT.709, full or limited range, nearest or bilinear chroma, with the alpha plane merged in.
    - **Pitfall:** reading the hardware decoder's output buffer pixel by pixel cost **about 50 ms per tile**. The pre-fix run is committed as `prefix-session-hw-rgba`, with conversion p50 50.7 ms. The memory behaves as if uncached for the CPU, which is an inference.
    - Copying each plane with `memcpy` first brought conversion to **5–6 ms**.
    - `tools/yuv_test.cpp` checks on the host, under AddressSanitizer, that the copy path gives the same output as direct reads. It covers 864 cases: I420, NV12 and NV21; odd sizes; padded strides; with and without alpha; both chroma modes.
 4. **Hand-off:** the interceptor returns a 32-bit top-down BMP with a 122-byte header. `BitmapFactory` decodes it as a copy.
    - The tile source must be marked volatile (`Source.setVolatile(true)`, present in 13.7.1). Otherwise MapLibre's SQLite ambient cache stores a 1 MiB BMP per tile (`platform/default/src/mln/storage/database_file_source.cpp`: `if (res.storagePolicy == Resource::StoragePolicy::Volatile) return;`).
-   - Today the AVIF tiles also land in that cache, on top of the app's 128 MiB OkHttp cache. Marking raster sources volatile is worth doing anyway.
+   - Today the AVIF tiles also land in that cache, on top of the app's 128 MiB OkHttp cache.
+   - **Volatile also skips the read side** (`database_file_source.cpp` line 26 does not look volatile resources up in the database). Today, a tile browsed live can still render offline from MapLibre's ambient cache, because `TileInterceptor` throws for non-installed tiles when offline. After the change it cannot. That matches the documented rule that cached live responses are no offline guarantee (`docs/tile-client.md`), but users will see it in a hiking app. **It needs an explicit product decision.**
 
 ## 3. Which phones have AV1 hardware decode
 
@@ -200,7 +201,7 @@ The per-tile routes approximate CrabbyAvif; they are not a replica:
 The session routes' timings also leave out three costs:
 - parsing the container and copying extents, done once at load;
 - the 1 MiB `copyOf()` an interceptor needs to hand the BMP on;
-- MapLibre's extra 1 MiB of JNI copies against about 50 KB for AVIF.
+- the extra copies of a 1 MiB body further down the chain (Okio buffer, MapLibre's `bytes()`, `std::string`, JNI `byte[]`), against about 50 KB each for AVIF (see Memory).
 
 Each is a memcpy-scale cost, but none is in the table.
 
@@ -208,7 +209,7 @@ Alpha is fully decoded before colour is queued, so the alpha-heavy layer figures
 
 The platform row is the only direct measurement of today's path.
 
-Per layer, the hardware session stays flat at 12–21 ms p50, from 5 KB z18 aerial tiles to 80 KB Topo50 tiles, so its cost is fixed overhead, not bitrate. Layers that are mostly alpha tiles (satellite z8, Topo50 z11) reach 33–36 ms when alpha is decoded in software. dav1d scales with bitrate: 34 ms at z18 aerial, 80 ms at z13–15 aerial, 97 ms at z13 Topo50.
+Per layer, the single-thread hardware session stays flat at 15.7–20.0 ms p50 (12.1–20.9 ms with alpha also on hardware), from 5 KB z18 aerial tiles to 80 KB Topo50 tiles, so its cost is fixed overhead, not bitrate. Layers that are mostly alpha tiles (satellite z8, Topo50 z11) reach 33–36 ms when alpha is decoded in software. dav1d scales with bitrate: 34 ms at z18 aerial, 80 ms at z13–15 aerial, 97 ms at z13 Topo50.
 
 p50 stayed within 1 ms under these hints, from the command log:
 - dav1d with `KEY_PRIORITY` 0;
@@ -249,10 +250,17 @@ How far these support conclusions:
   - `media.swcodec`: 16 MB during the platform run and 16–22 MB with dav1d sessions.
   - Google Codec2 HAL: 7–8 MB.
 - dmabuf and graphics memory of the hardware sessions was not measured.
-- The BMP hand-off adds transient memory per tile in flight: about 1 MiB each for the BMP body, MapLibre's `std::string` copy, its Java `byte[]` copy, the `Bitmap` and the `PremultipliedImage`.
-  - The AVIF path has the last two plus about 50 KB.
-  - The peak scales with responses in flight: those OkHttp is delivering plus those MapLibre has queued but not yet parsed, and MapLibre's four workers bound only the last stage.
-  - At four to ten tiles in flight that is roughly 10–40 MB transient (computed, not measured), plus GC churn from 1 MiB `byte[]`s. The map flight must check PSS and GC.
+- The BMP hand-off copies about 1 MiB per tile at each of these steps:
+  1. the interceptor's `copyOf`;
+  2. the Okio `Buffer` behind `toResponseBody`;
+  3. MapLibre's `responseBody.bytes()` (`HttpRequestImpl.onResponse`, `android-v13.7.1`);
+  4. the `std::string`;
+  5. `image.cpp`'s JNI `byte[]`;
+  6. the `Bitmap`;
+  7. the `PremultipliedImage`.
+- That is about 7 MiB per tile, against about 2 MiB on the AVIF path (the last two steps, plus about 50 KB each for the others).
+- The peak scales with responses in flight: those OkHttp is delivering plus those MapLibre has queued but not yet parsed. MapLibre's four workers bound only the last stage.
+- At four to ten tiles in flight that is roughly 20–50 MB extra transient (computed, not measured), plus GC churn from 1 MiB `byte[]`s. The map flight must check PSS and GC.
 
 ### Correctness
 
@@ -260,12 +268,12 @@ How far these support conclusions:
 
 - **Platform:** bit-identical to `-u nearest` on all 76 tiles, colour and alpha.
 - **Spike routes** (hardware colour; hardware or dav1d alpha; dav1d colour): RGB within ±1 of the platform (mean error 0.01–0.14), with **alpha exact**. The ±1 is rounding in the spike's fixed-point converter.
-- **Hardware vs dav1d** through the same converter: **bit-identical** on all 76 tiles, colour and alpha. The Tensor G4 decodes Bushline's monochrome lossless alpha correctly.
+- **Hardware vs dav1d** through the same converter: **bit-identical** on all 76 tiles, colour and alpha. `compare.py` now reports byte equality for every pair of routes: 76/76 for all session-route pairs (`identical` in the correctness file). The Tensor G4 decodes Bushline's monochrome lossless alpha correctly.
 - The dumps were taken before the plane-copy change in `yuv.cpp`. The arithmetic is unchanged, and `tools/yuv_test.cpp` shows the new addressing matches direct reads. A device dump with the final build is still owed (stage 1).
 
 ### Not measured
 
-- **Map-level effects:** frame pacing, time until the map is sharp, energy over a real flight. `MapBenchActivity` was built (12-step aerial and Topo50 flights, volatile source, decoding interceptor, frame and idle timing) but never ran, because the phone was handed back. It also measures whether the dav1d sessions' extra CPU affects frames.
+- **Map-level effects:** frame pacing, time until the map is sharp, energy over a real flight. `MapBenchActivity` was built (aerial and Topo50 flights of 12 camera positions, i.e. 11 timed steps; volatile source; decoding interceptor; frame and idle timing) but never ran, because the phone was handed back. It also measures whether the dav1d sessions' extra CPU affects frames.
 - Energy: more than two runs of any route; the four-thread dav1d runs (window outside the trace); codec CPU and PSS for hardware run 1.
 - Process CPU covers the app and the two codec services. Kernel workers, interrupts and the GPU driver are not counted.
 - Codec instance limits (`Caps.instances` never ran). Four hardware plus four dav1d sessions did run concurrently in the four-thread runs.
@@ -277,7 +285,7 @@ How far these support conclusions:
 
 ## 5. Recommendation and plan
 
-**Build route C behind a release flag. Every phone gets the session decoder; hardware is used where a per-device probe passes.** The gains:
+**Build route C behind a release flag. Phones get the session decoder where stage 1 and the device matrix show it beats the platform. Hardware is used where a per-device probe passes.** The gains:
 - tile latency, about 9× on hardware and 2.4× on dav1d per tile at single-thread benchmark clocks;
 - throughput, which the Android 17 mutex caps today;
 - a 2.5–9× cut in CPU time per tile.
@@ -289,28 +297,29 @@ Paths by phone:
 | Phone | Colour | Alpha | Final fallback |
 | --- | --- | --- | --- |
 | Hardware AV1 decoder that passes the probe | 1 hardware session (2 if it measures worth it) | dav1d session; hardware only if the alpha probe passes | platform `BitmapFactory` for that tile |
-| No hardware decoder, or the probe fails | 2 dav1d sessions (4 gave 73 tiles/s, but at more CPU) | the same dav1d sessions | platform |
+| No hardware decoder, or the probe fails | dav1d sessions: either 2 shared colour+alpha sessions or 2 colour plus 1 alpha, whichever stage 1 shows works. Four single-thread routes reached 73 tiles/s with lower app CPU per tile (24 → 17 ms); codec CPU at four threads was not collected. | the same sessions (shared), or the alpha session | platform |
+| A device class where the session route does not beat the platform (stage 1's Android 16 run, or the matrix) | platform, by allowlist per OS version and SoC class | platform | none |
 | Container not recognised, codec error, timeout, kill switch | platform | platform | none |
 
 Design:
 
 - **Hand-off:** BMP from the existing `TileInterceptor`, after an installed area or the OkHttp cache supplies the AVIF bytes. Caches keep AVIF.
   - Cost: 0.6–5 ms of `BitmapFactory` per tile plus transient copies.
-  - Mark every raster source volatile. Do this for today's AVIF as well, so tiles stop being duplicated in MapLibre's SQLite cache.
-  - Later, a small MapLibre patch for raw premultiplied pixels would save the BMP decode and one copy (about 5 ms at p50 and 1 MiB per tile). Do this only if the map flight shows it matters.
+  - Mark every raster source volatile, subject to the offline-rendering decision above. That also stops today's AVIF being duplicated in MapLibre's SQLite cache.
+  - Later, a small MapLibre patch for raw premultiplied pixels could save the BMP decode (about 5 ms at p50) and most of the copy chain: a raw buffer in place of the Okio, `bytes()`, `std::string` and JNI copies, up to about 4–5 MiB per tile. Do this only if the map flight shows it matters.
 - **Lifecycle:** a process-wide `TileDecoder` owns the sessions, each on its own thread; interceptor threads submit and wait.
   - Create sessions lazily, and release them after about 30 s idle, on `onTrimMemory(UI_HIDDEN)` and above, and when the map stops.
-  - On a `MediaCodec.CodecException` (including resource reclaim) or a timeout of about 500 ms, release and recreate once, then fall back to the platform for the rest of the process.
+  - On a codec error or a timeout, release and recreate that session, falling back to the platform for the tiles in hand. Error types and timeouts are below.
   - Keep the timestamp matching and stale-frame drop.
   - `KEY_IMPORTANCE` only ranks codecs within Bushline. Give the alpha and extra sessions lower importance so those are reclaimed first. `KEY_PRIORITY` 1 is a best-effort hint.
   - Between apps, reclaim follows process priority. The real mitigations are releasing on `UI_HIDDEN` and handling reclaim.
   - **Errors:** treat `MediaCodec.CodecException`, and the `IllegalStateException` that follows a media server death, as session loss.
   - Back off per session rather than disabling for the whole process.
   - Set the timeout per device class from measured p99 (the Pixel's dav1d p99 is 117–123 ms). A fixed 500 ms could trip constantly on a slow phone and silently route everything to the platform. Count fallbacks so the probe and map flight can see them.
-  - **Binder:** Android 17's Skia mutex exists because many MediaCodec instances in one process caused "binder starvation" (b/447869238). Cap total sessions at 2–3, plus the platform fallback, and include that cap in the device matrix.
-  - **OkHttp dispatcher:** decoding inside the interceptor holds a dispatcher slot. The default allows 5 requests per host. MapLibre's own default client sets 20 (`HttpRequestImpl`, 10 on older SDK levels). Size the dispatcher, or decode after the response so cache misses do not queue behind decode waits. Add a live-network flight, since MapBench reads a file cache only.
+  - **Binder:** Android 17's Skia mutex exists because many MediaCodec instances in one process caused "binder starvation" (b/447869238). Cap total codec instances at 2–4, counting alpha sessions; stage 1 picks the number. Include that cap in the device matrix.
+  - **OkHttp dispatcher:** decoding inside the interceptor holds a dispatcher slot. Bushline's `tileHttpClient` (`TileHttp.kt`) replaces MapLibre's client and sets no dispatcher, so production already runs at OkHttp's default of 5 requests per host, and so does MapBench. MapLibre's own default client sets 20 (`HttpRequestImpl`, 10 on older SDK levels). Size the dispatcher, or decode after the response so cache misses do not queue behind decode waits. Add a live-network flight, since MapBench reads a file cache only.
   - **Cancelled requests:** check `call.isCanceled()` before decoding and serve the newest requests first. Today the platform decodes only tiles that are delivered, while an interceptor decodes every response it sends. Without this check, a shared session would spend time on tiles MapLibre has already dropped while panning.
-- **Memory:** a session keeps its input and output buffers; release them on trim. Expect a 10–40 MB transient peak, depending on requests in flight (computed). Cap requests in flight to the decoder, and reuse output arrays where OkHttp allows.
+- **Memory:** a session keeps its input and output buffers; release them on trim. Expect a 20–50 MB extra transient peak, depending on requests in flight (computed). Cap requests in flight to the decoder, and reuse output arrays where OkHttp allows.
 - **Alpha:** dav1d by default, as CrabbyAvif advises. On the server, keep omitting alpha on opaque tiles: no z15–z18 aerial or z13 Topo50 sample had alpha.
   - The alpha contract is binary 0/255, so a run-length mask would remove the second decode altogether. This is optional; alpha tiles are 10% of the sample.
 - **Topo50 4:4:4:** not through MediaCodec. The platform dav1d component accepts profile 1 but outputs 4:2:0, and the hardware decoder lists only Main profiles.
@@ -323,13 +332,18 @@ Design:
 
 Stages:
 
-1. **Map-flight gate** (Pixel 9 Pro, about half a day). Install the spike, `adb reverse tcp:8088 tcp:8088`, prime the tile cache once, then run `MapBenchActivity` with `route` set to `platform`, `session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder` and `session:c2.android.av1-dav1d.decoder+c2.android.av1-dav1d.decoder`.
-   - Use `--es sessions 2` for the dav1d route, as recommended. MapBench records time-to-idle timeouts as failures, measures frame gaps only within each animation-to-idle window, counts tiles inside the timed window, and reports fallbacks.
-   - Run at least three of each, with `tools/energy.py`, and SurfaceFlinger latency as in `docs/performance.md`. Compare routes on total `socNetMj` per flight and on tiles served.
+1. **Map-flight gate** (Pixel 9 Pro, about half a day). Install the spike, `adb reverse tcp:8088 tcp:8088`, and prime the tile cache once per layer. Then fly **aerial and Topo50** with `MapBenchActivity`, setting `route` to `platform`, `session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder` and `session:c2.android.av1-dav1d.decoder+c2.android.av1-dav1d.decoder`.
+   - For the dav1d route, run both `--es sessions 2 --es shareAlpha true` (two shared instances) and `--es sessions 2` (two colour plus two alpha). Sharing alternates 4:2:0 and 4:0:0 sequence headers in one Codec2 session, which is unexercised.
+   - MapBench reports per step:
+     - `afterAnimationMs`: idle time minus the end of the fixed 1.5 s animation, i.e. the wait for tiles;
+     - `toIdleMs`: from the start of the animation.
+   - Frame gaps and MapLibre's encode and render times are taken only while the camera moves. Waits for tiles after it are reported separately as `postAnimationGaps`.
+   - Tiles are counted only when they are handed to MapLibre. Timeouts and fallbacks are counted.
+   - Run at least three of each, with `AV1_ACTIVITY=MapBenchActivity tools/energy.py`, and SurfaceFlinger latency as in `docs/performance.md`. Compare routes on `socNetMj` per flight and on tiles served. A timed run must report `fetchedFromServer` 0.
    - **Go if**, across 3 runs per route with non-overlapping ranges:
-     - time-to-idle p50 drops by at least 30% on the dav1d route;
-     - the share of map frames over 16.7 ms is no higher than on the platform;
-     - app PSS at the end of the flight is within 30 MB of the platform's;
+     - `afterAnimationMs` p50 drops by at least 30% on the dav1d route;
+     - the share of animation frames over 16.7 ms (MapBench and SurfaceFlinger) is no higher than on the platform;
+     - app PSS at the end of the flight is within 50 MB of the platform's (the computed copy chain is 20–50 MB);
      - there are no timeouts or fallbacks.
 
      The thresholds are proposals for the lead to adjust.
@@ -337,9 +351,10 @@ Stages:
      - repeat the energy runs with a longer settle time and both baselines;
      - run `mode=instances` and a `mode=dump` correctness check with the final converter;
      - measure `KEY_PRIORITY` 1 and `importance`.
-   - **Also before stage 2:** run the dav1d route on one Android 16 mid-range phone (Dimensity 7000-series or Snapdragon 7-series). That is the path most phones take, and Android 16 lets the platform use all four MapLibre workers, so its gain there is unknown.
-2. **Production decoder** (`tileapi/`, about 600 lines with tests, behind a flag, off by default):
+   - **Also before stage 2:** run the same flights on one Android 16 mid-range phone (Dimensity 7000-series or Snapdragon 7-series), with the same go criteria. That is the path most phones take, and Android 16 lets the platform use all four MapLibre workers, so its gain there is unknown. If it fails there, that device class stays on the platform (the allowlist row above), and the case for stage 2 rests on the classes that pass.
+2. **Production decoder** (`tileapi/`, behind a flag, off by default). A guess at the size is 1,500–2,500 lines with tests: the spike's decode code alone is about 600, before lifecycle, the probe, fallback and backoff, cancellation, dispatcher sizing, fuzzing and tests. Contents:
    - port `Avif.kt` (with the stricter validation above), `Codec.kt` and the converter, using libyuv or a NEON loop;
+   - colour checks: require `nclx` (or read `color_range` from the sequence header), allow only matrix 1 or 6, and check alpha-item properties. The spike now does all three;
    - the probe, with a cached result, a kill switch and a denylist;
    - volatile sources;
    - host tests for the parser on fixture tiles;

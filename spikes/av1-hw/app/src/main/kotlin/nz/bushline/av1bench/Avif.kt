@@ -150,7 +150,10 @@ object Avif {
         // Only what Bushline's encoder writes; anything else must go to the platform decoder instead.
         require(color.profile == 0 && color.eightBit && color.subsampled && !color.monochrome) { "Unsupported colour item" }
         require(propsOf(primary).none { it.type in TRANSFORMS }) { "Transformed image" }
+        // The converter knows BT.601 and BT.709 only, and needs the range from nclx rather than guessing it.
+        require(nclx != null && nclx.matrix in setOf(1, 6)) { "Unsupported colour description" }
         if (alpha != null && alphaId != null) {
+            require(propsOf(alphaId).none { it.type in TRANSFORMS }) { "Transformed alpha" }
             require(alpha.profile == 0 && alpha.eightBit && alpha.monochrome) { "Unsupported alpha item" }
             val aIspe = propsOf(alphaId).single { it.type == "ispe" }
             require(b.getInt(aIspe.start + 4) == width && b.getInt(aIspe.start + 8) == height) { "Alpha size differs" }

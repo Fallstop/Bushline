@@ -38,6 +38,8 @@ class CodecRoute(
     private val bilinear: Boolean = false,
     private val priority: Int? = null,
     private val operatingRate: Int? = null,
+    /** Decode alpha items on the colour session too: one instance per route, alternating 4:2:0 and 4:0:0 headers. */
+    private val shareAlpha: Boolean = false,
 ) : Route {
     override val label = buildString {
         append(if (perTile) "pertile:" else "session:"); append(colorCodec); append("+"); append(alphaCodec)
@@ -78,7 +80,7 @@ class CodecRoute(
         if (al == null) {
             c.decode(a.color.data) { img -> convert(img, null) }
         } else {
-            val s = session(alpha, alphaCodec, t, al).also { alpha = it }
+            val s = if (shareAlpha) c else session(alpha, alphaCodec, t, al).also { alpha = it }
             s.decode(al.data) { aimg -> c.decode(a.color.data) { img -> convert(img, aimg) } }
         }
         stageNs.getValue("decode") += System.nanoTime() - t0 - convertNs

@@ -1,4 +1,16 @@
 {
+ "identical": {
+  "platform == session_c2.android.av1-dav1d.decoder_c2.android.av1-dav1d.decoder": "1/76 tiles",
+  "platform == session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder": "1/76 tiles",
+  "platform == session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder_rgba": "1/76 tiles",
+  "platform == session_c2.google.av1.decoder_c2.google.av1.decoder": "1/76 tiles",
+  "session_c2.android.av1-dav1d.decoder_c2.android.av1-dav1d.decoder == session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder": "76/76 tiles",
+  "session_c2.android.av1-dav1d.decoder_c2.android.av1-dav1d.decoder == session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder_rgba": "76/76 tiles",
+  "session_c2.android.av1-dav1d.decoder_c2.android.av1-dav1d.decoder == session_c2.google.av1.decoder_c2.google.av1.decoder": "76/76 tiles",
+  "session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder == session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder_rgba": "76/76 tiles",
+  "session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder == session_c2.google.av1.decoder_c2.google.av1.decoder": "76/76 tiles",
+  "session_c2.google.av1.decoder_c2.android.av1-dav1d.decoder_rgba == session_c2.google.av1.decoder_c2.google.av1.decoder": "76/76 tiles"
+ },
  "platform": {
   "vs-avifdec-bilinear": {
    "aerial-13": {

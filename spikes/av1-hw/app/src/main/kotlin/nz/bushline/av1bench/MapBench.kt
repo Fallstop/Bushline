@@ -54,8 +54,10 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
         }
         val builder = Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("cached")
         if (bytes == null) return builder.code(204).body(ByteArray(0).toResponseBody(null)).build()
-        served.incrementAndGet()
-        if (routes.isEmpty()) return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
+        if (routes.isEmpty()) {
+            served.incrementAndGet()
+            return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
+        }
         val call = chain.call()
         val (route, exec) = pool[Math.floorMod(nextRoute.getAndIncrement(), pool.size)]
         val bmp = try {
@@ -70,8 +72,10 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
         } catch (e: java.util.concurrent.ExecutionException) {
             fallbacks.incrementAndGet()
             Log.w(Bench.TAG, "decode failed, platform fallback", e.cause)
+            served.incrementAndGet()
             return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
         }
+        served.incrementAndGet()
         return builder.code(200).body(bmp.toResponseBody("image/bmp".toMediaType())).build()
     }
 
@@ -85,9 +89,11 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
 class MapBenchActivity : Activity() {
     private lateinit var mapView: MapView
     private lateinit var interceptor: TileCacheInterceptor
-    /** Frame timestamps per camera step; gaps are only measured within one animation-to-idle window. */
-    private val frames = java.util.Collections.synchronizedList(ArrayList<Pair<Int, Long>>())
+    /** One rendered frame: camera step, whether the camera was still animating, time, MapLibre encode/render ms. */
+    private class Frame(val step: Int, val animating: Boolean, val ns: Long, val encodeMs: Double, val renderMs: Double)
+    private val frames = java.util.Collections.synchronizedList(ArrayList<Frame>())
     @Volatile private var step = -1
+    @Volatile private var animating = false
     private val steps = JSONArray()
     @Volatile private var recording = false
     private val args by lazy { intent.extras ?: Bundle() }
@@ -98,7 +104,7 @@ class MapBenchActivity : Activity() {
         val spec = args.getString("route") ?: "platform"
         val sessions = args.getString("sessions")?.toInt() ?: 1
         val routes = if (spec == "platform") emptyList() else spec.removePrefix("session:").split('+')
-            .let { c -> List(sessions) { CodecRoute(c[0], c.getOrElse(1) { Bench.SW }) } }
+            .let { c -> List(sessions) { CodecRoute(c[0], c.getOrElse(1) { Bench.SW }, shareAlpha = args.getString("shareAlpha") == "true") } }
         val layer = args.getString("layer") ?: "aerial"
         val cache = File(filesDir, "tiles/$layer").apply { mkdirs() }
         interceptor = TileCacheInterceptor(cache, routes)
@@ -107,7 +113,9 @@ class MapBenchActivity : Activity() {
         mapView = MapView(this)
         setContentView(mapView)
         mapView.onCreate(null)
-        mapView.addOnDidFinishRenderingFrameListener { _, _, _ -> if (recording && step >= 0) frames += step to SystemClock.elapsedRealtimeNanos() }
+        mapView.addOnDidFinishRenderingFrameListener { _, encode, render ->
+            if (recording && step >= 0) frames += Frame(step, animating, SystemClock.elapsedRealtimeNanos(), encode, render)
+        }
         mapView.getMapAsync { map -> start(map, layer) }
     }
 
@@ -134,6 +142,8 @@ class MapBenchActivity : Activity() {
 
     private fun runFlight(map: MapLibreMap, layer: String) {
         Thread.sleep(args.getString("idleBeforeMs")?.toLong() ?: 0)
+        // tools/energy.py reads codec-process CPU when this marker appears and disappears.
+        val marker = File(getExternalFilesDir(null), "running").apply { writeText("map") }
         val cpu0 = Process.getElapsedCpuTime()
         val t0 = SystemClock.elapsedRealtimeNanos()
         val served0 = interceptor.served.get()
@@ -143,44 +153,63 @@ class MapBenchActivity : Activity() {
         for ((i, pos) in FLIGHTS.getValue(layer).drop(1).withIndex()) {
             val lock = Object()
             var idleNs = -1L
+            var animEnd = 0L
             step = i
+            animating = true
             val s = SystemClock.elapsedRealtimeNanos()
             runOnUiThread {
                 map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 1500, object : MapLibreMap.CancelableCallback {
                     override fun onCancel() = done()
                     override fun onFinish() = done()
-                    fun done() = awaitIdle(map, s) { ns -> synchronized(lock) { idleNs = ns; lock.notifyAll() } }
+                    fun done() {
+                        animEnd = SystemClock.elapsedRealtimeNanos(); animating = false
+                        awaitIdle(map, s) { ns -> synchronized(lock) { idleNs = ns; lock.notifyAll() } }
+                    }
                 })
             }
             synchronized(lock) { val end = System.currentTimeMillis() + 20_000; while (idleNs < 0 && System.currentTimeMillis() < end) lock.wait(1000) }
             step = -1
+            animating = false
             if (idleNs < 0) timeouts++
-            steps.put(JSONObject().put("zoom", pos.zoom).put("toIdleMs", if (idleNs < 0) JSONObject.NULL else idleNs / 1e6))
+            // The 1.5 s animation is fixed; what decode can change is the wait for tiles after it ends.
+            steps.put(JSONObject().put("zoom", pos.zoom).put("toIdleMs", if (idleNs < 0) JSONObject.NULL else idleNs / 1e6)
+                .put("afterAnimationMs", if (idleNs < 0) JSONObject.NULL else (s + idleNs - animEnd) / 1e6))
         }
         recording = false
         val served = interceptor.served.get() - served0
         val decodeNs = synchronized(interceptor.decodeNs) { interceptor.decodeNs.drop(decodes0) }
         val t1 = SystemClock.elapsedRealtimeNanos()
         val cpu = Process.getElapsedCpuTime() - cpu0
+        marker.delete()
+        val pss = Debug.getPss()
         Thread.sleep(args.getString("idleAfterMs")?.toLong() ?: 0)
-        val gaps = synchronized(frames) { frames.toList() }.groupBy({ it.first }, { it.second })
-            .values.flatMap { ts -> ts.zipWithNext { a, b -> b - a } }
+        // Jank only while the camera moves: afterwards MapLibre draws only when a tile arrives, so gaps there are waits.
+        val all = synchronized(frames) { frames.toList() }
+        fun gapsOf(phase: Boolean) = all.filter { it.animating == phase }.groupBy { it.step }
+            .values.flatMap { f -> f.zipWithNext { a, b -> b.ns - a.ns } }
+        val gaps = gapsOf(true)
+        val waits = gapsOf(false)
+        val anim = all.filter { it.animating }
+        fun ms(v: List<Double>) = Stats.of(v.map { (it * 1e6).toLong() })
+        fun stepStats(k: String) = Stats.of((0 until steps.length()).map { steps.getJSONObject(it) }
+            .filter { !it.isNull(k) }.map { (it.getDouble(k) * 1e6).toLong() })
         val summary = JSONObject().put("route", args.getString("route") ?: "platform").put("layer", layer)
             .put("bootStartNs", t0).put("bootEndNs", t1).put("wallMs", (t1 - t0) / 1e6).put("appCpuMs", cpu)
-            .put("frames", frames.size).put("frameInterval", Stats.of(gaps))
+            .put("frames", all.size).put("frameInterval", Stats.of(gaps)).put("postAnimationGaps", Stats.of(waits))
+            .put("encodeMs", ms(anim.map { it.encodeMs })).put("renderMs", ms(anim.map { it.renderMs }))
             .put("over8ms", gaps.count { it > 8_400_000L }.toDouble() / gaps.size.coerceAtLeast(1))
             .put("over16ms", gaps.count { it > 16_700_000L }.toDouble() / gaps.size.coerceAtLeast(1))
-            .put("toIdle", Stats.of((0 until steps.length()).map { steps.getJSONObject(it) }
-                .filter { !it.isNull("toIdleMs") }.map { (it.getDouble("toIdleMs") * 1e6).toLong() }))
+            .put("toIdle", stepStats("toIdleMs")).put("afterAnimation", stepStats("afterAnimationMs"))
             .put("timeouts", timeouts).put("fallbacks", interceptor.fallbacks.get())
             .put("decodes", decodeNs.size).put("decode", Stats.of(decodeNs))
             .put("fetchedFromServer", interceptor.fetched)
-            .put("pssKb", Debug.getPss()).put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
+            .put("pssKb", pss).put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
             .put("sessions", args.getString("sessions")?.toInt() ?: 1).put("skippedCancelled", interceptor.skippedCancelled.get())
             // Shape-compatible with tools/energy.py; "tiles" counts tiles served on every route, so per-tile energy compares.
             .put("tiles", served.coerceAtLeast(1)).put("latency", Stats.of(gaps)).put("tilesPerSec", 0)
             .put("threads", 1).put("newSessions", 0).put("setupMsTotal", 0).put("staleFrames", 0)
-            .put("appCpuMsPerTile", 0).put("warmupTiles", 0)
+            .put("appCpuMsPerTile", cpu.toDouble() / served.coerceAtLeast(1)).put("warmupTiles", 0)
+            .put("settings", JSONObject().apply { for (k in args.keySet()) put(k, args.get(k)?.toString()) })
         val label = args.getString("label") ?: "map"
         val dir = File(getExternalFilesDir(null), "results").apply { mkdirs() }
         File(dir, "$label.json.tmp").apply { writeText(JSONObject().put("summary", summary).put("steps", steps).toString(1)); renameTo(File(dir, "$label.json")) }
@@ -196,7 +225,7 @@ class MapBenchActivity : Activity() {
 
     companion object {
         private fun cam(lat: Double, lon: Double, z: Double) = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(z).build()
-        /** Zoom values are MapLibre zooms; 512 px tiles load at one level below. */
+        /** Twelve camera positions, so eleven timed steps. Zoom values are MapLibre zooms. */
         val FLIGHTS = mapOf(
             "aerial" to listOf(cam(-40.8567, 172.9989, 15.5), cam(-40.8500, 173.0150, 15.5), cam(-40.8500, 173.0150, 17.0),
                 cam(-40.8530, 173.0060, 17.0), cam(-40.8530, 173.0060, 18.5), cam(-40.8560, 172.9990, 18.5),

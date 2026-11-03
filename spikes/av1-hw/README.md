@@ -25,4 +25,4 @@ Map flight (not yet measured): `adb reverse tcp:8088 tcp:8088`, then `AV1_ACTIVI
 
 Converter check on the host: `c++ -O2 -std=c++17 -fsanitize=address -I app/src/main/cpp tools/yuv_test.cpp -o /tmp/yuv_test && /tmp/yuv_test`.
 
-Map flights take `--es sessions N` (decoder sessions, default 1) and skip requests MapLibre has cancelled.
+Map flights take `--es sessions N` (decoder routes, default 1) and `--es shareAlpha true` (alpha on the colour session), and skip requests MapLibre has cancelled. For energy: `AV1_ACTIVITY=MapBenchActivity python3 -I tools/energy.py map-sw 120 --es route ... --es layer aerial --es release <id>`. Per step, `afterAnimationMs` is the wait for tiles after the fixed 1.5 s animation; frame gaps count only while the camera moves.

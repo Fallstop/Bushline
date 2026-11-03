@@ -96,7 +96,7 @@ class Runner(private val context: Context, private val args: Bundle) {
             CodecRoute(codecs[0], codecs.getOrElse(1) { SW }, perTile = kind == "pertile",
                 toBitmap = parts.getOrNull(1) != "rgba", premultiplied = arg("premul", "true").toBoolean(),
                 bilinear = arg("bilinear", "false").toBoolean(), priority = args.getString("priority")?.toInt(),
-                operatingRate = args.getString("rate")?.toInt())
+                operatingRate = args.getString("rate")?.toInt(), shareAlpha = arg("shareAlpha", "false").toBoolean())
         }
     }
 
@@ -125,9 +125,10 @@ class Runner(private val context: Context, private val args: Bundle) {
         val lat = List(threads) { ArrayList<Long>() }
         val groupOf = List(threads) { ArrayList<String>() }
         val stop = AtomicBoolean(false)
-        val marker = File(context.getExternalFilesDir(null), "running").apply { writeText(spec) }
         // Idle holds give the power trace a baseline in the same screen and process state as the run.
         Thread.sleep(arg("idleBeforeMs", "0").toLong())
+        // The marker spans exactly the timed run; tools/energy.py reads codec-process CPU at its edges.
+        val marker = File(context.getExternalFilesDir(null), "running").apply { writeText(spec) }
         val cpu0 = Process.getElapsedCpuTime()
         val t0 = SystemClock.elapsedRealtimeNanos()
         val workers = List(threads) { k ->
@@ -148,8 +149,8 @@ class Runner(private val context: Context, private val args: Bundle) {
         val t1 = SystemClock.elapsedRealtimeNanos()
         val wall = t1 - t0
         val cpu = Process.getElapsedCpuTime() - cpu0
-        Thread.sleep(arg("idleAfterMs", "0").toLong())
         marker.delete()
+        Thread.sleep(arg("idleAfterMs", "0").toLong())
         val setupNs = routes.sumOf { (it as? CodecRoute)?.setupNs ?: 0L } - setupBefore
         val sessions = routes.sumOf { (it as? CodecRoute)?.sessions ?: 0 } - sessionsBefore
         val stages = JSONObject()

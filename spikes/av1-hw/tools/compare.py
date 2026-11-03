@@ -46,6 +46,16 @@ def main(tiles, dump):
                 if r != "platform" and "platform" in arrays:
                     agg[(r, "vs-platform")][group + (" alpha" if has_alpha else "")].append(stats(a, arrays["platform"]))
     report = {}
+    # Byte-for-byte equality between every pair of routes, e.g. hardware against dav1d through one converter.
+    pairs = defaultdict(lambda: [0, 0])
+    for routes in by_tile.values():
+        data = {r: open(p, "rb").read() for r, p in routes.items()}
+        names = sorted(data)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                pairs[f"{a} == {b}"][0] += data[a] == data[b]
+                pairs[f"{a} == {b}"][1] += 1
+    report["identical"] = {k: f"{v[0]}/{v[1]} tiles" for k, v in sorted(pairs.items())}
     for (route, against), groups in sorted(agg.items()):
         for g, s in sorted(groups.items()):
             report.setdefault(route, {}).setdefault(against, {})[g] = {

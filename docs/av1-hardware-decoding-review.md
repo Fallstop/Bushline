@@ -57,3 +57,25 @@ Reviewer: a fresh delegated Opus 5.5 (high effort), read-only. Verdict: NOT CLEA
 | 20 | nit | Sequential alpha then colour makes the alpha-heavy figure an upper bound. | fixed: stated |
 | 21 | nit | Some comments restated code. | fixed: removed |
 | 22 | nit | PSS sampling time, and CPU leaving out kernel work. | fixed: `energy.py` samples after the run ends; the caveat is in the doc |
+
+## Round 3 (2026-11-04)
+
+Reviewer: a fresh delegated Opus 5.5 (high effort), read-only. Verdict: NOT CLEAN (2 major, 9 minor, 4 nits). The tables, the energy, CPU and share arithmetic, the tile facts, correctness and all citations were re-verified. The findings were in the gate tool, the plan, and two round-2 fixes that were only partly complete.
+
+| # | Severity | Finding | Verdict |
+| --- | --- | --- | --- |
+| 1 | major | Time-to-idle included the fixed 1.5 s animation, which diluted the −30% threshold. | fixed: MapBench records `afterAnimationMs` (from the animation's end to idle) next to `toIdleMs`; the gate uses `afterAnimationMs` |
+| 2 | major | The frame-gap metric counted waiting for tiles as slow frames. | fixed: jank only while the camera moves, plus MapLibre's encode and render times; post-animation gaps reported separately; the gate also requires SurfaceFlinger data |
+| 3 | minor | `--es sessions 2` ran four dav1d instances, not the recommended shared configuration. | fixed: `shareAlpha` option in `CodecRoute`, Bench and MapBench; stage 1 tests both configurations; the table and cap (2–4 instances, counting alpha) match what is tested |
+| 4 | minor | The lifecycle rules contradicted each other (fixed 500 ms and process-wide disable); this completes round-2 #12. | fixed: one rule, per-session recreate and backoff with per-device-class timeouts |
+| 5 | minor | The memory estimate missed the Okio buffer and MapLibre's `bytes()` copies. | fixed: the 7-step chain (~7 MiB against ~2 MiB per tile), 20–50 MB transient; the gate's PSS limit is 50 MB; the raw-pixel patch saving restated |
+| 6 | minor | `energy.py` with map flights: PSS timing, codec CPU window and tile counting were wrong; this completes round-2 #9 and #22. | fixed: MapBench and Bench write the marker around the timed window; `energy.py` reads codec CPU at its edges (`codecCpuWindow: timed`, no warm-up correction), samples PSS late in the idle-after window and leaves that tail out of the baseline; tiles are counted after the cancel check |
+| 7 | minor | Volatile sources also skip the database read, so live-browsed tiles stop rendering offline. | fixed: effect stated, product decision requested |
+| 8 | minor | No route for hardware decoders that hold frames. | fixed: the probe records whether frames come out without more input; forced `KEY_LOW_LATENCY`, then EOS plus flush, before rejecting |
+| 9 | minor | The Android 16 mid-range run had no decision rule. | fixed: same go criteria; an allowlist row keeps failing device classes on the platform |
+| 10 | minor | Colour metadata was not validated. | fixed in the spike (`nclx` required, matrix 1 or 6, alpha transforms checked) and in the stage-2 list |
+| 11 | minor | "About 600 lines" for stage 2 was unsupported. | fixed: labelled a guess, 1,500–2,500 lines with tests |
+| 12 | nit | Production already runs at OkHttp's 5 per host. | fixed |
+| 13 | nit | Hardware/dav1d bit identity could not be reproduced from committed files. | fixed: `compare.py` reports pairwise byte equality; the committed correctness file shows 76/76 |
+| 14 | nit | Imprecise statements: 12–21 ms, "more CPU", 12-step, the `pss()` docstring. | fixed |
+| 15 | nit | `energy.py` used a constant idle time and a fixed results folder; stage 1 named no layers and had no zero-fetch rule. | fixed: windows come from the run's settings (`AV1_IDLE_MS` for new runs); results folder argument; aerial and Topo50; `fetchedFromServer` 0 required |
