@@ -35,12 +35,18 @@ class DatasetStore(private val transport: DownloadTransport, private val root: F
         })
     }
 
-    /** Downloads and verifies every missing file, then records [v] as the installed version. */
-    @Synchronized fun install(v: VerifiedDataset): Installed {
+    /**
+     * Downloads and verifies every missing file, then records [v] as the installed version only if
+     * [accept] succeeds on it, so data the app cannot use never replaces the last working version.
+     */
+    @Synchronized fun <T> install(v: VerifiedDataset, accept: (Installed) -> T): T {
         val out = v.dataset.files.associate { f -> f.id to (verified(f) ?: download(f)) }
+        val result = accept(Installed(v.dataset, out))
         disk.write(File(installed, "${v.dataset.id}.json"), v.descriptor)
-        return Installed(v.dataset, out)
+        return result
     }
+
+    fun install(v: VerifiedDataset): Installed = install(v) { it }
 
     /** Removes files no installed dataset uses. Call only before any file is handed to a reader. */
     @Synchronized fun prune() {

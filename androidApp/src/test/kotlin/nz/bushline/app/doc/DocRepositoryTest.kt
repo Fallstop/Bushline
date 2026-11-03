@@ -76,6 +76,19 @@ class DocRepositoryTest {
         assertEquals(listOf("Renamed track"), renamed.tracks.map { it.name })
     }
 
+    @Test fun anUnusableUpdateNeverReplacesTheStoredSnapshot() = FakeRelease(doc = FakeDatasets.all).use { fake ->
+        val releases = MutableStateFlow<VerifiedRelease?>(MetadataClient(transport(fake), File(root, "m1")).refresh())
+        val old = wait { repo(transport(fake), releases).snapshot.first { it?.demo == false } }!!
+        val record = FakeDatasets.publish(FakeDatasets.all - "huts", fake.paths)
+        val pointer = fake.paths.getValue("/v1/release").decodeToString()
+        fake.paths["/v1/release"] = pointer.replace(Regex(""""datasets":\[.*]}$"""), """"datasets":[$record]}""").toByteArray()
+        releases.value = MetadataClient(transport(fake), File(root, "m2")).refresh()
+        wait { delay(500) }
+        assertEquals(old.revision, DatasetStore(offline, File(root, "datasets")).installed(DocRepository.DATASET)!!.dataset.revision)
+        val restarted = wait { repo(offline, MutableStateFlow(null)).snapshot.first { it != null } }!!
+        assertEquals("the last working snapshot survives a restart", old.revision, restarted.revision)
+    }
+
     /** Opt-in: BUSHLINE_TEST_ORIGIN serving a release with the national DOC dataset. */
     @Test fun nationalSnapshotFromALiveServer() {
         val origin = System.getenv("BUSHLINE_TEST_ORIGIN") ?: return

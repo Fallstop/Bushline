@@ -1,0 +1,19 @@
+# W1 DOC national data: review ledger
+
+Sloop review loop for branch `t3/doc-national`. Per the user's decision of 2026-11-03, reviewers are Opus 5.5 at high effort (`claudeAgent`, `claude-opus-5-5`), one fresh delegate per round. Reviewers never edit. A GPT-6.1 Sol round 1 was started before that decision and cancelled without a result.
+
+## Round 1
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1.1 | medium | `DatasetStore.install` wrote `installed/doc.json` before `DocRepository` built a snapshot from it. A descriptor that verifies but cannot be used (no `huts` file, or a feature `DocFeatures` cannot read) replaced the last working revision on disk. The next cold start then showed the demo, and `prune` deleted the old files. | Fixed. `install(v, accept)` commits the record only after `accept` (the snapshot build) succeeds. `DocRepositoryTest.anUnusableUpdateNeverReplacesTheStoredSnapshot` fails on the old order and passes now. |
+
+Opus also reported checking these areas and finding no defects:
+
+- Rust and Kotlin validation parity.
+- Pre-extension compatibility.
+- `gc` locking.
+- Bounded reads.
+- The `verified.json` round trip.
+- Normaliser determinism.
+- The `publish.py` passthrough.

@@ -39,7 +39,7 @@ class DocRepository(
 
     fun start() {
         scope.launch(io) {
-            load("stored") { store.installed(DATASET) }
+            load("stored") { store.installed(DATASET)?.let(::snapshot) }
             national.update { it.copy(checked = true) }
             runCatching { store.prune() }.onFailure { Log.w(TAG, "Pruning DOC files failed", it) }
             // Every refresh retries a dataset that failed to download, e.g. while offline.
@@ -48,11 +48,11 @@ class DocRepository(
         }
     }
 
-    private fun install(v: VerifiedDataset) = load("release") { store.install(v) }
+    private fun install(v: VerifiedDataset) = load("release") { store.install(v, ::snapshot) }
 
-    private fun load(what: String, installed: () -> DatasetStore.Installed?) {
+    private fun load(what: String, parsed: () -> DocSnapshot?) {
         try {
-            installed()?.let { i -> snapshot(i).let { s -> national.update { it.copy(checked = true, snapshot = s) } } }
+            parsed()?.let { s -> national.update { it.copy(checked = true, snapshot = s) } }
         } catch (e: Exception) {
             // Keep whatever is already shown: a failed update must not drop working offline data.
             Log.w(TAG, "Loading the $what DOC snapshot failed", e)
