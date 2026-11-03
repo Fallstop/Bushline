@@ -12,6 +12,7 @@ import nz.bushline.app.panels.LayersPage
 import nz.bushline.app.panels.LibraryPage
 import nz.bushline.app.panels.AreaPage
 import nz.bushline.app.panels.NewAreaPage
+import nz.bushline.app.panels.NoticesPage
 import nz.bushline.app.panels.OfflinePage
 import nz.bushline.app.panels.PinPage
 import nz.bushline.app.panels.PlacePage
@@ -42,6 +43,7 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         is Route.Area -> AreaPage(route.id, state, actions, nav)
         Route.Position -> PositionPage(state, actions, live, nav)
         Route.Credits -> CreditsPanel(state, live, nav)
+        Route.Notices -> NoticesPage(nav)
         is Route.Hut -> HutPage(route.id, doc, actions, live, nav)
         is Route.Track -> TrackPage(route.id, doc, actions, nav)
         is Route.Follow -> SectionPicker(route.trackId, state, doc, actions, live, nav)
