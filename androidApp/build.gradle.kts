@@ -34,9 +34,10 @@ val appVersionCode = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(appVersion)?.d
 /** Release signing from environment variables, else an ignored properties file; never from the repository. */
 val signingFile = rootProject.file(providers.gradleProperty("bushline.signingFile").getOrElse("release-signing.properties"))
 val signingProps = Properties().apply { if (signingFile.isFile) signingFile.inputStream().use(::load) }
-fun signing(key: String, env: String): String? =
-    (providers.environmentVariable(env).orNull ?: signingProps.getProperty(key))?.takeIf { it.isNotBlank() }
-val releaseStore = signing("storeFile", "BUSHLINE_KEYSTORE")?.let { signingFile.parentFile.resolve(it) }
+fun env(name: String) = providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+fun prop(key: String) = signingProps.getProperty(key)?.takeIf { it.isNotBlank() }
+fun signing(key: String, envName: String): String? = env(envName) ?: prop(key)
+val releaseStore = env("BUSHLINE_KEYSTORE")?.let(rootProject::file) ?: prop("storeFile")?.let { signingFile.parentFile.resolve(it) }
 val releaseSigning = listOf(
     signing("storePassword", "BUSHLINE_KEYSTORE_PASSWORD"),
     signing("keyAlias", "BUSHLINE_KEY_ALIAS"),
@@ -97,11 +98,18 @@ android {
 
 // Open-source notices (res/raw/aboutlibraries.json) are generated from the resolved dependencies of each variant.
 aboutLibraries {
-    library { exclusionPatterns.add(Pattern.compile(".*-bom")) }
+    library {
+        exclusionPatterns.add(Pattern.compile(".*-bom"))
+        requireLicense = true
+    }
     license {
-        // A dependency under any other licence fails the build until its notice obligations are reviewed.
+        // Any other licence fails the build until its notices are reviewed. BSD and MIT texts are templates, so each
+        // such library also needs its real copyright notice vendored under assets/notices (docs/release.md).
         strictMode = StrictMode.FAIL
-        allowedLicenses.addAll("Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "MIT")
+        // MPL-2.0 is here for the Public Suffix List that OkHttp embeds (its POM only declares Apache-2.0); adding it
+        // brings the licence text into the JSON for the notices page.
+        allowedLicenses.addAll("Apache-2.0", "BSD-2-Clause", "MPL-2.0")
+        additionalLicenses.add("MPL-2.0")
     }
 }
 

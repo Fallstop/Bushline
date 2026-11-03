@@ -11,7 +11,7 @@ export JAVA_HOME=$HOME/.local/share/bushline/jdk21 ANDROID_HOME=$HOME/Android/Sd
 ```
 
 - `bushline.apiOrigin` must be HTTPS for any release task. A **signed** release also refuses to build without one, since such an app could not show a live map.
-- `-Pbushline.allowUnsignedRelease=true` builds an unsigned, uninstallable APK. CI uses it to prove that R8 and resource shrinking still succeed. It needs neither a key nor an origin.
+- `-Pbushline.allowUnsignedRelease=true` builds an unsigned, uninstallable APK when no signing is configured. CI uses it to prove that R8 and resource shrinking still succeed, with neither a key nor an origin. The flag does not turn signing off: if signing values are present, the build signs and then needs an origin.
 
 ## Signing
 
@@ -19,12 +19,12 @@ Signing is read from environment variables first, then from a properties file. N
 
 | Environment variable | Properties key |
 | --- | --- |
-| `BUSHLINE_KEYSTORE` | `storeFile` (relative paths resolve against the properties file) |
+| `BUSHLINE_KEYSTORE` (relative paths resolve against the repository root) | `storeFile` (relative paths resolve against the properties file) |
 | `BUSHLINE_KEYSTORE_PASSWORD` | `storePassword` |
 | `BUSHLINE_KEY_ALIAS` | `keyAlias` |
 | `BUSHLINE_KEY_PASSWORD` | `keyPassword` |
 
-The default file is `release-signing.properties` at the repository root, which is git-ignored, as are `*.jks` and `*.keystore`. `-Pbushline.signingFile=` points somewhere else. If a packaging task (`packageRelease`, `signReleaseBundle`, `packageReleaseUniversalApk`) runs without all four values, the build stops and names the variables to set. A configured keystore path that does not exist is also an error.
+An empty environment variable counts as unset. The default file is `release-signing.properties` at the repository root, which is git-ignored, as are `*.jks`, `*.keystore`, `*.p12` and `*.pfx`. `-Pbushline.signingFile=` points somewhere else. If a packaging task (`packageRelease`, `signReleaseBundle`, `packageReleaseUniversalApk`) runs without all four values, the build stops and names the variables to set. A configured keystore path that does not exist is also an error.
 
 The device checks below used a throwaway RSA-3072 key, made with `keytool -genkeypair` outside the repository (subject "Bushline throwaway test key, Not for distribution"). It must never sign anything that is distributed. A real upload key and Play App Signing enrolment are still open.
 
@@ -38,17 +38,19 @@ The device checks below used a throwaway RSA-3072 key, made with `keytool -genke
 
 - **OkHttp 4.12, kotlinx.serialization 1.12 and coroutines 1.11** ship their R8 rules inside their jars (`META-INF/proguard`, `META-INF/com.android.tools/r8`). Bushline adds nothing for them. App code parses JSON through generated serializers or `JsonElement`, not reflection.
 - **MapLibre Native 13.7.1.** The AAR's consumer rules keep only a handful of classes, but the C++ side (jni.hpp) looks up Java classes, fields, constructors and callbacks by name. Bushline keeps `org.maplibre.android.**` whole. It costs 0.57 MB of dex (3.55 MB against 2.98 MB with only the library's own rules, measured on this build). A narrower rule set would need every JNI path exercised, including rare error callbacks, and a crash there would only show up in the field.
-- `SourceFile` and `LineNumberTable` are kept so stack traces map back with `build/outputs/mapping/release/mapping.txt`. CI uploads that file with each run.
+- `SourceFile` and `LineNumberTable` are kept so stack traces map back with `build/outputs/mapping/release/mapping.txt`. **Archive that file with every signed APK or AAB, named by versionCode.** Each build writes its own mapping. The `mapping.txt` that CI uploads comes from an unsigned smoke build and is kept for 14 days, so it is not the one for a shipped build. Play also receives the mapping inside an AAB.
 
 Release APKs carry no 32-bit x86 renderer (`abiFilters` arm64-v8a, armeabi-v7a, x86_64). No Android 16 device is 32-bit x86, and the library is 13.4 MB.
 
 ## Open-source notices
 
-The AboutLibraries Gradle plugin (`com.mikepenz.aboutlibraries.plugin.android` 15.3.0) writes `res/raw/aboutlibraries.json` for each variant from its resolved runtime dependencies. Bushline parses it with its own small reader, `notices/Notices.kt`; there is no runtime dependency. BOM entries are excluded. `strictMode = FAIL` with an allow-list (Apache-2.0, BSD-2-Clause, BSD-3-Clause, MIT) stops the build when a new dependency brings any other licence, until its notice obligations have been reviewed.
+The AboutLibraries Gradle plugin (`com.mikepenz.aboutlibraries.plugin.android` 15.3.0) writes `res/raw/aboutlibraries.json` for each variant from its resolved runtime dependencies. Bushline parses it with its own small reader, `notices/Notices.kt`; there is no runtime dependency. BOM entries are excluded, and a dependency without a declared licence fails the build (`requireLicense`). `strictMode = FAIL` with an allow-list also stops the build when a new dependency brings any licence other than Apache-2.0, BSD-2-Clause or MPL-2.0, until its notice obligations have been reviewed. BSD and MIT texts in the generated JSON are SPDX templates with `<year> <owner>` placeholders. Before such a licence or library is allowed, its real copyright notice must be vendored under `assets/notices` and listed on the page.
 
-Two notices are not Gradle dependencies and are shipped as assets:
+These notices are vendored or written by hand:
 
 - `assets/notices/maplibre-native-android.md`: MapLibre Native's `platform/android/LICENSE.md` at tag `android-v13.7.1`, verbatim. It covers the C++ components inside `libmaplibre.so` (Boost, earcut, geojson-vt, protozero, RapidJSON, FreeType, FSST and others). Replace it when MapLibre is upgraded.
+- `assets/notices/maplibre-gestures-android.md`: the gestures library's `LICENSE.md` at tag `0.0.4`, verbatim, for its BSD copyright lines.
+- The Public Suffix List, which OkHttp embeds (`okhttp3/internal/publicsuffix`) under MPL-2.0 although its POM says Apache-2.0. The page names it, gives its source address and shows the MPL-2.0 text, which the plugin adds through `additionalLicenses`.
 - `assets/glyphs/OFL.txt`: the Noto Sans licence, which already ships next to the glyphs.
 
 The page is Library → Open-source notices. Data-source credits remain on the separate Sources & licences page.

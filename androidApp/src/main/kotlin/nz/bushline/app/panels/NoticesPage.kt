@@ -61,14 +61,43 @@ fun ColumnScope.NoticesPage(nav: PageNav) {
         libs.forEach { LibraryRow(it) }
         if (licence.text.isNotEmpty()) Expandable("${licence.name}, full text") { licence.text }
     }
-    Section("Inside the map renderer")
-    Note("MapLibre Native bundles further open-source components in its native library, listed in its own notices.")
-    Expandable("MapLibre Native notices") { context.asset("notices/maplibre-native-android.md") }
+    Section("Copyright notices")
+    Note("The copyright lines the licences above require, and components bundled inside other libraries.")
+    Expandable("MapLibre Native and its bundled components") { context.asset("notices/maplibre-native-android.md") }
+    Expandable("MapLibre Android Gestures") { context.asset("notices/maplibre-gestures-android.md") }
+    Expandable("Public Suffix List (in okhttp) · MPL-2.0") {
+        "OkHttp includes a compiled copy of the Public Suffix List, https://publicsuffix.org/list/public_suffix_list.dat, " +
+            "which is subject to the Mozilla Public License 2.0. Its source is available at that address.\n\n" +
+            n.licences["MPL-2.0"]?.text.orEmpty()
+    }
     Section("Fonts")
     Expandable("Noto Sans · SIL Open Font License 1.1") { "Map labels are set in Noto Sans.\n\n" + context.asset("glyphs/OFL.txt") }
 }
 
 private fun Context.asset(path: String) = assets.open(path).bufferedReader().use { it.readText() }
+
+private val MARKDOWN_LINK = Regex("""\[([^\]]*)\]\(([^)]*)\)""")
+
+private val OWN_LINE = Regex("""^([*-] |#|\d+\.|\(\w\) |\w[\w ]{0,15}: )""")
+private val RULE = Regex("""^[=_*\-\s]+$""")
+
+/**
+ * Licence files are hard-wrapped for a terminal. Each paragraph becomes one string (one Text keeps each layout
+ * small): a line of 50+ characters is taken as wrapped and joined to the next, unless that starts a list item or a
+ * "Label: value" line.
+ * Markdown links read as "name (url)" and ruled separator lines are dropped.
+ */
+internal fun readable(text: String): List<String> =
+    text.replace(MARKDOWN_LINK) { m -> m.groupValues[1].let { name -> if (name == m.groupValues[2]) name else "$name (${m.groupValues[2]})" } }
+        .split(Regex("""\n\s*\n""")).filterNot { RULE.matches(it) }.map { para ->
+            val lines = para.trim().lines()
+            buildString {
+                lines.forEachIndexed { i, raw ->
+                    if (i > 0) append(if (lines[i - 1].length >= 50 && !OWN_LINE.containsMatchIn(raw.trim())) ' ' else '\n')
+                    append(raw.trim())
+                }
+            }
+        }.filter { it.isNotEmpty() }
 
 @Composable
 private fun LibraryRow(lib: NoticeLibrary) {
@@ -93,8 +122,10 @@ private fun Expandable(title: String, text: suspend () -> String) {
         Icon(Icons.Chevron, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp).rotate(if (open) 0f else 180f))
     }
     if (open) {
-        val body by produceState<String?>(null, title) { value = withContext(Dispatchers.IO) { runCatching { text() }.getOrNull() } }
-        Text(body ?: "", style = Type.mono, modifier = Modifier.padding(bottom = 12.dp))
+        val body by produceState<List<String>>(emptyList(), title) {
+            value = withContext(Dispatchers.IO) { runCatching { readable(text()) }.getOrDefault(listOf("This text could not be read.")) }
+        }
+        Column(Modifier.padding(bottom = 12.dp)) { body.forEach { Text(it, style = Type.small.copy(color = Alidade.Ink2), modifier = Modifier.padding(bottom = 8.dp)) } }
     }
     HorizontalDivider(color = Alidade.Line2)
 }

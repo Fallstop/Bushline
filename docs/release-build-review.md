@@ -1,0 +1,16 @@
+# Release-build review ledger (W4)
+
+Section review for branch `t3/release-build`. Reviewers read `git diff origin/main...HEAD` and never edit. Per the lead's 2026-11-03 update, each round is a fresh delegate on Claude Opus 5.5 at high effort (not GPT-6.1 Sol). The loop stops on a round with no valid findings, or after four rounds.
+
+## Round 1
+
+| # | Finding | Severity | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | OkHttp embeds the Public Suffix List (MPL-2.0) but its POM says Apache-2.0, so no notice is shown | Medium | Valid (APK has `okhttp3/internal/publicsuffix/NOTICE`) | Notices page entry with source address and MPL-2.0 text, via `additionalLicenses`. Documented in release.md. |
+| 2 | BSD/MIT JSON texts are SPDX templates with `<year> <owner>`; the gestures library's copyright line was missing; the allow-list gave false assurance | Medium/low | Valid | Vendored the gestures `LICENSE.md` (tag 0.0.4). Allow-list cut to Apache-2.0, BSD-2-Clause and MPL-2.0. The rule for vendoring copyright lines is documented. |
+| 3 | The CI `mapping.txt` is not the shipped build's mapping | Low | Valid | release.md: archive the mapping with every signed build, by versionCode. |
+| 4 | Signing edge cases: relative env path base, empty env var shadowing the file, `allowUnsignedRelease` with signing env set | Low | Valid | Blank env vars count as unset. `BUSHLINE_KEYSTORE` resolves against the repository root. Docs describe all three. |
+| 5 | `.gitignore` misses `*.p12` and `*.pfx` | Low | Valid | Added. |
+| 6 | The 76 KB MapLibre notice was one `Text`, with raw markdown links | Low | Valid | One `Text` per paragraph, links shown as "name (url)", hard wraps reflowed, rule lines dropped. Expanding it on the emulator: worst frame 50 ms of 120 (SwiftShader). Unit tests added. |
+| 7 | R8 turns `it::class.simpleName` fallbacks into obfuscated names (`ImageryRepository.kt:72`, `FixtureInstaller.kt:29`) | Low | Valid, but outside W4's files | Reported to the lead for the owners (imagery and `pack/*`, which W3 is retiring). |
+| — | Libraries without a licence would vanish from the grouped page | Latent | Valid | `requireLicense = true` fails the build instead. |
