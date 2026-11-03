@@ -1,7 +1,6 @@
 package nz.bushline.app
 
 import android.content.Context
-import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,15 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import nz.bushline.app.doc.DocRepository
-import nz.bushline.app.doc.DocSnapshot
-import nz.bushline.app.imagery.ImageryRepository
 import nz.bushline.app.library.LibraryStore
 import nz.bushline.shared.tracking.SessionState
-import nz.bushline.app.pack.FixtureInstaller
-import nz.bushline.app.pack.MapPackState
-import nz.bushline.app.pack.PackRepository
-import nz.bushline.app.pack.PackServer
-import nz.bushline.app.pack.SelectionPrefs
 import nz.bushline.app.tracking.AndroidTrackingClock
 import nz.bushline.app.tracking.CompassHub
 import nz.bushline.app.tracking.LocationHub
@@ -43,34 +35,12 @@ class AppGraph(context: Context) {
 
     val tiles = nz.bushline.app.tileapi.TileRuntime(app, appScope)
 
-    val packs = PackRepository(
-        scope = appScope,
-        storeDir = File(privateRoot, "pack-store"),
-        server = PackServer(null),
-        checkRelease = { tiles.refresh() },
-        bundledInstaller = { FixtureInstaller(app).install() },
-        assetExists = { path -> runCatching { app.assets.open(path).close() }.isSuccess },
-        prefs = object : SelectionPrefs {
-            private val p = app.getSharedPreferences("map", Context.MODE_PRIVATE)
-            override fun load() = p.getString("source", null)
-            override fun save(value: String) = p.edit { putString("source", value) }
-        },
-        io = serial("bushline-pack-store"),
-    )
-
-    /**
-     * DOC reference data: the national snapshot from the current release, else the last one stored on
-     * this device, else the bundled pack's demo data until W3 retires the pack.
-     */
-    private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets,
-        demo = packs.map.map { (it as? MapPackState.Ready)?.handle?.pack?.let(DocSnapshot::demo) })
-    val doc: StateFlow<DocSnapshot?> = docs.snapshot
+    /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
+    private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets)
+    val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
 
     /** Offline areas on the unified tile API: choosing, downloading in the background, updating. */
     val offline = nz.bushline.app.offline.OfflineAreas(app as android.app.Application, tiles, appScope, doc)
-
-    /** Bundled aerial imagery: verified copy in filesDir/imagery, then an on-device AVIF decode probe. */
-    val imagery = ImageryRepository(appScope, Dispatchers.IO, File(app.filesDir, "imagery"), app.assets::open)
 
     private val clock = { AndroidTrackingClock.from(app) }
     val location = LocationHub(app, clock)
@@ -83,8 +53,7 @@ class AppGraph(context: Context) {
         tiles.start()
         docs.start()
         offline.start()
-        packs.start()
-        imagery.start()
+        appScope.launch(Dispatchers.IO) { RetiredPack.clean(app) }
         sessions.recover()
         library.start()
         appScope.launch {

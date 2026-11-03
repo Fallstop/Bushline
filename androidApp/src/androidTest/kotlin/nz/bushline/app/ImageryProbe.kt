@@ -4,42 +4,18 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
-import nz.bushline.app.imagery.ImageryManifest
-import nz.bushline.app.imagery.ImageryState
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
-import org.maplibre.android.style.layers.LineLayer
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.sources.GeoJsonSource
-import java.io.FileNotFoundException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Device-side helpers for checking what the real renderer drew from the bundled imagery. */
+/** Device-side helpers for checking what the real renderer drew. */
 object ImageryProbe {
-    fun bundledManifest(): ImageryManifest? = try {
-        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        ImageryManifest.parse(ctx.assets.open("imagery/manifest.json").bufferedReader().use { it.readText() })
-    } catch (_: FileNotFoundException) {
-        null
-    }
-
     fun graph(activity: Activity) = (activity.application as BushlineApplication).graph
-
-    fun awaitReady(activity: Activity, timeoutMs: Long = 20_000): ImageryState {
-        val end = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < end) {
-            val s = graph(activity).imagery.state.value
-            if (s !is ImageryState.Preparing) return s
-            Thread.sleep(100)
-        }
-        return graph(activity).imagery.state.value
-    }
 
     fun map(activity: Activity): MapLibreMap {
         val view = RenderProbe.find(activity.window.decorView) ?: error("no MapView")
@@ -51,14 +27,6 @@ object ImageryProbe {
     }
 
     fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-
-    /** Hides every layer drawn above the imagery, so samples measure the imagery and the fills below it. */
-    fun isolateImagery(map: MapLibreMap) = onMain {
-        val layers = map.style!!.layers
-        val i = layers.indexOfFirst { it.id == "imagery-raster" }
-        check(i >= 0) { "imagery layer was never added" }
-        layers.drop(i + 1).forEach { it.setProperties(PropertyFactory.visibility(Property.NONE)) }
-    }
 
     /**
      * Moves and waits for MapLibre's idle event: every needed tile loaded and drawn. Earlier frames
@@ -105,24 +73,6 @@ object ImageryProbe {
     }
 
     fun maxDiff(a: IntArray, b: List<Int>) = (0..2).maxOf { abs(a[it] - b[it]) }
-
-    /** Draws a 1 px pure-red GeoJSON line along [e]'s bbox edge, samples a frame, then removes it. */
-    fun <T> withEdgeLine(map: MapLibreMap, e: AvifRenderProofTest.Edge, sample: (Bitmap) -> T): T {
-        val coords = if (e.dy != 0) "[[${e.lon - 0.01},${e.lat}],[${e.lon + 0.01},${e.lat}]]" else "[[${e.lon},${e.lat - 0.01}],[${e.lon},${e.lat + 0.01}]]"
-        onMain {
-            map.style!!.addSource(GeoJsonSource("edge-probe", """{"type":"LineString","coordinates":$coords}"""))
-            map.style!!.addLayer(LineLayer("edge-probe", "edge-probe").withProperties(
-                PropertyFactory.lineColor("#ff0000"), PropertyFactory.lineWidth(0.4f)))
-        }
-        Thread.sleep(500)
-        val b = snapshot(map)
-        try {
-            return sample(b)
-        } finally {
-            b.recycle()
-            onMain { map.style!!.removeLayer("edge-probe"); map.style!!.removeSource("edge-probe") }
-        }
-    }
 
     /** Polls rendered frames until [ok] holds or the timeout passes; returns the last frame's verdict. */
     fun <T> untilRendered(map: MapLibreMap, timeoutMs: Long = 15_000, sample: (Bitmap) -> T, ok: (T) -> Boolean): T {

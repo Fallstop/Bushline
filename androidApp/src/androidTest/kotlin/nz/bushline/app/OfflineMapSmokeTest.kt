@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.AfterClass
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -27,7 +28,8 @@ class OfflineMapSmokeTest {
         @JvmStatic @AfterClass fun restore() = MapLibre.setConnected(null)
     }
 
-    @Test fun withoutAReleaseTheMapSaysSoAndStillDrawsDocDataOffline() {
+    /** With no bundled pack, a phone that never fetched a release has no map and no DOC data, and says so. */
+    @Test fun withoutAReleaseTheMapSaysSoAndDrawsStoredDocDataOffline() {
         rule.waitForMap()
         val tiles = (rule.activity.application as BushlineApplication).graph.tiles
         rule.waitUntil(10_000) { tiles.loaded.value }
@@ -38,9 +40,10 @@ class OfflineMapSmokeTest {
             rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
         }
         val map = ImageryProbe.map(rule.activity)
-        // Anchorage: the bundled demo tracks are there, and so are national ones.
         ImageryProbe.move(rule.activity, map, -40.96, 173.05, 13.0)
-        val doc = arrayOf("doc-track", "doc-hut", "doc-campsite")
-        assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity, layers = doc) > 0)
+        val stored = (rule.activity.application as BushlineApplication).graph.doc.value != null
+        val drawn = RenderProbe.renderedFeatureCount(rule.activity, layers = arrayOf("doc-track", "doc-hut", "doc-campsite"))
+        // A national snapshot stored by an earlier run draws offline; with none there is nothing to draw.
+        if (stored) assertTrue("no DOC features rendered from the stored snapshot", drawn > 0) else assertEquals(0, drawn)
     }
 }

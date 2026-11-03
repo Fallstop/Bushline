@@ -25,22 +25,21 @@ class DocRepositoryTest {
     @After fun stop() = scope.cancel()
     private val root: File = Files.createTempDirectory("doc-repo").toFile()
     private val offline = DownloadTransport { _, _ -> throw java.io.IOException("offline") }
-    private val demoFile = File(root, "demo.geojson").apply { writeText("{}") }
-    private val demo = DocSnapshot(emptyList(), emptyList(), emptyList(), demoFile, demoFile, null, "fixture-1", null, "DOC", demo = true)
     private fun transport(fake: FakeRelease) = OriginHttpTransport(fake.server.url("/").toString().replace("localhost", "127.0.0.1"), true)
     private fun <T> wait(block: suspend () -> T): T = runBlocking { withTimeout(20_000) { block() } }
 
     private fun repo(transport: DownloadTransport, releases: MutableStateFlow<VerifiedRelease?>) =
-        DocRepository(scope, Dispatchers.IO, releases, DatasetStore(transport, File(root, "datasets")), flowOf(demo)).also { it.start() }
+        DocRepository(scope, Dispatchers.IO, releases, DatasetStore(transport, File(root, "datasets"))).also { it.start() }
 
-    @Test fun demoOnlyWithoutAnyNationalSnapshot() {
+    @Test fun nothingWithoutAnyNationalSnapshot() {
         val r = repo(offline, MutableStateFlow(null))
-        assertSame(demo, wait { r.snapshot.first { it != null } })
+        Thread.sleep(500)
+        assertNull("no bundled stand-in: a phone that never fetched a release has no DOC data", r.snapshot.value)
     }
 
-    @Test fun nationalSnapshotReplacesTheDemoAndSurvivesAnOfflineRestart() = FakeRelease(doc = FakeDatasets.all).use { fake ->
+    @Test fun nationalSnapshotSurvivesAnOfflineRestart() = FakeRelease(doc = FakeDatasets.all).use { fake ->
         val release = MetadataClient(transport(fake), File(root, "metadata")).refresh()
-        val s = wait { repo(transport(fake), MutableStateFlow(release)).snapshot.first { it?.demo == false } }!!
+        val s = wait { repo(transport(fake), MutableStateFlow(release)).snapshot.first { it != null } }!!
         assertEquals(sha256(fake.paths.getValue(FakeDatasets.DESCRIPTOR)), s.revision)
         assertEquals("2026-11-03", s.snapshotDate)
         assertEquals(FakeDatasets.ATTRIBUTION, s.attribution)
@@ -51,14 +50,13 @@ class DocRepositoryTest {
         assertEquals(FakeDatasets.campsites, s.campsitesFile!!.readText())
 
         val first = wait { repo(offline, MutableStateFlow(null)).snapshot.first { it != null } }!!
-        assertFalse("a stored national snapshot is shown without flashing the demo", first.demo)
         assertEquals(s.revision, first.revision)
     }
 
     @Test fun aFailedUpdateKeepsTheLastStoredSnapshotAndRetries() = FakeRelease(doc = FakeDatasets.all).use { fake ->
         val releases = MutableStateFlow<VerifiedRelease?>(MetadataClient(transport(fake), File(root, "m1")).refresh())
         val r = repo(transport(fake), releases)
-        val old = wait { r.snapshot.first { it?.demo == false } }!!
+        val old = wait { r.snapshot.first { it != null } }!!
         val updated = FakeDatasets.all + ("tracks" to FakeDatasets.tracks.replace("National track", "Renamed track"))
         val record = FakeDatasets.publish(updated, fake.paths)
         val pointer = fake.paths.getValue("/v1/release").decodeToString()
@@ -78,7 +76,7 @@ class DocRepositoryTest {
 
     @Test fun anUnusableUpdateNeverReplacesTheStoredSnapshot() = FakeRelease(doc = FakeDatasets.all).use { fake ->
         val releases = MutableStateFlow<VerifiedRelease?>(MetadataClient(transport(fake), File(root, "m1")).refresh())
-        val old = wait { repo(transport(fake), releases).snapshot.first { it?.demo == false } }!!
+        val old = wait { repo(transport(fake), releases).snapshot.first { it != null } }!!
         val record = FakeDatasets.publish(FakeDatasets.all - "huts", fake.paths)
         val pointer = fake.paths.getValue("/v1/release").decodeToString()
         fake.paths["/v1/release"] = pointer.replace(Regex(""""datasets":\[.*]}$"""), """"datasets":[$record]}""").toByteArray()
@@ -94,7 +92,7 @@ class DocRepositoryTest {
         val origin = System.getenv("BUSHLINE_TEST_ORIGIN") ?: return
         val http = OriginHttpTransport(origin, true, readTimeoutMs = 60_000)
         val release = MetadataClient(http, File(root, "metadata")).refresh()
-        val s = wait { repo(http, MutableStateFlow(release)).snapshot.first { it?.demo == false } }!!
+        val s = wait { repo(http, MutableStateFlow(release)).snapshot.first { it != null } }!!
         val installed = DatasetStore(offline, File(root, "datasets")).installed(DocRepository.DATASET)!!
         val start = System.nanoTime()
         DocRepository.snapshot(installed)

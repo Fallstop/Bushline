@@ -22,7 +22,6 @@ import nz.bushline.shared.doc.DocHut
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.LatLon
 
-const val DEMO_FLAG = "Demo data, not DOC's national set"
 
 /** Characteristics a page already shows in its header or flags. */
 private val SHOWN = setOf("WEB_HUT_BUNKS", "WEB_FACILITIES_HUT", "WEB_FACILITIES_CAMP", "WEB_CATEGORY_CAMP", "USER_STATUS", "SYSTEM_STATUS")
@@ -48,10 +47,10 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
         PointActions(p.name, p.position, actions) { newPlace(p.name, p.position) }
     }
     val facilities = (p.characteristics["WEB_FACILITIES_HUT"].orEmpty() + p.characteristics["WEB_FACILITIES_CAMP"].orEmpty()).filterNotNull()
-    val flags = listOfNotNull(if (doc.demo) DEMO_FLAG else null, p.userStatus?.lowercase()?.replaceFirstChar(Char::uppercase)) + facilities
+    val flags = listOfNotNull(p.userStatus?.lowercase()?.replaceFirstChar(Char::uppercase)) + facilities
     if (flags.isNotEmpty()) {
         FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            flags.forEach { Flag(it, warn = it == DEMO_FLAG) }
+            flags.forEach { Flag(it) }
         }
     }
     val record = recordFacts(p)
@@ -85,11 +84,10 @@ fun siteLabel(p: DocHut): String? {
     return "$total ${if (total == 1) "site" else "sites"}" + if ((powered ?: 0) > 0) ", $powered powered" else ""
 }
 
-/** How old the DOC data is; demo data says so. The full attribution is on Sources & licences. */
+/** How old the DOC data is. The full attribution is on Sources & licences. */
 @Composable
 fun DocSource(doc: DocSnapshot) = Note(
-    if (doc.demo) "Demonstration DOC data, not DOC's verified national dataset."
-    else "DOC open data" + (doc.snapshotDate?.let { d -> runCatching { " as of " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
+    "DOC open data" + (doc.snapshotDate?.let { d -> runCatching { " as of " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
         .format(java.time.LocalDate.parse(d)) }.getOrNull() } ?: "") + ".",
 )
 
@@ -97,7 +95,7 @@ fun DocSource(doc: DocSnapshot) = Note(
 fun ColumnScope.NearbyList(at: LatLon, doc: DocSnapshot?, actions: ShellActions) {
     val near = doc?.near(at, 5_000.0, 3).orEmpty()
     if (near.isEmpty()) return
-    Section(if (doc?.demo == true) "Nearby · demo DOC data" else "Nearby")
+    Section("Nearby")
     near.forEachIndexed { i, n ->
         ListRow(n.name, null, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}",
             onClick = { actions.update { if (n.kind == DocKind.Track) it.selectTrack(n.id) else it.selectHut(n.id) } },

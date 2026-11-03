@@ -9,8 +9,6 @@ import java.util.zip.GZIPOutputStream
 
 /** Small synthetic PMTiles archives and manifests, so imagery logic is tested without the local pack. */
 object ImageryFixtures {
-    val repoRoot: File = File(System.getProperty("user.dir")).parentFile
-    val committedManifest = File(repoRoot, "data/native-imagery/manifest.json")
 
     fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 

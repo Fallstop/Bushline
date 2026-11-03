@@ -237,4 +237,4 @@ fun MapHost(
 }
 
 private fun description(release: VerifiedRelease?, doc: DocSnapshot?): String =
-    (if (release != null) "Map" else "Map with no basemap") + if (doc?.demo == true) ", DOC demo data" else ""
+    if (release != null) "Map" else "Map with no basemap"

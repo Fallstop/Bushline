@@ -63,3 +63,21 @@ Screenshots are in `/tmp/w3shots/` on the dev machine, not committed.
 - The worker waits for `TileRuntime.areas` with no timeout. If the area store cannot open, the page stays at "Checking…".
 - Area selection is a screen rectangle (a rotated map gives a rotated quad). There is no free polygon.
 - Retiring the demo pack waits for W2's merge (see the production plan).
+
+## Demo pack retirement (2026-11-03, branch `t3/retire-pack` from main `3a9c39f`)
+
+- **Removed from production:**
+  - The whole app `pack` package: `PackRepository`, `FixtureInstaller`, `InstalledPack`, `PackCoverage`, `RenderBinding`, `MapPackHandle`, `PackServer` and `LibraryState`.
+  - The catalogue state and actions in `LiveUi` and `LiveActions`.
+  - The bundled imagery path: `ImageryRepository`, `ImageryManifest`, `ImageryBinding` and `AvifSupport`.
+  - The Gradle tasks `stageAnchorageFixture` and `stageNativeImagery`, with their `androidComponents` hook and the `pmtiles` no-compress setting.
+- **Kept:** `PmTilesIndex`, which the tile client uses. The shared `pack`/`download` models stay because `DownloadStore`'s historical tests still use them.
+- **DOC:** `DocRepository` publishes only the national snapshot, so with no release ever fetched there is no DOC data. `DocSnapshot.demo` and every "demo data" label are gone. The credit line still says "DOC" whenever DOC data is shown.
+- **Upgrade:** `RetiredPack.clean`, run on IO at start, deletes `no_backup/pack-store`, `files/packs` and `files/imagery`, and the saved `source` preference. It leaves the saved camera, offline areas and release metadata alone. `RetiredPackTest` proves this on a device.
+- **Offline maps page:** the downloading area's progress and controls appear once, in the page's Peek. Its list row keeps its normal facts.
+- **Tests moved or retired:**
+  - `TileAreaRenderTest` now uses a committed LINZ Topo50 AVIF tile from androidTest assets, compared as a block mean.
+  - Chrome tests build DOC data directly (`TestDoc.kt`).
+  - `AvifRenderProofTest`, `ImageryMemoryTest` and `ImageryDecodeCostTest` were removed. They need the 5.3 MB bundled Anchorage aerial pack, an uncommitted build input. AVIF decoding and rendering stay proven by `Topo50AvifTest` and `TileAreaRenderTest`; the aerial edge-registration and memory measurements are not re-proven.
+  - The unit tests of the removed code went with it.
+- **APK, debug, no origin, measured:** 100,356,816 bytes on main `3a9c39f`, 86,267,340 after: −14,089,476 bytes (−14.0%). The earlier 99,557,965 baseline was from main before W2.

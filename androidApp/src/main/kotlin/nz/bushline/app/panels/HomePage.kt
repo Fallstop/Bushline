@@ -142,7 +142,7 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
         mine.forEachIndexed { i, it -> ItemRow(it, i == mine.lastIndex) { done(); actions.update { s -> s.open(it.route) }; it.frame(actions) } }
     }
     if (found.isNotEmpty()) {
-        Section(if (doc?.demo == true) "DOC · demo data" else "DOC tracks, huts and campsites")
+        Section("DOC tracks, huts and campsites")
         found.forEachIndexed { i, n ->
             ListRow(n.name, n.kind.label, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}", onClick = {
                 done()
