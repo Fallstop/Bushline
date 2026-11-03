@@ -30,6 +30,7 @@ class StatusTextTest {
         assertEquals(StatusAction.Retry, down.action)
         assertTrue(StatusText.noMap(true, NetStatus(checking = true)).busy)
         assertNull(StatusText.noMap(false, NetStatus(online = false)).action)
+        assertEquals("Couldn't store the map", StatusText.noMap(true, NetStatus(unreadable = true)).title)
     }
 
     @Test fun networkLinesOnlyOverAMap() {

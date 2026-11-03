@@ -7,20 +7,25 @@ import nz.bushline.app.tracking.LocationAccess
  * reports no rationale both when it has stopped asking and when its dialog was merely dismissed, so a
  * single quiet refusal from nothing is not taken as final.
  */
-class Refusals {
-    private var deniedOnce = false
-    private var quiet = 0
+class Refusals(deniedOnce: Boolean = false, quiet: Int = 0, private val saved: (deniedOnce: Boolean, quiet: Int) -> Unit = { _, _ -> }) {
+    // Kept across launches, like Android's own record: otherwise each launch would start with dead taps.
+    var deniedOnce = deniedOnce
+        private set(v) { field = v; saved(v, quiet) }
+    var quiet = quiet
+        private set(v) { field = v; saved(deniedOnce, v) }
 
     /** True when only Settings can grant location now. [rationale] is read after the result. */
     fun blocked(askedFrom: LocationAccess, access: LocationAccess, rationale: Boolean): Boolean = when {
         access == LocationAccess.PRECISE -> { deniedOnce = false; quiet = 0; false }
         rationale -> { deniedOnce = true; quiet = 0; false }
         // Granting approximate from nothing reports no rationale, yet Android still offers the upgrade.
-        askedFrom == LocationAccess.NONE && access == LocationAccess.APPROXIMATE -> { quiet = 0; false }
+        askedFrom == LocationAccess.NONE && access == LocationAccess.APPROXIMATE -> { deniedOnce = false; quiet = 0; false }
         // Keeping approximate fixes the refusal at once (USER_FIXED), but a dismissed upgrade dialog does not.
-        askedFrom == LocationAccess.APPROXIMATE -> { quiet++; quiet >= 2 }
+        askedFrom == LocationAccess.APPROXIMATE -> { quiet++; deniedOnce || quiet >= 2 }
         else -> { quiet++; deniedOnce || quiet >= 2 }
     }
+
+    fun granted() { if (deniedOnce || quiet != 0) { deniedOnce = false; quiet = 0 } }
 
     /** After Settings, Android may ask again or not; one more quiet refusal is then enough to say so. */
     fun backFromSettings() { deniedOnce = true; quiet = 0 }

@@ -73,7 +73,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val notificationsAllowed = MutableStateFlow(true)
     private var pending: LocationAction? = null
     private var askedFrom = LocationAccess.NONE
-    private val refusals = Refusals()
+    private val refusals by lazy {
+        Refusals(cameraPrefs.getBoolean(DENIED_ONCE, false), cameraPrefs.getInt(QUIET_REFUSALS, 0)) { d, q ->
+            cameraPrefs.edit { putBoolean(DENIED_ONCE, d); putInt(QUIET_REFUSALS, q) }
+        }
+    }
     private var sentToSettings = false
     private var centreOnNextFix = false
     private var notificationsAskedThisLaunch = false
@@ -188,6 +192,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             graph.location.refreshAccess()
             if (graph.location.live.value.access == LocationAccess.PRECISE) run(LocationAction.Locate)
         }
+        blocked.value = cameraPrefs.getBoolean(BLOCKED, false)
+        viewModelScope.launch { blocked.collect { b -> cameraPrefs.edit { putBoolean(BLOCKED, b) } } }
         val stored = if (cameraPrefs.contains(WELCOMED)) cameraPrefs.getBoolean(WELCOMED, false) else null
         if (stored == null) cameraPrefs.edit { putBoolean(WELCOMED, FirstRun.welcomed(null, savedCamera != null)) }
         if (!FirstRun.welcomed(stored, savedCamera != null)) {
@@ -217,6 +223,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             if (sentToSettings) { sentToSettings = false; refusals.backFromSettings(); blocked.value = false }
             if (graph.location.live.value.access == LocationAccess.PRECISE) {
                 blocked.value = false
+                refusals.granted()
                 // Back from Settings with location now allowed: carry on with what the user was doing.
                 if (_state.value.route is Route.LocationAsk) { closeAsk(); pending?.let { pending = null; run(it) } }
             }
@@ -328,6 +335,9 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val WELCOMED = "welcomed"
+        private const val BLOCKED = "locationBlocked"
+        private const val DENIED_ONCE = "locationDeniedOnce"
+        private const val QUIET_REFUSALS = "locationQuietRefusals"
 
         /** Within 64 physical pixels (about a fingertip) of the camera target counts as already centred. */
         fun isCentred(s: ShellState, p: LatLon): Boolean {

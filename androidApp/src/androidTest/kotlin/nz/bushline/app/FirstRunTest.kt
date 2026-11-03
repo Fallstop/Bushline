@@ -102,6 +102,13 @@ class FirstRunTest {
         assertEquals(listOf(Route.Home), state!!.stack)
     }
 
+    @Test fun approximateLocationOffersTheUpgrade() {
+        launch(ShellState(camera = camera).open(Route.LocationAsk(LocationWhy.Position)),
+            LiveUi(location = LiveLocation(access = LocationAccess.APPROXIMATE), release = release))
+        rule.onNodeWithText("Allow precise").assertIsDisplayed()
+        rule.onNodeWithText("Change to precise location", substring = true).assertIsDisplayed()
+    }
+
     @Test fun refusedOrApproximateLocationSaysWhatToDo() {
         launch(ShellState(camera = camera).open(Route.LocationAsk(LocationWhy.Record)),
             LiveUi(location = LiveLocation(access = LocationAccess.APPROXIMATE), locationBlocked = true, release = release))

@@ -32,7 +32,7 @@ object StatusText {
     fun network(live: LiveUi): StatusLine? = when {
         !live.net.online -> StatusLine(
             if (live.doc != null) "Offline · downloaded areas and DOC data still work" else "Offline · downloaded areas still work",
-            StatusAction.OfflineMaps)
+            StatusAction.OfflineMaps, speech = if (live.doc != null) "Offline. Downloaded areas and DOC data still work." else "Offline. Downloaded areas still work.")
         live.net.serverDown -> StatusLine("Can't reach Bushline's map server. The signal may be weak or the server busy. Downloaded areas still work.",
             StatusAction.Retry, alert = true)
         else -> null
@@ -67,6 +67,9 @@ object StatusText {
         net.serverDown -> NoMapText("Can't reach the map server",
             "Bushline couldn't reach its map server. The signal may be weak, or the server busy. Try again in a few minutes. " +
                 "Your routes, places and walks are safe.",
+            StatusAction.Retry)
+        net.unreadable -> NoMapText("Couldn't store the map",
+            "Bushline reached its server but couldn't store or read the map. Free up some space on the phone, or update Bushline, then try again.",
             StatusAction.Retry)
         else -> NoMapText("No map on this phone yet",
             "Bushline fetches its map of New Zealand when it is online. Your routes, places and walks are safe.", StatusAction.Retry)

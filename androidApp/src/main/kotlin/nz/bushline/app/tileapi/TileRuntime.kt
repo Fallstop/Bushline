@@ -108,7 +108,13 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
             try {
                 areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
             } finally { areasOpened.countDown() }
-            if (origin != null) { synchronized(this@TileRuntime) { checkJob = coroutineContext[Job] }; state.value = refreshed() }
+            if (origin != null) {
+                val self = coroutineContext[Job]
+                synchronized(this@TileRuntime) { checkJob = self }
+                state.value = refreshed()
+                // Free the slot before the retry below, which would otherwise find this very job still running.
+                synchronized(this@TileRuntime) { if (checkJob === self) checkJob = null }
+            }
             firstRefresh.value = true
             // The network came back while that first check was still failing on the old link; check again.
             if (returnedDuringFirst) { returnedDuringFirst = false; retryIfWanted() }
@@ -137,13 +143,13 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     private fun refreshed(): VerifiedRelease? {
         _net.update { it.copy(checking = true) }
         return try {
-            metadata.refresh().also { _net.update { it.copy(checking = false, serverDown = false) } }
+            metadata.refresh().also { _net.update { it.copy(checking = false, serverDown = false, unreadable = false) } }
         } catch (e: Exception) {
             android.util.Log.w("TileRuntime", "Release refresh failed; using installed metadata", e)
             // Only a transport or HTTP failure on a working connection is the server not answering; a release this
             // build cannot read is logged, not shown as an outage.
             val down = e is java.io.IOException && online()
-            _net.update { it.copy(checking = false, serverDown = down) }
+            _net.update { it.copy(checking = false, serverDown = down, unreadable = e !is java.io.IOException && online()) }
             if (down) retryLater()
             installed()
         }
@@ -166,5 +172,8 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         .onFailure { android.util.Log.w("TileRuntime", "Persisted release unreadable", it) }.getOrNull()
 }
 
-/** [serverDown]: the last release check failed while the phone was online. */
-data class NetStatus(val online: Boolean = true, val serverDown: Boolean = false, val checking: Boolean = false)
+/**
+ * [serverDown]: the last release check could not reach the server on a working network. [unreadable]: it
+ * reached it, but the release could not be stored or read (a full phone, or a release this build cannot parse).
+ */
+data class NetStatus(val online: Boolean = true, val serverDown: Boolean = false, val checking: Boolean = false, val unreadable: Boolean = false)

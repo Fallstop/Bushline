@@ -38,6 +38,20 @@ class AskingTest {
         assertTrue("a quiet refusal after Settings means nothing changed", r.blocked(NONE, NONE, rationale = false))
     }
 
+    @Test fun afterSettingsOneQuietUpgradeRefusalIsEnough() {
+        val r = Refusals()
+        r.backFromSettings()
+        assertTrue(r.blocked(APPROXIMATE, APPROXIMATE, rationale = false))
+    }
+
+    @Test fun theCountSurvivesARestart() {
+        var saved = false to 0
+        val first = Refusals { d, q -> saved = d to q }
+        first.blocked(NONE, NONE, rationale = true)
+        val next = Refusals(saved.first, saved.second)
+        assertTrue("denied before the restart, so one quiet refusal now is final", next.blocked(NONE, NONE, rationale = false))
+    }
+
     @Test fun welcomeIsForNewInstallsUntilLeft() {
         assertFalse("new install", FirstRun.welcomed(null, hasSavedCamera = false))
         assertTrue("installed before the welcome existed", FirstRun.welcomed(null, hasSavedCamera = true))

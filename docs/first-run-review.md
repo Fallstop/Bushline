@@ -35,3 +35,14 @@ Reviews of branch `t3/first-run` by Opus 5.5 at high effort, read-only. Each rou
 | 3 | Low | The first release check was not the tracked in-flight check, so a refresh during it ran a second one | Fixed: the first check is registered as `checkJob` |
 | 4 | Low | A dismissed precise-upgrade dialog was taken as final | Measured on the device: dismissing it leaves fine location without `USER_FIXED`, so the second quiet upgrade refusal is the final one; host test added |
 | 5 | Low | A no-op test assertion, a KDoc still claiming TalkBack order, and an unmeasured "takes a few seconds" | Fixed: assertion removed, KDoc says composition order, timing clause dropped |
+
+## Round 3 (diff to `f7ff816`, then `bfe25f5` with main merged): 5 findings, all accepted
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | Medium | Registering the first check as `checkJob` made the retry after a network return during it find that very job active and do nothing, breaking round 1's #5 | Fixed: the first check frees the slot before the retry |
+| 2 | Medium | Refusal counts lived only in the view model, so each launch began with dead taps behind a page saying Android would ask | Fixed: `blocked` and the counts are kept in preferences; a precise grant clears them; host test for a restart |
+| 3 | Low | The upgrade path ignored a visit to Settings, contrary to the KDoc | Fixed: it honours it; granting approximate from nothing clears the counts; host test |
+| 4 | Low | A full phone or an unreadable release on a first launch left the card saying the map comes "when it is online" while online | Fixed: `NetStatus.unreadable` gives its own card ("Couldn't store the map": free space or update, then try again) |
+| 5 | Low | The offline line's speech included the middle dot; the doc claimed three location states while the test covered two | Fixed: a spoken sentence without the dot; `FirstRunTest` covers Allow precise |
+

@@ -35,7 +35,7 @@ Workstream W11 of [production-plan.md](production-plan.md), branch `t3/first-run
 | 19 | Bezel cardinal ("NE") | White at 78% on red ochre: 4.0:1, under AA for 10 sp text | Full white: 5.5:1 |
 | 20 | Camera moves | Centring and framing animated even with Remove animations on | They jump when Android's animator scale is zero (checked: with animations off, a route was already framed in a screenshot taken straight after the tap). Compose's own transitions follow the system scale by design; that was not measured separately |
 | 21 | Location permission | The system dialog came with no explanation; once refused for good, the next tap opened Settings with no word why | A question page says why first, then leads to Android's dialog or, once Android stops asking, to Settings with the exact steps |
-| 22 | Approximate location and dismissed dialogs | Any result with no rationale counted as "don't ask again". Granting approximate, or dismissing the dialog, sent people to Settings although Android would still ask | `Refusals` judges each result: approximate from nothing still offers the upgrade; a quiet refusal may be a dismissal, so only a second one counts, or one after a denial. Checked on the device: keeping approximate sets `USER_FIXED` on fine location, but dismissing the upgrade dialog does not, so the upgrade path also waits for a second quiet refusal. After a visit to Settings, the next result decides again |
+| 22 | Approximate location and dismissed dialogs | Any result with no rationale counted as "don't ask again". Granting approximate, or dismissing the dialog, sent people to Settings although Android would still ask | `Refusals` judges each result: approximate from nothing still offers the upgrade; a quiet refusal may be a dismissal, so only a second one counts, or one after a denial. Checked on the device: keeping approximate sets `USER_FIXED` on fine location, but dismissing the upgrade dialog does not, so the upgrade path also waits for a second quiet refusal. After a visit to Settings one quiet refusal is enough. The counts are kept across launches, as Android keeps its own record |
 | 23 | Status slip | (new) | One merged node with a polite live region. It speaks a steady sentence, so a stale fix's age, which ticks every 2 s on screen, is not re-announced |
 
 ## Contrast (WCAG AA: 4.5:1 for text, 3:1 for graphics)
@@ -61,7 +61,7 @@ Every control in the chrome tests is at least 48 × 48 dp, with one stated excep
 ## Tests
 
 - `AccessibilityAuditTest` (device): the ten-page semantics walk described above.
-- `FirstRunTest` (device): the welcome page and its starts, the no-map variant, the location question in its three states, the offline slip, and the Routes list at 200% (search field at least 200 dp wide, Import GPX shown, touch targets).
+- `FirstRunTest` (device): the welcome page and its starts, the no-map variant, the location question in its three states (Continue, Allow precise, Open settings), the offline slip, and the Routes list at 200% (search field at least 200 dp wide, Import GPX shown, touch targets).
 - `ChromeSemanticsTest` and `LiveChromeTest` were updated for the new handle action and the spoken bearings.
 - `StatusTextTest` (host): status lines, the no-map card, spoken bearings and credits.
 
