@@ -79,6 +79,14 @@ android {
             // No Android 16 device is 32-bit x86; dropping it saves 13 MB of renderer per APK.
             ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
+        // Release code and shrinking under the debug key and its own id, so it installs beside a phone's debug app.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".bench"
+            versionNameSuffix = "-bench"
+            matchingFallbacks += "release"
+        }
     }
 
     buildFeatures { compose = true; buildConfig = true }
