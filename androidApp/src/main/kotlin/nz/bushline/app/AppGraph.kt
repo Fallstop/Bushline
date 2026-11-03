@@ -66,6 +66,9 @@ class AppGraph(context: Context) {
         demo = packs.map.map { (it as? MapPackState.Ready)?.handle?.pack?.let(DocSnapshot::demo) })
     val doc: StateFlow<DocSnapshot?> = docs.snapshot
 
+    /** Offline areas on the unified tile API: choosing, downloading in the background, updating. */
+    val offline = nz.bushline.app.offline.OfflineAreas(app as android.app.Application, tiles, appScope, doc)
+
     /** Bundled aerial imagery: verified copy in filesDir/imagery, then an on-device AVIF decode probe. */
     val imagery = ImageryRepository(appScope, Dispatchers.IO, File(app.filesDir, "imagery"), app.assets::open)
 
@@ -79,6 +82,7 @@ class AppGraph(context: Context) {
     fun start() {
         tiles.start()
         docs.start()
+        offline.start()
         packs.start()
         imagery.start()
         sessions.recover()

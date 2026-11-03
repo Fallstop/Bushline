@@ -69,6 +69,8 @@ fun BushlineLayout(
         (state.route as? Route.Align)?.let { a ->
             AlignOverlay(a.uri, with(density) { topPx.toDp() }, with(density) { sheetInset.toDp() })
         }
+        if (state.route == Route.NewArea) nz.bushline.app.panels.AreaFrame(with(density) { topPx.toDp() }, with(density) { sheetInset.toDp() }, state.camera,
+            follow = state.detent == Detent.Peek)
 
         val at = live.location.fix?.point ?: state.camera?.target
         val coarse = at?.let { LatLon((it.lat * 10).roundToInt() / 10.0, (it.lon * 10).roundToInt() / 10.0) }
