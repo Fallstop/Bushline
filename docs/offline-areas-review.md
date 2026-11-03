@@ -90,3 +90,16 @@ While verifying these, `DocOfflineRenderTest` failed consistently. In a Compose 
 | # | Severity | Finding | Verdict | Action |
 | --- | --- | --- | --- | --- |
 | 1 | Low | `docMissing` could show a wrong interim reason before the stored release loaded, and could briefly call present DOC data missing because the page's `doc` and `checked` arrive by different routes | Valid | Silent until both the stored DOC check and the stored release load (`tiles.loaded`) are done. Either the page's `doc` or `graph.doc` being present counts as present |
+
+## Retirement round 4 (2026-11-03, rebased onto W4 at `4dadc36`, branch at `afa2730`)
+
+The reviewer confirmed the rebase kept all of W4's build configuration, found no R8 keep rules or `simpleName` fallbacks pointing at removed code, and judged the round 1–3 fixes complete.
+
+| # | Severity | Finding | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | Low | `ImageryFixtures.manifest(...)` had no callers left and still wrote the retired imagery schema | Valid | Removed; `archive(...)` stays for the PMTiles and tile client tests |
+| 2 | Low | `native-foundation.md`'s Commands block still listed `fetch-fixture.sh` as a build step; W4's ledger row #7 still looked open | Valid | The command is marked optional (only shared `RealFixtureTest` uses it); row #7 is marked resolved |
+
+## Retirement outcome
+
+Four rounds with 4, 5, 1 and 2 findings: 11 fixed and 1 judged invalid (round 1 #3, which kept the CI fixture step; it was later removed at the lead's request after W4 merged). Round 4 found nothing above low severity. The loop ended at its four-round limit.

@@ -89,7 +89,7 @@ Map data is the real **Anchorage fixture** (`data/anchorage/manifest.json`, see 
 ```bash
 export JAVA_HOME=$HOME/.local/share/bushline/jdk21 ANDROID_HOME=$HOME/Android/Sdk
 echo "sdk.dir=$ANDROID_HOME" > local.properties     # once, gitignored
-./scripts/fetch-fixture.sh                            # needs gh (contents:read) and uv
+./scripts/fetch-fixture.sh                            # optional since the pack retirement: only shared RealFixtureTest uses it; needs gh (contents:read) and uv
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug
 ANDROID_SERIAL=emulator-5554 ./gradlew :androidApp:connectedDebugAndroidTest
 ```
