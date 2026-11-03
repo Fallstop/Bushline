@@ -1,0 +1,102 @@
+package nz.bushline.av1bench
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.nio.ByteBuffer
+
+class Tile(val name: String, val group: String, val bytes: ByteArray) {
+    val avif = Avif.parse(bytes)
+}
+
+/** A decode route from AVIF bytes to a Bitmap, the object MapLibre's `decodeImage` ends with. */
+interface Route : AutoCloseable {
+    val label: String
+    fun decode(t: Tile): Bitmap
+    override fun close() {}
+}
+
+/** Today's path: MapLibre calls BitmapFactory.decodeByteArray with no options. */
+class PlatformRoute(private val premultiplied: Boolean = true) : Route {
+    override val label = "platform"
+    override fun decode(t: Tile): Bitmap {
+        val o = BitmapFactory.Options().apply { inPremultiplied = premultiplied }
+        return requireNotNull(BitmapFactory.decodeByteArray(t.bytes, 0, t.bytes.size, o)) { "platform failed ${t.name}" }
+    }
+}
+
+/**
+ * App-owned decode: AV1 through MediaCodec, YUV to BGRA in native code, then an uncompressed BMP handed to
+ * BitmapFactory exactly as the tile interceptor would hand it to MapLibre.
+ * [perTile] recreates the codecs for every tile, as the platform's CrabbyAvif does; otherwise sessions are kept.
+ */
+class CodecRoute(
+    private val colorCodec: String,
+    private val alphaCodec: String,
+    private val perTile: Boolean = false,
+    private val toBitmap: Boolean = true,
+    private val premultiplied: Boolean = true,
+    private val bilinear: Boolean = false,
+) : Route {
+    override val label = buildString {
+        append(if (perTile) "pertile:" else "session:"); append(colorCodec); append("+"); append(alphaCodec)
+        if (!toBitmap) append(":rgba")
+    }
+    private var color: CodecSession? = null
+    private var alpha: CodecSession? = null
+    private var buffer = ByteArray(0)
+    var setupNs = 0L; private set
+    var sessions = 0; private set
+    var staleTotal = 0; private set
+    private fun CodecSession.retire() { staleTotal += stale; close() }
+
+    private fun session(current: CodecSession?, name: String, t: Tile, item: Av1Item): CodecSession {
+        if (current != null && !perTile) return current
+        current?.retire()
+        return CodecSession(name, t.avif.width, t.avif.height, item.av1c).also { setupNs += it.setupNs; sessions++ }
+    }
+
+    /** Output RGBA/BGRA for the last tile (BMP header first when [toBitmap]). */
+    fun lastPixels(): ByteArray = buffer
+
+    override fun decode(t: Tile): Bitmap {
+        val a = t.avif
+        val size = Bmp.size(a.width, a.height)
+        if (buffer.size != size) buffer = ByteArray(size)
+        val c = session(color, colorCodec, t, a.color).also { color = it }
+        val al = a.alpha
+        if (al == null) {
+            c.decode(a.color.data) { img -> Yuv.convert(img, null, a.nclx, buffer, Bmp.HEADER, toBitmap, bilinear) }
+        } else {
+            val s = session(alpha, alphaCodec, t, al).also { alpha = it }
+            s.decode(al.data) { aimg ->
+                c.decode(a.color.data) { img -> Yuv.convert(img, aimg, a.nclx, buffer, Bmp.HEADER, toBitmap, bilinear) }
+            }
+        }
+        if (perTile) { color?.retire(); color = null; alpha?.retire(); alpha = null }
+        if (!toBitmap) return EMPTY
+        Bmp.header(buffer, a.width, a.height, al != null)
+        val o = BitmapFactory.Options().apply { inPremultiplied = premultiplied }
+        return requireNotNull(BitmapFactory.decodeByteArray(buffer, 0, buffer.size, o)) { "BMP decode failed ${t.name}" }
+    }
+
+    override fun close() { color?.retire(); alpha?.retire(); color = null; alpha = null }
+
+    companion object { val EMPTY: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
+}
+
+/** Only the BMP hand-off: what BitmapFactory costs once the app already holds BGRA pixels. */
+class BmpRoute(private val tiles: List<Tile>) : Route {
+    override val label = "bmp-only"
+    private val bmps = HashMap<String, ByteArray>()
+    init {
+        CodecRoute("c2.android.av1-dav1d.decoder", "c2.android.av1-dav1d.decoder").use { r ->
+            for (t in tiles) { r.decode(t); bmps[t.name] = r.lastPixels().copyOf() }
+        }
+    }
+    override fun decode(t: Tile): Bitmap {
+        val b = bmps.getValue(t.name)
+        return BitmapFactory.decodeByteArray(b, 0, b.size)!!
+    }
+}
+
+fun Bitmap.rgba(): ByteArray = ByteArray(byteCount).also { copyPixelsToBuffer(ByteBuffer.wrap(it)) }
