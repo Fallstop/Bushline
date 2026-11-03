@@ -198,4 +198,38 @@ class DemProfileTest {
         val join = two.partStarts.single()
         assertEquals(plane(mx(b.first().lon), my(b.first().lat)), two.elevationAt(join)!!, 0.06)
     }
+
+    @Test fun aHoleFoundAfterAnUnreadableFinerTileIsNotCalledNoData() {
+        val holeCol = floor(mx(start.lon) * size * 1024).toInt()
+        val s = DemSampler(index, Tiles { z, x, y -> if (z == 11) DemFetch.Unavailable else tile(z, x, y) { c, _ -> z == 10 && c == holeCol } })
+        val inHole = (holeCol + 0.5) / (size * 1024.0) * 360 - 180
+        assertEquals(DemPoint.Missing(DemGap.NOT_ON_PHONE), s.sample(start.lat, inHole))
+        assertTrue(s.degraded)
+    }
+
+    @Test fun anUnreadableStretchInsideASparseIntervalIsLabelledAsSuch() {
+        val col = floor(mx(start.lon) * size * 2048).toInt() + 4
+        // Unreadable at every zoom, but only in one tile column that no sparse sample lands on.
+        val tiles = Tiles { z, x, y -> if (x == col / size shr (11 - z)) DemFetch.Unavailable else tile(z, x, y) }
+        val p = ready(DemProfiles.build(listOf(listOf(start, LatLon(start.lat, start.lon + 0.25))), DemSampler(index, tiles), alignment(), today, maxSamples = 4))
+        assertTrue(p.gaps.isNotEmpty())
+        assertTrue(p.gaps.all { it.why == DemGap.NOT_ON_PHONE }, "${p.gaps}")
+    }
+
+    @Test fun climbAheadStartsFromTheHeightWhereYouAre() {
+        val end = LatLon(start.lat, start.lon + 0.2)
+        val p = ready(build(listOf(listOf(start, end)), Tiles { z, x, y -> tile(z, x, y) }))
+        val from = p.length * 0.37
+        val (up, down) = p.climb(from, p.length)
+        val rise = p.elevationAt(p.length)!! - p.elevationAt(from)!!
+        assertTrue(rise - up in 0.0..nz.bushline.shared.route.ElevationProfile.HYSTERESIS_M, "rise $rise climb $up")
+        assertEquals(0.0, down)
+    }
+
+    @Test fun policyAreaAndPartCapRefuse() {
+        val chathams = listOf(LatLon(-43.95, -176.55), LatLon(-43.9, -176.5))
+        assertIs<DemProfileResult.Refused>(build(listOf(chathams), Tiles { z, x, y -> tile(z, x, y) }))
+        val many = List(DemProfiles.MAX_SAMPLES / 4 + 1) { listOf(start, LatLon(start.lat, start.lon + 0.0001)) }
+        assertIs<DemProfileResult.Refused>(build(many, Tiles { z, x, y -> tile(z, x, y) }))
+    }
 }

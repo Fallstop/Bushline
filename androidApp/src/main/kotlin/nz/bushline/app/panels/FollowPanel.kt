@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,7 +53,6 @@ import nz.bushline.app.tracking.FollowText
 import nz.bushline.app.tracking.FollowTone
 import nz.bushline.app.tracking.RecordingUi
 import nz.bushline.app.tracking.SectionChoice
-import androidx.compose.runtime.remember
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.elevationpolicy.SourceKind
@@ -185,11 +185,11 @@ private fun SectionBar(ui: RecordingUi, trusted: Boolean) {
 @Composable
 private fun Profile(ui: RecordingUi, trusted: Boolean, live: LiveUi) {
     val line = remember(ui.section) { listOf(SectionChoice.line(ui.section)) }
-    // The same kinds as the route and track pages, so following reuses their profiles.
+    // The same coordinate claims as the route and track pages make for the same geometry.
     val route = live.yours.routes.firstOrNull { "route:${it.id}" == ui.section.routeId }
     val source = when {
-        route == null -> SourceKind.DOC_OUT_SR_4326
-        route.legs.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } -> SourceKind.DOCUMENTED_GEOMETRY
+        !ui.section.routeId.startsWith("route:") -> SourceKind.DOC_OUT_SR_4326
+        route?.legs?.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } == true -> SourceKind.DOCUMENTED_GEOMETRY
         else -> SourceKind.MAP_SELECTION
     }
     val you = ui.lastAccepted?.let { if (ui.lengthMetres > 0) it.sectionTravelledMetres / ui.lengthMetres else 0.0 }

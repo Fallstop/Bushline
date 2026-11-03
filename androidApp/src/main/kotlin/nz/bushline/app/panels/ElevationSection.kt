@@ -97,7 +97,7 @@ fun ElevationSection(
     if (!compact) Readout(cursor, p::elevationAt)
     val series = remember(p) { ProfileSeries.of(p) }
     ProfileChart(series, height = if (compact) 96.dp else 132.dp, cursor = { cursor.value }, you = you, youTrusted = youTrusted,
-        elevationAt = p::elevationAt, description = text.description(),
+        elevationAt = p::elevationAt, description = text.description(), readout = { d -> readout(d, p::elevationAt) },
         onScrub = { d -> cursor.value = d; ProfileMarker.at.value = p.positionAt(d) })
     FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Flag(text.datumFlag(), warn = text.datumWarn)
@@ -121,7 +121,7 @@ private fun FileHeights(file: ProfileSeries, parts: List<List<LatLon>>, cursor: 
     Stats(listOf("Distance" to Units.distance(file.length), "Climb" to "${Units.number(climbs.sumOf { it.ascent })} m",
         "Descent" to "${Units.number(climbs.sumOf { it.descent })} m", "Highest" to "${Units.number(file.max!!)} m", "Lowest" to "${Units.number(file.min!!)} m"))
     Readout(cursor) { heightAt(file, it) }
-    ProfileChart(file, cursor = { cursor.value }, elevationAt = { heightAt(file, it) },
+    ProfileChart(file, cursor = { cursor.value }, elevationAt = { heightAt(file, it) }, readout = { d -> readout(d) { heightAt(file, it) } },
         onScrub = { d -> cursor.value = d; ProfileMarker.at.value = positionAlong(parts, d) },
         description = "Heights from the imported file, ${Units.number(file.min!!)} to ${Units.number(file.max!!)} metres, datum unknown")
     Row(Modifier.padding(top = 2.dp)) { Flag("Heights from the file · datum unknown", warn = true) }
@@ -142,9 +142,11 @@ private fun SourceSwitch(useFile: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Stats(items: List<Pair<String, String>>) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    // Wraps at large font sizes instead of clipping five columns.
+    FlowRow(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { (label, value) ->
             Column {
                 Text(value, style = Type.number)
@@ -154,9 +156,11 @@ private fun Stats(items: List<Pair<String, String>>) {
     }
 }
 
+private fun readout(d: Double, heightAt: (Double) -> Double?) = "${Units.distance(d)} · " + (heightAt(d)?.let { "${Units.number(it)} m" } ?: "no height here")
+
 @Composable
 private fun Readout(cursor: State<Double?>, heightAt: (Double) -> Double?) {
-    val value = cursor.value?.let { d -> "${Units.distance(d)} · " + (heightAt(d)?.let { "${Units.number(it)} m" } ?: "no height here") }
+    val value = cursor.value?.let { readout(it, heightAt) }
     Text(value ?: "Touch the profile to find that point on the map", modifier = Modifier.padding(top = 6.dp),
         style = if (value != null) Type.mono.copy(color = Alidade.MarkerInk) else Type.small)
 }

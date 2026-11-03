@@ -9,7 +9,7 @@ import nz.bushline.shared.elevation.DemTiles
 import nz.bushline.shared.tileapi.Layer
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 
 /**
  * Elevation tiles of one release layer, fetched through the map's own HTTP client so its interceptor
@@ -37,8 +37,12 @@ class DemTileStore(
                     else -> r.body?.bytes() ?: return DemFetch.Unavailable
                 }
             }
-        } catch (_: IOException) { return DemFetch.Unavailable }
-        if (bytes.isEmpty()) return DemFetch.Empty
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            // A corrupt installed archive fails the interceptor's checks; the profile shows a gap, not a crash.
+            return DemFetch.Unavailable
+        }
+        // 204 is how "no tile here" is said; an empty 200 is a truncated response.
+        if (bytes.isEmpty()) return DemFetch.Unavailable
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return DemFetch.Unavailable
         try {
             val size = layer.tileSize

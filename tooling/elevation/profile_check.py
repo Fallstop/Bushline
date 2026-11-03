@@ -43,7 +43,8 @@ def height(lat, lon, z=13):
             s += w * (-10000 + (p[0]*65536 + p[1]*256 + p[2]) * 0.1)
     return s
 total = sum(dist(pts[i-1], pts[i]) for i in range(1, len(pts)))
-pixel = 2*math.pi*6378137*math.cos(math.radians(sum(p[0] for p in pts)/len(pts))) / (512 * 2**13)
+# As the app: the pixel at the highest latitude on the line, where it is smallest.
+pixel = 2*math.pi*6378137*math.cos(math.radians(max(abs(p[0]) for p in pts))) / (512 * 2**13)
 n = math.ceil(total / pixel)
 cum = [0]
 for i in range(1, len(pts)): cum.append(cum[-1] + dist(pts[i-1], pts[i]))

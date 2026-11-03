@@ -40,7 +40,6 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import nz.bushline.shared.elevationpolicy.SourceKind
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +50,7 @@ import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
+import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.gpx.ImportDraft
 import nz.bushline.shared.plan.LegMode

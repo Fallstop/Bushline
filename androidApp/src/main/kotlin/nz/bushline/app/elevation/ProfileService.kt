@@ -51,9 +51,9 @@ sealed interface ProfileState {
  */
 class ProfileService(context: Context, private val tiles: TileRuntime) {
     private class Cached(val parts: List<List<LatLon>>, val profile: DemProfile)
-    // About 29 bytes per sample across the profile's arrays.
+    // About 29 bytes per sample across the profile's arrays, and about 40 per kept geometry point.
     private val results = object : LruCache<String, Cached>(8 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Cached) = value.profile.size * 29
+        override fun sizeOf(key: String, value: Cached) = value.profile.size * 29 + value.parts.sumOf { it.size } * 40
     }
     private val lock = Mutex()
     private val fetching = Dispatchers.IO.limitedParallelism(6)

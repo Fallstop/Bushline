@@ -99,6 +99,9 @@ class DemSampler(
     var degraded = false
         private set
 
+    /** Cells whose pixels went into a height, keyed `x shl 32 or y` at the cell zoom. */
+    val contributing = HashSet<Long>()
+
     fun sample(lat: Double, lon: Double): DemPoint {
         if (lat !in -85.0..85.0 || lon !in -180.0..180.0) return DemPoint.Missing(DemGap.NO_DATA)
         val mx = (lon + 180) / 360
@@ -110,14 +113,15 @@ class DemSampler(
             when (val r = bilinear(z, mx, my)) {
                 Corners.OutOfRange -> continue
                 Corners.Unavailable -> unavailable = true
-                Corners.NoData -> return DemPoint.Missing(DemGap.NO_DATA)
+                // A hole at a coarser zoom says nothing about the finer tile that could not be read.
+                Corners.NoData -> return if (unavailable) { degraded = true; DemPoint.Missing(DemGap.NOT_ON_PHONE) } else DemPoint.Missing(DemGap.NO_DATA)
                 is Corners.Height -> {
                     if (unavailable) degraded = true
                     return DemPoint.Height(r.metres, z, if (r.verified) HeightDatumStatus.NZVD2016 else HeightDatumStatus.UNVERIFIED)
                 }
             }
         }
-        return DemPoint.Missing(DemGap.NOT_ON_PHONE)
+        return DemPoint.Missing(if (unavailable) DemGap.NOT_ON_PHONE else DemGap.NO_DATA)
     }
 
     private sealed interface Corners {
@@ -161,8 +165,9 @@ class DemSampler(
             if (h.isNaN()) return Corners.NoData
             sum += k.w * h
         }
-        val verifiedAll = corners.all { datum(it.cell) == HeightDatumStatus.NZVD2016 }
-        return if (unavailable) Corners.Unavailable else Corners.Height(sum, verifiedAll)
+        if (unavailable) return Corners.Unavailable
+        corners.forEach { contributing += (it.cell.x.toLong() shl 32) or it.cell.y.toLong() }
+        return Corners.Height(sum, corners.all { datum(it.cell) == HeightDatumStatus.NZVD2016 })
     }
 
     private class Corner(val c: Long, val r: Long, val w: Double, val cell: nz.bushline.shared.tileapi.Cell)

@@ -32,7 +32,7 @@ A second, independent check: profiles decoded on the device match a Python decod
 | Topo50 | On by default, lighter. Shadow 0.34, highlight 0.12, exaggeration 0.35→0.18 | Topo50 has contours but no shading. A little valley-side shade separates ridges where contours crowd on a phone, without dulling the sheet's own colours. |
 | Aerial | Never drawn | The photos carry real sun shadows (from the north). Drawn relief doubled and contradicted them, greyed snow and left a seam where DEM coverage ended. |
 
-**Layers page.** "Hillshade" sits under "On the map", with a line that says what it is ("Relief from LINZ elevation · N map cells"), or that aerial is left alone. The choice persists. Basemap previews follow it. The credit line under the map names the elevation licensors while relief is drawn.
+**Layers page.** "Hillshade" sits under "On the map", with a line that says what it is ("Relief from the map's elevation data · N map cells"), or that aerial is left alone. The choice persists. Basemap previews follow it. The credit line under the map names the elevation licensors while relief is drawn.
 
 **Offline areas.** Elevation is an optional chip in the area chooser, selected by default, with its exact size from the release index. For example, Aoraki's cell is 19.4 MB, which is 19.07 MB of cell archive plus the 295 KB overview. Installed elevation draws relief and serves profiles in airplane mode; this was checked on the device.
 
@@ -91,7 +91,7 @@ A second, independent check: profiles decoded on the device match a Python decod
 ## Datum honesty
 
 - **Datum per cell.** The pixels do not record their source, but the cell index does: `cells[].sourceIds`.
-  - A sample is NZVD2016 only when every source of its cell has `verticalDatum: "NZVD2016"`.
+  - A sample is NZVD2016 only when every source of every cell its weighted pixels fall in has `verticalDatum: "NZVD2016"`.
   - Where the cell includes the 8 m base (`verticalDatum: "unverified"`), the sample is unverified.
   - An interval is verified only when both ends are.
 - **The label says which.** "Heights NZVD2016", "Height datum unverified", or "NZVD2016 for X · datum unverified for Y".
@@ -99,7 +99,7 @@ A second, independent check: profiles decoded on the device match a Python decod
   - Each profile credits its sources with their own attribution text.
 - **Aoraki shows both cases.** Its cell is LiDAR only (NZVD2016). The Doubtful Sound cell includes the 8 m base (unverified).
 - **Horizontal alignment** follows [native-datum-policy.md](native-datum-policy.md): route, track and GNSS positions (WGS84 by declaration) are used as NZGD2000 query positions with no shift. The policy is `NationalDemPolicy` (`nz-dem-hiking-approx-v1`), the reviewed extension of the Anchorage policy:
-  - the area is exactly the cells the verified release publishes, so the Chathams and the antimeridian are excluded;
+  - the reviewed area is 166–179° E, 34–47.6° S: the mainland, Stewart Island and near-shore islands. A line with any point outside it is refused, so a Chathams cell published later gets no profile until it has its own review. Within the area, heights exist only where the release publishes cells;
   - it uses the same 2040-01-01 horizon;
   - unknown coordinate sources are refused.
   - The Anchorage fixture's 34 m no-data erosion is not applied. It was a margin for that fixture's own reprojected 501² grid. The national tiles are the steward's published grid, with no-data marked per pixel. Profiles keep the positive-weight rule exactly and claim nothing about a corridor around the line: a height at the edge of a hole is a valid sample of that grid, not a guarantee that the ground beside it is surveyed.
@@ -114,11 +114,14 @@ All on `Bushline_Test` (Android 16 x86_64 emulator, software GL, debug build) on
 
 | Case | Runs | Total |
 | --- | --- | --- |
-| 20.6 km route, Aoraki, installed area, airplane mode (2,989 samples) | 3 | 310, 142, 196 ms (prefetch 79–159, sampling 54–151) |
+| 20.6 km route, Aoraki, installed area, airplane mode (2,989 samples), 2026-11-03 build | 3 | 310, 142, 196 ms (prefetch 79–159, sampling 54–151) |
+| Same route after review round 2 (2,992 samples), 2026-11-04 | 3 | 358, 288, 157 ms (prefetch 44–209, sampling 113–149) |
 | 22.1 km route, Ashburton, live (3,218 samples), HTTP cache cleared | 4 | 674, 478, 936, 591 ms (prefetch 309–794, sampling 45–169) |
 | Same, HTTP cache kept | 2 | 773, 575 ms: no faster (see open issues) |
 
-Correctness check: an independent Python decode of the same z13 tiles (`tooling/elevation/profile_check.py`: PIL WebP, same sampling) gave the 20.6 km route the same result to the metre: 2,989 samples, min 1,092 m, max 2,943 m, climb 3,342 m, descent 4,442 m.
+Correctness check: `tooling/elevation/profile_check.py` decodes the same z13 tiles independently, with PIL's WebP decoder and the same sampling.
+- 2026-11-04, after review round 2: for the 20.6 km route it gave 2,992 samples, min 1,092 m, max 2,942 m, climb 3,360 m and descent 4,459 m. The app's page showed the same to the metre.
+- 2026-11-03, before the round-1 pixel-latitude change: both gave 2,989 samples, climb 3,342 m.
 
 **Hillshade frame cost** (MapLibre `RenderingStats` per frame via the debug-only `FrameStats`, `tooling/elevation/frame_session.sh`):
 - Method: Aoraki z12, a warm-up of two rounds of four pans, then three measured rounds. Runs alternated on and off, two repetitions each.

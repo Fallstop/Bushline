@@ -11,9 +11,6 @@ import nz.bushline.shared.format.Units
 import nz.bushline.shared.tileapi.CellIndex
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.floor
-import kotlin.math.ln
-import kotlin.math.tan
 import kotlin.math.roundToInt
 
 /** Every sentence a terrain profile says about itself: datum, gaps and how it was sampled. */
@@ -46,15 +43,8 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
         return "Every ${metres(p.spacingMetres)} along the line · elevation grid about ${metres(pixel)}"
     }
 
-    /** Sources of the cells the line passes through; every height on it comes from one of these. */
-    private val used: Set<String> by lazy {
-        val z = index.layer.cellZoom
-        val n = (1 shl z).toDouble()
-        val cells = (0 until p.size).mapNotNull { i -> p.positionAt(p.distanceAt(i)) }.map { at ->
-            floor((at.lon + 180) / 360 * n).toInt() to floor((1 - ln(tan(PI / 4 + at.lat * PI / 360)) / PI) / 2 * n).toInt()
-        }.toSet()
-        index.cells.filter { (it.x to it.y) in cells }.flatMap { it.sourceIds }.toSet()
-    }
+    /** Sources of the cells whose pixels went into these heights. */
+    private val used: Set<String> = index.cells.filter { ((it.x.toLong() shl 32) or it.y.toLong()) in p.cells }.flatMap { it.sourceIds }.toSet()
 
     /** The source records' own attribution for these heights, as the licensors ask for it. */
     fun credit(): String? {

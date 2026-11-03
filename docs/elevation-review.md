@@ -33,3 +33,25 @@ The reviewer is Claude Opus 5.5 at high effort, a fresh delegate each round, and
 | 23 | Nit | Over 50,000 parts would exceed the sample cap. | **Fixed.** Refused above `MAX_SAMPLES / 4` parts. |
 
 Verification: `:shared:allTests` (JVM 135, Android host 130), `:androidApp:testDebugUnitTest` (159), `lintDebug` and `assembleDebug` all pass. On the device, the profile renders, scrubs and shows the new attribution.
+
+## Round 2 (2026-11-04)
+
+No high or medium findings. 22 of the 23 round-1 fixes held; #9 held only in part. There were 13 new findings, all low or nit. The decision on each:
+
+| # | Severity | Finding | Decision |
+| --- | --- | --- | --- |
+| 1 | Low-medium | A hole at a coarser zoom, after a finer tile could not be read, was called "no data" and cached (round-1 #9 incomplete). | **Fixed.** It reads as "couldn't be read" and marks the profile degraded, so it isn't cached and offers "Try again". The fall-through returns no data unless something was unavailable. Test: `aHoleFoundAfterAnUnreadableFinerTileIsNotCalledNoData`. |
+| 2 | Low | The Chathams and antimeridian exclusion was not enforced. | **Fixed.** `NationalDemPolicy` has an explicit reviewed area (166–179° E, 34–47.6° S); a line with any point outside is refused. Test: `policyAreaAndPartCapRefuse`. |
+| 3 | Low | A corrupt installed archive could crash a profile. | **Fixed.** Any exception except cancellation becomes "unavailable" (a gap). |
+| 4 | Low | Credit and unverified-source text used a different cell set from the datum flag. | **Fixed.** The sampler records every cell whose pixels went into a height; datum text, credits and the unverified list all use it. No per-sample geometry work on the main thread. |
+| 5 | Low | TalkBack said only a percentage; the totals row could clip. | **Fixed.** `stateDescription` is the readout ("3.2 km · 812 m"); totals use a wrapping `FlowRow`. |
+| 6 | Low | The cross-check tool and its result predated round 1. | **Fixed.** The tool uses the highest latitude; re-run on 2026-11-04 it matches the app to the metre (2,992 samples, climb 3,360 m). The doc dates both results. |
+| 7 | Nit | Highest and lowest included isolated heights. | **Fixed.** Taken over covered samples only. |
+| 8 | Nit | The fall-through said "not on this phone" with nothing unavailable. | **Fixed** (with #1). |
+| 9 | Nit | Two doc lines were out of date. | **Fixed.** |
+| 10 | Nit | FollowPanel comment; a deleted route was recorded as DOC; import order. | **Fixed.** |
+| 11 | Nit | Untested round-1 fixes. | **Mostly fixed.** Tests added for the interval offline bit, climb from an interpolated start, the part cap, the policy area and #1. The pixel-latitude change is covered by the matching cross-check. ProfileService's cache rules use Android's `LruCache` and `ComponentCallbacks2`; they are not unit-tested here. |
+| 12 | Nit | The profile cache under-counted its memory. | **Fixed.** `sizeOf` includes the kept geometry. |
+| 13 | Nit | An empty 200 counted as authoritative no-data. | **Fixed.** Treated as unavailable; 204 is the empty signal. |
+
+Verification: `:shared:allTests` (JVM 139, Android host 134), `:androidApp:testDebugUnitTest` (159), `lintDebug` and `assembleDebug` pass. On the device, the offline 20.6 km profile was re-measured and cross-checked.

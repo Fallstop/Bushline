@@ -49,6 +49,8 @@ class DemProfile internal constructor(
     val alignment: DemAlignment,
     /** Some finer tiles could not be read and a coarser zoom stood in; worth trying again later. */
     val degraded: Boolean = false,
+    /** Cells (`x shl 32 or y` at the cell zoom) whose pixels went into any height, for datum and credit text. */
+    val cells: Set<Long> = emptySet(),
 ) {
     val size: Int get() = distance.size
     val length: Double get() = distance.last()
@@ -58,8 +60,12 @@ class DemProfile internal constructor(
     fun partStart(i: Int) = flags[i].toInt() and PART != 0
 
     val partStarts: List<Double> = (1 until size).filter(::partStart).map { distance[it] }
-    val minMetres: Double? = height.filter { !it.isNaN() }.minOrNull()?.toDouble()
-    val maxMetres: Double? = height.filter { !it.isNaN() }.maxOrNull()?.toDouble()
+    /** Over covered samples only: a lone height between two gaps is neither drawn nor in the datum totals. */
+    private val covered = (0 until size).filter { i ->
+        (i > 0 && !partStart(i) && supportedFromPrevious(i)) || (i + 1 < size && !partStart(i + 1) && supportedFromPrevious(i + 1))
+    }
+    val minMetres: Double? = covered.minOfOrNull { height[it] }?.toDouble()
+    val maxMetres: Double? = covered.maxOfOrNull { height[it] }?.toDouble()
 
     val coveredMetres: Double
     val verifiedMetres: Double
@@ -212,6 +218,8 @@ object DemProfiles {
         if (today >= NationalDemPolicy.HORIZON_EXCLUSIVE) return DemProfileResult.Refused("The height alignment policy has expired")
         if (alignment.source == SourceKind.UNKNOWN) return DemProfileResult.Refused("Unknown coordinate source")
         if (parts.size > MAX_SAMPLES / 4) return DemProfileResult.Refused("Too many separate parts for a profile")
+        if (parts.any { p -> p.any { !NationalDemPolicy.contains(it.lat, it.lon) } })
+            return DemProfileResult.Refused("Part of this line is outside the area where map heights are reviewed")
         val lines = parts.filter { it.size >= 2 }.map(::LineWalker).filter { it.length > 0 }
         val total = lines.sumOf { it.length }
         if (lines.isEmpty() || total <= 0) return DemProfileResult.Refused("Too short for a profile")
@@ -244,7 +252,7 @@ object DemProfiles {
             }
             start += line.length
         }
-        return DemProfileResult.Ready(out.build(spacing, alignment, sampler.degraded))
+        return DemProfileResult.Ready(out.build(spacing, alignment, sampler.degraded, sampler.contributing.toSet()))
     }
 
     /** Positions by distance along a polyline, for queries that only move forward. */
@@ -287,9 +295,9 @@ object DemProfiles {
             flags[size] = f.toByte(); size++
         }
 
-        fun build(spacing: Double, alignment: DemAlignment, degraded: Boolean) = DemProfile(
+        fun build(spacing: Double, alignment: DemAlignment, degraded: Boolean, cells: Set<Long>) = DemProfile(
             distance.copyOf(size), lat.copyOf(size), lon.copyOf(size), height.copyOf(size), flags.copyOf(size),
-            spacing, coarsest, alignment, degraded,
+            spacing, coarsest, alignment, degraded, cells,
         )
     }
 }

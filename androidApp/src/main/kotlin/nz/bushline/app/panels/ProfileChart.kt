@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -91,6 +92,8 @@ fun ProfileChart(
     you: Double? = null, youTrusted: Boolean = true, highlight: ClosedRange<Double>? = null,
     elevationAt: (Double) -> Double? = { null }, onScrub: ((Double) -> Unit)? = null,
     description: String = "Elevation profile",
+    /** What TalkBack says for the point under the mark, as the readout shows it. */
+    readout: (Double) -> String = { Units.distance(it) },
 ) {
     val measurer = rememberTextMeasurer()
     val scrub by rememberUpdatedState(onScrub)
@@ -102,6 +105,7 @@ fun ProfileChart(
         if (onScrub != null && series.length > 0) {
             val at = cursor() ?: 0.0
             progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..series.length.toFloat(), 20)
+            stateDescription = readout(at)
             setProgress { target -> scrub?.invoke(target.toDouble().coerceIn(0.0, series.length)); true }
         }
     }
