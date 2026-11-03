@@ -22,7 +22,8 @@ internal data class Quoting(
             val probe = AreaQuotes.quote(r.indices, ring, offered, installed)
             // By default take everything the area has; layers with no cells here are left off.
             val present = probe.layers.filter { it.cells > 0 }.map { it.id }.toSet()
-            val selected = ((d.layers ?: present) + REQUIRED_LAYERS).intersect(offered)
+            // A chosen layer with no cells in this frame would fetch only its national overview, unseen.
+            val selected = ((d.layers ?: present) intersect present) + (REQUIRED_LAYERS intersect offered)
             val quote = if (selected == offered) probe else AreaQuotes.quote(r.indices, ring, selected, installed)
             val sheets = r.indices.firstOrNull { it.layer.id == "topo50" }?.let { i -> AreaQuotes.sources(i.layer).associate { it.id to it.title } }.orEmpty()
             // Demo DOC data must not name real downloads.

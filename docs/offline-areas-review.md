@@ -33,3 +33,15 @@ No round 1 fix was re-reported.
 | 5 | Low–medium | Layers with a national overview never read "none here", so an aerial chip with no cells offered just the coarse overview | Valid | Empty means no cells in the area |
 | 6 | Low | The job could sit idle indefinitely when nothing could start (release not loaded) | Valid | With nothing startable the job finishes, rescheduling while areas still wait |
 | 7 | Low | A failed update prepare had already cleared `updateRequested`, so Retry did nothing | Valid | Cleared only after the store job exists; the revision counter still advances first |
+
+## Round 3 (2026-11-03, branch at `2eab543`)
+
+No round 1 or 2 fix was re-reported.
+
+| # | Severity | Finding | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | After toggling any chip, a layer that later read "none here" stayed selected and downloaded its national overview, unseen | Valid | Selection is always intersected with the layers that have cells in the frame (OSM stays required) |
+| 2 | Medium–low | A persistent 5xx kept retrying one area forever, stalling the queue behind it, and said "Connection lost" while online | Valid | Server errors read "Map server busy; will retry"; after 3 in a row the area stops with "The map server is having trouble" and the queue moves on; Resume resets the count |
+| 3 | Low | A second tap on Download while the page animated away created a duplicate area and popped Offline maps too | Valid | `confirm` takes the draft atomically and reports whether it did; the page goes back only on the accepted tap |
+| 4 | Low | The 404 message told an installed area's failed update to "download the area again" | Valid | Updates get "This update is no longer on the server. Discard it to get the latest one." |
+| 5 | Low | The row could show "Update · 0 B" | Valid | Shows "Update" when nothing needs downloading, like the area page |

@@ -54,6 +54,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     private val failures = mutableMapOf<String, String>()
     /** Why a wanted area is not moving yet; it still starts by itself. */
     private val notes = mutableMapOf<String, String>()
+    /** Server errors in a row per area; a persistently failing server must not hold the queue forever. */
+    private val serverErrors = mutableMapOf<String, Int>()
     private val decoded = mutableMapOf<String, VerifiedRelease>()
     private val quotes = mutableMapOf<String, AreaQuote?>()
     @Volatile private var host: TransferHost? = null
@@ -105,9 +107,11 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
 
     /** Takes the drafted area, records it and queues its download. */
     /** [ring] is the one the shown size was quoted for, not a newer frame still being quoted. */
-    fun confirm(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>) {
-        draft.value = null
+    /** False when this draft was already confirmed, e.g. by a second tap while the page leaves. */
+    fun confirm(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>): Boolean {
+        if (draft.compareAndSet(draft.value ?: return false, null).not()) return false
         post { record(name, selected, ring) }
+        return true
     }
 
     private fun record(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>) {
@@ -126,7 +130,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         recs.values.filter { it.wanted }.forEach { put(it.copy(wanted = false)) }
         running?.control?.pause()
     }
-    fun resume(id: String) = post { failures.remove(id); recs[id]?.let { put(it.copy(wanted = true)) } }
+    fun resume(id: String) = post { failures.remove(id); serverErrors.remove(id); recs[id]?.let { put(it.copy(wanted = true)) } }
     fun cancel(id: String) = post {
         recs[id]?.let { put(it.copy(wanted = false)) }
         running?.takeIf { it.id == id }?.control?.cancel()
@@ -262,15 +266,24 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         transfer = null; running = null
         val rec = recs[id] ?: return
         when {
-            failure == null -> put(rec.copy(wanted = false, updateRequested = false))
+            failure == null -> { serverErrors.remove(id); put(rec.copy(wanted = false, updateRequested = false)) }
             failure is DownloadStopped -> if (failure.state == DownloadState.CANCELLED) put(rec.copy(wanted = false))
             // A full disk also surfaces as an IOException; retrying that forever would hide the reason.
             failure is IOException && app.noBackupFilesDir.usableSpace < LOW_SPACE -> {
                 failures[id] = "Not enough free space on this phone"; put(rec.copy(wanted = false))
             }
             // Network trouble: stay wanted and let the job scheduler retry with backoff when it can.
-            failure is IOException || transientHttp(failure) -> { notes[id] = "Connection lost; will retry"; host?.let { host = null; it.finish(true) } }
-            else -> { Log.w(TAG, "Download $id failed", failure); failures[id] = describe(failure); put(rec.copy(wanted = false)) }
+            transientHttp(failure) && serverErrors.merge(id, 1, Int::plus)!! >= SERVER_RETRIES -> {
+                serverErrors.remove(id); failures[id] = "The map server is having trouble. Retry later."; put(rec.copy(wanted = false))
+            }
+            failure is IOException || transientHttp(failure) -> {
+                notes[id] = if (failure is IOException) "Connection lost; will retry" else "Map server busy; will retry"
+                host?.let { host = null; it.finish(true) }
+            }
+            else -> {
+                Log.w(TAG, "Download $id failed", failure)
+                failures[id] = describe(failure, update = snap.installed[id] != null); put(rec.copy(wanted = false))
+            }
         }
     }
 
@@ -283,9 +296,11 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     /** A proxy or server hiccup (5xx) or rate limit (429): the scheduler's backoff is the right answer. */
     private fun transientHttp(e: Throwable) = e.message?.let { m -> m.startsWith("Object HTTP 5") || m == "Object HTTP 429" } == true
 
-    private fun describe(e: Throwable): String = when {
+    private fun describe(e: Throwable, update: Boolean = false): String = when {
         e.message == "Insufficient storage" -> "Not enough free space on this phone"
-        e.message?.startsWith("Object HTTP 404") == true -> "The server no longer has this version. Discard it and download the area again."
+        e.message?.startsWith("Object HTTP 404") == true ->
+            if (update) "This update is no longer on the server. Discard it to get the latest one."
+            else "The server no longer has this version. Discard it and download the area again."
         e.message?.contains("integrity") == true || e.message?.contains("corrupt") == true -> "A file failed verification. Retry to fetch it again."
         e is IOException -> "Connection lost"
         else -> "Download failed"
@@ -294,5 +309,6 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     private companion object {
         const val TAG = "OfflineAreas"
         const val LOW_SPACE = 32L * 1024 * 1024
+        const val SERVER_RETRIES = 3
     }
 }

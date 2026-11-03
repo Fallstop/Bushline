@@ -53,7 +53,7 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
     val confirm = {
         val quoted = q
         val ring = quoted?.ring
-        if (plan != null && ring != null && quoted.problem == null) { offline.confirm(name, quoted.selected, ring); nav.back() }
+        if (plan != null && ring != null && quoted.problem == null && offline.confirm(name, quoted.selected, ring)) nav.back()
     }
     // The download keeps its progress in a notification; asking is optional and never blocks it.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { confirm() }

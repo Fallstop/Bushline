@@ -75,7 +75,7 @@ fun ColumnScope.AreaRow(a: AreaUi, offline: OfflineAreas, controls: Boolean = tr
                 Text(a.name, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(areaFacts(a), style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            a.update?.let { Flag("Update · ${Units.bytes(it.downloadBytes)}") }
+            a.update?.let { Flag(if (it.downloadBytes > 0) "Update · ${Units.bytes(it.downloadBytes)}" else "Update") }
             Icon(Icons.Next, null, tint = Alidade.Ink3, modifier = Modifier.padding(start = 6.dp).size(18.dp))
         }
         if (a.job != null && controls) Box(Modifier.padding(start = 44.dp, bottom = 10.dp)) { Column { JobLine(a, offline) } }
