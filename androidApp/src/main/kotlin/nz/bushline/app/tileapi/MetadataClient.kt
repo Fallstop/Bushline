@@ -5,7 +5,11 @@ import nz.bushline.app.download.*
 import nz.bushline.shared.tileapi.*
 import java.io.File
 
-data class VerifiedRelease(val release: Release, val indices: List<CellIndex>, val snapshot: ByteArray)
+data class VerifiedRelease(val release: Release, val indices: List<CellIndex>, val snapshot: ByteArray,
+    val datasets: List<VerifiedDataset> = emptyList())
+
+/** A descriptor whose exact bytes matched the release pointer; its files are fetched separately. */
+class VerifiedDataset(val dataset: Dataset, val descriptor: ByteArray)
 
 /** Synchronous IO API. A single fsynced snapshot publishes the entire verified metadata graph. */
 class MetadataClient(private val transport: DownloadTransport, private val directory: File, private val disk: DurableFiles = DurableFiles()) {
@@ -22,10 +26,16 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
             CellIndex.parse(cells, layer)
             bytes to cells
         }
+        val datasets = release.datasets.map { ref ->
+            fetch(ref.json.url, JSON_LIMIT).also { verify(it, ref.json.blob); Dataset.parse(it, ref.id, ref.json.blob.sha256) }
+        }
         val envelope = buildJsonObject {
             put("pointer", pointer.decodeToString())
             putJsonArray("layers") { layers.forEach { (layer, cells) -> add(buildJsonObject {
                 put("layer", layer.decodeToString()); put("cells", cells.decodeToString())
+            }) } }
+            putJsonArray("datasets") { release.datasets.zip(datasets).forEach { (ref, bytes) -> add(buildJsonObject {
+                put("id", ref.id); put("descriptor", bytes.decodeToString())
             }) } }
         }.toString().toByteArray()
         require(envelope.size <= 64 * 1024 * 1024) { "Release metadata exceeds local snapshot capacity" }
@@ -49,7 +59,16 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
             val cells = o.getValue("cells").jsonPrimitive.content.toByteArray().also { verify(it, layer.index.blob) }
             CellIndex.parse(cells, layer)
         }
-        return VerifiedRelease(release, indices, bytes)
+        // Snapshots written before datasets existed lack descriptors; those datasets wait for the next refresh.
+        val stored = root["datasets"]?.jsonArray?.associate { item ->
+            item.jsonObject.let { it.getValue("id").jsonPrimitive.content to it.getValue("descriptor").jsonPrimitive.content }
+        }.orEmpty()
+        val datasets = release.datasets.mapNotNull { ref ->
+            stored[ref.id]?.toByteArray()?.let { b ->
+                verify(b, ref.json.blob); VerifiedDataset(Dataset.parse(b, ref.id, ref.json.blob.sha256), b)
+            }
+        }
+        return VerifiedRelease(release, indices, bytes, datasets)
     }
 
     private fun fetch(path: String, cap: Int): ByteArray = transport.get(path, emptyMap()).use { r ->
