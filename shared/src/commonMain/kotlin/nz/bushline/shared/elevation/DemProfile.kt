@@ -68,28 +68,39 @@ class DemProfile internal constructor(
     val gaps: List<ProfileGap>
 
     init {
-        var covered = 0.0; var verified = 0.0; var up = 0.0; var down = 0.0
-        var ref = Double.NaN
+        var covered = 0.0; var verified = 0.0
         val holes = ArrayList<ProfileGap>()
         for (i in 1 until size) {
-            if (partStart(i)) { ref = heightAt(i) ?: Double.NaN; continue }
+            if (partStart(i)) continue
             val d = distance[i] - distance[i - 1]
             if (supportedFromPrevious(i)) {
                 covered += d
                 if (flags[i].toInt() and VERIFIED != 0 && flags[i - 1].toInt() and VERIFIED != 0) verified += d
-                val h = height[i].toDouble()
-                if (ref.isNaN()) ref = height[i - 1].toDouble()
-                if (abs(h - ref) > HYSTERESIS_M) { if (h > ref) up += h - ref else down += ref - h; ref = h }
             } else {
-                ref = Double.NaN
                 val why = if (flags[i].toInt() and OFFLINE != 0 || flags[i - 1].toInt() and OFFLINE != 0) DemGap.NOT_ON_PHONE else DemGap.NO_DATA
                 val last = holes.lastOrNull()
                 if (last != null && last.to == distance[i - 1] && last.why == why) holes[holes.lastIndex] = last.copy(to = distance[i])
                 else holes += ProfileGap(distance[i - 1], distance[i], why)
             }
         }
-        coveredMetres = covered; verifiedMetres = verified; ascentMetres = up; descentMetres = down; gaps = holes
+        coveredMetres = covered; verifiedMetres = verified; gaps = holes
         complete = (0 until size).all { heightAt(it) != null } && (1 until size).all { partStart(it) || supportedFromPrevious(it) }
+        val (up, down) = climb(0.0, length)
+        ascentMetres = up; descentMetres = down
+    }
+
+    /** Climb and descent between two distances, over covered stretches only, in steps over [HYSTERESIS_M]. */
+    fun climb(from: Double, to: Double): Pair<Double, Double> {
+        var up = 0.0; var down = 0.0
+        var ref = Double.NaN
+        for (i in 1 until size) {
+            if (distance[i] <= from || distance[i - 1] >= to) continue
+            if (partStart(i) || !supportedFromPrevious(i)) { ref = Double.NaN; continue }
+            if (ref.isNaN()) ref = height[i - 1].toDouble()
+            val h = height[i].toDouble()
+            if (abs(h - ref) > HYSTERESIS_M) { if (h > ref) up += h - ref else down += ref - h; ref = h }
+        }
+        return up to down
     }
 
     val hasHeights: Boolean get() = minMetres != null
