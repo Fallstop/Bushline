@@ -1,0 +1,390 @@
+{
+ "name": "doc-2026-11-03",
+ "snapshot": "2026-11-03",
+ "fetchStarted": "2026-11-03T06:10:19Z",
+ "fetchFinished": "2026-11-03T06:11:03Z",
+ "licence": {
+  "id": "CC-BY-4.0",
+  "url": "https://creativecommons.org/licenses/by/4.0/"
+ },
+ "attribution": "DOC tracks, huts and campsites: © Crown copyright, Department of Conservation Te Papa Atawhai, licensed for reuse under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Taken from DOC open data on 2026-11-03 and may now be out of date; reformatted by Bushline.",
+ "normaliser": "tooling/maps/doc_national.py",
+ "layers": {
+  "tracks": {
+   "service": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0",
+   "itemId": "8de802e1239c4906947c3b4b8a98c1e3",
+   "itemUrl": "https://www.arcgis.com/home/item.html?id=8de802e1239c4906947c3b4b8a98c1e3",
+   "title": "DOC Tracks",
+   "objectIdField": "OBJECTID",
+   "geometryPrecision": 6,
+   "count": 3264,
+   "pageSize": 2000,
+   "pages": [
+    "tracks-page-0",
+    "tracks-page-2000"
+   ],
+   "objectIdsSha256": "8381f41df30d1c88beb9d44aea836db4a5e70980ec2979d375c92e912cb388fe",
+   "dataLastEditDate": "2026-11-02T18:18:06Z",
+   "licence": {
+    "licenseInfoSha256": "b846444b4e2cb115dd946e09da78ca6d984781a8b81228fed87b46c402a884c4",
+    "accessInformation": "DOC, © Crown",
+    "statesCcBy40": true,
+    "showsCcBy30Badge": true,
+    "itemModified": "2026-10-19T03:37:50Z"
+   }
+  },
+  "huts": {
+   "service": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0",
+   "itemId": "9a10bbf719b34e08989962db3c130cb4",
+   "itemUrl": "https://www.arcgis.com/home/item.html?id=9a10bbf719b34e08989962db3c130cb4",
+   "title": "DOC Huts",
+   "objectIdField": "OBJECTID",
+   "geometryPrecision": 6,
+   "count": 963,
+   "pageSize": 2000,
+   "pages": [
+    "huts-page-0"
+   ],
+   "objectIdsSha256": "91a0d3572798745f801e583dd15eea0678174405361d423ac46b6200b8efb498",
+   "dataLastEditDate": "2026-11-02T18:27:41Z",
+   "licence": {
+    "licenseInfoSha256": "b846444b4e2cb115dd946e09da78ca6d984781a8b81228fed87b46c402a884c4",
+    "accessInformation": "DOC, © Crown",
+    "statesCcBy40": true,
+    "showsCcBy30Badge": true,
+    "itemModified": "2026-10-19T04:19:32Z"
+   }
+  },
+  "campsites": {
+   "service": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Campsites_Open_Data/FeatureServer/0",
+   "itemId": "c3a9b585768347e1aaee0a86c7c623f0",
+   "itemUrl": "https://www.arcgis.com/home/item.html?id=c3a9b585768347e1aaee0a86c7c623f0",
+   "title": "DOC Campsites",
+   "objectIdField": "OBJECTID",
+   "geometryPrecision": 6,
+   "count": 328,
+   "pageSize": 2000,
+   "pages": [
+    "campsites-page-0"
+   ],
+   "objectIdsSha256": "2c8b78b511e1f7fa5aa6a2c7727926d02d197f48e6dcd1859cec5b3db5989239",
+   "dataLastEditDate": "2026-11-02T18:27:41Z",
+   "licence": {
+    "licenseInfoSha256": "b846444b4e2cb115dd946e09da78ca6d984781a8b81228fed87b46c402a884c4",
+    "accessInformation": "DOC, © Crown",
+    "statesCcBy40": true,
+    "showsCcBy30Badge": true,
+    "itemModified": "2026-10-19T03:54:04Z"
+   }
+  }
+ },
+ "requests": [
+  {
+   "name": "tracks-layer",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0?f=json",
+   "fetchedAt": "2026-11-03T06:10:19Z",
+   "bytes": 15696,
+   "sha256": "a599ebc73f50941f29ec0ef994a55e9f80d1c648b18e3caffecb5b39d06bab63"
+  },
+  {
+   "name": "tracks-item",
+   "url": "https://www.arcgis.com/sharing/rest/content/items/8de802e1239c4906947c3b4b8a98c1e3?f=json",
+   "fetchedAt": "2026-11-03T06:10:21Z",
+   "bytes": 9147,
+   "sha256": "82485fe5d9ac840aa445f1b88ccccf10bbc7392efc17386cb8f60410901ed6cd"
+  },
+  {
+   "name": "tracks-count",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&returnCountOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:22Z",
+   "bytes": 14,
+   "sha256": "968439b9ce116c7ceadf651af45846d9f3bc5779062a254fc33b7eb1cf81a4e9"
+  },
+  {
+   "name": "tracks-ids",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&returnIdsOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:24Z",
+   "bytes": 26160,
+   "sha256": "8d9f91d879700563b68154883bab05401e4b878941de82cdecac8f2e9a3ad0c3"
+  },
+  {
+   "name": "tracks-page-0",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&outFields=%2A&outSR=4326&f=geojson&returnGeometry=true&geometryPrecision=6&orderByFields=OBJECTID+ASC&resultOffset=0&resultRecordCount=2000",
+   "fetchedAt": "2026-11-03T06:10:28Z",
+   "bytes": 4356808,
+   "sha256": "502f98b3a9adafb03cf0b4ad1d7f778c01bbd6493bebbfb17273468d366183dd"
+  },
+  {
+   "name": "tracks-page-2000",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&outFields=%2A&outSR=4326&f=geojson&returnGeometry=true&geometryPrecision=6&orderByFields=OBJECTID+ASC&resultOffset=2000&resultRecordCount=2000",
+   "fetchedAt": "2026-11-03T06:10:32Z",
+   "bytes": 2738501,
+   "sha256": "de9b9668170e4d1e044a48b779a2c722409eb6e23f709083d85bbca0c50a18df"
+  },
+  {
+   "name": "tracks-ids-after",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0/query?where=1%3D1&returnIdsOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:33Z",
+   "bytes": 26160,
+   "sha256": "8d9f91d879700563b68154883bab05401e4b878941de82cdecac8f2e9a3ad0c3"
+  },
+  {
+   "name": "tracks-layer-after",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Tracks_Open_Data/FeatureServer/0?f=json",
+   "fetchedAt": "2026-11-03T06:10:35Z",
+   "bytes": 15696,
+   "sha256": "a599ebc73f50941f29ec0ef994a55e9f80d1c648b18e3caffecb5b39d06bab63"
+  },
+  {
+   "name": "huts-layer",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0?f=json",
+   "fetchedAt": "2026-11-03T06:10:36Z",
+   "bytes": 12775,
+   "sha256": "32ce3cb07cde0af7b8ccc4d3701234d8b3f622b31659623ae6ba6382b500d9e2"
+  },
+  {
+   "name": "huts-item",
+   "url": "https://www.arcgis.com/sharing/rest/content/items/9a10bbf719b34e08989962db3c130cb4?f=json",
+   "fetchedAt": "2026-11-03T06:10:38Z",
+   "bytes": 11161,
+   "sha256": "1caf111b8503a7e924cdad674ec4d1b275d6f6f37037192ec04f17bbf81fdcf3"
+  },
+  {
+   "name": "huts-count",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&returnCountOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:39Z",
+   "bytes": 13,
+   "sha256": "7f987cf3cc3fdd8092710be15950fee54838c5f8a62eb470d588420a0fdc8291"
+  },
+  {
+   "name": "huts-ids",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&returnIdsOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:46Z",
+   "bytes": 7750,
+   "sha256": "22a8b6a53dd0f5d84ff0cbd9c5dcc280ddffa2015cf0ae9e01ecaa5781208dc8"
+  },
+  {
+   "name": "huts-page-0",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&outFields=%2A&outSR=4326&f=geojson&returnGeometry=true&geometryPrecision=6&orderByFields=OBJECTID+ASC&resultOffset=0&resultRecordCount=2000",
+   "fetchedAt": "2026-11-03T06:10:49Z",
+   "bytes": 685408,
+   "sha256": "0c316d63ddd7b7c0422351ecbee85b09973855b79a26dc4e60b0a2c6fa40b806"
+  },
+  {
+   "name": "huts-ids-after",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0/query?where=1%3D1&returnIdsOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:50Z",
+   "bytes": 7750,
+   "sha256": "22a8b6a53dd0f5d84ff0cbd9c5dcc280ddffa2015cf0ae9e01ecaa5781208dc8"
+  },
+  {
+   "name": "huts-layer-after",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Huts_Open_Data/FeatureServer/0?f=json",
+   "fetchedAt": "2026-11-03T06:10:51Z",
+   "bytes": 12775,
+   "sha256": "32ce3cb07cde0af7b8ccc4d3701234d8b3f622b31659623ae6ba6382b500d9e2"
+  },
+  {
+   "name": "campsites-layer",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Campsites_Open_Data/FeatureServer/0?f=json",
+   "fetchedAt": "2026-11-03T06:10:53Z",
+   "bytes": 15236,
+   "sha256": "a534245c68c22b751522ef5e5d0238e8680d0673228216af9b52deb40720b7b1"
+  },
+  {
+   "name": "campsites-item",
+   "url": "https://www.arcgis.com/sharing/rest/content/items/c3a9b585768347e1aaee0a86c7c623f0?f=json",
+   "fetchedAt": "2026-11-03T06:10:54Z",
+   "bytes": 10388,
+   "sha256": "6a532762c47b8a80d1a230d1e770871ca61a1e314ac648f60c23ff2b39ae7ac0"
+  },
+  {
+   "name": "campsites-count",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Campsites_Open_Data/FeatureServer/0/query?where=1%3D1&returnCountOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:56Z",
+   "bytes": 13,
+   "sha256": "5b621c22f801552e5c6482688ab7f7a7895e253a315aca52fb7ee5c0adb33e2f"
+  },
+  {
+   "name": "campsites-ids",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Campsites_Open_Data/FeatureServer/0/query?where=1%3D1&returnIdsOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:10:57Z",
+   "bytes": 2670,
+   "sha256": "70be21b0dabd1efe21ab098e27d1cad7b0fbfee649954a9ece552336b2f4feeb"
+  },
+  {
+   "name": "campsites-page-0",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Campsites_Open_Data/FeatureServer/0/query?where=1%3D1&outFields=%2A&outSR=4326&f=geojson&returnGeometry=true&geometryPrecision=6&orderByFields=OBJECTID+ASC&resultOffset=0&resultRecordCount=2000",
+   "fetchedAt": "2026-11-03T06:11:01Z",
+   "bytes": 370172,
+   "sha256": "2730256ef83fff1b04ec0d3a0b680bf4fcb9c470182352aa0caee4d2ee2e8b21"
+  },
+  {
+   "name": "campsites-ids-after",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Campsites_Open_Data/FeatureServer/0/query?where=1%3D1&returnIdsOnly=true&f=json",
+   "fetchedAt": "2026-11-03T06:11:02Z",
+   "bytes": 2670,
+   "sha256": "70be21b0dabd1efe21ab098e27d1cad7b0fbfee649954a9ece552336b2f4feeb"
+  },
+  {
+   "name": "campsites-layer-after",
+   "url": "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Campsites_Open_Data/FeatureServer/0?f=json",
+   "fetchedAt": "2026-11-03T06:11:03Z",
+   "bytes": 15236,
+   "sha256": "a534245c68c22b751522ef5e5d0238e8680d0673228216af9b52deb40720b7b1"
+  }
+ ],
+ "outputs": {
+  "tracks": {
+   "file": "doc-tracks.geojson",
+   "bytes": 9495243,
+   "sha256": "e2c85a0aac92327b4a5046e0b8485c681ca6035b5a213c77c58b332b1a16a44b",
+   "features": 3257,
+   "vertices": 139571,
+   "duplicatesDropped": [
+    {
+     "id": "doc:HIHITAHI-TK01",
+     "kept": "8a513cfe-fdff-49bd-a162-fa594fd99fc0",
+     "dropped": [
+      "98b6e47e-e4ce-4b4b-9a2a-83797a06e117"
+     ]
+    },
+    {
+     "id": "doc:LAHURVBC-TH01",
+     "kept": "917fb5bb-d074-4e93-a721-1adca69fe211",
+     "dropped": [
+      "b00de7cf-ae6b-4384-97cc-0f7b64adb369"
+     ]
+    },
+    {
+     "id": "doc:LOHAUTSA-TH01",
+     "kept": "a90d6c16-9c6c-45e7-9cb6-c66f9dbd4856",
+     "dropped": [
+      "1898ab8c-8188-4ff7-bcf5-0b7d40c2bf9b"
+     ]
+    },
+    {
+     "id": "doc:NCANTBCO-TK03",
+     "kept": "4616a664-83ac-4f76-ab81-d97e6b034e71",
+     "dropped": [
+      "e29168aa-b46c-4992-8dd5-495ca5fb9484"
+     ]
+    },
+    {
+     "id": "doc:REEFTNWK-TK11",
+     "kept": "42c06a6e-ac1f-4129-b855-71e80dee1ff3",
+     "dropped": [
+      "28e7b700-3dc5-4b84-b72d-cf5606bf194c"
+     ]
+    },
+    {
+     "id": "doc:TIMARUWA-TH01",
+     "kept": "4705cb45-627c-46db-a269-7b9488fe6db2",
+     "dropped": [
+      "634d8189-3062-48ba-b5de-e46fb2742230"
+     ]
+    },
+    {
+     "id": "doc:WAIHOPAI-TM01",
+     "kept": "87097ff3-8d32-4e9f-946f-ae388f3980b5",
+     "dropped": [
+      "0d9637bc-5a85-4546-bfa1-eedb112b748e"
+     ]
+    }
+   ]
+  },
+  "huts": {
+   "file": "doc-huts.geojson",
+   "bytes": 1106107,
+   "sha256": "9d4823f81ebe9953d05234f573f6fe3548396245367e90f9de502d6a80139ce3",
+   "features": 953,
+   "duplicatesDropped": [
+    {
+     "id": "doc:BREASTCK-MS01-BC01",
+     "kept": "9dee8eaf-3c39-4251-9a0e-fc090c78a75b",
+     "dropped": [
+      "6cf8e47a-174f-4916-9b6a-ca67fc27c965"
+     ]
+    },
+    {
+     "id": "doc:GLENORBC-HS07-BC01",
+     "kept": "302b7c45-138d-49ec-b688-fbe35920bbd5",
+     "dropped": [
+      "8c126b22-c4d7-4d74-ae3a-063a22d05a4a"
+     ]
+    },
+    {
+     "id": "doc:KOROWAIT-HS01-HT01",
+     "kept": "3aded21a-ffd3-4a30-9aea-298e5dde8b26",
+     "dropped": [
+      "1e55818e-1cad-4885-8c21-d90fceca8bbc"
+     ]
+    },
+    {
+     "id": "doc:MESOPOTA-HS09-HT09",
+     "kept": "f879e710-2dbb-44d7-aa7a-626305d6c291",
+     "dropped": [
+      "f9be53d0-a23a-47cd-bd30-fee68b3209fd"
+     ]
+    },
+    {
+     "id": "doc:RANGITOS-MS02-BC02",
+     "kept": "ae77d6ea-0385-43af-b6c9-a481c094becb",
+     "dropped": [
+      "0cc77583-09d2-4668-a2b9-8b6eb3fe7046"
+     ]
+    },
+    {
+     "id": "doc:RUAHINEB-HS01-HT01",
+     "kept": "69b9f5b8-488d-428c-a8c1-ca8c0ce81a07",
+     "dropped": [
+      "fa8ab5af-cd4b-48dc-9a4a-6d2ee250159f"
+     ]
+    },
+    {
+     "id": "doc:RUAHINEB-HS13-HT13",
+     "kept": "bb95283a-a773-4882-a8be-9a54563f275a",
+     "dropped": [
+      "c67e89df-bfd1-4dac-b109-dcb8fa22feae"
+     ]
+    },
+    {
+     "id": "doc:SKIPERBC-HS07-BI02",
+     "kept": "62e269bf-20d9-4094-8084-31125e6f901d",
+     "dropped": [
+      "08f8ada1-b1ab-4d40-9d0a-1f22c894be7c"
+     ]
+    },
+    {
+     "id": "doc:SKIPERBC-HS08-BI03",
+     "kept": "2566dd44-f791-4979-a7c7-07c04b721e9a",
+     "dropped": [
+      "82ce86a1-e370-4473-8930-be50cce32396"
+     ]
+    },
+    {
+     "id": "doc:STJAMECT-HS06-HT06",
+     "kept": "955c44c9-42c8-447e-8a35-c48517608056",
+     "dropped": [
+      "c289e5f4-b31d-4605-99f0-5bc7347ffc61"
+     ]
+    }
+   ]
+  },
+  "campsites": {
+   "file": "doc-campsites.geojson",
+   "bytes": 596567,
+   "sha256": "735b0ed5fdf402baa0c3afc7c8425942efdc9b0ce508593af8b97c84837726b2",
+   "features": 327,
+   "duplicatesDropped": [
+    {
+     "id": "doc:CLEMNTRD-CS05",
+     "kept": "31a07b85-bc2a-4526-994f-81ab1345049c",
+     "dropped": [
+      "d7cb85dd-4e03-4612-acbb-da1736c2901d"
+     ]
+    }
+   ]
+  }
+ }
+}

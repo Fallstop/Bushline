@@ -50,8 +50,8 @@ async fn handle(State(store): State<Arc<Store>>, request: Request<Body>) -> Resp
         let h = headers.clone();
         match tokio::task::spawn_blocking(move || resolve(&s, &p, &m, &h)).await {
             Ok(Resolved::Response(r)) => r,
-            Ok(Resolved::Object(file, size, hash)) => {
-                http::object(&method, &headers, file, size, &hash).await
+            Ok(Resolved::Object(file, size, hash, mime)) => {
+                http::object(&method, &headers, file, size, &hash, mime).await
             }
             Err(_) => http::error(503),
         }
@@ -61,7 +61,7 @@ async fn handle(State(store): State<Arc<Store>>, request: Request<Body>) -> Resp
 }
 enum Resolved {
     Response(Response<Body>),
-    Object(Arc<std::fs::File>, u64, String),
+    Object(Arc<std::fs::File>, u64, String, &'static str),
 }
 fn resolve(
     store: &Store,
@@ -88,6 +88,8 @@ fn inner(
     let recognized = path == "/healthz"
         || path == "/v1/release"
         || matches!(parts.as_slice(),["","v1","o",name] if name.strip_suffix(".pmtiles").is_some_and(valid_hash))
+        || matches!(parts.as_slice(),["","v1","o",name] if name.strip_suffix(".geojson.gz").is_some_and(valid_hash))
+        || matches!(parts.as_slice(),["","v1","r",r,"datasets",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
         || matches!(parts.as_slice(),["","v1","r",r,"layers",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
         || matches!(parts.as_slice(),["","v1","r",r,"layers",l,"cells.json"] if valid_id(r) && valid_id(l))
         || matches!(parts.as_slice(),["","v1","r",r,"t",l,_,_,_] if valid_id(r) && valid_id(l));
@@ -136,6 +138,16 @@ fn inner(
         )));
     }
     if parts[2] == "o" {
+        if let Some(h) = parts[3].strip_suffix(".geojson.gz") {
+            let Some(&size) = snap.dataset_objects.get(h) else {
+                return err(404);
+            };
+            if !store.dataset_path(h).exists() {
+                return err(404);
+            }
+            let f = store.dataset_file(h, size)?;
+            return Ok(Resolved::Object(f, size, h.to_owned(), "application/gzip"));
+        }
         let h = parts[3].strip_suffix(".pmtiles").unwrap();
         let Some(&size) = snap.objects.get(h) else {
             return err(404);
@@ -144,9 +156,23 @@ fn inner(
             return err(404);
         }
         let f = store.object_file(h, size)?;
-        return Ok(Resolved::Object(f, size, h.to_owned()));
+        return Ok(Resolved::Object(
+            f,
+            size,
+            h.to_owned(),
+            "application/vnd.pmtiles",
+        ));
     }
     let release = parts[3];
+    if parts[4] == "datasets" {
+        let id = parts[5].strip_suffix(".json").unwrap();
+        return Ok(Resolved::Response(
+            match snap.datasets.get(&(release.to_owned(), id.to_owned())) {
+                Some(m) => metadata(m, method, headers),
+                None => http::error(404),
+            },
+        ));
+    }
     let layer = if coords.is_some() {
         parts[5]
     } else if parts.len() == 6 {

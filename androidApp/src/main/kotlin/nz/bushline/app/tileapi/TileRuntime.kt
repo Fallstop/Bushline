@@ -20,6 +20,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         ?: DownloadTransport { _, _ -> throw java.io.IOException("No API origin configured") }
     private val root = File(context.noBackupFilesDir, "tile-api").apply { mkdirs() }
     val metadata = MetadataClient(transport, File(root, "metadata"))
+    val datasets = DatasetStore(transport, File(root, "datasets"))
     private val state = MutableStateFlow<VerifiedRelease?>(null)
     val release = state.asStateFlow()
     @Volatile var areas: AreaStore? = null

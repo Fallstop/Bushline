@@ -46,7 +46,7 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
 ## Rules carried from AGENTS.md
 
 - All design and UI work: Opus 5.5 at High effort.
-- Each finished section gets the sloop loop (GPT-6.1 Sol High). Reviewers never edit, and findings go in a ledger.
+- Each finished section gets a review loop with Opus 5.5 High (user decision 2026-11-03, replacing GPT-6.1 Sol). Reviewers never edit, and findings go in a ledger.
 - Files stay under 400 lines. Comments state only reasons that are not obvious.
 - No hostnames, origins or credentials in the repository.
 - Only measured performance claims.

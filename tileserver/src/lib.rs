@@ -3,6 +3,7 @@ pub mod assemble;
 pub mod cells;
 pub mod compat;
 pub mod coords;
+pub mod datasets;
 pub mod directory;
 pub mod gc;
 pub mod http;

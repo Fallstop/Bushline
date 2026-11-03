@@ -21,6 +21,8 @@ All paths are under one origin. Only `GET` and `HEAD`; anything else returns `40
 | `/v1/r/{release}/layers/{layer}/cells.json` | Cell index | immutable |
 | `/v1/r/{release}/t/{layer}/{z}/{x}/{y}` | One tile | immutable |
 | `/v1/o/{sha256}.pmtiles` | One overview or cell archive | immutable |
+| `/v1/r/{release}/datasets/{dataset}.json` | Dataset descriptor | immutable |
+| `/v1/o/{sha256}.geojson.gz` | One dataset file | immutable |
 
 Immutable means `Cache-Control: public, max-age=31536000, immutable, no-transform` and a strong ETag. Release and layer IDs match `[a-z0-9][a-z0-9._-]{0,63}`. Releases that are neither current nor retained return `404`.
 
@@ -39,6 +41,8 @@ Immutable means `Cache-Control: public, max-age=31536000, immutable, no-transfor
 ```
 
 At most 256 KiB. `published` is a UTC RFC 3339 timestamp ending in `Z`. `sha256` and `bytes` describe the exact layer JSON bytes; clients verify them.
+
+A release may also list `datasets` (see [Datasets](#datasets)), with the same record shape: `{ "id": "doc", "url": "/v1/r/2026.11-nz8/datasets/doc.json", "sha256": "<64 hex>", "bytes": 3120 }`. The key is omitted when a release has none, so such releases keep their earlier bytes.
 
 ### Layer JSON
 
@@ -111,6 +115,44 @@ Sorted by `x`, then `y`; unique. Absent cells have no data. `sourceIds` lists so
 
 `/v1/o/{sha256}.pmtiles` follows the full-object and single-range contract in [backend.md](backend.md) (HTTP contract section): strong ETag `"sha256-<hash>"`, `Accept-Ranges: bytes`, `206`/`416` semantics, `If-Range`, `If-Match`/`If-None-Match`, no `Content-Encoding`, `Content-Type: application/vnd.pmtiles`. Only objects referenced by the current or a retained release are served; others return `404`.
 
+## Datasets
+
+Added 2026-11-03. A dataset is reference data that a client downloads whole and keeps offline, such as the national DOC tracks, huts and campsites. It is not tiled. The extension is additive: the release pointer gains an optional `datasets` array, and clients built before it ignore that key and keep verifying layers as before (`DatasetCompatibilityTest` runs the pre-extension parser on a release that carries datasets).
+
+### Dataset descriptor
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "doc",
+  "name": "DOC tracks, huts and campsites",
+  "snapshotDate": "2026-11-03",
+  "attribution": "DOC tracks, huts and campsites: © Crown copyright, …",
+  "files": [{
+    "id": "tracks", "format": "geojson", "compression": "gzip",
+    "url": "/v1/o/<64 hex>.geojson.gz", "sha256": "<64 hex>", "bytes": 1396619,
+    "content": { "sha256": "<64 hex>", "bytes": 9495243 },
+    "features": 3257
+  }],
+  "sources": [{
+    "id": "doc-tracks", "title": "DOC Tracks", "licensors": ["Department of Conservation Te Papa Atawhai"],
+    "producers": [], "licence": "CC-BY-4.0", "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://services1.arcgis.com/…/DOC_Tracks_Open_Data/FeatureServer/0", "acquiredAt": "2026-11-03T06:11:03Z"
+  }]
+}
+```
+
+- The descriptor names no release, so a dataset that did not change between releases keeps the same bytes and hash. Clients may use that hash as the data's revision.
+- `id` and each file `id` match the identity rule and are unique. `snapshotDate` is `YYYY-MM-DD`, the date the data was taken from its source. `name` and `attribution` are non-blank; clients show `attribution` wherever the data is shown.
+- `files` has 1–16 entries. `format` is `geojson` and `compression` is `gzip`. `sha256`/`bytes` describe the stored gzip object and `url` is always `/v1/o/{sha256}.geojson.gz`. `content` describes the decompressed bytes, at most 64 MiB. `features` is the feature count.
+- Each GeoJSON file is a FeatureCollection whose features each carry a unique string `id` and a `properties` object.
+- `sources` is non-empty and follows the layer `sources[]` rules; other fields are carried as provenance.
+- At most 256 KiB, immutable caching and a strong ETag, like layer JSON.
+
+### Dataset objects
+
+`/v1/o/{sha256}.geojson.gz` follows the archive contract (strong ETag, `Accept-Ranges`, `206`/`416`, `If-Range`, `If-Match`/`If-None-Match`, no `Content-Encoding`), with `Content-Type: application/gzip`. The gzip bytes are the object; the server never decodes them, so proxies cannot transparently decompress them and ranges stay byte-exact. Only objects referenced by a dataset of the current or a retained release are served; others return `404`.
+
 ## Errors
 
 Error responses have no body and `Cache-Control: no-store`. A server whose store is missing or inconsistent returns `503` for metadata and tiles. Clients treat any failure as "keep using what is installed".
@@ -121,6 +163,7 @@ Error responses have no body and `Cache-Control: no-store`. A server whose store
 - Resolve tiles offline-first: an installed cell or overview for the same layer and tile wins over the network, preferring the requested release, then the newest installed release. Live tiles go through a bounded, evictable HTTP cache that is separate from installed offline areas.
 - MapLibre must receive decompressed MVT bytes on both the network and the installed path.
 - Persist the last verified release and layer metadata so a cold offline start can build the map.
+- Verify each dataset descriptor against the pointer's record with the rest of the release metadata. A dataset that fails to fetch, verify or parse is skipped rather than failing the release, so layers keep updating. Verify a dataset object's SHA-256 and size, then its decompressed `content` SHA-256 and size, before using it. Keep the last fully installed dataset so a cold offline start has it; a newer release's dataset replaces it only once all its files verify.
 
 ## Origins
 
