@@ -44,6 +44,8 @@ The download/storage core being built by another agent lives in `shared/.../down
 
 ## Map data and style
 
+*Superseded 2026-11-03: the bundled Anchorage pack, `FixtureInstaller` and the `stageAnchorageFixture` task (with `-Pbushline.allowMissingFixture`) were retired from the app; maps come from releases and offline areas. See [offline-areas.md](offline-areas.md#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f). The fixture objects remain a test input for shared `RealFixtureTest`.*
+
 Map data is the real **Anchorage fixture** (`data/anchorage/manifest.json`, see `docs/map-fixture.md`): partial coverage around Anchorage, Abel Tasman, bbox `173.00,-40.92` to `173.10,-41.02`.
 
 - **Build input:** objects are not committed. `scripts/fetch-fixture.sh` restores them from the pinned private release `data-anchorage-2026.11.01.1` and checks every size and SHA-256 against the committed manifest.

@@ -61,3 +61,14 @@ The round 3 fixes were confirmed as described. Round 4 is the last allowed by th
 ## Outcome
 
 Four rounds, 30 findings, all fixed: 1 judged plausible (round 1 #3) and the rest valid. Round 1 #12 was fixed in copy and the open issues rather than code. No round came back clean, so the loop ended at the four-round limit.
+
+# Demo pack retirement (branch `t3/retire-pack`)
+
+## Retirement round 1 (2026-11-03, branch at `164dc4c`)
+
+| # | Severity | Finding | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | Without DOC data (now the normal state before a first release), search said "Nothing called …", and Layers offered DOC toggles that did nothing | Valid | Search says DOC tracks and huts aren't on this phone yet. Layers adds the same note above its toggles, which stay so the choice applies once data arrives |
+| 2 | Medium (test) | The smoke test's DOC check read `graph.doc` once, racing the stored-snapshot load and the style rebuild, and on a clean device nothing proved DOC draws offline | Valid | New `DocOfflineRenderTest` composes the real `MapHost` with a local DOC fixture, no release and MapLibre offline, and polls until features draw. The smoke test checks only the "no map" state. It no longer moves the map, so the pre-existing "never became idle" failure with a stored release no longer shows; that failure is not fixed |
+| 3 | Low | CI still restores the retired fixture | Not valid | Shared `RealFixtureTest` still reads `data/anchorage` when present, and CI is W4's |
+| 4 | Low | Stale wording about packs in `data_extraction_rules.xml`, `release-map.md`, `doc-national.md`, `native-foundation.md` | Valid | Comment rewritten; the doc passages are marked superseded with a link to the retirement section |

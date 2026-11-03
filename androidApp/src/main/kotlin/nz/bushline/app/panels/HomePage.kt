@@ -153,7 +153,10 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
         }
     }
     if (coordinate == null && mine.isEmpty() && found.isEmpty() && searched) {
-        Text("Nothing called “$q”. Coordinates work too: -41.29, 174.78 or an NZTM pair.", style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
+        // With no DOC data on the phone, "nothing called" would wrongly say the hut or track does not exist.
+        val text = if (doc == null) "DOC tracks and huts aren't on this phone yet; they arrive with the map. Coordinates work: -41.29, 174.78 or an NZTM pair."
+            else "Nothing called “$q”. Coordinates work too: -41.29, 174.78 or an NZTM pair."
+        Text(text, style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
     }
 }
 

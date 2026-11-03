@@ -1,6 +1,6 @@
 # National DOC tracks, huts and campsites (W1)
 
-Workstream W1 of [production-plan.md](production-plan.md), 2026-11-03. The national DOC data now travels with a tile API release as a dataset, is kept offline on the device, and reaches the app through `AppGraph.doc`. The 23-track Anchorage demo stays only as the fallback for a device that has never fetched a release with DOC data. Nothing was published to the live store; the [publish recipe](#publish-recipe) is for the data steward.
+Workstream W1 of [production-plan.md](production-plan.md), 2026-11-03. The national DOC data now travels with a tile API release as a dataset, is kept offline on the device, and reaches the app through `AppGraph.doc`. The 23-track Anchorage demo stays only as the fallback for a device that has never fetched a release with DOC data. *Superseded 2026-11-03: the demo and its fallback were retired; a device without a release has no DOC data (see [offline-areas.md](offline-areas.md#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f)).* Nothing was published to the live store; the [publish recipe](#publish-recipe) is for the data steward.
 
 ## Snapshot `doc-2026-11-03`
 
@@ -43,7 +43,7 @@ The descriptor's `sources` name the licensor, licence, service and item URLs, ac
 - **Client.**
   - `MetadataClient` verifies descriptors with the rest of the release and keeps them in `verified.json`. A descriptor it cannot fetch, verify or read is skipped, so a dataset never holds back layer updates.
   - `DatasetStore` (`tile-api/datasets/`) downloads each object, checks its SHA-256 and size, unpacks it and checks the content SHA-256 and size. It records the dataset as installed only after every file verifies, re-verifies the files on a cold start, and prunes unreferenced files at startup.
-  - `DocRepository` parses on `Dispatchers.IO` and publishes, in order of preference: the current release's snapshot; the last installed one (`demo = false`); the pack demo (`demo = true`). The demo appears only after a stored snapshot has been ruled out. A failed download keeps what is shown and is retried on the next metadata refresh.
+  - `DocRepository` parses on `Dispatchers.IO` and publishes, in order of preference: the current release's snapshot; the last installed one (`demo = false`); the pack demo (`demo = true`). The demo appears only after a stored snapshot has been ruled out. *Superseded: the demo step and the `demo` flag are gone.* A failed download keeps what is shown and is retried on the next metadata refresh.
 
 ## Measurements
 
