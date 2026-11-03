@@ -44,7 +44,8 @@ class LibraryStore(
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
     /** Set when an existing file couldn't be read; it is then never overwritten. */
-    @Volatile private var readOnly = false
+    @Volatile var readOnly = false
+        private set
 
     fun start() = scope.launch(io) {
         dir.mkdirs()

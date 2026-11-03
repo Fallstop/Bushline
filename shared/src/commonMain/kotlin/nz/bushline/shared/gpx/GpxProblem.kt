@@ -17,6 +17,11 @@ sealed class GpxProblem(val message: String) {
         "With the files before it, this import would pass ${Units.number(limit.toDouble())} $what. Open it on its own.",
     )
 
+    class TooManySegments(val limit: Int) : GpxProblem(
+        "This file's tracks have more than ${Units.number(limit.toDouble())} separate segments, more than Bushline imports at once. " +
+            "Most apps can join a track's segments into one before exporting.",
+    )
+
     class TooManyLines(val limit: Int) :
         GpxProblem("This file has more than ${Units.number(limit.toDouble())} tracks and routes, more than Bushline imports at once.")
 

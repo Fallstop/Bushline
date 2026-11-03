@@ -71,8 +71,17 @@ object PlanLegs {
      * that file: switching following on or off never re-routes either.
      */
     private fun kept(plan: PlanDraft, a: LatLon, b: LatLon) = plan.kept[a to b]?.takeIf { leg ->
-        leg.mode == LegMode.IMPORTED || plan.follow == plan.keptFollow || (leg.mode == LegMode.STRAIGHT &&
-            plan.kept.any { (k, l) -> k.second == a && l.mode == LegMode.IMPORTED } && plan.kept.any { (k, l) -> k.first == b && l.mode == LegMode.IMPORTED })
+        leg.mode == LegMode.IMPORTED || plan.follow == plan.keptFollow ||
+            (leg.mode == LegMode.STRAIGHT && importedEnds(plan.kept).let { (ends, starts) -> a in ends && b in starts })
+    }
+
+    private var endsOf: Pair<Map<Pair<LatLon, LatLon>, Leg>, Pair<Set<LatLon>, Set<LatLon>>>? = null
+
+    /** Where imported legs end and start, worked out once per kept map rather than per leg. */
+    @Synchronized private fun importedEnds(kept: Map<Pair<LatLon, LatLon>, Leg>): Pair<Set<LatLon>, Set<LatLon>> {
+        endsOf?.takeIf { it.first === kept }?.let { return it.second }
+        val imported = kept.filterValues { it.mode == LegMode.IMPORTED }.keys
+        return (imported.map { it.second }.toSet() to imported.map { it.first }.toSet()).also { endsOf = kept to it }
     }
     @Synchronized private fun cached(k: Key, graph: LineGraph?): Leg? { on(graph); return cache[k] }
     @Synchronized private fun store(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) cache[k] = leg }

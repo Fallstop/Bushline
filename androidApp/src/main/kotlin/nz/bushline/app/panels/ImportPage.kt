@@ -21,6 +21,7 @@ import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.shell.YoursFilter
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
@@ -172,6 +173,6 @@ fun ShellState.afterImport(id: String, saved: ImportDraft.Saved): ShellState {
         saved.routes.size == 1 && saved.places.isEmpty() -> base.open(Route.SavedRoute(saved.routes[0].id))
         saved.routes.isEmpty() && saved.places.size == 1 -> base.open(Route.Place(saved.places[0].id))
         base.plan != null -> base
-        else -> base.home().copy(detent = Detent.Half)
+        else -> base.home().copy(detent = Detent.Half, filter = YoursFilter.All)
     }
 }

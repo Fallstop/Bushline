@@ -6,11 +6,13 @@ import nz.bushline.app.shell.PlanLegs
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.shell.YoursFilter
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.gpx.GpxReader
 import nz.bushline.shared.gpx.ImportDraft
 import nz.bushline.shared.gpx.LeftOut
 import nz.bushline.shared.gpx.ReceivedGpx
+import nz.bushline.shared.plan.ImportedFrom
 import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.LibraryFile
 import nz.bushline.shared.plan.SavedPlace
@@ -48,6 +50,7 @@ class ImportPageTest {
         val many = importing.afterImport("s", saved)
         assertEquals(listOf(Route.Home), many.stack)
         assertEquals(Detent.Half, many.detent)
+        assertEquals(YoursFilter.All, many.filter)
         val one = importing.afterImport("s", saved.copy(places = emptyList()))
         assertEquals(listOf(Route.Home, Route.Library, Route.SavedRoute("id")), one.stack)
         val place = importing.afterImport("s", ImportDraft.Saved(emptyList(), listOf(SavedPlace("p", "Hut", Pt(-41.0, 173.0), "", 1))))
@@ -85,6 +88,10 @@ class ImportPageTest {
         assertEquals("part-2", second.partId)
         assertEquals("standing at the end of part 1 starts part 2", "part-2", PlanMath.section(r, LatLon(-41.01, 173.0))!!.partId)
         assertEquals("part-1", PlanMath.section(r, null)!!.partId)
+        val loop = listOf(Pt(-41.0, 173.0), Pt(-41.01, 173.0), Pt(-41.01, 173.01), Pt(-41.0001, 173.0))
+        val far = listOf(Pt(-42.0, 172.0), Pt(-42.01, 172.0))
+        val looped = ImportDraft.route("l", "Loop", listOf(loop, far), ImportedFrom(importedMillis = 1), 1)
+        assertEquals("at a loop's start, the loop is still to walk", "part-1", PlanMath.section(looped, LatLon(-41.0, 173.0))!!.partId)
         assertEquals(-41.02, second.vertices.first().latitude, 1e-9)
     }
 

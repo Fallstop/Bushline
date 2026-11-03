@@ -32,6 +32,8 @@ data class GpxLimits(
     val maxWaypoints: Int = 5_000,
     /** Tracks and routes; each becomes a row in the preview and possibly a route of its own. */
     val maxLines: Int = 200,
+    /** Track segments in the whole file; each becomes a leg, a gap and a numbered point when saved. */
+    val maxSegments: Int = 200,
     val maxDepth: Int = 64,
     val maxText: Int = 4_000,
 )
@@ -47,7 +49,7 @@ object GpxReader {
         if (bytes.size > limits.maxBytes) throw GpxFailure(GpxProblem.TooLarge(bytes.size.toLong(), limits.maxBytes))
         GpxProblem.sniff(bytes)?.let { throw GpxFailure(GpxProblem.NotGpx(it)) }
         val (utf8, start) = TextEncoding.toUtf8(bytes)
-        GpxResult.Read(Parse(XmlScanner(utf8, start, limits.maxDepth), limits).file())
+        GpxResult.Read(Parse(XmlScanner(utf8, start, limits.maxDepth, limits.maxText), limits).file())
     } catch (e: GpxFailure) {
         GpxResult.Failed(e.problem)
     }
@@ -62,6 +64,7 @@ object GpxReader {
         private var zero = 0
         private var short = 0
         private var empty = 0
+        private var segmentCount = 0
 
         fun file(): GpxFile {
             var ev = sc.next()
@@ -94,7 +97,9 @@ object GpxReader {
                     "trkseg" -> {
                         val seg = mutableListOf<Pt>()
                         children { p -> if (p == "trkpt") point { pt, _ -> seg += counted(pt) } else skip() }
-                        if (seg.size >= 2) segments += seg else short++
+                        if (seg.size < 2) short++
+                        else if (++segmentCount > limits.maxSegments) throw GpxFailure(GpxProblem.TooManySegments(limits.maxSegments))
+                        else segments += seg
                     }
                     else -> f.take(el)
                 }

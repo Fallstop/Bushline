@@ -53,3 +53,19 @@ All round 2 fixes were confirmed and the deferral of round 2 #10 was judged stil
 | 6 | L | Editing a big imported route rebuilt all its GeoJSON on the main thread on every change | Valid. Fixed: each leg's feature is cached by identity, so an edit writes out only new legs. The doc's open issue is corrected. |
 | 7 | L | Importing Bushline's own export turns a planned route's dashed straight legs into solid imported lines | Valid; recorded as a known limitation in `gpx-import.md`. Fixing it needs a Bushline-specific marker in exported segments. |
 | 8 | L | No cumulative limit on imported geometry in `library.json` | Valid. Fixed in part: Save refuses past 300,000 imported points held in Yours, with a reason (`GpxInbox.MAX_HELD_POINTS`). Storing imported geometry outside `library.json` is listed as the real fix. |
+
+## Round 4 (final)
+
+Round 3 fixes were confirmed, and the merge with main (W3) left the touched files consistent.
+
+| # | Sev | Finding | Verdict |
+| --- | --- | --- | --- |
+| 1 | M | Segments per track were unlimited: one track of 50,000 segments became 100,000 legs, and the gap check in `PlanLegs` was quadratic on the main thread | Valid. Fixed: at most 200 track segments per file and per import (`GpxLimits.maxSegments`, `GpxProblem.TooManySegments`). The ends of imported legs are worked out once per kept map (`PlanLegs.importedEnds`). Test. |
+| 2 | M | Attribute values (`creator`), element names in error messages and provider display names were unbounded | Valid. Fixed: attributes are capped like text, with "…"; names in messages are cut at 40 characters; display names at 200. Test. |
+| 3 | L | The cut-reference fix dropped everything after an earlier bare `&`; a byte cut could split a UTF-8 character | Valid. Fixed: only a tail of up to 11 characters is dropped, and the cut backs off to a UTF-8 lead byte. Test. |
+| 4 | L | At a loop's start (also its end), Follow moved on to a far later part | Valid. Fixed: it moves on only when at a part's end and not also at its start. Test. |
+| 5 | L | Round 3 dropped the reset of the Yours filter after saving several things | Valid. Restored (`filter = YoursFilter.All`). W7 removes `ShellState.filter`, so that merge should drop this line. |
+| 6 | L | Saving into an unreadable library blamed storage | Valid. Fixed: `LibraryStore.readOnly` is readable, and the import page says the library couldn't be read. |
+| 7 | L | The 300,000 held-point cap claimed to keep Bushline "quick to open" without a measurement, and two stacked imports could both pass the check | Valid. Fixed: the message now gives the measured reason (one file, read at every start and rewritten on every change), and the cap is checked again inside the library write. The cost at the cap is unmeasured and listed as open. |
+
+This was the fourth and last round allowed. The remaining open issues are listed in `gpx-import.md`.

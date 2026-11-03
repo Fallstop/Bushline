@@ -175,4 +175,22 @@ class GpxReaderTest {
         assertTrue(got.endsWith("…"), got.takeLast(12))
         assertTrue(got.dropLast(1).all { it == '\u4E2D' }, "no stray reference text: ${got.takeLast(12)}")
     }
+
+    @Test fun segmentsAndAttributesAreBoundedToo() {
+        val segs = (1..6).joinToString("") { "<trkseg><trkpt lat=\"-41\" lon=\"173.$it\"/><trkpt lat=\"-41.1\" lon=\"173.$it\"/></trkseg>" }
+        assertEquals(5, fails<GpxProblem.TooManySegments>("<gpx><trk>$segs</trk></gpx>", GpxLimits(maxSegments = 5)).limit)
+        val creator = ok("<gpx creator=\"${"x".repeat(100_000)}\"><wpt lat=\"-41\" lon=\"173\"/></gpx>").creator!!
+        assertEquals(4_000, creator.length)
+        assertTrue(creator.endsWith("…"))
+        val bad = fails<GpxProblem.Malformed>("<gpx></${"a".repeat(10_000)}>")
+        assertTrue(bad.message.length < 200, bad.message.take(80))
+    }
+
+    @Test fun aCutKeepsTextAfterAnEarlierBareAmpersandAndNeverSplitsACharacter() {
+        val desc = "Huts & campsites " + "ā".repeat(10_000)
+        val got = ok("<gpx><wpt lat=\"-41\" lon=\"173\"><desc>$desc</desc></wpt></gpx>").waypoints.single().desc!!
+        assertTrue(got.startsWith("Huts & campsites ā"), got.take(30))
+        assertTrue('\uFFFD' !in got)
+        assertTrue(got.endsWith("…"))
+    }
 }

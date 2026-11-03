@@ -109,8 +109,10 @@ object PlanMath {
     fun section(r: SavedRoute, near: LatLon? = null): SectionDefinition? {
         val parts = RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) }.filter { it.size >= 2 }
         val nearest = if (near == null || parts.size <= 1) 0 else parts.indices.minBy { nz.bushline.shared.geo.Polyline.distanceTo(near, parts[it]) }
-        // Standing at the end of one part means it is done: the walker is starting the next.
-        val i = if (near != null && nearest < parts.lastIndex && Geodesy.distance(near, parts[nearest].last()) < END_METRES) nearest + 1 else nearest
+        // At the end of one part (and not also at its start, as on a loop) the walker is starting the next.
+        val done = near != null && nearest < parts.lastIndex && Geodesy.distance(near, parts[nearest].last()) < END_METRES &&
+            Geodesy.distance(near, parts[nearest].first()) >= END_METRES
+        val i = if (done) nearest + 1 else nearest
         val pts = densify(RoutePlanner.simplify(parts.getOrNull(i) ?: return null, FOLLOW_VERTICES))
         val v = pts.map { TrackVertex(it.lat, it.lon) }
         val length = nz.bushline.shared.geo.Polyline.length(pts)

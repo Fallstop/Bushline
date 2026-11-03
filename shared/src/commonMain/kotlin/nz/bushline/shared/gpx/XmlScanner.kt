@@ -5,7 +5,7 @@ package nz.bushline.shared.gpx
  * refused outright), expands only the five predefined entities and numeric references, and caps
  * nesting depth, so nothing in a file can make it grow beyond the file itself.
  */
-internal class XmlScanner(private val b: ByteArray, start: Int, private val maxDepth: Int) {
+internal class XmlScanner(private val b: ByteArray, start: Int, private val maxDepth: Int, private val maxValue: Int = 4_000) {
     enum class Event { START, END, TEXT, EOF }
 
     /** Local name (namespace prefix dropped) of the current START or END. */
@@ -33,11 +33,13 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
         private set
 
     fun text(maxChars: Int): String {
-        val to = minOf(textTo, textFrom + maxChars * 4)
+        var to = minOf(textTo, textFrom + maxChars * 4)
         textCut = to < textTo
+        // Never split a UTF-8 sequence: back off to the byte that starts one.
+        if (textCut) while (to > textFrom && (b[to].toInt() and 0xC0) == 0x80) to--
         var raw = b.decodeToString(textFrom, to)
-        // A reference cut in half would otherwise be kept as literal text.
-        if (textCut && !cdata) raw.lastIndexOf('&').takeIf { it >= 0 && ';' !in raw.substring(it) }?.let { raw = raw.substring(0, it) }
+        // A reference cut in half would otherwise be kept as literal text; a bare '&' further back is left alone.
+        if (textCut && !cdata) raw.lastIndexOf('&').takeIf { it >= raw.length - 11 && ';' !in raw.substring(it) }?.let { raw = raw.substring(0, it) }
         return (if (cdata) raw else unescape(raw)).let { if (it.length > maxChars) it.take(maxChars) else it }
     }
 
@@ -84,7 +86,7 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
                 GT -> { pos++; break }
                 SLASH -> {
                     pos++
-                    if (pos >= b.size || b[pos] != GT) malformed("a broken self-closing tag <$qname/>")
+                    if (pos >= b.size || b[pos] != GT) malformed("a broken self-closing tag <${short(qname)}/>")
                     pos++
                     selfClosed = local(qname)
                     break
@@ -104,10 +106,10 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
         val qname = readName()
         skipSpace()
         if (pos >= b.size) throw GpxFailure(GpxProblem.Truncated(line()))
-        if (b[pos] != GT) malformed("a broken closing tag </$qname>")
+        if (b[pos] != GT) malformed("a broken closing tag </${short(qname)}>")
         pos++
-        val expected = open.lastOrNull() ?: malformed("</$qname> with nothing open")
-        if (expected != qname) malformed("</$qname> where </$expected> was expected")
+        val expected = open.lastOrNull() ?: malformed("</${short(qname)}> with nothing open")
+        if (expected != qname) malformed("</${short(qname)}> where </${short(expected)}> was expected")
         open.removeAt(open.lastIndex)
         if (open.isEmpty()) rootClosed = true
         name = local(qname)
@@ -117,17 +119,19 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
     private fun readAttribute() {
         val qname = readName()
         skipSpace()
-        if (pos >= b.size || b[pos] != EQ) malformed("attribute $qname without a value")
+        if (pos >= b.size || b[pos] != EQ) malformed("attribute ${short(qname)} without a value")
         pos++
         skipSpace()
         if (pos >= b.size) throw GpxFailure(GpxProblem.Truncated(line()))
         val quote = b[pos]
-        if (quote != QUOT && quote != APOS) malformed("attribute $qname without quotes")
+        if (quote != QUOT && quote != APOS) malformed("attribute ${short(qname)} without quotes")
         val from = ++pos
-        while (pos < b.size && b[pos] != quote) { if (b[pos] == LT) malformed("'<' inside attribute $qname"); pos++ }
+        while (pos < b.size && b[pos] != quote) { if (b[pos] == LT) malformed("'<' inside attribute ${short(qname)}"); pos++ }
         if (pos >= b.size) throw GpxFailure(GpxProblem.Truncated(line()))
         attrNames += local(qname)
-        attrValues += unescape(b.decodeToString(from, pos))
+        // Attributes the reader keeps (creator) reach the screen, so they are bounded like text.
+        val to = minOf(pos, from + maxValue * 4)
+        attrValues += unescape(b.decodeToString(from, to)).let { if (to < pos || it.length > maxValue) it.take(maxValue - 1) + "…" else it }
         pos++
     }
 
@@ -144,6 +148,7 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
             c == '.'.code.toByte() || c == ':'.code.toByte()
 
     private fun local(q: String) = q.substringAfterLast(':')
+    private fun short(name: String) = if (name.length > 40) name.take(39) + "…" else name
     private fun skipSpace() { while (pos < b.size && isSpace(b[pos])) pos++ }
     private fun isSpace(c: Byte) = c == ' '.code.toByte() || c == '\n'.code.toByte() || c == '\r'.code.toByte() || c == '\t'.code.toByte()
     private fun blank(from: Int, to: Int): Boolean { for (i in from until to) if (!isSpace(b[i])) return false; return true }

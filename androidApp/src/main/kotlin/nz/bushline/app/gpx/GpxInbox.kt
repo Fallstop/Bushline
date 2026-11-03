@@ -45,6 +45,11 @@ object GpxInbox {
      */
     const val MAX_HELD_POINTS = 300_000
 
+    private fun tooMany(held: Int, adding: Int): String? = if (held + adding <= MAX_HELD_POINTS) null else
+        "Yours already holds ${Units.number(held.toDouble())} imported points, and this adds ${Units.number(adding.toDouble())}. " +
+            "Bushline keeps them under ${Units.number(MAX_HELD_POINTS.toDouble())}, because they all sit in one file it reads at every start " +
+            "and rewrites on every change. Delete an imported route first, or keep fewer lines."
+
     private fun importedPoints(routes: List<nz.bushline.shared.plan.SavedRoute>) =
         routes.sumOf { r -> r.legs.sumOf { if (it.mode == nz.bushline.shared.plan.LegMode.IMPORTED) it.points.size else 0 } }
 
@@ -114,20 +119,23 @@ object GpxInbox {
         var points = 0
         var lines = 0
         var places = 0
+        var segments = 0
         return received.indices.map { i ->
             val l = received[i]
             received[i] = Loaded(l.name, null, l.problem)
             val result = l.problem?.let { GpxResult.Failed(it) } ?: GpxReader.read(l.bytes!!, LIMITS)
             val f = (result as? GpxResult.Read)?.file
             val p = f?.lines?.sumOf { it.pointCount } ?: 0
+            val segs = f?.lines?.sumOf { it.segments.size } ?: 0
             val over = when {
                 f == null -> null
                 points + p > LIMITS.maxPoints -> GpxProblem.TooManyTogether(LIMITS.maxPoints)
                 lines + f.lines.size > LIMITS.maxLines -> GpxProblem.TooManyTogether(LIMITS.maxLines, "tracks and routes")
                 places + f.waypoints.size > LIMITS.maxWaypoints -> GpxProblem.TooManyTogether(LIMITS.maxWaypoints, "waypoints")
+                segments + segs > LIMITS.maxSegments -> GpxProblem.TooManyTogether(LIMITS.maxSegments, "track segments")
                 else -> null
             }
-            if (f != null && over == null) { points += p; lines += f.lines.size; places += f.waypoints.size }
+            if (f != null && over == null) { points += p; lines += f.lines.size; places += f.waypoints.size; segments += segs }
             ReceivedGpx(l.name, l.bytes?.size?.toLong() ?: 0, over?.let { GpxResult.Failed(it) } ?: result)
         }
     }
@@ -147,19 +155,22 @@ object GpxInbox {
         if (s.saving) return
         val saved = draft.build(choice, System.currentTimeMillis()) { UUID.randomUUID().toString() }
         val library = (context.applicationContext as BushlineApplication).graph.library
-        val held = importedPoints(library.state.value.routes)
+        if (library.readOnly) return set(id) { it.copy(problem = "Your saved places and routes couldn't be read, so nothing can be added to them. Nothing was changed.") }
         val adding = importedPoints(saved.routes)
-        if (held + adding > MAX_HELD_POINTS) return set(id) {
-            it.copy(problem = "Yours already holds ${Units.number(held.toDouble())} imported points, and this adds ${Units.number(adding.toDouble())}. " +
-                "Bushline keeps them under ${Units.number(MAX_HELD_POINTS.toDouble())} so it stays quick to open: delete an imported route first, or keep fewer lines.")
-        }
+        tooMany(importedPoints(library.state.value.routes), adding)?.let { why -> return set(id) { it.copy(problem = why) } }
         set(id) { it.copy(saving = true, problem = null) }
         val started = System.nanoTime()
+        // Checked again inside the write, which sees any other import saved meanwhile.
+        var refused: String? = null
         library.update({ ok ->
-            Log.i(TAG, "saved ${saved.routes.size} route(s), ${saved.places.size} place(s): ok=$ok in ${(System.nanoTime() - started) / 1_000_000} ms")
-            if (ok) discard(id) else set(id) { it.copy(saving = false, problem = "Couldn't save: this device's storage refused the write. Nothing was changed.") }
-            done(saved.takeIf { ok })
-        }) { f -> f.copy(routes = f.routes + saved.routes, places = f.places + saved.places) }
+            Log.i(TAG, "saved ${saved.routes.size} route(s), ${saved.places.size} place(s): ok=$ok refused=${refused != null} in ${(System.nanoTime() - started) / 1_000_000} ms")
+            val problem = refused ?: "Couldn't save: this device's storage refused the write. Nothing was changed.".takeUnless { ok }
+            if (problem == null) discard(id) else set(id) { it.copy(saving = false, problem = problem) }
+            done(saved.takeIf { problem == null })
+        }) { f ->
+            refused = tooMany(importedPoints(f.routes), adding)
+            if (refused != null) f else f.copy(routes = f.routes + saved.routes, places = f.places + saved.places)
+        }
     }
 
     private fun set(id: String, change: (Session) -> Session) = _sessions.update { m -> m[id]?.let { m + (id to change(it)) } ?: m }
@@ -170,7 +181,7 @@ object GpxInbox {
         cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
         }
-    }.getOrNull() ?: uri.lastPathSegment
+    }.getOrNull()?.let { if (it.length > 200) it.take(199) + "…" else it } ?: uri.lastPathSegment?.takeLast(200)
 
     /** Reads at most [budget] bytes (and never past one file's limit); a sender's provider may throw anything. */
     private fun load(cr: ContentResolver, uri: Uri, budget: Long): Loaded {
