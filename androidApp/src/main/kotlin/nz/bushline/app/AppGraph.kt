@@ -41,7 +41,7 @@ class AppGraph(context: Context) {
     val docChecked: StateFlow<Boolean> = docs.checked
 
     /** Terrain profiles from the release's elevation layer, read through the same tile client as the map. */
-    val profiles = nz.bushline.app.elevation.ProfileService(tiles)
+    val profiles = nz.bushline.app.elevation.ProfileService(app, tiles)
 
     /** Offline areas on the unified tile API: choosing, downloading in the background, updating. */
     val offline = nz.bushline.app.offline.OfflineAreas(app as android.app.Application, tiles, appScope, doc)

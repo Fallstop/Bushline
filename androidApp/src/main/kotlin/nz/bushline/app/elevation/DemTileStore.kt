@@ -21,7 +21,7 @@ class DemTileStore(
     private val origin: String,
     val layer: Layer,
     private val encoding: DemEncoding,
-    maxTiles: Int = 24,
+    maxTiles: Int = 16,
 ) : DemTiles {
     private val decoded = object : LruCache<Long, DemTile>(maxTiles) {}
 
@@ -50,11 +50,7 @@ class DemTileStore(
         } finally { bitmap.recycle() }
     }
 
-    /** Warms the cache with up to its capacity of tiles, several at once; the sampler then reads them in order. */
-    fun prefetch(tiles: List<Triple<Int, Int, Int>>, parallel: Int = 6) {
-        val wanted = tiles.distinct().take(decoded.maxSize())
-        if (wanted.size <= 1) return
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(parallel.coerceAtMost(wanted.size))
-        try { pool.invokeAll(wanted.map { (z, x, y) -> java.util.concurrent.Callable { fetch(z, x, y) } }) } finally { pool.shutdown() }
-    }
+    val capacity: Int get() = decoded.maxSize()
+
+    fun clear() = decoded.evictAll()
 }

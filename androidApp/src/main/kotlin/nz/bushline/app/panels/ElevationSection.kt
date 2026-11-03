@@ -3,6 +3,8 @@ package nz.bushline.app.panels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -13,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +48,7 @@ import nz.bushline.shared.geo.LatLon
  * [fileHeights] of its own (an imported GPX), they are a labelled alternative, never mixed in.
  * While following, [youFraction] places you along it and the page stays compact.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ElevationSection(
     parts: List<List<LatLon>>, source: SourceKind, title: String = "Elevation",
@@ -51,23 +56,27 @@ fun ElevationSection(
 ) {
     val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
     val release by graph.tiles.release.collectAsStateWithLifecycle()
+    val loaded by graph.tiles.loaded.collectAsStateWithLifecycle()
     val offline by graph.offline.state.collectAsStateWithLifecycle()
     var retry by remember { mutableIntStateOf(0) }
-    val state by produceState<ProfileState>(ProfileState.Loading, parts, source, release?.release?.id, offline.installedHashes, retry) {
+    val state by produceState<ProfileState>(ProfileState.Loading, parts, source, loaded, release?.release?.id, offline.installedHashes, retry) {
         value = graph.profiles.profile(parts, source)
     }
     val file = remember(fileHeights) { fileHeights?.let { ProfileSeries.ofParts(it) } }
     var useFile by rememberSaveable(parts) { mutableStateOf(false) }
-    var cursor by remember(parts) { mutableStateOf<Double?>(null) }
+    // Read only by the readout and the chart's drawing, so scrubbing does not recompose the section.
+    val cursor = remember(parts) { mutableStateOf<Double?>(null) }
     DisposableEffect(parts) { onDispose { ProfileMarker.at.value = null } }
 
     Section(title)
-    if (file != null) SourceSwitch(useFile) { useFile = it; cursor = null; ProfileMarker.at.value = null }
+    if (file != null) SourceSwitch(useFile) { useFile = it; cursor.value = null; ProfileMarker.at.value = null }
     val ready = state as? ProfileState.Ready
-    if (useFile && file != null) return FileHeights(file, parts, cursor) { d -> cursor = d; ProfileMarker.at.value = positionAlong(parts, d) }
+    if (useFile && file != null) return FileHeights(file, parts, cursor)
     when (val s = state) {
         ProfileState.Loading -> return Text("Reading heights from the map…", style = Type.meta)
+        ProfileState.NoRelease -> return Text("No map release on this phone yet, so no heights.", style = Type.meta)
         ProfileState.NoElevation -> return Text("This map release has no elevation data.", style = Type.meta)
+        ProfileState.Unsupported -> return Text("This map release packs its heights in a way this version of Bushline can't read.", style = Type.meta)
         is ProfileState.Refused -> return Text("No profile: ${s.reason.lowercase()}.", style = Type.meta)
         is ProfileState.Ready -> Unit
     }
@@ -85,14 +94,18 @@ fun ElevationSection(
             "Climb left" to "${Units.number(up)} m", "Descent left" to "${Units.number(down)} m"))
     } else Stats(listOf("Distance" to Units.distance(p.length), "Climb" to "${Units.number(p.ascentMetres)} m",
         "Descent" to "${Units.number(p.descentMetres)} m", "Highest" to "${Units.number(p.maxMetres!!)} m", "Lowest" to "${Units.number(p.minMetres!!)} m"))
-    if (!compact) Readout(cursor?.let { d -> "${Units.distance(d)} · " + (p.elevationAt(d)?.let { "${Units.number(it)} m" } ?: "no height here") })
+    if (!compact) Readout(cursor, p::elevationAt)
     val series = remember(p) { ProfileSeries.of(p) }
-    ProfileChart(series, height = if (compact) 96.dp else 132.dp, cursor = cursor, you = you, youTrusted = youTrusted,
+    ProfileChart(series, height = if (compact) 96.dp else 132.dp, cursor = { cursor.value }, you = you, youTrusted = youTrusted,
         elevationAt = p::elevationAt, description = text.description(),
-        onScrub = { d -> cursor = d; ProfileMarker.at.value = p.positionAt(d) })
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { Flag(text.datumFlag(), warn = text.datumWarn) }
+        onScrub = { d -> cursor.value = d; ProfileMarker.at.value = p.positionAt(d) })
+    FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Flag(text.datumFlag(), warn = text.datumWarn)
+        // Following reads terrain at a matched position, which is only approximately where the DEM is.
+        if (compact) Flag("Terrain at approximate position")
+    }
     text.notes().forEach { Note(it) }
-    if (text.offlineMetres > 0) RetryRow { retry++ }
+    if (text.offlineMetres > 0 || p.degraded) RetryRow { retry++ }
     if (!compact) {
         Fact("Sampled", text.sampling())
         text.unverifiedSources()?.let { Fact("Unverified", it) }
@@ -102,13 +115,14 @@ fun ElevationSection(
 }
 
 @Composable
-private fun FileHeights(file: ProfileSeries, parts: List<List<LatLon>>, cursor: Double?, onScrub: (Double) -> Unit) {
+private fun FileHeights(file: ProfileSeries, parts: List<List<LatLon>>, cursor: MutableState<Double?>) {
     // Climb counts only parts with a height at every point, each on its own, never across a gap.
     val climbs = remember(parts) { parts.mapNotNull { nz.bushline.shared.route.ElevationProfile.from(it) } }
     Stats(listOf("Distance" to Units.distance(file.length), "Climb" to "${Units.number(climbs.sumOf { it.ascent })} m",
         "Descent" to "${Units.number(climbs.sumOf { it.descent })} m", "Highest" to "${Units.number(file.max!!)} m", "Lowest" to "${Units.number(file.min!!)} m"))
-    Readout(cursor?.let { "${Units.distance(it)} · " + (heightAt(file, it)?.let { h -> "${Units.number(h)} m" } ?: "no height here") })
-    ProfileChart(file, cursor = cursor, elevationAt = { heightAt(file, it) }, onScrub = onScrub,
+    Readout(cursor) { heightAt(file, it) }
+    ProfileChart(file, cursor = { cursor.value }, elevationAt = { heightAt(file, it) },
+        onScrub = { d -> cursor.value = d; ProfileMarker.at.value = positionAlong(parts, d) },
         description = "Heights from the imported file, ${Units.number(file.min!!)} to ${Units.number(file.max!!)} metres, datum unknown")
     Row(Modifier.padding(top = 2.dp)) { Flag("Heights from the file · datum unknown", warn = true) }
     Note("These are the heights written in the file, often a phone's GNSS height above the ellipsoid, which can sit tens of metres from sea-level heights. They are shown as they are and never mixed with the map's terrain.")
@@ -122,7 +136,7 @@ private fun SourceSwitch(useFile: Boolean, onChange: (Boolean) -> Unit) {
         listOf(false to "Map terrain", true to "File heights").forEach { (file, label) ->
             val on = file == useFile
             Text(label, style = Type.label.copy(color = if (on) Alidade.Paper else Alidade.Ink, fontSize = 13.sp),
-                modifier = Modifier.heightIn(min = 40.dp).clip(shape).background(if (on) Alidade.Ink else Alidade.Tint, shape)
+                modifier = Modifier.heightIn(min = 48.dp).clip(shape).background(if (on) Alidade.Ink else Alidade.Tint, shape)
                     .selectable(on, role = Role.RadioButton) { onChange(file) }.padding(horizontal = 14.dp, vertical = 10.dp))
         }
     }
@@ -141,7 +155,8 @@ private fun Stats(items: List<Pair<String, String>>) {
 }
 
 @Composable
-private fun Readout(value: String?) {
+private fun Readout(cursor: State<Double?>, heightAt: (Double) -> Double?) {
+    val value = cursor.value?.let { d -> "${Units.distance(d)} · " + (heightAt(d)?.let { "${Units.number(it)} m" } ?: "no height here") }
     Text(value ?: "Touch the profile to find that point on the map", modifier = Modifier.padding(top = 6.dp),
         style = if (value != null) Type.mono.copy(color = Alidade.MarkerInk) else Type.small)
 }

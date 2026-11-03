@@ -95,46 +95,80 @@ class DemSampler(
     fun pixelMetres(latitude: Double): Double =
         2 * PI * 6_378_137.0 * cos(latitude * PI / 180) / (tileSize.toDouble() * (1 shl zooms.first))
 
+    /** True once a finer tile was unavailable and a coarser zoom answered instead. */
+    var degraded = false
+        private set
+
     fun sample(lat: Double, lon: Double): DemPoint {
         if (lat !in -85.0..85.0 || lon !in -180.0..180.0) return DemPoint.Missing(DemGap.NO_DATA)
         val mx = (lon + 180) / 360
         val my = (1 - ln(tan(PI / 4 + lat * PI / 360)) / PI) / 2
         val cz = index.layer.cellZoom
-        val cell = cells[floor(mx * (1 shl cz)).toInt() to floor(my * (1 shl cz)).toInt()] ?: return DemPoint.Missing(DemGap.NO_DATA)
-        val datum = datumOf.getOrPut(cell.x to cell.y) {
-            if (cell.sourceIds.isNotEmpty() && cell.sourceIds.all { it in verified }) HeightDatumStatus.NZVD2016 else HeightDatumStatus.UNVERIFIED
-        }
+        cells[floor(mx * (1 shl cz)).toInt() to floor(my * (1 shl cz)).toInt()] ?: return DemPoint.Missing(DemGap.NO_DATA)
+        var unavailable = false
         for (z in zooms) {
-            if (z < cell.archive.minZoom || z > cell.archive.maxZoom) continue
-            val h = bilinear(z, mx, my) ?: continue
-            return if (h.isNaN()) DemPoint.Missing(DemGap.NO_DATA) else DemPoint.Height(h, z, datum)
+            when (val r = bilinear(z, mx, my)) {
+                Corners.OutOfRange -> continue
+                Corners.Unavailable -> unavailable = true
+                Corners.NoData -> return DemPoint.Missing(DemGap.NO_DATA)
+                is Corners.Height -> {
+                    if (unavailable) degraded = true
+                    return DemPoint.Height(r.metres, z, if (r.verified) HeightDatumStatus.NZVD2016 else HeightDatumStatus.UNVERIFIED)
+                }
+            }
         }
         return DemPoint.Missing(DemGap.NOT_ON_PHONE)
     }
 
-    /** Null when a needed tile is unavailable at [z]; NaN when a weighted pixel has no data. */
-    private fun bilinear(z: Int, mx: Double, my: Double): Double? {
+    private sealed interface Corners {
+        data object OutOfRange : Corners
+        data object Unavailable : Corners
+        data object NoData : Corners
+        data class Height(val metres: Double, val verified: Boolean) : Corners
+    }
+
+    /**
+     * Each weighted corner is judged by its own cell: no cell is no data; a zoom its cell does not
+     * publish sends the whole sample to a coarser zoom, so a join between cells with different top
+     * zooms is never mistaken for a hole. The height is NZVD2016 only when every corner's cell is.
+     */
+    private fun bilinear(z: Int, mx: Double, my: Double): Corners {
         val world = tileSize.toLong() shl z
         // Pixel centres sit at half-pixel offsets.
         val u = mx * world - 0.5
         val v = my * world - 0.5
         val c0 = floor(u).toLong(); val r0 = floor(v).toLong()
         val fx = u - c0; val fy = v - r0
-        var sum = 0.0
+        val shift = z - index.layer.cellZoom
+        val corners = ArrayList<Corner>(4)
         for (dr in 0..1) for (dc in 0..1) {
             val w = (if (dc == 0) 1 - fx else fx) * (if (dr == 0) 1 - fy else fy)
             if (w <= 0) continue
             val c = (c0 + dc).coerceIn(0, world - 1); val r = (r0 + dr).coerceIn(0, world - 1)
-            val tile = when (val f = fetch(z, (c / tileSize).toInt(), (r / tileSize).toInt())) {
-                is DemFetch.Found -> f.tile
-                DemFetch.Empty -> return Double.NaN
-                DemFetch.Unavailable -> return null
-            }
-            val h = tile.at((c % tileSize).toInt(), (r % tileSize).toInt())
-            if (h.isNaN()) return Double.NaN
-            sum += w * h
+            val cell = cells[((c / tileSize).toInt() shr shift) to ((r / tileSize).toInt() shr shift)] ?: return Corners.NoData
+            corners += Corner(c, r, w, cell)
         }
-        return sum
+        if (corners.any { z < it.cell.archive.minZoom || z > it.cell.archive.maxZoom }) return Corners.OutOfRange
+        var sum = 0.0
+        var unavailable = false
+        for (k in corners) {
+            val tile = when (val f = fetch(z, (k.c / tileSize).toInt(), (k.r / tileSize).toInt())) {
+                is DemFetch.Found -> f.tile
+                DemFetch.Empty -> return Corners.NoData
+                DemFetch.Unavailable -> { unavailable = true; continue }
+            }
+            val h = tile.at((k.c % tileSize).toInt(), (k.r % tileSize).toInt())
+            if (h.isNaN()) return Corners.NoData
+            sum += k.w * h
+        }
+        val verifiedAll = corners.all { datum(it.cell) == HeightDatumStatus.NZVD2016 }
+        return if (unavailable) Corners.Unavailable else Corners.Height(sum, verifiedAll)
+    }
+
+    private class Corner(val c: Long, val r: Long, val w: Double, val cell: nz.bushline.shared.tileapi.Cell)
+
+    private fun datum(cell: nz.bushline.shared.tileapi.Cell) = datumOf.getOrPut(cell.x to cell.y) {
+        if (cell.sourceIds.isNotEmpty() && cell.sourceIds.all { it in verified }) HeightDatumStatus.NZVD2016 else HeightDatumStatus.UNVERIFIED
     }
 
     private fun fetch(z: Int, x: Int, y: Int): DemFetch {

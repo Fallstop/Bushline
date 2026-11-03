@@ -89,7 +89,8 @@ fun ColumnScope.WalkPage(id: String, state: ShellState, actions: ShellActions, l
     Fact("Ended", Formats.time(w.endedMillis) + if (w.finished) "" else " · not ended properly")
     Fact("Fixes", "${w.fixCount} saved on this device")
     if (w.runs.size > 1) Fact("Gaps", "${w.runs.size - 1}, kept as gaps: the line is never joined across them")
-    ElevationSection(w.runs.map { run -> run.map { LatLon(it.at.lat, it.at.lon) } }, SourceKind.GNSS, title = "Terrain under your walk")
+    val runs = androidx.compose.runtime.remember(w.runs) { w.runs.map { run -> run.map { LatLon(it.at.lat, it.at.lon) } } }
+    ElevationSection(runs, SourceKind.GNSS, title = "Terrain under your walk")
     DeleteRow("walk", state.confirm == Confirm.Delete(Route.Recording(id)),
         ask = { actions.update { it.copy(confirm = Confirm.Delete(Route.Recording(id))) } },
         cancel = { actions.update { it.copy(confirm = null) } },

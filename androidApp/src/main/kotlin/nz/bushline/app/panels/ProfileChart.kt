@@ -21,7 +21,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -73,6 +76,7 @@ fun ProfileChart(
     cursor: Double? = null,
 ) {
     val series = remember(profile) { ProfileSeries(profile.length, listOf(profile.downsample(240).map { it.distance to it.elevation })) }
+    // The old cursor marked your position, which is [you] here.
     ProfileChart(series, modifier, height, highlight = highlight, you = cursor)
 }
 
@@ -83,7 +87,7 @@ fun ProfileChart(
  */
 @Composable
 fun ProfileChart(
-    series: ProfileSeries, modifier: Modifier = Modifier, height: Dp = 132.dp, cursor: Double? = null,
+    series: ProfileSeries, modifier: Modifier = Modifier, height: Dp = 132.dp, cursor: () -> Double? = { null },
     you: Double? = null, youTrusted: Boolean = true, highlight: ClosedRange<Double>? = null,
     elevationAt: (Double) -> Double? = { null }, onScrub: ((Double) -> Unit)? = null,
     description: String = "Elevation profile",
@@ -92,7 +96,15 @@ fun ProfileChart(
     val scrub by rememberUpdatedState(onScrub)
     val lo = series.min ?: return
     val span = ((series.max ?: lo) - lo).coerceAtLeast(10.0)
-    var input = modifier.fillMaxWidth().height(height).padding(vertical = 6.dp).semantics { contentDescription = description }
+    var input = modifier.fillMaxWidth().height(height).padding(vertical = 6.dp).semantics {
+        contentDescription = description
+        // TalkBack can move along the profile with the volume keys or swipes, as with a slider.
+        if (onScrub != null && series.length > 0) {
+            val at = cursor() ?: 0.0
+            progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..series.length.toFloat(), 20)
+            setProgress { target -> scrub?.invoke(target.toDouble().coerceIn(0.0, series.length)); true }
+        }
+    }
     val gutter = remember(series) {
         maxOf(measurer.measure("${Units.number(series.max ?: lo)} m", Type.small).size.width, measurer.measure("${Units.number(lo)} m", Type.small).size.width)
     }
@@ -135,7 +147,7 @@ fun ProfileChart(
         drawText(end, topLeft = Offset(size.width - end.size.width, plotH + 1.dp.toPx()))
         drawText(measurer, "0", Offset(left, plotH + 1.dp.toPx()), text)
         val toX = { d: Double -> x(d.coerceIn(0.0, series.length)) }
-        cursor?.let { mark(toX(it), elevationAt(it)?.let(y), plotH, Alidade.Marker) }
+        cursor()?.let { mark(toX(it), elevationAt(it)?.let(y), plotH, Alidade.Marker) }
         you?.let { mark(toX(it), elevationAt(it)?.let(y), plotH, if (youTrusted) Alidade.Fix else Alidade.Ink3) }
     }
 }

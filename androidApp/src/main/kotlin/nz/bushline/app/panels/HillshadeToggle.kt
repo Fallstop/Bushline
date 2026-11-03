@@ -33,7 +33,7 @@ fun HillshadeToggle(state: ShellState, live: LiveUi, actions: ShellActions) {
     val detail = when {
         index == null -> "No elevation data in this map release"
         state.basemap == Basemap.Aerial -> "Shown on OSM and Topo50; aerial photos have their own light and shade"
-        else -> "Relief from LINZ elevation · ${index.cells.size} map cells"
+        else -> "Relief from the map's elevation data · ${index.cells.size} map cells"
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("hillshade-toggle")

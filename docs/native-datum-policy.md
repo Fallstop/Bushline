@@ -138,7 +138,9 @@ the Anchorage decision proves those are implemented.
 **National DEM extension (2026-11-03).** `NationalDemPolicy` (`nz-dem-hiking-approx-v1`) applies the same
 coarse identity alignment to the national `elevation` release layer, bounded to the cells that release publishes
 (no Chathams, no antimeridian), with the same 2040-01-01 horizon. Heights are NZVD2016 only where every source of
-the sample's cell states it; the 8 m contour DEM base is labelled unverified. See [elevation-profiles.md](elevation-profiles.md).
+every weighted pixel's cell states it; the 8 m contour DEM base is labelled unverified. The 34 m erosion
+below is specific to the Anchorage fixture's reprojected grid and is not applied to the published national
+grid; the positive-weight-corner rule is kept exactly. See [elevation-profiles.md](elevation-profiles.md).
 
 ## Uncertainty, coverage and labels
 

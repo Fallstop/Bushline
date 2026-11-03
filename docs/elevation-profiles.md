@@ -18,7 +18,7 @@ A second, independent check: profiles decoded on the device match a Python decod
   - `dem` holds the cells, from the cell zoom (10) up;
   - `dem-overview` holds the overview, below the cell zoom.
 - Each hillshade layer is duplicated, one per source, with matching min and max zooms. The band disappeared on the device.
-- Coasts keep a real step to sea level, which is correct because sea is 0 m.
+- Coasts: every alpha-0 pixel in the `nz9` tiles stores the RGB of 0 m, (1, 134, 160). On the device, the Kaikōura coast shows no dark band, so MapLibre does not premultiply the colour away (which would read as −10,000 m). The small real step to sea level stays.
 - Nationally, any gap between surveys inside a cell would still read as 0 m in MapLibre's shading. The steward's composite fills land from the 8 m base, so none is expected; re-check on `nz10`.
 
 **Style, in the Kōkōwai identity.**
@@ -39,19 +39,21 @@ A second, independent check: profiles decoded on the device match a Python decod
 ## Profiles
 
 **Sampling** (shared, `elevation/DemTiles.kt` and `DemProfile.kt`):
-- Each part of a line is resampled evenly, at most one pixel of the finest zoom apart: about 6.7–6.9 m at z13 in the South Island.
-- A hole wider than one pixel cannot hide between two samples.
+- Each part of a line is resampled evenly, about one pixel of the finest zoom apart (6.7–6.9 m at z13 in the South Island). The pixel is taken at the line's highest latitude, where it is smallest.
+- So a hole cannot sit unseen across a sample interval, except where the line only clips the corner of the hole's influence.
 - A line over 100,000 samples is sampled more sparsely. Each interval is then still checked pixel by pixel before it counts as covered.
 
 **Heights:**
 - Bilinear between pixel centres.
 - A height exists only when every pixel with positive weight is opaque. Alpha 0 means no data, and so does any partial alpha.
+- Each weighted pixel is judged by its own cell. Where it falls in a cell that does not publish the zoom being tried (a cell may stop at a lower maxzoom), the sample goes to a coarser zoom rather than becoming a gap.
+- A height is NZVD2016 only when every weighted pixel's cell is.
 - No hole is filled, averaged across or nearest-filled.
 
 **Zoom choice and tile sources:**
 - Each sample uses the finest zoom whose tiles are available, z13 down to the cell zoom.
 - An empty tile (204) is authoritative no-data, so no coarser zoom is tried.
-- An unavailable tile (offline and not installed) falls back to coarser zooms.
+- An unavailable tile (not installed, and offline or the request failed) falls back to coarser zooms. A profile that needed such a fallback is marked degraded, says so, offers "Try again" and is not cached.
 - The overview is never used for profiles.
 - Tiles come through the map's own OkHttp client, so the interceptor's rules apply: installed areas first, then the live server only when online.
 
@@ -61,9 +63,11 @@ A second, independent check: profiles decoded on the device match a Python decod
 - Ascent and descent count steps over 4 m (the existing `ElevationProfile.HYSTERESIS_M`), within covered stretches only. Partial profiles say "Climb and descent count the covered X only".
 - The DEM is bare earth: a bridge reads as the gorge under it (see the Hooker Valley swing bridges).
 
-**Speed.** Profiles build on `Dispatchers.IO`, one at a time.
-- Tiles on the route are prefetched six at a time into a 24-tile LRU of decoded heights.
-- Finished profiles are cached by release, layer index hash, policy, coordinate source and geometry. A profile with "not on this phone" gaps is not cached, so it fills in once connected or downloaded; it also offers "Try again".
+**Speed and memory.** Profiles build on `Dispatchers.IO`, one at a time.
+- Tiles on the route are prefetched six at a time (cancellable coroutines) into a 16-tile LRU of decoded heights, about 16 MiB.
+- Finished profiles are cached, up to 8 MB, by release, layer index hash, policy, coordinate source and geometry; a hit is compared against the exact geometry.
+- A profile with unreadable stretches, or one that is degraded, is not cached, so it fills in once connected or downloaded; it also offers "Try again".
+- Both caches are dropped when Android asks the app to trim memory.
 
 **Where profiles appear:**
 
@@ -77,7 +81,8 @@ A second, independent check: profiles decoded on the device match a Python decod
 **Display.**
 - Totals: distance, climb, descent, highest and lowest.
 - Touching or dragging the chart moves an ochre mark on the map and shows the distance and height under the finger.
-- Following shows your matched distance as a fix-blue mark on the section's profile (grey when not trusted), with "Terrain here", "Climb left" and "Descent left".
+- Following shows your matched distance as a fix-blue mark on the section's profile (grey when not trusted), with "Terrain here", "Climb left" and "Descent left", flagged "Terrain at approximate position".
+- With TalkBack the chart acts as a slider: adjusting it moves the mark.
 
 **Imported routes (W5) carry their own heights.** The terrain profile is primary. "File heights" is a switch, never a blend:
 - File heights are drawn and totalled alone, part by part, and labelled "Heights from the file · datum unknown".
@@ -97,6 +102,7 @@ A second, independent check: profiles decoded on the device match a Python decod
   - the area is exactly the cells the verified release publishes, so the Chathams and the antimeridian are excluded;
   - it uses the same 2040-01-01 horizon;
   - unknown coordinate sources are refused.
+  - The Anchorage fixture's 34 m no-data erosion is not applied. It was a margin for that fixture's own reprojected 501² grid. The national tiles are the steward's published grid, with no-data marked per pixel. Profiles keep the positive-weight rule exactly and claim nothing about a corridor around the line: a height at the edge of a hole is a valid sample of that grid, not a guarantee that the ground beside it is surveyed.
   - Every profile carries a `DemAlignment` record (operation `IDENTITY_DISPLAY_ASSUMPTION`, policy id and version, release and index hash). The page says "Approximate: map positions are taken as NZGD2000 with no datum shift".
 - **GNSS heights are never relabelled.** Following still shows "GNSS height … above the WGS84 ellipsoid, not sea level" separately from "Terrain here".
 
@@ -155,7 +161,7 @@ All small and additive:
 
 - **National re-verification** waits for `2026.11-nz10`. To check:
   - the overview's size, since every area downloads it;
-  - coast steps;
+  - coasts beyond Kaikōura;
   - relief across cell joins;
   - the datum split where LiDAR cells meet the base.
 - **Elevation tiles re-download online** although the server marks them `immutable` for a year. The HTTP cache held only 696 KB after several profiles. This lives in the shared interceptor and cache (W2/W3).

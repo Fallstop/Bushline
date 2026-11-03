@@ -30,12 +30,13 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
 
     fun notes(): List<String> = listOfNotNull(
         if (noDataMetres > 0) "No elevation data for ${Units.distance(noDataMetres)} (sea, or beyond the map's coverage), left as a gap." else null,
-        if (offlineMetres > 0) "${Units.distance(offlineMetres)} has no elevation on this phone. Connect, or download this area with Elevation, to fill it in." else null,
+        if (offlineMetres > 0) "${Units.distance(offlineMetres)} couldn't be read: not on this phone, and not reachable now. Connect, or download this area with Elevation, then try again." else null,
+        if (p.degraded) "Some of this line used a coarser elevation grid because finer tiles couldn't be read." else null,
         if (!p.complete && p.hasHeights) "Climb and descent count the covered ${Units.distance(p.coveredMetres)} only." else null,
     )
 
     fun noHeights(): String =
-        if (offlineMetres > 0) "Elevation for this line isn't on this phone. Connect, or download this area with Elevation."
+        if (offlineMetres > 0) "Elevation for this line couldn't be read: not on this phone, and not reachable now. Connect, or download this area with Elevation."
         else "No elevation data along this line in this map release."
 
     fun sampling(): String {
@@ -49,7 +50,7 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
     private val used: Set<String> by lazy {
         val z = index.layer.cellZoom
         val n = (1 shl z).toDouble()
-        val cells = (0 until p.size step 8).mapNotNull { i -> p.positionAt(p.distanceAt(i)) }.map { at ->
+        val cells = (0 until p.size).mapNotNull { i -> p.positionAt(p.distanceAt(i)) }.map { at ->
             floor((at.lon + 180) / 360 * n).toInt() to floor((1 - ln(tan(PI / 4 + at.lat * PI / 360)) / PI) / 2 * n).toInt()
         }.toSet()
         index.cells.filter { (it.x to it.y) in cells }.flatMap { it.sourceIds }.toSet()
@@ -62,14 +63,16 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
             .distinct().joinToString("\n")
     }
 
-    /** Sources the release does not mark NZVD2016, with what their metadata says instead. */
+    /** Sources under the line the release does not mark NZVD2016, with what their metadata says instead. */
     fun unverifiedSources(): String? {
         if (!datumWarn) return null
         val list = (index.layer.original["bushline"] as? JsonObject)?.get("sources") as? JsonArray ?: return null
-        return list.mapNotNull { it as? JsonObject }.filter { s ->
-            (s["id"] as? JsonPrimitive)?.contentOrNull in used && (s["verticalDatum"] as? JsonPrimitive)?.contentOrNull != "NZVD2016"
-        }.mapNotNull { (it["title"] as? JsonPrimitive)?.contentOrNull }.distinct().joinToString("; ")
-            .ifEmpty { null }?.let { "$it: no vertical datum stated" }
+        return list.mapNotNull { it as? JsonObject }.filter { (it["id"] as? JsonPrimitive)?.contentOrNull in used }.mapNotNull { s ->
+            val stated = (s["verticalDatum"] as? JsonPrimitive)?.contentOrNull
+            if (stated == "NZVD2016") return@mapNotNull null
+            val title = (s["title"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            if (stated == null || stated == "unverified") "$title: no vertical datum stated" else "$title: states $stated, not NZVD2016"
+        }.distinct().joinToString("; ").ifEmpty { null }
     }
 
     fun description(): String = "Terrain profile, ${Units.distance(p.length)}, " +

@@ -31,9 +31,10 @@ class DemProfileTest {
         "cells":{"url":"/v1/r/r1/layers/elevation/cells.json","sha256":"$hash","bytes":200,"count":2},
         "sources":[${source("lidar", "NZVD2016")},${source("base", "unverified")}]}}"""
     private val layer = Layer.parse(layerJson.encodeToByteArray(), "r1", "elevation")
-    private fun cell(x: Int, src: String) = """{"x":$x,"y":$cy,"sha256":"$hash","bytes":1,"minzoom":10,"maxzoom":11,"sourceIds":[$src]}"""
-    private val index = CellIndex.parse(("""{"schemaVersion":1,"layer":"elevation","release":"r1","cellZoom":10,"cells":[""" +
-        cell(cx, "\"lidar\"") + "," + cell(cx + 1, "\"lidar\",\"base\"") + "]}").encodeToByteArray(), layer)
+    private fun cell(x: Int, src: String, max: Int = 11) = """{"x":$x,"y":$cy,"sha256":"$hash","bytes":1,"minzoom":10,"maxzoom":$max,"sourceIds":[$src]}"""
+    private fun index(baseMax: Int = 11) = CellIndex.parse(("""{"schemaVersion":1,"layer":"elevation","release":"r1","cellZoom":10,"cells":[""" +
+        cell(cx, "\"lidar\"") + "," + cell(cx + 1, "\"lidar\",\"base\"", baseMax) + "]}").encodeToByteArray(), layer)
+    private val index = index()
 
     /** Heights linear in Mercator, so bilinear interpolation of pixel centres is exact. */
     private fun plane(mx: Double, my: Double) = 1000 + 40_000 * (mx - 0.97) + 25_000 * (my - 0.69)
@@ -139,7 +140,7 @@ class DemProfileTest {
         val rise = plane(mx(start.lon + 0.2), my(start.lat)) - plane(mx(start.lon), my(start.lat))
         // Even sampling can fall up to half a spacing short of the turn.
         val slack = rise * p.spacingMetres / (p.length / 2) + 0.2
-        assertEquals(rise, p.ascentMetres, DemProfile.HYSTERESIS_M + slack)
+        assertEquals(rise, p.ascentMetres, nz.bushline.shared.route.ElevationProfile.HYSTERESIS_M + slack)
         assertEquals(p.ascentMetres, p.descentMetres, 0.2)
         assertTrue(abs(p.maxMetres!! - p.minMetres!! - rise) < slack)
         assertIs<DemProfileResult.Refused>(build(listOf(line), tiles, PolicyDate(2040, 1, 1)))
@@ -155,5 +156,46 @@ class DemProfileTest {
         assertTrue(sparse.size <= 6 && sparse.spacingMetres > 3 * s.pixelMetres(start.lat))
         assertEquals(DemGap.NO_DATA, sparse.gaps.single().why, "both ends have heights, the hole is between them")
         assertTrue(s.pixelMetres(start.lat) > 1000)
+    }
+
+    @Test fun joinWithACoarserNeighbourFallsBackInsteadOfGapping() {
+        val coarse = index(baseMax = 10)
+        // As the server does: the coarser cell has no z11 tiles.
+        val tiles = Tiles { z, x, y -> if (z == 11 && x shr 1 == cx + 1) DemFetch.Empty else tile(z, x, y) }
+        val edge = (cx + 1) / 1024.0 * 360 - 180
+        val p = ready(DemProfiles.build(listOf(listOf(LatLon(start.lat, edge - 0.05), LatLon(start.lat, edge + 0.05))),
+            DemSampler(coarse, tiles), alignment(), today))
+        assertTrue(p.complete, "gaps: ${p.gaps}")
+        assertEquals(10, p.coarsestZoom)
+        assertFalse(p.degraded)
+    }
+
+    @Test fun datumNeedsEveryCornerCellAndUnavailableFallbackIsDegraded() {
+        val edge = (cx + 1) / 1024.0 * 360 - 180
+        val s = DemSampler(index, Tiles { z, x, y -> tile(z, x, y) })
+        // Just inside the LiDAR cell, but bilinear also reads a pixel from the cell with the 8 m base.
+        val world = size * 2048.0
+        val lon = ((mx(edge) * world - 0.25) / world) * 360 - 180
+        assertEquals(HeightDatumStatus.UNVERIFIED, (s.sample(start.lat, lon) as DemPoint.Height).datum)
+        val offline = DemSampler(index, Tiles { z, x, y -> if (z == 11) DemFetch.Unavailable else tile(z, x, y) })
+        offline.sample(start.lat, start.lon)
+        assertTrue(offline.degraded)
+    }
+
+    @Test fun drawnRunsKeepTheirEndsAndJoinsReadTheNextPart() {
+        val holeCol = floor(mx(start.lon) * size * 2048).toInt() + 5
+        val p = ready(build(listOf(listOf(start, LatLon(start.lat, start.lon + 0.25))),
+            Tiles { z, x, y -> tile(z, x, y) { c, _ -> z == 11 && c == holeCol } }))
+        val gap = p.gaps.single()
+        val runs = p.runs(3)
+        assertEquals(0.0, runs.first().first().first)
+        assertTrue(abs(runs.first().last().first - gap.from) < 1e-6, "first run ends at the gap")
+        assertTrue(abs(runs.last().first().first - gap.to) < 1e-6, "second run starts at the gap")
+        assertEquals(p.length, runs.last().last().first, 1e-6)
+        val a = listOf(start, LatLon(start.lat, start.lon + 0.03))
+        val b = listOf(LatLon(start.lat + 0.02, start.lon + 0.05), LatLon(start.lat + 0.02, start.lon + 0.08))
+        val two = ready(build(listOf(a, b), Tiles { z, x, y -> tile(z, x, y) }))
+        val join = two.partStarts.single()
+        assertEquals(plane(mx(b.first().lon), my(b.first().lat)), two.elevationAt(join)!!, 0.06)
     }
 }

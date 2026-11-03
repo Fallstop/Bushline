@@ -115,7 +115,7 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
     if (flags.isNotEmpty()) FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         flags.forEach { (t, w) -> Flag(t, w) }
     }
-    Profile(ui, status.trusted)
+    Profile(ui, status.trusted, live)
     Section("Position")
     val fix = ui.lastFix
     Fact("Last fix", fix?.let { "${LiveText.age(live, it)} ago · " + (it.horizontalAccuracyMetres?.let { a -> "±${a.roundToInt()} m" } ?: "accuracy unknown") } ?: "None yet")
@@ -183,9 +183,15 @@ private fun SectionBar(ui: RecordingUi, trusted: Boolean) {
 
 /** Terrain along the section from the map's elevation data, with you placed on it by your matched distance. */
 @Composable
-private fun Profile(ui: RecordingUi, trusted: Boolean) {
+private fun Profile(ui: RecordingUi, trusted: Boolean, live: LiveUi) {
     val line = remember(ui.section) { listOf(SectionChoice.line(ui.section)) }
-    val source = if (ui.section.routeId.startsWith("route:")) SourceKind.MAP_SELECTION else SourceKind.DOC_OUT_SR_4326
+    // The same kinds as the route and track pages, so following reuses their profiles.
+    val route = live.yours.routes.firstOrNull { "route:${it.id}" == ui.section.routeId }
+    val source = when {
+        route == null -> SourceKind.DOC_OUT_SR_4326
+        route.legs.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } -> SourceKind.DOCUMENTED_GEOMETRY
+        else -> SourceKind.MAP_SELECTION
+    }
     val you = ui.lastAccepted?.let { if (ui.lengthMetres > 0) it.sectionTravelledMetres / ui.lengthMetres else 0.0 }
     ElevationSection(line, source, youFraction = you, youTrusted = trusted, compact = true)
 }

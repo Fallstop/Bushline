@@ -6,6 +6,7 @@ import nz.bushline.shared.elevationpolicy.PolicyDate
 import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.route.ElevationProfile
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -39,13 +40,15 @@ class DemProfile internal constructor(
     /** NaN where there is no height. */
     private val height: FloatArray,
     /**
-     * Bit 0: supported from the previous sample. Bit 1: first sample of a part. Bit 2: this sample, or
-     * the interval before it, lacks tiles that are not on this phone. Bit 3: NZVD2016.
+     * Bit 0: supported from the previous sample. Bit 1: first sample of a part. Bit 2: this sample's
+     * tiles are not on this phone. Bit 3: NZVD2016. Bit 4: the interval before it has such tiles.
      */
     private val flags: ByteArray,
     val spacingMetres: Double,
     val coarsestZoom: Int?,
     val alignment: DemAlignment,
+    /** Some finer tiles could not be read and a coarser zoom stood in; worth trying again later. */
+    val degraded: Boolean = false,
 ) {
     val size: Int get() = distance.size
     val length: Double get() = distance.last()
@@ -62,7 +65,7 @@ class DemProfile internal constructor(
     val verifiedMetres: Double
     /** Every interval within each part has heights all along it. */
     val complete: Boolean
-    /** Climb counted in steps over [HYSTERESIS_M] within covered stretches, so DEM texture is not totalled as climb. */
+    /** Climb counted in steps over [ElevationProfile.HYSTERESIS_M] within covered stretches, so DEM texture is not totalled as climb. */
     val ascentMetres: Double
     val descentMetres: Double
     val gaps: List<ProfileGap>
@@ -77,7 +80,8 @@ class DemProfile internal constructor(
                 covered += d
                 if (flags[i].toInt() and VERIFIED != 0 && flags[i - 1].toInt() and VERIFIED != 0) verified += d
             } else {
-                val why = if (flags[i].toInt() and OFFLINE != 0 || flags[i - 1].toInt() and OFFLINE != 0) DemGap.NOT_ON_PHONE else DemGap.NO_DATA
+                val offline = (flags[i].toInt() or flags[i - 1].toInt()) and OFFLINE != 0 || flags[i].toInt() and INTERVAL_OFFLINE != 0
+                val why = if (offline) DemGap.NOT_ON_PHONE else DemGap.NO_DATA
                 val last = holes.lastOrNull()
                 if (last != null && last.to == distance[i - 1] && last.why == why) holes[holes.lastIndex] = last.copy(to = distance[i])
                 else holes += ProfileGap(distance[i - 1], distance[i], why)
@@ -89,16 +93,16 @@ class DemProfile internal constructor(
         ascentMetres = up; descentMetres = down
     }
 
-    /** Climb and descent between two distances, over covered stretches only, in steps over [HYSTERESIS_M]. */
+    /** Climb and descent from [from] to [to], over covered stretches only, in steps over the hysteresis. */
     fun climb(from: Double, to: Double): Pair<Double, Double> {
         var up = 0.0; var down = 0.0
         var ref = Double.NaN
         for (i in 1 until size) {
             if (distance[i] <= from || distance[i - 1] >= to) continue
             if (partStart(i) || !supportedFromPrevious(i)) { ref = Double.NaN; continue }
-            if (ref.isNaN()) ref = height[i - 1].toDouble()
+            if (ref.isNaN()) ref = (if (distance[i - 1] < from) elevationAt(from) else null) ?: height[i - 1].toDouble()
             val h = height[i].toDouble()
-            if (abs(h - ref) > HYSTERESIS_M) { if (h > ref) up += h - ref else down += ref - h; ref = h }
+            if (abs(h - ref) > HYSTERESIS) { if (h > ref) up += h - ref else down += ref - h; ref = h }
         }
         return up to down
     }
@@ -115,7 +119,7 @@ class DemProfile internal constructor(
 
     /** Height at [d], interpolated only across a supported interval. */
     fun elevationAt(d: Double): Double? {
-        val i = indexAfter(d) ?: return null
+        val i = atJoin(indexAfter(d) ?: return null, d)
         if (distance[i] == d) return heightAt(i)
         if (!supportedFromPrevious(i)) return null
         val f = (d - distance[i - 1]) / (distance[i] - distance[i - 1])
@@ -124,8 +128,7 @@ class DemProfile internal constructor(
 
     /** Where on the line [d] falls; in a part join it is the start of the next part. */
     fun positionAt(d: Double): LatLon? {
-        var i = indexAfter(d) ?: return null
-        if (i + 1 < size && partStart(i + 1) && distance[i + 1] == d) i++
+        val i = atJoin(indexAfter(d) ?: return null, d)
         if (distance[i] == d || partStart(i)) return LatLon(lat[i], lon[i])
         val f = (d - distance[i - 1]) / (distance[i] - distance[i - 1])
         return LatLon(lat[i - 1] + (lat[i] - lat[i - 1]) * f, lon[i - 1] + (lon[i] - lon[i - 1]) * f)
@@ -140,17 +143,25 @@ class DemProfile internal constructor(
         val out = ArrayList<List<Pair<Double, Double>>>()
         var run = ArrayList<Pair<Double, Double>>()
         var bucket = -1L
-        var lo = -1; var hi = -1
+        var lo = -1; var hi = -1; var first = -1; var last = -1
         fun flush() {
             if (lo < 0) return
-            listOf(lo, hi).distinct().sorted().forEach { run += distance[it] to height[it].toDouble() }
+            listOf(lo, hi).filter { it != first && it != last }.distinct().sorted().forEach { run += distance[it] to height[it].toDouble() }
             lo = -1; hi = -1
         }
-        fun close() { flush(); if (run.size >= 2) out += run; run = ArrayList(); bucket = -1 }
+        fun close() {
+            flush()
+            // A run always keeps its true ends, so the line meets the gap beside it.
+            if (last > first) { run.add(0, distance[first] to height[first].toDouble()); run += distance[last] to height[last].toDouble() }
+            if (run.size >= 2) out += run
+            run = ArrayList(); bucket = -1; first = -1; last = -1
+        }
         for (i in 0 until size) {
             val joined = i > 0 && !partStart(i) && supportedFromPrevious(i)
             if (!joined) close()
             if (height[i].isNaN()) continue
+            if (first < 0) first = i
+            last = i
             val b = (distance[i] / width).toLong()
             if (b != bucket) { flush(); bucket = b }
             if (lo < 0 || height[i] < height[lo]) lo = i
@@ -160,6 +171,9 @@ class DemProfile internal constructor(
         return out
     }
 
+    /** At a part join both parts have a sample at [d]; the next part's start is the one meant. */
+    private fun atJoin(i: Int, d: Double) = if (i + 1 < size && partStart(i + 1) && distance[i + 1] == d) i + 1 else i
+
     private fun indexAfter(d: Double): Int? {
         if (!d.isFinite() || d < 0 || d > length) return null
         var lo = 0; var hi = size - 1
@@ -168,11 +182,12 @@ class DemProfile internal constructor(
     }
 
     companion object {
-        const val HYSTERESIS_M = 4.0
+        private const val HYSTERESIS = ElevationProfile.HYSTERESIS_M
         internal const val SUPPORTED = 1
         internal const val PART = 2
         internal const val OFFLINE = 4
         internal const val VERIFIED = 8
+        internal const val INTERVAL_OFFLINE = 16
     }
 }
 
@@ -196,11 +211,13 @@ object DemProfiles {
     ): DemProfileResult {
         if (today >= NationalDemPolicy.HORIZON_EXCLUSIVE) return DemProfileResult.Refused("The height alignment policy has expired")
         if (alignment.source == SourceKind.UNKNOWN) return DemProfileResult.Refused("Unknown coordinate source")
+        if (parts.size > MAX_SAMPLES / 4) return DemProfileResult.Refused("Too many separate parts for a profile")
         val lines = parts.filter { it.size >= 2 }.map(::LineWalker).filter { it.length > 0 }
         val total = lines.sumOf { it.length }
         if (lines.isEmpty() || total <= 0) return DemProfileResult.Refused("Too short for a profile")
         if (total > MAX_LENGTH_METRES) return DemProfileResult.Refused("Too long for a profile")
-        val pixel = sampler.pixelMetres(lines.sumOf { it.meanLat } / lines.size)
+        // The pixel is smallest where the line is furthest from the equator.
+        val pixel = sampler.pixelMetres(lines.maxOf { it.maxAbsLat })
         val spacing = max(pixel, total / max(1, maxSamples - 2 * lines.size))
         val out = Builder(ceil(total / spacing).toInt() + 2 * lines.size + 1)
         var start = 0.0
@@ -227,14 +244,14 @@ object DemProfiles {
             }
             start += line.length
         }
-        return DemProfileResult.Ready(out.build(spacing, alignment))
+        return DemProfileResult.Ready(out.build(spacing, alignment, sampler.degraded))
     }
 
     /** Positions by distance along a polyline, for queries that only move forward. */
     private class LineWalker(private val points: List<LatLon>) {
         private val cumulative = DoubleArray(points.size).also { c -> for (i in 1 until points.size) c[i] = c[i - 1] + Geodesy.distance(points[i - 1], points[i]) }
         val length = cumulative.last()
-        val meanLat = points.sumOf { it.lat } / points.size
+        val maxAbsLat = points.maxOf { abs(it.lat) }
         private var i = 1
 
         fun at(d: Double): LatLon {
@@ -253,7 +270,7 @@ object DemProfiles {
 
         fun add(d: Double, p: LatLon, point: DemPoint, supported: Boolean, partStart: Boolean, offlineBefore: Boolean) {
             distance[size] = d; lat[size] = p.lat; lon[size] = p.lon
-            var f = if (offlineBefore) DemProfile.OFFLINE else 0
+            var f = if (offlineBefore) DemProfile.INTERVAL_OFFLINE else 0
             if (supported) f = f or DemProfile.SUPPORTED
             if (partStart) f = f or DemProfile.PART
             when (point) {
@@ -270,9 +287,9 @@ object DemProfiles {
             flags[size] = f.toByte(); size++
         }
 
-        fun build(spacing: Double, alignment: DemAlignment) = DemProfile(
+        fun build(spacing: Double, alignment: DemAlignment, degraded: Boolean) = DemProfile(
             distance.copyOf(size), lat.copyOf(size), lon.copyOf(size), height.copyOf(size), flags.copyOf(size),
-            spacing, coarsest, alignment,
+            spacing, coarsest, alignment, degraded,
         )
     }
 }
