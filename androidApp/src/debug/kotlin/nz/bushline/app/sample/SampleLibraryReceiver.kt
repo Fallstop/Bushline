@@ -36,7 +36,7 @@ class SampleLibraryReceiver : BroadcastReceiver() {
             try {
                 val graph = app.graph
                 val recordings = File(app.noBackupFilesDir, "recordings")
-                val images = LayerFiles.dir(app)
+                val images = LayerFiles.dir(app).apply { mkdirs() }
                 SampleLibrary.clearWalks(recordings)
                 File(images, SampleLibrary.PREFIX + "board.png").delete()
                 if (clear) {
