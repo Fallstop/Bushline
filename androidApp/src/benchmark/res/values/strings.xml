@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The benchmark build installs beside the real app, so it must not look like it in the launcher. -->
+<resources>
+    <string name="app_name">Bushline bench</string>
+</resources>
