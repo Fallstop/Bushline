@@ -125,6 +125,31 @@ class AlidadeStyleTest {
         assertEquals(files, DocMapFiles.prepare(doc, File(dir, "map")))
     }
 
+    @Test fun hiddenBasemapsAreHiddenInTheJsonSoTheyFetchNothing() {
+        fun visibility(s: String) = Json.parseToJsonElement(s).jsonObject["layers"]!!.jsonArray.associate {
+            it.jsonObject["id"]!!.jsonPrimitive.content to (it.jsonObject["layout"] as? JsonObject)?.get("visibility")?.jsonPrimitive?.content
+        }
+        val topo = visibility(AlidadeStyle.build(template, TestRelease.NZ, origin, basemap = Basemap.Topo))
+        assertEquals("visible", topo["topo-raster"])
+        assertEquals("none", topo["imagery-satellite-raster"])
+        assertEquals("none", topo["imagery-raster"])
+        val aerial = visibility(AlidadeStyle.build(template, TestRelease.NZ, origin, basemap = Basemap.Aerial, overlays = Overlays(huts = false)))
+        assertEquals("visible", aerial["imagery-satellite-raster"])
+        assertEquals("none", aerial["topo-raster"])
+        assertEquals("none", aerial["doc-hut"])
+    }
+
+    @Test fun aReloadGenerationGivesMapLibreNewTileUrlsThatStillPassTheGuard() {
+        val reloaded = AlidadeStyle.build(template, TestRelease.NZ, origin, generation = 2)
+        val tiles = Json.parseToJsonElement(reloaded).jsonObject["sources"]!!.jsonObject["topo"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content
+        assertEquals("$origin/v1/r/r1/t/topo50/{z}/{x}/{y}#2", tiles)
+        assertTrue(AlidadeStyle.networkReferences(reloaded, origin).isEmpty())
+        // OkHttp drops the fragment, so the interceptor sees the same tile route.
+        val url = okhttp3.HttpUrl.Builder().scheme("https").host("tiles.example").encodedPath("/v1/r/r1/t/topo50/3/4/5").fragment("2").build()
+        assertEquals("/v1/r/r1/t/topo50/3/4/5", url.encodedPath)
+        assertEquals(null, url.query)
+    }
+
     @Test fun tappableAndSelectedLayersExist() {
         val layers = ids(style).toSet()
         assertTrue(layers.containsAll(AlidadeStyle.SELECTED_TRACK_LAYERS))

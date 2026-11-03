@@ -14,14 +14,14 @@ object LayerSources {
      * Binds the release's layers to the style's sources and drops every layer whose source the
      * release does not serve, so a partial release draws what it has instead of failing to load.
      */
-    fun wireStyle(style: String, release: VerifiedRelease?, origin: String): String {
+    fun wireStyle(style: String, release: VerifiedRelease?, origin: String, generation: Int = 0): String {
         val root = Json.parseToJsonElement(style).jsonObject
         val sources = (root.getValue("sources") as JsonObject).toMutableMap()
         release?.indices?.forEach { index ->
             val layer = index.layer
             val sourceId = SOURCE_FOR_LAYER[layer.id] ?: return@forEach
             if (layer.kind == "vector" && !drawable(layer)) return@forEach
-            sources[sourceId] = sourceJson(layer, origin)
+            sources[sourceId] = sourceJson(layer, origin, generation)
         }
         // Same aerial tiles capped one zoom lower: where a z18 tile is transparent (the top survey there is
         // coarser than 0.25 m), MapLibre stretches the z17 tile beneath it instead of showing satellite.
@@ -44,9 +44,14 @@ object LayerSources {
         return (schema["name"] as? JsonPrimitive)?.content == SCHEMA && (schema["version"] as? JsonPrimitive)?.content == SCHEMA_VERSION
     }
 
-    private fun sourceJson(layer: Layer, origin: String) = buildJsonObject {
+    /**
+     * [generation] > 0 adds a URL fragment. OkHttp never sends a fragment, so the request, the cache and the
+     * interceptor are unchanged, but MapLibre sees new tiles. Re-setting an identical source would keep its
+     * loaded tiles, including the empty ones answered while offline.
+     */
+    private fun sourceJson(layer: Layer, origin: String, generation: Int) = buildJsonObject {
         put("type", JsonPrimitive(layer.kind))
-        put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it) }))
+        put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it + if (generation > 0) "#$generation" else "") }))
         put("minzoom", JsonPrimitive(layer.minZoom))
         put("maxzoom", JsonPrimitive(layer.maxZoom))
         put("tileSize", JsonPrimitive(layer.tileSize))

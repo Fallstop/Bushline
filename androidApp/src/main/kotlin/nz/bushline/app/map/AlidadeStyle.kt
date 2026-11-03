@@ -31,14 +31,14 @@ object AlidadeStyle {
      */
     fun build(
         template: String, release: VerifiedRelease?, origin: String, docFiles: Map<String, File> = emptyMap(),
-        basemap: Basemap? = null, overlays: Overlays = Overlays(),
+        basemap: Basemap? = null, overlays: Overlays = Overlays(), generation: Int = 0,
     ): String {
         val root = Json.parseToJsonElement(template).jsonObject
         val sources = (root.getValue("sources") as JsonObject).toMutableMap()
         val urls = docFiles.filterValues { it.isAbsolute }.mapValues { fileUrl(it.value) }
         urls.forEach { (id, url) -> sources[id] = JsonObject(sources.getValue(id).jsonObject + ("data" to JsonPrimitive(url))) }
         val withDoc = JsonObject(root + ("sources" to JsonObject(sources))).toString()
-        val wired = LayerSources.wireStyle(withDoc, release, origin)
+        val wired = LayerSources.wireStyle(withDoc, release, origin, generation)
         return (if (basemap == null) wired else withVisibility(wired, basemap, overlays)).also { s ->
             networkReferences(s, origin, urls.values.toSet()).let { check(it.isEmpty()) { "Style would reach outside the release: $it" } }
         }

@@ -163,7 +163,7 @@ fun MapHost(
         val json = withContext(Dispatchers.Default) {
             val started = SystemClock.elapsedRealtimeNanos()
             val template = context.assets.open(AlidadeStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() }
-            AlidadeStyle.build(template, release, origin, basemap = shownBasemap, overlays = shownOverlays).also {
+            AlidadeStyle.build(template, release, origin, basemap = shownBasemap, overlays = shownOverlays, generation = reloads).also {
                 Log.i("MapHost", "Style built in %.1f ms (%d bytes)".format((SystemClock.elapsedRealtimeNanos() - started) / 1e6, it.length))
             }
         }

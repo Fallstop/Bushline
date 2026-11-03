@@ -11,34 +11,35 @@ import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.maplibre.android.MapLibre
+import androidx.test.core.app.ApplicationProvider
 
 /**
- * End to end on a device built without a server: there is no verified release, so the map must
- * say so, and DOC data must still render from its local files with MapLibre told it has no network.
+ * End to end with the tile client offline, on a fresh device or one that kept a release: the map
+ * must reach idle (offline misses load as empty tiles), say so when there is no release, and draw
+ * DOC data from its local files.
  */
 @RunWith(AndroidJUnit4::class)
 class OfflineMapSmokeTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     companion object {
-        // Before the activity launches, so the style and every source load under "no network".
-        @JvmStatic @BeforeClass fun offline() = MapLibre.setConnected(false)
-        @JvmStatic @AfterClass fun restore() = MapLibre.setConnected(null)
+        private fun tiles() = ApplicationProvider.getApplicationContext<BushlineApplication>().graph.tiles
+        // Before the activity launches, so the style and every tile load offline.
+        @JvmStatic @BeforeClass fun offline() { tiles().offlineForTest = true }
+        @JvmStatic @AfterClass fun restore() { tiles().offlineForTest = false }
     }
 
-    @Test fun withoutAReleaseTheMapSaysSoAndStillDrawsDocDataOffline() {
+    @Test fun offlineTheMapGoesIdleSaysWhenItHasNoReleaseAndDrawsDocData() {
         rule.waitForMap()
-        val tiles = (rule.activity.application as BushlineApplication).graph.tiles
+        val tiles = tiles()
         rule.waitUntil(10_000) { tiles.loaded.value }
-        // A release persisted by an earlier build with a server stays on the device; then there is a map.
         if (tiles.release.value == null) {
             rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
             rule.onNodeWithTag("no-map").assertIsDisplayed()
             rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
         }
         val map = ImageryProbe.map(rule.activity)
-        // Anchorage: the bundled demo tracks are there, and so are national ones.
+        // Anchorage: the bundled demo tracks are there, and so are national ones. move() waits for idle.
         ImageryProbe.move(rule.activity, map, -40.96, 173.05, 13.0)
         val doc = arrayOf("doc-track", "doc-hut", "doc-campsite")
         assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity, layers = doc) > 0)

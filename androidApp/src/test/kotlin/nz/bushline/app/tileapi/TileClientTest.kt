@@ -85,6 +85,18 @@ class TileClientTest {
         assertTrue(cache.listFiles()!!.isNotEmpty())
         http.cache!!.close()
     }
+    @Test fun offlineMissesAreEmptyUncacheableAndReported() {
+        var missed = 0
+        val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false }, missed = { missed++ })
+        val http = okhttp3.OkHttpClient.Builder().addInterceptor(tiles).build()
+        http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/osm/3/7/4").build()).execute().use {
+            assertEquals(TileInterceptor.OFFLINE_MISS, it.code)
+            assertEquals("no-store", it.header("Cache-Control"))
+            assertEquals(0, it.body!!.bytes().size)
+        }
+        assertEquals(1, missed)
+    }
+
     @Test fun userLayersNeedOnlyTheNetworkNotABushlineOrigin() {
         var up = true
         val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false },

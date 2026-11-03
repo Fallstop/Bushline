@@ -40,11 +40,16 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
      * tiles empty until they are requested again, so the map reloads its style when this changes.
      */
     val reloads = reconnected.asStateFlow()
+    /**
+     * Makes the tile client behave as if there were no network, for device tests. MapLibre.setConnected(false)
+     * is not that: it stops MapLibre dispatching requests at all, so tiles never load and the map never idles.
+     */
+    @Volatile internal var offlineForTest = false
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
         InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null && networkUp() }, { userHosts }, ::networkUp,
         missed = { missedOffline.set(true) })
 
-    private fun networkUp() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+    private fun networkUp() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
     internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
