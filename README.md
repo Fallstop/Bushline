@@ -11,12 +11,12 @@ An offline-first hiking map for Aotearoa New Zealand: Topo50, aerial photos and 
 | ![The Library](docs/screenshots/05-library.webp) | ![Choosing an offline area](docs/screenshots/06-offline-area.webp) | ![A DOC hut page](docs/screenshots/07-hut.webp) | ![Map layers](docs/screenshots/08-layers.webp) |
 | The Library | Choosing an offline area | A DOC hut page | Layers, previewed from the current view |
 
-Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming release `2026.11-nz9` from the dev server. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown, and the status bar is Android's demo mode.
+Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3, 4, 6 and 8, taken after national elevation arrived. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
 
 ## What it does today
 
 - **Three basemaps:** national LINZ Topo50, OpenStreetMap vector, and aerial photos over a national 10 m satellite base. Layer previews are rendered from the current view. Hillshade sits under OSM and, lighter, under Topo50; it is never drawn over photos.
-- **DOC tracks, huts and campsites, nationally:** 3,264 tracks, 963 huts and 328 campsites in the 2026-11-03 snapshot. They are downloaded once per release and kept offline. Hut and track pages give facilities, NZTM and lat/lon, and the snapshot date.
+- **DOC tracks, huts and campsites, nationally:** 3,257 tracks, 953 huts and 327 campsites from the 2026-11-03 snapshot. They are downloaded once per release and kept offline. Hut and campsite pages give facilities, NZTM and lat/lon. Track pages give length, category and a profile. Every page states the DOC snapshot date.
 - **Plan a route by tapping.** A leg follows the DOC track network when both ends are on it. Otherwise it is a straight dashed line, so it can't be mistaken for a path. Tapping the ruler measures a distance.
 - **Elevation profiles** for routes, tracks, walks and imports. Scrubbing the chart moves a marker along the line on the map. Gaps stay gaps, and the height datum is stated, never assumed.
 - **The Library** holds what you make: Routes, Places and Walks, plus Your layers and Offline maps. Lists can be searched and sorted, and items renamed, shared or deleted with undo.
@@ -29,15 +29,15 @@ Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with
 
 ## Map data and licences
 
-All raster layers are re-encoded as AVIF. Bushline keeps only its own derivatives, not the source files. Details: [nationwide-sources.md](docs/nationwide-sources.md), [coverage-progress.md](docs/coverage-progress.md).
+Imagery and Topo50 are re-encoded as AVIF, and elevation as lossless WebP. Bushline keeps only its own derivatives, not the source files. Details: [nationwide-sources.md](docs/nationwide-sources.md), [coverage-progress.md](docs/coverage-progress.md).
 
-| Layer | Source | Coverage in `2026.11-nz9` | Licence |
+| Layer | Source | Coverage in `2026.11-nz10` | Licence |
 | --- | --- | --- | --- |
 | Topo50 | LINZ NZ Topo50 sheets | National (Chatham Islands not yet), z8–13 | CC BY 4.0, Toitū Te Whenua LINZ |
 | OSM | Protomaps build of OpenStreetMap | National (Chatham Islands not yet), z0–14 | ODbL, © OpenStreetMap contributors |
-| Aerial | LINZ `nz-imagery` surveys, at each survey's true resolution | 1,685 cells, about 30% of NZ, growing | CC BY 4.0; the licensor is the council or agency for each survey |
+| Aerial | LINZ `nz-imagery` surveys, at each survey's true resolution | 1,707 cells covering up to 87,600 km² (under a third of NZ), growing | CC BY 4.0; the licensor is the council or agency for each survey |
 | Satellite | LINZ 10 m mosaic, Sept 2025–April 2026 | National | CC BY 4.0, Planet; contains modified Copernicus Sentinel data 2025–2026 |
-| Elevation | LINZ `nz-elevation` LiDAR over the 8 m national DEM | Four sample cells (incl. Aoraki/Mount Cook); national layer building | CC BY 4.0; the licensor varies by survey |
+| Elevation | LINZ `nz-elevation` LiDAR over the 8 m national DEM | National, 459 cells, z5–13 | CC BY 4.0; the licensor varies by survey |
 | DOC | DOC tracks, huts and campsites open data | National | CC BY 4.0, Crown copyright, Department of Conservation |
 
 Bushline never bulk-downloads from public OSM tile servers.
@@ -53,18 +53,18 @@ Bushline never bulk-downloads from public OSM tile servers.
 
 Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF quality is graded by zoom (q35 at z18 up to q80 at z15 and coarser), and Topo50 is AVIF q75 4:2:0.
 
-**Measured** on a Pixel 9 Pro with the benchmark build ([performance.md](docs/performance.md), 2026-11-03):
+**Measured** on a Pixel 9 Pro with the benchmark build, on 2026-11-03 ([performance.md](docs/performance.md)). This was before GPX import, hillshade and the Library merged, so treat it as a baseline:
 - median cold start 276 ms;
-- the map holds 120 Hz while panning and zooming on Topo50 and on aerial;
+- panning and zooming near 120 Hz: map frame p99 8.5 ms on Topo50 and 16.7 ms (two vsyncs) on aerial;
 - memory (PSS) 388 MB on Topo50 and 512 MB on aerial.
 
-The Play download for an arm64 phone is 7.3 MB ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
+bundletool estimates a 7.3 MB download for an arm64 phone, measured after the bundled demo data was removed ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
 
 ## Status and limits
 
 - **Not released.** There is no Play Store release and no upload key yet. Builds point at a development tile server; there is no public server.
-- **Aerial coverage is partial** (about 30% of NZ) and grows as the coverage builder runs. Elsewhere you see the 10 m satellite base.
-- **Elevation is a four-cell sample** until the national layer is published. Outside those cells there is no hillshade or profile.
+- **Not field-tested.** Following, recording and the compass have not been tested on a real walk. GNSS accuracy, compass calibration, screen-off recording and battery use are still to be measured on phones. Don't rely on Bushline as your only means of navigation.
+- **Aerial coverage is partial** (under a third of NZ) and grows as the coverage builder runs. Elsewhere you see the 10 m satellite base.
 - **Routes follow DOC tracks only.** Snapping to OSM paths and roads needs a routing graph from the server.
 - **Search** covers DOC names, your own things and pasted coordinates. There is no place-name gazetteer yet.
 - **Offline areas are rectangles.** There is no Wi-Fi-only option yet.
@@ -72,11 +72,12 @@ The Play download for an arm64 phone is 7.3 MB ([production-plan.md](docs/produc
 
 ## Build and run
 
-You need JDK 21 and the Android SDK (platform 37, build-tools 36). The app reads its tile server from the Gradle property `bushline.apiOrigin`. Keep the real origin out of the repository: put it in an ignored `.env` (see `.env.example`) or pass it on the command line.
+You need JDK 21 and the Android SDK (platform 37, build-tools 36). The app reads its tile server from the Gradle property `bushline.apiOrigin`. Keep the real origin out of the repository. Either set `bushline.apiOrigin` in `~/.gradle/gradle.properties`, or keep it as `BUSHLINE_API_ORIGIN` in the ignored `.env` (see `.env.example`) and pass it with `-P`. Gradle does not read `.env` itself.
 
 ```sh
 export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=$HOME/Android/Sdk
-./gradlew :androidApp:assembleDebug -Pbushline.apiOrigin=https://tiles.example.org
+set -a; . ./.env; set +a
+./gradlew :androidApp:assembleDebug -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN"
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug   # tests and lint
 ```
 
@@ -96,4 +97,4 @@ For signed release and benchmark builds, see [release.md](docs/release.md).
 - [tile-api.md](docs/tile-api.md), [tile-server.md](docs/tile-server.md) and [coverage-pipeline.md](docs/coverage-pipeline.md): the server and the pipelines
 - [offline-areas.md](docs/offline-areas.md), [elevation-profiles.md](docs/elevation-profiles.md), [gpx-import.md](docs/gpx-import.md) and [library-ia.md](docs/library-ia.md): the features
 - [performance.md](docs/performance.md) and [release.md](docs/release.md): measurements and release builds
-- [Imagery comparison explorer](https://bushline-imagery-lab-20261101.fallstop.workers.dev/) (temporary): the 94 AVIF/WebP encoding modes behind the imagery settings, across three Abel Tasman scenes ([method](docs/imagery-explorer.md))
+- [imagery-explorer.md](docs/imagery-explorer.md): the temporary comparison of 94 AVIF/WebP encoding modes behind the imagery settings
