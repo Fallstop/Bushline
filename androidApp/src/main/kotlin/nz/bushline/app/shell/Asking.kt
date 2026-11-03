@@ -20,8 +20,7 @@ class Refusals(deniedOnce: Boolean = false, quiet: Int = 0, private val saved: (
         rationale -> { deniedOnce = true; quiet = 0; false }
         // Granting approximate from nothing reports no rationale, yet Android still offers the upgrade.
         askedFrom == LocationAccess.NONE && access == LocationAccess.APPROXIMATE -> { deniedOnce = false; quiet = 0; false }
-        // Keeping approximate fixes the refusal at once (USER_FIXED), but a dismissed upgrade dialog does not.
-        askedFrom == LocationAccess.APPROXIMATE -> { quiet++; deniedOnce || quiet >= 2 }
+        // A dismissed dialog, including the upgrade from approximate, also reports no rationale but is not final.
         else -> { quiet++; deniedOnce || quiet >= 2 }
     }
 

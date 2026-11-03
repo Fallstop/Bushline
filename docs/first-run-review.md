@@ -46,3 +46,15 @@ Reviews of branch `t3/first-run` by Opus 5.5 at high effort, read-only. Each rou
 | 4 | Low | A full phone or an unreadable release on a first launch left the card saying the map comes "when it is online" while online | Fixed: `NetStatus.unreadable` gives its own card ("Couldn't store the map": free space or update, then try again) |
 | 5 | Low | The offline line's speech included the middle dot; the doc claimed three location states while the test covered two | Fixed: a spoken sentence without the dot; `FirstRunTest` covers Allow precise |
 
+## Round 4 (diff to `8af6cd6`): 5 low findings, all accepted; all round-3 fixes confirmed
+
+Round 4 was the last round allowed; it found no high or medium defects.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | Low-medium | The saved "blocked" state could go stale after a change outside Bushline's own Settings path (a revocation that restarts the process, Android's reset of unused apps) | Fixed: saved with the access it was judged at; on return to the app a different access clears it, as a visit to Settings does |
+| 2 | Low | The no-map card was hidden whenever Welcome was anywhere in the stack, so a page opened over it left a blank map | Fixed: hidden only while Welcome is the page on screen |
+| 3 | Low | "A notification lets you pause or end it" is untrue if notifications are refused | Fixed: "Pause or end it in Bushline, or from its notification if you allow notifications." |
+| 4 | Low (doc) | The design doc's no-map list missed the "Couldn't store the map" card | Fixed |
+| 5 | Nit | Two identical branches in `Refusals` | Fixed: folded, with the reason kept |
+

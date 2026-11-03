@@ -36,7 +36,7 @@ fun ColumnScope.LocationAskPage(why: LocationWhy, actions: ShellActions, live: L
         LocationWhy.Satellites -> "See your position" to
             "The Position page shows your grid reference, height and accuracy, and the satellites in view."
         LocationWhy.Record -> "Record your walk" to
-            "Bushline records where you walk while you follow, with the screen off too. A notification lets you pause or end it."
+            "Bushline records where you walk while you follow, with the screen off too. Pause or end it in Bushline, or from its notification if you allow notifications."
     }
     PeekArea {
         PageHeader(title, null, kicker = "Location")

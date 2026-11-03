@@ -84,7 +84,7 @@ fun BushlineScreen(vm: ShellViewModel) {
             initialCamera = vm.savedCamera,
             pointTaps = state.planning && state.plan != null && state.route == Route.Plan,
         )
-        if (map.known && map.release == null && Route.Welcome !in state.stack) NoMapNotice(live.hasServer, live.net, insets, actions)
+        if (map.known && map.release == null && state.route != Route.Welcome) NoMapNotice(live.hasServer, live.net, insets, actions)
     }
 }
 

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -193,7 +194,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             if (graph.location.live.value.access == LocationAccess.PRECISE) run(LocationAction.Locate)
         }
         blocked.value = cameraPrefs.getBoolean(BLOCKED, false)
-        viewModelScope.launch { blocked.collect { b -> cameraPrefs.edit { putBoolean(BLOCKED, b) } } }
+        viewModelScope.launch { blocked.drop(1).collect { b -> cameraPrefs.edit { putBoolean(BLOCKED, b) } } }
         val stored = if (cameraPrefs.contains(WELCOMED)) cameraPrefs.getBoolean(WELCOMED, false) else null
         if (stored == null) cameraPrefs.edit { putBoolean(WELCOMED, FirstRun.welcomed(null, savedCamera != null)) }
         if (!FirstRun.welcomed(stored, savedCamera != null)) {
@@ -220,7 +221,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             graph.location.refreshAccess()
             notificationsAllowed.value = NotificationManagerCompat.from(getApplication()).areNotificationsEnabled()
-            if (sentToSettings) { sentToSettings = false; refusals.backFromSettings(); blocked.value = false }
+            val changed = blocked.value && cameraPrefs.getString(BLOCKED_AT, null) != graph.location.live.value.access.name
+            if (sentToSettings || changed) { sentToSettings = false; refusals.backFromSettings(); blocked.value = false }
             if (graph.location.live.value.access == LocationAccess.PRECISE) {
                 blocked.value = false
                 refusals.granted()
@@ -241,6 +243,9 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             action?.let(::run)
         } else {
             blocked.value = refusals.blocked(askedFrom, access, rationale)
+            // Saved with the access it was judged at; a change made outside Bushline (in Settings, or Android's reset of
+            // unused apps, which also restarts the process) means Android may ask again.
+            cameraPrefs.edit { putString(BLOCKED_AT, access.name) }
             // Keep the request visible so the bezel and Sky say "approximate only" rather than "off".
             if (access == LocationAccess.APPROXIMATE && (action == LocationAction.Locate || action == LocationAction.Satellites)) run(action)
         }
@@ -336,6 +341,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val WELCOMED = "welcomed"
         private const val BLOCKED = "locationBlocked"
+        private const val BLOCKED_AT = "locationBlockedAt"
         private const val DENIED_ONCE = "locationDeniedOnce"
         private const val QUIET_REFUSALS = "locationQuietRefusals"
 
