@@ -5,8 +5,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.map.AlidadeStyle
-import nz.bushline.app.pack.PackCoverage
+import nz.bushline.app.map.DocMapFiles
+import nz.bushline.shared.doc.DocFeatures
+import nz.bushline.app.map.TestRelease
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.Overlays
 import org.junit.Assert.assertEquals
@@ -15,38 +18,56 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
+
+private const val TRACK = """{"type":"FeatureCollection","features":[{"type":"Feature","id":"doc:M","geometry":{"type":"MultiLineString",
+   "coordinates":[[[173.05,-40.96],[173.06,-40.96]],[[173.07,-40.96],[173.07,-40.95]]]},"properties":{"assetId":"M","name":"Two \"Part\" Track",
+   "rawProperties":{"big":"x"}}}]}"""
 
 class AlidadeStyleTest {
     private val template = File("src/main/assets/${AlidadeStyle.TEMPLATE_ASSET}").readText()
-    private val fc = """{"type":"FeatureCollection","features":[]}"""
-    private val coverage = PackCoverage.parse(
-        """{"components":[{"id":"topo","coverage":{"validCoverage":{"type":"Polygon","coordinates":[[[173.0,-41.02],[173.1,-41.02],[173.1,-40.92],[173.0,-40.92],[173.0,-41.02]]]}}}]}""",
-    )
-    private val style = AlidadeStyle.build(
-        template, File("/data/user/0/nz.bushline.app/files/packs/p/v.pmtiles"), File("/data/user/0/nz.bushline.app/files/packs/p/t.pmtiles"),
-        fc, fc, coverage.maskGeoJson("topo"),
-    )
+    private val origin = "https://tiles.example"
+    private val dir = Files.createTempDirectory("doc").toFile()
+    private val doc = DocSnapshot(DocFeatures.parseTracks(TRACK), emptyList(), emptyList(), File(dir, "t.geojson"), File(dir, "h.geojson"), null,
+        "rev", null, "DOC", demo = true)
+    private val files = DocMapFiles.prepare(doc, File(dir, "map"))
+    private val urls = files.values.map { AlidadeStyle.fileUrl(it) }.toSet()
+    private val style = AlidadeStyle.build(template, TestRelease.NZ, origin, files)
     private val json = Json.parseToJsonElement(style).jsonObject
+    private fun ids(s: String) = Json.parseToJsonElement(s).jsonObject["layers"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
 
-    @Test fun filledStyleIsValidJsonWithLocalSourcesOnly() {
+    @Test fun tilesComeFromTheReleaseAndDocFromItsLocalFiles() {
         val sources = json["sources"]!!.jsonObject
-        assertEquals("pmtiles://file:///data/user/0/nz.bushline.app/files/packs/p/v.pmtiles", sources["vector"]!!.jsonObject["url"]!!.jsonPrimitive.content)
+        assertEquals("$origin/v1/r/r1/t/osm/{z}/{x}/{y}", sources["vector"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content)
+        assertEquals("$origin/v1/r/r1/t/topo50/{z}/{x}/{y}", sources["topo"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content)
+        assertEquals(AlidadeStyle.fileUrl(files.getValue("doc-tracks")), sources["doc-tracks"]!!.jsonObject["data"]!!.jsonPrimitive.content)
+        assertTrue(AlidadeStyle.build(template, TestRelease.NZ, origin).let { Json.parseToJsonElement(it) }.jsonObject["sources"]!!
+            .jsonObject["doc-campsites"]!!.jsonObject["data"] is JsonObject)
         assertEquals("asset://glyphs/{fontstack}/{range}.pbf", json["glyphs"]!!.jsonPrimitive.content)
-        // Offline guarantee: nothing in the style may point at the network.
-        assertFalse(Regex("https?://").containsMatchIn(style))
-        assertTrue(AlidadeStyle.networkReferences(style).isEmpty())
+        assertFalse("no pack files", style.contains("pmtiles://"))
     }
 
-    @Test fun styleGuardRejectsNetworkSourcesButNotLinksInsideFeatureProperties() {
-        val linked = """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"url":"https://www.doc.govt.nz/x"},"geometry":null}]}"""
-        AlidadeStyle.build(template, File("/v.pmtiles"), File("/t.pmtiles"), linked, fc, AlidadeStyle.EMPTY)
-        val remote = template.replace("asset://glyphs/{fontstack}/{range}.pbf", "https://tiles.example/{fontstack}/{range}.pbf")
-        assertThrows(IllegalStateException::class.java) {
-            AlidadeStyle.build(remote, File("/v.pmtiles"), File("/t.pmtiles"), fc, fc, AlidadeStyle.EMPTY)
-        }
-        val json = template.replace("\"url\": \"{{VECTOR_URL}}\"", "\"url\": \"https://tiles.example/v.json\"")
-        assertEquals(listOf("https://tiles.example/v.json"), AlidadeStyle.networkReferences(
-            json.replace("{{TOPO_URL}}", "pmtiles://file:///t").replace("\"{{COVERAGE}}\"", fc).replace("\"{{DOC_TRACKS}}\"", fc).replace("\"{{DOC_HUTS}}\"", fc)))
+    @Test fun guardAllowsOnlyTheOriginAssetsAndGivenFiles() {
+        assertTrue(AlidadeStyle.networkReferences(style, origin, urls).isEmpty())
+        assertEquals(urls, AlidadeStyle.networkReferences(style, origin).toSet())
+        assertTrue(AlidadeStyle.networkReferences(style, "https://other.example", emptySet()).any { it.startsWith(origin) })
+        val remote = template.replace("asset://glyphs/{fontstack}/{range}.pbf", "https://fonts.example/{fontstack}/{range}.pbf")
+        assertThrows(IllegalStateException::class.java) { AlidadeStyle.build(remote, TestRelease.NZ, origin) }
+        val sprite = template.replaceFirst("\"glyphs\"", "\"sprite\": \"https://sprites.example/s\", \"glyphs\"")
+        assertThrows(IllegalStateException::class.java) { AlidadeStyle.build(sprite, TestRelease.NZ, origin) }
+    }
+
+    @Test fun noReleaseMeansNoBasemapLayersButDocAndOverlaysStay() {
+        val empty = AlidadeStyle.build(template, null, origin, files)
+        val layers = ids(empty)
+        assertTrue(layers.none { it.startsWith("vec-") || it.startsWith("topo-raster") || it.startsWith("imagery-") && it != "imagery-background" })
+        assertTrue(layers.containsAll(listOf("background", "doc-track", "doc-hut", "doc-campsite", "position-dot")))
+        assertTrue(AlidadeStyle.networkReferences(empty, origin, urls).isEmpty())
+    }
+
+    @Test fun rasterLayersStackSatelliteSeaFallbackAerialThenTopo() {
+        val order = ids(style).filter { it.startsWith("imagery-") && it != "imagery-background" || it == "topo-raster" }
+        assertEquals(listOf("imagery-satellite-raster", "imagery-sea", "imagery-fallback-raster", "imagery-raster", "topo-raster"), order)
     }
 
     @Test fun everyLayerUsesADeclaredSourceAndBundledFont() {
@@ -62,13 +83,6 @@ class AlidadeStyleTest {
         }
     }
 
-    @Test fun coverageMaskHasPackAsHole() {
-        val features = Json.parseToJsonElement(coverage.maskGeoJson("topo")).jsonObject["features"]!!.jsonArray
-        val outside = features[0].jsonObject["geometry"]!!.jsonObject["coordinates"]!!.jsonArray
-        assertEquals(2, outside.size)
-        assertEquals("edge", features[1].jsonObject["properties"]!!.jsonObject["role"]!!.jsonPrimitive.content)
-    }
-
     @Test fun positionMarkerScalesAccuracyWithZoomAndUnknownAccuracyDrawsNoCircle() {
         val clock = nz.bushline.shared.tracking.ClockReading("b", 1, 1)
         val fix = nz.bushline.shared.tracking.PositionFix(-41.0, 173.05, clock, "gps", false, horizontalAccuracyMetres = 10.0)
@@ -81,21 +95,39 @@ class AlidadeStyleTest {
         assertEquals(AlidadeStyle.EMPTY, AlidadeStyle.positionGeoJson(null, true))
     }
 
-    @Test fun visibilityKeepsVectorContextUnderTopoButHidesItsLabels() {
+    @Test fun eachBasemapShowsItsOwnLayersAndLowZoomTopoKeepsPlaceNames() {
         val o = Overlays()
         assertTrue(AlidadeStyle.isVisible("topo-raster", Basemap.Topo, o))
         assertFalse(AlidadeStyle.isVisible("topo-raster", Basemap.Vector, o))
+        assertTrue(AlidadeStyle.isVisible("topo-water", Basemap.Topo, o))
+        assertTrue(AlidadeStyle.isVisible("topo-place-label", Basemap.Topo, o))
+        assertFalse(AlidadeStyle.isVisible("topo-place-label", Basemap.Vector, o))
         assertTrue(AlidadeStyle.isVisible("vec-earth", Basemap.Topo, o))
         assertFalse(AlidadeStyle.isVisible("vec-place-label", Basemap.Topo, o))
-        assertTrue(AlidadeStyle.isVisible("vec-place-label", Basemap.Vector, o))
+        assertTrue(AlidadeStyle.isVisible("vec-place-label", Basemap.Aerial, o))
+        assertTrue(AlidadeStyle.isVisible("imagery-sea", Basemap.Aerial, o))
+        assertFalse(AlidadeStyle.isVisible("imagery-raster", Basemap.Topo, o))
         assertFalse(AlidadeStyle.isVisible("doc-track-label", Basemap.Topo, o.copy(docTracks = false)))
         assertFalse(AlidadeStyle.isVisible("doc-hut", Basemap.Topo, o.copy(huts = false)))
-        assertFalse("coverage shading is retired", AlidadeStyle.isVisible("coverage-mask", Basemap.Topo, o))
+        assertFalse(AlidadeStyle.isVisible("doc-campsite", Basemap.Topo, o.copy(campsites = false)))
+        val low = json["layers"]!!.jsonArray.map { it.jsonObject }.single { it["id"]!!.jsonPrimitive.content == "topo-place-label" }
+        // Topo50 rasters draw from rounded zoom 8, so its own names take over at 7.5.
+        assertEquals(7.5, low["maxzoom"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals(17.5, AlidadeStyle.maxZoom(Basemap.Aerial), 0.0)
+        assertEquals(15.0, AlidadeStyle.maxZoom(Basemap.Topo), 0.0)
+        assertEquals(16.5, AlidadeStyle.maxZoom(Basemap.Vector), 0.0)
     }
 
-    @Test fun selectedTrackLayersExistInTemplate() {
-        val ids = json["layers"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }.toSet()
-        assertTrue(ids.containsAll(AlidadeStyle.SELECTED_TRACK_LAYERS))
-        assertTrue(ids.containsAll(AlidadeStyle.TAPPABLE_LAYERS.toList()))
+    @Test fun mapCopiesOfDocKeepOnlyGeometryIdAndName() {
+        val text = files.getValue("doc-tracks").readText()
+        assertEquals("""{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"assetId":"M","name":"Two \"Part\" Track"},""" +
+            """"geometry":{"type":"MultiLineString","coordinates":[[[173.050000,-40.960000],[173.060000,-40.960000]],[[173.070000,-40.960000],[173.070000,-40.950000]]]}}]}""", text)
+        assertEquals(files, DocMapFiles.prepare(doc, File(dir, "map")))
+    }
+
+    @Test fun tappableAndSelectedLayersExist() {
+        val layers = ids(style).toSet()
+        assertTrue(layers.containsAll(AlidadeStyle.SELECTED_TRACK_LAYERS))
+        assertTrue(layers.containsAll(AlidadeStyle.TAPPABLE_LAYERS.toList()))
     }
 }

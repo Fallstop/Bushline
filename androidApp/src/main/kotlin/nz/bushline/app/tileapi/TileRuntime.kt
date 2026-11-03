@@ -22,6 +22,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     val metadata = MetadataClient(transport, File(root, "metadata"))
     private val state = MutableStateFlow<VerifiedRelease?>(null)
     val release = state.asStateFlow()
+    private val known = MutableStateFlow(false)
+    /** True once the persisted release has been read, so "no release" means none rather than not yet. */
+    val loaded = known.asStateFlow()
     @Volatile var areas: AreaStore? = null
         private set
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -41,7 +44,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         MapLibre.setConnected(true)
         scope.launch(Dispatchers.IO) {
             areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)
-            state.value = metadata.lastVerified()
+            state.value = runCatching { metadata.lastVerified() }
+                .onFailure { android.util.Log.w("TileRuntime", "Persisted release unreadable", it) }.getOrNull()
+            known.value = true
             if (origin != null) state.value = refreshed()
         }
     }

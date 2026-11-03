@@ -5,40 +5,49 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import nz.bushline.app.imagery.ImageryManifest
-import nz.bushline.app.pack.PackCoverage
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.Overlays
+import nz.bushline.app.tileapi.LayerSources
+import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.tracking.PositionFix
 import java.io.File
 import kotlin.math.cos
 
-/** Fills the offline style template (assets/style/alidade.json) with installed local paths. */
+/** Builds the map style (assets/style/alidade.json) from a verified tile release and the DOC snapshot. */
 object AlidadeStyle {
     const val TEMPLATE_ASSET = "style/alidade.json"
     val SELECTED_TRACK_LAYERS = listOf("doc-track-selected-casing", "doc-track-selected")
-    val TAPPABLE_LAYERS = arrayOf("doc-hut", "doc-hut-label", "doc-track", "doc-track-casing", "doc-track-label")
+    val TRACK_LAYERS = arrayOf("doc-track", "doc-track-casing", "doc-track-label")
+    val POINT_LAYERS = arrayOf("doc-hut", "doc-hut-label", "doc-campsite")
+    val TAPPABLE_LAYERS = POINT_LAYERS + TRACK_LAYERS
+    const val TENT_IMAGE = "doc-tent"
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
-    /** [coverageGeoJson] comes from the pack's authoritative coverage polygons, see PackCoverage.maskGeoJson. */
-    fun build(template: String, vector: File, topo: File, tracksGeoJson: String, hutsGeoJson: String, coverageGeoJson: String): String =
-        template
-            .replace("{{VECTOR_URL}}", pmtiles(vector))
-            .replace("{{TOPO_URL}}", pmtiles(topo))
-            .replace("\"{{COVERAGE}}\"", coverageGeoJson)
-            .replace("\"{{DOC_TRACKS}}\"", tracksGeoJson)
-            .replace("\"{{DOC_HUTS}}\"", hutsGeoJson)
-            .also { check("{{" !in it) { "Unfilled style placeholder" } }
-            .also { s -> networkReferences(s).let { check(it.isEmpty()) { "Style would reach the network: $it" } } }
+    /**
+     * Tiles come only from [origin]'s release routes (the HTTP client resolves installed areas
+     * first), glyphs from the APK and DOC data from local [docFiles] (source ID to file). A null
+     * [release] gives a style with no basemap at all, which the screen reports rather than hides.
+     */
+    fun build(template: String, release: VerifiedRelease?, origin: String, docFiles: Map<String, File> = emptyMap()): String {
+        val root = Json.parseToJsonElement(template).jsonObject
+        val sources = (root.getValue("sources") as JsonObject).toMutableMap()
+        val urls = docFiles.filterValues { it.isAbsolute }.mapValues { fileUrl(it.value) }
+        urls.forEach { (id, url) -> sources[id] = JsonObject(sources.getValue(id).jsonObject + ("data" to JsonPrimitive(url))) }
+        val withDoc = JsonObject(root + ("sources" to JsonObject(sources))).toString()
+        return LayerSources.wireStyle(withDoc, release, origin).also { s ->
+            networkReferences(s, origin, urls.values.toSet()).let { check(it.isEmpty()) { "Style would reach outside the release: $it" } }
+        }
+    }
 
-    fun pmtiles(file: File) = "pmtiles://file://${file.absolutePath}"
+    fun fileUrl(file: File) = "file://${file.absolutePath}"
 
     /**
-     * Every place a style can make MapLibre fetch something: glyphs, sprite, source url/tiles and
-     * string data. Feature properties are ignored, since DOC records may carry web links as text.
+     * Every place a style can make MapLibre fetch something that is not the release on [origin],
+     * a bundled asset or one of the [files] it was given. Feature properties are ignored, since DOC
+     * records may carry web links as text.
      */
-    fun networkReferences(style: String): List<String> {
+    fun networkReferences(style: String, origin: String, files: Set<String> = emptySet()): List<String> {
         val root = Json.parseToJsonElement(style).jsonObject
         val refs = mutableListOf<String>()
         (root["glyphs"] as? JsonPrimitive)?.content?.let(refs::add)
@@ -49,30 +58,14 @@ object AlidadeStyle {
             (o["tiles"] as? JsonArray)?.forEach { refs += (it as JsonPrimitive).content }
             (o["data"] as? JsonPrimitive)?.content?.let(refs::add)
         }
-        return refs.filter { r -> !(r.startsWith("pmtiles://file://") || r.startsWith("asset://") || r.startsWith("file://")) }
+        return refs.filterNot { r -> r.startsWith("asset://") || r in files || r.startsWith("$origin/v1/r/") }
     }
 
-    const val IMAGERY_SOURCE = "imagery"
-    const val IMAGERY_LAYER = "imagery-raster"
-    /** Imagery sits where Topo50 does: over vector fills, under the coverage mask, DOC data and labels. */
-    const val IMAGERY_BELOW = "topo-raster"
-
-    /** Coverage is drawn for the component the basemap actually shows. */
-    fun coverageComponent(basemap: Basemap) = when (basemap) {
-        Basemap.Topo -> "topo"
-        Basemap.Vector -> "vector"
-        Basemap.Aerial -> ImageryManifest.COMPONENT
-    }
-
-    /** The coverage the shown basemap is judged by: aerial imagery has its own, much smaller footprint. */
-    fun shownCoverage(basemap: Basemap, pack: PackCoverage, imagery: ImageryManifest?): PackCoverage =
-        if (basemap == Basemap.Aerial) imagery?.coverage ?: PackCoverage.EMPTY else pack
-
-    /** z18 imagery is first used at display zoom 16.5; one more level lets 0.25 m detail be inspected. */
-    fun maxZoom(basemap: Basemap) = if (basemap == Basemap.Aerial) 17.5 else 16.5
-
-    /** Raster tile URL for a locally installed archive; anything else is refused like a networked style. */
-    fun localRasterUrl(file: File): String = pmtiles(file).also { check(file.isAbsolute && file.isFile) { "Imagery is not a local file" } }
+    /**
+     * How far each basemap zooms before it only magnifies: Topo50 stops at z13 tiles of a 4.2 m scan,
+     * so beyond z15 it is a blur; z18 aerial is first used at 17; OSM vectors stay sharp.
+     */
+    fun maxZoom(basemap: Basemap) = when (basemap) { Basemap.Aerial -> 17.5; Basemap.Topo -> 15.0; Basemap.Vector -> 16.5 }
 
     /** Vector fills stay on as context outside raster coverage; vector labels would clash with Topo's own. */
     fun isVisible(layerId: String, basemap: Basemap, overlays: Overlays): Boolean = when {
@@ -81,8 +74,7 @@ object AlidadeStyle {
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo
         layerId.startsWith("doc-track") -> overlays.docTracks
         layerId.startsWith("doc-hut") -> overlays.huts
-        // Shading outside coverage is retired: offline coverage is shown where downloads are chosen.
-        layerId.startsWith("coverage-") -> false
+        layerId.startsWith("doc-campsite") -> overlays.campsites
         else -> true
     }
 

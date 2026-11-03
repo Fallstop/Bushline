@@ -2,11 +2,7 @@ package nz.bushline.app
 
 import android.os.Build
 import android.util.Log
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nz.bushline.app.imagery.ImageryState
 import org.junit.AfterClass
@@ -40,10 +36,14 @@ class AvifRenderProofTest {
         assertTrue("imagery not ready on API ${Build.VERSION.SDK_INT}: $state", state is ImageryState.Ready)
         Log.i(TAG, "probe API ${Build.VERSION.SDK_INT} ${Build.MODEL}: ${(state as ImageryState.Ready).probeMillis} ms")
         rule.waitUntil(30_000) { RenderProbe.find(rule.activity.window.decorView) != null }
-        rule.onNodeWithContentDescription("Map layers").performClick()
-        rule.onNodeWithText("Aerial").performClick().assertIsSelected()
-        rule.onNodeWithContentDescription("Close Map layers").performClick()
         val map = ImageryProbe.map(rule.activity)
+        // The app's map draws the release, not this bundled pack, so the proof draws the pack itself over water.
+        rule.waitUntil(30_000) { var loaded = false; ImageryProbe.onMain { loaded = map.style?.isFullyLoaded == true }; loaded }
+        val pack = state.pack
+        val style = """{"version":8,"sources":{"imagery":{"type":"raster","url":"pmtiles://file://${pack.file.absolutePath}","tileSize":${pack.manifest.styleTileSize}}},""" +
+            """"layers":[{"id":"background","type":"background","paint":{"background-color":"#a9cfe1"}},""" +
+            """{"id":"imagery-raster","type":"raster","source":"imagery","paint":{"raster-fade-duration":0}}]}"""
+        ImageryProbe.onMain { map.setStyle(org.maplibre.android.maps.Style.Builder().fromJson(style)) }
         rule.waitUntil(10_000) { var has = false; ImageryProbe.onMain { has = map.style?.getLayer("imagery-raster") != null }; has }
         ImageryProbe.isolateImagery(map)
         return map

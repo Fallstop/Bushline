@@ -1,6 +1,11 @@
 package nz.bushline.app.shell
 
-import nz.bushline.app.pack.InstalledPack
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.Leg
@@ -19,16 +24,22 @@ import java.util.UUID
 /** Glue between a draft on screen and the planner, library and follow engine. */
 object PlanMath {
     /** Every DOC track part is a line a leg may follow; OSM paths join when the server ships a graph. */
-    fun lines(pack: InstalledPack?): List<Snappable> =
-        pack?.tracks?.flatMap { t -> t.parts.mapIndexed { i, part -> Snappable("${t.id}#$i", t.name, part) } }.orEmpty()
+    fun lines(doc: DocSnapshot?): List<Snappable> =
+        doc?.tracks?.flatMap { t -> t.parts.mapIndexed { i, part -> Snappable("${t.id}#$i", t.name, part) } }.orEmpty()
 
-    private var cached: Pair<InstalledPack, LineGraph>? = null
+    private var cached: Pair<DocSnapshot, LineGraph>? = null
 
-    /** Built once per map; junction search is the only part that grows with the data. */
-    @Synchronized fun graph(pack: InstalledPack?): LineGraph? {
-        pack ?: return null
-        cached?.takeIf { it.first === pack }?.let { return it.second }
-        return LineGraph(lines(pack)).also { cached = pack to it }
+    /** Built once per snapshot; junction search is the only part that grows with the data. */
+    @Synchronized fun graph(doc: DocSnapshot?): LineGraph? {
+        doc ?: return null
+        cached?.takeIf { it.first === doc }?.let { return it.second }
+        return LineGraph(lines(doc)).also { cached = doc to it }
+    }
+
+    /** The graph for [doc], built off the main thread: national data takes too long for a frame. */
+    @Composable
+    fun rememberGraph(doc: DocSnapshot?): State<LineGraph?> = produceState(cached?.takeIf { it.first === doc }?.second, doc) {
+        value = withContext(Dispatchers.Default) { graph(doc) }
     }
 
     /** Saved legs are reused as drawn, so editing on a map without those tracks never rewrites them. */
@@ -52,9 +63,9 @@ object PlanMath {
     fun place(at: LatLon, plan: PlanDraft, lines: List<Snappable>, hut: LatLon? = null): LatLon =
         hut ?: if (plan.follow) RoutePlanner.snap(at, lines) else at
 
-    fun save(plan: PlanDraft, legs: List<Leg>, pack: InstalledPack?, now: Long = System.currentTimeMillis(), existing: SavedRoute? = null) = SavedRoute(
+    fun save(plan: PlanDraft, legs: List<Leg>, doc: DocSnapshot?, now: Long = System.currentTimeMillis(), existing: SavedRoute? = null) = SavedRoute(
         id = existing?.id ?: plan.routeId ?: UUID.randomUUID().toString(),
-        name = plan.name.ifBlank { existing?.name ?: autoName(plan.points, pack, now) },
+        name = plan.name.ifBlank { existing?.name ?: autoName(plan.points, doc, now) },
         waypoints = plan.points.map(Pt::of),
         legs = legs,
         createdMillis = existing?.createdMillis ?: now,
@@ -62,9 +73,9 @@ object PlanMath {
     )
 
     /** "Anchorage Hut to Pitt Head Track", from the nearest named things at each end; a date otherwise. */
-    fun autoName(points: List<LatLon>, pack: InstalledPack?, now: Long): String {
-        val a = points.firstOrNull()?.let { near(it, pack) }
-        val b = points.lastOrNull()?.takeIf { points.size > 1 }?.let { near(it, pack) }
+    fun autoName(points: List<LatLon>, doc: DocSnapshot?, now: Long): String {
+        val a = points.firstOrNull()?.let { near(it, doc) }
+        val b = points.lastOrNull()?.takeIf { points.size > 1 }?.let { near(it, doc) }
         return when {
             a != null && b != null && a != b -> "$a to $b"
             a != null -> "Near $a"
@@ -72,10 +83,10 @@ object PlanMath {
         }
     }
 
-    private fun near(p: LatLon, pack: InstalledPack?): String? {
-        pack ?: return null
-        pack.huts.minByOrNull { Geodesy.distance(p, it.position) }?.takeIf { Geodesy.distance(p, it.position) < 300 }?.let { return it.name }
-        return lines(pack).mapNotNull { l -> RoutePlanner.project(p, l)?.takeIf { it.offset < 60 } }.minByOrNull { it.offset }?.line?.name
+    private fun near(p: LatLon, doc: DocSnapshot?): String? {
+        doc ?: return null
+        (doc.huts + doc.campsites).minByOrNull { Geodesy.distance(p, it.position) }?.takeIf { Geodesy.distance(p, it.position) < 300 }?.let { return it.name }
+        return lines(doc).mapNotNull { l -> RoutePlanner.project(p, l)?.takeIf { it.offset < 60 } }.minByOrNull { it.offset }?.line?.name
     }
 
     /** A saved route as one continuous section, so the same follow engine guides it. */

@@ -1,8 +1,9 @@
 package nz.bushline.app.shell
 
-import nz.bushline.app.imagery.ImageryState
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.pack.LibraryState
 import nz.bushline.app.pack.MapSource
+import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.FollowStatusRules
@@ -29,7 +30,10 @@ data class LiveUi(
     /** The user refused location and Android will not ask again; only Settings can change it. */
     val locationBlocked: Boolean = false,
     val notificationsAllowed: Boolean = true,
-    val imagery: ImageryState = ImageryState.NotIncluded,
+    /** The verified tile release the map draws, or null when this phone has none. */
+    val release: VerifiedRelease? = null,
+    /** DOC tracks, huts and campsites, or null until loaded. */
+    val doc: DocSnapshot? = null,
     /** The user's own places, routes and layers, plus finished walks read from their journals. */
     val yours: LibraryFile = LibraryFile(),
     val walks: List<RecordingSummary> = emptyList(),
@@ -62,6 +66,8 @@ data class LiveActions(
     val dismissFollowing: () -> Unit = {},
     val openLocationSettings: () -> Unit = {},
     val openAppSettings: () -> Unit = {},
+    /** Asks the server for the current map release again. */
+    val refreshMap: () -> Unit = {},
     val packs: PackActions = PackActions(),
     val yours: YoursActions = YoursActions(),
 )

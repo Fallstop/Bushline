@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -62,6 +63,10 @@ class AppGraph(context: Context) {
     /** DOC reference data. Bridged from the bundled pack until the national snapshot replaces it. */
     val doc: StateFlow<DocSnapshot?> = packs.map
         .map { (it as? MapPackState.Ready)?.handle?.pack?.let(DocSnapshot::demo) }
+        .let { bridged -> if (!BuildConfig.DEBUG) bridged else kotlinx.coroutines.flow.flow {
+            emitAll(kotlinx.coroutines.withContext(Dispatchers.IO) { nz.bushline.app.doc.DebugDoc.load(privateRoot) }
+                ?.let { kotlinx.coroutines.flow.flowOf(it) } ?: bridged)
+        } }
         .stateIn(appScope, SharingStarted.Eagerly, null)
 
     /** Bundled aerial imagery: verified copy in filesDir/imagery, then an on-device AVIF decode probe. */

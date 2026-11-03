@@ -1,0 +1,90 @@
+package nz.bushline.app.map
+
+import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.shell.Basemap
+import nz.bushline.app.tileapi.VerifiedRelease
+import nz.bushline.shared.geo.BoundingBox
+import nz.bushline.shared.tileapi.CellIndex
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** The part of the map the words describe: what is on screen and how far in. */
+data class MapView(val bounds: BoundingBox, val zoom: Double)
+
+/** One release layer on the credits page: its own attribution plus the sources drawing the view. */
+data class LayerCredit(val name: String, val attribution: String, val inView: List<SourceInfo>, val total: Int, val licences: List<String>)
+
+/** Credits and coverage wording, all read from the verified release and the DOC snapshot. */
+object MapCredits {
+    /** Release layers each basemap draws, most prominent first. OSM labels sit over every basemap. */
+    fun layers(basemap: Basemap): List<String> = when (basemap) {
+        Basemap.Topo -> listOf("topo50", "osm")
+        Basemap.Vector -> listOf("osm")
+        Basemap.Aerial -> listOf("aerial", "satellite", "osm")
+    }
+
+    private val LABELS = mapOf("topo50" to "Topo50", "aerial" to "Aerial", "satellite" to "Satellite")
+    private val SHORT = mapOf("Toitū Te Whenua Land Information New Zealand" to "Toitū Te Whenua LINZ")
+
+    fun index(release: VerifiedRelease?, layer: String): CellIndex? = release?.indices?.firstOrNull { it.layer.id == layer }
+
+    /** The one-line credit under the map: who made what is on screen now. */
+    fun line(release: VerifiedRelease?, basemap: Basemap, view: MapView?, doc: DocSnapshot?): String {
+        val parts = layers(basemap).mapNotNull { id ->
+            val index = index(release, id) ?: return@mapNotNull null
+            val sources = (if (view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else ReleaseSources.of(index.layer))
+                ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            short(id, sources)
+        }
+        return (parts + listOfNotNull(doc?.let(::docCredit))).joinToString(" · ").ifEmpty { "No map loaded" }
+    }
+
+    private fun short(id: String, sources: List<SourceInfo>): String {
+        val who = sources.flatMap { it.licensors }.distinct().map { SHORT[it] ?: it }
+        val licences = sources.map { licence(it.licence) }.filter { it.startsWith("CC") }.distinct()
+        val label = LABELS[id] ?: return "© " + who.joinToString(", ")
+        return "$label: " + who.joinToString(", ") + licences.joinToString(", ", prefix = " ").takeIf { licences.isNotEmpty() }.orEmpty()
+    }
+
+    fun docCredit(doc: DocSnapshot) = doc.attribution + if (doc.demo) " (demo data)" else ""
+
+    fun licence(id: String): String = when {
+        id.startsWith("CC-") -> id.replace('-', ' ').replace(" NC", "-NC").replace(" ND", "-ND").replace(" SA", "-SA")
+        id.startsWith("ODbL") -> "ODbL" + if (id.contains("Produced Work")) " produced work" else ""
+        else -> id
+    }
+
+    /** Every layer of the release, those the shown basemap draws first, with the sources in view. */
+    fun credits(release: VerifiedRelease, basemap: Basemap, view: MapView?): List<LayerCredit> {
+        val order = layers(basemap)
+        return release.indices.sortedBy { order.indexOf(it.layer.id).let { i -> if (i < 0) order.size else i } }.map { index ->
+            val all = ReleaseSources.of(index.layer)
+            val drawn = index.layer.id in order && view != null
+            val inView = if (drawn) ReleaseSources.inView(index, view!!.bounds, view.zoom).orEmpty() else emptyList()
+            LayerCredit(index.layer.name, index.layer.attribution, if (all.size <= 3) all else inView, all.size,
+                all.map { licence(it.licence) }.distinct())
+        }
+    }
+
+    /** "Dec 2024 – Mar 2025" from capture dates; one month when both fall in it. */
+    fun captured(s: SourceInfo): String? {
+        val f = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+        val a = s.captureStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val b = s.captureEnd?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        return when {
+            a != null && b != null && f.format(a) == f.format(b) -> f.format(a)
+            a != null && b != null -> "${f.format(a)} – ${f.format(b)}"
+            else -> (a ?: b)?.let(f::format)
+        }
+    }
+
+    /** Source resolution as published, never the resolution it is drawn at. */
+    fun resolution(m: Double): String = when {
+        m >= 1 -> "${"%.0f".format(Locale.ROOT, m)} m"
+        else -> "${"%.3f".format(Locale.ROOT, m).trimEnd('0')} m"
+    }
+}
+
+/** The view a camera readout describes, once the map has reported what is on screen. */
+fun nz.bushline.app.shell.CameraReadout.view(): MapView? = bounds?.let { MapView(it, zoom) }

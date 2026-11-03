@@ -1,38 +1,82 @@
 package nz.bushline.app.panels
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import nz.bushline.app.imagery.ImageryState
-import nz.bushline.app.imagery.imageryPack
-import nz.bushline.app.pack.PackState
+import nz.bushline.app.map.LayerCredit
+import nz.bushline.app.map.MapCredits
+import nz.bushline.app.map.SourceInfo
+import nz.bushline.app.map.view
+import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
+import nz.bushline.app.shell.ShellState
+import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
+/** Every source in the map release, read from its metadata, with the ones drawing the view spelt out. */
 @Composable
-fun ColumnScope.CreditsPanel(pack: PackState, nav: PageNav, imagery: ImageryState = ImageryState.NotIncluded) {
-    PeekArea { Header("Sources & licences", null, nav) }
-    val manifest = (pack as? PackState.Ready)?.pack?.manifest
-    manifest?.sources?.forEach { s ->
-        Credit(s.id.replace('-', ' '), s.attribution, listOfNotNull(s.licence, s.licenceUrl).joinToString(" · "), s.changes?.let { "Changes: $it" })
+fun ColumnScope.CreditsPanel(state: ShellState, live: LiveUi, nav: PageNav) {
+    val release = live.release
+    PeekArea {
+        Header("Sources & licences", release?.let { r ->
+            val day = runCatching { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(Instant.parse(r.release.published).atZone(ZoneId.of("Pacific/Auckland"))) }
+            "Map release ${r.release.id}" + (day.getOrNull()?.let { " · $it" } ?: "")
+        }, nav)
     }
-    imageryPack(imagery)?.manifest?.let { m ->
-        Credit("Aerial imagery", m.attribution, "${m.licence} · ${m.sourceTitle}",
-            "Changes: reprojected, cropped to ${"%.1f".format(m.coverageAreaKm2)} km², lossy AVIF colour. Photos may be out of date.")
+    if (release == null) Note("No map release is on this phone, so there are no map sources to credit yet.")
+    else MapCredits.credits(release, state.basemap, state.camera?.view()).forEach { LayerBlock(it) }
+    live.doc?.let { doc ->
+        Section("DOC tracks, huts and campsites")
+        Text(MapCredits.docCredit(doc), style = Type.label)
+        DocSource(doc)
     }
-    Credit("Map labels", "Noto Sans © The Noto Project Authors", "SIL Open Font License 1.1", null)
-    Credit("Renderer", "MapLibre Native for Android 13.7.1", "BSD 2-Clause", null)
-    if (manifest == null) Note("No map is loaded.")
+    Credit("Map labels", "Noto Sans © The Noto Project Authors", "SIL Open Font License 1.1")
+    Credit("Renderer", "MapLibre Native for Android 13.7.1", "BSD 2-Clause")
 }
 
 @Composable
-private fun Credit(title: String, who: String, licence: String, changes: String?) {
+private fun LayerBlock(c: LayerCredit) {
+    Section(c.name)
+    Text(c.attribution, style = Type.body.copy(color = Alidade.Ink))
+    if (c.inView.isNotEmpty() && c.inView.size < c.total) Text("In view", style = Type.meta, modifier = Modifier.padding(top = 10.dp))
+    c.inView.forEachIndexed { i, s -> SourceRow(s, divider = i != c.inView.lastIndex) }
+    val rest = c.total - c.inView.size
+    val noun = if (rest == 1) "source" else "sources"
+    if (rest > 0) Note((if (c.inView.isEmpty()) "$rest $noun, none in view" else "$rest more $noun elsewhere") + " · " + c.licences.joinToString(", "))
+}
+
+@Composable
+private fun SourceRow(s: SourceInfo, divider: Boolean) {
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Text(s.title.ifBlank { s.id }, style = Type.label)
+        val who = (s.licensors + s.producers.filter { it !in s.licensors }).distinct()
+        if (who.isNotEmpty()) Text(who.joinToString(", "), style = Type.small)
+        val facts = listOfNotNull(
+            MapCredits.captured(s)?.let { "Captured $it" },
+            s.resolutionMetres?.let { "${MapCredits.resolution(it)} source" },
+            s.edition?.let { "Edition $it" },
+            s.sourceDate?.take(10)?.let { "Data of $it" }.takeIf { s.captureStart == null },
+        )
+        if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = Type.small)
+        Text(MapCredits.licence(s.licence) + " · " + s.licenceUrl, style = Type.mono)
+        s.changes?.let { Text("Changes: $it", style = Type.small, modifier = Modifier.padding(top = 2.dp)) }
+    }
+    if (divider) HorizontalDivider(color = Alidade.Line2)
+}
+
+@Composable
+private fun Credit(title: String, who: String, licence: String) {
     Section(title)
     Text(who, style = Type.label)
-    if (licence.isNotEmpty()) Text(licence, style = Type.mono)
-    changes?.let { Text(it, style = Type.small, modifier = Modifier.padding(top = 2.dp)) }
+    Text(licence, style = Type.mono)
 }

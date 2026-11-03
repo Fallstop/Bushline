@@ -10,13 +10,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import nz.bushline.app.pack.InstalledPack
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.PlanMath
+import nz.bushline.app.shell.track
+import androidx.compose.runtime.getValue
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
@@ -31,10 +33,11 @@ import nz.bushline.shared.route.ElevationProfile
 import nz.bushline.shared.tracking.SessionState
 
 @Composable
-fun ColumnScope.SavedRoutePage(id: String, state: ShellState, pack: InstalledPack?, actions: ShellActions, live: LiveUi, nav: PageNav) {
+fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val r = live.yours.routes.firstOrNull { it.id == id } ?: return Header("Route removed", null, nav)
     val context = LocalContext.current
     val busy = live.recording?.let { it.state != SessionState.STOPPED } == true
+    val graph by PlanMath.rememberGraph(doc)
     PeekArea {
         Header(r.name, "${Units.distance(r.length)} · ${routeFacts(r)}", nav, kicker = "Your route")
         ActionRow {
@@ -52,7 +55,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, pack: InstalledPac
     }
     Section("Legs")
     r.legs.forEachIndexed { i, leg ->
-        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + if (leg.mode == LegMode.FOLLOWS_LINE) " along ${PlanMath.along(leg.lineIds, PlanMath.graph(pack))}" else " straight")
+        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + if (leg.mode == LegMode.FOLLOWS_LINE) " along ${PlanMath.along(leg.lineIds, graph)}" else " straight")
     }
     Section("Elevation")
     Text("Not available yet: elevation data isn't in this map.", style = Type.meta)
@@ -90,8 +93,8 @@ fun ColumnScope.WalkPage(id: String, state: ShellState, actions: ShellActions, l
 /** A DOC track is reference: follow one of its parts, or use it as the start of your own route. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.TrackPage(id: String, pack: InstalledPack?, actions: ShellActions, nav: PageNav) {
-    val t = pack?.tracks?.firstOrNull { it.id == id } ?: return Header("Track not in this map", null, nav)
+fun ColumnScope.TrackPage(id: String, doc: DocSnapshot?, actions: ShellActions, nav: PageNav) {
+    val t = doc?.track(id) ?: return Header("Track not in this map", null, nav)
     PeekArea {
         Header(t.name, listOfNotNull(Units.distance(t.lengthMeters), t.category, t.userStatus?.lowercase()).joinToString(" · "), nav, kicker = "DOC track")
         ActionRow {
@@ -103,6 +106,7 @@ fun ColumnScope.TrackPage(id: String, pack: InstalledPack?, actions: ShellAction
         }
     }
     val flags = listOfNotNull(
+        if (doc.demo) DEMO_FLAG to true else null,
         if (t.isDefaultGeometry) "Script-generated geometry" to true else null,
         if (t.clipped) "Clipped at map edge" to true else null,
         if (t.parts.size > 1) "${t.parts.size} parts, not joined" to false else null,
@@ -116,4 +120,5 @@ fun ColumnScope.TrackPage(id: String, pack: InstalledPack?, actions: ShellAction
     t.first("PUBLIC_USE")?.let { Fact("Public use", it) }
     Fact("Geometry", t.qualityNote ?: "Not given")
     Fact("DOC asset", t.assetId)
+    DocSource(doc)
 }

@@ -150,3 +150,14 @@ private fun ColumnScope.Storage(lib: LibraryState, bundledBytes: Long?) {
     )
     if (extra.isNotEmpty()) Note(extra.joinToString(" · "))
 }
+
+/** One line for the Library's Offline maps row. */
+fun offlineSummary(lib: LibraryState): String {
+    val count = (if (lib.bundled is PackState.Ready) 1 else 0) + lib.downloaded.size
+    val bytes = ((lib.bundled as? PackState.Ready)?.pack?.bytesOnDisk ?: 0) + lib.downloaded.sumOf { it.logicalBytes }
+    return when {
+        lib.busy -> "Downloading…"
+        count == 0 -> "None on this device"
+        else -> "$count on this device · ${Units.bytes(bytes)}"
+    }
+}

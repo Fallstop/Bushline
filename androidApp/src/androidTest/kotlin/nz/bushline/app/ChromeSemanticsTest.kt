@@ -58,7 +58,7 @@ class ChromeSemanticsTest {
         coverage = TEST_COVERAGE,
     )
     private val camera = CameraReadout(LatLon(-40.97, 173.05), 13.2, 0.0, 9.5)
-    private fun launch(s: ShellState = ShellState(camera = camera, detent = Detent.Full), window: DpSize? = null) = rule.launchChrome(s, pack = pack, window = window)
+    private fun launch(s: ShellState = ShellState(camera = camera, detent = Detent.Full), window: DpSize? = null) = rule.launchChrome(s, doc = testDoc(pack), window = window)
 
     @Test fun homeOffersSearchPlanAndSaysWhatToDoWhenNothingIsSaved() {
         launch()
@@ -118,7 +118,9 @@ class ChromeSemanticsTest {
         launch(ShellState(camera = camera))
         rule.onNodeWithContentDescription("Map data:", substring = true).performClick()
         rule.onNodeWithText("Sources & licences").assertIsDisplayed()
-        rule.onNodeWithText("© OpenStreetMap contributors").performScrollTo().assertIsDisplayed()
+        // Without a verified release there is nothing to credit but DOC and the bundled parts.
+        rule.onNodeWithText("No map release is on this phone", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("DOC (demo data)").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun layersOfferBasemapsAndAddingYourOwnWithoutTheCoverageToggle() {

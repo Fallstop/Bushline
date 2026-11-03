@@ -6,7 +6,6 @@ import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
 import nz.bushline.app.imagery.ImageryManifest
 import nz.bushline.app.imagery.ImageryState
-import nz.bushline.app.map.AlidadeStyle
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
@@ -56,7 +55,7 @@ object ImageryProbe {
     /** Hides every layer drawn above the imagery, so samples measure the imagery and the fills below it. */
     fun isolateImagery(map: MapLibreMap) = onMain {
         val layers = map.style!!.layers
-        val i = layers.indexOfFirst { it.id == AlidadeStyle.IMAGERY_LAYER }
+        val i = layers.indexOfFirst { it.id == "imagery-raster" }
         check(i >= 0) { "imagery layer was never added" }
         layers.drop(i + 1).forEach { it.setProperties(PropertyFactory.visibility(Property.NONE)) }
     }
