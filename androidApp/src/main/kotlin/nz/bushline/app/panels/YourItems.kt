@@ -73,8 +73,14 @@ fun yourItems(live: LiveUi, kinds: Collection<YourKind> = YourKind.entries): Lis
 
 fun routeItem(r: SavedRoute) = YourItem(
     Route.SavedRoute(r.id), YourKind.Routes, r.id, r.name, routeFacts(r), Units.distance(r.length), Icons.Route, Alidade.Tint, Alidade.Ink,
-    r.updatedMillis, r.bounds, null, RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) }.filter { it.isNotEmpty() }, r.length,
+    r.updatedMillis, r.bounds, null, lines(r), r.length,
 )
+
+/** A route's line in parts split at imported gaps; the usual single part reuses the route's cached line. */
+private fun lines(r: SavedRoute): List<List<LatLon>> {
+    val parts = RoutePlanner.parts(r.legs)
+    return if (parts.size <= 1) listOf(r.line) else parts.map { RoutePlanner.line(it) }.filter { it.isNotEmpty() }
+}
 
 fun walkItem(w: RecordingSummary): YourItem {
     val parts = w.runs.map { run -> run.map { it.at } }
@@ -86,14 +92,15 @@ fun walkItem(w: RecordingSummary): YourItem {
 }
 
 /**
- * Metres from [centre] to each item, worked out once per map position. Only items whose box comes within
- * [exactWithin] are measured to their line; further ones use the box, which is close enough at that range.
+ * Metres from [centre] to each item, worked out once per map position. Lines are measured exactly, except
+ * beyond [exactWithin] when their box is small next to that distance; then the box is within a tenth.
  */
 fun distances(items: List<YourItem>, centre: LatLon?, exactWithin: Double = 25_000.0): Map<String, Double> {
     centre ?: return emptyMap()
     return items.mapNotNull { i ->
         val box = i.boxDistanceFrom(centre) ?: return@mapNotNull null
-        i.id to (if (box > exactWithin || i.point != null) box else i.distanceFrom(centre) ?: box)
+        val small = i.bounds?.let { b -> Geodesy.distance(LatLon(b.south, b.west), LatLon(b.north, b.east)) < box / 10 } ?: true
+        i.id to (if (i.point != null || (box > exactWithin && small)) box else i.distanceFrom(centre) ?: box)
     }.toMap()
 }
 

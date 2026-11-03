@@ -54,6 +54,14 @@ class YourItemsTest {
         assertTrue(distances(listOf(routeItem(loop)), far, exactWithin = 1_000.0).values.single() <= routeItem(loop).distanceFrom(far)!!)
     }
 
+    @Test fun aLongRouteFarAwayIsStillMeasuredToItsLine() {
+        val diagonal = listOf(LatLon(-41.0, 173.0), LatLon(-42.0, 174.0))
+        val long = routeItem(SavedRoute("d", "Long", diagonal.map(Pt::of), listOf(Leg(LegMode.STRAIGHT, diagonal.map(Pt::of))), 1, 1))
+        val east = LatLon(-41.0, 174.36)
+        assertEquals(long.distanceFrom(east)!!, distances(listOf(long), east).values.single(), 1.0)
+        assertTrue(distances(listOf(long), east).values.single() > 60_000)
+    }
+
     @Test fun anImportedRoutesGapIsNotPartOfIt() {
         val a = listOf(Pt(-41.0, 173.0), Pt(-41.0, 173.05))
         val b = listOf(Pt(-41.0, 173.3), Pt(-41.0, 173.35))

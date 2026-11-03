@@ -22,6 +22,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nz.bushline.app.panels.LocalScreenReader
 import nz.bushline.app.shell.BushlineLayout
@@ -68,7 +72,13 @@ class LibraryChromeTest {
         listOf(listOf(RecordedPoint(LatLon(-40.95, 173.05), 1_000, 5.0), RecordedPoint(LatLon(-40.951, 173.05), 61_000, 5.0))), true))
 
     /** The chrome over a stand-in map, with a library that really changes when the pages ask it to. */
+    private val lifecycle = object : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+
     private fun launch(initial: ShellState, start: LibraryFile = LibraryFile(routes = listOf(route), places = places), reader: Boolean = false) {
+        rule.runOnUiThread { lifecycle.registry.currentState = Lifecycle.State.RESUMED }
         library = start
         rule.setContent {
             var s by remember { mutableStateOf(initial) }
@@ -85,7 +95,7 @@ class LibraryChromeTest {
             )
             val actions = ShellActions({ s = it(s) }, {}, {}, LiveActions(yours = yours))
             AlidadeTheme {
-                CompositionLocalProvider(LocalScreenReader provides reader) {
+                CompositionLocalProvider(LocalScreenReader provides reader, LocalLifecycleOwner provides lifecycle) {
                     BushlineLayout(s, actions, LiveUi(yours = lib, walks = walks.filterNot { it.id in deletedWalks }, doc = TEST_DOC)) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
                 }
             }
@@ -193,6 +203,17 @@ class LibraryChromeTest {
         rule.onNodeWithText("Undo").assertIsDisplayed()
         assertTrue(library.places.any { it.id == "p2" })
         rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitForIdle()
+        assertTrue(library.places.none { it.id == "p2" })
+    }
+
+    @Test fun aPendingDeleteFinishesWhenTheAppStops() {
+        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Places).copy(detent = Detent.Full), reader = true)
+        rule.onNodeWithContentDescription("More for Car park").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.waitForIdle()
+        assertTrue(library.places.any { it.id == "p2" })
+        rule.runOnUiThread { lifecycle.registry.currentState = Lifecycle.State.CREATED }
         rule.waitForIdle()
         assertTrue(library.places.none { it.id == "p2" })
     }

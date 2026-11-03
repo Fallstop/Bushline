@@ -36,8 +36,20 @@ The reviewer confirmed round 2 #2, #3, #5 to #8 and the gap tests, that attribut
 
 | # | Severity | Finding | Verdict | Resolution |
 | --- | --- | --- | --- | --- |
-| 1 | Medium | Line distances ran on the main thread at the end of every pan: walk items rebuilt per centre, projection run twice in Nearby and again per keystroke, walk totals summed every fix per recomposition | Valid | Items are built once per library change, without the centre. One id → metres map per centre serves sorting, "away" and Home. Only items whose box is within 25 km are projected onto their line; further ones use the box distance (never more than the line). Lengths are kept on the item and totals are remembered. Not measured on a device with a large library |
+| 1 | Medium | Line distances ran on the main thread at the end of every pan: walk items rebuilt per centre, projection run twice in Nearby and again per keystroke, walk totals summed every fix per recomposition | Valid | Items are built once per library change, without the centre. One id → metres map per centre serves sorting, "away" and Home. Only items whose box is within 25 km are projected onto their line; further ones use the box distance (never more than the line), refined in round 4. Lengths are kept on the item and totals are remembered. Not measured on a device with a large library |
 | 2 | Medium | With a screen reader there is no timer, so a pending delete in a backgrounded app that Android kills comes back | Valid | A pending delete also finishes when the app stops (`ON_STOP`) |
 | 3 | Low | Design docs still described only the timed undo | Valid | `alidade-design.md` and `library-ia.md` describe the screen-reader rule and finishing on stop |
 | 4 | Low | An imported route's gap between parts counted as line for Nearby and "here" | Valid | Route lines are split at gap legs (`RoutePlanner.parts`). Unit test |
 | — | Gap | The screen-reader branch could not be tested | Valid | `LocalScreenReader` lets a test turn it on; the device test checks nothing commits after 60 s and that leaving commits |
+
+## Round 4 (reviewed `2a8d9ad`, final round)
+
+The reviewer confirmed the round 3 fixes: items without the centre, one distance map per resting camera, totals, place bearings, imported gaps, finishing on stop and `LocalScreenReader`.
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Low | Beyond 25 km the box distance could understate a long route badly (a 140 km diagonal shown 30 km away while its line is about 90 km off) | Valid | The box stands in only when its diagonal is under a tenth of its distance; otherwise the line is measured. Unit test with a long diagonal route |
+| 2 | Low | Route lines were rebuilt from legs on every library change instead of using the route's cached line | Valid | A single-part route reuses `SavedRoute.line`; only routes with imported gaps are split |
+| 3 | Low | Finishing a pending delete when the app stops had no test | Valid | Device test with a lifecycle owner the test controls: the delete waits under a screen reader, then goes through on stop |
+
+The loop stops here: four rounds is the limit. Round 4 had no High or Medium findings, and its three Low ones are fixed above. No fifth review was run, so these last fixes have been tested but not re-reviewed.
