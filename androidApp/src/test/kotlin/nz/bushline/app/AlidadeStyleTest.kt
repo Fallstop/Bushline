@@ -121,7 +121,7 @@ class AlidadeStyleTest {
     @Test fun mapCopiesOfDocKeepOnlyGeometryIdAndName() {
         val text = files.getValue("doc-tracks").readText()
         assertEquals("""{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"assetId":"M","name":"Two \"Part\" Track"},""" +
-            """"geometry":{"type":"MultiLineString","coordinates":[[[173.050000,-40.960000],[173.060000,-40.960000]],[[173.070000,-40.960000],[173.070000,-40.950000]]]}}]}""", text)
+            """"geometry":{"type":"MultiLineString","coordinates":[[[173.05,-40.96],[173.06,-40.96]],[[173.07,-40.96],[173.07,-40.95]]]}}]}""", text)
         assertEquals(files, DocMapFiles.prepare(doc, File(dir, "map")))
     }
 

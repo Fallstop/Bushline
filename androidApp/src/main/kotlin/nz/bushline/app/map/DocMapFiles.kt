@@ -6,12 +6,11 @@ import nz.bushline.shared.doc.DocHut
 import nz.bushline.shared.geo.LatLon
 import java.io.File
 import java.security.MessageDigest
-import java.util.Locale
 
 /**
  * The map draws slim copies of the DOC files: geometry, asset ID and name only. MapLibre copies every
- * feature property into each GeoJSON tile it cuts, and DOC's full records made the national tracks
- * cost about 370 MB of native heap on the emulator. Copies are written once per DOC revision.
+ * feature property into each GeoJSON tile it cuts: on the emulator the full national tracks file took
+ * about 333 MB of native heap against 44 MB for its copy (docs/release-map.md). Written once per revision.
  */
 object DocMapFiles {
     const val TRACKS = "doc-tracks"
@@ -39,7 +38,10 @@ object DocMapFiles {
         """{"type":"Feature","properties":{"assetId":${JsonPrimitive(assetId)},"name":${JsonPrimitive(name)}},"geometry":$geometry}"""
 
     private fun line(points: List<LatLon>) = points.joinToString(",", "[", "]", transform = ::coord)
-    private fun coord(p: LatLon) = String.format(Locale.ROOT, "[%.6f,%.6f]", p.lon, p.lat)
+    private fun coord(p: LatLon) = "[${micro(p.lon)},${micro(p.lat)}]"
+
+    /** Six decimals (about 0.1 m) without String.format, which made writing the national copies take 1.7 s. */
+    private fun micro(v: Double): String = (Math.round(v * 1e6) / 1e6).toString()
 
     /** Written aside and renamed, so a half-written file is never mistaken for a finished one. */
     private fun write(file: File, features: List<String>) {
