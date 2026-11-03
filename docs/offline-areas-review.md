@@ -84,3 +84,9 @@ Four rounds, 30 findings, all fixed: 1 judged plausible (round 1 #3) and the res
 | 5 | Low (test/docs) | The smoke test passed silently on a device with a stored release; two docs still said the retirement was pending | Valid | `assumeTrue` skips it there; both doc lines point to the retirement section |
 
 While verifying these, `DocOfflineRenderTest` failed consistently. In a Compose UI test, recomposition advances only when the test synchronises, and `RenderProbe`'s own polling does not, so `MapHost`'s DOC effect could stay unapplied. The earlier pass was timing. The test now polls inside `rule.waitUntil` and passed 4 of 4 runs, then within the 27-test device run.
+
+## Retirement round 3 (2026-11-03, branch at `9cd251d`)
+
+| # | Severity | Finding | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | Low | `docMissing` could show a wrong interim reason before the stored release loaded, and could briefly call present DOC data missing because the page's `doc` and `checked` arrive by different routes | Valid | Silent until both the stored DOC check and the stored release load (`tiles.loaded`) are done. Either the page's `doc` or `graph.doc` being present counts as present |

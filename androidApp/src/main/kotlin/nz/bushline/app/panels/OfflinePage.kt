@@ -75,9 +75,12 @@ fun ColumnScope.OfflinePage(state: ShellState, actions: ShellActions, nav: PageN
 fun docMissing(doc: DocSnapshot?): String? {
     val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
     val checked by graph.docChecked.collectAsStateWithLifecycle()
+    val stored by graph.doc.collectAsStateWithLifecycle()
+    val loaded by graph.tiles.loaded.collectAsStateWithLifecycle()
     val release by graph.tiles.release.collectAsStateWithLifecycle()
+    // The page's doc and the graph's arrive by different routes; either one present means it is here.
     return when {
-        doc != null || !checked -> null
+        doc != null || stored != null || !checked || !loaded -> null
         graph.tiles.origin == null -> "This build has no map server, so DOC tracks and huts can't be downloaded."
         release == null -> "DOC tracks and huts aren't on this phone yet; they arrive with the map."
         release?.datasets?.none { it.dataset.id == "doc" } == true -> "The current map release has no DOC tracks and huts."
