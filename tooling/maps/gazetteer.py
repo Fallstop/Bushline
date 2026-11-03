@@ -12,6 +12,7 @@ import datetime as dt
 import hashlib
 import io
 import json
+import math
 import sys
 import unicodedata
 import urllib.request
@@ -46,7 +47,7 @@ def attribution(date):
             "are official, and not all Māori place names have been reviewed for correct spelling.")
 
 
-COASTAL = {"Reef", "Rock", "Rocks", "Shoal"}  # in the undersea-names register, but hazards seen from the coast
+NEAR_LAND_KM = 5.0  # register features this close to a named land feature are coastal (harbour banks, fiord basins)
 
 
 def kept(r):
@@ -54,11 +55,16 @@ def kept(r):
             and r["status"] != "Unofficial Discontinued" and r["name"].strip())
 
 
-def undersea(names):
-    """A feature any of whose names is in the undersea register (gebco Y/N/No, or scufn) is offshore."""
-    # A land district places a register feature in a harbour or near shore (Hokianga's Middle Bank, Duder Spit).
-    return (any(r["gebco"].strip() or r["scufn"].strip() for r in names)
-            and not any(r["feat_type"] in COASTAL or r["land_district"].strip() for r in names))
+def in_register(names):
+    """Any name in the undersea-names register (gebco Y/N/No, or a scufn reference)."""
+    return any(r["gebco"].strip() or r["scufn"].strip() for r in names)
+
+
+def km_to_nearest(point, others):
+    """Distance from (lon, lat) to the nearest of `others` [(lon, lat)], equirectangular (fine below ~50 km)."""
+    lon, lat = point
+    k = math.cos(math.radians(lat)) * 111.32
+    return min(math.hypot((o[0] - lon) * k, (o[1] - lat) * 110.57) for o in others)
 
 
 # Among unofficial names, the recorded one is what maps and signs show; collected and original names were
@@ -84,10 +90,15 @@ def features(raw):
     by_feature = {}
     for r in rows:
         by_feature.setdefault(r["feat_id"], []).append(r)
+    def point(names):
+        return float(names[0]["crd_longitude"]), float(names[0]["crd_latitude"])
+
+    land = [point(v) for v in by_feature.values() if not in_register(v) and any(kept(r) for r in v)]
     out, undersea_dropped = [], 0
     for fid in sorted(by_feature, key=lambda f: (len(f), f)):
-        if undersea(by_feature[fid]):
-            undersea_dropped += any(kept(r) for r in by_feature[fid])
+        if in_register(by_feature[fid]) and any(kept(r) for r in by_feature[fid]) \
+                and km_to_nearest(point(by_feature[fid]), land) > NEAR_LAND_KM:
+            undersea_dropped += 1
             continue
         names = sorted((r for r in by_feature[fid] if kept(r)), key=rank)
         if not names or rank(names[0])[0] == REPLACED:  # only replaced names left: no name in use

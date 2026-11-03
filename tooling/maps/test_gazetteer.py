@@ -47,7 +47,7 @@ class Features(unittest.TestCase):
     def test_antarctic_undersea_and_discontinued_names_are_dropped(self):
         got, counts, _ = self.build([
             row(1, 1, "Ross Thing", "Official Approved", crd_datum="RSRGD2000"),
-            row(2, 2, "Deep Seamount", "Official Approved", gebco="Y", feat_type="Seamount"),
+            row(2, 2, "Deep Seamount", "Official Approved", gebco="Y", feat_type="Seamount", crd_latitude="-30.0", crd_longitude="178.0"),
             row(3, 3, "Gone", "Unofficial Discontinued"),
             row(4, 4, "Kept", "Official Assigned"),
             row(5, 5, "Ross Dependency", "Official Approved", crd_latitude="-60.0")])
@@ -57,21 +57,31 @@ class Features(unittest.TestCase):
     def test_undersea_is_decided_per_feature_and_coastal_reefs_stay(self):
         got, _, _ = self.build([
             # Only the replaced name is flagged, yet the whole seamount is offshore.
-            row(1, 40, "Brothers Seamount", "Official Approved", feat_type="Seamount"),
-            row(2, 40, "Brothers Volcano", "Unofficial Replaced", gebco="N", feat_type="Seamount"),
+            row(1, 40, "Brothers Seamount", "Official Approved", feat_type="Seamount", crd_latitude="-30.0", crd_longitude="178.0"),
+            row(2, 40, "Brothers Volcano", "Unofficial Replaced", gebco="N", feat_type="Seamount", crd_latitude="-30.0", crd_longitude="178.0"),
             # A flagged official reef name must not hand the feature to its replaced name.
             row(3, 41, "Oturori Rock", "Official Assigned", gebco="N", feat_type="Reef"),
-            row(4, 41, "Capstan Rock", "Unofficial Replaced", feat_type="Reef")])
-        self.assertEqual(list(got), ["41"])
+            row(4, 41, "Capstan Rock", "Unofficial Replaced", feat_type="Reef"),
+            row(5, 42, "Shore", "Official Approved")])  # named land at the same spot, so the reef is coastal
+        self.assertEqual(sorted(got), ["41", "42"])
         self.assertEqual((got["41"]["properties"]["name"], got["41"]["properties"]["alt"]),
                          ("Oturori Rock", [{"name": "Capstan Rock", "status": "Unofficial Replaced"}]))
 
-    def test_features_without_a_current_name_and_offshore_banks_are_dropped_but_harbour_banks_stay(self):
+    def test_features_without_a_current_name_are_dropped(self):
         got, _, _ = self.build([
             row(1, 60, "Kaitoke Aerodrome", "Unofficial Replaced"), row(2, 60, "Claris Aerodrome", "Unofficial Discontinued"),
-            row(3, 61, "Middle Bank", "Unofficial Recorded", gebco="N", feat_type="Bank", land_district="Nelson"),
-            row(4, 62, "Far Bank", "Official Approved", gebco="Y", feat_type="Bank")])
+            row(3, 61, "Kept", "Official Approved")])
         self.assertEqual(list(got), ["61"])
+
+    def test_register_features_stay_only_within_five_km_of_named_land(self):
+        land = row(1, 70, "Shore Point", "Official Approved", crd_latitude="-35.0", crd_longitude="173.0")
+        near = row(2, 71, "Middle Bank", "Unofficial Recorded", gebco="N", feat_type="Bank", land_district="North Auckland",
+                   crd_latitude="-35.02", crd_longitude="173.0")  # about 2.2 km
+        far = row(3, 72, "South Ridge", "Official Approved", gebco="N", feat_type="Ridge", land_district="North Auckland",
+                  crd_latitude="-35.5", crd_longitude="173.0")  # about 55 km, district notwithstanding
+        got, counts, _ = self.build([land, near, far])
+        self.assertEqual(sorted(got), ["70", "71"])
+        self.assertEqual(counts["undersea"], 1)
 
     def test_current_names_lead_replaced_ones_and_the_newest_official_leads(self):
         got, _, _ = self.build([

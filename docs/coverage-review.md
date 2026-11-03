@@ -161,3 +161,12 @@ Build after round 2: 45,768 features, 18,763 official.
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 38 | Medium | Recorded, collected and original names shared a tier, and the newest `name_id` won. Collected names were bulk-loaded later (IDs 50059–61981), so 588 features led with a collected or original Māori name instead of the recorded map name: Cannibal Cove published as "Anahau", Little Wanganui as "Whanganui". | **Fixed.** Unofficial names rank recorded, then collected, then original Māori or Moriori. The newest `name_id` only breaks ties within a status. Tested with Cannibal Cove and Anahau. Totals are unchanged at 45,768 features. |
+
+## Round 4 (2026-11-04)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 39 | Low–Medium | #36's land-district exemption kept 103 register features that are far offshore, among them South Maria Ridge (about 73 km from land), Tokomairaro Canyon (41 km) and the Bay of Plenty knolls. The district is not a proximity signal. | **Fixed.** A register feature stays only if its reference point is within 5 km of a named land feature (any kept feature not in the register). Measured distances: harbour banks 0.5–2 km, Duder Spit 1.3 km and Acheron Basin 1.7 km are kept; Turnagain Pinnacles 5.6 km, Bligh Basin 21 km and South Maria Ridge 73 km are dropped. 183 of 672 register features are kept. A test covers a near bank kept and a distant ridge dropped despite its district. |
+| 40 | Low | `docs/gazetteer.md` repeated the primary-name paragraph with a stale copy. "Within a status" also misdescribed the code, where the newest record wins across official statuses. | **Fixed.** One paragraph: "within the official names, or within one unofficial status". |
+
+Build after round 4: 45,691 features, 18,693 official, 489 undersea features dropped.

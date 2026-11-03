@@ -5,14 +5,14 @@ Offline place-name search data, published through the tile API's dataset extensi
 ## Source
 
 - **Snapshot:** LINZ publishes the whole Gazetteer as one CSV at `https://gazetteer.linz.govt.nz/gaz.csv`. One request per snapshot fetches it. The bytes are pinned by SHA-256 in `tooling/maps/lock/gazetteer-<date>.json`, and the raw file is kept under `data/gazetteer/raw/<date>/` (ignored).
-- **Snapshot 2026-11-04:** 54,736 name records for 51,152 features, 20,963,423 bytes, giving 45,768 published features.
+- **Snapshot 2026-11-04:** 54,736 name records for 51,152 features, 20,963,423 bytes, giving 45,691 published features.
 - **Licence:** CC BY 4.0. LINZ publishes the same data as LDS layer 51681 "NZ Place Names (NZGB)" under Creative Commons Attribution 4.0 International. Its page "Place names of New Zealand" offers `gaz.csv` as a way to re-use the Gazetteer (both checked 2026-11-04).
 - **Attribution:** LINZ gives no Gazetteer-specific sentence, so the descriptor uses LINZ's wording for adapted LINZ data from linz.govt.nz/copyright. It adds LINZ's own caveat that not all names are official, and not all Māori place names have been reviewed for correct spelling.
 
 ## What is kept
 
 - **Territory:** coordinates in NZGD2000, north of 60°S. The 4,694 records in the Ross Sea Region datum (RSRGD2000, Antarctica) are dropped, and so is the one NZGD2000 point at 60°S (the Ross Dependency label point). The Chatham, Kermadec and subantarctic islands stay.
-- **Undersea features** are dropped whole. A feature counts as undersea when any of its names is in the undersea-names register (the `gebco` column is filled with `Y`, `N` or `No`, or a `scufn` reference is set), unless it is coastal. Coastal means a reef, rock or shoal, or a register feature that LINZ places in a land district, such as harbour banks (Hokianga's Middle Bank), Duder Spit or the Turnagain Pinnacles. Of the 789 register features, 412 seamounts, canyons, basins, troughs and the like are dropped from NZGD2000 territory; the rest are coastal and kept, or Antarctic.
+- **Undersea features far from land** are dropped whole. A feature is in the undersea-names register when any of its names has a filled `gebco` column (`Y`, `N` or `No`) or a `scufn` reference. Such a feature is kept only if its reference point lies within 5 km of a named land feature, meaning any kept feature that is not in the register. That keeps harbour banks (Hokianga's Middle Bank, 0.5 km), Duder Spit, coastal reefs and rocks, and basins inside the fiords (Acheron Basin, 1.7 km). It drops ridges, canyons and knolls offshore (Turnagain Pinnacles 5.6 km, Tūmokemoke Knoll 19 km, South Maria Ridge 73 km). Of 672 register features in NZGD2000 territory, 183 are kept and 489 dropped. Distances are equirectangular, accurate to well under 1% at these ranges.
 - **Discontinued names** (`Unofficial Discontinued`) are dropped. A feature left with only replaced names has no name in current use, for example a closed post office or an abolished county, so it is dropped too.
 - **One feature per gazetteer feature** (`feat_id`). The primary name is chosen in this order:
   1. an official name (status beginning "Official");
@@ -20,9 +20,7 @@ Offline place-name search data, published through the tile API's dataset extensi
   3. a collected name (`Unofficial Collected`);
   4. an original Māori or Moriori name.
 
-  Replaced names are never primary; they appear only in `alt`. Within a status the newest record (highest `name_id`) leads, for example "Whanganui" with "Wanganui" in `alt`. The status order comes first because collected and original names were bulk-loaded later, so their higher `name_id` does not mean they are current. All other names of the feature become `alt` entries with their status, in the same order. 59% of features (27,005 of 45,768 in the 2026-11-04 snapshot) have no official name and lead with an unofficial one (`official: false`).
-
-  Within a tier the newest record leads, by highest `name_id`. For example, "Whanganui" leads with "Wanganui" in `alt`. All other names of the feature become `alt` entries with their status, in the same order. 59% of features (27,005 of 45,768 in the 2026-11-04 snapshot) have no official name and lead with a current unofficial one (`official: false`).
+  Replaced names are never primary; they appear only in `alt`. Within the official names, or within one unofficial status, the newest record (highest `name_id`) leads, for example "Whanganui" with "Wanganui" in `alt`. The status order comes first because collected and original names were bulk-loaded later, so their higher `name_id` does not mean they are current. All other names of the feature become `alt` entries with their status, in the same order. 59% of features (26,998 of 45,691 in the 2026-11-04 snapshot) have no official name and lead with an unofficial one (`official: false`).
 
 ## GeoJSON
 
