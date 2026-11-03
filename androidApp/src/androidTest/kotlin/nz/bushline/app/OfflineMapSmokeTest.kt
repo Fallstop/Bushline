@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.AfterClass
-import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -15,7 +15,7 @@ import org.maplibre.android.MapLibre
 
 /**
  * End to end on a device built without a server: there is no verified release, so the map must
- * say so, and DOC data must still render from its local files with MapLibre told it has no network.
+ * say so. DocOfflineRenderTest covers DOC data drawing from local files with no network.
  */
 @RunWith(AndroidJUnit4::class)
 class OfflineMapSmokeTest {
@@ -27,20 +27,15 @@ class OfflineMapSmokeTest {
         @JvmStatic @AfterClass fun restore() = MapLibre.setConnected(null)
     }
 
-    @Test fun withoutAReleaseTheMapSaysSoAndStillDrawsDocDataOffline() {
+    /** With no bundled pack, a phone that never fetched a release has no basemap and says so. */
+    @Test fun withoutAReleaseTheMapSaysSo() {
         rule.waitForMap()
         val tiles = (rule.activity.application as BushlineApplication).graph.tiles
         rule.waitUntil(10_000) { tiles.loaded.value }
-        // A release persisted by an earlier build with a server stays on the device; then there is a map.
-        if (tiles.release.value == null) {
-            rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
-            rule.onNodeWithTag("no-map").assertIsDisplayed()
-            rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
-        }
-        val map = ImageryProbe.map(rule.activity)
-        // Anchorage: the bundled demo tracks are there, and so are national ones.
-        ImageryProbe.move(rule.activity, map, -40.96, 173.05, 13.0)
-        val doc = arrayOf("doc-track", "doc-hut", "doc-campsite")
-        assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity, layers = doc) > 0)
+        // A release persisted by an earlier build with a server stays on the device; then this case is not testable there.
+        assumeTrue("a stored release is on this device", tiles.release.value == null)
+        rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
+        rule.onNodeWithTag("no-map").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
     }
 }

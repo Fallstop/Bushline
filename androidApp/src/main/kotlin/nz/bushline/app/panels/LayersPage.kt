@@ -62,7 +62,8 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
                 facts.coverage?.let { Text(it, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }
-        Section(if (live.doc?.demo == true) "On the map · DOC demo data" else "On the map")
+        Section("On the map")
+        docMissing(live.doc)?.let { Note(it) }
         Toggle("DOC tracks", state.overlays.docTracks) { v -> actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) } }
         Toggle("Huts", state.overlays.huts) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
         Toggle("Campsites", state.overlays.campsites, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }

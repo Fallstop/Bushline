@@ -86,10 +86,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     val live: StateFlow<LiveUi> = combine(
         // Pages read the compass as text; twice a second is plenty, and the tape reads it at full rate.
         combine(graph.location.live, graph.compass.live.sample(500), graph.sessions.state, ::Triple),
-        combine(graph.packs.library, graph.library.state, graph.library.walks, ::Triple),
+        combine(graph.library.state, graph.library.walks, ::Pair),
         combine(graph.tiles.release, graph.doc, ::Pair), combine(ticker, blocked, notificationsAllowed, ::Triple),
-    ) { (loc, compass, rec), (library, yours, walks), (release, doc), (now, blockedNow, notify) ->
-        LiveUi(loc, compass, rec, library, now, blockedNow, notify, release, doc, yours, walks)
+    ) { (loc, compass, rec), (yours, walks), (release, doc), (now, blockedNow, notify) ->
+        LiveUi(loc, compass, rec, now, blockedNow, notify, release, doc, yours, walks)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(
@@ -103,16 +103,6 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         openLocationSettings = { settings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
         openAppSettings = { settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
         refreshMap = { graph.tiles.refresh() },
-        packs = PackActions(
-            checkCatalogue = graph.packs::checkCatalogue,
-            download = { m -> update { it.copy(confirm = null) }; graph.packs.download(m) },
-            pause = graph.packs::pause,
-            cancel = graph.packs::cancel,
-            resume = { graph.packs.resume(it) },
-            discard = { graph.packs.discard(it) },
-            delete = { id -> update { it.copy(confirm = null) }; graph.packs.delete(id) },
-            select = graph.packs::select,
-        ),
         yours = YoursActions(
             savePlace = { p, done -> graph.library.update(done) { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
             deletePlace = { id -> graph.library.update { f -> f.copy(places = f.places.filterNot { it.id == id }) } },

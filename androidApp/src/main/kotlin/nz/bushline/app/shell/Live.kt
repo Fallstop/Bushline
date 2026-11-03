@@ -1,14 +1,11 @@
 package nz.bushline.app.shell
 
 import nz.bushline.app.doc.DocSnapshot
-import nz.bushline.app.pack.LibraryState
-import nz.bushline.app.pack.MapSource
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.FollowStatusRules
 import nz.bushline.app.tracking.RecordingUi
-import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.LibraryFile
 import nz.bushline.shared.plan.RecordingSummary
@@ -24,7 +21,6 @@ data class LiveUi(
     val location: LiveLocation = LiveLocation(),
     val compass: LiveCompass = LiveCompass(),
     val recording: RecordingUi? = null,
-    val library: LibraryState = LibraryState(),
     /** Boot-elapsed time for freshness; ticks only while something live is shown. */
     val now: ClockReading? = null,
     /** The user refused location and Android will not ask again; only Settings can change it. */
@@ -45,17 +41,6 @@ data class LiveUi(
     fun isFresh(fix: PositionFix): Boolean = FollowStatusRules.isFresh(fix, now)
 }
 
-data class PackActions(
-    val checkCatalogue: () -> Unit = {},
-    val download: (HostedManifest) -> Unit = {},
-    val pause: (String) -> Unit = {},
-    val cancel: (String) -> Unit = {},
-    val resume: (String) -> Unit = {},
-    val discard: (String) -> Unit = {},
-    val delete: (String) -> Unit = {},
-    val select: (MapSource) -> Unit = {},
-)
-
 data class LiveActions(
     val locate: () -> Unit = {},
     val showSatellites: () -> Unit = {},
@@ -67,7 +52,6 @@ data class LiveActions(
     val openLocationSettings: () -> Unit = {},
     val openAppSettings: () -> Unit = {},
     val refreshMap: () -> Unit = {},
-    val packs: PackActions = PackActions(),
     val yours: YoursActions = YoursActions(),
 )
 

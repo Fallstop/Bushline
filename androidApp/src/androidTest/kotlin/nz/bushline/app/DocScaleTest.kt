@@ -44,7 +44,7 @@ class DocScaleTest {
             val heap = javaHeap()
             val t0 = SystemClock.elapsedRealtimeNanos()
             val doc = DocSnapshot(DocFeatures.parseTracks(tracks.readText()), DocFeatures.parseHuts(huts.readText()),
-                DocFeatures.parseCampsites(camps.readText()), tracks, huts, camps, "scale", null, "DOC", demo = false)
+                DocFeatures.parseCampsites(camps.readText()), tracks, huts, camps, "scale", null, "DOC")
             val parseMs = ms(t0)
             val heapMb = (javaHeap() - heap) / 1e6
             val t1 = SystemClock.elapsedRealtimeNanos()
@@ -62,7 +62,7 @@ class DocScaleTest {
         val dir = File(rule.activity.filesDir, "doc-national")
         val tracks = File(dir, "doc-tracks.geojson")
         assumeTrue("no national DOC files pushed", tracks.isFile)
-        val doc = DocSnapshot(DocFeatures.parseTracks(tracks.readText()), emptyList(), emptyList(), tracks, tracks, null, "plan", null, "DOC", demo = false)
+        val doc = DocSnapshot(DocFeatures.parseTracks(tracks.readText()), emptyList(), emptyList(), tracks, tracks, null, "plan", null, "DOC")
         val t0 = SystemClock.elapsedRealtimeNanos()
         val graph = PlanMath.graph(doc)!!
         val graphMs = ms(t0)
