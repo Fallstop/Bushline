@@ -37,7 +37,7 @@ fun ColumnScope.CreditsPanel(state: ShellState, live: LiveUi, nav: PageNav) {
     else MapCredits.credits(release, state.basemap, state.camera?.view()).forEach { LayerBlock(it) }
     live.doc?.let { doc ->
         Section("DOC tracks, huts and campsites")
-        Text(MapCredits.docCredit(doc), style = Type.label)
+        Text(doc.attribution, style = Type.body.copy(color = Alidade.Ink))
         DocSource(doc)
     }
     Credit("Map labels", "Noto Sans © The Noto Project Authors", "SIL Open Font License 1.1")

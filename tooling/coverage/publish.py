@@ -1,6 +1,6 @@
 """Write raster cell manifests and layer configs from state.db, then assemble a release.
 
-  publish.py RELEASE [--retain R ...] [--dry-run]
+  publish.py RELEASE [--retain R ...] [--dataset CONFIG ...] [--dry-run]
 
 OSM comes from tileserver/releases/dev-nz/osm.json (input in the sources dir). Topo50 comes from its
 national cells when any are built, otherwise from the Anchorage fixture as in tileserver/scripts/dev-release.sh.
@@ -206,6 +206,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('release')
     ap.add_argument('--retain', action='append', default=[])
+    ap.add_argument('--dataset', action='append', default=[], help='assemble --dataset config, e.g. the DOC snapshot')
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
     work = b.STATE / 'publish' / args.release
@@ -226,7 +227,8 @@ def main():
     cmd = ['cargo', 'run', '--locked', '--release', '--manifest-path', str(b.REPO / 'tileserver/Cargo.toml'), '--',
            'assemble', '--release', args.release, '--published', published,
            *[a for n in ('osm', *({'topo50'} - set(rasters)), *rasters) for a in ('--config', str(work / f'{n}.json'))],
-           *[a for r in args.retain for a in ('--retain', r)]]
+           *[a for r in args.retain for a in ('--retain', r)],
+           *[a for d in args.dataset for a in ('--dataset', os.path.abspath(d))]]
     subprocess.run(cmd, check=True)
 
 

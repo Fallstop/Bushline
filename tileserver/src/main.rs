@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bushline_tiles::{
-    assemble::{LayerConfig, assemble},
+    assemble::{LayerConfig, assemble_with},
+    datasets::DatasetConfig,
     routes,
     store::Store,
 };
@@ -26,6 +27,9 @@ enum Command {
         published: String,
         #[arg(long, required = true)]
         config: Vec<PathBuf>,
+        /// A dataset config (see `datasets.rs`); repeat for each dataset.
+        #[arg(long)]
+        dataset: Vec<PathBuf>,
         #[arg(long)]
         retain: Vec<String>,
     },
@@ -34,6 +38,16 @@ enum Command {
         #[arg(long)]
         delete: bool,
     },
+}
+fn read_all<T: serde::de::DeserializeOwned>(paths: &[PathBuf]) -> Result<Vec<T>> {
+    use anyhow::Context;
+    paths
+        .iter()
+        .map(|p| {
+            serde_json::from_slice(&std::fs::read(p)?)
+                .with_context(|| format!("config {}", p.display()))
+        })
+        .collect()
 }
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -61,13 +75,12 @@ async fn main() -> Result<()> {
             release,
             published,
             config,
+            dataset,
             retain,
         } => {
-            let configs: Vec<LayerConfig> = config
-                .iter()
-                .map(|p| Ok(serde_json::from_slice(&std::fs::read(p)?)?))
-                .collect::<Result<_>>()?;
-            assemble(&dir, &release, &published, &configs, &retain)?;
+            let configs: Vec<LayerConfig> = read_all(&config)?;
+            let datasets: Vec<DatasetConfig> = read_all(&dataset)?;
+            assemble_with(&dir, &release, &published, &configs, &datasets, &retain)?;
         }
         Command::Gc { delete } => {
             let (files, bytes) = bushline_tiles::gc::gc(&dir, delete)?;

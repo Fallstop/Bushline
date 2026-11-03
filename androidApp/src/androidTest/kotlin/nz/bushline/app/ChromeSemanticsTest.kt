@@ -120,7 +120,7 @@ class ChromeSemanticsTest {
         rule.onNodeWithText("Sources & licences").assertIsDisplayed()
         // Without a verified release there is nothing to credit but DOC and the bundled parts.
         rule.onNodeWithText("No map release is on this phone", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("DOC (demo data)").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Demonstration DOC data", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun layersOfferBasemapsAndAddingYourOwnWithoutTheCoverageToggle() {

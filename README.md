@@ -29,4 +29,4 @@ Native implementation underway, following option 02 (Alidade). The second native
 3. Add offline packs, hike imports, route planning and tracking in tested sections.
 4. Measure and improve rendering performance, download/storage size and battery use.
 
-All design and UI work is assigned to Opus 5.5 at High effort. Completed sections receive the sloop review loop with GPT-6.1 Sol at High effort.
+All design and UI work is assigned to Opus 5.5 at High effort. Completed sections receive a review loop with Opus 5.5 at High effort.

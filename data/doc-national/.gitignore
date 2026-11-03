@@ -1,0 +1,3 @@
+# Raw ArcGIS pages and normalised outputs; the lock in tooling/maps/lock pins their hashes.
+/raw/
+/out/

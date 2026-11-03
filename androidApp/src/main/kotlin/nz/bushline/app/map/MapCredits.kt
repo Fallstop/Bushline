@@ -47,7 +47,8 @@ object MapCredits {
         return "$label: " + who.joinToString(", ") + licences.joinToString(", ", prefix = " ").takeIf { licences.isNotEmpty() }.orEmpty()
     }
 
-    fun docCredit(doc: DocSnapshot) = doc.attribution + if (doc.demo) " (demo data)" else ""
+    /** DOC's full attribution belongs on the Sources & licences page; the line under the map says "DOC". */
+    fun docCredit(doc: DocSnapshot) = "DOC" + if (doc.demo) " (demo data)" else ""
 
     fun licence(id: String): String = when {
         id.startsWith("CC-") -> id.replace('-', ' ').replace(" NC", "-NC").replace(" ND", "-ND").replace(" SA", "-SA")
