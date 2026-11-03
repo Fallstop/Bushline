@@ -119,7 +119,7 @@ fun BushlineLayout(
                     val credit = remember(live.release, state.basemap, state.camera, live.doc, state.overlays.hillshade) {
                         MapCredits.line(live.release, state.basemap, state.camera?.view(), live.doc, state.overlays.hillshade)
                     }
-                    AttributionChip(credit, onClick = { actions.update { it.open(Route.Credits) } })
+                    AttributionChip(credit, onClick = { actions.update { it.open(Route.About) } })
                 }
                 Island(Icons.Locate, locateLabel(state, live), actions.live.locate, Modifier.testTag("locate"),
                     tint = if (state.locate) Alidade.Fix else Alidade.Ink,

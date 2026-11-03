@@ -141,10 +141,12 @@ fun NameField(name: String, onRename: (String) -> Unit) {
 
 @Composable
 fun ColumnScope.DeleteRow(what: String, confirming: Boolean, ask: () -> Unit, cancel: () -> Unit, delete: () -> Unit) {
+    // A name being edited saves when focus leaves; that must land before the delete, or it would bring the thing back.
+    val focus = LocalFocusManager.current
     if (!confirming) return ActionRow(Modifier.padding(top = 18.dp)) { ActionButton("Delete $what", Icons.Trash, onClick = ask) }
     Text("Delete this $what from the device?", style = Type.label, modifier = Modifier.padding(top = 18.dp))
     ActionRow {
         ActionButton("Keep", null, onClick = cancel)
-        ActionButton("Delete", Icons.Trash, primary = true, onClick = delete)
+        ActionButton("Delete", Icons.Trash, primary = true, onClick = { focus.clearFocus(); delete() })
     }
 }

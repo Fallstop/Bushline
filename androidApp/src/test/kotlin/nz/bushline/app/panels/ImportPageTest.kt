@@ -6,7 +6,9 @@ import nz.bushline.app.shell.PlanLegs
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
-import nz.bushline.app.shell.YoursFilter
+import nz.bushline.app.shell.ListSort
+import nz.bushline.app.shell.ListView
+import nz.bushline.app.shell.YourKind
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.gpx.GpxReader
 import nz.bushline.shared.gpx.ImportDraft
@@ -48,9 +50,16 @@ class ImportPageTest {
         val saved = draft.build(draft.initial(LibraryFile()), 1) { "id" }
         val importing = ShellState().open(Route.Library).open(Route.ImportGpx("s"))
         val many = importing.afterImport("s", saved)
-        assertEquals(listOf(Route.Home), many.stack)
+        assertEquals(listOf(Route.Home, Route.Library, Route.Yours(YourKind.Routes)), many.stack)
         assertEquals(Detent.Half, many.detent)
-        assertEquals(YoursFilter.All, many.filter)
+        assertEquals(ListSort.Recent, many.list.sort)
+        val fromElsewhere = ShellState(list = ListView("x", ListSort.Nearby)).open(Route.ImportGpx("s")).afterImport("s", saved)
+        assertEquals(listOf(Route.Home, Route.Library, Route.Yours(YourKind.Routes)), fromElsewhere.stack)
+        assertEquals(ListView(), fromElsewhere.list)
+        val places = ImportDraft.Saved(emptyList(), listOf(SavedPlace("a", "A", Pt(-41.0, 173.0), "", 1), SavedPlace("b", "B", Pt(-41.0, 173.1), "", 1)))
+        assertEquals(Route.Yours(YourKind.Places), importing.afterImport("s", places).route)
+        val overAnotherList = ShellState().open(Route.Library).showYours(YourKind.Places).open(Route.ImportGpx("s")).afterImport("s", saved)
+        assertEquals(listOf(Route.Home, Route.Library, Route.Yours(YourKind.Routes)), overAnotherList.stack)
         val one = importing.afterImport("s", saved.copy(places = emptyList()))
         assertEquals(listOf(Route.Home, Route.Library, Route.SavedRoute("id")), one.stack)
         val place = importing.afterImport("s", ImportDraft.Saved(emptyList(), listOf(SavedPlace("p", "Hut", Pt(-41.0, 173.0), "", 1))))

@@ -25,8 +25,8 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
   - Files on the test emulator label every `.gpx` "BIN file" (`application/octet-stream`), so that type is needed.
 - It reads the files while it certainly holds the sender's grant, then starts `MainActivity` with `NEW_TASK | CLEAR_TOP | SINGLE_TOP`. Bushline's own task comes forward: `onNewIntent` if it is running, `onCreate` if not. The receiver itself never shows UI.
 - `MainActivity` opens only session ids `GpxInbox` handed out, so a forged intent does nothing. A recreated activity doesn't re-open an import.
-- **Library → Import GPX** uses the system picker (`OpenMultipleDocuments`) with the same types.
-- **Library → Import GPX** registers its result in `MainActivity`, so a pick still arrives if Bushline is killed while the picker is open.
+- **Library → Routes → Import GPX** uses the system picker (`OpenMultipleDocuments`) with the same types.
+- **Import GPX** registers its result in `MainActivity`, so a pick still arrives if Bushline is killed while the picker is open.
 - Up to 20 files per share are read; past that the page says how many were left out.
 - One import holds at most 50 MiB, 100,000 track and route points, 200 tracks and routes, 200 track segments and 5,000 waypoints across all its files. Files are parsed one at a time and their bytes dropped. A file past either budget is refused with a reason; the others still import.
 
@@ -80,7 +80,7 @@ Follow guides one part at a time: the part the walker is on or nearest to, else 
 - **On the map:** kept lines in route ink (gaps dashed) and places as open rings until saved, built off the main thread.
 - A file that can't be read gets a page that says why for each file, with Choose another file and Close.
 
-Saving writes everything in one library update. Save is refused, with the reason, if Yours would then hold more than 300,000 imported points: they all live in `library.json`, which is read at every start and rewritten on every change. One route or one place then opens its page; several things show Yours.
+Saving writes everything in one library update. Save is refused, with the reason, if Yours would then hold more than 300,000 imported points: they all live in `library.json`, which is read at every start and rewritten on every change. One route or one place then opens its page; several things open the Library list for their kind (Routes, or Places when only places were saved), newest first.
 
 ## Round trip
 
@@ -109,7 +109,7 @@ Saving writes everything in one library update. Save is refused, with the reason
 - Flows driven by hand on the emulator:
   - Files → Open with → Bushline from a cold start (the 12.4 MB file);
   - Files → Share → Bushline while running and from a cold start;
-  - Library → Import GPX with two files selected (merged preview);
+  - Library → Routes → Import GPX with two files selected (merged preview);
   - three broken files: DTD, malformed and FIT messages;
   - save → route page with "as imported" leg, a profile from file heights, and Imported facts.
 

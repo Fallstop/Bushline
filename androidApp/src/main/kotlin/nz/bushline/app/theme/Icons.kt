@@ -54,5 +54,8 @@ object Icons {
     val Walk = icon("walk", circle(13.5f, 4.5f, 1.8f), "M10 21l2-6 3 3v3", "M8 11l3-3h3l2 4 3 1", "M11 8l-1.5 5.5L12 15")
     val Edit = icon("edit", "M4 20h4L19 9l-4-4L4 16v4Z", "M13.5 6.5l4 4")
     val Image = icon("image", "M3.5 5.5h17v13h-17z", circle(8.5f, 10f, 1.6f), "M20.5 15.5 15 11l-7 7.5")
+    /** Books on a shelf, one leaning: the Library, where everything you keep lives. */
+    val Library = icon("library", "M4.5 4h3.5v16H4.5z", "M10 4h3.5v16H10z", "M15.6 5.3l3.2-.8 3.2 14.6-3.2.8z", "M4.5 8h3.5M10 8h3.5")
+    val More = icon("more", circle(5.5f, 12f, 0.9f), circle(12f, 12f, 0.9f), circle(18.5f, 12f, 0.9f))
     val Swap = icon("swap", "M7 4v16m0 0-3.5-3.5M7 20l3.5-3.5", "M17 20V4m0 0-3.5 3.5M17 4l3.5 3.5")
 }

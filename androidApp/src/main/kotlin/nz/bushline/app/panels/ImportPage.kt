@@ -13,7 +13,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nz.bushline.app.gpx.GpxInbox
-import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.MapCommand
 import nz.bushline.app.shell.PageNav
@@ -21,7 +20,8 @@ import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
-import nz.bushline.app.shell.YoursFilter
+import nz.bushline.app.shell.ListView
+import nz.bushline.app.shell.YourKind
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
@@ -161,8 +161,8 @@ private fun show(d: ImportDraft, actions: ShellActions) {
 }
 
 /**
- * After saving import [id]: one route or one place opens its own page; several things go back to
- * Yours, where they now sit at the top. A plan in progress underneath is left alone, and if another
+ * After saving import [id]: one route or one place opens its own page; several things open their
+ * Library list, newest first, where they now sit at the top. A plan in progress underneath is left alone, and if another
  * page (such as a newer import) is on top, only this import's page is removed.
  */
 fun ShellState.afterImport(id: String, saved: ImportDraft.Saved): ShellState {
@@ -173,6 +173,7 @@ fun ShellState.afterImport(id: String, saved: ImportDraft.Saved): ShellState {
         saved.routes.size == 1 && saved.places.isEmpty() -> base.open(Route.SavedRoute(saved.routes[0].id))
         saved.routes.isEmpty() && saved.places.size == 1 -> base.open(Route.Place(saved.places[0].id))
         base.plan != null -> base
-        else -> base.home().copy(detent = Detent.Half, filter = YoursFilter.All)
+        else -> (if (Route.Library in base.stack) base.open(Route.Library) else base.home().open(Route.Library))
+            .copy(list = ListView()).showYours(if (saved.routes.isEmpty()) YourKind.Places else YourKind.Routes)
     }
 }

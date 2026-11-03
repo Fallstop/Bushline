@@ -13,8 +13,6 @@ import nz.bushline.app.map.MapCredits
 import nz.bushline.app.map.SourceInfo
 import nz.bushline.app.map.view
 import nz.bushline.app.shell.LiveUi
-import nz.bushline.app.shell.PageNav
-import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
@@ -25,13 +23,11 @@ import java.util.Locale
 
 /** Every source in the map release, read from its metadata, with the ones drawing the view spelt out. */
 @Composable
-fun ColumnScope.CreditsPanel(state: ShellState, live: LiveUi, nav: PageNav) {
+fun ColumnScope.MapSources(state: ShellState, live: LiveUi) {
     val release = live.release
-    PeekArea {
-        Header("Sources & licences", release?.let { r ->
-            val day = runCatching { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(Instant.parse(r.release.published).atZone(ZoneId.of("Pacific/Auckland"))) }
-            "Map release ${r.release.id}" + (day.getOrNull()?.let { " · $it" } ?: "")
-        }, nav)
+    release?.let { r ->
+        val day = runCatching { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(Instant.parse(r.release.published).atZone(ZoneId.of("Pacific/Auckland"))) }
+        Text("Map release ${r.release.id}" + (day.getOrNull()?.let { " · published $it" } ?: ""), style = Type.meta)
     }
     if (release == null) Note("No map release is on this phone, so there are no map sources to credit yet.")
     else MapCredits.credits(release, state.basemap, state.camera?.view(), state.overlays.hillshade).forEach { LayerBlock(it) }
@@ -40,8 +36,6 @@ fun ColumnScope.CreditsPanel(state: ShellState, live: LiveUi, nav: PageNav) {
         Text(doc.attribution, style = Type.body.copy(color = Alidade.Ink))
         DocSource(doc)
     }
-    Credit("Map labels", "Noto Sans © The Noto Project Authors", "SIL Open Font License 1.1")
-    Credit("Renderer", "MapLibre Native for Android 13.7.1", "BSD 2-Clause")
 }
 
 @Composable
@@ -77,11 +71,4 @@ private fun SourceRow(s: SourceInfo, divider: Boolean) {
         s.changes?.let { Text("Changes: $it", style = Type.small, modifier = Modifier.padding(top = 2.dp)) }
     }
     if (divider) HorizontalDivider(color = Alidade.Line2)
-}
-
-@Composable
-private fun Credit(title: String, who: String, licence: String) {
-    Section(title)
-    Text(who, style = Type.label)
-    Text(licence, style = Type.mono)
 }

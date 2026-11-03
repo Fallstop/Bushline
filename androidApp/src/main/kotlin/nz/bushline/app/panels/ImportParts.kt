@@ -68,12 +68,6 @@ fun gpxPicker(replacing: String? = null): () -> Unit {
 fun ShellState.showImport(id: String, replacing: String?): ShellState =
     (if (replacing != null && route == Route.ImportGpx(replacing)) back() else this).open(Route.ImportGpx(id))
 
-@Composable
-fun ImportGpxRow() {
-    val pick = gpxPicker()
-    NavRow(ImportIcon, "Import GPX", "Tracks, routes and waypoints from other apps", pick)
-}
-
 val ImportIcon: ImageVector = ImageVector.Builder("import", 24.dp, 24.dp, 24f, 24f).apply {
     listOf("M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5l-6-6Z", "M13.5 3.5v6h6", "M12 11.5v6m0 0-2.5-2.5M12 17.5l2.5-2.5")
         .forEach { addPath(PathParser().parsePathString(it).toNodes(), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f,

@@ -11,7 +11,13 @@ enum class Basemap(val label: String) { Topo("Topo50"), Vector("OSM"), Aerial("A
 
 data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val campsites: Boolean = true, val hillshade: Boolean = true)
 
-enum class YoursFilter(val label: String) { All("All"), Routes("Routes"), Places("Places"), Recordings("Walks") }
+/** The three kinds of thing the user makes; each has its own list in the Library. */
+enum class YourKind(val label: String, val one: String) { Routes("Routes", "route"), Places("Places", "place"), Walks("Walks", "walk") }
+
+enum class ListSort(val label: String) { Recent("Recent"), Nearby("Nearby") }
+
+/** Search and order of the Library lists, kept here so they survive opening an item and coming back. */
+data class ListView(val query: String = "", val sort: ListSort = ListSort.Recent)
 
 /** What the map camera reports; metersPerPixel is per physical pixel at the camera target, [bounds] what is on screen. */
 data class CameraReadout(
@@ -41,7 +47,10 @@ data class PlanDraft(
  */
 sealed interface Route {
     data object Home : Route
+    /** Everything the user owns, then the quieter utilities. */
     data object Library : Route
+    data class Yours(val kind: YourKind) : Route
+    data object YourLayers : Route
     data object Layers : Route
     data object AddLayer : Route
     data object Offline : Route
@@ -49,8 +58,7 @@ sealed interface Route {
     data object NewArea : Route
     data class Area(val id: String) : Route
     data object Position : Route
-    data object Credits : Route
-    data object Notices : Route
+    data object About : Route
     data object Plan : Route
     /** Lining the map up under a picked image before pinning it; [uri] is the picked content. */
     data class Align(val uri: String) : Route
@@ -83,7 +91,7 @@ data class ShellState(
     val plan: PlanDraft? = null,
     val confirm: Confirm? = null,
     val query: String = "",
-    val filter: YoursFilter = YoursFilter.All,
+    val list: ListView = ListView(),
 ) {
     val route: Route get() = stack.last()
 
@@ -132,6 +140,9 @@ data class ShellState(
     }
 
     fun home() = copy(stack = listOf(Route.Home), detent = Detent.Peek, confirm = null, draft = null, plan = null)
+
+    /** Opens a Library list with a fresh search; the chosen order stays. */
+    fun showYours(kind: YourKind) = copy(list = list.copy(query = "")).open(Route.Yours(kind))
 
     fun selectTrack(id: String) = open(Route.Track(id))
     fun selectHut(id: String) = open(Route.Hut(id))

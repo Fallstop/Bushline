@@ -60,7 +60,7 @@ These notices are vendored or written by hand:
 - The Public Suffix List, which OkHttp embeds (`okhttp3/internal/publicsuffix`) under MPL-2.0 although its POM says Apache-2.0. The page names it, gives its source address and shows the MPL-2.0 text, which the plugin adds through `additionalLicenses`.
 - `assets/glyphs/OFL.txt`: the Noto Sans licence, which already ships next to the glyphs.
 
-The page is Library → Open-source notices. Data-source credits remain on the separate Sources & licences page.
+The notices are the second half of Library → About Bushline, after the map data sources and licences (see [library-ia.md](library-ia.md)).
 
 ## Icon and splash
 

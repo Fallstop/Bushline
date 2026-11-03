@@ -1,6 +1,9 @@
 package nz.bushline.app
 
 import nz.bushline.app.shell.Detent
+import nz.bushline.app.shell.ListSort
+import nz.bushline.app.shell.ListView
+import nz.bushline.app.shell.YourKind
 import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
@@ -35,6 +38,22 @@ class ShellStateTest {
         assertEquals(Detent.Half, s.detent)
         assertEquals(Route.Library, s.back().route)
         assertEquals(listOf(Route.Home, Route.Library), s.open(Route.Library).stack)
+    }
+
+    @Test fun libraryListsKeepTheirOrderButStartWithAFreshSearch() {
+        val s = ShellState(list = ListView("bay", ListSort.Nearby)).open(Route.Library).showYours(YourKind.Places)
+        assertEquals(listOf(Route.Home, Route.Library, Route.Yours(YourKind.Places)), s.stack)
+        assertEquals(ListView("", ListSort.Nearby), s.list)
+        assertEquals(Detent.Half, s.detent)
+        val opened = s.open(Route.Place("p"))
+        assertEquals(Route.Yours(YourKind.Places), opened.back().route)
+        assertEquals(Detent.Peek, opened.detent)
+    }
+
+    @Test fun aboutIsOnePageReachedFromTheLibrary() {
+        val s = ShellState().open(Route.Library).open(Route.About)
+        assertEquals(listOf(Route.Home, Route.Library, Route.About), s.stack)
+        assertEquals(Route.Library, s.back().route)
     }
 
     @Test fun selectionSurvivesAToolOpenedOverIt() {

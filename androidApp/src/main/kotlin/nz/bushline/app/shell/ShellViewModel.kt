@@ -109,6 +109,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             saveRoute = { r, done -> graph.library.update(done) { f -> f.copy(routes = f.routes.filterNot { it.id == r.id } + r) } },
             deleteRoute = { id -> graph.library.update { f -> f.copy(routes = f.routes.filterNot { it.id == id }) } },
             deleteWalk = { id -> graph.library.deleteWalk(id) },
+            renameWalk = { id, title -> graph.library.renameWalk(id, title) },
             putLayer = { l -> graph.library.update { f -> f.copy(layers = f.layers.map { if (it.id == l.id) l else it }.let { if (it.any { x -> x.id == l.id }) it else it + l }) } },
             removeLayer = { id ->
                 graph.library.state.value.layers.firstOrNull { it.id == id }?.file?.let { name ->
