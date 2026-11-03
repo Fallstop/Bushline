@@ -73,6 +73,8 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
+            // No Android 16 device is 32-bit x86; dropping it saves 13 MB of renderer per APK.
+            ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
     }
 
