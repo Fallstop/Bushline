@@ -187,3 +187,11 @@ Build after round 5: 45,687 features, 18,690 official, 493 undersea features dro
 | 43 | Medium–Low | Seafloor types were used only to decide what counts as land. Unflagged seafloor-type features skipped the 5 km test, so 24 were published more than 5 km offshore, among them Marquis de Castries Seamount (867 km), Ranfurly Canyon and Kahutara Spur (the doc's own example). The new test asserted the spur was kept. | **Fixed.** The 5 km test applies to any feature that is in the register or of a seafloor type. 533 are dropped: 493 in the register and 40 unflagged. The test now asserts the offshore spur is dropped and a land feature kept. |
 
 Build after round 6: 45,647 features, 18,672 official.
+
+## Round 7 (2026-11-04)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 44 | Medium–Low | The #43 fix made sea labels seafloor candidates. All 13 `Sea` features were dropped, among them Tasman Sea, South Pacific Ocean (and Te Moana-nui-a-Kiwa), Te Tai Poutini and Te Tai Tokerau, along with 2 of the 18 Hauraki Gulf protection areas (`Marine Feature`). 15 of #43's 40 "unflagged seafloor" drops were these labels. | **Fixed.** Sea and marine-area labels never count as land, and are always kept. Fans stay seafloor candidates. All 13 seas and 19 marine areas are published. 518 candidates are dropped: 493 in the register and 25 unflagged. Tested with Tasman Sea. |
+
+Build after round 7: 45,662 features, 18,674 official.

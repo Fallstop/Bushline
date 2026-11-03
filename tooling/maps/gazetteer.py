@@ -47,7 +47,8 @@ def attribution(date):
             "are official, and not all Māori place names have been reviewed for correct spelling.")
 
 
-OPEN_SEA = {"Sea", "Marine Feature", "Fan"}  # sea labels; fans are rare on land and Thompson Fan is not
+OPEN_SEA = {"Sea", "Marine Feature"}  # sea and marine-area labels: offshore by nature, kept, but never "land"
+SEAFLOOR_TYPES = {"Fan"}  # rarely on land; Thompson Fan is offshore
 NEAR_LAND_KM = 5.0  # register features this close to a named land feature are coastal (harbour banks, fiord basins)
 
 
@@ -100,9 +101,9 @@ def features(raw):
     for v in by_feature.values():
         t = share.setdefault(v[0]["feat_type"], [0, 0])
         t[in_register(v)] += 1
-    seafloor = {t for t, (dry, wet) in share.items() if wet > dry} | OPEN_SEA
+    seafloor = {t for t, (dry, wet) in share.items() if wet > dry} | SEAFLOOR_TYPES
     land = [point(v) for v in by_feature.values()
-            if not in_register(v) and v[0]["feat_type"] not in seafloor and any(kept(r) for r in v)]
+            if not in_register(v) and v[0]["feat_type"] not in seafloor | OPEN_SEA and any(kept(r) for r in v)]
     out, undersea_dropped = [], 0
     for fid in sorted(by_feature, key=lambda f: (len(f), f)):
         v = by_feature[fid]

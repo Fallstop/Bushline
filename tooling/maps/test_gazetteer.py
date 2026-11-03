@@ -91,7 +91,9 @@ class Features(unittest.TestCase):
             row(2, 81, "Other Spur", "Official Approved", feat_type="Spur", gebco="N", crd_latitude="-40.0"),
             row(5, 84, "Third Spur", "Official Approved", feat_type="Spur", gebco="N", crd_latitude="-39.0"),
             row(3, 82, "Kaikoura Canyon", "Official Approved", feat_type="Canyon", gebco="N", **at),
-            row(4, 83, "Far Hill", "Official Approved", crd_latitude="-41.0", crd_longitude="173.8")])
+            row(4, 83, "Far Hill", "Official Approved", crd_latitude="-41.0", crd_longitude="173.8"),
+            row(6, 85, "Tasman Sea", "Official Approved", feat_type="Sea", crd_latitude="-39.0", crd_longitude="165.0")])
+        self.assertIn("85", got, "sea labels are offshore by nature and stay")
         self.assertNotIn("82", got)
         self.assertNotIn("80", got, "an unflagged spur far from land is offshore too")
         self.assertIn("83", got)
