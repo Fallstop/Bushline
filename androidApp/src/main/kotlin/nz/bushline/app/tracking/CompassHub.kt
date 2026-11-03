@@ -2,8 +2,9 @@ package nz.bushline.app.tracking
 
 import android.content.Context
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.view.Surface
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +48,13 @@ class CompassHub(private val context: Context, private val clockFactory: () -> T
         _live.value = _live.value.copy(reading = r)
     }
 
-    private fun rotation(): ScreenRotation = when (ContextCompat.getDisplayOrDefault(context).rotation) {
+    private val displays = context.getSystemService(DisplayManager::class.java)
+
+    /**
+     * The default display's rotation, which is what ContextCompat.getDisplayOrDefault falls back to for
+     * this application context, but without the warning it logged on every sample.
+     */
+    private fun rotation(): ScreenRotation = when (displays?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation) {
         Surface.ROTATION_90 -> ScreenRotation.ROTATION_90
         Surface.ROTATION_180 -> ScreenRotation.ROTATION_180
         Surface.ROTATION_270 -> ScreenRotation.ROTATION_270
