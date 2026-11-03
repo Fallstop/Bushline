@@ -58,6 +58,8 @@ class ImportPageTest {
         assertEquals(ListView(), fromElsewhere.list)
         val places = ImportDraft.Saved(emptyList(), listOf(SavedPlace("a", "A", Pt(-41.0, 173.0), "", 1), SavedPlace("b", "B", Pt(-41.0, 173.1), "", 1)))
         assertEquals(Route.Yours(YourKind.Places), importing.afterImport("s", places).route)
+        val overAnotherList = ShellState().open(Route.Library).showYours(YourKind.Places).open(Route.ImportGpx("s")).afterImport("s", saved)
+        assertEquals(listOf(Route.Home, Route.Library, Route.Yours(YourKind.Routes)), overAnotherList.stack)
         val one = importing.afterImport("s", saved.copy(places = emptyList()))
         assertEquals(listOf(Route.Home, Route.Library, Route.SavedRoute("id")), one.stack)
         val place = importing.afterImport("s", ImportDraft.Saved(emptyList(), listOf(SavedPlace("p", "Hut", Pt(-41.0, 173.0), "", 1))))

@@ -110,7 +110,8 @@ private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: Live
 @Composable
 private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, done: () -> Unit) {
     val coordinate = Exchange.parse(q)
-    val mine = yourItems(live, centre).filter { it.title.contains(q, true) }
+    val all = remember(live.yours, live.walks, centre) { yourItems(live, centre) }
+    val mine = all.filter { it.title.contains(q, true) }
     val from = centre ?: MapCamera.MAINLAND.center
     // National DOC has about 140,000 track vertices: too much to measure on the main thread per keystroke.
     val result by produceState<Pair<String, List<DocNear>>?>(null, q, doc, from) {

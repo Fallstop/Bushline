@@ -40,7 +40,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -78,11 +80,14 @@ class UndoState {
 @Composable
 fun rememberUndo(): UndoState {
     val undo = remember { UndoState() }
-    // Longer when the user asked Android for more time to act, or a screen reader is on.
+    // Longer when the user set Android's "Time to take action". With a screen reader the row's focus is lost on delete, so
+    // the undo then waits for leaving the page or the next deletion instead of a timer.
     val wait = LocalAccessibilityManager.current
         ?.calculateRecommendedTimeoutMillis(UNDO_MILLIS, containsIcons = false, containsText = true, containsControls = true) ?: UNDO_MILLIS
+    val context = LocalContext.current
+    val reader = remember(context) { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
     DisposableEffect(undo) { onDispose { undo.finish() } }
-    LaunchedEffect(undo.pending) { if (undo.pending != null) { delay(wait); undo.finish() } }
+    LaunchedEffect(undo.pending, reader) { if (undo.pending != null && !reader) { delay(wait); undo.finish() } }
     return undo
 }
 

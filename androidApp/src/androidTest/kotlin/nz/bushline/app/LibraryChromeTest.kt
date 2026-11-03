@@ -41,6 +41,7 @@ import nz.bushline.shared.plan.RecordingSummary
 import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.SavedPlace
 import nz.bushline.shared.plan.SavedRoute
+import nz.bushline.shared.plan.UserLayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,6 +61,7 @@ class LibraryChromeTest {
     private var library = LibraryFile()
     private var state: ShellState? = null
     private val deletedWalks = mutableListOf<String>()
+    private val removedLayers = mutableListOf<String>()
     private val walks = listOf(RecordingSummary("w1", "Morning walk", 1_000, 61_000,
         listOf(listOf(RecordedPoint(LatLon(-40.95, 173.05), 1_000, 5.0), RecordedPoint(LatLon(-40.951, 173.05), 61_000, 5.0))), true))
 
@@ -76,6 +78,8 @@ class LibraryChromeTest {
                 saveRoute = { r, done -> lib = lib.copy(routes = lib.routes.filterNot { it.id == r.id } + r); done(true) },
                 deleteRoute = { id -> lib = lib.copy(routes = lib.routes.filterNot { it.id == id }) },
                 deleteWalk = { id -> deletedWalks += id },
+                putLayer = { l -> lib = lib.copy(layers = lib.layers.map { if (it.id == l.id) l else it }) },
+                removeLayer = { id -> removedLayers += id; lib = lib.copy(layers = lib.layers.filterNot { it.id == id }) },
             )
             val actions = ShellActions({ s = it(s) }, {}, {}, LiveActions(yours = yours))
             AlidadeTheme {
@@ -140,6 +144,40 @@ class LibraryChromeTest {
         rule.waitForIdle()
         assertEquals(listOf("w1"), deletedWalks)
         rule.onNodeWithText("Record a walk").assertIsDisplayed()
+    }
+
+    @Test fun aDeletedLayerIsSwitchedOffAtOnceAndOnlyRemovedOnceTheUndoHasPassed() {
+        val layer = UserLayer("l1", "Club map", UserLayer.Kind.TILES, url = "https://tiles.example.invalid/{z}/{x}/{y}.png")
+        launch(ShellState(camera = camera).open(Route.Library).open(Route.YourLayers).copy(detent = Detent.Full), LibraryFile(layers = listOf(layer)))
+        rule.onNodeWithContentDescription("More for Club map").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.waitForIdle()
+        assertEquals(false, library.layers.single().visible)
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        assertEquals(true, library.layers.single().visible)
+        rule.onNodeWithContentDescription("More for Club map").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.mainClock.advanceTimeBy(10_000)
+        rule.waitForIdle()
+        assertEquals(listOf("l1"), removedLayers)
+        assertTrue(library.layers.isEmpty())
+    }
+
+    @Test fun leavingTheListOrSearchingPastTheRowStillFinishesTheDelete() {
+        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Places).copy(detent = Detent.Full))
+        rule.onNodeWithContentDescription("More for Car park").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithTag("list-search").performTextInput("swim")
+        rule.onNodeWithText("Undo").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(10_000)
+        rule.waitForIdle()
+        assertTrue(library.places.none { it.id == "p2" })
+        rule.onNodeWithContentDescription("More for Swim stop").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitForIdle()
+        assertTrue(library.places.isEmpty())
     }
 
     @Test fun anEmptyListTeachesHowToMakeTheFirstOne() {

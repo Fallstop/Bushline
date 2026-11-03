@@ -8,8 +8,24 @@ Reviews by Claude Opus 5.5 at high effort, read-only. Each round is a fresh revi
 | --- | --- | --- | --- | --- |
 | 1 | Medium | List rows had no key, so an open "⋯" menu or a rename could move to another item when the order changed (Nearby with a moving map, a walk finishing, an import) | Valid | Rows are wrapped in `key(id)` in the Library lists and Your layers |
 | 2 | Medium | The undo bar sat in the page header and could be scrolled out of sight while the 6 s ran | Valid, fixed differently | The deleted row turns into its own "Deleted … Undo" row in place. Every deletion is deferred until the undo passes, so nothing is removed meanwhile |
-| 3 | Medium | The fixed 6 s undo ignored Android's accessibility timeout ("Time to take action", TalkBack) | Valid | `calculateRecommendedTimeoutMillis` stretches it |
+| 3 | Medium | The fixed 6 s undo ignored Android's accessibility timeout | Valid | `calculateRecommendedTimeoutMillis` applies "Time to take action" (and round 2 #1 covers screen readers) |
 | 4 | Low | A configuration change finishes a pending delete at once | Valid, accepted | Rotation, dark mode and density are handled in place (`configChanges`). Locale and font-scale changes are rare mid-delete; recorded in `library-ia.md` |
 | 5 | Low | Sample walks wrote fixes as `isMock = false` from `"gps"`, so a renamed one looked like a real recording | Valid | Written as `isMock = true` from `"sample"` |
 | 6 | Low | Lists rebuilt every item, flattening every walk's fixes, on each keystroke or detent change | Valid | Items are remembered per library, walks, centre and kind (Library lists and Home) |
-| 7 | Low | No tests for walk deletion, layer deletion, walk rename or the undo holder | Valid | `UndoStateTest`, `RenameWalkTest`, and a device test that a deleted walk keeps its journal until the undo passes. The place test now checks deferral and commit |
+| 7 | Low | No tests for walk deletion, layer deletion, walk rename or the undo holder | Valid | `UndoStateTest`, `RenameWalkTest`, and a device test that a deleted walk keeps its journal until the undo passes. The place test now checks deferral and commit. Layers were missed here and added in round 2 #2 |
+
+## Round 2 (reviewed `216473e`)
+
+The reviewer confirmed round 1 #1, #2, #4 and #5, that commits after leaving the page still run (the library store is app-scoped and serial), and that attribution is intact.
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | `calculateRecommendedTimeoutMillis` only applies "Time to take action"; TalkBack users lose focus on delete and still had 6 s | Valid | With touch exploration on there is no timer: the undo waits for leaving the page or the next deletion |
+| 2 | Medium | Round 1 #7 left layer deletion untested | Valid | Device test: delete switches the layer off without removing it, Undo switches it back on, the commit removes it once |
+| 3 | Low | A walk name saved on focus loss could land after the walk's deletion and leave a stray `.title`; the same order could bring back a just-deleted route or place | Valid | `renameWalk` needs the journal to exist; `DeleteRow` clears focus before deleting so the save lands first. Unit test for rename after delete |
+| 4 | Low | "here" and Nearby used the bounding box, so a loop's whole valley counted as on it | Valid | Distance is to the nearest point on the route or walk line (gaps kept), computed once per centre. Unit test with a loop |
+| 5 | Low | Home search still rebuilt every item per keystroke | Valid | Remembered like the short list |
+| 6 | Low | If the generated notices failed to read, the MapLibre and Noto Sans notices (no longer on the credits half) disappeared too | Valid | The bundled notices and font licence always show; only the generated list depends on the file |
+| 7 | Low | `afterImport` from one Library list stacked another list on it | Valid | It returns to the Library before opening the list. Unit test |
+| 8 | Low | `release-map.md` still described the separate Sources & licences page | Valid | Updated to About Bushline |
+| — | Gap | No test for finishing a delete by leaving the page, or with the row searched out of view | Valid | Device test covers both |

@@ -13,6 +13,8 @@ import nz.bushline.app.theme.Icons
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.Geodesy
+import nz.bushline.shared.plan.RoutePlanner
+import nz.bushline.shared.plan.Snappable
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Nztm
 import nz.bushline.shared.plan.RecordingSummary
@@ -37,14 +39,18 @@ data class YourItem(
     val sortKey: Long,
     val bounds: BoundingBox?,
     val point: LatLon?,
+    /** The parts of a route or walk; a walk's gaps stay gaps. */
+    val lines: List<List<LatLon>> = emptyList(),
 ) {
     fun frame(actions: ShellActions) {
         bounds?.let(actions.frame) ?: point?.let { actions.command(MapCommand.CenterOn(it.lat, it.lon)) }
     }
 
-    /** Metres from [from] to the nearest edge of the item, 0 when it is already around [from]. */
+    /** Metres from [from] to the item itself: the point, or the nearest place on the line. */
     fun distanceFrom(from: LatLon): Double? = point?.let { Geodesy.distance(from, it) }
-        ?: bounds?.let { b -> Geodesy.distance(from, LatLon(from.lat.coerceIn(b.south, b.north), from.lon.coerceIn(b.west, b.east))) }
+        ?: lines.mapNotNull { part ->
+            if (part.size == 1) Geodesy.distance(from, part[0]) else RoutePlanner.project(from, Snappable("", "", part))?.offset
+        }.minOrNull()
 }
 
 fun yourItems(live: LiveUi, centre: LatLon?, kinds: Collection<YourKind> = YourKind.entries): List<YourItem> {
@@ -61,14 +67,16 @@ fun yourItems(live: LiveUi, centre: LatLon?, kinds: Collection<YourKind> = YourK
 
 fun routeItem(r: SavedRoute) = YourItem(
     Route.SavedRoute(r.id), YourKind.Routes, r.id, r.name, routeFacts(r), Units.distance(r.length), Icons.Route, Alidade.Tint, Alidade.Ink,
-    r.updatedMillis, r.bounds, null,
+    r.updatedMillis, r.bounds, null, listOf(r.line),
 )
 
-fun walkItem(w: RecordingSummary) = YourItem(
-    Route.Recording(w.id), YourKind.Walks, w.id, w.title, Formats.day(w.startedMillis) + " · " + Formats.duration(w.endedMillis - w.startedMillis),
-    Units.distance(w.distance), Icons.Walk, Alidade.FixTint, Alidade.Fix, w.startedMillis,
-    BoundingBox.around(w.runs.flatten().map { it.at }), null,
-)
+fun walkItem(w: RecordingSummary): YourItem {
+    val parts = w.runs.map { run -> run.map { it.at } }
+    return YourItem(
+        Route.Recording(w.id), YourKind.Walks, w.id, w.title, Formats.day(w.startedMillis) + " · " + Formats.duration(w.endedMillis - w.startedMillis),
+        Units.distance(w.distance), Icons.Walk, Alidade.FixTint, Alidade.Fix, w.startedMillis, BoundingBox.around(parts.flatten()), null, parts,
+    )
+}
 
 /** Library lists: matching [query] by name, newest first or nearest [centre] first (newest breaking ties). */
 fun arrange(items: List<YourItem>, query: String, sort: ListSort, centre: LatLon?): List<YourItem> {
@@ -76,7 +84,7 @@ fun arrange(items: List<YourItem>, query: String, sort: ListSort, centre: LatLon
     val found = if (q.isEmpty()) items else items.filter { it.title.contains(q, ignoreCase = true) }
     val recent = found.sortedByDescending { it.sortKey }
     if (sort == ListSort.Recent || centre == null) return recent
-    return recent.sortedBy { it.distanceFrom(centre) ?: Double.MAX_VALUE }
+    return recent.map { it to (it.distanceFrom(centre) ?: Double.MAX_VALUE) }.sortedBy { it.second }.map { it.first }
 }
 
 /**

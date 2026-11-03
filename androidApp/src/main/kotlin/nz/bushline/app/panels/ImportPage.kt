@@ -173,7 +173,7 @@ fun ShellState.afterImport(id: String, saved: ImportDraft.Saved): ShellState {
         saved.routes.size == 1 && saved.places.isEmpty() -> base.open(Route.SavedRoute(saved.routes[0].id))
         saved.routes.isEmpty() && saved.places.size == 1 -> base.open(Route.Place(saved.places[0].id))
         base.plan != null -> base
-        else -> (if (Route.Library in base.stack) base else base.home().open(Route.Library))
+        else -> (if (Route.Library in base.stack) base.open(Route.Library) else base.home().open(Route.Library))
             .copy(list = ListView()).showYours(if (saved.routes.isEmpty()) YourKind.Places else YourKind.Routes)
     }
 }

@@ -58,7 +58,12 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
     val mine = remember(live.yours, live.walks, centre, kind) { yourItems(live, centre, listOf(kind)) }
     val all = mine.filterNot { it.id in undo.gone }
     val kept = all.filterNot { it.id == undo.pending?.id }
-    val shown = arrange(all, state.list.query, state.list.sort, centre)
+    val shown = remember(all, state.list, centre) { arrange(all, state.list.query, state.list.sort, centre) }
+    // Sorted by distance, every row says how far it is; otherwise only places do, as their figure.
+    val away = remember(all, centre, state.list.sort) {
+        if (state.list.sort != ListSort.Nearby || centre == null) emptyMap()
+        else all.filter { it.kind != YourKind.Places }.associate { it.id to it.distanceFrom(centre)?.let { d -> if (d < 50) "here" else "${Units.distance(d)} away" } }
+    }
     val import = gpxPicker()
     PeekArea {
         Header(kind.label, listMeta(kind, kept, live), nav)
@@ -84,7 +89,7 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
         when (item.id) {
             undo.pending?.id -> UndoBar(undo)
             renaming -> RenameField(item.title) { name -> name?.let { rename(item, it, live, actions) }; renaming = null }
-            else -> ManagedRow(item, nearby = state.list.sort == ListSort.Nearby && centre != null, centre, divider = i != shown.lastIndex,
+            else -> ManagedRow(item, away[item.id], divider = i != shown.lastIndex,
                 open = { actions.update { s -> s.open(item.route) }; item.frame(actions) },
                 choices = listOf(
                     MenuChoice("Rename", Icons.Edit) { renaming = item.id },
@@ -96,9 +101,7 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
 }
 
 @Composable
-private fun ManagedRow(item: YourItem, nearby: Boolean, centre: nz.bushline.shared.geo.LatLon?, divider: Boolean, open: () -> Unit, choices: List<MenuChoice>) {
-    // Sorted by distance, every row says how far it is; otherwise only places do, as their figure.
-    val away = if (nearby && item.kind != YourKind.Places) centre?.let { c -> item.distanceFrom(c) }?.let { if (it < 50) "here" else "${Units.distance(it)} away" } else null
+private fun ManagedRow(item: YourItem, away: String?, divider: Boolean, open: () -> Unit, choices: List<MenuChoice>) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Button, onClickLabel = "Open and show on the map", onClick = open)
             .padding(vertical = 8.dp).testTag("item-${item.id}"), verticalAlignment = Alignment.CenterVertically) {

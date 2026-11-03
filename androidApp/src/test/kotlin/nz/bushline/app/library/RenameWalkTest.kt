@@ -44,5 +44,10 @@ class RenameWalkTest {
 
         store.rescanWalks().join()
         assertEquals("Morning loop", store.walks.value.single().title)
+
+        // A rename saved as the page closes can arrive after the delete.
+        store.deleteWalk("w1").join()
+        store.renameWalk("w1", "Too late").join()
+        assertEquals(emptyList<String>(), recordings.list()!!.toList())
     }
 }

@@ -48,15 +48,18 @@ fun ColumnScope.OpenSourceNotices() {
         }
     }
     val n = notices?.getOrNull()
+    // The bundled notices below stand on their own, so they show even if the generated list can't be read.
     when {
-        notices == null -> return
-        n == null -> { Note("The notices could not be read from this build."); return }
-    }
-    Note("Bushline is built with ${n.libraries.size} open-source libraries, used under the licences shown. Each group opens to its full text.")
-    n.byLicence().forEach { (licence, libs) ->
-        Section("${licence.name} · ${libs.size}")
-        libs.forEach { LibraryRow(it) }
-        if (licence.text.isNotEmpty()) Expandable("${licence.name}, full text") { licence.text }
+        notices == null -> Unit
+        n == null -> Note("The library list could not be read from this build.")
+        else -> {
+            Note("Bushline is built with ${n.libraries.size} open-source libraries, used under the licences shown. Each group opens to its full text.")
+            n.byLicence().forEach { (licence, libs) ->
+                Section("${licence.name} · ${libs.size}")
+                libs.forEach { LibraryRow(it) }
+                if (licence.text.isNotEmpty()) Expandable("${licence.name}, full text") { licence.text }
+            }
+        }
     }
     Section("Copyright notices")
     Note("The copyright lines the licences above require, and components bundled inside other libraries.")
@@ -66,7 +69,7 @@ fun ColumnScope.OpenSourceNotices() {
     Expandable("Public Suffix List (in okhttp) · MPL-2.0") {
         "OkHttp includes a compiled copy of the Public Suffix List, https://publicsuffix.org/list/public_suffix_list.dat, " +
             "which is subject to the Mozilla Public License 2.0. Its source is available at that address.\n\n" +
-            n.licences["MPL-2.0"]?.text.orEmpty()
+            n?.licences?.get("MPL-2.0")?.text.orEmpty()
     }
     Section("Fonts")
     Expandable("Noto Sans · SIL Open Font License 1.1") { "Map labels are set in Noto Sans.\n\n" + context.asset("glyphs/OFL.txt") }

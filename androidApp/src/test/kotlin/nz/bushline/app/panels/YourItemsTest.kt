@@ -42,6 +42,13 @@ class YourItemsTest {
         assertEquals(0.0, items.first { it.id == "r-near" }.distanceFrom(LatLon(-40.955, 173.05))!!, 0.001)
     }
 
+    @Test fun aLoopIsAsFarAsItsLineNotItsBox() {
+        val ring = listOf(LatLon(-41.0, 173.0), LatLon(-41.0, 173.2), LatLon(-41.2, 173.2), LatLon(-41.2, 173.0), LatLon(-41.0, 173.0))
+        val loop = SavedRoute("loop", "Valley loop", ring.map(Pt::of), ring.zipWithNext().map { (a, b) -> Leg(LegMode.STRAIGHT, listOf(Pt.of(a), Pt.of(b))) }, 1, 1)
+        val inside = routeItem(loop).distanceFrom(LatLon(-41.1, 173.1))!!
+        assertEquals(8_400.0, inside, 300.0)
+    }
+
     @Test fun searchMatchesNamesWithoutCase() {
         assertEquals(listOf("r-near"), arrange(yourItems(live, abelTasman), "coast", ListSort.Recent, abelTasman).map { it.id })
         assertEquals(emptyList<String>(), arrange(yourItems(live, abelTasman), "hut", ListSort.Recent, abelTasman).map { it.id })

@@ -94,7 +94,8 @@ class LibraryStore(
     /** A walk's name lives beside its journal, so the journal itself is never rewritten. */
     fun renameWalk(id: String, title: String) = scope.launch(io) {
         val name = title.replace('\n', ' ').trim()
-        if (id.contains('/') || id.contains("..") || name.isEmpty()) return@launch
+        // A rename saved as its page closes can arrive after the walk was deleted; it must not leave a stray title.
+        if (id.contains('/') || id.contains("..") || name.isEmpty() || !File(recordings, "$id.btrack").isFile) return@launch
         val ok = runCatching {
             val tmp = File(recordings, "$id.title~tmp")
             FileOutputStream(tmp).use { it.write(name.toByteArray()); it.fd.sync() }
