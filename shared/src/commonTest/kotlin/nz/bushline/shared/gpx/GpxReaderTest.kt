@@ -147,4 +147,11 @@ class GpxReaderTest {
         assertNull(GpxTime.parse("2026-02-30T00:00:00Z"))
         assertNull(GpxTime.parse("yesterday"))
     }
+
+    @Test fun numbersAcceptOnlyPlainDecimals() {
+        assertEquals(-41.2865, decimal(" -41.2865 "))
+        assertEquals(1200.0, decimal("1.2e3"))
+        assertEquals(5.0, decimal("+5"))
+        for (bad in listOf("", "NaN", "Infinity", "0x1p3", "1d", "12,5", "1e999", "north")) assertNull(decimal(bad), bad)
+    }
 }

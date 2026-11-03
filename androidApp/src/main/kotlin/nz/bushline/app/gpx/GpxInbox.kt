@@ -36,6 +36,7 @@ object GpxInbox {
     /** One share sheet can hand over any number of files; past this they are named but not read. */
     const val MAX_FILES = 20
     private const val KEEP_SESSIONS = 4
+    private const val TAG = "BushlineGpx"
     val LIMITS = GpxLimits()
 
     data class Session(
@@ -71,9 +72,10 @@ object GpxInbox {
         scope.launch {
             val started = System.nanoTime()
             val files = received.map { l -> ReceivedGpx(l.name, l.bytes?.size?.toLong() ?: 0, l.problem?.let { GpxResult.Failed(it) } ?: GpxReader.read(l.bytes!!, LIMITS)) }
+            val parsed = System.nanoTime()
             val draft = ImportDraft(files)
-            Log.i("BushlineGpx", "parsed ${files.size} file(s), ${files.sumOf { it.bytes }} bytes, " +
-                "${draft.lines.sumOf { it.line.pointCount }} points in ${(System.nanoTime() - started) / 1_000_000} ms")
+            Log.i(TAG, "read ${files.size} file(s), ${files.sumOf { it.bytes }} bytes, ${draft.lines.sumOf { it.line.pointCount }} points: " +
+                "parse ${(parsed - started) / 1_000_000} ms, draft ${(System.nanoTime() - parsed) / 1_000_000} ms")
             val existing = (context.applicationContext as BushlineApplication).graph.library.state.value
             set(id) { it.copy(draft = draft, choice = draft.initial(existing),
                 problem = if (skipped > 0) "Bushline reads up to $MAX_FILES files at once; $skipped more were left out." else null) }
@@ -95,7 +97,9 @@ object GpxInbox {
         if (s.saving) return
         val saved = draft.build(choice, System.currentTimeMillis()) { UUID.randomUUID().toString() }
         set(id) { it.copy(saving = true, problem = null) }
+        val started = System.nanoTime()
         (context.applicationContext as BushlineApplication).graph.library.update({ ok ->
+            Log.i(TAG, "saved ${saved.routes.size} route(s), ${saved.places.size} place(s): ok=$ok in ${(System.nanoTime() - started) / 1_000_000} ms")
             if (ok) discard(id) else set(id) { it.copy(saving = false, problem = "Couldn't save: this device's storage refused the write. Nothing was changed.") }
             done(saved.takeIf { ok })
         }) { f -> f.copy(routes = f.routes + saved.routes, places = f.places + saved.places) }

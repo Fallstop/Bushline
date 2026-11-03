@@ -124,8 +124,8 @@ object GpxReader {
 
         /** Reads one wpt, trkpt or rtept; [use] only sees points whose coordinates can be drawn. */
         private inline fun point(use: (Pt, Fields) -> Unit) {
-            val lat = sc.attr("lat")?.trim()?.toDoubleOrNull()
-            val lon = sc.attr("lon")?.trim()?.toDoubleOrNull()
+            val lat = sc.attr("lat")?.let(::decimal)
+            val lon = sc.attr("lon")?.let(::decimal)
             val f = Fields()
             children { el -> f.take(el) }
             when {
@@ -152,7 +152,7 @@ object GpxReader {
                     "cmt" -> cmt = text()
                     "type" -> type = text()
                     "sym" -> sym = text()
-                    "ele" -> ele = text()?.toDoubleOrNull()?.takeIf { it.isFinite() }
+                    "ele" -> ele = text()?.let(::decimal)
                     "time" -> time = text()?.let(GpxTime::parse)
                     else -> skip()
                 }
@@ -200,27 +200,67 @@ object GpxReader {
     }
 }
 
-/** ISO 8601 times as GPX writes them; a time without a zone is UTC, as the GPX schema says. */
-object GpxTime {
-    private val PATTERN = Regex("""^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$""")
+/**
+ * A plain decimal such as "-41.2865" or "1.2e3". toDoubleOrNull screens every string with a large
+ * regex first, which on Android's regex engine dominated reading a big track.
+ */
+internal fun decimal(text: String): Double? {
+    val s = text.trim()
+    if (s.isEmpty() || s.length > 40 || s.any { it !in "0123456789+-.eE" }) return null
+    return try { s.toDouble().takeIf { it.isFinite() } } catch (e: NumberFormatException) { null }
+}
 
-    fun parse(s: String): Long? {
-        val m = PATTERN.matchEntire(s.trim()) ?: return null
-        val g = m.groupValues
-        val y = g[1].toInt(); val mo = g[2].toInt(); val d = g[3].toInt()
-        val h = g[4].ifEmpty { "0" }.toInt(); val mi = g[5].ifEmpty { "0" }.toInt(); val sec = g[6].ifEmpty { "0" }.toInt()
-        if (mo !in 1..12 || d !in 1..daysIn(y, mo) || h > 23 || mi > 59 || sec > 60) return null
-        val ms = g[7].take(3).padEnd(3, '0').toInt()
-        val zone = g[8]
-        val offsetMin = when {
-            zone.isEmpty() || zone == "Z" -> 0
-            else -> {
-                val digits = zone.drop(1).replace(":", "")
-                val oh = digits.take(2).toInt(); val om = digits.drop(2).ifEmpty { "0" }.toInt()
-                if (oh > 14 || om > 59) return null
-                (oh * 60 + om) * if (zone[0] == '-') -1 else 1
+/**
+ * ISO 8601 times as GPX writes them; a time without a zone is UTC, as the GPX schema says. Read by
+ * hand rather than by regex: a track has a time per point, and Android's regex engine is slow.
+ */
+object GpxTime {
+    fun parse(text: String): Long? {
+        val s = text.trim()
+        var i = 0
+        fun num(n: Int): Int? {
+            if (i + n > s.length) return null
+            var v = 0
+            repeat(n) { val c = s[i + it]; if (c !in '0'..'9') return null; v = v * 10 + (c - '0') }
+            i += n
+            return v
+        }
+        fun take(c: Char) = (i < s.length && s[i] == c).also { if (it) i++ }
+        val y = num(4) ?: return null
+        if (!take('-')) return null
+        val mo = num(2) ?: return null
+        if (!take('-')) return null
+        val d = num(2) ?: return null
+        var h = 0; var mi = 0; var sec = 0; var ms = 0
+        if (take('T') || take(' ')) {
+            h = num(2) ?: return null
+            if (!take(':')) return null
+            mi = num(2) ?: return null
+            if (take(':')) {
+                sec = num(2) ?: return null
+                if (take('.') || take(',')) {
+                    var digits = 0
+                    while (i < s.length && s[i] in '0'..'9') { if (digits < 3) ms = ms * 10 + (s[i] - '0'); digits++; i++ }
+                    if (digits == 0) return null
+                    repeat(maxOf(0, 3 - digits)) { ms *= 10 }
+                }
             }
         }
+        while (i < s.length && s[i] == ' ') i++
+        val offsetMin = when {
+            i == s.length -> 0
+            take('Z') -> 0
+            i < s.length && (s[i] == '+' || s[i] == '-') -> {
+                val sign = if (s[i++] == '-') -1 else 1
+                val oh = num(2) ?: return null
+                take(':')
+                val om = if (i < s.length) num(2) ?: return null else 0
+                if (oh > 14 || om > 59) return null
+                sign * (oh * 60 + om)
+            }
+            else -> return null
+        }
+        if (i != s.length || mo !in 1..12 || d !in 1..daysIn(y, mo) || h > 23 || mi > 59 || sec > 60) return null
         val days = daysFromCivil(y.toLong(), mo, d)
         return ((days * 24 + h) * 60 + mi - offsetMin) * 60_000L + minOf(sec, 59) * 1000L + ms
     }

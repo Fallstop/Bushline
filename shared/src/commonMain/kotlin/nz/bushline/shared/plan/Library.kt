@@ -4,6 +4,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Polyline
 
@@ -30,10 +31,12 @@ data class SavedRoute(
     /** Set when the route came from a file rather than being drawn here. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val imported: ImportedFrom? = null,
 ) {
-    val line: List<LatLon> get() = RoutePlanner.line(legs)
-    val length: Double get() = legs.sumOf { it.length }
+    // Worked out once per route: an imported line can have 100,000 points, and lists ask on every recomposition.
+    val line: List<LatLon> by lazy { RoutePlanner.line(legs) }
+    val length: Double by lazy { legs.sumOf { it.length } }
+    val bounds: BoundingBox? by lazy { BoundingBox.around(line) }
     /** Share of the distance that follows a mapped line rather than going cross-country. */
-    val followedShare: Double get() = if (length <= 0) 0.0 else legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length } / length
+    val followedShare: Double by lazy { if (length <= 0) 0.0 else legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length } / length }
 }
 
 /** Where an imported route came from, as the file itself said. */

@@ -46,7 +46,9 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
     if (d == null || c == null) return PeekArea { Header("Reading file…", null, nav, kicker = "GPX file") }
     val discard = { GpxInbox.discard(id); nav.back() }
     if (d.lines.isEmpty() && d.places.isEmpty()) return Unreadable(d, nav, pick, discard)
-    LaunchedEffect(id) { show(d, actions) }
+    // On a cold start the map reports its first camera only once it is ready to be moved.
+    val mapReady = state.camera != null
+    LaunchedEffect(id, mapReady) { if (mapReady) show(d, actions) }
     val sum = d.summary(c)
     val one = d.savesOneRoute(c)
     PeekArea {

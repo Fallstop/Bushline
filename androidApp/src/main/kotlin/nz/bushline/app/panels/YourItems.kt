@@ -52,7 +52,7 @@ fun yourItems(filter: YoursFilter, live: LiveUi, centre: LatLon?): List<YourItem
 
 fun routeItem(r: SavedRoute) = YourItem(
     Route.SavedRoute(r.id), r.name, routeFacts(r), Units.distance(r.length), Icons.Route, Alidade.Tint, Alidade.Ink,
-    r.updatedMillis, BoundingBox.around(r.line), null,
+    r.updatedMillis, r.bounds, null,
 )
 
 fun walkItem(w: RecordingSummary) = YourItem(
