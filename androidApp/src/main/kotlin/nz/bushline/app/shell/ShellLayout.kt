@@ -99,6 +99,10 @@ fun BushlineLayout(
         }
         }
 
+        val quiet = state.route == Route.NewArea || state.route is Route.Align || state.route == Route.Welcome || state.route is Route.LocationAsk
+        if (!quiet) MapStatusSlip(state, live, actions,
+            Modifier.padding(top = with(density) { topPx.toDp() }, start = if (side) sheetWidth + 8.dp else 8.dp, end = 8.dp))
+
         // Credit and locate ride on the sheet's top edge and fade out as it rises past half.
         var rowPx by remember { mutableIntStateOf(0) }
         val gap = with(density) { 8.dp.toPx() }
@@ -149,7 +153,8 @@ private val SIDE_SHEET_WIDTH = 400.dp
 
 /** 1 while the sheet sits at or below half height, fading to 0 over [span] as it rises. */
 private fun controlsAlpha(sheet: SheetController, span: Float): Float {
-    val half = sheet.anchor(Detent.Half) ?: sheet.anchor(Detent.Full) ?: return 1f
+    // Without a Half detent (a tall summary at large text sizes) they fade as soon as the sheet leaves Peek.
+    val half = sheet.anchor(Detent.Half) ?: sheet.anchor(Detent.Peek) ?: return 1f
     return ((sheet.top - (half - span)) / span).coerceIn(0f, 1f)
 }
 

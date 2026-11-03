@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
@@ -205,14 +206,13 @@ fun MapSheet(
             Box(
                 Modifier.fillMaxWidth().height(HANDLE).testTag("grab")
                     .pointerInput(Unit) { detectTapGestures { measure() } }
+                    // A finger's tap measures, but TalkBack's double-tap does what the handle says: move the sheet.
                     .semantics {
                         val label = grabLabel(wanted, next(wanted, anchors))
-                        contentDescription = label
+                        contentDescription = "Panel handle"
                         stateDescription = when (wanted) { Detent.Peek -> "Summary"; Detent.Half -> "Details"; Detent.Full -> "Full height" }
-                        customActions = listOf(
-                            CustomAccessibilityAction(label) { scope.launch { drag.animateTo(next(wanted, anchors), SnapSpring) }; true },
-                            CustomAccessibilityAction("Measure distance") { measure(); true },
-                        )
+                        onClick(label) { scope.launch { drag.animateTo(next(wanted, anchors), SnapSpring) }; true }
+                        customActions = listOf(CustomAccessibilityAction("Measure distance") { measure(); true })
                     },
             ) {
                 RulerEdge(metersPerPixel, Modifier.fillMaxWidth().padding(horizontal = 16.dp))

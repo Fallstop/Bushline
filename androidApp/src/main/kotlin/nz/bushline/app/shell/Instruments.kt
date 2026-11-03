@@ -32,7 +32,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +59,25 @@ import kotlin.math.abs
 import kotlin.math.floor
 
 private const val PX_PER_DEGREE = 3.4f
+
+/**
+ * Instrument faces keep their proportions like a printed compass: text inside them grows only to 130%,
+ * since past that the readout covers the tape it reads. Every value is also spoken, and the Position
+ * page shows the same figures at the full text size.
+ */
+@Composable
+fun InstrumentText(content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, 1.3f)), content = content)
+}
+
+private val CARDINAL_WORDS = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
+
+/** "23 degrees, north-east": TalkBack reads "023° NE" as digits and letters. */
+fun spokenBearing(deg: Double): String {
+    val d = Geodesy.normalizeDegrees(deg)
+    return "${d.roundToInt() % 360} degrees, ${CARDINAL_WORDS[(d / 45.0).roundToInt() % 8]}"
+}
 private val BezelShape = RoundedCornerShape(14.dp)
 
 /**
@@ -68,15 +92,17 @@ fun Bezel(bearing: () -> Double, heading: () -> TrueHeading?, modifier: Modifier
     Box(
         modifier.height(48.dp).shadow(6.dp, BezelShape, ambientColor = Alidade.Ink.copy(alpha = 0.25f))
             .background(Alidade.Sheet, BezelShape).border(1.dp, Alidade.Ink.copy(alpha = 0.12f), BezelShape).clip(BezelShape)
-            .testTag("bezel").semantics(mergeDescendants = true) {
-                contentDescription = "Map ${Units.degrees(deg)} ${Geodesy.cardinal(deg)} true." +
-                    (heading?.let { " Heading ${Units.degrees(it.degrees)} true" + if (it.reliable) "." else ", unreliable." } ?: "")
+            .testTag("bezel").clearAndSetSemantics {
+                contentDescription = "Compass. Map faces ${spokenBearing(deg)} true." +
+                    (heading?.let { " Phone points ${spokenBearing(it.degrees)} true" + if (it.reliable) "." else ", unreliable." } ?: "")
             },
         contentAlignment = Alignment.TopCenter,
     ) {
-        val measurer = rememberTextMeasurer()
-        Canvas(Modifier.fillMaxSize()) { drawTape(measurer, deg.toFloat(), heading) }
-        Readout(heading?.degrees ?: deg, heading)
+        InstrumentText {
+            val measurer = rememberTextMeasurer()
+            Canvas(Modifier.fillMaxSize()) { drawTape(measurer, deg.toFloat(), heading) }
+            Readout(heading?.degrees ?: deg, heading)
+        }
     }
 }
 
@@ -91,16 +117,15 @@ fun CompassButton(bearing: () -> Double, headingUp: Boolean, recording: SessionS
     Box(
         modifier.size(48.dp).shadow(6.dp, shape, ambientColor = Alidade.Ink.copy(alpha = 0.25f))
             .background(if (headingUp) Alidade.Ink else Alidade.Sheet, shape).border(1.dp, Alidade.Ink.copy(alpha = 0.12f), shape)
-            .clip(shape).clickable(role = Role.Button, onClick = onClick)
+            .clip(shape)
+            // Said as "North up, Map orientation, button, double-tap to turn the map with the phone".
+            .clickable(role = Role.Button, onClickLabel = if (headingUp || (deg > 0.5 && deg < 359.5)) "return to north up" else "turn the map with the phone",
+                onClick = onClick)
             .semantics {
-                contentDescription = when {
-                    headingUp -> "Heading up. Return to north up."
-                    deg > 0.5 && deg < 359.5 -> "Map rotated ${Units.degrees(deg)}. Return to north up."
-                    else -> "North up. Turn the map with the phone."
-                }
+                contentDescription = "Map orientation"
                 stateDescription = when {
                     headingUp -> "Heading up"
-                    deg > 0.5 && deg < 359.5 -> "Map rotated"
+                    deg > 0.5 && deg < 359.5 -> "Map rotated to ${spokenBearing(deg)}"
                     else -> "North up"
                 }
             }.testTag("compass"),
@@ -123,7 +148,8 @@ private fun Readout(degrees: Double, heading: TrueHeading?) {
         Text(
             buildAnnotatedString {
                 append(Units.degrees(degrees) + if (compass && heading?.reliable == false) "?" else "")
-                withStyle(Type.eyebrow.toSpanStyle().copy(color = (if (compass) Alidade.OnMarker else Color.White).copy(alpha = 0.78f), fontSize = 10.sp)) {
+                // Full strength: at 78% the cardinal fell to 4.0:1 on the ochre, under AA for 10 sp text.
+                withStyle(Type.eyebrow.toSpanStyle().copy(color = if (compass) Alidade.OnMarker else Color.White, fontSize = 10.sp)) {
                     append(" " + Geodesy.cardinal(degrees))
                 }
             },
@@ -185,12 +211,16 @@ private const val MIN_MAJOR_SPACING_DP = 56.0
  */
 @Composable
 fun RulerEdge(metersPerPixel: () -> Double?, modifier: Modifier = Modifier) {
-    val metersPerPixel = metersPerPixel()
+    InstrumentText { Ruler(metersPerPixel(), modifier) }
+}
+
+@Composable
+private fun Ruler(metersPerPixel: Double?, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 10.sp, color = Alidade.Ink2)
     val step = metersPerPixel?.let { nz.bushline.shared.map.ScaleRuler.majorStep(it, MIN_MAJOR_SPACING_DP * androidx.compose.ui.platform.LocalDensity.current.density) }
     Canvas(modifier.height(26.dp).testTag("ruler").semantics {
-        contentDescription = step?.let { "Scale ruler, major ticks every ${Units.rulerLabel(it.toDouble())}. Tap to measure." } ?: "Scale unavailable"
+        contentDescription = step?.let { "Scale ruler, major ticks every ${Units.rulerLabel(it.toDouble())}" } ?: "Scale unavailable"
     }) {
         val mpp = metersPerPixel ?: return@Canvas
         val ticks = nz.bushline.shared.map.ScaleRuler.ticks(mpp, size.width.toDouble(), minMajorSpacing = MIN_MAJOR_SPACING_DP * density)

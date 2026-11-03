@@ -29,7 +29,7 @@ internal data class Quoting(
             val need = quote.plan?.downloadBytes ?: 0
             val problem = when {
                 quote.plan == null -> "Choose at least one layer"
-                freeBytes != null && need > freeBytes -> "Needs ${Units.bytes(need)}, but only ${Units.bytes(freeBytes)} is free"
+                freeBytes != null && need > freeBytes -> "Needs ${Units.bytes(need)}, but only ${Units.bytes(freeBytes)} is free. Turn off a layer, make the frame smaller, or free up space on the phone."
                 else -> null
             }
             QuoteUi(quote, selected, name, problem, freeBytes, ring)

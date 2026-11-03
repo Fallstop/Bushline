@@ -121,8 +121,9 @@ class ChromeSemanticsTest {
         // "Add a layer" sits below the half-height sheet since the Hillshade row; a user expands the sheet for it.
         repeat(2) {
             if (c.state!!.detent == Detent.Full) return@repeat
-            val grab = rule.onNodeWithTag("grab").fetchSemanticsNode().config[SemanticsActions.CustomActions]
-            rule.runOnUiThread { grab.first { it.label == "Expand panel fully" || it.label == "Show details" }.action() }
+            val grab = rule.onNodeWithTag("grab").fetchSemanticsNode().config[SemanticsActions.OnClick]
+            assertTrue(grab.label == "Expand panel fully" || grab.label == "Show details")
+            rule.runOnUiThread { grab.action!!() }
             rule.waitForIdle()
         }
         assertEquals(Detent.Full, c.state!!.detent)

@@ -1,5 +1,9 @@
 package nz.bushline.app.panels
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -48,6 +52,7 @@ import nz.bushline.shared.plan.Exchange
  * on the map, or rename, share or delete it from its row. A deleted row turns into its own undo for a
  * few seconds; only then is anything removed.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val centre = state.camera?.target
@@ -65,13 +70,14 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
     val import = gpxPicker()
     PeekArea {
         Header(kind.label, listMeta(kind, kept), nav)
-        if (all.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Large text gives the search field its own line rather than squeezing it beside the sort switch.
+        if (all.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically, maxItemsInEachRow = if (largeText()) 1 else 2) {
             SearchField(state.list.query,
                 onQuery = { q -> actions.update { it.copy(list = it.list.copy(query = q)) } },
                 onFocus = { actions.update { s -> if (s.detent == Detent.Full) s else s.copy(detent = Detent.Full) } },
                 onDone = { focus.clearFocus() },
                 modifier = Modifier.weight(1f), hint = "Search ${kind.label.lowercase()}", tag = "list-search")
-            Spacer(Modifier.width(6.dp))
             SortSwitch(state.list.sort, { s -> actions.update { it.copy(list = it.list.copy(sort = s)) } })
         }
         if (kind == YourKind.Routes) ActionRow {
@@ -105,11 +111,7 @@ private fun ManagedRow(item: YourItem, away: String?, divider: Boolean, open: ()
         Row(Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Button, onClickLabel = "Open and show on the map", onClick = open)
             .padding(vertical = 8.dp).testTag("item-${item.id}"), verticalAlignment = Alignment.CenterVertically) {
             Mark(item.icon, item.tint, item.ink)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(item.title, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(item.detail, away).joinToString(" · "), style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            item.figure?.let { Text(it, style = Type.number.copy(fontSize = 15.sp, color = Alidade.Ink2), modifier = Modifier.padding(start = 8.dp)) }
+            RowText(item.title, listOfNotNull(item.detail, away).joinToString(" · "), item.figure, Modifier.weight(1f).padding(start = 12.dp))
         }
         MoreMenu(item.title, choices)
     }

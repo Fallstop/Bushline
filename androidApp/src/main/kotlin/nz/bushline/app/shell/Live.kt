@@ -33,6 +33,9 @@ data class LiveUi(
     /** The user's own places, routes and layers, plus finished walks read from their journals. */
     val yours: LibraryFile = LibraryFile(),
     val walks: List<RecordingSummary> = emptyList(),
+    val net: nz.bushline.app.tileapi.NetStatus = nz.bushline.app.tileapi.NetStatus(),
+    /** False in builds with no map server, where only maps already on the phone can draw. */
+    val hasServer: Boolean = true,
 ) {
     fun ageSeconds(fix: PositionFix): Long? = now?.takeIf { it.bootId == fix.time.bootId }
         ?.let { ((it.elapsedNanos - fix.time.elapsedNanos) / 1_000_000_000L).coerceAtLeast(0) }
@@ -43,6 +46,13 @@ data class LiveUi(
 
 data class LiveActions(
     val locate: () -> Unit = {},
+    /** Asks for location again for whatever needed it, after the user has read why (see [Route.LocationAsk]). */
+    val allowLocation: () -> Unit = {},
+    /** The user chose not to share location now; drops the request that was waiting for it. */
+    val declineLocation: () -> Unit = {},
+    /** Asks for the access the map needs to show your position, from the status line. */
+    val requestPosition: () -> Unit = {},
+    val openInternetSettings: () -> Unit = {},
     val showSatellites: () -> Unit = {},
     val startFollowing: (SectionDefinition, String) -> Unit = { _, _ -> },
     val pauseFollowing: () -> Unit = {},

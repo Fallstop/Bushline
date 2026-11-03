@@ -41,6 +41,7 @@ import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.tracking.*
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.semantics.SemanticsActions
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,8 +67,8 @@ class LiveChromeTest {
         val live = LiveUi(LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(45), demands = setOf(LocationDemand.RECORDING)),
             recording = recording(ProjectionStatus.MATCHED, fixAge = 45), now = now)
         rule.launchChrome(full, live)
-        rule.onNodeWithText("NO RECENT FIX").assertIsDisplayed()
-        rule.onNodeWithText("last matched · 300 m of", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("NO RECENT FIX", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("last matched · 300 m of", substring = true, useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Pause recording").assertIsDisplayed()
         // Terrain comes from the map's elevation layer now; whichever state it reaches, it never claims sea level from GNSS.
         rule.onNode(hasText("ELEVATION") and isHeading()).performScrollTo().assertIsDisplayed()
@@ -82,7 +83,7 @@ class LiveChromeTest {
 
     @Test fun offRouteNeverClaimsProgressIsCurrent() {
         rule.launchChrome(ShellState(camera = camera), LiveUi(recording = recording(ProjectionStatus.OFF_ROUTE, 2), now = now))
-        rule.onNodeWithText("OFF ROUTE").assertIsDisplayed()
+        rule.onNodeWithText("OFF ROUTE", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Off route. last matched", substring = true).assertIsDisplayed()
     }
 
@@ -134,12 +135,11 @@ class LiveChromeTest {
             LiveUi(compass = LiveCompass(OrientationState.LISTENING, reading), now = now))
         rule.onNode(androidx.compose.ui.test.hasTestTag("bezel")).assert(SemanticsMatcher("map then heading") { n ->
             val d = n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty()
-            val shown = Regex("Heading (\\d{3})° true\\.").find(d)?.groupValues?.get(1)?.toDouble()
-            d.startsWith("Map 030° NE true.") && shown != null && kotlin.math.abs(shown - expected.degrees) <= 1.5
+            val shown = Regex("Phone points (\\d+) degrees, [a-z-]+ true\\.").find(d)?.groupValues?.get(1)?.toDouble()
+            d.startsWith("Compass. Map faces 30 degrees, north-east true.") && shown != null && kotlin.math.abs(shown - expected.degrees) <= 1.5
         })
-        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Map rotated")).assert(SemanticsMatcher("compass button") { n ->
-            n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString().orEmpty().startsWith("Map rotated 030°")
-        })
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Map rotated to 30 degrees, north-east")).assert(
+            SemanticsMatcher("compass button") { n -> n.config.getOrNull(SemanticsActions.OnClick)?.label == "return to north up" })
     }
 
     @Test fun sectionPickerOffersSeparatePartsAndAStartAction() {

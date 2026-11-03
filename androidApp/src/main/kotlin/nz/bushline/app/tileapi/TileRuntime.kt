@@ -31,6 +31,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     @Volatile var areas: AreaStore? = null
         private set
     private val areasOpened = java.util.concurrent.CountDownLatch(1)
+    private val _net = MutableStateFlow(NetStatus(checking = origin != null))
+    /** Whether the phone has a network and whether Bushline's server answered the last release check on it. */
+    val net = _net.asStateFlow()
     private val firstRefresh = MutableStateFlow(false)
     /** True once the first refresh from the server has finished (or at once without an origin); device tests wait for it. */
     val refreshDone = firstRefresh.asStateFlow()
@@ -87,10 +90,17 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
                 val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 val returned = now && validated != network
                 validated = if (now) network else validated.takeIf { it != network }
+                _net.update { it.copy(online = online()) }
                 if (returned) reloadIfMissed()
+                // A first launch offline has no map at all; it should arrive by itself once the network does.
+                if (returned) { returnedDuringFirst = !firstRefresh.value; retryIfWanted() }
             }
-            override fun onLost(network: Network) { if (validated == network) validated = null }
+            override fun onLost(network: Network) {
+                if (validated == network) validated = null
+                _net.update { it.copy(online = online()) }
+            }
         })
+        _net.update { it.copy(online = online()) }
         scope.launch(Dispatchers.IO) {
             state.value = nz.bushline.app.Perf.span("release.decode") { installed() }
             known.value = true
@@ -98,18 +108,72 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
             try {
                 areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
             } finally { areasOpened.countDown() }
-            if (origin != null) state.value = refreshed()
+            if (origin != null) {
+                val self = coroutineContext[Job]
+                synchronized(this@TileRuntime) { checkJob = self }
+                state.value = refreshed()
+                // Free the slot before the retry below, which would otherwise find this very job still running.
+                synchronized(this@TileRuntime) { if (checkJob === self) checkJob = null }
+            }
             firstRefresh.value = true
+            // The network came back while that first check was still failing on the old link; check again.
+            if (returnedDuringFirst) { returnedDuringFirst = false; retryIfWanted() }
         }
     }
-    fun refresh() = scope.launch(Dispatchers.IO) { state.value = refreshed() }
+
+    /** One check at a time: taps on Try again while one runs join it rather than queue more. */
+    @Synchronized fun refresh() {
+        if (checkJob?.isActive == true) return
+        checkJob = scope.launch(Dispatchers.IO) { state.value = refreshed() }
+    }
+
+    @Volatile private var returnedDuringFirst = false
+    private var checkJob: Job? = null
+    private var retryJob: Job? = null
+
+    private fun retryIfWanted() {
+        if (origin != null && firstRefresh.value && (_net.value.serverDown || state.value == null)) refresh()
+    }
+
+    /** Validated, so a captive portal or a link with no throughput reads as offline, not as a server fault. */
+    private fun online() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
     /** Falls back to the last verified release, but says why: a silent fallback hides server faults. */
-    private fun refreshed(): VerifiedRelease? = try { metadata.refresh() } catch (e: Exception) {
-        android.util.Log.w("TileRuntime", "Release refresh failed; using installed metadata", e)
-        installed()
+    private fun refreshed(): VerifiedRelease? {
+        _net.update { it.copy(checking = true) }
+        return try {
+            metadata.refresh().also { _net.update { it.copy(checking = false, serverDown = false, unreadable = false) } }
+        } catch (e: Exception) {
+            android.util.Log.w("TileRuntime", "Release refresh failed; using installed metadata", e)
+            // Only a transport or HTTP failure on a working connection is the server not answering; a release this
+            // build cannot read is logged, not shown as an outage.
+            val down = e is java.io.IOException && online()
+            _net.update { it.copy(checking = false, serverDown = down, unreadable = e !is java.io.IOException && online()) }
+            if (down) retryLater()
+            installed()
+        }
+    }
+
+    /** While the server is not answering, look again after 1, 2, 4… minutes, up to 15, so the line clears by itself. */
+    @Synchronized private fun retryLater() {
+        if (retryJob?.isActive == true) return
+        retryJob = scope.launch {
+            var wait = 60_000L
+            while (_net.value.serverDown) {
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(15 * 60_000L)
+                if (_net.value.online) refresh()
+            }
+        }
     }
 
     private fun installed(): VerifiedRelease? = runCatching { metadata.lastVerified() }
         .onFailure { android.util.Log.w("TileRuntime", "Persisted release unreadable", it) }.getOrNull()
 }
+
+/**
+ * [serverDown]: the last release check could not reach the server on a working network. [unreadable]: it
+ * reached it, but the release could not be stored or read (a full phone, or a release this build cannot parse).
+ */
+data class NetStatus(val online: Boolean = true, val serverDown: Boolean = false, val checking: Boolean = false, val unreadable: Boolean = false)

@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,9 +42,16 @@ import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
+/**
+ * True when the user's font size is large enough (150% and up) that side-by-side text runs out of room;
+ * rows then wrap and stack instead of cutting words off.
+ */
+@Composable
+fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.5f
+
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier) =
-    Text(text.uppercase(), style = Type.eyebrow, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text.uppercase(), style = Type.eyebrow, modifier = modifier, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
 
 /** Text fields are 48 dp touch targets themselves, with the text centred inside. */
 val CenteredField: @Composable (@Composable () -> Unit) -> Unit = { inner ->
@@ -86,12 +98,14 @@ fun PageHeader(
     closeLabel: String = "Close",
     kicker: String? = null,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    // The pane title makes TalkBack announce each page as it slides in, as it would a new screen.
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { paneTitle = title }, verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) RoundIcon(Icons.Back, "Back", onBack, Modifier.padding(end = 2.dp))
         Column(Modifier.weight(1f).padding(start = if (onBack == null) 2.dp else 0.dp)) {
             kicker?.let { Eyebrow(it) }
-            Text(title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-            meta?.let { Text(it, style = Type.meta, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp)) }
+            val lines = if (largeText()) 5 else 2
+            Text(title, style = Type.title, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            meta?.let { Text(it, style = Type.meta, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp)) }
         }
         if (onClose != null) RoundIcon(Icons.Close, closeLabel, onClose)
     }
@@ -131,19 +145,26 @@ fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifie
         ) {
             val tint = if (primary) Alidade.Paper else Alidade.Ink
             if (icon != null) { Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-            Text(label, style = Type.label.copy(color = tint), maxLines = 1)
+            Text(label, style = Type.label.copy(color = tint), textAlign = TextAlign.Center)
         }
     }
 }
 
+/** Buttons side by side, wrapping onto a second line when large text leaves no room. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    Row(modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically, content = content)
+    FlowRow(modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically) { content() }
 
 @Composable
 fun Fact(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
+    // Large text stacks the label over its value, since a fixed label column would wrap word by word.
+    // One swipe reads "NZTM, E 1604091 N 5470556".
+    if (largeText()) Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}) {
+        Text(label, style = Type.meta)
+        Text(value, style = Type.body.copy(color = Alidade.Ink))
+    } else Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 7.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
         Text(label, style = Type.meta, modifier = Modifier.width(112.dp))
         Text(value, style = Type.body.copy(color = Alidade.Ink), modifier = Modifier.weight(1f))
     }
@@ -174,13 +195,24 @@ fun ListRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) { leading(); Spacer(Modifier.width(12.dp)) }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-        if (trailing != null) Text(trailing, style = Type.number.copy(fontSize = 15.sp, color = Alidade.Ink2), modifier = Modifier.padding(start = 8.dp))
+        RowText(title, subtitle, trailing, Modifier.weight(1f))
     }
     if (divider) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = if (leading != null) 44.dp else 0.dp))
+}
+
+/**
+ * A row's name, facts and figure. With large text the figure joins the facts line and the name may
+ * take two lines, so a distance never squeezes a name down to its first letters.
+ */
+@Composable
+fun RowScope.RowText(title: String, subtitle: String?, trailing: String?, modifier: Modifier = Modifier) {
+    val large = largeText()
+    Column(modifier) {
+        Text(title, style = Type.label, maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
+        val facts = if (large) listOfNotNull(trailing, subtitle?.ifBlank { null }).joinToString(" · ").ifEmpty { null } else subtitle
+        facts?.let { Text(it, style = Type.small, maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis) }
+    }
+    if (trailing != null && !large) Text(trailing, style = Type.number.copy(fontSize = 15.sp, color = Alidade.Ink2), modifier = Modifier.padding(start = 8.dp))
 }
 
 /** A row that leads to another page. */
@@ -195,7 +227,7 @@ fun NavRow(icon: ImageVector, title: String, detail: String?, onClick: () -> Uni
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = Type.label)
-            detail?.let { Text(it, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            detail?.let { Text(it, style = Type.small, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis) }
         }
         Icon(Icons.Next, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp))
     }

@@ -1,5 +1,8 @@
 package nz.bushline.app.panels
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -24,11 +27,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +75,9 @@ import nz.bushline.shared.plan.Exchange
 @Composable
 fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi) {
     val focus = LocalFocusManager.current
+    val search = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    if (state.focusSearch) LaunchedEffect(Unit) { search.requestFocus(); keyboard?.show(); actions.update { it.copy(focusSearch = false) } }
     PeekArea {
         Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SearchField(
@@ -75,7 +85,7 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 onQuery = { q -> actions.update { it.copy(query = q, detent = Detent.Full) } },
                 onFocus = { actions.update { s -> if (s.detent == Detent.Full) s else s.copy(detent = Detent.Full) } },
                 onDone = { focus.clearFocus() },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f), focus = search,
             )
             RoundIcon(Icons.Route, "Plan a route", { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } },
                 Modifier.padding(start = 2.dp).testTag("plan"), primary = true)
@@ -165,7 +175,7 @@ fun Mark(icon: ImageVector, tint: Color, ink: Color) {
 
 @Composable
 fun SearchField(query: String, onQuery: (String) -> Unit, onFocus: () -> Unit, onDone: () -> Unit, modifier: Modifier,
-                hint: String = "Search or paste coordinates", tag: String = "search") {
+                hint: String = "Search or paste coordinates", tag: String = "search", focus: FocusRequester? = null) {
     // Drawn inset so the pill matches the 44 dp buttons beside it while the field keeps a 48 dp target.
     Row(modifier.heightIn(min = 48.dp).drawBehind {
         val inset = 2.dp.toPx()
@@ -176,12 +186,15 @@ fun SearchField(query: String, onQuery: (String) -> Unit, onFocus: () -> Unit, o
         Icon(Icons.Search, null, tint = Alidade.Ink3, modifier = Modifier.size(19.dp))
         Spacer(Modifier.size(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) Text(hint, style = Type.body.copy(color = Alidade.Ink3), maxLines = 1)
+            // The field already carries the hint as its description; the visible copy is not read twice.
+            if (query.isEmpty()) Text(hint, style = Type.body.copy(color = Alidade.Ink3), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics {})
             BasicTextField(
                 query, onQuery, singleLine = true, textStyle = Type.body.copy(color = Alidade.Ink), cursorBrush = SolidColor(Alidade.Marker),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onDone() }),
                 decorationBox = CenteredField,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).semantics { contentDescription = hint }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                    .testTag(tag).semantics { contentDescription = hint }
                     .onFocusChanged { if (it.isFocused) onFocus() },
             )
         }

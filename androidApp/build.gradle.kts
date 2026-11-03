@@ -55,7 +55,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = appVersionCode
         versionName = appVersion
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "nz.bushline.app.BushlineTestRunner"
         // minSdk 36 phones are 64-bit; x86_64 keeps the emulators. Each 32-bit renderer is another 10-13 MB.
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
