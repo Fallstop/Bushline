@@ -8,7 +8,7 @@ Measured on 2026-11-03 by workstream W4. Phone numbers come first. The emulator 
 - **Code**: this branch with main at `3a9c39f` (W1, W2 and W3 merged). Live data comes from the dev tile server, release `2026.11-nz8`.
 - **DOC data at startup**: the national DOC dataset was already installed, and the app parses it at startup (10.9 MB on disk, `no_backup/tile-api/datasets`). Every phone number below includes that work.
 - **Builds**:
-  - **Debug**: the phone's own `nz.bushline.app`, updated in place with `adb install -r` and the machine's debug key. It is debuggable, StrictMode logging is on, and it was built as versionCode 1 so later builds from other branches can still replace it.
+  - **Debug**: the phone's own `nz.bushline.app`, updated in place with `adb install -r` and the machine's debug key. It is debuggable and StrictMode logging is on. It was built as versionCode 1 with `-Pbushline.version=0.0.0 -Pbushline.build=1`, so debug builds from branches without the new version scheme (also versionCode 1) can still replace it.
   - **Benchmark**: the `benchmark` build type, `nz.bushline.app.bench`. It is release code with R8 and resource shrinking, not debuggable, signed with the debug key, and installed beside the debug app.
 
 ### Cold start
@@ -38,7 +38,7 @@ W2's merge therefore added about 60 ms to benchmark cold start.
 
 One caveat: the `speed-profile` state was compiled after the earlier runs, so its profile includes their JIT samples as well as the profiles bundled in the APK (Compose and AndroidX ship their own, and `profileinstaller` is already a transitive dependency).
 
-**Startup opportunity, not taken.** In debug, StrictMode attributes 208–210 ms on the main thread to loading `libmaplibre.so` inside `MapLibre.getInstance` in `Application.onCreate`. `TileRuntime.start()` calls `MapLibre.setConnected`, which needs that instance, so the load cannot overlap app setup without moving MapLibre's initialisation next to the first `MapView` (W2's `map/*`). The phone's release-like cold start is 276 ms in total, so measure the library load there before reorganising.
+**Startup opportunity, not taken.** On the emulator's debug build, StrictMode attributes 185–210 ms on the main thread to loading `libmaplibre.so` inside `MapLibre.getInstance` in `Application.onCreate`. That figure is from the emulator; the load has not been measured on the phone. `TileRuntime.start()` calls `MapLibre.setConnected`, which needs that instance, so the load cannot overlap app setup without moving MapLibre's initialisation next to the first `MapView` (W2's `map/*`). Measure the load on a phone before reorganising.
 
 ### Frames and memory during pan/zoom
 
@@ -127,7 +127,7 @@ Runs, in order:
 - Release, speed-profile: 933 1657 881 759 772 1004 1291 1040 825 886
 - Release, speed: 921 1080 695 1123 887 1598 960 1094 944 960
 
-`speed-profile` is close to the state an installed app reaches after background dexopt: Compose and AndroidX ship their own baseline profiles in the APK, and `profileinstaller` is already a transitive dependency. See the caveat below.
+`speed-profile` is close to the state an installed app reaches after background dexopt: Compose and AndroidX ship their own baseline profiles in the APK, and `profileinstaller` is already a transitive dependency. The same caveat as in the phone section applies: these runs were compiled after earlier launches, so their JIT samples are included.
 
 On the emulator, full AOT measured no better than `speed-profile`. Under SwiftShader, frame jank is dominated by software GL.
 

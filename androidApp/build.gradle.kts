@@ -262,8 +262,9 @@ androidComponents {
 
 gradle.taskGraph.whenReady {
     val releaseTasks = allTasks.filter { it.project == project && it.name.contains("Release") }
-    if (releaseTasks.isNotEmpty()) {
-        require(apiOrigin.isEmpty() || apiOrigin.startsWith("https://")) { "Release API origin requires HTTPS" }
+    // Benchmark builds run release code without the debug-only loopback cleartext exception.
+    if (releaseTasks.isNotEmpty() || allTasks.any { it.project == project && it.name.contains("Benchmark") }) {
+        require(apiOrigin.isEmpty() || apiOrigin.startsWith("https://")) { "Release and benchmark API origins require HTTPS" }
     }
     if (releaseTasks.any { it.name in setOf("packageRelease", "signReleaseBundle", "packageReleaseUniversalApk") }) {
         if (releaseSigning == null && !injectedSigning && !allowUnsignedRelease) throw GradleException(

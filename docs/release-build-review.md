@@ -22,3 +22,15 @@ Section review for branch `t3/release-build`. Reviewers read `git diff origin/ma
 | 1 | `libmaplibre.so` contains ICU, glslang, Vulkan Memory Allocator and Vulkan-Headers code that MapLibre's Android notice omits | Medium | Valid (`ubidi_*_61`, `glslang`, `VmaBlockMetadata` and `vk::Device` strings in the arm64 library). The root `LICENSES.core.md` also lists FastPFOR, SIMDe, nlohmann/json and HarfBuzz. | New `assets/notices/maplibre-native-components.md` with those licences, taken from the commits `android-v13.7.1` pins. Listed on the page. release.md says how to refresh it on upgrade. |
 | 2 | "Full AOT is the upper bound" is reasoning, not measurement; the `speed-profile` row included earlier JIT samples | Low | Valid | performance.md reworded: no gain shown on this setup, the question stays open for a phone run, and the profile state is stated. |
 | 3 | Android Studio's injected signing properties were treated as "not configured" | Low | Valid | `android.injected.signing.store.file` counts as configured; such builds still need an HTTPS origin. Checked with a dry run. |
+
+## Round 3
+
+This round reviewed the benchmark build type, the two-ABI filter, the AAB step in CI and the phone baselines.
+
+| # | Finding | Severity | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | The 208–210 ms `libmaplibre.so` load is an emulator figure but sat in the phone section next to the phone's 276 ms | Low/medium | Valid | Labelled as emulator debug (185–210 ms across both sessions), with the phone comparison removed. |
+| 2 | The HTTPS-origin check ignored `benchmark` tasks, so `http://127.0.0.1:8088` could build a non-debuggable app that blocks cleartext | Low | Valid | `Benchmark` tasks are checked too. Confirmed with a dry run: benchmark with a loopback origin fails, debug still builds. |
+| 3 | The benchmark build type was undocumented in release.md | Low | Valid | Section added: how to build it, debug key, `.bench` id, never distribute. |
+| 4 | Stale "see the caveat below" in the emulator section | Low | Valid | Restated in place. |
+| 5 | The phone's versionCode 1 debug build was not reproducible from the docs; the downgrade path was undocumented | Low | Valid | Exact properties documented. release.md says to use `adb install -r -d`, never uninstall, on a phone with user data. |

@@ -10,8 +10,14 @@ export JAVA_HOME=$HOME/.local/share/bushline/jdk21 ANDROID_HOME=$HOME/Android/Sd
 ./gradlew :androidApp:bundleRelease   -Pbushline.apiOrigin=https://… -Pbushline.signingFile=…   # AAB for Play
 ```
 
-- `bushline.apiOrigin` must be HTTPS for any release task. A **signed** release also refuses to build without one, since such an app could not show a live map.
+- `bushline.apiOrigin` must be HTTPS for any release or benchmark task. A **signed** release also refuses to build without one, since such an app could not show a live map.
 - `-Pbushline.allowUnsignedRelease=true` builds an unsigned, uninstallable APK when no signing is configured. CI uses it to prove that R8 and resource shrinking still succeed, with neither a key nor an origin. The flag does not turn signing off: if signing values are present, the build signs and then needs an origin.
+
+## Benchmark build
+
+`./gradlew :androidApp:assembleBenchmark -Pbushline.apiOrigin=https://…` builds release code (R8, shrinking, not debuggable). It is signed with this machine's **debug** key, uses the id `nz.bushline.app.bench` and the version name suffix `-bench`, and installs beside a phone's debug app. It exists for measurements such as cold start and frames on a real phone, and must never be distributed: a real release cannot update it. Its origin follows the release rule (HTTPS only).
+
+**On a phone that holds someone's data**, never uninstall `nz.bushline.app` or clear it. Debug builds go on with `adb install -r`. Since this branch, a normal debug build is versionCode 10000 or more. Installing an older-scheme build (versionCode 1) over it then needs `adb install -r -d`, not an uninstall. To keep a phone replaceable by older-scheme branches, build its debug APK with `-Pbushline.version=0.0.0 -Pbushline.build=1`, as the Pixel measurements did.
 
 ## Signing
 
