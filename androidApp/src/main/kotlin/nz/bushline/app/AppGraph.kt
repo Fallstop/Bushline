@@ -7,12 +7,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.imagery.ImageryRepository
 import nz.bushline.app.library.LibraryStore
 import nz.bushline.shared.tracking.SessionState
 import nz.bushline.app.pack.FixtureInstaller
+import nz.bushline.app.pack.MapPackState
 import nz.bushline.app.pack.PackRepository
 import nz.bushline.app.pack.PackServer
 import nz.bushline.app.pack.SelectionPrefs
@@ -53,6 +58,11 @@ class AppGraph(context: Context) {
         },
         io = serial("bushline-pack-store"),
     )
+
+    /** DOC reference data. Bridged from the bundled pack until the national snapshot replaces it. */
+    val doc: StateFlow<DocSnapshot?> = packs.map
+        .map { (it as? MapPackState.Ready)?.handle?.pack?.let(DocSnapshot::demo) }
+        .stateIn(appScope, SharingStarted.Eagerly, null)
 
     /** Bundled aerial imagery: verified copy in filesDir/imagery, then an on-device AVIF decode probe. */
     val imagery = ImageryRepository(appScope, Dispatchers.IO, File(app.filesDir, "imagery"), app.assets::open)

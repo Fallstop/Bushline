@@ -1,0 +1,52 @@
+# From prototype to production
+
+Lead plan, started 2026-11-03. It records the workstreams, who owns which files, and the cross-workstream contracts. Each workstream keeps its measured results and review ledger in its own doc.
+
+## Where the app stands (2026-11-03)
+
+- The dev server's release `2026.11-nz7` holds national OSM vector, national Topo50 (z8–13), national 10 m satellite and aerial imagery for about 23% of NZ. The live map already streams these.
+- Everything else still hangs off the bundled **Anchorage demo pack**. `InstalledPack` supplies the style's local vector/topo files, the DOC tracks and huts (23 tracks and one hut nationally), hut and track pages, route snapping, the starting camera and the Offline maps page ("1 on this device · 8.7 MB"). The bundled pack and imagery push the debug APK to about 100 MB.
+- The Layers page describes aerial imagery as "6.5 km² around Anchorage" and the credit line names Tasman District Council nationally. Neither comes from the release metadata.
+- There are visual faults:
+  - The satellite base shows blocky dark-sea squares along coasts.
+  - Topo50 sea and OSM water are different blues, which leaves seams where sheets end.
+  - The aerial layer preview is blank at low zoom.
+- CI on `main` has been red since 2026-11-01: `astral-sh/setup-uv@v10` does not exist.
+
+## Workstreams, phase 1
+
+| Workstream | Branch | Owns | Device |
+| --- | --- | --- | --- |
+| W1 DOC national data | `t3/doc-national` | DOC snapshot tooling, the tile API dataset extension (contract, server, client parsing and storage), `app/doc/DocRepository`, `shared/doc/*` | none (host tests, local server) |
+| W2 Release-backed map | `t3/release-map` | `map/*`, `assets/style/*`, `tileapi/LayerSources.kt`, `shell/*`, the Layers, credits, track, hut and place pages, `PlanMath` | `Bushline_Test` |
+| W3 Offline areas | `t3/offline-areas` | Offline maps page (`PacksPanel`, `PackRows` and their replacements), area selection, area download UX on `AreaStore`; retiring `pack/*` and the bundled fixture once W2 has merged | `Bushline_DevServer` |
+| W4 Release readiness | `t3/release-build` | Gradle release build (R8, resource shrinking, signing from ignored local config), launcher icon and splash, CI, StrictMode, measured startup, frame, memory and APK-size baselines | its own AVD, only when needed |
+
+The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflicts and pushes. Workstreams commit only on their own branch.
+
+### Seam between W1 and W2
+
+`nz.bushline.app.doc.DocSnapshot` and `AppGraph.doc: StateFlow<DocSnapshot?>` are the only DOC interface the map and pages may use. Until W1 lands, `AppGraph` bridges the bundled pack into it with `demo = true`. W1 replaces that bridge with the national snapshot. W2 moves every `pack.tracks` / `pack.huts` reader onto `graph.doc`.
+
+### DOC dataset contract (W1)
+
+- The national DOC tracks (3,264), huts (963) and campsites (328) as of 2026-11-03 total about 140,000 track vertices, or about 7 MB of raw GeoJSON. The whole set is downloaded once per release and kept offline. It is not tiled.
+- Source: the public ArcGIS FeatureServers `DOC_Tracks_Open_Data`, `DOC_Huts_Open_Data` and `DOC_Campsites_Open_Data`, fetched into dated, pinned snapshots. Features are normalised to the schema `tooling/maps/doc.py` already writes, so `DocFeatures` parses fixture and national data alike.
+- Licence: CC BY 4.0, as recorded in `nationwide-sources.md` (release gate: the item's old 3.0 badge).
+- Transport: an additive tile API extension. A release can list datasets, each a verified JSON descriptor with content-addressed objects. Clients built before the extension must keep verifying releases that carry it.
+
+## Phase 2 (after phase 1 merges)
+
+- Search: NZ Gazetteer place names plus DOC names, offline.
+- Elevation: a lossless national elevation layer (hillshade plus route and track profiles).
+- GPX import (open with / share to Bushline).
+- Snapping to OSM paths through a server routing graph.
+- README screenshots from the production build against real data.
+
+## Rules carried from AGENTS.md
+
+- All design and UI work: Opus 5.5 at High effort.
+- Each finished section gets the sloop loop (GPT-6.1 Sol High). Reviewers never edit, and findings go in a ledger.
+- Files stay under 400 lines. Comments state only reasons that are not obvious.
+- No hostnames, origins or credentials in the repository.
+- Only measured performance claims.
