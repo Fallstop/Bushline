@@ -98,15 +98,40 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
 - 2026-11-03: the user's Pixel 9 Pro (Android 17) is connected for real-device evidence.
   - Rules: never uninstall or clear the app; release-like builds use an `applicationIdSuffix`.
 
-## Phase 2 (after phase 1 merges)
+## Handoff (2026-11-04)
 
-- Search: NZ Gazetteer place names plus DOC names, offline. The steward builds the place-names dataset after the elevation sample.
-- Elevation: hillshade plus route and track profiles from the `elevation` layer. This includes a device check of `raster-dem` with lossless WebP.
-- GPX import (open with / share to Bushline).
-- Snapping to OSM paths through a server routing graph.
-- README screenshots from the production build against real data.
+Done and merged: W1–W5 and W7–W10, plus W2's offline-idle fix. They cover:
+- national DOC data;
+- a map built from the release;
+- offline areas;
+- release build and CI;
+- GPX import;
+- the Library;
+- elevation hillshade and profiles;
+- polish and performance;
+- the README.
+Phase 2's elevation, GPX import and README items are complete.
+
+Still running when the lead session paused:
+- W11 `t3/first-run`: first run, edge states and accessibility. It is in its last review round; merge it when it reports.
+- W6 `slop/av1-hardware-decoding`: the AV1 hardware decoding report.
+  - On the Pixel 9 Pro: a long-lived hardware MediaCodec decodes in 17 ms per tile (p50), against 155 ms for the platform AVIF path; app-owned dav1d takes 64 ms.
+  - Merge its doc and spike, then turn its staged plan into a workstream.
+- The data steward, long-lived:
+  - aerial tier 2, about 4 days remaining;
+  - a proposal for smaller `elevation` cells (a 7 × 8 km area costs 48 MB of elevation today);
+  - next, the NZ Gazetteer place-names dataset.
+
+Next, in priority order:
+1. App-owned AV1 decoding, following W6's plan, with hardware where available and dav1d otherwise. Needs phone runs.
+2. Offline search over Gazetteer place names and DOC names, once the steward publishes the dataset.
+3. Phone confirmation of W9's memory, startup and tile-cache numbers, and the AV1 map-flight test. Needs the user's Pixel.
+4. Smaller elevation cells in a new release (steward).
+5. Snapping to OSM paths through a server routing graph.
+6. Production hosting and a Play release. These need the user's decisions on host, domain, signing and store listing.
 
 ## Rules carried from AGENTS.md
+
 
 - All design and UI work: Opus 5.5 at High effort.
 - Each finished section gets a review loop with Opus 5.5 High (user decision 2026-11-03, replacing GPT-6.1 Sol). Reviewers never edit, and findings go in a ledger.
