@@ -1,7 +1,6 @@
 package nz.bushline.app.panels
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -32,7 +31,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,9 +44,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import nz.bushline.app.MainActivity
 import nz.bushline.app.gpx.GpxInbox
 import nz.bushline.app.shell.Route
-import nz.bushline.app.shell.ShellActions
+import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.format.Units
@@ -57,29 +56,20 @@ import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.route.ElevationProfile
 
-/** Types the system picker offers; apps label .gpx inconsistently, so XML and binary are included. */
-private val PICK_TYPES = arrayOf("application/gpx+xml", "application/x-gpx+xml", "application/xml", "text/xml", "application/octet-stream")
-
-/**
- * Opens the system file picker and previews what was picked. [replacing] is an import page the
- * new one takes the place of, so "choose another file" doesn't stack previews.
- */
+/** Opens the system file picker; what is picked is previewed, taking the place of import page [replacing]. */
 @Composable
-fun rememberGpxPicker(actions: ShellActions, replacing: String? = null): () -> Unit {
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        val id = GpxInbox.begin()
-        replacing?.let(GpxInbox::discard)
-        actions.update { s -> (if (replacing != null && s.route == Route.ImportGpx(replacing)) s.back() else s).open(Route.ImportGpx(id)) }
-        GpxInbox.readLater(context, id, uris)
-    }
-    return { launcher.launch(PICK_TYPES) }
+fun gpxPicker(replacing: String? = null): () -> Unit {
+    val activity = LocalActivity.current as? MainActivity
+    return { activity?.pickGpx(replacing) }
 }
 
+/** Opens import [id], replacing the import page [replacing] if it is on top, so previews don't stack. */
+fun ShellState.showImport(id: String, replacing: String?): ShellState =
+    (if (replacing != null && route == Route.ImportGpx(replacing)) back() else this).open(Route.ImportGpx(id))
+
 @Composable
-fun ImportGpxRow(actions: ShellActions) {
-    val pick = rememberGpxPicker(actions)
+fun ImportGpxRow() {
+    val pick = gpxPicker()
     NavRow(ImportIcon, "Import GPX", "Tracks, routes and waypoints from other apps", pick)
 }
 

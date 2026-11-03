@@ -57,12 +57,18 @@ class ImportPageTest {
         assertEquals(Route.Plan, planning.route)
     }
 
+    @Test fun choosingAnotherFileReplacesTheFailedPreviewInsteadOfStacking() {
+        val failed = ShellState().open(Route.Library).open(Route.ImportGpx("old"))
+        assertEquals(listOf(Route.Home, Route.Library, Route.ImportGpx("new")), failed.showImport("new", "old").stack)
+        assertEquals(listOf(Route.Home, Route.Library, Route.ImportGpx("new")), ShellState().open(Route.Library).showImport("new", null).stack)
+    }
+
     @Test fun editingAnImportedRouteNeverReroutesItsLines() {
         val r = draft.build(draft.initial(LibraryFile()), 1) { "r" }.routes.single()
         val plan = PlanMath.editDraft(r)
         assertEquals(r.legs, PlanLegs.legs(plan, null))
         val toggled = plan.copy(follow = !plan.follow)
-        assertEquals(r.legs.filter { it.mode == LegMode.IMPORTED }, PlanLegs.legs(toggled, null).filter { it.mode == LegMode.IMPORTED })
+        assertEquals("the dashed gap between imported legs stays a gap", r.legs, PlanLegs.legs(toggled, null))
         val resaved = PlanMath.save(toggled, PlanLegs.legs(toggled, null), null, existing = r)
         assertEquals(r.imported, resaved.imported)
     }

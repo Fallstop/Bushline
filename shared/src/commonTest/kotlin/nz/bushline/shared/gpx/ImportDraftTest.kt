@@ -56,7 +56,7 @@ class ImportDraftTest {
         assertEquals(setOf(0, 1), c.lines)
         assertFalse(d.savesOneRoute(c))
         assertEquals(listOf("Tongariro Alpine Crossing", "Marahau to Anchorage"), d.build(c, 1, id).routes.map { it.name })
-        val joined = d.build(c.copy(join = true, name = "Summer"), 1, id).routes.single()
+        val joined = d.build(c.copy(join = true, name = "Summer", named = true), 1, id).routes.single()
         assertEquals("Summer", joined.name)
         assertEquals(listOf(LegMode.IMPORTED, LegMode.STRAIGHT, LegMode.IMPORTED), joined.legs.map { it.mode })
         assertEquals("a.gpx, b.gpx", joined.imported?.file)
@@ -85,6 +85,24 @@ class ImportDraftTest {
         val lib = LibraryFile(routes = saved.routes, places = saved.places)
         val again = draft("g.gpx" to GpxSamples.GARMIN).initial(lib)
         assertTrue(again.lines.isEmpty() && again.places.isEmpty())
+    }
+
+    @Test fun theNameFollowsTheOneKeptLineUntilItIsTyped() {
+        val d = draft("watch.gpx" to GpxSamples.MESSY)
+        val all = d.initial(LibraryFile())
+        assertEquals("watch", d.name(all))
+        assertEquals("watch 2", d.name(all.copy(lines = setOf(1))))
+        assertEquals("Mine", d.name(all.copy(lines = setOf(1), name = "Mine", named = true)))
+        assertEquals("watch 2", d.name(all.copy(lines = setOf(1), name = "  ", named = true)))
+        assertEquals("watch 2", d.build(all.copy(lines = setOf(1)), 1, id).routes.single().name)
+    }
+
+    @Test fun subSecondTimesSurviveExport() {
+        val gpx = GpxSamples.STRAVA.replace("2026-01-03T18:45:12Z</time>\n   </trkpt>", "2026-01-03T18:45:12.250Z</time>\n   </trkpt>")
+        val r = import(gpx)
+        assertEquals(GpxTime.parse("2026-01-03T18:45:12.250Z"), r.legs.first().points.first().t)
+        assertTrue("<time>2026-01-03T18:45:12.250Z</time>" in Exchange.routeGpx(r))
+        assertEquals(Exchange.routeGpx(r), Exchange.routeGpx(import(Exchange.routeGpx(r))))
     }
 
     @Test fun importedLegsSurviveTheLibraryFileWithHeightsAndTimes() {

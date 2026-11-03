@@ -38,6 +38,9 @@ class LibraryStore(
     val state: StateFlow<LibraryFile> = _state.asStateFlow()
     private val _walks = MutableStateFlow<List<RecordingSummary>>(emptyList())
     val walks: StateFlow<List<RecordingSummary>> = _walks.asStateFlow()
+    private val _loaded = MutableStateFlow(false)
+    /** True once the file has been read (or found unreadable), so callers can compare against it. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
     /** Set when an existing file couldn't be read; it is then never overwritten. */
@@ -46,7 +49,8 @@ class LibraryStore(
     fun start() = scope.launch(io) {
         dir.mkdirs()
         _state.value = runCatching { if (file.isFile) LibraryCodec.decode(file.readText()) else LibraryFile() }
-            .getOrElse { readOnly = true; _problem.value = "Your saved places and routes couldn't be read. Nothing was changed."; return@launch }
+            .getOrElse { readOnly = true; _problem.value = "Your saved places and routes couldn't be read. Nothing was changed."; _loaded.value = true; return@launch }
+        _loaded.value = true
         rescanWalks()
     }
 

@@ -12,6 +12,10 @@ sealed class GpxProblem(val message: String) {
             "Split it into shorter files in the app that made it.",
     )
 
+    class TooManyTogether(val limit: Int) : GpxProblem(
+        "With the files before it, this import would pass ${Units.number(limit.toDouble())} track and route points. Open it on its own.",
+    )
+
     class TooManyWaypoints(val limit: Int) :
         GpxProblem("This file has more than ${Units.number(limit.toDouble())} waypoints, more than Bushline imports at once.")
 

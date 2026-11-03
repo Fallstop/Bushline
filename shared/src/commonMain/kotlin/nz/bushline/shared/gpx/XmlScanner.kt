@@ -184,7 +184,7 @@ internal class XmlScanner(private val b: ByteArray, start: Int, private val maxD
             var i = 0
             while (i < s.length) {
                 val c = s[i]
-                val semi = if (c == '&') s.indexOf(';', i + 1).takeIf { it in (i + 2)..(i + 10) } else null
+                val semi = if (c == '&') (i + 2..minOf(i + 10, s.length - 1)).firstOrNull { s[it] == ';' } else null
                 val code = semi?.let { reference(s.substring(i + 1, it)) }
                 if (code == null) { out.append(c); i++; continue }
                 if (code < 0x10000) out.append(code.toChar()) else {

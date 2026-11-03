@@ -12,10 +12,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nz.bushline.app.BushlineApplication
+import nz.bushline.shared.format.Units
 import nz.bushline.shared.gpx.GpxLimits
 import nz.bushline.shared.gpx.GpxProblem
 import nz.bushline.shared.gpx.GpxReader
@@ -35,6 +37,10 @@ object GpxInbox {
     const val EXTRA_ID = "nz.bushline.app.extra.IMPORT_ID"
     /** One share sheet can hand over any number of files; past this they are named but not read. */
     const val MAX_FILES = 20
+    /** Types the system picker offers; apps label .gpx inconsistently, so XML and binary are included. */
+    val PICK_TYPES = arrayOf("application/gpx+xml", "application/x-gpx+xml", "application/xml", "text/xml", "application/octet-stream")
+    /** Bytes held at once for one import, across all its files. */
+    const val MAX_TOTAL_BYTES = 50L * 1024 * 1024
     private const val KEEP_SESSIONS = 4
     private const val TAG = "BushlineGpx"
     val LIMITS = GpxLimits()
@@ -66,19 +72,45 @@ object GpxInbox {
     suspend fun read(context: Context, id: String, uris: List<Uri>, text: String? = null) {
         val cr = context.applicationContext.contentResolver
         val received = withContext(Dispatchers.IO) {
-            uris.take(MAX_FILES).map { load(cr, it) } + listOfNotNull(text?.let { Loaded(null, it.encodeToByteArray(), null) })
+            var budget = MAX_TOTAL_BYTES
+            val files = uris.take(MAX_FILES).map { uri ->
+                if (budget <= 0) Loaded(name(cr, uri), null, GpxProblem.Unreadable("the files before it already fill this import. Open it on its own."))
+                else load(cr, uri, budget).also { budget -= it.bytes?.size ?: 0 }
+            }
+            (files + listOfNotNull(text?.let { Loaded(null, it.encodeToByteArray(), null) })).toMutableList()
         }
         val skipped = (uris.size - MAX_FILES).coerceAtLeast(0)
+        val library = (context.applicationContext as BushlineApplication).graph.library
         scope.launch {
             val started = System.nanoTime()
-            val files = received.map { l -> ReceivedGpx(l.name, l.bytes?.size?.toLong() ?: 0, l.problem?.let { GpxResult.Failed(it) } ?: GpxReader.read(l.bytes!!, LIMITS)) }
-            val parsed = System.nanoTime()
-            val draft = ImportDraft(files)
-            Log.i(TAG, "read ${files.size} file(s), ${files.sumOf { it.bytes }} bytes, ${draft.lines.sumOf { it.line.pointCount }} points: " +
-                "parse ${(parsed - started) / 1_000_000} ms, draft ${(System.nanoTime() - parsed) / 1_000_000} ms")
-            val existing = (context.applicationContext as BushlineApplication).graph.library.state.value
-            set(id) { it.copy(draft = draft, choice = draft.initial(existing),
+            val draft = try {
+                ImportDraft(parseEach(received))
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "import failed", e)
+                val why = if (e is OutOfMemoryError) "it needs more memory than this phone could give." else "something in it couldn't be handled."
+                ImportDraft(received.map { ReceivedGpx(it.name, 0, GpxResult.Failed(GpxProblem.Unreadable(why))) })
+            }
+            Log.i(TAG, "read ${draft.files.size} file(s), ${draft.files.sumOf { it.bytes }} bytes, " +
+                "${draft.lines.sumOf { it.line.pointCount }} points in ${(System.nanoTime() - started) / 1_000_000} ms")
+            // Compared against what is already in Yours, which on a cold start may still be loading.
+            library.loaded.first { it }
+            set(id) { it.copy(draft = draft, choice = draft.initial(library.state.value),
                 problem = if (skipped > 0) "Bushline reads up to $MAX_FILES files at once; $skipped more were left out." else null) }
+        }
+    }
+
+    /** One file at a time, letting go of each file's bytes once read; points are capped across the import. */
+    private fun parseEach(received: MutableList<Loaded>): List<ReceivedGpx> {
+        var points = 0
+        return received.indices.map { i ->
+            val l = received[i]
+            received[i] = Loaded(l.name, null, l.problem)
+            val result = l.problem?.let { GpxResult.Failed(it) } ?: GpxReader.read(l.bytes!!, LIMITS)
+            val read = (result as? GpxResult.Read)?.file?.lines?.sumOf { it.pointCount } ?: 0
+            points += read
+            val kept = if (read > 0 && points > LIMITS.maxPoints) GpxResult.Failed(GpxProblem.TooManyTogether(LIMITS.maxPoints)) else result
+            ReceivedGpx(l.name, l.bytes?.size?.toLong() ?: 0, kept)
         }
     }
 
@@ -109,38 +141,44 @@ object GpxInbox {
 
     private class Loaded(val name: String?, val bytes: ByteArray?, val problem: GpxProblem?)
 
-    private fun load(cr: ContentResolver, uri: Uri): Loaded {
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return Loaded(uri.lastPathSegment, null, GpxProblem.Unreadable("Bushline only opens files another app shares with it."))
-        var name: String? = null
-        var size: Long? = null
-        runCatching {
-            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    name = c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getString)
-                    size = c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getLong)
-                }
-            }
+    private fun name(cr: ContentResolver, uri: Uri): String? = runCatching {
+        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
         }
-        val label = name ?: uri.lastPathSegment
-        size?.takeIf { it > LIMITS.maxBytes }?.let { return Loaded(label, null, GpxProblem.TooLarge(it, LIMITS.maxBytes)) }
+    }.getOrNull() ?: uri.lastPathSegment
+
+    /** Reads at most [budget] bytes (and never past one file's limit); a sender's provider may throw anything. */
+    private fun load(cr: ContentResolver, uri: Uri, budget: Long): Loaded {
+        val label = name(cr, uri)
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return Loaded(label, null, GpxProblem.Unreadable("Bushline only opens files another app shares with it."))
+        val cap = minOf(LIMITS.maxBytes, budget)
+        val size = runCatching { cr.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null } }.getOrNull()
+        size?.takeIf { it > cap }?.let { return Loaded(label, null, tooBig(it, cap)) }
         return try {
-            val bytes = cr.openInputStream(uri)?.use { input -> bounded(input) } ?: return Loaded(label, null, GpxProblem.Unreadable("the app that shared it sent nothing."))
-            if (bytes.size > LIMITS.maxBytes) Loaded(label, null, GpxProblem.TooLarge(bytes.size.toLong(), LIMITS.maxBytes)) else Loaded(label, bytes, null)
+            val bytes = cr.openInputStream(uri)?.use { input -> bounded(input, cap) } ?: return Loaded(label, null, GpxProblem.Unreadable("the app that shared it sent nothing."))
+            if (bytes.size > cap) Loaded(label, null, tooBig(bytes.size.toLong(), cap)) else Loaded(label, bytes, null)
         } catch (e: SecurityException) {
             Loaded(label, null, GpxProblem.Unreadable("the app that shared it no longer lets Bushline read it. Share it again."))
         } catch (e: FileNotFoundException) {
             Loaded(label, null, GpxProblem.Unreadable("it isn't there any more."))
         } catch (e: IOException) {
             Loaded(label, null, GpxProblem.Unreadable("reading it failed part-way."))
+        } catch (e: Exception) {
+            Loaded(label, null, GpxProblem.Unreadable("the app that shared it refused to hand it over."))
+        } catch (e: OutOfMemoryError) {
+            Loaded(label, null, GpxProblem.Unreadable("it needs more memory than this phone could give."))
         }
     }
 
-    /** Stops one byte past the limit, so an oversized stream is never held whole. */
-    private fun bounded(input: java.io.InputStream): ByteArray {
+    private fun tooBig(bytes: Long, cap: Long) = if (cap >= LIMITS.maxBytes) GpxProblem.TooLarge(bytes, cap)
+        else GpxProblem.Unreadable("with the files before it, this import would pass ${Units.bytes(MAX_TOTAL_BYTES)}. Open it on its own.")
+
+    /** Stops one byte past [cap], so an oversized stream is never held whole. */
+    private fun bounded(input: java.io.InputStream, cap: Long): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(64 * 1024)
-        while (out.size() <= LIMITS.maxBytes) {
-            val n = input.read(buf, 0, minOf(buf.size.toLong(), LIMITS.maxBytes + 1 - out.size()).toInt())
+        while (out.size() <= cap) {
+            val n = input.read(buf, 0, minOf(buf.size.toLong(), cap + 1 - out.size()).toInt())
             if (n < 0) break
             out.write(buf, 0, n)
         }

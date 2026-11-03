@@ -26,7 +26,9 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
 - It reads the files while it certainly holds the sender's grant, then starts `MainActivity` with `NEW_TASK | CLEAR_TOP | SINGLE_TOP`. Bushline's own task comes forward: `onNewIntent` if it is running, `onCreate` if not. The receiver itself never shows UI.
 - `MainActivity` opens only session ids `GpxInbox` handed out, so a forged intent does nothing. A recreated activity doesn't re-open an import.
 - **Library → Import GPX** uses the system picker (`OpenMultipleDocuments`) with the same types.
+- **Library → Import GPX** registers its result in `MainActivity`, so a pick still arrives if Bushline is killed while the picker is open.
 - Up to 20 files per share are read; past that the page says how many were left out.
+- One import holds at most 50 MiB and 100,000 track and route points across all its files. Files are parsed one at a time and their bytes dropped. A file past either budget is refused with a reason; the others still import.
 
 ## Reading (shared, pure Kotlin)
 
@@ -43,6 +45,14 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
   - Points without usable coordinates, `0,0` fixes, and empty or one-point segments are dropped and counted ("Left out").
 - **Errors** name what the file is when it isn't GPX: FIT, zip/KMZ, gzip, KML, TCX, a web page, JSON.
 - Numbers and times are parsed without regexes. Kotlin's `toDoubleOrNull` screens strings with a regex, and on Android's regex engine that dominated a big parse.
+
+## Library compatibility
+
+`LegMode.IMPORTED` and the optional `ele`, `t` and `imported` fields are additive. Existing `library.json` files read unchanged, and absent fields are never written. A build from before this change cannot decode a library that holds an imported route: it reports the library as unreadable and never overwrites it. Downgrades aren't supported, so `schemaVersion` stays 1; bumping it would give the same refusal.
+
+## Editing an imported route
+
+Edit keeps imported legs as they are. Points that end an imported leg can't be removed, and Undo stops at them: either would replace the imported line with a straight one. The dashed gap between two imported legs stays a gap whatever "Follow tracks" says. New points added before or after still route as usual.
 
 ## Preview page
 

@@ -214,11 +214,12 @@ fun MapHost(
 
     val framed = remember(density) { FramedBox(density) }
     // Padding changes keep the map visually still: the target moves to the new visible centre instead,
-    // unless a box was just framed, which is fitted again to the new visible area.
+    // unless a box was just framed, which is fitted again to the new visible area. That is a move, not an
+    // animation, so the heading-up follower can't cancel it.
     LaunchedEffect(map, insets) {
         val m = map ?: return@LaunchedEffect
         val pad = doubleArrayOf(insets.left.toDouble(), insets.top.toDouble(), insets.right.toDouble(), insets.bottom.toDouble())
-        framed.bounds?.let { box -> framed.fit(m, box, pad)?.let { m.animateCamera(CameraUpdateFactory.newCameraPosition(it), 300); return@LaunchedEffect } }
+        framed.bounds?.let { box -> framed.fit(m, box, pad)?.let { m.moveCamera(CameraUpdateFactory.newCameraPosition(it)); return@LaunchedEffect } }
         val w = mapView.width.toFloat()
         val h = mapView.height.toFloat()
         val target = if (w > 0 && h > 0) m.projection.fromScreenLocation(

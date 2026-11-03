@@ -41,8 +41,11 @@ class ImportDraft(val files: List<ReceivedGpx>) {
         }
     }
 
-    /** What the person has chosen to keep. [join] makes one route of every kept line, in file order. */
-    data class Choice(val lines: Set<Int>, val places: Set<Int>, val join: Boolean = false, val name: String)
+    /**
+     * What the person has chosen to keep. [join] makes one route of every kept line, in file order.
+     * [name] is only used once [named], i.e. typed; until then the name follows what is kept.
+     */
+    data class Choice(val lines: Set<Int>, val places: Set<Int>, val join: Boolean = false, val name: String = "", val named: Boolean = false)
 
     data class Saved(val routes: List<SavedRoute>, val places: List<SavedPlace>)
 
@@ -79,19 +82,28 @@ class ImportDraft(val files: List<ReceivedGpx>) {
         ?: "Imported GPX"
 
     /** Everything, except what is already in Yours and the numbered points of an exported route. */
-    fun initial(existing: LibraryFile): Choice = Choice(
-        lines = lines.filterNot { alreadySaved(it, existing) }.map { it.index }.toSet(),
-        places = places.filterNot { it.routePoint || alreadySaved(it, existing) }.map { it.index }.toSet(),
-        name = suggestedName,
-    )
-
-    fun alreadySaved(item: LineItem, existing: LibraryFile): Boolean {
-        val known = existing.routes.flatMap { r -> r.legs.filter { it.mode == LegMode.IMPORTED }.map { signature(it.points) } }.toSet()
-        return item.line.segments.all { signature(it) in known }
+    fun initial(existing: LibraryFile): Choice {
+        val saved = alreadySaved(existing)
+        return Choice(
+            lines = lines.map { it.index }.toSet() - saved.lines,
+            places = places.filterNot { it.routePoint }.map { it.index }.toSet() - saved.places,
+        )
     }
 
-    fun alreadySaved(item: PlaceItem, existing: LibraryFile): Boolean =
-        existing.places.any { it.name == item.name && Geodesy.distance(it.at.latLon, item.point.at.latLon) < 1.0 }
+    /** Lines whose every segment is an imported leg in Yours, and places of the same name within 1 m. */
+    fun alreadySaved(existing: LibraryFile): Choice {
+        val known = existing.routes.flatMap { r -> r.legs.filter { it.mode == LegMode.IMPORTED }.map { signature(it.points) } }.toSet()
+        val byName = existing.places.groupBy { it.name }
+        return Choice(
+            lines = lines.filter { item -> item.line.segments.all { signature(it) in known } }.map { it.index }.toSet(),
+            places = places.filter { p -> byName[p.name].orEmpty().any { Geodesy.distance(it.at.latLon, p.point.at.latLon) < 1.0 } }.map { it.index }.toSet(),
+        )
+    }
+
+    /** The typed name, else the single kept line's own name, else the file's. */
+    fun name(c: Choice): String = c.name.trim().takeIf { c.named && it.isNotEmpty() }
+        ?: lines.singleOrNull { it.index in c.lines }?.takeIf { c.lines.size == 1 }?.name
+        ?: suggestedName
 
     fun summary(c: Choice): Summary {
         val kept = lines.filter { it.index in c.lines }
@@ -114,7 +126,7 @@ class ImportDraft(val files: List<ReceivedGpx>) {
 
     fun build(c: Choice, now: Long, newId: () -> String): Saved {
         val kept = lines.filter { it.index in c.lines }
-        val name = c.name.trim().ifEmpty { suggestedName }
+        val name = name(c)
         val routes = when {
             kept.isEmpty() -> emptyList()
             savesOneRoute(c) -> listOf(route(newId(), name, kept.flatMap { it.line.segments }, origin(kept.map { it.file }, now), now))

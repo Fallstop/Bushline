@@ -34,7 +34,7 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
         else -> "$count area${if (count == 1) "" else "s"} · ${Units.bytes(offline.installedBytes)}"
     }) { open(Route.Offline) }
     Divider()
-    ImportGpxRow(actions)
+    ImportGpxRow()
     Divider()
     NavRow(Icons.Sky, "Position & satellites", LiveText.position(live).description) { open(Route.Position) }
     Divider()

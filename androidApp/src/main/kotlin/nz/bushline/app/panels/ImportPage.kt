@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.state.ToggleableState
@@ -39,20 +40,24 @@ private const val PLACE_ROWS = 100
 fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val sessions by GpxInbox.sessions.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val pick = rememberGpxPicker(actions, replacing = id)
+    val pick = gpxPicker(replacing = id)
     val s = sessions[id] ?: return PeekArea { Header("Import closed", "Open the file again to import it", nav, kicker = "GPX file") }
     val d = s.draft
     val c = s.choice
-    if (d == null || c == null) return PeekArea { Header("Reading file…", null, nav, kicker = "GPX file") }
     val discard = { GpxInbox.discard(id); nav.back() }
+    if (d == null || c == null) return PeekArea {
+        Header("Reading file…", null, nav, kicker = "GPX file")
+        ActionRow { ActionButton("Discard", null, onClick = discard) }
+    }
     if (d.lines.isEmpty() && d.places.isEmpty()) return Unreadable(d, nav, pick, discard)
     // On a cold start the map reports its first camera only once it is ready to be moved.
     val mapReady = state.camera != null
     LaunchedEffect(id, mapReady) { if (mapReady) show(d, actions) }
-    val sum = d.summary(c)
+    val sum = remember(d, c.lines, c.places) { d.summary(c) }
+    val saved = remember(d, live.yours) { d.alreadySaved(live.yours) }
     val one = d.savesOneRoute(c)
     PeekArea {
-        Header(if (one) c.name.ifBlank { d.suggestedName } else d.suggestedName, ImportText.summary(sum), nav,
+        Header(if (one) d.name(c) else d.suggestedName, ImportText.summary(sum), nav,
             kicker = if (d.files.size > 1) "${d.files.size} GPX files" else "GPX file")
         ActionRow {
             if (!sum.empty) ActionButton(if (s.saving) "Saving…" else "Save to Yours", Icons.Check, primary = true, onClick = {
@@ -66,10 +71,10 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
     }
     if (one) {
         Section("Name")
-        NameInput(c.name) { v -> GpxInbox.choose(id) { it.copy(name = v) } }
+        NameInput(if (c.named) c.name else d.name(c)) { v -> GpxInbox.choose(id) { it.copy(name = v, named = true) } }
     }
-    if (d.lines.isNotEmpty()) Lines(id, d, c, live)
-    if (d.places.isNotEmpty()) Places(id, d, c, live)
+    if (d.lines.isNotEmpty()) Lines(id, d, c, saved.lines)
+    if (d.places.isNotEmpty()) Places(id, d, c, saved.places)
     if (d.failed.isNotEmpty()) {
         Section("Couldn't read")
         d.failed.forEach { (f, p) -> Fact(f.name ?: "File", p.message) }
@@ -87,7 +92,7 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
 }
 
 @Composable
-private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, live: LiveUi) {
+private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<Int>) {
     val kinds = d.lines.map { it.line.kind }.toSet()
     Section(when (kinds) { setOf(GpxLine.Kind.TRACK) -> "Tracks"; setOf(GpxLine.Kind.ROUTE) -> "Routes"; else -> "Tracks and routes" })
     d.lines.forEachIndexed { i, item ->
@@ -96,7 +101,7 @@ private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, live: LiveU
             item.line.segments.size.takeIf { it > 1 }?.let { "$it parts" },
             item.heights?.let { "${Units.number(it.min)}–${Units.number(it.max)} m" },
             item.start?.let { Formats.day(it) },
-            if (d.alreadySaved(item, live.yours)) "already in Yours" else null,
+            if (item.index in saved) "already in Yours" else null,
         ).joinToString(" · ")
         PickRow(item.name, detail, Units.distance(item.length), Icons.Route, Alidade.Tint, Alidade.Ink, tick(item.index in c.lines), onToggle = {
             GpxInbox.choose(id) { it.copy(lines = it.lines.toggle(item.index)) }
@@ -107,7 +112,7 @@ private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, live: LiveU
 }
 
 @Composable
-private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, live: LiveUi) {
+private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<Int>) {
     Section("Places")
     if (d.places.size > 1) {
         val all = when (c.places.size) { 0 -> ToggleableState.Off; d.places.size -> ToggleableState.On; else -> ToggleableState.Indeterminate }
@@ -119,7 +124,7 @@ private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, live: Live
     shown.forEachIndexed { i, p ->
         val detail = listOfNotNull(
             if (p.routePoint) "Route point" else null,
-            if (d.alreadySaved(p, live.yours)) "already in Yours" else null,
+            if (p.index in saved) "already in Yours" else null,
             p.point.at.ele?.let { "${Units.number(it)} m" },
             grid(p.point.at.latLon),
         ).joinToString(" · ")

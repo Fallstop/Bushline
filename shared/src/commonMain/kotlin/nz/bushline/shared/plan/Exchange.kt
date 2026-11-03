@@ -135,6 +135,7 @@ object Exchange {
         val m = if (mp < 10) mp + 3 else mp - 9
         val y = yoe + era * 400 + if (m <= 2) 1 else 0
         fun two(v: Long) = v.toString().padStart(2, '0')
-        return "${y}-${two(m)}-${two(d)}T${two(ms / 3_600_000)}:${two(ms / 60_000 % 60)}:${two(ms / 1000 % 60)}Z"
+        val frac = if (ms % 1000 == 0L) "" else "." + (ms % 1000).toString().padStart(3, '0')
+        return "${y}-${two(m)}-${two(d)}T${two(ms / 3_600_000)}:${two(ms / 60_000 % 60)}:${two(ms / 1000 % 60)}${frac}Z"
     }
 }

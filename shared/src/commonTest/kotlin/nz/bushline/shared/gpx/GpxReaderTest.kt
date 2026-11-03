@@ -106,6 +106,12 @@ class GpxReaderTest {
         fails<GpxProblem.Malformed>(deep)
     }
 
+    @Test fun ampersandsWithoutSemicolonsCostLinearTime() {
+        val amps = "&".repeat(2_000_000)
+        val s = "<gpx x=\"$amps\"><wpt lat=\"-41\" lon=\"173\"><name>$amps</name></wpt></gpx>"
+        assertEquals(4_000, ok(s).waypoints.single().name?.length)
+    }
+
     @Test fun aHugeRealisticTrackReadsWithinTheDefaultLimits() {
         val f = ok(GpxSamples.longTrack(100_000))
         assertEquals(100_000, f.lines.single().pointCount)
