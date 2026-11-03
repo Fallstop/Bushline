@@ -41,6 +41,8 @@ import org.maplibre.android.snapshotter.MapSnapshotter
  */
 object MapBridge {
     val style = MutableStateFlow<String?>(null)
+    /** True from the moment the map starts building a style until it has loaded with its DOC sources set. */
+    val restyling = MutableStateFlow(false)
     @Volatile var fromScreen: ((PointF) -> LatLon)? = null
     /** Root-coordinate bounds of the image being lined up, written by its overlay. */
     @Volatile var alignRect: Rect? = null

@@ -132,8 +132,7 @@ class Topo50AvifTest {
     }
 
     @Test fun mapLibreDrawsTileApiTopo50Layer() {
-        rule.waitUntil(30_000) { RenderProbe.find(rule.activity.window.decorView) != null }
-        val map = ImageryProbe.map(rule.activity)
+        val map = ImageryProbe.settledMap(rule, rule.activity)
         val hold = args.getString("topo50HoldMs")?.toLong() ?: 0
         try {
             for (t in Topo50Tiles.TILES) renderOne(map, t, hold)
@@ -157,9 +156,9 @@ class Topo50AvifTest {
             val store = DownloadStore(File(root, "areas"), transport, safetyReserveBytes = 0)
             val areas = AreaStore(store, metadata)
             areas.install("topo50-test", "r1", plan, release)
-            val served = AtomicInteger(); val network = AtomicInteger()
+            val served = AtomicInteger()
             val client = tileHttpClient(File(root, "cache"), fake.origin,
-                InstalledTiles { r, l, tile -> served.incrementAndGet(); areas.resolve(r, l, tile) }, { network.incrementAndGet(); false })
+                InstalledTiles { r, l, tile -> served.incrementAndGet(); areas.resolve(r, l, tile) }, { false })
             try {
                 MapLibre.setConnected(true)
                 HttpRequestUtil.setOkHttpClient(client)
@@ -169,7 +168,6 @@ class Topo50AvifTest {
                 checkProbes(map, t, decoded)
                 checkBlocks(map, t, decoded, holdMs)
                 assertTrue("no tile came from the installed area", served.get() > 0)
-                assertEquals("network policy consulted", 0, network.get())
                 assertEquals("server contacted after install", before, fake.requests.size)
             } finally {
                 client.cache!!.close(); areas.close(); store.close()

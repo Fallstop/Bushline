@@ -15,6 +15,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -33,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import nz.bushline.app.Perf
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.CameraReadout
@@ -44,6 +47,7 @@ import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.UserLayer
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -89,9 +93,12 @@ fun MapHost(
     live: MapOverlayData = MapOverlayData(),
     userLayers: List<UserLayer> = emptyList(),
     initialCamera: CameraReadout? = null,
+    /** Every tap places a point (planning): taps are taken on touch-up, and double-tap zoom is off. */
+    pointTaps: Boolean = false,
 ) {
     val context = LocalContext.current
-    val tiles = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles
+    val graph = (context.applicationContext as nz.bushline.app.BushlineApplication).graph
+    val tiles = graph.tiles
     val origin = tiles.renderOrigin
     val reloads by tiles.reloads.collectAsState()
     val shownBasemap by rememberUpdatedState(basemap)
@@ -104,6 +111,7 @@ fun MapHost(
     val cameraCallback by rememberUpdatedState(onCamera)
     val tapCallback by rememberUpdatedState(onTap)
     val longPressCallback by rememberUpdatedState(onLongPress)
+    val quickTaps = remember { QuickTaps(context) }
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -134,6 +142,7 @@ fun MapHost(
             if (current.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
             MapBridge.fromScreen = null
             MapBridge.style.value = null
+            MapBridge.restyling.value = false
             mapView.onDestroy()
         }
     }
@@ -147,12 +156,47 @@ fun MapHost(
         val ratio = mapView.pixelRatio
         m.addOnCameraMoveListener { cameraCallback(MapCamera.readout(m, ratio), false) }
         m.addOnCameraIdleListener { cameraCallback(MapCamera.readout(m, ratio), true) }
-        m.addOnMapClickListener { point -> tapCallback(Tapped(MapCamera.hitTest(m, point), LatLon(point.latitude, point.longitude))); true }
+        val tap = { point: LatLng ->
+            val hit = Perf.span("tap.hitTest") { MapCamera.hitTest(m, point) }
+            Perf.span("tap.handle") { tapCallback(Tapped(hit, LatLon(point.latitude, point.longitude))) }
+        }
+        m.addOnMapClickListener { point -> if (!quickTaps.enabled && !quickTaps.handledJustNow()) tap(point); true }
+        quickTaps.onPoint = { p -> tap(m.projection.fromScreenLocation(p)) }
+        mapView.setOnTouchListener(quickTaps)
         m.addOnMapLongClickListener { p -> longPressCallback(LatLon(p.latitude, p.longitude)); true }
         mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) revealed = true }
+        if (Perf.logging) mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) Perf.mark("map.fullyRendered") }
         if (nz.bushline.app.BuildConfig.DEBUG) FrameStats.attach(mapView)
         MapBridge.fromScreen = { p -> m.projection.fromScreenLocation(p).let { LatLon(it.latitude, it.longitude) } }
         ready = m
+    }
+    // Ready before the style where possible, so the style that loads gets DOC in the same step. Until the
+    // snapshot is parsed (seconds in a debug build), the copies written for the stored one last time are drawn.
+    val stored by graph.docStored.collectAsState()
+    // The copies live in cacheDir, which Android may clear while the app runs; a style finding them gone asks again.
+    var docRewrites by remember { mutableIntStateOf(0) }
+    // The last generation whose files were all there; a rewrite is asked for only from one, so a failed rewrite cannot loop.
+    val verified = remember { intArrayOf(0) }
+    val docFiles by produceState<DocCopies?>(null, doc, stored, docRewrites) {
+        val root = java.io.File(context.cacheDir, "doc-map")
+        val ref = stored
+        value = withContext(Dispatchers.IO) {
+            when {
+                doc != null -> runCatching { Perf.span("doc.mapFiles") { DocMapFiles.prepare(doc, root) } }
+                    .onFailure { Log.w("MapHost", "DOC map files not written", it) }.getOrNull().orEmpty()
+                ref != null -> DocMapFiles.existing(ref, root)
+                else -> emptyMap()
+            }
+        }?.let { DocCopies(docRewrites, it) }
+    }
+    val docSources = remember { DocSources() }
+    suspend fun applyAndCheckDoc(s: Style) {
+        val copies = docFiles ?: return
+        if (s.isFullyLoaded) docSources.apply(s, copies)
+        // Checked after applying: waiting for IO first held DOC back by about half a second after the style loaded.
+        val present = withContext(Dispatchers.IO) { copies.files.values.all { it.isFile } }
+        if (present) verified[0] = copies.generation
+        else if (copies.generation == docRewrites && docRewrites == verified[0]) docRewrites++
     }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
@@ -160,6 +204,7 @@ fun MapHost(
     LaunchedEffect(ready, styleKey, releaseKnown, reloads) {
         val m = ready ?: return@LaunchedEffect
         if (!releaseKnown) return@LaunchedEffect
+        MapBridge.restyling.value = true
         MapCamera.limit(m, release)
         val json = withContext(Dispatchers.Default) {
             val started = SystemClock.elapsedRealtimeNanos()
@@ -172,7 +217,10 @@ fun MapHost(
         // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
         style = null
         style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
-            .also { UserOverlays.install(it); DocSymbols.install(it, density) }
+            .also { UserOverlays.install(it); DocSymbols.install(it, density); Perf.mark("style.loaded") }
+        // Set at once; the effect on (style, docFiles) checks the files are still there.
+        docFiles?.let { copies -> docSources.apply(style!!, copies) }
+        MapBridge.restyling.value = false
         map = m
         cameraCallback(MapCamera.readout(m, mapView.pixelRatio), true)
     }
@@ -182,7 +230,7 @@ fun MapHost(
     LaunchedEffect(map, basemap) { map?.setMaxZoomPreference(AlidadeStyle.maxZoom(basemap)) }
 
     LaunchedEffect(style, basemap, overlays) {
-        val s = style ?: return@LaunchedEffect
+        val s = style.ready() ?: return@LaunchedEffect
         for (layer in s.layers) {
             // Overlays and user layers manage their own visibility (UserOverlays.syncLayers).
             if (layer.id.startsWith("bl-")) continue
@@ -191,26 +239,19 @@ fun MapHost(
         }
     }
 
-    LaunchedEffect(style, doc) {
-        val s = style ?: return@LaunchedEffect
-        val files = doc?.let { d -> withContext(Dispatchers.IO) {
-            runCatching { DocMapFiles.prepare(d, java.io.File(context.cacheDir, "doc-map")) }
-                .onFailure { Log.w("MapHost", "DOC map files not written", it) }.getOrNull()
-        } }.orEmpty()
-        // A newer style may have replaced this one while the files were written; the old one throws.
-        if (!s.isFullyLoaded) return@LaunchedEffect
-        listOf(DocMapFiles.TRACKS, DocMapFiles.HUTS, DocMapFiles.CAMPSITES).forEach { id ->
-            val source = s.getSourceAs<GeoJsonSource>(id) ?: return@forEach
-            files[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
-        }
+    LaunchedEffect(style, docFiles) { style.ready()?.let { applyAndCheckDoc(it) } }
+    LaunchedEffect(style, live.section) { style.ready()?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
+    LaunchedEffect(style, live.position) { style.ready()?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
+    LaunchedEffect(style, live.available) { style.ready()?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }
+    LaunchedEffect(style, live.pin) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PIN, live.pin) } }
+    LaunchedEffect(style, live.plan) { style.ready()?.let { Perf.span("plan.overlay") { UserOverlays.set(it, UserOverlays.PLAN, live.plan) }; Perf.sinceTap("plan.overlay") } }
+    LaunchedEffect(ready, pointTaps) {
+        quickTaps.enabled = pointTaps
+        // Two quick taps are two points while planning, never a zoom.
+        ready?.uiSettings?.isDoubleTapGesturesEnabled = !pointTaps
     }
-    LaunchedEffect(style, live.section) { style?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
-    LaunchedEffect(style, live.position) { style?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
-    LaunchedEffect(style, live.available) { style?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }
-    LaunchedEffect(style, live.pin) { style?.let { UserOverlays.set(it, UserOverlays.PIN, live.pin) } }
-    LaunchedEffect(style, live.plan) { style?.let { UserOverlays.set(it, UserOverlays.PLAN, live.plan) } }
-    LaunchedEffect(style, live.shown) { style?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
-    LaunchedEffect(style, live.places) { style?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
+    LaunchedEffect(style, live.shown) { style.ready()?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
+    LaunchedEffect(style, live.places) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
     LaunchedEffect(style, userLayers) {
         val s = style ?: return@LaunchedEffect
         val missing = UserOverlays.missingImages(s, userLayers)
@@ -218,10 +259,10 @@ fun MapHost(
         if (!s.isFullyLoaded) return@LaunchedEffect
         UserOverlays.syncLayers(s, userLayers, images)
     }
-    LaunchedEffect(style) { style?.let { s -> ProfileMarker.install(s); ProfileMarker.at.collect { ProfileMarker.show(s, it) } } }
+    LaunchedEffect(style) { style.ready()?.let { s -> ProfileMarker.install(s); ProfileMarker.at.collect { ProfileMarker.show(s, it) } } }
 
     LaunchedEffect(style, selectedTrackAssetId) {
-        val s = style ?: return@LaunchedEffect
+        val s = style.ready() ?: return@LaunchedEffect
         val filter = Expression.eq(Expression.get("assetId"), Expression.literal(selectedTrackAssetId.orEmpty()))
         AlidadeStyle.SELECTED_TRACK_LAYERS.forEach { s.getLayerAs<LineLayer>(it)?.setFilter(filter) }
     }
@@ -254,6 +295,28 @@ fun MapHost(
         if (cover > 0f) Box(Modifier.matchParentSize().graphicsLayer { alpha = cover }.background(Alidade.Mist))
     }
 }
+
+/** Slim DOC copies for the map, numbered so a rewrite of the same paths is applied again. */
+private data class DocCopies(val generation: Int, val files: Map<String, java.io.File>)
+
+/** Points the style's DOC sources at the slim copies once per style and set of copies: MapLibre re-reads a file on every setUri. */
+private class DocSources {
+    private var style: Style? = null
+    private var copies: DocCopies? = null
+
+    fun apply(s: Style, prepared: DocCopies) {
+        if (s === style && prepared == copies) return
+        listOf(DocMapFiles.TRACKS, DocMapFiles.HUTS, DocMapFiles.CAMPSITES).forEach { id ->
+            val source = s.getSourceAs<GeoJsonSource>(id) ?: return@forEach
+            prepared.files[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
+        }
+        style = s; copies = prepared
+        if (prepared.files.isNotEmpty()) Perf.mark("doc.onMap")
+    }
+}
+
+/** A Style throws once another setStyle starts, such as a device test's probe style; skip it then. */
+private fun Style?.ready() = this?.takeIf { it.isFullyLoaded }
 
 private fun description(release: VerifiedRelease?, doc: DocSnapshot?): String =
     if (release != null) "Map" else "Map with no basemap"

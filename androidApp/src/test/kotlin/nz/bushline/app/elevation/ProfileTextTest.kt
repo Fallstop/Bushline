@@ -30,6 +30,8 @@ class ProfileTextTest {
         assertNull(t.unverifiedSources())
         assertEquals("LINZ, CC BY 4.0", t.credit())
         assertTrue(t.notes().isEmpty())
+        // TalkBack reads the chart as this sentence, so it carries the numbers the chart draws.
+        assertTrue(t.description(), Regex("^Terrain profile, .+ metres, climb \\d+ metres, descent \\d+ metres\\. Heights NZVD2016\\.").containsMatchIn(t.description()))
     }
 
     @Test fun crossingIntoTheBaseIsMixedAndNamesTheUnverifiedSource() {

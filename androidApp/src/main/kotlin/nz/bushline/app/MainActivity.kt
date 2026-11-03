@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Perf.mark("activity.onCreate")
         setContent { AlidadeTheme { BushlineScreen(viewModel) } }
         // A recreated activity has already shown its import; the intent is only acted on once.
         if (savedInstanceState == null) openImport(intent)

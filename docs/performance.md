@@ -169,3 +169,88 @@ Gone or not reproduced since the first session:
 - `map.AlidadeStyle.localRasterUrl` DiskRead (1).
 
 No violation came from W4's own new code. Notices are read on `Dispatchers.IO`.
+
+## Polish and performance (W9), 2026-11-04
+
+All numbers here are from the **emulator** `Bushline_Test` (Android 16, x86_64, SwiftShader GL, host shared with two other emulators and a coverage worker), not a phone. They compare builds on that one setup. Phone confirmation is pending: the Pixel 9 Pro was back with the user. Live data came from release `2026.11-nz9`/`nz10` on the dev server.
+
+**Measuring.** `nz.bushline.app.Perf` adds trace sections and, after `adb shell setprop log.tag.BushlinePerf DEBUG`, timing lines in logcat: spans (`tap.hitTest`, `tap.handle`, `plan.legs`, `plan.overlay`, `doc.verify`, `doc.parse`, `release.decode`, `release.areas`, `doc.mapFiles`) and marks in milliseconds after process start (`release.loaded`, `doc.published`, `style.loaded`, `doc.onMap`, `map.fullyRendered`). It logs nothing by default. The `benchmark` build is now `profileable` from the shell.
+
+### Plan-mode taps
+
+Method: benchmark build, plan mode at Tongariro, driven through `agent-device`. Latency runs from the tap's touch-up (`MotionEvent.eventTime`) to the plan overlay being set on the map. It is logged as `plan.overlay … after touch-up`, twice per tap (straight legs first, then routed ones). Two runs of 8 spaced taps each, then 6 taps 150 ms apart with up to 100 px jitter.
+
+| | Touch-up to point on the map | 6 quick taps |
+| --- | --- | --- |
+| Before | 312–567 ms | 0 points added; the map zoomed in three times |
+| After | 17–144 ms | 6 points added |
+
+- **Cause.** MapLibre 13.7.1 reports a map click from `onSingleTapConfirmed` (checked in the AAR's bytecode), only after Android's 300 ms double-tap timeout. A second tap inside that window becomes a double-tap zoom if it is near the first. If it is further away, it cancels the first tap's confirmation, and that tap is lost.
+- **Fix.** While a plan is open, `QuickTaps` watches the MapView's touches without consuming them and reports each tap on touch-up. Double-tap zoom is off while planning. Pans and long presses are untouched (pan checked on the device; long press drops no point in plan mode either way).
+- **Main-thread work per tap, measured.** On the benchmark build, `tap.hitTest` (four `queryRenderedFeatures`) took 0.4–7.6 ms and `tap.handle` 1–10 ms. On the debug build from a fresh process, while the national graph was being built, they took ≤ 2.6 ms and 2–28 ms. Legs route off the main thread in ≤ 8 ms each (≤ 25 ms in debug).
+- **Not reproduced.** W8's "taps took seconds" did not reproduce in either build. The 300 ms confirmation, on a busy emulator whose UI frames ran at p50 28–65 ms, is the likely cause.
+
+### Stored DOC on later launches
+
+Method: cold launches (`am force-stop`, 3 s pause, `am start -W`) with the national DOC dataset and release stored, reading `Perf` marks; `doc.onMap` is when the slim copies are set on the style's sources. The debug build also had one 27 MB offline area installed.
+
+| Build | Before: `doc.onMap` | After: `doc.onMap` |
+| --- | --- | --- |
+| Benchmark (warm runs) | 1,179–1,444 ms (5 runs) | 788–1,108 ms (3 runs; the 2 straight after install took 1,668–1,826 ms); final code (review round 3): 725–1,627 ms (4 runs), `doc.onMap` within 2 ms of `style.loaded` |
+| Debug, one area installed | 2,340–3,757 ms (6 runs) | 1,664–2,848 ms (5 runs) |
+
+Where the time went, before:
+
+- **The style waited for the area store.** `TileRuntime` opened `AreaStore`, then read the persisted release, and the style waits for that release. Opening the store hashed every installed area object on `DownloadStore` recovery, and again when `AreaStore.refresh` took its first lease. With one 27 MB area that took 2.2–2.9 s in debug, and it grows with the user's offline areas.
+- **The parse was on the path.** `DocRepository` verifies the stored files (30–190 ms) and then parses them: 0.4–0.9 s in benchmark, 1.7–2.9 s in debug. The map only needed slim copies that were already on disk.
+- **One more step after the style loaded.** The DOC effect needed a recomposition and an IO hop after the style loaded: 300–490 ms on the benchmark build.
+- **Not causes.** Rewriting the slim copies (0.2–1 ms, since they are kept per revision) and the style build (5–50 ms) were not to blame.
+
+After:
+
+- The persisted release is published before the area store opens. Tile requests wait on a latch until it is open, so an installed tile is never answered as missing.
+- Each area object is hashed once per process. A memo keyed on length and mtime catches a changed file: `DownloadStoreTest.anObjectIsHashedOncePerProcessUnlessItChanges`.
+- `DocRepository.stored` publishes the stored snapshot's revision as soon as its files verify. The map draws the slim copies written for that revision without waiting for the parse.
+- The copies are applied in the same step that loads the style.
+
+The debug build still spends 1.2–1.8 s opening the area store. The style and DOC no longer wait for it, but every tile request still does, live tiles included, because the interceptor looks in installed areas first. So the basemap's first tiles are no earlier than before.
+
+### Memory
+
+- **The national route graph is released when no plan is open.** `PlanMath` used to keep the national `LineGraph`, and `PlanLegs` its line bounds and leg cache, for the life of the process. Method: debug build, Bark Bay, Java heap after a forced GC (`kill -10` via `run-as`), two runs each.
+
+  | | Before plan | Planning (3 points) | After the plan closes |
+  | --- | --- | --- | --- |
+  | Before | 50.6 MB | 83.2 MB | 83.2 MB (PSS 279–282 MB) |
+  | After | 50.6 MB | 83.2 MB | 52.3 MB (PSS 249 MB) |
+
+  The next plan rebuilds the graph off the main thread: 0.2–0.7 s on the JVM here, and 0.9–1.5 s on the emulator when W2 measured it.
+
+- **MapLibre tile settings: measured, not changed.** `MapMemoryProbe` is an opt-in device test. It moves the app's own map through the same 32 views (Tongariro, z13 and z15) on live tiles, waits for idle at each, then reads memory. It sets the chosen option on the map first and runs one process per variant: `-e mapMemory Topo50|Aerial [-e prefetchDelta N] [-e tileCache false]`. Debug build, three runs each after a warm-up, PSS in MiB with idle median in ms:
+
+  | Basemap | Default | `prefetchZoomDelta` 2 | `prefetchZoomDelta` 0 | `setTileCacheEnabled(false)` |
+  | --- | --- | --- | --- | --- |
+  | Topo50 | 361–374 (729–772 ms) | 325–356 (685–764 ms) | 308–331 (509–660 ms) | 254–343 (770–816 ms) |
+  | Aerial | 336–341 (738–775 ms) | 298–385 (734–789 ms) | 294–373 (627–689 ms) | 266–288 (760–914 ms) |
+
+  - **Tile cache off.** This gives the largest consistent drop on aerial, 48–75 MiB. But tiles that leave the view are dropped, and panning back decodes their AVIF again (15–30 ms a tile on this emulator). That costs CPU and battery, which this setup cannot measure.
+  - **`prefetchZoomDelta` 0.** This saves memory on Topo50 only and shows blank areas, rather than coarse parents, while tiles load.
+  - Neither is a cheap, safe change without phone numbers, so the defaults stay. Run the probe on the Pixel to decide.
+  - On this emulator `summary.graphics` reads 0: SwiftShader's GL memory is counted in the native heap.
+
+### Route snapping evidence
+
+From the national DOC files on the device: 3,257 tracks in 4,611 parts, and 953 huts.
+
+- **Huts to the nearest track.** 734 huts have a track within about a kilometre. Of those, the median distance is 14 m, 69% are within 35 m (the usual tap snap) and 81% within 75 m. Beyond that the distances trail off with no natural break: 28 at 75–100 m, 32 at 100–150 m. A tapped hut or campsite therefore places its point on the nearest track within 75 m. Campsites sit further out (median 52 m).
+- **Track ends near another record.** Per metre of distance to the other record's line, ends number 205 at 0–2 m, 117 at 2–4 m, 64 at 4–6 m, 44 at 6–8 m, 26 at 8–10 m and 12 at 10–12 m. Beyond 12 m the rate is a flat 6–14 per metre, the background rate of unrelated lines. So 12 m stays the join distance.
+- **The missed junctions.** 538 ends were within 12 m of another record's line but more than 12 m from any of its vertices. These are T junctions onto long segments that the vertex-only rule never joined. Of these, 464 meet the line at 30° or more (median 3 m away), and 74 run closer to parallel. Ends now join the line itself when they meet it at 30° or more. On the national data this adds 510 junction links, from ends that did not already join that record at a vertex. Building the graph took 261–687 ms on the JVM, against 217–615 ms for the old rule back to back on the same loaded host: no clear difference. Ends 8–12 m from a line are only about twice as common as unrelated ones, so a few of the new links in that band may join tracks that do not truly meet. The 30° rule and the 12 m limit keep that small.
+
+**Hut snapping trade-off.** A tapped hut's point moves onto the track, as the request specified, so the route stops up to 75 m short of the hut and leaves that distance out. A hut across a stream from a track that does not reach it would also be attached to that track. Keeping the hut as the end and letting only its leg snap 75 m would avoid both; that needs a per-point hut flag in `PlanDraft`, and is not done.
+
+### Smaller fixes
+
+- **CompassHub.** `ContextCompat.getDisplayOrDefault` on the application context logged a warning on every compass sample: 130 in 5 s. Asking `DisplayManager` for the default display gives the same rotation, and 0 warnings in 8 s.
+- **Aerial proofs.** These are restored on six published tiles, 11 KB in total (assets/aerial/README.md). Coverage edge 0–2 px from its projection, with a 2 px ramp. Colour blocks within 2 levels of the platform decode. BitmapFactory decode median 15–17 ms per tile. A second pan pass adds no PSS.
+- **Rename tick (investigated, not changed).** The report was that the first tap on "Save name" is missed with the keyboard up. With Gboard showing on the emulator, the first tap renamed the route in 5 of 5 tries, so it is not reproduced. The emulator normally runs the test driver's invisible IME.
+- **GPX picker (investigated, not changed).** Our `OpenMultipleDocuments` picker lists `.gpx` files as enabled: MediaStore types them `application/octet-stream`, which the filter accepts. On the emulator one tap opens a file when the injected touch lasts 60 ms. With the driver's default near-zero hold, nothing happens until a long press starts selection. A single-document picker started from the shell behaved the same way. This is an input-injection artefact, not our intent or MIME filter.

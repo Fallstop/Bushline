@@ -47,14 +47,26 @@ data class OnLine(val line: Snappable, val point: LatLon, val segment: Int, val 
  * The lines as one network. Consecutive vertices are joined. Separate lines join only where one of
  * them ends within [joinMetres] of the other (an end-to-end or T junction); two lines merely passing
  * close mid-way, on opposite riverbanks or at a crossing without a junction, are never connected.
+ *
+ * An end is measured to the other line itself, not only its vertices: DOC digitises long straight
+ * stretches with vertices far apart, and 538 national track ends sat within 12 m of another record's
+ * line but further from any of its vertices, so those T junctions never joined. Such an end joins
+ * only if it meets the line at [JOIN_ANGLE] or more, so a track ending beside a parallel one does not.
  */
 class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.0) {
     private val node = lines.flatMapIndexed { li, l -> l.points.indices.map { li to it } }
     private val first = IntArray(lines.size).also { var n = 0; lines.forEachIndexed { i, l -> it[i] = n; n += l.points.size } }
-    private val adj = Array(node.size) { mutableListOf<Pair<Int, Double>>() }
+    /** Points where an end meets the middle of another line's segment; node ids follow the vertices'. */
+    private val junctions = mutableListOf<LatLon>()
+    /** Junction nodes by the segment (line, first vertex) they sit on, so points on one segment link directly. */
+    private val junctionsOn = HashMap<Pair<Int, Int>, MutableList<Int>>()
+    private val junctionLine = mutableListOf<Int>()
+    internal val junctionCount: Int get() = junctions.size
+    private val adj = ArrayList<MutableList<Pair<Int, Double>>>(node.size).apply { repeat(node.size) { add(mutableListOf()) } }
 
-    private fun at(n: Int) = node[n].let { (li, vi) -> lines[li].points[vi] }
+    private fun at(n: Int) = if (n >= node.size) junctions[n - node.size] else node[n].let { (li, vi) -> lines[li].points[vi] }
     private fun id(li: Int, vi: Int) = first[li] + vi
+    private fun lineOf(n: Int): Int? = when { n < node.size -> node[n].first; n < adj.size -> junctionLine[n - node.size]; else -> null }
     private fun link(a: Int, b: Int, w: Double) { adj[a] += b to w; adj[b] += a to w }
     private fun isEnd(n: Int) = node[n].let { (li, vi) -> vi == 0 || vi == lines[li].points.lastIndex }
 
@@ -75,6 +87,51 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
                 }
             }
         }
+        joinEndsToSegments()
+    }
+
+    private fun joinEndsToSegments() {
+        // Ends are few (two per part), so they are gridded and every segment looks up the ends near it.
+        val cell = 0.0005
+        fun key(y: Long, x: Long) = (y shl 32) xor (x and 0xffffffffL)
+        val ends = HashMap<Long, MutableList<Pair<Int, Int>>>()
+        lines.forEachIndexed { li, l ->
+            if (l.points.size >= 2) for (e in listOf(0, l.points.lastIndex)) l.points[e].let { p ->
+                ends.getOrPut(key((p.lat / cell).toLong(), (p.lon / cell).toLong())) { mutableListOf() } += li to e
+            }
+        }
+        val pad = joinMetres / 111_000.0
+        val best = HashMap<Long, Triple<Int, Double, Double>>()
+        lines.forEachIndexed { lj, l -> for (v in 0 until l.points.size - 1) {
+            val a = l.points[v]; val b = l.points[v + 1]
+            val padLon = pad / cos(Geodesy.toRadians(a.lat)).coerceAtLeast(0.2)
+            for (y in ((minOf(a.lat, b.lat) - pad) / cell).toLong()..((maxOf(a.lat, b.lat) + pad) / cell).toLong())
+                for (x in ((minOf(a.lon, b.lon) - padLon) / cell).toLong()..((maxOf(a.lon, b.lon) + padLon) / cell).toLong())
+                    ends[key(y, x)]?.forEach { (li, e) ->
+                        if (li == lj || joined(id(li, e), lj)) return@forEach
+                        val p = lines[li].points[e]
+                        val (t, d) = onSegment(p, a, b)
+                        val k = (id(li, e).toLong() shl 32) or lj.toLong()
+                        if (t <= 0.0 || t >= 1.0 || d > joinMetres || (best[k]?.third ?: Double.MAX_VALUE) <= d) return@forEach
+                        val inner = lines[li].points[if (e == 0) 1 else e - 1]
+                        if (angle(inner, p, a, b) >= JOIN_ANGLE) best[k] = Triple(v, t, d)
+                    }
+        } }
+        best.forEach { (k, hit) -> junction((k ushr 32).toInt(), (k and 0xffffffffL).toInt(), hit.first, hit.second, hit.third) }
+    }
+
+    /** Whether [n] already joins line [lj] at one of its vertices. */
+    private fun joined(n: Int, lj: Int) = adj[n].any { (m, _) -> m < node.size && node[m].first == lj }
+
+    private fun junction(end: Int, lj: Int, v: Int, t: Double, d: Double) {
+        val a = lines[lj].points[v]; val b = lines[lj].points[v + 1]
+        val q = LatLon(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)
+        val n = node.size + junctions.size
+        junctions.add(q); junctionLine.add(lj); adj.add(mutableListOf())
+        link(n, id(lj, v), Geodesy.distance(q, a)); link(n, id(lj, v + 1), Geodesy.distance(q, b)); link(n, end, d)
+        val shared = junctionsOn.getOrPut(lj to v) { mutableListOf() }
+        shared.forEach { m -> link(n, m, Geodesy.distance(q, at(m))) }
+        shared += n
     }
 
     /** Shortest path along the network between two projections, or null if they don't connect. */
@@ -82,8 +139,8 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
         val la = lines.indexOf(a.line)
         val lb = lines.indexOf(b.line)
         if (la < 0 || lb < 0) return null
-        val start = node.size
-        val end = node.size + 1
+        val start = adj.size
+        val end = adj.size + 1
         val extra = HashMap<Int, MutableList<Pair<Int, Double>>>()
         fun temp(t: Int, on: OnLine, li: Int) {
             val s = id(li, on.segment)
@@ -91,6 +148,10 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
             extra.getOrPut(t) { mutableListOf() } += listOf(s to Geodesy.distance(on.point, at(s)), e to Geodesy.distance(on.point, at(e)))
             extra.getOrPut(s) { mutableListOf() } += t to Geodesy.distance(on.point, at(s))
             extra.getOrPut(e) { mutableListOf() } += t to Geodesy.distance(on.point, at(e))
+            junctionsOn[li to on.segment]?.forEach { j ->
+                extra.getValue(t) += j to Geodesy.distance(on.point, at(j))
+                extra.getOrPut(j) { mutableListOf() } += t to Geodesy.distance(on.point, at(j))
+            }
         }
         temp(start, a, la); temp(end, b, lb)
         if (la == lb && a.segment == b.segment) extra.getValue(start) += end to Geodesy.distance(a.point, b.point)
@@ -101,7 +162,7 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
             val (d, n) = queue.poll()
             if (n == end) break
             if (d > (dist[n] ?: Double.MAX_VALUE)) continue
-            val edges = (if (n < node.size) adj[n] else emptyList<Pair<Int, Double>>()) + extra[n].orEmpty()
+            val edges = (if (n < adj.size) adj[n] else emptyList<Pair<Int, Double>>()) + extra[n].orEmpty()
             for ((m, w) in edges) {
                 val nd = d + w
                 if (nd < (dist[m] ?: Double.MAX_VALUE)) { dist[m] = nd; prev[m] = n; queue.add(nd, m) }
@@ -110,8 +171,33 @@ class LineGraph(val lines: List<Snappable>, private val joinMetres: Double = 12.
         if (end !in dist) return null
         val order = generateSequence(end) { prev[it] }.toList().reversed()
         val pts = order.map { when (it) { start -> a.point; end -> b.point; else -> at(it) } }
-        val used = order.filter { it < node.size }.map { lines[node[it].first].id }.distinct()
-        return dedupe(pts) to used.ifEmpty { listOf(a.line.id) }
+        val used = order.mapNotNull { n -> lineOf(n)?.let { lines[it].id } }
+        return dedupe(pts) to (listOf(a.line.id) + used + b.line.id).distinct()
+    }
+
+    private companion object {
+        /** Ends meeting a line at a shallower angle are mostly tracks beside each other: 74 of 538 national cases. */
+        const val JOIN_ANGLE = 30.0
+
+        /** Where [p] projects onto segment [a]–[b] (0..1) and how far it is from that point, in metres. */
+        fun onSegment(p: LatLon, a: LatLon, b: LatLon): Pair<Double, Double> {
+            val kx = cos(Geodesy.toRadians(p.lat))
+            val dx = (b.lon - a.lon) * kx; val dy = b.lat - a.lat
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 == 0.0) 0.0 else ((p.lon - a.lon) * kx * dx + (p.lat - a.lat) * dy) / len2
+            val c = t.coerceIn(0.0, 1.0)
+            return t to Geodesy.distance(p, LatLon(a.lat + (b.lat - a.lat) * c, a.lon + (b.lon - a.lon) * c))
+        }
+
+        /** Angle in degrees, 0 to 90, between the line through [p]–[q] and segment [a]–[b]. */
+        fun angle(p: LatLon, q: LatLon, a: LatLon, b: LatLon): Double {
+            val kx = cos(Geodesy.toRadians(q.lat))
+            val ux = (q.lon - p.lon) * kx; val uy = q.lat - p.lat
+            val vx = (b.lon - a.lon) * kx; val vy = b.lat - a.lat
+            val norm = kotlin.math.sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy))
+            if (norm == 0.0) return 0.0
+            return kotlin.math.acos((kotlin.math.abs(ux * vx + uy * vy) / norm).coerceAtMost(1.0)) * 180 / kotlin.math.PI
+        }
     }
 
     private fun dedupe(pts: List<LatLon>) = pts.fold(mutableListOf<LatLon>()) { acc, p -> if (acc.isEmpty() || Geodesy.distance(acc.last(), p) > 0.01) acc.add(p); acc }

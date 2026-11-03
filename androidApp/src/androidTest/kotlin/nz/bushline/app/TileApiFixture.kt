@@ -10,25 +10,39 @@ import java.security.MessageDigest
 import java.util.Collections
 import kotlin.concurrent.thread
 
-/** One genuine AVIF cell of [layer], generated metadata and a loopback server independent of tileserver/. */
-class TileApiFixture(val tile: nz.bushline.shared.tileapi.Tile, val avif: ByteArray, val layer: String = "aerial",
-                     val attribution: String = "Bundled Tasman imagery; CC BY 4.0; test fixture") : AutoCloseable {
+/**
+ * Genuine AVIF [tiles] of [layer], packed into one archive per [cellZoom] cell, with generated metadata and
+ * a loopback server independent of tileserver/.
+ */
+class TileApiFixture(val tiles: Map<nz.bushline.shared.tileapi.Tile, ByteArray>, val layer: String = "aerial",
+                     val attribution: String = "Bundled Tasman imagery; CC BY 4.0; test fixture",
+                     val cellZoom: Int = tiles.keys.minOf { it.z }) : AutoCloseable {
+    /** One tile in a cell of its own zoom. */
+    constructor(tile: nz.bushline.shared.tileapi.Tile, avif: ByteArray, layer: String = "aerial",
+                attribution: String = "Bundled Tasman imagery; CC BY 4.0; test fixture") : this(mapOf(tile to avif), layer, attribution)
+
     private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
     val origin = "http://127.0.0.1:${socket.localPort}"
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val objects = mutableMapOf<String, ByteArray>()
     init {
-        val archive = archive(tile, avif)
-        val hash = sha(archive)
-        objects["/v1/o/$hash.pmtiles"] = archive
-        val index = """{"schemaVersion":1,"layer":"$layer","release":"device-r1","cellZoom":${tile.z},"cells":[{"x":${tile.x},"y":${tile.y},"sha256":"$hash","bytes":${archive.size},"minzoom":${tile.z},"maxzoom":${tile.z},"sourceIds":[]}]}""".toByteArray()
+        val cells = tiles.entries.groupBy { (t, _) -> (t.x shr (t.z - cellZoom)) to (t.y shr (t.z - cellZoom)) }.map { (xy, members) ->
+            val archive = archive(members.associate { it.key to it.value })
+            val hash = sha(archive)
+            objects["/v1/o/$hash.pmtiles"] = archive
+            val zooms = members.map { it.key.z }
+            """{"x":${xy.first},"y":${xy.second},"sha256":"$hash","bytes":${archive.size},"minzoom":${zooms.min()},"maxzoom":${zooms.max()},"sourceIds":[]}"""
+        }
+        // The layer starts no deeper than its cells, as published layers do; cells hold only the given zooms.
+        val minZoom = minOf(cellZoom, tiles.keys.minOf { it.z }); val maxZoom = tiles.keys.maxOf { it.z }
+        val index = """{"schemaVersion":1,"layer":"$layer","release":"device-r1","cellZoom":$cellZoom,"cells":[${cells.joinToString(",")}]}""".toByteArray()
         val indexUrl = "/v1/r/device-r1/layers/$layer/cells.json"
         objects[indexUrl] = index
-        val tileJson = """{"tilejson":"3.0.0","name":"Test fixture","tiles":["/v1/r/device-r1/t/$layer/{z}/{x}/{y}"],"minzoom":${tile.z},"maxzoom":${tile.z},"bounds":[-180,-85,180,85],"attribution":"$attribution","bushline":{"kind":"raster","format":"avif","tileCompression":"none","tileSize":512,"cellZoom":${tile.z},"cells":{"url":"$indexUrl","sha256":"${sha(index)}","bytes":${index.size},"count":1},"sources":[]}}""".toByteArray()
+        val tileJson = """{"tilejson":"3.0.0","name":"Test fixture","tiles":["/v1/r/device-r1/t/$layer/{z}/{x}/{y}"],"minzoom":$minZoom,"maxzoom":$maxZoom,"bounds":[-180,-85,180,85],"attribution":"$attribution","bushline":{"kind":"raster","format":"avif","tileCompression":"none","tileSize":512,"cellZoom":$cellZoom,"cells":{"url":"$indexUrl","sha256":"${sha(index)}","bytes":${index.size},"count":${cells.size}},"sources":[]}}""".toByteArray()
         val layerUrl = "/v1/r/device-r1/layers/$layer.json"
         objects[layerUrl] = tileJson
         objects["/v1/release"] = """{"schemaVersion":1,"release":"device-r1","published":"2026-11-01T00:00:00Z","retained":[],"layers":[{"id":"$layer","url":"$layerUrl","sha256":"${sha(tileJson)}","bytes":${tileJson.size}}]}""".toByteArray()
-        objects["/v1/r/device-r1/t/$layer/${tile.z}/${tile.x}/${tile.y}"] = avif
+        tiles.forEach { (t, avif) -> objects["/v1/r/device-r1/t/$layer/${t.z}/${t.x}/${t.y}"] = avif }
         thread(isDaemon = true) {
             while (!socket.isClosed) try {
                 socket.accept().use { connection ->
@@ -59,19 +73,29 @@ class TileApiFixture(val tile: nz.bushline.shared.tileapi.Tile, val avif: ByteAr
     override fun close() = socket.close()
     companion object {
         fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        private fun archive(t: nz.bushline.shared.tileapi.Tile, tile: ByteArray): ByteArray {
+        /** A PMTiles v3 archive: one root directory of single-tile runs, bodies stored contiguously in tile-id order. */
+        private fun archive(tiles: Map<nz.bushline.shared.tileapi.Tile, ByteArray>): ByteArray {
+            val sorted = tiles.entries.sortedBy { (t, _) -> PmTilesIndex.tileId(t.z, t.x.toLong(), t.y.toLong()) }
             val root = ByteArrayOutputStream()
             fun v(value: Long) { var n = value; while (n >= 128) { root.write(((n and 127) or 128).toInt()); n = n ushr 7 }; root.write(n.toInt()) }
-            v(1); v(PmTilesIndex.tileId(t.z, t.x.toLong(), t.y.toLong())); v(1); v(tile.size.toLong()); v(1)
+            v(sorted.size.toLong())
+            var last = 0L
+            sorted.forEach { (t, _) -> val id = PmTilesIndex.tileId(t.z, t.x.toLong(), t.y.toLong()); v(id - last); last = id }
+            sorted.forEach { v(1) }
+            sorted.forEach { (_, b) -> v(b.size.toLong()) }
+            // Offset + 1 for the first entry; 0 after it means "straight after the previous one".
+            sorted.forEachIndexed { i, _ -> v(if (i == 0) 1 else 0) }
             val directory = root.toByteArray(); val dataOffset = 127L + directory.size
+            val data = sorted.fold(ByteArray(0)) { acc, (_, b) -> acc + b }
+            val zooms = sorted.map { it.key.z }
             val header = ByteBuffer.allocate(127).order(ByteOrder.LITTLE_ENDIAN)
             header.put("PMTiles".toByteArray()); header.put(3)
             header.putLong(8, 127); header.putLong(16, directory.size.toLong())
             header.putLong(24, dataOffset); header.putLong(40, dataOffset); header.putLong(56, dataOffset)
-            header.putLong(64, tile.size.toLong()); header.putLong(72, 1); header.putLong(80, 1); header.putLong(88, 1)
+            header.putLong(64, data.size.toLong()); header.putLong(72, sorted.size.toLong()); header.putLong(80, sorted.size.toLong()); header.putLong(88, sorted.size.toLong())
             header.put(96, 1); header.put(97, 1); header.put(98, 1); header.put(99, 5)
-            header.put(100, t.z.toByte()); header.put(101, t.z.toByte())
-            return header.array() + directory + tile
+            header.put(100, zooms.min().toByte()); header.put(101, zooms.max().toByte())
+            return header.array() + directory + data
         }
     }
 }

@@ -49,8 +49,11 @@ class DocRepositoryTest {
         assertEquals(FakeDatasets.tracks, s.tracksFile.readText())
         assertEquals(FakeDatasets.campsites, s.campsitesFile!!.readText())
 
-        val first = wait { repo(offline, MutableStateFlow(null)).snapshot.first { it != null } }!!
+        val restarted = repo(offline, MutableStateFlow(null))
+        val first = wait { restarted.snapshot.first { it != null } }!!
         assertEquals(s.revision, first.revision)
+        // What the map draws before parsing: the same files under the same revision.
+        assertEquals(DocFilesRef(s.revision, s.tracksFile), restarted.stored.value)
     }
 
     @Test fun aFailedUpdateKeepsTheLastStoredSnapshotAndRetries() = FakeRelease(doc = FakeDatasets.all).use { fake ->

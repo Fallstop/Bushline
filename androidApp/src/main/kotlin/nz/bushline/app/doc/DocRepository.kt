@@ -14,6 +14,9 @@ import nz.bushline.app.tileapi.VerifiedDataset
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.doc.DocFeatures
 
+/** Which DOC files a snapshot came from: the key of the map's slim copies of them. */
+data class DocFilesRef(val revision: String, val tracksFile: java.io.File)
+
 /**
  * Publishes the national DOC snapshot from Bushline's server: the current release's when it has
  * been fetched and verified, else the last one installed on this device, else nothing. Downloads
@@ -27,13 +30,25 @@ class DocRepository(
 ) {
     private val national = MutableStateFlow<DocSnapshot?>(null)
     val snapshot: StateFlow<DocSnapshot?> = national.asStateFlow()
+    private val storedFiles = MutableStateFlow<DocFilesRef?>(null)
+    /**
+     * The stored snapshot's identity once its files verify, before the slower parse: enough for the map to
+     * draw the slim copies it wrote last time. Cleared if the parse then fails.
+     */
+    val stored: StateFlow<DocFilesRef?> = storedFiles.asStateFlow()
     private val checkedFlow = MutableStateFlow(false)
     /** True once the stored snapshot has been looked for, so a null [snapshot] means absent, not loading. */
     val checked: StateFlow<Boolean> = checkedFlow.asStateFlow()
 
     fun start() {
         scope.launch(io) {
-            load("stored") { store.installed(DATASET)?.let(::snapshot) }
+            load("stored") {
+                nz.bushline.app.Perf.span("doc.verify") { store.installed(DATASET) }?.let { installed ->
+                    installed.files["tracks"]?.let { storedFiles.value = DocFilesRef(installed.dataset.revision, it) }
+                    nz.bushline.app.Perf.span("doc.parse") { snapshot(installed) }
+                }
+            }
+            if (national.value == null) storedFiles.value = null
             checkedFlow.value = true
             runCatching { store.prune() }.onFailure { Log.w(TAG, "Pruning DOC files failed", it) }
             // Every refresh retries a dataset that failed to download, e.g. while offline.
@@ -46,7 +61,7 @@ class DocRepository(
 
     private fun load(what: String, parsed: () -> DocSnapshot?) {
         try {
-            parsed()?.let { national.value = it }
+            parsed()?.let { national.value = it; nz.bushline.app.Perf.mark("doc.published ($what)") }
         } catch (e: Exception) {
             // Keep whatever is already shown: a failed update must not drop working offline data.
             Log.w(TAG, "Loading the $what DOC snapshot failed", e)

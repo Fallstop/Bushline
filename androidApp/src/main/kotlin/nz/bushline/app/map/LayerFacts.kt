@@ -40,7 +40,11 @@ object LayerFacts {
     private fun osm(release: VerifiedRelease): BasemapFacts {
         val index = MapCredits.index(release, "osm") ?: return BasemapFacts("OpenStreetMap is not in this map release.", null)
         val date = ReleaseSources.of(index.layer).firstOrNull { it.id == "osm" }?.sourceDate?.take(10)?.let(::day)
-        return BasemapFacts("OpenStreetMap" + (date?.let { " as of $it" } ?: "") + " · whole country", null)
+        // Bounds stop at the antimeridian, so a layer for the main islands leaves the Chathams (176.5° W) out.
+        val b = index.layer.bounds
+        val chathams = -176.5 in b.west..b.east && -44.0 in b.south..b.north
+        return BasemapFacts("OpenStreetMap" + (date?.let { " as of $it" } ?: "") +
+            if (chathams) " · whole country" else " · main and nearby islands, not the Chathams", null)
     }
 
     private fun aerial(release: VerifiedRelease, view: MapView?): BasemapFacts {

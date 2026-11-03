@@ -39,6 +39,7 @@ class AppGraph(context: Context) {
     private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets)
     val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
     val docChecked: StateFlow<Boolean> = docs.checked
+    val docStored: StateFlow<nz.bushline.app.doc.DocFilesRef?> = docs.stored
 
     /** Terrain profiles from the release's elevation layer, read through the same tile client as the map. */
     val profiles = nz.bushline.app.elevation.ProfileService(app, tiles)

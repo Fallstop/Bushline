@@ -1,6 +1,7 @@
 package nz.bushline.app.map
 
 import kotlinx.serialization.json.JsonPrimitive
+import nz.bushline.app.doc.DocFilesRef
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.shared.doc.DocHut
 import nz.bushline.shared.geo.LatLon
@@ -22,11 +23,11 @@ object DocMapFiles {
      * Synchronized because a cancelled caller's write keeps running while a restarted one begins.
      */
     @Synchronized fun prepare(doc: DocSnapshot, root: File): Map<String, File> {
-        val dir = File(root, digest(doc.revision + "\n" + doc.tracksFile.absolutePath))
-        val files = mapOf(TRACKS to File(dir, "tracks.geojson"), HUTS to File(dir, "huts.geojson"), CAMPSITES to File(dir, "campsites.geojson"))
+        val dir = dir(root, doc.revision, doc.tracksFile)
+        val files = files(dir)
         // The marker is written last, so a copy interrupted by process death is rewritten, never trusted.
         val complete = File(dir, "complete")
-        if (complete.isFile) return files
+        if (isComplete(dir, files)) return files
         root.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
         dir.deleteRecursively()
         dir.mkdirs()
@@ -38,6 +39,16 @@ object DocMapFiles {
         check(complete.createNewFile()) { "Could not mark $dir complete" }
         return files
     }
+
+    /** The copies already written for these files, which the map can draw before the snapshot is parsed; null if there are none. */
+    @Synchronized fun existing(ref: DocFilesRef, root: File): Map<String, File>? =
+        dir(root, ref.revision, ref.tracksFile).let { dir -> files(dir).takeIf { isComplete(dir, it) } }
+
+    /** Android may clear cache files one at a time, oldest first, so the marker can outlive the data it vouches for. */
+    private fun isComplete(dir: File, files: Map<String, File>) = File(dir, "complete").isFile && files.values.all { it.isFile }
+
+    private fun dir(root: File, revision: String, tracksFile: File) = File(root, digest(revision + "\n" + tracksFile.absolutePath))
+    private fun files(dir: File) = mapOf(TRACKS to File(dir, "tracks.geojson"), HUTS to File(dir, "huts.geojson"), CAMPSITES to File(dir, "campsites.geojson"))
 
     private fun point(p: DocHut) = feature(p.assetId, p.name, """{"type":"Point","coordinates":${coord(p.position)}}""")
 

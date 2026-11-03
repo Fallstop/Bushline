@@ -37,8 +37,7 @@ class DocScaleTest {
         val dir = File(rule.activity.filesDir, "doc-national")
         val tracks = File(dir, "doc-tracks.geojson"); val huts = File(dir, "doc-huts.geojson"); val camps = File(dir, "doc-campsites.geojson")
         assumeTrue("no national DOC files pushed", tracks.isFile && huts.isFile && camps.isFile)
-        rule.waitUntil(30_000) { RenderProbe.find(rule.activity.window.decorView) != null }
-        val map = ImageryProbe.map(rule.activity)
+        val map = ImageryProbe.settledMap(rule, rule.activity)
         rule.waitUntil(30_000) { var loaded = false; ImageryProbe.onMain { loaded = map.style?.isFullyLoaded == true }; loaded }
         repeat(3) { run ->
             val heap = javaHeap()
