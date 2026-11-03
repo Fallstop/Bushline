@@ -77,7 +77,7 @@ Saving writes everything in one library update. One route or one place then open
 - an imported Garmin track exports the original segments exactly;
 - a planned route comes back with its geometry within 1e-7°.
 
-## Measured (emulator `Bushline_DevServer`, Android 16, debug build)
+## Measured (emulator `Bushline_DevServer`, Android 16; debug build unless stated)
 
 | What | Result |
 | --- | --- |
@@ -87,8 +87,8 @@ Saving writes everything in one library update. One route or one place then open
 | Library JSON on the host, 200,000 points | 14 MB, encode 98 ms, decode 110 ms. This set the 100,000-point cap. |
 | Small files (1–2.6 kB) | parse 4–35 ms |
 | Map panning on Home with and without the 90,000-point route in Yours | Inconclusive. This emulator shows 77–95 % janky frames either way (software GPU); samples with the route were sometimes better than without. |
-
-A release build has not been measured (W4 owns it).
+| Same 90,000-point file on the R8 `benchmark` build (non-debuggable), parse and draft together | 1,054, 1,026 and 672 ms over three imports in one process |
+| Import, save, force-stop, reopen on the `benchmark` build | The route reads back with its imported facts, so the serializers survive R8 |
 
 ## Device evidence
 

@@ -18,3 +18,5 @@ Reviewers: Opus 5.5 at high effort (claudeAgent), read-only, against `main...t3/
 | 10 | L | The re-fit after the sheet settles was an animation that heading-up could cancel | Valid. Fixed: it is a camera move. |
 | 11 | L | Builds before `LegMode.IMPORTED` can't read a library holding an imported route | Valid as a fact; no code change. Older builds already refuse an unreadable library and never overwrite it, so nothing is lost, and downgrades are not supported. Bumping `schemaVersion` gives the same refusal. Recorded in `gpx-import.md`. |
 | 12 | L | The doc linked a ledger that didn't exist | Valid. Fixed: this file. |
+
+Found while checking the fixes on the emulator (not a reviewer finding): an imported route's length counted the dashed gap between segments, so Routeburn read 5.14 km in the preview and 8.29 km once saved. Fixed: `RoutePlanner.length` leaves out gaps (`RoutePlanner.isGap`), and the route and plan pages label them "gap between parts, not counted".
