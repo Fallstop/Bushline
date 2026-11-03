@@ -16,9 +16,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import nz.bushline.app.pack.CatalogueState
-import nz.bushline.app.pack.LibraryState
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
@@ -86,12 +83,24 @@ class LiveChromeTest {
         rule.onNodeWithContentDescription("Off route. last matched", substring = true).assertIsDisplayed()
     }
 
-    @Test fun offlineMapsSayDownloadsAreUnavailableWithoutAServer() {
-        val live = LiveUi(library = LibraryState(bundled = PackState.Ready(TEST_PACK), catalogue = CatalogueState.NotConfigured))
-        rule.launchChrome(full.open(Route.Offline).copy(detent = Detent.Full), live)
-        rule.onNodeWithText("Downloads aren't available in this build yet.").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Included with the app", substring = true).performScrollTo().assertIsDisplayed()
-        assertTrue(rule.onAllNodesWithText("Check for maps").fetchSemanticsNodes().isEmpty())
+    @Test fun offlineMapsSayWhatTheBuildCanDownloadAndWhatIsKept() {
+        val graph = (androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as BushlineApplication).graph
+        rule.launchChrome(full.open(Route.Offline).copy(detent = Detent.Full))
+        rule.waitUntil(10_000) { !graph.offline.state.value.opening }
+        if (graph.offline.state.value.configured) rule.onNode(hasText("Download an area") and hasClickAction()).assertIsDisplayed()
+        else rule.onNodeWithText("This build has no map server", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("DOC tracks and huts").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("free on this phone", substring = true).performScrollTo().assertIsDisplayed()
+        rule.assertTouchTargets()
+    }
+
+    @Test fun choosingAnAreaFramesTheViewWithFourResizeCorners() {
+        rule.launchChrome(ShellState(camera = camera).open(Route.NewArea))
+        rule.onNodeWithContentDescription("Area to download", substring = true).assertIsDisplayed()
+        listOf("top left", "top right", "bottom right", "bottom left").forEach {
+            rule.onNodeWithContentDescription("Resize area, $it corner").assertIsDisplayed()
+        }
+        rule.onNodeWithText("Download area").assertIsDisplayed()
         rule.assertTouchTargets()
     }
 

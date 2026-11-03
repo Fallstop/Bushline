@@ -42,6 +42,9 @@ sealed interface Route {
     data object Layers : Route
     data object AddLayer : Route
     data object Offline : Route
+    /** Choosing an area to download; the frame over the map is the selection. */
+    data object NewArea : Route
+    data class Area(val id: String) : Route
     data object Position : Route
     data object Credits : Route
     data object Plan : Route
@@ -140,7 +143,7 @@ data class ShellState(
 
     companion object {
         fun defaultDetent(r: Route) = when {
-            r == Route.Home || r == Route.Plan || r.isThing -> Detent.Peek
+            r == Route.Home || r == Route.Plan || r == Route.NewArea || r.isThing -> Detent.Peek
             else -> Detent.Half
         }
     }

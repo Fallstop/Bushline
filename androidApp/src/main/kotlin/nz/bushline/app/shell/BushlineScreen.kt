@@ -29,7 +29,6 @@ import nz.bushline.app.map.MapOverlayData
 import nz.bushline.app.map.MapTap
 import nz.bushline.app.map.UserOverlays
 import nz.bushline.shared.geo.LatLon
-import nz.bushline.app.pack.CatalogueState
 import nz.bushline.app.pack.InstalledPack
 import nz.bushline.app.pack.MapPackHandle
 import nz.bushline.app.pack.MapPackState
@@ -66,6 +65,7 @@ fun BushlineScreen(vm: ShellViewModel) {
 
     val camera = vm.liveCamera.collectAsStateWithLifecycle()
     val compass = vm.compass.collectAsStateWithLifecycle()
+    val outlines = nz.bushline.app.panels.areaOutlines(state.route)
     BushlineLayout(state, pack, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
         val handle = (mapPack as? MapPackState.Ready)?.handle
         if (handle == null) PackPlaceholder(pack)
@@ -79,7 +79,7 @@ fun BushlineScreen(vm: ShellViewModel) {
                 onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, ready, graph?.lines.orEmpty()) } },
                 onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
                 modifier = Modifier.fillMaxSize(),
-                live = overlayData(state, live, ready, legs),
+                live = overlayData(state, live, ready, legs, outlines),
                 userLayers = live.yours.layers,
                 initialCamera = vm.savedCamera,
                 imagery = (live.imagery as? ImageryState.Ready)?.pack,
@@ -126,12 +126,11 @@ private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, pack: InstalledPack
     }
 }
 
-private fun overlayData(state: ShellState, live: LiveUi, pack: InstalledPack, legs: List<nz.bushline.shared.plan.Leg>): MapOverlayData {
+private fun overlayData(state: ShellState, live: LiveUi, pack: InstalledPack, legs: List<nz.bushline.shared.plan.Leg>, outlines: String): MapOverlayData {
     val sectionDef = live.recording?.takeIf { it.problem == null }?.section ?: state.draft?.let { d ->
         pack.tracks.firstOrNull { it.id == d.trackId }?.let { SectionChoice.definition(it, pack.manifest.revision, d) }
     }
     val fix = live.location.fix
-    val available = (live.library.catalogue as? CatalogueState.Loaded)?.packs?.takeIf { state.route == Route.Offline }
     return MapOverlayData(
         section = sectionDef?.let { AlidadeStyle.lineGeoJson(SectionChoice.line(it)) } ?: AlidadeStyle.EMPTY,
         position = AlidadeStyle.positionGeoJson(fix, fix != null && live.isFresh(fix)),
@@ -139,8 +138,7 @@ private fun overlayData(state: ShellState, live: LiveUi, pack: InstalledPack, le
         plan = state.plan?.takeIf { state.planning }?.let { UserOverlays.planGeoJson(legs, it.points) } ?: savedRoute(state, live),
         shown = shownLine(state, live),
         places = UserOverlays.placesGeoJson(live.yours.places.map { it.id to it.at.latLon }),
-        available = available?.flatMap { it.coverage.outlineFeatures("topo", it.packId) }?.takeIf { it.isNotEmpty() }
-            ?.let { """{"type":"FeatureCollection","features":[${it.joinToString(",")}]}""" } ?: AlidadeStyle.EMPTY,
+        available = outlines,
     )
 }
 
