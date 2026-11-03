@@ -35,3 +35,25 @@ Round 1's fixes were verified.
 | 6 | L | 06-offline-area: a hard aerial/satellite seam inside the frame | Re-shot west of the coast, all inside aerial coverage. Sizes are now quoted for every layer; the stored area is still outlined |
 | 7 | L | 04-elevation-profile: x-axis labels clipped under the gesture bar | Accepted: the chart is the bottom of a Full sheet, so it can't scroll further. App layout issue, passed to the lead |
 | 8 | L | No limit about tides, closures or DOC alerts; shot 02 crosses the Torrent Bay estuary | Fixed: added "Routes don't know about tides, closures or DOC alerts" to the limits |
+
+## Round 3 (commit `a85addb`)
+
+Round 2's fixes were verified. No medium or high findings remain.
+
+| # | Sev | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | L | "At each survey's true resolution" overstated detail for sub-0.25 m surveys, which stop at z18 | Fixed: "never upsampled; finest level about 0.25 m (z18)" |
+| 2 | L | The 7.3 MB figure is not from the Pixel baseline build; it was measured after the demo pack was removed | Fixed: the qualifier is restored |
+
+Stopped after three rounds, as planned. Round 3 had no medium or high findings, and both low ones are fixed.
+
+## Passed to the lead (outside W10's files)
+
+- `docs/release.md:49` still gives the arm64 download as 20.9 MB. The current measured figure is 7.3 MB.
+- `docs/coverage-progress.md` stops at `nz7`. `docs/nationwide-sources.md:12` still says no server exists.
+- The national elevation builder and its lock are on `t3/national-coverage`, which is not merged into main.
+- App copy: the OSM layer fact says "whole country", but the Chatham Islands are excluded (`map/LayerFacts.kt:43`).
+- App: the scale ruler labels 1,250 m as "1.3 km" (`Units.kt` rounding).
+- App: the profile chart's x-axis labels are clipped under the gesture bar at Full.
+- App: dark status-bar icons over aerial imagery.
+- Route planning: a tap on a hut symbol pins the waypoint to the hut, which can sit more than 35 m from the track, so the leg falls back to a straight line. Separate DOC track records that only nearly meet also stay unjoined. Planning Abel Tasman and Mueller Hut routes needed taps placed off the symbols at junctions.

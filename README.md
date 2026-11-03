@@ -35,7 +35,7 @@ Imagery and Topo50 are re-encoded as AVIF, and elevation as lossless WebP. Bushl
 | --- | --- | --- | --- |
 | Topo50 | LINZ NZ Topo50 sheets | National (Chatham Islands not yet), z8–13 | CC BY 4.0, Toitū Te Whenua LINZ |
 | OSM | Protomaps build of OpenStreetMap | National (Chatham Islands not yet), z0–14 | ODbL, © OpenStreetMap contributors |
-| Aerial | LINZ `nz-imagery` surveys, at each survey's true resolution | 1,707 cells covering up to 87,600 km² (under a third of NZ), growing | CC BY 4.0; the licensor is the council or agency for each survey |
+| Aerial | LINZ `nz-imagery` surveys, never upsampled; finest level about 0.25 m (z18), coarser surveys stay coarse | 1,707 cells covering up to 87,600 km² (under a third of NZ), growing | CC BY 4.0; the licensor is the council or agency for each survey |
 | Satellite | LINZ 10 m mosaic, Sept 2025–April 2026 | National | CC BY 4.0, Planet; contains modified Copernicus Sentinel data 2025–2026 |
 | Elevation | LINZ `nz-elevation` LiDAR over the 8 m national DEM | National, 459 cells, z5–13 | CC BY 4.0; the licensor varies by survey |
 | DOC | DOC tracks, huts and campsites open data | National | CC BY 4.0, Crown copyright, Department of Conservation |
@@ -58,7 +58,7 @@ Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF qua
 - panning and zooming near 120 Hz: map frame p99 8.5 ms on Topo50 and 16.7 ms (two vsyncs) on aerial;
 - memory (PSS) 388 MB on Topo50 and 512 MB on aerial.
 
-From the same baseline, bundletool estimated a 7.3 MB download for an arm64 phone ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
+Also before those merges, but after the bundled demo pack was removed, bundletool estimated a 7.3 MB download for an arm64 phone ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
 
 ## Status and limits
 
