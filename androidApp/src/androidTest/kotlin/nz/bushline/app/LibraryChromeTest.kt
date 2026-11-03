@@ -36,6 +36,8 @@ import nz.bushline.app.theme.AlidadeTheme
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.LibraryFile
 import nz.bushline.shared.plan.Pt
+import nz.bushline.shared.plan.RecordedPoint
+import nz.bushline.shared.plan.RecordingSummary
 import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.SavedPlace
 import nz.bushline.shared.plan.SavedRoute
@@ -57,6 +59,9 @@ class LibraryChromeTest {
     )
     private var library = LibraryFile()
     private var state: ShellState? = null
+    private val deletedWalks = mutableListOf<String>()
+    private val walks = listOf(RecordingSummary("w1", "Morning walk", 1_000, 61_000,
+        listOf(listOf(RecordedPoint(LatLon(-40.95, 173.05), 1_000, 5.0), RecordedPoint(LatLon(-40.951, 173.05), 61_000, 5.0))), true))
 
     /** The chrome over a stand-in map, with a library that really changes when the pages ask it to. */
     private fun launch(initial: ShellState, start: LibraryFile = LibraryFile(routes = listOf(route), places = places)) {
@@ -70,10 +75,11 @@ class LibraryChromeTest {
                 deletePlace = { id -> lib = lib.copy(places = lib.places.filterNot { it.id == id }) },
                 saveRoute = { r, done -> lib = lib.copy(routes = lib.routes.filterNot { it.id == r.id } + r); done(true) },
                 deleteRoute = { id -> lib = lib.copy(routes = lib.routes.filterNot { it.id == id }) },
+                deleteWalk = { id -> deletedWalks += id },
             )
             val actions = ShellActions({ s = it(s) }, {}, {}, LiveActions(yours = yours))
             AlidadeTheme {
-                BushlineLayout(s, actions, LiveUi(yours = lib, doc = TEST_DOC)) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+                BushlineLayout(s, actions, LiveUi(yours = lib, walks = walks.filterNot { it.id in deletedWalks }, doc = TEST_DOC)) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
             }
         }
     }
@@ -105,18 +111,41 @@ class LibraryChromeTest {
         assertEquals("Te Pukatea swim", library.places.first { it.id == "p1" }.name)
         rule.onNodeWithContentDescription("More for Te Pukatea swim").performClick()
         rule.onNodeWithText("Delete").performClick()
+        // The row becomes its own undo; nothing is removed until that has passed.
+        rule.onNodeWithText("Deleted “Te Pukatea swim”").assertIsDisplayed()
+        assertTrue(library.places.any { it.id == "p1" })
+        rule.onNodeWithText("Undo").performClick()
+        rule.onNodeWithText("Te Pukatea swim").assertIsDisplayed()
+        rule.assertTouchTargets()
+        rule.onNodeWithContentDescription("More for Te Pukatea swim").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.mainClock.advanceTimeBy(10_000)
         rule.waitForIdle()
         assertTrue(library.places.none { it.id == "p1" })
+    }
+
+    @Test fun aDeletedWalkKeepsItsJournalUntilTheUndoHasPassed() {
+        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Walks).copy(detent = Detent.Full))
+        rule.onNodeWithContentDescription("More for Morning walk").performClick()
+        rule.onNodeWithText("Delete").performClick()
         rule.onNodeWithText("Undo").performClick()
+        rule.mainClock.advanceTimeBy(10_000)
         rule.waitForIdle()
-        assertTrue(library.places.any { it.id == "p1" })
-        rule.assertTouchTargets()
+        assertTrue(deletedWalks.isEmpty())
+        rule.onNodeWithContentDescription("More for Morning walk").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        rule.waitForIdle()
+        assertTrue(deletedWalks.isEmpty())
+        rule.mainClock.advanceTimeBy(10_000)
+        rule.waitForIdle()
+        assertEquals(listOf("w1"), deletedWalks)
+        rule.onNodeWithText("Record a walk").assertIsDisplayed()
     }
 
     @Test fun anEmptyListTeachesHowToMakeTheFirstOne() {
-        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Walks).copy(detent = Detent.Full), LibraryFile())
-        rule.onNodeWithText("Record a walk").assertIsDisplayed()
-        rule.onNodeWithText("tap Follow", substring = true).assertIsDisplayed()
+        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Places).copy(detent = Detent.Full), LibraryFile())
+        rule.onNodeWithText("Keep a place").assertIsDisplayed()
+        rule.onNodeWithText("Long-press anywhere on the map", substring = true).assertIsDisplayed()
     }
 
     @Test fun homeShowsAShortListThatLeadsToTheLibrary() {

@@ -14,6 +14,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +45,8 @@ import nz.bushline.shared.plan.Exchange
 
 /**
  * One kind of your things, to find and look after: search by name, newest or nearest first, open one
- * on the map, or rename, share or delete it from its row. Deleting can be undone for a few seconds.
+ * on the map, or rename, share or delete it from its row. A deleted row turns into its own undo for a
+ * few seconds; only then is anything removed.
  */
 @Composable
 fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
@@ -52,13 +54,14 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
     val focus = LocalFocusManager.current
     val undo = rememberUndo()
     var renaming by remember { mutableStateOf<String?>(null) }
-    // A walk is only removed from disk once its undo has passed, so until then it is just hidden here.
-    var hidden by remember { mutableStateOf(setOf<String>()) }
-    val all = yourItems(live, centre, listOf(kind)).filterNot { it.id in hidden }
+    // Walks hold every fix; working out their outlines on each keystroke or detent change is wasted.
+    val mine = remember(live.yours, live.walks, centre, kind) { yourItems(live, centre, listOf(kind)) }
+    val all = mine.filterNot { it.id in undo.gone }
+    val kept = all.filterNot { it.id == undo.pending?.id }
     val shown = arrange(all, state.list.query, state.list.sort, centre)
     val import = gpxPicker()
     PeekArea {
-        Header(kind.label, listMeta(kind, all, live), nav)
+        Header(kind.label, listMeta(kind, kept, live), nav)
         if (all.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SearchField(state.list.query,
                 onQuery = { q -> actions.update { it.copy(list = it.list.copy(query = q)) } },
@@ -72,24 +75,24 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
             ActionButton("Plan a route", Icons.Route, primary = true, onClick = { actions.update { it.startPlan(PlanDraft()) } })
             ActionButton("Import GPX", ImportIcon, onClick = import)
         }
-        UndoBar(undo)
     }
     if (all.isEmpty()) return Teach(kind)
     if (shown.isEmpty()) return Text("No ${kind.label.lowercase()} called “${state.list.query.trim()}”.", style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
     val context = LocalContext.current
-    shown.forEachIndexed { i, item ->
-        if (item.id == renaming) RenameField(item.title) { name -> name?.let { rename(item, it, live, actions) }; renaming = null }
-        else ManagedRow(item, nearby = state.list.sort == ListSort.Nearby && centre != null, centre, divider = i != shown.lastIndex,
-            open = { actions.update { s -> s.open(item.route) }; item.frame(actions) },
-            choices = listOf(
-                MenuChoice("Rename", Icons.Edit) { renaming = item.id },
-                MenuChoice(if (kind == YourKind.Places) "Share" else "Share as GPX", Icons.Share) { share(context, item, live) },
-                MenuChoice("Delete", Icons.Trash) {
-                    val p = remove(item, live, actions) { hidden = hidden + item.id }
-                    p?.let { undo.offer(Pending(it.label, { it.restore(); hidden = hidden - item.id }, it.commit)) }
-                },
-            ))
-    }
+    // Keyed by id, so an open menu or a rename stays with its item when the order changes under it.
+    shown.forEachIndexed { i, item -> key(item.id) {
+        when (item.id) {
+            undo.pending?.id -> UndoBar(undo)
+            renaming -> RenameField(item.title) { name -> name?.let { rename(item, it, live, actions) }; renaming = null }
+            else -> ManagedRow(item, nearby = state.list.sort == ListSort.Nearby && centre != null, centre, divider = i != shown.lastIndex,
+                open = { actions.update { s -> s.open(item.route) }; item.frame(actions) },
+                choices = listOf(
+                    MenuChoice("Rename", Icons.Edit) { renaming = item.id },
+                    MenuChoice(if (kind == YourKind.Places) "Share" else "Share as GPX", Icons.Share) { share(context, item, live) },
+                    MenuChoice("Delete", Icons.Trash) { undo.offer(Pending(item.id, "Deleted “${item.title}”", { remove(item, actions) })) },
+                ))
+        }
+    } }
 }
 
 @Composable
@@ -156,16 +159,11 @@ private fun share(context: Context, item: YourItem, live: LiveUi) {
     }
 }
 
-/**
- * Routes and places are deleted at once and put back on undo, so the map updates straight away. A
- * walk's journal can't be put back, so it is only [hide]n until the undo has passed.
- */
-private fun remove(item: YourItem, live: LiveUi, actions: ShellActions, hide: () -> Unit): Pending? {
+private fun remove(item: YourItem, actions: ShellActions) {
     val y = actions.live.yours
-    val label = "Deleted “${item.title}”"
-    return when (item.kind) {
-        YourKind.Routes -> live.yours.routes.firstOrNull { it.id == item.id }?.let { r -> y.deleteRoute(r.id); Pending(label, { y.saveRoute(r) {} }) }
-        YourKind.Places -> live.yours.places.firstOrNull { it.id == item.id }?.let { p -> y.deletePlace(p.id); Pending(label, { y.savePlace(p) {} }) }
-        YourKind.Walks -> { hide(); Pending(label, {}, { y.deleteWalk(item.id) }) }
+    when (item.kind) {
+        YourKind.Routes -> y.deleteRoute(item.id)
+        YourKind.Places -> y.deletePlace(item.id)
+        YourKind.Walks -> y.deleteWalk(item.id)
     }
 }

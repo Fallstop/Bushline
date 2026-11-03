@@ -103,7 +103,7 @@ object SampleLibrary {
                 if (i > 0) t += (Geodesy.distance(fixes[i - 1], p) / 1.15 * 1000).toLong()
                 if (gap && i == fixes.size / 2) add(RecordKind.GAP, t, reason = GapReason.LOST_FIX)
                 if (gap && i in fixes.size / 2 until fixes.size / 2 + 8) return@forEachIndexed
-                add(RecordKind.FIX, t, PositionFix(p.lat, p.lon, clock(t), "gps", isMock = false, horizontalAccuracyMetres = 4.0 + (i % 5)))
+                add(RecordKind.FIX, t, PositionFix(p.lat, p.lon, clock(t), "sample", isMock = true, horizontalAccuracyMetres = 4.0 + (i % 5)))
             }
             add(RecordKind.STOP, t + 1_000)
             j.flush()

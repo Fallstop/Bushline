@@ -40,6 +40,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -56,36 +57,43 @@ import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
 /**
- * A deletion that can still be taken back. [restore] puts the thing back; [commit] finishes what was
- * held back (removing a recording's files, say), and runs once the undo bar goes or the page closes.
+ * A deletion of [id] that can still be taken back. Nothing is removed until [commit], which runs once
+ * the undo has passed or the page closes; [restore] undoes anything shown meanwhile (a layer switched off).
  */
-class Pending(val label: String, val restore: () -> Unit, val commit: () -> Unit = {})
+class Pending(val id: String, val label: String, val commit: () -> Unit, val restore: () -> Unit = {})
 
 /** Holds at most one [Pending]: a second deletion finishes the first, as does leaving the page. */
 class UndoState {
     var pending by mutableStateOf<Pending?>(null)
         private set
+    /** Deleted here for good; kept hidden until the library's own state catches up. */
+    var gone by mutableStateOf(setOf<String>())
+        private set
 
-    fun offer(p: Pending) { pending?.commit(); pending = p }
+    fun offer(p: Pending) { finish(); pending = p }
     fun undo() { pending?.restore(); pending = null }
-    fun finish() { pending?.commit(); pending = null }
+    fun finish() { pending?.let { gone = gone + it.id; it.commit() }; pending = null }
 }
 
 @Composable
 fun rememberUndo(): UndoState {
     val undo = remember { UndoState() }
+    // Longer when the user asked Android for more time to act, or a screen reader is on.
+    val wait = LocalAccessibilityManager.current
+        ?.calculateRecommendedTimeoutMillis(UNDO_MILLIS, containsIcons = false, containsText = true, containsControls = true) ?: UNDO_MILLIS
     DisposableEffect(undo) { onDispose { undo.finish() } }
-    LaunchedEffect(undo.pending) { if (undo.pending != null) { delay(UNDO_MILLIS); undo.finish() } }
+    LaunchedEffect(undo.pending) { if (undo.pending != null) { delay(wait); undo.finish() } }
     return undo
 }
 
 private const val UNDO_MILLIS = 6_000L
 
+/** Stands in the deleted row's place, so it appears where the user was looking. */
 @Composable
 fun UndoBar(undo: UndoState) {
     val p = undo.pending ?: return
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp).background(Alidade.Ink, RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp).background(Alidade.Ink, RoundedCornerShape(12.dp))
             .padding(start = 14.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("undo-bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {

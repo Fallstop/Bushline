@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,8 +90,8 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
 /** A short list of your things around the map and from lately; managing them is the Library's job. */
 @Composable
 private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: LiveUi) {
-    val all = yourItems(live, centre)
-    val items = quickYours(all, centre)
+    val all = remember(live.yours, live.walks, centre) { yourItems(live, centre) }
+    val items = remember(all, centre) { quickYours(all, centre) }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Eyebrow("Yours", Modifier.weight(1f).semantics { heading() })
         if (all.isNotEmpty()) Text(if (all.size > items.size) "All ${all.size} in Library" else "Library",
