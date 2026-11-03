@@ -14,6 +14,9 @@ data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val
 /** The three kinds of thing the user makes; each has its own list in the Library. */
 enum class YourKind(val label: String, val one: String) { Routes("Routes", "route"), Places("Places", "place"), Walks("Walks", "walk") }
 
+/** What a location request is for, so the question can say why in the user's own terms. */
+enum class LocationWhy { Position, Satellites, Record }
+
 enum class ListSort(val label: String) { Recent("Recent"), Nearby("Nearby") }
 
 /** Search and order of the Library lists, kept here so they survive opening an item and coming back. */
@@ -47,6 +50,10 @@ data class PlanDraft(
  */
 sealed interface Route {
     data object Home : Route
+    /** First launch only: what Bushline is for, what works without signal, and where to start. */
+    data object Welcome : Route
+    /** Why Bushline wants location, shown before Android's own dialog; [why] is what the user tried to do. */
+    data class LocationAsk(val why: LocationWhy) : Route
     /** Everything the user owns, then the quieter utilities. */
     data object Library : Route
     data class Yours(val kind: YourKind) : Route
@@ -92,6 +99,8 @@ data class ShellState(
     val confirm: Confirm? = null,
     val query: String = "",
     val list: ListView = ListView(),
+    /** Home's search field should take focus once; set by "Find a place" on the welcome page. */
+    val focusSearch: Boolean = false,
 ) {
     val route: Route get() = stack.last()
 
@@ -161,6 +170,7 @@ data class ShellState(
     companion object {
         fun defaultDetent(r: Route) = when {
             r == Route.Home || r == Route.Plan || r == Route.NewArea || r.isThing -> Detent.Peek
+            r == Route.Welcome -> Detent.Full
             else -> Detent.Half
         }
     }

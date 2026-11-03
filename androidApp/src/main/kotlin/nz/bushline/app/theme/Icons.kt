@@ -58,4 +58,6 @@ object Icons {
     val Library = icon("library", "M4.5 4h3.5v16H4.5z", "M10 4h3.5v16H10z", "M15.6 5.3l3.2-.8 3.2 14.6-3.2.8z", "M4.5 8h3.5M10 8h3.5")
     val More = icon("more", circle(5.5f, 12f, 0.9f), circle(12f, 12f, 0.9f), circle(18.5f, 12f, 0.9f))
     val Swap = icon("swap", "M7 4v16m0 0-3.5-3.5M7 20l3.5-3.5", "M17 20V4m0 0-3.5 3.5M17 4l3.5 3.5")
+    val NoSignal = icon("no-signal", "M5 20v-3", "M10 20v-6", "M15 20v-6", "M20 20V7", "M3.5 3.5l17 17")
+    val Satellite = icon("satellite", "M13 7l4 4-6 6-4-4 6-6Z", "M15 5l2-2 4 4-2 2", "M5 15l-2 2 4 4 2-2", "M14.5 19.5a5 5 0 0 0 5-5")
 }

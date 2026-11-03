@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,8 +72,8 @@ fun Island(icon: ImageVector, description: String, onClick: () -> Unit, modifier
 @Composable
 fun AttributionChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Show sources and licences", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "Map data: $text. Show sources and licences." },
+        modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "show sources and licences", onClick = onClick)
+            .clearAndSetSemantics { contentDescription = "Map data: ${spokenCredit(text)}" },
         contentAlignment = Alignment.BottomStart,
     ) {
         Text(
@@ -80,4 +81,13 @@ fun AttributionChip(text: String, onClick: () -> Unit, modifier: Modifier = Modi
             modifier = Modifier.background(Alidade.Button.copy(alpha = 0.78f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
+}
+
+/**
+ * The credit as spoken: at national zoom elevation alone names some 35 councils, which TalkBack would
+ * read in full. Long lists stop after a few names; About Bushline, one double-tap away, has them all.
+ */
+fun spokenCredit(line: String): String = line.split(" · ").joinToString(", ") { part ->
+    val names = part.split(", ")
+    if (names.size <= 4) part else names.take(3).joinToString(", ") + " and ${names.size - 3} more"
 }

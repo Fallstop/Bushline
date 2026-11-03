@@ -1,0 +1,70 @@
+package nz.bushline.app.shell
+
+import nz.bushline.app.tileapi.NetStatus
+import nz.bushline.app.tracking.LocationAccess
+import nz.bushline.app.tracking.LocationSourceState
+import nz.bushline.shared.tracking.FixRejection
+
+/** What a status line's button does; the shell maps each to an action. */
+enum class StatusAction(val label: String) {
+    OfflineMaps("Offline maps"), Retry("Try again"), AllowLocation("Allow"), AllowPrecise("Allow precise"),
+    LocationSettings("Turn on"), AppSettings("Settings"), InternetSettings("Internet settings"),
+}
+
+/** One plain sentence about why the map or your position is not what you might expect, and what to do. */
+data class StatusLine(val text: String, val action: StatusAction? = null, val alert: Boolean = false)
+
+/** The card shown over a map that has nothing to draw yet. [busy] while a check is running. */
+data class NoMapText(val title: String, val body: String, val action: StatusAction?, val busy: Boolean = false)
+
+object StatusText {
+    /** Seconds without a first fix before the line explains what slows GPS down. */
+    const val SLOW_FIX_SECONDS = 20L
+
+    /**
+     * Position problems come first, but only once the user has asked to see where they are. Network lines
+     * appear only over a map that exists; with no map at all, [noMap] says it instead.
+     */
+    fun line(locate: Boolean, live: LiveUi, hasMap: Boolean, slowFix: Boolean): StatusLine? =
+        (if (locate) location(live, slowFix) else null) ?: if (hasMap) network(live) else null
+
+    fun network(live: LiveUi): StatusLine? = when {
+        !live.net.online -> StatusLine(
+            if (live.doc != null) "Offline · downloaded areas and DOC data still work" else "Offline · downloaded areas still work",
+            StatusAction.OfflineMaps)
+        live.net.serverDown -> StatusLine("Bushline's map server isn't answering. Downloaded areas still work.", StatusAction.Retry, alert = true)
+        else -> null
+    }
+
+    fun location(live: LiveUi, slowFix: Boolean): StatusLine? {
+        val loc = live.location
+        val fix = loc.fix
+        return when {
+            loc.access == LocationAccess.NONE -> StatusLine("Bushline isn't allowed to use location.",
+                if (live.locationBlocked) StatusAction.AppSettings else StatusAction.AllowLocation, alert = true)
+            loc.access == LocationAccess.APPROXIMATE -> StatusLine("Bushline has approximate location only, so it can't show where you are.",
+                if (live.locationBlocked) StatusAction.AppSettings else StatusAction.AllowPrecise, alert = true)
+            loc.source == LocationSourceState.PROVIDER_DISABLED -> StatusLine("Location is turned off on this phone.", StatusAction.LocationSettings, alert = true)
+            loc.source == LocationSourceState.HARDWARE_UNAVAILABLE || loc.source == LocationSourceState.ERROR || loc.clockUnavailable ->
+                StatusLine(LiveText.position(live).description + ".", alert = true)
+            // Other rejections (an old or inconsistent fix) are diagnostics; to the user it is still looking.
+            fix == null && loc.rejection == FixRejection.MOCK -> StatusLine("Ignoring positions from a mock location app.", alert = true)
+            fix == null -> StatusLine(if (slowFix) "Still looking for GPS. It needs open sky; bush, gorges and buildings slow it down." else "Finding your position…")
+            !live.isFresh(fix) -> StatusLine("Your last position is ${LiveText.age(live, fix)} old. Waiting for a new fix.", alert = true)
+            else -> null
+        }
+    }
+
+    fun noMap(hasServer: Boolean, net: NetStatus): NoMapText = when {
+        !hasServer -> NoMapText("No map on this phone yet", "This build has no map server configured, and no map was saved earlier.", null)
+        net.checking -> NoMapText("Getting the map", "Bushline is fetching its map of New Zealand. This takes a few seconds.", null, busy = true)
+        !net.online -> NoMapText("You're offline",
+            "Bushline needs a connection once to get its map of New Zealand. Connect to Wi-Fi or mobile data and the map appears by itself. " +
+                "Your routes, places and walks are safe.", StatusAction.InternetSettings)
+        net.serverDown -> NoMapText("Can't reach the map server",
+            "Your connection works, but Bushline's map server didn't answer. Try again in a few minutes. Your routes, places and walks are safe.",
+            StatusAction.Retry)
+        else -> NoMapText("No map on this phone yet",
+            "Bushline downloads its map of New Zealand the first time it is online. Your routes, places and walks are safe.", StatusAction.Retry)
+    }
+}

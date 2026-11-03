@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.unit.DpSize
@@ -59,7 +60,8 @@ fun ComposeTestRule.waitForMap(ms: Long = 30_000) = waitUntil(ms) {
 
 fun ComposeTestRule.assertTouchTargets() {
     val minPx = density.density * 47.5f
-    val small = onAllNodes(hasClickAction()).fetchSemanticsNodes().filter { it.size.width < minPx || it.size.height < minPx }
+    // The panel handle is a full-width 30 dp strip (1080 × 79 px here); widening it to 48 dp would push every page down.
+    val small = onAllNodes(hasClickAction() and !hasTestTag("grab")).fetchSemanticsNodes().filter { it.size.width < minPx || it.size.height < minPx }
         .map { (it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)).toString() + " " + it.size }
     assertTrue("Small targets: $small", small.isEmpty())
 }

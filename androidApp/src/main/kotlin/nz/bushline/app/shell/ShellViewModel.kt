@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -61,8 +62,6 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     /** The release the map draws, or null with known = false until the persisted release has been read. */
     val mapRelease: StateFlow<MapRelease> = combine(graph.tiles.loaded, graph.tiles.release) { known, r -> MapRelease(known || r != null, r) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, MapRelease(false, null))
-    /** Whether this build can fetch a release at all; without one only installed metadata can draw. */
-    val hasServer: Boolean = graph.tiles.origin != null
 
     private val commandChannel = Channel<MapCommand>(Channel.BUFFERED)
     val commands = commandChannel.receiveAsFlow()
@@ -73,6 +72,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val blocked = MutableStateFlow(false)
     private val notificationsAllowed = MutableStateFlow(true)
     private var pending: LocationAction? = null
+    private var askedFrom = LocationAccess.NONE
     private var centreOnNextFix = false
     private var notificationsAskedThisLaunch = false
 
@@ -83,17 +83,23 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         if (!on) flowOf<ClockReading?>(null) else flow { while (true) { emit(graph.location.now()); delay(2_000) } }
     }
 
+    /** Whether this build can fetch a release at all; without one only installed metadata can draw. */
+    val hasServer: Boolean = graph.tiles.origin != null
     val live: StateFlow<LiveUi> = combine(
         // Pages read the compass as text; twice a second is plenty, and the tape reads it at full rate.
         combine(graph.location.live, graph.compass.live.sample(500), graph.sessions.state, ::Triple),
         combine(graph.library.state, graph.library.walks, ::Pair),
-        combine(graph.tiles.release, graph.doc, ::Pair), combine(ticker, blocked, notificationsAllowed, ::Triple),
-    ) { (loc, compass, rec), (yours, walks), (release, doc), (now, blockedNow, notify) ->
-        LiveUi(loc, compass, rec, now, blockedNow, notify, release, doc, yours, walks)
+        combine(graph.tiles.release, graph.doc, graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
+    ) { (loc, compass, rec), (yours, walks), (release, doc, net), (now, blockedNow, notify) ->
+        LiveUi(loc, compass, rec, now, blockedNow, notify, release, doc, yours, walks, net, hasServer)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(
         locate = ::locate,
+        allowLocation = ::allowLocation,
+        declineLocation = { pending = null; closeAsk() },
+        requestPosition = { request(LocationAction.Locate) },
+        openInternetSettings = { settings(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) },
         showSatellites = { request(LocationAction.Satellites) },
         startFollowing = { def, title -> request(LocationAction.Follow(def, title)) },
         pauseFollowing = { TrackingService.send(app, TrackingService.ACTION_PAUSE) },
@@ -180,6 +186,14 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             graph.location.refreshAccess()
             if (graph.location.live.value.access == LocationAccess.PRECISE) run(LocationAction.Locate)
         }
+        // First launch only. A saved camera means Bushline has been used before, so an update never shows it.
+        if (savedCamera == null && !cameraPrefs.getBoolean(WELCOMED, false)) {
+            _state.update { it.open(Route.Welcome) }
+            viewModelScope.launch {
+                _state.first { Route.Welcome !in it.stack }
+                cameraPrefs.edit { putBoolean(WELCOMED, true) }
+            }
+        }
     }
 
     fun onCamera(c: CameraReadout, idle: Boolean) {
@@ -197,20 +211,27 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         if (on) {
             graph.location.refreshAccess()
             notificationsAllowed.value = NotificationManagerCompat.from(getApplication()).areNotificationsEnabled()
-            if (graph.location.live.value.access == LocationAccess.PRECISE) blocked.value = false
+            if (graph.location.live.value.access == LocationAccess.PRECISE) {
+                blocked.value = false
+                // Back from Settings with location now allowed: carry on with what the user was doing.
+                if (_state.value.route is Route.LocationAsk) { closeAsk(); pending?.let { pending = null; run(it) } }
+            }
         }
     }
 
     /** [rationale] is shouldShowRequestPermissionRationale(FINE) after the result: false then means "don't ask again". */
     fun onPermissionResult(rationale: Boolean) {
         graph.location.refreshAccess()
+        closeAsk()
         val action = pending.also { pending = null }
         val access = graph.location.live.value.access
         if (access == LocationAccess.PRECISE) {
             blocked.value = false
             action?.let(::run)
         } else {
-            blocked.value = !rationale
+            // Granting approximate from nothing also reports no rationale, yet Android will still offer the upgrade
+            // to precise; only a request made from approximate that comes back unchanged means it has stopped asking.
+            blocked.value = !rationale && !(access == LocationAccess.APPROXIMATE && askedFrom == LocationAccess.NONE)
             // Keep the request visible so the bezel and Sky say "approximate only" rather than "off".
             if (access == LocationAccess.APPROXIMATE && (action == LocationAction.Locate || action == LocationAction.Satellites)) run(action)
         }
@@ -229,13 +250,27 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             permissionChannel.trySend(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
             return
         }
+        // Say why before Android asks; the page offers Settings instead once Android has stopped asking.
+        pending = action
+        val why = when (action) {
+            LocationAction.Locate -> LocationWhy.Position
+            LocationAction.Satellites -> LocationWhy.Satellites
+            is LocationAction.Follow, LocationAction.Resume -> LocationWhy.Record
+        }
+        update { s -> if (s.route is Route.LocationAsk) s.copy(stack = s.stack.dropLast(1) + Route.LocationAsk(why)) else s.open(Route.LocationAsk(why)) }
+    }
+
+    private fun allowLocation() {
+        val action = pending ?: return closeAsk()
         // Android stops showing the dialog after repeated refusals; only Settings can change it then.
         if (blocked.value) return actions.openAppSettings()
-        pending = action
         val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (action is LocationAction.Follow) perms += Manifest.permission.POST_NOTIFICATIONS
+        askedFrom = graph.location.live.value.access
         permissionChannel.trySend(perms.toTypedArray())
     }
+
+    private fun closeAsk() = update { s -> if (s.route is Route.LocationAsk) s.back() else s }
 
     private fun run(action: LocationAction) {
         val app = getApplication<Application>()
@@ -287,6 +322,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        private const val WELCOMED = "welcomed"
+
         /** Within 64 physical pixels (about a fingertip) of the camera target counts as already centred. */
         fun isCentred(s: ShellState, p: LatLon): Boolean {
             val c = s.camera ?: return false

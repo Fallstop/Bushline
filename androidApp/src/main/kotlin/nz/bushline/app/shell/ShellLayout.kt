@@ -99,6 +99,10 @@ fun BushlineLayout(
         }
         }
 
+        val quiet = state.route == Route.NewArea || state.route is Route.Align || state.route == Route.Welcome || state.route is Route.LocationAsk
+        if (!quiet) MapStatusSlip(state, live, actions,
+            Modifier.padding(top = with(density) { topPx.toDp() }, start = if (side) sheetWidth + 8.dp else 8.dp, end = 8.dp))
+
         // Credit and locate ride on the sheet's top edge and fade out as it rises past half.
         var rowPx by remember { mutableIntStateOf(0) }
         val gap = with(density) { 8.dp.toPx() }
