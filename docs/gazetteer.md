@@ -5,14 +5,14 @@ Offline place-name search data, published through the tile API's dataset extensi
 ## Source
 
 - **Snapshot:** LINZ publishes the whole Gazetteer as one CSV at `https://gazetteer.linz.govt.nz/gaz.csv`. One request per snapshot fetches it. The bytes are pinned by SHA-256 in `tooling/maps/lock/gazetteer-<date>.json`, and the raw file is kept under `data/gazetteer/raw/<date>/` (ignored).
-- **Snapshot 2026-11-04:** 54,736 name records for 51,152 features, 20,963,423 bytes, giving 45,691 published features.
+- **Snapshot 2026-11-04:** 54,736 name records for 51,152 features, 20,963,423 bytes, giving 45,687 published features.
 - **Licence:** CC BY 4.0. LINZ publishes the same data as LDS layer 51681 "NZ Place Names (NZGB)" under Creative Commons Attribution 4.0 International. Its page "Place names of New Zealand" offers `gaz.csv` as a way to re-use the Gazetteer (both checked 2026-11-04).
 - **Attribution:** LINZ gives no Gazetteer-specific sentence, so the descriptor uses LINZ's wording for adapted LINZ data from linz.govt.nz/copyright. It adds LINZ's own caveat that not all names are official, and not all Māori place names have been reviewed for correct spelling.
 
 ## What is kept
 
 - **Territory:** coordinates in NZGD2000, north of 60°S. The 4,694 records in the Ross Sea Region datum (RSRGD2000, Antarctica) are dropped, and so is the one NZGD2000 point at 60°S (the Ross Dependency label point). The Chatham, Kermadec and subantarctic islands stay.
-- **Undersea features far from land** are dropped whole. A feature is in the undersea-names register when any of its names has a filled `gebco` column (`Y`, `N` or `No`) or a `scufn` reference. Such a feature is kept only if its reference point lies within 5 km of a named land feature, meaning any kept feature that is not in the register. That keeps harbour banks (Hokianga's Middle Bank, 0.5 km), Duder Spit, coastal reefs and rocks, and basins inside the fiords (Acheron Basin, 1.7 km). It drops ridges, canyons and knolls offshore (Turnagain Pinnacles 5.6 km, Tūmokemoke Knoll 19 km, South Maria Ridge 73 km). Of 672 register features in NZGD2000 territory, 183 are kept and 489 dropped. Distances are equirectangular, accurate to well under 1% at these ranges.
+- **Undersea features far from land** are dropped whole. A feature is in the undersea-names register when any of its names has a filled `gebco` column (`Y`, `N` or `No`) or a `scufn` reference. Such a feature is kept only if its reference point lies within 5 km of a named land feature. Land here means any kept feature that is not in the register and is not of a seafloor type. A type counts as seafloor when most of its features are in the register (seamounts, canyons, knolls, banks, shoals, spurs, troughs and so on), plus sea labels (`Sea`, `Marine Feature`) and fans. So an unflagged seafloor neighbour, such as Kahutara Spur beside Kaikōura Canyon, does not count as land. Hills, ridges, valleys and basins appear in the register too, but are mostly on land and count as land. That keeps harbour banks (Hokianga's Middle Bank, 0.5 km), Duder Spit, coastal reefs and rocks, and basins inside the fiords (Acheron Basin, 1.7 km). It drops ridges, canyons and knolls offshore (Turnagain Pinnacles 5.6 km, Tūmokemoke Knoll 19 km, South Maria Ridge 73 km). Of 672 register features in NZGD2000 territory, 179 are kept and 493 dropped. Distances are equirectangular, accurate to well under 1% at these ranges.
 - **Discontinued names** (`Unofficial Discontinued`) are dropped. A feature left with only replaced names has no name in current use, for example a closed post office or an abolished county, so it is dropped too.
 - **One feature per gazetteer feature** (`feat_id`). The primary name is chosen in this order:
   1. an official name (status beginning "Official");
@@ -20,7 +20,7 @@ Offline place-name search data, published through the tile API's dataset extensi
   3. a collected name (`Unofficial Collected`);
   4. an original Māori or Moriori name.
 
-  Replaced names are never primary; they appear only in `alt`. Within the official names, or within one unofficial status, the newest record (highest `name_id`) leads, for example "Whanganui" with "Wanganui" in `alt`. The status order comes first because collected and original names were bulk-loaded later, so their higher `name_id` does not mean they are current. All other names of the feature become `alt` entries with their status, in the same order. 59% of features (26,998 of 45,691 in the 2026-11-04 snapshot) have no official name and lead with an unofficial one (`official: false`).
+  Replaced names are never primary; they appear only in `alt`. Within the official names, or within one unofficial status, the newest record (highest `name_id`) leads, for example "Whanganui" with "Wanganui" in `alt`. The status order comes first because collected and original names were bulk-loaded later, so their higher `name_id` does not mean they are current. All other names of the feature become `alt` entries with their status, in the same order. 59% of features (26,997 of 45,687 in the 2026-11-04 snapshot) have no official name and lead with an unofficial one (`official: false`).
 
 ## GeoJSON
 
@@ -43,7 +43,7 @@ One file, `places`: a FeatureCollection of WGS84 `Point` features.
 | `type` | LINZ's feature type, verbatim ("Stream", "Hill", "Locality", "Bay", …). |
 | `district` | Land district, or absent when LINZ gives none. |
 | `geom` | `point`, `line` or `polygon`: the shape of the real feature. For lines and polygons the coordinate is the gazetteer's reference point (a label point), not the feature's extent. |
-| `maoriName` | LINZ's `maori_name` value verbatim ("Yes", "No", "Moriori", "TBI"), or absent. |
+| `maoriName` | LINZ's `maori_name` value verbatim, or absent. In the 2026-11-04 snapshot the values are "Yes", "No", "Moriori", "TBI" and once "Yes Moriori"; treat any other value as unknown. |
 | `alt` | Optional list of `{name, status}` for the feature's other names, for search; omitted when empty. |
 
 - Coordinates are LINZ's `crd_longitude`/`crd_latitude` (NZGD2000, within about a metre of WGS84), rounded to 6 decimals.

@@ -170,3 +170,12 @@ Build after round 2: 45,768 features, 18,763 official.
 | 40 | Low | `docs/gazetteer.md` repeated the primary-name paragraph with a stale copy. "Within a status" also misdescribed the code, where the newest record wins across official statuses. | **Fixed.** One paragraph: "within the official names, or within one unofficial status". |
 
 Build after round 4: 45,691 features, 18,693 official, 489 undersea features dropped.
+
+## Round 5 (2026-11-04)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 41 | Low | The 5 km test's "land" included seafloor features that LINZ had not flagged, plus sea labels. Kaikōura Canyon was kept 3.0 km from Kahutara Spur, itself 12.6 km offshore, and Colonial Ridge 4.8 km from Thompson Fan. | **Fixed.** Land excludes seafloor types, meaning types whose features are mostly in the register, plus `Sea`, `Marine Feature` and fans. Hills, ridges, valleys and basins stay land. Kaikōura Canyon and Colonial Ridge are dropped; the harbour banks, Acheron Basin and coastal reefs stay. Bushett Rocks, whose only nearby "land" was another reef, is dropped. 179 of 672 register features are kept. Tested. |
+| 42 | Low | `maoriName` holds "Yes Moriori" once, a value the doc did not list. | **Fixed (doc).** The doc lists the snapshot's values, including "Yes Moriori", and tells clients to treat any other value as unknown. |
+
+Build after round 5: 45,687 features, 18,690 official, 493 undersea features dropped.

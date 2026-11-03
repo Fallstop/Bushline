@@ -47,6 +47,7 @@ def attribution(date):
             "are official, and not all Māori place names have been reviewed for correct spelling.")
 
 
+OPEN_SEA = {"Sea", "Marine Feature", "Fan"}  # sea labels; fans are rare on land and Thompson Fan is not
 NEAR_LAND_KM = 5.0  # register features this close to a named land feature are coastal (harbour banks, fiord basins)
 
 
@@ -93,7 +94,15 @@ def features(raw):
     def point(names):
         return float(names[0]["crd_longitude"]), float(names[0]["crd_latitude"])
 
-    land = [point(v) for v in by_feature.values() if not in_register(v) and any(kept(r) for r in v)]
+    # "Land" excludes seafloor types even when LINZ left a feature unflagged (Kahutara Spur): a type is seafloor when
+    # most of its features are in the register. Hills, ridges and valleys appear there too but are mostly on land.
+    share = {}
+    for v in by_feature.values():
+        t = share.setdefault(v[0]["feat_type"], [0, 0])
+        t[in_register(v)] += 1
+    seafloor = {t for t, (dry, wet) in share.items() if wet > dry} | OPEN_SEA
+    land = [point(v) for v in by_feature.values()
+            if not in_register(v) and v[0]["feat_type"] not in seafloor and any(kept(r) for r in v)]
     out, undersea_dropped = [], 0
     for fid in sorted(by_feature, key=lambda f: (len(f), f)):
         if in_register(by_feature[fid]) and any(kept(r) for r in by_feature[fid]) \

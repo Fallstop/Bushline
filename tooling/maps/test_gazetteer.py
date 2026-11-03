@@ -83,6 +83,18 @@ class Features(unittest.TestCase):
         self.assertEqual(sorted(got), ["70", "71"])
         self.assertEqual(counts["undersea"], 1)
 
+    def test_an_unflagged_seafloor_neighbour_is_not_land(self):
+        at = dict(crd_latitude="-42.6", crd_longitude="173.8")
+        got, _, _ = self.build([
+            row(1, 80, "Kahutara Spur", "Official Approved", feat_type="Spur", **at),  # unflagged, but spurs are seafloor
+            # Two flagged spurs elsewhere make Spur a mostly-register (seafloor) type.
+            row(2, 81, "Other Spur", "Official Approved", feat_type="Spur", gebco="N", crd_latitude="-40.0"),
+            row(5, 84, "Third Spur", "Official Approved", feat_type="Spur", gebco="N", crd_latitude="-39.0"),
+            row(3, 82, "Kaikoura Canyon", "Official Approved", feat_type="Canyon", gebco="N", **at),
+            row(4, 83, "Far Hill", "Official Approved", crd_latitude="-41.0", crd_longitude="173.8")])
+        self.assertNotIn("82", got)
+        self.assertIn("80", got)
+
     def test_current_names_lead_replaced_ones_and_the_newest_official_leads(self):
         got, _, _ = self.build([
             row(1, 50, "Okorewa", "Unofficial Replaced"), row(2, 50, "Ōkōrewa", "Unofficial Collected"),
