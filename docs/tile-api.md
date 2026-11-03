@@ -99,7 +99,7 @@ A raster layer whose tiles are heights, not pictures, carries an optional `dem` 
 
 - `encoding` names the RGB packing, matching MapLibre `raster-dem`: `mapbox` means height = `baseShift + (R × 65536 + G × 256 + B) × interval` metres. `baseShift` and `interval` are given explicitly so a client never has to assume them.
 - `format` is `webp` (lossless) or `png`; `assemble` refuses a `dem` on AVIF or vector layers. Tiles are 512 px.
-- `nodata: "alpha0"`: pixels with no height (sea, gaps between surveys) have alpha 0 over the RGB of 0 m. MapLibre hillshade ignores alpha and draws them flat; elevation profiles must read alpha and report no data.
+- `nodata: "alpha0"`: pixels with no height (sea, gaps between surveys) have alpha 0 over the RGB of 0 m. Readers that keep the colour under alpha 0 (the lossless WebP bytes do) and check alpha get exact heights and gaps; elevation profiles must do this. **Unverified on device:** decoders that premultiply alpha (likely including MapLibre Native's raster-dem path) zero that colour, which the `mapbox` encoding reads as −10,000 m, so hillshade would draw cliffs at coasts and gaps. Until this is resolved (review finding #29), a client must not feed these tiles to MapLibre `raster-dem` without rewriting alpha-0 pixels to the 0 m colour first.
 - Heights are quantised to `interval` (0.1 m). Each `sources[]` entry records `verticalDatum` (`NZVD2016` or `unverified`), `verticalDatumScope` and `verticalDatumEvidence` (what LINZ states and where). Profiles should show the datum of the source under the line, and say when it is unverified.
 - Clients that predate `dem` see an ordinary raster layer with an unknown ID, which they ignore.
 

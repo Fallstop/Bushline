@@ -119,3 +119,13 @@ Sloop review of `eb801c9..t3/national-coverage`: the national elevation layer (l
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 28 | Low | `publish.py`: the `modifications` text said coarser zooms are "means of valid z13 heights", but `box` takes an unweighted mean of the valid children one level at a time. Where children are partly no data (coasts, lake edges, survey gaps), a mean of means differs: 500.25 m against 800.1 m in the reviewer's 4×4 example. | **Fixed (wording).** The text now says each coarser zoom is the unweighted mean of its valid children, level by level, and that coastal pixels lean towards partly covered children. Weighting by pixel count was declined: profiles read z13, which is exact, and it would need `dem-2` and a national rebuild for a coastal-only, coarse-zoom difference. |
+
+## Round 3 (2026-11-03)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 29 | Medium | `elevation_render.py` / `docs/tile-api.md`: no data is alpha 0 over the 0 m colour. Decoders that premultiply alpha zero that colour, and Mapbox Terrain-RGB reads (0,0,0) as −10,000 m. The reviewer believes MapLibre Native's raster-dem decode premultiplies (from memory of its source, not run). If so, MapLibre hillshade over `nz10` draws ~10 km cliffs at every coast, lake edge and survey gap. Simulated with Pillow's premultiplied conversion. | **Open: decision needed (blast-radius stop).** The doc no longer claims MapLibre draws gaps flat. It says premultiplying decoders break, and that clients must rewrite alpha-0 pixels before MapLibre until this is resolved. A data-side fix changes the approved `alpha0` contract and tile bytes (`dem-2`), re-downloading about 136 GB for a national rebuild. Options and a recommendation went to the lead. |
+
+## Outcome so far
+
+Three rounds, 5 findings: #25–#28 fixed, #29 open pending a decision. The loop stopped at #29 because fixing it changes an approved contract and needs a national rebuild.
