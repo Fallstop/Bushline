@@ -76,12 +76,12 @@ A second, independent check: profiles decoded on the device match a Python decod
 | Your route | Its parts (`RoutePlanner.parts`) | `MAP_SELECTION`; imported routes `DOCUMENTED_GEOMETRY` |
 | DOC track | All its parts, unjoined | `DOC_OUT_SR_4326` |
 | Your walk | Its runs, unjoined, titled "Terrain under your walk" | `GNSS` (horizontal only) |
-| Following | The followed section | `MAP_SELECTION` or `DOC_OUT_SR_4326` |
+| Following | The followed section | As its route or track page: `MAP_SELECTION`, `DOCUMENTED_GEOMETRY` (imported) or `DOC_OUT_SR_4326` |
 
 **Display.**
 - Totals: distance, climb, descent, highest and lowest.
 - Touching or dragging the chart moves an ochre mark on the map and shows the distance and height under the finger.
-- Following shows your matched distance as a fix-blue mark on the section's profile (grey when not trusted), with "Terrain here", "Climb left" and "Descent left", flagged "Terrain at approximate position".
+- Following shows your matched distance as a fix-blue mark on the section's profile (grey when not trusted), with "Terrain here" ("At last match" when the match is not trusted), "Climb left" and "Descent left", flagged "Terrain at approximate position".
 - With TalkBack the chart acts as a slider: adjusting it moves the mark.
 
 **Imported routes (W5) carry their own heights.** The terrain profile is primary. "File heights" is a switch, never a blend:

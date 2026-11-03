@@ -61,6 +61,8 @@ class DemProfile internal constructor(
     fun partStart(i: Int) = flags[i].toInt() and PART != 0
 
     val partStarts: List<Double> = (1 until size).filter(::partStart).map { distance[it] }
+    /** The latitude furthest from the equator, where the sampler measured its pixel. */
+    val pixelLatitude: Double = lat.maxOf { abs(it) }
     /** A lone height between two gaps is neither drawn nor in the datum totals, so it is not reported either. */
     private fun covered(i: Int) =
         (i > 0 && !partStart(i) && supportedFromPrevious(i)) || (i + 1 < size && !partStart(i + 1) && supportedFromPrevious(i + 1))

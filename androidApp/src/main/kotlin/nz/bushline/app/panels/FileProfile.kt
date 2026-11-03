@@ -8,9 +8,8 @@ import nz.bushline.shared.route.ElevationProfile
  * point; only the drawing is thinned, keeping each bucket's highest and lowest so a summit stays.
  */
 class FileProfile private constructor(private val parts: List<Pair<Double, ElevationProfile?>>, val length: Double) {
-    private val heights = parts.mapNotNull { it.second }.flatMap { p -> p.samples.map { it.elevation } }
-    val min: Double? = heights.minOrNull()
-    val max: Double? = heights.maxOrNull()
+    val min: Double? = parts.mapNotNull { it.second?.minElevation }.minOrNull()
+    val max: Double? = parts.mapNotNull { it.second?.maxElevation }.maxOrNull()
     val ascent: Double = parts.sumOf { it.second?.ascent ?: 0.0 }
     val descent: Double = parts.sumOf { it.second?.descent ?: 0.0 }
     val hasGaps: Boolean = parts.any { it.second == null }
@@ -20,7 +19,8 @@ class FileProfile private constructor(private val parts: List<Pair<Double, Eleva
         val samples = (p ?: return null).samples
         val local = d - offset
         if (local > p.length) return null
-        val i = samples.indexOfFirst { it.distance >= local }.takeIf { it >= 0 } ?: return null
+        // Scrubbing asks several times a frame; samples are in distance order.
+        val i = samples.binarySearchBy(local) { it.distance }.let { if (it >= 0) it else -it - 1 }.takeIf { it < samples.size } ?: return null
         if (i == 0) return samples[0].elevation
         val a = samples[i - 1]; val b = samples[i]
         return if (b.distance == a.distance) b.elevation else a.elevation + (b.elevation - a.elevation) * (local - a.distance) / (b.distance - a.distance)

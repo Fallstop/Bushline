@@ -73,3 +73,16 @@ No high or medium findings. All round-2 fixes held except #12, which round 2's #
 | 9 | Nit | Round-2 #4 and #7 untested. | **Fixed.** Covered by the test for #4 above. |
 
 Verification: `:shared:allTests` (JVM 141, Android host 136), `:androidApp:testDebugUnitTest` (161), `lintDebug` and `assembleDebug` pass. On the device the file-heights view renders with full-resolution totals.
+
+## Round 4 (2026-11-04, final)
+
+The branch was clean apart from one low test gap and three nits; no correctness, datum, accessibility or rule defects. All round-3 fixes held, and two were untested in practice (#1, #4). This was the fourth round, so the loop stops here, with these fixed directly:
+
+| # | Severity | Finding | Decision |
+| --- | --- | --- | --- |
+| 1 | Low | The lone-height test never produced a lone height, so it checked nothing. | **Fixed.** It builds a `DemProfile` through its internal constructor with a lone 99 m height between gaps, and asserts that `elevationAt` refuses it and that min/max ignore it. |
+| 2 | Nit | The doc's Following source kinds and the "At last match" wording were out of date. | **Fixed.** |
+| 3 | Nit | `FileProfile` kept boxed heights and searched linearly. | **Fixed.** Min/max come from each part's profile, and `heightAt` binary-searches. |
+| 4 | Nit | "Sampled" used the start latitude, not the sampler's. | **Fixed.** `DemProfile.pixelLatitude` is shared. |
+
+Verification: `:shared:allTests` (JVM 141, Android host 136), `:androidApp:testDebugUnitTest` (161), `lintDebug` and `assembleDebug` pass.

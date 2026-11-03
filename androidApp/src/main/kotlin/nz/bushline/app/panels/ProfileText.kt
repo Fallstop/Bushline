@@ -37,7 +37,7 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
         else "No elevation data along this line in this map release."
 
     fun sampling(): String {
-        val lat = p.positionAt(0.0)?.lat ?: -41.0
+        val lat = p.pixelLatitude
         val z = p.coarsestZoom ?: index.layer.maxZoom
         val pixel = 2 * PI * 6_378_137.0 * cos(lat * PI / 180) / (index.layer.tileSize.toDouble() * (1 shl z))
         return "Every ${metres(p.spacingMetres)} along the line · elevation grid about ${metres(pixel)}"

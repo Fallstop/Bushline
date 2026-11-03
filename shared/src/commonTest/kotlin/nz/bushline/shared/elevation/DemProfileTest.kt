@@ -234,14 +234,15 @@ class DemProfileTest {
     }
 
     @Test fun loneHeightsAreNotReportedAndNeighbourCellsAreRecorded() {
-        // Holes either side of one column leave a lone height between two gaps.
-        val c = floor(mx(start.lon) * size * 2048).toInt() + 6
-        val tiles = Tiles { z, x, y -> tile(z, x, y, { col, _ -> z == 11 && (col == c - 1 || col == c + 1) }) }
-        val p = ready(build(listOf(listOf(start, LatLon(start.lat, start.lon + 0.12))), tiles))
-        val lone = (0 until p.size).filter { i -> p.heightAt(i) != null && !p.supportedFromPrevious(i) && (i + 1 >= p.size || !p.supportedFromPrevious(i + 1)) }
-        lone.forEach { i -> assertNull(p.elevationAt(p.distanceAt(i)), "lone height at sample $i") }
-        val covered = (0 until p.size).filter { it !in lone }.mapNotNull { p.heightAt(it) }
-        assertEquals(covered.max(), p.maxMetres!!, 1e-3)
+        // Samples 0-1 covered, 3 (99 m) alone between gaps, 5-6 covered.
+        val nan = Float.NaN
+        val f = DemProfile.SUPPORTED.toByte()
+        val p = DemProfile(DoubleArray(7) { it.toDouble() }, DoubleArray(7) { start.lat }, DoubleArray(7) { start.lon + it * 1e-5 },
+            floatArrayOf(10f, 11f, nan, 99f, nan, 12f, 13f), byteArrayOf(0, f, 0, 0, 0, 0, f), 1.0, 13, alignment())
+        assertNull(p.elevationAt(3.0), "lone height")
+        assertEquals(11.0, p.elevationAt(1.0)!!, 1e-6)
+        assertEquals(13.0, p.maxMetres!!, 1e-6)
+        assertEquals(10.0, p.minMetres!!, 1e-6)
         // A line just inside the LiDAR cell still records the base cell its bilinear pixels read.
         val edge = (cx + 1) / 1024.0 * 360 - 180
         val world = size * 2048.0
