@@ -24,7 +24,7 @@ Signing is read from environment variables first, then from a properties file. N
 | `BUSHLINE_KEY_ALIAS` | `keyAlias` |
 | `BUSHLINE_KEY_PASSWORD` | `keyPassword` |
 
-An empty environment variable counts as unset. The default file is `release-signing.properties` at the repository root, which is git-ignored, as are `*.jks`, `*.keystore`, `*.p12` and `*.pfx`. `-Pbushline.signingFile=` points somewhere else. If a packaging task (`packageRelease`, `signReleaseBundle`, `packageReleaseUniversalApk`) runs without all four values, the build stops and names the variables to set. A configured keystore path that does not exist is also an error.
+An empty environment variable counts as unset. The default file is `release-signing.properties` at the repository root, which is git-ignored, as are `*.jks`, `*.keystore`, `*.p12` and `*.pfx`. `-Pbushline.signingFile=` points somewhere else. Android Studio's Generate Signed Bundle / APK passes `android.injected.signing.*` properties; those count as configured. If a packaging task (`packageRelease`, `signReleaseBundle`, `packageReleaseUniversalApk`) runs without all four values, the build stops and names the variables to set. A configured keystore path that does not exist is also an error.
 
 The device checks below used a throwaway RSA-3072 key, made with `keytool -genkeypair` outside the repository (subject "Bushline throwaway test key, Not for distribution"). It must never sign anything that is distributed. A real upload key and Play App Signing enrolment are still open.
 
@@ -48,7 +48,8 @@ The AboutLibraries Gradle plugin (`com.mikepenz.aboutlibraries.plugin.android` 1
 
 These notices are vendored or written by hand:
 
-- `assets/notices/maplibre-native-android.md`: MapLibre Native's `platform/android/LICENSE.md` at tag `android-v13.7.1`, verbatim. It covers the C++ components inside `libmaplibre.so` (Boost, earcut, geojson-vt, protozero, RapidJSON, FreeType, FSST and others). Replace it when MapLibre is upgraded.
+- `assets/notices/maplibre-native-android.md`: MapLibre Native's `platform/android/LICENSE.md` at tag `android-v13.7.1`, verbatim. It covers most C++ components inside `libmaplibre.so` (Boost, earcut, geojson-vt, protozero, RapidJSON, FreeType, FSST and others), but not all of them.
+- `assets/notices/maplibre-native-components.md` fills the gaps. The library's symbols show ICU 61.1, glslang, Vulkan Memory Allocator and Vulkan-Headers, which upstream's Android notice omits. Their licences were copied from the commits that `android-v13.7.1` pins, followed by the FastPFOR, SIMDe, nlohmann/json and HarfBuzz entries from the root `LICENSES.core.md` at that tag. **When MapLibre is upgraded, refresh both files and check the `.so` for new components** (for example, search its strings for library symbols, as was done here).
 - `assets/notices/maplibre-gestures-android.md`: the gestures library's `LICENSE.md` at tag `0.0.4`, verbatim, for its BSD copyright lines.
 - The Public Suffix List, which OkHttp embeds (`okhttp3/internal/publicsuffix`) under MPL-2.0 although its POM says Apache-2.0. The page names it, gives its source address and shows the MPL-2.0 text, which the plugin adds through `additionalLicenses`.
 - `assets/glyphs/OFL.txt`: the Noto Sans licence, which already ships next to the glyphs.

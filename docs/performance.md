@@ -29,9 +29,9 @@ Runs, in order:
 - Release, speed-profile: 933 1657 881 759 772 1004 1291 1040 825 886
 - Release, speed: 921 1080 695 1123 887 1598 960 1094 944 960
 
-`speed-profile` is the state an installed app reaches after background dexopt with the profiles bundled in the APK (Compose and AndroidX ship their own baseline profiles, and `profileinstaller` is already a transitive dependency).
+`speed-profile` is close to the state an installed app reaches after background dexopt: Compose and AndroidX ship their own baseline profiles in the APK, and `profileinstaller` is already a transitive dependency. See the caveat below.
 
-**No app Baseline Profile was added.** Full AOT (`speed`) is the upper bound on what an app-specific profile can buy for startup, and it measured no better than `speed-profile` (960 ms against 910 ms, inside the run-to-run spread). Under SwiftShader, frame jank is dominated by software GL, so a jank improvement could not be shown on this setup either. Revisit on a phone.
+**No app Baseline Profile was added yet.** On this setup, full AOT (`speed`) measured no better than `speed-profile` (960 ms against 910 ms, inside the run-to-run spread), so there was no startup gain to show. That is not a strict upper bound: `speed` builds no app image, and a startup profile also lets R8 lay out dex for startup. The `speed-profile` row was also compiled after earlier runs, so its profile includes their JIT samples, not just the bundled profiles. Under SwiftShader, frame jank is dominated by software GL, so a jank gain could not be shown either. Settle the question on a phone, resetting with `cmd package compile --reset` between states.
 
 **Startup opportunity, not taken.** In debug, StrictMode attributes 208–210 ms on the main thread to loading `libmaplibre.so` inside `MapLibre.getInstance` in `Application.onCreate`. `TileRuntime.start()` calls `MapLibre.setConnected`, which needs that instance, so the load cannot overlap app setup without moving MapLibre's initialisation next to the first `MapView` (W2's `map/*`). Worth measuring on a phone first.
 

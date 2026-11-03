@@ -14,3 +14,11 @@ Section review for branch `t3/release-build`. Reviewers read `git diff origin/ma
 | 6 | The 76 KB MapLibre notice was one `Text`, with raw markdown links | Low | Valid | One `Text` per paragraph, links shown as "name (url)", hard wraps reflowed, rule lines dropped. Expanding it on the emulator: worst frame 50 ms of 120 (SwiftShader). Unit tests added. |
 | 7 | R8 turns `it::class.simpleName` fallbacks into obfuscated names (`ImageryRepository.kt:72`, `FixtureInstaller.kt:29`) | Low | Valid, but outside W4's files | Reported to the lead for the owners (imagery and `pack/*`, which W3 is retiring). |
 | — | Libraries without a licence would vanish from the grouped page | Latent | Valid | `requireLicense = true` fails the build instead. |
+
+## Round 2
+
+| # | Finding | Severity | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | `libmaplibre.so` contains ICU, glslang, Vulkan Memory Allocator and Vulkan-Headers code that MapLibre's Android notice omits | Medium | Valid (`ubidi_*_61`, `glslang`, `VmaBlockMetadata` and `vk::Device` strings in the arm64 library). The root `LICENSES.core.md` also lists FastPFOR, SIMDe, nlohmann/json and HarfBuzz. | New `assets/notices/maplibre-native-components.md` with those licences, taken from the commits `android-v13.7.1` pins. Listed on the page. release.md says how to refresh it on upgrade. |
+| 2 | "Full AOT is the upper bound" is reasoning, not measurement; the `speed-profile` row included earlier JIT samples | Low | Valid | performance.md reworded: no gain shown on this setup, the question stays open for a phone run, and the profile state is stated. |
+| 3 | Android Studio's injected signing properties were treated as "not configured" | Low | Valid | `android.injected.signing.store.file` counts as configured; such builds still need an HTTPS origin. Checked with a dry run. |

@@ -43,6 +43,8 @@ val releaseSigning = listOf(
     signing("keyAlias", "BUSHLINE_KEY_ALIAS"),
     signing("keyPassword", "BUSHLINE_KEY_PASSWORD"),
 ).takeIf { releaseStore != null && it.all { v -> v != null } }?.map { it!! }
+// Android Studio's "Generate Signed Bundle / APK" passes its own key this way.
+val injectedSigning = providers.gradleProperty("android.injected.signing.store.file").isPresent
 val allowUnsignedRelease = providers.gradleProperty("bushline.allowUnsignedRelease").map { it.toBoolean() }.getOrElse(false)
 
 android {
@@ -256,11 +258,11 @@ gradle.taskGraph.whenReady {
         require(apiOrigin.isEmpty() || apiOrigin.startsWith("https://")) { "Release API origin requires HTTPS" }
     }
     if (releaseTasks.any { it.name in setOf("packageRelease", "signReleaseBundle", "packageReleaseUniversalApk") }) {
-        if (releaseSigning == null && !allowUnsignedRelease) throw GradleException(
+        if (releaseSigning == null && !injectedSigning && !allowUnsignedRelease) throw GradleException(
             "Release signing is not configured. Set BUSHLINE_KEYSTORE, BUSHLINE_KEYSTORE_PASSWORD, BUSHLINE_KEY_ALIAS and " +
                 "BUSHLINE_KEY_PASSWORD, or write them to ${signingFile.name} (see docs/release.md). " +
                 "-Pbushline.allowUnsignedRelease=true builds an unsigned, uninstallable APK for checks only.")
         if (releaseSigning != null && !releaseStore!!.isFile) throw GradleException("Release keystore not found: $releaseStore")
-        if (releaseSigning != null && apiOrigin.isEmpty()) throw GradleException("A signed release needs -Pbushline.apiOrigin=https://…")
+        if ((releaseSigning != null || injectedSigning) && apiOrigin.isEmpty()) throw GradleException("A signed release needs -Pbushline.apiOrigin=https://…")
     }
 }
