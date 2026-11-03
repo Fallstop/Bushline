@@ -2,14 +2,16 @@
 
 Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipeline.md). Estimates are labelled as such.
 
-## Current state (2026-11-01)
+## Current state (2026-11-03, `2026.11-nz10`)
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz8` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz8` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz8` | **1,671 cells, about 82,000 km² valid (about 30.5% of NZ)**, 81 surveys | Tier 1 done; tier 2 (other conservation land, 3,935 cells) building |
-| `satellite` | `2026.11-nz8` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz10` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz10` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz10` | **1,707 cells, about 83,900 km² valid (about 31.3% of NZ)**, 81 surveys | Tier 1 done; tier 2 (other conservation land, 3,935 cells) building |
+| `elevation` | `2026.11-nz10` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
+| dataset `doc` | `2026.11-nz10` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
+| `satellite` | `2026.11-nz10` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
