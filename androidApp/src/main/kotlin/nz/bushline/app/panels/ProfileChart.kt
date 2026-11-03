@@ -101,7 +101,9 @@ fun ProfileChart(
         // Height labels sit in their own gutter so the line never runs through them.
         val left = maxOf(top.size.width, bottom.size.width) + 6.dp.toPx()
         val plotW = size.width - left
-        val plotH = size.height - 14.dp.toPx()
+        val end = measurer.measure(Units.distance(series.length), text)
+        // The distance labels get their own measured band, so a larger font never cuts them off.
+        val plotH = size.height - end.size.height - 2.dp.toPx()
         val x = { d: Double -> (left + d / series.length * plotW).toFloat() }
         val y = { e: Double -> (plotH - (e - lo) / span * plotH * 0.9 - plotH * 0.05).toFloat() }
         listOf(0.25f, 0.5f, 0.75f).forEach { f -> drawLine(Alidade.Line2, Offset(left, plotH * f), Offset(size.width, plotH * f), 1f) }
@@ -120,7 +122,6 @@ fun ProfileChart(
         }
         drawText(top, topLeft = Offset(left - 4.dp.toPx() - top.size.width, y(series.max ?: lo) - top.size.height / 2f))
         drawText(bottom, topLeft = Offset(left - 4.dp.toPx() - bottom.size.width, y(lo) - bottom.size.height / 2f))
-        val end = measurer.measure(Units.distance(series.length), text)
         drawText(end, topLeft = Offset(size.width - end.size.width, plotH + 1.dp.toPx()))
         drawText(measurer, "0", Offset(left, plotH + 1.dp.toPx()), text)
         val toX = { d: Double -> x(d.coerceIn(0.0, series.length)) }

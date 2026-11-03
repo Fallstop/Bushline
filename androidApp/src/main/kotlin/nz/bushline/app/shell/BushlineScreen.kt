@@ -17,7 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
 import androidx.core.app.ActivityCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nz.bushline.app.doc.DocSnapshot
@@ -54,6 +56,11 @@ fun BushlineScreen(vm: ShellViewModel) {
         vm.onPermissionResult(activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.ACCESS_FINE_LOCATION) } ?: true)
     }
     LaunchedEffect(vm) { vm.permissionRequests.collect { launcher.launch(it) } }
+    // The map runs under the status bar: aerial photos and the satellite base are dark, the other basemaps pale.
+    val view = LocalView.current
+    LaunchedEffect(activity, state.basemap) {
+        activity?.window?.let { WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = state.basemap != Basemap.Aerial }
+    }
 
     val camera = vm.liveCamera.collectAsStateWithLifecycle()
     val compass = vm.compass.collectAsStateWithLifecycle()
@@ -69,7 +76,7 @@ fun BushlineScreen(vm: ShellViewModel) {
             release = map.release, releaseKnown = map.known, doc = doc, basemap = state.basemap, overlays = state.overlays,
             selectedTrackAssetId = state.selectedTrackId?.let { doc?.track(it)?.assetId },
             insets = insets, commands = vm.commands, onCamera = vm::onCamera,
-            onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, doc, PlanLegs.candidates(graph, at)) } },
+            onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, doc) { p, within -> PlanLegs.candidates(graph, p, within) } } },
             onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
             modifier = Modifier.fillMaxSize(),
             live = overlayData(state, live, doc, legs, outlines).let { d -> importing?.let { d.copy(plan = it) } ?: d },
@@ -82,11 +89,11 @@ fun BushlineScreen(vm: ShellViewModel) {
 }
 
 /** While planning every tap adds a point; otherwise taps open what they hit, or close what was open. */
-private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, doc: DocSnapshot?, lines: List<nz.bushline.shared.plan.Snappable>): ShellState {
+private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, doc: DocSnapshot?, near: (LatLon, Double) -> List<nz.bushline.shared.plan.Snappable>): ShellState {
     val plan = s.plan
     if (s.planning && plan != null && s.route == Route.Plan) {
         val hut = (tap as? MapTap.Hut)?.let { h -> doc?.pointByAsset(h.assetId)?.position }
-        return s.copy(plan = plan.copy(points = plan.points + PlanMath.place(at, plan, lines, hut)), confirm = null)
+        return s.copy(plan = plan.copy(points = plan.points + PlanMath.place(at, plan, near, hut)), confirm = null)
     }
     if (s.route is Route.Align) return s
     return when (tap) {

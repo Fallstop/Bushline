@@ -59,7 +59,7 @@ class MapCreditsTest {
         assertEquals("Here: 10 m satellite, Sep 2025 – Apr 2026. Zoom in for aerial photos", LayerFacts.of(r, Basemap.Aerial, country).here)
         assertEquals("In view: BQ25 Tākaka · v1-06", LayerFacts.of(r, Basemap.Topo, anchorage).here)
         assertEquals("Zoomed out: OpenStreetMap until Topo50 starts", LayerFacts.of(r, Basemap.Topo, country).here)
-        assertEquals("OpenStreetMap as of 31 Oct 2026 · whole country", LayerFacts.of(r, Basemap.Vector, anchorage).coverage)
+        assertEquals("OpenStreetMap as of 31 Oct 2026 · main and nearby islands, not the Chathams", LayerFacts.of(r, Basemap.Vector, anchorage).coverage)
         assertEquals("No map data on this phone yet.", LayerFacts.of(null, Basemap.Topo, anchorage).coverage)
     }
 

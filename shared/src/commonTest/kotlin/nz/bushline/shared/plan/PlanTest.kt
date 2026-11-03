@@ -47,6 +47,20 @@ class PlanTest {
         assertEquals(LegMode.STRAIGHT, RoutePlanner.leg(LatLon(-41.0, 173.008), LatLon(-41.0, 173.015), g).mode)
     }
 
+    @Test fun anEndMeetingTheMiddleOfALongSegmentJoinsIt() {
+        // One straight 1.7 km segment with no vertex near the junction, and a side track ending 5 m south of it, square on.
+        val main = Snappable("doc:M/part-1", "Main", listOf(LatLon(-41.0, 173.0), LatLon(-41.0, 173.02)))
+        val side = Snappable("doc:S/part-1", "Side", listOf(LatLon(-41.01, 173.01), LatLon(-41.000045, 173.01)))
+        val g = LineGraph(listOf(main, side))
+        val leg = RoutePlanner.leg(LatLon(-41.005, 173.01), LatLon(-41.0, 173.018), g)
+        assertEquals(LegMode.FOLLOWS_LINE, leg.mode)
+        assertEquals(listOf("doc:S/part-1", "doc:M/part-1"), leg.lineIds)
+        assertTrue(leg.length < Geodesy.distance(LatLon(-41.005, 173.01), LatLon(-41.0, 173.01)) + Geodesy.distance(LatLon(-41.0, 173.01), LatLon(-41.0, 173.018)) + 10)
+        // The same end 15 m away is a gap, not a junction.
+        val apart = Snappable("doc:S/part-1", "Side", listOf(LatLon(-41.01, 173.01), LatLon(-41.000135, 173.01)))
+        assertEquals(LegMode.STRAIGHT, RoutePlanner.leg(LatLon(-41.005, 173.01), LatLon(-41.0, 173.018), LineGraph(listOf(main, apart))).mode)
+    }
+
     @Test fun linesThatOnlyPassCloseMidwayAreNeverConnected() {
         // Two records ~8 m apart for their whole length (opposite riverbanks), neither ending near the other.
         val north = Snappable("doc:N/part-1", "North bank", listOf(LatLon(-41.0, 173.0), LatLon(-41.0, 173.005), LatLon(-41.0, 173.01)))

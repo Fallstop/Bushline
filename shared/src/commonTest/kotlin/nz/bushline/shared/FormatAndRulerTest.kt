@@ -30,6 +30,8 @@ class FormatAndRulerTest {
     @Test fun rulerPicksTheFirstStepAtLeastMinSpacingApart() {
         // 10 m/px: 500 m is 50 px (too tight), 1 km is 100 px.
         assertEquals(1000, ScaleRuler.majorStep(10.0, 52.0))
+        assertEquals(listOf("0", "250 m", "500 m", "750 m", "1 km", "1.25 km", "1.5 km", "2.5 km", "12.5 km"),
+            listOf(0.0, 250.0, 500.0, 750.0, 1000.0, 1250.0, 1500.0, 2500.0, 12_500.0).map(Units::rulerLabel))
         val ticks = ScaleRuler.ticks(10.0, 260.0)
         assertEquals(listOf("0", "1 km", "2 km"), ticks.filter { it.major }.map { it.label })
         assertEquals(20.0, ticks[1].offset, 1e-9)

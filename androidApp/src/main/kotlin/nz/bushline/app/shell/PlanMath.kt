@@ -60,9 +60,23 @@ object PlanMath {
     fun along(ids: List<String>, doc: DocSnapshot?): String =
         ids.mapNotNull { id -> doc?.track(id.substringBeforeLast('#'))?.name }.distinct().joinToString(", ").ifEmpty { "tracks" }
 
-    /** Where a tap lands: on a hut if it hit one, else on a nearby line when following, else exactly there. */
-    fun place(at: LatLon, plan: PlanDraft, lines: List<Snappable>, hut: LatLon? = null): LatLon =
-        hut ?: if (plan.follow) RoutePlanner.snap(at, lines) else at
+    /**
+     * Huts and campsites often stand off the track that reaches them, beyond the 35 m a plain tap snaps
+     * across: of the 734 national huts with a track within about a kilometre, 69% are within 35 m of
+     * one and 81% within 75 m, after which the distances trail off with no natural break.
+     */
+    const val HUT_SNAP_METRES = 75.0
+
+    /**
+     * Where a tap lands. When following, a tap moves onto a nearby line, and a tapped hut or campsite onto
+     * the nearest track point within [HUT_SNAP_METRES], so the leg follows the track; the hut still names
+     * the route. Otherwise exactly where tapped, or on the hut. [near] lists the lines within a radius.
+     */
+    fun place(at: LatLon, plan: PlanDraft, near: (LatLon, Double) -> List<Snappable>, hut: LatLon? = null): LatLon = when {
+        !plan.follow -> hut ?: at
+        hut != null -> RoutePlanner.snap(hut, near(hut, HUT_SNAP_METRES), HUT_SNAP_METRES)
+        else -> RoutePlanner.snap(at, near(at, RoutePlanner.SNAP_METRES))
+    }
 
     fun save(plan: PlanDraft, legs: List<Leg>, doc: DocSnapshot?, now: Long = System.currentTimeMillis(), existing: SavedRoute? = null) = SavedRoute(
         id = existing?.id ?: plan.routeId ?: UUID.randomUUID().toString(),

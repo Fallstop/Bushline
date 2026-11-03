@@ -49,5 +49,6 @@ object Units {
         return if (decimals == 0) "$sign$whole" else "$sign$whole.$frac"
     }
 
-    private fun trim(v: Double): String = if (v == v.roundToLong().toDouble()) v.roundToLong().toString() else fixed(v, 1)
+    /** Exact to the metre with no trailing zeros, so a 250 m step reads 1.25 km, never a rounded 1.3 km. */
+    private fun trim(v: Double): String = fixed(v, 3).trimEnd('0').trimEnd('.')
 }
