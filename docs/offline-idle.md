@@ -55,6 +55,21 @@ Emulator `Bushline_Release`, Android 16, debug build against `2026.11-nz7`/`nz8`
 - Online → offline → online: offline, the view held cached parent tiles and went idle. About 1 s after the network returned, the style reloaded, the 12 missed tiles were fetched, and the map was fully rendered 2.4 s after the reload.
 - `OfflineMapSmokeTest`: passed twice on a device with the `nz8` release and DOC dataset stored, once with a stored release under Gradle, and once fresh. The wider instrumented set passed 29/29.
 
+## Elevation (W8) after the merge
+
+- **Reload fragment.** It reaches the `elevation` raster-dem source and the `dem` and `dem-overview` sources split from it, because `ReliefStyle.split` copies the cell source's tiles (`ReliefTest.aReloadGenerationReachesBothDemSources`).
+- **Profile sampling.** It reads tiles through `TileRuntime.http`, the same client. The interceptor strips the fragment before OkHttp, and profiles never send one, so their cache keys are unchanged.
+- **Offline gaps.** `DemTileStore` treats the empty 404 as "unavailable", exactly as it treated the old exception, so profile gaps offline are unchanged.
+- **Reloads.** A profile sampled offline also counts as a miss, so it can cause one reload when the network returns.
+- **Cache size.** W8 saw only 696 KB in the HTTP cache after several online profiles. Neither the interceptor nor the response headers prevent caching:
+  - Tiles are served `Cache-Control: public, max-age=31536000, immutable, no-transform` with a strong ETag. Only the gzip MVT tiles add `Vary: accept-encoding`, and the interceptor always sends that header the same way.
+  - `liveRasterTilesAreStoredOnceAndAnsweredFromTheCache` shows a raster tile written once, then answered from the cache under three reload generations.
+  - Likely causes, not measured:
+    - MapLibre answers tiles it has seen from its own ambient cache without calling OkHttp, so OkHttp only stores first fetches.
+    - `DemTileStore` keeps decoded DEM tiles in memory, so a profile refetches nothing it already has.
+    - Empty (204) DEM tiles are only a few hundred bytes each.
+  - To confirm, measure the `live-tiles` directory after profiles over ground the device has never shown.
+
 ## Main-thread disk access (W4's StrictMode findings)
 
 - `MapView(context)` builds its options with `MapLibreMapOptions.createFromAttributes`. That reads resources, drawables and `filesDir` on the main thread: 6 StrictMode violations per launch. MapHost now passes explicit options; the compass, logo and attribution were already off. Measured over three launches each:

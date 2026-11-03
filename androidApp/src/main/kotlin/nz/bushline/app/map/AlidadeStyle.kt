@@ -86,11 +86,16 @@ object AlidadeStyle {
      */
     fun maxZoom(basemap: Basemap) = when (basemap) { Basemap.Aerial -> 17.5; Basemap.Topo -> 15.0; Basemap.Vector -> 16.5 }
 
-    /** Vector fills stay on as context outside raster coverage; vector labels would clash with Topo's own. */
+    /**
+     * Vector fills stay on as context outside raster coverage; vector labels would clash with Topo's own.
+     * Aerial photos carry their own sunlit shadows, which drawn relief would contradict.
+     */
     fun isVisible(layerId: String, basemap: Basemap, overlays: Overlays): Boolean = when {
         layerId.startsWith("topo-") -> basemap == Basemap.Topo
         layerId.startsWith("imagery-") -> basemap == Basemap.Aerial
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo
+        layerId.startsWith("relief-vector") -> overlays.hillshade && basemap == Basemap.Vector
+        layerId.startsWith("relief-raster") -> overlays.hillshade && basemap == Basemap.Topo
         layerId.startsWith("doc-track") -> overlays.docTracks
         layerId.startsWith("doc-hut") -> overlays.huts
         layerId.startsWith("doc-campsite") -> overlays.campsites

@@ -44,8 +44,11 @@ Together they are **Yours**, the list on Home. User layers (below) live in the s
 - Locate and the credit line ride the sheet's top edge and fade as it passes half.
 - The handle announces what it will do next and offers "Measure distance" as an accessibility action.
 
+## Elevation
+
+Relief shading and terrain profiles come from the release's `elevation` layer: relief under every line on OSM and (lighter) Topo50, never over aerial photos; profiles you can scrub, with gaps kept and the height datum stated. See [elevation-profiles.md](elevation-profiles.md).
+
 ## Not yet
 
 - Snapping to OSM paths and roads needs a routing graph from the tile server.
-- Elevation profiles for user routes need DEM data in the map.
 - Free polygon area selection and a Wi-Fi-only download choice (areas are a framed rectangle today; see [offline-areas.md](offline-areas.md)).

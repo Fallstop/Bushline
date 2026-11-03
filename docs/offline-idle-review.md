@@ -35,3 +35,12 @@ Review loop for [offline-idle.md](offline-idle.md). Reviewers run as Claude Opus
 | 2 | Low | The offline decision still read the network a second time (`online()`), after the installed-area lookup | Valid | `online` now means "an origin is configured". The decision and the report both use the single read |
 
 Round 4 was the last round allowed. Its findings are fixed and were not re-reviewed.
+
+## After round 4: merge of main with W8 (elevation)
+
+Not reviewed again: the round limit was reached. Merge resolutions:
+- `LayerSources.sourceJson` takes both the DEM flag and the reload generation.
+- `TileRuntime` keeps both `reloadIfMissed` and W8's `http`.
+- `MapHost` keeps the off-main-thread user-layer effect and W8's profile marker.
+
+The lead's three questions are answered in [offline-idle.md](offline-idle.md), "Elevation (W8) after the merge". Tests added: `ReliefTest.aReloadGenerationReachesBothDemSources` and `TileClientTest.liveRasterTilesAreStoredOnceAndAnsweredFromTheCache`.

@@ -34,7 +34,7 @@ fun ColumnScope.CreditsPanel(state: ShellState, live: LiveUi, nav: PageNav) {
         }, nav)
     }
     if (release == null) Note("No map release is on this phone, so there are no map sources to credit yet.")
-    else MapCredits.credits(release, state.basemap, state.camera?.view()).forEach { LayerBlock(it) }
+    else MapCredits.credits(release, state.basemap, state.camera?.view(), state.overlays.hillshade).forEach { LayerBlock(it) }
     live.doc?.let { doc ->
         Section("DOC tracks, huts and campsites")
         Text(doc.attribution, style = Type.body.copy(color = Alidade.Ink))

@@ -61,6 +61,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
      */
     private fun reloadIfMissed() { if (networkUp() && missedOffline.getAndSet(false)) reconnected.update { it + 1 } }
 
+    /** The map's own tile client, so elevation profiles read tiles under the same installed-first, offline rules. */
+    val http: okhttp3.OkHttpClient get() = client
+
     internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
 
     fun start() {

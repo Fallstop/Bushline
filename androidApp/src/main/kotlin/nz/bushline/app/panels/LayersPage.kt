@@ -66,7 +66,8 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
         docMissing(live.doc)?.let { Note(it) }
         Toggle("DOC tracks", state.overlays.docTracks) { v -> actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) } }
         Toggle("Huts", state.overlays.huts) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
-        Toggle("Campsites", state.overlays.campsites, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
+        Toggle("Campsites", state.overlays.campsites) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
+        HillshadeToggle(state, live, actions)
         Section("Your layers")
         live.yours.layers.forEach { l -> UserLayerRow(l, actions) }
         NavRow(Icons.Plus, "Add a layer", "Tile service or a picture of a map") { actions.update { it.open(Route.AddLayer) } }
@@ -77,7 +78,7 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
 private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellState, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.clip(shape).selectable(on, enabled = enabled, role = Role.RadioButton, onClick = onClick).alpha(if (enabled) 1f else 0.45f)) {
-        BasemapPreview(b, state.camera, 112, 72,
+        BasemapPreview(b, state.camera, 112, 72, relief = state.overlays.hillshade, modifier =
             Modifier.fillMaxWidth().height(72.dp).clip(shape).border(if (on) 2.5.dp else 1.dp, if (on) Alidade.Ink else Alidade.Line, shape))
         Text(b.label, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink2), modifier = Modifier.padding(top = 5.dp, bottom = 2.dp, start = 2.dp))
     }

@@ -48,7 +48,7 @@ object MapBridge {
 
 /** The current view drawn in [basemap], so the layer choice shows real map rather than a swatch. */
 @Composable
-fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heightDp: Int, modifier: Modifier = Modifier) {
+fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heightDp: Int, modifier: Modifier = Modifier, relief: Boolean = true) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     // Zoomed out by the width ratio, so the small preview shows as much as the map does.
@@ -57,8 +57,8 @@ fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heigh
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     // Rounded so small pans don't re-render; previews are glances, not instruments.
     val key = camera?.let { Triple((it.target.lat * 200).toInt(), (it.target.lon * 200).toInt(), it.zoom.toInt()) }
-    DisposableEffect(basemap, json, key) {
-        val style = json?.let { forBasemap(it, basemap) }
+    DisposableEffect(basemap, json, key, relief) {
+        val style = json?.let { forBasemap(it, basemap, relief) }
         val cam = camera
         val snapshotter = if (style != null && cam != null) MapSnapshotter(context,
             MapSnapshotter.Options(widthDp, heightDp).withPixelRatio(density).withLogo(false)
@@ -74,12 +74,12 @@ fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heigh
 }
 
 /** The live style with only [basemap]'s layers visible. */
-private fun forBasemap(style: String, basemap: Basemap): String {
+private fun forBasemap(style: String, basemap: Basemap, relief: Boolean): String {
     val root = Json.parseToJsonElement(style).jsonObject
     val layers = (root["layers"] as JsonArray).map { it.jsonObject }
     val shown = layers.map { l ->
         val id = (l["id"] as JsonPrimitive).content
-        val visible = AlidadeStyle.isVisible(id, basemap, Overlays()) && !id.startsWith("doc-") && !id.startsWith("position")
+        val visible = AlidadeStyle.isVisible(id, basemap, Overlays(hillshade = relief)) && !id.startsWith("doc-") && !id.startsWith("position")
         val layout = ((l["layout"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()).apply { put("visibility", JsonPrimitive(if (visible) "visible" else "none")) }
         JsonObject(l + ("layout" to JsonObject(layout)))
     }

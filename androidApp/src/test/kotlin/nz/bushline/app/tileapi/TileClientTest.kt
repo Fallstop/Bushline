@@ -108,6 +108,18 @@ class TileClientTest {
         http.cache!!.close()
     }
 
+    @Test fun liveRasterTilesAreStoredOnceAndAnsweredFromTheCache() = FakeRelease(listOf("aerial" to "avif")).use { fake ->
+        val origin = fake.server.url("/").toString().removeSuffix("/")
+        val cache = dir()
+        val http = tileHttpClient(cache, origin, InstalledTiles { _, _, _ -> null }, { true })
+        val path = "/v1/r/r1/t/aerial/0/0/0"
+        fake.paths[path] = fake.paths.values.first { it.size > 100 }
+        repeat(3) { http.newCall(Request.Builder().url("$origin$path#$it").build()).execute().use { r -> assertEquals(200, r.code); r.body!!.bytes() } }
+        assertEquals("the same tile under three reload generations went to the server once", 1, fake.server.requestCount)
+        assertEquals(1, http.cache!!.writeSuccessCount())
+        http.cache!!.close()
+    }
+
     @Test fun aBodyCutOffMidwayIsAnEmptyTileToo() {
         val server = okhttp3.mockwebserver.MockWebServer()
         server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(ByteArray(64 * 1024)))

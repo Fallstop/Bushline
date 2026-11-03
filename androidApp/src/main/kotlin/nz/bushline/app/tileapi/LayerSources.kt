@@ -1,12 +1,14 @@
 package nz.bushline.app.tileapi
 
 import kotlinx.serialization.json.*
+import nz.bushline.app.map.ReliefStyle
+import nz.bushline.shared.elevation.DemEncoding
 import nz.bushline.shared.tileapi.Layer
 import org.maplibre.android.style.sources.*
 
 object LayerSources {
     /** Style source IDs for the release layers the Alidade style knows how to draw. */
-    val SOURCE_FOR_LAYER = mapOf("osm" to "vector", "topo50" to "topo", "aerial" to "imagery", "satellite" to "satellite")
+    val SOURCE_FOR_LAYER = mapOf("osm" to "vector", "topo50" to "topo", "aerial" to "imagery", "satellite" to "satellite", "elevation" to ReliefStyle.SOURCE)
     private const val SCHEMA = "protomaps-basemap"
     private const val SCHEMA_VERSION = "4.15.2"
 
@@ -16,12 +18,15 @@ object LayerSources {
      */
     fun wireStyle(style: String, release: VerifiedRelease?, origin: String, generation: Int = 0): String {
         val root = Json.parseToJsonElement(style).jsonObject
-        val sources = (root.getValue("sources") as JsonObject).toMutableMap()
+        val sources = (root.getValue("sources") as JsonObject).toMutableMap<String, JsonElement>()
+        var dem: Layer? = null
         release?.indices?.forEach { index ->
             val layer = index.layer
             val sourceId = SOURCE_FOR_LAYER[layer.id] ?: return@forEach
             if (layer.kind == "vector" && !drawable(layer)) return@forEach
-            sources[sourceId] = sourceJson(layer, origin, generation)
+            val encoding = DemEncoding.of(layer)
+            if (sourceId == ReliefStyle.SOURCE) { if (encoding?.drawableByMapLibre != true) return@forEach else dem = layer }
+            sources[sourceId] = sourceJson(layer, origin, encoding != null, generation)
         }
         // Same aerial tiles capped one zoom lower: where a z18 tile is transparent (the top survey there is
         // coarser than 0.25 m), MapLibre stretches the z17 tile beneath it instead of showing satellite.
@@ -33,7 +38,7 @@ object LayerSources {
         val layers = (root.getValue("layers") as JsonArray).filter { l ->
             val source = (l.jsonObject["source"] as? JsonPrimitive)?.content
             source == null || source in sources
-        }
+        }.let { ReliefStyle.split(sources, it, dem) }
         return JsonObject(root + mapOf("sources" to JsonObject(sources), "layers" to JsonArray(layers))).toString()
     }
 
@@ -47,10 +52,11 @@ object LayerSources {
     /**
      * [generation] > 0 adds a URL fragment, so MapLibre sees new tiles: re-setting an identical source would
      * keep its loaded tiles, including the empty ones answered while offline. TileInterceptor strips the
-     * fragment, so the route and OkHttp's cache key are unchanged.
+     * fragment, so the route and OkHttp's cache key are unchanged. The split DEM sources copy these tiles.
      */
-    private fun sourceJson(layer: Layer, origin: String, generation: Int) = buildJsonObject {
-        put("type", JsonPrimitive(layer.kind))
+    private fun sourceJson(layer: Layer, origin: String, dem: Boolean, generation: Int) = buildJsonObject {
+        put("type", JsonPrimitive(if (dem) "raster-dem" else layer.kind))
+        if (dem) put("encoding", JsonPrimitive("mapbox"))
         put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it + if (generation > 0) "#$generation" else "") }))
         put("minzoom", JsonPrimitive(layer.minZoom))
         put("maxzoom", JsonPrimitive(layer.maxZoom))
