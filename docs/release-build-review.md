@@ -34,3 +34,12 @@ This round reviewed the benchmark build type, the two-ABI filter, the AAB step i
 | 3 | The benchmark build type was undocumented in release.md | Low | Valid | Section added: how to build it, debug key, `.bench` id, never distribute. |
 | 4 | Stale "see the caveat below" in the emulator section | Low | Valid | Restated in place. |
 | 5 | The phone's versionCode 1 debug build was not reproducible from the docs; the downgrade path was undocumented | Low | Valid | Exact properties documented. release.md says to use `adb install -r -d`, never uninstall, on a phone with user data. |
+
+## Round 4
+
+| # | Finding | Severity | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | `libmaplibre.so` contains the `pmtiles::` (Protomaps PMTiles, BSD-3-Clause) and `mlt::` (MapLibre Tile decoder) namespaces, with no notice | Medium | Valid | Licences added from the commits `android-v13.7.1` pins: PMTiles `e232df5`, maplibre-tile-spec `751ebb1` (MIT OR Apache-2.0). While checking the reviewer's namespace list, `jni::` turned out to be mapbox/jni.hpp (ISC), a separate repository with no notice, so its licence was added too (`57ca9ed`). The upgrade check in release.md now lists the library's C++ namespaces. |
+| 2 | The ABI size history mixed APK sizes from before and after the merges with a 9.6 MB difference | Low | Valid | Reworded: 9.61 MB is the removed 32-bit ARM library, and the two APK sizes straddle the merges. |
+
+This is the fourth and last round under the loop's cap. Round 4 still had valid findings, so the loop ended at the cap rather than on a clean round. Every finding was fixed or handed to its owner.

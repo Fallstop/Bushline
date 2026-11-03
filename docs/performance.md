@@ -98,7 +98,7 @@ Contributors (MB as stored):
 - The size history on this branch:
   - Before any ABI filter: release APK 68.0 MB (four ABIs), debug APK 100.3 MB.
   - With the x86 filter: release APK 54.6 MB and AAB 32.4 MB (three ABIs).
-  - Dropping 32-bit ARM as well removed 9.6 MB per APK.
+  - Dropping 32-bit ARM as well removed its 9.61 MB `libmaplibre.so` from each APK. The 54.6 MB and 45.4 MB APK sizes straddle the W2 and W3 merges, so they do not differ by exactly that.
 
 ## Emulator (secondary)
 
