@@ -81,6 +81,15 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
   - Tiles reload about 2.4 s after the network returns.
 - 2026-11-04: W7 merged (`c56a617`): Library is now Yours (routes, places, walks) plus Maps (your layers, offline), with About Bushline replacing two licence pages.
 - 2026-11-04: started W9 (polish and performance: the open follow-ups above, plus three device tests failing since W8) and W10 (README and screenshots).
+- 2026-11-04: W10 merged (`d1b5421`): production README with 8 real screenshots and a banner.
+- 2026-11-04: W9 merged (`dd4c610`).
+  - Three stale device tests fixed; the full suite passes (56).
+  - Plan taps land in 17–144 ms instead of 312–567 ms, and fast taps are no longer lost.
+  - Hut taps snap to a track within 75 m, and junctions now join track lines as well as vertices (510 more joins).
+  - Stored DOC appears with the style. The route graph is released after planning (−31 MB).
+  - The aerial proofs are restored from a 11 KB committed fixture.
+- 2026-11-04: the steward's national elevation (`2026.11-nz10`) and its builder are on main (`030f349`).
+- 2026-11-04: started W11 (first run, edge states and accessibility).
 - 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
   - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
   - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.
