@@ -19,7 +19,7 @@ data_sources { config { name: "android.power" android_power_config { battery_pol
   battery_counters: BATTERY_COUNTER_CURRENT battery_counters: BATTERY_COUNTER_VOLTAGE } } }
 duration_ms: %d
 """
-CODEC_PROCS = ("mediaswcodec", "google.hardware.media.c2@2.0-service")
+CODEC_PROCS = ("media.swcodec", "google.hardware.media.c2@2.0-service")
 
 
 def adb(*a, check=True, inp=None):
@@ -34,6 +34,21 @@ def proc_cpu():
         if pid:
             f = adb("shell", "cat", f"/proc/{pid}/stat").split(") ")[1].split()
             out[name] = (int(f[11]) + int(f[12])) * 10
+    return out
+
+
+def pss():
+    """TOTAL PSS in KB of the bench app and the codec services, sampled mid-run."""
+    out = {}
+    pids = {"app": adb("shell", "pidof", "nz.bushline.av1bench", check=False).strip()}
+    pids.update({n: adb("shell", "pidof", n, check=False).strip().split(" ")[0] for n in CODEC_PROCS})
+    for name, pid in pids.items():
+        if not pid:
+            continue
+        for line in adb("shell", "dumpsys", "meminfo", pid, check=False).splitlines():
+            if line.strip().startswith("TOTAL PSS:") or line.strip().startswith("TOTAL:"):
+                out[name] = int(line.split()[2] if line.strip().startswith("TOTAL PSS:") else line.split()[1])
+                break
     return out
 
 
@@ -64,8 +79,12 @@ def main():
     pid = adb("shell", f"perfetto --background --txt -c - -o {remote}", inp=CONFIG % ((budget + 30) * 1000)).strip()
     time.sleep(2)
     cpu0 = proc_cpu()
-    run = subprocess.run([os.path.join(HERE, "run.sh"), label, *extras, "--es", "idleBeforeMs", str(IDLE_MS),
-                          "--es", "idleAfterMs", str(IDLE_MS)], capture_output=True, text=True)
+    proc = subprocess.Popen([os.path.join(HERE, "run.sh"), label, *extras, "--es", "idleBeforeMs", str(IDLE_MS),
+                             "--es", "idleAfterMs", str(IDLE_MS)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(IDLE_MS / 1000 + float(os.environ.get("AV1_MEM_AT_S", "6")))
+    memory = pss()
+    out, _ = proc.communicate()
+    run = subprocess.CompletedProcess(proc.args, proc.returncode, out, "")
     cpu1 = proc_cpu()
     adb("shell", "kill", pid.splitlines()[-1], check=False)
     time.sleep(3)
@@ -85,10 +104,10 @@ def main():
     net = sum(v["netUj"] for v in soc.values())
     summary = {"label": label, "route": s["route"], "tiles": n, "runS": (t1 - t0) / 1e9,
                "socNetMj": net / 1e3, "socNetUjPerTile": net / n,
-               "socRunMw": sum(v["runUj"] for v in soc.values()) / ((t1 - t0) / 1e3) / 1e3,
+               "socRunMw": sum(v["runUj"] for v in soc.values()) / ((t1 - t0) / 1e9) / 1e3,
                "socIdleMw": sum(v["idleUw"] for v in soc.values()) / 1e3,
                "codecCpuMs": {k: cpu1.get(k, 0) - cpu0.get(k, 0) for k in CODEC_PROCS},
-               "appCpuMs": s["appCpuMs"], "latency": s["latency"], "tilesPerSec": s["tilesPerSec"]}
+               "appCpuMs": s["appCpuMs"], "pssKb": memory, "latency": s["latency"], "tilesPerSec": s["tilesPerSec"]}
     summary["totalCpuMsPerTile"] = (s["appCpuMs"] + sum(summary["codecCpuMs"].values())) / n
     json.dump({"summary": summary, "rails": per_rail, "runOutput": run.stdout + run.stderr},
               open(os.path.join(OUT, f"{label}.json"), "w"), indent=1)
@@ -96,7 +115,7 @@ def main():
     print(f"{label:24} n={n} run={summary['runS']:.1f}s SoC net={summary['socNetMj']:.0f} mJ "
           f"= {summary['socNetUjPerTile']/1e3:.2f} mJ/tile; SoC {summary['socRunMw']:.0f} mW run vs "
           f"{summary['socIdleMw']:.0f} mW idle; cpu/tile {summary['totalCpuMsPerTile']:.1f} ms "
-          f"(codec procs {summary['codecCpuMs']}); top: " +
+          f"(codec procs {summary['codecCpuMs']}); pss {memory}; top: " +
           ", ".join(f"{k.replace('power.rails.', '')} {v['netUj']/1e3:.0f}" for k, v in top))
 
 

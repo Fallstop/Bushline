@@ -204,7 +204,7 @@ object Stats {
         if (ns.isEmpty()) return JSONObject().put("n", 0)
         val s = ns.sorted()
         fun q(p: Double) = s[((s.size - 1) * p).toInt()] / 1e6
-        return JSONObject().put("n", s.size).put("meanMs", s.average() / 1e6).put("p50Ms", q(0.5)).put("p95Ms", q(0.95))
+        return JSONObject().put("n", s.size).put("meanMs", s.average() / 1e6).put("p50Ms", q(0.5)).put("p90Ms", q(0.9)).put("p95Ms", q(0.95))
             .put("p99Ms", q(0.99)).put("maxMs", s.last() / 1e6).put("minMs", s.first() / 1e6)
     }
 }
