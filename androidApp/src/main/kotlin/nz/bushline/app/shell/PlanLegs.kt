@@ -42,7 +42,7 @@ object PlanLegs {
     }
 
     /** Drops the graph's line bounds and every routed leg; the next plan starts afresh. */
-    @Synchronized fun forget() { released = java.lang.ref.WeakReference(graphOf); on(null) }
+    @Synchronized fun forget() { graphOf?.let { released = java.lang.ref.WeakReference(it) }; on(null) }
 
     /** Lines whose bounds come within [within] metres of [p]; only these are worth projecting onto. */
     fun candidates(graph: LineGraph?, p: LatLon, within: Double = RoutePlanner.SNAP_METRES): List<Snappable> {

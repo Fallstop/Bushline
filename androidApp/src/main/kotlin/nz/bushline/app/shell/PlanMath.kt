@@ -32,7 +32,7 @@ object PlanMath {
     /**
      * Built once per snapshot; junction search is the only part that grows with the data. Asking with no
      * snapshot, as the map does whenever no plan is open, lets the graph go: the national one held about
-     * 33 MB of Java heap after its plan closed (emulator), and rebuilding takes about a second.
+     * 33 MB of Java heap after its plan closed (emulator); rebuilding took 0.9–1.5 s on the emulator.
      */
     @Synchronized fun graph(doc: DocSnapshot?): LineGraph? {
         if (doc == null) { cached = null; PlanLegs.forget(); return null }

@@ -224,7 +224,7 @@ The debug build still spends 1.2–1.8 s opening the area store. The style and D
   | Before | 50.6 MB | 83.2 MB | 83.2 MB (PSS 279–282 MB) |
   | After | 50.6 MB | 83.2 MB | 52.3 MB (PSS 249 MB) |
 
-  The next plan rebuilds the graph off the main thread, which takes 0.2–0.3 s on the JVM.
+  The next plan rebuilds the graph off the main thread: 0.2–0.7 s on the JVM here, and 0.9–1.5 s on the emulator when W2 measured it.
 
 - **MapLibre tile settings: measured, not changed.** `MapMemoryProbe` is an opt-in device test. It moves the app's own map through the same 32 views (Tongariro, z13 and z15) on live tiles, waits for idle at each, then reads memory. It sets the chosen option on the map first and runs one process per variant: `-e mapMemory Topo50|Aerial [-e prefetchDelta N] [-e tileCache false]`. Debug build, three runs each after a warm-up, PSS in MiB with idle median in ms:
 
@@ -233,7 +233,7 @@ The debug build still spends 1.2–1.8 s opening the area store. The style and D
   | Topo50 | 361–374 (729–772 ms) | 325–356 (685–764 ms) | 308–331 (509–660 ms) | 254–343 (770–816 ms) |
   | Aerial | 336–341 (738–775 ms) | 298–385 (734–789 ms) | 294–373 (627–689 ms) | 266–288 (760–914 ms) |
 
-  - **Tile cache off.** This gives the largest consistent drop on aerial, about 70 MB. But tiles that leave the view are dropped, and panning back decodes their AVIF again (15–30 ms a tile on this emulator). That costs CPU and battery, which this setup cannot measure.
+  - **Tile cache off.** This gives the largest consistent drop on aerial, 48–75 MiB. But tiles that leave the view are dropped, and panning back decodes their AVIF again (15–30 ms a tile on this emulator). That costs CPU and battery, which this setup cannot measure.
   - **`prefetchZoomDelta` 0.** This saves memory on Topo50 only and shows blank areas, rather than coarse parents, while tiles load.
   - Neither is a cheap, safe change without phone numbers, so the defaults stay. Run the probe on the Pixel to decide.
   - On this emulator `summary.graphics` reads 0: SwiftShader's GL memory is counted in the native heap.

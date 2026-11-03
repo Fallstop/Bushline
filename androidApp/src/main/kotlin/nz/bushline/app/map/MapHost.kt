@@ -175,7 +175,8 @@ fun MapHost(
     val stored by graph.docStored.collectAsState()
     // The copies live in cacheDir, which Android may clear while the app runs; a style finding them gone asks again.
     var docRewrites by remember { mutableIntStateOf(0) }
-    val rewritesAtSnapshot = remember(doc, stored) { docRewrites }
+    // The last generation whose files were all there; a rewrite is asked for only from one, so a failed rewrite cannot loop.
+    val verified = remember { intArrayOf(0) }
     val docFiles by produceState<DocCopies?>(null, doc, stored, docRewrites) {
         val root = java.io.File(context.cacheDir, "doc-map")
         val ref = stored
@@ -189,13 +190,13 @@ fun MapHost(
         }?.let { DocCopies(docRewrites, it) }
     }
     val docSources = remember { DocSources() }
-    suspend fun applyDoc(s: Style) {
+    suspend fun applyAndCheckDoc(s: Style) {
         val copies = docFiles ?: return
         if (s.isFullyLoaded) docSources.apply(s, copies)
         // Checked after applying: waiting for IO first held DOC back by about half a second after the style loaded.
         val present = withContext(Dispatchers.IO) { copies.files.values.all { it.isFile } }
-        // One rewrite per snapshot: a cache that cannot be written must not loop.
-        if (!present && copies.generation == docRewrites && docRewrites == rewritesAtSnapshot) docRewrites++
+        if (present) verified[0] = copies.generation
+        else if (copies.generation == docRewrites && docRewrites == verified[0]) docRewrites++
     }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
@@ -217,7 +218,8 @@ fun MapHost(
         style = null
         style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
             .also { UserOverlays.install(it); DocSymbols.install(it, density); Perf.mark("style.loaded") }
-        applyDoc(style!!)
+        // Set at once; the effect on (style, docFiles) checks the files are still there.
+        docFiles?.let { copies -> docSources.apply(style!!, copies) }
         MapBridge.restyling.value = false
         map = m
         cameraCallback(MapCamera.readout(m, mapView.pixelRatio), true)
@@ -237,7 +239,7 @@ fun MapHost(
         }
     }
 
-    LaunchedEffect(style, docFiles) { style.ready()?.let { applyDoc(it) } }
+    LaunchedEffect(style, docFiles) { style.ready()?.let { applyAndCheckDoc(it) } }
     LaunchedEffect(style, live.section) { style.ready()?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
     LaunchedEffect(style, live.position) { style.ready()?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
     LaunchedEffect(style, live.available) { style.ready()?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }

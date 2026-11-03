@@ -23,3 +23,11 @@ Reviews run with Opus 5.5 at high effort, one new delegate per round; reviewers 
 | R2-2 | Low | 866 junction links: 356 duplicated joins the vertex rule had already made, and only 11 came from ends meeting several records | Fixed: ends already joined to a record at a vertex are skipped; 510 links; docs restated with a back-to-back build timing |
 | R2-3 | Low | `TileHttpHookTest` installed its counting client before waiting for the app's style | Fixed: installed after `settledMap` |
 | R2-4 | Low | A leg still routing when the plan closed could re-adopt the released graph | Fixed: `PlanLegs` refuses a graph it was told to forget (held weakly) |
+
+## Round 3
+
+| # | Severity | Finding | Decision |
+| --- | --- | --- | --- |
+| R3-1 | Low/Medium | The one-rewrite-per-snapshot cap blocked recovery from a second cache clear in the same process | Fixed: a rewrite is asked for only from a generation whose files were all there, so consecutive failed rewrites stop and later clears still recover |
+| R3-2 | Low | Every style load waited for the IO existence check before `map = m` and `restyling = false` | Fixed: the restyle applies the copies synchronously; only the `(style, docFiles)` effect checks they exist |
+| R3-3 | Low | Graph rebuild time quoted three ways; "about 70 MB" against a 48–75 MiB table | Fixed: timings named by host and build; range quoted. Also `PlanLegs.forget` keeps the last released graph when called twice (reviewer's nit) |
