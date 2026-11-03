@@ -19,3 +19,10 @@ Review loop for [offline-idle.md](offline-idle.md). Reviewers run as Claude Opus
 | 2 | Low | `OfflineMapSmokeTest` could race the start-up release refresh in a build with an origin, so the no-release check was flaky or silently skipped | Valid | The notice is checked only in a build without an origin, and the doc says why |
 | 3 | Low | Comments said OkHttp drops the fragment, which round 1 had disproved, and test lines asserted only OkHttp's URL parsing | Valid | Comments corrected; those lines removed (`TileClientTest` covers the cache key) |
 | 4 | Low | Miss reports and the reconnect check were unordered: a miss could be lost, or flagged just after the callback and then wait hours for an unrelated capability change | Valid | Reloads follow a return of the network only (not validated → validated). Failed fetches arm a reload. A down-network miss seen just after the return reloads at once |
+
+## Round 3 (head `f04bb2e`)
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Low | A switch from one validated network to another (Wi-Fi to mobile) never counted as a return, because Android sends no `onLost` first. Tiles that failed on the dying Wi-Fi then stayed empty | Valid | `TileRuntime` remembers which network was validated; validation of a different one is a return |
+| 2 | Low | The interceptor read the network state twice, so a network returning mid-request could leave an empty tile unreported | Valid | Read once per request and passed to `offlineMiss` |

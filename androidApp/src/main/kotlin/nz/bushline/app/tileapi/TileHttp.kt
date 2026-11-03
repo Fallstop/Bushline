@@ -43,8 +43,10 @@ class TileInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         // A reload generation's URL fragment must not reach OkHttp: its cache key includes the fragment.
         val request = chain.request().let { r -> if (r.url.fragment == null) r else r.newBuilder().url(r.url.newBuilder().fragment(null).build()).build() }
+        // Read once: a network that returns mid-request must not hide this tile's miss from the reload.
+        val up = networkUp()
         if (request.url.scheme == "https" && request.url.host != trusted.host && request.url.host in userHosts()) {
-            if (!networkUp()) return offlineMiss(request)
+            if (!up) return offlineMiss(request, up)
             return fetch(chain, request)
         }
         if (request.url.scheme != trusted.scheme || request.url.host != trusted.host || request.url.port != trusted.port) throw IOException("Unexpected tile origin")
@@ -62,7 +64,7 @@ class TileInterceptor(
         // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
         val gzip = request.newBuilder().header("Accept-Encoding", "gzip").build()
         // Offline, the HTTP cache still holds tiles seen online, whatever reload generation MapLibre asked for.
-        if (!online()) return cached(chain, gzip)?.let(::decoded) ?: offlineMiss(request)
+        if (!online()) return cached(chain, gzip)?.let(::decoded) ?: offlineMiss(request, up)
         return decoded(fetch(chain, gzip))
     }
 
@@ -81,9 +83,9 @@ class TileInterceptor(
      * loaded, so the map never reports idle. A 404 is "no data here" to MapLibre: the tile loads empty and
      * idle fires. no-store keeps it out of every cache, so a later request asks again.
      */
-    private fun offlineMiss(request: Request): Response {
+    private fun offlineMiss(request: Request, up: Boolean): Response {
         // With the network up and no fetch tried (no origin configured) a reload cannot help.
-        if (!networkUp()) missed(true)
+        if (!up) missed(true)
         return empty(request)
     }
 

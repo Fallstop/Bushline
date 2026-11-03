@@ -47,9 +47,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     @Volatile internal var offlineForTest = false
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
         InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null && networkUp() }, { userHosts }, ::networkUp,
-        missed = { down -> missedOffline.set(true); if (down && validated) reloadIfMissed() })
-    /** Whether the default network was last seen validated; a reload follows only its return. */
-    @Volatile private var validated = false
+        missed = { down -> missedOffline.set(true); if (down && validated != null) reloadIfMissed() })
+    /** The default network last seen validated, if it still is; a reload follows a return or a new one. */
+    @Volatile private var validated: Network? = null
 
     private fun networkUp() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
@@ -69,13 +69,14 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         MapLibre.setConnected(true)
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             // Validated, so a captive portal or a link with no upstream does not spend the reload.
+            // A switch to another validated network (Wi-Fi to mobile) counts as a return: no onLost comes first.
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                val returned = now && !validated
-                validated = now
+                val returned = now && validated != network
+                validated = if (now) network else validated.takeIf { it != network }
                 if (returned) reloadIfMissed()
             }
-            override fun onLost(network: Network) { validated = false }
+            override fun onLost(network: Network) { if (validated == network) validated = null }
         })
         scope.launch(Dispatchers.IO) {
             areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)
