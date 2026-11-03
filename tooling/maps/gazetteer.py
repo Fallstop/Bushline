@@ -56,8 +56,9 @@ def kept(r):
 
 def undersea(names):
     """A feature any of whose names is in the undersea register (gebco Y/N/No, or scufn) is offshore."""
+    # A land district places a register feature in a harbour or near shore (Hokianga's Middle Bank, Duder Spit).
     return (any(r["gebco"].strip() or r["scufn"].strip() for r in names)
-            and not any(r["feat_type"] in COASTAL for r in names))
+            and not any(r["feat_type"] in COASTAL or r["land_district"].strip() for r in names))
 
 
 def rank(r):
@@ -76,12 +77,13 @@ def features(raw):
     by_feature = {}
     for r in rows:
         by_feature.setdefault(r["feat_id"], []).append(r)
-    out = []
+    out, undersea_dropped = [], 0
     for fid in sorted(by_feature, key=lambda f: (len(f), f)):
         if undersea(by_feature[fid]):
+            undersea_dropped += any(kept(r) for r in by_feature[fid])
             continue
         names = sorted((r for r in by_feature[fid] if kept(r)), key=rank)
-        if not names:
+        if not names or rank(names[0])[0] == 2:  # only replaced names left: the feature has no name in use
             continue
         main, rest = names[0], names[1:]
         props = {"name": unicodedata.normalize("NFC", main["name"].strip()),
@@ -99,7 +101,8 @@ def features(raw):
                     "properties": props})
     body = json.dumps({"type": "FeatureCollection", "features": out}, ensure_ascii=False,
                       separators=(",", ":")).encode() + b"\n"
-    return body, {"rows": len(rows), "features": len(out), "official": sum(f["properties"]["official"] for f in out)}
+    return body, {"rows": len(rows), "features": len(out), "official": sum(f["properties"]["official"] for f in out),
+                  "undersea": undersea_dropped}
 
 
 def write_outputs(lock):

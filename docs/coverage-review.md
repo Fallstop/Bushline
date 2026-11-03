@@ -145,3 +145,13 @@ Sloop review of commit `17efae7` and follow-ups: `tooling/maps/gazetteer.py`, it
 | 34 | Low | The doc said "about half" of features have no official name; the real figure was 59%. | **Fixed.** The doc gives the counts: 27,145 of 45,817. |
 
 The fixed build has 45,817 features, 18,672 of them official, and is 11,969,112 bytes. `nz11` carries the pre-fix build; the next release publishes this one.
+
+## Round 2 (2026-11-04)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 35 | Medium | Discontinued names were dropped one record at a time, so 149 features whose current name is discontinued were published under an older replaced name: closed post offices and stations, and abolished counties such as Maniototo County. | **Fixed.** A feature left with only replaced names has no name in use and is dropped. Replaced names are never primary, only `alt`. No published feature leads with a replaced name now. Tested. |
+| 36 | Low–Medium | Harbour and nearshore banks, spits and pinnacles in the undersea register (Hokianga's Middle Bank, Duder Spit, Turnagain Pinnacles) were still dropped, against the doc's stated purpose. | **Fixed.** A register feature that LINZ places in a land district counts as coastal and is kept, as are reefs, rocks and shoals. Offshore register features are still dropped. Tested. |
+| 37 | Low | The doc's "about 790 features" was the size of the register, not the number dropped. | **Fixed.** The doc gives 412 dropped from NZGD2000 territory. |
+
+Build after round 2: 45,768 features, 18,763 official.

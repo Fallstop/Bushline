@@ -66,6 +66,13 @@ class Features(unittest.TestCase):
         self.assertEqual((got["41"]["properties"]["name"], got["41"]["properties"]["alt"]),
                          ("Oturori Rock", [{"name": "Capstan Rock", "status": "Unofficial Replaced"}]))
 
+    def test_features_without_a_current_name_and_offshore_banks_are_dropped_but_harbour_banks_stay(self):
+        got, _, _ = self.build([
+            row(1, 60, "Kaitoke Aerodrome", "Unofficial Replaced"), row(2, 60, "Claris Aerodrome", "Unofficial Discontinued"),
+            row(3, 61, "Middle Bank", "Unofficial Recorded", gebco="N", feat_type="Bank", land_district="Nelson"),
+            row(4, 62, "Far Bank", "Official Approved", gebco="Y", feat_type="Bank")])
+        self.assertEqual(list(got), ["61"])
+
     def test_current_names_lead_replaced_ones_and_the_newest_official_leads(self):
         got, _, _ = self.build([
             row(1, 50, "Okorewa", "Unofficial Replaced"), row(2, 50, "Ōkōrewa", "Unofficial Collected"),
