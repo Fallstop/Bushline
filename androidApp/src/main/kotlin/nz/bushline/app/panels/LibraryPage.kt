@@ -83,7 +83,7 @@ private fun Shelf(icon: ImageVector, tint: Color, ink: Color, title: String, cou
         Mark(icon, tint, ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = Type.label)
-            Text(detail, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = Type.small, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
         }
         if (count > 0) Text("$count", style = Type.readout.copy(color = Alidade.Ink2), modifier = Modifier.padding(horizontal = 8.dp))
         Icon(Icons.Next, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp))
@@ -98,7 +98,7 @@ private fun Quiet(title: String, detail: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = Type.body.copy(color = Alidade.Ink))
-            Text(detail, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = Type.small, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Next, null, tint = Alidade.Line, modifier = Modifier.size(16.dp))
     }

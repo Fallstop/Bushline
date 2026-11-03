@@ -24,6 +24,8 @@ import nz.bushline.app.panels.TrackPage
 import nz.bushline.app.panels.WalkPage
 import nz.bushline.app.panels.YourLayersPage
 import nz.bushline.app.panels.YoursListPage
+import nz.bushline.app.panels.WelcomePage
+import nz.bushline.app.panels.LocationAskPage
 
 /** How a page leaves: back to the page under it, shown as a back arrow when that page is not the map. */
 data class PageNav(val back: () -> Unit, val nested: Boolean)
@@ -35,6 +37,8 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
     val nav = PageNav(back = { actions.update { it.back() } }, nested = index > 1)
     when (route) {
         Route.Home -> if (live.recording != null) FollowPanel(state, live, doc, actions) else HomePage(state, doc, actions, live)
+        Route.Welcome -> WelcomePage(actions, live, live.hasServer)
+        is Route.LocationAsk -> LocationAskPage(route.why, actions, live)
         Route.Plan -> PlanPage(state, doc, actions, live)
         Route.Library -> LibraryPage(actions, live, nav)
         is Route.Yours -> YoursListPage(route.kind, state, actions, live, nav)

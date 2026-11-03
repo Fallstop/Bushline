@@ -47,7 +47,8 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
         }.toString().toByteArray()
         require(envelope.size <= 64 * 1024 * 1024) { "Release metadata exceeds local snapshot capacity" }
         val verified = decode(envelope)
-        disk.write(snapshot, envelope)
+        // A local write failure is the phone's, not the server's; callers tell the two apart by type.
+        try { disk.write(snapshot, envelope) } catch (e: java.io.IOException) { throw IllegalStateException("Could not store release metadata", e) }
         return verified
     }
 
@@ -79,7 +80,9 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
     }
 
     private fun fetch(path: String, cap: Int): ByteArray = transport.get(path, emptyMap()).use { r ->
-        require(r.status == 200 && r.header("Content-Encoding") == null)
+        // An HTTP failure is the server's, unlike a malformed or tampered body, so it surfaces as I/O.
+        if (r.status != 200) throw java.io.IOException("Metadata HTTP ${r.status}")
+        require(r.header("Content-Encoding") == null)
         val length = r.header("Content-Length")?.toLongOrNull()
         require(length == null || length in 1..cap.toLong())
         val out = java.io.ByteArrayOutputStream()

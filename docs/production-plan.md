@@ -113,7 +113,7 @@ Done and merged: W1–W5 and W7–W10, plus W2's offline-idle fix. They cover:
 Phase 2's elevation, GPX import and README items are complete.
 
 Still running when the lead session paused:
-- W11 `t3/first-run`: first run, edge states and accessibility. It is in its last review round; merge it when it reports.
+- W11 (first run, edge states and accessibility) was merged at `e92ac41` after four review rounds. A live TalkBack pass on a phone is still open.
 - W6 `slop/av1-hardware-decoding`: the AV1 hardware decoding report.
   - On the Pixel 9 Pro: a long-lived hardware MediaCodec decodes in 17 ms per tile (p50), against 155 ms for the platform AVIF path; app-owned dav1d takes 64 ms.
   - Merge its doc and spike, then turn its staged plan into a workstream.

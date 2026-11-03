@@ -1,5 +1,9 @@
 package nz.bushline.app.panels
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+
+import androidx.compose.ui.platform.testTag
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,6 +80,10 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
             ActionButton("Download ${Units.bytes(plan.downloadBytes)}", Icons.Download, primary = true, onClick = start)
             q?.freeBytes?.let { Text("of ${Units.bytes(it)} free", style = Type.small, modifier = Modifier.padding(start = 8.dp)) }
         }
+        // Android slows and starts refusing writes as storage fills; say so before the download, not after.
+        val left = q?.freeBytes?.let { f -> plan?.let { f - it.downloadBytes } }
+        if (problem == null && left != null && left < NEARLY_FULL) Text("This leaves only ${Units.bytes(left)} free on the phone. Photos, updates and other apps need room too.",
+            style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp).testTag("nearly-full"))
         else if (q?.quote == null && q?.problem == null) Text("Measuring the area…", style = Type.meta, modifier = Modifier.padding(top = 8.dp))
     }
     Section("Name")
@@ -102,7 +110,7 @@ private fun LayerChip(l: LayerQuote, selected: Boolean, locked: Boolean, onToggl
     Box(
         Modifier.heightIn(min = 48.dp).clip(shape)
             .toggleable(on, enabled = !locked && !empty, role = Role.Checkbox) { onToggle() }
-            .semantics { contentDescription = "${layerLabel(l.id)}, $size" + if (locked) ", always included" else "" },
+            .clearAndSetSemantics { contentDescription = "${layerLabel(l.id)}, $size" + if (locked) ", always included" else "" },
         contentAlignment = Alignment.Center,
     ) {
         Row(Modifier.heightIn(min = 36.dp).background(if (on) Alidade.Ink else Alidade.Tint, shape).padding(start = 10.dp, end = 12.dp),
@@ -146,3 +154,5 @@ private fun DraftNameField(value: String, onChange: (String) -> Unit) {
             decorationBox = CenteredField, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Area name" })
     }
 }
+
+private const val NEARLY_FULL = 1_000_000_000L

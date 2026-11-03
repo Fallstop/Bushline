@@ -1,5 +1,9 @@
 package nz.bushline.app.panels
 
+import androidx.compose.ui.semantics.contentDescription
+
+import androidx.compose.ui.semantics.clearAndSetSemantics
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -147,7 +151,8 @@ private fun Stats(items: List<Pair<String, String>>) {
     // Wraps at large font sizes instead of clipping five columns.
     FlowRow(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { (label, value) ->
-            Column {
+            // Read as "Climb 489 m", label first, in one swipe.
+            Column(Modifier.clearAndSetSemantics { contentDescription = "$label $value" }) {
                 Text(value, style = Type.number)
                 Text(label.uppercase(), style = Type.eyebrow.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp))
             }

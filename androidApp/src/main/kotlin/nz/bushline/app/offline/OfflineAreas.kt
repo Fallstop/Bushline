@@ -285,7 +285,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             failure is DownloadStopped -> if (failure.state == DownloadState.CANCELLED) put(rec.copy(wanted = false))
             // A full disk also surfaces as an IOException; retrying that forever would hide the reason.
             failure is IOException && app.noBackupFilesDir.usableSpace < LOW_SPACE -> {
-                failures[id] = "Not enough free space on this phone"; put(rec.copy(wanted = false))
+                failures[id] = NO_SPACE; put(rec.copy(wanted = false))
             }
             // Network trouble: stay wanted and let the job scheduler retry with backoff when it can.
             transientHttp(failure) && serverErrors.merge(id, 1, Int::plus)!! >= SERVER_RETRIES -> {
@@ -314,7 +314,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     private fun transientHttp(e: Throwable) = e.message?.let { m -> m.startsWith("Object HTTP 5") || m == "Object HTTP 429" } == true
 
     private fun describe(e: Throwable, update: Boolean = false): String = when {
-        e.message == "Insufficient storage" -> "Not enough free space on this phone"
+        e.message == "Insufficient storage" -> NO_SPACE
         e.message?.startsWith("Object HTTP 404") == true ->
             if (update) "This update is no longer on the server. Discard it to get the latest one."
             else "The server no longer has this version. Discard it and download the area again."
@@ -325,6 +325,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
 
     private companion object {
         const val TAG = "OfflineAreas"
+        const val NO_SPACE = "The phone ran out of space. Free some up, then retry: the download carries on from where it stopped."
         const val LOW_SPACE = 32L * 1024 * 1024
         const val SERVER_RETRIES = 3
     }

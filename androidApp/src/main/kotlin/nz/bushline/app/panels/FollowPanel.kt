@@ -1,5 +1,7 @@
 package nz.bushline.app.panels
 
+import androidx.compose.ui.semantics.hideFromAccessibility
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,12 +78,13 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
                 Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Show details") { actions.update { it.cycleDetent() } }
                     .semantics(mergeDescendants = true) { contentDescription = summary(ui, status) }.testTag("follow-summary"),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // The summary above says all of this as one sentence; the pieces are not read again after it.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { hideFromAccessibility() }) {
                     StatusPill(status)
                     Text(ui.title, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
                 }
                 val p = ui.lastAccepted
-                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 2.dp)) {
+                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 2.dp).semantics { hideFromAccessibility() }) {
                     // An untrusted distance is dimmed and says it is the last match, not where you are now.
                     Text(p?.let { Units.distance(it.remainingMetres) } ?: "—",
                         style = Type.big.copy(fontSize = 32.sp, lineHeight = 34.sp, color = if (status.trusted) Alidade.Ink else Alidade.Ink3))
@@ -130,7 +133,7 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
 
 private fun summary(ui: RecordingUi, s: FollowStatus): String {
     val where = FollowText.remaining(ui, s)?.let { "$it of ${Units.distance(ui.lengthMetres)}" } ?: "Not matched to the section yet"
-    return "Following ${ui.title}. ${s.label}. $where. Show details."
+    return "Following ${ui.title}. ${s.label}. $where."
 }
 
 private fun gapNote(g: GapReason?) = when (g) {

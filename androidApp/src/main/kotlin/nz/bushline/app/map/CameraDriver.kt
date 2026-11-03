@@ -49,6 +49,8 @@ fun CameraDriver(map: MapLibreMap?, commands: Flow<MapCommand>, framed: FramedBo
         }
     }
     fun animate(m: MapLibreMap, update: CameraUpdate, ms: Int) {
+        // "Remove animations" turns animator scales to zero; MapLibre's camera eases ignore that, so jump instead.
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return m.moveCamera(update)
         animating.set(true)
         m.animateCamera(update, ms, animation)
     }
