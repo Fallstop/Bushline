@@ -108,6 +108,19 @@ class TileClientTest {
         http.cache!!.close()
     }
 
+    @Test fun aBodyCutOffMidwayIsAnEmptyTileToo() {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(ByteArray(64 * 1024)))
+            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        server.start()
+        val origin = server.url("/").toString().removeSuffix("/")
+        val missed = mutableListOf<Boolean>()
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true }, missed = { missed += it })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/aerial/1/0/0").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
+        assertEquals(listOf(false), missed)
+        http.cache!!.close(); server.shutdown()
+    }
+
     @Test fun aServerThatDoesNotAnswerGivesAnEmptyTileAndWaitsForTheNetworksReturn() {
         val down = okhttp3.mockwebserver.MockWebServer().apply { start() }
         val origin = down.url("/").toString().removeSuffix("/")

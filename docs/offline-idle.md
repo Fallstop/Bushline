@@ -38,7 +38,7 @@ Emulator `Bushline_Release`, Android 16, debug build against `2026.11-nz7`/`nz8`
 1. **Offline misses are empty tiles.**
    - Offline, the interceptor first asks OkHttp's `live-tiles` cache with `FORCE_CACHE`, which never touches the network. Tiles seen online still draw, whichever reload generation MapLibre asks for.
    - A tile that is not cached, or a user's own layer, gets a 404 marked `Cache-Control: no-store` with an empty body (`TileInterceptor.OFFLINE_MISS`). MapLibre loads it as "no data here", the map goes idle, and nothing is retried.
-   - A fetch that fails while the network is up (a server that does not answer, or a captive portal) gets the same empty tile, so the map still goes idle.
+   - A fetch that fails while the network is up (a server that does not answer, a captive portal, or a body cut off midway) gets the same empty tile, so the map still goes idle. The interceptor reads tile bodies itself so that a body failure is caught too, and it reads the network state once per request.
 2. **Reload when the network returns.**
    - The interceptor reports each empty tile, and says whether the network was down.
    - `TileRuntime` watches the default network and bumps `TileRuntime.reloads` only when that network *returns*: it becomes validated after not being so, or a different network, for example mobile data after Wi-Fi, takes over validated. Waiting for validation keeps a captive portal from spending the reload. Reloading only on a return means a failure while the network is up waits for the next real return instead of reloading in a loop.

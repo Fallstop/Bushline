@@ -46,7 +46,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
      */
     @Volatile internal var offlineForTest = false
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
-        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null && networkUp() }, { userHosts }, ::networkUp,
+        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null }, { userHosts }, ::networkUp,
         missed = { down -> missedOffline.set(true); if (down && validated != null) reloadIfMissed() })
     /** The default network last seen validated, if it still is; a reload follows a return or a new one. */
     @Volatile private var validated: Network? = null

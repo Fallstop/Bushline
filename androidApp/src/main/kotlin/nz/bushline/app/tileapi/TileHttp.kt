@@ -27,6 +27,7 @@ fun interface InstalledTiles { fun resolve(release: String, layer: String, tile:
 class TileInterceptor(
     private val origin: String,
     private val installed: InstalledTiles,
+    /** Whether live tiles may be fetched at all when the network is up, i.e. an origin is configured. */
     private val online: () -> Boolean,
     /** HTTPS hosts of tile layers the user added themselves; fetched live only, never installed. */
     private val userHosts: () -> Set<String> = { emptySet() },
@@ -64,7 +65,7 @@ class TileInterceptor(
         // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
         val gzip = request.newBuilder().header("Accept-Encoding", "gzip").build()
         // Offline, the HTTP cache still holds tiles seen online, whatever reload generation MapLibre asked for.
-        if (!online()) return cached(chain, gzip)?.let(::decoded) ?: offlineMiss(request, up)
+        if (!(up && online())) return cached(chain, gzip)?.let(::decoded) ?: offlineMiss(request, up)
         return decoded(fetch(chain, gzip))
     }
 
@@ -94,9 +95,14 @@ class TileInterceptor(
             .header("Cache-Control", "no-store").body(byteArrayOf().toResponseBody(null)).build()
     }
 
-    /** A network failure becomes an empty tile too, so the map still reaches idle; it is not retried either way. */
-    private fun fetch(chain: Interceptor.Chain, request: Request): Response =
-        try { chain.proceed(request) } catch (e: IOException) { if (chain.call().isCanceled()) throw e; missed(!networkUp()); empty(request) }
+    /**
+     * A network failure becomes an empty tile too, so the map still reaches idle; it is not retried either way.
+     * The body is read here, inside the guard: proceed() returns at the headers, and a body cut off later
+     * would otherwise fail in MapLibre exactly as an offline miss used to.
+     */
+    private fun fetch(chain: Interceptor.Chain, request: Request): Response = try {
+        chain.proceed(request).use { r -> r.newBuilder().body(r.body!!.bytes().toResponseBody(r.body!!.contentType())).build() }
+    } catch (e: IOException) { if (chain.call().isCanceled()) throw e; missed(!networkUp()); empty(request) }
 
     private fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { input ->
         val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)

@@ -26,3 +26,12 @@ Review loop for [offline-idle.md](offline-idle.md). Reviewers run as Claude Opus
 | --- | --- | --- | --- | --- |
 | 1 | Low | A switch from one validated network to another (Wi-Fi to mobile) never counted as a return, because Android sends no `onLost` first. Tiles that failed on the dying Wi-Fi then stayed empty | Valid | `TileRuntime` remembers which network was validated; validation of a different one is a return |
 | 2 | Low | The interceptor read the network state twice, so a network returning mid-request could leave an empty tile unreported | Valid | Read once per request and passed to `offlineMiss` |
+
+## Round 4 (head `dd61f46`, the last round)
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | `fetch` caught only failures before the headers. A body cut off midway failed later, in `decoded` or in MapLibre's own read, down the original failure path: no idle, and no miss reported | Valid | `fetch` reads the body inside its guard. `aBodyCutOffMidwayIsAnEmptyTileToo` uses `DISCONNECT_DURING_RESPONSE_BODY` |
+| 2 | Low | The offline decision still read the network a second time (`online()`), after the installed-area lookup | Valid | `online` now means "an origin is configured". The decision and the report both use the single read |
+
+Round 4 was the last round allowed. Its findings are fixed and were not re-reviewed.
