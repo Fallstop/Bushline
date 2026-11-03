@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Alidade sight: a ruled baseplate edge under a north needle. -->
+<!-- A peak ruled at its bushline: the red-ochre line is the baseplate edge, the graduations hang below it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#D2603F" android:pathData="M54,28 L63,62 L54,56 L45,62 Z" />
-    <path android:strokeColor="#FAF9F7" android:strokeWidth="2.5" android:strokeLineCap="round"
-        android:pathData="M34,74 L74,74 M34,74 L34,68 M44,74 L44,71 M54,74 L54,68 M64,74 L64,71 M74,74 L74,68" />
+    <path android:fillColor="@color/launcher_ink" android:pathData="M54,25 L66,42 L70.5,37.5 L79.66,58 L34.12,58 Z" />
+    <path android:fillColor="@color/launcher_ochre" android:pathData="M34.12,58 L79.66,58 L81.45,62 L31.71,62 Z" />
+    <path android:fillColor="@color/launcher_ink" android:fillType="evenOdd"
+        android:pathData="M31.71,62 L81.45,62 L102,108 L4,108 Z M32.2,62 h2.8 v9 h-2.8 Z M39,62 h2.8 v5 h-2.8 Z M45.8,62 h2.8 v5 h-2.8 Z M52.6,62 h2.8 v9 h-2.8 Z M59.4,62 h2.8 v5 h-2.8 Z M66.2,62 h2.8 v5 h-2.8 Z M73,62 h2.8 v9 h-2.8 Z" />
 </vector>

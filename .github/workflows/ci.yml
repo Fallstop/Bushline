@@ -29,10 +29,12 @@ jobs:
         with:
           packages: "platforms;android-37.0 build-tools;36.0.0"
 
-      - uses: astral-sh/setup-uv@v10
+      # setup-uv publishes no floating major tags, so pin the exact release.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # The next two steps go once t3/retire-pack removes the bundled Anchorage pack and imagery.
       # Fixture objects are a pinned private release (build input, not an app endpoint);
       # the script checks every size and SHA-256 against the committed manifest.
       - name: Restore offline fixture
@@ -40,11 +42,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/fetch-fixture.sh
 
+      # The bounded aerial pack is a local build input that CI does not have; Gradle still wants its
+      # input directory to exist, and the app then builds without imagery and says so.
+      - name: Mark the imagery pack absent
+        run: mkdir -p data/native-imagery/objects
+
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain
 
       - name: App unit tests, lint and debug APK
         run: ./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
+
+      # Proves R8 and resource shrinking still build; CI has no signing key, so the APK and AAB are unsigned.
+      - name: Minified release (unsigned)
+        run: ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease -Pbushline.allowUnsignedRelease=true --console=plain
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -52,6 +63,7 @@ jobs:
           name: bushline-debug
           path: |
             androidApp/build/outputs/apk/debug/*.apk
+            androidApp/build/outputs/mapping/release/mapping.txt
             androidApp/build/reports/
             shared/build/reports/
           retention-days: 14

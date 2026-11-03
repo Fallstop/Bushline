@@ -6,9 +6,14 @@
 local.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
 .env
 .env.*
 !.env.example
 node_modules/
 test-results/
 playwright-report/
+
+# Release signing (docs/release.md)
+release-signing.properties
