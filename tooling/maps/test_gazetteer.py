@@ -38,8 +38,8 @@ class Features(unittest.TestCase):
         p = got["10"]["properties"]
         self.assertEqual((p["name"], p["official"], p["status"], p["district"]),
                          ("Aoraki/Mount Cook", True, "Official Altered", "Canterbury"))
-        self.assertEqual(p["alt"], [{"name": "Old Name", "status": "Unofficial Replaced"},
-                                    {"name": "Recorded Name", "status": "Unofficial Recorded"}])
+        self.assertEqual(p["alt"], [{"name": "Recorded Name", "status": "Unofficial Recorded"},
+                                    {"name": "Old Name", "status": "Unofficial Replaced"}])
         self.assertEqual((got["11"]["properties"]["official"], "alt" in got["11"]["properties"]), (False, False))
         self.assertEqual(counts["official"], 1)
         self.assertEqual(got["10"]["geometry"]["coordinates"], [170.1418, -43.595])
@@ -47,11 +47,32 @@ class Features(unittest.TestCase):
     def test_antarctic_undersea_and_discontinued_names_are_dropped(self):
         got, counts, _ = self.build([
             row(1, 1, "Ross Thing", "Official Approved", crd_datum="RSRGD2000"),
-            row(2, 2, "Deep Seamount", "Official Approved", gebco="x"),
+            row(2, 2, "Deep Seamount", "Official Approved", gebco="Y", feat_type="Seamount"),
             row(3, 3, "Gone", "Unofficial Discontinued"),
-            row(4, 4, "Kept", "Official Assigned")])
+            row(4, 4, "Kept", "Official Assigned"),
+            row(5, 5, "Ross Dependency", "Official Approved", crd_latitude="-60.0")])
         self.assertEqual(list(got), ["4"])
-        self.assertEqual(counts["rows"], 4)
+        self.assertEqual(counts["rows"], 5)
+
+    def test_undersea_is_decided_per_feature_and_coastal_reefs_stay(self):
+        got, _, _ = self.build([
+            # Only the replaced name is flagged, yet the whole seamount is offshore.
+            row(1, 40, "Brothers Seamount", "Official Approved", feat_type="Seamount"),
+            row(2, 40, "Brothers Volcano", "Unofficial Replaced", gebco="N", feat_type="Seamount"),
+            # A flagged official reef name must not hand the feature to its replaced name.
+            row(3, 41, "Oturori Rock", "Official Assigned", gebco="N", feat_type="Reef"),
+            row(4, 41, "Capstan Rock", "Unofficial Replaced", feat_type="Reef")])
+        self.assertEqual(list(got), ["41"])
+        self.assertEqual((got["41"]["properties"]["name"], got["41"]["properties"]["alt"]),
+                         ("Oturori Rock", [{"name": "Capstan Rock", "status": "Unofficial Replaced"}]))
+
+    def test_current_names_lead_replaced_ones_and_the_newest_official_leads(self):
+        got, _, _ = self.build([
+            row(1, 50, "Okorewa", "Unofficial Replaced"), row(2, 50, "Ōkōrewa", "Unofficial Collected"),
+            row(3, 51, "Wanganui", "Official Approved"), row(9, 51, "Whanganui", "Official Assigned")])
+        self.assertEqual(got["50"]["properties"]["name"], "Ōkōrewa")
+        self.assertEqual((got["51"]["properties"]["name"], got["51"]["properties"]["alt"][0]["name"]),
+                         ("Whanganui", "Wanganui"))
 
     def test_names_are_nfc_and_output_is_ordered_by_feature_id(self):
         decomposed = unicodedata.normalize("NFD", "Taupō")

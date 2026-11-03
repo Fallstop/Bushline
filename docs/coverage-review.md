@@ -129,3 +129,19 @@ Sloop review of `eb801c9..t3/national-coverage`: the national elevation layer (l
 ## Outcome so far
 
 Three rounds, 5 findings: #25–#28 fixed, #29 open pending a decision. The loop stopped at #29 because fixing it changes an approved contract and needs a national rebuild.
+
+# Gazetteer `places` review ledger
+
+Sloop review of commit `17efae7` and follow-ups: `tooling/maps/gazetteer.py`, its tests, lock and `docs/gazetteer.md`. Reviewer: Opus 5.5 at high effort. Reviewers did not edit. Round 1 found five defects; each was reproduced against the pinned CSV.
+
+## Round 1 (2026-11-04)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 30 | High | The undersea filter ran per name record, not per feature. 73 published features had an undersea-flagged record, Brothers Seamount among them. Where only the official name was flagged, a replaced name became primary (Oturori Rock was published as "Capstan Rock"), and in one case an official name vanished. | **Fixed.** The undersea test is per feature: any name in the register drops the whole feature. Regression tests cover a flagged replaced name and a flagged official reef. |
+| 31 | Medium | `gebco` is a Y/N/No register flag, not a reference. Any non-blank value counted, so 126 nearshore reef records (Ahuriri Rock and others) were dropped, against the doc's "land and the coast". | **Fixed.** The register is still identified by a filled `gebco` or `scufn` column, but reefs, rocks and shoals are kept as coastal features: 211 reef features now. The doc states the rule exactly. |
+| 32 | Low–Medium | With no official name, the lowest `name_id` could pick a replaced name ("Okorewa" over the current "Ōkōrewa"). Two official names were tie-broken arbitrarily ("Wanganui" ahead of "Whanganui"). | **Fixed.** Names rank in three tiers: official, then current unofficial (recorded, collected, original Māori or Moriori), then replaced. The newest record (highest `name_id`) leads within a tier, and `alt` keeps the same order. Tests cover both cases. |
+| 33 | Low | "Ross Dependency" sits at 60°S in NZGD2000, so the datum filter kept it, against the doc's exclusion of Antarctica. | **Fixed.** Points at or south of 60°S are dropped, with a test. |
+| 34 | Low | The doc said "about half" of features have no official name; the real figure was 59%. | **Fixed.** The doc gives the counts: 27,145 of 45,817. |
+
+The fixed build has 45,817 features, 18,672 of them official, and is 11,969,112 bytes. `nz11` carries the pre-fix build; the next release publishes this one.

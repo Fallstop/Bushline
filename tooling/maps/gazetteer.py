@@ -46,9 +46,24 @@ def attribution(date):
             "are official, and not all Māori place names have been reviewed for correct spelling.")
 
 
+COASTAL = {"Reef", "Rock", "Rocks", "Shoal"}  # in the undersea-names register, but hazards seen from the coast
+
+
 def kept(r):
-    return (r["crd_datum"] == "NZGD2000" and not r["gebco"].strip() and not r["scufn"].strip()
+    return (r["crd_datum"] == "NZGD2000" and float(r["crd_latitude"]) > -60
             and r["status"] != "Unofficial Discontinued" and r["name"].strip())
+
+
+def undersea(names):
+    """A feature any of whose names is in the undersea register (gebco Y/N/No, or scufn) is offshore."""
+    return (any(r["gebco"].strip() or r["scufn"].strip() for r in names)
+            and not any(r["feat_type"] in COASTAL for r in names))
+
+
+def rank(r):
+    """Official names first, then current unofficial ones, replaced names last; newest record first."""
+    tier = 0 if r["status"].startswith("Official") else 2 if r["status"] == "Unofficial Replaced" else 1
+    return tier, -int(r["name_id"])
 
 
 def features(raw):
@@ -60,11 +75,14 @@ def features(raw):
     rows = list(reader)
     by_feature = {}
     for r in rows:
-        if kept(r):
-            by_feature.setdefault(r["feat_id"], []).append(r)
+        by_feature.setdefault(r["feat_id"], []).append(r)
     out = []
     for fid in sorted(by_feature, key=lambda f: (len(f), f)):
-        names = sorted(by_feature[fid], key=lambda r: (not r["status"].startswith("Official"), int(r["name_id"])))
+        if undersea(by_feature[fid]):
+            continue
+        names = sorted((r for r in by_feature[fid] if kept(r)), key=rank)
+        if not names:
+            continue
         main, rest = names[0], names[1:]
         props = {"name": unicodedata.normalize("NFC", main["name"].strip()),
                  "official": main["status"].startswith("Official"), "status": main["status"],
