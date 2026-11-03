@@ -43,9 +43,7 @@ object PlanMath {
     }
 
     /** Saved legs are reused as drawn, so editing on a map without those tracks never rewrites them. */
-    fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
-        plan.kept[a to b]?.takeIf { plan.follow == plan.keptFollow } ?: RoutePlanner.leg(a, b, graph, plan.follow)
-    }
+    fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = PlanLegs.legs(plan, graph)
 
     /** A draft for editing [r]: its waypoints, its follow choice, and its legs as they were saved. */
     fun editDraft(r: SavedRoute): PlanDraft {
@@ -87,9 +85,8 @@ object PlanMath {
     }
 
     private fun near(p: LatLon, doc: DocSnapshot?): String? {
-        doc ?: return null
-        (doc.huts + doc.campsites).minByOrNull { Geodesy.distance(p, it.position) }?.takeIf { Geodesy.distance(p, it.position) < 300 }?.let { return it.name }
-        return lines(doc).mapNotNull { l -> RoutePlanner.project(p, l)?.takeIf { it.offset < 60 } }.minByOrNull { it.offset }?.line?.name
+        val near = doc?.near(p, 300.0, 20).orEmpty()
+        return near.firstOrNull { it.kind != DocKind.Track }?.name ?: near.firstOrNull { it.kind == DocKind.Track && it.distance < 60 }?.name
     }
 
     /** A saved route as one continuous section, so the same follow engine guides it. */

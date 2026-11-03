@@ -9,6 +9,11 @@ import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.map.AlidadeStyle
 import nz.bushline.app.map.DocMapFiles
 import nz.bushline.shared.doc.DocFeatures
+import nz.bushline.app.shell.PlanDraft
+import nz.bushline.app.shell.PlanLegs
+import nz.bushline.app.shell.PlanMath
+import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.RoutePlanner
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,6 +54,41 @@ class DocScaleTest {
             draw(map, "slim", slim.getValue(DocMapFiles.TRACKS))
             draw(map, "full", tracks)
             File(rule.activity.cacheDir, "doc-scale-$run").deleteRecursively()
+        }
+    }
+
+    /** Ten waypoints along the longest single-part track: every leg routed in full, then a point added. */
+    @Test fun measurePlanning() {
+        val dir = File(rule.activity.filesDir, "doc-national")
+        val tracks = File(dir, "doc-tracks.geojson")
+        assumeTrue("no national DOC files pushed", tracks.isFile)
+        val doc = DocSnapshot(DocFeatures.parseTracks(tracks.readText()), emptyList(), emptyList(), tracks, tracks, null, "plan", null, "DOC", demo = false)
+        val t0 = SystemClock.elapsedRealtimeNanos()
+        val graph = PlanMath.graph(doc)!!
+        val graphMs = ms(t0)
+        val part = doc.tracks.filter { it.parts.size == 1 }.maxBy { it.parts[0].size }.parts[0]
+        repeat(3) { run ->
+            // Shifted each run, so every run routes legs the cache has not seen.
+            val points = (0 until 10).map { part[(it * (part.size - 1) / 9 + run).coerceAtMost(part.size - 1)] }
+            val plan = PlanDraft(points = points)
+            val a = SystemClock.elapsedRealtimeNanos()
+            val old = points.zipWithNext().map { (p, q) -> RoutePlanner.leg(p, q, graph) }
+            val oldMs = ms(a)
+            val b = SystemClock.elapsedRealtimeNanos()
+            val fresh = PlanLegs.legs(plan, graph)
+            val newMs = ms(b)
+            val c = SystemClock.elapsedRealtimeNanos()
+            PlanLegs.legs(plan.copy(points = points + part[part.size / 3]), graph)
+            val addMs = ms(c)
+            val d = SystemClock.elapsedRealtimeNanos()
+            RoutePlanner.snap(points[3], graph.lines)
+            val snapAll = ms(d)
+            val e = SystemClock.elapsedRealtimeNanos()
+            RoutePlanner.snap(points[3], PlanLegs.candidates(graph, points[3]))
+            val snapNear = ms(e)
+            check(old.map { it.mode } == fresh.map { it.mode }) { "prefiltered legs differ" }
+            Log.i(TAG, "plan run $run (graph %.0f ms, ${part.size}-vertex track): 9 legs full %.0f ms, prefiltered cold %.0f ms, +1 point %.1f ms; snap all %.1f ms, near %.2f ms; ${fresh.count { it.mode == LegMode.FOLLOWS_LINE }} follow"
+                .format(graphMs, oldMs, newMs, addMs, snapAll, snapNear))
         }
     }
 

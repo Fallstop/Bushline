@@ -65,12 +65,12 @@ fun BushlineScreen(vm: ShellViewModel) {
         val doc = live.doc
         // Only planning snaps to tracks, so the graph is not built until a plan starts.
         val graph by PlanMath.rememberGraph(doc.takeIf { state.plan != null })
-        val legs = remember(state.plan?.points, state.plan?.follow, graph) { state.plan?.let { PlanMath.legs(it, graph) }.orEmpty() }
+        val legs by PlanLegs.remember(state.plan, graph)
         MapHost(
             release = map.release, releaseKnown = map.known, doc = doc, basemap = state.basemap, overlays = state.overlays,
             selectedTrackAssetId = state.selectedTrackId?.let { doc?.track(it)?.assetId },
             insets = insets, commands = vm.commands, onCamera = vm::onCamera,
-            onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, doc, graph?.lines.orEmpty()) } },
+            onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, doc, PlanLegs.candidates(graph, at)) } },
             onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
             modifier = Modifier.fillMaxSize(),
             live = overlayData(state, live, doc, legs),

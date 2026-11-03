@@ -29,6 +29,7 @@ import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PeekArea
+import nz.bushline.app.shell.PlanLegs
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
@@ -48,7 +49,7 @@ import nz.bushline.shared.plan.LegMode
 fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi) {
     val plan = state.plan ?: return PageHeader("Nothing to plan", onClose = { actions.update { it.back() } })
     val graph by PlanMath.rememberGraph(doc)
-    val legs = remember(plan.points, plan.follow, graph) { PlanMath.legs(plan, graph) }
+    val legs by PlanLegs.remember(plan, graph)
     val length = legs.sumOf { it.length }
     val followed = legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length }
     val existing = plan.routeId?.let { id -> live.yours.routes.firstOrNull { it.id == id } }
@@ -82,7 +83,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             FollowToggle(plan.follow) { v -> set { it.copy(follow = v) } }
             Box(Modifier.weight(1f))
             if (plan.points.size >= 2) ActionButton(if (plan.measuring) "Keep" else "Save", Icons.Check, primary = true, onClick = {
-                val saved = PlanMath.save(plan, legs, doc, existing = existing)
+                val saved = PlanMath.save(plan, PlanMath.legs(plan, graph), doc, existing = existing)
                 saveFailed = false
                 actions.live.yours.saveRoute(saved) { ok ->
                     // Points added while the write ran are not lost: keep drawing, now as edits to the saved route.

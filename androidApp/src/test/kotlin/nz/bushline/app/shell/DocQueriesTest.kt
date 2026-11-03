@@ -39,6 +39,17 @@ class DocQueriesTest {
         assertEquals("tracks", PlanMath.along(listOf("doc:gone#0"), doc))
     }
 
+    @Test fun snapCandidatesAreTheLinesNearThePointAndLegsAreCached() {
+        val graph = PlanMath.graph(doc)!!
+        assertEquals(1, PlanLegs.candidates(graph, LatLon(-41.0002, 173.05)).size)
+        assertTrue(PlanLegs.candidates(graph, LatLon(-41.01, 173.05)).isEmpty())
+        val plan = PlanDraft(points = listOf(LatLon(-41.0, 173.01), LatLon(-41.0, 173.09)))
+        assertEquals(nz.bushline.shared.plan.LegMode.STRAIGHT, PlanLegs.known(plan, graph).single().mode)
+        val legs = PlanLegs.legs(plan, graph)
+        assertEquals(nz.bushline.shared.plan.LegMode.FOLLOWS_LINE, legs.single().mode)
+        assertTrue(PlanLegs.known(plan, graph).single() === legs.single())
+    }
+
     @Test fun slimCopiesAreTrustedOnlyOnceMarkedComplete() {
         val root = Files.createTempDirectory("docmap").toFile()
         val files = DocMapFiles.prepare(doc, root)

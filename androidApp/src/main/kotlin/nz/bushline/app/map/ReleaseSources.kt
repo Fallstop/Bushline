@@ -8,8 +8,6 @@ import kotlinx.serialization.json.doubleOrNull
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.tileapi.CellIndex
 import nz.bushline.shared.tileapi.Layer
-import java.util.Collections
-import java.util.IdentityHashMap
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.exp
@@ -34,11 +32,22 @@ data class SourceInfo(
 
 /** Reads source provenance out of verified layer metadata and finds which sources draw the current view. */
 object ReleaseSources {
-    private val parsed = Collections.synchronizedMap(IdentityHashMap<Layer, List<SourceInfo>>())
+    /**
+     * Keyed by what the layer is, not the object: every refresh decodes new Layer objects for the same
+     * metadata. Only the latest release's layers are kept.
+     */
+    private val parsed = HashMap<String, List<SourceInfo>>()
 
-    fun of(layer: Layer): List<SourceInfo> = parsed.getOrPut(layer) {
-        val array = (layer.original["bushline"] as? JsonObject)?.get("sources") as? JsonArray ?: return@getOrPut emptyList()
-        array.mapNotNull { it as? JsonObject }.map { s ->
+    @Synchronized fun of(layer: Layer): List<SourceInfo> {
+        val key = "${layer.release}/${layer.id}/${layer.index.blob.sha256}"
+        parsed[key]?.let { return it }
+        parsed.keys.removeAll { !it.startsWith(layer.release + "/") }
+        return parse(layer).also { parsed[key] = it }
+    }
+
+    private fun parse(layer: Layer): List<SourceInfo> {
+        val array = (layer.original["bushline"] as? JsonObject)?.get("sources") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { it as? JsonObject }.map { s ->
             fun str(k: String) = (s[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
             fun list(k: String) = (s[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
             SourceInfo(

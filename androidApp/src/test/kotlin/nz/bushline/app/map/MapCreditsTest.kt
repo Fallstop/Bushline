@@ -63,6 +63,12 @@ class MapCreditsTest {
         assertEquals("No map data on this phone yet.", LayerFacts.of(null, Basemap.Topo, anchorage).coverage)
     }
 
+    @Test fun sourcesAreParsedOncePerLayerIdentityNotPerObject() {
+        val layer = MapCredits.index(r, "aerial")!!.layer
+        val again = layer.copy(original = layer.original)
+        assertTrue(ReleaseSources.of(layer) === ReleaseSources.of(again))
+    }
+
     @Test fun resolutionKeepsTheSourceFigure() {
         assertEquals("0.075 m", MapCredits.resolution(0.075))
         assertEquals("0.25 m", MapCredits.resolution(0.25))

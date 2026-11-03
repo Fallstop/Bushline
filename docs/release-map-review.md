@@ -24,3 +24,12 @@ Tests added: `DocQueriesTest` (pin naming, nearest ordering, marker rewrite) and
 | 2 | Low | While a national search ran, the page said "Nothing called “q”", and later keystrokes could show the previous query's results | Valid | Results carry their query; the empty text shows only for a finished search of the current query |
 
 Test added: `DocQueriesTest.legsNameTheirTracksWithoutTheGraph`.
+
+## Round 3 (head `c0ecb26`)
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | With national DOC, planning ran on the main thread: every tap recomputed every leg twice (map and Plan page), and each leg end projected onto every line. Snapping a tap and naming a saved route did the same | Valid, measured | `PlanLegs` routes legs on `Dispatchers.Default` through one cache shared by the map and the page, and only new legs are routed. Snap candidates are filtered by line bounds (an additive `candidates` parameter on the shared `RoutePlanner.leg`). Naming uses the bounds-filtered `near()`. On the emulator, 9 legs went from 3.4–3.7 s (twice per tap, on the main thread) to 22–55 ms in the background, one added point to ≤ 7 ms, and a snap from 129–226 ms to ≤ 1.3 ms |
+| 2 | Low | `ReleaseSources` cached parsed sources by `Layer` object identity, so every refresh kept another copy | Valid | Keyed on release, layer and cell-index hash, keeping only the latest release |
+
+Tests added: candidates and leg caching in `DocQueriesTest`, and identity keying in `MapCreditsTest`. `DocScaleTest.measurePlanning` gives the timings above.
