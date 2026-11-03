@@ -155,3 +155,9 @@ The fixed build has 45,817 features, 18,672 of them official, and is 11,969,112 
 | 37 | Low | The doc's "about 790 features" was the size of the register, not the number dropped. | **Fixed.** The doc gives 412 dropped from NZGD2000 territory. |
 
 Build after round 2: 45,768 features, 18,763 official.
+
+## Round 3 (2026-11-04)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 38 | Medium | Recorded, collected and original names shared a tier, and the newest `name_id` won. Collected names were bulk-loaded later (IDs 50059–61981), so 588 features led with a collected or original Māori name instead of the recorded map name: Cannibal Cove published as "Anahau", Little Wanganui as "Whanganui". | **Fixed.** Unofficial names rank recorded, then collected, then original Māori or Moriori. The newest `name_id` only breaks ties within a status. Tested with Cannibal Cove and Anahau. Totals are unchanged at 45,768 features. |

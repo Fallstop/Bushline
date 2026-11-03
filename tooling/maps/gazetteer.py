@@ -61,9 +61,16 @@ def undersea(names):
             and not any(r["feat_type"] in COASTAL or r["land_district"].strip() for r in names))
 
 
+# Among unofficial names, the recorded one is what maps and signs show; collected and original names were
+# bulk-loaded later, so their higher name_id says nothing about which is current.
+UNOFFICIAL = {"Unofficial Recorded": 1, "Unofficial Collected": 2, "Unofficial Original Māori Name": 3,
+              "Unofficial Original Moriori Name": 3}
+REPLACED = 9
+
+
 def rank(r):
-    """Official names first, then current unofficial ones, replaced names last; newest record first."""
-    tier = 0 if r["status"].startswith("Official") else 2 if r["status"] == "Unofficial Replaced" else 1
+    """Official names first, then recorded, collected and original names; replaced last; newest record first."""
+    tier = 0 if r["status"].startswith("Official") else UNOFFICIAL.get(r["status"], REPLACED)
     return tier, -int(r["name_id"])
 
 
@@ -83,7 +90,7 @@ def features(raw):
             undersea_dropped += any(kept(r) for r in by_feature[fid])
             continue
         names = sorted((r for r in by_feature[fid] if kept(r)), key=rank)
-        if not names or rank(names[0])[0] == 2:  # only replaced names left: the feature has no name in use
+        if not names or rank(names[0])[0] == REPLACED:  # only replaced names left: no name in use
             continue
         main, rest = names[0], names[1:]
         props = {"name": unicodedata.normalize("NFC", main["name"].strip()),

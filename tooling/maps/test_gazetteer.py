@@ -78,6 +78,10 @@ class Features(unittest.TestCase):
             row(1, 50, "Okorewa", "Unofficial Replaced"), row(2, 50, "Ōkōrewa", "Unofficial Collected"),
             row(3, 51, "Wanganui", "Official Approved"), row(9, 51, "Whanganui", "Official Assigned")])
         self.assertEqual(got["50"]["properties"]["name"], "Ōkōrewa")
+        recorded, _, _ = self.build([row(1, 52, "Cannibal Cove", "Unofficial Recorded"),
+                                     row(50100, 52, "Anahau", "Unofficial Collected")])
+        self.assertEqual((recorded["52"]["properties"]["name"], recorded["52"]["properties"]["alt"][0]["name"]),
+                         ("Cannibal Cove", "Anahau"))
         self.assertEqual((got["51"]["properties"]["name"], got["51"]["properties"]["alt"][0]["name"]),
                          ("Whanganui", "Wanganui"))
 

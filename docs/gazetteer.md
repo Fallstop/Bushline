@@ -16,8 +16,11 @@ Offline place-name search data, published through the tile API's dataset extensi
 - **Discontinued names** (`Unofficial Discontinued`) are dropped. A feature left with only replaced names has no name in current use, for example a closed post office or an abolished county, so it is dropped too.
 - **One feature per gazetteer feature** (`feat_id`). The primary name is chosen in this order:
   1. an official name (status beginning "Official");
-  2. a current unofficial name (Recorded, Collected, or an original Māori or Moriori name);
-  3. (never primary) replaced names appear only in `alt`.
+  2. a recorded name (`Unofficial Recorded`), which is the name on maps and signs;
+  3. a collected name (`Unofficial Collected`);
+  4. an original Māori or Moriori name.
+
+  Replaced names are never primary; they appear only in `alt`. Within a status the newest record (highest `name_id`) leads, for example "Whanganui" with "Wanganui" in `alt`. The status order comes first because collected and original names were bulk-loaded later, so their higher `name_id` does not mean they are current. All other names of the feature become `alt` entries with their status, in the same order. 59% of features (27,005 of 45,768 in the 2026-11-04 snapshot) have no official name and lead with an unofficial one (`official: false`).
 
   Within a tier the newest record leads, by highest `name_id`. For example, "Whanganui" leads with "Wanganui" in `alt`. All other names of the feature become `alt` entries with their status, in the same order. 59% of features (27,005 of 45,768 in the 2026-11-04 snapshot) have no official name and lead with a current unofficial one (`official: false`).
 
