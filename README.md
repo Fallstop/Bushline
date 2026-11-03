@@ -1,32 +1,98 @@
 # Bushline
 
-An offline-first hiking map, starting in Aotearoa New Zealand.
+An offline-first hiking map for Aotearoa New Zealand: Topo50, aerial photos and DOC tracks and huts on a native Android app, served from Bushline's own tile server.
 
-Try the temporary [imagery comparison explorer](https://bushline-imagery-lab-20261101.fallstop.workers.dev/): 94 AVIF/WebP encoding modes across three real Abel Tasman scenes, with resolution, tile-size, storage and processing comparisons. [Method and verification](docs/imagery-explorer.md).
+![Bushline on OSM with hillshade, Topo50 and aerial photos](docs/screenshots/banner.webp)
 
-## Status
+| | | | |
+| :-: | :-: | :-: | :-: |
+| ![Topo50 with a planned route](docs/screenshots/01-topo50-route.webp) | ![Aerial photos with a planned route](docs/screenshots/02-aerial-route.webp) | ![OSM with hillshade around Aoraki](docs/screenshots/03-osm-hillshade.webp) | ![Elevation profile with its marker on the map](docs/screenshots/04-elevation-profile.webp) |
+| A route to Mueller Hut on Topo50 | Anchorage to Bark Bay on aerial photos | OSM with hillshade, Aoraki/Mount Cook | Scrubbing the elevation profile |
+| ![The Library](docs/screenshots/05-library.webp) | ![Choosing an offline area](docs/screenshots/06-offline-area.webp) | ![A DOC hut page](docs/screenshots/07-hut.webp) | ![Map layers](docs/screenshots/08-layers.webp) |
+| The Library | Choosing an offline area | A DOC hut page | Layers, previewed from the current view |
 
-Native implementation underway, following option 02 (Alidade). The second native pass rebuilt the app around the user's own routes, places and walks: plan routes that follow the track network, measure from the ruler, a true-north compass on the heading tape, sharing as GPX or coordinates, and your own map layers. See [docs/alidade-design.md](docs/alidade-design.md).
+Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3 to 6 and 8, taken after national elevation arrived. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
 
-## Product scope
+## What it does today
 
-- NZ-first maps and hike data, with room for other countries.
-- OSM vector maps, LINZ Topo50, imagery and terrain rendering, subject to supported sources and offline rights.
-- A visual map downloader with coverage, layer/detail choices, resumable downloads and storage management.
-- Known hike import, including NZ Great Walks, and rich hut/POI information.
-- Quick custom route creation and elevation profiles.
-- Tracking selected route sections with minimal battery use.
-- Position, orientation, compass, accuracy, elevation and progress on an elevation profile.
-- Advanced GNSS information, including satellites used in a fix.
-- Android first; evaluate Kotlin Multiplatform for shared domain/data logic and future iOS/web clients.
-- Self-hosted Docker tile server for live browsing and offline downloads.
-- Nationwide NZ browsing and offline areas served from Bushline's own AVIF tiles; see [source strategy](docs/nationwide-sources.md).
+- **Three basemaps:** national LINZ Topo50, OpenStreetMap vector, and aerial photos over a national 10 m satellite base. Layer previews are rendered from the current view. Hillshade sits under OSM and, lighter, under Topo50; it is never drawn over photos.
+- **DOC tracks, huts and campsites, nationally:** 3,257 tracks, 953 huts and 327 campsites from the 2026-11-03 snapshot. They are downloaded once per release and kept offline. Hut and campsite pages give facilities, NZTM and lat/lon. Track pages give length, category and a profile. Every page states the DOC snapshot date.
+- **Plan a route by tapping.** A leg follows the DOC track network when both ends are on it. Otherwise it is a straight dashed line, so it can't be mistaken for a path. Tapping the ruler measures a distance.
+- **Elevation profiles** for routes, tracks, walks and imports. Scrubbing the chart moves a marker along the line on the map. Gaps stay gaps, and the height datum is stated, never assumed.
+- **The Library** holds what you make: Routes, Places and Walks, plus Your layers and Offline maps. Lists can be searched and sorted, and items renamed, shared or deleted with undo.
+- **Offline areas:** frame an area on the map and pick layers, each showing its exact size. Downloads run in the background and can be paused and resumed. Updates show their exact transfer size.
+- **GPX in and out:** open or share a GPX file into Bushline to preview and save it. Routes and walks export as GPX.
+- **Follow a route section** and record it as a Walk. Recording runs as a location foreground service, and lost fixes stay as gaps.
+- **Instruments:** a compass heading tape (map bearing against true north, the phone's heading corrected for magnetic declination), a baseplate scale ruler, and a Position page with grid reference, accuracy and satellites.
+- **Your own layers:** an XYZ tile URL, or a photo of a map pinned by its four corners.
+- **Credits come from the data:** the line under the map names the sources on screen, and About lists every source and every open-source licence.
 
-## Delivery sequence
+## Map data and licences
 
-1. Three interactive design prototypes explored; option 02 selected.
-2. Refine option 02 for more map space, validate map/data providers and implement a native Android vertical slice.
-3. Add offline packs, hike imports, route planning and tracking in tested sections.
-4. Measure and improve rendering performance, download/storage size and battery use.
+Imagery and Topo50 are re-encoded as AVIF, and elevation as lossless WebP. Bushline keeps only its own derivatives, not the source files. Details: [nationwide-sources.md](docs/nationwide-sources.md), [coverage-progress.md](docs/coverage-progress.md).
 
-All design and UI work is assigned to Opus 5.5 at High effort. Completed sections receive a review loop with Opus 5.5 at High effort.
+| Layer | Source | Coverage in `2026.11-nz10` | Licence |
+| --- | --- | --- | --- |
+| Topo50 | LINZ NZ Topo50 sheets | National (Chatham Islands not yet), z8–13 | CC BY 4.0, Toitū Te Whenua LINZ |
+| OSM | Protomaps build of OpenStreetMap | National (Chatham Islands not yet), z0–14 | ODbL, © OpenStreetMap contributors |
+| Aerial | LINZ `nz-imagery` surveys, never upsampled; finest level about 0.25 m (z18), coarser surveys stay coarse | 1,707 cells covering up to 87,600 km² (under a third of NZ), growing | CC BY 4.0; the licensor is the council or agency for each survey |
+| Satellite | LINZ 10 m mosaic, Sept 2025–April 2026 | National | CC BY 4.0, Planet; contains modified Copernicus Sentinel data 2025–2026 |
+| Elevation | LINZ `nz-elevation` LiDAR over the 8 m national DEM | National, 459 cells, z5–13 | CC BY 4.0; the licensor varies by survey |
+| DOC | DOC tracks, huts and campsites open data | National | CC BY 4.0, Crown copyright, Department of Conservation |
+
+Bushline never bulk-downloads from public OSM tile servers.
+
+## How it is built
+
+| Part | Path | What |
+| --- | --- | --- |
+| Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 36 (Android 16), target 37. One map with a bottom sheet of pages; no tabs, no WebView. |
+| Shared module | `shared/` | Kotlin Multiplatform (JVM and Android targets; iOS not yet). Tile API client, offline area planning and downloads, DOC data, route planning, GPX, elevation sampling, tracking and recording. |
+| Tile server | `tileserver/` | Rust (Axum), serving PMTiles v3 archives under [tile API v1](docs/tile-api.md): immutable releases with content-addressed objects. Ships as a Docker image. |
+| Data pipelines | `tooling/` | Python builders for aerial, satellite and Topo50 AVIF cells and DOC snapshots, with inputs pinned in lock files. The national elevation builder is still on its branch (`t3/national-coverage`). |
+
+Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF quality is graded by zoom (q35 at z18 up to q80 at z15 and coarser), and Topo50 is AVIF q75 4:2:0.
+
+**Measured** on a Pixel 9 Pro with the benchmark build, on 2026-11-03 ([performance.md](docs/performance.md)). This was before GPX import, hillshade and the Library merged, so treat it as a baseline:
+- cold start to first frame 276 ms (median); stored DOC data then takes 3.4–6.6 s to appear, an open follow-up;
+- panning and zooming near 120 Hz: map frame p99 8.5 ms on Topo50 and 16.7 ms (two vsyncs) on aerial;
+- memory (PSS) 388 MB on Topo50 and 512 MB on aerial.
+
+Also before those merges, but after the bundled demo pack was removed, bundletool estimated a 7.3 MB download for an arm64 phone ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
+
+## Status and limits
+
+- **Not released.** There is no Play Store release and no upload key yet. Builds point at a development tile server; there is no public server.
+- **Not field-tested.** Following, recording and the compass have not been tested on a real walk. GNSS accuracy, compass calibration, screen-off recording and battery use are still to be measured on phones. Don't rely on Bushline as your only means of navigation.
+- **Routes don't know about tides, closures or DOC alerts.** Check DOC before you go.
+- **Aerial coverage is partial** (under a third of NZ) and grows as the coverage builder runs. Elsewhere you see the 10 m satellite base.
+- **National elevation is new.** Its device re-check (coasts, cell joins and the datum split) is still pending.
+- **Routes follow DOC tracks only.** Snapping to OSM paths and roads needs a routing graph from the server.
+- **Search** covers DOC names, your own things and pasted coordinates. There is no place-name gazetteer yet.
+- **Offline areas are rectangles.** There is no Wi-Fi-only option yet.
+- **Android only.**
+
+## Build and run
+
+You need JDK 21 and the Android SDK (platform 37, build-tools 36). The app reads its tile server from the Gradle property `bushline.apiOrigin`. Keep the real origin out of the repository. Either set `bushline.apiOrigin` in `~/.gradle/gradle.properties`, or keep it as `BUSHLINE_API_ORIGIN` in the ignored `.env` (see `.env.example`) and pass it with `-P`. Gradle does not read `.env` itself.
+
+```sh
+export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=$HOME/Android/Sdk
+set -a; . ./.env; set +a
+./gradlew :androidApp:assembleDebug -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN"
+./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug   # tests and lint
+```
+
+Without an origin, the app builds but shows no map. Debug builds also accept `http://127.0.0.1:8088` for a local tile server (with `adb reverse tcp:8088 tcp:8088` on an emulator). The server is in `tileserver/`, but its tile store is not in the repository: you build one with the pipelines. See [tile-server.md](docs/tile-server.md).
+
+For signed release and benchmark builds, see [release.md](docs/release.md).
+
+## Documentation
+
+- [alidade-design.md](docs/alidade-design.md): the product model and design decisions
+- [production-plan.md](docs/production-plan.md): workstreams and the progress log
+- [nationwide-sources.md](docs/nationwide-sources.md) and [coverage-progress.md](docs/coverage-progress.md): data sources, licences and coverage
+- [tile-api.md](docs/tile-api.md), [tile-server.md](docs/tile-server.md) and [coverage-pipeline.md](docs/coverage-pipeline.md): the server and the pipelines
+- [offline-areas.md](docs/offline-areas.md), [elevation-profiles.md](docs/elevation-profiles.md), [gpx-import.md](docs/gpx-import.md) and [library-ia.md](docs/library-ia.md): the features
+- [performance.md](docs/performance.md) and [release.md](docs/release.md): measurements and release builds
+- [imagery-explorer.md](docs/imagery-explorer.md): the temporary comparison of 94 AVIF/WebP encoding modes behind the imagery settings

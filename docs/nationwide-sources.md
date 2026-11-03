@@ -9,7 +9,7 @@ The user replaced the earlier free-tier design (direct streaming from LINZ Basem
 - **One schema per layer**, built from bulk open-data sources. No third-party tile API, API key or per-provider style is part of the app.
 - The Cloudflare backend is retired; see `docs/backend.md`. Server hostnames, addresses and credentials stay out of this repository.
 
-This is the intended architecture. No national build, server or deployment exists yet.
+This architecture is in use: a development server serves national OSM, Topo50, satellite and elevation layers, aerial imagery for part of NZ (growing), and the national DOC dataset; see [coverage-progress.md](coverage-progress.md). No production deployment exists yet.
 
 ## Why not provider streaming
 
