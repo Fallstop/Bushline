@@ -6,36 +6,46 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.AfterClass
-import org.junit.Assume.assumeTrue
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.maplibre.android.MapLibre
+import androidx.test.core.app.ApplicationProvider
 
 /**
- * End to end on a device built without a server: there is no verified release, so the map must
- * say so. DocOfflineRenderTest covers DOC data drawing from local files with no network.
+ * End to end with the tile client offline, on a fresh device or one that kept a release: the map
+ * must reach idle (offline misses load as empty tiles), say so when a build without a server has no release, and draw
+ * stored DOC data when there is some. DocOfflineRenderTest covers DOC drawing on a fresh device.
  */
 @RunWith(AndroidJUnit4::class)
 class OfflineMapSmokeTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     companion object {
-        // Before the activity launches, so the style and every source load under "no network".
-        @JvmStatic @BeforeClass fun offline() = MapLibre.setConnected(false)
-        @JvmStatic @AfterClass fun restore() = MapLibre.setConnected(null)
+        private fun tiles() = ApplicationProvider.getApplicationContext<BushlineApplication>().graph.tiles
+        // Before the activity launches, so the style and every tile load offline.
+        @JvmStatic @BeforeClass fun offline() { tiles().offlineForTest = true }
+        @JvmStatic @AfterClass fun restore() { tiles().offlineForTest = false }
     }
 
-    /** With no bundled pack, a phone that never fetched a release has no basemap and says so. */
-    @Test fun withoutAReleaseTheMapSaysSo() {
+    @Test fun offlineTheMapGoesIdleAndSaysWhenItHasNoRelease() {
         rule.waitForMap()
-        val tiles = (rule.activity.application as BushlineApplication).graph.tiles
+        val tiles = tiles()
         rule.waitUntil(10_000) { tiles.loaded.value }
-        // A release persisted by an earlier build with a server stays on the device; then this case is not testable there.
-        assumeTrue("a stored release is on this device", tiles.release.value == null)
-        rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
-        rule.onNodeWithTag("no-map").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
+        // A build with an origin may still fetch a release at start-up (offlineForTest only covers tiles), so the
+        // notice is checked only where no release can arrive.
+        if (tiles.origin == null && tiles.release.value == null) {
+            rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("no-map").assertExists() }.isSuccess }
+            rule.onNodeWithTag("no-map").assertIsDisplayed()
+            rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
+        }
+        val map = ImageryProbe.map(rule.activity)
+        // Anchorage, where national DOC has tracks and huts. move() fails unless the map reaches idle.
+        ImageryProbe.move(rule.activity, map, -40.96, 173.05, 13.0)
+        if (ApplicationProvider.getApplicationContext<BushlineApplication>().graph.doc.value != null) {
+            val doc = arrayOf("doc-track", "doc-hut", "doc-campsite")
+            assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity, layers = doc) > 0)
+        }
     }
 }

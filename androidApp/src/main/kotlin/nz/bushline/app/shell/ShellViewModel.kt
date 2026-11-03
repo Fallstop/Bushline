@@ -112,14 +112,16 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             renameWalk = { id, title -> graph.library.renameWalk(id, title) },
             putLayer = { l -> graph.library.update { f -> f.copy(layers = f.layers.map { if (it.id == l.id) l else it }.let { if (it.any { x -> x.id == l.id }) it else it + l }) } },
             removeLayer = { id ->
-                graph.library.state.value.layers.firstOrNull { it.id == id }?.file?.let { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), it).delete() }
+                graph.library.state.value.layers.firstOrNull { it.id == id }?.file?.let { name ->
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), name).delete() }
+                }
                 graph.library.update { f -> f.copy(layers = f.layers.filterNot { it.id == id }) }
             },
             pinImage = { uri, name, corners, done ->
                 viewModelScope.launch {
                     val l = ImagePin.pin(getApplication(), uri, name, corners) ?: return@launch done(false)
                     graph.library.update({ ok ->
-                        if (!ok) java.io.File(nz.bushline.app.map.LayerFiles.dir(app), l.file!!).delete()
+                        if (!ok) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), l.file!!).delete() }
                         done(ok)
                     }) { f -> f.copy(layers = f.layers + l) }
                 }

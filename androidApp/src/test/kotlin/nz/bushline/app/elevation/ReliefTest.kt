@@ -42,6 +42,15 @@ class ReliefTest {
         assertEquals("dem-overview", layer(s, "relief-raster-overview").getValue("source").jsonPrimitive.content)
     }
 
+    @Test fun aReloadGenerationReachesBothDemSources() {
+        val release = TestRelease.of(*(TestRelease.NZ.indices + DemFixture.index()).toTypedArray())
+        val sources = Json.parseToJsonElement(AlidadeStyle.build(template, release, origin, generation = 3)).jsonObject.getValue("sources").jsonObject
+        for (id in listOf("dem", "dem-overview")) {
+            val tiles = sources.getValue(id).jsonObject.getValue("tiles").jsonArray.map { it.jsonPrimitive.content }
+            assertTrue("$id: $tiles", tiles.isNotEmpty() && tiles.all { it.endsWith("#3") })
+        }
+    }
+
     @Test fun reliefSitsOverTheBasemapAndUnderLinesAndLabels() {
         val order = ids(style(DemFixture.index()))
         fun at(id: String) = order.indexOf(id).also { assertTrue("$id missing", it >= 0) }

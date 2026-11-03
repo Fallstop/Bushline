@@ -75,7 +75,7 @@ class TileClientTest {
         local = InstalledTile(null, "mvt", "gzip")
         http.newCall(request).execute().use { assertEquals(204, it.code) }
         local = null
-        assertThrows(java.io.IOException::class.java) { http.newCall(request).execute() }
+        http.newCall(request).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code); assertEquals("no-store", it.header("Cache-Control")) }
         assertEquals(0, fake.server.requestCount)
         online = true
         http.newCall(request).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()); assertNull(it.header("Content-Encoding")) }
@@ -85,6 +85,83 @@ class TileClientTest {
         assertTrue(cache.listFiles()!!.isNotEmpty())
         http.cache!!.close()
     }
+    @Test fun aReloadFragmentNeverReachesOkHttpSoTheCacheStillAnswers() = FakeRelease().use { fake ->
+        val origin = fake.server.url("/").toString().removeSuffix("/")
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().use { assertEquals(200, it.code) }
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0#1").build()).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()) }
+        assertEquals(1, fake.server.requestCount)
+        http.cache!!.close()
+    }
+
+    @Test fun offlineTilesSeenOnlineComeFromTheCacheWhateverTheReloadGeneration() = FakeRelease().use { fake ->
+        val origin = fake.server.url("/").toString().removeSuffix("/")
+        var online = true
+        var missed = 0
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { online }, networkUp = { online }, missed = { missed++ })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().close()
+        online = false
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0#3").build()).execute().use { assertArrayEquals(fake.rawMvt, it.body!!.bytes()) }
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/topo50/1/0/1#3").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
+        assertEquals(1, fake.server.requestCount)
+        assertEquals("only the uncached tile is a miss", 1, missed)
+        http.cache!!.close()
+    }
+
+    @Test fun liveRasterTilesAreStoredOnceAndAnsweredFromTheCache() = FakeRelease(listOf("aerial" to "avif")).use { fake ->
+        val origin = fake.server.url("/").toString().removeSuffix("/")
+        val cache = dir()
+        val http = tileHttpClient(cache, origin, InstalledTiles { _, _, _ -> null }, { true })
+        val path = "/v1/r/r1/t/aerial/0/0/0"
+        fake.paths[path] = fake.paths.values.first { it.size > 100 }
+        repeat(3) { http.newCall(Request.Builder().url("$origin$path#$it").build()).execute().use { r -> assertEquals(200, r.code); r.body!!.bytes() } }
+        assertEquals("the same tile under three reload generations went to the server once", 1, fake.server.requestCount)
+        assertEquals(1, http.cache!!.writeSuccessCount())
+        http.cache!!.close()
+    }
+
+    @Test fun aBodyCutOffMidwayIsAnEmptyTileToo() {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(ByteArray(64 * 1024)))
+            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        server.start()
+        val origin = server.url("/").toString().removeSuffix("/")
+        val missed = mutableListOf<Boolean>()
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true }, missed = { missed += it })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/aerial/1/0/0").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
+        assertEquals(listOf(false), missed)
+        http.cache!!.close(); server.shutdown()
+    }
+
+    @Test fun aServerThatDoesNotAnswerGivesAnEmptyTileAndWaitsForTheNetworksReturn() {
+        val down = okhttp3.mockwebserver.MockWebServer().apply { start() }
+        val origin = down.url("/").toString().removeSuffix("/")
+        down.shutdown()
+        val missed = mutableListOf<Boolean>()
+        val http = tileHttpClient(dir(), origin, InstalledTiles { _, _, _ -> null }, { true }, missed = { missed += it })
+        http.newCall(Request.Builder().url("$origin/v1/r/r1/t/osm/1/0/0").build()).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
+        // Reported as a failure with the network up: it waits for the network's next return, never reloads at once.
+        assertEquals(listOf(false), missed)
+        http.cache!!.close()
+    }
+
+    @Test fun offlineMissesAreEmptyUncacheableAndReported() {
+        var missed = 0
+        var up = false
+        val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false }, networkUp = { up }, missed = { missed++ })
+        val http = okhttp3.OkHttpClient.Builder().addInterceptor(tiles).build()
+        http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/osm/3/7/4").build()).execute().use {
+            assertEquals(TileInterceptor.OFFLINE_MISS, it.code)
+            assertEquals("no-store", it.header("Cache-Control"))
+            assertEquals(0, it.body!!.bytes().size)
+        }
+        assertEquals(1, missed)
+        // No origin configured: missing with the network up is not something a reload fixes.
+        up = true
+        http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/osm/3/7/5").build()).execute().close()
+        assertEquals(1, missed)
+    }
+
     @Test fun userLayersNeedOnlyTheNetworkNotABushlineOrigin() {
         var up = true
         val tiles = TileInterceptor("https://bushline.invalid", { _, _, _ -> null }, online = { false },
@@ -96,7 +173,7 @@ class TileClientTest {
         val request = Request.Builder().url("https://tiles.example.nz/3/7/4.png").build()
         http.newCall(request).execute().use { assertEquals(200, it.code) }
         up = false
-        assertThrows(java.io.IOException::class.java) { http.newCall(request).execute() }
+        http.newCall(request).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
     }
     @Test fun origins() {
         assertEquals("http://127.0.0.1:8088", ApiOrigin.validate("http://127.0.0.1:8088", true))
