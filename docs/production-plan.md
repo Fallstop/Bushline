@@ -64,6 +64,18 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
   - Open with, share to, or pick a file, then preview and save. Tracks become Routes with imported legs. Waypoints become Places. Timed tracks keep their times and are never faked as Walks.
   - The parser is hardened: no DTDs, plus size and point limits.
   - Also fixes framing app-wide: frames now fit inside the sheet padding.
+- 2026-11-04: W8 merged (`10f4363`): elevation.
+  - Hillshade on OSM (on) and Topo50 (lighter), never on aerial. Offline areas can include an Elevation chip.
+  - Terrain profiles for tracks, routes, walks, imports and following. Gaps stay gaps; NZVD2016 is shown only where the data is LiDAR-only, and "unverified" over the 8 m base.
+  - Waiting on the national re-check in `nz10`.
+- Open follow-ups, for a later polish and performance pass:
+  - Online tiles barely reach the HTTP cache (696 KB after several profiles).
+  - Plan-mode taps lag on the emulator.
+  - CompassHub logs about 20 warnings a second.
+  - PSS is 388–512 MB on the Pixel.
+  - Stored DOC data takes 3.4–6.6 s to show on later launches.
+  - The aerial edge-registration and memory proofs lost when the fixture went need replacing.
+  - W6's AV1 hardware decoding: a build plan is pending its report.
 - 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
   - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
   - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.
