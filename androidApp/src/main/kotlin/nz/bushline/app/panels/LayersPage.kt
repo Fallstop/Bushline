@@ -68,6 +68,7 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
         Toggle("Campsites", state.overlays.campsites, last = true) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
         Section("Your layers")
         live.yours.layers.forEach { l -> UserLayerRow(l, actions) }
+        if (live.yours.layers.isNotEmpty()) NavRow(Icons.Edit, "Manage your layers", "Rename or delete them") { actions.update { it.open(Route.YourLayers) } }
         NavRow(Icons.Plus, "Add a layer", "Tile service or a picture of a map") { actions.update { it.open(Route.AddLayer) } }
     }
 }
@@ -91,7 +92,6 @@ private fun UserLayerRow(l: UserLayer, actions: ShellActions) {
             Text(l.name, style = Type.label, maxLines = 1)
             Text(if (l.kind == UserLayer.Kind.IMAGE) "Pinned image" else "Live tiles · online only", style = Type.small)
         }
-        RoundIcon(Icons.Trash, "Remove ${l.name}", { actions.live.yours.removeLayer(l.id) })
         Switch(l.visible, onCheckedChange = { put(l.copy(visible = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink),
             modifier = Modifier.scale(0.82f).semantics { contentDescription = "Show ${l.name}" })
     }

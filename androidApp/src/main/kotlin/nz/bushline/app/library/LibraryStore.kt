@@ -86,6 +86,19 @@ class LibraryStore(
         _walks.value = _walks.value.filterNot { it.id == id }
     }
 
+    /** A walk's name lives beside its journal, so the journal itself is never rewritten. */
+    fun renameWalk(id: String, title: String) = scope.launch(io) {
+        val name = title.replace('\n', ' ').trim()
+        if (id.contains('/') || id.contains("..") || name.isEmpty()) return@launch
+        val ok = runCatching {
+            val tmp = File(recordings, "$id.title~tmp")
+            FileOutputStream(tmp).use { it.write(name.toByteArray()); it.fd.sync() }
+            check(tmp.renameTo(File(recordings, "$id.title")))
+        }.isSuccess
+        if (ok) _walks.value = _walks.value.map { if (it.id == id) it.copy(title = name) else it }
+        else _problem.value = "Couldn't save: this device's storage refused the write."
+    }
+
     private fun summarise(f: File): RecordingSummary? {
         val records = readJournal(f)
         val start = records.firstOrNull { it.kind == RecordKind.START } ?: return null

@@ -82,6 +82,8 @@ fun ColumnScope.WalkPage(id: String, state: ShellState, actions: ShellActions, l
     Fact("Ended", Formats.time(w.endedMillis) + if (w.finished) "" else " · not ended properly")
     Fact("Fixes", "${w.fixCount} saved on this device")
     if (w.runs.size > 1) Fact("Gaps", "${w.runs.size - 1}, kept as gaps: the line is never joined across them")
+    Section("Name")
+    NameField(w.title) { actions.live.yours.renameWalk(w.id, it) }
     DeleteRow("walk", state.confirm == Confirm.Delete(Route.Recording(id)),
         ask = { actions.update { it.copy(confirm = Confirm.Delete(Route.Recording(id))) } },
         cancel = { actions.update { it.copy(confirm = null) } },

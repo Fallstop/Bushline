@@ -114,10 +114,11 @@ class ChromeSemanticsTest {
         assertTrue(!c.state!!.headingUp)
     }
 
-    @Test fun attributionOpensSourcesAndLicences() {
+    @Test fun attributionOpensAboutWithMapDataFirst() {
         launch(ShellState(camera = camera))
         rule.onNodeWithContentDescription("Map data:", substring = true).performClick()
-        rule.onNodeWithText("Sources & licences").assertIsDisplayed()
+        rule.onNodeWithText("About Bushline").assertIsDisplayed()
+        rule.onNodeWithText("Map data and licences").assertIsDisplayed()
         // Without a verified release there is nothing to credit but DOC and the bundled parts.
         rule.onNodeWithText("No map release is on this phone", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Demonstration DOC data", substring = true).performScrollTo().assertIsDisplayed()

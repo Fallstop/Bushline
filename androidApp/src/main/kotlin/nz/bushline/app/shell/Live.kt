@@ -79,6 +79,7 @@ data class YoursActions(
     val saveRoute: (SavedRoute, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },
     val deleteRoute: (String) -> Unit = {},
     val deleteWalk: (String) -> Unit = {},
+    val renameWalk: (String, String) -> Unit = { _, _ -> },
     val putLayer: (UserLayer) -> Unit = {},
     val removeLayer: (String) -> Unit = {},
     /** Copies a picked image into app storage and pins it over [corners]; reports a problem as text. */

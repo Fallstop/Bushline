@@ -2,19 +2,15 @@ package nz.bushline.app.panels
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -22,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,15 +31,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.map.MapCamera
 import nz.bushline.app.shell.DocKind
 import nz.bushline.app.shell.DocNear
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,7 +52,6 @@ import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
-import nz.bushline.app.shell.YoursFilter
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
@@ -66,8 +61,8 @@ import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.Exchange
 
 /**
- * Home: search, start a plan, and everything you have made. DOC tracks and huts are reference on
- * the map and reachable through search; the list here is yours.
+ * Home: search, start a plan, and a glance at what you have made. DOC tracks and huts are reference
+ * on the map and reachable through search; the list here is yours.
  */
 @Composable
 fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi) {
@@ -83,37 +78,29 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             )
             RoundIcon(Icons.Route, "Plan a route", { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } },
                 Modifier.padding(start = 2.dp).testTag("plan"), primary = true)
-            RoundIcon(Icons.Menu, "Library", { focus.clearFocus(); actions.update { it.open(Route.Library) } })
+            RoundIcon(Icons.Library, "Library", { focus.clearFocus(); actions.update { it.open(Route.Library) } })
         }
     }
     val centre = state.camera?.target
     if (state.query.isNotBlank()) return Results(state.query.trim(), centre, doc, actions, live) { focus.clearFocus() }
-    Yours(state, centre, actions, live)
+    Yours(centre, actions, live)
 }
 
+/** A short list of your things around the map and from lately; managing them is the Library's job. */
 @Composable
-private fun ColumnScope.Yours(state: ShellState, centre: LatLon?, actions: ShellActions, live: LiveUi) {
-    val y = live.yours
-    val counts = mapOf(
-        YoursFilter.All to y.routes.size + y.places.size + live.walks.size,
-        YoursFilter.Routes to y.routes.size, YoursFilter.Places to y.places.size, YoursFilter.Recordings to live.walks.size,
-    )
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        YoursFilter.entries.forEach { f ->
-            FilterChip("${f.label} ${counts[f] ?: 0}", f == state.filter) { actions.update { it.copy(filter = f) } }
-        }
+private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: LiveUi) {
+    val all = yourItems(live, centre)
+    val items = quickYours(all, centre)
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Eyebrow("Yours", Modifier.weight(1f).semantics { heading() })
+        if (all.isNotEmpty()) Text(if (all.size > items.size) "All ${all.size} in Library" else "Library",
+            style = Type.label.copy(color = Alidade.Ink2),
+            modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { actions.update { it.open(Route.Library) } }
+                .wrapContentHeight().padding(horizontal = 8.dp).testTag("all-yours"))
     }
-    val items = yourItems(state.filter, live, centre)
     if (items.isEmpty()) {
-        Text(
-            when (state.filter) {
-                YoursFilter.Routes -> "Tap + to plan a route: tap the map to add points."
-                YoursFilter.Places -> "Long-press the map to drop a pin, then save it."
-                YoursFilter.Recordings -> "Walks you record appear here."
-                YoursFilter.All -> "Nothing saved yet. Plan a route with +, or long-press the map to keep a place."
-            },
-            style = Type.meta, modifier = Modifier.padding(vertical = 18.dp),
-        )
+        Text("Nothing saved yet. Plan a route with the route button, long-press the map to drop a pin, or follow a track to record a walk.",
+            style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
         return
     }
     items.forEachIndexed { i, it -> ItemRow(it, last = i == items.lastIndex) { actions.update { s -> s.open(it.route) }; it.frame(actions) } }
@@ -122,7 +109,7 @@ private fun ColumnScope.Yours(state: ShellState, centre: LatLon?, actions: Shell
 @Composable
 private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, done: () -> Unit) {
     val coordinate = Exchange.parse(q)
-    val mine = yourItems(YoursFilter.All, live, centre).filter { it.title.contains(q, true) }
+    val mine = yourItems(live, centre).filter { it.title.contains(q, true) }
     val from = centre ?: MapCamera.MAINLAND.center
     // National DOC has about 140,000 track vertices: too much to measure on the main thread per keystroke.
     val result by produceState<Pair<String, List<DocNear>>?>(null, q, doc, from) {
@@ -169,15 +156,8 @@ fun Mark(icon: ImageVector, tint: Color, ink: Color) {
 }
 
 @Composable
-private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).selectable(on, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, style = Type.label.copy(fontSize = 13.sp, color = if (on) Alidade.Paper else Alidade.Ink2),
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Alidade.Ink else Alidade.Tint).padding(horizontal = 12.dp, vertical = 6.dp))
-    }
-}
-
-@Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit, onFocus: () -> Unit, onDone: () -> Unit, modifier: Modifier) {
+fun SearchField(query: String, onQuery: (String) -> Unit, onFocus: () -> Unit, onDone: () -> Unit, modifier: Modifier,
+                hint: String = "Search or paste coordinates", tag: String = "search") {
     // Drawn inset so the pill matches the 44 dp buttons beside it while the field keeps a 48 dp target.
     Row(modifier.heightIn(min = 48.dp).drawBehind {
         val inset = 2.dp.toPx()
@@ -188,12 +168,12 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onFocus: () ->
         Icon(Icons.Search, null, tint = Alidade.Ink3, modifier = Modifier.size(19.dp))
         Spacer(Modifier.size(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) Text("Search or paste coordinates", style = Type.body.copy(color = Alidade.Ink3), maxLines = 1)
+            if (query.isEmpty()) Text(hint, style = Type.body.copy(color = Alidade.Ink3), maxLines = 1)
             BasicTextField(
                 query, onQuery, singleLine = true, textStyle = Type.body.copy(color = Alidade.Ink), cursorBrush = SolidColor(Alidade.Marker),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onDone() }),
                 decorationBox = CenteredField,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("search").semantics { contentDescription = "Search or paste coordinates" }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).semantics { contentDescription = hint }
                     .onFocusChanged { if (it.isFocused) onFocus() },
             )
         }

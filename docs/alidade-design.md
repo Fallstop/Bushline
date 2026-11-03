@@ -12,11 +12,11 @@ Bushline is for **your own hikes**. DOC tracks, huts and OSM paths are reference
 | **Place** | A point you kept: a dropped pin, a hut, where you were | `library.json` |
 | **Walk** | A recording, read straight from its journal; gaps stay gaps | `recordings/*.btrack` |
 
-Together they are **Yours**, the list on Home. User layers (below) live in the same library file. Everything is in no-backup storage, like the rest of Bushline's location data.
+Together they are **Yours**. Home shows a few of them; the **Library** holds them all (see Navigation). User layers (below) live in the same library file. Everything is in no-backup storage, like the rest of Bushline's location data.
 
 ## Decisions
 
-1. **The map is the app.** There are no tabs. A bottom sheet holds a back stack of pages over the map: things (route, place, walk, hut, track, pin) and tools (layers, library, offline maps, position). Opening a thing replaces the open thing; back pops a page. New features add pages, not tabs.
+1. **The map is the app.** There are no tabs. A bottom sheet holds a back stack of pages over the map: things (route, place, walk, hut, track, pin) and tools (layers, Library and its lists, offline maps, position, about). Opening a thing replaces the open thing; back pops a page. New features add pages, not tabs.
 2. **There is one way to draw a line: Plan.** Tap the map to add points. A leg follows the track network when both its ends are on it, and is otherwise straight and drawn dashed, so no one mistakes it for a path. Measuring is a plan you don't keep, started by tapping the ruler.
 3. **Legs route over a network, never across gaps.** DOC track parts form one graph: consecutive vertices join, and vertices of separate records within 12 m join at junctions. Nothing further apart is bridged. OSM paths join the same graph when the server ships a routing graph per cell (backend follow-up).
 4. **The instrument row is the compass.** One solid bar holds the heading tape: the map's bearing against true north. The phone's heading is an orange lubber mark on the same tape, corrected with Android's World Magnetic Model declination for where you are (about +22° around Abel Tasman). Tapping the bar steps north up → compass → heading up, where the map turns with you.
@@ -26,6 +26,18 @@ Together they are **Yours**, the list on Home. User layers (below) live in the s
 8. **Bring your own map.** Layers lists *Your layers*: an XYZ tile URL (HTTPS, fetched live, never saved offline), or a picture of a map. The picture is held still on screen while you move the map under it until they match, then pinned by its four corners through the map's own projection. Precise multi-point georeferencing can come later; this already handles scans and sign boards.
 9. **No coverage shading toggle.** Offline coverage matters when choosing downloads, so it is shown on Offline maps, not as a map overlay you must manage.
 10. **Layer choices are real previews** of the current view in each basemap (MapLibre snapshots), not swatches.
+
+## Navigation
+
+Decided 2026-11-03 after the user opened the old menu page, called Library, and found a download manager, a GPS viewer and two licence pages, but none of their pins, routes or layers.
+
+- **Library is where everything you own lives.** The button beside search (books on a shelf, labelled Library) opens it. *Yours* comes first: Routes, Places and Walks, each with a count. Then *Maps*: Your layers and Offline maps. Library is the name map apps already use for this, and it is what the user expected to find there.
+- **Each kind opens to a list you can look after.** The lists can be searched and sorted by Recent or Nearby (distance from the map centre, 0 when the map is on the route). Tapping a row opens the thing and shows it on the map. The row's "⋯" menu holds Rename, Share and Delete. Delete can be undone for six seconds, so there is no confirmation step. Routes and places are deleted at once and put back on undo, so the map updates straight away. A walk's journal, or a layer's picture, is only removed once the undo has passed. An empty list teaches how to make the first one: plan a route, long-press for a pin, follow a route to record a walk, add a layer.
+- **Ways to add a route sit together.** The Routes list has Plan a route and, once GPX import merges, Import GPX beside it.
+- **Home keeps search and a short Yours list**: up to five items, the ones around the map first (nearest first), then the most recent. "All N in Library" leads to the full lists. Home no longer has filter chips; managing things is the Library's job.
+- **Your layers have a manager.** It can show or hide each layer, set its opacity, rename it, and delete it with undo. The Layers sheet keeps the quick switches and links to the manager. Reordering is left out: the map adds each layer once, so a new order would mean rebuilding the style for little gain.
+- **Utilities are quieter.** Below a rule, as plain rows with no mark: Position & satellites (also opened by tapping your position dot) and About Bushline.
+- **One About page.** About Bushline gives the version, then *Map data and licences* (every release source, DOC, as on the old Sources & licences page), then *Open-source software* (the generated notices, MapLibre's bundled components, the Public Suffix List and the Noto Sans licence). Map data comes first because the credit line under the map opens this page. The separate Noto Sans and MapLibre lines on the old credits page are now covered by the software notices, which carry their full licences.
 
 ## Identity kept
 

@@ -33,15 +33,13 @@ import kotlinx.coroutines.withContext
 import nz.bushline.app.R
 import nz.bushline.app.notices.NoticeLibrary
 import nz.bushline.app.notices.Notices
-import nz.bushline.app.shell.PageNav
-import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
-/** Licences of the open-source code and fonts shipped in this build. Data sources are on the credits page. */
+/** Licences of the open-source code and fonts shipped in this build. */
 @Composable
-fun ColumnScope.NoticesPage(nav: PageNav) {
+fun ColumnScope.OpenSourceNotices() {
     val context = LocalContext.current
     val resources = LocalResources.current
     val notices by produceState<Result<Notices>?>(null) {
@@ -50,12 +48,11 @@ fun ColumnScope.NoticesPage(nav: PageNav) {
         }
     }
     val n = notices?.getOrNull()
-    PeekArea { Header("Open-source notices", n?.let { "${it.libraries.size} libraries and their licences" }, nav) }
     when {
         notices == null -> return
         n == null -> { Note("The notices could not be read from this build."); return }
     }
-    Note("Bushline is built with this open-source software, used under the licences shown.")
+    Note("Bushline is built with ${n.libraries.size} open-source libraries, used under the licences shown. Each group opens to its full text.")
     n.byLicence().forEach { (licence, libs) ->
         Section("${licence.name} · ${libs.size}")
         libs.forEach { LibraryRow(it) }

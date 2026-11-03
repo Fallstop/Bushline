@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import nz.bushline.app.panels.AddLayerPage
 import nz.bushline.app.panels.AlignPage
-import nz.bushline.app.panels.CreditsPanel
+import nz.bushline.app.panels.AboutPage
 import nz.bushline.app.panels.FollowPanel
 import nz.bushline.app.panels.HomePage
 import nz.bushline.app.panels.HutPage
@@ -12,7 +12,6 @@ import nz.bushline.app.panels.LayersPage
 import nz.bushline.app.panels.LibraryPage
 import nz.bushline.app.panels.AreaPage
 import nz.bushline.app.panels.NewAreaPage
-import nz.bushline.app.panels.NoticesPage
 import nz.bushline.app.panels.OfflinePage
 import nz.bushline.app.panels.PinPage
 import nz.bushline.app.panels.PlacePage
@@ -22,6 +21,8 @@ import nz.bushline.app.panels.SavedRoutePage
 import nz.bushline.app.panels.SectionPicker
 import nz.bushline.app.panels.TrackPage
 import nz.bushline.app.panels.WalkPage
+import nz.bushline.app.panels.YourLayersPage
+import nz.bushline.app.panels.YoursListPage
 
 /** How a page leaves: back to the page under it, shown as a back arrow when that page is not the map. */
 data class PageNav(val back: () -> Unit, val nested: Boolean)
@@ -35,6 +36,8 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         Route.Home -> if (live.recording != null) FollowPanel(state, live, doc, actions) else HomePage(state, doc, actions, live)
         Route.Plan -> PlanPage(state, doc, actions, live)
         Route.Library -> LibraryPage(actions, live, nav)
+        is Route.Yours -> YoursListPage(route.kind, state, actions, live, nav)
+        Route.YourLayers -> YourLayersPage(actions, live, nav)
         Route.Layers -> LayersPage(state, actions, live, nav)
         Route.AddLayer -> AddLayerPage(actions, nav)
         is Route.Align -> AlignPage(route.uri, actions, nav)
@@ -42,8 +45,7 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         Route.NewArea -> NewAreaPage(actions, nav)
         is Route.Area -> AreaPage(route.id, state, actions, nav)
         Route.Position -> PositionPage(state, actions, live, nav)
-        Route.Credits -> CreditsPanel(state, live, nav)
-        Route.Notices -> NoticesPage(nav)
+        Route.About -> AboutPage(state, live, nav)
         is Route.Hut -> HutPage(route.id, doc, actions, live, nav)
         is Route.Track -> TrackPage(route.id, doc, actions, nav)
         is Route.Follow -> SectionPicker(route.trackId, state, doc, actions, live, nav)
