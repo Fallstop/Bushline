@@ -36,6 +36,9 @@ object PlanLegs {
         boxes = graph?.lines?.map { BoundingBox.around(it.points) }.orEmpty()
     }
 
+    /** Drops the graph's line bounds and every routed leg; the next plan starts afresh. */
+    @Synchronized fun forget() = on(null)
+
     /** Lines whose bounds come within [within] metres of [p]; only these are worth projecting onto. */
     fun candidates(graph: LineGraph?, p: LatLon, within: Double = RoutePlanner.SNAP_METRES): List<Snappable> {
         graph ?: return emptyList()
