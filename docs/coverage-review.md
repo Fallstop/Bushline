@@ -195,3 +195,11 @@ Build after round 6: 45,647 features, 18,672 official.
 | 44 | Medium–Low | The #43 fix made sea labels seafloor candidates. All 13 `Sea` features were dropped, among them Tasman Sea, South Pacific Ocean (and Te Moana-nui-a-Kiwa), Te Tai Poutini and Te Tai Tokerau, along with 2 of the 18 Hauraki Gulf protection areas (`Marine Feature`). 15 of #43's 40 "unflagged seafloor" drops were these labels. | **Fixed.** Sea and marine-area labels never count as land, and are always kept. Fans stay seafloor candidates. All 13 seas and 19 marine areas are published. 518 candidates are dropped: 493 in the register and 25 unflagged. Tested with Tasman Sea. |
 
 Build after round 7: 45,662 features, 18,674 official.
+
+## Round 8 (2026-11-04)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 45 | Low–Medium | Unflagged undersea features of land-majority types (hills, ridges, valleys, basins) skipped the 5 km test and counted as land. Twin Hill (an undersea hill on the Challenger Plateau, at 860 m depth) anchored Megabrick Hill, a register feature about 350 km from land. Ruatōria Re-entrant, Mayor Sea Valleys, Dagg Ridge, Calypso Vents and others were published 10–46 km offshore. | **Fixed.** A feature whose LINZ name or description says it is undersea is a seafloor candidate and never land. The words are "undersea", "submarine", "continental shelf/slope", a "… shelf." or "… slope." prefix, sea valley, re-entrant, or a depth or depth range in metres. On the real CSV this matches 95 unflagged features, and the only land-type match is the undersea Twin Hill. Marine reserves join the sea labels as always-kept, never-land. Megabrick Hill and the listed features are dropped. The Fiordland sound basins (within 5 km of shore), the land Twin Hill and the land Charles Ridge are kept. Tested. |
+
+Build after round 8: 45,646 features, 18,666 official; 534 dropped (494 in the register, 40 unflagged); 178 of 672 register features kept.

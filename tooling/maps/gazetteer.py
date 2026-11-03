@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import math
+import re
 import sys
 import unicodedata
 import urllib.request
@@ -30,7 +31,7 @@ LICENCE = {"id": "CC-BY-4.0", "url": "https://creativecommons.org/licenses/by/4.
 PRECISION = 6
 # Columns the build relies on; a schema change upstream needs a human look before re-publishing.
 COLUMNS = ("name_id", "name", "status", "feat_id", "feat_type", "land_district", "crd_datum", "crd_latitude",
-           "crd_longitude", "geom_type", "maori_name", "gebco", "scufn")
+           "crd_longitude", "geom_type", "maori_name", "gebco", "scufn", "info_description", "info_note", "feat_note")
 NZ = ZoneInfo("Pacific/Auckland")
 
 
@@ -47,7 +48,11 @@ def attribution(date):
             "are official, and not all Māori place names have been reviewed for correct spelling.")
 
 
-OPEN_SEA = {"Sea", "Marine Feature"}  # sea and marine-area labels: offshore by nature, kept, but never "land"
+OPEN_SEA = {"Sea", "Marine Feature", "Marine Reserve"}  # offshore by nature: kept, but never "land"
+# LINZ's own description marks undersea features that carry land-type names (Twin Hill, Ruatōria Re-entrant).
+UNDERSEA_TEXT = re.compile(r"\b(undersea|submarine|sea ?floor|continental (shelf|slope)|abyssal|seamount|shelf break"
+                           r"|sea ?valleys?|re-entrant)\b|^\s*[\w ]+ (shelf|slope)\."
+                           r"|\bdepths? (of )?(about |approximately )?\d[\d,.]*( ?(-|–|to) ?\d[\d,.]*)? ?m\b", re.I)
 SEAFLOOR_TYPES = {"Fan"}  # rarely on land; Thompson Fan is offshore
 NEAR_LAND_KM = 5.0  # register features this close to a named land feature are coastal (harbour banks, fiord basins)
 
@@ -60,6 +65,11 @@ def kept(r):
 def in_register(names):
     """Any name in the undersea-names register (gebco Y/N/No, or a scufn reference)."""
     return any(r["gebco"].strip() or r["scufn"].strip() for r in names)
+
+
+def described_undersea(names):
+    return any(UNDERSEA_TEXT.search(r["name"]) or UNDERSEA_TEXT.search(t)
+               for r in names for t in (r["info_description"], r["info_note"], r["feat_note"]))
 
 
 def km_to_nearest(point, others):
@@ -102,12 +112,14 @@ def features(raw):
         t = share.setdefault(v[0]["feat_type"], [0, 0])
         t[in_register(v)] += 1
     seafloor = {t for t, (dry, wet) in share.items() if wet > dry} | SEAFLOOR_TYPES
-    land = [point(v) for v in by_feature.values()
-            if not in_register(v) and v[0]["feat_type"] not in seafloor | OPEN_SEA and any(kept(r) for r in v)]
+    wet = {f for f, v in by_feature.items() if v[0]["feat_type"] not in OPEN_SEA
+           and (in_register(v) or v[0]["feat_type"] in seafloor or described_undersea(v))}
+    land = [point(v) for f, v in by_feature.items()
+            if f not in wet and v[0]["feat_type"] not in OPEN_SEA and any(kept(r) for r in v)]
     out, undersea_dropped = [], 0
     for fid in sorted(by_feature, key=lambda f: (len(f), f)):
         v = by_feature[fid]
-        if (in_register(v) or v[0]["feat_type"] in seafloor) and any(kept(r) for r in v) \
+        if fid in wet and any(kept(r) for r in v) \
                 and km_to_nearest(point(v), land) > NEAR_LAND_KM:
             undersea_dropped += 1
             continue

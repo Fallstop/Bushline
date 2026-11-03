@@ -98,6 +98,17 @@ class Features(unittest.TestCase):
         self.assertNotIn("80", got, "an unflagged spur far from land is offshore too")
         self.assertIn("83", got)
 
+    def test_described_undersea_features_with_land_type_names_are_seafloor(self):
+        got, _, _ = self.build([
+            row(1, 90, "Twin Hill", "Official Approved", crd_latitude="-40.07", crd_longitude="167.98",
+                info_description="A small volcanic hill on Challenger Plateau, rising from maximum depth 950m."),
+            row(2, 91, "Megabrick Hill", "Official Approved", gebco="N", crd_latitude="-40.08", crd_longitude="167.98"),
+            row(3, 92, "Dagg Ridge", "Official Approved", feat_type="Ridge", info_description="Fiordland slope.",
+                crd_latitude="-45.0", crd_longitude="166.5"),
+            row(4, 93, "Real Hill", "Official Approved", info_description="A hill on the slope above the river.",
+                crd_latitude="-43.0", crd_longitude="171.0")])
+        self.assertEqual(list(got), ["93"])
+
     def test_current_names_lead_replaced_ones_and_the_newest_official_leads(self):
         got, _, _ = self.build([
             row(1, 50, "Okorewa", "Unofficial Replaced"), row(2, 50, "Ōkōrewa", "Unofficial Collected"),
