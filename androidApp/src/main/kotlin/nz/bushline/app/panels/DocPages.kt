@@ -85,11 +85,12 @@ fun siteLabel(p: DocHut): String? {
     return "$total ${if (total == 1) "site" else "sites"}" + if ((powered ?: 0) > 0) ", $powered powered" else ""
 }
 
-/** Where the DOC data came from and how old it is; demo data says so. */
+/** How old the DOC data is; demo data says so. The full attribution is on Sources & licences. */
 @Composable
 fun DocSource(doc: DocSnapshot) = Note(
     if (doc.demo) "Demonstration DOC data, not DOC's verified national dataset."
-    else "${doc.attribution} open data" + (doc.snapshotDate?.let { ", taken $it" } ?: "") + ".",
+    else "DOC open data" + (doc.snapshotDate?.let { d -> runCatching { " as of " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
+        .format(java.time.LocalDate.parse(d)) }.getOrNull() } ?: "") + ".",
 )
 
 @Composable
