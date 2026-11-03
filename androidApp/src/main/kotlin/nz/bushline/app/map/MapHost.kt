@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,10 +91,14 @@ fun MapHost(
     initialCamera: CameraReadout? = null,
 ) {
     val context = LocalContext.current
-    val origin = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles.renderOrigin
+    val tiles = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles
+    val origin = tiles.renderOrigin
+    val reloads by tiles.reloads.collectAsState()
+    val shownBasemap by rememberUpdatedState(basemap)
+    val shownOverlays by rememberUpdatedState(overlays)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val density = LocalDensity.current.density
-    val mapView = remember { MapView(context).apply { onCreate(null) } }
+    val mapView = remember { MapView(context, mapOptions()).apply { onCreate(null) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val cameraCallback by rememberUpdatedState(onCamera)
@@ -151,14 +156,15 @@ fun MapHost(
     }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
-    LaunchedEffect(ready, styleKey, releaseKnown) {
+    // reloads: the network is back after offline misses, which MapLibre would otherwise leave empty.
+    LaunchedEffect(ready, styleKey, releaseKnown, reloads) {
         val m = ready ?: return@LaunchedEffect
         if (!releaseKnown) return@LaunchedEffect
         MapCamera.limit(m, release)
         val json = withContext(Dispatchers.Default) {
             val started = SystemClock.elapsedRealtimeNanos()
             val template = context.assets.open(AlidadeStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() }
-            AlidadeStyle.build(template, release, origin).also {
+            AlidadeStyle.build(template, release, origin, basemap = shownBasemap, overlays = shownOverlays, generation = reloads).also {
                 Log.i("MapHost", "Style built in %.1f ms (%d bytes)".format((SystemClock.elapsedRealtimeNanos() - started) / 1e6, it.length))
             }
         }
@@ -205,7 +211,13 @@ fun MapHost(
     LaunchedEffect(style, live.plan) { style?.let { UserOverlays.set(it, UserOverlays.PLAN, live.plan) } }
     LaunchedEffect(style, live.shown) { style?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
     LaunchedEffect(style, live.places) { style?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
-    LaunchedEffect(style, userLayers) { style?.let { UserOverlays.syncLayers(it, userLayers, LayerFiles.dir(context)) } }
+    LaunchedEffect(style, userLayers) {
+        val s = style ?: return@LaunchedEffect
+        val missing = UserOverlays.missingImages(s, userLayers)
+        val images = if (missing.isEmpty()) emptyMap() else withContext(Dispatchers.IO) { UserOverlays.decodeImages(missing, LayerFiles.dir(context)) }
+        if (!s.isFullyLoaded) return@LaunchedEffect
+        UserOverlays.syncLayers(s, userLayers, images)
+    }
     LaunchedEffect(style) { style?.let { s -> ProfileMarker.install(s); ProfileMarker.at.collect { ProfileMarker.show(s, it) } } }
 
     LaunchedEffect(style, selectedTrackAssetId) {
@@ -245,3 +257,11 @@ fun MapHost(
 
 private fun description(release: VerifiedRelease?, doc: DocSnapshot?): String =
     if (release != null) "Map" else "Map with no basemap"
+
+/**
+ * Explicit options: MapView(context) builds them with createFromAttributes, which StrictMode caught
+ * reading the disk on the main thread (resources, drawables and filesDir). Bushline draws its own
+ * compass, scale and credits, and has no use for MapLibre's defaults there.
+ */
+private fun mapOptions() = org.maplibre.android.maps.MapLibreMapOptions()
+    .compassEnabled(false).logoEnabled(false).attributionEnabled(false).tiltGesturesEnabled(false)

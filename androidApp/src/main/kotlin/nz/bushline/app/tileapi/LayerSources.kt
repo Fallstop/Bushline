@@ -16,7 +16,7 @@ object LayerSources {
      * Binds the release's layers to the style's sources and drops every layer whose source the
      * release does not serve, so a partial release draws what it has instead of failing to load.
      */
-    fun wireStyle(style: String, release: VerifiedRelease?, origin: String): String {
+    fun wireStyle(style: String, release: VerifiedRelease?, origin: String, generation: Int = 0): String {
         val root = Json.parseToJsonElement(style).jsonObject
         val sources = (root.getValue("sources") as JsonObject).toMutableMap<String, JsonElement>()
         var dem: Layer? = null
@@ -26,7 +26,7 @@ object LayerSources {
             if (layer.kind == "vector" && !drawable(layer)) return@forEach
             val encoding = DemEncoding.of(layer)
             if (sourceId == ReliefStyle.SOURCE) { if (encoding?.drawableByMapLibre != true) return@forEach else dem = layer }
-            sources[sourceId] = sourceJson(layer, origin, encoding != null)
+            sources[sourceId] = sourceJson(layer, origin, encoding != null, generation)
         }
         // Same aerial tiles capped one zoom lower: where a z18 tile is transparent (the top survey there is
         // coarser than 0.25 m), MapLibre stretches the z17 tile beneath it instead of showing satellite.
@@ -49,10 +49,15 @@ object LayerSources {
         return (schema["name"] as? JsonPrimitive)?.content == SCHEMA && (schema["version"] as? JsonPrimitive)?.content == SCHEMA_VERSION
     }
 
-    private fun sourceJson(layer: Layer, origin: String, dem: Boolean) = buildJsonObject {
+    /**
+     * [generation] > 0 adds a URL fragment, so MapLibre sees new tiles: re-setting an identical source would
+     * keep its loaded tiles, including the empty ones answered while offline. TileInterceptor strips the
+     * fragment, so the route and OkHttp's cache key are unchanged. The split DEM sources copy these tiles.
+     */
+    private fun sourceJson(layer: Layer, origin: String, dem: Boolean, generation: Int) = buildJsonObject {
         put("type", JsonPrimitive(if (dem) "raster-dem" else layer.kind))
         if (dem) put("encoding", JsonPrimitive("mapbox"))
-        put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it) }))
+        put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it + if (generation > 0) "#$generation" else "") }))
         put("minzoom", JsonPrimitive(layer.minZoom))
         put("maxzoom", JsonPrimitive(layer.maxZoom))
         put("tileSize", JsonPrimitive(layer.tileSize))
