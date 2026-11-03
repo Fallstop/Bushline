@@ -40,6 +40,7 @@ class OfflineMapSmokeTest {
         val map = ImageryProbe.map(rule.activity)
         // Anchorage: the bundled demo tracks are there, and so are national ones.
         ImageryProbe.move(rule.activity, map, -40.96, 173.05, 13.0)
-        assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity) > 0)
+        val doc = arrayOf("doc-track", "doc-hut", "doc-campsite")
+        assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity, layers = doc) > 0)
     }
 }

@@ -33,3 +33,13 @@ Test added: `DocQueriesTest.legsNameTheirTracksWithoutTheGraph`.
 | 2 | Low | `ReleaseSources` cached parsed sources by `Layer` object identity, so every refresh kept another copy | Valid | Keyed on release, layer and cell-index hash, keeping only the latest release |
 
 Tests added: candidates and leg caching in `DocQueriesTest`, and identity keying in `MapCreditsTest`. `DocScaleTest.measurePlanning` gives the timings above.
+
+## Round 4 (head `9eb7792`)
+
+| # | Severity | Finding | Verdict | Resolution |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | Commit `9eb7792` emptied `docs/release-map.md`: an edit script reopened the file for writing before reading it | Valid | Restored from `1115bd0` with the intended edits: `nz8` measurements, attribution, area outlines, planning rows |
+| 2 | Low | Sources & licences dropped the DOC snapshot date for national data | Valid | The date line shows for national and demo data alike |
+| 3 | Low | `OfflineMapSmokeTest` counted basemap features as evidence of DOC rendering | Valid | `RenderProbe.renderedFeatureCount` takes layers; the test counts only `doc-track`, `doc-hut` and `doc-campsite` |
+
+Round 4 is the last round allowed. Its three findings are fixed and were not re-reviewed.
