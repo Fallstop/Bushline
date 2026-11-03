@@ -6,7 +6,8 @@ import java.nio.ByteBuffer
 class Av1Item(val data: ByteArray, val av1c: ByteArray) {
     val profile get() = (av1c[1].toInt() ushr 5) and 7
     val monochrome get() = (av1c[2].toInt() ushr 4) and 1 == 1
-    val subsampled get() = (av1c[2].toInt() ushr 3) and 1 == 1
+    val subsampled get() = (av1c[2].toInt() ushr 3) and 1 == 1 && (av1c[2].toInt() ushr 2) and 1 == 1
+    val eightBit get() = (av1c[2].toInt() ushr 6) and 1 == 0
 }
 
 /** Colour description from the nclx `colr` box; for AVIF it takes precedence over the bitstream. */
@@ -20,6 +21,7 @@ class AvifImage(val width: Int, val height: Int, val color: Av1Item, val alpha: 
  * and rejects anything else rather than guessing.
  */
 object Avif {
+    private val TRANSFORMS = setOf("irot", "imir", "clap", "lsel", "a1op")
     private class Box(val type: String, val start: Int, val end: Int)
 
     private fun ByteBuffer.boxes(start: Int, end: Int): List<Box> {
@@ -80,7 +82,6 @@ object Avif {
             }
         }
 
-        // iprp: properties and their item associations.
         val iprp = inMeta.getValue("iprp")
         val inIprp = b.boxes(iprp.start, iprp.end)
         val props = b.boxes(inIprp.single { it.type == "ipco" }.let { it.start }, inIprp.single { it.type == "ipco" }.end)
@@ -114,7 +115,6 @@ object Avif {
         val nclx = propsOf(primary).firstOrNull { it.type == "colr" && String(bytes, it.start, 4, Charsets.US_ASCII) == "nclx" }
             ?.let { Nclx(b.uint(it.start + 4, 2).toInt(), b.uint(it.start + 6, 2).toInt(), b.uint(it.start + 8, 2).toInt(), (b.get(it.start + 10).toInt() and 0x80) != 0) }
 
-        // iloc: extents of each item.
         val iloc = inMeta.getValue("iloc")
         val idat = inMeta["idat"]
         val ver = b.get(iloc.start).toInt()
@@ -147,6 +147,14 @@ object Avif {
         val color = Av1Item(data.getValue(primary), av1c(primary))
         val alphaId = auxl.firstOrNull { types[it] == "av01" && isAlpha(it) }
         val alpha = alphaId?.let { Av1Item(data.getValue(it), av1c(it)) }
+        // Only what Bushline's encoder writes; anything else must go to the platform decoder instead.
+        require(color.profile == 0 && color.eightBit && color.subsampled && !color.monochrome) { "Unsupported colour item" }
+        require(propsOf(primary).none { it.type in TRANSFORMS }) { "Transformed image" }
+        if (alpha != null && alphaId != null) {
+            require(alpha.profile == 0 && alpha.eightBit && alpha.monochrome) { "Unsupported alpha item" }
+            val aIspe = propsOf(alphaId).single { it.type == "ispe" }
+            require(b.getInt(aIspe.start + 4) == width && b.getInt(aIspe.start + 8) == height) { "Alpha size differs" }
+        }
         return AvifImage(width, height, color, alpha, nclx)
     }
 }

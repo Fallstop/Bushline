@@ -8,6 +8,7 @@ around the timed run in the same Activity, and reports the run's boot-clock star
 Net energy = rail energy in the run window minus idle power times run time, reported against the idle window
 before the run, the one after it, and their mean, because the two windows can differ (background CPU work).
 Display, modem, radio, Wi-Fi, camera and fingerprint rails are reported but left out of the SoC total.
+Process CPU covers the app and the two codec services only, not kernel workers or interrupts.
 """
 import json, os, subprocess, sys, time
 
@@ -83,7 +84,11 @@ def main():
     cpu0 = proc_cpu()
     proc = subprocess.Popen([os.path.join(HERE, "run.sh"), label, *extras, "--es", "idleBeforeMs", str(IDLE_MS),
                              "--es", "idleAfterMs", str(IDLE_MS)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    time.sleep(IDLE_MS / 1000 + float(os.environ.get("AV1_MEM_AT_S", "6")))
+    # Sample PSS once the timed run has ended (the marker file disappears), inside the idle-after window.
+    marker = "/sdcard/Android/data/nz.bushline.av1bench/files/running"
+    time.sleep(IDLE_MS / 1000 + 2)
+    while proc.poll() is None and adb("shell", f"test -f {marker} && echo y", check=False).strip() == "y":
+        time.sleep(0.5)
     memory = pss()
     out, _ = proc.communicate()
     run = subprocess.CompletedProcess(proc.args, proc.returncode, out, "")
@@ -115,11 +120,11 @@ def analyse(label, s, trace, codec, memory):
     # Codec-process CPU is read around the whole Activity run, so it also covers the warm-up pass.
     warm = s.get("warmupTiles", 258 * s.get("threads", 1))
     summary = {"label": label, "route": s["route"], "tiles": n, "runS": run_s,
-               "socNetMjPerTile": {b: v / n / 1e3 for b, v in net.items()},
+               "socNetMj": {b: v / 1e3 for b, v in net.items()}, "socNetMjPerTile": {b: v / n / 1e3 for b, v in net.items()},
                "socRunMw": sum(v["runUj"] for v in soc.values()) / run_s / 1e3,
                "socIdleMw": {b: sum(v["idleUw"][b] for v in soc.values()) / 1e3 for b in ("before", "after", "mean")},
                "appCpuMsPerTile": s["appCpuMs"] / n,
-               "codecCpuMsPerTile": {k: v / (n + warm) for k, v in codec.items()} if codec else None,
+               "codecCpuMs": codec, "codecCpuMsPerTile": {k: v / (n + warm) for k, v in codec.items()} if codec else None,
                "pssKb": memory, "latency": s["latency"], "tilesPerSec": s["tilesPerSec"]}
     if codec:
         summary["totalCpuMsPerTile"] = summary["appCpuMsPerTile"] + sum(summary["codecCpuMsPerTile"].values())
@@ -138,7 +143,9 @@ def report(result, run_output=""):
 
 def reanalyse(label):
     """Recompute a stored run from its trace, its result file and the recorded codec CPU and PSS."""
-    old = json.load(open(os.path.join(OUT, f"{label}.json")))["summary"]
+    path = os.path.join(OUT, f"{label}.json")
+    # A run whose collection crashed has a trace and a result file but no stored counters.
+    old = json.load(open(path))["summary"] if os.path.exists(path) else {}
     s = json.load(open(os.path.expanduser(f"~/.cache/bushline-av1/phone-final/results/{label}.json")))["summary"]
     codec = old.get("codecCpuMs") or None
     if codec and any(k not in CODEC_PROCS for k in codec):

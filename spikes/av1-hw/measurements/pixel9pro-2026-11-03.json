@@ -8,7 +8,7 @@
  },
  "date": "2026-11-03",
  "release": "2026.11-nz9",
- "note": "Summaries only; raw per-tile latencies stay outside the repository. Runs whose labels start with f- and session-hw, hw-prio0, sw-prio0, sw-rate use the final converter; platform runs do not depend on it. prefix-session-hw-rgba is the hardware session before the plane copy in yuv.cpp (slow in-place reads). Energy is recomputed by tools/energy.py --reanalyse against before, after and mean idle baselines; e1-platform has no codec-process CPU (the process name was wrong in that run).",
+ "note": "Summaries only; raw per-tile latencies stay outside the repository. Runs whose labels start with f- and session-hw, hw-prio0, sw-prio0, sw-rate use the final converter; platform runs do not depend on it. prefix-session-hw-rgba is the hardware session before the plane copy in yuv.cpp (slow in-place reads). Energy is recomputed by tools/energy.py --reanalyse against before, after and mean idle baselines; e1-platform has no codec-process CPU (the process name was wrong in that run); e1-session-hw has no codec CPU or PSS (its collection crashed) but its trace and result are complete.",
  "decode": {
   "platform-t1": {
    "route": "platform",
@@ -2011,6 +2011,11 @@
     "route": "platform",
     "tiles": 258,
     "runS": 44.807542788,
+    "socNetMj": {
+     "before": 5843.812437245742,
+     "after": 8840.057099480844,
+     "mean": 7341.934768363293
+    },
     "socNetMjPerTile": {
      "before": 22.65043580327807,
      "after": 34.263787207290086,
@@ -2023,6 +2028,7 @@
      "mean": 323.782137751145
     },
     "appCpuMsPerTile": 80.52325581395348,
+    "codecCpuMs": null,
     "codecCpuMsPerTile": null,
     "pssKb": {
      "app": 96890,
@@ -2168,6 +2174,11 @@
     "route": "session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 6192,
     "runS": 21.648575003,
+    "socNetMj": {
+     "before": 19035.942841040844,
+     "after": 22184.94621369457,
+     "mean": 20610.44452736771
+    },
     "socNetMjPerTile": {
      "before": 3.074280174586699,
      "after": 3.5828401507904664,
@@ -2180,7 +2191,14 @@
      "mean": 406.0907293894206
     },
     "appCpuMsPerTile": 9.694444444444445,
-    "codecCpuMsPerTile": null,
+    "codecCpuMs": {
+     "media.swcodec": 8180,
+     "google.hardware.media.c2@2.0-service": 12660
+    },
+    "codecCpuMsPerTile": {
+     "media.swcodec": 1.1323366555924697,
+     "google.hardware.media.c2@2.0-service": 1.7524916943521596
+    },
     "pssKb": {
      "app": 106644,
      "media.swcodec": 21733,
@@ -2195,7 +2213,8 @@
      "maxMs": 53.438476,
      "minMs": 6.119873
     },
-    "tilesPerSec": 286.0234449215216
+    "tilesPerSec": 286.0234449215216,
+    "totalCpuMsPerTile": 12.579272794389073
    },
    "railsNetMjByBaseline": {
     "power.S12S_VDD_AUR_uws": {
@@ -2320,12 +2339,177 @@
     }
    }
   },
+  "e1-session-hw": {
+   "summary": {
+    "label": "e1-session-hw",
+    "route": "session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder",
+    "tiles": 1032,
+    "runS": 20.745250173,
+    "socNetMj": {
+     "before": 6018.23846498911,
+     "after": 7250.3701623129955,
+     "mean": 6634.304313651053
+    },
+    "socNetMjPerTile": {
+     "before": 5.831626419563091,
+     "after": 7.02555248286143,
+     "mean": 6.428589451212261
+    },
+    "socRunMw": 655.4235006885833,
+    "socIdleMw": {
+     "before": 365.3215055426359,
+     "after": 305.9280691150767,
+     "mean": 335.62478732885637
+    },
+    "appCpuMsPerTile": 15.503875968992247,
+    "codecCpuMs": null,
+    "codecCpuMsPerTile": null,
+    "pssKb": null,
+    "latency": {
+     "n": 1032,
+     "meanMs": 20.08203861337209,
+     "p50Ms": 18.437907,
+     "p95Ms": 37.839275,
+     "p99Ms": 49.383382,
+     "maxMs": 165.622477,
+     "minMs": 6.081177
+    },
+    "tilesPerSec": 49.74632705770649
+   },
+   "railsNetMjByBaseline": {
+    "power.S12S_VDD_AUR_uws": {
+     "before": 1.1,
+     "after": 0.9,
+     "mean": 1.0
+    },
+    "aoc.logic": {
+     "before": 5.9,
+     "after": 4.6,
+     "mean": 5.2
+    },
+    "camera": {
+     "before": -3.6,
+     "after": -15.1,
+     "mean": -9.4
+    },
+    "cpu.big": {
+     "before": 203.8,
+     "after": 269.4,
+     "mean": 236.6
+    },
+    "cpu.little": {
+     "before": 2266.9,
+     "after": 2625.5,
+     "mean": 2446.2
+    },
+    "cpu.mid": {
+     "before": 1525.2,
+     "after": 1621.2,
+     "mean": 1573.2
+    },
+    "cpu.mid.mem": {
+     "before": 78.2,
+     "after": 34.1,
+     "mean": 56.1
+    },
+    "ddr.a": {
+     "before": 51.6,
+     "after": 57.0,
+     "mean": 54.3
+    },
+    "ddr.b": {
+     "before": 174.4,
+     "after": 194.7,
+     "mean": 184.5
+    },
+    "ddr.c": {
+     "before": 412.9,
+     "after": 470.1,
+     "mean": 441.5
+    },
+    "display": {
+     "before": -45.5,
+     "after": -21.1,
+     "mean": -33.3
+    },
+    "gpu": {
+     "before": -0.1,
+     "after": 0.2,
+     "mean": 0.0
+    },
+    "ldo.main.a": {
+     "before": 215.0,
+     "after": 255.0,
+     "mean": 235.0
+    },
+    "ldo.main.b": {
+     "before": 4.2,
+     "after": 17.1,
+     "mean": 10.7
+    },
+    "ldo.sub": {
+     "before": 210.8,
+     "after": 504.4,
+     "mean": 357.6
+    },
+    "memory.interface": {
+     "before": 510.4,
+     "after": 575.7,
+     "mean": 543.0
+    },
+    "modem": {
+     "before": -100.4,
+     "after": -74.3,
+     "mean": -87.3
+    },
+    "multimedia": {
+     "before": -0.4,
+     "after": 1.7,
+     "mean": 0.7
+    },
+    "radio.frontend": {
+     "before": -16.1,
+     "after": -18.0,
+     "mean": -17.0
+    },
+    "system.fabric": {
+     "before": 316.6,
+     "after": 341.2,
+     "mean": 328.9
+    },
+    "tpu": {
+     "before": 0.0,
+     "after": 0.0,
+     "mean": 0.0
+    },
+    "udfps": {
+     "before": -0.1,
+     "after": 0.1,
+     "mean": -0.0
+    },
+    "ufs": {
+     "before": 42.8,
+     "after": 278.5,
+     "mean": 160.7
+    },
+    "wifi.bt": {
+     "before": -284.5,
+     "after": -111.3,
+     "mean": -197.9
+    }
+   }
+  },
   "e1-session-sw": {
    "summary": {
     "label": "e1-session-sw",
     "route": "session:c2.android.av1-dav1d.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 516,
     "runS": 34.047335221,
+    "socNetMj": {
+     "before": 679.6204241309347,
+     "after": 4689.052875410406,
+     "mean": 2684.33664977067
+    },
     "socNetMjPerTile": {
      "before": 1.3170938452149896,
      "after": 9.087311774051173,
@@ -2338,7 +2522,14 @@
      "mean": 346.03005565102615
     },
     "appCpuMsPerTile": 24.88953488372093,
-    "codecCpuMsPerTile": null,
+    "codecCpuMs": {
+     "media.swcodec": 33540,
+     "google.hardware.media.c2@2.0-service": 0
+    },
+    "codecCpuMsPerTile": {
+     "media.swcodec": 43.333333333333336,
+     "google.hardware.media.c2@2.0-service": 0.0
+    },
     "pssKb": {
      "app": 99126,
      "media.swcodec": 18427,
@@ -2353,7 +2544,8 @@
      "maxMs": 121.599731,
      "minMs": 23.670654
     },
-    "tilesPerSec": 15.15537109294055
+    "tilesPerSec": 15.15537109294055,
+    "totalCpuMsPerTile": 68.22286821705427
    },
    "railsNetMjByBaseline": {
     "power.S12S_VDD_AUR_uws": {
@@ -2484,6 +2676,11 @@
     "route": "platform",
     "tiles": 258,
     "runS": 42.649866558,
+    "socNetMj": {
+     "before": 5656.365648468791,
+     "after": 2958.41165136801,
+     "mean": 4307.388649918401
+    },
     "socNetMjPerTile": {
      "before": 21.923897862282136,
      "after": 11.466711827007792,
@@ -2496,7 +2693,14 @@
      "mean": 354.4300542777266
     },
     "appCpuMsPerTile": 75.34108527131782,
-    "codecCpuMsPerTile": null,
+    "codecCpuMs": {
+     "media.swcodec": 47950,
+     "google.hardware.media.c2@2.0-service": 10
+    },
+    "codecCpuMsPerTile": {
+     "media.swcodec": 92.92635658914729,
+     "google.hardware.media.c2@2.0-service": 0.01937984496124031
+    },
     "pssKb": {
      "app": 100337,
      "media.swcodec": 16191,
@@ -2511,7 +2715,8 @@
      "maxMs": 293.195597,
      "minMs": 88.328735
     },
-    "tilesPerSec": 6.049256910315138
+    "tilesPerSec": 6.049256910315138,
+    "totalCpuMsPerTile": 168.28682170542635
    },
    "railsNetMjByBaseline": {
     "power.S12S_VDD_AUR_uws": {
@@ -2642,6 +2847,11 @@
     "route": "session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 1032,
     "runS": 20.128818329,
+    "socNetMj": {
+     "before": 8358.224514496267,
+     "after": 8390.42193958009,
+     "mean": 8374.323227038178
+    },
     "socNetMjPerTile": {
      "before": 8.099054762108786,
      "after": 8.130253817422568,
@@ -2654,7 +2864,14 @@
      "mean": 299.7004079229491
     },
     "appCpuMsPerTile": 15.047480620155039,
-    "codecCpuMsPerTile": null,
+    "codecCpuMs": {
+     "media.swcodec": 1650,
+     "google.hardware.media.c2@2.0-service": 2920
+    },
+    "codecCpuMsPerTile": {
+     "media.swcodec": 1.2790697674418605,
+     "google.hardware.media.c2@2.0-service": 2.2635658914728682
+    },
     "pssKb": {
      "app": 101659,
      "media.swcodec": 16429,
@@ -2669,7 +2886,8 @@
      "maxMs": 157.203166,
      "minMs": 6.974975
     },
-    "tilesPerSec": 51.26977565857288
+    "tilesPerSec": 51.26977565857288,
+    "totalCpuMsPerTile": 18.59011627906977
    },
    "railsNetMjByBaseline": {
     "power.S12S_VDD_AUR_uws": {
@@ -2800,6 +3018,11 @@
     "route": "session:c2.android.av1-dav1d.decoder+c2.android.av1-dav1d.decoder",
     "tiles": 516,
     "runS": 33.729572771,
+    "socNetMj": {
+     "before": 835.2947169847037,
+     "after": 4941.305960573989,
+     "mean": 2888.300338779347
+    },
     "socNetMjPerTile": {
      "before": 1.6187882112106662,
      "after": 9.576174342197653,
@@ -2812,7 +3035,14 @@
      "mean": 345.9410773116776
     },
     "appCpuMsPerTile": 24.61627906976744,
-    "codecCpuMsPerTile": null,
+    "codecCpuMs": {
+     "media.swcodec": 33370,
+     "google.hardware.media.c2@2.0-service": 10
+    },
+    "codecCpuMsPerTile": {
+     "media.swcodec": 43.11369509043928,
+     "google.hardware.media.c2@2.0-service": 0.012919896640826873
+    },
     "pssKb": {
      "app": 101257,
      "media.swcodec": 18415,
@@ -2827,7 +3057,8 @@
      "maxMs": 123.403035,
      "minMs": 21.225586
     },
-    "tilesPerSec": 15.298148111844638
+    "tilesPerSec": 15.298148111844638,
+    "totalCpuMsPerTile": 67.74289405684755
    },
    "railsNetMjByBaseline": {
     "power.S12S_VDD_AUR_uws": {

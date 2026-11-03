@@ -54,12 +54,11 @@ class CodecRoute(
     private fun CodecSession.retire() { staleTotal += stale; close() }
 
     private fun session(current: CodecSession?, name: String, t: Tile, item: Av1Item): CodecSession {
-        if (current != null && !perTile) return current
+        if (current != null && !perTile && current.width == t.avif.width && current.height == t.avif.height) return current
         current?.retire()
         return CodecSession(name, t.avif.width, t.avif.height, item.av1c, priority = priority, operatingRate = operatingRate).also { setupNs += it.setupNs; sessions++ }
     }
 
-    /** Output RGBA/BGRA for the last tile (BMP header first when [toBitmap]). */
     fun lastPixels(): ByteArray = buffer
 
     /** Decodes into the reused buffer: a complete BMP when [toBitmap], else raw RGBA after the header gap. */

@@ -14,15 +14,15 @@ Workstream W6, 2026-11-03. The user asked for "a deep dive into how we can use A
    - It picks hardware only if a system property is set, which apps cannot do.
    - Android 17 lets one process decode only one AVIF at a time.
    - On the Pixel 9 Pro a tile costs **p50 155 ms, at 6.2 tiles/s**. Four threads reach only **6.9 tiles/s**. Most of the time is spent creating and tearing down the codec.
-2. **Owning the decode fixes this on every phone, with or without hardware:**
+2. **Owning the decode fixed this on the Pixel 9 Pro (Android 17), with or without hardware.** Mid-range phones and Android 16, where the platform has no mutex, are untested (stage 1):
    - The app parses the AVIF container, feeds AV1 to **long-lived** MediaCodec sessions, converts YUV to BGRA in native code, and hands MapLibre an uncompressed BMP.
-   - On the Tensor G4 hardware decoder: **p50 17 ms per tile and 51 tiles/s** on one thread; **282 tiles/s** with four sessions.
+   - On the Tensor G4 hardware decoder: **p50 17 ms per tile and 51 tiles/s** on one thread; **282 tiles/s** with four hardware sessions (each with a dav1d alpha session).
    - On the platform's software dav1d, kept alive: **p50 64 ms and 15 tiles/s**; **73 tiles/s** with four sessions.
    - Output is within ±1 of the platform on 76 tiles. Alpha is exact, and hardware and software outputs are bit-identical. These dumps predate the final converter's plane copy; a host test shows the copy changes no output.
    - These single-thread latencies depend on CPU frequency: with 4 threads both routes got faster per tile. The deciding number is latency in a loaded map, from the map flight.
 3. **CPU time per tile** (app plus codec processes): about 168 ms on the platform path, 68 ms for a dav1d session, 19 ms for a hardware session.
-   - **Energy is provisional and baseline-limited.** The idle power before and after a run differed by up to 120 mW, and per-tile energy depends on which window is subtracted.
-   - Ranges: platform 11.5–34.3 mJ per tile (2 runs); dav1d session 1.3–9.6 mJ (2 runs); hardware session 8.1 mJ (1 run, both baselines agree).
+   - **Energy is provisional and baseline-limited.** The idle power before and after a run differed by up to about 150 mW, and per-tile energy depends on which window is subtracted.
+   - Ranges: platform 11.5–34.3 mJ per tile (2 runs); dav1d session 1.3–9.6 mJ (2 runs); hardware session 5.8–8.1 mJ (2 runs).
    - The platform path costs the most under every baseline. Hardware against dav1d is unresolved.
    - At W4's panning rate of about 2.5 tiles/s, today's path spends roughly 30–85 mW on decoding while the map moves. The display rail drew 338 mW on a blank screen.
    - So the battery gain while panning is modest and unquantified, and nothing changes while the map is still. **The firm case is tile latency and CPU time.**
@@ -70,7 +70,9 @@ How the spike implements route C:
 1. **Container** (`Avif.kt`, about 150 lines):
    - Reads `pitm`, `iinf`, `iloc` (method 0/1), `iprp`/`ipma`, the `auxl` alpha reference, `av1C` (passed as `csd-0`), `ispe` and `nclx`.
    - Bushline tiles have one item, no grid and an in-band sequence header (the `av1C` has no config OBUs). Every sampled colour item is profile 0, `seq_level_idx` 1, 4:2:0; the alpha items are monochrome.
-   - Anything else is rejected, and that tile falls back to the platform.
+   - The spike rejects the colour item unless it is profile 0, 8-bit and 4:2:0. It rejects the alpha item unless it is monochrome, 8-bit and the same size. It also rejects transform properties (`irot`, `imir`, `clap`, `lsel`, `a1op`). A session is recreated if the tile size changes.
+   - In `MapBenchActivity`, a parse or codec failure returns the original AVIF, so that tile takes the platform path.
+   - Production needs more: an allowlist of essential properties; checks on the sequence header against `av1C`; sessions keyed by size and `av1C`; fuzzing of the parser on malformed input (stage 2).
 2. **Sessions** (`Codec.kt`): one `MediaCodec` for colour and one for alpha. Each is configured once for 512×512 `video/av01` with YUV420Flexible output in ByteBuffer mode and fed one tile per input buffer, with increasing timestamps.
    - Each tile is a key frame with its own sequence header, so consecutive tiles form a valid stream. No flush or reconfigure is needed.
    - **Pitfall:** without `KEY_LOW_LATENCY`, the dav1d component holds frames until more input arrives. The first run timed out, and late frames could have been matched to the wrong tile.
@@ -119,7 +121,7 @@ How the spike implements route C:
 
 ### Share of Android 16+ phones (estimate, not measured)
 
-- Counterpoint, Q2 2026 smartphone SoC shipments: MediaTek 31%, Qualcomm 23%, Apple 19%, Unisoc 13%, Samsung 9%, HiSilicon 5% ([Counterpoint](https://www.counterpointresearch.com/en/insights/global-smartphone-apsoc-market-share-quarterly), published 2026-09-09).
+- Counterpoint, Q2 2026 smartphone SoC shipments: MediaTek 31%, Qualcomm 23%, Apple 19%, Unisoc 13%, Samsung 9%, HiSilicon 5%, others 1% (these sum to 101% from rounding) ([Counterpoint](https://www.counterpointresearch.com/en/insights/global-smartphone-apsoc-market-share-quarterly), published 2026-09-09).
 - Assumed share of each vendor's shipments with AV1 hardware decode. These are assumptions, not data:
   - Qualcomm 35%: 8 Gen 2 and later, 8s Gen 3, 8 Elite. The 8 Gen 1 and older and the 7, 6 and 4 series count as none.
   - MediaTek 15–20%: Dimensity 8000 and 9000 series.
@@ -131,14 +133,15 @@ How the spike implements route C:
 - The Android 16+ installed base leans towards newer flagships, which receive more OS upgrades. Our judgement, not computed, is **plausibly a quarter to a third of Android 16+ phones**.
 - Official version data is stale: Android 16 was on 7.5% of Play devices at 2025-12-01 ([9to5Google](https://9to5google.com/2026/01/30/android-16-is-on-7-5-of-devices-in-latest-distribution-numbers-update/)). NZ was not measured.
 
-**Most Android 16+ phones will take the software path, so that path has to beat today's.** Measured, it does (section 4).
+**Most Android 16+ phones will take the software path, so that path has to beat today's.** On the Pixel 9 Pro it does (section 4). On a mid-range phone, and on Android 16 without the mutex, it has not been measured; that is stage 1.
 
 ### Runtime detection (`Caps.pickHardware()`)
 
 1. Use `MediaCodecList(ALL_CODECS)` to find a `video/av01` decoder that is `isHardwareAccelerated`, not `isSoftwareOnly`, not an alias, and does not require `FEATURE_SecurePlayback` (`c2.google.av1.decoder.secure` does).
 2. Require `AV1ProfileMain8` and `isSizeSupported(512, 512)`. The Pixel's hardware decoder accepts 96–3840 px, up to 16 instances, with performance points 3840×2160@60 and 1920×1088@180.
 3. Monochrome, lossless and 4:4:4 support cannot be queried: `CodecProfileLevel` has only the AV1 Main 8 and Main 10 constants.
-   - Probe once per `Build.FINGERPRINT` and codec name: decode a bundled colour tile and an alpha tile, and compare a hash of the output with the expected value. AV1 decoding is bit-exact and the converter is deterministic, so the hash is exact.
+   - Probe once per `Build.FINGERPRINT` and codec name: decode bundled tiles and compare a hash of each output with the expected value. AV1 decoding is bit-exact and the converter is deterministic, so the hash is exact.
+   - Use one tile per encoder configuration: aerial at each quality (q35, q50, q65, q80), Topo50 q75, satellite, and a lossless monochrome alpha item. Use the largest-bitrate tile of each layer.
 4. The API says `isHardwareAccelerated` "cannot be tested for correctness". Keep a kill switch and a denylist keyed by codec name and `Build.SOC_MODEL`.
    - Instance counts and performance points only bound the budget. Performance points "assume a single active codec", and a video app may be using the hardware.
 
@@ -159,6 +162,7 @@ How the spike implements route C:
   - dav1d session: 62.8–64.6 ms over 6 runs.
   - Platform: 154.9–166.4 ms over 3 single-thread Activity runs (the decode run and the two energy runs).
   - The two per-tile codec routes ran only once each with the final converter. An earlier per-tile dav1d run measured 150 ms against the final 120 ms, so their spread is unknown.
+  - Two runs in these ranges are not in the committed decode summaries: the hardware energy run `e1-session-hw` (18.4 ms; its latency is in the energy block) and `session-sw` (63.4 ms). `session-sw` ran with the final converter, straight after the plane-copy fix.
 - **Run settings** were not written into the result files of these runs; `runSettings` in the measurements file records them from the command log. Later spike builds record them.
 
 ### Latency and throughput
@@ -171,7 +175,7 @@ How the spike implements route C:
 | New hardware codec per tile | 258 | 134 ms | 232 | 251 | 7.0 | 83 ms |
 | **Hardware session** (alpha on dav1d), 1 thread | 774 | **17.3 ms** | 36 | 45 | **51** | 16 ms |
 | Hardware session, alpha on hardware | 774 | 15.0 ms | 21 | 24 | 66 | 14 ms |
-| Hardware session, 2 / 4 threads (one session each) | 1548 / 3096 | 14.4 / 12.1 ms | 31 / 30 | 35 / 39 | 125 / 282 | 13 / 10 ms |
+| Hardware session, 2 / 4 threads (one hardware and one dav1d alpha session each) | 1548 / 3096 | 14.4 / 12.1 ms | 31 / 30 | 35 / 39 | 125 / 282 | 13 / 10 ms |
 | **dav1d session**, 1 thread | 774 | **64 ms** | 111 | 117 | **15** | 24 ms |
 | dav1d session, 2 / 4 threads | 1548 / 3096 | 64 / 51 ms | 114 / 102 | 127 / 123 | 31 / 73 | 22 / 17 ms |
 | BitmapFactory on a ready BMP only | 774 | 0.6 ms | 1.1 | 2.2 | 1325 | 0.7 ms |
@@ -181,16 +185,26 @@ Hardware session stages (p50, one thread): wait for the decoder 6.2 ms, convert 
 - Without the BMP step (RGBA only), p50 is 10.6 ms.
 - For dav1d sessions the decoder wait is 45 ms.
 
-Per-tile codec creation costs 22–24 ms per session (create, configure, start; 285 sessions).
+Configure and start cost 22–24 ms per session (285 sessions). Creation (`createByCodecName`) fell outside that timer in these runs, so it is in the remainder; the spike now times it.
 - **Hardware:** a new session's first frame waits 47 ms, against 6.2 ms in a warm session.
 - **dav1d:** no first-frame penalty (44 ms new, 45 ms warm), so its per-tile overhead is creation and teardown.
-- Stop and release make up most of the remaining ~40 ms of the hardware per-tile mean, by subtraction, not timed separately.
+- Creation, stop and release together make up the remaining ~40 ms of the hardware per-tile mean, by subtraction. They were not timed separately.
+- The stage means in these runs include the warm-up pass: 50% of decodes in the per-tile runs, 25% in the session runs. Later builds clear them after warm-up.
 - **So even with the hardware decoder, a codec per tile costs about 134 ms.** Setting the platform property alone would not help.
 
 The per-tile routes approximate CrabbyAvif; they are not a replica:
 - The spike sets no `importance`.
 - It sets low latency only where it is advertised, so not on the hardware decoder. CrabbyAvif always sets it.
 - It uses the Java MediaCodec API and its own converter, where CrabbyAvif uses libyuv.
+
+The session routes' timings also leave out three costs:
+- parsing the container and copying extents, done once at load;
+- the 1 MiB `copyOf()` an interceptor needs to hand the BMP on;
+- MapLibre's extra 1 MiB of JNI copies against about 50 KB for AVIF.
+
+Each is a memcpy-scale cost, but none is in the table.
+
+Alpha is fully decoded before colour is queued, so the alpha-heavy layer figures (33–36 ms) are an upper bound. Production can overlap the two decoders.
 
 The platform row is the only direct measurement of today's path.
 
@@ -208,7 +222,7 @@ p50 stayed within 1 ms under these hints, from the command log:
 Method (`tools/energy.py`):
 - Perfetto `android.power` records every ODPM rail's cumulative energy every 100 ms. `dumpsys` of the PowerStats HAL failed (`FAILED_TRANSACTION`), and sysfs is not readable.
 - The Activity idles 8 s before and after the timed run. Net energy = run-window energy minus idle power × run time. It is reported against the window before the run, the one after it, and their mean (`energy.py --reanalyse`).
-  - The windows disagree by up to 120 mW, from CPU activity that persisted through a whole window. In the dav1d runs `cpu.little` was about 118 mW before and 58 mW after. The cause (ART compilation, adb or dumpsys work) was not identified.
+  - The windows disagree by up to about 150 mW (479 / 333 mW in the four-thread hardware run), from CPU activity that persisted through a whole window. In the dav1d runs `cpu.little` was about 118 mW before and 58 mW after. The cause (ART compilation, adb or dumpsys work) was not identified.
 - The SoC total sums all rails except display, modem, RF, Wi-Fi/BT, camera, fingerprint and Aurora.
 - Codec-process CPU comes from `/proc/<pid>/stat` of `media.swcodec` and the Google Codec2 HAL. It covers the warm-up pass too, so it is divided by timed plus warm-up tiles.
 
@@ -216,12 +230,12 @@ Method (`tools/energy.py`):
 | --- | --: | --: | --: | --: |
 | Platform | 2 | 22.7 / 28.5 / 34.3; 21.9 / 16.7 / 11.5 | 488; 357 / 290 mW. 455; 323 / 386 mW | 75 + 93 ms (run 2; run 1 lost its codec counters to a wrong process name) |
 | dav1d session, 1 thread | 2 | 1.3 / 5.2 / 9.1; 1.6 / 5.6 / 9.6 | 425; 405 / 287 mW. 432; 407 / 285 mW | 25 + 43 ms |
-| Hardware session, 1 thread | 1 | 8.1 / 8.1 / 8.1 | 716; 301 / 299 mW | 15 + 3.6 ms |
+| Hardware session, 1 thread | 2 | 5.8 / 6.4 / 7.0; 8.1 / 8.1 / 8.1 | 655; 365 / 306 mW. 716; 301 / 299 mW | 15 + 3.5 ms (run 2; run 1's collection crashed after the trace was complete) |
 | Hardware session, 4 threads | 1 | 3.1 / 3.3 / 3.6 | 1358; 479 / 333 mW | 10 + 2.9 ms |
 
 How far these support conclusions:
 - **The platform path costs the most energy and CPU per tile under every baseline**, but only just: its lowest figure is 11.5 mJ against dav1d's highest, 9.6.
-- **Hardware against dav1d is not established.** The hardware figure is one run, and its energy is mostly CPU (app conversion and BMP) done in a burst at high frequency. The "multimedia" rail barely moved (≤ 13 mJ per run); the rail that powers the AV1 block was not identified.
+- **Hardware against dav1d is not established.** The hardware session's 5.8–8.1 mJ overlaps dav1d's 1.3–9.6 mJ. Its energy is mostly CPU (app conversion and BMP), done in a burst at high frequency. The "multimedia" rail barely moved (within ±15 mJ per run); the rail that powers the AV1 block was not identified.
 - **CPU time per tile is the firmer result:** about 168, 68 and 19 ms.
 - **Scale:**
   - W4's aerial session created 103 decoder instances in about 40 s of gestures (`docs/performance.md`). That is about 2.5 tiles/s at most, since alpha tiles take two instances.
@@ -230,7 +244,7 @@ How far these support conclusions:
 
 ### Memory
 
-- PSS was sampled 14 s after launch; for the slower routes that falls in the warm-up pass.
+- PSS was sampled 14 s after launch. For the slower routes that falls in the warm-up pass, and for the hardware route near the end of the idle window before the run. `energy.py` now samples PSS after the run ends.
   - App: 97–107 MB on every route. It holds the 11.7 MB tile set, and those runs had `largeHeap`, since removed.
   - `media.swcodec`: 16 MB during the platform run and 16–22 MB with dav1d sessions.
   - Google Codec2 HAL: 7–8 MB.
@@ -252,12 +266,14 @@ How far these support conclusions:
 ### Not measured
 
 - **Map-level effects:** frame pacing, time until the map is sharp, energy over a real flight. `MapBenchActivity` was built (12-step aerial and Topo50 flights, volatile source, decoding interceptor, frame and idle timing) but never ran, because the phone was handed back. It also measures whether the dav1d sessions' extra CPU affects frames.
-- Energy repetitions for the hardware session (run 1 failed), and the four-thread dav1d energy runs (window outside the trace).
+- Energy: more than two runs of any route; the four-thread dav1d runs (window outside the trace); codec CPU and PSS for hardware run 1.
+- Process CPU covers the app and the two codec services. Kernel workers, interrupts and the GPU driver are not counted.
 - Codec instance limits (`Caps.instances` never ran). Four hardware plus four dav1d sessions did run concurrently in the four-thread runs.
 - `KEY_PRIORITY` 1 and `importance`; a correctness dump with the final converter; interceptor-side handling of cancelled requests (built into `MapBenchActivity`, not measured).
 - Hardware-session dmabuf memory; bilinear chroma cost; an ImageReader/`USAGE_CPU_READ_OFTEN` output path; libyuv or NEON conversion.
 - Any phone other than the Pixel; Android 16, where the platform has no mutex; the emulator (not evidence here).
-- 4:4:4 tiles on device. Here the capability list (no profile above Main 10) and W2's emulator result stand in.
+- 4:4:4 tiles on device. Instead: the platform's `C2SoftDav1dDec.cpp` (`frameworks/av` `android17-release` `475269e`) accepts `PROFILE_AV1_0` and `PROFILE_AV1_1`, but converts I444 output with `convertPlanar8ToYV12`, i.e. to 4:2:0. Neither decoder lists `COLOR_FormatYUV444Flexible`, and W2's emulator test agrees.
+- The spike's bilinear chroma path: neither its cost nor its output was checked on device.
 
 ## 5. Recommendation and plan
 
@@ -285,29 +301,45 @@ Design:
 - **Lifecycle:** a process-wide `TileDecoder` owns the sessions, each on its own thread; interceptor threads submit and wait.
   - Create sessions lazily, and release them after about 30 s idle, on `onTrimMemory(UI_HIDDEN)` and above, and when the map stops.
   - On a `MediaCodec.CodecException` (including resource reclaim) or a timeout of about 500 ms, release and recreate once, then fall back to the platform for the rest of the process.
-  - Keep the timestamp matching and stale-frame drop. Set `importance` 1 or `KEY_PRIORITY` 1 so a video app takes precedence; measure that this costs little (stage 1).
+  - Keep the timestamp matching and stale-frame drop.
+  - `KEY_IMPORTANCE` only ranks codecs within Bushline. Give the alpha and extra sessions lower importance so those are reclaimed first. `KEY_PRIORITY` 1 is a best-effort hint.
+  - Between apps, reclaim follows process priority. The real mitigations are releasing on `UI_HIDDEN` and handling reclaim.
+  - **Errors:** treat `MediaCodec.CodecException`, and the `IllegalStateException` that follows a media server death, as session loss.
+  - Back off per session rather than disabling for the whole process.
+  - Set the timeout per device class from measured p99 (the Pixel's dav1d p99 is 117–123 ms). A fixed 500 ms could trip constantly on a slow phone and silently route everything to the platform. Count fallbacks so the probe and map flight can see them.
+  - **Binder:** Android 17's Skia mutex exists because many MediaCodec instances in one process caused "binder starvation" (b/447869238). Cap total sessions at 2–3, plus the platform fallback, and include that cap in the device matrix.
+  - **OkHttp dispatcher:** decoding inside the interceptor holds a dispatcher slot. The default allows 5 requests per host. MapLibre's own default client sets 20 (`HttpRequestImpl`, 10 on older SDK levels). Size the dispatcher, or decode after the response so cache misses do not queue behind decode waits. Add a live-network flight, since MapBench reads a file cache only.
   - **Cancelled requests:** check `call.isCanceled()` before decoding and serve the newest requests first. Today the platform decodes only tiles that are delivered, while an interceptor decodes every response it sends. Without this check, a shared session would spend time on tiles MapLibre has already dropped while panning.
 - **Memory:** a session keeps its input and output buffers; release them on trim. Expect a 10–40 MB transient peak, depending on requests in flight (computed). Cap requests in flight to the decoder, and reuse output arrays where OkHttp allows.
 - **Alpha:** dav1d by default, as CrabbyAvif advises. On the server, keep omitting alpha on opaque tiles: no z15–z18 aerial or z13 Topo50 sample had alpha.
   - The alpha contract is binary 0/255, so a run-length mask would remove the second decode altogether. This is optional; alpha tiles are 10% of the sample.
-- **Topo50 4:4:4:** not through MediaCodec; no decoder here offers AV1 above Main 10, and W2 found dav1d outputs 4:2:0 only. Owning the conversion allows **bilinear chroma upsampling**, where the platform uses nearest. `docs/topo50-codec.md` judged 4:2:0 on bilinear desktop decodes, so this matches what the user saw.
-  - Next, compare bilinear against nearest and sharp-YUV encoding (libavif `--sharpyuv`) on the existing crops.
+- **Topo50 4:4:4:** not through MediaCodec. The platform dav1d component accepts profile 1 but outputs 4:2:0, and the hardware decoder lists only Main profiles.
+  - Owning the conversion allows **bilinear chroma upsampling**, where the platform uses nearest. `docs/topo50-codec.md` judged 4:2:0 on bilinear desktop decodes, so bilinear matches what the user chose from.
+  - **But the publishing gate checks a faithful nearest-chroma decode** (RMSE 0, `Topo50AvifTest`). Switching changes that expectation.
+  - Decide the chroma mode per layer: nearest for aerial and satellite unless a comparison favours bilinear; bilinear for Topo50 if the comparison below confirms it. Update the gate and test with the switch.
+  - Before switching: dump `bilinear=true` on a device, compare with `avifdec -u bilinear`, and compare against nearest and sharp-YUV encoding (libavif `--sharpyuv`) on the existing crops.
   - True 4:4:4 needs an in-process dav1d (route D), at a CPU cost not measured on a phone. If route D wins the software-tier comparison, 4:4:4 Topo50 comes with it.
 - **Server:** keep profile 0, 8-bit 4:2:0, one item, no grid, an in-band sequence header and one tile size per layer.
 
 Stages:
 
 1. **Map-flight gate** (Pixel 9 Pro, about half a day). Install the spike, `adb reverse tcp:8088 tcp:8088`, prime the tile cache once, then run `MapBenchActivity` with `route` set to `platform`, `session:c2.google.av1.decoder+c2.android.av1-dav1d.decoder` and `session:c2.android.av1-dav1d.decoder+c2.android.av1-dav1d.decoder`.
-   - Use `--es sessions 2` for the dav1d route, as recommended.
+   - Use `--es sessions 2` for the dav1d route, as recommended. MapBench records time-to-idle timeouts as failures, measures frame gaps only within each animation-to-idle window, counts tiles inside the timed window, and reports fallbacks.
    - Run at least three of each, with `tools/energy.py`, and SurfaceFlinger latency as in `docs/performance.md`. Compare routes on total `socNetMj` per flight and on tiles served.
-   - **Go if** time-to-idle drops clearly and frame pacing is no worse on the dav1d route.
+   - **Go if**, across 3 runs per route with non-overlapping ranges:
+     - time-to-idle p50 drops by at least 30% on the dav1d route;
+     - the share of map frames over 16.7 ms is no higher than on the platform;
+     - app PSS at the end of the flight is within 30 MB of the platform's;
+     - there are no timeouts or fallbacks.
+
+     The thresholds are proposals for the lead to adjust.
    - In the same visit:
      - repeat the energy runs with a longer settle time and both baselines;
      - run `mode=instances` and a `mode=dump` correctness check with the final converter;
      - measure `KEY_PRIORITY` 1 and `importance`.
    - **Also before stage 2:** run the dav1d route on one Android 16 mid-range phone (Dimensity 7000-series or Snapdragon 7-series). That is the path most phones take, and Android 16 lets the platform use all four MapLibre workers, so its gain there is unknown.
 2. **Production decoder** (`tileapi/`, about 600 lines with tests, behind a flag, off by default):
-   - port `Avif.kt`, `Codec.kt` and the converter, using libyuv or a NEON loop;
+   - port `Avif.kt` (with the stricter validation above), `Codec.kt` and the converter, using libyuv or a NEON loop;
    - the probe, with a cached result, a kill switch and a denylist;
    - volatile sources;
    - host tests for the parser on fixture tiles;

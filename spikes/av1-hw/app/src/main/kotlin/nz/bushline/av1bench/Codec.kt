@@ -10,8 +10,10 @@ import java.nio.ByteBuffer
  * One configured AV1 MediaCodec in synchronous ByteBuffer mode. Each tile is a self-contained key frame with its
  * own sequence header, so consecutive tiles of the same size can go through one session without a flush.
  */
-class CodecSession(val name: String, w: Int, h: Int, csd: ByteArray, lowLatency: Boolean? = null, priority: Int? = null,
-                   operatingRate: Int? = null) {
+class CodecSession(val name: String, val width: Int, val height: Int, csd: ByteArray, lowLatency: Boolean? = null,
+                   priority: Int? = null, operatingRate: Int? = null) {
+    // Initialisers run in order, so setupNs covers creation as well as configure and start.
+    private val t0 = System.nanoTime()
     private val codec = MediaCodec.createByCodecName(name)
     private val info = MediaCodec.BufferInfo()
     private var pts = 0L
@@ -20,8 +22,7 @@ class CodecSession(val name: String, w: Int, h: Int, csd: ByteArray, lowLatency:
     var stale = 0; private set
 
     init {
-        val t0 = System.nanoTime()
-        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AV1, w, h)
+        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AV1, width, height)
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 shl 20)
         f.setByteBuffer("csd-0", ByteBuffer.wrap(csd))

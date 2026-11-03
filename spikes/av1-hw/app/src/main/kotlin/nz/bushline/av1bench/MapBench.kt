@@ -38,6 +38,7 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
     @Volatile var fetched = 0; private set
     val served = java.util.concurrent.atomic.AtomicInteger()
     val skippedCancelled = java.util.concurrent.atomic.AtomicInteger()
+    val fallbacks = java.util.concurrent.atomic.AtomicInteger()
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
@@ -57,14 +58,20 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
         if (routes.isEmpty()) return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
         val call = chain.call()
         val (route, exec) = pool[Math.floorMod(nextRoute.getAndIncrement(), pool.size)]
-        val bmp = exec.submit<ByteArray?> {
-            // MapLibre cancels many requests while panning; don't spend a shared session on those.
-            if (call.isCanceled()) { skippedCancelled.incrementAndGet(); return@submit null }
-            val t0 = System.nanoTime()
-            val out = route.bmp(Tile(key, "map", bytes)).copyOf()
-            synchronized(decodeNs) { decodeNs += System.nanoTime() - t0 }
-            out
-        }.get() ?: throw java.io.IOException("Canceled")
+        val bmp = try {
+            exec.submit<ByteArray?> {
+                // MapLibre cancels many requests while panning; don't spend a shared session on those.
+                if (call.isCanceled()) { skippedCancelled.incrementAndGet(); return@submit null }
+                val t0 = System.nanoTime()
+                val out = route.bmp(Tile(key, "map", bytes)).copyOf()
+                synchronized(decodeNs) { decodeNs += System.nanoTime() - t0 }
+                out
+            }.get() ?: throw java.io.IOException("Canceled")
+        } catch (e: java.util.concurrent.ExecutionException) {
+            fallbacks.incrementAndGet()
+            Log.w(Bench.TAG, "decode failed, platform fallback", e.cause)
+            return builder.code(200).body(bytes.toResponseBody("image/avif".toMediaType())).build()
+        }
         return builder.code(200).body(bmp.toResponseBody("image/bmp".toMediaType())).build()
     }
 
@@ -78,7 +85,9 @@ class TileCacheInterceptor(private val dir: File, private val routes: List<Codec
 class MapBenchActivity : Activity() {
     private lateinit var mapView: MapView
     private lateinit var interceptor: TileCacheInterceptor
-    private val frames = java.util.Collections.synchronizedList(ArrayList<Long>())
+    /** Frame timestamps per camera step; gaps are only measured within one animation-to-idle window. */
+    private val frames = java.util.Collections.synchronizedList(ArrayList<Pair<Int, Long>>())
+    @Volatile private var step = -1
     private val steps = JSONArray()
     @Volatile private var recording = false
     private val args by lazy { intent.extras ?: Bundle() }
@@ -98,7 +107,7 @@ class MapBenchActivity : Activity() {
         mapView = MapView(this)
         setContentView(mapView)
         mapView.onCreate(null)
-        mapView.addOnDidFinishRenderingFrameListener { _, _, _ -> if (recording) frames += SystemClock.elapsedRealtimeNanos() }
+        mapView.addOnDidFinishRenderingFrameListener { _, _, _ -> if (recording && step >= 0) frames += step to SystemClock.elapsedRealtimeNanos() }
         mapView.getMapAsync { map -> start(map, layer) }
     }
 
@@ -127,10 +136,14 @@ class MapBenchActivity : Activity() {
         Thread.sleep(args.getString("idleBeforeMs")?.toLong() ?: 0)
         val cpu0 = Process.getElapsedCpuTime()
         val t0 = SystemClock.elapsedRealtimeNanos()
+        val served0 = interceptor.served.get()
+        val decodes0 = synchronized(interceptor.decodeNs) { interceptor.decodeNs.size }
+        var timeouts = 0
         recording = true
-        for (pos in FLIGHTS.getValue(layer).drop(1)) {
+        for ((i, pos) in FLIGHTS.getValue(layer).drop(1).withIndex()) {
             val lock = Object()
             var idleNs = -1L
+            step = i
             val s = SystemClock.elapsedRealtimeNanos()
             runOnUiThread {
                 map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 1500, object : MapLibreMap.CancelableCallback {
@@ -140,25 +153,32 @@ class MapBenchActivity : Activity() {
                 })
             }
             synchronized(lock) { val end = System.currentTimeMillis() + 20_000; while (idleNs < 0 && System.currentTimeMillis() < end) lock.wait(1000) }
-            steps.put(JSONObject().put("zoom", pos.zoom).put("toIdleMs", idleNs / 1e6))
+            step = -1
+            if (idleNs < 0) timeouts++
+            steps.put(JSONObject().put("zoom", pos.zoom).put("toIdleMs", if (idleNs < 0) JSONObject.NULL else idleNs / 1e6))
         }
         recording = false
+        val served = interceptor.served.get() - served0
+        val decodeNs = synchronized(interceptor.decodeNs) { interceptor.decodeNs.drop(decodes0) }
         val t1 = SystemClock.elapsedRealtimeNanos()
         val cpu = Process.getElapsedCpuTime() - cpu0
         Thread.sleep(args.getString("idleAfterMs")?.toLong() ?: 0)
-        val gaps = synchronized(frames) { frames.toList() }.zipWithNext { a, b -> b - a }.filter { it < 250_000_000L }
+        val gaps = synchronized(frames) { frames.toList() }.groupBy({ it.first }, { it.second })
+            .values.flatMap { ts -> ts.zipWithNext { a, b -> b - a } }
         val summary = JSONObject().put("route", args.getString("route") ?: "platform").put("layer", layer)
             .put("bootStartNs", t0).put("bootEndNs", t1).put("wallMs", (t1 - t0) / 1e6).put("appCpuMs", cpu)
             .put("frames", frames.size).put("frameInterval", Stats.of(gaps))
             .put("over8ms", gaps.count { it > 8_400_000L }.toDouble() / gaps.size.coerceAtLeast(1))
             .put("over16ms", gaps.count { it > 16_700_000L }.toDouble() / gaps.size.coerceAtLeast(1))
-            .put("toIdle", Stats.of((0 until steps.length()).map { (steps.getJSONObject(it).getDouble("toIdleMs") * 1e6).toLong() }))
-            .put("decodes", interceptor.decodeNs.size).put("decode", Stats.of(interceptor.decodeNs))
+            .put("toIdle", Stats.of((0 until steps.length()).map { steps.getJSONObject(it) }
+                .filter { !it.isNull("toIdleMs") }.map { (it.getDouble("toIdleMs") * 1e6).toLong() }))
+            .put("timeouts", timeouts).put("fallbacks", interceptor.fallbacks.get())
+            .put("decodes", decodeNs.size).put("decode", Stats.of(decodeNs))
             .put("fetchedFromServer", interceptor.fetched)
             .put("pssKb", Debug.getPss()).put("nativeHeapKb", Debug.getNativeHeapAllocatedSize() / 1024)
             .put("sessions", args.getString("sessions")?.toInt() ?: 1).put("skippedCancelled", interceptor.skippedCancelled.get())
             // Shape-compatible with tools/energy.py; "tiles" counts tiles served on every route, so per-tile energy compares.
-            .put("tiles", interceptor.served.get().coerceAtLeast(1)).put("latency", Stats.of(gaps)).put("tilesPerSec", 0)
+            .put("tiles", served.coerceAtLeast(1)).put("latency", Stats.of(gaps)).put("tilesPerSec", 0)
             .put("threads", 1).put("newSessions", 0).put("setupMsTotal", 0).put("staleFrames", 0)
             .put("appCpuMsPerTile", 0).put("warmupTiles", 0)
         val label = args.getString("label") ?: "map"

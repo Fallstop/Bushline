@@ -119,6 +119,7 @@ class Runner(private val context: Context, private val args: Bundle) {
         val warmup = arg("warmup", "1").toInt()
         val routes = List(threads) { route(spec, tiles) }
         routes.forEach { r -> repeat(warmup) { tiles.forEach { t -> r.decode(t).recycle() } } }
+        routes.forEach { r -> (r as? CodecRoute)?.stageNs?.values?.forEach { it.clear() } }
         val setupBefore = routes.sumOf { (it as? CodecRoute)?.setupNs ?: 0L }
         val sessionsBefore = routes.sumOf { (it as? CodecRoute)?.sessions ?: 0 }
         val lat = List(threads) { ArrayList<Long>() }
@@ -153,7 +154,6 @@ class Runner(private val context: Context, private val args: Bundle) {
         val sessions = routes.sumOf { (it as? CodecRoute)?.sessions ?: 0 } - sessionsBefore
         val stages = JSONObject()
         for (k in listOf("decode", "convert", "bitmap")) {
-            // Warm-up passes are included here; they are a small share of a multi-pass run.
             val v = routes.flatMap { (it as? CodecRoute)?.stageNs?.get(k).orEmpty() }
             if (v.isNotEmpty()) stages.put(k, Stats.of(v))
         }

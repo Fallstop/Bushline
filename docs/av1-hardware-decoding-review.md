@@ -28,3 +28,32 @@ Reviewer: delegated Opus 5.5 (high effort), read-only. Verdict: NOT CLEAN (2 maj
 | 18 | nit | The slow-conversion figure (47 against ~40 ms) was inconsistent and not committed. | fixed: ~50 ms, with the pre-fix run committed as `prefix-session-hw-rgba` |
 | 19 | nit | "Mid-run PSS" wording was wrong. | fixed |
 | 20 | nit | Frames released while waiting for an input buffer were not counted as stale. | fixed in `Codec.kt` |
+
+## Round 2 (2026-11-03)
+
+Reviewer: a fresh delegated Opus 5.5 (high effort), read-only. Verdict: NOT CLEAN (1 major, 12 minor, 9 nits). The reviewer re-verified the tables, ratios, the share estimate, tile facts, correctness hashes and the `yuv_test` run. Round-1 findings #2, #4–#14 and #16–#20 were confirmed fixed; #1, #3 and #15 were reopened below.
+
+| # | Severity | Finding | Verdict |
+| --- | --- | --- | --- |
+| 1 | major | `--reanalyse` dropped the raw codec-process counters, so committed data no longer backed the CPU-per-tile figures. This reopens round-1 #3. | fixed: counters restored from `9eb74c1`; `analyse()` now persists `codecCpuMs`; all runs recomputed and committed |
+| 2 | minor | `setupNs` did not cover `createByCodecName`, a property initialiser that runs before `init`, so "stop and release make up most of the remainder" was unsupported. | fixed: the timer now starts before creation; the doc relabels the figure configure+start, with creation, stop and release in the remainder |
+| 3 | minor | The first hardware energy run could be analysed after all. | fixed: `reanalyse` works without stored counters; hardware is now 5.8–8.1 mJ over 2 runs |
+| 4 | minor | The idle windows differed by up to 146 mW, not 120. | fixed: "about 150 mW" |
+| 5 | minor | `importance` and `KEY_PRIORITY` do not make a video app take precedence. | fixed: importance ranks only Bushline's own codecs; the cross-app mitigations are release on `UI_HIDDEN` and reclaim handling |
+| 6 | minor | "No profile above Main 10" contradicted the SDK note; Codec2 dav1d accepts profile 1. | fixed: cites `C2SoftDav1dDec.cpp` (`475269e`): accepts `PROFILE_AV1_1`, outputs YV12; no YUV444Flexible |
+| 7 | minor | The bilinear recommendation ignored the nearest-chroma publishing gate. | fixed: chroma mode is decided per layer, the gate and test are updated with any switch, and a device bilinear dump comes first |
+| 8 | minor | The spike rejected almost nothing and had no fallback. | fixed: `Avif.kt` checks profile, depth, subsampling, monochrome alpha, alpha size and transform properties; sessions follow tile size; MapBench falls back to AVIF on failure; production validations are listed for stage 2 |
+| 9 | minor | MapBench recorded timeouts as fastest, filtered stalls by gap, counted tiles outside the window, and had no per-flight energy total. | fixed: timeouts recorded as null and counted; gaps within each step's window only; tiles and decodes counted in the window; `socNetMj` totals per baseline |
+| 10 | minor | The go criterion had no threshold. | fixed: proposed thresholds (time-to-idle −30%, frames over 16.7 ms no worse, PSS within 30 MB, no timeouts or fallbacks, 3 runs each) |
+| 11 | minor | "Fixes this on every phone" overclaimed. | fixed: scoped to the Pixel 9 Pro on Android 17, with the mid-range and Android 16 run in stage 1 |
+| 12 | minor | Lifecycle gaps: fixed timeout, binder starvation, media server death, OkHttp dispatcher slots. | fixed: per-device-class timeouts with backoff and fallback counting; session cap with binder risk; both exception types; dispatcher sizing and a live-network flight. MapLibre's 20-per-host default was verified in `HttpRequestImpl` |
+| 13 | nit | The probe covered too few configurations. | fixed: one tile per encoder configuration |
+| 14 | nit | 3.6 should be 3.5. | fixed |
+| 15 | nit | Multimedia rail "≤ 13 mJ" was exceeded (14.4). | fixed: "within ±15 mJ" |
+| 16 | nit | The spread used two uncommitted runs; the four-session figure also had four dav1d alpha sessions. | fixed: both stated |
+| 17 | nit | Counterpoint shares sum to 101%. | fixed: rounding noted |
+| 18 | nit | The stage means included warm-up (25–50%), not "a small share". | fixed: stated in the doc; `Bench` now clears stages after warm-up |
+| 19 | nit | Omitted costs: parse, the interceptor copy, MapLibre's JNI copies. | fixed: listed |
+| 20 | nit | Sequential alpha then colour makes the alpha-heavy figure an upper bound. | fixed: stated |
+| 21 | nit | Some comments restated code. | fixed: removed |
+| 22 | nit | PSS sampling time, and CPU leaving out kernel work. | fixed: `energy.py` samples after the run ends; the caveat is in the doc |
