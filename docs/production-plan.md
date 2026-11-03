@@ -60,6 +60,10 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
   - W6: AV1 hardware decoding deep dive, on the user's Pixel.
   - W7: Library and navigation information architecture. User feedback: "Library" held only utilities and two licence pages, while saved items and layers were hard to find.
   - W8: elevation hillshade and profiles, on the `nz9` sample. National `nz10` is building.
+- 2026-11-03: W5 merged (`41457b7`): GPX import.
+  - Open with, share to, or pick a file, then preview and save. Tracks become Routes with imported legs. Waypoints become Places. Timed tracks keep their times and are never faked as Walks.
+  - The parser is hardened: no DTDs, plus size and point limits.
+  - Also fixes framing app-wide: frames now fit inside the sheet padding.
 - 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
   - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
   - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.
