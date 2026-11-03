@@ -8,6 +8,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +40,10 @@ fun ColumnScope.OfflinePage(state: ShellState, live: LiveUi, actions: ShellActio
     val ui by offline.state.collectAsStateWithLifecycle()
     val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
     val doc by graph.doc.collectAsStateWithLifecycle()
+    // The national DOC files are counted with the areas: they are offline map data too.
+    val docBytes by produceState(0L, doc) {
+        value = withContext(Dispatchers.IO) { doc?.takeIf { !it.demo }?.let { d -> listOfNotNull(d.tracksFile, d.hutsFile, d.campsitesFile).sumOf { it.length() } } ?: 0L }
+    }
     if (state.route == Route.Offline) LaunchedEffect(Unit) { offline.draft.value = null }
     val installed = ui.installed
     val active = ui.areas.firstOrNull { it.job?.phase == JobPhase.Running }
@@ -60,20 +67,21 @@ fun ColumnScope.OfflinePage(state: ShellState, live: LiveUi, actions: ShellActio
     }
     ui.areas.forEach { a -> AreaRow(a, offline, controls = a !== active) { actions.update { it.open(Route.Area(a.id)) } } }
     Section("Always offline")
-    DocRow(doc)
+    DocRow(doc, docBytes)
     // The Anchorage demo still backs the local style until the release-backed map lands; it goes with it.
     (live.library.bundled as? PackState.Ready)?.pack?.let { p ->
         KeptRow(Icons.Pack, "Anchorage demo", "Demo data included with this test build · ${Units.bytes(p.bytesOnDisk)}")
     }
     Section("Storage")
-    Storage(ui.usage)
+    Storage(ui.usage, docBytes)
 }
 
 @Composable
-private fun DocRow(doc: DocSnapshot?) = KeptRow(Icons.Hut, "DOC tracks and huts", when {
+private fun DocRow(doc: DocSnapshot?, bytes: Long) = KeptRow(Icons.Hut, "DOC tracks and huts", when {
     doc == null -> "Not on this phone yet"
     doc.demo -> "Demo data around Anchorage; the national set will be kept offline"
-    else -> "National, kept offline" + (doc.snapshotDate?.let { " · from DOC $it" } ?: "")
+    else -> listOfNotNull("National, kept offline", bytes.takeIf { it > 0 }?.let { Units.bytes(it) },
+        doc.snapshotDate?.let { "from DOC $it" }).joinToString(" · ")
 })
 
 @Composable
@@ -90,9 +98,9 @@ private fun KeptRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 }
 
 @Composable
-private fun ColumnScope.Storage(u: StorageUsage?) {
+private fun ColumnScope.Storage(u: StorageUsage?, docBytes: Long) {
     if (u == null) return Text("Checking…", style = Type.meta)
-    val used = u.uniqueObjectBytes + u.partialBytes + u.metadataBytes
+    val used = u.uniqueObjectBytes + u.partialBytes + u.metadataBytes + docBytes
     Text("${Units.bytes(used)} used · ${Units.bytes(u.usableBytes)} free on this phone", style = Type.label, modifier = Modifier.padding(bottom = 6.dp))
     Bar(used.toDouble() / (used + u.usableBytes).coerceAtLeast(1), Alidade.Ink)
     val extra = listOfNotNull(

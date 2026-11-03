@@ -2,6 +2,7 @@ package nz.bushline.shared.offline
 
 import nz.bushline.shared.doc.DocTrack
 import nz.bushline.shared.format.Units
+import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Nztm
 import nz.bushline.shared.tileapi.Point
@@ -36,7 +37,12 @@ object AreaNames {
     }
 
     /** The track with the most of its line inside, if at least half of it is inside. */
-    private fun trackName(ring: List<Point>, tracks: List<DocTrack>): String? = tracks.mapNotNull { t ->
+    private fun trackName(ring: List<Point>, tracks: List<DocTrack>): String? {
+        val box = BoundingBox(ring.minOf { it.lon }, ring.minOf { it.lat }, ring.maxOf { it.lon }, ring.maxOf { it.lat })
+        return tracks.filter { t -> t.bounds?.intersects(box) == true }.let { near -> named(ring, near) }
+    }
+
+    private fun named(ring: List<Point>, tracks: List<DocTrack>): String? = tracks.mapNotNull { t ->
         val points = t.parts.flatten()
         if (points.isEmpty()) return@mapNotNull null
         val inside = points.count { AreaGeometry.contains(ring, it) }
