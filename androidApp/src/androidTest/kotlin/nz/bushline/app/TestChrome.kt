@@ -18,7 +18,6 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.unit.DpSize
 import nz.bushline.app.doc.DocSnapshot
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.LiveActions
 import nz.bushline.app.shell.LiveUi
@@ -46,7 +45,7 @@ fun ComposeContentTestRule.launchChrome(
         val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(yours = YoursActions(saveRoute = { r, done -> captured.routes += r; done(true) })))
         AlidadeTheme {
             Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
-                BushlineLayout(state, PackState.Ready(TEST_PACK), actions, if (live.doc == null) live.copy(doc = doc) else live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+                BushlineLayout(state, actions, if (live.doc == null) live.copy(doc = doc) else live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
             }
         }
     }

@@ -48,4 +48,4 @@ Together they are **Yours**, the list on Home. User layers (below) live in the s
 - Snapping to OSM paths and roads needs a routing graph from the tile server.
 - Elevation profiles for user routes need DEM data in the map.
 - GPX import (open with / share to Bushline).
-- Area-based offline downloads on the new tile API (the Offline maps page still shows packs).
+- Free polygon area selection and a Wi-Fi-only download choice (areas are a framed rectangle today; see [offline-areas.md](offline-areas.md)).

@@ -2,7 +2,6 @@ package nz.bushline.app.shell
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.panels.AddLayerPage
 import nz.bushline.app.panels.AlignPage
 import nz.bushline.app.panels.CreditsPanel
@@ -11,7 +10,9 @@ import nz.bushline.app.panels.HomePage
 import nz.bushline.app.panels.HutPage
 import nz.bushline.app.panels.LayersPage
 import nz.bushline.app.panels.LibraryPage
-import nz.bushline.app.panels.PacksPanel
+import nz.bushline.app.panels.AreaPage
+import nz.bushline.app.panels.NewAreaPage
+import nz.bushline.app.panels.OfflinePage
 import nz.bushline.app.panels.PinPage
 import nz.bushline.app.panels.PlacePage
 import nz.bushline.app.panels.PlanPage
@@ -25,7 +26,7 @@ import nz.bushline.app.panels.WalkPage
 data class PageNav(val back: () -> Unit, val nested: Boolean)
 
 @Composable
-fun ColumnScope.SheetPages(route: Route, state: ShellState, pack: PackState, actions: ShellActions, live: LiveUi) {
+fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellActions, live: LiveUi) {
     val doc = live.doc
     val index = state.stack.indexOf(route)
     val nav = PageNav(back = { actions.update { it.back() } }, nested = index > 1)
@@ -36,7 +37,9 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, pack: PackState, act
         Route.Layers -> LayersPage(state, actions, live, nav)
         Route.AddLayer -> AddLayerPage(actions, nav)
         is Route.Align -> AlignPage(route.uri, actions, nav)
-        Route.Offline -> PacksPanel(state, pack, actions, live, nav)
+        Route.Offline -> OfflinePage(state, live, actions, nav)
+        Route.NewArea -> NewAreaPage(actions, nav)
+        is Route.Area -> AreaPage(route.id, state, actions, nav)
         Route.Position -> PositionPage(state, actions, live, nav)
         Route.Credits -> CreditsPanel(state, live, nav)
         is Route.Hut -> HutPage(route.id, doc, actions, live, nav)

@@ -30,9 +30,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nz.bushline.app.BushlineApplication
-import nz.bushline.app.pack.MapPackState
 import nz.bushline.app.library.ImagePin
-import nz.bushline.app.pack.PackState
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
 import nz.bushline.app.tracking.TrackingService
@@ -65,13 +63,6 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, MapRelease(false, null))
     /** Whether this build can fetch a release at all; without one only installed metadata can draw. */
     val hasServer: Boolean = graph.tiles.origin != null
-    val pack: StateFlow<PackState> = graph.packs.map.map { m ->
-        when (m) {
-            MapPackState.Loading -> PackState.Loading
-            is MapPackState.Unavailable -> m.bundled
-            is MapPackState.Ready -> PackState.Ready(m.handle.pack)
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, PackState.Loading)
 
     private val commandChannel = Channel<MapCommand>(Channel.BUFFERED)
     val commands = commandChannel.receiveAsFlow()
