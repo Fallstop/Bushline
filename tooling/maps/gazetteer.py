@@ -105,8 +105,9 @@ def features(raw):
             if not in_register(v) and v[0]["feat_type"] not in seafloor and any(kept(r) for r in v)]
     out, undersea_dropped = [], 0
     for fid in sorted(by_feature, key=lambda f: (len(f), f)):
-        if in_register(by_feature[fid]) and any(kept(r) for r in by_feature[fid]) \
-                and km_to_nearest(point(by_feature[fid]), land) > NEAR_LAND_KM:
+        v = by_feature[fid]
+        if (in_register(v) or v[0]["feat_type"] in seafloor) and any(kept(r) for r in v) \
+                and km_to_nearest(point(v), land) > NEAR_LAND_KM:
             undersea_dropped += 1
             continue
         names = sorted((r for r in by_feature[fid] if kept(r)), key=rank)

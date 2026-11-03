@@ -93,7 +93,8 @@ class Features(unittest.TestCase):
             row(3, 82, "Kaikoura Canyon", "Official Approved", feat_type="Canyon", gebco="N", **at),
             row(4, 83, "Far Hill", "Official Approved", crd_latitude="-41.0", crd_longitude="173.8")])
         self.assertNotIn("82", got)
-        self.assertIn("80", got)
+        self.assertNotIn("80", got, "an unflagged spur far from land is offshore too")
+        self.assertIn("83", got)
 
     def test_current_names_lead_replaced_ones_and_the_newest_official_leads(self):
         got, _, _ = self.build([
