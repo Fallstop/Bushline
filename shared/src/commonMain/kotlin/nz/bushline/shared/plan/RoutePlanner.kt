@@ -182,6 +182,51 @@ object RoutePlanner {
     fun isGap(legs: List<Leg>, i: Int): Boolean = legs[i].mode == LegMode.STRAIGHT &&
         legs.getOrNull(i - 1)?.mode == LegMode.IMPORTED && legs.getOrNull(i + 1)?.mode == LegMode.IMPORTED
 
+    /** Runs of legs between gaps; a route with no imported gaps is one part. */
+    fun parts(legs: List<Leg>): List<List<Leg>> {
+        val out = mutableListOf(mutableListOf<Leg>())
+        legs.forEachIndexed { i, l -> if (isGap(legs, i)) out += mutableListOf<Leg>() else out.last() += l }
+        return out.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * At most [maxPoints] of [points], dropping those that lie closest to the line through their
+     * neighbours (Douglas–Peucker, tolerance doubled from half a metre until it fits). Ends are kept.
+     */
+    fun simplify(points: List<LatLon>, maxPoints: Int): List<LatLon> {
+        if (points.size <= maxPoints) return points
+        val kx = cos(Geodesy.toRadians(points.first().lat)) * 111_320.0
+        val x = DoubleArray(points.size) { points[it].lon * kx }
+        val y = DoubleArray(points.size) { points[it].lat * 110_574.0 }
+        var tolerance = 0.5
+        while (true) {
+            val keep = BooleanArray(points.size).also { it[0] = true; it[it.lastIndex] = true }
+            val stack = ArrayDeque(listOf(0 to points.lastIndex))
+            while (stack.isNotEmpty()) {
+                val (a, b) = stack.removeLast()
+                var worst = -1
+                var far = tolerance
+                for (i in a + 1 until b) {
+                    val d = offLine(x[i], y[i], x[a], y[a], x[b], y[b])
+                    if (d > far) { far = d; worst = i }
+                }
+                if (worst > 0) { keep[worst] = true; stack.addLast(a to worst); stack.addLast(worst to b) }
+            }
+            if (keep.count { it } <= maxPoints) return points.filterIndexed { i, _ -> keep[i] }
+            tolerance *= 2
+        }
+    }
+
+    private fun offLine(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+        val dx = bx - ax
+        val dy = by - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 == 0.0) 0.0 else (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0.0, 1.0)
+        val qx = ax + dx * t - px
+        val qy = ay + dy * t - py
+        return kotlin.math.sqrt(qx * qx + qy * qy)
+    }
+
     /** Distance along the legs, leaving out gaps in imported lines. */
     fun length(legs: List<Leg>): Double = legs.indices.filterNot { isGap(legs, it) }.sumOf { legs[it].length }
 

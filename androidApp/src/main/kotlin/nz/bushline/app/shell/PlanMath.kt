@@ -90,13 +90,27 @@ object PlanMath {
         return near.firstOrNull { it.kind != DocKind.Track }?.name ?: near.firstOrNull { it.kind == DocKind.Track && it.distance < 60 }?.name
     }
 
-    /** A saved route as one continuous section, so the same follow engine guides it. */
-    fun section(r: SavedRoute): SectionDefinition? {
-        val pts = densify(r.line)
-        if (pts.size < 2) return null
+    /** Points that end an imported leg; removing one would replace that line with a straight one. */
+    fun pinned(plan: PlanDraft): Set<Int> = plan.points.indices.filter { i ->
+        val p = plan.points
+        (i > 0 && plan.kept[p[i - 1] to p[i]]?.mode == nz.bushline.shared.plan.LegMode.IMPORTED) ||
+            (i < p.lastIndex && plan.kept[p[i] to p[i + 1]]?.mode == nz.bushline.shared.plan.LegMode.IMPORTED)
+    }.toSet()
+
+    /** Vertices one followed section may carry; the recording journal holds the section in one record. */
+    const val FOLLOW_VERTICES = 20_000
+
+    /**
+     * A saved route as one continuous section, so the same follow engine guides it. A route with gaps
+     * (from an imported file) is followed one part at a time, the part nearest [near]: a gap is never a path.
+     */
+    fun section(r: SavedRoute, near: LatLon? = null): SectionDefinition? {
+        val parts = RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) }.filter { it.size >= 2 }
+        val i = if (near == null || parts.size <= 1) 0 else parts.indices.minBy { nz.bushline.shared.geo.Polyline.distanceTo(near, parts[it]) }
+        val pts = densify(RoutePlanner.simplify(parts.getOrNull(i) ?: return null, FOLLOW_VERTICES))
         val v = pts.map { TrackVertex(it.lat, it.lon) }
         val length = nz.bushline.shared.geo.Polyline.length(pts)
-        return SectionDefinition("route:${r.id}", r.updatedMillis.toString(), "whole", v, 0.0, length)
+        return SectionDefinition("route:${r.id}", r.updatedMillis.toString(), if (parts.size == 1) "whole" else "part-${i + 1}", v, 0.0, length)
     }
 
     /** The follow engine refuses segments over 20 km; split long straight legs evenly. */

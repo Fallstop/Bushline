@@ -38,7 +38,7 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
   - Any `<!DOCTYPE` is refused before an entity can be read; that covers billion laughs and external entities.
   - Only the five predefined entities and numeric references are expanded. Others stay as written.
   - Limits: depth 64, 25 MiB per file (also checked from `OpenableColumns.SIZE` before reading), 100,000 track and route points, 5,000 waypoints, 4,000 characters per text field.
-  - Limits fail honestly; nothing is truncated.
+  - Limits fail honestly. The one exception is a text field (name, description) longer than 4,000 characters: it is cut, and ends in "…".
 - **Robustness.**
   - Extensions and unknown elements are skipped.
   - UTF-8, UTF-16 with a BOM, and Latin-1/Windows-1252 are read.
@@ -53,6 +53,16 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
 ## Editing an imported route
 
 Edit keeps imported legs as they are. Points that end an imported leg can't be removed, and Undo stops at them: either would replace the imported line with a straight one. The dashed gap between two imported legs stays a gap whatever "Follow tracks" says. New points added before or after still route as usual.
+
+## Following an imported route
+
+Follow guides one part at a time: the part nearest the walker's position, else the first. A gap between parts is never followed, and the route page says so. The elevation profile is drawn part after part, with nothing counted between them. A followed part carries at most 20,000 vertices, because the recording journal stores the section in one record (4 MiB, about 66 bytes per vertex). Longer parts are simplified with Douglas–Peucker, the tolerance doubling from 0.5 m until they fit. On the emulator, following the 90,000-point import wrote a 64 KB journal start. Fix-processing cost per vertex has not been measured on a phone.
+
+## Open issues
+
+- Editing a route that joins two imported lines with identical end points can swap one line for the other: the plan keys kept legs by their ends.
+- The first map overlay for a very large saved route is built on the main thread, once per route instance; not measured on a phone.
+- Release-build parse timing comes from the R8 `benchmark` variant on the emulator only.
 
 ## Preview page
 

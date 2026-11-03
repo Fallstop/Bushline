@@ -62,7 +62,13 @@ sealed class GpxProblem(val message: String) {
                 else -> {
                     val from = if (at(0, 0xEF, 0xBB, 0xBF)) 3 else 0
                     val first = (from until b.size).firstOrNull { b[it].toInt().toChar() !in " \t\r\n" }?.let { b[it].toInt().toChar() }
-                    if (first == '{' || first == '[') Format.JSON else null
+                    val head = b.decodeToString(from, minOf(b.size, from + 64)).trimStart().lowercase()
+                    when {
+                        first == '{' || first == '[' -> Format.JSON
+                        // Checked before the scanner, which would refuse the page for its DTD.
+                        head.startsWith("<!doctype html") || head.startsWith("<html") -> Format.HTML
+                        else -> null
+                    }
                 }
             }
         }

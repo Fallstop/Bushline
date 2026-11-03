@@ -7,6 +7,7 @@ import nz.bushline.app.shell.PlanMath
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.YoursFilter
+import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.gpx.GpxReader
 import nz.bushline.shared.gpx.ImportDraft
 import nz.bushline.shared.gpx.LeftOut
@@ -71,6 +72,18 @@ class ImportPageTest {
         assertEquals("the dashed gap between imported legs stays a gap", r.legs, PlanLegs.legs(toggled, null))
         val resaved = PlanMath.save(toggled, PlanLegs.legs(toggled, null), null, existing = r)
         assertEquals(r.imported, resaved.imported)
+        assertEquals(plan.points.indices.toSet(), PlanMath.pinned(plan))
+        val extended = plan.copy(points = plan.points + LatLon(-41.05, 173.0))
+        assertEquals(plan.points.indices.toSet(), PlanMath.pinned(extended))
+    }
+
+    @Test fun followTakesOnePartNotTheGap() {
+        val r = draft.build(draft.initial(LibraryFile()), 1) { "r" }.routes.single()
+        val first = PlanMath.section(r, LatLon(-41.0, 173.0))!!
+        val second = PlanMath.section(r, LatLon(-41.03, 173.0))!!
+        assertEquals("part-1", first.partId)
+        assertEquals("part-2", second.partId)
+        assertEquals(-41.02, second.vertices.first().latitude, 1e-9)
     }
 
     @Test fun previewDrawsKeptLinesSolidGapsDashedAndPlacesAsRings() {

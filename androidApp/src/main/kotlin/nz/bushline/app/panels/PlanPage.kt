@@ -52,6 +52,8 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     val graph by PlanMath.rememberGraph(doc)
     val legs by PlanLegs.remember(plan, graph)
     val length = RoutePlanner.length(legs)
+    // Read from the plan itself, not the legs worked out in the background, so a quick second tap can't slip past.
+    val pinned = remember(plan.points, plan.kept) { PlanMath.pinned(plan) }
     val followed = legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length }
     val existing = plan.routeId?.let { id -> live.yours.routes.firstOrNull { it.id == id } }
     val set = { f: (nz.bushline.app.shell.PlanDraft) -> nz.bushline.app.shell.PlanDraft -> actions.update { s -> s.copy(plan = s.plan?.let(f)) } }
@@ -71,7 +73,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                         .joinToString(" · "), style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
                 }
             }
-            if (plan.points.isNotEmpty() && legs.lastOrNull()?.mode != LegMode.IMPORTED) RoundIcon(Icons.Undo, "Undo last point", { set { it.copy(points = it.points.dropLast(1)) } })
+            if (plan.points.isNotEmpty() && plan.points.lastIndex !in pinned) RoundIcon(Icons.Undo, "Undo last point", { set { it.copy(points = it.points.dropLast(1)) } })
             RoundIcon(Icons.Close, if (plan.measuring) "Stop measuring" else "Close plan", close)
         }
         if (state.confirm == Confirm.DiscardPlan) {
@@ -121,11 +123,11 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 Text(grid(p), style = Type.mono)
             }
             // Removing a point that ends an imported line would replace that line with a straight one.
-            if (legs.getOrNull(i - 1)?.mode == LegMode.IMPORTED || legs.getOrNull(i)?.mode == LegMode.IMPORTED) Box(Modifier.size(48.dp))
+            if (i in pinned) Box(Modifier.size(48.dp))
             else RoundIcon(Icons.Close, "Remove point ${i + 1}", { set { d -> d.copy(points = d.points.filterIndexed { j, _ -> j != i }) } })
         }
     }
-    if (legs.any { it.mode == LegMode.IMPORTED }) Note("Points at the ends of an imported line stay, so the line itself is never lost.")
+    if (pinned.isNotEmpty()) Note("Points at the ends of an imported line stay, so the line itself is never lost.")
     if (legs.any { it.mode == LegMode.STRAIGHT }) Note("Dashed legs are straight lines, not paths. Check the ground before you go.")
 }
 

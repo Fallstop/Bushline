@@ -109,7 +109,9 @@ class GpxReaderTest {
     @Test fun ampersandsWithoutSemicolonsCostLinearTime() {
         val amps = "&".repeat(2_000_000)
         val s = "<gpx x=\"$amps\"><wpt lat=\"-41\" lon=\"173\"><name>$amps</name></wpt></gpx>"
-        assertEquals(4_000, ok(s).waypoints.single().name?.length)
+        val name = ok(s).waypoints.single().name!!
+        assertEquals(4_000, name.length)
+        assertTrue(name.endsWith("…"), "a cut field says so")
     }
 
     @Test fun aHugeRealisticTrackReadsWithinTheDefaultLimits() {
@@ -121,6 +123,7 @@ class GpxReaderTest {
     @Test fun otherFormatsAreNamedSoTheMessageCanSayWhatToDo() {
         assertEquals(GpxProblem.Format.KML, fails<GpxProblem.NotGpx>(GpxSamples.KML).format)
         assertEquals(GpxProblem.Format.HTML, fails<GpxProblem.NotGpx>(GpxSamples.HTML).format)
+        assertEquals(GpxProblem.Format.HTML, fails<GpxProblem.NotGpx>("\n<!DOCTYPE html>\n<html><body>Sign in</body></html>").format)
         assertEquals(GpxProblem.Format.JSON, fails<GpxProblem.NotGpx>("""  {"type":"FeatureCollection"}""").format)
         assertEquals(GpxProblem.Format.NOT_XML, fails<GpxProblem.NotGpx>("lat,lon\n-41,173").format)
         val fit = byteArrayOf(14, 16, 0, 0, 0, 0, 0, 0, '.'.code.toByte(), 'F'.code.toByte(), 'I'.code.toByte(), 'T'.code.toByte())

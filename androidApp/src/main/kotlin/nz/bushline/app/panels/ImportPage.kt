@@ -63,7 +63,7 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
             if (!sum.empty) ActionButton(if (s.saving) "Saving…" else "Save to Yours", Icons.Check, primary = true, onClick = {
                 GpxInbox.save(context, id) { saved -> saved?.let { done -> actions.update { it.afterImport(done) } } }
             })
-            ActionButton("Discard", null, onClick = discard)
+            if (!s.saving) ActionButton("Discard", null, onClick = discard)
             RoundIcon(Icons.Frame, "Show it all on the map", { show(d, actions) })
         }
         s.problem?.let { Text(it, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp)) }

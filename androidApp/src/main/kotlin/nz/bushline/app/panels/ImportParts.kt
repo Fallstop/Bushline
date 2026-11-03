@@ -53,6 +53,7 @@ import nz.bushline.app.theme.Type
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.gpx.ImportDraft
 import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.route.ElevationProfile
 
@@ -168,7 +169,7 @@ fun previewGeoJson(d: ImportDraft, c: ImportDraft.Choice): String = buildString 
 @Composable
 fun RouteElevation(r: SavedRoute) {
     Section("Elevation")
-    val profile = remember(r.legs) { ElevationProfile.from(r.line) }
+    val profile = remember(r.legs) { ElevationProfile.fromParts(RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) }) }
     if (profile == null) return Text("Not available yet: elevation data isn't in this map.", style = Type.meta)
     ProfileChart(profile)
     Text("Climb ${Units.number(profile.ascent)} m · descent ${Units.number(profile.descent)} m · heights from the imported file", style = Type.meta)

@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nz.bushline.app.MainActivity
 
@@ -22,7 +24,10 @@ class GpxReceiverActivity : ComponentActivity() {
         if (uris.isEmpty() && text == null) return finish()
         val id = GpxInbox.begin()
         lifecycleScope.launch {
+            // This activity has no window of its own; a slow provider would otherwise look like nothing happened.
+            val note = launch { delay(400); Toast.makeText(this@GpxReceiverActivity, "Reading GPX for Bushline…", Toast.LENGTH_SHORT).show() }
             GpxInbox.read(this@GpxReceiverActivity, id, uris, text)
+            note.cancel()
             startActivity(Intent(this@GpxReceiverActivity, MainActivity::class.java)
                 .setAction(GpxInbox.ACTION_OPEN).putExtra(GpxInbox.EXTRA_ID, id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))

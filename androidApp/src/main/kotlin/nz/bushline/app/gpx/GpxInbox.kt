@@ -108,8 +108,8 @@ object GpxInbox {
             received[i] = Loaded(l.name, null, l.problem)
             val result = l.problem?.let { GpxResult.Failed(it) } ?: GpxReader.read(l.bytes!!, LIMITS)
             val read = (result as? GpxResult.Read)?.file?.lines?.sumOf { it.pointCount } ?: 0
-            points += read
-            val kept = if (read > 0 && points > LIMITS.maxPoints) GpxResult.Failed(GpxProblem.TooManyTogether(LIMITS.maxPoints)) else result
+            val kept = if (read > 0 && points + read > LIMITS.maxPoints) GpxResult.Failed(GpxProblem.TooManyTogether(LIMITS.maxPoints))
+            else result.also { points += read }
             ReceivedGpx(l.name, l.bytes?.size?.toLong() ?: 0, kept)
         }
     }

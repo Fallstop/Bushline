@@ -41,7 +41,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
         Header(r.name, "${Units.distance(r.length)} · ${routeFacts(r)}", nav, kicker = "Your route")
         ActionRow {
             ActionButton("Follow", Icons.Play, primary = true, onClick = {
-                if (!busy) PlanMath.section(r)?.let { actions.live.startFollowing(it, r.name) }
+                if (!busy) PlanMath.section(r, live.location.fix?.point)?.let { actions.live.startFollowing(it, r.name) }
             })
             ActionButton("Edit", Icons.Edit, onClick = {
                 // A route drawn with following off must not be re-snapped just by opening it for editing.
@@ -51,6 +51,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
             RoundIcon(Icons.Frame, "Show the whole route", { BoundingBox.around(r.line)?.let(actions.frame) })
         }
         if (busy) Note("End the current recording to follow this.")
+        else if (RoutePlanner.parts(r.legs).size > 1) Note("Follow guides one part at a time, the one nearest you; the gaps between parts aren't followed.")
     }
     Section("Legs")
     r.legs.forEachIndexed { i, leg ->

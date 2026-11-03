@@ -176,12 +176,13 @@ object GpxReader {
             while (true) {
                 when (sc.next()) {
                     XmlScanner.Event.TEXT -> {
-                        val t = sc.text(limits.maxText)
+                        val t = sc.text(limits.maxText + 1)
                         val o = out ?: StringBuilder().also { out = it }
-                        if (o.length < limits.maxText) o.append(t)
+                        if (o.length <= limits.maxText) o.append(t)
                     }
                     XmlScanner.Event.START -> skip()
-                    XmlScanner.Event.END, XmlScanner.Event.EOF -> return out?.toString()?.take(limits.maxText)?.trim()?.ifEmpty { null }
+                    XmlScanner.Event.END, XmlScanner.Event.EOF -> return out?.toString()
+                        ?.let { if (it.length > limits.maxText) it.take(limits.maxText - 1) + "…" else it }?.trim()?.ifEmpty { null }
                 }
             }
         }

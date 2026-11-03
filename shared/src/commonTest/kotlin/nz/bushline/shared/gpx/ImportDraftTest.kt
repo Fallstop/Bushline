@@ -142,4 +142,23 @@ class ImportDraftTest {
     }
 
     private fun assertIsRead(s: String) = (GpxReader.read(s.encodeToByteArray()) as GpxResult.Read).file
+
+    @Test fun partsSplitAtGapsAndTheProfileLeavesTheGapOut() {
+        val r = import(GpxSamples.GARMIN)
+        val parts = RoutePlanner.parts(r.legs)
+        assertEquals(2, parts.size)
+        val profile = nz.bushline.shared.route.ElevationProfile.fromParts(parts.map { RoutePlanner.line(it) })!!
+        assertEquals(r.length, profile.length, 1e-6)
+        assertEquals((512.88 - 457.21) + (1001.62 - 705.40), profile.ascent, 1e-6)
+    }
+
+    @Test fun simplifyingKeepsTheEndsAndStaysCloseToTheLine() {
+        val pts = (0 until 50_000).map { LatLon(-41.0 + it * 2e-6, 173.0 + kotlin.math.sin(it / 500.0) * 0.001) }
+        val s = RoutePlanner.simplify(pts, 2_000)
+        assertTrue(s.size <= 2_000, "${s.size}")
+        assertEquals(pts.first(), s.first()); assertEquals(pts.last(), s.last())
+        val worst = pts.filterIndexed { i, _ -> i % 97 == 0 }.maxOf { nz.bushline.shared.geo.Polyline.distanceTo(it, s) }
+        assertTrue(worst < 10.0, "worst $worst m")
+        assertTrue(RoutePlanner.simplify(pts.take(10), 20) === pts.take(10) || RoutePlanner.simplify(pts.take(10), 20) == pts.take(10))
+    }
 }
