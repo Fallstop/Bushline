@@ -29,7 +29,7 @@ class AlidadeStyleTest {
     private val origin = "https://tiles.example"
     private val dir = Files.createTempDirectory("doc").toFile()
     private val doc = DocSnapshot(DocFeatures.parseTracks(TRACK), emptyList(), emptyList(), File(dir, "t.geojson"), File(dir, "h.geojson"), null,
-        "rev", null, "DOC", demo = true)
+        "rev", null, "DOC")
     private val files = DocMapFiles.prepare(doc, File(dir, "map"))
     private val urls = files.values.map { AlidadeStyle.fileUrl(it) }.toSet()
     private val style = AlidadeStyle.build(template, TestRelease.NZ, origin, files)

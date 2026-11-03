@@ -41,7 +41,7 @@ object MapCredits {
                 ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             short(id, sources)
         }
-        return (parts + listOfNotNull(doc?.let(::docCredit))).joinToString(" · ").ifEmpty { "No map loaded" }
+        return (parts + listOfNotNull(doc?.let { "DOC" })).joinToString(" · ").ifEmpty { "No map loaded" }
     }
 
     private fun short(id: String, sources: List<SourceInfo>): String {
@@ -51,8 +51,6 @@ object MapCredits {
         return "$label: " + who.joinToString(", ") + licences.joinToString(", ", prefix = " ").takeIf { licences.isNotEmpty() }.orEmpty()
     }
 
-    /** DOC's full attribution belongs on the Sources & licences page; the line under the map says "DOC". */
-    fun docCredit(doc: DocSnapshot) = "DOC" + if (doc.demo) " (demo data)" else ""
 
     fun licence(id: String): String = when {
         id.startsWith("CC-") -> id.replace('-', ' ').replace(" NC", "-NC").replace(" ND", "-ND").replace(" SA", "-SA")

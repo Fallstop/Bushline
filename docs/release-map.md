@@ -89,4 +89,4 @@ The full-record PSS row was measured with an earlier debug side-load of the same
 - **Phone numbers.** The national DOC load and memory still need measuring on the Pixel 9 Pro, which W4 holds for its baselines.
 - **The credit line ellipsizes** when several surveys are in view. The full list is one tap away on Sources & licences.
 - **Live tile cache offline.** The airplane-mode cold start drew Topo50 from MapLibre's evictable live cache, not from installed areas, and installed areas are W3's. The style itself was built from persisted metadata, as required.
-- **Bundled imagery.** `ImageryRepository` still starts in `AppGraph` (its tests use it). It is no longer drawn or described, and W3/W4 can drop it with the pack.
+- **Bundled imagery.** `ImageryRepository` still starts in `AppGraph` (its tests use it). It is no longer drawn or described, and W3/W4 can drop it with the pack. *Superseded 2026-11-03: removed with the demo pack; see [offline-areas.md](offline-areas.md#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f).*

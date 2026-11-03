@@ -28,6 +28,7 @@ import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.plan.Exchange
 import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.route.ElevationProfile
 import nz.bushline.shared.tracking.SessionState
 
@@ -40,7 +41,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
         Header(r.name, "${Units.distance(r.length)} · ${routeFacts(r)}", nav, kicker = "Your route")
         ActionRow {
             ActionButton("Follow", Icons.Play, primary = true, onClick = {
-                if (!busy) PlanMath.section(r)?.let { actions.live.startFollowing(it, r.name) }
+                if (!busy) PlanMath.section(r, live.location.fix?.point)?.let { actions.live.startFollowing(it, r.name) }
             })
             ActionButton("Edit", Icons.Edit, onClick = {
                 // A route drawn with following off must not be re-snapped just by opening it for editing.
@@ -50,13 +51,18 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
             RoundIcon(Icons.Frame, "Show the whole route", { BoundingBox.around(r.line)?.let(actions.frame) })
         }
         if (busy) Note("End the current recording to follow this.")
+        else if (RoutePlanner.parts(r.legs).size > 1) Note("Follow guides one part at a time: the one you're on or next to, else the first. The gaps between parts aren't followed.")
     }
     Section("Legs")
     r.legs.forEachIndexed { i, leg ->
-        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + if (leg.mode == LegMode.FOLLOWS_LINE) " along ${PlanMath.along(leg.lineIds, doc)}" else " straight")
+        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + when (leg.mode) {
+            LegMode.FOLLOWS_LINE -> " along ${PlanMath.along(leg.lineIds, doc)}"
+            LegMode.IMPORTED -> " as imported"
+            LegMode.STRAIGHT -> if (RoutePlanner.isGap(r.legs, i)) " gap between parts, not counted" else " straight"
+        })
     }
-    Section("Elevation")
-    Text("Not available yet: elevation data isn't in this map.", style = Type.meta)
+    RouteElevation(r)
+    ImportedFacts(r)
     Section("Name")
     NameField(r.name) { actions.live.yours.saveRoute(r.copy(name = it, updatedMillis = System.currentTimeMillis())) {} }
     DeleteRow("route", state.confirm == Confirm.Delete(Route.SavedRoute(id)),
@@ -104,7 +110,6 @@ fun ColumnScope.TrackPage(id: String, doc: DocSnapshot?, actions: ShellActions, 
         }
     }
     val flags = listOfNotNull(
-        if (doc.demo) DEMO_FLAG to true else null,
         if (t.isDefaultGeometry) "Script-generated geometry" to true else null,
         if (t.clipped) "Clipped at map edge" to true else null,
         if (t.parts.size > 1) "${t.parts.size} parts, not joined" to false else null,

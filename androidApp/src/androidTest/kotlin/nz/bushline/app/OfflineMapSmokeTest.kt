@@ -16,7 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 /**
  * End to end with the tile client offline, on a fresh device or one that kept a release: the map
  * must reach idle (offline misses load as empty tiles), say so when there is no release, and draw
- * DOC data from its local files.
+ * stored DOC data when there is some. DocOfflineRenderTest covers DOC drawing on a fresh device.
  */
 @RunWith(AndroidJUnit4::class)
 class OfflineMapSmokeTest {
@@ -29,7 +29,7 @@ class OfflineMapSmokeTest {
         @JvmStatic @AfterClass fun restore() { tiles().offlineForTest = false }
     }
 
-    @Test fun offlineTheMapGoesIdleSaysWhenItHasNoReleaseAndDrawsDocData() {
+    @Test fun offlineTheMapGoesIdleAndSaysWhenItHasNoRelease() {
         rule.waitForMap()
         val tiles = tiles()
         rule.waitUntil(10_000) { tiles.loaded.value }
@@ -39,9 +39,11 @@ class OfflineMapSmokeTest {
             rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
         }
         val map = ImageryProbe.map(rule.activity)
-        // Anchorage: the bundled demo tracks are there, and so are national ones. move() waits for idle.
+        // Anchorage, where national DOC has tracks and huts. move() fails unless the map reaches idle.
         ImageryProbe.move(rule.activity, map, -40.96, 173.05, 13.0)
-        val doc = arrayOf("doc-track", "doc-hut", "doc-campsite")
-        assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity, layers = doc) > 0)
+        if (ApplicationProvider.getApplicationContext<BushlineApplication>().graph.doc.value != null) {
+            val doc = arrayOf("doc-track", "doc-hut", "doc-campsite")
+            assertTrue("no DOC features rendered from local files", RenderProbe.renderedFeatureCount(rule.activity, layers = doc) > 0)
+        }
     }
 }

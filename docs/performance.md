@@ -94,7 +94,7 @@ Contributors (MB as stored):
 | Notices | 0.04 | 0.05 | 0.04 |
 
 - R8 cuts dex by 90 %. Keeping MapLibre's Java surface whole cost 0.57 MB of dex, measured before the merges ([release.md](release.md)).
-- The two bundled demo packs, which W3's `t3/retire-pack` removes, are 13.9 MB of every APK and 13.6 MB of the AAB. Once they are gone, the arm64 download should be about 7 MB. That figure is computed, not measured.
+- The two bundled demo packs, which W3's `t3/retire-pack` removes, are 13.9 MB of every APK and 13.6 MB of the AAB. Once they are gone, the arm64 download should be about 7 MB. That figure is computed, not measured. *Measured on `t3/retire-pack` after it removed them: 7,304,766 B for arm64 (unsigned AAB, same bundletool spec); see [offline-areas.md](offline-areas.md#demo-pack-retirement-2026-11-03-branch-t3retire-pack-from-main-3a9c39f).*
 - The size history on this branch:
   - Before any ABI filter: release APK 68.0 MB (four ABIs), debug APK 100.3 MB.
   - With the x86 filter: release APK 54.6 MB and AAB 32.4 MB (three ABIs).

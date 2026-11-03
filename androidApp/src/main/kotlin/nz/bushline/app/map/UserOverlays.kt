@@ -79,9 +79,24 @@ object UserOverlays {
 
     fun set(s: Style, source: String, geoJson: String) { s.getSourceAs<GeoJsonSource>(source)?.setGeoJson(geoJson) }
 
+    private var lastPlan: Triple<List<Leg>, List<LatLon>, String>? = null
+
+    /** The last result is reused while the legs are the same list: an imported route can have 100,000 points. */
     fun planGeoJson(legs: List<Leg>, waypoints: List<LatLon>): String {
+        lastPlan?.let { (l, w, json) -> if (l === legs && w == waypoints) return json }
+        return buildPlan(legs, waypoints).also { lastPlan = Triple(legs, waypoints, it) }
+    }
+
+    // By identity: editing an imported route keeps its legs, so only new legs are written out again.
+    private val legFeatures = java.util.IdentityHashMap<Leg, String>()
+
+    private fun legFeature(l: Leg): String = legFeatures[l] ?: feature(
+        """{"mode":"${if (l.mode == LegMode.STRAIGHT) "straight" else "follow"}"}""", line(l.points.map { it.latLon }),
+    ).also { if (legFeatures.size >= 512) legFeatures.clear(); legFeatures[l] = it }
+
+    private fun buildPlan(legs: List<Leg>, waypoints: List<LatLon>): String {
         val f = mutableListOf<String>()
-        legs.forEach { l -> f += feature("""{"mode":"${if (l.mode == LegMode.FOLLOWS_LINE) "follow" else "straight"}"}""", line(l.points.map { it.latLon })) }
+        legs.forEach { l -> f += legFeature(l) }
         waypoints.forEachIndexed { i, p -> f += feature("""{"n":${i + 1},"role":"${if (i == 0) "start" else "via"}"}""", point(p)) }
         return collection(f)
     }

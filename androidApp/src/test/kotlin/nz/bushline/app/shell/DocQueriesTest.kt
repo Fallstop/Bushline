@@ -18,7 +18,7 @@ class DocQueriesTest {
             "coordinates":[[173.0,-41.0],[173.1,-41.0]]},"properties":{"assetId":"T","name":"Ridge Track"}}]}"""),
         DocFeatures.parseHuts("""{"type":"FeatureCollection","features":[{"type":"Feature","id":"doc:H","geometry":{"type":"Point",
             "coordinates":[173.05,-40.995]},"properties":{"assetId":"H","name":"Ridge Hut"}}]}"""),
-        emptyList(), File("t"), File("h"), null, "rev", null, "DOC", demo = false,
+        emptyList(), File("t"), File("h"), null, "rev", null, "DOC",
     )
 
     @Test fun aPinNearAHutIsNamedForItEvenWhenATrackIsCloser() {

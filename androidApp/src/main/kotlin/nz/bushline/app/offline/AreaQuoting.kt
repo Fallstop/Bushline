@@ -25,8 +25,7 @@ internal data class Quoting(
             val selected = ((d.layers ?: present) intersect present) + (REQUIRED_LAYERS intersect offered)
             val quote = if (selected == offered) probe else AreaQuotes.quote(r.indices, ring, selected, installed)
             val sheets = r.indices.firstOrNull { it.layer.id == "topo50" }?.let { i -> AreaQuotes.sources(i.layer).associate { it.id to it.title } }.orEmpty()
-            // Demo DOC data must not name real downloads.
-            val name = AreaNames.suggest(ring, sheets, doc?.takeIf { !it.demo }?.tracks.orEmpty(), names)
+            val name = AreaNames.suggest(ring, sheets, doc?.tracks.orEmpty(), names)
             val need = quote.plan?.downloadBytes ?: 0
             val problem = when {
                 quote.plan == null -> "Choose at least one layer"

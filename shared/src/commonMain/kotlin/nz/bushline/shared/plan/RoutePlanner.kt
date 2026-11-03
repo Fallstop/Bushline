@@ -1,21 +1,36 @@
 package nz.bushline.shared.plan
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Polyline
 import kotlin.math.cos
 
-/** A point that survives serialization; [LatLon] stays a plain geometry type. */
+/**
+ * A point that survives serialization; [LatLon] stays a plain geometry type. Height and time are
+ * only ever set from an imported file, and are left out of the JSON when absent.
+ */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Pt(val lat: Double, val lon: Double) {
-    val latLon get() = LatLon(lat, lon)
+data class Pt(
+    val lat: Double,
+    val lon: Double,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val ele: Double? = null,
+    /** UTC epoch milliseconds, as recorded by whatever made the file. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val t: Long? = null,
+) {
+    val latLon get() = LatLon(lat, lon, ele)
     companion object { fun of(p: LatLon) = Pt(p.lat, p.lon) }
 }
 
-/** How a leg got its shape. Straight legs are drawn dashed: nobody should mistake them for a path. */
+/**
+ * How a leg got its shape. Straight legs are drawn dashed: nobody should mistake them for a path.
+ * Imported legs are someone else's line, kept exactly as given and never re-routed.
+ */
 @Serializable
-enum class LegMode { STRAIGHT, FOLLOWS_LINE }
+enum class LegMode { STRAIGHT, FOLLOWS_LINE, IMPORTED }
 
 @Serializable
 data class Leg(val mode: LegMode, val points: List<Pt>, val lineIds: List<String> = emptyList()) {
@@ -162,6 +177,58 @@ object RoutePlanner {
 
     fun legs(points: List<LatLon>, graph: LineGraph?, follow: Boolean = true): List<Leg> =
         points.zipWithNext().map { (a, b) -> leg(a, b, graph, follow) }
+
+    /** A straight leg between two imported legs is the gap between two segments of a file, not a way to walk. */
+    fun isGap(legs: List<Leg>, i: Int): Boolean = legs[i].mode == LegMode.STRAIGHT &&
+        legs.getOrNull(i - 1)?.mode == LegMode.IMPORTED && legs.getOrNull(i + 1)?.mode == LegMode.IMPORTED
+
+    /** Runs of legs between gaps; a route with no imported gaps is one part. */
+    fun parts(legs: List<Leg>): List<List<Leg>> {
+        val out = mutableListOf(mutableListOf<Leg>())
+        legs.forEachIndexed { i, l -> if (isGap(legs, i)) out += mutableListOf<Leg>() else out.last() += l }
+        return out.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * At most [maxPoints] of [points], dropping those that lie closest to the line through their
+     * neighbours (Douglas–Peucker, tolerance doubled from half a metre until it fits). Ends are kept.
+     */
+    fun simplify(points: List<LatLon>, maxPoints: Int): List<LatLon> {
+        if (points.size <= maxPoints) return points
+        val kx = cos(Geodesy.toRadians(points.first().lat)) * 111_320.0
+        val x = DoubleArray(points.size) { points[it].lon * kx }
+        val y = DoubleArray(points.size) { points[it].lat * 110_574.0 }
+        var tolerance = 0.5
+        while (true) {
+            val keep = BooleanArray(points.size).also { it[0] = true; it[it.lastIndex] = true }
+            val stack = ArrayDeque(listOf(0 to points.lastIndex))
+            while (stack.isNotEmpty()) {
+                val (a, b) = stack.removeLast()
+                var worst = -1
+                var far = tolerance
+                for (i in a + 1 until b) {
+                    val d = offLine(x[i], y[i], x[a], y[a], x[b], y[b])
+                    if (d > far) { far = d; worst = i }
+                }
+                if (worst > 0) { keep[worst] = true; stack.addLast(a to worst); stack.addLast(worst to b) }
+            }
+            if (keep.count { it } <= maxPoints) return points.filterIndexed { i, _ -> keep[i] }
+            tolerance *= 2
+        }
+    }
+
+    private fun offLine(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+        val dx = bx - ax
+        val dy = by - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 == 0.0) 0.0 else (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0.0, 1.0)
+        val qx = ax + dx * t - px
+        val qy = ay + dy * t - py
+        return kotlin.math.sqrt(qx * qx + qy * qy)
+    }
+
+    /** Distance along the legs, leaving out gaps in imported lines. */
+    fun length(legs: List<Leg>): Double = legs.indices.filterNot { isGap(legs, it) }.sumOf { legs[it].length }
 
     /** The route as one line, with each shared leg end written once. */
     fun line(legs: List<Leg>): List<LatLon> = buildList {

@@ -26,6 +26,7 @@ Together they are **Yours**, the list on Home. User layers (below) live in the s
 8. **Bring your own map.** Layers lists *Your layers*: an XYZ tile URL (HTTPS, fetched live, never saved offline), or a picture of a map. The picture is held still on screen while you move the map under it until they match, then pinned by its four corners through the map's own projection. Precise multi-point georeferencing can come later; this already handles scans and sign boards.
 9. **No coverage shading toggle.** Offline coverage matters when choosing downloads, so it is shown on Offline maps, not as a map overlay you must manage.
 10. **Layer choices are real previews** of the current view in each basemap (MapLibre snapshots), not swatches.
+11. **Bring your own hikes.** A GPX file opened with or shared to Bushline is previewed on the map, then saved: tracks and routes become Routes whose legs are the file's own lines (solid, never re-routed), waypoints become Places. A timed track stays a Route that keeps its times; a Walk is only ever a Bushline recording. See [gpx-import.md](gpx-import.md).
 
 ## Identity kept
 
@@ -47,5 +48,4 @@ Together they are **Yours**, the list on Home. User layers (below) live in the s
 
 - Snapping to OSM paths and roads needs a routing graph from the tile server.
 - Elevation profiles for user routes need DEM data in the map.
-- GPX import (open with / share to Bushline).
 - Free polygon area selection and a Wi-Fi-only download choice (areas are a framed rectangle today; see [offline-areas.md](offline-areas.md)).

@@ -52,7 +52,7 @@ class LiveChromeTest {
     private val now = ClockReading("test-boot", 500_000_000_000, 1)
     private fun fix(ageSeconds: Long) = PositionFix(-40.96, 173.055, now.copy(elapsedNanos = now.elapsedNanos - ageSeconds * 1_000_000_000),
         "test", false, 6.0, Height(41.0, HeightDatum.WGS84_ELLIPSOID), 9.0, bearingDegreesTrue = 88.0)
-    private val section = SectionChoice.definition(TEST_PACK.tracks.single(), "r", SectionDraft("doc:M", partIndex = 0))
+    private val section = SectionChoice.definition(TEST_DOC.tracks.single(), "r", SectionDraft("doc:M", partIndex = 0))
     private val full = ShellState(camera = camera, detent = Detent.Full)
 
     private fun recording(status: ProjectionStatus?, fixAge: Long, state: SessionState = SessionState.ACTIVE) = RecordingUi(

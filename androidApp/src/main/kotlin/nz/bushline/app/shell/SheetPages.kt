@@ -8,6 +8,7 @@ import nz.bushline.app.panels.CreditsPanel
 import nz.bushline.app.panels.FollowPanel
 import nz.bushline.app.panels.HomePage
 import nz.bushline.app.panels.HutPage
+import nz.bushline.app.panels.ImportPage
 import nz.bushline.app.panels.LayersPage
 import nz.bushline.app.panels.LibraryPage
 import nz.bushline.app.panels.AreaPage
@@ -38,7 +39,7 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         Route.Layers -> LayersPage(state, actions, live, nav)
         Route.AddLayer -> AddLayerPage(actions, nav)
         is Route.Align -> AlignPage(route.uri, actions, nav)
-        Route.Offline -> OfflinePage(state, live, actions, nav)
+        Route.Offline -> OfflinePage(state, actions, nav)
         Route.NewArea -> NewAreaPage(actions, nav)
         is Route.Area -> AreaPage(route.id, state, actions, nav)
         Route.Position -> PositionPage(state, actions, live, nav)
@@ -51,5 +52,6 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         is Route.Place -> PlacePage(route.id, state, doc, actions, live, nav)
         is Route.SavedRoute -> SavedRoutePage(route.id, state, doc, actions, live, nav)
         is Route.Recording -> WalkPage(route.id, state, actions, live, nav)
+        is Route.ImportGpx -> ImportPage(route.id, state, actions, live, nav)
     }
 }
