@@ -11,7 +11,7 @@ An offline-first hiking map for Aotearoa New Zealand: Topo50, aerial photos and 
 | ![The Library](docs/screenshots/05-library.webp) | ![Choosing an offline area](docs/screenshots/06-offline-area.webp) | ![A DOC hut page](docs/screenshots/07-hut.webp) | ![Map layers](docs/screenshots/08-layers.webp) |
 | The Library | Choosing an offline area | A DOC hut page | Layers, previewed from the current view |
 
-Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3, 4, 6 and 8, taken after national elevation arrived. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
+Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3 to 6 and 8, taken after national elevation arrived. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
 
 ## What it does today
 
@@ -49,22 +49,24 @@ Bushline never bulk-downloads from public OSM tile servers.
 | Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 36 (Android 16), target 37. One map with a bottom sheet of pages; no tabs, no WebView. |
 | Shared module | `shared/` | Kotlin Multiplatform (JVM and Android targets; iOS not yet). Tile API client, offline area planning and downloads, DOC data, route planning, GPX, elevation sampling, tracking and recording. |
 | Tile server | `tileserver/` | Rust (Axum), serving PMTiles v3 archives under [tile API v1](docs/tile-api.md): immutable releases with content-addressed objects. Ships as a Docker image. |
-| Data pipelines | `tooling/` | Python builders for aerial, satellite and Topo50 AVIF cells, DOC snapshots and elevation. Inputs are pinned in lock files. |
+| Data pipelines | `tooling/` | Python builders for aerial, satellite and Topo50 AVIF cells and DOC snapshots, with inputs pinned in lock files. The national elevation builder is still on its branch (`t3/national-coverage`). |
 
 Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF quality is graded by zoom (q35 at z18 up to q80 at z15 and coarser), and Topo50 is AVIF q75 4:2:0.
 
 **Measured** on a Pixel 9 Pro with the benchmark build, on 2026-11-03 ([performance.md](docs/performance.md)). This was before GPX import, hillshade and the Library merged, so treat it as a baseline:
-- median cold start 276 ms;
+- cold start to first frame 276 ms (median); stored DOC data then takes 3.4–6.6 s to appear, an open follow-up;
 - panning and zooming near 120 Hz: map frame p99 8.5 ms on Topo50 and 16.7 ms (two vsyncs) on aerial;
 - memory (PSS) 388 MB on Topo50 and 512 MB on aerial.
 
-bundletool estimates a 7.3 MB download for an arm64 phone, measured after the bundled demo data was removed ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
+From the same baseline, bundletool estimated a 7.3 MB download for an arm64 phone ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
 
 ## Status and limits
 
 - **Not released.** There is no Play Store release and no upload key yet. Builds point at a development tile server; there is no public server.
 - **Not field-tested.** Following, recording and the compass have not been tested on a real walk. GNSS accuracy, compass calibration, screen-off recording and battery use are still to be measured on phones. Don't rely on Bushline as your only means of navigation.
+- **Routes don't know about tides, closures or DOC alerts.** Check DOC before you go.
 - **Aerial coverage is partial** (under a third of NZ) and grows as the coverage builder runs. Elsewhere you see the 10 m satellite base.
+- **National elevation is new.** Its device re-check (coasts, cell joins and the datum split) is still pending.
 - **Routes follow DOC tracks only.** Snapping to OSM paths and roads needs a routing graph from the server.
 - **Search** covers DOC names, your own things and pasted coordinates. There is no place-name gazetteer yet.
 - **Offline areas are rectangles.** There is no Wi-Fi-only option yet.
@@ -81,11 +83,7 @@ set -a; . ./.env; set +a
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug   # tests and lint
 ```
 
-Without an origin, the app builds but shows no map. Debug builds also accept `http://127.0.0.1:8088` for a local tile server. To run one, see [tile-server.md](docs/tile-server.md):
-
-```sh
-cargo run --locked --release --manifest-path tileserver/Cargo.toml -- serve
-```
+Without an origin, the app builds but shows no map. Debug builds also accept `http://127.0.0.1:8088` for a local tile server (with `adb reverse tcp:8088 tcp:8088` on an emulator). The server is in `tileserver/`, but its tile store is not in the repository: you build one with the pipelines. See [tile-server.md](docs/tile-server.md).
 
 For signed release and benchmark builds, see [release.md](docs/release.md).
 

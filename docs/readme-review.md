@@ -20,3 +20,18 @@ Branch `t3/readme-shots`. Each round is a fresh Opus 5.5 (high) reviewer that do
 | 12 | L | Temporary workers.dev link promoted in a production README | Link removed; the README points at `imagery-explorer.md` |
 
 Also during round 1, `2026.11-nz10` (national elevation, 459 cells) was published. Shots 3, 4, 6 and 8 were re-taken on it, and the README's elevation row and limits were updated.
+
+## Round 2 (commit `05cc10d`)
+
+Round 1's fixes were verified.
+
+| # | Sev | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | M | The local tile server path doesn't work from a clone: the fixture inputs are untracked, and emulators need `adb reverse` | Fixed: the cargo block is gone; the README says the store isn't in the repo, mentions `adb reverse` and links `tile-server.md` |
+| 2 | M | The elevation builder and its lock are only on the unmerged `t3/national-coverage` | Fixed: the README says so. Merge order passed to the lead |
+| 3 | M | "Cold start 276 ms" read as "ready"; the 7.3 MB figure sat outside the baseline caveat | Fixed: "to first frame", with the 3.4–6.6 s DOC follow-up stated; bundletool moved under the same baseline |
+| 4 | L | Elevation called national while its re-check is pending | Fixed: added a limit |
+| 5 | L | 05-library ruler labels 1.25 km as "1.3 km" (`Units.kt` rounding) | Re-shot at a 2 km step. The app bug is passed to the lead |
+| 6 | L | 06-offline-area: a hard aerial/satellite seam inside the frame | Re-shot west of the coast, all inside aerial coverage. Sizes are now quoted for every layer; the stored area is still outlined |
+| 7 | L | 04-elevation-profile: x-axis labels clipped under the gesture bar | Accepted: the chart is the bottom of a Full sheet, so it can't scroll further. App layout issue, passed to the lead |
+| 8 | L | No limit about tides, closures or DOC alerts; shot 02 crosses the Torrent Bay estuary | Fixed: added "Routes don't know about tides, closures or DOC alerts" to the limits |
