@@ -49,15 +49,19 @@ object Exchange {
     const val ROUTE_POINT = "Route point"
 
     /**
-     * The route as track segments. A straight leg between two imported legs is the gap between two
-     * segments of the file it came from, so it is written as a segment break, not as a line.
+     * The route as track segments. Each imported leg was a segment of the file it came from, so it
+     * goes back out as one; a straight leg between two of them is the gap between, not a line.
      */
     fun segments(legs: List<Leg>): List<List<Pt>> {
         val out = mutableListOf(mutableListOf<Pt>())
         legs.forEachIndexed { i, l ->
-            val gap = l.mode == LegMode.STRAIGHT && legs.getOrNull(i - 1)?.mode == LegMode.IMPORTED && legs.getOrNull(i + 1)?.mode == LegMode.IMPORTED
-            if (gap) out += mutableListOf<Pt>()
-            else out.last().let { seg -> seg += if (seg.isEmpty()) l.points else l.points.drop(1) }
+            val prev = legs.getOrNull(i - 1)?.mode
+            if (l.mode == LegMode.STRAIGHT && prev == LegMode.IMPORTED && legs.getOrNull(i + 1)?.mode == LegMode.IMPORTED) {
+                out += mutableListOf<Pt>()
+                return@forEachIndexed
+            }
+            if (l.mode == LegMode.IMPORTED && prev == LegMode.IMPORTED) out += mutableListOf<Pt>()
+            out.last().let { seg -> seg += if (seg.isEmpty()) l.points else l.points.drop(1) }
         }
         return out.filter { it.isNotEmpty() }
     }

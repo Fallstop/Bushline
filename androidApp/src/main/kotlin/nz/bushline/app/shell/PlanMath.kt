@@ -71,6 +71,7 @@ object PlanMath {
         legs = legs,
         createdMillis = existing?.createdMillis ?: now,
         updatedMillis = now,
+        imported = existing?.imported,
     )
 
     /** "Anchorage Hut to Pitt Head Track", from the nearest named things at each end; a date otherwise. */

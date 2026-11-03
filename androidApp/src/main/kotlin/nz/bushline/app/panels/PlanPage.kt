@@ -107,6 +107,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
         val leg = legs.getOrNull(i - 1)
         val detail = leg?.let {
             Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, doc)}"
+            else if (it.mode == LegMode.IMPORTED) "as imported"
             else "straight, ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
         } ?: "Start"
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {

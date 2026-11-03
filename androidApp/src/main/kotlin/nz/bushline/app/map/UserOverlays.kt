@@ -80,7 +80,7 @@ object UserOverlays {
 
     fun planGeoJson(legs: List<Leg>, waypoints: List<LatLon>): String {
         val f = mutableListOf<String>()
-        legs.forEach { l -> f += feature("""{"mode":"${if (l.mode == LegMode.FOLLOWS_LINE) "follow" else "straight"}"}""", line(l.points.map { it.latLon })) }
+        legs.forEach { l -> f += feature("""{"mode":"${if (l.mode == LegMode.STRAIGHT) "straight" else "follow"}"}""", line(l.points.map { it.latLon })) }
         waypoints.forEachIndexed { i, p -> f += feature("""{"n":${i + 1},"role":"${if (i == 0) "start" else "via"}"}""", point(p)) }
         return collection(f)
     }

@@ -53,10 +53,14 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
     }
     Section("Legs")
     r.legs.forEachIndexed { i, leg ->
-        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + if (leg.mode == LegMode.FOLLOWS_LINE) " along ${PlanMath.along(leg.lineIds, doc)}" else " straight")
+        Fact("${i + 1} → ${i + 2}", Units.distance(leg.length) + when (leg.mode) {
+            LegMode.FOLLOWS_LINE -> " along ${PlanMath.along(leg.lineIds, doc)}"
+            LegMode.IMPORTED -> " as imported"
+            LegMode.STRAIGHT -> " straight"
+        })
     }
-    Section("Elevation")
-    Text("Not available yet: elevation data isn't in this map.", style = Type.meta)
+    RouteElevation(r)
+    ImportedFacts(r)
     Section("Name")
     NameField(r.name) { actions.live.yours.saveRoute(r.copy(name = it, updatedMillis = System.currentTimeMillis())) {} }
     DeleteRow("route", state.confirm == Confirm.Delete(Route.SavedRoute(id)),

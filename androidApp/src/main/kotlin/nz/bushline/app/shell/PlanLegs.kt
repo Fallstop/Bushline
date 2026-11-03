@@ -66,7 +66,8 @@ object PlanLegs {
             value = plan?.let { p -> withContext(Dispatchers.Default) { legs(p, graph) } }.orEmpty()
         }
 
-    private fun kept(plan: PlanDraft, a: LatLon, b: LatLon) = plan.kept[a to b]?.takeIf { plan.follow == plan.keptFollow }
+    /** Imported legs are someone else's line: switching following on or off never re-routes them. */
+    private fun kept(plan: PlanDraft, a: LatLon, b: LatLon) = plan.kept[a to b]?.takeIf { it.mode == LegMode.IMPORTED || plan.follow == plan.keptFollow }
     @Synchronized private fun cached(k: Key, graph: LineGraph?): Leg? { on(graph); return cache[k] }
     @Synchronized private fun store(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) cache[k] = leg }
 }

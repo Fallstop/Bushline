@@ -28,7 +28,7 @@ data class LeftOut(val badCoordinates: Int = 0, val zeroZero: Int = 0, val short
 
 data class GpxLimits(
     val maxBytes: Long = 25L * 1024 * 1024,
-    val maxPoints: Int = 200_000,
+    val maxPoints: Int = 100_000,
     val maxWaypoints: Int = 5_000,
     val maxDepth: Int = 64,
     val maxText: Int = 4_000,
