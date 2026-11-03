@@ -75,6 +75,7 @@ fun BushlineScreen(vm: ShellViewModel) {
             live = overlayData(state, live, doc, legs, outlines).let { d -> importing?.let { d.copy(plan = it) } ?: d },
             userLayers = live.yours.layers,
             initialCamera = vm.savedCamera,
+            pointTaps = state.planning && state.plan != null && state.route == Route.Plan,
         )
         if (map.known && map.release == null) NoMapNotice(vm.hasServer, insets, actions.live.refreshMap)
     }

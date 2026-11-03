@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -33,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import nz.bushline.app.Perf
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.CameraReadout
@@ -44,6 +46,7 @@ import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.UserLayer
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -89,9 +92,12 @@ fun MapHost(
     live: MapOverlayData = MapOverlayData(),
     userLayers: List<UserLayer> = emptyList(),
     initialCamera: CameraReadout? = null,
+    /** Every tap places a point (planning): taps are taken on touch-up, and double-tap zoom is off. */
+    pointTaps: Boolean = false,
 ) {
     val context = LocalContext.current
-    val tiles = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles
+    val graph = (context.applicationContext as nz.bushline.app.BushlineApplication).graph
+    val tiles = graph.tiles
     val origin = tiles.renderOrigin
     val reloads by tiles.reloads.collectAsState()
     val shownBasemap by rememberUpdatedState(basemap)
@@ -104,6 +110,7 @@ fun MapHost(
     val cameraCallback by rememberUpdatedState(onCamera)
     val tapCallback by rememberUpdatedState(onTap)
     val longPressCallback by rememberUpdatedState(onLongPress)
+    val quickTaps = remember { QuickTaps(context) }
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -147,13 +154,35 @@ fun MapHost(
         val ratio = mapView.pixelRatio
         m.addOnCameraMoveListener { cameraCallback(MapCamera.readout(m, ratio), false) }
         m.addOnCameraIdleListener { cameraCallback(MapCamera.readout(m, ratio), true) }
-        m.addOnMapClickListener { point -> tapCallback(Tapped(MapCamera.hitTest(m, point), LatLon(point.latitude, point.longitude))); true }
+        val tap = { point: LatLng ->
+            val hit = Perf.span("tap.hitTest") { MapCamera.hitTest(m, point) }
+            Perf.span("tap.handle") { tapCallback(Tapped(hit, LatLon(point.latitude, point.longitude))) }
+        }
+        m.addOnMapClickListener { point -> if (!quickTaps.enabled && !quickTaps.handledJustNow()) tap(point); true }
+        quickTaps.onPoint = { p -> tap(m.projection.fromScreenLocation(p)) }
+        mapView.setOnTouchListener(quickTaps)
         m.addOnMapLongClickListener { p -> longPressCallback(LatLon(p.latitude, p.longitude)); true }
         mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) revealed = true }
+        if (Perf.logging) mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) Perf.mark("map.fullyRendered") }
         if (nz.bushline.app.BuildConfig.DEBUG) FrameStats.attach(mapView)
         MapBridge.fromScreen = { p -> m.projection.fromScreenLocation(p).let { LatLon(it.latitude, it.longitude) } }
         ready = m
     }
+    // Ready before the style where possible, so the style that loads gets DOC in the same step. Until the
+    // snapshot is parsed (seconds in a debug build), the copies written for the stored one last time are drawn.
+    val stored by graph.docStored.collectAsState()
+    val docFiles by produceState<Map<String, java.io.File>?>(null, doc, stored) {
+        val root = java.io.File(context.cacheDir, "doc-map")
+        value = withContext(Dispatchers.IO) {
+            when {
+                doc != null -> runCatching { Perf.span("doc.mapFiles") { DocMapFiles.prepare(doc, root) } }
+                    .onFailure { Log.w("MapHost", "DOC map files not written", it) }.getOrNull().orEmpty()
+                stored != null -> DocMapFiles.existing(stored!!, root)
+                else -> emptyMap()
+            }
+        }
+    }
+    val docSources = remember { DocSources() }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
     // reloads: the network is back after offline misses, which MapLibre would otherwise leave empty.
@@ -172,7 +201,7 @@ fun MapHost(
         // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
         style = null
         style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
-            .also { UserOverlays.install(it); DocSymbols.install(it, density) }
+            .also { UserOverlays.install(it); DocSymbols.install(it, density); Perf.mark("style.loaded"); docSources.apply(it, docFiles) }
         map = m
         cameraCallback(MapCamera.readout(m, mapView.pixelRatio), true)
     }
@@ -191,24 +220,17 @@ fun MapHost(
         }
     }
 
-    LaunchedEffect(style, doc) {
-        val s = style ?: return@LaunchedEffect
-        val files = doc?.let { d -> withContext(Dispatchers.IO) {
-            runCatching { DocMapFiles.prepare(d, java.io.File(context.cacheDir, "doc-map")) }
-                .onFailure { Log.w("MapHost", "DOC map files not written", it) }.getOrNull()
-        } }.orEmpty()
-        // A newer style may have replaced this one while the files were written; the old one throws.
-        if (!s.isFullyLoaded) return@LaunchedEffect
-        listOf(DocMapFiles.TRACKS, DocMapFiles.HUTS, DocMapFiles.CAMPSITES).forEach { id ->
-            val source = s.getSourceAs<GeoJsonSource>(id) ?: return@forEach
-            files[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
-        }
-    }
+    LaunchedEffect(style, docFiles) { style.ready()?.let { docSources.apply(it, docFiles) } }
     LaunchedEffect(style, live.section) { style.ready()?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
     LaunchedEffect(style, live.position) { style.ready()?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
     LaunchedEffect(style, live.available) { style.ready()?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }
     LaunchedEffect(style, live.pin) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PIN, live.pin) } }
-    LaunchedEffect(style, live.plan) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PLAN, live.plan) } }
+    LaunchedEffect(style, live.plan) { style.ready()?.let { Perf.span("plan.overlay") { UserOverlays.set(it, UserOverlays.PLAN, live.plan) }; Perf.sinceTap("plan.overlay") } }
+    LaunchedEffect(ready, pointTaps) {
+        quickTaps.enabled = pointTaps
+        // Two quick taps are two points while planning, never a zoom.
+        ready?.uiSettings?.isDoubleTapGesturesEnabled = !pointTaps
+    }
     LaunchedEffect(style, live.shown) { style.ready()?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
     LaunchedEffect(style, live.places) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
     LaunchedEffect(style, userLayers) {
@@ -252,6 +274,22 @@ fun MapHost(
         )
         // A SurfaceView ignores alpha, so the map is revealed by fading a mist cover away instead.
         if (cover > 0f) Box(Modifier.matchParentSize().graphicsLayer { alpha = cover }.background(Alidade.Mist))
+    }
+}
+
+/** Points the style's DOC sources at the slim files once per style and set of files: MapLibre re-reads a file on every setUri. */
+private class DocSources {
+    private var style: Style? = null
+    private var files: Map<String, java.io.File>? = null
+
+    fun apply(s: Style, prepared: Map<String, java.io.File>?) {
+        if (prepared == null || (s === style && prepared == files)) return
+        listOf(DocMapFiles.TRACKS, DocMapFiles.HUTS, DocMapFiles.CAMPSITES).forEach { id ->
+            val source = s.getSourceAs<GeoJsonSource>(id) ?: return@forEach
+            prepared[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
+        }
+        style = s; files = prepared
+        if (prepared.isNotEmpty()) Perf.mark("doc.onMap")
     }
 }
 

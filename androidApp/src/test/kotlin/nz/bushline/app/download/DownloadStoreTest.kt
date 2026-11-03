@@ -51,6 +51,20 @@ class DownloadStoreTest {
         }
     }
 
+    @Test fun anObjectIsHashedOncePerProcessUnlessItChanges() {
+        store().use { it.installBlocking(hosted(data)) }
+        store().use { store ->
+            val file = store.acquire("test-pack")!!.use { it.pack.files.getValue("vector") }
+            // Same length, different bytes, a new mtime: the next lease must hash it again and refuse it.
+            val bad = data.copyOf().also { it[0] = (it[0] + 1).toByte() }
+            file.writeBytes(bad)
+            file.setLastModified(file.lastModified() + 2_000)
+            assertThrows(IllegalArgumentException::class.java) { store.acquire("test-pack") }
+            file.writeBytes(data)
+            store.acquire("test-pack")!!.close()
+        }
+    }
+
     @Test fun immutableRevisionCannotBeReplaced() {
         store().use { store ->
             store.installBlocking(hosted(data))

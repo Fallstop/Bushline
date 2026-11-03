@@ -44,6 +44,12 @@ class DownloadStore(
     private val active = directory("active")
     private val jobs = directory("jobs")
     private val leases = mutableMapOf<String, Int>()
+    /**
+     * Objects hashed by this process, with the length and mtime they had then. Opening the store and the
+     * first lease each verified every installed object, which doubled the cold-start cost of large areas;
+     * each process still hashes every object once.
+     */
+    private val hashed = mutableMapOf<String, Pair<Long, Long>>()
     private var closed = false
     private var installing = false
     private val transfer = ObjectTransfer(staging, objects, transport, disk, ::requireSpace)
@@ -188,10 +194,16 @@ class DownloadStore(
         val files = manifest.components.associate { component ->
             val ref = component.objectRef
             val file = File(objects, ref.sha256)
-            require(file.isFile && file.length() == ref.bytes && sha256(file, check) == ref.sha256) { "Missing/corrupt installed object" }
+            require(file.isFile && file.length() == ref.bytes && verifiedOnce(file, ref.sha256, check)) { "Missing/corrupt installed object" }
             component.id to file
         }
         return StoredPack(manifest, files)
+    }
+
+    private fun verifiedOnce(file: File, sha: String, check: () -> Unit): Boolean {
+        val stamp = file.length() to file.lastModified()
+        if (hashed[sha] == stamp) return true
+        return (sha256(file, check) == sha).also { if (it) hashed[sha] = stamp else hashed.remove(sha) }
     }
 
     @Synchronized fun acquire(packId: String): PackLease? {

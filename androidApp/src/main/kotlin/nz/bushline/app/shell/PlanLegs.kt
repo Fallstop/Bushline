@@ -63,7 +63,7 @@ object PlanLegs {
     @Composable
     fun remember(plan: PlanDraft?, graph: LineGraph?): State<List<Leg>> =
         produceState(plan?.let { known(it, graph) }.orEmpty(), plan?.points, plan?.follow, plan?.kept, graph) {
-            value = plan?.let { p -> withContext(Dispatchers.Default) { legs(p, graph) } }.orEmpty()
+            value = plan?.let { p -> withContext(Dispatchers.Default) { nz.bushline.app.Perf.span("plan.legs") { legs(p, graph) } } }.orEmpty()
         }
 
     /**

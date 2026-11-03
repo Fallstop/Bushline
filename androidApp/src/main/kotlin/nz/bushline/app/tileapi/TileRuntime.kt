@@ -30,6 +30,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     val loaded = known.asStateFlow()
     @Volatile var areas: AreaStore? = null
         private set
+    private val areasOpened = java.util.concurrent.CountDownLatch(1)
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     /** Set from the user's own tile layers; the interceptor lets only these extra hosts through. */
     @Volatile var userHosts: Set<String> = emptySet()
@@ -46,7 +47,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
      */
     @Volatile internal var offlineForTest = false
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
-        InstalledTiles { r, l, t -> areas?.resolve(r, l, t) }, { origin != null }, { userHosts }, ::networkUp,
+        InstalledTiles { r, l, t -> openedAreas()?.resolve(r, l, t) }, { origin != null }, { userHosts }, ::networkUp,
         missed = { down -> missedOffline.set(true); if (down && validated != null) reloadIfMissed() })
     /** The default network last seen validated, if it still is; a reload follows a return or a new one. */
     @Volatile private var validated: Network? = null
@@ -60,6 +61,12 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
      * just after it came back reloads at once, since no further return would come for it.
      */
     private fun reloadIfMissed() { if (networkUp() && missedOffline.getAndSet(false)) reconnected.update { it + 1 } }
+
+    /**
+     * Opening the area store re-verifies every installed object, which takes seconds for large areas, so the
+     * style no longer waits for it; tile requests do, so an installed tile is never answered as missing.
+     */
+    private fun openedAreas(): AreaStore? { areasOpened.await(); return areas }
 
     /** The map's own tile client, so elevation profiles read tiles under the same installed-first, offline rules. */
     val http: okhttp3.OkHttpClient get() = client
@@ -82,9 +89,12 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
             override fun onLost(network: Network) { if (validated == network) validated = null }
         })
         scope.launch(Dispatchers.IO) {
-            areas = AreaStore(DownloadStore(File(root, "areas"), transport), metadata)
-            state.value = installed()
+            state.value = nz.bushline.app.Perf.span("release.decode") { installed() }
             known.value = true
+            nz.bushline.app.Perf.mark("release.loaded")
+            try {
+                areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
+            } finally { areasOpened.countDown() }
             if (origin != null) state.value = refreshed()
         }
     }
