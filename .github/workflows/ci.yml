@@ -41,6 +41,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/fetch-fixture.sh
 
+      # The bounded aerial pack is a local build input that CI does not have; Gradle still wants its
+      # input directory to exist, and the app then builds without imagery and says so.
+      - name: Mark the imagery pack absent
+        run: mkdir -p data/native-imagery/objects
+
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain
 
