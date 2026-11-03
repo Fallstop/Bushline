@@ -37,6 +37,8 @@ fun ColumnScope.LibraryPage(pack: PackState, actions: ShellActions, live: LiveUi
     NavRow(Icons.Sky, "Position & satellites", LiveText.position(live).description) { open(Route.Position) }
     Divider()
     NavRow(Icons.Info, "Sources & licences", null) { open(Route.Credits) }
+    Divider()
+    NavRow(Icons.Notices, "Open-source notices", null) { open(Route.Notices) }
     Text("Bushline ${BuildConfig.VERSION_NAME}", style = Type.small, modifier = Modifier.padding(top = 18.dp))
 }
 

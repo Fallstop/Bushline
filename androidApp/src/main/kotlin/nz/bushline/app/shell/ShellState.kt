@@ -44,6 +44,7 @@ sealed interface Route {
     data object Offline : Route
     data object Position : Route
     data object Credits : Route
+    data object Notices : Route
     data object Plan : Route
     /** Lining the map up under a picked image before pinning it; [uri] is the picked content. */
     data class Align(val uri: String) : Route
