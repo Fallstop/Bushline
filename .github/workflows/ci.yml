@@ -52,12 +52,17 @@ jobs:
       - name: App unit tests, lint and debug APK
         run: ./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
 
+      # Proves R8 and resource shrinking still build; CI has no signing key, so the APK is unsigned.
+      - name: Minified release (unsigned)
+        run: ./gradlew :androidApp:assembleRelease -Pbushline.allowUnsignedRelease=true --console=plain
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bushline-debug
           path: |
             androidApp/build/outputs/apk/debug/*.apk
+            androidApp/build/outputs/mapping/release/mapping.txt
             androidApp/build/reports/
             shared/build/reports/
           retention-days: 14

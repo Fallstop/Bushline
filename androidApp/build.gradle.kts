@@ -1,11 +1,15 @@
 import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
+import com.mikepenz.aboutlibraries.plugin.StrictMode
+import java.util.regex.Pattern
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 val apiOrigin = providers.gradleProperty("bushline.apiOrigin").getOrElse("").trim().also { o ->
@@ -16,6 +20,30 @@ val apiOrigin = providers.gradleProperty("bushline.apiOrigin").getOrElse("").tri
     }
 }
 
+// ---- Release build: version scheme, signing and R8 (docs/release.md) ----
+
+// versionCode is MAJOR·MINOR·PATCH·BUILD in two-digit groups: 0.1.0 build 0 is 10000, build 3 is 10003.
+val appVersion = providers.gradleProperty("bushline.version").get()
+val appBuild = providers.gradleProperty("bushline.build").getOrElse("0").toInt()
+val appVersionCode = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(appVersion)?.destructured
+    ?.let { (major, minor, patch) ->
+        require(minor.toInt() < 100 && patch.toInt() < 100 && appBuild in 0..99) { "bushline.version $appVersion build $appBuild is out of range" }
+        ((major.toInt() * 100 + minor.toInt()) * 100 + patch.toInt()) * 100 + appBuild
+    } ?: throw GradleException("bushline.version must be MAJOR.MINOR.PATCH, got '$appVersion'")
+
+/** Release signing from environment variables, else an ignored properties file; never from the repository. */
+val signingFile = rootProject.file(providers.gradleProperty("bushline.signingFile").getOrElse("release-signing.properties"))
+val signingProps = Properties().apply { if (signingFile.isFile) signingFile.inputStream().use(::load) }
+fun signing(key: String, env: String): String? =
+    (providers.environmentVariable(env).orNull ?: signingProps.getProperty(key))?.takeIf { it.isNotBlank() }
+val releaseStore = signing("storeFile", "BUSHLINE_KEYSTORE")?.let { signingFile.parentFile.resolve(it) }
+val releaseSigning = listOf(
+    signing("storePassword", "BUSHLINE_KEYSTORE_PASSWORD"),
+    signing("keyAlias", "BUSHLINE_KEY_ALIAS"),
+    signing("keyPassword", "BUSHLINE_KEY_PASSWORD"),
+).takeIf { releaseStore != null && it.all { v -> v != null } }?.map { it!! }
+val allowUnsignedRelease = providers.gradleProperty("bushline.allowUnsignedRelease").map { it.toBoolean() }.getOrElse(false)
+
 android {
     namespace = "nz.bushline.app"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -24,10 +52,28 @@ android {
         applicationId = "nz.bushline.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) create("release") {
+            storeFile = releaseStore
+            storePassword = releaseSigning[0]
+            keyAlias = releaseSigning[1]
+            keyPassword = releaseSigning[2]
+        }
+    }
+    buildTypes {
+        debug { versionNameSuffix = "-debug" }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -45,6 +91,16 @@ android {
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
     testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+// Open-source notices (res/raw/aboutlibraries.json) are generated from the resolved dependencies of each variant.
+aboutLibraries {
+    library { exclusionPatterns.add(Pattern.compile(".*-bom")) }
+    license {
+        // A dependency under any other licence fails the build until its notice obligations are reviewed.
+        strictMode = StrictMode.FAIL
+        allowedLicenses.addAll("Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "MIT")
+    }
 }
 
 kotlin {
@@ -185,7 +241,16 @@ androidComponents {
 }
 
 gradle.taskGraph.whenReady {
-    if (allTasks.any { it.project == project && it.name.contains("Release") }) {
+    val releaseTasks = allTasks.filter { it.project == project && it.name.contains("Release") }
+    if (releaseTasks.isNotEmpty()) {
         require(apiOrigin.isEmpty() || apiOrigin.startsWith("https://")) { "Release API origin requires HTTPS" }
+    }
+    if (releaseTasks.any { it.name in setOf("packageRelease", "signReleaseBundle", "packageReleaseUniversalApk") }) {
+        if (releaseSigning == null && !allowUnsignedRelease) throw GradleException(
+            "Release signing is not configured. Set BUSHLINE_KEYSTORE, BUSHLINE_KEYSTORE_PASSWORD, BUSHLINE_KEY_ALIAS and " +
+                "BUSHLINE_KEY_PASSWORD, or write them to ${signingFile.name} (see docs/release.md). " +
+                "-Pbushline.allowUnsignedRelease=true builds an unsigned, uninstallable APK for checks only.")
+        if (releaseSigning != null && !releaseStore!!.isFile) throw GradleException("Release keystore not found: $releaseStore")
+        if (releaseSigning != null && apiOrigin.isEmpty()) throw GradleException("A signed release needs -Pbushline.apiOrigin=https://…")
     }
 }

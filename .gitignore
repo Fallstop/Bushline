@@ -12,3 +12,6 @@ local.properties
 node_modules/
 test-results/
 playwright-report/
+
+# Release signing (docs/release.md)
+release-signing.properties
