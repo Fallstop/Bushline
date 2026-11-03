@@ -12,7 +12,10 @@ data class Blob(val sha256: String, val bytes: Long) {
 }
 data class JsonRef(val url: String, val blob: Blob)
 data class LayerRef(val id: String, val json: JsonRef)
-data class Release(val id: String, val published: String, val retained: List<String>, val layers: List<LayerRef>) {
+data class Release(
+    val id: String, val published: String, val retained: List<String>, val layers: List<LayerRef>,
+    val datasets: List<DatasetRef> = emptyList(),
+) {
     companion object {
         fun parse(bytes: ByteArray): Release {
             val o = json(bytes, JSON_LIMIT)
@@ -28,7 +31,12 @@ data class Release(val id: String, val published: String, val retained: List<Str
                 LayerRef(layer, ref(r, "/v1/r/$id/layers/$layer.json", JSON_LIMIT))
             }
             require(layers.map { it.id }.distinct().size == layers.size)
-            return Release(id, published, retained, layers)
+            val datasets = o["datasets"]?.jsonArray?.map { e ->
+                val r = e.jsonObject; val dataset = identity(r.s("id"))
+                DatasetRef(dataset, ref(r, "/v1/r/$id/datasets/$dataset.json", JSON_LIMIT))
+            }.orEmpty()
+            require(datasets.map { it.id }.distinct().size == datasets.size)
+            return Release(id, published, retained, layers, datasets)
         }
     }
 }
@@ -70,23 +78,11 @@ data class Layer(
             val overview = b["overview"]?.jsonObject?.let { archive(it) }
             require(overview == null || cell > min && overview.minZoom >= min && overview.maxZoom < cell && overview.maxZoom <= max)
             val index = b.getValue("cells").jsonObject
-            val sources = b.a("sources").map { it.jsonObject }
-            val ids = sources.map { it.s("id") }
-            require(ids.distinct().size == ids.size)
-            sources.forEach { s ->
-                require(s.s("title").isNotBlank() && s.s("licence").isNotBlank() && s.s("licenceUrl").startsWith("https://"))
-                s.a("licensors").forEach { require(it.jsonPrimitive.isString) }
-                s.a("producers").forEach { require(it.jsonPrimitive.isString) }
-                val start = s["captureStart"]?.jsonPrimitive?.content
-                val end = s["captureEnd"]?.jsonPrimitive?.content
-                start?.let { require(validDate(it)) }; end?.let { require(validDate(it)) }
-                require(start == null || end == null || start <= end)
-                s["resolutionMetres"]?.jsonPrimitive?.let { require(!it.isString && it.double.isFinite() && it.double > 0) }
-            }
+            val ids = sources(b.a("sources"))
             return Layer(release, id, o.s("name"), tiles, min, max, Bounds(bounds[0], bounds[1], bounds[2], bounds[3]),
                 o.s("attribution"), kind, format, compression, size, cell, overview,
                 ref(index, "/v1/r/$release/layers/$id/cells.json", INDEX_LIMIT),
-                index.n("count").also { require(it in 0..Int.MAX_VALUE) }.toInt(), ids.toSet(), o)
+                index.n("count").also { require(it in 0..Int.MAX_VALUE) }.toInt(), ids, o)
         }
     }
 }
@@ -131,12 +127,29 @@ private fun archive(o: JsonObject): Archive {
     val min = zoom(o.n("minzoom")); val max = zoom(o.n("maxzoom")); require(min <= max)
     return Archive(blob(o), min, max)
 }
+/** Validates provenance records shared by layers and datasets; returns their unique IDs. */
+internal fun sources(list: JsonArray): Set<String> {
+    val sources = list.map { it.jsonObject }
+    val ids = sources.map { it.s("id") }
+    require(ids.distinct().size == ids.size)
+    sources.forEach { s ->
+        require(s.s("title").isNotBlank() && s.s("licence").isNotBlank() && s.s("licenceUrl").startsWith("https://"))
+        s.a("licensors").forEach { require(it.jsonPrimitive.isString) }
+        s.a("producers").forEach { require(it.jsonPrimitive.isString) }
+        val start = s["captureStart"]?.jsonPrimitive?.content
+        val end = s["captureEnd"]?.jsonPrimitive?.content
+        start?.let { require(validDate(it)) }; end?.let { require(validDate(it)) }
+        require(start == null || end == null || start <= end)
+        s["resolutionMetres"]?.jsonPrimitive?.let { require(!it.isString && it.double.isFinite() && it.double > 0) }
+    }
+    return ids.toSet()
+}
 private fun ref(o: JsonObject, url: String, limit: Int): JsonRef {
     require(o.s("url") == url)
     return JsonRef(url, blob(o).also { require(it.bytes <= limit) })
 }
 
-private fun validDate(s: String): Boolean {
+internal fun validDate(s: String): Boolean {
     if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(s)) return false
     val year = s.take(4).toInt(); val month = s.substring(5, 7).toInt(); val day = s.takeLast(2).toInt()
     if (month !in 1..12) return false

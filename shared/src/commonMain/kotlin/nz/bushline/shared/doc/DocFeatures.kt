@@ -37,6 +37,7 @@ data class DocTrack(
     fun first(name: String): String? = characteristics[name]?.firstOrNull { it != null }
 }
 
+/** A DOC hut or campsite: a named point with a DOC kind and characteristics. */
 data class DocHut(
     val id: String,
     val assetId: String,
@@ -45,9 +46,11 @@ data class DocHut(
     val kind: String?,
     val characteristics: Map<String, List<String?>>,
 ) {
-    val bunks: String? get() = characteristics["WEB_HUT_BUNKS"]?.firstOrNull { it != null }
+    val bunks: String? get() = first("WEB_HUT_BUNKS")
     val facilities: List<String> get() = characteristics["WEB_FACILITIES_HUT"].orEmpty().filterNotNull()
-    val userStatus: String? get() = characteristics["USER_STATUS"]?.firstOrNull { it != null }
+    val userStatus: String? get() = first("USER_STATUS")
+
+    fun first(name: String): String? = characteristics[name]?.firstOrNull { it != null }
 }
 
 object DocFeatures {
@@ -74,7 +77,12 @@ object DocFeatures {
         )
     }.sortedBy { it.name.lowercase() }
 
-    fun parseHuts(text: String): List<DocHut> = features(text).mapNotNull { f ->
+    fun parseHuts(text: String): List<DocHut> = points(text, "Unnamed hut")
+
+    /** Campsites share the hut shape; their characteristics use the WEB_*_CAMP names. */
+    fun parseCampsites(text: String): List<DocHut> = points(text, "Unnamed campsite")
+
+    private fun points(text: String, unnamed: String): List<DocHut> = features(text).mapNotNull { f ->
         val props = f["properties"]?.jsonObject ?: return@mapNotNull null
         val geometry = f["geometry"]?.takeUnless { it is JsonNull }?.jsonObject ?: return@mapNotNull null
         if (geometry.string("type") != "Point") return@mapNotNull null
@@ -82,7 +90,7 @@ object DocFeatures {
         DocHut(
             id = f.string("id") ?: "doc:$assetId",
             assetId = assetId,
-            name = props.string("name") ?: "Unnamed hut",
+            name = props.string("name") ?: unnamed,
             position = point(geometry["coordinates"]!!.jsonArray),
             kind = props["rawProperties"]?.jsonObject?.string("SubObjectType"),
             characteristics = characteristics(props["characteristics"]),
