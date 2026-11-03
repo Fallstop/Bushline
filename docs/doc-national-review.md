@@ -26,3 +26,7 @@ Opus confirmed the 1.1 fix: a failed accept leaves only unreferenced files, whic
 | --- | --- | --- | --- |
 | 2.1 | low | `MetadataClient.refresh` fetched and parsed every dataset descriptor inside the release graph. One dataset this build cannot read (a future format or schema, or a 404 from a server built before datasets) failed the whole refresh, which froze layer updates as well. | Fixed. Each descriptor is fetched, verified and parsed on its own; a failure is logged and the dataset skipped. `DatasetStoreTest` covers a corrupt descriptor, an unknown format and a missing route. tile-api.md and doc-national.md updated. |
 | 2.2 | low | doc-national.md gave the snapshot start as 06:09:20Z; the lock records 06:10:19Z. | Fixed (the earlier time was from a discarded pass). |
+
+## Round 3
+
+`LGTM`: no findings. The loop stopped on this clean round, after three rounds.
