@@ -76,6 +76,11 @@ The lead merges branches into `main` in order (W4, W1, W2, W3), resolves conflic
   - Stored DOC data takes 3.4–6.6 s to show on later launches.
   - The aerial edge-registration and memory proofs lost when the fixture went need replacing.
   - W6's AV1 hardware decoding: a build plan is pending its report.
+- 2026-11-04: W2's offline-idle fix merged (`1717e40`).
+  - A map at rest offline makes 8 interceptor calls in the first minute, then none.
+  - Tiles reload about 2.4 s after the network returns.
+- 2026-11-04: W7 merged (`c56a617`): Library is now Yours (routes, places, walks) plus Maps (your layers, offline), with About Bushline replacing two licence pages.
+- 2026-11-04: started W9 (polish and performance: the open follow-ups above, plus three device tests failing since W8) and W10 (README and screenshots).
 - 2026-11-03: elevation decided: layer `elevation`, z5–13 (about 7 m).
   - Sources: 1 m LiDAR read from its 4 m overview, over the national 8 m contour DEM, in LINZ's priority order.
   - Encoding: Mapbox Terrain-RGB as lossless WebP. Sea and no-data have alpha 0.
