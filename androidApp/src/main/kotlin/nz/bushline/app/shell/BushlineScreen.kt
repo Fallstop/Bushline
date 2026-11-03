@@ -63,7 +63,8 @@ fun BushlineScreen(vm: ShellViewModel) {
     val map by vm.mapRelease.collectAsStateWithLifecycle()
     BushlineLayout(state, pack, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
         val doc = live.doc
-        val graph by PlanMath.rememberGraph(doc)
+        // Only planning snaps to tracks, so the graph is not built until a plan starts.
+        val graph by PlanMath.rememberGraph(doc.takeIf { state.plan != null })
         val legs = remember(state.plan?.points, state.plan?.follow, graph) { state.plan?.let { PlanMath.legs(it, graph) }.orEmpty() }
         MapHost(
             release = map.release, releaseKnown = map.known, doc = doc, basemap = state.basemap, overlays = state.overlays,

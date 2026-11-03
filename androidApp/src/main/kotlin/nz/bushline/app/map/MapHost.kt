@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
@@ -91,6 +92,7 @@ fun MapHost(
     val context = LocalContext.current
     val origin = (context.applicationContext as nz.bushline.app.BushlineApplication).graph.tiles.renderOrigin
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val density = LocalDensity.current.density
     val mapView = remember { MapView(context).apply { onCreate(null) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
@@ -163,7 +165,7 @@ fun MapHost(
         // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
         style = null
         style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
-            .also { UserOverlays.install(it); DocSymbols.install(it, context.resources.displayMetrics.density) }
+            .also { UserOverlays.install(it); DocSymbols.install(it, density) }
         map = m
         cameraCallback(MapCamera.readout(m, mapView.pixelRatio), true)
     }

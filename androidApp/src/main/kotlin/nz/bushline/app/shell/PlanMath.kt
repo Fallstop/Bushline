@@ -36,7 +36,7 @@ object PlanMath {
         return LineGraph(lines(doc)).also { cached = doc to it }
     }
 
-    /** The graph for [doc], built off the main thread: national data takes too long for a frame. */
+    /** The graph for [doc], built off the main thread: national tracks took 0.9–1.5 s on the emulator. */
     @Composable
     fun rememberGraph(doc: DocSnapshot?): State<LineGraph?> = produceState(cached?.takeIf { it.first === doc }?.second, doc) {
         value = withContext(Dispatchers.Default) { graph(doc) }

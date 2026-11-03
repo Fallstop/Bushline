@@ -94,7 +94,7 @@ fun ColumnScope.WalkPage(id: String, state: ShellState, actions: ShellActions, l
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColumnScope.TrackPage(id: String, doc: DocSnapshot?, actions: ShellActions, nav: PageNav) {
-    val t = doc?.track(id) ?: return Header("Track not in this map", null, nav)
+    val t = doc?.track(id) ?: return Header("Not in this map's DOC data", null, nav)
     PeekArea {
         Header(t.name, listOfNotNull(Units.distance(t.lengthMeters), t.category, t.userStatus?.lowercase()).joinToString(" · "), nav, kicker = "DOC track")
         ActionRow {

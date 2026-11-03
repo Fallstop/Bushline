@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.core.graphics.createBitmap
 import org.maplibre.android.maps.Style
 
 /**
@@ -21,7 +22,7 @@ object DocSymbols {
     fun tent(density: Float): Bitmap {
         val w = 20f * density
         val h = 17f * density
-        val bitmap = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w.toInt(), h.toInt())
         val c = Canvas(bitmap)
         val inset = 2.4f * density
         val outline = Path().apply {

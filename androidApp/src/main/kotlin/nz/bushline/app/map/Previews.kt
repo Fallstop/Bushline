@@ -16,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +52,7 @@ fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heigh
     val context = LocalContext.current
     val density = LocalDensity.current.density
     // Zoomed out by the width ratio, so the small preview shows as much as the map does.
-    val zoomOut = kotlin.math.log2(LocalConfiguration.current.screenWidthDp.toDouble() / widthDp).coerceAtLeast(0.0)
+    val zoomOut = kotlin.math.log2(LocalWindowInfo.current.containerSize.width / density / widthDp.toDouble()).coerceAtLeast(0.0)
     val json by MapBridge.style.collectAsState()
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     // Rounded so small pans don't re-render; previews are glances, not instruments.
