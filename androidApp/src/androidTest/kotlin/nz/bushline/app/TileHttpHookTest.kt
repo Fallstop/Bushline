@@ -17,13 +17,12 @@ import java.util.concurrent.atomic.AtomicInteger
 class TileHttpHookTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     @Test fun disconnectedNativeRequestsRequireReachabilityOverride() {
-        rule.waitUntil(30_000) { RenderProbe.find(rule.activity.window.decorView) != null }
         val attempts = AtomicInteger()
         val png = android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII=", 0)
         val http = tileHttpClient(File(rule.activity.cacheDir, "hook-proof"), "https://bushline.invalid",
-            InstalledTiles { _, _, _ -> attempts.incrementAndGet(); InstalledTile(png, "png", "none") }, { error("network forbidden") })
+            InstalledTiles { _, _, _ -> attempts.incrementAndGet(); InstalledTile(png, "png", "none") }, { false })
         HttpRequestUtil.setOkHttpClient(http)
-        val map = ImageryProbe.map(rule.activity)
+        val map = ImageryProbe.settledMap(rule, rule.activity)
         val style = """{"version":8,"sources":{"test":{"type":"raster","tiles":["https://bushline.invalid/v1/r/proof/t/topo50/{z}/{x}/{y}"],"tileSize":256,"minzoom":0,"maxzoom":0}},"layers":[{"id":"test","type":"raster","source":"test"}]}"""
         try {
             MapLibre.setConnected(false)

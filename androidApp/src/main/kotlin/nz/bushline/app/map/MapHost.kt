@@ -182,7 +182,7 @@ fun MapHost(
     LaunchedEffect(map, basemap) { map?.setMaxZoomPreference(AlidadeStyle.maxZoom(basemap)) }
 
     LaunchedEffect(style, basemap, overlays) {
-        val s = style ?: return@LaunchedEffect
+        val s = style.ready() ?: return@LaunchedEffect
         for (layer in s.layers) {
             // Overlays and user layers manage their own visibility (UserOverlays.syncLayers).
             if (layer.id.startsWith("bl-")) continue
@@ -204,13 +204,13 @@ fun MapHost(
             files[id]?.let { source.setUri(AlidadeStyle.fileUrl(it)) } ?: source.setGeoJson(AlidadeStyle.EMPTY)
         }
     }
-    LaunchedEffect(style, live.section) { style?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
-    LaunchedEffect(style, live.position) { style?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
-    LaunchedEffect(style, live.available) { style?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }
-    LaunchedEffect(style, live.pin) { style?.let { UserOverlays.set(it, UserOverlays.PIN, live.pin) } }
-    LaunchedEffect(style, live.plan) { style?.let { UserOverlays.set(it, UserOverlays.PLAN, live.plan) } }
-    LaunchedEffect(style, live.shown) { style?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
-    LaunchedEffect(style, live.places) { style?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
+    LaunchedEffect(style, live.section) { style.ready()?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
+    LaunchedEffect(style, live.position) { style.ready()?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
+    LaunchedEffect(style, live.available) { style.ready()?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }
+    LaunchedEffect(style, live.pin) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PIN, live.pin) } }
+    LaunchedEffect(style, live.plan) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PLAN, live.plan) } }
+    LaunchedEffect(style, live.shown) { style.ready()?.let { UserOverlays.set(it, UserOverlays.SHOWN, live.shown) } }
+    LaunchedEffect(style, live.places) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PLACES, live.places) } }
     LaunchedEffect(style, userLayers) {
         val s = style ?: return@LaunchedEffect
         val missing = UserOverlays.missingImages(s, userLayers)
@@ -218,10 +218,10 @@ fun MapHost(
         if (!s.isFullyLoaded) return@LaunchedEffect
         UserOverlays.syncLayers(s, userLayers, images)
     }
-    LaunchedEffect(style) { style?.let { s -> ProfileMarker.install(s); ProfileMarker.at.collect { ProfileMarker.show(s, it) } } }
+    LaunchedEffect(style) { style.ready()?.let { s -> ProfileMarker.install(s); ProfileMarker.at.collect { ProfileMarker.show(s, it) } } }
 
     LaunchedEffect(style, selectedTrackAssetId) {
-        val s = style ?: return@LaunchedEffect
+        val s = style.ready() ?: return@LaunchedEffect
         val filter = Expression.eq(Expression.get("assetId"), Expression.literal(selectedTrackAssetId.orEmpty()))
         AlidadeStyle.SELECTED_TRACK_LAYERS.forEach { s.getLayerAs<LineLayer>(it)?.setFilter(filter) }
     }
@@ -254,6 +254,9 @@ fun MapHost(
         if (cover > 0f) Box(Modifier.matchParentSize().graphicsLayer { alpha = cover }.background(Alidade.Mist))
     }
 }
+
+/** A Style throws once another setStyle starts, such as a device test's probe style; skip it then. */
+private fun Style?.ready() = this?.takeIf { it.isFullyLoaded }
 
 private fun description(release: VerifiedRelease?, doc: DocSnapshot?): String =
     if (release != null) "Map" else "Map with no basemap"

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -68,7 +69,9 @@ class LiveChromeTest {
         rule.onNodeWithText("NO RECENT FIX").assertIsDisplayed()
         rule.onNodeWithText("last matched · 300 m of", substring = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Pause recording").assertIsDisplayed()
-        rule.onNodeWithText("Unknown: this track has no verified elevation data").performScrollTo().assertIsDisplayed()
+        // Terrain comes from the map's elevation layer now; whichever state it reaches, it never claims sea level from GNSS.
+        rule.onNode(hasText("ELEVATION") and isHeading()).performScrollTo().assertIsDisplayed()
+        assertTrue(rule.onAllNodes(hasText("above sea level", substring = true)).fetchSemanticsNodes().isEmpty())
         rule.onNodeWithText("above the WGS84 ellipsoid, not sea level", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("088° true, from GNSS movement").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Part 1 of 2, not joined").performScrollTo().assertIsDisplayed()

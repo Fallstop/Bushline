@@ -26,6 +26,24 @@ object ImageryProbe {
         return map!!
     }
 
+    /**
+     * The app's map once its own style has loaded. A test that sets its own style before then is
+     * overwritten by the app's, whose release tiles then go through the test's HTTP client. Polled in
+     * [ComposeTestRule.waitUntil], which also advances the frame clock the app's style effect runs on.
+     */
+    fun settledMap(rule: androidx.compose.ui.test.junit4.ComposeTestRule, activity: Activity): MapLibreMap {
+        rule.waitUntil(30_000) { RenderProbe.find(activity.window.decorView) != null }
+        val m = map(activity)
+        rule.waitUntil(30_000) {
+            var ready = false
+            onMain { ready = graph(activity).tiles.loaded.value && nz.bushline.app.map.MapBridge.style.value != null && m.style?.isFullyLoaded == true }
+            ready
+        }
+        // The effects keyed on the new style run on the next composition; let them finish first.
+        rule.waitForIdle()
+        return m
+    }
+
     fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
 
     /**

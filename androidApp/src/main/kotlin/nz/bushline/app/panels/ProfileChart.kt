@@ -35,8 +35,6 @@ import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.elevation.DemProfile
 import nz.bushline.shared.format.Units
-import nz.bushline.shared.geo.LatLon
-import nz.bushline.shared.route.ElevationProfile
 
 /**
  * What a profile chart draws, from any height source: covered [runs] of (distance, height), the
@@ -54,17 +52,6 @@ data class ProfileSeries(
     companion object {
         fun of(p: DemProfile, buckets: Int = 360) = ProfileSeries(p.length, p.runs(buckets), p.gaps.map { it.from..it.to }, p.partStarts)
     }
-}
-
-/** Single-series elevation profile; [highlight] marks a section as distances along the route. */
-@Composable
-fun ProfileChart(
-    profile: ElevationProfile, modifier: Modifier = Modifier, height: Dp = 120.dp, highlight: ClosedRange<Double>? = null,
-    cursor: Double? = null,
-) {
-    val series = remember(profile) { ProfileSeries(profile.length, listOf(profile.downsample(240).map { it.distance to it.elevation })) }
-    // The old cursor marked your position, which is [you] here.
-    ProfileChart(series, modifier, height, highlight = highlight, you = cursor)
 }
 
 /**

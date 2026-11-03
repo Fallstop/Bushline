@@ -40,11 +40,10 @@ class TileAreaRenderTest {
             val areas = AreaStore(store, metadata)
             assertNotNull(metadata.lastVerified())
             val before = fake.requests.size
-            val served = AtomicInteger(); val network = AtomicInteger()
+            val served = AtomicInteger()
             val offline = tileHttpClient(File(root, "cache-offline"), fake.origin,
-                InstalledTiles { r, l, t -> served.incrementAndGet(); areas.resolve(r, l, t) }, { network.incrementAndGet(); false })
-            rule.waitUntil(30_000) { RenderProbe.find(rule.activity.window.decorView) != null }
-            val map = ImageryProbe.map(rule.activity)
+                InstalledTiles { r, l, t -> served.incrementAndGet(); areas.resolve(r, l, t) }, { false })
+            val map = ImageryProbe.settledMap(rule, rule.activity)
             fun style(revision: String, origin: String = fake.origin) = """{"version":8,"sources":{"aerial":{"type":"raster","tiles":["${origin}/v1/r/$revision/t/aerial/{z}/{x}/{y}"],"tileSize":512,"minzoom":$z,"maxzoom":$z}},"layers":[{"id":"background","type":"background","paint":{"background-color":"#ff00ff"}},{"id":"photo","type":"raster","source":"aerial","paint":{"raster-fade-duration":0}}]}"""
             try {
                 MapLibre.setConnected(true)
@@ -57,7 +56,8 @@ class TileAreaRenderTest {
                     Topo50Tiles.maxDiff(it, colour) <= 8
                 }
                 assertTrue("drew $drawn, decoded $colour", Topo50Tiles.maxDiff(drawn, colour) <= 8)
-                assertTrue(served.get() > 0); assertEquals(0, network.get()); assertEquals(before, fake.requests.size)
+                // The interceptor reads the network state on every request (offline-idle); what matters is that none left the phone.
+                assertTrue(served.get() > 0); assertEquals(before, fake.requests.size)
                 TileApiFixture(tile, avif).use { liveServer ->
                     val live = tileHttpClient(File(root, "cache-live"), liveServer.origin, InstalledTiles { _, _, _ -> null }, { true })
                     try {

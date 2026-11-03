@@ -1,6 +1,7 @@
 package nz.bushline.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -15,12 +16,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import nz.bushline.app.panels.ProfileChart
+import nz.bushline.app.panels.ProfileSeries
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.PlanDraft
@@ -29,7 +32,6 @@ import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.AlidadeTheme
 import nz.bushline.shared.doc.DocFeatures
 import nz.bushline.shared.geo.LatLon
-import nz.bushline.shared.route.ElevationProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -116,6 +118,14 @@ class ChromeSemanticsTest {
         val c = launch(ShellState(camera = camera))
         rule.onNodeWithContentDescription("Map layers").performClick()
         rule.onNode(hasText("OSM") and hasClickAction()).performClick().assertIsSelected()
+        // "Add a layer" sits below the half-height sheet since the Hillshade row; a user expands the sheet for it.
+        repeat(2) {
+            if (c.state!!.detent == Detent.Full) return@repeat
+            val grab = rule.onNodeWithTag("grab").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            rule.runOnUiThread { grab.first { it.label == "Expand panel fully" || it.label == "Show details" }.action() }
+            rule.waitForIdle()
+        }
+        assertEquals(Detent.Full, c.state!!.detent)
         rule.onNodeWithText("Add a layer").performScrollTo().assertIsDisplayed()
         assertTrue(rule.onAllNodesWithTextCount("Shade outside coverage") == 0)
         assertEquals(nz.bushline.app.shell.Basemap.Vector, c.state!!.basemap)
@@ -137,11 +147,16 @@ class ChromeSemanticsTest {
         rule.assertTouchTargets()
     }
 
-    @Test fun profileChartDescribesItsData() {
-        val pts = listOf(10.0, 60.0, 30.0).mapIndexed { i, e -> LatLon(-41.0 + i * 0.01, 173.0, e) }
-        rule.setContent { AlidadeTheme { ProfileChart(ElevationProfile.from(pts)!!) } }
-        rule.onNodeWithContentDescription("Elevation profile", substring = true)
-            .assert(SemanticsMatcher("mentions climb") { n -> n.config[SemanticsProperties.ContentDescription].first().contains("climb 50 metres") })
+    @Test fun profileChartIsDescribedAndScrubbableLikeASlider() {
+        val series = ProfileSeries(2000.0, listOf(listOf(0.0 to 10.0, 1000.0 to 60.0, 2000.0 to 30.0)))
+        var scrubbed: Double? = null
+        rule.setContent {
+            AlidadeTheme { ProfileChart(series, description = "Terrain profile, climb 50 metres", onScrub = { scrubbed = it }) }
+        }
+        rule.onNodeWithContentDescription("Terrain profile, climb 50 metres")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1500f) }
+        assertEquals(1500.0, scrubbed!!, 0.5)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithTextCount(t: String) =
