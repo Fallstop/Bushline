@@ -22,10 +22,11 @@ class AskingTest {
         assertTrue(r.blocked(NONE, NONE, rationale = false))
     }
 
-    @Test fun approximateFromNothingStillOffersTheUpgradeButKeepingItIsFinal() {
+    @Test fun approximateFromNothingStillOffersTheUpgradeAndOneQuietUpgradeRefusalMayBeADismissal() {
         val r = Refusals()
         assertFalse(r.blocked(NONE, APPROXIMATE, rationale = false))
-        assertTrue(r.blocked(APPROXIMATE, APPROXIMATE, rationale = false))
+        assertFalse("upgrade dialog dismissed", r.blocked(APPROXIMATE, APPROXIMATE, rationale = false))
+        assertTrue("Android answered without asking", r.blocked(APPROXIMATE, APPROXIMATE, rationale = false))
     }
 
     @Test fun preciseAndSettingsStartAgain() {

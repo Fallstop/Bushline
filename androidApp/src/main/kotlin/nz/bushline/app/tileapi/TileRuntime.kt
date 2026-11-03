@@ -108,7 +108,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
             try {
                 areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
             } finally { areasOpened.countDown() }
-            if (origin != null) state.value = refreshed()
+            if (origin != null) { synchronized(this@TileRuntime) { checkJob = coroutineContext[Job] }; state.value = refreshed() }
             firstRefresh.value = true
             // The network came back while that first check was still failing on the old link; check again.
             if (returnedDuringFirst) { returnedDuringFirst = false; retryIfWanted() }

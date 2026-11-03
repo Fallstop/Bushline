@@ -47,7 +47,8 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
         }.toString().toByteArray()
         require(envelope.size <= 64 * 1024 * 1024) { "Release metadata exceeds local snapshot capacity" }
         val verified = decode(envelope)
-        disk.write(snapshot, envelope)
+        // A local write failure is the phone's, not the server's; callers tell the two apart by type.
+        try { disk.write(snapshot, envelope) } catch (e: java.io.IOException) { throw IllegalStateException("Could not store release metadata", e) }
         return verified
     }
 

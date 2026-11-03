@@ -88,8 +88,6 @@ class FirstRunTest {
         rule.onNodeWithText("You're offline").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Internet settings").assertIsDisplayed()
         assertTrue(countText("Find a place") == 0)
-        // The floating no-map card is the screen's job, not the layout's; the page carries the message itself.
-        assertTrue(countText("Can't reach the map server") == 0)
     }
 
     @Test fun locationIsExplainedBeforeAndroidAsks() {

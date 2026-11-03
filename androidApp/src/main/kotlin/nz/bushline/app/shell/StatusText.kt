@@ -33,7 +33,8 @@ object StatusText {
         !live.net.online -> StatusLine(
             if (live.doc != null) "Offline · downloaded areas and DOC data still work" else "Offline · downloaded areas still work",
             StatusAction.OfflineMaps)
-        live.net.serverDown -> StatusLine("Bushline's map server isn't answering. Downloaded areas still work.", StatusAction.Retry, alert = true)
+        live.net.serverDown -> StatusLine("Can't reach Bushline's map server. The signal may be weak or the server busy. Downloaded areas still work.",
+            StatusAction.Retry, alert = true)
         else -> null
     }
 
@@ -59,12 +60,13 @@ object StatusText {
 
     fun noMap(hasServer: Boolean, net: NetStatus): NoMapText = when {
         !hasServer -> NoMapText("No map on this phone yet", "This build has no map server configured, and no map was saved earlier.", null)
-        net.checking -> NoMapText("Getting the map", "Bushline is fetching its map of New Zealand. This takes a few seconds.", null, busy = true)
+        net.checking -> NoMapText("Getting the map", "Bushline is fetching its map of New Zealand.", null, busy = true)
         !net.online -> NoMapText("You're offline",
             "Bushline needs a connection to fetch its map of New Zealand. Connect to Wi-Fi or mobile data and it appears by itself; " +
                 "then download areas for where you'll be without signal. Your routes, places and walks are safe.", StatusAction.InternetSettings)
         net.serverDown -> NoMapText("Can't reach the map server",
-            "Your connection works, but Bushline's map server didn't answer. Try again in a few minutes. Your routes, places and walks are safe.",
+            "Bushline couldn't reach its map server. The signal may be weak, or the server busy. Try again in a few minutes. " +
+                "Your routes, places and walks are safe.",
             StatusAction.Retry)
         else -> NoMapText("No map on this phone yet",
             "Bushline fetches its map of New Zealand when it is online. Your routes, places and walks are safe.", StatusAction.Retry)

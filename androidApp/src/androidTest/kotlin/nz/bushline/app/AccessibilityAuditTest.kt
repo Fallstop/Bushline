@@ -103,7 +103,7 @@ class AccessibilityAuditTest {
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 
-    /** The merged tree in TalkBack's order: what one swipe at a time would reach. */
+    /** The merged tree in composition order, which is close to but not exactly TalkBack's geometric order. */
     private fun flatten(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::flatten)
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onRoot() = onNode(androidx.compose.ui.test.isRoot())

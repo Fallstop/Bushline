@@ -50,8 +50,10 @@ fun ColumnScope.WelcomePage(actions: ShellActions, live: LiveUi, hasServer: Bool
     val offline = offlineAreas()
     val done = { actions.update { it.home() } }
     PeekArea {
-        PageHeader("Maps for your own hikes", "Topo50 and DOC tracks and huts for all of Aotearoa New Zealand, with aerial photos for a growing share of it.",
-            onClose = done, closeLabel = "Skip introduction", kicker = "Kia ora")
+        PageHeader("Maps for your own hikes", null, onClose = done, closeLabel = "Skip introduction", kicker = "Kia ora")
+        // Body text, not the header's two-line facts slot, so the aerial qualifier is never cut off.
+        Text("Topo50 and DOC tracks and huts for all of Aotearoa New Zealand, with aerial photos for a growing share of it.",
+            style = Type.body, modifier = Modifier.padding(top = 2.dp))
     }
     if (live.release == null) MapMissing(hasServer, live, actions)
     Section("Without signal")

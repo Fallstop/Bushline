@@ -15,10 +15,10 @@ class Refusals {
     fun blocked(askedFrom: LocationAccess, access: LocationAccess, rationale: Boolean): Boolean = when {
         access == LocationAccess.PRECISE -> { deniedOnce = false; quiet = 0; false }
         rationale -> { deniedOnce = true; quiet = 0; false }
-        // Keeping approximate when asked to upgrade fixes the refusal at once (Android sets USER_FIXED).
-        askedFrom == LocationAccess.APPROXIMATE -> true
         // Granting approximate from nothing reports no rationale, yet Android still offers the upgrade.
-        access == LocationAccess.APPROXIMATE -> false
+        askedFrom == LocationAccess.NONE && access == LocationAccess.APPROXIMATE -> { quiet = 0; false }
+        // Keeping approximate fixes the refusal at once (USER_FIXED), but a dismissed upgrade dialog does not.
+        askedFrom == LocationAccess.APPROXIMATE -> { quiet++; quiet >= 2 }
         else -> { quiet++; deniedOnce || quiet >= 2 }
     }
 

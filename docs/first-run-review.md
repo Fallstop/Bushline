@@ -25,3 +25,13 @@ Reviews of branch `t3/first-run` by Opus 5.5 at high effort, read-only. Each rou
 | 17 | Low | `NavRow` lost its KDoc to `RowText`; a blank subtitle gave "12 km · " | Fixed |
 | 18 | Low | `accessibility.md` linked this ledger before it existed | Fixed: this file |
 | 19 | Low | Finding 20's evidence (a framed route) tested the camera, not Compose | Fixed: doc says Compose follows the system scale by design and was not measured separately |
+
+## Round 2 (diff to `7628451`): 5 findings, all accepted; all 19 round-1 fixes confirmed
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | Medium | A timeout on a weak but validated cellular link still blamed the server ("Your connection works…"); a local metadata write failure counted as I/O | Fixed: both texts now say the signal may be weak or the server busy, without claiming the connection works; `MetadataClient` reports a failed snapshot write as a local error, which no longer counts as the server being down |
+| 2 | Medium-low | The welcome sentence sat in the header's two-line facts slot, so 115–130% text could cut off the aerial qualifier | Fixed: it is body text under the header |
+| 3 | Low | The first release check was not the tracked in-flight check, so a refresh during it ran a second one | Fixed: the first check is registered as `checkJob` |
+| 4 | Low | A dismissed precise-upgrade dialog was taken as final | Measured on the device: dismissing it leaves fine location without `USER_FIXED`, so the second quiet upgrade refusal is the final one; host test added |
+| 5 | Low | A no-op test assertion, a KDoc still claiming TalkBack order, and an unmeasured "takes a few seconds" | Fixed: assertion removed, KDoc says composition order, timing clause dropped |
