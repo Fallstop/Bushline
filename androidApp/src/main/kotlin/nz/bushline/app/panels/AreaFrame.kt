@@ -59,6 +59,8 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean) {
         val view = Rect(margin, topLimit + margin, w - margin, maxOf(h - bottomPx - above, topLimit + margin + min))
         val reach = Rect(0f, topLimit, w, view.bottom)
         var rect by remember(box) { mutableStateOf(view) }
+        // The drag coroutine outlives compositions; the sheet can move the reachable area meanwhile.
+        val reachNow by rememberUpdatedState(reach)
         var adjusted by remember(box) { mutableStateOf(false) }
         // The sheet arrives from a taller page, so a tall inset before it has ever been Peek-sized is
         // the opening transition; after that, a tall inset means the user raised it.
@@ -104,7 +106,7 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean) {
                     detectDragGestures { change, delta ->
                         change.consume()
                         adjusted = true
-                        rect = resize(rect, i, delta, min, reach)
+                        rect = resize(rect, i, delta, min, reachNow)
                     }
                 })
         }

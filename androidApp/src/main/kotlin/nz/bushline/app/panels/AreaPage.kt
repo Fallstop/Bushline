@@ -43,7 +43,11 @@ fun ColumnScope.AreaPage(id: String, state: ShellState, actions: ShellActions, n
         }
         if (deleting) {
             val frees = installed?.ownBytes ?: 0
-            Note(if (frees > 0) "Frees ${Units.bytes(frees)}. Map parts shared with other areas stay." else "Its map parts are shared with other areas, so this frees little space.")
+            Note(when {
+                installed == null -> "Removes it and whatever of it has downloaded so far."
+                frees > 0 -> "Frees ${Units.bytes(frees)}. Map parts shared with other areas stay."
+                else -> "Its map parts are shared with other areas, so this frees little space."
+            })
             ActionRow(Modifier.padding(bottom = 10.dp)) {
                 ActionButton("Keep", null, onClick = { actions.update { it.copy(confirm = null) } })
                 ActionButton("Delete area", Icons.Trash, primary = true, onClick = {

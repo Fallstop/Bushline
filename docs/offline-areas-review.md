@@ -19,3 +19,17 @@ The sloop loop for [offline-areas.md](offline-areas.md). Reviewers never edit. E
 | 11 | Low | A bottom corner could be dragged under the sheet and not grabbed again | Valid | Corners are confined above the sheet's credit row |
 | 12 | Low | Downloads do not resume after a reboot until the app is opened, though the copy implied they would | Valid | Copy says so ("after the phone restarts, open Bushline to continue"); listed in open issues. The job is not persisted: that needs `RECEIVE_BOOT_COMPLETED` and a reboot test |
 | 13 | Low | Corner handles had no TalkBack action | Valid | The frame offers "Make area larger" and "Make area smaller" custom actions |
+
+## Round 2 (2026-11-03, branch at `b5fa950`, rebased onto W1)
+
+No round 1 fix was re-reported.
+
+| # | Severity | Finding | Verdict | Action |
+| --- | --- | --- | --- | --- |
+| 1 | Medium | A queued area (no store job yet) paused before its turn lost every control: no Resume, just Delete | Valid | Such an area shows as Paused with Resume and Discard; resuming prepares it as usual |
+| 2 | Medium | The corner drag captured `reach` at gesture start, so the sheet settling or rising made the frame jump or slip under the sheet | Valid | The handler reads the current reach through `rememberUpdatedState` |
+| 3 | Medium–low | An HTTP 5xx or 429 from the server or tunnel stopped the download for good as "Download failed" | Valid | Treated like a lost connection: stays wanted, job finishes with reschedule for backoff; 404 and integrity failures stay terminal |
+| 4 | Low–medium | "Frees X" counted the area's own pending update as keeping its archives, and said "shared" for areas never installed | Valid | The area's own job is excluded; a not-yet-installed area says it removes what has downloaded so far |
+| 5 | Low–medium | Layers with a national overview never read "none here", so an aerial chip with no cells offered just the coarse overview | Valid | Empty means no cells in the area |
+| 6 | Low | The job could sit idle indefinitely when nothing could start (release not loaded) | Valid | With nothing startable the job finishes, rescheduling while areas still wait |
+| 7 | Low | A failed update prepare had already cleared `updateRequested`, so Retry did nothing | Valid | Cleared only after the store job exists; the revision counter still advances first |

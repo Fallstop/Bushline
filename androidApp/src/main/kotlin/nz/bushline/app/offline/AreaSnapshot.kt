@@ -72,7 +72,7 @@ internal object AreaUiBuilder {
             val receipt = snap.installed[rec.id]
             // Deleting frees only what nothing else keeps: other areas and pending downloads both pin archives.
             val others = snap.installed.filterKeys { it != rec.id }.values.flatMap { it.hashes }.toSet() +
-                snap.jobs.values.flatMap { j -> j.manifest.components.map { it.objectRef.sha256 } }
+                snap.jobs.filterKeys { it != rec.id }.values.flatMap { j -> j.manifest.components.map { it.objectRef.sha256 } }
             val installed = receipt?.let { r ->
                 val unique = r.manifest.components.distinctBy { it.objectRef.sha256 }
                 InstalledUi(r.metadata.release.id, r.metadata.release.published, unique.sumOf { it.objectRef.bytes },
@@ -90,7 +90,9 @@ internal object AreaUiBuilder {
         if (running?.id == rec.id) return AreaJobUi(JobPhase.Running, running.done, running.total - running.base, null, update)
         if (stored == null) {
             if (rec.wanted) return AreaJobUi(if (running != null) JobPhase.Queued else waiting(networkUp), 0, 0, note, update)
-            return failure?.let { AreaJobUi(JobPhase.Failed, 0, 0, it, update) }
+            if (failure != null) return AreaJobUi(JobPhase.Failed, 0, 0, failure, update)
+            // Queued, then paused before its turn: still an area to resume, not a dead record.
+            return if (update) null else AreaJobUi(JobPhase.Paused, 0, 0, null, false)
         }
         val unique = stored.manifest.components.map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }

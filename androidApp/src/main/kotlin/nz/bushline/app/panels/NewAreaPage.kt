@@ -95,7 +95,8 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
 
 @Composable
 private fun LayerChip(l: LayerQuote, selected: Boolean, locked: Boolean, onToggle: () -> Unit) {
-    val empty = l.cells == 0 && l.bytes == 0L
+    // A layer with no cells here would bring only its coarse national overview.
+    val empty = l.cells == 0
     val size = when { empty -> "none here"; l.downloadBytes == 0L -> "on phone"; else -> Units.bytes(l.downloadBytes) }
     val shape = RoundedCornerShape(50)
     val on = selected && !empty

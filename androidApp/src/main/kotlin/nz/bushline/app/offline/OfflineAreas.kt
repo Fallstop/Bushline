@@ -200,8 +200,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             val manifest = prepare(next) ?: continue
             return start(next, manifest, h)
         }
-        // Wanted areas still waiting (for the release) keep the job; a release update pumps again.
-        if (h != null && recs.values.none { it.wanted }) { host = null; h.finish(false) }
+        // Nothing can start: finish, rescheduling while areas still wait (for the release) so the job backs off.
+        if (h != null) { host = null; h.finish(recs.values.any { it.wanted }) }
         publish()
     }
 
@@ -217,8 +217,10 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             val indices = release.indices.filter { it.layer.id in rec.layers }
             val plan = AreaPlanner.plan(indices, rec.ring, AreaQuotes.ALL_ZOOMS, snap.hashes, snap.installed[rec.id]?.hashes.orEmpty())
             val revision = "${release.release.id.take(56)}.${rec.next}"
-            put(rec.copy(next = rec.next + 1, updateRequested = false))
+            put(rec.copy(next = rec.next + 1))
             try { areas.install(rec.id, revision, plan, release, check = { throw DownloadStopped(DownloadState.PAUSED) }) } catch (_: DownloadStopped) {}
+            // Only now is the update a store job; a failure before this keeps it requested for Retry.
+            recs[rec.id]?.let { put(it.copy(updateRequested = false)) }
             failures.remove(rec.id); notes.remove(rec.id)
             snap = StoreSnap.read(areas, ::decode)
             snap.jobs[rec.id]?.manifest
@@ -267,7 +269,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
                 failures[id] = "Not enough free space on this phone"; put(rec.copy(wanted = false))
             }
             // Network trouble: stay wanted and let the job scheduler retry with backoff when it can.
-            failure is IOException -> { notes[id] = "Connection lost; will retry"; host?.let { host = null; it.finish(true) } }
+            failure is IOException || transientHttp(failure) -> { notes[id] = "Connection lost; will retry"; host?.let { host = null; it.finish(true) } }
             else -> { Log.w(TAG, "Download $id failed", failure); failures[id] = describe(failure); put(rec.copy(wanted = false)) }
         }
     }
@@ -277,6 +279,9 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
 
     private fun networkUp() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
+    /** A proxy or server hiccup (5xx) or rate limit (429): the scheduler's backoff is the right answer. */
+    private fun transientHttp(e: Throwable) = e.message?.let { m -> m.startsWith("Object HTTP 5") || m == "Object HTTP 429" } == true
 
     private fun describe(e: Throwable): String = when {
         e.message == "Insufficient storage" -> "Not enough free space on this phone"
