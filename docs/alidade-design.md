@@ -33,6 +33,7 @@ Together they are **Yours**, the list on Home. User layers (below) live in the s
 - The condensed display face and mono numerals.
 - The heading tape bezel and the baseplate ruler, now both doing real work (compass, measuring).
 - Bark-ink route lines with white casing, like a route ruled onto a paper map; walks are fix blue.
+- DOC huts are solid ink dots; DOC campsites are tents ruled in ink on paper beside them (added with the national data, see [release-map.md](release-map.md)).
 
 ## Sheet behaviour
 
