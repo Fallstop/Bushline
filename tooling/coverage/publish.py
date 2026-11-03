@@ -29,8 +29,9 @@ def nz_date(utc):
 
 DEM_MODIFICATIONS = ('Reprojected from NZTM to Web Mercator 512 px tiles. LiDAR (read at its 4 m overview) is '
                      'area-averaged to z13; the 8 m base is bilinear-resampled at z13, whose 6.5-7.9 m pixels are '
-                     'up to 1.23x finer (the same ladder step as 0.25 m imagery at z18). Coarser zooms are means of '
-                     'valid z13 heights. Heights are quantised to 0.1 m in lossless Terrain-RGB WebP; no data is '
+                     'up to 1.23x finer (the same ladder step as 0.25 m imagery at z18). Each coarser zoom is the '
+                     'unweighted mean of its valid children, level by level, so coastal pixels lean towards partly '
+                     'covered children. Heights are quantised to 0.1 m in lossless Terrain-RGB WebP; no data is '
                      'alpha 0.')
 
 
