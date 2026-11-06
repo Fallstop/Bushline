@@ -25,8 +25,8 @@ DOWNLOADS = int(os.environ.get('BUSHLINE_COVERAGE_DOWNLOADS', '8'))
 SCRATCH_MAX = int(float(os.environ.get('BUSHLINE_SCRATCH_MAX_GB', '200')) * 1e9)
 MIN_FREE = int(float(os.environ.get('BUSHLINE_MIN_FREE_GB', '300')) * 1e9)
 LOOKAHEAD = int(os.environ.get('BUSHLINE_COVERAGE_LOOKAHEAD', '3'))
-# This process grew to 7 GB over 3.5 days, leaving the block workers no room under MemoryHigh. Leaving at a cell
-# boundary is cheap: systemd restarts it (Restart=always) and all state is on disk.
+# This process was seen at 7 GB and can gain 3 GB in eight dense cells, leaving the block workers no room under
+# MemoryHigh. Leaving at a cell boundary is cheap: systemd restarts it (Restart=always) and all state is on disk.
 RECYCLE_RSS = int(float(os.environ.get('BUSHLINE_WORKER_RECYCLE_GB', '3')) * 1e9)
 SEEDS = [p for p in os.environ.get('BUSHLINE_COVERAGE_SEEDS', '').split(':') if p] + [str(b.SOURCES / 'topo50')]
 SCRATCH = b.STATE / 'scratch'
