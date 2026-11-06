@@ -25,6 +25,9 @@ DOWNLOADS = int(os.environ.get('BUSHLINE_COVERAGE_DOWNLOADS', '8'))
 SCRATCH_MAX = int(float(os.environ.get('BUSHLINE_SCRATCH_MAX_GB', '200')) * 1e9)
 MIN_FREE = int(float(os.environ.get('BUSHLINE_MIN_FREE_GB', '300')) * 1e9)
 LOOKAHEAD = int(os.environ.get('BUSHLINE_COVERAGE_LOOKAHEAD', '3'))
+# This process grew to 7 GB over 3.5 days, leaving the block workers no room under MemoryHigh. Leaving at a cell
+# boundary is cheap: systemd restarts it (Restart=always) and all state is on disk.
+RECYCLE_RSS = int(float(os.environ.get('BUSHLINE_WORKER_RECYCLE_GB', '3')) * 1e9)
 SEEDS = [p for p in os.environ.get('BUSHLINE_COVERAGE_SEEDS', '').split(':') if p] + [str(b.SOURCES / 'topo50')]
 SCRATCH = b.STATE / 'scratch'
 PAUSE = b.STATE / 'control/pause'
@@ -156,6 +159,10 @@ class Sources:
         return out
 
 
+def rss():
+    return int(Path('/proc/self/statm').read_text().split()[1]) * os.sysconf('SC_PAGE_SIZE')
+
+
 def evict(remaining):
     """Delete scratch sources no pending cell needs (seeds live outside scratch and are never touched)."""
     # A sparse item may have fallen back to a verified whole file (fetch.Unverifiable): keep both forms.
@@ -220,6 +227,10 @@ def run(plans):
             freed = evict([cc for _, cc in pending[i if failed else i + 1:]])  # keep a failed cell's sources
             if freed:
                 log('evicted', bytes=freed)
+            if rss() > RECYCLE_RSS:
+                log('recycle', rssBytes=rss())
+                src.pool.shutdown(wait=True, cancel_futures=True)
+                sys.exit(75)
         src.pool.shutdown(wait=True)
     write_status(state='idle', reason='all plans processed')
 

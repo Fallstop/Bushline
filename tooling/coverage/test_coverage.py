@@ -182,6 +182,25 @@ class Support(unittest.TestCase):
         self.assertTrue((out[:, 0, :3] == 0).all())
 
 
+class PixelGrid(unittest.TestCase):
+    def mosaic(self, t, shift):
+        import rasterio
+        from rasterio.transform import from_origin
+        paths = []
+        for i, (left, top) in enumerate(((1928320.0, 5616960.0), (1928330.0, 5616960.0 + shift))):
+            paths.append(t / f'{i}.tif')
+            with rasterio.open(paths[-1], 'w', driver='GTiff', width=100, height=100, count=4, dtype='uint8',
+                               crs='EPSG:2193', transform=from_origin(left, top, 0.1, 0.1)) as d:
+                d.write(np.full((4, 100, 100), 200, dtype=np.uint8))
+        return r.survey_vrt(paths, -1, t / 'm.vrt')
+
+    def test_survey_origin_jitter_snaps_but_a_real_offset_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(self.mosaic(pathlib.Path(t), 0.00025), 0.1)  # measured: Hawke's Bay 2024-25
+            with self.assertRaises(RuntimeError):
+                self.mosaic(pathlib.Path(t), 0.03)
+
+
 class Edges(unittest.TestCase):
     def test_opaque_pixels_lie_wholly_inside_the_source_mosaic(self):
         import rasterio

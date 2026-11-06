@@ -16,6 +16,8 @@ import base as b
 
 
 PAD = 2
+# LINZ tile origins jitter by up to 0.25 mm within a survey (Hawke's Bay 2024-25), so items snap to the shared grid.
+GRID_TOLERANCE_M = 0.001
 
 
 def survey_vrt(paths, level, path):
@@ -40,7 +42,7 @@ def survey_vrt(paths, level, path):
 
     def px(v, r):
         n = round(v / r)
-        if abs(v / r - n) > 1e-3:
+        if abs(v - n * r) > GRID_TOLERANCE_M:
             raise RuntimeError(f'{path}: items are not on one pixel grid')
         return n
 
