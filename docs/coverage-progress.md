@@ -8,7 +8,7 @@ Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipel
 | --- | --- | --- | --- |
 | `osm` | `2026.11-nz13` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
 | `topo50` | `2026.11-nz13` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz13` | **5,025 cells, all of tiers 1 and 2: 254,569 km² of imagery, about 95% of NZ's 268,000 km²** (imagery area includes some coastal water, so land coverage is a little lower) | Tier 3 (everything else with imagery) next |
+| `aerial` | `2026.11-nz13` | **5,025 cells, all of tiers 1 and 2: at most 88.8% of NZ's land** (243,241 of 273,927 km²; see the `nz13` entry) | Tier 3 building: 1,080 cells, 11.0% of land |
 | `elevation` | `2026.11-nz13` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
 | dataset `doc` | `2026.11-nz13` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
 | dataset `places` | `2026.11-nz13` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
@@ -251,11 +251,27 @@ The lead asked whether smaller `elevation` cells would cut the cost of an offlin
   - Output: 228.3 GB for 201,931 km² of imagery, or 1.13 MB/km².
   - Cell wall time totalled 88.1 hours. Recent rates were 25–39 cells an hour on dense surveys, against about 45 earlier.
   - All plans downloaded about 6.2 TB from 2026-11-02 to the end of tier 2.
-- **Aerial totals:** 5,025 cells, 279.5 GB, 1.10 MB/km², 127 sources. The layer JSON is 146,990 bytes (limit 256 KiB) and the cell list is 971,644 bytes.
+- **Aerial totals:** 5,025 cells, 279.5 GB, 1.10 MB/km² of imagery (254,569 km², including water inside surveys), 127 sources. The layer JSON is 146,990 bytes (limit 256 KiB) and the cell list is 971,644 bytes.
 - **`2026.11-nz13`** (retaining `nz12`) changes only aerial.
   - The trial store and the live store both passed `ReleaseStoreTest` with 5 layers, 7,929 objects and 2 datasets. The legacy client verifies `nz13`, and the current client sees `doc` and `places`.
   - A new Gisborne z16 tile (65064/40408, 52,969 bytes) returns 200 as `image/avif`, byte-identical locally and through the tunnel.
   - A publish now takes 14 min. The store's objects hold 269 GB, and publishing `nz13` used 161 GB of disk. Objects are rewritten rather than shared with `coverage/cells` (261 GB), so aerial is stored twice.
+
+### Land coverage (measured 2026-11-07)
+
+Earlier percentages divided imagery area by 268,000 km². Imagery includes water, so they run high: `nz13` would read 95%. This measure uses the alpha of every national elevation z13 tile, which has heights on land and lakes and none over the sea, summed per z12 aerial cell. It counts a cell's whole land area, so it is an upper bound where imagery does not fill a cell.
+
+| Aerial cells | Cells | Land km² | Share of land |
+| --- | ---: | ---: | ---: |
+| Tier 1 | 1,090 | 50,472 | 18.4% |
+| Tier 2 | 3,935 | 192,769 | 70.4% |
+| Tier 3 (building) | 1,080 | 30,028 | 11.0% |
+| No aerial plan | 18 cells' land | 659 | 0.2% |
+| **Total** | | **273,927** | |
+
+- `nz13` holds tiers 1 and 2: **at most 88.8% of land**.
+- 332 tier-3 cells contain no land by this measure, so they hold only imagery over water.
+- At 1.1 MB/km², tier 3's land suggests roughly 33 GB (an estimate, not a measurement).
 
 ### Incident: 12 failed cells, 2026-11-06 (all rebuilt on retry)
 

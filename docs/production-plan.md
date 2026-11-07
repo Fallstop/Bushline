@@ -118,7 +118,7 @@ Still running when the lead session paused:
   - On the Pixel 9 Pro: a long-lived hardware MediaCodec decodes in 17 ms per tile (p50), against 155 ms for the platform AVIF path; app-owned dav1d takes 64 ms.
   - Merge its doc and spike, then turn its staged plan into a workstream.
 - The data steward, long-lived:
-  - aerial tier 2 finished 2026-11-07 and is published in `2026.11-nz13` (about 95% of NZ by area); tier 3, the remainder, is next;
+  - aerial tier 2 finished 2026-11-07 and is published in `2026.11-nz13` (at most 88.8% of NZ's land); tier 3, the remaining 11%, is building;
   - `elevation` cell size measured and kept at z10. Smaller cells only help together with an app change that fetches a DEM area's low-zoom tiles by tile URL instead of the whole overview; see coverage-progress.md, "Elevation cell size";
   - the NZ Gazetteer `places` dataset is published in `2026.11-nz12` (45,646 features after a nine-round review; schema and rules in gazetteer.md);
   - elevation review finding #29 (alpha-0 no-data under premultiplying decoders) is open, pending a coastal hillshade check on a device.
