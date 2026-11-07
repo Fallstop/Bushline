@@ -2,17 +2,17 @@
 
 Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipeline.md). Estimates are labelled as such.
 
-## Current state (2026-11-04, `2026.11-nz12`)
+## Current state (2026-11-07, `2026.11-nz13`)
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz12` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz12` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz12` | **1,903 cells, tier 1 plus 817 of 3,935 tier-2 cells** (about 31% of NZ at `nz10`; not re-measured) | Tier 2 (other conservation land) building |
-| `elevation` | `2026.11-nz12` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
-| dataset `doc` | `2026.11-nz12` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
-| dataset `places` | `2026.11-nz12` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
-| `satellite` | `2026.11-nz12` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz13` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz13` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz13` | **5,025 cells, all of tiers 1 and 2: 254,569 km² of imagery, about 95% of NZ's 268,000 km²** (imagery area includes some coastal water, so land coverage is a little lower) | Tier 3 (everything else with imagery) next |
+| `elevation` | `2026.11-nz13` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
+| dataset `doc` | `2026.11-nz13` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
+| dataset `places` | `2026.11-nz13` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
+| `satellite` | `2026.11-nz13` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
@@ -244,3 +244,29 @@ The lead asked whether smaller `elevation` cells would cut the cost of an offlin
 - **Trial store:** `ReleaseStoreTest` passed (5 layers, 4,803 objects, 2 datasets, `places 45646`).
 - **Live store:** passed with 4,807 objects. The legacy client verifies `nz12` and the current client sees `doc` and `places`.
 - **Over HTTP:** the places object returns 200 and is byte-identical locally and through the tunnel. Unpacked, it hashes to the lock's output.
+
+## Tier 2 complete and `2026.11-nz13` (2026-11-07 03:39:46Z)
+
+- **Build:** all 3,935 tier-2 cells, from 2026-11-02 09:14Z to 2026-11-07 03:20Z. Elevation and the other queued plans paused it for part of that time.
+  - Output: 228.3 GB for 201,931 km² of imagery, or 1.13 MB/km².
+  - Cell wall time totalled 88.1 hours. Recent rates were 25–39 cells an hour on dense surveys, against about 45 earlier.
+  - All plans downloaded about 6.2 TB from 2026-11-02 to the end of tier 2.
+- **Aerial totals:** 5,025 cells, 279.5 GB, 1.10 MB/km², 127 sources. The layer JSON is 146,990 bytes (limit 256 KiB) and the cell list is 971,644 bytes.
+- **`2026.11-nz13`** (retaining `nz12`) changes only aerial.
+  - The trial store and the live store both passed `ReleaseStoreTest` with 5 layers, 7,929 objects and 2 datasets. The legacy client verifies `nz13`, and the current client sees `doc` and `places`.
+  - A new Gisborne z16 tile (65064/40408, 52,969 bytes) returns 200 as `image/avif`, byte-identical locally and through the tunnel.
+  - A publish now takes 14 min. The store's objects hold 269 GB, and publishing `nz13` used 161 GB of disk. Objects are rewritten rather than shared with `coverage/cells` (261 GB), so aerial is stored twice.
+
+### Incident: 12 failed cells, 2026-11-06 (all rebuilt on retry)
+
+| Cells | Error | Cause | Fix |
+| --- | --- | --- | --- |
+| 7, Hawke's Bay 2024–25 | `items are not on one pixel grid` | Item origins differ by up to 0.25 mm, which failed a 0.001 px check | Tolerance is now 1 mm at any pixel size (`500234d`). Cells that passed before snap to the same pixels, so no `RENDER_VERSION` bump |
+| 4, Masterton and Gisborne | `TimeoutError` (30 min block limit) | Probably memory stalls; not proven | See below |
+| 1, Gisborne | `BrokenProcessPool` | One `SIGBUS` (`BUS_ADRERR`) inside libavif while encoding; cause unknown | Retried; no recurrence by the end of tier 2 |
+
+- **Memory:** at 3.5 days of uptime the main worker process held 7.1 GB, putting the service at 14.8 GB against `MemoryHigh` (14 GiB, 15.0 GB). System swap was full, and the service was stalling 9–26% of the time.
+- **Fix:** the worker now exits at a cell boundary above 3 GB, and systemd restarts it after about a minute. It reached 3 GB within 27 minutes and eight dense cells of the first restart, so this is not a slow leak. The cause of the growth is still unknown.
+- **Result:** all 12 cells rebuilt in under 5 minutes each. There were no failures in the 201 cells built after them, across six recycles.
+- **Disk:** btrfs reports no device errors. SMART was not readable without root. `codeslop` also hit a `SIGBUS` at 23:53 NZDT on 2026-11-06, which may be unrelated.
+- **Monitoring gap:** the session's scheduled check-ins did not fire, so these failures went unnoticed for about 21 hours. Only failed cells were affected, because the worker carries on and retries them.
