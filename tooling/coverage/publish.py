@@ -72,8 +72,8 @@ LDS_URLS = {  # LINZ Data Service layer pages, where known (CC BY 4.0 asks for a
 }
 
 LAYERS = {
-    'aerial': {'name': 'Aerial imagery — partial national build (development)', 'prefix': 'Aerial imagery',
-               'description': 'Partial coverage: {n} z12 cells from the national pipeline. Historic aerial photos, '
+    'aerial': {'name': 'Aerial imagery', 'prefix': 'Aerial imagery',
+               'description': '{n} z12 cells from the national pipeline; the satellite base shows where no survey exists. Historic aerial photos, '
                               'not current conditions; per-cell sourceIds name the contributing surveys.'},
     'satellite': {'name': 'Satellite imagery 10 m (2025–2026)', 'prefix': 'Satellite imagery',
                   # LINZ: copyright is Planet's; the mosaic is Sentinel-2, whose legal notice says the

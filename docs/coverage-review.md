@@ -211,3 +211,21 @@ Build after round 8: 45,646 features, 18,666 official; 534 dropped (494 in the r
 | 46 | Low | Two example distances in `docs/gazetteer.md` were stale or misattributed. Kahutara Spur is 13.3 km after c274d67, not 12.6. The 0.5 km Middle Bank is the one at French Pass; Hokianga's is 1.0 km. | **Fixed (doc only).** Both outcomes were already correct. |
 
 The reviewer checked all 534 dropped features: none is an island, rock, point or other land feature. Every doc count matches the build, the dataset contract holds, and the rebuild is byte-identical. Nine rounds, 17 findings (#30–#46), all fixed. The loop stopped because round 9's only finding was a doc correction. The build is published as `2026.11-nz12`.
+
+# Tier 3 and `2026.11-nz14` review ledger
+
+Sloop review of the branch after `0ed168e`: the pixel-grid tolerance, worker recycling, the tier 3 region and the progress docs. Reviewer: Opus 5.5 at high effort. Reviewers did not edit.
+
+## Round 1 (2026-11-09)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 47 | Medium | `worker.py`: after a recycle, failed cells were retried before new work, so a run of failing cells could stop the worker advancing | Fixed: cells with a recorded failure now sort last, keeping Hilbert order. A failed cell in an earlier queued plan can still cost a later plan its few prefetched sources on restart; accepted, as those are only re-downloaded |
+| 48 | Medium | `publish.py`: the aerial layer is named "partial national build (development)", and that name reaches the app's credits | Fixed in source. `nz14` keeps the old text until the next publish, because a release for a label alone is not worth it |
+| 49 | Low | `coverage-progress.md`: the `nz13` layer JSON and cell list sizes were wrong | Fixed: 164,286 and 1,271,817 bytes, from `publish/2026.11-nz13` |
+| 50 | Low | `coverage-progress.md`: "land" is unexplained and the measure cannot be re-derived | Fixed: defined as the elevation footprint, and the script is now `tooling/coverage/land_coverage.py`, which reproduces 270,603 of 273,927 km² |
+| 51 | Low | `worker.py`, `coverage-progress.md`: restart takes up to 12 minutes, not one, and status reads `building` meanwhile | Fixed: the doc gives the measured gaps, and status reads `recycling` |
+| 52 | Low | `worker.py`: `sys.exit(75)` also applied to `worker.py run`, which has no restart; `BUSHLINE_WORKER_RECYCLE_GB` was undocumented | Fixed: only `serve` recycles, and the variable is listed in `coverage-pipeline.md` |
+| 53 | Low | `test_coverage.py`: the test said "snaps" but asserted only the resolution | Fixed: asserts the VRT's `DstRect` offsets and both sides of the 1 mm limit. Pixels coarser than 1 m are not tested |
+
+The reviewer confirmed the `RENDER_VERSION` claim. At or below 1 m the new check accepts everything the old one did, and accepted items get identical offsets. Above 1 m it is stricter: at 10 m all 508 satellite COGs have offset 0. At 1.2 and 1.6 m (10 surveys) only jitter over 1 mm would be refused, which fails loudly rather than shifting pixels, and the largest on record is 0.25 mm.

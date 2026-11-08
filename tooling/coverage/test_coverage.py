@@ -4,6 +4,7 @@ import pathlib
 import struct
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest import mock
 import numpy as np
 import base as b
@@ -196,9 +197,14 @@ class PixelGrid(unittest.TestCase):
 
     def test_survey_origin_jitter_snaps_but_a_real_offset_is_refused(self):
         with tempfile.TemporaryDirectory() as t:
-            self.assertEqual(self.mosaic(pathlib.Path(t), 0.00025), 0.1)  # measured: Hawke's Bay 2024-25
-            with self.assertRaises(RuntimeError):
-                self.mosaic(pathlib.Path(t), 0.03)
+            t = pathlib.Path(t)
+            self.assertEqual(self.mosaic(t, 0.00025), 0.1)  # measured: Hawke's Bay 2024-25
+            rects = {(e.get('xOff'), e.get('yOff')) for e in ET.parse(t / 'm.vrt').iter('DstRect')}
+            self.assertEqual(rects, {(str(r.PAD), str(r.PAD)), (str(100 + r.PAD), str(r.PAD))})
+            self.mosaic(t, 0.0009)
+            for shift in (0.0011, 0.03):
+                with self.assertRaises(RuntimeError):
+                    self.mosaic(t, shift)
 
 
 class Edges(unittest.TestCase):

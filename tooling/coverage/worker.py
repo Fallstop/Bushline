@@ -179,7 +179,7 @@ def evict(remaining):
     return freed
 
 
-def run(plans):
+def run(plans, recycle=False):
     if not any(t.name == 'heartbeat' for t in threading.enumerate()):
         threading.Thread(target=heartbeat, name='heartbeat', daemon=True).start()
     con = db()
@@ -190,7 +190,9 @@ def run(plans):
         keys = [cell.build_key(c, spec) for c in cells]
         done = {k for k, path, size in con.execute('SELECT key, json_extract(record, "$.path"), bytes FROM cells')
                 if path is None or (Path(path).is_file() and Path(path).stat().st_size == size)}
-        pending = [(k, c) for k, c in zip(keys, cells) if k not in done]
+        # A recycle restarts this loop, so retrying failures first could keep a run of bad cells ahead of new work.
+        tried = {k for k, in con.execute('SELECT DISTINCT key FROM failures')}
+        pending = sorted(((k, c) for k, c in zip(keys, cells) if k not in done), key=lambda kc: kc[0] in tried)
         log('plan', plan=name, cells=len(cells), pending=len(pending))
         if pending:  # orphans from earlier plans would otherwise count against the scratch budget
             evict([c for _, c in pending])
@@ -227,8 +229,9 @@ def run(plans):
             freed = evict([cc for _, cc in pending[i if failed else i + 1:]])  # keep a failed cell's sources
             if freed:
                 log('evicted', bytes=freed)
-            if rss() > RECYCLE_RSS:
+            if recycle and rss() > RECYCLE_RSS:
                 log('recycle', rssBytes=rss())
+                write_status(state='recycling', reason='waiting for in-flight downloads, then restarting')
                 src.pool.shutdown(wait=True, cancel_futures=True)
                 sys.exit(75)
         src.pool.shutdown(wait=True)
@@ -239,7 +242,7 @@ def serve():
     queue = b.STATE / 'control/queue'
     while True:
         plans = [l.strip() for l in queue.read_text().splitlines() if l.strip()] if queue.exists() else []
-        run(plans)
+        run(plans, recycle=True)
         time.sleep(300)
 
 

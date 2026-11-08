@@ -251,7 +251,7 @@ The lead asked whether smaller `elevation` cells would cut the cost of an offlin
   - Output: 228.3 GB for 201,931 km² of imagery, or 1.13 MB/km².
   - Cell wall time totalled 88.1 hours. Recent rates were 25–39 cells an hour on dense surveys, against about 45 earlier.
   - All plans downloaded about 6.2 TB from 2026-11-02 to the end of tier 2.
-- **Aerial totals:** 5,025 cells, 279.5 GB, 1.10 MB/km² of imagery (254,569 km², including water inside surveys), 127 sources. The layer JSON is 146,990 bytes (limit 256 KiB) and the cell list is 971,644 bytes.
+- **Aerial totals:** 5,025 cells, 279.5 GB, 1.10 MB/km² of imagery (254,569 km², including water inside surveys), 127 sources. The layer JSON is 164,286 bytes (limit 256 KiB) and the cell list is 1,271,817 bytes.
 - **`2026.11-nz13`** (retaining `nz12`) changes only aerial.
   - The trial store and the live store both passed `ReleaseStoreTest` with 5 layers, 7,929 objects and 2 datasets. The legacy client verifies `nz13`, and the current client sees `doc` and `places`.
   - A new Gisborne z16 tile (65064/40408, 52,969 bytes) returns 200 as `image/avif`, byte-identical locally and through the tunnel.
@@ -282,7 +282,7 @@ Earlier percentages divided imagery area by 268,000 km². Imagery includes water
 | 1, Gisborne | `BrokenProcessPool` | One `SIGBUS` (`BUS_ADRERR`) inside libavif while encoding; cause unknown | Retried; no recurrence by the end of tier 2 |
 
 - **Memory:** at 3.5 days of uptime the main worker process held 7.1 GB, putting the service at 14.8 GB against `MemoryHigh` (14 GiB, 15.0 GB). System swap was full, and the service was stalling 9–26% of the time.
-- **Fix:** the worker now exits at a cell boundary above 3 GB, and systemd restarts it after about a minute. It reached 3 GB within 27 minutes and eight dense cells of the first restart, so this is not a slow leak. The cause of the growth is still unknown.
+- **Fix:** the worker now exits at a cell boundary above 3 GB, and systemd restarts it 60 s after the in-flight downloads finish; measured gaps reached 12 minutes. It reached 3 GB within 27 minutes and eight dense cells of the first restart, so this is not a slow leak. The cause of the growth is still unknown.
 - **Result:** all 12 cells rebuilt in under 5 minutes each. There were no failures in the 201 cells built after them, across six recycles.
 - **Disk:** btrfs reports no device errors. SMART was not readable without root. `codeslop` also hit a `SIGBUS` at 23:53 NZDT on 2026-11-06, which may be unrelated.
 - **Monitoring gap:** the session's scheduled check-ins did not fire, so these failures went unnoticed for about 21 hours. Only failed cells were affected, because the worker carries on and retries them.
@@ -301,7 +301,9 @@ Earlier percentages divided imagery area by 268,000 km². Imagery includes water
 
 ### Land covered by imagery (measured 2026-11-09)
 
-The tier table above counts a cell's whole land area, so it is an upper bound: 99.8% for all three tiers. This measure replaces it. For every national elevation z13 tile (22,007) it intersects the elevation alpha with the aerial alpha of the same tile, sampled at 128×128 (about 30 m), across 23,275 aerial z13 tiles.
+The tier table above counts a cell's whole land area, so it is an upper bound: 99.8% for all three tiers. This measure replaces it. For every national elevation z13 tile (22,007) it intersects the elevation alpha with the aerial alpha of the same tile, sampled at 128×128 (about 30 m), across 23,275 aerial z13 tiles. The script is `tooling/coverage/land_coverage.py`.
+
+"Land" here is the national elevation footprint: land, lakes and rivers, and any coastal pixels the DEM marks valid. Its 273,927 km² is 2.2% above the round 268,000 km² used earlier, and the difference was not broken down.
 
 - **Land with aerial imagery: 270,603 of 273,927 km², or 98.8%.** The land total matches the earlier measure.
 - **Without aerial imagery: 3,324 km²**, mostly in four z8 boxes: 167.3–168.8°E 44–45°S (northern Fiordland, 1,003 km²), 168.8–170.2°E 43–44°S (South Westland, 700 km²), 170.2–171.6°E 43–44°S (Aoraki/Mackenzie, 644 km²), 171.6–173.0°E 41–42°S (Kahurangi/Buller, 508 km²). Why these areas have no imagery in the lock was not investigated. Places are inferred from the boxes.
