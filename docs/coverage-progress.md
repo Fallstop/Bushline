@@ -2,17 +2,17 @@
 
 Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipeline.md). Estimates are labelled as such.
 
-## Current state (2026-11-07, `2026.11-nz13`)
+## Current state (2026-11-08, `2026.11-nz14`)
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz13` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz13` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz13` | **5,025 cells, all of tiers 1 and 2: at most 88.8% of NZ's land** (243,241 of 273,927 km²; see the `nz13` entry) | Tier 3 building: 1,080 cells, 11.0% of land |
-| `elevation` | `2026.11-nz13` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
-| dataset `doc` | `2026.11-nz13` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
-| dataset `places` | `2026.11-nz13` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
-| `satellite` | `2026.11-nz13` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz14` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz14` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz14` | **6,105 cells, all of tiers 1 to 3: 98.8% of NZ's land** (270,603 of 273,927 km²; see the `nz14` entry) | 315.4 GB, 127 sources. The gaps fall back to the 10 m satellite layer |
+| `elevation` | `2026.11-nz14` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; review finding #29 open |
+| dataset `doc` | `2026.11-nz14` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
+| dataset `places` | `2026.11-nz14` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
+| `satellite` | `2026.11-nz14` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
@@ -286,3 +286,22 @@ Earlier percentages divided imagery area by 268,000 km². Imagery includes water
 - **Result:** all 12 cells rebuilt in under 5 minutes each. There were no failures in the 201 cells built after them, across six recycles.
 - **Disk:** btrfs reports no device errors. SMART was not readable without root. `codeslop` also hit a `SIGBUS` at 23:53 NZDT on 2026-11-06, which may be unrelated.
 - **Monitoring gap:** the session's scheduled check-ins did not fire, so these failures went unnoticed for about 21 hours. Only failed cells were affected, because the worker carries on and retries them.
+
+## Tier 3 complete and `2026.11-nz14` (2026-11-08 11:35:20Z)
+
+- **Build:** all 1,080 tier-3 cells, from 2026-11-07 04:03Z to 2026-11-08 11:11Z, with no failures and 29 worker recycles. The workstation was off for about 8 hours overnight, and the service resumed by itself.
+  - Output: 35.9 GB, 2.81 million tiles, 1.20 MB per km² of land. The estimate above was 33 GB.
+  - Cell wall time totalled 16.6 hours. The downloads were 1.4 TB in 28,445 items.
+  - Over the last hours, about half the elapsed time was spent waiting for sources: items averaged 215 s against 30–40 s earlier, about 13 MB/s overall. The cause (connection or S3) was not found.
+- **Aerial totals:** 6,105 cells, 315.4 GB, 127 sources. The layer JSON is 164,286 bytes (limit 256 KiB) and the cell list is 1,545,057 bytes.
+- **`2026.11-nz14`** (retaining `nz13`) changes only aerial.
+  - The trial store and the live store both passed `ReleaseStoreTest` with 5 layers, 9,009 objects and 2 datasets. The legacy client verifies `nz14`, and the current client sees `doc` and `places`.
+  - A new Wellington z16 tile (64836/40964, 45,374 bytes) returns 200 as `image/avif`, byte-identical locally and through the tunnel.
+  - A publish took 18 min and used 26 GB of disk. The store's objects hold 302 GB.
+
+### Land covered by imagery (measured 2026-11-09)
+
+The tier table above counts a cell's whole land area, so it is an upper bound: 99.8% for all three tiers. This measure replaces it. For every national elevation z13 tile (22,007) it intersects the elevation alpha with the aerial alpha of the same tile, sampled at 128×128 (about 30 m), across 23,275 aerial z13 tiles.
+
+- **Land with aerial imagery: 270,603 of 273,927 km², or 98.8%.** The land total matches the earlier measure.
+- **Without aerial imagery: 3,324 km²**, mostly in four z8 boxes: 167.3–168.8°E 44–45°S (northern Fiordland, 1,003 km²), 168.8–170.2°E 43–44°S (South Westland, 700 km²), 170.2–171.6°E 43–44°S (Aoraki/Mackenzie, 644 km²), 171.6–173.0°E 41–42°S (Kahurangi/Buller, 508 km²). Why these areas have no imagery in the lock was not investigated. Places are inferred from the boxes.
