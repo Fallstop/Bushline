@@ -229,3 +229,7 @@ Sloop review of the branch after `0ed168e`: the pixel-grid tolerance, worker rec
 | 53 | Low | `test_coverage.py`: the test said "snaps" but asserted only the resolution | Fixed: asserts the VRT's `DstRect` offsets and both sides of the 1 mm limit. Pixels coarser than 1 m are not tested |
 
 The reviewer confirmed the `RENDER_VERSION` claim. At or below 1 m the new check accepts everything the old one did, and accepted items get identical offsets. Above 1 m it is stricter: at 10 m all 508 satellite COGs have offset 0. At 1.2 and 1.6 m (10 surveys) only jitter over 1 mm would be refused, which fails loudly rather than shifting pixels, and the largest on record is 0.25 mm.
+
+## Round 2 (2026-11-09) and outcome
+
+LGTM on `cb69da2`, with no new findings and all 24 tests passing. The reviewer ran `land_coverage.py` end to end on one elevation cell and its aerial children, but did not repeat the national total. No test exercises the failure sort or the recycle path; both were checked by reading the code and the data.
