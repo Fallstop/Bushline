@@ -54,7 +54,7 @@ object LayerFacts {
             listOfNotNull(s.resolutionMetres?.let { "${MapCredits.resolution(it)} satellite" } ?: "Satellite", MapCredits.captured(s)).joinToString(", ")
         }
         if (index == null) return BasemapFacts(base?.let { "$it · aerial photos are not in this map release" }, null)
-        val km2 = index.cells.sumOf { ReleaseSources.cellAreaKm2(index.layer.cellZoom, it.y) }
+        val km2 = ReleaseSources.areaKm2(index)
         val coverage = "Aerial photos in ${n(index.cells.size)} map cells (up to ${n(Math.round(km2 / 100) * 100)} km²) from " +
             "${n(ReleaseSources.of(index.layer).size)} surveys" + (base?.let { "; $it elsewhere" } ?: "")
         view ?: return BasemapFacts(coverage, null)

@@ -38,6 +38,16 @@ object LayerSources {
         val layers = (root.getValue("layers") as JsonArray).filter { l ->
             val source = (l.jsonObject["source"] as? JsonPrimitive)?.content
             source == null || source in sources
+        }.map { layer ->
+            val o = layer.jsonObject
+            if (o["source"]?.jsonPrimitive?.content != "imagery-fallback" || aerialMax == null) layer
+            else {
+                // Raster cover rounds zoom + log2(512/tileSize). Before the finest level the two
+                // pyramids decode identical tiles; keep the source's lower minzoom for its z17 underlay.
+                val size = aerial.getValue("tileSize").jsonPrimitive.int
+                val finest = (aerialMax - 0.5 - kotlin.math.log2(512.0 / size)).coerceAtLeast(0.0)
+                JsonObject(o + ("minzoom" to JsonPrimitive(finest)))
+            }
         }.let { ReliefStyle.split(sources, it, dem) }
         return JsonObject(root + mapOf("sources" to JsonObject(sources), "layers" to JsonArray(layers))).toString()
     }

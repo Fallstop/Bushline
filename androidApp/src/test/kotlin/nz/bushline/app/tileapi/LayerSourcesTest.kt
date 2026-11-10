@@ -37,6 +37,25 @@ class LayerSourcesTest {
         assertTrue("attribution" !in fallback)
     }
 
+    @Test fun fallbackStartsWhenRasterCoverFirstRequestsTheFinestLevel() {
+        val base = nz.bushline.app.map.TestRelease.NZ.indices.first { it.layer.id == "aerial" }
+        for ((size, expected) in listOf(256 to 16.5, 512 to 17.5, 1024 to 18.5)) {
+            val index = base.copy(layer = base.layer.copy(tileSize = size))
+            val release = nz.bushline.app.map.TestRelease.of(index)
+            val wired = Json.parseToJsonElement(LayerSources.wireStyle(style, release, "https://tiles.example")).jsonObject
+            val layers = wired.getValue("layers").jsonArray.map { it.jsonObject }
+            val fallback = layers.single { it["id"]?.jsonPrimitive?.content == "imagery-fallback-raster" }
+            val min = fallback.getValue("minzoom").jsonPrimitive.double
+            assertEquals(expected, min, 0.0)
+            val sources = wired.getValue("sources").jsonObject
+            // Restrict the rendering layer, never the tile source: the underlay still fetches z17.
+            val low = sources.getValue("imagery-fallback").jsonObject
+            assertEquals(12, low.getValue("minzoom").jsonPrimitive.int)
+            assertEquals(17, low.getValue("maxzoom").jsonPrimitive.int)
+            assertEquals(sources.getValue("imagery").jsonObject.getValue("tiles"), low.getValue("tiles"))
+        }
+    }
+
     @Test fun layersOfUnservedSourcesAreDroppedAndUnknownLayersStayUnwired() {
         val s = wired(listOf("satellite" to "avif", "elevation" to "png"))
         val order = ids(s)

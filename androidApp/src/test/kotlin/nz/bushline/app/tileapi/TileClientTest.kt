@@ -175,6 +175,41 @@ class TileClientTest {
         up = false
         http.newCall(request).execute().use { assertEquals(TileInterceptor.OFFLINE_MISS, it.code) }
     }
+    @Test fun visibleTileRequestsCanFillMoreThanFiveSlotsWithoutUnboundedConcurrency() {
+        val entered = java.util.concurrent.CountDownLatch(12)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(13)
+        val active = java.util.concurrent.atomic.AtomicInteger()
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        val http = tileHttpClient(dir(), "https://bushline.invalid", InstalledTiles { _, _, _ -> null }, { true })
+            .newBuilder().addInterceptor { chain ->
+                val count = active.incrementAndGet()
+                peak.updateAndGet { maxOf(it, count) }
+                entered.countDown()
+                try {
+                    check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200).message("tile").body(byteArrayOf(1).toResponseBody()).build()
+                } finally { active.decrementAndGet() }
+            }.build()
+        try {
+            repeat(13) { x ->
+                http.newCall(Request.Builder().url("https://bushline.invalid/v1/r/r1/t/aerial/4/$x/0").build())
+                    .enqueue(object : okhttp3.Callback {
+                        override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { finished.countDown() }
+                        override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) { response.close(); finished.countDown() }
+                    })
+            }
+            assertTrue("twelve requests should run without waiting for the first five", entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(12, peak.get())
+        } finally {
+            release.countDown()
+            assertTrue(finished.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            http.dispatcher.executorService.shutdown()
+            http.cache!!.close()
+        }
+    }
+
     @Test fun origins() {
         assertEquals("http://127.0.0.1:8088", ApiOrigin.validate("http://127.0.0.1:8088", true))
         listOf("http://127.0.0.1:8089", "http://localhost:8088", "https://example.org/", "https://user@example.org", "https://example.org?q=1").forEach {

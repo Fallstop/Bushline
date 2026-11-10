@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
+import nz.bushline.app.map.PreviewRenderer
+import nz.bushline.app.map.rememberPreviewRenderer
 import nz.bushline.app.map.BasemapPreview
 import nz.bushline.app.map.MapCredits
 import nz.bushline.app.map.MapView
@@ -52,6 +54,7 @@ import nz.bushline.shared.plan.UserLayer
 /** Basemap previews of the current view, DOC data on or off, and layers the user brought. */
 @Composable
 fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
+    val previews = rememberPreviewRenderer()
     val view = state.camera?.view()
     val note = remember(live.release, state.basemap, view) { basemapNote(live.release, state.basemap, view) }
     Column(Modifier.semantics { paneTitle = "Map layers" }.testTag("layers")) {
@@ -59,7 +62,7 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
             Header("Map layers", null, nav)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Basemap.entries.forEach { b ->
-                    BaseTile(b, b == state.basemap, true, state, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
+                    BaseTile(b, b == state.basemap, true, state, previews, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
                 }
             }
             Text(note, style = Type.small.copy(color = Alidade.Ink2), maxLines = if (largeText()) 4 else 2, overflow = TextOverflow.Ellipsis,
@@ -79,10 +82,10 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
 }
 
 @Composable
-private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellState, modifier: Modifier, onClick: () -> Unit) {
+private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellState, previews: PreviewRenderer, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.clip(shape).selectable(on, enabled = enabled, role = Role.RadioButton, onClick = onClick).alpha(if (enabled) 1f else 0.45f)) {
-        BasemapPreview(b, state.camera, 112, 72, relief = state.overlays.hillshade, modifier =
+        BasemapPreview(b, state.camera, 112, 72, previews, relief = state.overlays.hillshade, modifier =
             Modifier.fillMaxWidth().height(72.dp).clip(shape).border(if (on) 2.5.dp else 1.dp, if (on) Alidade.Ink else Alidade.Line, shape))
         Text(b.label, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink2), modifier = Modifier.padding(top = 5.dp, bottom = 2.dp, start = 2.dp))
     }

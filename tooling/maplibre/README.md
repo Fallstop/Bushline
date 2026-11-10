@@ -1,0 +1,103 @@
+# Native AVIF decoding for MapLibre Android
+
+The Android 13 OnePlus A6013 platform decoder drops AVIF alpha: both
+`BitmapFactory` and software `ImageDecoder` return an opaque bitmap for the
+published aerial coverage-edge fixture. This fork replaces only AVIF decoding
+inside MapLibre Native 13.7.1. Other image formats retain the upstream path.
+It is the default dependency for all app build types.
+
+`image.cpp` replaces upstream `platform/android/src/image.cpp`. libavif parses
+the container and dav1d decodes colour and alpha. libyuv 1924 accelerates the
+explicit bilinear YUV-to-RGBA conversion, retaining premultiplied alpha and
+libavif's scalar fallback for unsupported conversions. RGBA conversion writes directly
+into MapLibre's premultiplied image allocation, without an Android Bitmap,
+PNG intermediate, or recompression. The server and offline archives stay AVIF.
+Each tile uses one codec thread because MapLibre already has four worker threads.
+The direct path accepts SDR sRGB/unspecified CICP, no ICC/Exif/XMP, and no image
+transforms, matching the published tile pipeline. Other AVIF metadata retains
+Android's existing decoder rather than being silently ignored; on Android 13
+that fallback retains the platform's alpha limitation.
+Decoded dimensions are limited to 4096 and 16 million pixels; encoded input is
+limited to 32 MiB. Animated AVIF is not a map-tile format and is rejected.
+
+## Build
+
+The build recipe currently requires a Linux x86_64 host, Python 3, uv, Git,
+CMake 3.25+, Ninja, NASM and Android SDK NDK 28.2.13676358. The command below
+uses uv to supply exactly Meson 1.10.2 without installing packages into system Python.
+On Debian/Ubuntu, install the host tools with
+`sudo apt-get install cmake ninja-build nasm`. No source or output directory
+belongs in git; codec and renderer dependencies go under
+`~/.cache/bushline-native-avif` by default.
+
+```sh
+sdkmanager 'ndk;28.2.13676358'
+uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --jobs 4
+./gradlew :androidApp:assembleBenchmark
+```
+
+Pass the tile API origin through the existing ignored configuration as usual.
+The build script accepts `--sdk`, `--cache`, and `--abi arm64-v8a|x86_64`.
+`--abi` helps iterate, but the local Maven package is written only when both
+ABIs match the current recipe. Run it before the first app build, after changing
+the recipe or pins, and after deleting `build/native-maven`. Cached source and
+build directories support incremental builds. The recipe does not run application
+Gradle tasks. CI installs the same NDK and Meson version and builds both ABIs with
+two jobs before its app tasks; local builds accept one to four jobs.
+
+Enable decoder timing with
+`adb shell setprop log.tag.BushlineAvif DEBUG`; `BushlineAvif` logcat lines then
+report total milliseconds, dimensions, input bytes and `parse`, `av1`, `prepare`,
+and `rgba` phase milliseconds without URLs. Parse includes decoder setup; prepare
+includes output allocation. Timing is off by default and makes no clock calls
+while disabled.
+
+`pins.json` records immutable source commits and upstream AAR/POM checksums.
+The script verifies each input. MapLibre's Android-required submodules are
+checked out at the commits recorded by the pinned renderer tree. The fork
+retains the upstream AAR's classes, resources, manifest, consumer rules and
+transitive Maven dependencies; it replaces its JNI libraries with the two
+new builds. The local module is
+`nz.bushline.native:maplibre-android:13.7.1-avif.1`, under the ignored
+`build/native-maven` directory. Sixteen-KiB ELF page alignment is explicit.
+The native build retains the upstream artifact's Vulkan renderer. Packaging
+checks the Java renderer strategy and both libraries' backend symbols together;
+mixing Vulkan Java surfaces with an OpenGL native renderer crashes before decoding.
+
+`-Pbushline.nativeAvif=false` selects upstream MapLibre for controlled comparisons.
+This comparison option does not need the local native dependency. Do not interpret
+a successful upstream AVIF decode as proof that alpha works. The native path has
+passed rendered Topo50 colour, aerial coverage-edge/colour and finest-zoom fallback
+checks on the Android 13 OnePlus A6013 (arm64) and an Android 16 x86_64 emulator.
+See [older-phone measurements](../../docs/older-phone-performance.md) for conditions
+and remaining limitations. Device timing, cache state and build type must accompany
+any speed comparison. The subsequent libyuv acceleration requires the same checks
+again before its results can be treated as validated; no oracle thresholds change.
+
+## Device validation
+
+Build debug app/test APKs with the default native dependency for rendered correctness
+checks. Opt into `NativeAvifRenderTest` and `AerialFallbackRenderTest` with instrumentation
+argument `nativeAvifValidation=true`. Both assert that the native build was selected.
+The first checks rendered alpha/colour against independent desktop references; the
+second checks the production fallback across zoom 17.5 and isolates both layers to
+prove that the finest child and its coarser underlay draw. `Topo50AvifTest` uses its
+independent desktop PNG oracle when the native dependency is selected.
+
+Use `-Pbushline.testBuildType=benchmark` for the release-optimized
+`MapInteractionPerformanceTest` probe. Its generated test API keeps preserve R8
+optimization. Compose fixture tests must use debug: their cross-APK subclasses can
+override methods R8 finalized in the host APK. The benchmark instrumentation mode
+adds a loopback-only network exception; ordinary benchmark and release builds keep
+the HTTPS-only policy. A performance probe passing does not validate fixture pixels.
+
+## Licences
+
+MapLibre retains its existing BSD-2-Clause notices. libavif 1.4.2, dav1d 1.5.3 and
+libyuv 1924 (commit `644251f252a84bf8ce91ff0aca86a9b16b069ab8`)
+permit source and binary redistribution, including modified versions, with the
+required notices. `androidApp/src/main/assets/notices/native-avif.md` introduces the pinned
+upstream licence texts in `libavif.txt`, `dav1d.txt` and `libyuv.txt`, including
+libavif's third-party clauses and libyuv's patent grant. The fork's About screen exposes these files when
+`BuildConfig.NATIVE_AVIF` is true.
+No map/data-provider terms change.

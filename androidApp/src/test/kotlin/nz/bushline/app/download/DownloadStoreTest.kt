@@ -65,6 +65,19 @@ class DownloadStoreTest {
         }
     }
 
+    @Test fun aVerifiedObjectIsNotHashedAgainAtTheNextStartWhileItsLengthAndTimeHold() {
+        store().use { it.installBlocking(hosted(data)) }
+        val file = store().use { store -> store.acquire("test-pack")!!.use { it.pack.files.getValue("vector") } }
+        val time = file.lastModified()
+        // Only a hash would notice this: the store opening without complaint shows none was taken.
+        file.writeBytes(data.copyOf().also { it[0] = (it[0] + 1).toByte() })
+        file.setLastModified(time)
+        store().use { it.acquire("test-pack")!!.close() }
+        // A lost record costs a round of hashing, which then refuses the damaged object.
+        File(temp.root, "verified").delete()
+        assertThrows(IllegalArgumentException::class.java) { store() }
+    }
+
     @Test fun immutableRevisionCannotBeReplaced() {
         store().use { store ->
             store.installBlocking(hosted(data))

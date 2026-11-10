@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -77,7 +79,7 @@ data class MapOverlayData(
 @Composable
 fun MapHost(
     release: VerifiedRelease?,
-    /** False until the persisted release has been read; the style waits so it is built once. */
+    /** False until the persisted release has been read; until then the map draws the style kept from the last launch, if any. */
     releaseKnown: Boolean,
     doc: DocSnapshot?,
     basemap: Basemap,
@@ -147,14 +149,21 @@ fun MapHost(
         }
     }
 
+    // Whether the raster basemap now hides the vector detail beneath it, which is then not drawn at all.
+    var rasterFrom by remember { mutableStateOf(emptyMap<Basemap, Double>()) }
+    var underRaster by remember { mutableStateOf(false) }
     // Listeners and the starting camera are set once; only the style follows the release.
     var ready by remember { mutableStateOf<MapLibreMap?>(null) }
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(mapView) {
         val m = suspendCancellableCoroutine { cont -> mapView.getMapAsync { cont.resume(it) } }
+        Perf.mark("map.ready")
         MapCamera.configure(m, initialCamera)
         val ratio = mapView.pixelRatio
-        m.addOnCameraMoveListener { cameraCallback(MapCamera.readout(m, ratio), false) }
+        m.addOnCameraMoveListener {
+            cameraCallback(MapCamera.readout(m, ratio, includeBounds = false), false)
+            underRaster = AlidadeStyle.underRaster(rasterFrom[shownBasemap], m.cameraPosition.zoom, underRaster)
+        }
         m.addOnCameraIdleListener { cameraCallback(MapCamera.readout(m, ratio), true) }
         val tap = { point: LatLng ->
             val hit = Perf.span("tap.hitTest") { MapCamera.hitTest(m, point) }
@@ -200,28 +209,37 @@ fun MapHost(
     }
     // A refresh that verifies the same release must not reload the style and blank the map.
     val styleKey = release?.release?.let { it.id to it.layers.map { l -> l.json.blob.sha256 } }
+    val scope = rememberCoroutineScope()
+    val styles = remember { StyleLoader(context, origin).also { it.prefetch(scope, basemap, overlays, initialCamera?.zoom ?: 0.0) } }
     // reloads: the network is back after offline misses, which MapLibre would otherwise leave empty.
     LaunchedEffect(ready, styleKey, releaseKnown, reloads) {
         val m = ready ?: return@LaunchedEffect
-        if (!releaseKnown) return@LaunchedEffect
-        MapBridge.restyling.value = true
-        MapCamera.limit(m, release)
-        val json = withContext(Dispatchers.Default) {
-            val started = SystemClock.elapsedRealtimeNanos()
-            val template = context.assets.open(AlidadeStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() }
-            AlidadeStyle.build(template, release, origin, basemap = shownBasemap, overlays = shownOverlays, generation = reloads).also {
-                Log.i("MapHost", "Style built in %.1f ms (%d bytes)".format((SystemClock.elapsedRealtimeNanos() - started) / 1e6, it.length))
+        suspend fun show(wanted: StyleLoader.Prepared): Style {
+            val loaded = styles.load(m, wanted) { set ->
+                Perf.mark("style.set")
+                MapBridge.restyling.value = true
+                MapBridge.style.value = set
+                // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
+                style = null
             }
+            UserOverlays.install(loaded); DocSymbols.install(loaded, density)
+            if (style !== loaded) Perf.mark("style.loaded")
+            style = loaded
+            rasterFrom = wanted.rasterFrom
+            // Set at once; the effect on (style, docFiles) checks the files are still there.
+            docFiles?.let { copies -> docSources.apply(loaded, copies) }
+            MapBridge.restyling.value = false
+            map = m
+            return loaded
         }
-        MapBridge.style.value = json
-        // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
-        style = null
-        style = suspendCancellableCoroutine { cont -> m.setStyle(Style.Builder().fromJson(json)) { cont.resume(it) } }
-            .also { UserOverlays.install(it); DocSymbols.install(it, density); Perf.mark("style.loaded") }
-        // Set at once; the effect on (style, docFiles) checks the files are still there.
-        docFiles?.let { copies -> docSources.apply(style!!, copies) }
-        MapBridge.restyling.value = false
-        map = m
+        // A launch starts on the style the last one kept, whether or not the release has been read yet.
+        if (!styles.started) styles.kept()?.let { show(it) }
+        if (!releaseKnown) return@LaunchedEffect
+        MapCamera.limit(m, release)
+        // The credits read coverage at the first camera report; the style itself does not wait for it.
+        val coverage = async(Dispatchers.Default) { Perf.span("release.coverage") { ReleaseSources.prepare(release) } }
+        show(styles.wired(release, reloads, shownBasemap, shownOverlays, m.cameraPosition.zoom))
+        coverage.await()
         cameraCallback(MapCamera.readout(m, mapView.pixelRatio), true)
     }
     // If tiles never finish (offline, outside every map), the cover still lifts.
@@ -229,12 +247,15 @@ fun MapHost(
 
     LaunchedEffect(map, basemap) { map?.setMaxZoomPreference(AlidadeStyle.maxZoom(basemap)) }
 
-    LaunchedEffect(style, basemap, overlays) {
+    LaunchedEffect(map, basemap, rasterFrom) {
+        map?.let { underRaster = AlidadeStyle.underRaster(rasterFrom[basemap], it.cameraPosition.zoom, underRaster) }
+    }
+    LaunchedEffect(style, basemap, overlays, underRaster) {
         val s = style.ready() ?: return@LaunchedEffect
         for (layer in s.layers) {
             // Overlays and user layers manage their own visibility (UserOverlays.syncLayers).
             if (layer.id.startsWith("bl-")) continue
-            val visible = AlidadeStyle.isVisible(layer.id, basemap, overlays)
+            val visible = AlidadeStyle.isVisible(layer.id, basemap, overlays, underRaster)
             layer.setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
         }
     }

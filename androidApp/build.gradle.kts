@@ -10,6 +10,8 @@ plugins {
     alias(libs.plugins.aboutlibraries.android)
 }
 
+val nativeAvif = providers.gradleProperty("bushline.nativeAvif").map { it.toBooleanStrict() }.getOrElse(true)
+
 val apiOrigin = providers.gradleProperty("bushline.apiOrigin").getOrElse("").trim().also { o ->
     if (o.isNotEmpty()) {
         val u = URI(o)
@@ -47,6 +49,9 @@ val allowUnsignedRelease = providers.gradleProperty("bushline.allowUnsignedRelea
 
 android {
     namespace = "nz.bushline.app"
+    testBuildType = providers.gradleProperty("bushline.testBuildType").getOrElse("debug").also {
+        require(it in setOf("debug", "benchmark")) { "Use debug or benchmark for device tests" }
+    }
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
@@ -56,8 +61,10 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         testInstrumentationRunner = "nz.bushline.app.BushlineTestRunner"
-        // minSdk 36 phones are 64-bit; x86_64 keeps the emulators. Each 32-bit renderer is another 10-13 MB.
+        testProguardFiles("proguard-android-test.pro")
+        // Support 64-bit phones and x86_64 emulators; each 32-bit renderer adds another 10-13 MB.
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
+        buildConfigField("boolean", "NATIVE_AVIF", nativeAvif.toString())
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
     }
 
@@ -87,6 +94,12 @@ android {
         }
     }
 
+    // Only an explicitly instrumented benchmark may fetch the loopback fixture server.
+    if (testBuildType == "benchmark") {
+        sourceSets.getByName("benchmark").res.srcDir("src/benchmarkFixture/res")
+        buildTypes.getByName("benchmark").proguardFiles(layout.buildDirectory.file("generated/benchmarkTestHost/keep.pro"))
+    }
+
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -100,6 +113,59 @@ android {
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
     testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+// Instrumentation is a separate R8 graph. Preserve just the host ABI its bytecode references.
+// Compose rule suites use debug: their external subclasses are outside the host optimization graph.
+if (android.testBuildType == "benchmark") {
+    fun runtimeClasses(name: String) = provider {
+        configurations.getByName(name).incoming.artifactView {
+            attributes.attribute(org.gradle.api.artifacts.type.ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "android-classes-jar")
+        }.files
+    }
+    val hostRuntime = files(runtimeClasses("benchmarkRuntimeClasspath"))
+    val testRuntime = files(runtimeClasses("benchmarkAndroidTestRuntimeClasspath"))
+    val bootClasspath = androidComponents.sdkComponents.bootClasspath
+    val hostClasses = layout.buildDirectory.file("intermediates/compile_app_classes_jar/benchmark/bundleBenchmarkClassesToCompileJar/classes.jar")
+    val testClasses = tasks.register<Zip>("packageBenchmarkTestHostReferences") {
+        dependsOn("compileBenchmarkAndroidTestKotlin", "compileBenchmarkAndroidTestJavaWithJavac")
+        from(layout.buildDirectory.dir("intermediates/built_in_kotlinc/benchmarkAndroidTest/compileBenchmarkAndroidTestKotlin/classes"))
+        from(layout.buildDirectory.dir("intermediates/javac/benchmarkAndroidTest/compileBenchmarkAndroidTestJavaWithJavac/classes"))
+        include("**/*.class")
+        destinationDirectory = layout.buildDirectory.dir("generated/benchmarkTestHost")
+        archiveFileName = "test-classes.jar"
+    }
+    val rawRules = layout.buildDirectory.file("generated/benchmarkTestHost/traced.pro")
+    val keepRules = layout.buildDirectory.file("generated/benchmarkTestHost/keep.pro")
+    val trace = tasks.register<JavaExec>("traceBenchmarkTestHostReferences") {
+        dependsOn(testClasses, "bundleBenchmarkClassesToCompileJar")
+        inputs.files(hostRuntime, testRuntime, hostClasses, testClasses.flatMap { it.archiveFile })
+        inputs.files(bootClasspath)
+        outputs.file(rawRules)
+        outputs.file(keepRules)
+        // Use the same R8 bundled with the pinned Android Gradle plugin.
+        classpath = files(com.android.tools.r8.tracereferences.TraceReferences::class.java.protectionDomain.codeSource.location)
+        mainClass = "com.android.tools.r8.tracereferences.TraceReferences"
+        doFirst {
+            val sources = (testRuntime.files - hostRuntime.files) + testClasses.get().archiveFile.get().asFile
+            val targets = hostRuntime.files + hostClasses.get().asFile
+            setArgs(buildList {
+                addAll(listOf("--keep-rules", "--allowobfuscation", "--output", rawRules.get().asFile.absolutePath))
+                // Optional test integrations have references absent from both APKs; they aren't host ABI.
+                addAll(listOf("--map-diagnostics:MissingDefinitionsDiagnostic", "error", "warning"))
+                bootClasspath.get().forEach { addAll(listOf("--lib", it.asFile.absolutePath)) }
+                sources.forEach { addAll(listOf("--source", it.absolutePath)) }
+                targets.forEach { addAll(listOf("--target", it.absolutePath)) }
+            })
+        }
+        doLast {
+            keepRules.get().asFile.writeText(rawRules.get().asFile.readText()
+                .replace("-keep,allowobfuscation ", "-keep,allowobfuscation,allowoptimization "))
+        }
+    }
+    tasks.matching {
+        it.name == "minifyBenchmarkWithR8" || (it.name.contains("Benchmark") && it.name.contains("Lint", ignoreCase = true))
+    }.configureEach { dependsOn(trace) }
 }
 
 // Open-source notices (res/raw/aboutlibraries.json) are generated from the resolved dependencies of each variant.
@@ -137,7 +203,8 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
-    implementation(libs.maplibre.android)
+    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-avif.1")
+    else implementation(libs.maplibre.android)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.compose.ui.tooling)

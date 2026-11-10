@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import nz.bushline.app.theme.Alidade
 import kotlin.math.abs
@@ -158,15 +159,18 @@ fun MapSheet(
         // Anchors are always the true heights, so a drag never fights an animation. When a new page
         // moves them, the sheet's logical position jumps and a decaying visual offset hides the jump.
         val fresh = measured == stack.last()
+        var anchorsSettled by remember { mutableStateOf(false) }
         val anchors = remember(heights, h) { DraggableAnchors { heights.forEach { (d, v) -> d at (h - v).toFloat() } } }
         LaunchedEffect(anchors, fresh) {
             if (!fresh && drag.anchors.size > 0) return@LaunchedEffect
+            anchorsSettled = false
             val before = controller.top
             val target = if (drag.anchors.size == 0 || drag.settledValue == drag.targetValue) wanted else drag.targetValue
             drag.updateAnchors(anchors, target)
             val after = drag.offset.takeUnless { it.isNaN() } ?: return@LaunchedEffect
             controller.correction.snapTo(before - after)
             controller.correction.animateTo(0f, HeightSpring)
+            anchorsSettled = true
         }
         // A requested detent (page default, search focus) animates there; a user's settle is already there.
         LaunchedEffect(wanted, fresh) {
@@ -184,7 +188,14 @@ fun MapSheet(
         }
         val settled = drag.settledValue
         val settledH = heights[settled] ?: peekH
-        LaunchedEffect(settledH) { onInset(settledH) }
+        val reportInset by rememberUpdatedState(onInset)
+        LaunchedEffect(settledH, fresh) {
+            if (!fresh) return@LaunchedEffect
+            snapshotFlow {
+                val atAnchor = abs(controller.top - drag.anchors.positionOf(drag.settledValue)) < 0.5f
+                if (anchorsSettled && !drag.isAnimationRunning && atAnchor) settledH else null
+            }.filterNotNull().collect { reportInset(it) }
+        }
 
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val fling: suspend (Float) -> Unit = { v -> drag.animateTo(target(drag, v, with(density) { 600.dp.toPx() }), SnapSpring) }

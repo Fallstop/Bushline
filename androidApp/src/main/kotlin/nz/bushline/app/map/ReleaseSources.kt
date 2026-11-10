@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.tileapi.CellIndex
 import nz.bushline.shared.tileapi.Layer
@@ -36,14 +37,27 @@ object ReleaseSources {
      * Keyed by what the layer is, not the object: every refresh decodes new Layer objects for the same
      * metadata. Only the latest release's layers are kept.
      */
-    private val parsed = HashMap<String, List<SourceInfo>>()
+    private data class Prepared(val sources: List<SourceInfo>, var coverage: CellCoverage? = null)
+    private val parsed = LinkedHashMap<String, Prepared>(16, 0.75f, true)
 
-    @Synchronized fun of(layer: Layer): List<SourceInfo> {
+    @Synchronized private fun prepared(layer: Layer): Prepared {
         val key = "${layer.release}/${layer.id}/${layer.index.blob.sha256}"
         parsed[key]?.let { return it }
         parsed.keys.removeAll { !it.startsWith(layer.release + "/") }
-        return parse(layer).also { parsed[key] = it }
+        if (parsed.size >= 16) parsed.remove(parsed.keys.first())
+        return Prepared(parse(layer)).also { parsed[key] = it }
     }
+
+    fun of(layer: Layer): List<SourceInfo> = prepared(layer).sources
+
+    @Synchronized private fun coverage(index: CellIndex): CellCoverage = prepared(index.layer).let { entry ->
+        entry.coverage ?: CellCoverage(index).also { entry.coverage = it }
+    }
+
+    /** Called with style preparation off Main; early callers can still prepare a missing layer on demand. */
+    fun prepare(release: VerifiedRelease?) { release?.indices?.forEach { coverage(it) } }
+
+    fun areaKm2(index: CellIndex): Double = coverage(index).areaKm2
 
     private fun parse(layer: Layer): List<SourceInfo> {
         val array = (layer.original["bushline"] as? JsonObject)?.get("sources") as? JsonArray ?: return emptyList()
@@ -71,11 +85,11 @@ object ReleaseSources {
     /** Sources of the cells that intersect [view]; null when the layer draws nothing at [zoom]. */
     fun inView(index: CellIndex, view: BoundingBox, zoom: Double): List<SourceInfo>? {
         if (!drawnAt(index.layer, zoom)) return null
-        val ids = index.cells.filter { cellBounds(index.layer.cellZoom, it.x, it.y).intersects(view) }.flatMap { it.sourceIds }.toSet()
+        val ids = coverage(index).sourceIds(view)
         return of(index.layer).filter { it.id in ids }
     }
 
-    fun cellsInView(index: CellIndex, view: BoundingBox) = index.cells.count { cellBounds(index.layer.cellZoom, it.x, it.y).intersects(view) }
+    fun cellsInView(index: CellIndex, view: BoundingBox) = coverage(index).count(view)
 
     fun cellBounds(z: Int, x: Int, y: Int): BoundingBox {
         val n = (1 shl z).toDouble()

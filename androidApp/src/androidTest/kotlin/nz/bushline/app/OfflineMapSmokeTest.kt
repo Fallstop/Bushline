@@ -40,7 +40,8 @@ class OfflineMapSmokeTest {
             rule.onNodeWithTag("no-map").assertIsDisplayed()
             rule.onNodeWithContentDescription("Map with no basemap", substring = true).assertExists()
         }
-        val map = ImageryProbe.map(rule.activity)
+        // The app sets its style on the frame clock this rule drives; move() below does not drive it.
+        val map = ImageryProbe.settledMap(rule, rule.activity)
         // Anchorage, where national DOC has tracks and huts. move() fails unless the map reaches idle.
         ImageryProbe.move(rule.activity, map, -40.96, 173.05, 13.0)
         if (ApplicationProvider.getApplicationContext<BushlineApplication>().graph.doc.value != null) {

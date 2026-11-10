@@ -65,6 +65,12 @@ fun ColumnScope.OpenSourceNotices() {
     Note("The copyright lines the licences above require, and components bundled inside other libraries.")
     Expandable("MapLibre Native and its bundled components") { context.asset("notices/maplibre-native-android.md") }
     Expandable("MapLibre Native components its notice leaves out") { context.asset("notices/maplibre-native-components.md") }
+    if (nz.bushline.app.BuildConfig.NATIVE_AVIF) {
+        Expandable("Native AVIF decoder · libavif, dav1d and libyuv") {
+            context.asset("notices/native-avif.md") + "\n\n" + context.asset("notices/libavif.txt") +
+                "\n\n" + context.asset("notices/dav1d.txt") + "\n\n" + context.asset("notices/libyuv.txt")
+        }
+    }
     Expandable("MapLibre Android Gestures") { context.asset("notices/maplibre-gestures-android.md") }
     Expandable("Public Suffix List (in okhttp) · MPL-2.0") {
         "OkHttp includes a compiled copy of the Public Suffix List, https://publicsuffix.org/list/public_suffix_list.dat, " +
