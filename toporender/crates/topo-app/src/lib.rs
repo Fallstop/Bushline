@@ -46,6 +46,8 @@ struct Bench {
     /// Seconds between presents, and seconds spent in `draw`, since the last report.
     gaps: Vec<f64>,
     cpu: f64,
+    /// The `upp` setting: hold this many metres per pixel instead of zooming in and out.
+    fixed: u32,
 }
 
 /// Benchmark mode is on when the `bench` setting is 1.
@@ -90,7 +92,7 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
     let gpu = Gpu { device, queue };
     let map = MapView::new(&gpu, format.remove_srgb_suffix(), pack)?;
     let now = web_time::Instant::now();
-    let bench = bench_requested().then(|| Bench { home: map.center, started: now, last: now, gaps: Vec::new(), cpu: 0.0 });
+    let bench = bench_requested().then(|| Bench { home: map.center, started: now, last: now, gaps: Vec::new(), cpu: 0.0, fixed: setting("upp") });
     if bench.is_some() {
         let skip = setting("skip");
         topo_gpu::renderer::SKIP.store(skip, std::sync::atomic::Ordering::Relaxed);
@@ -152,7 +154,7 @@ impl State {
             let t = b.started.elapsed().as_secs_f64();
             let (sn, cs) = (t * std::f64::consts::TAU / 20.0).sin_cos();
             self.map.center = topo_core::geom::Pt::new(b.home.x + 3000.0 * cs, b.home.y + 3000.0 * sn);
-            self.map.units_per_px = 6.0 + 4.0 * (t * std::f64::consts::TAU / 13.0).sin();
+            self.map.units_per_px = if b.fixed > 0 { b.fixed as f64 } else { 6.0 + 4.0 * (t * std::f64::consts::TAU / 13.0).sin() };
         }
         let began = web_time::Instant::now();
         // Reduced plate resolution while the map moves; one full-quality frame once it settles.

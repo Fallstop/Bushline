@@ -136,13 +136,17 @@ drawing every frame, vsync off):
 | Plates at 70% while moving (what the viewer does) | 51 to 122 |
 | Plates at 50% | 65 to 162 |
 | Nothing drawn (targets, composition and present only) | about 180 |
+| Held at 15 m per pixel (level 0, 16 tiles; the heaviest band) | 34 to 42 |
+| Held at 30 m per pixel (level 2, 4 tiles) | 43 to 47 |
+| Held at 60 m per pixel (level 3, 2 tiles) | about 157 |
 
 The low end of each range is the zoomed-out part of the loop, where a dozen
 tiles and their line segments are on screen; that is geometry-bound, and is
 what an overview level would remove. A still map costs nothing: the viewer
 only draws on input. Run it with
 `adb shell setprop debug.toporender.bench 1` (and `debug.toporender.scale`
-as a percentage, `debug.toporender.skip` as a bit mask of lines, triangles,
+as a percentage, `debug.toporender.upp` to hold a fixed number of metres per
+pixel, `debug.toporender.skip` as a bit mask of lines, triangles,
 relief, composition to leave out), or `TOPO_BENCH=1` on the desktop.
 
 ## What the rasters are
