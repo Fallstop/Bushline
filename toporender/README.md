@@ -269,6 +269,12 @@ thread. `REVIEW.md` has the history.
 - Type: a constant outward growth of the glyphs was tried and measured on
   four sheets; the best value was zero, so the remaining label mismatch is
   font and placement, not weight.
+- There is no national pack yet. `pack --sheets` builds regions, but the
+  builder holds every tile in memory, so the whole country needs a streaming
+  writer. Estimate, not a measurement: at the 6 to 8 kB per km2 measured on
+  five sheets, the 445 sheets would come to 2 to 3 GB. Vectors are about 1.3
+  bytes per vertex already; a 1 m coordinate step instead of 0.5 m saves only
+  5%, so a smaller pack means fewer vertices, not tighter coding.
 - The Chatham Islands sheets (west longitudes) are untested.
 - The GPU draws every stroke with round joins, and round caps unless butt;
   the CPU reference honours `cap: square` and `join: miter|bevel`. The style
