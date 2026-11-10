@@ -4,6 +4,10 @@ Collection links carry each item's file:checksum and items carry each COG's, so 
 transitively pins every source byte without listing 224k files here.
 
   lock.py NAME [--commit SHA]   writes tooling/coverage/lock/NAME.json
+  lock.py NAME --extend BASE --extra COLLECTION_URL [--extra …]
+      copies lock BASE unchanged and adds collections the basemaps config leaves out, drawn beneath all
+      of its surveys (the first --extra on top); BASE's surveys keep their entries, so only cells where an
+      extra shows pixels get new build keys
 """
 import argparse
 import json
@@ -72,11 +76,39 @@ def survey(priority, layer, url):
     }
 
 
+def extend(args):
+    base_path = b.LOCKS / f'{args.extend}.json'
+    lock = json.loads(base_path.read_text())
+    # Base ids are basemaps layer names, which can differ from the slug (ALIASES), so match collections too.
+    ids, urls = {s['id'] for s in lock['surveys']}, {s['collection'] for s in lock['surveys']}
+    for rank, url in enumerate(args.extra):
+        if not url.startswith(b.S3) or not url.endswith('/rgb/2193/collection.json'):
+            raise SystemExit(f'{url}: not an nz-imagery RGB collection')
+        sid = url[len(b.S3):].split('/')[1].replace('_', '-')
+        if sid in ids or url in urls:
+            raise SystemExit(f'{sid} is already in the lock')
+        ids.add(sid)
+        urls.add(url)
+        c = json.loads(b.get(url, 64 << 20))
+        layer = {'name': sid, 'title': c.get('title') or sid, 'category': (c.get('linz:geospatial_category') or '').replace('-', ' ').title(), 'minZoom': 13}
+        lock['surveys'].append(survey(-1 - rank, layer, url))
+    lock.update(name=args.name, createdUtc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                extends={'name': args.extend, 'sha256': b.sha256_file(base_path), 'extra': args.extra})
+    b.save_json(b.LOCKS / f'{args.name}.json', lock)
+    print(f'{args.name}: {args.extend} plus {len(args.extra)} extra', file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('name')
     ap.add_argument('--commit', help='linz/basemaps-config commit; defaults to the current master head')
+    ap.add_argument('--extend', help='an existing lock to copy instead of reading the basemaps config')
+    ap.add_argument('--extra', action='append', default=[], help='nz-imagery collection.json URL to add beneath')
     args = ap.parse_args()
+    if args.extend or args.extra:
+        if not (args.extend and args.extra) or args.commit:
+            raise SystemExit('--extend and --extra go together, without --commit')
+        return extend(args)
     commit = args.commit or json.loads(b.get('https://api.github.com/repos/linz/basemaps-config/commits/master'))['sha']
     config_url = b.BASEMAPS.format(commit=commit)
     config = b.get(config_url)

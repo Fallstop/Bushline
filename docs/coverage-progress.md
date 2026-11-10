@@ -2,17 +2,17 @@
 
 Measured numbers only, with dates. Method: [coverage-pipeline.md](coverage-pipeline.md). Estimates are labelled as such.
 
-## Current state (2026-11-08, `2026.11-nz14`)
+## Current state (2026-11-10, `2026.11-nz15`)
 
 | Layer | Published | Coverage | Notes |
 | --- | --- | --- | --- |
-| `osm` | `2026.11-nz14` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
-| `topo50` | `2026.11-nz14` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
-| `aerial` | `2026.11-nz14` | **6,105 cells, all of tiers 1 to 3: 98.8% of NZ's land** (270,603 of 273,927 km²; see the `nz14` entry) | 315.4 GB, 127 sources. The gaps fall back to the 10 m satellite layer |
-| `elevation` | `2026.11-nz14` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; the app fills no data for MapLibre (finding #29) |
-| dataset `doc` | `2026.11-nz14` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
-| dataset `places` | `2026.11-nz14` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
-| `satellite` | `2026.11-nz14` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
+| `osm` | `2026.11-nz15` | NZ mainland + Stewart Island, z0–14 | Protomaps 20261031 (Chathams excluded until antimeridian support) |
+| `topo50` | `2026.11-nz15` | **National: 547 z10 cells (z8–13), 445 sheets, 2.9 GB** | AVIF q75 4:2:0 (`topo50-2`); Android device gate passes |
+| `aerial` | `2026.11-nz15` | **6,109 cells, all of tiers 1 to 3 plus Kahurangi 2004–05: 99.0% of NZ's land** (271,211 of 273,927 km²; see the `nz15` entry) | 315.7 GB, 128 sources. The gaps fall back to the 10 m satellite layer |
+| `elevation` | `2026.11-nz15` | **National: 459 z10 cells (z5–13), 84 sources, 4.37 GB** | Terrain-RGB lossless WebP (`dem-1`); LiDAR at 4 m over the 8 m base; the app fills no data for MapLibre (finding #29) |
+| dataset `doc` | `2026.11-nz15` | National DOC tracks 3,257, huts 953, campsites 327 | W1's snapshot `doc-2026-11-03`, since `nz8` |
+| dataset `places` | `2026.11-nz15` | NZ Gazetteer: 45,646 features (18,666 with an official name), about 1.07 MB gzip | Snapshot `gazetteer-2026-11-04`, rules reviewed over nine rounds (#30–#46); schema in [gazetteer.md](gazetteer.md) |
+| `satellite` | `2026.11-nz15` | **All 58 z8 cells of the 2025–2026 10 m mosaic** (z0–12) | Rebuilt under `raster-2`; overview 822 KB |
 
 `2026.11-nz3` was published 2026-11-01 09:41:54Z, retaining `nz2`.
 
@@ -251,7 +251,7 @@ The lead asked whether smaller `elevation` cells would cut the cost of an offlin
   - Output: 228.3 GB for 201,931 km² of imagery, or 1.13 MB/km².
   - Cell wall time totalled 88.1 hours. Recent rates were 25–39 cells an hour on dense surveys, against about 45 earlier.
   - All plans downloaded about 6.2 TB from 2026-11-02 to the end of tier 2.
-- **Aerial totals:** 5,025 cells, 279.5 GB, 1.10 MB/km² of imagery (254,569 km², including water inside surveys), 127 sources. The layer JSON is 164,286 bytes (limit 256 KiB) and the cell list is 1,271,817 bytes.
+- **Aerial totals:** 5,025 cells, 279.5 GB, 1.10 MB/km² of imagery (254,569 km², including water inside surveys), 127 sources. The served layer JSON is 146,990 bytes (limit 256 KiB) and its cell list 971,644 bytes; the publish config behind them is 164,286 bytes, with a 1,271,817-byte cell input.
 - **`2026.11-nz13`** (retaining `nz12`) changes only aerial.
   - The trial store and the live store both passed `ReleaseStoreTest` with 5 layers, 7,929 objects and 2 datasets. The legacy client verifies `nz13`, and the current client sees `doc` and `places`.
   - A new Gisborne z16 tile (65064/40408, 52,969 bytes) returns 200 as `image/avif`, byte-identical locally and through the tunnel.
@@ -293,7 +293,7 @@ Earlier percentages divided imagery area by 268,000 km². Imagery includes water
   - Output: 35.9 GB, 2.81 million tiles, 1.20 MB per km² of land. The estimate above was 33 GB.
   - Cell wall time totalled 16.6 hours. The downloads were 1.4 TB in 28,445 items.
   - Over the last hours, about half the elapsed time was spent waiting for sources: items averaged 215 s against 30–40 s earlier, about 13 MB/s overall. The cause (connection or S3) was not found.
-- **Aerial totals:** 6,105 cells, 315.4 GB, 127 sources. The layer JSON is 164,286 bytes (limit 256 KiB) and the cell list is 1,545,057 bytes.
+- **Aerial totals:** 6,105 cells, 315.4 GB, 127 sources. The served layer JSON is 146,991 bytes (limit 256 KiB) and its cell list 1,180,137 bytes; the publish config behind them is 164,286 bytes, with a 1,545,057-byte cell input.
 - **`2026.11-nz14`** (retaining `nz13`) changes only aerial.
   - The trial store and the live store both passed `ReleaseStoreTest` with 5 layers, 9,009 objects and 2 datasets. The legacy client verifies `nz14`, and the current client sees `doc` and `places`.
   - A new Wellington z16 tile (64836/40964, 45,374 bytes) returns 200 as `image/avif`, byte-identical locally and through the tunnel.
@@ -322,5 +322,19 @@ The gap pixels, on a 0.005° grid (17,143 points, 3,324 km²), were tested again
 - **One colour candidate: SNC50452, Tasman / West Coast 2004–05, 0.64 m** (mean |R−G| 9, |G−B| 16).
   - It covers 609 km² of the gap, all in Kahurangi (172.0–172.75°E, 41.0–41.75°S), under CC BY 4.0.
   - Adding it under every modern survey would raise land coverage to about 99.0%, with 21-year-old imagery labelled by its dates.
-  - That needs a new lock and a rebuild of the affected Kahurangi cells. It is a product decision and is not done.
+  - The user chose to add it on 2026-11-10; see the `nz15` entry below.
 
+## Kahurangi 2004–05 survey and `2026.11-nz15` (2026-11-10 08:59:03Z)
+
+- **Decision (user, 2026-11-10):** add the colour SNC50452 survey (Tasman / West Coast 2004–05, 0.64 m, CC BY 4.0) beneath every other survey, so it draws only where none of them does. Its tiles are labelled with its own dates and resolution and stop at z16 (`nominal_max_zoom(0.64)`).
+- **Lock `aerial-2026.11b`:** the pinned `aerial-2026.11` with its 130 surveys unchanged, plus this one at priority −1 (`lock.py --extend`). Reading the current basemaps config instead would have pulled in surveys published since.
+- **Plan `aerial-kahurangi-2004`:** the 177 z12 cells under its capture area (`coverSurveys`), with every survey drawing.
+  - 82 got new build keys because planning includes the new survey in them, and it drew pixels in 57. In the other 25 it was planned only because planning grows its footprint by about 20 m at the edges of the surveys above it, so they were rebuilt with no visible change. That is why the count was well above the dozen first estimated.
+  - The other 95 kept their keys and were not rebuilt. 4 cells were new.
+- **Build:** 06:31–08:18Z, no failures, 6 worker recycles. Cell wall time totalled 1.52 h, and the cells hold 2.43 GB. Downloads were 681 items (78.4 GB), of which 103 came from the new survey.
+- **Land with aerial imagery: 271,211 of 273,927 km², 99.01%** (`land_coverage.py`), up 608 km² against the 609 km² predicted from the capture area. The Kahurangi/Buller box has left the largest gaps.
+- **Aerial totals:** 6,109 cells, 315.7 GB, 128 sources. The served layer JSON is 148,323 bytes (limit 256 KiB) and its cell list 1,183,317 bytes.
+- **`2026.11-nz15`** retains `nz14` and changes only aerial. It also carries the layer's new name ("Aerial imagery") and description.
+  - The trial store and the live store both passed `ReleaseStoreTest` (5 layers, 9,013 objects, 2 datasets). The legacy client verifies `nz15`, and the current client sees `doc` and `places`.
+  - The former-gap tile z15/32064/20483 (172.27°E, 41.005°S) was empty (204) in `nz14`. In `nz15` it returns 200 `image/avif`, 78,954 bytes, byte-identical locally and through the tunnel, and shows colour forest.
+  - The live publish took 26 min 42 s. Free disk did not drop (383 GB before, 384 GB after) because dropping `nz13` freed about as much as the new objects took. The store's objects hold 304 GB.

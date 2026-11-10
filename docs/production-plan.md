@@ -118,7 +118,7 @@ Still running when the lead session paused:
   - On the Pixel 9 Pro: a long-lived hardware MediaCodec decodes in 17 ms per tile (p50), against 155 ms for the platform AVIF path; app-owned dav1d takes 64 ms.
   - Merge its doc and spike, then turn its staged plan into a workstream.
 - The data steward, long-lived:
-  - all three aerial tiers are published in `2026.11-nz14` (2026-11-08, 98.8% of NZ's land measured against aerial alpha; the 3,324 km² gap is mostly Fiordland and the Southern Alps and falls back to the 10 m satellite layer);
+  - all three aerial tiers plus the colour 2004–05 Kahurangi survey are published in `2026.11-nz15` (2026-11-10, 99.0% of NZ's land measured against aerial alpha). The remaining 2,715 km², mostly Fiordland and the Southern Alps, has no modern or colour aerial survey and falls back to the 10 m satellite layer;
   - `elevation` cell size measured and kept at z10. Smaller cells only help together with an app change that fetches a DEM area's low-zoom tiles by tile URL instead of the whole overview; see coverage-progress.md, "Elevation cell size";
   - the NZ Gazetteer `places` dataset is published in `2026.11-nz12` (45,646 features after a nine-round review; schema and rules in gazetteer.md);
   - elevation review finding #29 (alpha-0 no-data drew false hillshade cliffs) was confirmed on the emulator on 2026-11-10 and fixed in the app (`DemFillInterceptor`); its cost on a phone is still to be measured.
