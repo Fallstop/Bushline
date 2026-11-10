@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import nz.bushline.app.shell.LiveText
@@ -35,6 +36,7 @@ import nz.bushline.app.tracking.TrueNorth
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.Nztm
 import nz.bushline.shared.tracking.HeightDatum
+import nz.bushline.shared.tracking.SessionState
 
 /**
  * Where you are and how much to trust it. Satellite status is read only while this page is on top,
@@ -69,6 +71,10 @@ fun ColumnScope.PositionPage(state: ShellState, actions: ShellActions, live: Liv
                     alert = heading?.reliable == false)
             }
         }
+    }
+    // Recording starts here as well as from Home: this is where people check the GPS before setting off.
+    if (loc.access == LocationAccess.PRECISE && live.recording.let { it == null || it.state == SessionState.STOPPED }) ActionRow {
+        ActionButton("Record a walk", Icons.Walk, onClick = actions.live.recordWalk, modifier = Modifier.testTag("position-record"))
     }
     val fix = loc.fix
     if (fix != null && live.isFresh(fix)) PointActions("My position", fix.point, actions) {

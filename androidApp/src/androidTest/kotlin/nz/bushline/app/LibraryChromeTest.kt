@@ -157,7 +157,7 @@ class LibraryChromeTest {
         rule.mainClock.advanceTimeBy(10_000)
         rule.waitForIdle()
         assertEquals(listOf("w1"), deletedWalks)
-        rule.onNodeWithText("Record a walk").assertIsDisplayed()
+        rule.onNodeWithText("Record your first walk").assertIsDisplayed()
     }
 
     @Test fun aDeletedLayerIsSwitchedOffAtOnceAndOnlyRemovedOnceTheUndoHasPassed() {

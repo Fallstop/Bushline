@@ -22,7 +22,7 @@ Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with
 - **The Library** holds what you make: Routes, Places and Walks, plus Your layers and Offline maps. Lists can be searched and sorted, and items renamed, shared or deleted with undo.
 - **Offline areas:** frame an area on the map and pick layers, each showing its exact size. Downloads run in the background and can be paused and resumed. Updates show their exact transfer size.
 - **GPX in and out:** open or share a GPX file into Bushline to preview and save it. Routes and walks export as GPX.
-- **Follow a route section** and record it as a Walk. Recording runs as a location foreground service, and lost fixes stay as gaps.
+- **Record a walk**, on its own or while following a route or DOC track. Recording runs as a location foreground service, and lost positions stay as gaps.
 - **Instruments:** a compass heading tape (map bearing against true north, the phone's heading corrected for magnetic declination), a baseplate scale ruler, and a Position page with grid reference, accuracy and satellites.
 - **Your own layers:** an XYZ tile URL, or a photo of a map pinned by its four corners.
 - **Credits come from the data:** the line under the map names the sources on screen, and About lists every source and every open-source licence.

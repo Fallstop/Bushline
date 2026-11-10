@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
@@ -91,8 +94,9 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp), focus = search,
         )
         // Results take the room while they are read; at a glance the starts stay, even with a search kept.
-        if (state.query.isEmpty() || state.detent != Detent.Full) Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.query.isEmpty() || state.detent != Detent.Full) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Start(Icons.Route, "Plan a route", Modifier.weight(1f).testTag("plan")) { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } }
+            Start(Icons.Walk, "Record a walk", Modifier.weight(1f).testTag("record")) { focus.clearFocus(); actions.live.recordWalk() }
             Start(Icons.Download, "Offline maps", Modifier.weight(1f).testTag("offline")) { focus.clearFocus(); actions.update { it.open(Route.Offline) } }
             Start(Icons.Library, "Library", Modifier.weight(1f).testTag("library")) { focus.clearFocus(); actions.update { it.open(Route.Library) } }
         }
@@ -116,7 +120,7 @@ private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: Live
                 .wrapContentHeight().padding(horizontal = 8.dp).testTag("all-yours"))
     }
     if (items.isEmpty()) {
-        Text("Nothing saved yet. Plan a route, long-press the map to drop a pin, or open a DOC track and tap Follow to record a walk.",
+        Text("Nothing saved yet. Plan a route, record a walk, or long-press the map to drop a pin.",
             style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
         return
     }
@@ -171,12 +175,12 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
 private fun ItemRow(item: YourItem, last: Boolean, onClick: () -> Unit) =
     ListRow(item.title, item.detail, item.figure, onClick, leading = { Mark(item.icon, item.tint, item.ink) }, divider = !last)
 
-/** One of the things Home starts: an icon over a word, so nothing on Home is an unlabelled symbol. */
+/** One of the things Home starts: an icon over a word, so nothing on Home is an unlabelled symbol. All share the tallest one's height. */
 @Composable
 private fun Start(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Column(
-        modifier.heightIn(min = 64.dp).clip(shape).background(Alidade.Tint, shape).clickable(role = Role.Button, onClick = onClick)
+        modifier.fillMaxHeight().heightIn(min = 64.dp).clip(shape).background(Alidade.Tint, shape).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {

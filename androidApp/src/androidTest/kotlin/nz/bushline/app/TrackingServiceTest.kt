@@ -139,6 +139,60 @@ class TrackingServiceTest {
         }
     }
 
+    @Test fun recordAWalkFromHomeRunsWithNoRouteAndEndsAsAWalkInTheLibrary() {
+        waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
+        rule.runOnUiThread { vm.update { it.home() } }
+        rule.onNodeWithTag("record").performClick()
+
+        waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
+        assertNull("no route to follow", graph.sessions.state.value!!.section)
+        waitFor(what = "foreground notification") { title()?.startsWith("Walk") == true }
+        assertTrue(LocationDemand.RECORDING in graph.location.live.value.demands)
+        rule.onNodeWithTag("walk-summary").assertExists()
+
+        rule.onNodeWithContentDescription("Pause recording").performClick()
+        waitFor(what = "paused notification") { title()?.startsWith("Recording paused · Walk") == true }
+        rule.onNodeWithContentDescription("Resume recording").performClick()
+        waitFor(what = "resumed") { graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands }
+
+        rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
+        rule.onNode(hasText("End walk") and hasClickAction()).performScrollTo().performClick()
+        rule.onAllNodes(hasText("End walk") and hasClickAction()).onLast().performScrollTo().performClick()
+        waitFor(what = "stopped") { graph.sessions.state.value?.state == SessionState.STOPPED }
+        waitFor(what = "notification removed") { notification() == null }
+        val id = graph.sessions.state.value!!.sessionId
+        rule.onNode(hasText("Done") and hasClickAction()).performClick()
+        waitFor(what = "listed as a walk") { graph.library.walks.value.any { it.id == id && it.finished } }
+
+        val records = mutableListOf<SessionRecord>()
+        RouteSessionRecorder.reopen(File(File(app.noBackupFilesDir, "recordings"), "$id.btrack"), AndroidTrackingClock.from(app), onRecord = records::add).close()
+        assertNull(records.first().section)
+        assertEquals(listOf(RecordKind.START, RecordKind.PAUSE, RecordKind.RESUME, RecordKind.STOP),
+            records.map { it.kind }.filter { it != RecordKind.FIX && it != RecordKind.GAP })
+    }
+
+    @Test fun aDoubleStartKeepsLocationAttachedToTheWalkThatStarted() {
+        // A double tap prepares twice and sends two starts; only one finds the prepared walk.
+        rule.runOnUiThread {
+            graph.sessions.prepareWalk("Walk, double tap")
+            TrackingService.startForeground(app, TrackingService.ACTION_START)
+            graph.sessions.prepareWalk("Walk, double tap")
+            TrackingService.startForeground(app, TrackingService.ACTION_START)
+        }
+        try {
+            waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
+            waitFor(what = "notification") { title() == "Walk, double tap" }
+            Thread.sleep(1_500)
+            assertTrue("location still feeds the walk", LocationDemand.RECORDING in graph.location.live.value.demands)
+            assertEquals(SessionState.ACTIVE, graph.sessions.state.value?.state)
+        } finally {
+            rule.runOnUiThread { TrackingService.send(app, TrackingService.ACTION_STOP) }
+            waitFor(what = "stopped") { notification() == null && graph.sessions.state.value?.state == SessionState.STOPPED }
+            runBlocking { graph.sessions.dismiss().join() }
+        }
+    }
+
     @Test fun followRunsAsForegroundServiceAndPauseResumeEndAgreeWithTheNotification() {
         waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
         val track = graph.doc.value!!.tracks.first { it.parts.size == 1 }

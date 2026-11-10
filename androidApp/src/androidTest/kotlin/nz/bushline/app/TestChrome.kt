@@ -33,6 +33,7 @@ import org.junit.Assert.assertTrue
 class Captured {
     var state: ShellState? = null
     val routes = mutableListOf<SavedRoute>()
+    var recordWalks = 0
 }
 
 /** The chrome over a plain box standing in for the map, so these run without GL or the real fixture. */
@@ -43,7 +44,8 @@ fun ComposeContentTestRule.launchChrome(
     setContent {
         var state by remember { mutableStateOf(initial) }
         captured.state = state
-        val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(yours = YoursActions(saveRoute = { r, done -> captured.routes += r; done(true) })))
+        val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(recordWalk = { captured.recordWalks++ },
+            yours = YoursActions(saveRoute = { r, done -> captured.routes += r; done(true) })))
         AlidadeTheme {
             Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
                 BushlineLayout(state, actions, if (live.doc == null) live.copy(doc = doc) else live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }

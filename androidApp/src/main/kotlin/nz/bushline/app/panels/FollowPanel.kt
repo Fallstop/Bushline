@@ -55,6 +55,7 @@ import nz.bushline.app.tracking.SectionChoice
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.tracking.GapReason
+import nz.bushline.shared.tracking.SectionDefinition
 import nz.bushline.shared.tracking.SessionState
 import kotlin.math.roundToInt
 
@@ -62,9 +63,10 @@ import kotlin.math.roundToInt
 @Composable
 fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, actions: ShellActions) {
     val ui = live.recording ?: return
-    val track = doc?.track(ui.section.routeId)
-    val status = FollowStatusRules.of(ui, live.now)
     if (ui.state == SessionState.STOPPED) return EndedCard(ui, actions)
+    val section = ui.section ?: return WalkPanel(state, live, actions)
+    val track = doc?.track(section.routeId)
+    val status = FollowStatusRules.of(ui, live.now)
     PeekArea {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(
@@ -92,6 +94,16 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
         SectionBar(ui, status.trusted)
         if (ui.recovered) Note("Bushline was closed while recording. Resuming carries on, with the time it was closed left as a gap.")
     }
+    EndControls(state, live, actions)
+    if (track?.isDefaultGeometry == true) Note("This line is approximate in places. Follow the track and its markers on the ground.")
+    if (track?.clipped == true) Note("The map's DOC data stops part-way along this track, so the line may end early.")
+    Profile(ui, section, status.trusted, live)
+    Freshness(ui, live)
+}
+
+/** End walk asks once, in place; the centre button is there whenever there is a position to centre on. */
+@Composable
+internal fun ColumnScope.EndControls(state: ShellState, live: LiveUi, actions: ShellActions) {
     if (state.confirm == Confirm.EndRecording) {
         Text("End this walk? It's saved in your Library.", style = Type.label, modifier = Modifier.padding(top = 14.dp))
         ActionRow {
@@ -102,9 +114,11 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
         ActionButton("End walk", Icons.Stop, onClick = { actions.update { it.copy(confirm = Confirm.EndRecording) } })
         live.location.fix?.let { f -> RoundIcon(Icons.Locate, "Centre on my position", { actions.command(MapCommand.CenterOn(f.latitude, f.longitude)) }) }
     }
-    if (track?.isDefaultGeometry == true) Note("This line is approximate in places. Follow the track and its markers on the ground.")
-    if (track?.clipped == true) Note("The map's DOC data stops part-way along this track, so the line may end early.")
-    Profile(ui, status.trusted, live)
+}
+
+/** How old the last position is, and anything that stops the recording working as expected. */
+@Composable
+internal fun ColumnScope.Freshness(ui: RecordingUi, live: LiveUi) {
     val fix = ui.lastFix
     Fact("Last position", fix?.let { "${LiveText.age(live, it)} ago" + (it.horizontalAccuracyMetres?.let { a -> ", within ${a.roundToInt()} m" } ?: "") + gapNote(ui.lastGap) }
         ?: "None yet")
@@ -127,7 +141,7 @@ private fun gapNote(g: GapReason?) = when (g) {
 }
 
 @Composable
-private fun PlayPause(active: Boolean, actions: ShellActions) {
+internal fun PlayPause(active: Boolean, actions: ShellActions) {
     Box(
         Modifier.size(56.dp).clip(CircleShape).background(if (active) Alidade.Ink else Alidade.Marker)
             .clickable(role = Role.Button, onClick = if (active) actions.live.pauseFollowing else actions.live.resumeFollowing)
@@ -137,7 +151,7 @@ private fun PlayPause(active: Boolean, actions: ShellActions) {
 }
 
 @Composable
-private fun StatusPill(s: FollowStatus) {
+internal fun StatusPill(s: FollowStatus) {
     Text(
         s.label, style = Type.small.copy(color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp),
         modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(when (s.tone) {
@@ -167,12 +181,12 @@ private fun SectionBar(ui: RecordingUi, trusted: Boolean) {
 
 /** Terrain along the section from the map's elevation data, with you placed on it by your matched distance. */
 @Composable
-private fun Profile(ui: RecordingUi, trusted: Boolean, live: LiveUi) {
-    val line = remember(ui.section) { listOf(SectionChoice.line(ui.section)) }
+private fun Profile(ui: RecordingUi, section: SectionDefinition, trusted: Boolean, live: LiveUi) {
+    val line = remember(section) { listOf(SectionChoice.line(section)) }
     // The same coordinate claims as the route and track pages make for the same geometry.
-    val route = live.yours.routes.firstOrNull { "route:${it.id}" == ui.section.routeId }
+    val route = live.yours.routes.firstOrNull { "route:${it.id}" == section.routeId }
     val source = when {
-        !ui.section.routeId.startsWith("route:") -> SourceKind.DOC_OUT_SR_4326
+        !section.routeId.startsWith("route:") -> SourceKind.DOC_OUT_SR_4326
         route?.legs?.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } == true -> SourceKind.DOCUMENTED_GEOMETRY
         else -> SourceKind.MAP_SELECTION
     }

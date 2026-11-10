@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import nz.bushline.shared.tracking.ClockReading
 import nz.bushline.shared.tracking.FixRejection
 import nz.bushline.shared.tracking.GapReason
 import nz.bushline.shared.tracking.PositionFix
@@ -18,15 +19,21 @@ import nz.bushline.shared.tracking.ProjectionStatus
 import nz.bushline.shared.tracking.RecordKind
 import nz.bushline.shared.tracking.SectionDefinition
 import nz.bushline.shared.tracking.SessionState
+import nz.bushline.shared.tracking.TrackSection
 import nz.bushline.shared.tracking.TrackingClock
+import nz.bushline.shared.tracking.WalkTrail
+import nz.bushline.shared.geo.LatLon
 import java.io.File
 
-/** What the follow strip and notification show. Progress is only ever from a MATCHED result. */
+/**
+ * What the live panel and notification show. Progress is only ever from a MATCHED result. A walk
+ * recorded without a route has no [section], so it never has a status, progress or an off-route state.
+ */
 data class RecordingUi(
     val sessionId: String,
     val title: String,
     val state: SessionState,
-    val section: SectionDefinition,
+    val section: SectionDefinition?,
     val status: ProjectionStatus? = null,
     val lastAccepted: ProgressCandidate? = null,
     val lastFix: PositionFix? = null,
@@ -36,9 +43,20 @@ data class RecordingUi(
     /** Reopened after the app or device stopped mid-recording; nothing was recorded meanwhile. */
     val recovered: Boolean = false,
     val problem: String? = null,
+    /** When the recording started; elapsed time is measured from here. */
+    val started: ClockReading? = null,
+    /** Walked so far, measured within runs only, exactly as the saved walk will be. */
+    val walkedMetres: Double = 0.0,
+    val trail: List<List<LatLon>> = emptyList(),
+    /** Started or resumed, and no position recorded since: an earlier [lastFix] says nothing about now. */
+    val awaitingFix: Boolean = false,
 ) {
-    val lengthMetres get() = section.endMetres - section.startMetres
+    val following get() = section != null
+    val lengthMetres get() = section?.let { it.endMetres - it.startMetres } ?: 0.0
 }
+
+/** What [SessionStore.startPrepared] starts. [nameAt] names a routeless walk from its first position, if it can. */
+private class Prepared(val section: SectionDefinition?, val title: String, val nameAt: ((LatLon) -> String?)?)
 
 /**
  * Owns the one open [RouteSessionRecorder] and its journal IO on a single [io] thread. The
@@ -56,7 +74,10 @@ class SessionStore(
     private val _state = MutableStateFlow<RecordingUi?>(null)
     val state: StateFlow<RecordingUi?> = _state.asStateFlow()
     private var recorder: RouteSessionRecorder? = null
-    private var pending: Pair<SectionDefinition, String>? = null
+    private var pending: Prepared? = null
+    private var walked = WalkTrail()
+    /** Still waiting for a first position to name the walk by. */
+    private var nameAt: ((LatLon) -> String?)? = null
     private var lossCheck: Job? = null
     private val pointer get() = File(dir, "current")
 
@@ -64,17 +85,19 @@ class SessionStore(
     fun recover() = scope.launch(io) {
         val lines = runCatching { pointer.readLines() }.getOrNull() ?: return@launch
         val file = File(dir, lines.firstOrNull().orEmpty())
-        val title = lines.getOrNull(1) ?: "Recorded section"
+        val title = lines.getOrNull(1) ?: "Walk"
         if (!file.isFile || file.parentFile != dir) { pointer.delete(); return@launch }
         // Without a boot identity, recovered elapsed times can't be compared: leave the session untouched.
         val c = runCatching { clock() }.getOrNull() ?: return@launch
         try {
             var ui: RecordingUi? = null
             var lastBoot: String? = null
+            val replayed = WalkTrail()
             val r = RouteSessionRecorder.reopen(file, c, batch) { rec ->
                 lastBoot = rec.time.bootId
+                replayed.take(rec)
                 ui = when (rec.kind) {
-                    RecordKind.START -> RecordingUi(rec.sessionId, title, SessionState.ACTIVE, rec.section!!)
+                    RecordKind.START -> RecordingUi(rec.sessionId, title, SessionState.ACTIVE, rec.section, started = rec.time)
                     RecordKind.FIX -> ui?.copy(lastFix = rec.fix, status = rec.projectionStatus, fixCount = ui!!.fixCount + 1,
                         lastAccepted = rec.progress ?: ui!!.lastAccepted)
                     RecordKind.GAP -> ui?.copy(lastGap = rec.gap)
@@ -82,9 +105,9 @@ class SessionStore(
                 }
             }
             if (r.state == SessionState.STOPPED) { r.close(); pointer.delete(); return@launch }
-            recorder = r
+            attach(r, replayed)
             val gap = if (lastBoot == c.now().bootId) GapReason.PROCESS_RESTART else GapReason.REBOOT
-            _state.value = ui?.copy(state = r.state, recovered = true, lastGap = gap)
+            _state.value = ui?.copy(state = r.state, recovered = true, lastGap = gap)?.withTrail()
         } catch (e: Exception) {
             // Corrupt or locked journals fail closed; the file is kept as evidence and not retried.
             pointer.delete()
@@ -95,17 +118,24 @@ class SessionStore(
     fun activeJournal(): String? = runCatching { pointer.readLines().firstOrNull()?.removeSuffix(".btrack") }.getOrNull()
 
     /** UI hands over the chosen section before starting the service (no large Binder extras). */
-    @Synchronized fun prepare(section: SectionDefinition, title: String) { pending = section to title }
+    @Synchronized fun prepare(section: SectionDefinition, title: String) { pending = Prepared(section, title, null) }
+
+    /** A walk with no route. Until its first position, [title] stands; then [nameAt] may give a better one. */
+    @Synchronized fun prepareWalk(title: String, nameAt: ((LatLon) -> String?)? = null) { pending = Prepared(null, title, nameAt) }
 
     /** Returns the callback token for this source run, or null if nothing could start. */
     suspend fun startPrepared(): Long? = withContext(io) {
-        val (section, title) = synchronized(this@SessionStore) { pending.also { pending = null } } ?: return@withContext null
+        val p = synchronized(this@SessionStore) { pending.also { pending = null } } ?: return@withContext null
+        val (section, title) = p.section to p.title
+        // A second tap that arrives after the first start must not end that walk and begin an empty one.
+        if (recorder?.state.let { it == SessionState.ACTIVE || it == SessionState.PAUSED }) return@withContext null
         try {
             recorder?.let { if (it.state != SessionState.STOPPED) it.stop(); it.close() }
-            val r = RouteSessionRecorder.start(dir, nz.bushline.shared.tracking.TrackSection(section), clock(), batch)
-            recorder = r
+            val r = RouteSessionRecorder.start(dir, section?.let(::TrackSection), clock(), batch)
+            attach(r, WalkTrail())
+            nameAt = p.nameAt
             writePointer(r.file, title)
-            _state.value = RecordingUi(r.id, title, SessionState.ACTIVE, section)
+            _state.value = RecordingUi(r.id, title, SessionState.ACTIVE, section, started = r.started, awaitingFix = true)
             r.callbackToken()
         } catch (e: Exception) {
             _state.value = RecordingUi("", title, SessionState.STOPPED, section)
@@ -120,7 +150,8 @@ class SessionStore(
         guarded {
             r.resume()
             // A new run: the old match stays only as "last matched" until this run's first fix.
-            _state.update { it?.copy(state = SessionState.ACTIVE, recovered = false, problem = null, status = null, rejection = null, lastGap = null) }
+            _state.update { it?.copy(state = SessionState.ACTIVE, recovered = false, problem = null, status = null, rejection = null, lastGap = null,
+                awaitingFix = true) }
             r.callbackToken()
         }
     }
@@ -139,6 +170,7 @@ class SessionStore(
     suspend fun stop() = withContext(io) {
         val r = recorder ?: return@withContext
         lossCheck?.cancel()
+        nameAt = null
         runCatching { r.stop() }
         runCatching { r.close() }
         recorder = null
@@ -154,11 +186,29 @@ class SessionStore(
         val result = guarded { r.accept(fix, token) } ?: return@launch
         _state.update { ui ->
             ui ?: return@update null
-            if (result.status == ProjectionStatus.REJECTED_FIX) ui.copy(rejection = result.rejection)
+            if (!result.recorded) ui.copy(rejection = result.rejection)
             else ui.copy(status = result.status, lastFix = fix, rejection = null, fixCount = ui.fixCount + 1,
-                lastAccepted = result.accepted ?: ui.lastAccepted, lastGap = null)
+                lastAccepted = result.accepted ?: ui.lastAccepted, lastGap = null, awaitingFix = false).withTrail()
         }
-        if (result.status != ProjectionStatus.REJECTED_FIX) scheduleLossCheck(fix)
+        if (result.recorded) {
+            scheduleLossCheck(fix)
+            nameAt?.let { name -> nameAt = null; name(fix.point)?.let { retitle(r, it) } }
+        }
+    }
+
+    private fun attach(r: RouteSessionRecorder, replayed: WalkTrail) {
+        recorder = r
+        walked = replayed
+        if (r.section == null) r.onAppend = walked::take
+    }
+
+    /** Only a walk with no route shows its trail; following never draws or measures it, so it isn't copied. */
+    private fun RecordingUi.withTrail() = if (following) this
+        else copy(walkedMetres = walked.metres, trail = walked.runs().map { run -> run.map { it.at } })
+
+    /** A better name from where the walk began; a failed write keeps the first name rather than stopping the walk. */
+    private fun retitle(r: RouteSessionRecorder, title: String) {
+        if (runCatching { writePointer(r.file, title) }.isSuccess) _state.update { it?.copy(title = title) }
     }
 
     fun markGap(reason: GapReason) = scope.launch(io) {

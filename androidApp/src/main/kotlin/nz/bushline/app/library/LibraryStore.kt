@@ -11,11 +11,11 @@ import kotlinx.coroutines.withContext
 import nz.bushline.app.tracking.SessionJournal
 import nz.bushline.shared.plan.LibraryCodec
 import nz.bushline.shared.plan.LibraryFile
-import nz.bushline.shared.plan.RecordedPoint
 import nz.bushline.shared.plan.RecordingSummary
 import nz.bushline.shared.tracking.RecordKind
 import nz.bushline.shared.tracking.SessionCodec
 import nz.bushline.shared.tracking.SessionRecord
+import nz.bushline.shared.tracking.WalkTrail
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
@@ -108,15 +108,10 @@ class LibraryStore(
     private fun summarise(f: File): RecordingSummary? {
         val records = readJournal(f)
         val start = records.firstOrNull { it.kind == RecordKind.START } ?: return null
-        val runs = mutableListOf(mutableListOf<RecordedPoint>())
-        for (r in records) when (r.kind) {
-            RecordKind.FIX -> r.fix?.let { runs.last().add(RecordedPoint(it.point, it.time.wallTimeMillis, it.horizontalAccuracyMetres)) }
-            RecordKind.GAP, RecordKind.PAUSE -> if (runs.last().isNotEmpty()) runs.add(mutableListOf())
-            else -> Unit
-        }
+        val runs = WalkTrail.of(records).runs()
         val title = File(f.parentFile, f.nameWithoutExtension + ".title").takeIf { it.isFile }?.readText()?.ifBlank { null } ?: "Walk"
         return RecordingSummary(f.nameWithoutExtension, title, start.time.wallTimeMillis, records.last().time.wallTimeMillis,
-            runs.filter { it.isNotEmpty() }, records.any { it.kind == RecordKind.STOP })
+            runs, records.any { it.kind == RecordKind.STOP })
     }
 
     /** Read-only twin of the writer's framing: an incomplete tail ends the read, a bad checksum fails it. */
