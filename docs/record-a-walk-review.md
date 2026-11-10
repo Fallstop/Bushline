@@ -44,3 +44,14 @@ No high or medium findings; the round 2 fixes were confirmed, with no threading,
 | 4 | nit | Naming reads DOC data once, at the first position; if it is still loading the day stands | Accepted and documented: the walk can be renamed |
 | 5 | nit | The design doc understated when the first recorded position names a walk | Fixed |
 | 6 | nit | Qualified names in a new test | Fixed |
+
+## Round 4
+
+No high or medium findings; nothing blocking a merge.
+
+| # | Sev | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | The walk's centring request was only dropped when a position arrived, so ending a walk before any position left it waiting for a later walk or follow | Fixed: dropped by the session state itself, and when following starts |
+| 2 | low | With an earlier walk's summary still showing, a position update before the new walk started dropped the request | Fixed: only a state other than the one showing when Record was pressed counts |
+| 3 | nit | A journal whose start record couldn't be written stayed on disk (never listed) | Fixed: removed |
+| 4 | nit | Import order | Fixed |

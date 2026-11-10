@@ -118,13 +118,13 @@ class RouteSessionRecorder private constructor(
             val id = UUID.randomUUID().toString()
             val file = File(directory, "$id.btrack")
             check(file.createNewFile())
-            val journal = SessionJournal(file, batch)
+            val journal = try { SessionJournal(file, batch) } catch (e: Throwable) { file.delete(); throw e }
             try {
                 val progress = progressPolicy.takeIf { section != null }
                 val now = clock.now()
                 journal.append(SessionRecord(0, RecordKind.START, now, id, section?.definition, fixPolicy, progress), durable = true)
                 return RouteSessionRecorder(id, file, journal, clock, section, now, fixPolicy, progress, SessionState.ACTIVE)
-            } catch (e: Throwable) { runCatching { journal.close() }; throw e }
+            } catch (e: Throwable) { runCatching { journal.close() }; file.delete(); throw e }
         }
 
         /** Reopening never resumes sensors automatically. Active recordings recover paused with a gap. */

@@ -34,9 +34,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nz.bushline.app.BushlineApplication
 import nz.bushline.app.library.ImagePin
-import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.FollowStatusRules
+import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
+import nz.bushline.app.tracking.RecordingUi
 import nz.bushline.app.tracking.TrackingService
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.Geodesy
@@ -84,8 +85,9 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     }
     private var sentToSettings = false
     private var centreOnNextFix = false
-    /** Like [centreOnNextFix], for a walk just started; dropped if it ends, fails or never starts before a position comes. */
+    /** Like [centreOnNextFix], for a walk just started; dropped once the store shows anything but that walk running. */
     private var centreOnWalk = false
+    private var walkBefore: RecordingUi? = null
     private var notificationsAskedThisLaunch = false
 
     // Freshness ticks only while the app is visible and something live is on screen.
@@ -169,12 +171,15 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             graph.location.live.collect { loc ->
                 val fix = loc.fix ?: return@collect
                 // A position kept from earlier would send the map somewhere you no longer are.
-                val walk = graph.sessions.state.value?.state
-                if (centreOnWalk && walk != null && walk != SessionState.ACTIVE) centreOnWalk = false
-                if ((centreOnNextFix || (centreOnWalk && walk == SessionState.ACTIVE)) && FollowStatusRules.isFresh(fix, graph.location.now())) {
+                val walking = centreOnWalk && graph.sessions.state.value?.state == SessionState.ACTIVE
+                if ((centreOnNextFix || walking) && FollowStatusRules.isFresh(fix, graph.location.now())) {
                     centreOnNextFix = false; centreOnWalk = false; command(MapCommand.CenterOn(fix.latitude, fix.longitude))
                 }
             }
+        }
+        // The summary of an earlier walk may still be showing when Record is pressed; only a later state counts.
+        viewModelScope.launch {
+            graph.sessions.state.collect { s -> if (s !== walkBefore && s?.state != SessionState.ACTIVE) centreOnWalk = false }
         }
     }
 
@@ -319,6 +324,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             LocationAction.Locate -> { update { it.copy(locate = true) }; centreOnNextFix = true }
             LocationAction.Satellites -> update { it.open(Route.Position) }
             is LocationAction.Follow -> {
+                centreOnWalk = false
                 graph.sessions.prepare(action.section, action.title)
                 TrackingService.startForeground(app, TrackingService.ACTION_START)
                 update { it.home() }
@@ -335,7 +341,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
                     if (named == null) { p -> WalkNames.at(p, doc.value) } else null)
                 TrackingService.startForeground(app, TrackingService.ACTION_START)
                 update { it.home() }
-                if (fresh != null) command(MapCommand.CenterOn(fresh.latitude, fresh.longitude)) else centreOnWalk = true
+                if (fresh != null) command(MapCommand.CenterOn(fresh.latitude, fresh.longitude))
+                else { walkBefore = graph.sessions.state.value; centreOnWalk = true }
             }
             LocationAction.Resume -> TrackingService.startForeground(app, TrackingService.ACTION_RESUME)
         }
