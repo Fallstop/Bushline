@@ -12,11 +12,11 @@ use topo_raster::Mode;
 /// Overlap between neighbouring tiles, in metres: wider than any stroke.
 const MARGIN: f64 = 60.0;
 
-pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, levels: &[u8], out: &Path) -> Result<()> {
-    let (s, win) = ses.sheet(target)?;
-    let mpm = ses.style.metres_per_mm();
-    let view = view_for(&s, win, 1.0, mpm);
-    let area = view.ground_bbox(mpm);
+pub fn pack(ses: &mut Session, target: &crate::packarea::PackTarget, tile_size: f64, levels: &[u8], out: &Path) -> Result<()> {
+    let coverage = target.coverage(ses)?;
+    let scene_target = target.scene_target();
+    ses.relief.index()?;
+    let relief = ses.relief.clone();
     let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size };
     let t0 = Instant::now();
     let mut style_scene = None;
@@ -25,16 +25,21 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, levels: &[u8], o
     let mut scenes = std::collections::BTreeMap::new();
     let (mut raw_total, mut items_before, mut items_after) = (0usize, 0usize, 0usize);
     // Each worker opens the databases for itself: connections cannot be shared.
-    let keys = grid.cover(&area).context("the area needs too many tiles; use a larger --tile-size")?;
+    let keys = coverage.tiles(grid)?;
     let env = ses.env.clone();
     let built: Vec<Result<_>> = keys
         .par_iter()
         .map_init(
-            || Session::new(&env),
+            || {
+                Session::new(&env).map(|mut s| {
+                    s.relief = relief.clone();
+                    s
+                })
+            },
             |ses, &(tx, ty)| {
                 let ses = ses.as_mut().map_err(|e| anyhow::anyhow!("{e:#}"))?;
                 let bbox = grid.bbox(tx, ty);
-                let scene = ses.scene_for(target, bbox.grow(MARGIN))?;
+                let scene = ses.scene_for(&scene_target, bbox.grow(MARGIN))?;
                 let mut cut = tile::clip(&scene, &bbox, MARGIN);
                 tile::compact(&mut cut);
                 Ok(((tx, ty), scene.items.len(), scene.glyph_sets.clone(), cut))
@@ -81,8 +86,13 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, levels: &[u8], o
     let style = codec::StyleBlock::of(&style_scene.context("no tiles in the requested area")?, glyph_sets);
     let bytes = topo_pack::write(grid, &style, &tiles)?;
     std::fs::write(out, &bytes)?;
-    let km2 = base as f64 * tile_size * tile_size / 1e6;
-    println!("{base} tiles of {:.0} km ({km2:.0} km2) and {} overview tiles in {:.1?}", tile_size / 1000.0, tiles.len() - base, t0.elapsed());
+    let km2 = coverage.area() / 1e6;
+    println!(
+        "{base} tiles of {:.0} km ({km2:.2} km2 land-and-sea coverage) and {} overview tiles in {:.1?}",
+        tile_size / 1000.0,
+        tiles.len() - base,
+        t0.elapsed()
+    );
     println!("items {} -> {} after merging", items_before, items_after);
     println!("raw {:.2} MB -> pack {:.2} MB ({:.1} kB per km2)", raw_total as f64 / 1e6, bytes.len() as f64 / 1e6, bytes.len() as f64 / 1e3 / km2);
     Ok(())
@@ -157,7 +167,8 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
     );
     println!("frame: {:.2} ms at {}x{} (GPU work complete, no readback)", frame * 1e3, view.width, view.height);
     println!("GPU vs CPU reference: mae {:.2}  bad>32 {:.2}%  bad>64 {:.2}%", m.mae, m.bad32 * 100.0, m.bad64 * 100.0);
-    if (zoom - 1.0).abs() < 1e-9 {
+    if (zoom - 1.0).abs() < 1e-9 && u64::from(win[0]) + u64::from(win[2]) <= u64::from(s.width) && u64::from(win[1]) + u64::from(win[3]) <= u64::from(s.height)
+    {
         let theirs = s.read_rgb(win[0], win[1], win[2], win[3])?;
         let (m, _) = image::metrics(&ours, &theirs, w, h, None, &[]);
         println!("GPU vs LINZ raster:   mae {:.2}  bad>32 {:.2}%  bad>64 {:.2}%", m.mae, m.bad32 * 100.0, m.bad64 * 100.0);
