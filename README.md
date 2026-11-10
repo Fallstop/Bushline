@@ -17,13 +17,13 @@ Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with
 
 - **Three basemaps:** national LINZ Topo50, OpenStreetMap vector, and aerial photos over a national 10 m satellite base. Layer previews are rendered from the current view. Hillshade sits under OSM and, lighter, under Topo50; it is never drawn over photos.
 - **DOC tracks, huts and campsites, nationally:** 3,257 tracks, 953 huts and 327 campsites from the 2026-11-03 snapshot. They are downloaded once per release and kept offline. Hut and campsite pages give facilities, NZTM and lat/lon. Track pages give length, category and a profile. Every page states the DOC snapshot date.
-- **Plan a route by tapping.** A leg follows the DOC track network when both ends are on it. Otherwise it is a straight dashed line, so it can't be mistaken for a path. Tapping the scale bar on the sheet's edge measures a distance.
+- **Plan a route by tapping.** A leg follows the DOC track network when both ends are on it. Otherwise it is a straight dashed line, so it can't be mistaken for a path. Tapping the ruler on the sheet's edge measures a distance.
 - **Elevation profiles** for routes, tracks, walks and imports. Scrubbing the chart moves a marker along the line on the map. Gaps stay gaps, and the height datum is stated, never assumed.
 - **The Library** holds what you make: Routes, Places and Walks, plus Your layers and Offline maps. Lists can be searched and sorted, and items renamed, shared or deleted with undo.
 - **Offline areas:** frame an area on the map and pick layers, each showing its exact size. Downloads run in the background and can be paused and resumed. Updates show their exact transfer size.
 - **GPX in and out:** open or share a GPX file into Bushline to preview and save it. Routes and walks export as GPX.
 - **Follow a route section** and record it as a Walk. Recording runs as a location foreground service, and lost fixes stay as gaps.
-- **Instruments:** a compass heading tape in heading-up mode and on walks (map bearing against true north, the phone's heading corrected for magnetic declination), a scale bar, and a Position page with grid reference, accuracy and satellites.
+- **Instruments:** a compass heading tape (map bearing against true north, the phone's heading corrected for magnetic declination), a baseplate scale ruler, and a Position page with grid reference, accuracy and satellites.
 - **Your own layers:** an XYZ tile URL, or a photo of a map pinned by its four corners.
 - **Credits come from the data:** the line under the map names the sources on screen, and About lists every source and every open-source licence.
 

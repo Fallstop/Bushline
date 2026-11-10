@@ -105,21 +105,17 @@ class ChromeSemanticsTest {
         assertTrue(Route.Plan !in c.state!!.stack)
     }
 
-    @Test fun tappingTheScaleStartsMeasuringAndTheRestOfTheHandleMovesTheSheet() {
+    @Test fun tappingTheRulerStartsMeasuring() {
         val c = launch(ShellState(camera = camera))
-        rule.onNodeWithTag("grab").performTouchInput { click(center) }
-        rule.waitForIdle()
-        assertTrue(c.state!!.plan == null)
-        assertEquals(Detent.Half, c.state!!.detent)
-        rule.onNodeWithTag("grab").performTouchInput { click(centerLeft + androidx.compose.ui.geometry.Offset(24.dp.toPx(), 0f)) }
+        rule.onNodeWithTag("grab").performTouchInput { click() }
         rule.onNodeWithText("Measuring").assertIsDisplayed()
         rule.waitForIdle()
         assertTrue(c.state!!.plan!!.measuring)
     }
 
-    @Test fun compassButtonTogglesHeadingUpAndTheTapeComesWithIt() {
+    @Test fun compassButtonTogglesHeadingUp() {
         val c = launch(ShellState(camera = camera))
-        rule.onNodeWithTag("bezel").assertDoesNotExist()
+        rule.onNodeWithTag("bezel").assertIsDisplayed()
         rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "North up")).performClick()
         rule.waitForIdle()
         assertTrue(c.state!!.headingUp)

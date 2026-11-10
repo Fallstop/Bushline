@@ -140,7 +140,7 @@ class TrackingServiceTest {
     }
 
     @Test fun followRunsAsForegroundServiceAndPauseResumeEndAgreeWithTheNotification() {
-        waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Map scale", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
+        waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
         val track = graph.doc.value!!.tracks.first { it.parts.size == 1 }
         // Track names repeat across DOC assets, so select by identity; the rest goes through the UI.
         val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]

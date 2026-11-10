@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -99,12 +98,7 @@ fun BushlineLayout(
                     }
                 },
             )
-            // The heading tape is shown only while it is doing work: the map turning with the phone, or a walk under way.
-            Box(Modifier.weight(1f)) {
-                androidx.compose.animation.AnimatedVisibility(state.headingUp || recording != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
-                    Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.fillMaxWidth())
-                }
-            }
+            Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.weight(1f))
             Island(Icons.Layers, "Map layers", { actions.update { it.toggle(Route.Layers) } }, Modifier.testTag("layers-button"),
                 active = Route.Layers in state.stack, activeFill = Alidade.Line2)
         }

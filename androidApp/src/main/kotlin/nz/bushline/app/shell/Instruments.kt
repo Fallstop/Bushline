@@ -6,7 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -201,32 +203,40 @@ private fun DrawScope.drawLubber(h: TrueHeading, mapBearing: Float, ppd: Float, 
     if (h.reliable) drawPath(tri, Alidade.Marker) else drawPath(tri, Alidade.Marker, style = Stroke(1.6f * density))
 }
 
-/** The scale bar never draws narrower than this, so its length is easy to judge against the map. */
-private const val MIN_BAR_DP = 56.0
+private const val MIN_MAJOR_SPACING_DP = 56.0
 
 /**
- * A quiet map scale at the sheet's top edge: one bar of a round ground distance, labelled once.
- * [metersPerPixel] must be per physical pixel, the unit Canvas draws in.
+ * The sheet's top edge, ruled at true ground distance for the current zoom: the baseplate of the
+ * Alidade. [metersPerPixel] must be per physical pixel, the unit Canvas draws in.
  */
 @Composable
-fun ScaleBar(metersPerPixel: () -> Double?, modifier: Modifier = Modifier) {
-    InstrumentText {
-        val mpp = metersPerPixel()
-        val density = LocalDensity.current
-        val step = mpp?.let { nz.bushline.shared.map.ScaleRuler.majorStep(it, MIN_BAR_DP * density.density) }
-        val label = step?.let { Units.rulerLabel(it.toDouble()) }
-        Row(modifier.testTag("ruler").clearAndSetSemantics {
-            contentDescription = label?.let { "Map scale: the bar is $it" } ?: "Map scale unavailable"
-        }, verticalAlignment = Alignment.CenterVertically) {
-            if (mpp != null && step != null) {
-                val width = with(density) { (step / mpp).toFloat().toDp() }
-                Canvas(Modifier.width(width).height(8.dp)) {
-                    val w = 1.5f * this.density
-                    drawLine(Alidade.Ink2, Offset(0f, size.height), Offset(size.width, size.height), w)
-                    drawLine(Alidade.Ink2, Offset(w / 2, 0f), Offset(w / 2, size.height), w)
-                    drawLine(Alidade.Ink2, Offset(size.width - w / 2, 0f), Offset(size.width - w / 2, size.height), w)
+fun RulerEdge(metersPerPixel: () -> Double?, modifier: Modifier = Modifier) {
+    InstrumentText { Ruler(metersPerPixel(), modifier) }
+}
+
+@Composable
+private fun Ruler(metersPerPixel: Double?, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 10.sp, color = Alidade.Ink2)
+    val step = metersPerPixel?.let { nz.bushline.shared.map.ScaleRuler.majorStep(it, MIN_MAJOR_SPACING_DP * androidx.compose.ui.platform.LocalDensity.current.density) }
+    Canvas(modifier.height(26.dp).testTag("ruler").semantics {
+        contentDescription = step?.let { "Scale ruler, major ticks every ${Units.rulerLabel(it.toDouble())}" } ?: "Scale unavailable"
+    }) {
+        val mpp = metersPerPixel ?: return@Canvas
+        val ticks = nz.bushline.shared.map.ScaleRuler.ticks(mpp, size.width.toDouble(), minMajorSpacing = MIN_MAJOR_SPACING_DP * density)
+        // Long labels at country scale would run into each other; a label that would touch the last one is skipped.
+        var lastRight = Float.NEGATIVE_INFINITY
+        ticks.forEachIndexed { i, t ->
+            val x = t.offset.toFloat()
+            drawLine(if (t.major) Alidade.Ink else Alidade.Ink3, Offset(x, 0f), Offset(x, (if (t.major) 9 else 5) * density),
+                (if (t.major) 1.5f else 1f) * density)
+            t.label?.let {
+                val layout = measurer.measure(it, style)
+                val left = (if (i == 0) x else x - layout.size.width / 2).coerceAtMost(size.width - layout.size.width)
+                if (left >= lastRight + 8 * density) {
+                    drawText(layout, topLeft = Offset(left, 11 * density))
+                    lastRight = left + layout.size.width
                 }
-                Text(label!!, style = Type.small.copy(color = Alidade.Ink2, fontSize = 11.sp, lineHeight = 12.sp), modifier = Modifier.padding(start = 6.dp))
             }
         }
     }

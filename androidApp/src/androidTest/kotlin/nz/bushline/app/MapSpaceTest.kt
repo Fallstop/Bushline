@@ -15,8 +15,7 @@ import org.junit.runner.RunWith
 
 /**
  * Measures how much of the real screen the map keeps in the default explore state: the screen
- * minus the bounds of every piece of chrome drawn over it (compass and layers buttons, locate, credit chip, plate).
- * The heading tape is not drawn while exploring: it appears only in heading-up mode or on a walk.
+ * minus the bounds of every piece of chrome drawn over it (compass, bezel and layers buttons, locate, credit chip, plate).
  */
 @RunWith(AndroidJUnit4::class)
 class MapSpaceTest {
@@ -25,10 +24,10 @@ class MapSpaceTest {
     @Test fun exploreKeepsMostOfTheScreenForTheMap() {
         rule.waitForMap()
         rule.waitForIdle()
-        assertTrue("no heading tape while exploring", rule.onAllNodes(androidx.compose.ui.test.hasTestTag("bezel")).fetchSemanticsNodes().isEmpty())
         val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot
         val chrome = listOf(
             rule.onNodeWithTag("compass").fetchSemanticsNode().boundsInRoot,
+            rule.onNodeWithTag("bezel").fetchSemanticsNode().boundsInRoot,
             rule.onNodeWithTag("layers-button").fetchSemanticsNode().boundsInRoot,
             rule.onNodeWithTag("locate").fetchSemanticsNode().boundsInRoot,
             rule.onNodeWithContentDescription("Map data:", substring = true).fetchSemanticsNode().boundsInRoot,
@@ -38,7 +37,7 @@ class MapSpaceTest {
         val pct = 100 * free / (screen.width * screen.height)
         val d = rule.density.density
         Log.i("MapSpace", "screen ${screen.width / d}x${screen.height / d} dp, map ${"%.1f".format(pct)}%, " +
-            "plate ${chrome[4].height / d} dp, chrome ${chrome.map { "${it.width / d}x${it.height / d}" }}")
+            "plate ${chrome[5].height / d} dp, chrome ${chrome.map { "${it.width / d}x${it.height / d}" }}")
         assertTrue("map keeps only $pct% of the screen", pct >= 65f)
     }
 

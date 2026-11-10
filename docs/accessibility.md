@@ -43,13 +43,11 @@ Workstream W11 of [production-plan.md](production-plan.md), branch `t3/first-run
 The pass described in [alidade-design.md](alidade-design.md#design-pass-2026-11-10) changed some of the findings above:
 
 - **Heading tape (1, 13, 19).** Still capped at 130% and spoken as words, but drawn only in heading-up mode or on a walk. Exploring, the compass button alone carries the map's orientation as its state.
-- **Scale (2).** The ruler is now a scale bar with one label, capped at 130% like the tape. It is read as "Map scale: the bar is 200 m".
-- **Handle (11).** A finger's tap now does what TalkBack's double-tap does: it moves the sheet. Only a tap on the scale bar measures; "Measure distance" stays a custom action on the handle.
 - **Credit (12).** The visible credit is already short ("© LINZ, OpenStreetMap, DOC and 2 more") and is read the same way, as a button that opens About Bushline.
 - **Home.** The starts are labelled tiles at least 64 dp tall, so Plan a route, Offline maps and Library are read by name instead of as icon descriptions. At 150% their labels still fit on one line on a 411 dp screen; at larger sizes they wrap.
 - **Disclosures.** "About this data", "Coordinates", "What's in this area" and "Only part of the way" are 48 dp buttons whose state is read as Expanded or Collapsed.
 - **Elevation figures (16).** Four equal columns that wrap two to a line at 150% and up; each is still read label first ("Climb 506 m").
-- `MapSpaceTest` now measures **75.1%** unobstructed map while exploring on the 411 × 914 dp emulator (compass and layers buttons, locate, credit and the sheet), and checks that no heading tape is drawn.
+- `MapSpaceTest` measures unobstructed map while exploring (compass, heading tape and layers, locate, credit and the sheet); it must stay at 65% or more.
 
 On the emulator, ChromeSemanticsTest, LibraryChromeTest, LiveChromeTest, FirstRunTest, AccessibilityAuditTest and MapSpaceTest passed (40 tests) after the pass. A large-text check at 150% covered Home, a DOC track and the Follow page.
 

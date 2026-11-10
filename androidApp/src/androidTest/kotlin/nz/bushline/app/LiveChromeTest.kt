@@ -132,7 +132,6 @@ class LiveChromeTest {
         val reading = OrientationSnapshot(now, 68.4, 0.0, 0.0, HeadingAccuracy.MEDIUM, 12.0, ScreenRotation.ROTATION_0)
         val expected = TrueNorth.of(reading, LatLon(-41.0, 173.1))!!
         assertTrue("NZ declination is easterly", expected.declination in 18.0..28.0)
-        // The tape is drawn only while it works: here the map turns with the phone.
         rule.launchChrome(ShellState(camera = camera.copy(bearing = 30.0), headingUp = true),
             LiveUi(compass = LiveCompass(OrientationState.LISTENING, reading), now = now))
         rule.onNode(androidx.compose.ui.test.hasTestTag("bezel")).assert(SemanticsMatcher("map then heading") { n ->
@@ -144,9 +143,9 @@ class LiveChromeTest {
             SemanticsMatcher("compass button") { n -> n.config.getOrNull(SemanticsActions.OnClick)?.label == "return to north up" })
     }
 
-    @Test fun exploringShowsOnlyTheCompassButtonWhichReturnsARotatedMapToNorth() {
+    @Test fun exploringKeepsTheTapeAndTheCompassButtonReturnsARotatedMapToNorth() {
         rule.launchChrome(ShellState(camera = camera.copy(bearing = 30.0)), LiveUi(now = now))
-        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("bezel")).fetchSemanticsNodes().isEmpty())
+        rule.onNode(androidx.compose.ui.test.hasTestTag("bezel")).assertExists()
         rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Map rotated to 30 degrees, north-east")).assert(
             SemanticsMatcher("compass button") { n -> n.config.getOrNull(SemanticsActions.OnClick)?.label == "return to north up" })
     }
