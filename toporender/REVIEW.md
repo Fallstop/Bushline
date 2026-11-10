@@ -113,3 +113,18 @@ new findings 1–3 by timing crafted scenes and blocks.
 
 Housekeeping: `mesh.rs` tests and the tile codec moved to their own files to
 stay under the length limit.
+
+## Off-thread tile loading, 2026-11-10 (not reviewed)
+
+Follow-up to round 4 finding 3, written by a delegated agent and merged by
+the lead without a separate review. Native viewers decode and mesh tiles on
+two worker threads with at most two requests outstanding; stale results are
+discarded; `draw` stays true until requests drain. The browser still loads on
+the render thread, one tile per frame.
+
+Measured on the desktop (RTX 3090, BP25, 800x600, benchmark flight): the
+worst frame in a batch where tiles loaded fell from 42.5 ms to 3.4 ms. Tests
+cover stale results, eviction, remembered failures, crowding, and an optional
+flight over a real pack (`TOPO_TEST_PACK=<absolute path> cargo test --release
+-p topo-view real_pack_two_flights -- --ignored`) whose pixels must equal
+loading the same tiles synchronously. No phone measurement yet.

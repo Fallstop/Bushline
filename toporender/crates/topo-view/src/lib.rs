@@ -1,14 +1,17 @@
 //! A map view over a pack: a camera, a cache of uploaded tiles, and a frame
 //! function. No windowing; the host supplies the device and the target.
 
+mod loader;
+
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use topo_core::geom::{BBox, Pt};
 use topo_gpu::{Gpu, GpuTile, Renderer, View};
 use topo_pack::{Entry, Header};
 
-/// Tiles decoded and uploaded per frame at most, so a pan never stalls.
-const LOADS_PER_FRAME: usize = 2;
+/// A tile address in the pack: overview level, then column and row in that level's grid.
+pub type Key = (u8, i32, i32);
 /// Most tiles drawn at once. A view that would need more moves to a coarser
 /// level, and past the coarsest the zoom stops.
 const MAX_VISIBLE: usize = 48;
@@ -20,14 +23,11 @@ const CACHE_BYTES: usize = 512 << 20;
 /// Closest zoom, in ground metres per pixel.
 const MIN_UNITS_PER_PX: f64 = 0.02;
 
-/// A tile: overview level, then column and row in that level's grid.
-pub type Key = (u8, i32, i32);
-
 pub struct MapView {
     renderer: Renderer,
-    header: Header,
+    header: Arc<Header>,
     entries: HashMap<Key, Entry>,
-    pack: Vec<u8>,
+    loader: loader::Loader,
     /// Uploaded tiles and the frame each was last drawn in.
     tiles: HashMap<Key, (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
@@ -48,18 +48,19 @@ pub struct MapView {
 impl MapView {
     /// `pack` is a whole pack file. The view starts centred on its tiles.
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, pack: Vec<u8>) -> Result<MapView> {
-        let header = topo_pack::read_header(&pack)?;
+        let header = Arc::new(topo_pack::read_header(&pack)?);
         let style_scene = header.style.empty_scene();
         let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
         renderer.set_patterns(gpu, &style_scene);
         let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.at(e.level).bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
         let entries = header.tiles.iter().map(|e| ((e.level, e.tx, e.ty), *e)).collect();
+        let loader = loader::Loader::new(header.clone(), pack)?;
         Ok(MapView {
             renderer,
             header,
             entries,
-            pack,
+            loader,
             tiles: HashMap::new(),
             failed: HashSet::new(),
             crowded: HashSet::new(),
@@ -132,27 +133,13 @@ impl MapView {
         }
         wanted.retain(|k| self.entries.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k));
         wanted.truncate(MAX_VISIBLE);
-        let mut loads = 0;
-        for key in &wanted {
-            if self.tiles.contains_key(key) {
+        let requests = wanted.iter().filter(|k| !self.tiles.contains_key(k)).map(|k| (*k, self.entries[k]));
+        for (key, result) in self.loader.load(requests) {
+            if !wanted.contains(&key) {
                 continue;
             }
-            if loads == LOADS_PER_FRAME {
-                break;
-            }
-            loads += 1;
-            let entry = self.entries[key];
-            let scene = match self.header.slice(&self.pack, &entry).and_then(|bytes| self.header.tile(bytes)) {
-                Ok(scene) => scene,
-                // A bad tile is left blank; the rest of the map still draws.
-                Err(_) => {
-                    self.failed.insert(*key);
-                    continue;
-                }
-            };
-            let bbox = self.header.grid.at(key.0).bbox(key.1, key.2);
-            let Ok(mesh) = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox)) else {
-                self.failed.insert(*key);
+            let Ok(loader::Prepared { mesh, scene }) = result else {
+                self.failed.insert(key);
                 continue;
             };
             // Counts bound how many tiles are held; this bounds how much they hold.
@@ -165,14 +152,14 @@ impl MapView {
             if held(&self.tiles) + bytes > CACHE_BYTES {
                 // Too big ever to fit, or only too big beside what is on screen now.
                 if bytes > CACHE_BYTES {
-                    self.failed.insert(*key)
+                    self.failed.insert(key)
                 } else {
-                    self.crowded.insert(*key)
+                    self.crowded.insert(key)
                 };
                 continue;
             }
             let tile = self.renderer.upload(gpu, &mesh, &scene);
-            self.tiles.insert(*key, (tile, self.frame));
+            self.tiles.insert(key, (tile, self.frame));
         }
         // Changing level would flash blank while its tiles load, so the tiles
         // last shown stay up until every tile of the new level is in.
@@ -199,6 +186,9 @@ impl MapView {
         self.renderer.render(gpu, &view, &visible, target);
         self.shown = show;
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
-        wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k))
+        self.loader.pending() || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
