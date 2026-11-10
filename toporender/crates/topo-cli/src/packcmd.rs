@@ -24,21 +24,36 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, levels: &[u8], o
     let mut tiles = Vec::new();
     let mut scenes = std::collections::BTreeMap::new();
     let (mut raw_total, mut items_before, mut items_after) = (0usize, 0usize, 0usize);
-    for (tx, ty) in grid.cover(&area).context("the area needs too many tiles; use a larger --tile-size")? {
-        let bbox = grid.bbox(tx, ty);
-        let scene = ses.scene_for(target, bbox.grow(MARGIN))?;
-        items_before += scene.items.len();
-        let mut cut = tile::clip(&scene, &bbox, MARGIN);
-        tile::compact(&mut cut);
+    // Each worker opens the databases for itself: connections cannot be shared.
+    let keys = grid.cover(&area).context("the area needs too many tiles; use a larger --tile-size")?;
+    let env = ses.env.clone();
+    let built: Vec<Result<_>> = keys
+        .par_iter()
+        .map_init(
+            || Session::new(&env),
+            |ses, &(tx, ty)| {
+                let ses = ses.as_mut().map_err(|e| anyhow::anyhow!("{e:#}"))?;
+                let bbox = grid.bbox(tx, ty);
+                let scene = ses.scene_for(target, bbox.grow(MARGIN))?;
+                let mut cut = tile::clip(&scene, &bbox, MARGIN);
+                tile::compact(&mut cut);
+                Ok(((tx, ty), scene.items.len(), scene.glyph_sets.clone(), cut))
+            },
+        )
+        .collect();
+    for tile in built {
+        let ((tx, ty), before, sets, cut) = tile?;
+        items_before += before;
         items_after += cut.items.len();
         // The pack's glyph outlines are the union over its tiles.
         if glyph_sets.is_empty() {
-            glyph_sets = scene.glyph_sets.as_ref().clone();
+            glyph_sets = sets.as_ref().clone();
         }
-        for (all, tile) in glyph_sets.iter_mut().zip(scene.glyph_sets.iter()) {
+        for (all, tile) in glyph_sets.iter_mut().zip(sets.iter()) {
             all.glyphs.extend(tile.glyphs.iter().map(|(id, path)| (*id, path.clone())));
         }
-        style_scene.get_or_insert_with(|| topo_core::scene::Scene { items: Vec::new(), rasters: Vec::new(), ..scene.clone() });
+        style_scene.get_or_insert_with(|| topo_core::scene::Scene { items: Vec::new(), rasters: Vec::new(), ..cut.clone() });
+        let bbox = grid.bbox(tx, ty);
         let raw = codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y));
         raw_total += raw.len();
         tiles.push(((0, tx, ty), raw));

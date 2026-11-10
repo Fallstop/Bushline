@@ -45,7 +45,7 @@ cargo build --release
 ./target/release/topo compare --sheet BP25 --window 2600,3300,900,700 --out out/smoke
 # Find examples of a feature class, newest sheet editions first.
 ./target/release/topo find --source topo.structure_line --where "type = 'ski_lift'"
-# Build a pack for a sheet, then draw from it on the GPU and score against the CPU reference.
+# Build a pack for a sheet (about 10 s on 24 cores), then draw from it on the GPU and score against the CPU reference.
 ./target/release/topo pack --sheet BP25 -o out/bp25.tpk
 ./target/release/topo gpu --sheet BP25 --window 2600,3300,900,700 --pack out/bp25.tpk --out out/gpu
 # Explore a pack: drag to pan, wheel or pinch to zoom.

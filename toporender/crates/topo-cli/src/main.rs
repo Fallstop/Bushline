@@ -27,8 +27,8 @@ struct Cli {
     cmd: Cmd,
 }
 
-#[derive(Args)]
-struct Env {
+#[derive(Args, Clone)]
+pub(crate) struct Env {
     /// Style directory (merged *.yaml).
     #[arg(long, global = true, default_value = "style/topo50")]
     style: PathBuf,
@@ -168,10 +168,12 @@ pub(crate) struct Session {
     relief: relief::Relief,
     registration: [f64; 2],
     pub(crate) fonts: BTreeMap<String, Vec<u8>>,
+    /// What the session was opened with, so worker threads can open their own.
+    pub(crate) env: Env,
 }
 
 impl Session {
-    fn new(env: &Env) -> Result<Session> {
+    pub(crate) fn new(env: &Env) -> Result<Session> {
         let home = std::env::var("HOME").unwrap_or_default();
         let sources = PathBuf::from(home).join(".local/share/bushline/sources");
         let style = Style::load_dir(&env.style)?;
@@ -190,6 +192,7 @@ impl Session {
             registration: [env.registration.first().copied().unwrap_or(0.0), env.registration.get(1).copied().unwrap_or(0.0)],
             relief: relief::Relief::new(env.relief.clone().unwrap_or_else(|| sources.join("topo-relief"))),
             style,
+            env: env.clone(),
         })
     }
 
