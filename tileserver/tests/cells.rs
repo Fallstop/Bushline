@@ -77,6 +77,9 @@ fn gc_removes_only_unreferenced_objects_after_settling() {
         .join("objects")
         .join(format!("{}.pmtiles", "0".repeat(64)));
     fs::write(&stray, b"stray").unwrap();
+    let retired = dir.path().join("releases").join("retired-1").join("layers");
+    fs::create_dir_all(&retired).unwrap();
+    fs::write(retired.join("aerial.json"), b"{}").unwrap();
     assert!(gc(dir.path(), true).is_err(), "pointer just changed");
     let old = std::time::SystemTime::now() - Duration::from_secs(3600);
     fs::File::options()
@@ -90,10 +93,14 @@ fn gc_removes_only_unreferenced_objects_after_settling() {
         .unwrap()
         .objects
         .len();
-    assert_eq!(gc(dir.path(), false).unwrap(), (1, 5));
-    assert!(stray.exists());
-    assert_eq!(gc(dir.path(), true).unwrap(), (1, 5));
-    assert!(!stray.exists());
+    assert_eq!(gc(dir.path(), false).unwrap(), (2, 7));
+    assert!(stray.exists() && retired.exists());
+    assert_eq!(gc(dir.path(), true).unwrap(), (2, 7));
+    assert!(!stray.exists() && !retired.exists());
+    assert!(
+        Store::new(dir.path().to_owned()).snapshot().is_ok(),
+        "live releases kept"
+    );
     assert_eq!(
         fs::read_dir(dir.path().join("objects")).unwrap().count(),
         live

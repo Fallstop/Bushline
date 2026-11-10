@@ -10,8 +10,8 @@ import sqlite3
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image
-from pmtiles.reader import MmapSource, all_tiles
 import base as b
+import pmdir
 import publish
 
 SAMPLES = 128
@@ -26,12 +26,11 @@ def tile_km2(y):
 
 def masks(path):
     out = {}
-    with open(path, 'rb') as f:
-        for (z, x, y), data in all_tiles(MmapSource(f)):
-            if z == Z:
-                alpha = np.asarray(Image.open(io.BytesIO(data)).convert('RGBA'))[:, :, 3]
-                s = alpha.shape[0] // SAMPLES
-                out[(x, y)] = np.packbits(alpha[s // 2::s, s // 2::s][:SAMPLES, :SAMPLES] > 0).tobytes()
+    for _, tid, data in pmdir.tiles(path, Z):
+        _, x, y = pmdir.zxy(tid)
+        alpha = np.asarray(Image.open(io.BytesIO(data)).convert('RGBA'))[:, :, 3]
+        s = alpha.shape[0] // SAMPLES
+        out[(x, y)] = np.packbits(alpha[s // 2::s, s // 2::s][:SAMPLES, :SAMPLES] > 0).tobytes()
     return out
 
 
@@ -41,7 +40,7 @@ def bits(mask):
 
 def main():
     con = sqlite3.connect(f'file:{b.STATE}/state.db?mode=ro', uri=True)
-    paths = lambda layer: [r['path'] for r in publish.select(con, publish.planned_cells(layer)).values() if r.get('path')]
+    paths = lambda layer: [str(publish.archive(r)) for r in publish.select(con, publish.planned_cells(layer)).values() if r.get('path')]
     land, imagery = {}, {}
     with ProcessPoolExecutor(3) as pool:
         for m in pool.map(masks, paths('elevation'), chunksize=4):

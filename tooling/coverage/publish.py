@@ -148,6 +148,13 @@ def planned_cells(layer):
     return out
 
 
+def archive(rec):
+    path = b.cell_file(rec)
+    if path is None:
+        raise SystemExit(f"cell {rec['x']}/{rec['y']}: neither its build file nor its store object exists; rebuild it")
+    return path
+
+
 def select(con, planned):
     """Completed, non-empty records for exactly the planned build keys; unbuilt cells are omitted."""
     by_cell = {}
@@ -214,7 +221,7 @@ def layer_config(con, work, layer):
     used = [s['id'] for s in sources]
     ov = overview.ensure(con, spec, records) if spec.min_zoom < spec.cell_zoom else None
     manifest = {'overview': ov, 'cells': [
-        {'x': r['x'], 'y': r['y'], 'path': r['path'], 'sourceIds': r['sourceIds']} for r in records]}
+        {'x': r['x'], 'y': r['y'], 'path': str(archive(r)), 'sourceIds': r['sourceIds']} for r in records]}
     b.save_json(work / f'{layer}-cells.json', manifest)
     t = LAYERS[layer]
     config = {
@@ -232,6 +239,11 @@ def layer_config(con, work, layer):
 
 
 def main():
+    with b.publish_lock():
+        run()
+
+
+def run():
     ap = argparse.ArgumentParser()
     ap.add_argument('release')
     ap.add_argument('--retain', action='append', default=[])
@@ -259,6 +271,9 @@ def main():
            *[a for r in args.retain for a in ('--retain', r)],
            *[a for d in args.dataset for a in ('--dataset', os.path.abspath(d))]]
     subprocess.run(cmd, check=True)
+    import prune_cells
+    for layer in rasters:
+        prune_cells.record_objects(con, layer, args.release)
 
 
 if __name__ == '__main__':

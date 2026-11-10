@@ -108,9 +108,21 @@ Attribution follows LINZ's rule for imagery it hosts but does not own (verified 
 
 - Each source carries `"Sourced from the LINZ Data Service [(layer URL)] and licensed by <licensors> for reuse under CC BY 4.0"`, plus a link to LINZ's attribution guide.
 - The layer string names licensors only and states that Bushline modified the data. Producers and LINZ are not copyright holders.
-- Satellite adds "© Planet" and the Copernicus Sentinel modified-data notice. A release publishes exactly the build keys of the queued plans (`STATE/control/queue`; a later plan wins for a shared coordinate). Each planned cell's current key is looked up in `state.db`; cells not yet built under that key are left out, and so are empty ones (for example, after a re-lock removes a cell's only survey). Nothing resurfaces from older builds. Keep a plan queued for as long as its cells belong in releases.
+- Satellite adds "© Planet" and the Copernicus Sentinel modified-data notice. A release publishes exactly the build keys of the queued plans (`STATE/control/queue`; a later plan wins for a shared coordinate). Each planned cell's current key is looked up in `state.db`; cells not yet built under that key are left out, and so are empty ones (for example, after a re-lock removes a cell's only survey). Nothing resurfaces from older builds. Keep a plan queued for as long as its cells belong in releases. The worker follows the same rule and skips a cell that a later queued plan replaces, logging it as `replaced`.
 
-`assemble` accepts `"cells": "<manifest>"` instead of `"input"`. It validates every tile against its cell and the layer's source IDs, then reuses the canonical object writer. `bushline-tiles gc [--delete]` removes objects no current or retained release references, and refuses within 10 minutes of a pointer change.
+`assemble` accepts `"cells": "<manifest>"` instead of `"input"`. It validates every tile against its cell and the layer's source IDs, then reuses the canonical object writer. `bushline-tiles gc [--delete]` removes objects no current or retained release references, and the metadata folders of releases that are neither. It refuses within 10 minutes of a pointer change.
+
+### Storing aerial once
+
+`assemble` rewrites each cell into a store object holding the same tiles, so the build file and the object used to double the space. Re-assembling from an object reproduces it byte for byte (checked 2026-11-10).
+- **After assembling,** `publish.py` records each planned aerial cell's object in its `state.db` record (`object`, `objectBytes`). It records only when the object is in the live store (`BUSHLINE_LIVE_STORE`, default `~/.local/share/bushline/tiles`), and only after checking that its tile list (ids and lengths) matches the build file's.
+  - A trial publish into a copy of the store (`BUSHLINE_DATA_DIR`) therefore records nothing new. Run `prune_cells.py record RELEASE` after the live publish, or let it record itself.
+  - Other layers get no objects: their overviews are built from the cells' `.npz` side files, so their build files stay.
+- **`prune_cells.py prune [--dry-run]`** needs the worker paused (`ctl.sh pause`) and holds the publish lock (`STATE/control/publish.lock`), which `publish.py` holds for its whole run. It deletes:
+  - aerial build files whose recorded object is in the current or a retained release;
+  - build files of any layer that no queued plan uses and that are over an hour old. Overview files are kept.
+- **Afterwards,** `base.cell_file` gives a cell's build file, or once that file is pruned, its object in the live store. Publishing, `land_coverage.py` and the worker's done check all use it. A cell whose file and object are both gone counts as not built, so the worker rebuilds it if a plan still needs it.
+- **`pmdir.py`** reads PMTiles directories with either internal compression. The `pmtiles` Python reader assumes gzip, but store objects are uncompressed.
 
 Before publishing, verify that the app parses the release (shared tileapi tests or a cross-check against real server output). Publication remains a manual step.
 

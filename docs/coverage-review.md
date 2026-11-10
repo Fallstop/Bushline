@@ -263,3 +263,19 @@ Scope: `be05f66..cf5967f`, covering `lock.py --extend`, plan `coverSurveys`, loc
 ### Round 2 (2026-11-10) and outcome: LGTM
 
 Nothing found. Two rounds, 2 findings, both fixed.
+
+## Storing aerial once review ledger
+
+Scope: `6d03cf4`, covering `prune_cells.py`, `pmdir.py`, `base.cell_file`, the worker's skipping of replaced cells and `gc` removing retired releases. Reviewer: Opus 5.5 High.
+
+### Round 1 (2026-11-10)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 58 | High | `record_objects` resolved objects against `BUSHLINE_DATA_DIR`, which a trial publish points at a store copy, while writing the live `state.db`. A trial that changes the canonical writer would record trial-only objects; with build files pruned, `cell_file` would fail for every aerial cell and the worker would start rebuilding the whole country. | **Fixed.** Objects are recorded and resolved only against the live store (`LIVE_TILES`). A trial publish's new objects are skipped. A test covers a trial-only object and a non-aerial layer. |
+| 59 | Medium | Objects were recorded for elevation, Topo50 and satellite too. If an orphaned `.npz` were pruned and its key later planned again, the worker would count the cell as done from its object, and the overview build would fail on the missing side file. | **Fixed.** Only aerial records get objects; the 1,064 non-aerial objects already recorded on live state were removed, and their build files were never pruned. |
+| 60 | Low | Prune checked only the worker's status, so it could delete files a running publish was about to assemble, or a cell the worker had just finished. | **Fixed.** Prune needs the pause switch and takes `STATE/control/publish.lock` without waiting; `publish.py` holds it for its whole run. Orphans younger than an hour are kept. |
+
+### Round 2 (2026-11-10) and outcome: LGTM
+
+Nothing found. The reviewer confirmed against live state, read-only, that all 6,109 planned aerial records resolve to live objects and that the other layers resolve to their build files. Two rounds, 3 findings, all fixed.
