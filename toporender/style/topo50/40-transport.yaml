@@ -64,7 +64,8 @@ layers:
       - {name: vehicle, when: subtype = 'vehicle', draw: [{z: 502, line: {color: black, width: 0.275, dash: [2.5, 0.5]}}]}
       - {name: closed, when: status = 'closed', draw: [{z: 502, line: {color: black, width: 0.275, dash: [1.0, 2.0]}}]}
       - {name: connector, when: track_type = 'connector', draw: [{z: 502, markers: {symbol: road_dot_small, placement: interval, interval: 1.02, rotate: false}}]}
-      - {name: route, when: track_type = 'route', draw: [{z: 502, markers: {symbol: road_dot, placement: interval, interval: 1.02, rotate: false}}]}
+      # Route dots begin at the line origin (BJ29 and BX15), not half a pitch later.
+      - {name: route, when: track_type = 'route', draw: [{z: 502, markers: {symbol: road_dot, placement: interval, interval: 1.02, start: 0, rotate: false}}]}
       - {name: foot, draw: [{z: 502, line: {color: black, width: 0.275, dash: [1.0, 0.5]}}]}
 
   - id: rail_line
