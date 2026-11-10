@@ -112,6 +112,10 @@ improved from MAE 3.53 to 3.48; bad>32 stayed 3.39%, and bad>64 fell from
 1.10% to 1.09%. BP25's packed GPU check measured MAE 1.85, bad>32 1.02% and
 bad>64 0.09% against the CPU reference.
 
+Half of those 30 windows are open sea and grid, which match almost exactly.
+The 15 land windows alone average MAE 6.8, with 6.6% of pixels more than 32
+levels out (2.9% to 12.3% by window) and 2.0% more than 64.
+
 **GPU.** Fills, symbols and glyphs are triangles (tessellated when a tile
 loads); strokes are instanced segments with analytic anti-aliasing, round
 joins and dashes computed in the fragment shader; area patterns are baked
