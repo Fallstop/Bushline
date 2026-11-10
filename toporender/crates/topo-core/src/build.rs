@@ -5,7 +5,7 @@ use crate::expr::{Expr, Value};
 use crate::geom::{BBox, Geometry, Pt, line_length, offset_line, point_at};
 use crate::path::Affine;
 use crate::scene::*;
-use crate::style::{Draw, Layer, MaskDef, Placement, Style, SymbolDef, TextLayout};
+use crate::style::{Blend, Draw, Layer, MaskDef, Placement, Rgba, Style, SymbolDef, TextLayout};
 use crate::text::{self, Fit};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
@@ -227,7 +227,22 @@ impl<'a> Builder<'a> {
     }
 
     fn push(&mut self, c: &Compiled, bbox: BBox, prim: Prim) {
-        self.scene.items.push(Item { z: c.draw.z, class: c.class, blend: c.draw.blend, bbox, prim });
+        // Solid black looks the same knocked out or overprinted, but only
+        // overprinted black leaves the colour plates intact beneath it, which
+        // is what a later erase (a label's halo, a symbol's clearing) must
+        // reveal. Overprints also batch into fewer GPU draws.
+        const BLACK: Rgba = Rgba([0, 0, 0, 255]);
+        let black = match &prim {
+            Prim::Fill { paint: Paint::Solid(col), .. } | Prim::Glyphs { color: col, .. } => *col == BLACK,
+            Prim::Stroke { stroke, .. } => stroke.color == BLACK,
+            Prim::Markers { symbol, .. } => {
+                let parts = &self.scene.symbols[*symbol as usize].parts;
+                !parts.is_empty() && parts.iter().all(|p| p.fill.is_none_or(|f| f == BLACK) && p.stroke.as_ref().is_none_or(|s| s.color == BLACK))
+            }
+            _ => false,
+        };
+        let blend = if black && c.draw.blend == Blend::Normal { Blend::Multiply } else { c.draw.blend };
+        self.scene.items.push(Item { z: c.draw.z, class: c.class, blend, bbox, prim });
     }
 
     fn draw(&mut self, c: &Compiled, f: &Feature, clipped: Option<&[Vec<Pt>]>) -> Result<()> {
