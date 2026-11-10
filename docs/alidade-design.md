@@ -43,7 +43,7 @@ Decided 2026-11-03 after the user opened the old menu page, called Library, and 
 
 ## Identity kept
 
-- Colours are **Kōkōwai**: bark-brown ink `#2a211b` on near-neutral paper `#faf9f7`, with a red-ochre accent `#b5432a` (heading readout, compass mark, saved places). Chosen over bush-green/kōwhai and slate/teal options; the paper was de-tinted from the warmer first proposal. Position stays fix blue. DOC tracks are drawn in track red `#d8352a` (see *Track cartography*); the list mark (`Alidade.Track`) still uses the old map orange `#e8590c` until it is changed to match.
+- Colours are **Kōkōwai**: bark-brown ink `#2a211b` on near-neutral paper `#faf9f7`, with a red-ochre accent `#b5432a` (heading readout, compass mark, saved places). Chosen over bush-green/kōwhai and slate/teal options; the paper was de-tinted from the warmer first proposal. Position stays fix blue. DOC tracks are drawn in track red `#d8352a` (see *Track cartography*); the list mark (`Alidade.Track`) is the same red.
 - The condensed display face and mono numerals.
 - The heading tape and the scale bar, each shown only where it does work (heading-up and walks; measuring).
 - Bark-ink route lines with white casing, like a route ruled onto a paper map; walks are fix blue.

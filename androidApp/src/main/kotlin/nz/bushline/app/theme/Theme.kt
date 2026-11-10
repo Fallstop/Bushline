@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Kōkōwai: bark-brown ink on near-neutral paper with a red-ochre accent. Position blue and status
- * green stay conventional; DOC tracks keep their own orange so lists match the map.
+ * green stay conventional; DOC tracks use the map's track red so lists match the map.
  */
 object Alidade {
     val Ink = Color(0xFF2A211B)
@@ -38,7 +38,7 @@ object Alidade {
     val FixTint = Color(0xFFE6EEFA)
     val Water = Color(0xFF3D86B8)
     val Good = Color(0xFF0F6B5A)
-    val Track = Color(0xFFE8590C)
+    val Track = Color(0xFFD8352A)
 }
 
 private val Condensed = FontFamily(

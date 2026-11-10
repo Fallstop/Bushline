@@ -65,9 +65,9 @@ On the emulator, ChromeSemanticsTest, LibraryChromeTest, LiveChromeTest, FirstRu
 | White on red ochre `#b5432a` (heading readout) | 5.5 |
 | Fix blue `#1f63c6` on sheet / fix tint | 5.5 / 4.9 |
 | Credit text (Ink2) on its 76% paper chip over the darkest map (aerial sea `#061a2c`, black) | 5.6 / 5.3 |
-| DOC orange `#e8590c` on sheet (track marks, graphics only) | 3.4 |
+| Track red `#d8352a` on sheet (track marks, graphics only) | 4.5 |
 
-Every text pair passes AA. DOC orange is used only for marks, where 3:1 applies. The Library's quiet-row chevron (Line `#d7d2cc`, 1.4:1) is decorative; the row's text names the control.
+Every text pair passes AA. Track red is used only for marks, where 3:1 applies. The Library's quiet-row chevron (Line `#d7d2cc`, 1.4:1) is decorative; the row's text names the control.
 
 ## Touch targets
 

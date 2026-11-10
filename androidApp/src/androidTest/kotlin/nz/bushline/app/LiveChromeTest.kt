@@ -68,7 +68,7 @@ class LiveChromeTest {
         val live = LiveUi(LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(45), demands = setOf(LocationDemand.RECORDING)),
             recording = recording(ProjectionStatus.MATCHED, fixAge = 45), now = now)
         rule.launchChrome(full, live)
-        rule.onNodeWithText("No recent fix", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("No recent position", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("last matched · 300 m of", substring = true, useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Pause recording").assertIsDisplayed()
         // Terrain comes from the map's elevation layer now; whichever state it reaches, it never claims sea level from GNSS.

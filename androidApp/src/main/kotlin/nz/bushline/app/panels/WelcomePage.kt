@@ -111,11 +111,11 @@ private fun DrawScope.areaSwatch() {
         style = Stroke(1.6f * d, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * d, 2 * d))))
 }
 
-/** A DOC track in its map orange, with a hut's solid ink dot on it. */
+/** A DOC track in its map red, with a hut's solid ink dot on it. */
 private fun DrawScope.docSwatch() {
     val d = density
     val p = Path().apply { moveTo(4 * d, 25 * d); cubicTo(11 * d, 24 * d, 12 * d, 10 * d, 19 * d, 13 * d); lineTo(28 * d, 7 * d) }
-    drawPath(p, Alidade.Track, style = Stroke(2.4f * d, cap = StrokeCap.Round))
+    drawPath(p, Alidade.Track, style = Stroke(1.8f * d, cap = StrokeCap.Round))
     drawCircle(Alidade.Paper, 4.6f * d, Offset(19 * d, 13 * d))
     drawCircle(Alidade.Ink, 3.4f * d, Offset(19 * d, 13 * d))
 }

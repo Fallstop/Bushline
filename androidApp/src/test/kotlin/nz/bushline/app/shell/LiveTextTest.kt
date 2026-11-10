@@ -38,11 +38,11 @@ class LiveTextTest {
         val def = SectionDefinition("doc:T", "r", "part-1", listOf(TrackVertex(-41.0, 173.0), TrackVertex(-41.0, 173.02)), 0.0, 1600.0)
         val candidate = ProgressCandidate(400.0, 400.0, 1234.0, 2.0, 0, 0.2, -41.0, 173.005, null)
         val ui = RecordingUi("s", "Coast", SessionState.ACTIVE, def, ProjectionStatus.MATCHED, candidate, fix(2))
-        assertEquals("Following Coast" to "On section · 1.20 km left", FollowText.notification(ui, now))
+        assertEquals("Following Coast" to "On the track · 1.20 km left", FollowText.notification(ui, now))
         assertEquals("Recording paused · Coast" to "Paused · last matched 1.20 km left", FollowText.notification(ui.copy(state = SessionState.PAUSED), now))
         assertEquals("Off route", FollowText.state(ui.copy(status = ProjectionStatus.OFF_ROUTE), now))
-        assertEquals("Waiting for GNSS", FollowText.state(ui.copy(status = null), now))
-        assertEquals("No recent fix", FollowText.state(ui.copy(lastFix = fix(31)), now))
+        assertEquals("Finding your position", FollowText.state(ui.copy(status = null), now))
+        assertEquals("No recent position", FollowText.state(ui.copy(lastFix = fix(31)), now))
         assertTrue("strip freshness uses the same rule", !live(fix = fix(31)).isFresh(fix(31)) && live(fix = fix(30)).isFresh(fix(30)))
     }
 }

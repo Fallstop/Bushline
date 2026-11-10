@@ -37,15 +37,15 @@ object FollowStatusRules {
             ui.state == SessionState.PAUSED -> FollowStatus("Paused", false, FollowTone.NEUTRAL)
             ui.lastGap == GapReason.PROVIDER_DISABLED -> FollowStatus("Location off", false, FollowTone.WARN)
             ui.lastGap == GapReason.PERMISSION_LOST -> FollowStatus("Location not allowed", false, FollowTone.WARN)
-            ui.lastGap != null -> FollowStatus("No recent fix", false, FollowTone.WARN)
-            ui.status == null || fix == null -> FollowStatus("Waiting for GNSS", false, FollowTone.NEUTRAL)
+            ui.lastGap != null -> FollowStatus("No recent position", false, FollowTone.WARN)
+            ui.status == null || fix == null -> FollowStatus("Finding your position", false, FollowTone.NEUTRAL)
             ui.rejection != null -> FollowStatus(rejected(ui.rejection), false, FollowTone.WARN)
-            !isFresh(fix, now) -> FollowStatus("No recent fix", false, FollowTone.WARN)
-            ui.status == ProjectionStatus.MATCHED -> FollowStatus("On section", true, FollowTone.GOOD)
+            !isFresh(fix, now) -> FollowStatus("No recent position", false, FollowTone.WARN)
+            ui.status == ProjectionStatus.MATCHED -> FollowStatus("On the track", true, FollowTone.GOOD)
             ui.status == ProjectionStatus.AMBIGUOUS -> FollowStatus("Position ambiguous", false, FollowTone.WARN)
             ui.status == ProjectionStatus.OFF_ROUTE -> FollowStatus("Off route", false, FollowTone.WARN)
-            ui.status == ProjectionStatus.DISCONTINUITY -> FollowStatus("Re-finding section", false, FollowTone.WARN)
-            else -> FollowStatus("Fix rejected", false, FollowTone.WARN)
+            ui.status == ProjectionStatus.DISCONTINUITY -> FollowStatus("Finding the track again", false, FollowTone.WARN)
+            else -> FollowStatus("Position ignored", false, FollowTone.WARN)
         }
     }
 
@@ -65,7 +65,7 @@ object FollowStatusRules {
         FixRejection.MOCK -> "Mock location ignored"
         FixRejection.POOR_ACCURACY -> "Accuracy too poor"
         FixRejection.MISSING_ACCURACY -> "Accuracy unknown"
-        else -> "Fix rejected"
+        else -> "Position ignored"
     }
 }
 

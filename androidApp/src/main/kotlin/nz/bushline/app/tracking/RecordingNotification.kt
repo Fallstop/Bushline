@@ -25,7 +25,7 @@ class RecordingNotification(private val context: Context) {
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
-    fun starting(): Notification = build("Starting recording", "Waiting for a GNSS fix", paused = false)
+    fun starting(): Notification = build("Starting recording", "Finding your position", paused = false)
 
     /** Re-posts only when the words change, so progress does not churn the notification every fix. */
     fun update(ui: RecordingUi, now: ClockReading?) {

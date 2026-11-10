@@ -123,11 +123,11 @@ class TrackingServiceTest {
                 graph.sessions.accept(agedFix.copy(latitude = -41.01,
                     time = now.copy(elapsedNanos = now.elapsedNanos - 24_000_000_000L)), recorder.callbackToken()).join()
             }
-            val currentLabel = if (offRoute) "Off route" else "On section"
+            val currentLabel = if (offRoute) "Off route" else "On the track"
             waitFor(what = "fresh classification") { text()?.startsWith("$currentLabel · ") == true }
-            rule.onNodeWithText(if (offRoute) "Off route" else "On section").assertExists()
-            waitFor(15_000, "stale by time alone") { text()?.startsWith("No recent fix · last matched ") == true }
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("No recent fix").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(if (offRoute) "Off route" else "On the track").assertExists()
+            waitFor(15_000, "stale by time alone") { text()?.startsWith("No recent position · last matched ") == true }
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("No recent position").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("last matched ·", substring = true).assertExists()
             val ui = graph.sessions.state.value!!
             assertEquals("no new fix arrived", if (offRoute) 2 else 1, ui.fixCount)
