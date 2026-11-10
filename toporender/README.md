@@ -144,7 +144,7 @@ drawing every frame, vsync off):
 
 | OnePlus 6T (2018, Snapdragon 845 / Adreno 630, 1080x2340, Vulkan) | Frames per second |
 |---|---|
-| Plates at full resolution | 40 to 77 |
+| Plates at full resolution | 40 to 77 (worst frame while tiles load: 19 to 47 ms, was 100 to 110 before tiles loaded on worker threads) |
 | Plates at 70% while moving (what the viewer does) | 51 to 122 |
 | Plates at 50% | 65 to 162 |
 | Nothing drawn (targets, composition and present only) | about 180 |
