@@ -47,6 +47,8 @@ cargo build --release
 ./target/release/topo find --source topo.structure_line --where "type = 'ski_lift'"
 # Build a pack for a sheet (about 10 s on 24 cores), then draw from it on the GPU and score against the CPU reference.
 ./target/release/topo pack --sheet BP25 -o out/bp25.tpk
+# Build the union of several sheets, sharing tiles and overview levels.
+./target/release/topo pack --sheets BP24,BP25,BQ24,BQ25 -o out/region.tpk
 ./target/release/topo gpu --sheet BP25 --window 2600,3300,900,700 --pack out/bp25.tpk --out out/gpu
 # Explore a pack: drag to pan, wheel or pinch to zoom.
 ./target/release/topo-app out/bp25.tpk
@@ -57,6 +59,16 @@ android/build.sh out/bp25.tpk && adb install -r android/build/outputs/apk/debug/
 # Score sample windows across the ten newest sheets and write an HTML report.
 ./target/release/topo report --windows 6 --out out/report
 ```
+
+`pack --sheets` accepts comma-separated sheet codes and excludes tiles outside
+all named extents. `--sheet` still accepts `--window`; `--sheets` uses whole
+sheets and cannot be combined with either option. A code such as BP26 falls
+back to its combined part sheet (BP26ptBP27) when no exact raster exists;
+that sheet's published extent is used, so neighbouring codes need not form
+a rectangle. Size per km2 uses the union of the requested extents, including
+sea, without double-counting overlaps. Relief is mosaicked by TIFF extent
+(including neighbouring sheets), with at most four decoded sheets cached per
+worker; missing coverage is unshaded.
 
 `compare` writes `ours.png`, `theirs.png`, `heat.png`, `panel.png`
 (theirs | ours | heat), `ids.png` (topmost style class per pixel),

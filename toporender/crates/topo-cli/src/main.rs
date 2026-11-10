@@ -2,6 +2,7 @@
 
 mod find;
 mod image;
+mod packarea;
 mod packcmd;
 mod relief;
 mod report;
@@ -112,10 +113,10 @@ enum Cmd {
         #[arg(long)]
         detail: bool,
     },
-    /// Build a tile pack covering a sheet window.
+    /// Build a tile pack covering one sheet window or several whole sheets.
     Pack {
         #[command(flatten)]
-        target: Target,
+        target: packarea::PackTarget,
         /// Tile edge in metres.
         #[arg(long, default_value_t = 8000.0)]
         tile_size: f64,
@@ -217,7 +218,6 @@ impl Session {
         let svg = |def: &topo_core::style::SymbolDef| topo_raster::svg::load(style, symbols, def);
         let only = |id: &str| target.layers.iter().any(|p| id.starts_with(p.as_str()));
         let filter: Option<&dyn Fn(&str) -> bool> = if target.layers.is_empty() { None } else { Some(&only) };
-        self.relief.sheet = Some(target.sheet.clone());
         let inputs = Inputs { source: &mut self.source, rasters: &mut self.relief, svg: &svg, fonts: &self.fonts, only: filter };
         build_scene(style, bbox, inputs)
     }

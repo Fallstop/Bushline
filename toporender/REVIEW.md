@@ -128,3 +128,63 @@ cover stale results, eviction, remembered failures, crowding, and an optional
 flight over a real pack (`TOPO_TEST_PACK=<absolute path> cargo test --release
 -p topo-view real_pack_two_flights -- --ignored`) whose pixels must equal
 loading the same tiles synchronously. No phone measurement yet.
+
+## Multi-sheet packs, 2026-11-10 (implementation self-review)
+
+No independent reviewer was started: this task explicitly prohibited subagents.
+
+| Finding | Resolution |
+|---|---|
+| A union bounding-box scan includes holes and can exceed the viewer's 4,096-tile cover limit even for two distant sheets | Enumerate each sheet separately, filter positive-area intersections and deduplicate; synthetic gap, overlap, duplicate and distant-sheet tests |
+| BP26 is locally named BP26ptBP27 and its extent is shifted east | Prefer an exact raster, then accept a combined part-sheet name; document that codes do not guarantee a rectangular block |
+| Relief selected by sheet name stops at sheet edges | Index TIFF extents, mosaic intersecting sources on a world-aligned grid, use a four-entry decoded LRU per session; synthetic TIFF and cache-eviction tests |
+| A GPU window crossing a sheet edge failed while reading the LINZ reference after writing the output images | Skip the LINZ comparison when the window extends beyond that raster |
+| Tile-grid area overstates requested coverage and overlapping sheets double-count | Compute the exact rectangle-union area for land-and-sea kB/km2 |
+
+The relief cache is bounded; the existing pack builder still retains all tile
+scenes and encoded blocks in memory. A nationwide build needs a staged or
+streaming writer/overview pipeline before its memory use can be considered
+bounded. The pack format and viewer/GPU code are unchanged.
+
+Validation: `cargo fmt --check`, `cargo clippy --workspace --release
+--all-targets -- -D warnings`, and `cargo test --workspace --release` passed,
+including six CLI/coverage/relief tests. The existing optional real-pack flight
+test remains ignored by the workspace suite.
+
+Measured with the unchanged version-3 codec and default 8 km tiles / levels
+2 and 3. Decimal MB; times are the builder's reported elapsed times. Other
+agents ran CPU-heavy jobs during some runs, so these are not isolated timing
+benchmarks.
+
+| Coverage | Pack bytes | Build seconds |
+|---|---:|---:|
+| BP24 | 9,910,605 | 16.1 |
+| BP25 | 5,774,363 | 10.2 |
+| BQ24 | 11,580,644 | 31.0 |
+| BQ25 | 9,409,690 | 18.8 |
+| Four singles summed | 36,675,302 | 76.1 |
+| BP24,BP25,BQ24,BQ25 together (initial run) | 29,042,704 | 90.8 |
+| Same block, final tile-selection implementation | 29,042,704 | 52.9 |
+| BP25,BP26,BQ25,BQ26 (irregular part-sheet union) | 21,828,318 | 92.6 |
+
+The final build was byte-for-byte identical to the initial block.
+The adjacent block saves 20.81% overall, covering 3,456.74 km2 of land and
+sea at 8.4 kB/km2. Its 70 base tiles and 16 overviews replace 88 base tiles
+and 29 overviews across the singles. Overview payload falls from 10,443,734
+to 8,249,333 bytes; its share of total pack size falls only slightly, from
+28.48% to 28.40%.
+
+Visual seam check passed for `gpu --sheet BP25 --window 1000,8150,900,700
+--pack out/region.tpk --out out/seam`. Both `gpu.png` and `cpu.png` were
+inspected; relief and linework continue through the BP25/BQ25 boundary
+roughly 355 pixels down the image without a visible step. The CPU reference
+now uses the same spatial relief source. Measured GPU-vs-CPU MAE was 2.12,
+with 0.81% of pixels differing by more than 32 levels. The same window was
+rendered again from `out/block-final.tpk` into `out/seam-final`; both images
+were byte-for-byte identical to the inspected originals.
+
+Estimate only: 445 sheets at the measured single-sheet mean of 19.025 s
+would take about 2 h 21 min. Scaling this four-sheet pack by 445/4 gives
+about 3.23 GB. These are rough sample extrapolations, not national build
+measurements or capacity guarantees: terrain density, overlaps, contention,
+and the existing whole-build memory retention can change both results.

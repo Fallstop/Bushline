@@ -23,12 +23,19 @@ pub struct Sheet {
 
 pub fn find(dir: &Path, code: &str) -> Result<PathBuf> {
     let prefix = format!("{code}_GeoTif");
+    let part = format!("{code}pt");
     let mut hits: Vec<PathBuf> = std::fs::read_dir(dir)
         .with_context(|| format!("reading {}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "tif") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix)))
+        .filter(|p| {
+            p.extension().is_some_and(|x| x == "tif")
+                && p.file_name().is_some_and(|n| {
+                    let name = n.to_string_lossy();
+                    name.starts_with(&prefix) || (name.starts_with(&part) && name.contains("_GeoTif"))
+                })
+        })
         .collect();
-    hits.sort();
+    hits.sort_by_key(|p| (p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix)), p.clone()));
     hits.pop().ok_or_else(|| anyhow!("no GeoTIFF for sheet {code} in {}", dir.display()))
 }
 
