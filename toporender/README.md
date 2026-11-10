@@ -137,7 +137,7 @@ within 0.35 px of the simplified line) and the relief resampled. The view
 draws level 0 down to 20 m per pixel, level 2 to 40 and level 3 beyond. Level
 1 is skipped: LINZ's linework is already generalised to about 3.5 m, so it
 would double the pack and remove nothing. For BP25 the two overview levels
-add 1.58 MB to 2.99 MB of level-0 tile blocks (plus the shared style/header) (less in proportion on a larger area, where
+add about half again to the pack (less in proportion on a larger area, where
 edge tiles stop dominating); the whole sheet at 21 m per pixel is 4 tiles and
 346,000 line segments (692,000 at full detail), at 42 m per pixel 2 tiles and
 59,000.
@@ -146,7 +146,7 @@ Measured on this workstation (RTX 3090), sheet BP25:
 
 | | |
 |---|---|
-| Pack size | BP25: 4,593,442 bytes including levels 0, 2 and 3 (previously 5,125,354); BW17: 9,856,540 bytes (previously 10,649,046). BP25 level-0 relief contributes 1.43 MB after prediction, versus 1.92 MB before; samples remain lossless at 10 m. See [predictor measurements](relief-predictor.md). |
+| Pack size | BP25 (864 km2, half of it sea): 3.45 MB at full detail and 5.10 MB with overview levels 2 and 3, against 145 MB for the raster. Denser sheets are larger: BW17 (alpine) is about 10 MB, and BP24, BP25, BQ24 and BQ25 as one pack are 29 MB (8 to 13 kB per km2 of land). Relief is stored through a lossless median-edge predictor, which took 7 to 10% off a pack |
 | Tile load | 4 tiles decoded and meshed in 140 to 175 ms, in parallel |
 | Frame | 0.3 to 0.6 ms at 900x700 and about 1.4 ms at 3120x1440, 4 tiles, about 10 draw calls per tile, GPU work complete |
 | GPU against CPU reference | about 1% of pixels differ by more than 32 levels at 300 dpi, almost none by more than 64; the difference is edge anti-aliasing and pattern softness |
