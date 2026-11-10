@@ -239,6 +239,11 @@ def layer_config(con, work, layer):
 
 
 def main():
+    with b.publish_lock():
+        run()
+
+
+def run():
     ap = argparse.ArgumentParser()
     ap.add_argument('release')
     ap.add_argument('--retain', action='append', default=[])

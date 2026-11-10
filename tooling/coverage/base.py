@@ -1,4 +1,6 @@
 """Paths, bounded HTTP, hashing and Web Mercator math shared by the national coverage pipeline."""
+import contextlib
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -13,7 +15,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 STATE = Path(os.environ.get('BUSHLINE_COVERAGE_DIR', Path.home() / '.local/share/bushline/coverage'))
 LOCKS = REPO / 'tooling/coverage/lock'
+# Where `assemble` writes: a trial publish points this at a copy. Pruned cells resolve only against LIVE_TILES,
+# so objects that exist only in a trial store are never recorded or relied on.
 TILES = Path(os.environ.get('BUSHLINE_DATA_DIR', Path.home() / '.local/share/bushline/tiles'))
+LIVE_TILES = Path(os.environ.get('BUSHLINE_LIVE_STORE', Path.home() / '.local/share/bushline/tiles'))
 SOURCES = Path(os.environ.get('BUSHLINE_SOURCES_DIR', Path.home() / '.local/share/bushline/sources'))
 S3 = 'https://nz-imagery.s3.ap-southeast-2.amazonaws.com/'
 BASEMAPS = 'https://raw.githubusercontent.com/linz/basemaps-config/{commit}/config/tileset/aerial.json'
@@ -75,10 +80,23 @@ def cell_file(rec):
     if path and os.path.isfile(path) and os.path.getsize(path) == rec['bytes']:
         return Path(path)
     if rec.get('object'):
-        obj = TILES / 'objects' / f"{rec['object']}.pmtiles"
+        obj = LIVE_TILES / 'objects' / f"{rec['object']}.pmtiles"
         if obj.is_file() and obj.stat().st_size == rec['objectBytes']:
             return obj
     return None
+
+
+@contextlib.contextmanager
+def publish_lock(wait=True):
+    """Held by a publish for its whole run and by a prune, so a prune never deletes files an assemble is reading."""
+    path = STATE / 'control/publish.lock'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a') as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            raise SystemExit('a publish or prune is running') from None
+        yield
 
 
 def save_json(path, value, indent=1):

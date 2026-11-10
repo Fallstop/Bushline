@@ -115,12 +115,13 @@ Attribution follows LINZ's rule for imagery it hosts but does not own (verified 
 ### Storing aerial once
 
 `assemble` rewrites each cell into a store object holding the same tiles, so the build file and the object used to double the space. Re-assembling from an object reproduces it byte for byte (checked 2026-11-10).
-- **After assembling,** `publish.py` records each planned cell's object in its `state.db` record (`object`, `objectBytes`). It records only after checking that the object's tile list (ids and lengths) matches the build file's. `prune_cells.py record RELEASE` does the same for a release published earlier.
-- **`prune_cells.py prune [--dry-run]`** deletes two kinds of build file, and only while the worker is idle or paused:
+- **After assembling,** `publish.py` records each planned aerial cell's object in its `state.db` record (`object`, `objectBytes`). It records only when the object is in the live store (`BUSHLINE_LIVE_STORE`, default `~/.local/share/bushline/tiles`), and only after checking that its tile list (ids and lengths) matches the build file's.
+  - A trial publish into a copy of the store (`BUSHLINE_DATA_DIR`) therefore records nothing new. Run `prune_cells.py record RELEASE` after the live publish, or let it record itself.
+  - Other layers get no objects: their overviews are built from the cells' `.npz` side files, so their build files stay.
+- **`prune_cells.py prune [--dry-run]`** needs the worker paused (`ctl.sh pause`) and holds the publish lock (`STATE/control/publish.lock`), which `publish.py` holds for its whole run. It deletes:
   - aerial build files whose recorded object is in the current or a retained release;
-  - build files of any layer that no queued plan uses. Overview files are kept.
-  - Other layers keep their planned build files, because their overviews are built from the cells' side files.
-- **Afterwards,** `base.cell_file` gives a cell's build file, or its store object once that file is pruned. Publishing, `land_coverage.py` and the worker's done check all use it. A cell whose file and object are both gone counts as not built, so the worker rebuilds it if a plan still needs it.
+  - build files of any layer that no queued plan uses and that are over an hour old. Overview files are kept.
+- **Afterwards,** `base.cell_file` gives a cell's build file, or once that file is pruned, its object in the live store. Publishing, `land_coverage.py` and the worker's done check all use it. A cell whose file and object are both gone counts as not built, so the worker rebuilds it if a plan still needs it.
 - **`pmdir.py`** reads PMTiles directories with either internal compression. The `pmtiles` Python reader assumes gzip, but store objects are uncompressed.
 
 Before publishing, verify that the app parses the release (shared tileapi tests or a cross-check against real server output). Publication remains a manual step.
