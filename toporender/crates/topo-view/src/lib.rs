@@ -1,14 +1,17 @@
 //! A map view over a pack: a camera, a cache of uploaded tiles, and a frame
 //! function. No windowing; the host supplies the device and the target.
 
+mod loader;
+
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use topo_core::geom::{BBox, Pt};
 use topo_gpu::{Gpu, GpuTile, Renderer, View};
 use topo_pack::{Entry, Header};
 
-/// Tiles decoded and uploaded per frame at most, so a pan never stalls.
-const LOADS_PER_FRAME: usize = 2;
+/// A tile address in the pack.
+pub type Key = (i32, i32);
 /// Most tiles drawn at once. There is one level of detail, so zooming out
 /// past this would mean drawing (and holding) far too much geometry.
 const MAX_VISIBLE: usize = 30;
@@ -22,17 +25,17 @@ const MIN_UNITS_PER_PX: f64 = 0.02;
 
 pub struct MapView {
     renderer: Renderer,
-    header: Header,
-    entries: HashMap<(i32, i32), Entry>,
-    pack: Vec<u8>,
+    header: Arc<Header>,
+    entries: HashMap<Key, Entry>,
+    loader: loader::Loader,
     /// Uploaded tiles and the frame each was last drawn in.
-    tiles: HashMap<(i32, i32), (GpuTile, u64)>,
+    tiles: HashMap<Key, (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
-    failed: HashSet<(i32, i32)>,
+    failed: HashSet<Key>,
     /// Tiles that did not fit beside what was on screen, and the tiles the
     /// view covered then. Retried once the view covers something else.
-    crowded: HashSet<(i32, i32)>,
-    covered: Vec<(i32, i32)>,
+    crowded: HashSet<Key>,
+    covered: Vec<Key>,
     frame: u64,
     /// Ground position at the centre of the view.
     pub center: Pt,
@@ -43,18 +46,19 @@ pub struct MapView {
 impl MapView {
     /// `pack` is a whole pack file. The view starts centred on its tiles.
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, pack: Vec<u8>) -> Result<MapView> {
-        let header = topo_pack::read_header(&pack)?;
+        let header = Arc::new(topo_pack::read_header(&pack)?);
         let style_scene = header.style.empty_scene();
         let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
         renderer.set_patterns(gpu, &style_scene);
         let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
         let entries = header.tiles.iter().map(|e| ((e.tx, e.ty), *e)).collect();
+        let loader = loader::Loader::new(header.clone(), pack)?;
         Ok(MapView {
             renderer,
             header,
             entries,
-            pack,
+            loader,
             tiles: HashMap::new(),
             failed: HashSet::new(),
             crowded: HashSet::new(),
@@ -107,54 +111,40 @@ impl MapView {
         let (hw, hh) = (width as f64 / 2.0 * self.units_per_px, height as f64 / 2.0 * self.units_per_px);
         let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
-        let mut wanted: Vec<(i32, i32)> = self.header.grid.cover(&area).unwrap_or_default();
+        let mut wanted: Vec<Key> = self.header.grid.cover(&area).unwrap_or_default();
         if wanted != self.covered {
             self.crowded.clear();
             self.covered.clone_from(&wanted);
         }
         wanted.retain(|k| self.entries.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k));
         wanted.truncate(MAX_VISIBLE);
-        let mut loads = 0;
-        for key in &wanted {
-            if self.tiles.contains_key(key) {
+        let requests = wanted.iter().filter(|k| !self.tiles.contains_key(k)).map(|k| (*k, self.entries[k]));
+        for (key, result) in self.loader.load(requests) {
+            if !wanted.contains(&key) {
                 continue;
             }
-            if loads == LOADS_PER_FRAME {
-                break;
-            }
-            loads += 1;
-            let entry = self.entries[key];
-            let scene = match self.header.slice(&self.pack, &entry).and_then(|bytes| self.header.tile(bytes)) {
-                Ok(scene) => scene,
-                // A bad tile is left blank; the rest of the map still draws.
-                Err(_) => {
-                    self.failed.insert(*key);
-                    continue;
-                }
-            };
-            let bbox = self.header.grid.bbox(key.0, key.1);
-            let Ok(mesh) = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox)) else {
-                self.failed.insert(*key);
+            let Ok(loader::Prepared { mesh, scene }) = result else {
+                self.failed.insert(key);
                 continue;
             };
             // Counts bound how many tiles are held; this bounds how much they hold.
             // Spare tiles go first: only what is on screen can crowd out a new tile.
             let bytes = mesh.bytes() + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>();
-            let held = |tiles: &HashMap<(i32, i32), (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>();
+            let held = |tiles: &HashMap<Key, (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>();
             if held(&self.tiles) + bytes > CACHE_BYTES {
                 self.tiles.retain(|k, _| wanted.contains(k));
             }
             if held(&self.tiles) + bytes > CACHE_BYTES {
                 // Too big ever to fit, or only too big beside what is on screen now.
                 if bytes > CACHE_BYTES {
-                    self.failed.insert(*key)
+                    self.failed.insert(key)
                 } else {
-                    self.crowded.insert(*key)
+                    self.crowded.insert(key)
                 };
                 continue;
             }
             let tile = self.renderer.upload(gpu, &mesh, &scene);
-            self.tiles.insert(*key, (tile, self.frame));
+            self.tiles.insert(key, (tile, self.frame));
         }
         for key in &wanted {
             if let Some(t) = self.tiles.get_mut(key) {
@@ -163,7 +153,7 @@ impl MapView {
         }
         // Keep what is on screen plus the most recently used few.
         let frame = self.frame;
-        let mut spare: Vec<((i32, i32), u64)> = self.tiles.iter().filter(|(_, t)| t.1 != frame).map(|(k, t)| (*k, t.1)).collect();
+        let mut spare: Vec<(Key, u64)> = self.tiles.iter().filter(|(_, t)| t.1 != frame).map(|(k, t)| (*k, t.1)).collect();
         if spare.len() > CACHE_SPARE {
             // Newest first; ties broken by key so exactly CACHE_SPARE survive.
             spare.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -175,6 +165,9 @@ impl MapView {
         let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height, scale };
         self.renderer.render(gpu, &view, &visible, target);
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
-        wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k))
+        self.loader.pending() || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;

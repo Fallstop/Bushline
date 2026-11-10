@@ -193,9 +193,12 @@ never as font files; and the mesh builder enforces hard limits where geometry
 is made (per shape, per tile, and a byte budget across cached tiles). The
 time limit (5 s for a tile, and 5 s for all pattern cells together) is read
 inside tessellation, so it holds whatever a shape is doing. A tile that
-breaks a limit is left blank. What is not done: meshing still runs on the
-render thread, so a deliberately slow tile can stall drawing for up to the
-time limit before it is abandoned. `REVIEW.md` has the history.
+breaks a limit is left blank. Native viewers decode and mesh tiles on two
+worker threads, with at most two outstanding requests and two GPU uploads
+per frame. Results no longer wanted are discarded; uploaded tiles retain
+the 512 MB cache budget. The browser has no worker threads yet and prepares
+one tile per frame synchronously. Pattern setup still runs on the render
+thread. `REVIEW.md` has the history.
 
 ## Known gaps
 
@@ -211,8 +214,9 @@ time limit before it is abandoned. `REVIEW.md` has the history.
 - The relief raster dominates pack size; it is stored at its full 10 m.
 - There is one level of detail. Zoomed far out, every tile's full geometry
   is drawn; an overview level (simplified vectors or a raster) is needed.
-- Tiles are decoded and meshed on the render thread, which shows as a hitch
-  of tens of milliseconds when new tiles come into view.
+- Browser tiles are still decoded and meshed on the render thread (one per
+  frame), which can hitch when new tiles come into view. Native viewers use
+  workers; GPU uploads remain on the render thread.
 - The Chatham Islands sheets (west longitudes) are untested.
 - The GPU draws every stroke with round joins, and round caps unless butt;
   the CPU reference honours `cap: square` and `join: miter|bevel`. The style

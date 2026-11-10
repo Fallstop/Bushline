@@ -113,3 +113,51 @@ new findings 1–3 by timing crafted scenes and blocks.
 
 Housekeeping: `mesh.rs` tests and the tile codec moved to their own files to
 stay under the length limit.
+
+## Native asynchronous tile loading, 2026-11-10 (implementation self-review)
+
+No delegated review was run: this implementation task explicitly prohibited
+subagents. Follow-up to round 4 finding 3; browser preparation remains synchronous.
+
+| Finding | Resolution and evidence |
+|---|---|
+| Unbounded prepared results could consume memory while the view is paused | At most two outstanding requests, including results awaiting collection; no requests are made while the host is not drawing |
+| A completed tile could be requested again before it enters the GPU cache | Completed keys are excluded from dispatch in that frame; pending keys are excluded on every frame |
+| A pan could upload an obsolete result or leave the host asleep | Obsolete results are discarded; `draw` stays true until outstanding requests drain and wanted tiles settle |
+| Crowded tiles must settle without spinning and remain retryable | Crowded keys excluded from the redraw predicate; regression test changes coverage and verifies retry plus spare eviction |
+| Dropping a view must not wait for slow tessellation | Dropping channels lets workers finish their bounded current work and exit; no render-thread joins |
+
+Regression tests cover stale results, two passes over more tiles than fit in
+the spare cache, remembered corrupt tiles, budget crowding and idle redraws.
+The optional real-pack test samples two benchmark camera circuits and asserts
+that every covered pack tile is uploaded after settling, without failures or
+crowding. Its final GPU readback must exactly match synchronous preparation
+and upload of the same tiles. Run with an absolute `TOPO_TEST_PACK` path and
+`cargo test --release -p topo-view real_pack_two_flights -- --ignored`.
+
+Self-review caught that upload also reads `metres_per_mm`: the prepared
+scene preserves paper scale as well as rasters. Regression tests check the
+prepared paper scale before upload.
+
+Verified on the RTX 3090 / Vulkan desktop, BP25, 800x600,
+`TOPO_BENCH=1`, sequential 55-second runs of the baseline and final binaries:
+
+| Frame timing | Before | After |
+|---|---:|---:|
+| Mean of logged 240-frame batch means | 0.289 ms | 0.277 ms |
+| Worst logged frame across the whole run | 42.46 ms | 27.89 ms |
+| Worst frame in batches where loaded tile count increased | 42.46 ms | 3.39 ms |
+| Frames in complete logged batches | 188,400 | 197,520 |
+
+Both flights reached six uploaded tiles, zero failures. This is one pair on
+a shared desktop, not a phone result; no other build or GPU verification
+was launched by this task during these final runs. The desktop was locked
+during the pair. Raw logs remain ignored under `out/async-loader/`.
+The real-pack test separately passed both sampled camera circuits and exact
+pixel equality with synchronous uploads. The requested CLI GPU comparison
+(which does not call `MapView`) reported MAE 1.87, bad>32 1.02%, bad>64 0.09%.
+
+Passed: formatting, workspace release clippy with warnings denied, workspace
+release tests, the explicitly enabled real-pack test, wasm32 app check and
+installed aarch64 Android library check. Phone runtime timings and browser
+runtime testing were not performed.
