@@ -222,6 +222,44 @@ class RoutelessWalkTest {
         wait { s.stop() }
     }
 
+    @Test fun aWalkThatCouldNotBeginLeavesNothingBehindAndTheNextOneStarts() {
+        val s = store()
+        val blocker = File(dir, "current~tmp").apply { mkdirs() } // the pointer can't be written
+        s.prepareWalk("Walk A")
+        assertNull(wait { s.startPrepared() })
+        assertNotNull(s.state.value!!.problem)
+        assertEquals(emptyList<String>(), dir.list()!!.filter { it.endsWith(".btrack") || it.endsWith(".title") })
+        blocker.delete()
+        wait { s.dismiss().join() }
+        assertNull(s.state.value)
+        s.prepareWalk("Walk B")
+        assertNotNull(wait { s.startPrepared() })
+        assertEquals("Walk B", s.state.value!!.title)
+        wait { s.stop() }
+    }
+
+    @Test fun aRecoveredPausedWalkIsKeptWhenAnotherStartIsAsked() {
+        val first = store()
+        first.prepareWalk("Walk A")
+        val token = wait { first.startPrepared() }!!
+        clock.seconds++
+        first.accept(fix(173.0), token)
+        first.until { it.fixCount == 1 }
+        wait { first.closeForTest() }
+        val second = store()
+        second.recover()
+        val paused = second.until { it.recovered }
+        val journal = dir.listFiles { f -> f.extension == "btrack" }!!.single()
+        val before = journal.readBytes()
+        second.prepareWalk("Walk B")
+        assertNull(wait { second.startPrepared() })
+        assertArrayEquals(before, journal.readBytes())
+        assertEquals(paused, second.state.value)
+        assertNotNull(wait { second.resume() })
+        assertEquals("Walk A", second.state.value!!.title)
+        wait { second.stop() }
+    }
+
     @Test fun statusNeverTalksAboutARouteAndExpiresWithSilence() {
         val sec = 1_000_000_000L
         val f = PositionFix(-41.0, 173.0, ClockReading("b", 100 * sec, 1), "gps", false, 5.0)

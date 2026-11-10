@@ -130,11 +130,16 @@ class SessionStore(
         // A second tap that arrives after the first start must not end that walk and begin an empty one.
         if (recorder?.state.let { it == SessionState.ACTIVE || it == SessionState.PAUSED }) return@withContext null
         try {
-            recorder?.let { if (it.state != SessionState.STOPPED) it.stop(); it.close() }
             val r = RouteSessionRecorder.start(dir, section?.let(::TrackSection), clock(), batch)
+            try { writePointer(r.file, title) } catch (e: Exception) {
+                // Never held, it would block the next start; never begun, it would be listed as an empty walk.
+                runCatching { r.close() }
+                r.file.delete()
+                File(dir, r.file.nameWithoutExtension + ".title").delete()
+                throw e
+            }
             attach(r, WalkTrail())
             nameAt = p.nameAt
-            writePointer(r.file, title)
             _state.value = RecordingUi(r.id, title, SessionState.ACTIVE, section, started = r.started, awaitingFix = true)
             r.callbackToken()
         } catch (e: Exception) {

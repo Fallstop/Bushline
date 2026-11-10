@@ -31,3 +31,16 @@ No high or medium findings; every round 1 fix was confirmed.
 | 5 | nit | The notification's clock counts wall time, the panel boot time | Accepted: they differ only if the phone's clock is changed mid-walk |
 | 6 | nit | The design doc said the trail is always drawn | Fixed |
 | 7 | nit | A fully qualified type name | Fixed |
+
+## Round 3
+
+No high or medium findings; the round 2 fixes were confirmed, with no threading, journal or following regressions.
+
+| # | Sev | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | If the pointer write failed after the journal was created, the store kept an active recorder that the new start guard then treated as a walk underway, blocking every later start | Fixed: the recorder is held only once the pointer is written; on failure it is closed and its empty journal removed; test |
+| 2 | low | A walk's centring request survived an End from the notification, a failure or a refused start | Fixed: it fires only while a walk is active and is dropped once the walk is not |
+| 3 | nit | No test of a start asked while a recovered walk waits, paused | Fixed: test (the journal is untouched and the walk resumes) |
+| 4 | nit | Naming reads DOC data once, at the first position; if it is still loading the day stands | Accepted and documented: the walk can be renamed |
+| 5 | nit | The design doc understated when the first recorded position names a walk | Fixed |
+| 6 | nit | Qualified names in a new test | Fixed |

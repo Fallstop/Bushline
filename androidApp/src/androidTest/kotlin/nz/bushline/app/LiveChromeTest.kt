@@ -1,6 +1,10 @@
 package nz.bushline.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -18,11 +22,14 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.Route
+import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.theme.AlidadeTheme
 import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.LocationAccess
@@ -226,18 +233,14 @@ class LiveChromeTest {
     @Test fun positionHidesRecordingWithApproximateLocationOrAWalkUnderway() {
         val approx = LiveLocation(LocationAccess.APPROXIMATE, LocationSourceState.PERMISSION_REQUIRED, null)
         val walking = RecordingUi("w", "Walk", SessionState.PAUSED, null)
-        val live = androidx.compose.runtime.mutableStateOf(LiveUi(approx, now = now))
+        val live = mutableStateOf(LiveUi(approx, now = now))
         rule.setContent {
-            nz.bushline.app.theme.AlidadeTheme {
-                nz.bushline.app.shell.BushlineLayout(full.open(Route.Position), nz.bushline.app.shell.ShellActions({}, {}, {}), live.value) {
-                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier)
-                }
-            }
+            AlidadeTheme { BushlineLayout(full.open(Route.Position), ShellActions({}, {}, {}), live.value) { Box(Modifier) } }
         }
-        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("position-record")).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodes(hasTestTag("position-record")).fetchSemanticsNodes().isEmpty())
         rule.runOnUiThread { live.value = LiveUi(LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(1)), recording = walking, now = now) }
         rule.waitForIdle()
-        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("position-record")).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodes(hasTestTag("position-record")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun walkKeepsItsGapsAsGaps() {

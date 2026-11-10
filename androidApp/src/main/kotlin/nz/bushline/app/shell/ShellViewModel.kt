@@ -84,6 +84,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     }
     private var sentToSettings = false
     private var centreOnNextFix = false
+    /** Like [centreOnNextFix], for a walk just started; dropped if it ends, fails or never starts before a position comes. */
+    private var centreOnWalk = false
     private var notificationsAskedThisLaunch = false
 
     // Freshness ticks only while the app is visible and something live is on screen.
@@ -121,7 +123,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         recordWalk = { request(LocationAction.Record) },
         pauseFollowing = { TrackingService.send(app, TrackingService.ACTION_PAUSE) },
         resumeFollowing = { request(LocationAction.Resume) },
-        endFollowing = { centreOnNextFix = false; update { it.copy(confirm = null) }; TrackingService.send(app, TrackingService.ACTION_STOP) },
+        endFollowing = { update { it.copy(confirm = null) }; TrackingService.send(app, TrackingService.ACTION_STOP) },
         dismissFollowing = { graph.sessions.dismiss() },
         openLocationSettings = { settings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
         openAppSettings = { sentToSettings = true; settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
@@ -167,8 +169,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             graph.location.live.collect { loc ->
                 val fix = loc.fix ?: return@collect
                 // A position kept from earlier would send the map somewhere you no longer are.
-                if (centreOnNextFix && FollowStatusRules.isFresh(fix, graph.location.now())) {
-                    centreOnNextFix = false; command(MapCommand.CenterOn(fix.latitude, fix.longitude))
+                val walk = graph.sessions.state.value?.state
+                if (centreOnWalk && walk != null && walk != SessionState.ACTIVE) centreOnWalk = false
+                if ((centreOnNextFix || (centreOnWalk && walk == SessionState.ACTIVE)) && FollowStatusRules.isFresh(fix, graph.location.now())) {
+                    centreOnNextFix = false; centreOnWalk = false; command(MapCommand.CenterOn(fix.latitude, fix.longitude))
                 }
             }
         }
@@ -331,7 +335,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
                     if (named == null) { p -> WalkNames.at(p, doc.value) } else null)
                 TrackingService.startForeground(app, TrackingService.ACTION_START)
                 update { it.home() }
-                if (fresh != null) command(MapCommand.CenterOn(fresh.latitude, fresh.longitude)) else centreOnNextFix = true
+                if (fresh != null) command(MapCommand.CenterOn(fresh.latitude, fresh.longitude)) else centreOnWalk = true
             }
             LocationAction.Resume -> TrackingService.startForeground(app, TrackingService.ACTION_RESUME)
         }
