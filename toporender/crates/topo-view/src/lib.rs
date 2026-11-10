@@ -95,13 +95,19 @@ impl MapView {
         self.units_per_px = next;
     }
 
-    /// The coarsest zoom at which a `w` x `h` pixel view touches at most
-    /// `MAX_VISIBLE` tiles wherever it sits: a view spanning `a` tiles one way
-    /// can touch `floor(a) + 2`, so solve `(a + 2)(b + 2) = MAX_VISIBLE`.
+    /// The coarsest zoom allowed. A `w` x `h` pixel view must touch at most
+    /// `MAX_VISIBLE` tiles of the coarsest level wherever it sits: a view
+    /// spanning `a` tiles one way can touch `floor(a) + 2`, so solve
+    /// `(a + 2)(b + 2) = MAX_VISIBLE`.
     fn widest(&self, w: f64, h: f64) -> f64 {
         let (w, h) = (w.max(1.0), h.max(1.0));
         let root = ((w + h).powi(2) + w * h * (MAX_VISIBLE as f64 - 4.0)).sqrt();
-        (self.header.grid.at(self.header.top_level()).tile_size * (root - (w + h)) / (w * h)).max(MIN_UNITS_PER_PX)
+        let top = self.header.grid.at(self.header.top_level());
+        let by_tiles = top.tile_size * (root - (w + h)) / (w * h);
+        // An overview level is thinned for scales down to one where its tiles are
+        // `TILE_PIXELS` wide; drawn much smaller than that it is all sub-pixel work.
+        let by_detail = if self.header.top_level() > 0 { top.tile_size / topo_pack::TILE_PIXELS } else { f64::INFINITY };
+        by_tiles.min(by_detail).max(MIN_UNITS_PER_PX)
     }
 
     /// Draw the view into `target`. Returns true while tiles are still loading,
