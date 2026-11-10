@@ -41,7 +41,7 @@ pub fn encode_tile(scene: &Scene, origin: Pt) -> Vec<u8> {
         w.uint(r.width as u64);
         w.uint(r.height as u64);
         w.u8(r.plate);
-        w.bytes(&r.data);
+        w.bytes(&crate::predict::encode(&r.data, r.width as usize));
     }
     w.uint(scene.items.len() as u64);
     for item in &scene.items {
@@ -171,5 +171,8 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
         scene.items.push(Item { z, class: 0, blend, bbox, prim });
     }
     crate::check::tile(style, &scene)?;
+    for raster in &mut scene.rasters {
+        crate::predict::decode(&mut raster.data, raster.width as usize);
+    }
     Ok(scene)
 }
