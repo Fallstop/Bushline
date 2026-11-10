@@ -259,3 +259,7 @@ Scope: `be05f66..cf5967f`, covering `lock.py --extend`, plan `coverSurveys`, loc
 | --- | --- | --- | --- |
 | 56 | Low | `lock.py` `extend()`: duplicates were checked by slug-derived id only. A base survey keyed by a basemaps name that differs from the slug (e.g. `canterbury-waitaki-2021-0.3m`), or the same `--extra` twice in one call, would add the collection again. A hidden copy changes no pixels, but it gives every cell along its edge a new key and a pointless rebuild. Not triggered by `aerial-2026.11b`. | **Fixed.** Extras are refused when their id or collection URL is already in the lock, including earlier extras in the same call. `test_extend` covers both cases and the aliased base. |
 | 57 | Low | `coverage-progress.md`: "82 got new build keys, each because the new survey draws in it". Only 57 of the 82 rebuilt records list the survey in `sourceIds`; in 25 it was planned only through the ~20 m footprint growth. | **Fixed.** The doc now gives 57 cells with pixels and 25 rebuilt with no visible change (recounted from `state.db`). |
+
+### Round 2 (2026-11-10) and outcome: LGTM
+
+Nothing found. Two rounds, 2 findings, both fixed.
