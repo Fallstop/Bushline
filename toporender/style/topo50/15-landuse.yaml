@@ -1,0 +1,254 @@
+# Land use and residential areas. Black linework is about 0.05 mm heavier in
+# the rasters than in the Data Dictionary specs; widths here follow the rasters.
+palette:
+  landuse_residential: "#c9c6c4"   # (187,186,182) on flat ground, relief divided out
+  landuse_restricted: "#e56400"    # the state highway red, here relief shaded
+symbols:
+  landuse_cross:
+    parts:
+      - {d: "M -0.5 0 L 0.5 0 M 0 -0.5 L 0 0.5", stroke: black, width: 0.125, cap: square}
+  # The raster's mark is a 0.4 mm dot with a short bar through it, not the
+  # spec's plain dot.
+  landuse_orchard_dot:
+    parts:
+      - {circle: [0, 0, 0.2], fill: ink_green}
+      - {rect: [-0.305, -0.06, 0.61, 0.12], fill: ink_green}
+  # LINZ's nztopo50_golf.svg at its natural size (the SVG units are points).
+  landuse_golf:
+    parts:
+      - {d: "M -0.138 0.737 L 0.169 -0.988 L 0.804 -0.670 L 0.095 -0.564", stroke: black, width: 0.2, cap: round, join: round}
+      - {d: "M -0.804 0.762 C -0.804 0.637 -0.503 0.536 -0.131 0.536 C 0.242 0.536 0.543 0.637 0.543 0.762 C 0.543 0.887 0.242 0.988 -0.131 0.988 C -0.503 0.988 -0.804 0.887 -0.804 0.762 Z", stroke: black, width: 0.2}
+  # LINZ's nztopo50_mine_opencast.svg (crossed hammer and pick) at 1.1 times its
+  # natural size, raised 0.12 mm: the raster has the handles crossing at the point.
+  landuse_mine_opencast:
+    parts:
+      - {d: "M -0.774 0.518 L 0.402 -0.564 L 0.491 -0.475 L -0.646 0.646 Z", fill: black}
+      - {d: "M 0.669 0.646 L -0.468 -0.475 L -0.386 -0.568 L 0.790 0.514 Z", fill: black}
+      - {d: "M -0.797 -0.552 L -0.477 -0.872 L -0.315 -0.711 L -0.636 -0.389 Z", fill: black}
+      - {d: "M 0.076 -0.654 L 0.316 -0.654 C 0.479 -0.677 0.662 -0.386 0.704 -0.266 L 0.774 -0.110 L 0.797 -0.227 C 0.797 -0.506 0.708 -0.797 0.417 -0.886 L 0.076 -0.886 Z", fill: black}
+  landuse_mine_underground:
+    parts:
+      - {rect: [-0.71, -0.71, 1.42, 1.42], stroke: black, width: 0.21}
+      - {d: "M -0.71 -0.71 L 0.71 -0.71 L -0.71 0.71 Z", fill: black}
+  landuse_pit_speck:
+    parts:
+      - {circle: [0, 0, 0.06], fill: black}
+  landuse_pit_dot:
+    parts:
+      - {circle: [0, 0, 0.08], fill: black}
+  landuse_pit_stone:
+    parts:
+      - {circle: [0, 0, 0.105], fill: black}
+  landuse_pit_ring:
+    parts:
+      - {circle: [0, 0, 0.13], stroke: black, width: 0.09}
+  # Cemetery and grave points: heavier than the crosses of the area pattern.
+  landuse_cross_point:
+    parts:
+      - {d: "M -0.48 0 L 0.48 0 M 0 -0.48 L 0 0.48", stroke: black, width: 0.2, cap: round}
+# LINZ anchors these patterns to the sheet, not the ground, so the phase (and
+# for orchards the pitch, 0.951 to 0.987 mm) differs from sheet to sheet.
+patterns:
+  landuse_orchard:
+    tile: [0.959, 0.959]
+    items:
+      - {symbol: landuse_orchard_dot, at: [0.48, 0.48]}
+  landuse_cemetery:
+    tile: [2.88, 2.03]
+    items:
+      - {symbol: landuse_cross, at: [1.44, 1.015]}
+  # Stipple of gravel and pumice pits. The 12 sites per 1.92 mm are measured;
+  # which site holds a speck, dot, stone or ring follows a larger LINZ tile
+  # (about 11.5 mm), approximated here with the measured proportions.
+  landuse_pit:
+    tile: [5.76, 5.76]
+    items:
+      - {symbol: landuse_pit_speck, at: [0.08, 0.54]}
+      - {symbol: landuse_pit_speck, at: [0.33, 0.01]}
+      - {symbol: landuse_pit_speck, at: [1.18, 0.38]}
+      - {symbol: landuse_pit_speck, at: [1.66, 0.69]}
+      - {symbol: landuse_pit_dot, at: [0.14, 1.13]}
+      - {symbol: landuse_pit_dot, at: [0.39, 1.84]}
+      - {symbol: landuse_pit_dot, at: [0.62, 0.88]}
+      - {symbol: landuse_pit_dot, at: [0.81, 0.16]}
+      - {symbol: landuse_pit_dot, at: [1.10, 1.33]}
+      - {symbol: landuse_pit_stone, at: [1.32, 0.62]}
+      - {symbol: landuse_pit_stone, at: [1.55, 1.58]}
+      - {symbol: landuse_pit_stone, at: [1.83, 0.41]}
+      - {symbol: landuse_pit_speck, at: [2.00, 0.54]}
+      - {symbol: landuse_pit_speck, at: [2.25, 0.01]}
+      - {symbol: landuse_pit_speck, at: [3.10, 0.38]}
+      - {symbol: landuse_pit_speck, at: [3.58, 0.69]}
+      - {symbol: landuse_pit_stone, at: [2.06, 1.13]}
+      - {symbol: landuse_pit_ring, at: [2.31, 1.84]}
+      - {symbol: landuse_pit_dot, at: [2.54, 0.88]}
+      - {symbol: landuse_pit_dot, at: [2.73, 0.16]}
+      - {symbol: landuse_pit_dot, at: [3.02, 1.33]}
+      - {symbol: landuse_pit_dot, at: [3.24, 0.62]}
+      - {symbol: landuse_pit_dot, at: [3.47, 1.58]}
+      - {symbol: landuse_pit_stone, at: [3.75, 0.41]}
+      - {symbol: landuse_pit_speck, at: [3.92, 0.54]}
+      - {symbol: landuse_pit_speck, at: [4.17, 0.01]}
+      - {symbol: landuse_pit_speck, at: [5.02, 0.38]}
+      - {symbol: landuse_pit_speck, at: [5.50, 0.69]}
+      - {symbol: landuse_pit_stone, at: [3.98, 1.13]}
+      - {symbol: landuse_pit_dot, at: [4.23, 1.84]}
+      - {symbol: landuse_pit_dot, at: [4.46, 0.88]}
+      - {symbol: landuse_pit_stone, at: [4.65, 0.16]}
+      - {symbol: landuse_pit_ring, at: [4.94, 1.33]}
+      - {symbol: landuse_pit_dot, at: [5.16, 0.62]}
+      - {symbol: landuse_pit_stone, at: [5.39, 1.58]}
+      - {symbol: landuse_pit_stone, at: [5.67, 0.41]}
+      - {symbol: landuse_pit_speck, at: [0.08, 2.46]}
+      - {symbol: landuse_pit_speck, at: [0.33, 1.93]}
+      - {symbol: landuse_pit_speck, at: [1.18, 2.30]}
+      - {symbol: landuse_pit_speck, at: [1.66, 2.61]}
+      - {symbol: landuse_pit_dot, at: [0.14, 3.05]}
+      - {symbol: landuse_pit_dot, at: [0.39, 3.76]}
+      - {symbol: landuse_pit_dot, at: [0.62, 2.80]}
+      - {symbol: landuse_pit_stone, at: [0.81, 2.08]}
+      - {symbol: landuse_pit_dot, at: [1.10, 3.25]}
+      - {symbol: landuse_pit_dot, at: [1.32, 2.54]}
+      - {symbol: landuse_pit_dot, at: [1.55, 3.50]}
+      - {symbol: landuse_pit_stone, at: [1.83, 2.33]}
+      - {symbol: landuse_pit_speck, at: [2.00, 2.46]}
+      - {symbol: landuse_pit_speck, at: [2.25, 1.93]}
+      - {symbol: landuse_pit_speck, at: [3.10, 2.30]}
+      - {symbol: landuse_pit_speck, at: [3.58, 2.61]}
+      - {symbol: landuse_pit_dot, at: [2.06, 3.05]}
+      - {symbol: landuse_pit_dot, at: [2.31, 3.76]}
+      - {symbol: landuse_pit_dot, at: [2.54, 2.80]}
+      - {symbol: landuse_pit_dot, at: [2.73, 2.08]}
+      - {symbol: landuse_pit_stone, at: [3.02, 3.25]}
+      - {symbol: landuse_pit_stone, at: [3.24, 2.54]}
+      - {symbol: landuse_pit_dot, at: [3.47, 3.50]}
+      - {symbol: landuse_pit_dot, at: [3.75, 2.33]}
+      - {symbol: landuse_pit_speck, at: [3.92, 2.46]}
+      - {symbol: landuse_pit_speck, at: [4.17, 1.93]}
+      - {symbol: landuse_pit_speck, at: [5.02, 2.30]}
+      - {symbol: landuse_pit_speck, at: [5.50, 2.61]}
+      - {symbol: landuse_pit_dot, at: [3.98, 3.05]}
+      - {symbol: landuse_pit_dot, at: [4.23, 3.76]}
+      - {symbol: landuse_pit_ring, at: [4.46, 2.80]}
+      - {symbol: landuse_pit_dot, at: [4.65, 2.08]}
+      - {symbol: landuse_pit_dot, at: [4.94, 3.25]}
+      - {symbol: landuse_pit_dot, at: [5.16, 2.54]}
+      - {symbol: landuse_pit_dot, at: [5.39, 3.50]}
+      - {symbol: landuse_pit_dot, at: [5.67, 2.33]}
+      - {symbol: landuse_pit_speck, at: [0.08, 4.38]}
+      - {symbol: landuse_pit_speck, at: [0.33, 3.85]}
+      - {symbol: landuse_pit_speck, at: [1.18, 4.22]}
+      - {symbol: landuse_pit_speck, at: [1.66, 4.53]}
+      - {symbol: landuse_pit_dot, at: [0.14, 4.97]}
+      - {symbol: landuse_pit_stone, at: [0.39, 5.68]}
+      - {symbol: landuse_pit_dot, at: [0.62, 4.72]}
+      - {symbol: landuse_pit_dot, at: [0.81, 4.00]}
+      - {symbol: landuse_pit_dot, at: [1.10, 5.17]}
+      - {symbol: landuse_pit_stone, at: [1.32, 4.46]}
+      - {symbol: landuse_pit_dot, at: [1.55, 5.42]}
+      - {symbol: landuse_pit_dot, at: [1.83, 4.25]}
+      - {symbol: landuse_pit_speck, at: [2.00, 4.38]}
+      - {symbol: landuse_pit_speck, at: [2.25, 3.85]}
+      - {symbol: landuse_pit_speck, at: [3.10, 4.22]}
+      - {symbol: landuse_pit_speck, at: [3.58, 4.53]}
+      - {symbol: landuse_pit_dot, at: [2.06, 4.97]}
+      - {symbol: landuse_pit_stone, at: [2.31, 5.68]}
+      - {symbol: landuse_pit_stone, at: [2.54, 4.72]}
+      - {symbol: landuse_pit_ring, at: [2.73, 4.00]}
+      - {symbol: landuse_pit_dot, at: [3.02, 5.17]}
+      - {symbol: landuse_pit_stone, at: [3.24, 4.46]}
+      - {symbol: landuse_pit_stone, at: [3.47, 5.42]}
+      - {symbol: landuse_pit_ring, at: [3.75, 4.25]}
+      - {symbol: landuse_pit_speck, at: [3.92, 4.38]}
+      - {symbol: landuse_pit_speck, at: [4.17, 3.85]}
+      - {symbol: landuse_pit_speck, at: [5.02, 4.22]}
+      - {symbol: landuse_pit_speck, at: [5.50, 4.53]}
+      - {symbol: landuse_pit_stone, at: [3.98, 4.97]}
+      - {symbol: landuse_pit_dot, at: [4.23, 5.68]}
+      - {symbol: landuse_pit_stone, at: [4.46, 4.72]}
+      - {symbol: landuse_pit_stone, at: [4.65, 4.00]}
+      - {symbol: landuse_pit_stone, at: [4.94, 5.17]}
+      - {symbol: landuse_pit_dot, at: [5.16, 4.46]}
+      - {symbol: landuse_pit_stone, at: [5.39, 5.42]}
+      - {symbol: landuse_pit_dot, at: [5.67, 4.25]}
+layers:
+  - id: landuse_residential
+    source: topo.residential_area
+    rules:
+      - name: residential
+        draw:
+          # Overprint: the grey multiplies with a vegetation tint under it.
+          - {z: 120, blend: overprint, fill: {color: landuse_residential}}
+  - id: landuse_area
+    source: topo.landuse
+    rules:
+      - name: orchard
+        when: type in ('orchard', 'vineyard')
+        draw:
+          # Above the relief: full-strength green is barely shaded in the rasters.
+          - {z: 198, fill: {pattern: landuse_orchard}}
+      - name: cemetery
+        when: type = 'cemetery'
+        draw:
+          - {z: 440, fill: {pattern: landuse_cemetery}}
+          - {z: 441, line: {color: black, width: 0.14, dash: [1.0, 0.5]}}
+      - name: pit
+        when: type in ('gravel_pit', 'pumice_pit')
+        draw:
+          - {z: 440, fill: {pattern: landuse_pit}}
+      - name: restricted
+        when: type = 'restricted_area'
+        draw:
+          # A broad red band centred on the boundary, under roads and linework.
+          - {z: 430, blend: overprint, line: {color: landuse_restricted, width: 0.6}}
+      - name: racetrack
+        when: type in ('racetrack', 'horse_track', 'vehicle_track')
+        draw:
+          - {z: 441, line: {color: black, width: 0.21}}
+      # Quarry, mine, golf course, landfill, sportsfield, showground, rifle range;
+      # disused and old ones look the same. Their symbols are carto symbols below.
+      - name: dashed
+        draw:
+          - {z: 441, line: {color: black, width: 0.14, dash: [1.0, 0.5]}}
+  - id: landuse_line
+    source: topo.landuse_line
+    rules:
+      # Race, horse, vehicle, cycle and dog tracks, training or not.
+      - name: track
+        draw:
+          - {z: 441, line: {color: black, width: 0.2, dash: [1.0, 1.0]}}
+  - id: landuse_mine_point
+    source: topo.landuse_point
+    rules:
+      - name: underground
+        when: subtype = 'underground'
+        draw:
+          - {z: 740, marker: {symbol: landuse_mine_underground}}
+      - name: opencast
+        draw:
+          - {z: 740, marker: {symbol: landuse_mine_opencast}}
+  - id: landuse_cemetery_point
+    source: topo.landcover_point
+    where: type = 'cemetery'
+    rules:
+      - name: cemetery
+        draw:
+          - {z: 740, marker: {symbol: landuse_cross_point}}
+  - id: landuse_grave_point
+    source: topo.place_point
+    where: type = 'grave'
+    rules:
+      - name: grave
+        draw:
+          - {z: 740, marker: {symbol: landuse_cross_point}}
+  - id: landuse_carto_symbol
+    source: product.nztopo50_carto_symbol
+    where: type in ('golf_course', 'mine_opencast')
+    rules:
+      - name: golf
+        when: type = 'golf_course'
+        draw:
+          - {z: 740, marker: {symbol: landuse_golf}}
+      - name: mine
+        draw:
+          - {z: 740, marker: {symbol: landuse_mine_opencast}}

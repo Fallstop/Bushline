@@ -1,0 +1,183 @@
+# Structures in and beside water: races, wharves, dams, marine farms, beacons.
+symbols:
+  water_arrow:
+    parts:
+      - {d: "M -0.53 -0.53 L 0 0 L -0.53 0.53", stroke: black, width: 0.15, join: miter}
+  water_dam_min:
+    parts:
+      - {rect: [-0.5, -0.26, 1, 0.52], fill: black}
+  water_weir_min:
+    parts:
+      - {rect: [-0.5, -0.125, 1, 0.25], fill: black}
+  water_slip_tick:
+    parts:
+      - {d: "M 0 -0.5 L 0 0.5", stroke: black, width: 0.15}
+  water_farm_dot:
+    parts:
+      - {circle: [0, 0, 0.21], fill: ink_blue}
+  water_floodgate:
+    parts:
+      - {d: "M 0 -0.5 L 0 0.5", stroke: black, width: 0.125}
+  water_siphon:
+    parts:
+      - {circle: [0, 0, 0.25], fill: black}
+  water_buoy:
+    parts:
+      - {circle: [0, 0, 0.445], stroke: black, width: 0.11}
+  water_beacon:
+    parts:
+      - {d: "M -0.8 0 L 0.8 0", stroke: black, width: 0.12}
+      - {d: "M -0.53 0 L 0 -1.5 L 0.53 0", stroke: black, width: 0.12, join: miter}
+      - {circle: [0, -1.73, 0.23], stroke: black, width: 0.12}
+  water_lighthouse:
+    parts:
+      - {d: "M -0.74 0 L 0.74 0", stroke: black, width: 0.12}
+      - {d: "M -0.74 0 C -0.5 -0.08 -0.355 -0.2 -0.355 -0.4 L -0.355 -1.7 C -0.355 -1.9 -0.2 -2.05 0 -2.05 C 0.2 -2.05 0.355 -1.9 0.355 -1.7 L 0.355 -0.4 C 0.355 -0.2 0.5 -0.08 0.74 0", stroke: black, width: 0.12}
+      - {d: "M -0.62 -1.5 L 0.62 -1.5", stroke: black, width: 0.12}
+  # The hulk sits a little right of the point it marks.
+  water_wreck_ship:
+    parts:
+      - {d: "M -1.34 0 L 1.84 0", stroke: black, width: 0.11}
+      - {d: "M -0.7 0 L -0.95 -0.92 L 1.47 0", stroke: black, width: 0.11, join: miter}
+      - {d: "M 0.25 -0.55 L 0.57 -1.34", stroke: black, width: 0.11}
+  water_wreck_plane:
+    parts:
+      - {d: "M -0.55 -0.55 L 0.55 0.55 M -0.55 0.55 L 0.55 -0.55", stroke: black, width: 0.13}
+  water_dredge:
+    parts:
+      - {rect: [-0.31, -0.31, 0.62, 0.62], fill: black}
+patterns:
+  water_marine_farm:
+    tile: [0.94, 0.94]
+    items:
+      - {symbol: water_farm_dot, at: [0.47, 0.47]}
+layers:
+  - id: water_struct_line
+    source: topo.structure_line
+    where: type in ('water_race', 'wharf', 'wharf_edge', 'boatramp', 'dam', 'weir', 'breakwater', 'slipway', 'marine_farm', 'boom', 'flume', 'spillway_edge')
+    rules:
+      - name: water_race_disused
+        when: type = 'water_race' and status = 'disused'
+        draw:
+          - {z: 380, line: {color: black, width: 0.15}}
+          - {z: 380, markers: {symbol: water_arrow, interval: 4.6}}
+      - name: water_race
+        when: type = 'water_race'
+        draw:
+          - {z: 330, blend: overprint, line: {color: ink_blue, width: 0.135, cap: round}}
+      - name: wharf
+        when: type = 'wharf'
+        draw:
+          - {z: 380, line: {color: black, width: 0.3}}
+      - name: wharf_edge
+        when: type = 'wharf_edge'
+        draw:
+          - {z: 380, line: {color: black, width: 0.125}}
+      - name: boatramp
+        when: type = 'boatramp'
+        draw:
+          - {z: 390, line: {color: black, width: 0.66}}
+          - {z: 391, line: {color: white, width: 0.4}}
+      # Dams and weirs are never drawn shorter than 1 mm: the bar at the middle
+      # covers the ones whose line is shorter than that.
+      - name: dam
+        when: type = 'dam'
+        draw:
+          - {z: 380, line: {color: black, width: 0.52}}
+          - {z: 380, markers: {symbol: water_dam_min, placement: center}}
+      - name: weir
+        when: type = 'weir'
+        draw:
+          - {z: 380, line: {color: black, width: 0.25}}
+          - {z: 380, markers: {symbol: water_weir_min, placement: center}}
+      - name: breakwater
+        when: type = 'breakwater'
+        draw:
+          - {z: 380, line: {color: black, width: 0.4}}
+      - name: slipway
+        when: type = 'slipway'
+        draw:
+          - {z: 380, line: {color: black, width: 0.2}}
+          - {z: 380, markers: {symbol: water_slip_tick, interval: 1}}
+      - name: marine_farm
+        when: type = 'marine_farm'
+        draw:
+          - {z: 345, blend: overprint, markers: {symbol: water_farm_dot, interval: 0.94, rotate: false}}
+      - name: boom
+        when: type = 'boom'
+        draw:
+          - {z: 380, line: {color: black, width: 0.25}}
+      # Flumes are carried over roads, so they sit above the road band.
+      - name: flume
+        when: type = 'flume'
+        draw:
+          - {z: 700, line: {color: black, width: 0.15}}
+          - {z: 700, markers: {symbol: water_arrow, interval: 5, start: 1}}
+      - name: spillway_edge
+        draw:
+          - {z: 380, line: {color: black, width: 0.15}}
+  - id: water_struct_poly
+    source: topo.structure
+    where: type in ('marine_farm', 'reservoir', 'fish_farm', 'dry_dock', 'siphon')
+    rules:
+      - name: marine_farm
+        when: type = 'marine_farm'
+        draw:
+          - {z: 345, blend: overprint, fill: {pattern: water_marine_farm}}
+      - name: reservoir_covered
+        when: type = 'reservoir' and lid_type = 'covered'
+        draw:
+          - {z: 380, line: {color: black, width: 0.125}}
+      - name: reservoir
+        when: type = 'reservoir'
+        draw:
+          - {z: 197, fill: {color: water_tint}}
+          - {z: 380, line: {color: black, width: 0.125}}
+      # Unlike lakes and reservoirs, the fish farm tint is shaded by the relief.
+      - name: fish_farm
+        when: type = 'fish_farm'
+        draw:
+          - {z: 180, fill: {color: water_tint}}
+          - {z: 380, line: {color: black, width: 0.125}}
+      - name: dry_dock
+        when: type = 'dry_dock'
+        draw:
+          - {z: 380, line: {color: black, width: 0.125}}
+      - name: siphon
+        draw:
+          - {z: 380, line: {color: black, width: 0.1}}
+  - id: water_struct_point
+    source: topo.structure_point
+    where: type in ('floodgate', 'siphon', 'buoy', 'beacon', 'lighthouse', 'wreck', 'dredge')
+    rules:
+      - name: floodgate
+        when: type = 'floodgate'
+        draw:
+          - {z: 710, marker: {symbol: water_floodgate, angle: "0 - orientation * 57.29578"}}
+      - name: siphon
+        when: type = 'siphon'
+        draw:
+          - {z: 710, marker: {symbol: water_siphon}}
+      - name: buoy
+        when: type = 'buoy'
+        draw:
+          - {z: 710, marker: {symbol: water_buoy}}
+      - name: beacon
+        when: type = 'beacon'
+        draw:
+          - {z: 710, marker: {symbol: water_beacon}}
+      - name: lighthouse
+        when: type = 'lighthouse'
+        draw:
+          - {z: 710, marker: {symbol: water_lighthouse}}
+      - name: wreck_plane
+        when: type = 'wreck' and subtype = 'plane'
+        draw:
+          - {z: 710, marker: {symbol: water_wreck_plane}}
+      - name: wreck_ship
+        when: type = 'wreck'
+        draw:
+          - {z: 710, marker: {symbol: water_wreck_ship}}
+      - name: dredge
+        draw:
+          - {z: 710, marker: {symbol: water_dredge}}

@@ -1,0 +1,126 @@
+# Transport, continued from 40-transport.yaml (which holds the palette and
+# symbols): tunnels, stations, ferries, airfields, cableways, gates, shields.
+layers:
+  # Tunnels. The road, track or railway inside is cut by its own layer. A road
+  # leaves its casings, dashed, under any road above; anything else thin dashes.
+  - id: road_tunnel
+    source: topo.tunnel_line
+    join:
+      - {source: topo.road_line, radius: 0.04, columns: [lane_count], prefix: road_}
+      - {source: topo.track_line, radius: 0.04, columns: [subtype], prefix: track_}
+    min_length: 1.0
+    rules:
+      - name: river
+        when: type = 'river'
+        draw:
+          - {z: 506, blend: overprint, markers: {symbol: road_portal_river_start, placement: first}}
+          - {z: 506, blend: overprint, markers: {symbol: road_portal_river_end, placement: last}}
+      # Only a vehicle tunnel with no track in it carries the road; the rest are underpasses.
+      - name: road4
+        when: type = 'vehicle' and subtype is null and track_subtype is null and road_lane_count >= 4
+        draw:
+          - {z: 506, line: {color: black, width: 0.2, dash: [1.0, 0.5], offset: 0.475}}
+          - {z: 506, line: {color: black, width: 0.2, dash: [1.0, 0.5], offset: -0.475}}
+          - &road_portal_a {z: 516, markers: {symbol: road_portal_start, placement: first}}
+          - &road_portal_b {z: 516, markers: {symbol: road_portal_end, placement: last}}
+      - name: road2
+        when: type = 'vehicle' and subtype is null and track_subtype is null and road_lane_count >= 2
+        draw:
+          - {z: 506, line: {color: black, width: 0.2, dash: [1.0, 0.5], offset: 0.35}}
+          - {z: 506, line: {color: black, width: 0.2, dash: [1.0, 0.5], offset: -0.35}}
+          - *road_portal_a
+          - *road_portal_b
+      - name: road1
+        when: type = 'vehicle' and subtype is null and track_subtype is null and road_lane_count >= 0
+        draw:
+          - {z: 506, line: {color: black, width: 0.2, dash: [1.0, 0.5], offset: 0.245}}
+          - {z: 506, line: {color: black, width: 0.2, dash: [1.0, 0.5], offset: -0.245}}
+          - *road_portal_a
+          - *road_portal_b
+      - name: other
+        draw:
+          - {z: 506, line: {color: black, width: 0.12, dash: [1.0, 0.5]}}
+          - {z: 516, markers: {symbol: road_portal_small_start, placement: first}}
+          - {z: 516, markers: {symbol: road_portal_small_end, placement: last}}
+
+  - id: rail_station
+    source: topo.railway_point
+    rules:
+      - draw:
+          - {z: 720, marker: {symbol: rail_station}}
+
+  - id: road_ferry
+    source: topo.ferry_line
+    rules:
+      - draw:
+          - {z: 502, line: {color: black, width: 0.17, dash: [1.05, 0.95]}}
+
+  - id: air_runway
+    source: topo.runway
+    rules:
+      - {name: sealed, when: surface = 'sealed', draw: [{z: 500, line: {color: black, width: 0.22}}]}
+      - {name: grass, draw: [{z: 500, line: {color: black, width: 0.17, dash: [1.0, 0.5]}}]}
+
+  # topo.airport is the aerodrome boundary, which Topo50 does not print.
+  - id: air_airport
+    source: topo.airport
+    rules:
+      - draw: []
+
+  - id: transport_cable
+    source: topo.structure_line
+    where: type in ('cableway_people', 'cableway_industrial', 'ski_lift', 'ski_tow', 'walkwire', 'ladder')
+    rules:
+      - name: walkwire
+        when: type = 'walkwire'
+        draw:
+          - {z: 530, line: {color: black, width: 0.3}}
+          - {z: 530, markers: {symbol: road_footbridge_start, placement: first}}
+          - {z: 530, markers: {symbol: road_footbridge_end, placement: last}}
+      - name: ladder
+        when: type = 'ladder'
+        draw:
+          - {z: 530, line: {color: black, width: 0.1}}
+          - {z: 530, markers: {symbol: road_ladder_end, placement: ends}}
+      # Lifts and tows carry a mark every 4 or 5 mm, the first 2 mm from the start.
+      - name: ski_tow
+        when: type = 'ski_tow'
+        draw:
+          - {z: 530, line: {color: black, width: 0.1}}
+          - {z: 531, markers: {symbol: transport_tow, placement: interval, interval: 5.0, start: 2.0}}
+      - name: cableway_people
+        when: type = 'cableway_people'
+        draw:
+          - {z: 530, line: {color: black, width: 0.25}}
+          - {z: 531, markers: {symbol: transport_end, placement: ends}}
+      - name: lift
+        draw:
+          - {z: 530, line: {color: black, width: 0.125}}
+          - {z: 531, markers: {symbol: transport_car, placement: interval, interval: 4.0, start: 2.0}}
+
+  - id: transport_point
+    source: topo.transport_point
+    where: type = 'helipad'
+    rules:
+      # The disc clears black linework (buildings, casings) under the symbol.
+      - draw:
+          - {z: 719, blend: erase, marker: {symbol: air_helipad_clear}}
+          - {z: 720, marker: {symbol: air_helipad}}
+
+  - id: road_gate
+    source: topo.structure_point
+    where: type in ('gate', 'ladder', 'cattlestop')
+    rules:
+      - {name: ladder, when: type = 'ladder', draw: [{z: 720, marker: {symbol: road_ladder}}]}
+      - {name: cattlestop, when: type = 'cattlestop', draw: [{z: 720, marker: {symbol: road_cattlestop, angle: "90 - orientation * 57.29578"}}]}
+      # `orientation` is radians anticlockwise; the gate bar lies across the road.
+      - {name: locked, when: subtype = 'locked', draw: [{z: 720, blend: overprint, marker: {symbol: road_gate_locked, angle: "-orientation * 57.29578"}}]}
+      - {name: gate, draw: [{z: 720, marker: {symbol: road_gate, angle: "-orientation * 57.29578"}}]}
+
+  - id: road_shield
+    source: product.nztopo50_carto_symbol
+    where: type = 'highway_shield'
+    rules:
+      - draw:
+          - {z: 790, marker: {symbol: road_shield}}
+          - {z: 791, text: {text: label, font: "'Narrow Bold'", size: 2.2, color: road_highway, layout: point, rise: 0.22}}

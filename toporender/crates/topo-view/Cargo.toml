@@ -1,0 +1,16 @@
+[package]
+name = "topo-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+topo-core = { version = "0.1.0", path = "../topo-core" }
+topo-gpu = { version = "0.1.0", path = "../topo-gpu" }
+topo-pack = { version = "0.1.0", path = "../topo-pack", default-features = false }
+wgpu = "30.0.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+topo-pack = { version = "0.1.0", path = "../topo-pack", features = ["encode"] }

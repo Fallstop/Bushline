@@ -1,0 +1,92 @@
+# Sea and vegetation. Land cover is in 10-land-cover.yaml.
+#
+# LINZ tiles every area pattern from NZTM (0, 0). The designed tiles are round
+# millimetres (2.04 x 2.16 plantation, 3.12 x 2.04 scattered scrub), printed
+# about 0.03% small with the width snapped to 1/128 pt. Tiles are written to
+# 10 digits because a sheet is 10,000 or more tiles from the origin. A few
+# sheet columns use a tile 1/128 pt or more larger and cannot match.
+palette:
+  land_sea: "#d1e7f5"
+  land_green: "#b1cb63"    # green ink on white paper: (164,190,92) under flat relief
+  land_native: "#e1ebc3"   # 40% green
+  land_exotic: "#ebf1d9"   # 20% green
+  land_scrub: "#ebf1d9"    # 20% green
+symbols:
+  land_tree_dot:
+    parts:
+      - {circle: [0, 0, 0.265], fill: land_green}
+  land_conifer:              # origin: middle of the trunk
+    parts:
+      - {d: "M 0 -0.655 L 0 0.655", stroke: land_green, width: 0.125}
+      - {d: "M -0.27 -0.255 L 0 -0.415 L 0.27 -0.255", stroke: land_green, width: 0.125}
+      - {d: "M -0.48 0.335 L 0 -0.055 L 0.48 0.335", stroke: land_green, width: 0.125}
+  land_broadleaf:            # origin: where the trunk meets the crown
+    parts:
+      - {d: "M 0 0 L 0 0.415", stroke: land_green, width: 0.1}
+      - {d: "M -0.288 -0.826 L 0.136 -0.826 L 0.559 -0.402 L 0.614 -0.136 L 0.402 0 L -0.021 0 L -0.445 -0.347 L -0.466 -0.669 Z", stroke: land_green, width: 0.1, join: round}
+  land_scrub_arc:            # half circle open to the top; origin: circle centre
+    parts:
+      - {d: "M -0.55 0 C -0.55 0.304 -0.304 0.55 0 0.55 C 0.304 0.55 0.55 0.304 0.55 0", stroke: land_green, width: 0.1}
+patterns:
+  land_exotic_conifer:
+    tile: [2.0394965278, 2.1594669118]     # 740/128 pt, and 18/17 of it
+    items:
+      - {symbol: land_conifer, at: [0.065, 1.847]}
+  land_exotic_broadleaf:
+    tile: [2.0394965278, 2.1594669118]
+    items:
+      - {symbol: land_broadleaf, at: [0.065, 2.101]}
+  land_scattered_scrub:
+    tile: [3.1198784722, 2.0399205395]     # 1132/128 pt, and 17/26 of it
+    items:
+      - {symbol: land_scrub_arc, at: [0.618, 0.053]}
+      - {symbol: land_scrub_arc, at: [2.642, 1.663], angle: 122}
+layers:
+  - id: land_sea
+    source: legacy.linz_sea_poly
+    rules:
+      - draw:
+          - {z: 195, fill: {color: land_sea}}
+  # Symbols and boundaries overprint: on a green tint the green plate just
+  # takes the heavier coverage, so they do not darken.
+  - id: land_vegetation
+    source: topo.vegetation
+    rules:
+      - when: type = 'native'
+        name: native
+        draw:
+          - {z: 100, blend: overprint, fill: {color: land_native}}
+          - {z: 400, blend: overprint, line: {color: land_green, width: 0.125, join: round}}
+      - when: type = 'exotic' and subtype = 'non-coniferous'
+        name: exotic_broadleaf
+        draw:
+          - {z: 100, blend: overprint, fill: {color: land_exotic}}
+          - {z: 110, blend: overprint, fill: {pattern: land_exotic_broadleaf}}
+          - {z: 400, blend: overprint, line: {color: land_green, width: 0.125, join: round}}
+      - when: type = 'exotic'
+        name: exotic_conifer
+        draw:
+          - {z: 100, blend: overprint, fill: {color: land_exotic}}
+          - {z: 110, blend: overprint, fill: {pattern: land_exotic_conifer}}
+          - {z: 400, blend: overprint, line: {color: land_green, width: 0.125, join: round}}
+      - when: type = 'scrub'
+        name: scrub
+        draw:
+          - {z: 100, blend: overprint, fill: {color: land_scrub}}
+          - {z: 400, blend: overprint, line: {color: land_green, width: 0.125, join: round}}
+      - when: type = 'scattered_scrub'
+        name: scattered_scrub
+        draw:
+          - {z: 110, blend: overprint, fill: {pattern: land_scattered_scrub}}
+  - id: land_shelter_belt
+    source: topo.vegetation_line
+    rules:
+      - name: shelter_belt
+        draw:
+          - {z: 410, blend: overprint, line: {color: land_green, width: 0.43}}
+  - id: land_tree
+    source: topo.vegetation_point
+    rules:
+      - name: tree
+        draw:
+          - {z: 420, blend: overprint, marker: {symbol: land_tree_dot}}

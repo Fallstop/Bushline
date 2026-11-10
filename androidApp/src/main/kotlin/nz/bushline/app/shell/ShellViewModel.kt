@@ -34,8 +34,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nz.bushline.app.BushlineApplication
 import nz.bushline.app.library.ImagePin
+import nz.bushline.app.tracking.FollowStatusRules
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
+import nz.bushline.app.tracking.RecordingUi
 import nz.bushline.app.tracking.TrackingService
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.Geodesy
@@ -49,6 +51,7 @@ sealed interface LocationAction {
     data object Locate : LocationAction
     data object Satellites : LocationAction
     data class Follow(val section: SectionDefinition, val title: String) : LocationAction
+    data object Record : LocationAction
     data object Resume : LocationAction
 }
 
@@ -82,6 +85,9 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     }
     private var sentToSettings = false
     private var centreOnNextFix = false
+    /** Like [centreOnNextFix], for a walk just started; dropped once the store shows anything but that walk running. */
+    private var centreOnWalk = false
+    private var walkBefore: RecordingUi? = null
     private var notificationsAskedThisLaunch = false
 
     // Freshness ticks only while the app is visible and something live is on screen.
@@ -116,6 +122,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         openInternetSettings = { settings(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) },
         showSatellites = { request(LocationAction.Satellites) },
         startFollowing = { def, title -> request(LocationAction.Follow(def, title)) },
+        recordWalk = { request(LocationAction.Record) },
         pauseFollowing = { TrackingService.send(app, TrackingService.ACTION_PAUSE) },
         resumeFollowing = { request(LocationAction.Resume) },
         endFollowing = { update { it.copy(confirm = null) }; TrackingService.send(app, TrackingService.ACTION_STOP) },
@@ -163,8 +170,16 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             graph.location.live.collect { loc ->
                 val fix = loc.fix ?: return@collect
-                if (centreOnNextFix) { centreOnNextFix = false; command(MapCommand.CenterOn(fix.latitude, fix.longitude)) }
+                // A position kept from earlier would send the map somewhere you no longer are.
+                val walking = centreOnWalk && graph.sessions.state.value?.state == SessionState.ACTIVE
+                if ((centreOnNextFix || walking) && FollowStatusRules.isFresh(fix, graph.location.now())) {
+                    centreOnNextFix = false; centreOnWalk = false; command(MapCommand.CenterOn(fix.latitude, fix.longitude))
+                }
             }
+        }
+        // The summary of an earlier walk may still be showing when Record is pressed; only a later state counts.
+        viewModelScope.launch {
+            graph.sessions.state.collect { s -> if (s !== walkBefore && s?.state != SessionState.ACTIVE) centreOnWalk = false }
         }
     }
 
@@ -281,7 +296,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         val why = when (action) {
             LocationAction.Locate -> LocationWhy.Position
             LocationAction.Satellites -> LocationWhy.Satellites
-            is LocationAction.Follow, LocationAction.Resume -> LocationWhy.Record
+            is LocationAction.Follow, LocationAction.Record, LocationAction.Resume -> LocationWhy.Record
         }
         update { s -> if (s.route is Route.LocationAsk) s.copy(stack = s.stack.dropLast(1) + Route.LocationAsk(why)) else s.open(Route.LocationAsk(why)) }
     }
@@ -298,7 +313,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Recording controls live in the notification; it is asked for once per launch, but never required. */
     private fun wantsNotifications(action: LocationAction) =
-        (action is LocationAction.Follow || action == LocationAction.Resume) && !notificationsAskedThisLaunch &&
+        (action is LocationAction.Follow || action == LocationAction.Record || action == LocationAction.Resume) && !notificationsAskedThisLaunch &&
             ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
     private fun closeAsk() = update { s -> if (s.route is Route.LocationAsk) s.back() else s }
@@ -309,11 +324,25 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             LocationAction.Locate -> { update { it.copy(locate = true) }; centreOnNextFix = true }
             LocationAction.Satellites -> update { it.open(Route.Position) }
             is LocationAction.Follow -> {
+                centreOnWalk = false
                 graph.sessions.prepare(action.section, action.title)
                 TrackingService.startForeground(app, TrackingService.ACTION_START)
                 update { it.home() }
                 val start = nz.bushline.app.tracking.SectionChoice.startPoint(action.section)
                 command(MapCommand.CenterOn(start.lat, start.lon))
+            }
+            LocationAction.Record -> {
+                // Named from where you are now, else from the first position recorded; an older one may be a drive away.
+                val fresh = graph.location.live.value.fix?.takeIf { FollowStatusRules.isFresh(it, graph.location.now()) }
+                val doc = graph.doc
+                val named = fresh?.let { WalkNames.at(it.point, doc.value) }
+                // Held by the app-wide store until the first position, so it captures the DOC flow and not this view model.
+                graph.sessions.prepareWalk(named ?: WalkNames.dated(System.currentTimeMillis()),
+                    if (named == null) { p -> WalkNames.at(p, doc.value) } else null)
+                TrackingService.startForeground(app, TrackingService.ACTION_START)
+                update { it.home() }
+                if (fresh != null) command(MapCommand.CenterOn(fresh.latitude, fresh.longitude))
+                else { walkBefore = graph.sessions.state.value; centreOnWalk = true }
             }
             LocationAction.Resume -> TrackingService.startForeground(app, TrackingService.ACTION_RESUME)
         }

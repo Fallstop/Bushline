@@ -27,6 +27,8 @@ import nz.bushline.shared.tracking.SessionState
 class TrackingService : Service() {
     private lateinit var scope: CoroutineScope
     private var attached = false
+    /** Starts still waiting for the store; a double tap sends two, and only one finds the prepared walk. */
+    private var starting = 0
     private var staleRefresh: Job? = null
     private val graph get() = (application as BushlineApplication).graph
     private lateinit var notifications: RecordingNotification
@@ -59,9 +61,12 @@ class TrackingService : Service() {
         when (intent?.action) {
             ACTION_START, ACTION_RESUME -> {
                 if (!enterForeground()) return START_NOT_STICKY
+                starting++
                 scope.launch {
                     val token = if (intent.action == ACTION_START) graph.sessions.startPrepared() else graph.sessions.resume()
-                    if (token == null) finish() else attach(token)
+                    starting--
+                    // A start that found nothing must not take location away from one that did, or is about to.
+                    if (token != null) attach(token) else if (!attached && starting == 0) finish()
                 }
             }
             ACTION_PAUSE -> scope.launch {

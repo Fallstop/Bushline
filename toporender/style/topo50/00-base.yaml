@@ -1,0 +1,19 @@
+# NZ Topo50 style. See ../README.md for the language and the z bands.
+scale: 50000
+databases:
+  topo: topographic-data/topographic-data.gpkg
+  contour: topographic-contour-data/topographic-contour-data.gpkg
+  product: topographic-product-data/topographic-product-data.gpkg
+  legacy: topographic-source-data/topographic-source-data.gpkg
+# The printed map's inks at full strength, as they appear in LINZ's rasters.
+inks: {black: black, blue: ink_blue, orange: ink_orange, green: ink_green, red: ink_red}
+palette:
+  black: "#000000"
+  white: "#ffffff"
+  ink_orange: "#f19100"
+  ink_blue: "#008bca"
+  ink_green: "#a4be5c"
+  ink_red: "#e4281c"
+rasters:
+  # LINZ relief shade, a light grey-green ink over the land tints.
+  - {id: relief, z: 190, blend: overprint, absorb: [0.76, 0.65, 0.79]}

@@ -126,7 +126,8 @@ private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs
     val plan = remember(state.plan, state.planning, legs, saved, live.yours.routes) {
         state.plan?.takeIf { state.planning }?.let { UserOverlays.planGeoJson(legs, it.points) } ?: savedRoute(state, live)
     }
-    val shown = remember(saved, state.planning, live.walks) { shownLine(state, live) }
+    val walking = live.recording?.takeIf { !it.following }?.trail
+    val shown = remember(saved, state.planning, live.walks, walking) { shownLine(state, live) }
     val places = remember(live.yours.places) { UserOverlays.placesGeoJson(live.yours.places.map { it.id to it.at.latLon }) }
     return remember(section, position, pin, plan, shown, places, outlines) {
         MapOverlayData(section = section, position = position, pin = pin, plan = plan, shown = shown, places = places, available = outlines)
@@ -139,10 +140,15 @@ private fun savedRoute(state: ShellState, live: LiveUi): String {
     return live.yours.routes.firstOrNull { it.id == id }?.let { r -> UserOverlays.planGeoJson(r.legs, r.waypoints.map { it.latLon }) } ?: AlidadeStyle.EMPTY
 }
 
-/** The saved route or walk the stack is about, drawn while its page (or a tool over it) is open. */
+/**
+ * The saved route or walk the stack is about, drawn while its page (or a tool over it) is open; otherwise
+ * the walk being recorded without a route, which has no other line on the map. Each run is its own line.
+ */
 private fun shownLine(state: ShellState, live: LiveUi): String {
-    val r = state.stack.lastOrNull { it is Route.SavedRoute || it is Route.Recording } ?: return AlidadeStyle.EMPTY
     if (state.planning) return AlidadeStyle.EMPTY
+    val r = state.stack.lastOrNull { it is Route.SavedRoute || it is Route.Recording }
+        ?: return live.recording?.takeIf { !it.following && it.trail.isNotEmpty() }
+            ?.let { UserOverlays.shownGeoJson(it.trail, walk = true) } ?: AlidadeStyle.EMPTY
     return when (r) {
         is Route.SavedRoute -> null
         is Route.Recording -> live.walks.firstOrNull { it.id == r.id }?.let { w -> UserOverlays.shownGeoJson(w.runs.map { run -> run.map { it.at } }, walk = true) }

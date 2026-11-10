@@ -1,12 +1,16 @@
 package nz.bushline.app
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -18,11 +22,14 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.Route
+import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
+import nz.bushline.app.theme.AlidadeTheme
 import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.LocationAccess
@@ -177,6 +184,63 @@ class LiveChromeTest {
         rule.onNode(hasText("Edit") and hasClickAction()).assertIsDisplayed()
         rule.onNodeWithContentDescription("Share Ridge loop as GPX").assertIsDisplayed()
         rule.onNodeWithText("cross-country", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun aWalkWithNoRouteShowsDistanceTimeAndFreshnessButNoRouteProgress() {
+        val started = now.copy(elapsedNanos = now.elapsedNanos - 5 * 60 * 1_000_000_000L)
+        val walk = RecordingUi("w", "Walk near Test Hut", SessionState.ACTIVE, null, lastFix = fix(3), fixCount = 40, started = started,
+            walkedMetres = 1240.0, trail = listOf(listOf(LatLon(-40.96, 173.05), LatLon(-40.96, 173.055))))
+        val live = LiveUi(LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(3), demands = setOf(LocationDemand.RECORDING)),
+            recording = walk, now = now)
+        rule.launchChrome(full, live)
+        rule.onNodeWithText("Recording", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Walk near Test Hut. Recording. 1.24 km walked in 5 min.").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Pause recording").assertIsDisplayed()
+        rule.onNodeWithText("3 s ago, within 6 m", substring = true).performScrollTo().assertIsDisplayed()
+        // Nothing to be on or off: no distance left, no route status, no profile of a line that isn't there.
+        for (word in listOf("left", "Off route", "On the track", "along the", "Elevation")) {
+            assertTrue(word, rule.onAllNodes(hasText(word, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }
+        rule.assertTouchTargets()
+        rule.onNode(hasText("End walk") and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText("End this walk?", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun aStaleWalkSaysSoAndKeepsItsDistance() {
+        val walk = RecordingUi("w", "Walk, Tue 10 Nov", SessionState.ACTIVE, null, lastFix = fix(45), fixCount = 4, walkedMetres = 300.0)
+        rule.launchChrome(ShellState(camera = camera), LiveUi(recording = walk, now = now))
+        rule.onNodeWithText("No recent position", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("300 m", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun recordingCanStartFromTheWalksList() {
+        val c = rule.launchChrome(full.showYours(nz.bushline.app.shell.YourKind.Walks), LiveUi(now = now))
+        rule.onNodeWithText("Tap Record a walk", substring = true).assertIsDisplayed()
+        rule.onNode(hasText("Record a walk") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertTrue(c.recordWalks == 1)
+    }
+
+    @Test fun positionOffersRecordingOnlyWithPreciseLocationAndNoWalkUnderway() {
+        val located = LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(1), demands = setOf(LocationDemand.SKY))
+        val c = rule.launchChrome(full.open(Route.Position), LiveUi(located, now = now))
+        rule.onNodeWithTag("position-record").assertIsDisplayed()
+        rule.onNodeWithTag("position-record").performClick()
+        rule.waitForIdle()
+        assertTrue(c.recordWalks == 1)
+    }
+
+    @Test fun positionHidesRecordingWithApproximateLocationOrAWalkUnderway() {
+        val approx = LiveLocation(LocationAccess.APPROXIMATE, LocationSourceState.PERMISSION_REQUIRED, null)
+        val walking = RecordingUi("w", "Walk", SessionState.PAUSED, null)
+        val live = mutableStateOf(LiveUi(approx, now = now))
+        rule.setContent {
+            AlidadeTheme { BushlineLayout(full.open(Route.Position), ShellActions({}, {}, {}), live.value) { Box(Modifier) } }
+        }
+        assertTrue(rule.onAllNodes(hasTestTag("position-record")).fetchSemanticsNodes().isEmpty())
+        rule.runOnUiThread { live.value = LiveUi(LiveLocation(LocationAccess.PRECISE, LocationSourceState.REQUESTING, fix(1)), recording = walking, now = now) }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodes(hasTestTag("position-record")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun walkKeepsItsGapsAsGaps() {

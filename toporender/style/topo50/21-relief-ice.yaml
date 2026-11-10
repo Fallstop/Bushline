@@ -1,0 +1,26 @@
+# Contours on permanent snow and ice. The land contour layer in 20-relief.yaml
+# cuts contours at the ice polygons; this layer draws the parts inside, in
+# blue. Contour numbers on ice are blue too.
+layers:
+  - id: relief_contour_ice
+    source: contour.contour
+    within:
+      - {source: topo.landcover, where: "type = 'ice'"}
+    cut:
+      - {source: product.nztopo50_carto_symbol, where: "type = 'contour_number' and label is not null", box: {width: "length(label) * 0.81 + 0.97", height: 1.6, angle: orientation}}
+    rules:
+      - name: index
+        when: elevation % 100 = 0
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_blue, width: 0.26}}
+      - name: intermediate
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_blue, width: 0.13}}
+  - id: relief_contour_number_ice
+    source: product.nztopo50_carto_symbol
+    where: type = 'contour_number' and label is not null
+    within:
+      - {source: topo.landcover, where: "type = 'ice'"}
+    rules:
+      - draw:
+          - {z: 205, blend: overprint, text: {text: label, font: "'Narrow Italic'", size: "1.84", rise: 0.03, color: ink_blue, layout: point, angle: orientation}}

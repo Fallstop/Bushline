@@ -1,0 +1,20 @@
+# The 1000 m NZTM grid. Lines are 3 dots of the 600 dpi artwork (0.127 mm);
+# every tenth line, and the sheet edge, is 6 dots (0.254 mm).
+layers:
+  - id: grid
+    source: product.nztopo50_grid
+    rules:
+      - name: km10
+        when: value % 10000 = 0
+        draw:
+          - {z: 801, blend: overprint, line: {color: ink_blue, width: 0.254}}
+      - name: km1
+        draw:
+          - {z: 800, blend: overprint, line: {color: ink_blue, width: 0.13}}
+  # Each printed sheet is ruled off along its edge, whichever grid line that is.
+  - id: grid_neatline
+    source: product.nztopo50_map_sheet
+    rules:
+      - name: edge
+        draw:
+          - {z: 801, blend: overprint, line: {color: ink_blue, width: 0.254}}

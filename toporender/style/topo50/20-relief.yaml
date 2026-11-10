@@ -1,0 +1,147 @@
+# Contours and relief features. Sizes are measured from the rasters; where they
+# differ from the Data Dictionary drawings the raster wins.
+symbols:
+  # Cliff and cutting tick: a flared wedge, left of the digitised direction (downhill).
+  relief_tick:
+    parts:
+      - {d: "M -0.25 0 Q -0.085 -0.05 -0.064 -0.45 L -0.024 -0.87 L 0.024 -0.87 L 0.064 -0.45 Q 0.085 -0.05 0.25 0 Z", fill: black}
+  # Slip ticks are slightly shorter than cliff ticks.
+  relief_slip_tick:
+    parts:
+      - {d: "M -0.23 0 Q -0.08 -0.045 -0.064 -0.4 L -0.022 -0.82 L 0.022 -0.82 L 0.064 -0.4 Q 0.08 -0.045 0.23 0 Z", fill: black}
+  # Depression ticks carry the weight of their contour.
+  relief_depression_tick:
+    parts:
+      - {d: "M 0 0 L 0 -0.47", stroke: ink_orange, width: 0.13}
+  relief_depression_tick_index:
+    parts:
+      - {d: "M 0 0 L 0 -0.5", stroke: ink_orange, width: 0.19}
+  # Stopbank tick, 0.03 mm off centre to the right in the rasters.
+  relief_bank_tick:
+    parts:
+      - {d: "M 0 -0.445 L 0 0.505", stroke: black, width: 0.125}
+  # Embankment and causeway tick: reaches past the casing of the road or railway on top.
+  relief_bank_tick_long:
+    parts:
+      - {d: "M 0 -0.92 L 0 0.92", stroke: black, width: 0.11}
+  relief_height:
+    parts:
+      - {circle: [0, 0, 0.23], fill: black}
+  relief_saddle:
+    parts:
+      - {d: "M -1 -0.782 C -0.431 -0.273 0.431 -0.273 1 -0.782", stroke: black, width: 0.2, cap: round}
+      - {d: "M -1 0.782 C -0.431 0.273 0.431 0.273 1 0.782", stroke: black, width: 0.2, cap: round}
+  # Ring with the north-west half filled.
+  relief_sinkhole:
+    parts:
+      - {circle: [0, 0, 0.505], stroke: ink_orange, width: 0.12}
+      - {d: "M 0.357 -0.357 C 0.16 -0.554 -0.16 -0.554 -0.357 -0.357 C -0.554 -0.16 -0.554 0.16 -0.357 0.357 Z", fill: ink_orange}
+  relief_trig:
+    parts:
+      - {d: "M -0.99 0.575 L 0.99 0.575 L 0 -1.14 Z", fill: black}
+  # Anchored on the middle of the base line.
+  relief_cave:
+    parts:
+      - {d: "M -0.93 0 L 0.93 0", stroke: black, width: 0.145}
+      - {d: "M -0.398 0 C -0.489 -0.0995 -0.54 -0.23 -0.54 -0.365 C -0.54 -0.663 -0.298 -0.905 0 -0.905 C 0.298 -0.905 0.54 -0.663 0.54 -0.365 C 0.54 -0.23 0.489 -0.0995 0.398 0 Z", fill: black}
+layers:
+  - id: relief_contour
+    source: contour.contour
+    cut:
+      # Every contour breaks at a number's box, not only the numbered one. Numbers
+      # with no label are orphans (their index contour is missing from the data).
+      - {source: product.nztopo50_carto_symbol, where: "type = 'contour_number' and label is not null", box: {width: "length(label) * 0.81 + 0.97", height: 1.6, angle: orientation}}
+      # The parts on ice are drawn blue by 21-relief-ice.yaml.
+      - {source: topo.landcover, where: "type = 'ice'"}
+    rules:
+      - name: supplementary
+        when: designation = 'supplementary'
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.13, dash: [2, 1]}}
+      # Ticks point into the hollow, which is left of the digitised direction.
+      - name: depression_index
+        when: formation = 'depression' and elevation % 100 = 0
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.26}}
+          - {z: 200, blend: overprint, markers: {symbol: relief_depression_tick_index, placement: interval, interval: 3}}
+      - name: depression
+        when: formation = 'depression'
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.13}}
+          - {z: 200, blend: overprint, markers: {symbol: relief_depression_tick, placement: interval, interval: 3}}
+      - name: index
+        when: elevation % 100 = 0
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.26}}
+      - name: intermediate
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.13}}
+  # `orientation` is clockwise degrees; the number reads along it, so some are upside down.
+  - id: relief_contour_number
+    source: product.nztopo50_carto_symbol
+    where: type = 'contour_number' and label is not null
+    cut:
+      # Numbers on ice are drawn blue by 21-relief-ice.yaml.
+      - {source: topo.landcover, where: "type = 'ice'"}
+    rules:
+      - draw:
+          - {z: 205, blend: overprint, text: {text: label, font: "'Narrow Italic'", size: "1.84", rise: 0.03, color: ink_orange, layout: point, angle: orientation}}
+  # LINZ puts a tick on each end of a line and spaces the rest evenly, at most
+  # the interval apart: `placement: fit`.
+  - id: relief_line
+    source: topo.relief_line
+    where: type in ('cliff_edge', 'slip_edge', 'cutting_edge', 'embankment')
+    rules:
+      - name: cliff
+        when: type = 'cliff_edge'
+        draw:
+          - {z: 250, line: {color: black, width: 0.09}}
+          - {z: 250, markers: {symbol: relief_tick, placement: fit, interval: 1.02}}
+      - name: slip
+        when: type = 'slip_edge'
+        draw:
+          - {z: 250, line: {color: black, width: 0.1}}
+          - {z: 250, markers: {symbol: relief_slip_tick, placement: fit, interval: 1.02}}
+      - name: cutting
+        when: type = 'cutting_edge'
+        draw:
+          - {z: 250, line: {color: black, width: 0.09}}
+          - {z: 250, markers: {symbol: relief_tick, placement: fit, interval: 1.02}}
+      # Embankments are ticks only, with no base line.
+      - name: stopbank
+        when: subtype = 'stopbank'
+        draw:
+          - {z: 250, markers: {symbol: relief_bank_tick, placement: fit, interval: 0.6}}
+      - name: embankment
+        draw:
+          - {z: 250, markers: {symbol: relief_bank_tick_long, placement: fit, interval: 0.8}}
+  - id: relief_point
+    source: topo.relief_point
+    where: type in ('height', 'saddle', 'sinkhole')
+    rules:
+      - name: height
+        when: type = 'height'
+        draw:
+          - {z: 750, marker: {symbol: relief_height}}
+      - name: saddle
+        when: type = 'saddle'
+        draw:
+          # Unlike contour numbers, a saddle's `orientation` is radians, counter-clockwise.
+          - {z: 740, marker: {symbol: relief_saddle, angle: "0 - orientation * 57.29578"}}
+      - name: sinkhole
+        draw:
+          # Orange ink like the contours, so it sits in the relief band under black linework.
+          - {z: 210, blend: overprint, marker: {symbol: relief_sinkhole}}
+  - id: relief_trig
+    source: topo.trig_point
+    rules:
+      - name: trig
+        draw:
+          - {z: 760, marker: {symbol: relief_trig}}
+  - id: relief_cave
+    source: topo.place_point
+    where: type = 'cave'
+    rules:
+      - name: cave
+        draw:
+          - {z: 740, marker: {symbol: relief_cave}}

@@ -56,6 +56,10 @@ class ChromeSemanticsTest {
         rule.onNodeWithText("Nothing saved yet", substring = true).assertIsDisplayed()
         rule.onNode(hasText("Plan a route") and hasClickAction()).assertIsDisplayed()
         rule.onNodeWithTag("library").assertIsDisplayed()
+        // Recording needs no route: one start on Home, through the location question when it is needed.
+        rule.onNode(hasText("Record a walk") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertEquals(1, c.recordWalks)
         rule.onNodeWithTag("offline").performClick()
         rule.waitForIdle()
         assertEquals(Route.Offline, c.state!!.route)

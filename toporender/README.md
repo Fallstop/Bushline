@@ -1,0 +1,262 @@
+# toporender
+
+Renders LINZ's vector Topo50 data so that it matches the published NZ Topo50
+raster maps, at any resolution. Phase 1 (this directory today) is a CPU
+reference renderer and a harness that scores it against the LINZ rasters.
+Phase 2 is a compact tile format and a GPU core for phones and browsers.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/topo-core` | Geometry, NZTM projection, filter expressions, the style model, the ink model and the scene (display list) builder. No I/O. |
+| `crates/topo-gpkg` | GeoPackage reader (R-tree bbox queries, reprojection to NZTM). |
+| `crates/topo-raster` | CPU reference rasteriser (tiny-skia) and SVG symbol import. The ground truth. |
+| `crates/topo-pack` | The pack: scenes cut into tiles, quantised, delta-coded and zstd-compressed. Reading is pure Rust. |
+| `crates/topo-gpu` | The GPU renderer (wgpu): scene to buffers, plates pass, composition pass. |
+| `crates/topo-view` | A map view over a pack: camera and tile cache, no windowing. |
+| `crates/topo-app` | Interactive viewer (winit) for desktop and, as WebAssembly, the browser. |
+| `crates/topo-cli` | `topo compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`. |
+| `style/topo50/*.yaml` | The style, merged in file-name order. Sizes are paper mm at 1:50,000. See `style/README.md`. |
+| `web/` | Browser demo page and build script. |
+| `android/` | Minimal Android host (NativeActivity) for the viewer, with a pack bundled as an asset. Not part of the Bushline app build. |
+| `tools/qml_dump.py` | Summarises LINZ's QGIS styles as text, for reference only. |
+
+## Data (not in the repo)
+
+Everything lives under `~/.local/share/bushline/sources/`:
+
+| Directory | Contents | Licence |
+|---|---|---|
+| `topo-vector/work/*/*.gpkg` | LINZ Kart repos as GeoPackage: `topographic-data`, `-contour-data`, `-product-data` (placed labels and symbols, sheet index, grid), `-source-data` (legacy tables, sea polygons). See `topo-vector/PROVENANCE.md`. | CC BY 4.0 |
+| `topo-vector/qgis/topographic-qgis` | LINZ's QGIS project, SVG symbols and the Nimbus Sans LINZ fonts. | MIT; fonts AGPL-3.0 |
+| `topo50/*.tif` | The 445 published raster sheets, 300 dpi, 4.2333 m per pixel. | CC BY 4.0 |
+| `topo-relief/*_reliefshade.tiff` | LINZ's original per-sheet relief shade, 10 m, from `https://d1jzh93b1t1cv.cloudfront.net/data/nztopo50_relief_shade/latest/`. | CC BY 4.0 |
+| `topo-tdd/reprspecs/*.gif` | Dimensioned drawing spec for each feature class, from the Topo Data Dictionary (`https://docs.topo.linz.govt.nz/data-dictionary/`). `classes/*.html` are the class pages. | LINZ documentation |
+
+Override the locations with `--data`, `--rasters`, `--relief`, `--symbols` or
+the matching `TOPO_*` environment variables.
+
+## Running
+
+```sh
+cargo build --release
+# Render a window of a sheet (x,y,width,height in sheet pixels) and score it against LINZ.
+./target/release/topo compare --sheet BP25 --window 2600,3300,900,700 --out out/smoke
+# Find examples of a feature class, newest sheet editions first.
+./target/release/topo find --source topo.structure_line --where "type = 'ski_lift'"
+# Build a pack for a sheet (about 10 s on 24 cores), then draw from it on the GPU and score against the CPU reference.
+./target/release/topo pack --sheet BP25 -o out/bp25.tpk
+./target/release/topo gpu --sheet BP25 --window 2600,3300,900,700 --pack out/bp25.tpk --out out/gpu
+# Explore a pack: drag to pan, wheel or pinch to zoom.
+./target/release/topo-app out/bp25.tpk
+# Browser build (WebGPU, falling back to WebGL2): serve web/ with a pack beside it.
+web/build.sh && cp out/bp25.tpk web/map.tpk && python3 -m http.server -d web
+# Android demo APK (arm64 and x86_64), with the pack bundled.
+android/build.sh out/bp25.tpk && adb install -r android/build/outputs/apk/debug/toporender-demo-debug.apk
+# Score sample windows across the ten newest sheets and write an HTML report.
+./target/release/topo report --windows 6 --out out/report
+```
+
+`compare` writes `ours.png`, `theirs.png`, `heat.png`, `panel.png`
+(theirs | ours | heat), `ids.png` (topmost style class per pixel),
+`classes.json` and `metrics.json`. The printed list attributes badly
+mismatched pixels to the style class drawn on top there; `(nothing drawn)`
+means something is missing altogether. `--magnify N` enlarges the panel and
+`--probe TEXT` prints the dominant raster colours under matching classes.
+
+`compare` and `report` render in **print mode**: bilevel artwork at 600 dpi
+averaged down 2x2, which is how the rasters were made (see below). A correct
+rule then matches pixel for pixel; a window of sea and grid lines scores a
+mean error of exactly 0. `--smooth` anti-aliases instead, which is closer to
+what the GPU draws.
+
+## How it renders
+
+**Scene.** The builder applies the style to features and emits a flat,
+z-ordered list of marks: fills, strokes, symbol instances, positioned glyphs
+and the relief raster. Geometry stays in ground metres, sizes in paper mm, so
+one scene draws at any scale. Both renderers and the pack consume this list.
+
+**Ink plates.** The printed map is six inks: black, blue, orange, green, red
+and the grey relief. Each style colour is assigned to the ink it is a tint of,
+and each ink's coverage-to-colour ramp passes exactly through the style's
+colours. Drawing writes coverage onto the ink's plate. Overprinting keeps the
+heavier coverage on that plate; a knock-out replaces every plate; an erase
+clears one plate (labels and some symbols clear the black beneath them and
+nothing else). Coloured inks add reciprocal-reflectance densities: for each
+normalised RGB channel `c`, density is `1/c - 1`, and the combined channel is
+`1/(1 + sum(density))`; a zero channel remains zero. Black and relief still
+multiply the result. This empirical approximation preserves every single-ink
+ramp colour and ink-times-relief, while reducing the dark bias at blue/green
+and orange/green crossings. It needs the same six plates and no new pack
+fields: raster plates have no colour assignments, and the GPU ramp's alpha
+channel identifies the coloured inks. A blue coastline over the blue sea
+tint still comes out as plain blue. Overprinted marks commute, so they batch
+freely.
+
+Calibrated on BP25, BM35 and BW17 windows. The 30-window `report --windows 3`
+improved from MAE 3.53 to 3.48; bad>32 stayed 3.39%, and bad>64 fell from
+1.10% to 1.09%. BP25's packed GPU check measured MAE 1.85, bad>32 1.02% and
+bad>64 0.09% against the CPU reference.
+
+**GPU.** Fills, symbols and glyphs are triangles (tessellated when a tile
+loads); strokes are instanced segments with analytic anti-aliasing, round
+joins and dashes computed in the fragment shader; area patterns are baked
+once into a mip-mapped array texture. The plates are two RGBA8 targets with
+MAX blending, followed by one full-screen composition pass. Each fragment is
+tested against its tile's box, so every pixel belongs to exactly one tile and
+tiles cannot disturb each other's stacking. Nothing needs more than WebGL2 /
+GLES 3; the same code has been run on Vulkan (desktop and the Android
+emulator) and WebGL2 (headless Chrome).
+
+**Pack.** One style block (symbols, patterns, inks, and the outlines of the
+glyphs its tiles use) and one block per
+tile, on a square NZTM grid. Tiles hold the scene's marks already styled,
+clipped with a small overlap, merged by style, quantised to 0.5 m and
+zstd-compressed.
+
+**Levels.** Level 0 tiles are full detail. A pack can also hold overview
+levels (2 and 3 by default): a level-n tile is 2^n times as wide and is built
+from the tiles below it with everything too fine to see at that scale left
+out (lines under 0.3 px wide, shapes under a pixel, type under 6 px, vertices
+within 0.35 px of the simplified line) and the relief resampled. The view
+draws level 0 down to 20 m per pixel, level 2 to 40 and level 3 beyond. Level
+1 is skipped: LINZ's linework is already generalised to about 3.5 m, so it
+would double the pack and remove nothing. For BP25 the two overview levels
+add 1.6 MB to the 3.5 MB pack (less in proportion on a larger area, where
+edge tiles stop dominating); the whole sheet at 21 m per pixel is 4 tiles and
+346,000 line segments (692,000 at full detail), at 42 m per pixel 2 tiles and
+59,000.
+
+Measured on this workstation (RTX 3090), sheet BP25:
+
+| | |
+|---|---|
+| Pack size | 3.5 MB for the sheet (1,280 km2 in 8 km tiles) against 145 MB for the raster: roughly 1.5 MB of vectors and glyph outlines and 1.9 MB of relief at 10 m. An alpine window (BW17) is about three times denser |
+| Tile load | 4 tiles decoded and meshed in 140 to 175 ms, in parallel |
+| Frame | 0.3 to 0.6 ms at 900x700 and about 1.4 ms at 3120x1440, 4 tiles, about 10 draw calls per tile, GPU work complete |
+| GPU against CPU reference | about 1% of pixels differ by more than 32 levels at 300 dpi, almost none by more than 64; the difference is edge anti-aliasing and pattern softness |
+
+These are desktop numbers. On a phone, with the viewer's benchmark mode (the
+camera flies a 3 km circle while zooming between 2 and 10 m per pixel,
+drawing every frame, vsync off):
+
+| OnePlus 6T (2018, Snapdragon 845 / Adreno 630, 1080x2340, Vulkan) | Frames per second |
+|---|---|
+| Plates at full resolution | 40 to 77 (worst frame while tiles load: 19 to 47 ms, was 100 to 110 before tiles loaded on worker threads) |
+| Plates at 70% while moving (what the viewer does) | 51 to 122 |
+| Plates at 50% | 65 to 162 |
+| Nothing drawn (targets, composition and present only) | about 180 |
+| Held at 15 m per pixel (level 0, 16 tiles; the heaviest band) | 34 to 42 |
+| Held at 30 m per pixel (level 2, 4 tiles) | 43 to 47 |
+| Held at 60 m per pixel (level 3, 2 tiles) | about 157 |
+
+The low end of each range is the zoomed-out part of the loop, where a dozen
+tiles and their line segments are on screen; that is geometry-bound, and is
+what an overview level would remove. A still map costs nothing: the viewer
+only draws on input. Run it with
+`adb shell setprop debug.toporender.bench 1` (and `debug.toporender.scale`
+as a percentage, `debug.toporender.upp` to hold a fixed number of metres per
+pixel, `debug.toporender.skip` as a bit mask of lines, triangles,
+relief, composition to leave out), or `TOPO_BENCH=1` on the desktop.
+
+## What the rasters are
+
+Measured on BP25, edition 1.05 (2024):
+
+- **Bilevel artwork.** Each sheet was rasterised at 600 dpi with hard edges
+  and averaged down 2x2 to 300 dpi, so edge pixels take exact quarter steps
+  and line weights are whole numbers of 1/600 inch (0.0423 mm). Rules
+  measured this way run about 0.05 mm heavier than the Data Dictionary's
+  nominal weights.
+- **Registration.** The GeoTIFF tags put the sheet corner at the centre of
+  pixel (0, 0). The artwork actually has it at that pixel's top-left corner,
+  so every sheet is shifted by half a pixel. `--registration 0.5,0.5` (the
+  default) corrects it; it cut mean error by a quarter.
+- **Vector alignment.** With that correction the vectors land on the raster
+  linework to well under a pixel.
+- **Relief.** The shading is LINZ's relief raster printed as a light
+  grey-green ink over the land tints: a sample `v` becomes the colour
+  `1 - (1 - v/255) * (0.76, 0.65, 0.79)`, multiplied into what is below.
+  Flat ground is 230, giving the familiar off-white (237, 240, 236).
+- **Overprint and knock-out.** Land tints, contours and blue linework
+  overprint: the original appears to use a CMYK composite. The renderer
+  approximates coloured-ink crossings with reciprocal-reflectance densities,
+  and a full-strength ink hides a tint of the same ink. Road fills and black knock out everything beneath, relief
+  included. Sea is not relief shaded.
+- **Colours** (on white paper, before relief): orange ink (241, 145, 0) for
+  both contours and road fill; blue ink (0, 139, 202); sea tint
+  (209, 231, 245); native forest (225, 235, 195); scrub (236, 242, 218).
+- **Labels.** `nztopo50_carto_text` holds every printed label. Its geometry
+  is a line along the text: the baseline, the middle of the capitals or
+  their tops, by `placement` (AL, OL, BL). Multi-line labels zig-zag (line 1
+  start, line 1 end, line 2 start, line 2 end). `charplace` says whether the
+  text is spaced to fill the line; where it is NULL the text is at natural
+  width, anchored by the units digit of `text_placement`. `text_bend` 7 lines
+  have one segment per character (curved and letter-spaced names).
+  `text_height` is the capital height or the em, by `text_size_type`. `nztopo50_carto_symbol` holds contour numbers (point, value,
+  rotation), highway shields and a few placed symbols. Contour lines are
+  broken under their numbers. Black labels clear black linework and symbols
+  in a margin round each letter; colour beneath carries through.
+- **Type.** The original face was AT Triumvirate; Nimbus Sans matches its
+  widths to 1% but its stems are 5 to 13% lighter. Grid numbers and the
+  graticule labels on sheet edges are not in the data and are not drawn.
+- **Area patterns** (orchard marks, stipples, cemetery crosses) are coherent
+  across a sheet but anchored, and even pitched, per sheet. Ours are anchored
+  to the ground once for the whole country, so they match in shape and
+  density, not dot for dot.
+
+The vector data is release 67 (October 2026), newer than many sheets, so some
+mismatch is real change on the ground rather than a styling error. Prefer
+recently published sheets when calibrating; `compare` prints each sheet's
+edition.
+
+## Reading packs safely
+
+A pack is meant to come from Bushline's own server, but the reader does not
+rely on that. Every decoded block is validated (indices, sizes, numbers);
+decompression is capped, and so is the memory a block may decode to, charged
+list by list before anything is allocated; glyphs arrive as checked outlines,
+never as font files; and the mesh builder enforces hard limits where geometry
+is made (per shape, per tile, and a byte budget across cached tiles). The
+time limit (5 s for a tile, and 5 s for all pattern cells together) is read
+inside tessellation, so it holds whatever a shape is doing. A tile that
+breaks a limit is left blank. Native viewers decode and mesh tiles on two
+worker threads, with at most two outstanding requests and two GPU uploads
+per frame. Results no longer wanted are discarded; uploaded tiles retain
+the 512 MB cache budget. The browser has no worker threads yet and prepares
+one tile per frame synchronously. Pattern setup still runs on the render
+thread. `REVIEW.md` has the history.
+
+## Known gaps
+
+- Cross-ink overprint is still an RGB approximation of the original CMYK
+  composite. Reciprocal densities reduce the common blue/green and
+  orange/green errors but do not eliminate them. Orange/blue crossings can
+  have a nonzero blue channel in the raster even though orange's RGB ramp
+  reaches zero; this model cannot recover it. Red/green, pale-sand crossings
+  and unshaded green tints lack clean calibration samples.
+- GPU pattern fills are softer than the reference at 300 dpi (mip filtering).
+- Packs are NZTM only. Drawing under a Web Mercator map needs a reprojection
+  step when tiles are built; the renderers do not care which system a scene
+  is in.
+- Packs carry outlines of the Nimbus Sans LINZ glyphs they use (not the font
+  files). The fonts are AGPL-3.0: resolve the licence, or switch to a
+  metric-compatible family such as TeX Gyre Heros, before shipping a pack.
+- The relief raster dominates pack size; it is stored at its full 10 m.
+- Overview levels are new and tuned by eye on one sheet only. Between 10 and
+  20 m per pixel the full-detail tiles are still drawn (nothing can be
+  dropped there without changing the look), so that band is the heaviest to
+  draw. The CPU reference draws sub-pixel lines a full pixel wide, so it is
+  no yardstick for zoomed-out views; they have no score yet.
+- Browser tiles are still decoded and meshed on the render thread (one per
+  frame), which can hitch when new tiles come into view. Native viewers use
+  workers; GPU uploads remain on the render thread.
+- Type: a constant outward growth of the glyphs was tried and measured on
+  four sheets; the best value was zero, so the remaining label mismatch is
+  font and placement, not weight.
+- The Chatham Islands sheets (west longitudes) are untested.
+- The GPU draws every stroke with round joins, and round caps unless butt;
+  the CPU reference honours `cap: square` and `join: miter|bevel`. The style
+  uses those only inside symbols, which are tessellated and so correct.
