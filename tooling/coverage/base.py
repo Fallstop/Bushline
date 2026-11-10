@@ -13,6 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 STATE = Path(os.environ.get('BUSHLINE_COVERAGE_DIR', Path.home() / '.local/share/bushline/coverage'))
 LOCKS = REPO / 'tooling/coverage/lock'
+TILES = Path(os.environ.get('BUSHLINE_DATA_DIR', Path.home() / '.local/share/bushline/tiles'))
 SOURCES = Path(os.environ.get('BUSHLINE_SOURCES_DIR', Path.home() / '.local/share/bushline/sources'))
 S3 = 'https://nz-imagery.s3.ap-southeast-2.amazonaws.com/'
 BASEMAPS = 'https://raw.githubusercontent.com/linz/basemaps-config/{commit}/config/tileset/aerial.json'
@@ -65,6 +66,19 @@ def multihash_sha256(value):
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
+
+
+def cell_file(rec):
+    """A built cell's archive: its build file, or once that is pruned, the store object publishing made from it.
+    The object holds the same tiles (prune_cells.py checks), and assembling from it reproduces it byte for byte."""
+    path = rec.get('path')
+    if path and os.path.isfile(path) and os.path.getsize(path) == rec['bytes']:
+        return Path(path)
+    if rec.get('object'):
+        obj = TILES / 'objects' / f"{rec['object']}.pmtiles"
+        if obj.is_file() and obj.stat().st_size == rec['objectBytes']:
+            return obj
+    return None
 
 
 def save_json(path, value, indent=1):

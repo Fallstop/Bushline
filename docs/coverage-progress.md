@@ -255,7 +255,7 @@ The lead asked whether smaller `elevation` cells would cut the cost of an offlin
 - **`2026.11-nz13`** (retaining `nz12`) changes only aerial.
   - The trial store and the live store both passed `ReleaseStoreTest` with 5 layers, 7,929 objects and 2 datasets. The legacy client verifies `nz13`, and the current client sees `doc` and `places`.
   - A new Gisborne z16 tile (65064/40408, 52,969 bytes) returns 200 as `image/avif`, byte-identical locally and through the tunnel.
-  - A publish now takes 14 min. The store's objects hold 269 GB, and publishing `nz13` used 161 GB of disk. Objects are rewritten rather than shared with `coverage/cells` (261 GB), so aerial is stored twice. Reflinks cannot share them: `tileserver/src/cells.rs` rewrites each cell through the canonical object writer, so an object's bytes differ from its cell's, and the tile data sits at different offsets. Storing aerial once would mean publishing from the store's objects and deleting the build cells. That changes how the worker tracks finished cells, so it was not done (checked 2026-11-10).
+  - A publish now takes 14 min. The store's objects hold 269 GB, and publishing `nz13` used 161 GB of disk. Objects are rewritten rather than shared with `coverage/cells` (261 GB), so aerial is stored twice. Reflinks cannot share them: `tileserver/src/cells.rs` rewrites each cell through the canonical object writer, so an object's bytes differ from its cell's, and the tile data sits at different offsets. This was fixed on 2026-11-10; see "Storage" below.
 
 ### Land coverage (measured 2026-11-07)
 
@@ -338,3 +338,61 @@ The gap pixels, on a 0.005° grid (17,143 points, 3,324 km²), were tested again
   - The trial store and the live store both passed `ReleaseStoreTest` (5 layers, 9,013 objects, 2 datasets). The legacy client verifies `nz15`, and the current client sees `doc` and `places`.
   - The former-gap tile z15/32064/20483 (172.27°E, 41.005°S) was empty (204) in `nz14`. In `nz15` it returns 200 `image/avif`, 78,954 bytes, byte-identical locally and through the tunnel, and shows colour forest.
   - The live publish took 26 min 42 s. Free disk did not drop (383 GB before, 384 GB after) because dropping `nz13` freed about as much as the new objects took. The store's objects hold 304 GB.
+
+## Storage (2026-11-10)
+
+**Serving takes 326 GB.** The tile store holds `nz15` and the retained `nz14`, plus 220 MB of Docker images (server 122 MB, tunnel 98 MB).
+- `nz15` alone is 324.0 GB: aerial 315.7 GB, elevation 4.41 GB, Topo50 2.91 GB, satellite 0.55 GB and OSM 0.38 GB. Keeping `nz14` adds 1.6 GB, because the two releases differ in only 110 aerial cells.
+- **Aerial by zoom:**
+
+  | Zoom | Size | Tiles | Average tile |
+  | --- | --: | --: | --: |
+  | z18 | 109.5 GB | 13.4 million | 8 KiB |
+  | z17 | 108.1 GB | 5.2 million | 20 KiB |
+  | z16 | 65.3 GB | 1.4 million | 45 KiB |
+  | z15 | 24.7 GB | 0.36 million | 67 KiB |
+  | z12–14 | 8.0 GB | 0.12 million | 64–66 KiB |
+
+  z17 and z18 are over two-thirds of the store, and z18 is large because of its tile count, not its quality.
+
+**Build cells no longer duplicate the store** (`prune_cells.py`, see coverage-pipeline.md).
+- All 7,173 published cells' objects were recorded after their tile lists matched the build files.
+- 6,109 aerial build files (315.7 GB) were deleted, plus 1,248 build files no plan uses (6.7 GB): 547 old 4:4:4 Topo50 cells with their side files, 48 old satellite cells and 58 aerial cells replaced since.
+- `/home` free space went from 382 GB to 683 GB. The build-cell folder is down to 7.9 GB.
+- `bushline-tiles gc --delete` then removed 7 unreferenced objects and the metadata of retired releases `nz1`–`nz13` (139 files, 20.7 MB). The old Topo50 trial store (650 MB) was deleted.
+- **Restart incident:** after the prune, the restarted worker rebuilt one `tasman-measure` cell that a later plan replaces, and started on 50 replaced `aerial-tier1` cells. Those had counted as done only because their old build files existed. It was stopped within a minute of starting. The worker now skips cells a later queued plan replaces, as publishing already did, and the restart showed 0 pending in every plan.
+
+## Height data size (measured 2026-11-10)
+
+**Elevation layer** (Terrain-RGB, lossless WebP, 0.1 m steps, up to z13, about 7 m pixels). 53 random z13 tiles were re-encoded. Errors are against the current tile: the largest height error, the RMS height error, and the mean and 99th-percentile difference of a standard hillshade (315°, 45°) in 0–255 levels.
+
+| Encoding | Size | Max | RMS | Shade mean | Shade p99 |
+| --- | --: | --: | --: | --: | --: |
+| Current: lossless, 0.1 m | 100% (133 KiB/tile) | 0 | 0 | 0 | 0 |
+| Lossless, 0.5 m steps | 66% | 0.2 m | 0.14 m | 1.7 | 6 |
+| Lossless, 1 m steps | 53% | 0.5 m | 0.29 m | 3.4 | 12 |
+| z12 maximum (lossless, 0.1 m) | 34% | 54 m | 1.4 m | 5.2 | 35 |
+| z12 maximum, 0.5 m steps | 24% | 54 m | 1.4 m | 5.6 | 35 |
+| JPEG XL lossless 16-bit grey | 78% | 0 | 0 | 0 | 0 |
+| JPEG XL lossy 16-bit grey, d=0.05 (its finest lossy setting) | 8% | 11 m | 0.61 m | 6.0 | 28 |
+| AVIF 12-bit grey, 1 m units, q98 | 8% | 12 m | 0.79 m | 8.5 | 35 |
+| AVIF 12-bit grey, 1 m units, q90 | 2% | 42 m | 2.1 m | 13.2 | 64 |
+
+- Viewed as hillshade:
+  - 0.5 m steps show faint terracing on the Canterbury Plains.
+  - JPEG XL smears stopbanks and ponds.
+  - z12, drawn the way MapLibre draws a DEM, matches on flat ground but softens alpine ridges at close zoom; z11 is too soft.
+- Lossy codecs damage shading more than their height error suggests, because shading amplifies slope errors at cliffs.
+- 432 of the 459 cells contain LiDAR, so keeping z13 only where LiDAR exists would save almost nothing.
+- MapLibre's `raster-dem` needs lossless Terrain-RGB or Terrarium, so any greyscale codec would need the app's own decoder.
+
+**toporender relief shade** (LINZ's 10 m relief rasters; toporender stores them as raw 8-bit plus zstd). All 446 sheets:
+
+| Encoding | National size | Mean error | p99 error |
+| --- | --: | --: | --: |
+| Raw 8-bit + zstd -19 (current) | 705 MB | 0 | 0 |
+| AVIF greyscale 4:0:0, q50 | 51 MB | 0.64 levels | 3.7 levels |
+| AVIF greyscale, q35 | 31 MB | 0.96 levels | 5.0 levels |
+| 20 m, AVIF q50 | 23 MB | 1.15 levels | 6.7 levels |
+
+The error columns come from sheets BP25, BW17 and BX20, measured in 0–255 grey levels before the relief is printed as a light tint. On those sheets, lossless WebP was 72% of the current size, and JPEG XL at d=2 was 10.5% with a mean error of 0.53 levels.

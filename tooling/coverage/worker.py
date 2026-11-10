@@ -179,21 +179,34 @@ def evict(remaining):
     return freed
 
 
+def winners(plans):
+    """(layer, x, y): build key of the last queued plan with that cell, the one a release publishes."""
+    out = {}
+    for name in plans:
+        plan = json.loads((b.STATE / 'plans' / f'{name}.json').read_text())
+        spec = cell.SPECS[plan.get('layer', 'aerial')]
+        out.update({(spec.layer, c['x'], c['y']): cell.build_key(c, spec) for c in plan['cells']})
+    return out
+
+
 def run(plans, recycle=False):
     if not any(t.name == 'heartbeat' for t in threading.enumerate()):
         threading.Thread(target=heartbeat, name='heartbeat', daemon=True).start()
     con = db()
+    # A cell a later plan replaces is never published, so building it (again, once pruned) would be waste.
+    win = winners(plans)
     for name in plans:
         plan = json.loads((b.STATE / 'plans' / f'{name}.json').read_text())
         cells = plan['cells']
         spec = cell.SPECS[plan.get('layer', 'aerial')]
         keys = [cell.build_key(c, spec) for c in cells]
-        done = {k for k, path, size in con.execute('SELECT key, json_extract(record, "$.path"), bytes FROM cells')
-                if path is None or (Path(path).is_file() and Path(path).stat().st_size == size)}
+        done = {k for k, rec in ((k, json.loads(r)) for k, r in con.execute('SELECT key, record FROM cells'))
+                if rec.get('path') is None or b.cell_file(rec)}
         # A recycle restarts this loop, so retrying failures first could keep a run of bad cells ahead of new work.
         tried = {k for k, in con.execute('SELECT DISTINCT key FROM failures')}
-        pending = sorted(((k, c) for k, c in zip(keys, cells) if k not in done), key=lambda kc: kc[0] in tried)
-        log('plan', plan=name, cells=len(cells), pending=len(pending))
+        replaced = {k for k, c in zip(keys, cells) if win[(spec.layer, c['x'], c['y'])] != k}
+        pending = sorted(((k, c) for k, c in zip(keys, cells) if k not in done and k not in replaced), key=lambda kc: kc[0] in tried)
+        log('plan', plan=name, cells=len(cells), pending=len(pending), replaced=len(replaced))
         if pending:  # orphans from earlier plans would otherwise count against the scratch budget
             evict([c for _, c in pending])
         src = Sources(con)
