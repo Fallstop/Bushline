@@ -18,10 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +48,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
@@ -54,9 +60,13 @@ import nz.bushline.app.theme.Type
 import nz.bushline.app.tracking.TrueHeading
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.Geodesy
+import nz.bushline.shared.map.ScaleRuler
 import nz.bushline.shared.tracking.SessionState
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.round
 
 private const val PX_PER_DEGREE = 3.4f
 
@@ -87,21 +97,37 @@ private val BezelShape = RoundedCornerShape(14.dp)
  */
 @Composable
 fun Bezel(bearing: () -> Double, heading: () -> TrueHeading?, modifier: Modifier = Modifier) {
-    val deg = Geodesy.normalizeDegrees(bearing())
-    val heading = heading()
+    // Camera and compass change far more often than what the bezel shows; each part reads only the
+    // derived value it needs, so a pan costs nothing and a turn redraws the tape without recomposing.
+    val latestBearing by rememberUpdatedState(bearing)
+    val latestHeading by rememberUpdatedState(heading)
+    val deg = remember { derivedStateOf(structuralEqualityPolicy()) { Geodesy.normalizeDegrees(latestBearing()) } }
+    val mark = remember { derivedStateOf(structuralEqualityPolicy()) { latestHeading() } }
+    val spokenState = remember {
+        derivedStateOf(structuralEqualityPolicy()) {
+            "Compass. Map faces ${spokenBearing(deg.value)} true." +
+                (mark.value?.let { " Phone points ${spokenBearing(it.degrees)} true" + if (it.reliable) "." else ", unreliable." } ?: "")
+        }
+    }
+    val face = remember {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val h = mark.value
+            val d = h?.degrees ?: deg.value
+            ReadoutFace(Units.degrees(d) + if (h?.reliable == false) "?" else "", Geodesy.cardinal(d), compass = h != null)
+        }
+    }
+    // Read here, not inside the semantics block, so composition sees the change.
+    val spoken = spokenState.value
     Box(
         modifier.height(48.dp).shadow(6.dp, BezelShape, ambientColor = Alidade.Ink.copy(alpha = 0.25f))
             .background(Alidade.Sheet, BezelShape).border(1.dp, Alidade.Ink.copy(alpha = 0.12f), BezelShape).clip(BezelShape)
-            .testTag("bezel").clearAndSetSemantics {
-                contentDescription = "Compass. Map faces ${spokenBearing(deg)} true." +
-                    (heading?.let { " Phone points ${spokenBearing(it.degrees)} true" + if (it.reliable) "." else ", unreliable." } ?: "")
-            },
+            .testTag("bezel").clearAndSetSemantics { contentDescription = spoken },
         contentAlignment = Alignment.TopCenter,
     ) {
         InstrumentText {
             val measurer = rememberTextMeasurer()
-            Canvas(Modifier.fillMaxSize()) { drawTape(measurer, deg.toFloat(), heading) }
-            Readout(heading?.degrees ?: deg, heading)
+            Canvas(Modifier.fillMaxSize()) { drawTape(measurer, deg.value.toFloat(), mark.value) }
+            Readout { face.value }
         }
     }
 }
@@ -112,26 +138,32 @@ fun Bezel(bearing: () -> Double, heading: () -> TrueHeading?, modifier: Modifier
  */
 @Composable
 fun CompassButton(bearing: () -> Double, headingUp: Boolean, recording: SessionState?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val deg = Geodesy.normalizeDegrees(bearing())
+    val latestBearing by rememberUpdatedState(bearing)
+    val deg = remember { derivedStateOf(structuralEqualityPolicy()) { Geodesy.normalizeDegrees(latestBearing()) } }
+    val rotatedState = remember {
+        derivedStateOf(structuralEqualityPolicy()) { deg.value.takeIf { it > 0.5 && it < 359.5 }?.let(::spokenBearing) }
+    }
+    val rotatedTo = rotatedState.value
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier.size(48.dp).shadow(6.dp, shape, ambientColor = Alidade.Ink.copy(alpha = 0.25f))
             .background(if (headingUp) Alidade.Ink else Alidade.Sheet, shape).border(1.dp, Alidade.Ink.copy(alpha = 0.12f), shape)
             .clip(shape)
             // Said as "North up, Map orientation, button, double-tap to turn the map with the phone".
-            .clickable(role = Role.Button, onClickLabel = if (headingUp || (deg > 0.5 && deg < 359.5)) "return to north up" else "turn the map with the phone",
+            .clickable(role = Role.Button, onClickLabel = if (headingUp || rotatedTo != null) "return to north up" else "turn the map with the phone",
                 onClick = onClick)
             .semantics {
                 contentDescription = "Map orientation"
                 stateDescription = when {
                     headingUp -> "Heading up"
-                    deg > 0.5 && deg < 359.5 -> "Map rotated to ${spokenBearing(deg)}"
+                    rotatedTo != null -> "Map rotated to $rotatedTo"
                     else -> "North up"
                 }
             }.testTag("compass"),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.North, null, tint = if (headingUp) Color.White else Alidade.Ink, modifier = Modifier.size(22.dp).rotate(-deg.toFloat()))
+        Icon(Icons.North, null, tint = if (headingUp) Color.White else Alidade.Ink,
+            modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = -deg.value.toFloat() })
         if (recording != null) {
             Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp).size(9.dp)
                 .background(if (recording == SessionState.ACTIVE) Alidade.Marker else Alidade.Ink3, CircleShape)
@@ -140,17 +172,19 @@ fun CompassButton(bearing: () -> Double, headingUp: Boolean, recording: SessionS
     }
 }
 
+private data class ReadoutFace(val degrees: String, val cardinal: String, val compass: Boolean)
+
 @Composable
-private fun Readout(degrees: Double, heading: TrueHeading?) {
-    val compass = heading != null
+private fun Readout(face: () -> ReadoutFace) {
+    val (degrees, cardinal, compass) = face()
     val bg = if (compass) Alidade.Marker else Alidade.Ink
     Box(Modifier.padding(top = 4.dp).background(bg, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
         Text(
             buildAnnotatedString {
-                append(Units.degrees(degrees) + if (compass && heading?.reliable == false) "?" else "")
+                append(degrees)
                 // Full strength: at 78% the cardinal fell to 4.0:1 on the ochre, under AA for 10 sp text.
                 withStyle(Type.eyebrow.toSpanStyle().copy(color = if (compass) Alidade.OnMarker else Color.White, fontSize = 10.sp)) {
-                    append(" " + Geodesy.cardinal(degrees))
+                    append(" $cardinal")
                 }
             },
             style = Type.readout.copy(color = if (compass) Alidade.OnMarker else Color.White, fontSize = 17.sp, lineHeight = 19.sp),
@@ -205,25 +239,36 @@ private fun DrawScope.drawLubber(h: TrueHeading, mapBearing: Float, ppd: Float, 
 
 private const val MIN_MAJOR_SPACING_DP = 56.0
 
+// Steps of about 0.25% in scale. Metres per pixel drifts with latitude during a pan; quantised, the ruler
+// redraws only when its ticks would move by about a pixel, while each frame of a zoom crosses several steps.
+private const val SCALE_LOG_STEP = 0.0025
+
+private fun quantisedScale(mpp: Double): Double = exp(round(ln(mpp) / SCALE_LOG_STEP) * SCALE_LOG_STEP)
+
+private val RulerLabel = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Alidade.Ink2)
+
 /**
  * The sheet's top edge, ruled at true ground distance for the current zoom: the baseplate of the
  * Alidade. [metersPerPixel] must be per physical pixel, the unit Canvas draws in.
  */
 @Composable
 fun RulerEdge(metersPerPixel: () -> Double?, modifier: Modifier = Modifier) {
-    InstrumentText { Ruler(metersPerPixel(), modifier) }
+    val latest by rememberUpdatedState(metersPerPixel)
+    val scale = remember { derivedStateOf(structuralEqualityPolicy()) { latest()?.let(::quantisedScale) } }
+    val minSpacing = MIN_MAJOR_SPACING_DP * LocalDensity.current.density
+    val step by remember(minSpacing) {
+        derivedStateOf(structuralEqualityPolicy()) { scale.value?.let { ScaleRuler.majorStep(it, minSpacing) } }
+    }
+    val description = step?.let { "Scale ruler, major ticks every ${Units.rulerLabel(it.toDouble())}" } ?: "Scale unavailable"
+    InstrumentText { Ruler({ scale.value }, description, modifier) }
 }
 
 @Composable
-private fun Ruler(metersPerPixel: Double?, modifier: Modifier) {
+private fun Ruler(scale: () -> Double?, description: String, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 10.sp, color = Alidade.Ink2)
-    val step = metersPerPixel?.let { nz.bushline.shared.map.ScaleRuler.majorStep(it, MIN_MAJOR_SPACING_DP * androidx.compose.ui.platform.LocalDensity.current.density) }
-    Canvas(modifier.height(26.dp).testTag("ruler").semantics {
-        contentDescription = step?.let { "Scale ruler, major ticks every ${Units.rulerLabel(it.toDouble())}" } ?: "Scale unavailable"
-    }) {
-        val mpp = metersPerPixel ?: return@Canvas
-        val ticks = nz.bushline.shared.map.ScaleRuler.ticks(mpp, size.width.toDouble(), minMajorSpacing = MIN_MAJOR_SPACING_DP * density)
+    Canvas(modifier.height(26.dp).testTag("ruler").semantics { contentDescription = description }) {
+        val mpp = scale() ?: return@Canvas
+        val ticks = ScaleRuler.ticks(mpp, size.width.toDouble(), minMajorSpacing = MIN_MAJOR_SPACING_DP * density)
         // Long labels at country scale would run into each other; a label that would touch the last one is skipped.
         var lastRight = Float.NEGATIVE_INFINITY
         ticks.forEachIndexed { i, t ->
@@ -231,7 +276,7 @@ private fun Ruler(metersPerPixel: Double?, modifier: Modifier) {
             drawLine(if (t.major) Alidade.Ink else Alidade.Ink3, Offset(x, 0f), Offset(x, (if (t.major) 9 else 5) * density),
                 (if (t.major) 1.5f else 1f) * density)
             t.label?.let {
-                val layout = measurer.measure(it, style)
+                val layout = measurer.measure(it, RulerLabel)
                 val left = (if (i == 0) x else x - layout.size.width / 2).coerceAtMost(size.width - layout.size.width)
                 if (left >= lastRight + 8 * density) {
                     drawText(layout, topLeft = Offset(left, 11 * density))

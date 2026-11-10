@@ -48,12 +48,13 @@ object AlidadeStyle {
      * MapLibre requests tiles for every visible layer as soon as a style loads, so hidden basemaps are
      * hidden in the JSON itself: otherwise each launch in Topo fetched satellite tiles it never drew.
      */
-    private fun withVisibility(style: String, basemap: Basemap, overlays: Overlays): String {
+    fun withVisibility(style: String, basemap: Basemap, overlays: Overlays, zoom: Double? = null): String {
         val root = Json.parseToJsonElement(style).jsonObject
+        val under = zoom != null && underRaster(rasterFrom(root)[basemap], zoom, false)
         val layers = (root.getValue("layers") as JsonArray).map { l ->
             val o = l.jsonObject
             val id = (o["id"] as JsonPrimitive).content
-            val layout = ((o["layout"] as? JsonObject).orEmpty()) + ("visibility" to JsonPrimitive(if (isVisible(id, basemap, overlays)) "visible" else "none"))
+            val layout = ((o["layout"] as? JsonObject).orEmpty()) + ("visibility" to JsonPrimitive(if (isVisible(id, basemap, overlays, under)) "visible" else "none"))
             JsonObject(o + ("layout" to JsonObject(layout)))
         }
         return JsonObject(root + ("layers" to JsonArray(layers))).toString()
@@ -82,15 +83,49 @@ object AlidadeStyle {
 
     /**
      * How far each basemap zooms before it only magnifies: Topo50 stops at z13 tiles of a 4.2 m scan,
-     * so beyond z15 it is a blur; z18 aerial is first used at 17; OSM vectors stay sharp.
+     * so beyond z15 it is a blur; 512 px z18 aerial is first used at 17.5; OSM vectors stay sharp.
      */
     fun maxZoom(basemap: Basemap) = when (basemap) { Basemap.Aerial -> 17.5; Basemap.Topo -> 15.0; Basemap.Vector -> 16.5 }
+
+    /**
+     * Vector detail an opaque raster basemap covers completely once it draws. MapLibre still parses,
+     * uploads and draws every visible layer beneath it, so these are hidden there; land and water stay
+     * as the backdrop while raster tiles load and outside their coverage.
+     */
+    private val UNDER_RASTER = setOf("vec-wood", "vec-scrub", "vec-rock", "vec-sand", "vec-wetland", "vec-settled", "vec-stream",
+        "vec-reserve-edge", "vec-building", "vec-ferry", "vec-road-casing", "vec-road", "vec-road-major", "vec-path")
+
+    /** The display zoom from which each raster basemap in [style] draws everywhere it has tiles. */
+    fun rasterFrom(style: String): Map<Basemap, Double> = rasterFrom(Json.parseToJsonElement(style).jsonObject)
+
+    private fun rasterFrom(root: JsonObject): Map<Basemap, Double> {
+        val sources = root["sources"] as? JsonObject ?: return emptyMap()
+        // Raster cover rounds zoom + log2(512 / tileSize), so a source first draws half a level below its minzoom.
+        fun from(id: String): Double? = (sources[id] as? JsonObject)?.let { s ->
+            val min = (s["minzoom"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: return null
+            val size = (s["tileSize"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 512.0
+            min - 0.5 - kotlin.math.log2(512.0 / size)
+        }
+        return buildMap {
+            from("topo")?.let { put(Basemap.Topo, it) }
+            // The satellite base lies under the aerial photos wherever those have gaps.
+            (from("satellite") ?: from("imagery"))?.let { put(Basemap.Aerial, it) }
+        }
+    }
+
+    /**
+     * Whether the raster that starts at [from] hides the vector detail at [zoom]. A level of margin, and
+     * half of one on the way back, so the vector layers are drawn again before the raster gives out
+     * and a pinch around the boundary does not reload them over and over.
+     */
+    fun underRaster(from: Double?, zoom: Double, was: Boolean): Boolean = from != null && zoom >= from + if (was) 0.5 else 1.0
 
     /**
      * Vector fills stay on as context outside raster coverage; vector labels would clash with Topo's own.
      * Aerial photos carry their own sunlit shadows, which drawn relief would contradict.
      */
-    fun isVisible(layerId: String, basemap: Basemap, overlays: Overlays): Boolean = when {
+    fun isVisible(layerId: String, basemap: Basemap, overlays: Overlays, underRaster: Boolean = false): Boolean = when {
+        layerId in UNDER_RASTER -> basemap == Basemap.Vector || !underRaster
         layerId.startsWith("topo-") -> basemap == Basemap.Topo
         layerId.startsWith("imagery-") -> basemap == Basemap.Aerial
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo

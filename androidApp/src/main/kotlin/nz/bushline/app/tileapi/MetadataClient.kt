@@ -19,18 +19,18 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
     @Synchronized fun refresh(): VerifiedRelease {
         val pointer = fetch("/v1/release", JSON_LIMIT)
         val release = Release.parse(pointer)
-        val layers = release.layers.map { ref ->
+        val layers = parallelLayers(release.layers) { ref ->
             val bytes = fetch(ref.json.url, JSON_LIMIT).also { verify(it, ref.json.blob) }
             val layer = Layer.parse(bytes, release.id, ref.id)
             val cells = fetch(layer.index.url, INDEX_LIMIT).also { verify(it, layer.index.blob) }
-            CellIndex.parse(cells, layer)
-            bytes to cells
+            FetchedLayer(bytes, cells, CellIndex.parse(cells, layer))
         }
         // Datasets are optional reference data: one this build cannot verify or read is skipped, so it
         // never holds back layer updates.
         val datasets = release.datasets.mapNotNull { ref ->
             try {
-                ref.id to fetch(ref.json.url, JSON_LIMIT).also { verify(it, ref.json.blob); Dataset.parse(it, ref.id, ref.json.blob.sha256) }
+                val bytes = fetch(ref.json.url, JSON_LIMIT).also { verify(it, ref.json.blob) }
+                VerifiedDataset(Dataset.parse(bytes, ref.id, ref.json.blob.sha256), bytes)
             } catch (e: Exception) {
                 android.util.Log.w("MetadataClient", "Skipping dataset ${ref.id} of ${release.id}", e)
                 null
@@ -41,26 +41,49 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
             putJsonArray("layers") { layers.forEach { (layer, cells) -> add(buildJsonObject {
                 put("layer", layer.decodeToString()); put("cells", cells.decodeToString())
             }) } }
-            putJsonArray("datasets") { datasets.forEach { (id, bytes) -> add(buildJsonObject {
-                put("id", id); put("descriptor", bytes.decodeToString())
+            putJsonArray("datasets") { datasets.forEach { dataset -> add(buildJsonObject {
+                put("id", dataset.dataset.id); put("descriptor", dataset.descriptor.decodeToString())
             }) } }
         }.toString().toByteArray()
         require(envelope.size <= 64 * 1024 * 1024) { "Release metadata exceeds local snapshot capacity" }
-        val verified = decode(envelope)
+        // Every component was hashed and parsed above; parsing the envelope again duplicates the full graph.
+        val verified = VerifiedRelease(release, layers.map { it.index }, envelope, datasets)
+        synchronized(decoded) { decoded[sha256(envelope)] = lazyOf(verified) }
         // A local write failure is the phone's, not the server's; callers tell the two apart by type.
         try { disk.write(snapshot, envelope) } catch (e: java.io.IOException) { throw IllegalStateException("Could not store release metadata", e) }
         return verified
     }
 
+    private data class FetchedLayer(val descriptor: ByteArray, val cells: ByteArray, val index: CellIndex)
+
     @Synchronized fun lastVerified(): VerifiedRelease? = if (snapshot.exists()) decode(snapshot.boundedBytes(64 * 1024 * 1024)) else null
     fun refreshOrInstalled(): VerifiedRelease? = try { refresh() } catch (_: Exception) { lastVerified() }
 
+    private val decoded = LinkedHashMap<String, Lazy<VerifiedRelease>>()
+
+    /**
+     * Parsing and hashing a snapshot's cell indices takes long enough to notice at launch, and the same
+     * bytes arrive several times: the stored release, and once more for each offline area installed
+     * from it. Each distinct snapshot is decoded once, and callers that overlap wait for that one result.
+     */
     fun decode(bytes: ByteArray): VerifiedRelease {
+        val key = sha256(bytes)
+        val entry = synchronized(decoded) {
+            decoded.getOrPut(key) { lazy { parse(bytes) } }.also {
+                // The current release and one older one that offline areas may still be on.
+                while (decoded.size > 2) decoded.remove(decoded.keys.first { k -> k != key })
+            }
+        }
+        return try { entry.value } catch (e: Throwable) { synchronized(decoded) { decoded.remove(key, entry) }; throw e }
+    }
+
+    private fun parse(bytes: ByteArray): VerifiedRelease {
         val root = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val release = Release.parse(root.getValue("pointer").jsonPrimitive.content.toByteArray())
         val layers = root.getValue("layers").jsonArray
         require(layers.size == release.layers.size)
-        val indices = release.layers.zip(layers).map { (ref, item) ->
+        // One index is most of the work, so a second worker takes the rest; more would only compete with the launch.
+        val indices = parallelLayers(release.layers.zip(layers), workers = 2) { (ref, item) ->
             val o = item.jsonObject
             val layerBytes = o.getValue("layer").jsonPrimitive.content.toByteArray().also { verify(it, ref.json.blob) }
             val layer = Layer.parse(layerBytes, release.id, ref.id)
@@ -98,4 +121,20 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
 }
 internal fun verify(bytes: ByteArray, blob: Blob) {
     require(bytes.size.toLong() == blob.bytes && sha256(bytes) == blob.sha256) { "Metadata integrity mismatch" }
+}
+
+/** Independent layers share a few workers (and connections); descriptor/index dependencies stay sequential per layer. */
+private fun <T, R> parallelLayers(items: List<T>, workers: Int = 4, load: (T) -> R): List<R> {
+    if (items.isEmpty()) return emptyList()
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(workers, items.size))
+    try {
+        val pending = items.map { item -> pool.submit(java.util.concurrent.Callable { load(item) }) }
+        return pending.map { future ->
+            try { future.get() } catch (e: java.util.concurrent.ExecutionException) {
+                throw (e.cause ?: e)
+            }
+        }
+    } finally {
+        pool.shutdownNow()
+    }
 }
