@@ -65,7 +65,7 @@ fun yourItems(live: LiveUi, kinds: Collection<YourKind> = YourKind.entries): Lis
     val routes = if (YourKind.Routes in kinds) y.routes.map { routeItem(it) } else emptyList()
     val places = if (YourKind.Places in kinds) y.places.map { p ->
         val at = p.at.latLon
-        YourItem(Route.Place(p.id), YourKind.Places, p.id, p.name, grid(at), null, Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk, p.createdMillis, null, at)
+        YourItem(Route.Place(p.id), YourKind.Places, p.id, p.name, "Saved ${Formats.day(p.createdMillis)}", null, Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk, p.createdMillis, null, at)
     } else emptyList()
     val walks = if (YourKind.Walks in kinds) live.walks.map { walkItem(it) } else emptyList()
     return (routes + places + walks).sortedByDescending { it.sortKey }

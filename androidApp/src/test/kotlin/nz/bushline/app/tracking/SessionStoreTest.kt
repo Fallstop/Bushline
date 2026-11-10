@@ -173,7 +173,7 @@ class SessionStoreTest {
         wait { s.pause() }
         val resumed = wait { s.resume() }!!
         val waiting = s.state.value!!
-        assertEquals("Waiting for GNSS · last matched 430 m left", FollowText.notification(waiting, clock.now()).second)
+        assertEquals("Finding your position · last matched 430 m left", FollowText.notification(waiting, clock.now()).second)
         clock.seconds++
         s.accept(fix(173.003), resumed)
         assertTrue(FollowStatusRules.of(s.until { it.fixCount == 2 }, clock.now()).trusted)

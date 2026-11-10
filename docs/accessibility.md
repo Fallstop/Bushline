@@ -38,6 +38,19 @@ Workstream W11 of [production-plan.md](production-plan.md), branch `t3/first-run
 | 22 | Approximate location and dismissed dialogs | Any result with no rationale counted as "don't ask again". Granting approximate, or dismissing the dialog, sent people to Settings although Android would still ask | `Refusals` judges each result: approximate from nothing still offers the upgrade; a quiet refusal may be a dismissal, so only a second one counts, or one after a denial. Checked on the device: keeping approximate sets `USER_FIXED` on fine location, but dismissing the upgrade dialog does not, so the upgrade path also waits for a second quiet refusal. After a visit to Settings one quiet refusal is enough. The counts are kept across launches, as Android keeps its own record |
 | 23 | Status slip | (new) | One merged node with a polite live region. It speaks a steady sentence, so a stale fix's age, which ticks every 2 s on screen, is not re-announced |
 
+## Design pass (2026-11-10)
+
+The pass described in [alidade-design.md](alidade-design.md#design-pass-2026-11-10) changed some of the findings above:
+
+- **Heading tape (1, 13, 19).** Still capped at 130% and spoken as words, but drawn only in heading-up mode or on a walk. Exploring, the compass button alone carries the map's orientation as its state.
+- **Credit (12).** The visible credit is already short ("© LINZ, OpenStreetMap, DOC and 2 more") and is read the same way, as a button that opens About Bushline.
+- **Home.** The starts are labelled tiles at least 64 dp tall, so Plan a route, Record a walk, Offline maps and Library are read by name instead of as icon descriptions. With four tiles, Record a walk wraps to two lines even at 100% on a 411 dp screen, and all four take the tallest tile's height; at 150% every label wraps and the row still fits (checked on the emulator, 2026-11-10).
+- **Disclosures.** "About this data", "Coordinates", "What's in this area" and "Only part of the way" are 48 dp buttons whose state is read as Expanded or Collapsed.
+- **Elevation figures (16).** Four equal columns that wrap two to a line at 150% and up; each is still read label first ("Climb 506 m").
+- `MapSpaceTest` measures unobstructed map while exploring (compass, heading tape and layers, locate, credit and the sheet); it must stay at 65% or more.
+
+On the emulator, ChromeSemanticsTest, LibraryChromeTest, LiveChromeTest, FirstRunTest, AccessibilityAuditTest and MapSpaceTest passed (40 tests) after the pass. A large-text check at 150% covered Home, a DOC track and the Follow page.
+
 ## Contrast (WCAG AA: 4.5:1 for text, 3:1 for graphics)
 
 | Pair | Ratio |
@@ -50,9 +63,9 @@ Workstream W11 of [production-plan.md](production-plan.md), branch `t3/first-run
 | White on red ochre `#b5432a` (heading readout) | 5.5 |
 | Fix blue `#1f63c6` on sheet / fix tint | 5.5 / 4.9 |
 | Credit text (Ink2) on its 76% paper chip over the darkest map (aerial sea `#061a2c`, black) | 5.6 / 5.3 |
-| DOC orange `#e8590c` on sheet (track marks, graphics only) | 3.4 |
+| Track red `#d8352a` on sheet (track marks, graphics only) | 4.5 |
 
-Every text pair passes AA. DOC orange is used only for marks, where 3:1 applies. The Library's quiet-row chevron (Line `#d7d2cc`, 1.4:1) is decorative; the row's text names the control.
+Every text pair passes AA. Track red is used only for marks, where 3:1 applies. The Library's quiet-row chevron (Line `#d7d2cc`, 1.4:1) is decorative; the row's text names the control.
 
 ## Touch targets
 

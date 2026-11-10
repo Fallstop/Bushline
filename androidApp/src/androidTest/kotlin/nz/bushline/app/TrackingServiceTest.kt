@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -122,15 +123,69 @@ class TrackingServiceTest {
                 graph.sessions.accept(agedFix.copy(latitude = -41.01,
                     time = now.copy(elapsedNanos = now.elapsedNanos - 24_000_000_000L)), recorder.callbackToken()).join()
             }
-            val currentLabel = if (offRoute) "Off route" else "On section"
+            val currentLabel = if (offRoute) "Off route" else "On the track"
             waitFor(what = "fresh classification") { text()?.startsWith("$currentLabel · ") == true }
-            rule.onNodeWithText(if (offRoute) "OFF ROUTE" else "ON SECTION").assertExists()
-            waitFor(15_000, "stale by time alone") { text()?.startsWith("No recent fix · last matched ") == true }
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("NO RECENT FIX").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(if (offRoute) "Off route" else "On the track").assertExists()
+            waitFor(15_000, "stale by time alone") { text()?.startsWith("No recent position · last matched ") == true }
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("No recent position").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("last matched ·", substring = true).assertExists()
             val ui = graph.sessions.state.value!!
             assertEquals("no new fix arrived", if (offRoute) 2 else 1, ui.fixCount)
             assertNull("the 35 s loss gap had not fired yet: the refresh came from the fix's age", ui.lastGap)
+        } finally {
+            rule.runOnUiThread { TrackingService.send(app, TrackingService.ACTION_STOP) }
+            waitFor(what = "stopped") { notification() == null && graph.sessions.state.value?.state == SessionState.STOPPED }
+            runBlocking { graph.sessions.dismiss().join() }
+        }
+    }
+
+    @Test fun recordAWalkFromHomeRunsWithNoRouteAndEndsAsAWalkInTheLibrary() {
+        waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
+        val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
+        rule.runOnUiThread { vm.update { it.home() } }
+        rule.onNodeWithTag("record").performClick()
+
+        waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
+        assertNull("no route to follow", graph.sessions.state.value!!.section)
+        waitFor(what = "foreground notification") { title()?.startsWith("Walk") == true }
+        assertTrue(LocationDemand.RECORDING in graph.location.live.value.demands)
+        rule.onNodeWithTag("walk-summary").assertExists()
+
+        rule.onNodeWithContentDescription("Pause recording").performClick()
+        waitFor(what = "paused notification") { title()?.startsWith("Recording paused · Walk") == true }
+        rule.onNodeWithContentDescription("Resume recording").performClick()
+        waitFor(what = "resumed") { graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands }
+
+        rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
+        rule.onNode(hasText("End walk") and hasClickAction()).performScrollTo().performClick()
+        rule.onAllNodes(hasText("End walk") and hasClickAction()).onLast().performScrollTo().performClick()
+        waitFor(what = "stopped") { graph.sessions.state.value?.state == SessionState.STOPPED }
+        waitFor(what = "notification removed") { notification() == null }
+        val id = graph.sessions.state.value!!.sessionId
+        rule.onNode(hasText("Done") and hasClickAction()).performClick()
+        waitFor(what = "listed as a walk") { graph.library.walks.value.any { it.id == id && it.finished } }
+
+        val records = mutableListOf<SessionRecord>()
+        RouteSessionRecorder.reopen(File(File(app.noBackupFilesDir, "recordings"), "$id.btrack"), AndroidTrackingClock.from(app), onRecord = records::add).close()
+        assertNull(records.first().section)
+        assertEquals(listOf(RecordKind.START, RecordKind.PAUSE, RecordKind.RESUME, RecordKind.STOP),
+            records.map { it.kind }.filter { it != RecordKind.FIX && it != RecordKind.GAP })
+    }
+
+    @Test fun aDoubleStartKeepsLocationAttachedToTheWalkThatStarted() {
+        // A double tap prepares twice and sends two starts; only one finds the prepared walk.
+        rule.runOnUiThread {
+            graph.sessions.prepareWalk("Walk, double tap")
+            TrackingService.startForeground(app, TrackingService.ACTION_START)
+            graph.sessions.prepareWalk("Walk, double tap")
+            TrackingService.startForeground(app, TrackingService.ACTION_START)
+        }
+        try {
+            waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
+            waitFor(what = "notification") { title() == "Walk, double tap" }
+            Thread.sleep(1_500)
+            assertTrue("location still feeds the walk", LocationDemand.RECORDING in graph.location.live.value.demands)
+            assertEquals(SessionState.ACTIVE, graph.sessions.state.value?.state)
         } finally {
             rule.runOnUiThread { TrackingService.send(app, TrackingService.ACTION_STOP) }
             waitFor(what = "stopped") { notification() == null && graph.sessions.state.value?.state == SessionState.STOPPED }
@@ -145,7 +200,7 @@ class TrackingServiceTest {
         val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
         rule.runOnUiThread { vm.update { it.selectTrack(track.id) } }
         rule.onNode(hasText("Follow") and hasClickAction()).performClick()
-        rule.onNode(hasText("Start") and hasClickAction()).performClick()
+        rule.onNode(hasText("Start walk") and hasClickAction()).performClick()
 
         waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
         waitFor(what = "foreground notification") { title()?.startsWith("Following ${track.name}") == true }
@@ -162,9 +217,9 @@ class TrackingServiceTest {
         waitFor(what = "resumed") { graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands }
 
         rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
-        rule.onNode(hasText("End") and hasClickAction()).performScrollTo().performClick()
-        rule.onNodeWithText("End this recording?", substring = true).performScrollTo()
-        rule.onNode(hasText("End") and hasClickAction()).performScrollTo().performClick()
+        rule.onNode(hasText("End walk") and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText("End this walk?", substring = true).performScrollTo()
+        rule.onAllNodes(hasText("End walk") and hasClickAction()).onLast().performScrollTo().performClick()
         waitFor(what = "stopped") { graph.sessions.state.value?.state == SessionState.STOPPED }
         waitFor(what = "notification removed") { notification() == null }
         assertTrue(LocationDemand.RECORDING !in graph.location.live.value.demands)

@@ -60,7 +60,7 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
         Header(if (one) d.name(c) else d.suggestedName, ImportText.summary(sum), nav,
             kicker = if (d.files.size > 1) "${d.files.size} GPX files" else "GPX file")
         ActionRow {
-            if (!sum.empty) ActionButton(if (s.saving) "Saving…" else "Save to Yours", Icons.Check, primary = true, onClick = {
+            if (!sum.empty) ActionButton(if (s.saving) "Saving…" else "Save", Icons.Check, primary = true, onClick = {
                 GpxInbox.save(context, id) { saved -> saved?.let { done -> actions.update { it.afterImport(id, done) } } }
             })
             if (!s.saving) ActionButton("Discard", null, onClick = discard)
@@ -85,10 +85,10 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
     if (sum.lines > 0) Fact("Heights", ImportText.heights(sum.heights))
     sum.start?.let { Fact("Recorded", ImportText.recorded(it, sum.end ?: it)) }
     if (d.leftOut.any) Fact("Left out", ImportText.leftOut(d.leftOut))
-    if (sum.lines > 0) Note("Lines are kept exactly as in the file. They aren't snapped to tracks, so check them against the map.")
+    if (sum.lines > 0) Note("Lines are kept exactly as in the file, not moved onto tracks. Check them against the map.")
     if (d.lines.any { it.index in c.lines && it.line.segments.size > 1 } || (c.join && c.lines.size > 1))
-        Note("Gaps between parts are drawn straight and dashed: they aren't paths.")
-    if (sum.start != null) Note("Recorded times are kept with the route. Walks only lists recordings made in Bushline.")
+        Note("Gaps between pieces are drawn as straight dashed lines. They aren't tracks.")
+    if (sum.start != null) Note("The recorded times are kept with the route. Walks lists only walks recorded in Bushline.")
 }
 
 @Composable
@@ -101,13 +101,13 @@ private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<
             item.line.segments.size.takeIf { it > 1 }?.let { "$it parts" },
             item.heights?.let { "${Units.number(it.min)}–${Units.number(it.max)} m" },
             item.start?.let { Formats.day(it) },
-            if (item.index in saved) "already in Yours" else null,
+            if (item.index in saved) "already saved" else null,
         ).joinToString(" · ")
         PickRow(item.name, detail, Units.distance(item.length), Icons.Route, Alidade.Tint, Alidade.Ink, tick(item.index in c.lines), onToggle = {
             GpxInbox.choose(id) { it.copy(lines = it.lines.toggle(item.index)) }
         }, divider = i != d.lines.lastIndex || c.lines.size >= 2)
     }
-    if (c.lines.size >= 2) PickRow("Join into one route", "In file order, with gaps drawn straight and dashed", null, Icons.Swap,
+    if (c.lines.size >= 2) PickRow("Join into one route", "In the file's order, with straight dashed lines across the gaps", null, Icons.Swap,
         Alidade.Tint, Alidade.Ink, tick(c.join), onToggle = { GpxInbox.choose(id) { it.copy(join = !it.join) } }, divider = false)
 }
 
@@ -124,7 +124,7 @@ private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set
     shown.forEachIndexed { i, p ->
         val detail = listOfNotNull(
             if (p.routePoint) "Route point" else null,
-            if (p.index in saved) "already in Yours" else null,
+            if (p.index in saved) "already saved" else null,
             p.point.at.ele?.let { "${Units.number(it)} m" },
             grid(p.point.at.latLon),
         ).joinToString(" · ")
@@ -132,7 +132,7 @@ private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set
             GpxInbox.choose(id) { it.copy(places = it.places.toggle(p.index)) }
         }, divider = i != shown.lastIndex)
     }
-    if (d.places.size > PLACE_ROWS) Note("${Units.number((d.places.size - PLACE_ROWS).toDouble())} more follow the “All places” choice.")
+    if (d.places.size > PLACE_ROWS) Note("${Units.number((d.places.size - PLACE_ROWS).toDouble())} more aren't listed; “All places” includes them.")
 }
 
 @Composable

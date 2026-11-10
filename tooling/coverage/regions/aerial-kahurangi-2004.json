@@ -1,0 +1,8 @@
+{
+  "name": "aerial-kahurangi-2004",
+  "layer": "aerial",
+  "lock": "aerial-2026.11b",
+  "description": "Cells under the colour 2004-05 SNC50452 survey, which draws only where no modern survey does (user decision 2026-11-10)",
+  "cover": "capture",
+  "coverSurveys": ["tasman-west-coast-snc50452-2004-2005-0.64m"]
+}

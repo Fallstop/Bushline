@@ -118,9 +118,9 @@ class AlidadeStyleTest {
         assertEquals(16.5, AlidadeStyle.maxZoom(Basemap.Vector), 0.0)
     }
 
-    @Test fun mapCopiesOfDocKeepOnlyGeometryIdAndName() {
+    @Test fun mapCopiesOfDocKeepOnlyGeometryIdNameAndClass() {
         val text = files.getValue("doc-tracks").readText()
-        assertEquals("""{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"assetId":"M","name":"Two \"Part\" Track"},""" +
+        assertEquals("""{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"assetId":"M","name":"Two \"Part\" Track","class":"tramp"},""" +
             """"geometry":{"type":"MultiLineString","coordinates":[[[173.05,-40.96],[173.06,-40.96]],[[173.07,-40.96],[173.07,-40.95]]]}}]}""", text)
         assertEquals(files, DocMapFiles.prepare(doc, File(dir, "map")))
     }
@@ -144,6 +144,25 @@ class AlidadeStyleTest {
         val tiles = Json.parseToJsonElement(reloaded).jsonObject["sources"]!!.jsonObject["topo"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content
         assertEquals("$origin/v1/r/r1/t/topo50/{z}/{x}/{y}#2", tiles)
         assertTrue(AlidadeStyle.networkReferences(reloaded, origin).isEmpty())
+    }
+
+    @Test fun tracksAreOneHairlineAtRegionalZoomThenDrawnByClass() {
+        val layers = json["layers"]!!.jsonArray.map { it.jsonObject }.associateBy { it["id"]!!.jsonPrimitive.content }
+        fun paint(id: String) = layers.getValue(id)["paint"]!!.jsonObject
+        val detail = layers.getValue("doc-track-overview")["maxzoom"]!!.jsonPrimitive.content.toDouble()
+        for (id in listOf("doc-track", "doc-track-tramp", "doc-track-route")) {
+            assertEquals("$id takes over where the overview stops", detail, layers.getValue(id)["minzoom"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        }
+        assertFalse("formed walks are solid", "line-dasharray" in paint("doc-track"))
+        assertTrue("tramping tracks are dashed", "line-dasharray" in paint("doc-track-tramp"))
+        assertEquals("routes are dotted", "round", layers.getValue("doc-track-route")["layout"]!!.jsonObject["line-cap"]!!.jsonPrimitive.content)
+        assertEquals("""["!",["in",["get","class"],["literal",["walk","route"]]]]""", layers.getValue("doc-track-tramp")["filter"].toString())
+        val o = Overlays()
+        assertTrue("photos need a paper edge", AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Aerial, o))
+        assertFalse("printed maps do not", AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Topo, o))
+        assertFalse(AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Vector, o))
+        assertFalse(AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Aerial, o.copy(docTracks = false)))
+        assertEquals("user rasters go under every DOC layer", AlidadeStyle.TRACK_HALO, ids(style).first { it.startsWith("doc-") })
     }
 
     @Test fun tappableAndSelectedLayersExist() {

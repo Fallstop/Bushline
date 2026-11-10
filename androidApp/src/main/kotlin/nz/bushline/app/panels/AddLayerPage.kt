@@ -49,12 +49,13 @@ fun ColumnScope.AddLayerPage(actions: ShellActions, nav: PageNav) {
         uri?.let { u -> actions.update { it.open(Route.Align(u.toString())) } }
     }
     PeekArea { Header("Add a layer", null, nav) }
-    Section("Picture of a map")
-    Text("A scan, a photo of a sign board, an old map. You line the map up underneath it, then pin it.", style = Type.meta)
+    Section("A picture of a map")
+    Text("A scan, a photo of a sign board or an old map. You line the map up under it, then pin it.", style = Type.meta)
     ActionRow { ActionButton("Choose a picture", Icons.Image, primary = true, onClick = {
         pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }) }
-    Section("Tile service")
+    Section("An online map")
+    Text("The address of a tile service, with {z}, {x} and {y} where the tile numbers go.", style = Type.meta)
     Field(name, "Name", KeyboardType.Text) { name = it }
     Field(url, "https://…/{z}/{x}/{y}.png", KeyboardType.Uri) { url = it; problem = null }
     problem?.let { Text(it, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp)) }
@@ -66,7 +67,7 @@ fun ColumnScope.AddLayerPage(actions: ShellActions, nav: PageNav) {
             nav.back()
         }
     }) }
-    Note("Tiles are fetched live from that service and aren't saved for offline use. Check its terms allow this.")
+    Note("Online maps need signal: they aren't saved for offline use. Check the service's terms allow this.")
 }
 
 @Composable
@@ -91,7 +92,7 @@ fun ColumnScope.AlignPage(uri: String, actions: ShellActions, nav: PageNav) {
     var name by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     PeekArea {
-        Header("Line up the map", "Move the map under the picture until they match", nav)
+        Header("Line up the map", "Move and turn the map under the picture until they match", nav)
         Field(name, "Name this layer", KeyboardType.Text) { name = it }
         problem?.let { Text(it, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp)) }
         ActionRow { ActionButton("Pin it here", Icons.Pin, primary = true, onClick = {

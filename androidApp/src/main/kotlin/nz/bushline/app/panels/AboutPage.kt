@@ -26,7 +26,7 @@ import nz.bushline.app.theme.Type
  */
 @Composable
 fun ColumnScope.AboutPage(state: ShellState, live: LiveUi, nav: PageNav) {
-    PeekArea { Header("About Bushline", "Version ${BuildConfig.VERSION_NAME} · offline hiking maps of Aotearoa New Zealand", nav) }
+    PeekArea { Header("About Bushline", "Version ${BuildConfig.VERSION_NAME} · maps for your own hikes in Aotearoa New Zealand", nav) }
     Part("Map data and licences")
     MapSources(state, live)
     Part("Open-source software")

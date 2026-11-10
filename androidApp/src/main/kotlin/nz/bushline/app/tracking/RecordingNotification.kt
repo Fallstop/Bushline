@@ -21,11 +21,11 @@ class RecordingNotification(private val context: Context) {
 
     init {
         val channel = NotificationChannel(CHANNEL, "Track recording", NotificationManager.IMPORTANCE_LOW)
-            .apply { description = "Shown while Bushline records a section you are following" }
+            .apply { description = "Shown while Bushline records a walk" }
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
-    fun starting(): Notification = build("Starting recording", "Waiting for a GNSS fix", paused = false)
+    fun starting(): Notification = build("Starting recording", "Finding your position", paused = false)
 
     /** Re-posts only when the words change, so progress does not churn the notification every fix. */
     fun update(ui: RecordingUi, now: ClockReading?) {
@@ -33,10 +33,12 @@ class RecordingNotification(private val context: Context) {
         if (text == lastText) return
         lastText = text
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        NotificationManagerCompat.from(context).notify(ID, build(text.first, text.second, ui.state == SessionState.PAUSED))
+        // A walk with no route shows its time running; the system ticks it, so the words alone decide re-posting.
+        val since = ui.started?.wallTimeMillis?.takeIf { !ui.following && ui.state == SessionState.ACTIVE }
+        NotificationManagerCompat.from(context).notify(ID, build(text.first, text.second, ui.state == SessionState.PAUSED, since))
     }
 
-    private fun build(title: String, text: String, paused: Boolean): Notification {
+    private fun build(title: String, text: String, paused: Boolean, since: Long? = null): Notification {
         val open = PendingIntent.getActivity(context, 0, android.content.Intent(context, MainActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val toggle = if (paused) TrackingService.ACTION_RESUME else TrackingService.ACTION_PAUSE
@@ -50,6 +52,7 @@ class RecordingNotification(private val context: Context) {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .apply { if (since != null) setWhen(since).setShowWhen(true).setUsesChronometer(true) }
             .addAction(0, if (paused) "Resume" else "Pause", service(toggle, 1))
             .addAction(0, "End", service(TrackingService.ACTION_STOP, 2))
             .build()

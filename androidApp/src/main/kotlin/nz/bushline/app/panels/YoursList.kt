@@ -46,6 +46,7 @@ import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.plan.Exchange
+import nz.bushline.shared.tracking.SessionState
 
 /**
  * One kind of your things, to find and look after: search by name, newest or nearest first, open one
@@ -83,6 +84,9 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
         if (kind == YourKind.Routes) ActionRow {
             ActionButton("Plan a route", Icons.Route, primary = true, onClick = { actions.update { it.startPlan(PlanDraft()) } })
             ActionButton("Import GPX", ImportIcon, onClick = import)
+        }
+        if (kind == YourKind.Walks && live.recording.let { it == null || it.state == SessionState.STOPPED }) ActionRow {
+            ActionButton("Record a walk", Icons.Walk, primary = true, onClick = actions.live.recordWalk)
         }
     }
     if (all.isEmpty()) return Teach(kind)
@@ -138,8 +142,8 @@ private fun ColumnScope.Teach(kind: YourKind) {
             "Routes from other apps come in with Import GPX."
         YourKind.Places -> "Keep a place" to
             "Long-press anywhere on the map to drop a pin, then tap Save. To keep where you are, tap your blue dot and Save. Huts and campsites have Save too."
-        YourKind.Walks -> "Record a walk" to
-            "Open one of your routes or a DOC track and tap Follow. Bushline records the walk, with the screen off too, and it appears here when you end it."
+        YourKind.Walks -> "Record your first walk" to
+            "Tap Record a walk, or Follow on one of your routes or a DOC track. Bushline records where you go, with the screen off too, and the walk appears here when you end it."
     }
     Text(title, style = Type.label, modifier = Modifier.padding(top = 16.dp))
     Text(how, style = Type.meta, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))

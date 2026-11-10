@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,7 +67,7 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
     }
     PeekArea {
         val facts = listOfNotNull(name.ifBlank { null }, quote?.size?.let { AreaGeometry.label(it) })
-        Header("Download area", facts.joinToString(" · ").ifEmpty { "Move the map or drag the corners to frame it" }, nav)
+        Header("Download an area", facts.joinToString(" · ").ifEmpty { "Move the map or drag the corners to frame it" }, nav)
         if (quote != null) FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             LAYER_ORDER.mapNotNull { quote.layer(it) }.forEach { l ->
                 LayerChip(l, l.id in q!!.selected, locked = l.id in REQUIRED_LAYERS) {
@@ -88,16 +89,14 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
     }
     Section("Name")
     DraftNameField(name) { v -> offline.draft.update { it?.copy(name = v) } }
-    if (quote != null) {
-        Section("In this area")
-        LAYER_ORDER.mapNotNull { quote.layer(it) }.forEach { Fact(layerLabel(it.id), layerFacts(it)) }
-        plan?.let { p ->
-            val shared = p.totalBytes - p.downloadBytes
-            if (shared > 0) Note("${Units.bytes(shared)} of this is already on this phone and won't download again.")
-        }
-        Note("Maps download in whole tiles, so a slightly smaller frame often costs the same.")
+    plan?.let { p ->
+        val shared = p.totalBytes - p.downloadBytes
+        if (shared > 0) Note("${Units.bytes(shared)} of this is already on this phone and won't download again.")
     }
-    Note("Downloads keep going with Bushline in the background and pick up where they stopped if the connection drops; after the phone restarts, open Bushline to continue. Uses mobile data when Wi-Fi is off.")
+    Note("Downloads carry on in the background and pick up where they stopped if the signal drops. They use mobile data when Wi-Fi is off.")
+    if (quote != null) Disclosure("What's in this area", Modifier.testTag("area-contents")) {
+        LAYER_ORDER.mapNotNull { quote.layer(it) }.forEach { Fact(layerLabel(it.id), layerFacts(it)) }
+    }
 }
 
 @Composable
@@ -113,14 +112,24 @@ private fun LayerChip(l: LayerQuote, selected: Boolean, locked: Boolean, onToggl
             .clearAndSetSemantics { contentDescription = "${layerLabel(l.id)}, $size" + if (locked) ", always included" else "" },
         contentAlignment = Alignment.Center,
     ) {
-        Row(Modifier.heightIn(min = 36.dp).background(if (on) Alidade.Ink else Alidade.Tint, shape).padding(start = 10.dp, end = 12.dp),
+        // Outlined, not filled: a filled pill on this page is the Download button.
+        Row(Modifier.heightIn(min = 36.dp).background(if (on) Alidade.Tint else Alidade.Sheet, shape)
+            .border(if (on) 1.5.dp else 1.dp, if (on) Alidade.Ink else Alidade.Line, shape).padding(start = 10.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            val ink = when { on -> Alidade.Paper; empty -> Alidade.Ink3; else -> Alidade.Ink }
+            val ink = if (on) Alidade.Ink else Alidade.Ink3
             if (!empty) Icon(if (on) Icons.Check else Icons.Plus, null, tint = ink, modifier = Modifier.size(15.dp))
             Text(layerLabel(l.id), style = Type.label.copy(color = ink, fontSize = 13.sp), modifier = Modifier.padding(start = 5.dp))
-            Text(size, style = Type.number.copy(color = if (on) Alidade.Paper.copy(alpha = 0.78f) else Alidade.Ink3, fontSize = 13.sp),
-                modifier = Modifier.padding(start = 6.dp))
+            Text(size, style = Type.number.copy(color = Alidade.Ink3, fontSize = 13.sp), modifier = Modifier.padding(start = 6.dp))
         }
+    }
+}
+
+@Composable
+private fun DraftNameField(value: String, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Alidade.Tint, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(value, onChange, singleLine = true, textStyle = Type.body.copy(color = Alidade.Ink), cursorBrush = SolidColor(Alidade.Marker),
+            decorationBox = CenteredField, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Area name" })
     }
 }
 
@@ -133,7 +142,7 @@ fun layerFacts(l: LayerQuote): String {
         "aerial" -> if (l.cells == 0) "No aerial imagery here yet; satellite fills in" else
             listOfNotNull(coverage(l.coverage), res, years).joinToString(" · ")
         "satellite" -> listOfNotNull(res, years, "fills gaps in aerial").joinToString(" · ")
-        "elevation" -> if (l.cells == 0) "No elevation data here" else listOfNotNull("Hillshade and profiles", res?.let { "$it source" }, years).joinToString(" · ")
+        "elevation" -> if (l.cells == 0) "No heights here" else listOfNotNull("Hill shading and climb profiles", res?.let { "$it detail" }, years).joinToString(" · ")
         "osm" -> "Roads, paths and place names · always included"
         else -> l.name
     }
@@ -144,15 +153,6 @@ private fun sheetNames(l: LayerQuote) = l.sources.map { it.title.substringAfter(
 private fun coverage(f: Double): String {
     val pct = (f * 100).roundToInt()
     return when { pct >= 100 -> "covers up to all of the area"; pct < 1 -> "covers under 1% of the area"; else -> "covers up to $pct% of the area" }
-}
-
-@Composable
-private fun DraftNameField(value: String, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Alidade.Tint, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(value, onChange, singleLine = true, textStyle = Type.body.copy(color = Alidade.Ink), cursorBrush = SolidColor(Alidade.Marker),
-            decorationBox = CenteredField, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Area name" })
-    }
 }
 
 private const val NEARLY_FULL = 1_000_000_000L

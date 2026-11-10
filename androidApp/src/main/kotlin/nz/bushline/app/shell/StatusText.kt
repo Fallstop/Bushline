@@ -52,8 +52,8 @@ object StatusText {
             // Other rejections (an old or inconsistent fix) are diagnostics; to the user it is still looking.
             fix == null && loc.rejection == FixRejection.MOCK -> StatusLine("Ignoring positions from a mock location app.", alert = true)
             fix == null -> StatusLine(if (slowFix) "Still looking for GPS. It needs open sky; bush, gorges and buildings slow it down." else "Finding your position…")
-            !live.isFresh(fix) -> StatusLine("Your last position is ${LiveText.age(live, fix)} old. Waiting for a new fix.", alert = true,
-                speech = "Your last position is out of date. Waiting for a new fix.")
+            !live.isFresh(fix) -> StatusLine("Your last position is ${LiveText.age(live, fix)} old. Waiting for a new one.", alert = true,
+                speech = "Your last position is out of date. Waiting for a new one.")
             else -> null
         }
     }

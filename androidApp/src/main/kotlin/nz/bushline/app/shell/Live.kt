@@ -55,6 +55,8 @@ data class LiveActions(
     val openInternetSettings: () -> Unit = {},
     val showSatellites: () -> Unit = {},
     val startFollowing: (SectionDefinition, String) -> Unit = { _, _ -> },
+    /** Records a walk with no route, after the location question if it is needed. */
+    val recordWalk: () -> Unit = {},
     val pauseFollowing: () -> Unit = {},
     val resumeFollowing: () -> Unit = {},
     val endFollowing: () -> Unit = {},

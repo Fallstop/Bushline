@@ -14,7 +14,8 @@ enum class FollowTone { GOOD, NEUTRAL, WARN }
 /**
  * What the follow strip and the notification may say about the current match. [trusted] is true
  * only for a MATCHED result from a fix that is fresh now, with no gap or rejection since; anything
- * else may show the last matched distance only labelled as such.
+ * else may show the last matched distance only labelled as such. On a walk with no route there is
+ * nothing to match, so [trusted] means only that the position is fresh.
  */
 data class FollowStatus(val label: String, val trusted: Boolean, val tone: FollowTone)
 
@@ -37,15 +38,16 @@ object FollowStatusRules {
             ui.state == SessionState.PAUSED -> FollowStatus("Paused", false, FollowTone.NEUTRAL)
             ui.lastGap == GapReason.PROVIDER_DISABLED -> FollowStatus("Location off", false, FollowTone.WARN)
             ui.lastGap == GapReason.PERMISSION_LOST -> FollowStatus("Location not allowed", false, FollowTone.WARN)
-            ui.lastGap != null -> FollowStatus("No recent fix", false, FollowTone.WARN)
-            ui.status == null || fix == null -> FollowStatus("Waiting for GNSS", false, FollowTone.NEUTRAL)
+            ui.lastGap != null -> FollowStatus("No recent position", false, FollowTone.WARN)
+            fix == null || ui.awaitingFix || (ui.following && ui.status == null) -> FollowStatus("Finding your position", false, FollowTone.NEUTRAL)
             ui.rejection != null -> FollowStatus(rejected(ui.rejection), false, FollowTone.WARN)
-            !isFresh(fix, now) -> FollowStatus("No recent fix", false, FollowTone.WARN)
-            ui.status == ProjectionStatus.MATCHED -> FollowStatus("On section", true, FollowTone.GOOD)
+            !isFresh(fix, now) -> FollowStatus("No recent position", false, FollowTone.WARN)
+            !ui.following -> FollowStatus("Recording", true, FollowTone.GOOD)
+            ui.status == ProjectionStatus.MATCHED -> FollowStatus("On the track", true, FollowTone.GOOD)
             ui.status == ProjectionStatus.AMBIGUOUS -> FollowStatus("Position ambiguous", false, FollowTone.WARN)
             ui.status == ProjectionStatus.OFF_ROUTE -> FollowStatus("Off route", false, FollowTone.WARN)
-            ui.status == ProjectionStatus.DISCONTINUITY -> FollowStatus("Re-finding section", false, FollowTone.WARN)
-            else -> FollowStatus("Fix rejected", false, FollowTone.WARN)
+            ui.status == ProjectionStatus.DISCONTINUITY -> FollowStatus("Finding the track again", false, FollowTone.WARN)
+            else -> FollowStatus("Position ignored", false, FollowTone.WARN)
         }
     }
 
@@ -55,7 +57,7 @@ object FollowStatusRules {
      */
     fun nanosUntilStale(ui: RecordingUi, now: ClockReading?): Long? {
         if (ui.problem != null || ui.state != SessionState.ACTIVE || ui.lastGap != null ||
-            ui.rejection != null || ui.status == null) return null
+            ui.rejection != null || ui.awaitingFix || (ui.following && ui.status == null)) return null
         val fix = ui.lastFix ?: return null
         val age = ageNanos(fix, now) ?: return null
         return (MAX_FIX_AGE_NANOS - age + 1).takeIf { it > 0 }
@@ -65,7 +67,7 @@ object FollowStatusRules {
         FixRejection.MOCK -> "Mock location ignored"
         FixRejection.POOR_ACCURACY -> "Accuracy too poor"
         FixRejection.MISSING_ACCURACY -> "Accuracy unknown"
-        else -> "Fix rejected"
+        else -> "Position ignored"
     }
 }
 
@@ -81,11 +83,23 @@ object FollowText {
         val title = when (ui.state) {
             SessionState.PAUSED -> "Recording paused · ${ui.title}"
             SessionState.STOPPED -> "Recording ended · ${ui.title}"
-            SessionState.ACTIVE -> "Following ${ui.title}"
+            SessionState.ACTIVE -> if (ui.following) "Following ${ui.title}" else ui.title
         }
         val status = FollowStatusRules.of(ui, now)
-        return title to listOfNotNull(status.label, remaining(ui, status, ::coarse)).joinToString(" · ")
+        val distance = if (ui.following) remaining(ui, status, ::coarse) else walked(ui, ::coarse)
+        return title to listOfNotNull(status.label, distance).joinToString(" · ")
     }
+
+    /** Time since the walk started, pauses included, as the saved walk's duration counts it; null before it has started. */
+    fun elapsedMillis(ui: RecordingUi, now: ClockReading?, wallNow: Long): Long? {
+        val start = ui.started ?: return null
+        val ms = if (now != null && now.bootId == start.bootId) (now.elapsedNanos - start.elapsedNanos) / 1_000_000 else wallNow - start.wallTimeMillis
+        return ms.coerceAtLeast(0)
+    }
+
+    /** Distance walked so far; said once there is any, so a new walk doesn't open with "0 m". */
+    fun walked(ui: RecordingUi, distance: (Double) -> String = Units::distance): String? =
+        ui.walkedMetres.takeIf { it > 0 }?.let { "${distance(it)} walked" }
 
     /** Coarse enough that the notification changes every few tens of metres, not every fix. */
     fun coarse(m: Double): String = Units.distance(if (m < 1000) (m / 10).toInt() * 10.0 else (m / 50).toInt() * 50.0)

@@ -18,7 +18,10 @@ import kotlin.math.cos
 object AlidadeStyle {
     const val TEMPLATE_ASSET = "style/alidade.json"
     val SELECTED_TRACK_LAYERS = listOf("doc-track-selected-casing", "doc-track-selected")
-    val TRACK_LAYERS = arrayOf("doc-track", "doc-track-casing", "doc-track-label")
+    /** Paper under DOC tracks on aerial photos; also the lowest DOC layer, which user rasters go below. */
+    const val TRACK_HALO = "doc-track-halo"
+    /** MapCamera.hitTest searches a finger-sized box around these, so hairline and dotted tracks still tap. */
+    val TRACK_LAYERS = arrayOf("doc-track-overview", "doc-track", "doc-track-tramp", "doc-track-route", "doc-track-label")
     val POINT_LAYERS = arrayOf("doc-hut", "doc-hut-label", "doc-campsite")
     val TAPPABLE_LAYERS = POINT_LAYERS + TRACK_LAYERS
     const val TENT_IMAGE = "doc-tent"
@@ -122,7 +125,8 @@ object AlidadeStyle {
 
     /**
      * Vector fills stay on as context outside raster coverage; vector labels would clash with Topo's own.
-     * Aerial photos carry their own sunlit shadows, which drawn relief would contradict.
+     * Aerial photos carry their own sunlit shadows, which drawn relief would contradict. Only photos need the
+     * paper halo under DOC tracks: on Topo50 and OSM it hid the printed linework the thin track sits on.
      */
     fun isVisible(layerId: String, basemap: Basemap, overlays: Overlays, underRaster: Boolean = false): Boolean = when {
         layerId in UNDER_RASTER -> basemap == Basemap.Vector || !underRaster
@@ -131,6 +135,7 @@ object AlidadeStyle {
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo
         layerId.startsWith("relief-vector") -> overlays.hillshade && basemap == Basemap.Vector
         layerId.startsWith("relief-raster") -> overlays.hillshade && basemap == Basemap.Topo
+        layerId == TRACK_HALO -> overlays.docTracks && basemap == Basemap.Aerial
         layerId.startsWith("doc-track") -> overlays.docTracks
         layerId.startsWith("doc-hut") -> overlays.huts
         layerId.startsWith("doc-campsite") -> overlays.campsites
