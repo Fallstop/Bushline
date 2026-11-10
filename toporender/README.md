@@ -104,6 +104,19 @@ tile, on a square NZTM grid. Tiles hold the scene's marks already styled,
 clipped with a small overlap, merged by style, quantised to 0.5 m and
 zstd-compressed.
 
+**Levels.** Level 0 tiles are full detail. A pack can also hold overview
+levels (2 and 3 by default): a level-n tile is 2^n times as wide and is built
+from the tiles below it with everything too fine to see at that scale left
+out (lines under 0.3 px wide, shapes under a pixel, type under 6 px, vertices
+within 0.35 px of the simplified line) and the relief resampled. The view
+draws level 0 down to 20 m per pixel, level 2 to 40 and level 3 beyond. Level
+1 is skipped: LINZ's linework is already generalised to about 3.5 m, so it
+would double the pack and remove nothing. For BP25 the two overview levels
+add 1.6 MB to the 3.5 MB pack (less in proportion on a larger area, where
+edge tiles stop dominating); the whole sheet at 21 m per pixel is 4 tiles and
+346,000 line segments (692,000 at full detail), at 42 m per pixel 2 tiles and
+59,000.
+
 Measured on this workstation (RTX 3090), sheet BP25:
 
 | | |
@@ -209,8 +222,11 @@ time limit before it is abandoned. `REVIEW.md` has the history.
   files). The fonts are AGPL-3.0: resolve the licence, or switch to a
   metric-compatible family such as TeX Gyre Heros, before shipping a pack.
 - The relief raster dominates pack size; it is stored at its full 10 m.
-- There is one level of detail. Zoomed far out, every tile's full geometry
-  is drawn; an overview level (simplified vectors or a raster) is needed.
+- Overview levels are new and tuned by eye on one sheet only. Between 10 and
+  20 m per pixel the full-detail tiles are still drawn (nothing can be
+  dropped there without changing the look), so that band is the heaviest to
+  draw. The CPU reference draws sub-pixel lines a full pixel wide, so it is
+  no yardstick for zoomed-out views; they have no score yet.
 - Tiles are decoded and meshed on the render thread, which shows as a hitch
   of tens of milliseconds when new tiles come into view.
 - The Chatham Islands sheets (west longitudes) are untested.

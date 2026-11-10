@@ -80,11 +80,11 @@ fn pack_round_trip() {
 
     let outlines = GlyphSet { units_per_em: 1000.0, glyphs: [(42u16, Path::rect(0.0, 0.0, 500.25, 700.0))].into_iter().collect() };
     let style = codec::StyleBlock::of(&full, vec![outlines.clone()]);
-    let bytes = topo_pack::write(grid, &style, &[((0, 0), codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y)))]).unwrap();
+    let bytes = topo_pack::write(grid, &style, &[((0, 0, 0), codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y)))]).unwrap();
     let header = topo_pack::read_header(&bytes).unwrap();
     assert_eq!(header.grid, grid);
     assert_eq!(*header.style.glyph_sets, vec![outlines]);
-    let e = header.entry(0, 0).unwrap();
+    let e = header.entry(0, 0, 0).unwrap();
     let back = header.tile(header.slice(&bytes, e).unwrap()).unwrap();
 
     assert_eq!(back.items.len(), cut.items.len());
@@ -176,9 +176,9 @@ fn damaged_packs_fail_cleanly() {
     }
     assert!(codec::decode_tile(&style, &codec::encode_tile(&wide, Pt::new(0.0, 0.0))).is_err());
     // A tile entry pointing past the end of the pack is an error, not a panic.
-    let bytes = topo_pack::write(grid, &style, &[((0, 0), raw_tile)]).unwrap();
+    let bytes = topo_pack::write(grid, &style, &[((0, 0, 0), raw_tile)]).unwrap();
     let header = topo_pack::read_header(&bytes).unwrap();
-    assert!(header.slice(&bytes[..bytes.len() - 1], header.entry(0, 0).unwrap()).is_err());
+    assert!(header.slice(&bytes[..bytes.len() - 1], header.entry(0, 0, 0).unwrap()).is_err());
     assert!(topo_pack::read_header(&bytes[..topo_pack::header_len(&bytes).unwrap() - 1]).is_err());
     // A view over far too many tiles is refused rather than enumerated.
     assert!(grid.cover(&BBox::new(0.0, 0.0, 1e9, 1e9)).is_none());

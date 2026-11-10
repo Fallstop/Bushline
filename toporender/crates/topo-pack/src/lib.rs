@@ -2,11 +2,14 @@
 //! and compressed. A device reads a pack, never a GeoPackage.
 //!
 //! Layout: magic, version, grid, a zstd style block, a tile index, then one
-//! zstd tile block per tile. Everything is addressed by byte range, so a
+//! zstd tile block per tile. Tiles come in levels: level 0 is full detail and
+//! each level above covers four tiles of the one below with less detail. Everything is addressed by byte range, so a
 //! pack can be read from a file or over HTTP range requests.
 
 mod check;
 pub mod codec;
+#[cfg(feature = "encode")]
+pub mod overview;
 pub mod tile;
 mod tilecodec;
 pub mod wire;
@@ -18,8 +21,13 @@ use topo_core::geom::{BBox, Pt};
 use topo_core::scene::Scene;
 
 const MAGIC: &[u8; 8] = b"TOPOPACK";
-/// 2: glyph outlines replace font files in the style block.
-const VERSION: u32 = 2;
+/// 2: glyph outlines replace font files in the style block. 3: overview levels.
+const VERSION: u32 = 3;
+/// Level 0 serves down to tiles this many pixels wide; level n takes over
+/// when level 0's tiles would be `TILE_PIXELS / 2^n` wide.
+pub const TILE_PIXELS: f64 = 800.0;
+/// Most overview levels: tiles 256 times the base edge.
+pub const MAX_LEVEL: u8 = 8;
 /// Smallest tile edge accepted, in metres. Packs use kilometres; anything
 /// tiny would make a view span an absurd number of tiles.
 const MIN_TILE: f64 = 100.0;
@@ -41,6 +49,10 @@ pub struct Grid {
 }
 
 impl Grid {
+    /// The grid of overview level `level`: tiles twice as wide per level.
+    pub fn at(&self, level: u8) -> Grid {
+        Grid { origin: self.origin, tile_size: self.tile_size * f64::from(1u32 << level.min(MAX_LEVEL)) }
+    }
     pub fn bbox(&self, tx: i32, ty: i32) -> BBox {
         let (x, y) = (self.origin.x + tx as f64 * self.tile_size, self.origin.y + ty as f64 * self.tile_size);
         BBox::new(x, y, x + self.tile_size, y + self.tile_size)
@@ -60,8 +72,13 @@ impl Grid {
     }
 }
 
+/// Level, column and row of a tile.
+pub type TileKey = (u8, i32, i32);
+
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
+    /// 0 is full detail; each level above halves the resolution.
+    pub level: u8,
     pub tx: i32,
     pub ty: i32,
     pub offset: u64,
@@ -72,6 +89,8 @@ pub struct Header {
     pub grid: Grid,
     pub style: StyleBlock,
     pub tiles: Vec<Entry>,
+    /// The levels present, ascending.
+    pub levels: Vec<u8>,
 }
 
 fn unzstd(bytes: &[u8]) -> Result<Vec<u8>> {
@@ -111,14 +130,28 @@ pub fn read_header(head: &[u8]) -> Result<Header> {
     let style = codec::decode_style(&unzstd(r.bytes()?)?)?;
     let mut tiles = Vec::new();
     for _ in 0..r.count::<Entry>()? {
-        tiles.push(Entry { tx: r.int()? as i32, ty: r.int()? as i32, offset: r.uint()?, len: r.uint()? as u32 });
+        tiles.push(Entry { level: r.uint()?.min(MAX_LEVEL as u64) as u8, tx: r.int()? as i32, ty: r.int()? as i32, offset: r.uint()?, len: r.uint()? as u32 });
     }
-    Ok(Header { grid, style, tiles })
+    let mut levels: Vec<u8> = tiles.iter().map(|e| e.level).collect();
+    levels.sort_unstable();
+    levels.dedup();
+    Ok(Header { grid, style, tiles, levels })
 }
 
 impl Header {
-    pub fn entry(&self, tx: i32, ty: i32) -> Option<&Entry> {
-        self.tiles.iter().find(|e| e.tx == tx && e.ty == ty)
+    pub fn entry(&self, level: u8, tx: i32, ty: i32) -> Option<&Entry> {
+        self.tiles.iter().find(|e| e.level == level && e.tx == tx && e.ty == ty)
+    }
+    /// The coarsest level the pack holds.
+    pub fn top_level(&self) -> u8 {
+        self.levels.last().copied().unwrap_or(0)
+    }
+    /// The level to draw at `units_per_px` ground metres per pixel: the
+    /// coarsest the pack holds whose detail is still fine enough. A pack need
+    /// not hold every level; level 0 serves until the next one it has.
+    pub fn level_for(&self, units_per_px: f64) -> u8 {
+        let ideal = (units_per_px / (self.grid.tile_size / TILE_PIXELS)).log2().ceil();
+        self.levels.iter().rev().copied().find(|l| f64::from(*l) <= ideal).unwrap_or(0)
     }
     /// The compressed bytes of a tile within a whole pack held in memory.
     pub fn slice<'a>(&self, pack: &'a [u8], e: &Entry) -> Result<&'a [u8]> {
@@ -137,7 +170,7 @@ impl Header {
 
 /// Assemble a pack. Tile blocks are raw (uncompressed) `codec::encode_tile` output.
 #[cfg(feature = "encode")]
-pub fn write(grid: Grid, style: &StyleBlock, tiles: &[((i32, i32), Vec<u8>)]) -> Result<Vec<u8>> {
+pub fn write(grid: Grid, style: &StyleBlock, tiles: &[(TileKey, Vec<u8>)]) -> Result<Vec<u8>> {
     let level = 19;
     let blobs: Vec<Vec<u8>> = tiles.iter().map(|(_, raw)| zstd::bulk::compress(raw, level)).collect::<std::io::Result<_>>()?;
     let style = zstd::bulk::compress(&codec::encode_style(style), level)?;
@@ -155,7 +188,8 @@ pub fn write(grid: Grid, style: &StyleBlock, tiles: &[((i32, i32), Vec<u8>)]) ->
         w.bytes(&style);
         w.uint(tiles.len() as u64);
         let mut at = base;
-        for (((tx, ty), _), blob) in tiles.iter().zip(&blobs) {
+        for (((level, tx, ty), _), blob) in tiles.iter().zip(&blobs) {
+            w.uint(*level as u64);
             w.int(*tx as i64);
             w.int(*ty as i64);
             w.uint(at);

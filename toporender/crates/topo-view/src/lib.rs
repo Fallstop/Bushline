@@ -9,9 +9,9 @@ use topo_pack::{Entry, Header};
 
 /// Tiles decoded and uploaded per frame at most, so a pan never stalls.
 const LOADS_PER_FRAME: usize = 2;
-/// Most tiles drawn at once. There is one level of detail, so zooming out
-/// past this would mean drawing (and holding) far too much geometry.
-const MAX_VISIBLE: usize = 30;
+/// Most tiles drawn at once. A view that would need more moves to a coarser
+/// level, and past the coarsest the zoom stops.
+const MAX_VISIBLE: usize = 48;
 /// Uploaded tiles kept beyond the visible ones.
 const CACHE_SPARE: usize = 8;
 /// GPU memory all uploaded tiles may hold together. A real tile is a few
@@ -20,19 +20,24 @@ const CACHE_BYTES: usize = 512 << 20;
 /// Closest zoom, in ground metres per pixel.
 const MIN_UNITS_PER_PX: f64 = 0.02;
 
+/// A tile: overview level, then column and row in that level's grid.
+pub type Key = (u8, i32, i32);
+
 pub struct MapView {
     renderer: Renderer,
     header: Header,
-    entries: HashMap<(i32, i32), Entry>,
+    entries: HashMap<Key, Entry>,
     pack: Vec<u8>,
     /// Uploaded tiles and the frame each was last drawn in.
-    tiles: HashMap<(i32, i32), (GpuTile, u64)>,
+    tiles: HashMap<Key, (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
-    failed: HashSet<(i32, i32)>,
+    failed: HashSet<Key>,
     /// Tiles that did not fit beside what was on screen, and the tiles the
     /// view covered then. Retried once the view covers something else.
-    crowded: HashSet<(i32, i32)>,
-    covered: Vec<(i32, i32)>,
+    crowded: HashSet<Key>,
+    covered: Vec<Key>,
+    /// Tiles drawn in the last frame.
+    shown: Vec<Key>,
     frame: u64,
     /// Ground position at the centre of the view.
     pub center: Pt,
@@ -47,9 +52,9 @@ impl MapView {
         let style_scene = header.style.empty_scene();
         let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
         renderer.set_patterns(gpu, &style_scene);
-        let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.bbox(e.tx, e.ty)));
+        let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.at(e.level).bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
-        let entries = header.tiles.iter().map(|e| ((e.tx, e.ty), *e)).collect();
+        let entries = header.tiles.iter().map(|e| ((e.level, e.tx, e.ty), *e)).collect();
         Ok(MapView {
             renderer,
             header,
@@ -59,6 +64,7 @@ impl MapView {
             failed: HashSet::new(),
             crowded: HashSet::new(),
             covered: Vec::new(),
+            shown: Vec::new(),
             frame: 0,
             center,
             units_per_px: 4.0,
@@ -94,7 +100,7 @@ impl MapView {
     fn widest(&self, w: f64, h: f64) -> f64 {
         let (w, h) = (w.max(1.0), h.max(1.0));
         let root = ((w + h).powi(2) + w * h * (MAX_VISIBLE as f64 - 4.0)).sqrt();
-        (self.header.grid.tile_size * (root - (w + h)) / (w * h)).max(MIN_UNITS_PER_PX)
+        (self.header.grid.at(self.header.top_level()).tile_size * (root - (w + h)) / (w * h)).max(MIN_UNITS_PER_PX)
     }
 
     /// Draw the view into `target`. Returns true while tiles are still loading,
@@ -107,7 +113,19 @@ impl MapView {
         let (hw, hh) = (width as f64 / 2.0 * self.units_per_px, height as f64 / 2.0 * self.units_per_px);
         let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
-        let mut wanted: Vec<(i32, i32)> = self.header.grid.cover(&area).unwrap_or_default();
+        let mut level = self.header.level_for(self.units_per_px);
+        let cover = |level: u8| self.header.grid.at(level).cover(&area).unwrap_or_default();
+        let mut tiles = cover(level);
+        // A large window can need too many tiles of the level its scale asks for.
+        for coarser in self.header.levels.iter().copied() {
+            if tiles.len() <= MAX_VISIBLE {
+                break;
+            }
+            if coarser > level {
+                (level, tiles) = (coarser, cover(coarser));
+            }
+        }
+        let mut wanted: Vec<Key> = tiles.into_iter().map(|(x, y)| (level, x, y)).collect();
         if wanted != self.covered {
             self.crowded.clear();
             self.covered.clone_from(&wanted);
@@ -132,7 +150,7 @@ impl MapView {
                     continue;
                 }
             };
-            let bbox = self.header.grid.bbox(key.0, key.1);
+            let bbox = self.header.grid.at(key.0).bbox(key.1, key.2);
             let Ok(mesh) = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox)) else {
                 self.failed.insert(*key);
                 continue;
@@ -140,9 +158,9 @@ impl MapView {
             // Counts bound how many tiles are held; this bounds how much they hold.
             // Spare tiles go first: only what is on screen can crowd out a new tile.
             let bytes = mesh.bytes() + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>();
-            let held = |tiles: &HashMap<(i32, i32), (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>();
+            let held = |tiles: &HashMap<Key, (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>();
             if held(&self.tiles) + bytes > CACHE_BYTES {
-                self.tiles.retain(|k, _| wanted.contains(k));
+                self.tiles.retain(|k, _| wanted.contains(k) || self.shown.contains(k));
             }
             if held(&self.tiles) + bytes > CACHE_BYTES {
                 // Too big ever to fit, or only too big beside what is on screen now.
@@ -156,14 +174,19 @@ impl MapView {
             let tile = self.renderer.upload(gpu, &mesh, &scene);
             self.tiles.insert(*key, (tile, self.frame));
         }
-        for key in &wanted {
+        // Changing level would flash blank while its tiles load, so the tiles
+        // last shown stay up until every tile of the new level is in.
+        let ready = wanted.iter().all(|k| self.tiles.contains_key(k));
+        let other_level = self.shown.first().is_some_and(|k| k.0 != level);
+        let show = if !ready && other_level { self.shown.clone() } else { wanted.clone() };
+        for key in &show {
             if let Some(t) = self.tiles.get_mut(key) {
                 t.1 = self.frame;
             }
         }
         // Keep what is on screen plus the most recently used few.
         let frame = self.frame;
-        let mut spare: Vec<((i32, i32), u64)> = self.tiles.iter().filter(|(_, t)| t.1 != frame).map(|(k, t)| (*k, t.1)).collect();
+        let mut spare: Vec<(Key, u64)> = self.tiles.iter().filter(|(_, t)| t.1 != frame).map(|(k, t)| (*k, t.1)).collect();
         if spare.len() > CACHE_SPARE {
             // Newest first; ties broken by key so exactly CACHE_SPARE survive.
             spare.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -171,9 +194,10 @@ impl MapView {
                 self.tiles.remove(key);
             }
         }
-        let visible: Vec<&GpuTile> = wanted.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
+        let visible: Vec<&GpuTile> = show.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
         let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height, scale };
         self.renderer.render(gpu, &view, &visible, target);
+        self.shown = show;
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
         wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k))
     }

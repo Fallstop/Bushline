@@ -119,6 +119,11 @@ enum Cmd {
         /// Tile edge in metres.
         #[arg(long, default_value_t = 8000.0)]
         tile_size: f64,
+        /// Overview levels to store: level n has tiles 2^n times as wide and
+        /// drops what cannot be seen at 2^n times the base scale. Level 1 saves
+        /// nothing (the data is already generalised that far), so it is skipped.
+        #[arg(long, value_delimiter = ',', default_values_t = [2, 3])]
+        levels: Vec<u8>,
         #[arg(short, long)]
         out: PathBuf,
     },
@@ -241,7 +246,7 @@ fn main() -> Result<()> {
         }
         Cmd::Gpu { target, zoom, pack, out } => packcmd::gpu(&mut ses, target, *zoom, pack.as_deref(), out)?,
         Cmd::PackInfo { pack, detail } => packcmd::info(pack, *detail)?,
-        Cmd::Pack { target, tile_size, out } => packcmd::pack(&mut ses, target, *tile_size, out)?,
+        Cmd::Pack { target, tile_size, levels, out } => packcmd::pack(&mut ses, target, *tile_size, levels, out)?,
         Cmd::Find { source, filter, limit, size } => {
             let size = [size.first().copied().unwrap_or(600), size.get(1).copied().unwrap_or(450)];
             for h in find::find(&mut ses.source, &ses.rasters, source, filter.as_deref(), size, *limit)? {

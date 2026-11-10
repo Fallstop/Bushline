@@ -12,7 +12,7 @@ use topo_raster::Mode;
 /// Overlap between neighbouring tiles, in metres: wider than any stroke.
 const MARGIN: f64 = 60.0;
 
-pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, out: &Path) -> Result<()> {
+pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, levels: &[u8], out: &Path) -> Result<()> {
     let (s, win) = ses.sheet(target)?;
     let mpm = ses.style.metres_per_mm();
     let view = view_for(&s, win, 1.0, mpm);
@@ -22,6 +22,7 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, out: &Path) -> R
     let mut style_scene = None;
     let mut glyph_sets: Vec<topo_core::scene::GlyphSet> = Vec::new();
     let mut tiles = Vec::new();
+    let mut scenes = std::collections::BTreeMap::new();
     let (mut raw_total, mut items_before, mut items_after) = (0usize, 0usize, 0usize);
     for (tx, ty) in grid.cover(&area).context("the area needs too many tiles; use a larger --tile-size")? {
         let bbox = grid.bbox(tx, ty);
@@ -40,13 +41,33 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, out: &Path) -> R
         style_scene.get_or_insert_with(|| topo_core::scene::Scene { items: Vec::new(), rasters: Vec::new(), ..scene.clone() });
         let raw = codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y));
         raw_total += raw.len();
-        tiles.push(((tx, ty), raw));
+        tiles.push(((0, tx, ty), raw));
+        scenes.insert((tx, ty), cut);
+    }
+    let base = tiles.len();
+    // Each overview level is built from the one below it.
+    for level in 1..=levels.iter().copied().max().unwrap_or(0).min(topo_pack::MAX_LEVEL) {
+        let px = tile_size / topo_pack::TILE_PIXELS * f64::from(1u32 << (level - 1));
+        let mut groups: std::collections::BTreeMap<(i32, i32), Vec<&topo_core::scene::Scene>> = Default::default();
+        for ((tx, ty), scene) in &scenes {
+            groups.entry((tx.div_euclid(2), ty.div_euclid(2))).or_default().push(scene);
+        }
+        let built: Vec<((i32, i32), topo_core::scene::Scene)> =
+            groups.into_par_iter().filter_map(|(key, children)| Some((key, topo_pack::overview::parent(&children, px)?))).collect();
+        scenes = built.into_iter().collect();
+        // Levels not asked for are only stepping stones to the next.
+        for ((tx, ty), scene) in scenes.iter().filter(|_| levels.contains(&level)) {
+            let bbox = grid.at(level).bbox(*tx, *ty);
+            let raw = codec::encode_tile(scene, Pt::new(bbox.min_x, bbox.min_y));
+            raw_total += raw.len();
+            tiles.push(((level, *tx, *ty), raw));
+        }
     }
     let style = codec::StyleBlock::of(&style_scene.context("no tiles in the requested area")?, glyph_sets);
     let bytes = topo_pack::write(grid, &style, &tiles)?;
     std::fs::write(out, &bytes)?;
-    let km2 = tiles.len() as f64 * tile_size * tile_size / 1e6;
-    println!("{} tiles of {:.0} km ({:.0} km2) in {:.1?}", tiles.len(), tile_size / 1000.0, km2, t0.elapsed());
+    let km2 = base as f64 * tile_size * tile_size / 1e6;
+    println!("{base} tiles of {:.0} km ({km2:.0} km2) and {} overview tiles in {:.1?}", tile_size / 1000.0, tiles.len() - base, t0.elapsed());
     println!("items {} -> {} after merging", items_before, items_after);
     println!("raw {:.2} MB -> pack {:.2} MB ({:.1} kB per km2)", raw_total as f64 / 1e6, bytes.len() as f64 / 1e6, bytes.len() as f64 / 1e3 / km2);
     Ok(())
@@ -68,12 +89,13 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
         Some(path) => {
             let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
             let header = topo_pack::read_header(&bytes)?;
-            let wanted: Vec<_> = header
-                .grid
+            let level = header.level_for(mpm / view.px_per_mm);
+            let grid = header.grid.at(level);
+            let wanted: Vec<_> = grid
                 .cover(&area)
                 .context("the view covers too many tiles")?
                 .into_iter()
-                .filter_map(|(tx, ty)| header.entry(tx, ty).map(|e| (*e, header.grid.bbox(tx, ty))))
+                .filter_map(|(tx, ty)| header.entry(level, tx, ty).map(|e| (*e, grid.bbox(tx, ty))))
                 .collect();
             let decoded: Vec<Result<_>> = wanted
                 .par_iter()
@@ -155,7 +177,7 @@ pub fn info(path: &Path, detail: bool) -> Result<()> {
             };
             n[kind] += count;
             if detail {
-                let b = header.grid.bbox(e.tx, e.ty);
+                let b = header.grid.at(e.level).bbox(e.tx, e.ty);
                 println!(
                     "    z {:4} {:?} kind {kind} n {count} bbox {:.0},{:.0} .. {:.0},{:.0} (tile-relative)",
                     item.z,
@@ -168,7 +190,8 @@ pub fn info(path: &Path, detail: bool) -> Result<()> {
             }
         }
         println!(
-            "tile {},{}: {:.0} kB, {} items; {} fill vertices, {} line vertices, {} symbols, {} glyphs",
+            "level {} tile {},{}: {:.0} kB, {} items; {} fill vertices, {} line vertices, {} symbols, {} glyphs",
+            e.level,
             e.tx,
             e.ty,
             e.len as f64 / 1e3,
