@@ -121,7 +121,7 @@ Still running when the lead session paused:
   - all three aerial tiers are published in `2026.11-nz14` (2026-11-08, 98.8% of NZ's land measured against aerial alpha; the 3,324 km² gap is mostly Fiordland and the Southern Alps and falls back to the 10 m satellite layer);
   - `elevation` cell size measured and kept at z10. Smaller cells only help together with an app change that fetches a DEM area's low-zoom tiles by tile URL instead of the whole overview; see coverage-progress.md, "Elevation cell size";
   - the NZ Gazetteer `places` dataset is published in `2026.11-nz12` (45,646 features after a nine-round review; schema and rules in gazetteer.md);
-  - elevation review finding #29 (alpha-0 no-data under premultiplying decoders) is open, pending a coastal hillshade check on a device.
+  - elevation review finding #29 (alpha-0 no-data drew false hillshade cliffs) was confirmed on the emulator on 2026-11-10 and fixed in the app (`DemFillInterceptor`); its cost on a phone is still to be measured.
 
 Next, in priority order:
 1. App-owned AV1 decoding, following W6's plan, with hardware where available and dav1d otherwise. Needs phone runs.

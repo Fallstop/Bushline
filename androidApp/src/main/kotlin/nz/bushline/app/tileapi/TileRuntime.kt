@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import nz.bushline.app.download.*
 import nz.bushline.app.BuildConfig
+import nz.bushline.shared.elevation.DemEncoding
 import org.maplibre.android.MapLibre
 import org.maplibre.android.module.http.HttpRequestUtil
 import java.io.File
@@ -77,10 +78,15 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     /** The map's own tile client, so elevation profiles read tiles under the same installed-first, offline rules. */
     val http: okhttp3.OkHttpClient get() = client
 
-    internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
+    /** MapLibre's client: the same cache and rules, plus [DemFillInterceptor] so relief draws no false cliffs. */
+    private val mapClient = client.newBuilder().apply { interceptors().add(0, DemFillInterceptor(::reliefSeaLevel)) }.build()
+    private fun reliefSeaLevel(layer: String): Int? = state.value?.indices?.firstOrNull { it.layer.id == layer }
+        ?.let { DemEncoding.of(it.layer) }?.takeIf { it.drawableByMapLibre }?.let(DemFill::seaLevel)
+
+    internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(mapClient) }
 
     fun start() {
-        HttpRequestUtil.setOkHttpClient(client)
+        HttpRequestUtil.setOkHttpClient(mapClient)
         // Native reachability must allow HTTP dispatch; the interceptor enforces offline policy.
         MapLibre.setConnected(true)
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
