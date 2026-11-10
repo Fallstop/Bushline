@@ -26,3 +26,20 @@ The nearest and desktop decodes differ by RMSE 9.02 and 7.55 (max 85 and 69), on
 Source: LINZ Topo50 GeoTIFF sheets, [layer 50767](https://data.linz.govt.nz/layer/50767-nz-topo50-maps/).
 Sourced from the LINZ Data Service; licensed by Toitū Te Whenua Land Information New Zealand for reuse
 under CC BY 4.0. Modified: reprojected, area-averaged, cropped and re-encoded by Bushline.
+
+## Full desktop oracle for the bundled native decoder
+
+`-desktop-full.png` contains the **full 512 × 512** bilinear AVIF decode. It is not the sparse
+128 × 128 `-desktop.png` sample. `Topo50AvifTest` uses these full PNG pixels for its rendering probes
+and block means only when `BuildConfig.NATIVE_AVIF` is true. Platform decoder tests still use their
+existing nearest-chroma expectations; render tolerances remain unchanged.
+
+Generated on 2026-11-07 with avifdec 1.4.2, dav1d 1.5.4 and libyuv 1864:
+
+```sh
+avifdec -c dav1d -d 8 -u bilinear INPUT.avif OUTPUT-desktop-full.png
+```
+
+`desktop-full-reference.json` pins each input AVIF and full output PNG by SHA-256; the test checks
+both before using the oracle. Sampling either full PNG at the existing phase-distributed positions
+matches every channel of its older sparse desktop PNG exactly (maximum difference 0).

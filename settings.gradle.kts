@@ -15,6 +15,10 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri(rootDir.resolve("build/native-maven")) } }
+            filter { includeGroup("nz.bushline.native") }
+        }
         google()
         mavenCentral()
     }

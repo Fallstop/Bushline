@@ -46,7 +46,7 @@ Bushline never bulk-downloads from public OSM tile servers.
 
 | Part | Path | What |
 | --- | --- | --- |
-| Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 36 (Android 16), target 37. One map with a bottom sheet of pages; no tabs, no WebView. |
+| Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 33 (Android 13), target 37. One map with a bottom sheet of pages; no tabs, no WebView. |
 | Shared module | `shared/` | Kotlin Multiplatform (JVM and Android targets; iOS not yet). Tile API client, offline area planning and downloads, DOC data, route planning, GPX, elevation sampling, tracking and recording. |
 | Tile server | `tileserver/` | Rust (Axum), serving PMTiles v3 archives under [tile API v1](docs/tile-api.md): immutable releases with content-addressed objects. Ships as a Docker image. |
 | Data pipelines | `tooling/` | Python builders for aerial, satellite and Topo50 AVIF cells, the lossless Terrain-RGB elevation layer, and DOC snapshots, with inputs pinned in lock files. |
@@ -74,14 +74,20 @@ Also before those merges, but after the bundled demo pack was removed, bundletoo
 
 ## Build and run
 
-You need JDK 21 and the Android SDK (platform 37, build-tools 36). The app reads its tile server from the Gradle property `bushline.apiOrigin`. Keep the real origin out of the repository. Either set `bushline.apiOrigin` in `~/.gradle/gradle.properties`, or keep it as `BUSHLINE_API_ORIGIN` in the ignored `.env` (see `.env.example`) and pass it with `-P`. Gradle does not read `.env` itself.
+You need JDK 21 and the Android SDK (platform 37, build-tools 36). App builds use Bushline's native AVIF decoder by default. First build its pinned MapLibre dependency on Linux x86_64 with Python 3, uv, Git, CMake 3.25+, Ninja, NASM and NDK 28.2.13676358; see the [native build recipe](tooling/maplibre/README.md). CI performs this step too. Dependencies and build outputs stay outside git.
+
+The app reads its tile server from the Gradle property `bushline.apiOrigin`. Keep the real origin out of the repository. Either set `bushline.apiOrigin` in `~/.gradle/gradle.properties`, or keep it as `BUSHLINE_API_ORIGIN` in the ignored `.env` (see `.env.example`) and pass it with `-P`. Gradle does not read `.env` itself.
 
 ```sh
 export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=$HOME/Android/Sdk
+sdkmanager 'ndk;28.2.13676358'
+uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --jobs 4
 set -a; . ./.env; set +a
 ./gradlew :androidApp:assembleDebug -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN"
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug   # tests and lint
 ```
+
+Rerun the native recipe after changing its sources or pins, or after deleting `build/native-maven`; cached native objects make unchanged builds incremental. `-Pbushline.nativeAvif=false` selects upstream MapLibre for controlled comparisons without the native build step; its Android 13 decoder loses alpha on the tested phone.
 
 Without an origin, the app builds but shows no map. Debug builds also accept `http://127.0.0.1:8088` for a local tile server (with `adb reverse tcp:8088 tcp:8088` on an emulator). The server is in `tileserver/`, but its tile store is not in the repository: you build one with the pipelines. See [tile-server.md](docs/tile-server.md).
 
@@ -95,4 +101,5 @@ For signed release and benchmark builds, see [release.md](docs/release.md).
 - [tile-api.md](docs/tile-api.md), [tile-server.md](docs/tile-server.md) and [coverage-pipeline.md](docs/coverage-pipeline.md): the server and the pipelines
 - [offline-areas.md](docs/offline-areas.md), [elevation-profiles.md](docs/elevation-profiles.md), [gpx-import.md](docs/gpx-import.md) and [library-ia.md](docs/library-ia.md): the features
 - [performance.md](docs/performance.md) and [release.md](docs/release.md): measurements and release builds
+- [older-phone-performance.md](docs/older-phone-performance.md): Android 13 optimization and controlled OnePlus measurements; [native AVIF recipe](tooling/maplibre/README.md)
 - [imagery-explorer.md](docs/imagery-explorer.md): the temporary comparison of 94 AVIF/WebP encoding modes behind the imagery settings

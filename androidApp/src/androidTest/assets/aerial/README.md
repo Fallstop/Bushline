@@ -39,3 +39,17 @@ reprojected from NZTM to Web Mercator 512 px tiles, lossy AVIF RGB graded by zoo
 A z18 texel is about 0.205 m on the ground at the Otago tiles (46.6° S) and 0.226 m at the Tasman ones
 (40.9° S). So the Otago 0.2 m survey is at about its own resolution, while the Tasman 0.25 m survey is
 resampled about 11% finer than captured: these tiles carry no more detail than 0.25 m.
+
+## Independent native-render reference
+
+`desktop-reference.json` is used by `NativeAvifRenderTest`, which deliberately never decodes its
+expected AVIF pixels through Android BitmapFactory. Android 13 on the OnePlus test phone discards
+this fixture's alpha plane through that platform path.
+
+The reference was generated on 2026-11-07 with desktop `avifdec` 1.4.2 (dav1d 1.5.4, libyuv 1864):
+`avifdec <tile>.avif <tile>.png`. Pillow read the resulting RGBA PNGs. Each entry includes the source
+AVIF's SHA-256, count of alpha-zero pixels, and opaque 24 × 24 RGB block means (integer floor) around
+texels (128,128), (256,256), (384,384). The corner's edges are the first zero-alpha texel in rows
+400/450/490 and columns 300/400/480. Pixel centres on the other axis use the +0.5 convention.
+The native test verifies fixture hashes before comparing rendered colours and coverage geometry.
+These are decoder references for the existing licensed test tiles, not new imagery or demo coverage.

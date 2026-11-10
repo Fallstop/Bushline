@@ -1,0 +1,27 @@
+{
+  "maplibre": {
+    "url": "https://github.com/maplibre/maplibre-native.git",
+    "revision": "4cf121e515d8d065b57cd555a0b231ea27ff0e5d",
+    "tag": "android-v13.7.1"
+  },
+  "libavif": {
+    "url": "https://github.com/AOMediaCodec/libavif.git",
+    "revision": "c5240fc79fe5c2407e10afd35f5505ef6333ea49",
+    "tag": "v1.4.2"
+  },
+  "dav1d": {
+    "url": "https://code.videolan.org/videolan/dav1d.git",
+    "revision": "b546257f770768b2c88258c533da38b91a06f737",
+    "tag": "1.5.3"
+  },
+  "libyuv": {
+    "url": "https://chromium.googlesource.com/libyuv/libyuv",
+    "revision": "644251f252a84bf8ce91ff0aca86a9b16b069ab8"
+  },
+  "ndk": "28.2.13676358",
+  "artifactVersion": "13.7.1-avif.1",
+  "upstream": {
+    "aar": "08ebf900c96c3cd22e78ce8b01a098cddf85d146695df2555352e0a512753d39",
+    "pom": "af9a3ceb3fc5611d9fb67cc2d4fba6df61659f182588a4c82e9323b7bd4a54d4"
+  }
+}

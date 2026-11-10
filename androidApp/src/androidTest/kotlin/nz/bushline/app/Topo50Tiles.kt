@@ -19,6 +19,15 @@ object Topo50Tiles {
         val name = "${tile.z}-${tile.x}-${tile.y}"
         fun avif() = asset("$name.avif")
         fun png() = asset("$name.png")
+        /** Full 512px bilinear decode, independent of Android's AVIF decoder; the old desktop PNG is sparse. */
+        fun desktopFull(avif: ByteArray): ByteArray {
+            val reference = DESKTOP_FULL.getValue("tiles").jsonObject.getValue(name).jsonObject
+            fun hash(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            check(hash(avif) == reference.getValue("avifSha256").jsonPrimitive.content) { "$name: AVIF no longer matches desktop reference" }
+            return asset("$name-desktop-full.png").also { png ->
+                check(hash(png) == reference.getValue("pngSha256").jsonPrimitive.content) { "$name: desktop reference PNG changed" }
+            }
+        }
         /** The desktop decode (bilinear chroma) or `avifdec -u nearest` at [SAMPLE] texels, as a [SAMPLE_N]² PNG. */
         fun sample(kind: String) = asset("$name-$kind.png")
         val expected by lazy { EXPECTED.getValue("tiles").jsonObject.getValue(name).jsonObject }
@@ -55,6 +64,8 @@ object Topo50Tiles {
 
     /** Written by tooling/topo50-codec/android_tiles.py with the AVIFs and desktop samples. */
     val EXPECTED by lazy { Json.parseToJsonElement(asset("expected.json").decodeToString()).jsonObject }
+
+    private val DESKTOP_FULL by lazy { Json.parseToJsonElement(asset("desktop-full-reference.json").decodeToString()).jsonObject }
 
     const val SAMPLE_N = 128
     /** Sample pixel (i, j) is texel (4i + j % 4, 4j + i % 4): every 4 × 4 phase equally, so both texels of each chroma pair count. */

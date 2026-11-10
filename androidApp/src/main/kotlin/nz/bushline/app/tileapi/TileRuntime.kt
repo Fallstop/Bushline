@@ -107,24 +107,30 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
             }
         })
         _net.update { it.copy(online = online()) }
+        // Recovery verifies installed objects independently of release discovery. Tile requests still
+        // wait for it, but its disk work can overlap metadata fetches and the first style construction.
         scope.launch(Dispatchers.IO) {
+            try {
+                areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
+            } finally { areasOpened.countDown(); nz.bushline.app.Perf.mark("release.areasReady") }
+        }
+        val initial = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             state.value = nz.bushline.app.Perf.span("release.decode") { installed() }
             known.value = true
             nz.bushline.app.Perf.mark("release.loaded")
-            try {
-                areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
-            } finally { areasOpened.countDown() }
             if (origin != null) {
                 val self = coroutineContext[Job]
-                synchronized(this@TileRuntime) { checkJob = self }
-                state.value = refreshed()
+                state.value = nz.bushline.app.Perf.span("release.refresh") { refreshed() }
                 // Free the slot before the retry below, which would otherwise find this very job still running.
                 synchronized(this@TileRuntime) { if (checkJob === self) checkJob = null }
             }
             firstRefresh.value = true
+            nz.bushline.app.Perf.mark("release.refreshDone")
             // The network came back while that first check was still failing on the old link; check again.
             if (returnedDuringFirst) { returnedDuringFirst = false; retryIfWanted() }
         }
+        synchronized(this) { checkJob = initial }
+        initial.start()
     }
 
     /** One check at a time: taps on Try again while one runs join it rather than queue more. */
