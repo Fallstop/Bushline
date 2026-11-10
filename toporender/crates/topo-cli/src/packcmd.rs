@@ -22,7 +22,7 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, out: &Path) -> R
     let mut style = None;
     let mut tiles = Vec::new();
     let (mut raw_total, mut items_before, mut items_after) = (0usize, 0usize, 0usize);
-    for (tx, ty) in grid.cover(&area) {
+    for (tx, ty) in grid.cover(&area).context("the area needs too many tiles; use a larger --tile-size")? {
         let bbox = grid.bbox(tx, ty);
         let scene = ses.scene_for(target, bbox.grow(MARGIN))?;
         items_before += scene.items.len();
@@ -61,12 +61,17 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
         Some(path) => {
             let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
             let header = topo_pack::read_header(&bytes)?;
-            let wanted: Vec<_> =
-                header.grid.cover(&area).into_iter().filter_map(|(tx, ty)| header.entry(tx, ty).map(|e| (*e, header.grid.bbox(tx, ty)))).collect();
+            let wanted: Vec<_> = header
+                .grid
+                .cover(&area)
+                .context("the view covers too many tiles")?
+                .into_iter()
+                .filter_map(|(tx, ty)| header.entry(tx, ty).map(|e| (*e, header.grid.bbox(tx, ty))))
+                .collect();
             let decoded: Vec<Result<_>> = wanted
                 .par_iter()
                 .map(|(e, bbox): &(topo_pack::Entry, BBox)| {
-                    let scene = header.tile(&bytes[e.offset as usize..e.offset as usize + e.len as usize])?;
+                    let scene = header.tile(header.slice(&bytes, e)?)?;
                     Ok((topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(*bbox), fonts), scene))
                 })
                 .collect();
@@ -131,7 +136,7 @@ pub fn info(path: &Path, detail: bool) -> Result<()> {
         header.style.inks.plates
     );
     for e in &header.tiles {
-        let scene = header.tile(&bytes[e.offset as usize..e.offset as usize + e.len as usize])?;
+        let scene = header.tile(header.slice(&bytes, e)?)?;
         let mut n = [0usize; 5];
         for item in &scene.items {
             let (kind, count) = match &item.prim {

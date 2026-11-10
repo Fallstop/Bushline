@@ -158,6 +158,8 @@ impl Painter<'_> {
                     draw(&mut canvas.pms[i], &plate_paint(i, plate, coverage, false, self.aa));
                 }
             }
+            // Erasing with no ink (white) clears nothing.
+            Blend::Erase if coverage == 0 => {}
             Blend::Erase => {
                 // Darken is a per-channel minimum: zero the plate's channel, keep the rest.
                 let mut rgb = [255u8; 3];

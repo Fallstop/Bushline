@@ -78,18 +78,22 @@ impl Expr {
         match self {
             Expr::Lit(v) => v.clone(),
             Expr::Col(i) => row[*i].clone(),
-            Expr::Not(e) => b(!e.eval(row).truthy()),
+            // NULL stays NULL through NOT, so `not (x = 'a')` and `x != 'a'` agree on NULL.
+            Expr::Not(e) => match e.eval(row) {
+                Value::Null => Value::Null,
+                v => b(!v.truthy()),
+            },
             Expr::And(l, r) => b(l.eval(row).truthy() && r.eval(row).truthy()),
             Expr::Or(l, r) => b(l.eval(row).truthy() || r.eval(row).truthy()),
             Expr::IsNull(e, neg) => b((e.eval(row) == Value::Null) != *neg),
-            Expr::In(e, list, neg) => {
-                let v = e.eval(row);
-                b(v != Value::Null && (list.iter().any(|x| loose_eq(x, &v)) != *neg))
-            }
+            Expr::In(e, list, neg) => match e.eval(row) {
+                Value::Null => Value::Null,
+                v => b(list.iter().any(|x| loose_eq(x, &v)) != *neg),
+            },
             Expr::Cmp(l, op, r) => {
                 let (l, r) = (l.eval(row), r.eval(row));
                 if l == Value::Null || r == Value::Null {
-                    return b(false);
+                    return Value::Null;
                 }
                 let ord = match (l.as_f64(), r.as_f64(), &l, &r) {
                     (_, _, Value::Text(a), Value::Text(c)) => a.partial_cmp(c),
@@ -145,7 +149,10 @@ fn loose_eq(a: &Value, b: &Value) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Tok {
+    /// A bare word: a keyword, function or column.
     Ident(String),
+    /// A double-quoted name: always a column.
+    Col(String),
     Str(String),
     Num(f64),
     Sym(&'static str),
@@ -159,17 +166,25 @@ fn lex(src: &str) -> Result<Vec<Tok>> {
         if ch.is_whitespace() {
             i += 1;
         } else if ch == '\'' || ch == '"' {
-            let mut s = String::new();
+            let mut text = String::new();
             i += 1;
-            while i < c.len() && c[i] != ch {
-                s.push(c[i]);
-                i += 1;
-            }
-            if i >= c.len() {
-                bail!("unterminated string in `{src}`");
+            loop {
+                match c.get(i) {
+                    None => bail!("unterminated string in `{src}`"),
+                    // A doubled quote is a literal quote.
+                    Some(q) if *q == ch && c.get(i + 1) == Some(&ch) => {
+                        text.push(ch);
+                        i += 2;
+                    }
+                    Some(q) if *q == ch => break,
+                    Some(q) => {
+                        text.push(*q);
+                        i += 1;
+                    }
+                }
             }
             i += 1;
-            out.push(if ch == '\'' { Tok::Str(s) } else { Tok::Ident(s) });
+            out.push(if ch == '\'' { Tok::Str(text) } else { Tok::Col(text) });
         } else if ch.is_ascii_digit() || (ch == '.' && c.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
             let st = i;
             while i < c.len() && (c[i].is_ascii_digit() || c[i] == '.') {
@@ -304,7 +319,7 @@ impl Parser<'_> {
                 e => Expr::Arith(Box::new(Expr::Lit(Value::Num(0.0))), '-', Box::new(e)),
             },
             Tok::Ident(s) if s.eq_ignore_ascii_case("null") => Expr::Lit(Value::Null),
-            Tok::Ident(s) if s == "if" && self.sym("(") => {
+            Tok::Ident(s) if s.eq_ignore_ascii_case("if") && self.sym("(") => {
                 let c = self.or()?;
                 let a = if self.sym(",") { self.or()? } else { bail!("if() takes three arguments") };
                 let e = if self.sym(",") { self.or()? } else { bail!("if() takes three arguments") };
@@ -313,14 +328,14 @@ impl Parser<'_> {
                 }
                 Expr::If(Box::new(c), Box::new(a), Box::new(e))
             }
-            Tok::Ident(s) if s == "length" && self.sym("(") => {
+            Tok::Ident(s) if s.eq_ignore_ascii_case("length") && self.sym("(") => {
                 let e = self.or()?;
                 if !self.sym(")") {
                     bail!("expected ) after length(");
                 }
                 Expr::Length(Box::new(e))
             }
-            Tok::Ident(s) => {
+            Tok::Ident(s) | Tok::Col(s) => {
                 let i = self.columns.iter().position(|c| *c == s);
                 Expr::Col(i.ok_or_else(|| anyhow!("unknown column `{s}` (have: {})", self.columns.join(", ")))?)
             }
@@ -345,6 +360,11 @@ mod tests {
         assert!(ok("not (subtype is not null) and lanes % 2 = 0"));
         assert!(ok("if(lanes > 1, length(type), 0) = 5"));
         assert!(ok("1 + 2 * lanes = 5 and 10 - 4 / lanes = 8"), "multiplication binds tighter");
+        // NULL is neither equal nor unequal, however the test is spelled.
+        for e in ["subtype != 'foot'", "not (subtype = 'foot')", "not subtype = 'foot'", "subtype not in ('foot')", "subtype in ('foot')"] {
+            assert!(!ok(e), "{e}");
+        }
+        assert!(ok("\"type\" = 'track' AND LENGTH(type) = 5 and 'it''s' = 'it''s'"));
         assert!(Expr::parse("typo = 1", &cols).is_err());
     }
 }

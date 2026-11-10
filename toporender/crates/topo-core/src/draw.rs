@@ -56,7 +56,7 @@ pub struct MarkerDraw {
     pub symbol: String,
     #[serde(default = "one")]
     pub scale: f64,
-    /// Expression giving clockwise degrees from north.
+    /// Expression giving the clockwise rotation in degrees; 0 leaves the symbol as drawn.
     #[serde(default)]
     pub angle: Option<String>,
     /// Offset in mm, applied before rotation (x right, y down).

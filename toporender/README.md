@@ -68,7 +68,8 @@ means something is missing altogether. `--magnify N` enlarges the panel and
 `compare` and `report` render in **print mode**: bilevel artwork at 600 dpi
 averaged down 2x2, which is how the rasters were made (see below). A correct
 rule then matches pixel for pixel; a window of sea and grid lines scores a
-mean error of exactly 0. `--smooth` anti-aliases instead, as the GPU does.
+mean error of exactly 0. `--smooth` anti-aliases instead, which is closer to
+what the GPU draws.
 
 ## How it renders
 
@@ -109,7 +110,7 @@ Measured on this workstation (RTX 3090), sheet BP25:
 | Pack size | 3.8 MB for the sheet (1,280 km2 in 8 km tiles) against 145 MB for the raster: about 1.4 MB of vectors, 1.9 MB of relief at 10 m and 0.45 MB of fonts (once per pack) |
 | Tile load | 4 tiles decoded and meshed in 140 to 175 ms, in parallel |
 | Frame | 0.3 to 0.6 ms at 900x700 and about 1.4 ms at 3120x1440, 4 tiles, about 10 draw calls per tile, GPU work complete |
-| GPU against CPU reference | 0.5% of pixels differ by more than 32 levels at 300 dpi |
+| GPU against CPU reference | about 1% of pixels differ by more than 32 levels at 300 dpi, almost none by more than 64; the difference is edge anti-aliasing and pattern softness |
 
 These are desktop numbers. On a phone, with the viewer's benchmark mode (the
 camera flies a 3 km circle while zooming between 2 and 10 m per pixel,
@@ -190,5 +191,7 @@ edition.
   is drawn; an overview level (simplified vectors or a raster) is needed.
 - Tiles are decoded and meshed on the render thread, which shows as a hitch
   of tens of milliseconds when new tiles come into view.
-- The Chatham Islands sheets cross the antimeridian; bbox queries there are
-  untested.
+- The Chatham Islands sheets (west longitudes) are untested.
+- The GPU draws every stroke with round joins, and round caps unless butt;
+  the CPU reference honours `cap: square` and `join: miter|bevel`. The style
+  uses those only inside symbols, which are tessellated and so correct.

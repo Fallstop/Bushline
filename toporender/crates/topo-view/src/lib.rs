@@ -2,22 +2,31 @@
 //! function. No windowing; the host supplies the device and the target.
 
 use anyhow::Result;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use topo_core::geom::{BBox, Pt};
 use topo_gpu::{Gpu, GpuTile, Renderer, View};
-use topo_pack::Header;
+use topo_pack::{Entry, Header};
 
 /// Tiles decoded and uploaded per frame at most, so a pan never stalls.
 const LOADS_PER_FRAME: usize = 2;
-/// Uploaded tiles kept before the least recently drawn are dropped.
-const CACHE_TILES: usize = 24;
+/// Most tiles drawn at once. There is one level of detail, so zooming out
+/// past this would mean drawing (and holding) far too much geometry.
+const MAX_VISIBLE: usize = 30;
+/// Uploaded tiles kept beyond the visible ones.
+const CACHE_SPARE: usize = 8;
+/// Closest zoom, in ground metres per pixel.
+const MIN_UNITS_PER_PX: f64 = 0.02;
 
 pub struct MapView {
     renderer: Renderer,
     header: Header,
+    entries: HashMap<(i32, i32), Entry>,
     pack: Vec<u8>,
     fonts: BTreeMap<String, Vec<u8>>,
+    /// Uploaded tiles and the frame each was last drawn in.
     tiles: HashMap<(i32, i32), (GpuTile, u64)>,
+    /// Tiles that failed to decode; skipped rather than retried every frame.
+    failed: HashSet<(i32, i32)>,
     frame: u64,
     /// Ground position at the centre of the view.
     pub center: Pt,
@@ -35,7 +44,8 @@ impl MapView {
         renderer.set_patterns(gpu, &style_scene, &fonts);
         let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
-        Ok(MapView { renderer, header, pack, fonts, tiles: HashMap::new(), frame: 0, center, units_per_px: 4.0 })
+        let entries = header.tiles.iter().map(|e| ((e.tx, e.ty), *e)).collect();
+        Ok(MapView { renderer, header, entries, pack, fonts, tiles: HashMap::new(), failed: HashSet::new(), frame: 0, center, units_per_px: 4.0 })
     }
 
     pub fn pan(&mut self, dx_px: f64, dy_px: f64) {
@@ -45,20 +55,32 @@ impl MapView {
     /// Zoom by `factor` (> 1 zooms in), keeping the ground under pixel
     /// (`x`, `y`) fixed. `w`, `h` are the view size in pixels.
     pub fn zoom_at(&mut self, factor: f64, x: f64, y: f64, w: f64, h: f64) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        // Far enough out that MAX_VISIBLE tiles cover the view, and no further.
+        let widest = self.header.grid.tile_size * ((MAX_VISIBLE as f64).sqrt() - 1.0) / w.max(h).max(1.0);
+        let next = (self.units_per_px / factor).clamp(MIN_UNITS_PER_PX, widest.max(MIN_UNITS_PER_PX));
+        // Move the centre by the zoom actually applied, so hitting a limit does not pan.
+        let k = next / self.units_per_px;
         let (ox, oy) = ((x - w / 2.0) * self.units_per_px, (h / 2.0 - y) * self.units_per_px);
-        self.units_per_px = (self.units_per_px / factor).clamp(0.02, 200.0);
-        let k = 1.0 / factor;
         self.center = Pt::new(self.center.x + ox * (1.0 - k), self.center.y + oy * (1.0 - k));
+        self.units_per_px = next;
     }
 
     /// Draw the view into `target`. Returns true while tiles are still loading,
-    /// in which case the host should draw another frame.
-    /// `scale` is the plate resolution relative to the output (see `View::scale`).
-    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, width: u32, height: u32, scale: f32) -> Result<bool> {
+    /// in which case the host should draw another frame. `scale` is the plate
+    /// resolution relative to the output (see `View::scale`).
+    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, width: u32, height: u32, scale: f32) -> bool {
         self.frame += 1;
         let (hw, hh) = (width as f64 / 2.0 * self.units_per_px, height as f64 / 2.0 * self.units_per_px);
         let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
-        let wanted: Vec<(i32, i32)> = self.header.grid.cover(&area).into_iter().filter(|(x, y)| self.header.entry(*x, *y).is_some()).collect();
+        // Too many tiles in view (zoomed out beyond the single level of detail): draw none.
+        let mut wanted: Vec<(i32, i32)> = self.header.grid.cover(&area).unwrap_or_default();
+        wanted.retain(|k| self.entries.contains_key(k) && !self.failed.contains(k));
+        if wanted.len() > MAX_VISIBLE {
+            wanted.clear();
+        }
         let mut loads = 0;
         for key in &wanted {
             if self.tiles.contains_key(key) {
@@ -67,27 +89,37 @@ impl MapView {
             if loads == LOADS_PER_FRAME {
                 break;
             }
-            let e = *self.header.entry(key.0, key.1).expect("filtered above");
-            let scene = self.header.tile(&self.pack[e.offset as usize..e.offset as usize + e.len as usize])?;
+            loads += 1;
+            let entry = self.entries[key];
+            let scene = match self.header.slice(&self.pack, &entry).and_then(|bytes| self.header.tile(bytes)) {
+                Ok(scene) => scene,
+                // A bad tile is left blank; the rest of the map still draws.
+                Err(_) => {
+                    self.failed.insert(*key);
+                    continue;
+                }
+            };
             let bbox = self.header.grid.bbox(key.0, key.1);
             let mesh = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox), &self.fonts);
             self.tiles.insert(*key, (self.renderer.upload(gpu, &mesh, &scene), self.frame));
-            loads += 1;
         }
         for key in &wanted {
             if let Some(t) = self.tiles.get_mut(key) {
                 t.1 = self.frame;
             }
         }
-        if self.tiles.len() > CACHE_TILES {
-            let mut ages: Vec<u64> = self.tiles.values().map(|t| t.1).collect();
-            ages.sort_unstable();
-            let cutoff = ages[ages.len() - CACHE_TILES];
-            self.tiles.retain(|_, t| t.1 >= cutoff);
+        // Keep what is on screen plus the most recently used few.
+        if self.tiles.len() > wanted.len() + CACHE_SPARE {
+            let mut old: Vec<u64> = self.tiles.values().map(|t| t.1).filter(|age| *age != self.frame).collect();
+            old.sort_unstable_by(|a, b| b.cmp(a));
+            let cutoff = old.get(CACHE_SPARE.saturating_sub(1)).copied().unwrap_or(0);
+            let frame = self.frame;
+            self.tiles.retain(|_, t| t.1 == frame || t.1 >= cutoff);
         }
         let visible: Vec<&GpuTile> = wanted.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
         let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height, scale };
         self.renderer.render(gpu, &view, &visible, target);
-        Ok(visible.len() < wanted.len())
+        // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
+        wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k))
     }
 }

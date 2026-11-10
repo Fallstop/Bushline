@@ -201,6 +201,10 @@ impl Wkb<'_> {
         self.le = self.bytes::<1>()?[0] == 1;
         let code = self.u32()?;
         // ISO WKB adds 1000/2000/3000 for Z/M/ZM; EWKB uses high flag bits.
+        // EWKB carries an SRID after the type when this flag is set.
+        if code & 0x2000_0000 != 0 {
+            self.u32()?;
+        }
         let (kind, dims) = if code & 0xE000_0000 != 0 {
             (code & 0xFF, 2 + (code >> 31 & 1) as usize + (code >> 30 & 1) as usize)
         } else {

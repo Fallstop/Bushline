@@ -187,6 +187,10 @@ impl Builder<'_> {
         if let Some(id) = self.dash_ids.get(&key) {
             return *id;
         }
+        // The shader's dash table has 32 slots; beyond that a line is drawn solid.
+        if self.out.dashes.len() >= 32 || pat.iter().sum::<f32>() <= 0.0 {
+            return -1.0;
+        }
         let id = self.out.dashes.len() as f32;
         self.out.dashes.push(pat);
         self.dash_ids.insert(key, id);
@@ -220,6 +224,15 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
     };
     let local = |p: Pt| [(p.x - origin.x) as f32, (p.y - origin.y) as f32];
     for item in &scene.items {
+        // Erasing with no ink (white) clears nothing; skip it as the CPU does.
+        let colour = match &item.prim {
+            Prim::Fill { paint: Paint::Solid(c), .. } | Prim::Glyphs { color: c, .. } => Some(*c),
+            Prim::Stroke { stroke, .. } => Some(stroke.color),
+            _ => None,
+        };
+        if item.blend == Blend::Erase && colour.is_some_and(|c| scene.inks.assign(c).1 == 0) {
+            continue;
+        }
         let knockout = match item.blend {
             Blend::Multiply => 0u8,
             Blend::Normal => 1,
@@ -341,7 +354,13 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
                     }
                 }
             }
-            Prim::Raster(r) => b.out.cmds.push(Cmd { kind: CmdKind::Raster(*r), mode: knockout, start: 0, count: 1 }),
+            Prim::Raster(r) => {
+                // An overprinted tint commutes with the pending overprints; anything else is ordered.
+                if knockout != 0 {
+                    b.flush();
+                }
+                b.out.cmds.push(Cmd { kind: CmdKind::Raster(*r), mode: knockout, start: 0, count: 1 });
+            }
         }
     }
     b.flush();

@@ -69,7 +69,7 @@ keep style order) and optional `blend`, plus exactly one of:
 | `line` | lines, polygon outlines | `color`, `width`, `dash: [on, off, ...]`, `dash_offset`, `cap: butt|round|square`, `join: miter|round|bevel`, `offset` (parallel shift, + is left of the digitised direction) |
 | `fill` | polygons | `color` **or** `pattern` |
 | `marker` | points (also line midpoints, polygon centroids) | `symbol`, `scale`, `angle` (expression, clockwise degrees), `offset: [x, y]` |
-| `markers` | along lines and polygon outlines | `symbol`, `placement: interval|vertex|first|last|ends|center`, `interval`, `start` (first marker's distance, default half the interval), `rotate` (default true: symbol x axis follows the line), `offset` (perpendicular), `scale` |
+| `markers` | along lines and polygon outlines | `symbol`, `placement: interval|fit|vertex|first|last|ends|center` (`fit`: one at each end, the rest evenly between, as near `interval` apart as fits), `interval`, `start` (first marker's distance, default half the interval), `rotate` (default true: symbol x axis follows the line), `offset` (perpendicular), `scale` |
 | `text` | `layout: baseline` (lines) or `layout: point` | `text`, `font`, `size` (em, mm), `color`, `fit`, `angle`, `tracking`, `rise`, `scale`, `halo` (mm round each glyph in which the text's ink is erased first); `text`/`font`/`size`/`fit`/`angle` are expressions, so quote literals: `font: "'Narrow Italic'"` |
 
 A marker symbol drawn with `rotate: true` has its **x axis along the line**
@@ -120,6 +120,6 @@ As calibrated against the rasters:
 
 SQL-like: `= != < <= > >=`, `and or not`, `is [not] null`, `[not] in (...)`,
 `+ - * / %`, `length(text)`, `if(cond, a, b)`. Strings use single quotes;
-double quotes name a column. Comparing with NULL is never true, so write
-`status is null` rather than `status != 'closed'`. An unknown column is an
+double quotes name a column. Comparing with NULL is never true, and `not` of such a
+comparison is not true either, so test `status is null` explicitly. An unknown column is an
 error.

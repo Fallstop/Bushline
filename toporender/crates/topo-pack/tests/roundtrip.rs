@@ -84,7 +84,7 @@ fn pack_round_trip() {
     assert_eq!(header.grid, grid);
     assert_eq!(header.style.font_data, vec![vec![1, 2, 3]]);
     let e = header.entry(0, 0).unwrap();
-    let back = header.tile(&bytes[e.offset as usize..e.offset as usize + e.len as usize]).unwrap();
+    let back = header.tile(header.slice(&bytes, e).unwrap()).unwrap();
 
     assert_eq!(back.items.len(), cut.items.len());
     assert_eq!(back.inks.assign(BLUE), full.inks.assign(BLUE));
@@ -120,4 +120,51 @@ fn pack_round_trip() {
         _ => None,
     });
     assert_eq!(dashed, Some(18.0));
+}
+
+/// Every truncation and every single-byte corruption of a pack either decodes
+/// or fails cleanly; nothing panics, and what decodes passes validation.
+#[test]
+fn damaged_packs_fail_cleanly() {
+    let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size: 1000.0 };
+    let full = scene();
+    let cut = tile::clip(&full, &grid.bbox(0, 0), 50.0);
+    let style = codec::StyleBlock::of(&full, &Default::default());
+    let raw_tile = codec::encode_tile(&cut, Pt::new(0.0, 0.0));
+    let raw_style = codec::encode_style(&style);
+    for len in 0..raw_tile.len() {
+        let _ = codec::decode_tile(&style, &raw_tile[..len]);
+    }
+    for len in 0..raw_style.len() {
+        let _ = codec::decode_style(&raw_style[..len]);
+    }
+    for i in 0..raw_tile.len() {
+        for flip in [0x01u8, 0x80, 0xff] {
+            let mut bad = raw_tile.clone();
+            bad[i] ^= flip;
+            let _ = codec::decode_tile(&style, &bad);
+        }
+    }
+    for i in 0..raw_style.len() {
+        let mut bad = raw_style.clone();
+        bad[i] ^= 0xff;
+        let _ = codec::decode_style(&bad);
+    }
+    // A marker for a symbol the style does not have is refused.
+    let mut wrong = full.clone();
+    wrong.items = vec![Item {
+        z: 0,
+        class: 0,
+        blend: Blend::Normal,
+        bbox: BBox::new(0.0, 0.0, 1.0, 1.0),
+        prim: Prim::Markers { symbol: 7, instances: vec![Instance { at: Pt::new(1.0, 1.0), angle: 0.0, scale: 1.0 }] },
+    }];
+    assert!(codec::decode_tile(&style, &codec::encode_tile(&wrong, Pt::new(0.0, 0.0))).is_err());
+    // A tile entry pointing past the end of the pack is an error, not a panic.
+    let bytes = topo_pack::write(grid, &style, &[((0, 0), raw_tile)]).unwrap();
+    let header = topo_pack::read_header(&bytes).unwrap();
+    assert!(header.slice(&bytes[..bytes.len() - 1], header.entry(0, 0).unwrap()).is_err());
+    assert!(topo_pack::read_header(&bytes[..topo_pack::header_len(&bytes).unwrap() - 1]).is_err());
+    // A view over far too many tiles is refused rather than enumerated.
+    assert!(grid.cover(&BBox::new(0.0, 0.0, 1e9, 1e9)).is_none());
 }

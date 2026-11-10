@@ -70,7 +70,9 @@ pub fn from_nztm(p: Pt) -> (f64, f64) {
         phi += d * (2.0 * (j as f64 + 1.0) * chi).sin();
     }
     let lam = (eta1.sinh() / xi1.cos()).atan();
-    (LON0 + lam.to_degrees(), phi.to_degrees())
+    // Keep longitudes in (-180, 180], as the Chatham Islands are stored.
+    let lon = LON0 + lam.to_degrees();
+    (if lon > 180.0 { lon - 360.0 } else { lon }, phi.to_degrees())
 }
 
 #[cfg(test)]

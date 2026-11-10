@@ -283,8 +283,9 @@ impl<'a> Builder<'a> {
                         (0..).map(|i| first + i as f64 * step).take_while(|x| *x <= total).collect()
                     }
                     Placement::Interval => Vec::new(),
+                    Placement::Fit if m.interval <= 0.0 => Vec::new(),
                     Placement::Fit => {
-                        let gaps = (total / (m.interval.max(1e-6) * mpm)).ceil().max(1.0);
+                        let gaps = (total / (m.interval * mpm)).ceil().max(1.0);
                         (0..=gaps as usize).map(|i| total * i as f64 / gaps).collect()
                     }
                     Placement::First => vec![0.0],
@@ -311,9 +312,9 @@ impl<'a> Builder<'a> {
             self.push_markers(c, symbol, instances);
         } else if let (Some(t), Some([text, font, size])) = (&d.text, &c.text) {
             let Value::Text(string) = text.eval(&f.values) else { return Ok(()) };
+            // A row with no usable font is skipped, not fatal: one bad label must not lose the map.
             let key = font.eval(&f.values);
-            let key = key.as_str().ok_or_else(|| anyhow!("text font expression gave no name"))?;
-            let fi = self.scene.fonts.iter().position(|k| k == key).ok_or_else(|| anyhow!("unknown font `{key}`"))?;
+            let Some(fi) = key.as_str().and_then(|k| self.scene.fonts.iter().position(|f| f == k)) else { return Ok(()) };
             let em = size.eval(&f.values).as_f64().unwrap_or(0.0) * t.scale;
             if em <= 0.0 {
                 return Ok(());
@@ -328,7 +329,11 @@ impl<'a> Builder<'a> {
                 (TextLayout::Baseline, Geometry::Lines(parts)) => {
                     let rows: Vec<&str> = string.split('\n').collect();
                     let pts: Vec<Pt> = parts.iter().flatten().copied().collect();
-                    if rows.len() > 1 {
+                    // One point pair per row. With fewer pairs than rows the rows
+                    // share the single baseline rather than vanish.
+                    if rows.len() > 1 && pts.len() < rows.len() * 2 {
+                        text::on_baseline(face, &rows.join(" "), em, &pts, mpm, fit, t.tracking, t.rise, &mut glyphs);
+                    } else if rows.len() > 1 {
                         for (row, seg) in rows.iter().zip(pts.chunks(2)) {
                             text::on_baseline(face, row, em, seg, mpm, Fit::Centre, t.tracking, t.rise, &mut glyphs);
                         }

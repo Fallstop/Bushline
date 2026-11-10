@@ -205,7 +205,9 @@ pub fn decode_style(bytes: &[u8]) -> Result<StyleBlock> {
     for _ in 0..r.count()? {
         assigned.push(([r.u8()?, r.u8()?, r.u8()?], (r.u8()?, r.u8()?)));
     }
-    Ok(StyleBlock { metres_per_mm, fonts, font_data, symbols, patterns, inks: InkModel::from_parts(plates, ramps, assigned) })
+    let block = StyleBlock { metres_per_mm, fonts, font_data, symbols, patterns, inks: InkModel::from_parts(plates, ramps, assigned) };
+    crate::check::style(&block)?;
+    Ok(block)
 }
 
 fn lines(w: &mut Writer, q: &Quant, lines: &[Vec<Pt>]) {
@@ -301,6 +303,9 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
     }
     let mut r = Reader::new(&bytes[4..]);
     let q = Quant { origin: Pt::new(r.f64()?, r.f64()?), step: STEP };
+    if !(q.origin.x.is_finite() && q.origin.y.is_finite()) {
+        bail!("tile origin is not a finite number");
+    }
     let mpm = style.metres_per_mm;
     let mut scene = style.empty_scene();
     for _ in 0..r.count()? {
@@ -357,5 +362,6 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
         };
         scene.items.push(Item { z, class: 0, blend, bbox, prim });
     }
+    crate::check::tile(style, &scene)?;
     Ok(scene)
 }

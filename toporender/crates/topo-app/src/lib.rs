@@ -15,7 +15,8 @@ use winit::window::{Window, WindowId};
 struct State {
     window: Arc<Window>,
     instance: wgpu::Instance,
-    surface: wgpu::Surface<'static>,
+    /// `None` between Android's suspend and resume, when there is no window to draw to.
+    surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
     gpu: Gpu,
     map: MapView,
@@ -91,7 +92,8 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
         present_mode: if bench_requested() { wgpu::PresentMode::AutoNoVsync } else { wgpu::PresentMode::AutoVsync },
         desired_maximum_frame_latency: 2,
         alpha_mode: caps.alpha_modes[0],
-        view_formats: vec![],
+        // If only sRGB formats exist, draw through a non-sRGB view of one.
+        view_formats: if format.is_srgb() { vec![format.remove_srgb_suffix()] } else { vec![] },
         color_space: wgpu::SurfaceColorSpace::Auto,
     };
     surface.configure(&device, &config);
@@ -108,7 +110,7 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
     Ok(State {
         window,
         instance,
-        surface,
+        surface: Some(surface),
         config,
         gpu,
         map,
@@ -133,9 +135,15 @@ impl State {
 
     fn draw(&mut self) {
         use wgpu::CurrentSurfaceTexture as T;
-        let frame = match self.surface.get_current_texture() {
+        let Some(surface) = &self.surface else { return };
+        let frame = match surface.get_current_texture() {
             T::Success(f) | T::Suboptimal(f) => f,
-            T::Outdated | T::Lost => return self.surface.configure(&self.gpu.device, &self.config),
+            // Reconfigure and try again next frame, or the map would stay stale until the next input.
+            T::Outdated | T::Lost => {
+                surface.configure(&self.gpu.device, &self.config);
+                return self.window.request_redraw();
+            }
+            T::Timeout => return self.window.request_redraw(),
             _ => return,
         };
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.config.format.remove_srgb_suffix()), ..Default::default() });
@@ -154,11 +162,9 @@ impl State {
             None if moving => MOVING_SCALE,
             None => 1.0,
         };
-        match self.map.draw(&self.gpu, &view, self.config.width, self.config.height, scale) {
-            // Keep drawing while tiles arrive or the map is still moving.
-            Ok(loading) if loading || moving => self.window.request_redraw(),
-            Ok(_) => {}
-            Err(e) => log(&format!("draw failed: {e:#}")),
+        // Keep drawing while tiles arrive or the map is still moving.
+        if self.map.draw(&self.gpu, &view, self.config.width, self.config.height, scale) || moving {
+            self.window.request_redraw();
         }
         self.gpu.queue.present(frame);
         if let Some(b) = &mut self.bench {
@@ -199,7 +205,9 @@ impl State {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => {
                 (self.config.width, self.config.height) = (s.width.max(1), s.height.max(1));
-                self.surface.configure(&self.gpu.device, &self.config);
+                if let Some(surface) = &self.surface {
+                    surface.configure(&self.gpu.device, &self.config);
+                }
             }
             WindowEvent::RedrawRequested => return self.draw(),
             WindowEvent::CursorMoved { position, .. } => {
@@ -295,7 +303,7 @@ impl ApplicationHandler<State> for App {
             match s.instance.create_surface(s.window.clone()) {
                 Ok(surface) => {
                     surface.configure(&s.gpu.device, &s.config);
-                    s.surface = surface;
+                    s.surface = Some(surface);
                     s.window.request_redraw();
                 }
                 Err(e) => log(&format!("recreating surface: {e}")),
@@ -328,6 +336,13 @@ impl ApplicationHandler<State> for App {
         wasm_bindgen_futures::spawn_local(start);
         #[cfg(not(target_arch = "wasm32"))]
         pollster::block_on(start);
+    }
+
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        // Android destroys the native window on pause; the surface must not outlive it.
+        if let Some(s) = &mut self.state {
+            s.surface = None;
+        }
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, state: State) {

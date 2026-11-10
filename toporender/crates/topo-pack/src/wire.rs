@@ -105,7 +105,8 @@ impl<'a> Reader<'a> {
         Ok(String::from_utf8_lossy(self.bytes()?).into_owned())
     }
     pub fn pt(&mut self) -> Result<(i64, i64)> {
-        self.last = (self.last.0 + self.int()?, self.last.1 + self.int()?);
+        // Wrapping: a hostile delta must not overflow; nonsense coordinates are harmless.
+        self.last = (self.last.0.wrapping_add(self.int()?), self.last.1.wrapping_add(self.int()?));
         Ok(self.last)
     }
 }

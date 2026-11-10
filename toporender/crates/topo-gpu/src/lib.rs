@@ -1,8 +1,15 @@
 //! GPU renderer for Topo50 scenes (wgpu: Vulkan, Metal, GLES, WebGPU, WebGL2).
 //!
 //! `mesh` turns a scene into buffers on the CPU; `renderer` draws them. Marks
-//! are printed onto ink plates with a MAX blend and the plates are multiplied
-//! into colour in a second pass, mirroring the CPU reference in `topo-raster`.
+//! are printed onto ink plates and the plates are multiplied into colour in a
+//! second pass, the same model as the CPU reference in `topo-raster`.
+//!
+//! Where it differs from the reference: anti-aliased edges. An overprinted
+//! edge of coverage `a` over existing coverage `d` is `max(d, a * s)` here
+//! (a fixed-function MAX blend, which is what lets marks batch freely) and
+//! `d + a * max(s - d, 0)` on the CPU. They agree on solid areas and differ
+//! by part of a level-step on the edge pixels of a line crossing a tint of
+//! its own ink. Strokes also always have round joins here.
 
 mod buffers;
 pub mod mesh;

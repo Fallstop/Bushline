@@ -51,7 +51,8 @@ impl InkModel {
         let mut model = InkModel::default();
         for ((name, ink), mut stops) in inks.iter().zip(per_ink) {
             stops.sort_by(|a, b| a.0.total_cmp(&b.0));
-            // Coverage levels 1..=255, strictly increasing so every colour keeps its own.
+            // Coverage levels 1..=255, increasing so every colour keeps its own
+            // (up to 255 colours per ink; beyond that the darkest share a level).
             let mut levels: Vec<(u8, [u8; 3])> = Vec::new();
             for (i, (t, c)) in stops.iter().enumerate() {
                 let floor = levels.last().map_or(1, |l| l.0 as u32 + 1);

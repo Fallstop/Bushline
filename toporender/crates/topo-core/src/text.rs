@@ -42,7 +42,8 @@ fn shape(face: &Face, text: &str, em: f64, tracking: f64) -> Vec<Shaped> {
 /// the end segments so text may overhang a short baseline.
 fn along(path: &[Pt], d: f64) -> (Pt, Pt) {
     let mut acc = 0.0;
-    let last = path.len() - 2;
+    // The last segment with any length carries text that overhangs the end.
+    let Some(last) = path.windows(2).rposition(|w| w[0].dist(w[1]) > 0.0) else { return (path[0], Pt::new(1.0, 0.0)) };
     for (i, w) in path.windows(2).enumerate() {
         let len = w[0].dist(w[1]);
         if len <= 0.0 {

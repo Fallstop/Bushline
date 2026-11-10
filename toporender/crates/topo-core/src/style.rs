@@ -221,6 +221,17 @@ impl Style {
                 if kinds.iter().filter(|k| **k).count() != 1 {
                     bail!("layer `{}`: each draw needs exactly one of line/fill/marker/markers/text", l.id);
                 }
+                // Both renderers handle exactly these dash shapes.
+                if let Some(line) = &d.line {
+                    let n = line.dash.len();
+                    if !(n == 0 || n == 2 || n == 4) || line.dash.iter().any(|v| !v.is_finite() || *v < 0.0) || (n > 0 && line.dash.iter().sum::<f64>() <= 0.0)
+                    {
+                        bail!("layer `{}`: dash must be 2 or 4 non-negative lengths with some length in total", l.id);
+                    }
+                }
+                if d.blend == Blend::Erase && d.fill.as_ref().is_some_and(|f| f.pattern.is_some()) {
+                    bail!("layer `{}`: a pattern fill cannot use blend erase", l.id);
+                }
             }
         }
         Ok(())

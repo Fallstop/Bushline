@@ -104,37 +104,82 @@ pub fn point_at(line: &[Pt], d: f64) -> Option<(Pt, Pt)> {
     None
 }
 
-/// Parallel offset of an open polyline by `d` (positive = left of travel direction,
-/// with y pointing north). Mitre joins, clamped to 4x the offset.
+/// Parallel offset of a polyline by `d` (positive = left of travel direction,
+/// with y pointing north). Mitre joins; past a mitre of 4 offsets (turns
+/// sharper than about 151 degrees) the corner is held at that distance.
+/// Repeated vertices are dropped. A ring (first point equal to last) is
+/// offset as a ring, so its closing corner is mitred like the others.
 pub fn offset_line(line: &[Pt], d: f64) -> Vec<Pt> {
-    let n = line.len();
+    let mut pts: Vec<Pt> = Vec::with_capacity(line.len());
+    for p in line {
+        if pts.last().is_none_or(|q| q.dist(*p) > 1e-9) {
+            pts.push(*p);
+        }
+    }
+    let n = pts.len();
     if n < 2 || d == 0.0 {
         return line.to_vec();
     }
+    let ring = n > 3 && line[0].dist(line[line.len() - 1]) <= 1e-9;
     let normal = |a: Pt, b: Pt| {
-        let len = a.dist(b).max(1e-12);
+        let len = a.dist(b);
         Pt::new(-(b.y - a.y) / len, (b.x - a.x) / len)
     };
+    // Segment normals; for a ring the last point repeats the first, so skip it.
+    let m = if ring { n - 1 } else { n };
     let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let n0 = if i > 0 { Some(normal(line[i - 1], line[i])) } else { None };
-        let n1 = if i + 1 < n { Some(normal(line[i], line[i + 1])) } else { None };
-        let (nx, ny) = match (n0, n1) {
+    for i in 0..m {
+        let prev = if i > 0 {
+            Some(normal(pts[i - 1], pts[i]))
+        } else if ring {
+            Some(normal(pts[m - 1], pts[0]))
+        } else {
+            None
+        };
+        let next = if i + 1 < n { Some(normal(pts[i], pts[i + 1])) } else { None };
+        let (nx, ny) = match (prev, next) {
             (Some(a), Some(b)) => {
                 let (mx, my) = (a.x + b.x, a.y + b.y);
                 let m2 = mx * mx + my * my;
-                if m2 < 1e-9 {
-                    (a.x, a.y)
+                // The mitre vector is m * 2 / |m|^2, of length 2 / |m|.
+                if m2 < 0.25 {
+                    // A hairpin: keep the direction, hold the length at 4.
+                    let len = m2.sqrt();
+                    if len < 1e-9 { (a.x, a.y) } else { (mx / len * 4.0, my / len * 4.0) }
                 } else {
-                    // Mitre length is 1/cos(half angle); cap it so hairpins stay bounded.
-                    let k = (2.0 / m2).min(4.0);
-                    (mx * k, my * k)
+                    (mx * 2.0 / m2, my * 2.0 / m2)
                 }
             }
             (Some(a), None) | (None, Some(a)) => (a.x, a.y),
             (None, None) => (0.0, 0.0),
         };
-        out.push(Pt::new(line[i].x + nx * d, line[i].y + ny * d));
+        out.push(Pt::new(pts[i].x + nx * d, pts[i].y + ny * d));
+    }
+    if ring {
+        out.push(out[0]);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_handles_repeats_hairpins_and_rings() {
+        let p = Pt::new;
+        // A repeated vertex must not spike.
+        let o = offset_line(&[p(0.0, 0.0), p(10.0, 0.0), p(10.0, 0.0), p(20.0, 0.0)], 1.0);
+        assert!(o.iter().all(|q| (q.y - 1.0).abs() < 1e-9), "{o:?}");
+        // A right-angle corner is mitred to sqrt(2) offsets.
+        let o = offset_line(&[p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0)], 1.0);
+        assert!((o[1].x - 9.0).abs() < 1e-9 && (o[1].y - 1.0).abs() < 1e-9, "{o:?}");
+        // A hairpin is held at four offsets from its vertex, never collapsing inwards.
+        let o = offset_line(&[p(0.0, 0.0), p(10.0, 0.0), p(0.0, 0.5)], 1.0);
+        assert!((o[1].dist(p(10.0, 0.0)) - 4.0).abs() < 1e-6, "{o:?}");
+        // A square ring grown outwards (clockwise ring, left is outside) stays closed and square.
+        let o = offset_line(&[p(0.0, 0.0), p(0.0, 10.0), p(10.0, 10.0), p(10.0, 0.0), p(0.0, 0.0)], 1.0);
+        assert_eq!(o.first(), o.last());
+        assert!((o[0].x + 1.0).abs() < 1e-9 && (o[0].y + 1.0).abs() < 1e-9, "{o:?}");
+    }
 }

@@ -195,6 +195,14 @@ pub fn line_runs(line: &[Pt], closed: bool, reach: &BBox) -> Vec<(Vec<Pt>, f64)>
     if run.len() >= 2 {
         out.push((run, run_start));
     }
+    // A ring whose start vertex is in view comes out as a run ending there and
+    // a run starting there; join them so the corner gets a join, not two caps.
+    if closed && out.len() >= 2 && out[0].1 == 0.0 && out.last().is_some_and(|l| l.0.last() == Some(&line[0])) {
+        let (mut tail, start) = out.pop().expect("checked");
+        let (head, _) = out.remove(0);
+        tail.extend_from_slice(&head[1..]);
+        out.push((tail, start));
+    }
     out
 }
 
@@ -212,6 +220,12 @@ mod tests {
         assert_eq!(outside[0], vec![Pt::new(0.0, 0.0), Pt::new(4.0, 0.0)]);
         assert_eq!(outside[1], vec![Pt::new(6.0, 0.0), Pt::new(10.0, 0.0)]);
         assert_eq!(apply(vec![line.clone()], std::slice::from_ref(&sq), None).len(), 2);
+        // A 20-gon ring whose first vertex is in view, with the far side out of
+        // reach, comes back as one run through that vertex.
+        let ring: Vec<Pt> = (0..20).map(|i| (i as f64 / 20.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| Pt::new(100.0 * c, 100.0 * s)).collect();
+        let runs = line_runs(&ring, true, &BBox::new(50.0, -60.0, 120.0, 60.0));
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert!(runs[0].0.contains(&ring[0]) && runs[0].0.first() != Some(&ring[0]));
         assert!(apply(vec![line], &[], Some(&[])).is_empty(), "an empty `within` keeps nothing");
     }
 }
