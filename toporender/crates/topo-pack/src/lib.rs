@@ -10,6 +10,7 @@ mod check;
 pub mod codec;
 #[cfg(feature = "encode")]
 pub mod overview;
+mod predict;
 pub mod tile;
 mod tilecodec;
 pub mod wire;
@@ -22,7 +23,8 @@ use topo_core::scene::Scene;
 
 const MAGIC: &[u8; 8] = b"TOPOPACK";
 /// 2: glyph outlines replace font files in the style block. 3: overview levels.
-const VERSION: u32 = 3;
+/// 4: lossless median-edge prediction of raster samples.
+const VERSION: u32 = 4;
 /// Level 0 serves down to tiles this many pixels wide; level n takes over
 /// when level 0's tiles would be `TILE_PIXELS / 2^n` wide.
 pub const TILE_PIXELS: f64 = 800.0;

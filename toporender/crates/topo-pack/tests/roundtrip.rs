@@ -205,3 +205,64 @@ fn a_block_that_inflates_is_refused() {
     let err = codec::decode_tile(&style, &w.buf).unwrap_err();
     assert!(err.to_string().contains("more than a renderer should hold"), "{err}");
 }
+
+#[test]
+fn raster_samples_survive_tile_and_pack_round_trip() {
+    let mut full = scene();
+    let mut seed = 0x1234_5678u32;
+    for (width, height) in [(1, 1), (1, 127), (127, 1), (17, 31), (256, 3)] {
+        for pattern in 0..4 {
+            let data: Vec<u8> = (0..width * height)
+                .map(|i| match pattern {
+                    0 => 255,
+                    1 => (i % 256) as u8,
+                    2 => {
+                        if i % 2 == 0 {
+                            0
+                        } else {
+                            255
+                        }
+                    }
+                    _ => {
+                        seed ^= seed << 13;
+                        seed ^= seed >> 17;
+                        seed ^= seed << 5;
+                        seed as u8
+                    }
+                })
+                .collect();
+            full.rasters = vec![RasterLayer { origin: Pt::new(0.0, 0.0), pixel: 10.0, width, height, data: data.clone(), plate: 0 }];
+            let style = codec::StyleBlock::of(&full, vec![GlyphSet { units_per_em: 1000.0, glyphs: Default::default() }]);
+            let raw = codec::encode_tile(&full, Pt::new(0.0, 0.0));
+            let back = codec::decode_tile(&style, &raw).unwrap();
+            assert_eq!(back.rasters[0].data, data);
+            let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size: 1000.0 };
+            let pack = topo_pack::write(grid, &style, &[((0, 0, 0), raw)]).unwrap();
+            let head = topo_pack::read_header(&pack).unwrap();
+            let back = head.tile(head.slice(&pack, &head.tiles[0]).unwrap()).unwrap();
+            assert_eq!(back.rasters[0].data, data);
+        }
+    }
+}
+
+#[test]
+fn malformed_raster_dimensions_are_rejected_before_prediction() {
+    let full = scene();
+    let style = codec::StyleBlock::of(&full, vec![GlyphSet { units_per_em: 1000.0, glyphs: Default::default() }]);
+    for (width, height, data) in [(0, 1, vec![1]), (1, 0, vec![1]), (2, 2, vec![1; 3]), (1, 1, vec![1; 2]), (2049, 1, vec![1; 2049])] {
+        let mut w = topo_pack::wire::Writer::default();
+        w.buf.extend_from_slice(b"TPT1");
+        w.f64(0.0);
+        w.f64(0.0);
+        w.uint(1);
+        w.f64(0.0);
+        w.f64(0.0);
+        w.f64(10.0);
+        w.uint(width);
+        w.uint(height);
+        w.u8(0);
+        w.bytes(&data);
+        w.uint(0);
+        assert!(codec::decode_tile(&style, &w.buf).is_err());
+    }
+}
