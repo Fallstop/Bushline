@@ -183,3 +183,25 @@ fn damaged_packs_fail_cleanly() {
     // A view over far too many tiles is refused rather than enumerated.
     assert!(grid.cover(&BBox::new(0.0, 0.0, 1e9, 1e9)).is_none());
 }
+
+/// One byte of block can declare a list tens of bytes large once decoded.
+/// Decoding charges each list before building it, so the block is refused
+/// while small rather than after it has been inflated.
+#[test]
+fn a_block_that_inflates_is_refused() {
+    let style = codec::StyleBlock::of(&scene(), vec![GlyphSet { units_per_em: 1000.0, glyphs: Default::default() }]);
+    let mut w = topo_pack::wire::Writer::default();
+    w.buf.extend_from_slice(b"TPT1");
+    w.f64(0.0);
+    w.f64(0.0);
+    w.uint(0); // rasters
+    w.uint(1); // items
+    w.int(0); // z
+    w.buf.push(0); // an overprinted solid fill
+    w.buf.extend_from_slice(&BLACK.0);
+    let empty_polygons = 8 << 20;
+    w.uint(empty_polygons);
+    w.buf.resize(w.buf.len() + empty_polygons as usize, 0);
+    let err = codec::decode_tile(&style, &w.buf).unwrap_err();
+    assert!(err.to_string().contains("more than a renderer should hold"), "{err}");
+}

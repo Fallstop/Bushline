@@ -171,10 +171,7 @@ impl Renderer {
             dashes: mesh.dashes.clone(),
             tints,
             clip: mesh.clip,
-            bytes: std::mem::size_of_val(&mesh.verts[..])
-                + std::mem::size_of_val(&mesh.indices[..])
-                + std::mem::size_of_val(&mesh.lines[..])
-                + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>(),
+            bytes: mesh.bytes() + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>(),
         }
     }
 

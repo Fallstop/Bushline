@@ -23,11 +23,16 @@ pub(crate) struct Sink<'a> {
     pub overflow: &'a mut bool,
     /// Vertices tessellated so far in this build.
     pub total: &'a mut usize,
+    /// When the build must stop. Checked here, inside tessellation, because
+    /// one hostile shape can take seconds while staying under every size cap.
+    pub deadline: web_time::Instant,
 }
 
 impl Sink<'_> {
     fn vertex(&mut self, p: [f32; 2]) -> Result<VertexId, GeometryBuilderError> {
-        if *self.overflow || self.mesh.vertices.len() >= SHAPE_CAP || *self.total >= BUILD_CAP {
+        // Reading the clock for every vertex would cost more than the tessellation.
+        let late = self.total.is_multiple_of(256) && web_time::Instant::now() > self.deadline;
+        if *self.overflow || late || self.mesh.vertices.len() >= SHAPE_CAP || *self.total >= BUILD_CAP {
             *self.overflow = true;
             return Err(GeometryBuilderError::TooManyVertices);
         }

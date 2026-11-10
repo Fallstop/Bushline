@@ -29,6 +29,10 @@ pub struct MapView {
     tiles: HashMap<(i32, i32), (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
     failed: HashSet<(i32, i32)>,
+    /// Tiles that did not fit beside what was on screen, and the tiles the
+    /// view covered then. Retried once the view covers something else.
+    crowded: HashSet<(i32, i32)>,
+    covered: Vec<(i32, i32)>,
     frame: u64,
     /// Ground position at the centre of the view.
     pub center: Pt,
@@ -46,7 +50,19 @@ impl MapView {
         let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
         let entries = header.tiles.iter().map(|e| ((e.tx, e.ty), *e)).collect();
-        Ok(MapView { renderer, header, entries, pack, tiles: HashMap::new(), failed: HashSet::new(), frame: 0, center, units_per_px: 4.0 })
+        Ok(MapView {
+            renderer,
+            header,
+            entries,
+            pack,
+            tiles: HashMap::new(),
+            failed: HashSet::new(),
+            crowded: HashSet::new(),
+            covered: Vec::new(),
+            frame: 0,
+            center,
+            units_per_px: 4.0,
+        })
     }
 
     /// Tiles currently uploaded, and tiles given up on (bad data or over budget).
@@ -92,7 +108,11 @@ impl MapView {
         let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
         let mut wanted: Vec<(i32, i32)> = self.header.grid.cover(&area).unwrap_or_default();
-        wanted.retain(|k| self.entries.contains_key(k) && !self.failed.contains(k));
+        if wanted != self.covered {
+            self.crowded.clear();
+            self.covered.clone_from(&wanted);
+        }
+        wanted.retain(|k| self.entries.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k));
         wanted.truncate(MAX_VISIBLE);
         let mut loads = 0;
         for key in &wanted {
@@ -117,12 +137,23 @@ impl MapView {
                 self.failed.insert(*key);
                 continue;
             };
-            let tile = self.renderer.upload(gpu, &mesh, &scene);
             // Counts bound how many tiles are held; this bounds how much they hold.
-            if self.tiles.values().map(|t| t.0.bytes).sum::<usize>() + tile.bytes > CACHE_BYTES {
-                self.failed.insert(*key);
+            // Spare tiles go first: only what is on screen can crowd out a new tile.
+            let bytes = mesh.bytes() + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>();
+            let held = |tiles: &HashMap<(i32, i32), (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>();
+            if held(&self.tiles) + bytes > CACHE_BYTES {
+                self.tiles.retain(|k, _| wanted.contains(k));
+            }
+            if held(&self.tiles) + bytes > CACHE_BYTES {
+                // Too big ever to fit, or only too big beside what is on screen now.
+                if bytes > CACHE_BYTES {
+                    self.failed.insert(*key)
+                } else {
+                    self.crowded.insert(*key)
+                };
                 continue;
             }
+            let tile = self.renderer.upload(gpu, &mesh, &scene);
             self.tiles.insert(*key, (tile, self.frame));
         }
         for key in &wanted {

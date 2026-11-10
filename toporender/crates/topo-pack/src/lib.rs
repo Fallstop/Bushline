@@ -8,6 +8,7 @@
 mod check;
 pub mod codec;
 pub mod tile;
+mod tilecodec;
 pub mod wire;
 
 use anyhow::{Context, Result, bail};
@@ -17,7 +18,8 @@ use topo_core::geom::{BBox, Pt};
 use topo_core::scene::Scene;
 
 const MAGIC: &[u8; 8] = b"TOPOPACK";
-const VERSION: u32 = 1;
+/// 2: glyph outlines replace font files in the style block.
+const VERSION: u32 = 2;
 /// Smallest tile edge accepted, in metres. Packs use kilometres; anything
 /// tiny would make a view span an absurd number of tiles.
 const MIN_TILE: f64 = 100.0;
@@ -26,6 +28,8 @@ pub const MAX_COVER: usize = 4096;
 /// Largest decompressed block accepted: far above any real tile, small enough
 /// that a hostile frame cannot exhaust memory.
 const MAX_BLOCK: u64 = 64 << 20;
+/// Most memory the tile index may decode to: over a million tiles.
+const MAX_INDEX: usize = 32 << 20;
 /// Bytes of a pack needed to learn the header's length: the magic and a u32.
 pub const PREFIX: usize = 12;
 
@@ -95,7 +99,7 @@ pub fn header_len(prefix: &[u8]) -> Result<usize> {
 pub fn read_header(head: &[u8]) -> Result<Header> {
     let len = header_len(head)?;
     let Some(body) = head.get(PREFIX..len) else { bail!("pack header is truncated") };
-    let mut r = wire::Reader::new(body);
+    let mut r = wire::Reader::new(body, MAX_INDEX);
     let version = r.uint()? as u32;
     if version != VERSION {
         bail!("pack version {version} is not supported (expected {VERSION})");
@@ -106,7 +110,7 @@ pub fn read_header(head: &[u8]) -> Result<Header> {
     }
     let style = codec::decode_style(&unzstd(r.bytes()?)?)?;
     let mut tiles = Vec::new();
-    for _ in 0..r.count()? {
+    for _ in 0..r.count::<Entry>()? {
         tiles.push(Entry { tx: r.int()? as i32, ty: r.int()? as i32, offset: r.uint()?, len: r.uint()? as u32 });
     }
     Ok(Header { grid, style, tiles })

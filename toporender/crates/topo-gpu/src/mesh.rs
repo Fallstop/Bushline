@@ -26,9 +26,10 @@ const MAX_LINES: usize = 3_000_000;
 /// Points in one polygon. Tessellation time grows faster than linearly with a
 /// polygon's crossings; real polygons cut to a tile are far smaller.
 const MAX_FILL_POINTS: usize = 60_000;
-/// A tile that takes longer than this to mesh is abandoned. Real tiles take
-/// tens of milliseconds on a desktop.
-const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+/// A tile that takes longer than this to mesh is abandoned, whatever it is
+/// doing: the limit is checked between marks and inside every tessellation.
+/// Real tiles take tens of milliseconds on a desktop.
+pub const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Curve flattening tolerance in paper mm.
 const TOLERANCE: f32 = 0.004;
@@ -54,7 +55,7 @@ struct Builder<'a> {
     overflow: bool,
     /// Vertices tessellated so far, whether or not they were drawn.
     total: usize,
-    started: web_time::Instant,
+    deadline: web_time::Instant,
     fill: FillTessellator,
     stroke: StrokeTessellator,
 }
@@ -104,7 +105,11 @@ impl Builder<'_> {
         let mut mesh = Mesh::new();
         let rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
         let opts = FillOptions::tolerance(TOLERANCE).with_fill_rule(rule);
-        let _ = self.fill.tessellate_path(path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow, total: &mut self.total });
+        let _ = self.fill.tessellate_path(
+            path,
+            &opts,
+            &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow, total: &mut self.total, deadline: self.deadline },
+        );
         mesh
     }
 
@@ -121,7 +126,11 @@ impl Builder<'_> {
             Join::Bevel => LineJoin::Bevel,
         };
         let opts = StrokeOptions::tolerance(TOLERANCE).with_line_width(s.width as f32).with_line_cap(cap).with_line_join(join);
-        let _ = self.stroke.tessellate_path(path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow, total: &mut self.total });
+        let _ = self.stroke.tessellate_path(
+            path,
+            &opts,
+            &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow, total: &mut self.total, deadline: self.deadline },
+        );
         mesh
     }
 
@@ -230,6 +239,11 @@ impl Builder<'_> {
 /// Fails if the tile would need more than the caps above: no real tile comes
 /// close, and a renderer must never be handed buffers it cannot allocate.
 pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>) -> Result<TileMesh> {
+    build_until(scene, origin, owns, web_time::Instant::now() + DEADLINE)
+}
+
+/// `build` with the caller's deadline, for work that spans several builds.
+pub fn build_until(scene: &Scene, origin: Pt, owns: Option<BBox>, deadline: web_time::Instant) -> Result<TileMesh> {
     let mpm = scene.metres_per_mm;
     let mut b = Builder {
         scene,
@@ -249,14 +263,14 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>) -> Result<TileMesh> 
         dash_ids: BTreeMap::new(),
         overflow: false,
         total: 0,
-        started: web_time::Instant::now(),
+        deadline,
         fill: FillTessellator::new(),
         stroke: StrokeTessellator::new(),
     };
     let local = |p: Pt| [(p.x - origin.x) as f32, (p.y - origin.y) as f32];
     for item in &scene.items {
         // Stop at the first limit: size, or time (a hostile shape can be slow well below the size caps).
-        if b.overflow || b.started.elapsed() > DEADLINE {
+        if b.overflow || web_time::Instant::now() > b.deadline {
             b.overflow = true;
             break;
         }
@@ -363,7 +377,11 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>) -> Result<TileMesh> 
                                 let path = lyon_path(&outline.0);
                                 let mut mesh = Mesh::new();
                                 let opts = FillOptions::tolerance(TOLERANCE * upm / 2.0).with_fill_rule(FillRule::NonZero);
-                                let _ = b.fill.tessellate_path(&path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut b.overflow, total: &mut b.total });
+                                let _ = b.fill.tessellate_path(
+                                    &path,
+                                    &opts,
+                                    &mut Sink { mesh: &mut mesh, overflow: &mut b.overflow, total: &mut b.total, deadline: b.deadline },
+                                );
                                 (path, mesh)
                             });
                             b.glyphs.insert((*font, g.id), entry);
@@ -383,7 +401,11 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>) -> Result<TileMesh> 
                             if !b.halos.contains_key(&key) {
                                 let mut ring = Mesh::new();
                                 let opts = StrokeOptions::tolerance(TOLERANCE * upm / 2.0).with_line_width(width).with_line_join(LineJoin::Round);
-                                let _ = b.stroke.tessellate_path(&path, &opts, &mut Sink { mesh: &mut ring, overflow: &mut b.overflow, total: &mut b.total });
+                                let _ = b.stroke.tessellate_path(
+                                    &path,
+                                    &opts,
+                                    &mut Sink { mesh: &mut ring, overflow: &mut b.overflow, total: &mut b.total, deadline: b.deadline },
+                                );
                                 b.halos.insert(key, ring);
                             }
                             let ring = b.halos.remove(&key).expect("just built");
@@ -414,50 +436,5 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>) -> Result<TileMesh> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use topo_core::ink::InkModel;
-    use topo_core::scene::Item;
-
-    const BLACK: Rgba = Rgba([0, 0, 0, 255]);
-
-    fn scene(items: Vec<Item>) -> Scene {
-        let inks = InkModel::build(&[("black".into(), BLACK)], [BLACK], &[]);
-        Scene { metres_per_mm: 50.0, inks, items, ..Scene::default() }
-    }
-
-    fn fill(polys: Vec<Vec<Vec<Pt>>>, blend: Blend) -> Item {
-        Item { z: 0, class: 0, blend, bbox: BBox::new(-1e9, -1e9, 1e9, 1e9), prim: Prim::Fill { polys, paint: Paint::Solid(BLACK) } }
-    }
-
-    #[test]
-    fn overprints_batch_and_knock_outs_stay_ordered() {
-        let square = |x: f64| vec![vec![Pt::new(x, 0.0), Pt::new(x + 10.0, 0.0), Pt::new(x + 10.0, 10.0), Pt::new(x, 10.0)]];
-        let s = scene(vec![
-            fill(vec![square(0.0)], Blend::Multiply),
-            fill(vec![square(20.0)], Blend::Normal),
-            fill(vec![square(40.0)], Blend::Multiply),
-            fill(vec![square(60.0)], Blend::Multiply),
-        ]);
-        let mesh = build(&s, Pt::new(0.0, 0.0), None).unwrap();
-        // Overprint, then the knock-out, then the two later overprints as one draw.
-        let modes: Vec<(u8, u32)> = mesh.cmds.iter().map(|c| (c.mode, c.count)).collect();
-        assert_eq!(modes, vec![(0, 6), (1, 6), (0, 12)]);
-    }
-
-    #[test]
-    fn a_shape_that_tessellates_without_bound_fails_the_tile() {
-        // Two interleaved combs: every tooth of one crosses every tooth of the
-        // other, so the fill has millions of crossings from a few thousand points.
-        let comb = |flip: bool| -> Vec<Pt> {
-            let mut ring = Vec::new();
-            for i in 0..1500 {
-                let (a, b) = (i as f64 * 2.0, if i % 2 == 0 { 0.0 } else { 3000.0 });
-                ring.push(if flip { Pt::new(b, a) } else { Pt::new(a, b) });
-            }
-            ring
-        };
-        let s = scene(vec![fill(vec![vec![comb(false), comb(true)]], Blend::Multiply)]);
-        assert!(build(&s, Pt::new(0.0, 0.0), None).is_err());
-    }
-}
+#[path = "mesh_tests.rs"]
+mod tests;

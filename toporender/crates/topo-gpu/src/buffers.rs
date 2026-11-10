@@ -63,3 +63,10 @@ pub struct TileMesh {
     /// Nothing is drawn outside it.
     pub clip: [f32; 4],
 }
+
+impl TileMesh {
+    /// Bytes of GPU buffers this mesh uploads to.
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of_val(&self.verts[..]) + std::mem::size_of_val(&self.indices[..]) + std::mem::size_of_val(&self.lines[..])
+    }
+}

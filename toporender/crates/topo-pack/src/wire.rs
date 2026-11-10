@@ -49,11 +49,16 @@ pub struct Reader<'a> {
     b: &'a [u8],
     i: usize,
     last: (i64, i64),
+    /// Bytes the decoded block may still occupy. One byte of input can stand
+    /// for an element a hundred bytes large once decoded, so every count is
+    /// charged as it is read, before anything is allocated for it.
+    budget: usize,
 }
 
 impl<'a> Reader<'a> {
-    pub fn new(b: &'a [u8]) -> Self {
-        Reader { b, i: 0, last: (0, 0) }
+    /// A reader whose counted elements may decode to at most `budget` bytes.
+    pub fn new(b: &'a [u8], budget: usize) -> Self {
+        Reader { b, i: 0, last: (0, 0), budget }
     }
     pub fn u8(&mut self) -> Result<u8> {
         let Some(v) = self.b.get(self.i) else { bail!("truncated pack data") };
@@ -74,12 +79,17 @@ impl<'a> Reader<'a> {
             }
         }
     }
-    pub fn count(&mut self) -> Result<usize> {
+    /// The length of a list of `T`s that follows.
+    pub fn count<T>(&mut self) -> Result<usize> {
         let n = self.uint()? as usize;
         // A count can never exceed the bytes left; reject corrupt lengths early.
         if n > self.b.len() - self.i.min(self.b.len()) + 1 {
             bail!("implausible length {n}");
         }
+        let Some(left) = n.checked_mul(size_of::<T>()).and_then(|bytes| self.budget.checked_sub(bytes)) else {
+            bail!("block decodes to more than a renderer should hold")
+        };
+        self.budget = left;
         Ok(n)
     }
     pub fn int(&mut self) -> Result<i64> {

@@ -187,12 +187,15 @@ edition.
 
 A pack is meant to come from Bushline's own server, but the reader does not
 rely on that. Every decoded block is validated (indices, sizes, numbers);
-decompression is capped; glyphs arrive as checked outlines, never as font
-files; and the mesh builder enforces hard limits where geometry is made (per
-shape, per tile, a time limit, and a byte budget across cached tiles). A
-tile that breaks a limit is left blank. What is not done: meshing still runs
-on the render thread, so a deliberately slow tile can stall drawing for up to
-the time limit (5 s) before it is abandoned. `REVIEW.md` has the history.
+decompression is capped, and so is the memory a block may decode to, charged
+list by list before anything is allocated; glyphs arrive as checked outlines,
+never as font files; and the mesh builder enforces hard limits where geometry
+is made (per shape, per tile, and a byte budget across cached tiles). The
+time limit (5 s for a tile, and 5 s for all pattern cells together) is read
+inside tessellation, so it holds whatever a shape is doing. A tile that
+breaks a limit is left blank. What is not done: meshing still runs on the
+render thread, so a deliberately slow tile can stall drawing for up to the
+time limit before it is abandoned. `REVIEW.md` has the history.
 
 ## Known gaps
 

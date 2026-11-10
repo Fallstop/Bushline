@@ -55,6 +55,8 @@ impl Renderer {
         // the neighbouring cells so marks that straddle the edge wrap round.
         // Vertices plus indices across every pattern: a few tens of megabytes at most.
         let mut budget: usize = 2_000_000;
+        // One time limit for the whole set, not one per pattern.
+        let deadline = web_time::Instant::now() + mesh::DEADLINE;
         let tiles: Vec<(GpuTile, [f64; 2])> = scene
             .patterns
             .iter()
@@ -72,7 +74,7 @@ impl Renderer {
                 }
                 // A pattern too large to mesh is left blank rather than fatal, and
                 // so is any pattern once the set as a whole has used its budget.
-                let mut built = mesh::build(&mini, Pt::new(0.0, 0.0), None).unwrap_or_default();
+                let mut built = if budget == 0 { Default::default() } else { mesh::build_until(&mini, Pt::new(0.0, 0.0), None, deadline).unwrap_or_default() };
                 budget = budget.saturating_sub(built.verts.len() + built.indices.len());
                 if budget == 0 {
                     built = mesh::TileMesh::default();

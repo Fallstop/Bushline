@@ -95,3 +95,21 @@ crafted packs.
 | 6 | Low: black overprinted instead of knocked out differs slightly at anti-aliased edges; the rule hard-codes #000000 | Accepted: the difference is within the documented CPU/GPU edge difference, print mode has no anti-aliased edges, and revealing colour under an erase is the intent |
 | 7 | Low: the zoom bound failed for packs with tiles under about 25 m | Fixed: tiles must be at least 100 m |
 | 8 | Low (introduced in 2278c17): the GPU capped a halo at one em and the CPU did not | Fixed: both cap it |
+
+## Round 5: re-check of round 4's fixes, 2026-11-10 (Opus 5.5, high)
+
+Scope: commit 51da60f. The reviewer confirmed the real-data path (the glyph
+outlines in a pack are complete and exact; pack and direct GPU renders differ
+by 0.31% of pixels) and round-4 findings 2, 4, 7 and 8 fixed, and reproduced
+new findings 1–3 by timing crafted scenes and blocks.
+
+| # | Finding | Decision |
+|---|---|---|
+| 1 | High: the time limit was only read between marks, and symbol parts and glyph outlines escaped the fill point limit, so one build ran for 121 s | Fixed: the tessellation sink reads the clock every 256 vertices and stops the build, whatever is being tessellated. Tested: the crossing comb with a 50 ms limit stops within half a second |
+| 2 | High: pattern baking ran up to 64 builds, each with its own time limit | Fixed: one limit across the whole set, and nothing more is built once the set's budget is spent |
+| 3 | Medium: counts were checked after decoding, so an 8 MB style block decoded to 451 MB | Fixed: every list length is charged at its decoded size against a memory budget as it is read (32 MB for a style, 128 MB for a tile, 32 MB for the index). Tested |
+| 4 | Low: a tile over the cache budget was failed for good, judged after upload and before spare tiles were evicted | Fixed: judged before upload; spare tiles are evicted first; a tile that only fails beside what is on screen is retried when the view covers different tiles |
+| 5 | Low: the format changed without a version bump | Fixed: version 2; older packs are refused by number |
+
+Housekeeping: `mesh.rs` tests and the tile codec moved to their own files to
+stay under the length limit.
