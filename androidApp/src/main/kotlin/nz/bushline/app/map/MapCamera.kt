@@ -69,12 +69,15 @@ object MapCamera {
      * [pixelRatio] is the MapView's own ratio: MapLibre reports metres per logical pixel and scales
      * screen points by this ratio in Projection, so dividing gives metres per physical pixel.
      */
-    fun readout(m: MapLibreMap, pixelRatio: Float): CameraReadout {
+    fun readout(m: MapLibreMap, pixelRatio: Float, includeBounds: Boolean = true): CameraReadout {
         val p = m.cameraPosition
         val t = p.target ?: LatLng(0.0, 0.0)
         val mpp = m.projection.getMetersPerPixelAtLatitude(t.latitude) / pixelRatio
-        val b = m.projection.visibleRegion.latLngBounds
-        val bounds = runCatching { BoundingBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth) }.getOrNull()
+        // Instruments need bearing and scale every frame; visible-region projection is only used at rest.
+        val bounds = if (includeBounds) {
+            val b = m.projection.visibleRegion.latLngBounds
+            runCatching { BoundingBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth) }.getOrNull()
+        } else null
         return CameraReadout(LatLon(t.latitude, t.longitude), p.zoom, p.bearing, mpp, bounds)
     }
 

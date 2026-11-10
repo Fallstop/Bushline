@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,8 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
+import nz.bushline.app.map.PreviewRenderer
+import nz.bushline.app.map.rememberPreviewRenderer
 import nz.bushline.app.map.BasemapPreview
 import nz.bushline.app.map.LayerFacts
 import nz.bushline.app.map.view
@@ -48,13 +51,15 @@ import nz.bushline.shared.plan.UserLayer
 /** Basemap previews of the current view, DOC data on or off, and layers the user brought. */
 @Composable
 fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val facts = LayerFacts.of(live.release, state.basemap, state.camera?.view())
+    val previews = rememberPreviewRenderer()
+    val view = state.camera?.view()
+    val facts = remember(live.release, state.basemap, view) { LayerFacts.of(live.release, state.basemap, view) }
     Column(Modifier.semantics { paneTitle = "Map layers" }.testTag("layers")) {
         PeekArea {
             Header("Map layers", null, nav)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Basemap.entries.forEach { b ->
-                    BaseTile(b, b == state.basemap, true, state, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
+                    BaseTile(b, b == state.basemap, true, state, previews, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
                 }
             }
             Column(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) {}.testTag("layer-facts")) {
@@ -76,10 +81,10 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
 }
 
 @Composable
-private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellState, modifier: Modifier, onClick: () -> Unit) {
+private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellState, previews: PreviewRenderer, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.clip(shape).selectable(on, enabled = enabled, role = Role.RadioButton, onClick = onClick).alpha(if (enabled) 1f else 0.45f)) {
-        BasemapPreview(b, state.camera, 112, 72, relief = state.overlays.hillshade, modifier =
+        BasemapPreview(b, state.camera, 112, 72, previews, relief = state.overlays.hillshade, modifier =
             Modifier.fillMaxWidth().height(72.dp).clip(shape).border(if (on) 2.5.dp else 1.dp, if (on) Alidade.Ink else Alidade.Line, shape))
         Text(b.label, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink2), modifier = Modifier.padding(top = 5.dp, bottom = 2.dp, start = 2.dp))
     }

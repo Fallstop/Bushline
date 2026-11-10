@@ -7,39 +7,64 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.GZIPInputStream
 
-/**
- * Read-only PMTiles v3 index, enough to fetch named tiles for decode checks. MapLibre reads the
- * archive itself; this exists so the app can probe exactly the bytes the renderer will be given.
- */
+/** Read-only PMTiles v3 reader. Leaf directories are loaded only when their tiles are requested. */
 class PmTilesIndex private constructor(private val file: File, val header: Header, private val entries: List<Entry>) {
     data class Header(
         val rootOffset: Long, val rootLength: Long, val leafOffset: Long, val tileDataOffset: Long,
         val internalCompression: Int, val tileCompression: Int, val tileType: Int, val minZoom: Int, val maxZoom: Int,
     )
 
-    /** A tile run: ids [tileId, tileId + runLength) share bytes at [offset], relative to the tile data section. */
     data class Entry(val tileId: Long, val offset: Long, val length: Int, val runLength: Long)
+    private val leaves = LinkedHashMap<Pair<Long, Int>, List<Entry>>(16, 0.75f, true)
+    private var cachedEntries = 0
 
-    val tileCount: Long get() = entries.sumOf { it.runLength }
+    val tileCount: Long get() = allEntries(entries, 0).sumOf { it.runLength }
 
     fun tile(z: Int, x: Long, y: Long): ByteArray? {
         val id = tileId(z, x, y)
-        var lo = 0
-        var hi = entries.lastIndex
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val e = entries[mid]
-            when {
-                id < e.tileId -> hi = mid - 1
-                id >= e.tileId + e.runLength -> lo = mid + 1
-                else -> return read(header.tileDataOffset + e.offset, e.length)
+        var directory = entries
+        repeat(4) {
+            var lo = 0
+            var hi = directory.lastIndex
+            while (lo <= hi) {
+                val mid = (lo + hi) ushr 1
+                if (directory[mid].tileId <= id) lo = mid + 1 else hi = mid - 1
             }
+            val entry = directory.getOrNull(hi) ?: return null
+            if (entry.runLength > 0) return if (id - entry.tileId < entry.runLength)
+                read(header.tileDataOffset + entry.offset, entry.length) else null
+            directory = leaf(entry)
         }
-        return null
+        error("malformed PMTiles directory depth")
     }
 
-    /** Every distinct stored tile body, in archive order. */
-    fun forEachBody(block: (ByteArray) -> Unit) = entries.distinctBy { it.offset }.forEach { block(read(header.tileDataOffset + it.offset, it.length)) }
+    fun forEachBody(block: (ByteArray) -> Unit) {
+        val seen = HashSet<Long>()
+        allEntries(entries, 0).forEach { if (seen.add(it.offset)) block(read(header.tileDataOffset + it.offset, it.length)) }
+    }
+
+    private fun allEntries(directory: List<Entry>, depth: Int): Sequence<Entry> = sequence {
+        require(depth < 4) { "malformed PMTiles directory depth" }
+        for (entry in directory) {
+            if (entry.runLength > 0) yield(entry) else yieldAll(allEntries(leaf(entry), depth + 1))
+        }
+    }
+
+    @Synchronized private fun leaf(entry: Entry): List<Entry> {
+        val key = entry.offset to entry.length
+        return leaves[key] ?: readDirectory(read(header.leafOffset + entry.offset, checkedLength(entry.length.toLong())), header).also { decoded ->
+            // Bound retained entries, not just directory count: leaf sizes vary by archive.
+            if (decoded.size <= 8192) {
+                while (leaves.isNotEmpty() && (cachedEntries + decoded.size > 8192 || leaves.size >= 16)) {
+                    val oldest = leaves.entries.iterator()
+                    cachedEntries -= oldest.next().value.size
+                    oldest.remove()
+                }
+                leaves[key] = decoded
+                cachedEntries += decoded.size
+            }
+        }
+    }
 
     private fun read(offset: Long, length: Int): ByteArray = RandomAccessFile(file, "r").use { f ->
         ByteArray(length).also { f.seek(offset); f.readFully(it) }
@@ -60,17 +85,17 @@ class PmTilesIndex private constructor(private val file: File, val header: Heade
                 minZoom = raw[100].toInt() and 0xff, maxZoom = raw[101].toInt() and 0xff,
             )
             require(h.internalCompression in setOf(COMPRESSION_NONE, COMPRESSION_GZIP)) { "unsupported directory compression" }
-            val out = mutableListOf<Entry>()
-            fun walk(offset: Long, length: Long, depth: Int) {
-                require(depth < 4 && length in 1..(32L shl 20)) { "malformed PMTiles directory" }
-                val bytes = ByteArray(length.toInt()).also { f.seek(offset); f.readFully(it) }
-                for (e in directory(if (h.internalCompression == COMPRESSION_GZIP) gunzip(bytes) else bytes)) {
-                    if (e.runLength == 0L) walk(h.leafOffset + e.offset, e.length.toLong(), depth + 1) else out += e
-                }
-            }
-            walk(h.rootOffset, h.rootLength, 0)
-            PmTilesIndex(file, h, out.sortedBy { it.tileId })
+            val root = ByteArray(checkedLength(h.rootLength)).also { f.seek(h.rootOffset); f.readFully(it) }
+            PmTilesIndex(file, h, readDirectory(root, h))
         }
+
+        private fun checkedLength(length: Long): Int {
+            require(length in 1..(32L shl 20)) { "malformed PMTiles directory" }
+            return length.toInt()
+        }
+
+        private fun readDirectory(bytes: ByteArray, header: Header): List<Entry> =
+            directory(if (header.internalCompression == COMPRESSION_GZIP) gunzip(bytes) else bytes)
 
         /** Hilbert tile id, as in the PMTiles v3 specification and reference implementation. */
         fun tileId(z: Int, x: Long, y: Long): Long {

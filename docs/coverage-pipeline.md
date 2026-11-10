@@ -93,6 +93,7 @@ The unit runs `nice 19`, idle I/O class, `CPUQuota=800%`, `MemoryHigh=14G`, `Mem
 - `BUSHLINE_SCRATCH_MAX_GB` (200)
 - `BUSHLINE_MIN_FREE_GB` (300)
 - `BUSHLINE_COVERAGE_LOOKAHEAD` (3 cells)
+- `BUSHLINE_WORKER_RECYCLE_GB` (3; `worker.py serve` exits at a cell boundary above this and systemd restarts it)
 - `BUSHLINE_COVERAGE_SEEDS`
 
 The worker pauses itself when `/home` free space drops below the minimum, and stops prefetching when scratch exceeds its budget.

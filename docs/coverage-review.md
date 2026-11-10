@@ -124,11 +124,11 @@ Sloop review of `eb801c9..t3/national-coverage`: the national elevation layer (l
 
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
-| 29 | Medium | `elevation_render.py` / `docs/tile-api.md`: no data is alpha 0 over the 0 m colour. Decoders that premultiply alpha zero that colour, and Mapbox Terrain-RGB reads (0,0,0) as −10,000 m. The reviewer believes MapLibre Native's raster-dem decode premultiplies (from memory of its source, not run). If so, MapLibre hillshade over `nz10` draws ~10 km cliffs at every coast, lake edge and survey gap. Simulated with Pillow's premultiplied conversion. | **Open: decision needed (blast-radius stop).** The doc no longer claims MapLibre draws gaps flat. It says premultiplying decoders break, and that clients must rewrite alpha-0 pixels before MapLibre until this is resolved. A data-side fix changes the approved `alpha0` contract and tile bytes (`dem-2`), re-downloading about 136 GB for a national rebuild. Options and a recommendation went to the lead. |
+| 29 | Medium | `elevation_render.py` / `docs/tile-api.md`: no data is alpha 0 over the 0 m colour. Decoders that premultiply alpha zero that colour, and Mapbox Terrain-RGB reads (0,0,0) as −10,000 m. The reviewer believes MapLibre Native's raster-dem decode premultiplies (from memory of its source, not run). If so, MapLibre hillshade over `nz10` draws ~10 km cliffs at every coast, lake edge and survey gap. Simulated with Pillow's premultiplied conversion. | **Confirmed and fixed in the app (2026-11-10); data unchanged.** MapLibre Native 13.7.1's Android `decodeImage` calls `BitmapFactory.decodeByteArray` with default (premultiplied) options and `DEMData` copies those bytes, so no data reads as −10,000 m. On the `Bushline_DevServer` emulator (Android 16, `2026.11-nz14`), hillshade drew a stepped line in open water off Paraparaumu. It matches the stepped edge of the Kāpiti LiDAR in elevation tile 12/4038/2558, where valid heights are sea surface at about −0.6 m. `DemFillInterceptor` now gives MapLibre's client DEM tiles with no data as opaque 0 m (a lossless PNG; 21 ms per coastal tile on the emulator, not yet measured on a phone). Profiles keep the plain client and still report gaps, which a data-side opaque fill would have lost, so `alpha0` and the tile bytes stay. `DemFillDeviceTest` proves the −10,000 m decode and that the filled tile keeps every height. |
 
 ## Outcome so far
 
-Three rounds, 5 findings: #25–#28 fixed, #29 open pending a decision. The loop stopped at #29 because fixing it changes an approved contract and needs a national rebuild.
+Three rounds, 5 findings: #25–#28 fixed. #29 was confirmed on a device on 2026-11-10 and fixed in the app without changing the data contract (see its row).
 
 # Gazetteer `places` review ledger
 
@@ -211,3 +211,40 @@ Build after round 8: 45,646 features, 18,666 official; 534 dropped (494 in the r
 | 46 | Low | Two example distances in `docs/gazetteer.md` were stale or misattributed. Kahutara Spur is 13.3 km after c274d67, not 12.6. The 0.5 km Middle Bank is the one at French Pass; Hokianga's is 1.0 km. | **Fixed (doc only).** Both outcomes were already correct. |
 
 The reviewer checked all 534 dropped features: none is an island, rock, point or other land feature. Every doc count matches the build, the dataset contract holds, and the rebuild is byte-identical. Nine rounds, 17 findings (#30–#46), all fixed. The loop stopped because round 9's only finding was a doc correction. The build is published as `2026.11-nz12`.
+
+# Tier 3 and `2026.11-nz14` review ledger
+
+Sloop review of the branch after `0ed168e`: the pixel-grid tolerance, worker recycling, the tier 3 region and the progress docs. Reviewer: Opus 5.5 at high effort. Reviewers did not edit.
+
+## Round 1 (2026-11-09)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 47 | Medium | `worker.py`: after a recycle, failed cells were retried before new work, so a run of failing cells could stop the worker advancing | Fixed: cells with a recorded failure now sort last, keeping Hilbert order. A failed cell in an earlier queued plan can still cost a later plan its few prefetched sources on restart; accepted, as those are only re-downloaded |
+| 48 | Medium | `publish.py`: the aerial layer is named "partial national build (development)", and that name reaches the app's credits | Fixed in source. `nz14` keeps the old text until the next publish, because a release for a label alone is not worth it |
+| 49 | Low | `coverage-progress.md`: the `nz13` layer JSON and cell list sizes were wrong | Fixed: 164,286 and 1,271,817 bytes, from `publish/2026.11-nz13` |
+| 50 | Low | `coverage-progress.md`: "land" is unexplained and the measure cannot be re-derived | Fixed: defined as the elevation footprint, and the script is now `tooling/coverage/land_coverage.py`, which reproduces 270,603 of 273,927 km² |
+| 51 | Low | `worker.py`, `coverage-progress.md`: restart takes up to 12 minutes, not one, and status reads `building` meanwhile | Fixed: the doc gives the measured gaps, and status reads `recycling` |
+| 52 | Low | `worker.py`: `sys.exit(75)` also applied to `worker.py run`, which has no restart; `BUSHLINE_WORKER_RECYCLE_GB` was undocumented | Fixed: only `serve` recycles, and the variable is listed in `coverage-pipeline.md` |
+| 53 | Low | `test_coverage.py`: the test said "snaps" but asserted only the resolution | Fixed: asserts the VRT's `DstRect` offsets and both sides of the 1 mm limit. Pixels coarser than 1 m are not tested |
+
+The reviewer confirmed the `RENDER_VERSION` claim. At or below 1 m the new check accepts everything the old one did, and accepted items get identical offsets. Above 1 m it is stricter: at 10 m all 508 satellite COGs have offset 0. At 1.2 and 1.6 m (10 surveys) only jitter over 1 mm would be refused, which fails loudly rather than shifting pixels, and the largest on record is 0.25 mm.
+
+## Round 2 (2026-11-09) and outcome
+
+LGTM on `cb69da2`, with no new findings and all 24 tests passing. The reviewer ran `land_coverage.py` end to end on one elevation cell and its aerial children, but did not repeat the national total. No test exercises the failure sort or the recycle path; both were checked by reading the code and the data.
+
+## DEM fill (#29) and aerial gap review ledger
+
+Scope: `2b51f43..6b1cb3c`, the app-side fix for #29 (`DemFillInterceptor`), planner progress logging and the aerial gap analysis. Reviewer: Opus 5.5 High.
+
+### Round 1 (2026-11-10)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 54 | Medium | `TileRuntime.kt` / `DemFill.kt`: MapLibre's own tile cache (`mbgl-offline.db`) sits above OkHttp, and tiles are `immutable` for a year. A DEM tile cached by a build without the fix is served from that cache and never reaches the interceptor, so its cliff stays. Clearing that cache alone would not help: a revalidation gets a 304, which the interceptor passes through. | **Fixed.** DEM source URLs now end in `#fill` (`#fill-N` with a reload generation). MapLibre keys its cache on the full URL, so old entries are never used again. `TileInterceptor` already strips fragments, so OkHttp's cache and the server see the same URL as before. `ReliefTest` checks both DEM sources and that no other source carries the fragment. |
+| 55 | Low | `coverage-progress.md`: "LINZ has no modern aerial survey over any of it" contradicts the 61 km² inside locked surveys' capture areas, and that 61 km² was not placed in either bucket. | **Fixed.** The section now says no locked survey has pixels there. It gives each bucket by measurement: 2,869 km² outside the lock (2,866 km² of it film, 65 km² rural surveys outside the basemaps config) and 449 km² in no aerial capture area at all. The 1990+ and 2000+ figures are now attributed to all surveys outside the lock, not to film alone. |
+
+### Round 2 (2026-11-10) and outcome: LGTM
+
+The reviewer checked the `#fill` tag on every path: MapLibre's cache key, the fragment stripped before installed tiles, OkHttp and the server, both DEM sources, installed and offline 200s (filled) and 404 misses (passed through). It also checked profiles' untagged URLs on the plain client and the style's network-reference check. Nothing found. Two rounds, 2 findings, both fixed.

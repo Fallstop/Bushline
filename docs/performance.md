@@ -254,3 +254,73 @@ From the national DOC files on the device: 3,257 tracks in 4,611 parts, and 953 
 - **Aerial proofs.** These are restored on six published tiles, 11 KB in total (assets/aerial/README.md). Coverage edge 0–2 px from its projection, with a 2 px ramp. Colour blocks within 2 levels of the platform decode. BitmapFactory decode median 15–17 ms per tile. A second pan pass adds no PSS.
 - **Rename tick (investigated, not changed).** The report was that the first tap on "Save name" is missed with the keyboard up. With Gboard showing on the emulator, the first tap renamed the route in 5 of 5 tries, so it is not reproduced. The emulator normally runs the test driver's invisible IME.
 - **GPX picker (investigated, not changed).** Our `OpenMultipleDocuments` picker lists `.gpx` files as enabled: MediaStore types them `application/octet-stream`, which the filter accepts. On the emulator one tap opens a file when the injected touch lasts 60 ms. With the driver's default near-zero hold, nothing happens until a long press starts selection. A single-document picker started from the shell behaved the same way. This is an input-injection artefact, not our intent or MIME filter.
+
+## Startup and map scrolling, 2026-11-10
+
+All numbers here are from the **emulator** `Bushline_Release` (Android 16, x86_64, 4 vCPU, software Vulkan), on a host that was busy throughout (load average 20–40: two other emulators and the coverage worker). They show where time goes and compare builds on that one setup. No phone was connected, so nothing here is phone evidence; `MapScrollProbe` and the `Perf` marks below are there to repeat it on one. Live data was release `2026.11-nz14`.
+
+### Scrolling: the main thread
+
+MapLibre applies gestures and camera animations on the main thread, so anything else that thread does during a pan delays the map. Method: `MapScrollProbe` (below) pans at two screen widths a second for 12 s; `simpleperf record -g` on the debug build during the pan.
+
+Before, the main thread was the busiest thread in the process (39.7% of samples), and 70% of its time was Compose: 35% recomposing and 32% redrawing. The compass tape, the compass button and the scale ruler recomposed and redrew on every camera frame, although a pan changes neither bearing nor (visibly) scale. The compass was also fed to every page twice a second, which recomposed the whole screen.
+
+| Debug build, 12 s pan | Main-thread CPU |
+| --- | --- |
+| Before | 3.5–4.5 s |
+| After | 0.9–1.0 s |
+
+The "after" figure includes the probe's own listeners and the debug-only `FrameStats`. Changes:
+
+- The instruments read bearing, heading and scale through derived state, in the draw phase, so they redraw only when the value they show changes (`Instruments.kt`). The ruler's scale moves in steps of 0.25%, which keeps its ticks within about 1.5 px.
+- `ShellViewModel.liveCamera` is published only when bearing or scale changes, so a pure pan writes no Compose state at all.
+- The sampled compass reaches `LiveUi` only while the Position page is on the stack.
+
+Frame intervals on this emulator are set by software rendering (35–45 ms a frame) and say nothing about a phone.
+
+### Startup: what the first tiles wait for
+
+Method: benchmark build, `am start -W -S` after `am force-stop` and 3 s, ten runs, `speed-profile`, reading `Perf` marks. The package had one 21 MB offline area installed. "Before" is the benchmark APK archived on 2026-11-07 (`build/performance/final/Bushline-optimized.apk`), which is this tree without today's changes.
+
+| Median (range), ms | Before | After |
+| --- | --- | --- |
+| First frame (`TotalTime`) | 1,398 (961–1,935) | 1,475 (887–1,645) |
+| Style loaded, after the first frame | 724 (145–1,420) | 62 (0–301) |
+| Map fully rendered, after the first frame | 2,257 (1,247–2,828) | 1,782 (1,061–2,465) |
+| `release.decode` | 1,026 (543–1,719) | 850 (596–1,165) |
+
+- **The style waited for the release, then for the main thread.** It was built only after the stored release had been hashed and parsed, and then took two hops to a background thread and back. Each hop waited about 400 ms behind a main thread busy with its first frames (`map.ready` to `style.set`: 770–1,470 ms). `StyleLoader` now keeps the last style built, reads it while the map view is starting and sets it as soon as the map is ready (52–125 ms). The release's own style is still built, and replaces the kept one only if it differs. The first launch after an install has no kept style and takes the old path.
+- **A hidden pinned image stopped the map ever finishing.** MapLibre 13.7.1's `RenderImageSource::isLoaded()` is true only once the image has been drawn. With a hidden image layer in the style the map never reported a complete frame or went idle, so the launch cover always waited its 1.5 s fallback. Hidden images are now left out of the style (`UserOverlays`). An image smaller than two pixels on screen still has this effect; that needs the one-line fix in the native build.
+- **Decoding a release.** Its layers now decode on two threads, and a snapshot is decoded once however many offline areas carry a copy of it (`MetadataClient.decode`).
+- **Tried and removed: loading `libmaplibre.so` on its own thread.** It deadlocked the benchmark build at startup: the main thread initialising a MapLibre class waits for the loader, while `JNI_OnLoad` on the loading thread waits for that class. The debug build did not show it.
+
+New marks: `map.ready`, `style.set`, and spans `style.wire` and `release.coverage`.
+
+### Vector detail under the raster basemaps
+
+In Topo and Aerial the OSM land cover, streams, roads and buildings were parsed, uploaded and drawn beneath an opaque raster. They are now hidden once the raster covers them: a level above the zoom where it starts drawing, and shown again half a level before it stops (`AlidadeStyle.underRaster`). Land and water stay as the backdrop while raster tiles load and outside their coverage. The trade: on a slow connection the roads and forest no longer show while a raster tile is on its way.
+
+| Draw calls a frame, mean (p90) | Before | After |
+| --- | --- | --- |
+| Topo, zoom 14 | 57 (126) | 43 (84) |
+| Aerial, zoom 16 | 50 (80) | 35 (49) |
+
+### Installed objects are verified once, not at every start
+
+Tile requests wait for the area store to open, and opening it hashed every installed object on each launch (`release.areas` about 1.5 s here with one 21 MB area), growing with the total size of a user's offline areas. The store now keeps a record of verified objects (`areas/verified`: hash, length, mtime) and hashes an object again only when its length or mtime has changed. Damage that changes neither is no longer caught at start-up; a lost record costs one round of hashing. Not timed after the change.
+
+### Not yet broken down
+
+- **After the style, the cover waits for everything.** "Fully rendered" includes the national DOC GeoJSON and every tile; that is now the longest part of a launch here (1.1–2.5 s).
+- One launch out of fifteen on the emulator, straight after an instrumented run, showed the map area blank 12 s in. It did not recur in thirteen more launches and has no explanation yet.
+
+### MapScrollProbe
+
+`MapScrollProbe` is an opt-in device test: constant-speed pans out and back over the live map, twice per basemap, logging one JSON line per pass under the `MapScrollProbe` tag. It reports map frame intervals, MapLibre's encode and GPU times, draw calls, how late the main thread ran its frame callbacks, CPU time by thread, tile request-to-parsed times per source and the time to settle after the camera stops.
+
+```sh
+adb shell am instrument -w -e class nz.bushline.app.MapScrollProbe -e bushlineScroll true \
+  -e scrollBasemaps Topo,Aerial -e scrollLabel after nz.bushline.app.test/nz.bushline.app.BushlineTestRunner
+```
+
+Optional: `scrollScreensPerSecond`, `scrollZoom`, and the experiment switches `scrollHide` (layer ID prefixes, hidden once at the start of each basemap), `scrollHillshade` and `scrollPrefetchDelta`, which change the running map so one APK measures both sides. Use `-Pbushline.testBuildType=benchmark` for release code, and `dumpsys SurfaceFlinger --latency` for presented frames.

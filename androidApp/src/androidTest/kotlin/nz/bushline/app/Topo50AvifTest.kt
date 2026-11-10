@@ -29,7 +29,8 @@ import kotlin.math.max
  * [platformDecodeIsFaithfulNearestChroma420] is the publishing gate. Android's platform decoders must give a
  * faithful 4:2:0 decode, and stay within the reference bound the codec study measured.
  * [mapLibreDrawsTileApiTopo50Layer] checks that MapLibre, via the tile API path and the app's `topo50` → `topo`
- * source wiring, draws what the platform decoded.
+ * source wiring, draws the selected decoder: platform output normally, independent full desktop bilinear
+ * reference pixels when the bundled native decoder is enabled. Platform codec tests remain unchanged.
  *
  * On the Android 16 emulator (2026-11-03) the platform output is bit-identical to libavif with nearest-neighbour
  * chroma upsampling, while the desktop decode (libavif's default, via libyuv) is bilinear. The dav1d planes are the
@@ -145,7 +146,14 @@ class Topo50AvifTest {
 
     private fun renderOne(map: org.maplibre.android.maps.MapLibreMap, t: TestTile, holdMs: Long) {
         val avif = t.avif()
-        val decoded = Topo50Tiles.pixels(Topo50Tiles.imageDecoder(avif).bitmap)
+        val native = BuildConfig.NATIVE_AVIF
+        val expectedBitmap = Topo50Tiles.imageDecoder(if (native) t.desktopFull(avif) else avif).bitmap
+        val decoded = try {
+            assertEquals("${t.name}: render oracle width", 512, expectedBitmap.width)
+            assertEquals("${t.name}: render oracle height", 512, expectedBitmap.height)
+            Topo50Tiles.pixels(expectedBitmap)
+        } finally { expectedBitmap.recycle() }
+        Log.i(TAG, "${t.name} renderer oracle=${if (native) "independent desktop bilinear PNG" else "platform AVIF decode"}")
         TileApiFixture(t.tile, avif, layer = "topo50", attribution = "LINZ Topo50 ${t.sheet}; CC BY 4.0; test fixture").use { fake ->
             val root = File(rule.activity.cacheDir, "topo50-proof-${System.nanoTime()}").apply { mkdirs() }
             val transport = OriginHttpTransport(fake.origin, true)

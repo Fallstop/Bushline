@@ -1,0 +1,21 @@
+{
+  "decoder": "avifdec 1.4.2; dav1d 1.5.4; libyuv 1864",
+  "command": "avifdec -c dav1d -d 8 -u bilinear INPUT.avif OUTPUT-desktop-full.png",
+  "generated": "2026-11-07",
+  "tiles": {
+    "13-7967-5200": {
+      "avifSha256": "0bb74dcdb1808feb201c225403c8fa8a1481deb8f3e6e7072bb90c57d63cf014",
+      "pngSha256": "ab59753d6cdaa43b29ed80a3ccc7294698c4515dad151ddfaba3b55a35ef7c2a",
+      "width": 512,
+      "height": 512,
+      "sparseDesktopMaxDiff": 0
+    },
+    "13-8073-5129": {
+      "avifSha256": "d161776f5427ba3a2bb775dca14814757693a8efe4ac8f3a881d05f11784f7b4",
+      "pngSha256": "73cf2e1e4254cc1f95a0b602ecd1f47971e607b18ac102bfca4d5de00e541c8a",
+      "width": 512,
+      "height": 512,
+      "sparseDesktopMaxDiff": 0
+    }
+  }
+}

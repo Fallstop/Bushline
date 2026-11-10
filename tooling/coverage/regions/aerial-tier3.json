@@ -1,0 +1,9 @@
+{
+  "name": "aerial-tier3",
+  "layer": "aerial",
+  "lock": "aerial-2026.11",
+  "description": "Everything else with imagery, after all public conservation land",
+  "cover": "tiers",
+  "tiers": [3],
+  "docSnapshot": "doc-20261101"
+}

@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Offline area downloads run as user-initiated data transfer jobs, which survive backgrounding. -->
+    <!-- Android 14+ uses user-initiated transfers; Android 13 uses resumable ordinary jobs. -->
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
     <application

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
@@ -92,9 +93,15 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Whether this build can fetch a release at all; without one only installed metadata can draw. */
     val hasServer: Boolean = graph.tiles.origin != null
+    /**
+     * Only the Position page reads the compass as text, twice a second; the tape reads it at full rate.
+     * Fed to every page, each reading recomposed the whole screen, which showed as a hitch in a moving map.
+     */
+    private val pageCompass = _state.map { Route.Position in it.stack }.distinctUntilChanged().flatMapLatest { shown ->
+        if (shown) graph.compass.live.sample(500).onStart { emit(graph.compass.live.value) } else flowOf(nz.bushline.app.tracking.LiveCompass())
+    }
     val live: StateFlow<LiveUi> = combine(
-        // Pages read the compass as text; twice a second is plenty, and the tape reads it at full rate.
-        combine(graph.location.live, graph.compass.live.sample(500), graph.sessions.state, ::Triple),
+        combine(graph.location.live, pageCompass, graph.sessions.state, ::Triple),
         combine(graph.library.state, graph.library.walks, ::Pair),
         combine(graph.tiles.release, graph.doc, graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
     ) { (loc, compass, rec), (yours, walks), (release, doc, net), (now, blockedNow, notify) ->
@@ -170,7 +177,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         command(MapCommand.Frame(e.west, e.south, e.east, e.north))
     }
 
-    /** Full-rate camera for the instruments; [state] only follows it at rest, so pages don't recompose per frame. */
+    /**
+     * The camera for the instruments while it moves: bearing and scale are current, the target only as of the
+     * last change in either. [state] follows the camera at rest, so pages don't recompose per frame.
+     */
     private val _liveCamera = MutableStateFlow<CameraReadout?>(null)
     val liveCamera: StateFlow<CameraReadout?> = _liveCamera.asStateFlow()
 
@@ -207,7 +217,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onCamera(c: CameraReadout, idle: Boolean) {
-        _liveCamera.value = c
+        // A pan changes neither what the tape nor the ruler shows; publishing every frame of one still woke
+        // Compose on the thread that moves the map. The step is finer than anything the ruler draws.
+        val shown = _liveCamera.value
+        if (idle || shown == null || c.bearing != shown.bearing ||
+            kotlin.math.abs(kotlin.math.ln(c.metersPerPixel / shown.metersPerPixel)) > 0.001) _liveCamera.value = c
         if (idle || _state.value.camera == null) _state.update { it.copy(camera = c) }
         if (idle) cameraPrefs.edit { putString("camera", "${c.target.lat},${c.target.lon},${c.zoom},${if (_state.value.headingUp) 0.0 else c.bearing}") }
     }

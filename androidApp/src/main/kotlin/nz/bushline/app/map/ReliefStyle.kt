@@ -9,11 +9,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import nz.bushline.shared.tileapi.Layer
 
 /**
- * Hillshade from the release's `elevation` layer. MapLibre reads alpha-0 no-data as 0 m, so a tile
- * holding both heights and no-data draws a false cliff. Only overview tiles (below the cell zoom) can
- * mix the two in one tile; cell tiles lie wholly inside or outside a cell. The overview therefore gets
- * its own source, used only below the cell zoom, so a missing cell tile never falls back to a parent
- * overview tile and its cliff.
+ * Hillshade from the release's `elevation` layer. MapLibre reads alpha-0 no-data as −10,000 m, so
+ * DemFillInterceptor gives it no-data as 0 m. The overview also gets its own source, used only below
+ * the cell zoom, so a missing cell tile never falls back to a stretched parent overview tile.
  */
 object ReliefStyle {
     const val SOURCE = "dem"

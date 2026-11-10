@@ -43,4 +43,28 @@ class PmTilesIndexTest {
         assertThrows(IllegalArgumentException::class.java) { PmTilesIndex.open(f) }
     }
 
+    @Test fun leafDirectoriesAreReadOnDemandAndKeepRunsAndGaps() {
+        val root = byteArrayOf(2, 1, 2, 0, 0, 5, 5, 1, 0)
+        val first = byteArrayOf(1, 1, 1, 1, 1)
+        val second = byteArrayOf(1, 3, 1, 1, 2)
+        val header = java.nio.ByteBuffer.allocate(127).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            put("PMTiles".toByteArray()); put(3)
+            putLong(8, 127); putLong(16, root.size.toLong())
+            putLong(40, 127L + root.size); putLong(56, 127L + root.size + first.size + second.size)
+            put(97, 1); put(98, 1); put(99, 5); put(100, 1); put(101, 1)
+        }.array()
+        val file = File(dir, "leaves.pmtiles").apply { writeBytes(header + root + first + second + byteArrayOf(42, 43)) }
+        val index = PmTilesIndex.open(file)
+        assertArrayEquals(byteArrayOf(42), index.tile(1, 0, 0))
+        assertNull(index.tile(1, 0, 1))
+        assertArrayEquals(byteArrayOf(43), index.tile(1, 1, 1))
+        assertEquals(2, index.tileCount)
+        val bodies = mutableListOf<Int>()
+        index.forEachBody { bodies += it.single().toInt() }
+        assertEquals(listOf(42, 43), bodies)
+        // An unreadable unrelated leaf must not delay or prevent accessing the first leaf.
+        file.writeBytes(header + root + first + ByteArray(5) { 0x80.toByte() } + byteArrayOf(42, 43))
+        assertArrayEquals(byteArrayOf(42), PmTilesIndex.open(file).tile(1, 0, 0))
+    }
+
 }

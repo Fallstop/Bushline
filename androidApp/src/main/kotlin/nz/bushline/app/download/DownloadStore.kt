@@ -45,11 +45,14 @@ class DownloadStore(
     private val jobs = directory("jobs")
     private val leases = mutableMapOf<String, Int>()
     /**
-     * Objects hashed by this process, with the length and mtime they had then. Opening the store and the
-     * first lease each verified every installed object, which doubled the cold-start cost of large areas;
-     * each process still hashes every object once.
+     * Objects whose hash matched, with the length and mtime they had then, kept across launches in
+     * [verified]. Hashing every installed object at each start held every tile back for as long as the
+     * user's offline areas took to read. An object is hashed again only when its length or mtime has
+     * changed, so damage that changes neither is no longer caught at start-up.
      */
     private val hashed = mutableMapOf<String, Pair<Long, Long>>()
+    private val verified = File(this.root, "verified")
+    private var unsaved = false
     private var closed = false
     private var installing = false
     private val transfer = ObjectTransfer(staging, objects, transport, disk, ::requireSpace)
@@ -58,6 +61,7 @@ class DownloadStore(
         try {
             require(safetyReserveBytes >= 0)
             disk.syncDirectory(this.root)
+            readVerified()
             recover()
         } catch (failure: Exception) {
             ownership.release()
@@ -197,13 +201,33 @@ class DownloadStore(
             require(file.isFile && file.length() == ref.bytes && verifiedOnce(file, ref.sha256, check)) { "Missing/corrupt installed object" }
             component.id to file
         }
+        saveVerified()
         return StoredPack(manifest, files)
     }
 
     private fun verifiedOnce(file: File, sha: String, check: () -> Unit): Boolean {
         val stamp = file.length() to file.lastModified()
         if (hashed[sha] == stamp) return true
+        unsaved = true
         return (sha256(file, check) == sha).also { if (it) hashed[sha] = stamp else hashed.remove(sha) }
+    }
+
+    /** An unreadable record only costs one more round of hashing. */
+    private fun readVerified() {
+        runCatching {
+            if (verified.isFile) verified.boundedBytes(4 * 1024 * 1024).decodeToString().lineSequence().forEach { line ->
+                val (sha, length, time) = line.split(' ').takeIf { it.size == 3 } ?: return@forEach
+                requireHash(sha)
+                hashed[sha] = length.toLong() to time.toLong()
+            }
+        }.onFailure { hashed.clear() }
+    }
+
+    private fun saveVerified() {
+        if (!unsaved) return
+        hashed.keys.retainAll { File(objects, it).isFile }
+        disk.write(verified, hashed.entries.joinToString("\n") { (sha, stamp) -> "$sha ${stamp.first} ${stamp.second}" }.toByteArray())
+        unsaved = false
     }
 
     @Synchronized fun acquire(packId: String): PackLease? {

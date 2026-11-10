@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import nz.bushline.app.download.*
 import nz.bushline.app.BuildConfig
+import nz.bushline.shared.elevation.DemEncoding
 import org.maplibre.android.MapLibre
 import org.maplibre.android.module.http.HttpRequestUtil
 import java.io.File
@@ -77,10 +78,15 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     /** The map's own tile client, so elevation profiles read tiles under the same installed-first, offline rules. */
     val http: okhttp3.OkHttpClient get() = client
 
-    internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(client) }
+    /** MapLibre's client: the same cache and rules, plus [DemFillInterceptor] so relief draws no false cliffs. */
+    private val mapClient = client.newBuilder().apply { interceptors().add(0, DemFillInterceptor(::reliefSeaLevel)) }.build()
+    private fun reliefSeaLevel(layer: String): Int? = state.value?.indices?.firstOrNull { it.layer.id == layer }
+        ?.let { DemEncoding.of(it.layer) }?.takeIf { it.drawableByMapLibre }?.let(DemFill::seaLevel)
+
+    internal fun startHttpForTest() { HttpRequestUtil.setOkHttpClient(mapClient) }
 
     fun start() {
-        HttpRequestUtil.setOkHttpClient(client)
+        HttpRequestUtil.setOkHttpClient(mapClient)
         // Native reachability must allow HTTP dispatch; the interceptor enforces offline policy.
         MapLibre.setConnected(true)
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -101,24 +107,30 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
             }
         })
         _net.update { it.copy(online = online()) }
+        // Recovery verifies installed objects independently of release discovery. Tile requests still
+        // wait for it, but its disk work can overlap metadata fetches and the first style construction.
         scope.launch(Dispatchers.IO) {
+            try {
+                areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
+            } finally { areasOpened.countDown(); nz.bushline.app.Perf.mark("release.areasReady") }
+        }
+        val initial = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             state.value = nz.bushline.app.Perf.span("release.decode") { installed() }
             known.value = true
             nz.bushline.app.Perf.mark("release.loaded")
-            try {
-                areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
-            } finally { areasOpened.countDown() }
             if (origin != null) {
                 val self = coroutineContext[Job]
-                synchronized(this@TileRuntime) { checkJob = self }
-                state.value = refreshed()
+                state.value = nz.bushline.app.Perf.span("release.refresh") { refreshed() }
                 // Free the slot before the retry below, which would otherwise find this very job still running.
                 synchronized(this@TileRuntime) { if (checkJob === self) checkJob = null }
             }
             firstRefresh.value = true
+            nz.bushline.app.Perf.mark("release.refreshDone")
             // The network came back while that first check was still failing on the old link; check again.
             if (returnedDuringFirst) { returnedDuringFirst = false; retryIfWanted() }
         }
+        synchronized(this) { checkJob = initial }
+        initial.start()
     }
 
     /** One check at a time: taps on Try again while one runs join it rather than queue more. */

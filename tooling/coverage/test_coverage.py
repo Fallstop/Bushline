@@ -4,6 +4,7 @@ import pathlib
 import struct
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest import mock
 import numpy as np
 import base as b
@@ -180,6 +181,30 @@ class Support(unittest.TestCase):
         self.assertTrue((out[:, 0, 3] == 0).all(), 'half-supported pixels must not be opaque')
         self.assertTrue((out[:, 1:, 3] == 255).all())
         self.assertTrue((out[:, 0, :3] == 0).all())
+
+
+class PixelGrid(unittest.TestCase):
+    def mosaic(self, t, shift):
+        import rasterio
+        from rasterio.transform import from_origin
+        paths = []
+        for i, (left, top) in enumerate(((1928320.0, 5616960.0), (1928330.0, 5616960.0 + shift))):
+            paths.append(t / f'{i}.tif')
+            with rasterio.open(paths[-1], 'w', driver='GTiff', width=100, height=100, count=4, dtype='uint8',
+                               crs='EPSG:2193', transform=from_origin(left, top, 0.1, 0.1)) as d:
+                d.write(np.full((4, 100, 100), 200, dtype=np.uint8))
+        return r.survey_vrt(paths, -1, t / 'm.vrt')
+
+    def test_survey_origin_jitter_snaps_but_a_real_offset_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            self.assertEqual(self.mosaic(t, 0.00025), 0.1)  # measured: Hawke's Bay 2024-25
+            rects = {(e.get('xOff'), e.get('yOff')) for e in ET.parse(t / 'm.vrt').iter('DstRect')}
+            self.assertEqual(rects, {(str(r.PAD), str(r.PAD)), (str(100 + r.PAD), str(r.PAD))})
+            self.mosaic(t, 0.0009)
+            for shift in (0.0011, 0.03):
+                with self.assertRaises(RuntimeError):
+                    self.mosaic(t, shift)
 
 
 class Edges(unittest.TestCase):

@@ -5,6 +5,7 @@
 import json
 import math
 import sys
+import time
 import shapely
 from shapely.geometry import box as bbox_poly
 import base as b
@@ -127,7 +128,14 @@ def main():
     else:
         lock = stac.load_lock(region['lock'])
         surveys = [sv for sv in lock['surveys'] if eligible(sv, region, spec)]
-        cells = [plan_cell(x, y, meta, surveys, spec) for (x, y), meta in sorted(cells_for(region, spec, surveys).items())]
+        todo = sorted(cells_for(region, spec, surveys).items())
+        cells, start, said = [], time.monotonic(), time.monotonic()
+        for (x, y), meta in todo:
+            cells.append(plan_cell(x, y, meta, surveys, spec))
+            # National tiers take hours of STAC item reads, and nothing else shows how far along they are.
+            if time.monotonic() - said >= 60 or len(cells) == len(todo):
+                said = time.monotonic()
+                print(f'planned {len(cells)}/{len(todo)} cells in {said - start:.0f} s', file=sys.stderr, flush=True)
     # Cells with no surveys stay in the plan: building them records an empty cell, which retires
     # imagery an earlier lock produced there.
     cells.sort(key=lambda c: (c['tier'], c['hilbert']))
