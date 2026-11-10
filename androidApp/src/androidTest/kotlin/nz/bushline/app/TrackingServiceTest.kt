@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -124,9 +125,9 @@ class TrackingServiceTest {
             }
             val currentLabel = if (offRoute) "Off route" else "On section"
             waitFor(what = "fresh classification") { text()?.startsWith("$currentLabel · ") == true }
-            rule.onNodeWithText(if (offRoute) "OFF ROUTE" else "ON SECTION").assertExists()
+            rule.onNodeWithText(if (offRoute) "Off route" else "On section").assertExists()
             waitFor(15_000, "stale by time alone") { text()?.startsWith("No recent fix · last matched ") == true }
-            rule.waitUntil(5_000) { rule.onAllNodesWithText("NO RECENT FIX").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("No recent fix").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("last matched ·", substring = true).assertExists()
             val ui = graph.sessions.state.value!!
             assertEquals("no new fix arrived", if (offRoute) 2 else 1, ui.fixCount)
@@ -139,13 +140,13 @@ class TrackingServiceTest {
     }
 
     @Test fun followRunsAsForegroundServiceAndPauseResumeEndAgreeWithTheNotification() {
-        waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scale ruler", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
+        waitFor(30_000, "map") { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Map scale", substring = true), true).fetchSemanticsNodes().isNotEmpty() }
         val track = graph.doc.value!!.tracks.first { it.parts.size == 1 }
         // Track names repeat across DOC assets, so select by identity; the rest goes through the UI.
         val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
         rule.runOnUiThread { vm.update { it.selectTrack(track.id) } }
         rule.onNode(hasText("Follow") and hasClickAction()).performClick()
-        rule.onNode(hasText("Start") and hasClickAction()).performClick()
+        rule.onNode(hasText("Start walk") and hasClickAction()).performClick()
 
         waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
         waitFor(what = "foreground notification") { title()?.startsWith("Following ${track.name}") == true }
@@ -162,9 +163,9 @@ class TrackingServiceTest {
         waitFor(what = "resumed") { graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands }
 
         rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
-        rule.onNode(hasText("End") and hasClickAction()).performScrollTo().performClick()
-        rule.onNodeWithText("End this recording?", substring = true).performScrollTo()
-        rule.onNode(hasText("End") and hasClickAction()).performScrollTo().performClick()
+        rule.onNode(hasText("End walk") and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText("End this walk?", substring = true).performScrollTo()
+        rule.onAllNodes(hasText("End walk") and hasClickAction()).onLast().performScrollTo().performClick()
         waitFor(what = "stopped") { graph.sessions.state.value?.state == SessionState.STOPPED }
         waitFor(what = "notification removed") { notification() == null }
         assertTrue(LocationDemand.RECORDING !in graph.location.live.value.demands)

@@ -20,7 +20,7 @@ class LiveTextTest {
     @Test fun permissionAndProviderStatesAreHonest() {
         assertEquals("off", LiveText.position(LiveUi()).value)
         assertTrue(LiveText.position(live(LocationAccess.NONE, blocked = true)).description.contains("Settings"))
-        assertTrue(LiveText.position(live(LocationAccess.APPROXIMATE)).description.contains("Precise location is needed"))
+        assertTrue(LiveText.position(live(LocationAccess.APPROXIMATE)).description.contains("needs precise location"))
         assertTrue(LiveText.position(live(source = LocationSourceState.PROVIDER_DISABLED)).description.contains("turned off"))
         assertEquals("…", LiveText.position(live()).value)
     }

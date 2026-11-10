@@ -167,14 +167,16 @@ fun SortSwitch(sort: ListSort, onSort: (ListSort) -> Unit, modifier: Modifier = 
         ListSort.entries.forEach { s ->
             val on = s == sort
             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).selectable(on, role = Role.RadioButton) { onSort(s) }
-                .drawBehind { if (on) pill(Alidade.Ink, 7.dp.toPx()) }.padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                Text(s.label, style = Type.label.copy(color = if (on) Alidade.Paper else Alidade.Ink2))
+                // A paper segment on the tint track, so a choice never looks like the page's filled primary button.
+                .drawBehind { if (on) { pill(Alidade.Line, 6.dp.toPx()); pill(Alidade.Paper, 7.dp.toPx(), inset = 1.dp.toPx()) } }
+                .padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+                Text(s.label, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink3))
             }
         }
     }
 }
 
-private fun DrawScope.pill(color: Color, inset: Float) {
-    val h = size.height - 2 * inset
-    drawRoundRect(color, topLeft = Offset(0f, inset), size = Size(size.width, h), cornerRadius = CornerRadius(h / 2))
+private fun DrawScope.pill(color: Color, vertical: Float, inset: Float = 0f) {
+    val h = size.height - 2 * vertical
+    drawRoundRect(color, topLeft = Offset(inset, vertical), size = Size(size.width - 2 * inset, h), cornerRadius = CornerRadius(h / 2))
 }

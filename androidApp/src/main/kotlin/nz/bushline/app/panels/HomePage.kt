@@ -90,7 +90,7 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             onDone = { focus.clearFocus() },
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp), focus = search,
         )
-        // While reading results the room is theirs; back at a glance, the starts return even with a search kept.
+        // Results take the room while they are read; at a glance the starts stay, even with a search kept.
         if (state.query.isEmpty() || state.detent != Detent.Full) Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Start(Icons.Route, "Plan a route", Modifier.weight(1f).testTag("plan")) { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } }
             Start(Icons.Download, "Offline maps", Modifier.weight(1f).testTag("offline")) { focus.clearFocus(); actions.update { it.open(Route.Offline) } }

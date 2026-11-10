@@ -19,7 +19,7 @@ import nz.bushline.app.panels.PlacePage
 import nz.bushline.app.panels.PlanPage
 import nz.bushline.app.panels.PositionPage
 import nz.bushline.app.panels.SavedRoutePage
-import nz.bushline.app.panels.SectionPicker
+import nz.bushline.app.panels.FollowPage
 import nz.bushline.app.panels.TrackPage
 import nz.bushline.app.panels.WalkPage
 import nz.bushline.app.panels.YourLayersPage
@@ -52,8 +52,8 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         Route.Position -> PositionPage(state, actions, live, nav)
         Route.About -> AboutPage(state, live, nav)
         is Route.Hut -> HutPage(route.id, doc, actions, live, nav)
-        is Route.Track -> TrackPage(route.id, doc, actions, nav)
-        is Route.Follow -> SectionPicker(route.trackId, state, doc, actions, live, nav)
+        is Route.Track -> TrackPage(route.id, doc, actions, live, nav)
+        is Route.Follow -> FollowPage(route.trackId, state, doc, actions, live, nav)
         is Route.Pin -> PinPage(route.at, doc, actions, live, nav)
         is Route.Place -> PlacePage(route.id, state, doc, actions, live, nav)
         is Route.SavedRoute -> SavedRoutePage(route.id, state, doc, actions, live, nav)

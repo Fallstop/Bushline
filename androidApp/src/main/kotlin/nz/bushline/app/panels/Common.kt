@@ -35,6 +35,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +55,7 @@ fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.5f
 
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier) =
-    Text(text.uppercase(), style = Type.eyebrow, modifier = modifier, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
+    Text(text, style = Type.eyebrow, modifier = modifier, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
 
 /** Text fields are 48 dp touch targets themselves, with the text centred inside. */
 val CenteredField: @Composable (@Composable () -> Unit) -> Unit = { inner ->
@@ -80,9 +84,29 @@ fun ThinSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPoi
 /** A group label inside a page body. */
 @Composable
 fun Section(title: String) {
-    Spacer(Modifier.height(20.dp))
-    Eyebrow(title, Modifier.semantics { heading() })
+    Spacer(Modifier.height(22.dp))
+    Text(title, style = Type.section, modifier = Modifier.semantics { heading() }, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(4.dp))
+}
+
+/**
+ * Detail most people never need (provenance, licences, grid references), one tap away instead of
+ * on the page. Closed by default, and remembered while the page stays open.
+ */
+@Composable
+fun Disclosure(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(false) }
+    Spacer(Modifier.height(14.dp))
+    HorizontalDivider(color = Alidade.Line2)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = Type.label.copy(color = Alidade.Ink2), modifier = Modifier.weight(1f))
+        Icon(Icons.Chevron, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp).rotate(if (open) 0f else 180f))
+    }
+    if (open) Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) { content() }
 }
 
 /**
@@ -129,11 +153,11 @@ fun RoundIcon(icon: ImageVector, description: String, onClick: () -> Unit, modif
     }
 }
 
-/** Kept for callers that need a bare icon button. */
-@Composable
-fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
-    RoundIcon(icon, description, onClick, modifier)
-
+/**
+ * A labelled action. Each page has at most one [primary] (filled ink): the thing it is for. Other
+ * actions are tint pills with words; icon-only [RoundIcon]s come last and are kept for actions
+ * whose icon is universal (share, copy, show on the map, undo, close).
+ */
 @Composable
 fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
     val shape = RoundedCornerShape(50)

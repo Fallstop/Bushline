@@ -32,11 +32,11 @@ fun ColumnScope.LocationAskPage(why: LocationWhy, actions: ShellActions, live: L
     val blocked = live.locationBlocked
     val (title, purpose) = when (why) {
         LocationWhy.Position -> "Show where you are" to
-            "Bushline puts you on the map as a blue dot inside a circle showing how accurate it is, so you can see where you are on a track or route."
+            "Bushline shows you on the map as a blue dot. The circle around it shows how accurate it is."
         LocationWhy.Satellites -> "See your position" to
-            "The Position page shows your grid reference, height and accuracy, and the satellites in view."
+            "See your grid reference, height and accuracy, and the satellites in view."
         LocationWhy.Record -> "Record your walk" to
-            "Bushline records where you walk while you follow, with the screen off too. Pause or end it in Bushline, or from its notification if you allow notifications."
+            "Bushline records where you walk while you follow, with the screen off too. Pause or end it in Bushline, or from its notification."
     }
     PeekArea {
         PageHeader(title, null, kicker = "Location")
@@ -57,7 +57,7 @@ fun ColumnScope.LocationAskPage(why: LocationWhy, actions: ShellActions, live: L
     }
     Section("Good to know")
     Reason(Icons.Satellite, "GPS works without signal", "It needs a view of the sky, not a phone network.")
-    Reason(Icons.Locate, "Your position stays on this phone", "Bushline never sends it unless you share it. Map tiles for where you look still come from its server unless you downloaded them.")
+    Reason(Icons.Locate, "Your position stays on this phone", "Bushline never sends it unless you share it. Maps you haven't downloaded still come from its server as you look around.")
     Reason(Icons.Pause, "Only while you use it", "Location stops when you leave Bushline, unless a walk is recording.")
 }
 

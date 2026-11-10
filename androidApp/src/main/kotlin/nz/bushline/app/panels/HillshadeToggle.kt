@@ -31,9 +31,9 @@ fun HillshadeToggle(state: ShellState, live: LiveUi, actions: ShellActions) {
     val index = MapCredits.index(live.release, "elevation")?.takeIf { DemEncoding.of(it.layer)?.drawableByMapLibre == true }
     val on = state.overlays.hillshade && index != null
     val detail = when {
-        index == null -> "No elevation data in this map release"
-        state.basemap == Basemap.Aerial -> "Shown on OSM and Topo50; aerial photos have their own light and shade"
-        else -> "Relief from the map's elevation data · ${index.cells.size} map cells"
+        index == null -> "This version of the map has no heights to shade"
+        state.basemap == Basemap.Aerial -> "Not drawn over aerial photos, which have their own light and shade"
+        else -> "Shading that shows the shape of the land"
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("hillshade-toggle")
@@ -41,7 +41,7 @@ fun HillshadeToggle(state: ShellState, live: LiveUi, actions: ShellActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text("Hillshade", style = Type.label.copy(color = if (index != null) Alidade.Ink else Alidade.Ink3))
+            Text("Hill shading", style = Type.label.copy(color = if (index != null) Alidade.Ink else Alidade.Ink3))
             Text(detail, style = Type.small)
         }
         Switch(checked = on, onCheckedChange = null, enabled = index != null,

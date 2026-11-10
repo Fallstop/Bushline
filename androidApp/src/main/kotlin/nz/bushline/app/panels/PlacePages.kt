@@ -79,7 +79,7 @@ fun PointActions(name: String, at: LatLon, actions: ShellActions, place: (() -> 
         RoundIcon(Icons.Share, "Share $name", { Sharing.text(context, name, Exchange.placeText(name, at)) })
         RoundIcon(Icons.Copy, "Copy coordinates", { Sharing.copy(context, name, Exchange.coordinates(at)) })
     }
-    if (failed) Text("Couldn't save: the device's storage refused it.", style = Type.small.copy(color = Alidade.MarkerInk),
+    if (failed) Text("Couldn't save: the phone's storage refused it.", style = Type.small.copy(color = Alidade.MarkerInk),
         modifier = Modifier.padding(top = 6.dp))
 }
 
@@ -95,13 +95,14 @@ fun placeName(at: LatLon, doc: DocSnapshot?): String {
 
 @Composable
 fun ColumnScope.PinPage(at: LatLon, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
+    val name = remember(at, doc) { placeName(at, doc) }
     PeekArea {
-        Header(grid(at), fromYou(live, at) ?: Exchange.coordinates(at), nav, kicker = "Dropped pin · NZTM")
-        PointActions("Pin", at, actions) { newPlace(placeName(at, doc), at) }
+        Header("Dropped pin", listOfNotNull(name.takeIf { doc != null && !it.startsWith("Pin,") }, fromYou(live, at)).joinToString(" · ")
+            .ifEmpty { Exchange.coordinates(at) }, nav)
+        PointActions("Pin", at, actions) { newPlace(name, at) }
     }
-    Section("Location")
-    Fact("Lat, lon", Units.latLon(at.lat, at.lon))
     NearbyList(at, doc, actions)
+    Coordinates(at)
 }
 
 @Composable
@@ -109,15 +110,13 @@ fun ColumnScope.PlacePage(id: String, state: ShellState, doc: DocSnapshot?, acti
     val place = live.yours.places.firstOrNull { it.id == id } ?: return Header("Place removed", null, nav)
     val at = place.at.latLon
     PeekArea {
-        Header(place.name, listOfNotNull(fromYou(live, at), grid(at)).joinToString(" · "), nav, kicker = "Your place")
+        Header(place.name, fromYou(live, at) ?: "Saved ${Formats.time(place.createdMillis)}", nav, kicker = "Your place")
         PointActions(place.name, at, actions, place = null)
     }
+    NearbyList(at, doc, actions)
+    Coordinates(at)
     Section("Name")
     NameField(place.name) { actions.live.yours.savePlace(place.copy(name = it)) {} }
-    Section("Location")
-    Fact("Lat, lon", Units.latLon(at.lat, at.lon))
-    Fact("Saved", Formats.time(place.createdMillis))
-    NearbyList(at, doc, actions)
     DeleteRow("place", state.confirm == Confirm.Delete(Route.Place(id)),
         ask = { actions.update { it.copy(confirm = Confirm.Delete(Route.Place(id))) } },
         cancel = { actions.update { it.copy(confirm = null) } },
@@ -144,7 +143,7 @@ fun ColumnScope.DeleteRow(what: String, confirming: Boolean, ask: () -> Unit, ca
     // A name being edited saves when focus leaves; that must land before the delete, or it would bring the thing back.
     val focus = LocalFocusManager.current
     if (!confirming) return ActionRow(Modifier.padding(top = 18.dp)) { ActionButton("Delete $what", Icons.Trash, onClick = ask) }
-    Text("Delete this $what from the device?", style = Type.label, modifier = Modifier.padding(top = 18.dp))
+    Text("Delete this $what from this phone?", style = Type.label, modifier = Modifier.padding(top = 18.dp))
     ActionRow {
         ActionButton("Keep", null, onClick = cancel)
         ActionButton("Delete", Icons.Trash, primary = true, onClick = { focus.clearFocus(); delete() })

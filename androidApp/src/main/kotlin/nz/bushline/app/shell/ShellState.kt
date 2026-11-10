@@ -71,7 +71,7 @@ sealed interface Route {
     data class Align(val uri: String) : Route
     data class Hut(val id: String) : Route
     data class Track(val id: String) : Route
-    /** Choosing the section of a DOC track to follow; the choice itself is [ShellState.draft]. */
+    /** Getting ready to follow a DOC track: which way, and optionally which piece or stretch; the choice is [ShellState.draft]. */
     data class Follow(val trackId: String) : Route
     data class Pin(val at: LatLon) : Route
     data class Place(val id: String) : Route
@@ -155,7 +155,8 @@ data class ShellState(
 
     fun selectTrack(id: String) = open(Route.Track(id))
     fun selectHut(id: String) = open(Route.Hut(id))
-    fun follow(trackId: String) = copy(draft = SectionDraft(trackId)).open(Route.Follow(trackId))
+    /** Opens the Follow page for a DOC track with [draft] as its starting choice (see [FollowDefaults]). */
+    fun follow(trackId: String, draft: SectionDraft = SectionDraft(trackId)) = copy(draft = draft).open(Route.Follow(trackId))
 
     /** Starts drawing; a plan replaces whatever thing was open so the map is free to tap on. */
     fun startPlan(p: PlanDraft): ShellState {

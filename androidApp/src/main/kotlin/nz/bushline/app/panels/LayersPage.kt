@@ -18,6 +18,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -31,7 +32,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import nz.bushline.app.map.BasemapPreview
-import nz.bushline.app.map.LayerFacts
+import nz.bushline.app.map.MapCredits
+import nz.bushline.app.map.MapView
+import nz.bushline.app.map.ReleaseSources
+import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.app.map.view
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.LiveUi
@@ -48,7 +52,8 @@ import nz.bushline.shared.plan.UserLayer
 /** Basemap previews of the current view, DOC data on or off, and layers the user brought. */
 @Composable
 fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
-    val facts = LayerFacts.of(live.release, state.basemap, state.camera?.view())
+    val view = state.camera?.view()
+    val note = remember(live.release, state.basemap, view) { basemapNote(live.release, state.basemap, view) }
     Column(Modifier.semantics { paneTitle = "Map layers" }.testTag("layers")) {
         PeekArea {
             Header("Map layers", null, nav)
@@ -57,10 +62,8 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
                     BaseTile(b, b == state.basemap, true, state, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
                 }
             }
-            Column(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) {}.testTag("layer-facts")) {
-                facts.here?.let { Text(it, style = Type.small.copy(color = Alidade.Ink), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                facts.coverage?.let { Text(it, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            }
+            Text(note, style = Type.small.copy(color = Alidade.Ink2), maxLines = if (largeText()) 4 else 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp).testTag("layer-facts"))
         }
         Section("On the map")
         docMissing(live.doc)?.let { Note(it) }
@@ -71,7 +74,7 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
         Section("Your layers")
         live.yours.layers.forEach { l -> UserLayerRow(l, actions) }
         if (live.yours.layers.isNotEmpty()) NavRow(Icons.Edit, "Manage your layers", "Rename or delete them") { actions.update { it.open(Route.YourLayers) } }
-        NavRow(Icons.Plus, "Add a layer", "Tile service or a picture of a map") { actions.update { it.open(Route.AddLayer) } }
+        NavRow(Icons.Plus, "Add a layer", "An online map, or a picture of a map") { actions.update { it.open(Route.AddLayer) } }
     }
 }
 
@@ -92,7 +95,7 @@ private fun UserLayerRow(l: UserLayer, actions: ShellActions) {
         Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Tint, Alidade.Ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(l.name, style = Type.label, maxLines = 1)
-            Text(if (l.kind == UserLayer.Kind.IMAGE) "Pinned image" else "Live tiles · online only", style = Type.small)
+            Text(if (l.kind == UserLayer.Kind.IMAGE) "Picture on this phone" else "Online map · needs signal", style = Type.small)
         }
         Switch(l.visible, onCheckedChange = { put(l.copy(visible = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink),
             modifier = Modifier.scale(0.82f).semantics { contentDescription = "Show ${l.name}" })
@@ -108,4 +111,35 @@ private fun Toggle(title: String, on: Boolean, last: Boolean = false, onChange: 
         Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink), modifier = Modifier.scale(0.82f))
     }
     if (!last) HorizontalDivider(color = Alidade.Line2)
+}
+
+/**
+ * One plain line on what the chosen basemap shows here. Survey names, resolutions and cell counts
+ * are on About Bushline, which lists every source.
+ */
+fun basemapNote(release: VerifiedRelease?, basemap: Basemap, view: MapView?): String {
+    release ?: return "The map isn't on this phone yet."
+    fun here(id: String) = MapCredits.index(release, id)?.let { i -> view?.let { ReleaseSources.inView(i, it.bounds, it.zoom) } ?: ReleaseSources.of(i.layer) }
+    return when (basemap) {
+        Basemap.Topo -> when (val sheets = here("topo50")) {
+            null -> "LINZ Topo50 maps start as you zoom in; OpenStreetMap shows until then."
+            emptyList<nz.bushline.app.map.SourceInfo>() -> "No Topo50 map covers this spot; OpenStreetMap shows instead."
+            else -> "LINZ Topo50, the 1:50,000 maps of New Zealand" + if (sheets.size == 1) ", sheet ${sheets[0].title.removePrefix("NZ Topo50 ").substringBefore(" - ")}." else "."
+        }
+        Basemap.Vector -> "OpenStreetMap: roads, paths, buildings and place names, drawn by Bushline."
+        Basemap.Aerial -> {
+            val photos = if (MapCredits.index(release, "aerial") == null) emptyList() else here("aerial")
+            // One span over every survey in view: when the photos were taken is what matters, not how many flights.
+            val taken = photos?.firstOrNull()?.copy(
+                captureStart = photos.mapNotNull { it.captureStart ?: it.captureEnd }.minOrNull(),
+                captureEnd = photos.mapNotNull { it.captureEnd ?: it.captureStart }.maxOrNull(),
+            )?.let { MapCredits.captured(it) }
+            when {
+                photos == null -> "Aerial photos start as you zoom in; satellite images show until then."
+                photos.isEmpty() -> "No aerial photos here yet, so satellite images show instead."
+                taken == null -> "Aerial photos from LINZ."
+                else -> "Aerial photos taken $taken."
+            }
+        }
+    }
 }

@@ -27,6 +27,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.text.style.TextOverflow
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveUi
@@ -66,12 +70,12 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     PeekArea {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).testTag("plan-summary")) {
-                Eyebrow(when { plan.measuring -> "Measure"; existing != null -> "Editing · ${existing.name}"; else -> "Plan a route" })
+                Eyebrow(when { plan.measuring -> "Measuring"; existing != null -> "Editing ${existing.name}"; else -> "Plan a route" })
                 if (plan.points.size < 2) Text(if (plan.points.isEmpty()) "Tap the map to start" else "Tap the next point",
                     style = Type.title.copy(color = Alidade.Ink2))
                 else Row(verticalAlignment = Alignment.Bottom) {
                     Text(Units.distance(length), style = Type.big)
-                    Text("  " + listOfNotNull("${plan.points.size} points", if (length > 0 && followed > 0) "${(followed / length * 100).toInt()}% on tracks" else null)
+                    Text("  " + listOfNotNull("${plan.points.size} points", if (length > 0 && followed > 0) "${(followed / length * 100).toInt()}% on DOC tracks" else null)
                         .joinToString(" · "), style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
                 }
             }
@@ -85,9 +89,9 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 ActionButton("Discard", Icons.Trash, primary = true, onClick = { actions.update { it.copy(confirm = null).back() } })
             }
         } else ActionRow {
-            FollowToggle(plan.follow) { v -> set { it.copy(follow = v) } }
+            FollowSwitch(plan.follow) { v -> set { it.copy(follow = v) } }
             Box(Modifier.weight(1f))
-            if (plan.points.size >= 2) ActionButton(if (plan.measuring) "Keep" else "Save", Icons.Check, primary = true, onClick = {
+            if (plan.points.size >= 2) ActionButton(if (plan.measuring) "Keep as a route" else "Save route", Icons.Check, primary = true, onClick = {
                 val saved = PlanMath.save(plan, PlanMath.legs(plan, graph), doc, existing = existing)
                 saveFailed = false
                 actions.live.yours.saveRoute(saved) { ok ->
@@ -104,7 +108,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             })
         }
     }
-    if (saveFailed) Text("Couldn't save: the device's storage refused it. Your plan is still here.",
+    if (saveFailed) Text("Couldn't save: the phone's storage refused it. Your plan is still here.",
         style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
     if (plan.points.isEmpty()) return
     Section("Points")
@@ -112,18 +116,16 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
         val leg = legs.getOrNull(i - 1)
         val detail = leg?.let {
             Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, doc)}"
-            else if (it.mode == LegMode.IMPORTED) "as imported"
-            else if (RoutePlanner.isGap(legs, i - 1)) "gap between parts, not counted"
-            else "straight, ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
+            else if (it.mode == LegMode.IMPORTED) "as in the file"
+            else if (RoutePlanner.isGap(legs, i - 1)) "gap, not counted"
+            else "straight, heading ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
         } ?: "Start"
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(26.dp).background(if (i == 0) Alidade.Ink else Alidade.Tint, CircleShape), contentAlignment = Alignment.Center) {
                 Text("${i + 1}", style = Type.number.copy(fontSize = 13.sp, color = if (i == 0) Alidade.Paper else Alidade.Ink))
             }
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(detail, style = Type.label, maxLines = 1)
-                Text(grid(p), style = Type.mono)
-            }
+            Text(detail, style = Type.body.copy(color = Alidade.Ink), maxLines = if (largeText()) 4 else 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 12.dp))
             // Removing a point that ends an imported line would replace that line with a straight one.
             if (i in pinned) Box(Modifier.size(48.dp))
             else RoundIcon(Icons.Close, "Remove point ${i + 1}", {
@@ -131,19 +133,19 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             })
         }
     }
-    if (pinned.isNotEmpty()) Note("Points at the ends of an imported line stay, so the line itself is never lost.")
-    if (legs.any { it.mode == LegMode.STRAIGHT }) Note("Dashed legs are straight lines, not paths. Check the ground before you go.")
+    if (legs.any { it.mode == LegMode.STRAIGHT }) Note("Dashed legs are straight lines, not tracks. Check the ground before you go.")
+    if (pinned.isNotEmpty()) Note("Points at the ends of a line from a file can't be removed, so the line is never lost.")
 }
 
-/** "Follow tracks": legs between two points on the same track trace it instead of cutting across. */
+/** Legs between two points on the same track trace it instead of cutting across. A real switch, so it reads as a setting. */
 @Composable
-private fun FollowToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun FollowSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).toggleable(on, role = Role.Switch, onValueChange = onChange)
-            .background(if (on) Alidade.MarkerTint else Alidade.Tint).padding(horizontal = 14.dp),
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).toggleable(on, role = Role.Switch, onValueChange = onChange)
+            .padding(end = 4.dp).testTag("follow-tracks"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(10.dp).background(if (on) Alidade.Marker else Alidade.Line, CircleShape))
-        Text("  Follow tracks", style = Type.label.copy(color = if (on) Alidade.MarkerInk else Alidade.Ink2))
+        Text("Follow tracks", style = Type.label, modifier = Modifier.padding(end = 4.dp))
+        Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink), modifier = Modifier.scale(0.82f))
     }
 }
