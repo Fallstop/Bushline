@@ -1,8 +1,8 @@
-// Composition pass: plate coverages -> colour. Plates multiply.
+// Coloured inks add reciprocal-reflectance densities; neutral inks and relief multiply.
 
 @group(0) @binding(0) var plates_a: texture_2d<f32>;
 @group(0) @binding(1) var plates_b: texture_2d<f32>;
-// 256 x 6: colour of each plate at each coverage.
+// 256 x 6: RGB is the ramp; alpha selects density mixing instead of multiplication.
 @group(0) @binding(2) var ramps: texture_2d<f32>;
 @group(0) @binding(3) var ramp_smp: sampler;
 
@@ -21,10 +21,10 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
     return out;
 }
 
-fn ramp(plate: i32, cov: f32) -> vec3f {
+fn ramp(plate: i32, cov: f32) -> vec4f {
     // One filtered lookup: texel centres are the 256 coverage levels, rows the plates.
     let uv = vec2f((clamp(cov, 0.0, 1.0) * 255.0 + 0.5) / 256.0, (f32(plate) + 0.5) / 6.0);
-    return textureSampleLevel(ramps, ramp_smp, uv, 0.0).rgb;
+    return textureSampleLevel(ramps, ramp_smp, uv, 0.0);
 }
 
 @fragment
@@ -33,7 +33,17 @@ fn fs(in: Out) -> @location(0) vec4f {
     // map is moving); filtering is exact when they are the same size.
     let a = textureSampleLevel(plates_a, ramp_smp, in.uv, 0.0).rgb;
     let b = textureSampleLevel(plates_b, ramp_smp, in.uv, 0.0).rgb;
-    var c = ramp(0, a.r) * ramp(1, a.g) * ramp(2, a.b);
-    c *= ramp(3, b.r) * ramp(4, b.g) * ramp(5, b.b);
+    let coverages = array<f32, 6>(a.r, a.g, a.b, b.r, b.g, b.b);
+    var product = vec3f(1.0);
+    var density = vec3f(0.0);
+    for (var p = 0; p < 6; p++) {
+        let ink = ramp(p, coverages[p]);
+        if ink.a > 0.5 {
+            density += 1.0 / max(ink.rgb, vec3f(1e-10)) - 1.0;
+        } else {
+            product *= ink.rgb;
+        }
+    }
+    let c = product / (1.0 + density);
     return vec4f(c, 1.0);
 }
