@@ -16,8 +16,8 @@ class FollowStatusTest {
 
     @Test fun freshMatchIsTheOnlyTrustedState() {
         val st = FollowStatusRules.of(onSection, at(110))
-        assertEquals(FollowStatus("On section", true, FollowTone.GOOD), st)
-        assertEquals("On section · 1.20 km left", note(onSection, at(110)))
+        assertEquals(FollowStatus("On the track", true, FollowTone.GOOD), st)
+        assertEquals("On the track · 1.20 km left", note(onSection, at(110)))
         assertEquals("1.23 km left", FollowText.remaining(onSection, st))
     }
 
@@ -25,8 +25,8 @@ class FollowStatusTest {
         val edge = ClockReading("b", 100 * s + FollowStatusRules.MAX_FIX_AGE_NANOS, 1)
         assertTrue(FollowStatusRules.of(onSection, edge).trusted)
         val after = edge.copy(elapsedNanos = edge.elapsedNanos + 1)
-        assertEquals(FollowStatus("No recent fix", false, FollowTone.WARN), FollowStatusRules.of(onSection, after))
-        assertEquals("No recent fix · last matched 1.20 km left", note(onSection, after))
+        assertEquals(FollowStatus("No recent position", false, FollowTone.WARN), FollowStatusRules.of(onSection, after))
+        assertEquals("No recent position · last matched 1.20 km left", note(onSection, after))
         // The presenter refreshes exactly once, when the trusted match crosses the edge.
         assertEquals(FollowStatusRules.MAX_FIX_AGE_NANOS - 10 * s + 1, FollowStatusRules.nanosUntilStale(onSection, at(110)))
         assertNull(FollowStatusRules.nanosUntilStale(onSection, after))
@@ -36,14 +36,14 @@ class FollowStatusTest {
         val now = at(105)
         assertEquals("Location off · last matched 1.20 km left", note(onSection.copy(lastGap = GapReason.PROVIDER_DISABLED), now))
         assertEquals("Location not allowed", FollowStatusRules.of(onSection.copy(lastGap = GapReason.PERMISSION_LOST), now).label)
-        assertEquals("No recent fix", FollowStatusRules.of(onSection.copy(lastGap = GapReason.LOST_FIX), now).label)
+        assertEquals("No recent position", FollowStatusRules.of(onSection.copy(lastGap = GapReason.LOST_FIX), now).label)
         assertFalse(FollowStatusRules.of(onSection.copy(rejection = FixRejection.MOCK), now).trusted)
         assertEquals("Mock location ignored", FollowStatusRules.of(onSection.copy(rejection = FixRejection.MOCK), now).label)
         assertNull(FollowStatusRules.nanosUntilStale(onSection.copy(lastGap = GapReason.LOST_FIX), now))
     }
 
     @Test fun unknownAgeIsNeverTrusted() {
-        assertEquals("No recent fix", FollowStatusRules.of(onSection, null).label)
+        assertEquals("No recent position", FollowStatusRules.of(onSection, null).label)
         assertFalse(FollowStatusRules.of(onSection, at(101, boot = "other")).trusted)
     }
 
@@ -51,26 +51,26 @@ class FollowStatusTest {
         val now = at(110)
         assertEquals("Off route · last matched 1.20 km left", note(onSection.copy(status = ProjectionStatus.OFF_ROUTE), now))
         assertEquals("Position ambiguous · last matched 1.20 km left", note(onSection.copy(status = ProjectionStatus.AMBIGUOUS), now))
-        assertEquals("Re-finding section", FollowStatusRules.of(onSection.copy(status = ProjectionStatus.DISCONTINUITY), now).label)
+        assertEquals("Finding the track again", FollowStatusRules.of(onSection.copy(status = ProjectionStatus.DISCONTINUITY), now).label)
         assertEquals("Recording paused · Coast" to "Paused · last matched 1.20 km left",
             FollowText.notification(onSection.copy(state = SessionState.PAUSED), now))
         // After resume or recovery the store clears the run's status: waiting, with the old match qualified.
-        assertEquals("Waiting for GNSS · last matched 1.20 km left", note(onSection.copy(status = null), now))
-        assertEquals("Waiting for GNSS", note(onSection.copy(status = null, lastAccepted = null, lastFix = null), now))
+        assertEquals("Finding your position · last matched 1.20 km left", note(onSection.copy(status = null), now))
+        assertEquals("Finding your position", note(onSection.copy(status = null, lastAccepted = null, lastFix = null), now))
     }
 
     @Test fun everyFreshProjectionClassificationSchedulesItsExpiry() {
         for ((projection, label) in listOf(
-            ProjectionStatus.MATCHED to "On section",
+            ProjectionStatus.MATCHED to "On the track",
             ProjectionStatus.OFF_ROUTE to "Off route",
             ProjectionStatus.AMBIGUOUS to "Position ambiguous",
-            ProjectionStatus.DISCONTINUITY to "Re-finding section",
-            ProjectionStatus.REJECTED_FIX to "Fix rejected",
+            ProjectionStatus.DISCONTINUITY to "Finding the track again",
+            ProjectionStatus.REJECTED_FIX to "Position ignored",
         )) {
             val ui = onSection.copy(status = projection)
             assertEquals(label, FollowStatusRules.of(ui, at(124)).label)
             assertEquals("expiry for $projection", 6 * s + 1, FollowStatusRules.nanosUntilStale(ui, at(124)))
-            assertEquals("No recent fix · last matched 1.20 km left", note(ui, at(131)))
+            assertEquals("No recent position · last matched 1.20 km left", note(ui, at(131)))
             assertNull(FollowStatusRules.nanosUntilStale(ui, at(131)))
         }
     }

@@ -59,9 +59,9 @@ fun ColumnScope.AreaPage(id: String, state: ShellState, actions: ShellActions, n
     }
     a.update?.let { u ->
         Section("Update")
-        Text(if (u.downloadBytes > 0) "Release ${u.release} changes ${u.changed} map file${if (u.changed == 1) "" else "s"} here. " +
-            "${Units.bytes(u.downloadBytes)} to download; this version stays usable until it finishes."
-            else "Release ${u.release} reorganises map files here; nothing new to download.", style = Type.body)
+        Text(if (u.downloadBytes > 0) "A newer map changes ${u.changed} file${if (u.changed == 1) "" else "s"} here: ${Units.bytes(u.downloadBytes)} to download. " +
+            "This area keeps working until the update finishes."
+            else "A newer map rearranges the files here. Nothing new to download.", style = Type.body)
         ActionRow { ActionButton(if (u.downloadBytes > 0) "Update · ${Units.bytes(u.downloadBytes)}" else "Update", Icons.Download, primary = true, onClick = { offline.update(id) }) }
     }
     Section("Name")
@@ -70,9 +70,9 @@ fun ColumnScope.AreaPage(id: String, state: ShellState, actions: ShellActions, n
     installed?.quote?.let { q -> LAYER_ORDER.mapNotNull { q.layer(it) }.filter { it.id in a.record.layers }.forEach { Fact(layerLabel(it.id), layerFacts(it)) } }
     installed?.let { i ->
         Fact("Size", Units.bytes(i.bytes) + if (i.ownBytes < i.bytes) " · ${Units.bytes(i.bytes - i.ownBytes)} shared with other areas" else "")
-        Fact("Map release", "${i.release} · published ${i.published.take(10)}")
+        Fact("Map version", "${i.release} · published ${i.published.take(10)}")
     }
     val size = AreaGeometry.size(a.record.ring)
     Fact("Area", "${AreaGeometry.label(size)} · ${Units.number(size.areaKm2)} km²")
-    if (installed == null) Text("This area finishes downloading before it can be used offline.", style = Type.small.copy(color = Alidade.Ink3), modifier = Modifier.padding(top = 8.dp))
+    if (installed == null) Text("This area works offline once it has finished downloading.", style = Type.small.copy(color = Alidade.Ink3), modifier = Modifier.padding(top = 8.dp))
 }

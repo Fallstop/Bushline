@@ -12,8 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -108,7 +108,7 @@ class LibraryChromeTest {
         rule.onNodeWithTag("shelf-places").assertIsDisplayed()
         rule.onNodeWithTag("shelf-layers").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("About Bushline").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Position & satellites").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Your position").performScrollTo().assertIsDisplayed()
         rule.assertTouchTargets()
         rule.onNodeWithTag("shelf-places").performScrollTo().performClick()
         rule.waitForIdle()
@@ -231,7 +231,7 @@ class LibraryChromeTest {
         rule.waitForIdle()
         assertEquals(Route.Library, state!!.route)
         rule.onNodeWithContentDescription("Close Library").performClick()
-        rule.onNodeWithContentDescription("Library").performClick()
+        rule.onNodeWithTag("library").performClick()
         rule.waitForIdle()
         assertEquals(Route.Library, state!!.route)
     }

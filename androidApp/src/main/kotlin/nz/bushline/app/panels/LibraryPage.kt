@@ -4,9 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,32 +46,31 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
     val open = { r: Route -> actions.update { it.open(r) } }
     val list = { k: YourKind -> actions.update { it.showYours(k) } }
     val walked = remember(live.walks) { live.walks.sumOf { it.distance } }
-    PeekArea { Header("Library", "Kept on this phone, ready without signal", nav) }
+    PeekArea { Header("Library", "Everything here works without signal", nav) }
     Section("Yours")
     Shelf(Icons.Route, Alidade.Tint, Alidade.Ink, "Routes", y.routes.size,
         if (y.routes.isEmpty()) "Plan one on the map" else "${Units.distance(y.routes.sumOf { it.length })} planned", "shelf-routes") { list(YourKind.Routes) }
     Shelf(Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk, "Places", y.places.size,
         y.places.maxByOrNull { it.createdMillis }?.let { "Newest: ${it.name}" } ?: "Long-press the map to drop a pin", "shelf-places") { list(YourKind.Places) }
     Shelf(Icons.Walk, Alidade.FixTint, Alidade.Fix, "Walks", live.walks.size,
-        if (live.walks.isEmpty()) "Recorded when you follow a route" else "${Units.distance(walked)} walked", "shelf-walks",
+        if (live.walks.isEmpty()) "Recorded when you follow a route or track" else "${Units.distance(walked)} walked", "shelf-walks",
         last = true) { list(YourKind.Walks) }
     Section("Maps")
     val shown = y.layers.count { it.visible }
     Shelf(Icons.Layers, Alidade.Tint, Alidade.Ink, "Your layers", y.layers.size, when {
-        y.layers.isEmpty() -> "Tile services and pictures of maps"
+        y.layers.isEmpty() -> "Online maps and pictures of maps"
         shown == 0 -> "None shown on the map"
         else -> "$shown shown on the map"
     }, "shelf-layers") { open(Route.YourLayers) }
     val areas = offline.installed.size
     Shelf(Icons.Pack, Alidade.Tint, Alidade.Ink, "Offline maps", areas, when {
         offline.busy -> "Downloading…"
-        areas == 0 -> "Download areas to use without signal"
+        areas == 0 -> "Download maps for places without signal"
         else -> "${Units.bytes(offline.installedBytes)} on this phone"
     }, "shelf-offline", last = true) { open(Route.Offline) }
-    Spacer(Modifier.height(22.dp))
-    HorizontalDivider(color = Alidade.Line)
-    Quiet("Position & satellites", LiveText.position(live).description) { open(Route.Position) }
-    Quiet("About Bushline", "Map sources, licences, open-source notices and version") { open(Route.About) }
+    Section("Bushline")
+    NavRow(Icons.Locate, "Your position", LiveText.position(live).description) { open(Route.Position) }
+    NavRow(Icons.Info, "About Bushline", "Version, map sources and licences") { open(Route.About) }
 }
 
 @Composable
@@ -89,17 +86,4 @@ private fun Shelf(icon: ImageVector, tint: Color, ink: Color, title: String, cou
         Icon(Icons.Next, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp))
     }
     if (!last) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = 44.dp))
-}
-
-/** Utilities: plain text, no mark, so they don't compete with your own things. */
-@Composable
-private fun Quiet(title: String, detail: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.body.copy(color = Alidade.Ink))
-            Text(detail, style = Type.small, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icons.Next, null, tint = Alidade.Line, modifier = Modifier.size(16.dp))
-    }
 }

@@ -48,12 +48,12 @@ fun ColumnScope.YourLayersPage(actions: ShellActions, live: LiveUi, nav: PageNav
         ActionRow { ActionButton("Add a layer", Icons.Plus, primary = true, onClick = { actions.update { it.open(Route.AddLayer) } }) }
     }
     if (all.isEmpty()) {
-        Text("A tile service you use, or a photo or scan of a map that you line up on the map and pin. Your layers draw over the basemap and under DOC tracks.",
+        Text("An online map you use, or a photo or scan of a map that you line up and pin. Your layers draw over the basemap and under DOC tracks.",
             style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
         return
     }
     all.forEach { l -> key(l.id) { if (l.id == undo.pending?.id) UndoBar(undo) else LayerRow(l, l.id == renaming, undo, actions) { renaming = it } } }
-    Note("Tile layers are fetched live from their service and aren't saved for offline use. Pictures stay on this phone.")
+    Note("Online maps need signal and aren't saved for offline use. Pictures stay on this phone.")
 }
 
 @Composable
@@ -64,7 +64,7 @@ private fun LayerRow(l: UserLayer, renaming: Boolean, undo: UndoState, actions: 
         Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Tint, Alidade.Ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(l.name, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (l.kind == UserLayer.Kind.IMAGE) "Picture pinned on this phone" else "Live tiles · needs signal", style = Type.small, maxLines = 1)
+            Text(if (l.kind == UserLayer.Kind.IMAGE) "Picture on this phone" else "Online map · needs signal", style = Type.small, maxLines = 1)
         }
         MoreMenu(l.name, listOf(
             MenuChoice("Rename", Icons.Edit) { rename(l.id) },

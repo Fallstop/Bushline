@@ -51,7 +51,6 @@ import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.elevationpolicy.SourceKind
-import nz.bushline.shared.format.Units
 import nz.bushline.shared.gpx.ImportDraft
 import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.RoutePlanner
@@ -164,18 +163,17 @@ fun previewGeoJson(d: ImportDraft, c: ImportDraft.Choice): String = buildString 
  * beside it as a labelled alternative, never mixed in.
  */
 @Composable
-fun RouteElevation(r: SavedRoute) {
+fun RouteElevation(r: SavedRoute, about: @Composable () -> Unit) {
     val parts = remember(r.legs) { RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) } }
     val imported = r.legs.any { it.mode == LegMode.IMPORTED }
     ElevationSection(parts, if (imported) SourceKind.DOCUMENTED_GEOMETRY else SourceKind.MAP_SELECTION,
-        fileHeights = parts.takeIf { imported && it.any { part -> part.any { p -> p.ele != null } } })
+        fileHeights = parts.takeIf { imported && it.any { part -> part.any { p -> p.ele != null } } }, about = about)
 }
 
 @Composable
 fun ImportedFacts(r: SavedRoute) {
     val from = r.imported ?: return
-    Section("Imported")
-    Fact("File", from.file ?: "Not named")
+    Fact("From file", from.file ?: "Not named")
     from.creator?.let { Fact("Made with", it) }
     val times = remember(r.legs) { r.legs.filter { it.mode == LegMode.IMPORTED }.flatMap { l -> l.points.mapNotNull { it.t } } }
     if (times.isNotEmpty()) Fact("Recorded", ImportText.recorded(times.min(), times.max()))

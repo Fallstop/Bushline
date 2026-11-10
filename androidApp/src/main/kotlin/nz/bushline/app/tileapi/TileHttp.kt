@@ -117,13 +117,22 @@ class TileInterceptor(
 fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTiles, online: () -> Boolean,
     userHosts: () -> Set<String> = { emptySet() }, networkUp: () -> Boolean = online, missed: (Boolean) -> Unit = {}): OkHttpClient =
     OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .dispatcher(Dispatcher().apply {
+            // All map layers share one origin; five default slots serialize visible tile batches.
+            maxRequests = 12
+            maxRequestsPerHost = 12
+        })
         .cache(Cache(cacheDirectory, 128L * 1024 * 1024))
         .addInterceptor(TileInterceptor(origin, installed, online, userHosts, networkUp, missed)).build()
 
 /** Callers hold archive leases throughout resolve; file readers cannot outlive the callback. */
 class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : InstalledTiles {
     data class InstalledLayer(val index: CellIndex, val published: String, val files: Map<String, File>)
-    private val indexes = java.util.concurrent.ConcurrentHashMap<File, PmTilesIndex>()
+    private val indexes = LinkedHashMap<File, PmTilesIndex>(16, 0.75f, true)
+    @Synchronized private fun index(file: File): PmTilesIndex = indexes[file] ?: PmTilesIndex.open(file).also {
+        if (indexes.size >= 32) indexes.remove(indexes.keys.first())
+        indexes[file] = it
+    }
     override fun resolve(release: String, layer: String, tile: Tile): InstalledTile? {
         val choices = candidates().filter { it.index.layer.id == layer }
             .sortedWith(compareByDescending<InstalledLayer> { it.index.layer.release == release }.thenByDescending { runCatching { java.time.Instant.parse(it.published) }.getOrDefault(java.time.Instant.EPOCH) })
@@ -143,7 +152,7 @@ class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : Install
                 cell.archive
             }
             val file = archive?.let { candidate.files[it.blob.sha256] } ?: continue
-            val pm = indexes.getOrPut(file) { PmTilesIndex.open(file) }
+            val pm = index(file)
             require(pm.header.tileCompression == if (l.compression == "gzip") 2 else 1)
             return InstalledTile(pm.tile(tile.z, tile.x.toLong(), tile.y.toLong()), l.format, l.compression)
         }

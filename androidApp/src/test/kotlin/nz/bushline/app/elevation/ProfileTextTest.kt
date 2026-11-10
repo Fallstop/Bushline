@@ -25,20 +25,20 @@ class ProfileTextTest {
 
     @Test fun lidarOnlyIsNzvd2016AndSaysNothingUnverified() {
         val t = ProfileText(profile(LatLon(mid, lidar.west + 0.05), LatLon(mid, lidar.west + 0.15)), index)
-        assertEquals("Heights NZVD2016", t.datumFlag())
+        assertEquals("Above sea level (NZVD2016)", t.datum())
         assertFalse(t.datumWarn)
         assertNull(t.unverifiedSources())
         assertEquals("LINZ, CC BY 4.0", t.credit())
         assertTrue(t.notes().isEmpty())
         // TalkBack reads the chart as this sentence, so it carries the numbers the chart draws.
-        assertTrue(t.description(), Regex("^Terrain profile, .+ metres, climb \\d+ metres, descent \\d+ metres\\. Heights NZVD2016\\.").containsMatchIn(t.description()))
+        assertTrue(t.description(), Regex("^Terrain profile, .+ metres, climb \\d+ metres, descent \\d+ metres\\. Heights above sea level \\(NZVD2016\\)\\.").containsMatchIn(t.description()))
     }
 
     @Test fun crossingIntoTheBaseIsMixedAndNamesTheUnverifiedSource() {
         val p = profile(LatLon(mid, lidar.east - 0.05), LatLon(mid, base.west + 0.05))
         val t = ProfileText(p, index)
         assertTrue(t.datumWarn)
-        assertTrue(t.datumFlag(), t.datumFlag().startsWith("NZVD2016 for ") && "datum unverified for" in t.datumFlag())
+        assertTrue(t.datum(), t.datum().startsWith("Above sea level (NZVD2016) for ") && "the survey doesn't say for" in t.datum())
         assertEquals("New Zealand Contour-Interpolated 8m DEM: no vertical datum stated", t.unverifiedSources())
         assertEquals("LINZ, CC BY 4.0", t.credit())
     }
@@ -47,8 +47,8 @@ class ProfileTextTest {
         val p = profile(LatLon(mid, base.west + 0.01), LatLon(mid, base.east - 0.01), seaX = DemFixture.BASE_X)
         val t = ProfileText(p, index)
         assertTrue(t.noDataMetres > 3000)
-        assertTrue(t.notes().any { it.startsWith("No elevation data for ") && it.endsWith("left as a gap.") })
-        assertTrue(t.notes().any { it.startsWith("Climb and descent count the covered") })
-        assertTrue(t.description().contains("Height datum unverified"))
+        assertTrue(t.notes().any { it.startsWith("No heights for ") && it.endsWith("left as a gap.") })
+        assertTrue(t.notes().any { it.startsWith("Climb and descent count only the") })
+        assertTrue(t.description().contains("the survey doesn't say"))
     }
 }

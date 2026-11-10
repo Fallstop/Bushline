@@ -8,7 +8,7 @@ import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.StatusAction
 import nz.bushline.app.shell.StatusText
 import nz.bushline.app.shell.spokenBearing
-import nz.bushline.app.shell.spokenCredit
+import nz.bushline.app.shell.Credit
 import nz.bushline.app.tileapi.NetStatus
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.LocationAccess
@@ -64,9 +64,12 @@ class StatusTextTest {
     @Test fun speechUsesWordsNotSymbols() {
         assertEquals("23 degrees, north-east", spokenBearing(23.4))
         assertEquals("0 degrees, north", spokenBearing(359.8))
-        val councils = (1..35).joinToString(", ") { "Council $it" }
-        assertEquals("© OpenStreetMap contributors, Elevation: Council 1, Council 2, Council 3 and 32 more, DOC",
-            spokenCredit("© OpenStreetMap contributors · Elevation: $councils · DOC"))
+    }
+
+    @Test fun theMapCreditIsShortAndNeverCutOff() {
+        assertEquals("© LINZ, OpenStreetMap", Credit.line(listOf("LINZ", "OpenStreetMap")))
+        assertEquals("© LINZ, OpenStreetMap, DOC and 35 more", Credit.line(listOf("LINZ", "OpenStreetMap", "DOC") + (1..35).map { "Council $it" }))
+        assertEquals("Map data", Credit.line(emptyList()))
     }
 
     @Test fun welcomeOpensFullAndLeavesForGood() {

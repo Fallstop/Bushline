@@ -114,25 +114,36 @@ object UserOverlays {
     fun decodeImages(layers: List<UserLayer>, files: File): Map<String, Bitmap> =
         layers.filter { it.kind == UserLayer.Kind.IMAGE }.mapNotNull { l -> decode(l, files)?.let { l.id to it } }.toMap()
 
-    /** Layers whose image source is not in [s] yet. */
-    fun missingImages(s: Style, layers: List<UserLayer>) = layers.filter { it.kind == UserLayer.Kind.IMAGE && s.getSource(USER + it.id) == null }
+    /**
+     * MapLibre 13.7.1 only counts an image source as loaded once it has drawn it, so a hidden pinned
+     * image left the map loading for ever: it never reported a complete frame or went idle. A hidden
+     * image is therefore kept out of the style altogether.
+     */
+    private fun inStyle(l: UserLayer) = l.kind != UserLayer.Kind.IMAGE || l.visible
 
-    /** Brings the style's user rasters in line with [layers]: added, re-ordered, restyled or removed. */
+    /** Shown image layers whose source is not in [s] yet. */
+    fun missingImages(s: Style, layers: List<UserLayer>) =
+        layers.filter { it.kind == UserLayer.Kind.IMAGE && inStyle(it) && s.getSource(USER + it.id) == null }
+
+    /** Brings the style's user rasters in line with [layers]: added, restyled or removed. */
     fun syncLayers(s: Style, layers: List<UserLayer>, images: Map<String, Bitmap>) {
-        val wanted = layers.map { USER + it.id }.toSet()
+        val shown = layers.filter(::inStyle)
+        val wanted = shown.map { USER + it.id }.toSet()
         s.layers.map { it.id }.filter { it.startsWith(USER) && it !in wanted }.forEach { s.removeLayer(it) }
         s.sources.map { it.id }.filter { it.startsWith(USER) && it !in wanted }.forEach { s.removeSource(it) }
-        val below = RASTER_BELOW.takeIf { s.getLayer(it) != null } ?: "doc-track-casing"
-        for (l in layers) {
+        val top = RASTER_BELOW.takeIf { s.getLayer(it) != null } ?: AlidadeStyle.TRACK_HALO
+        shown.forEachIndexed { i, l ->
             val id = USER + l.id
             if (s.getSource(id) == null) {
+                // Later layers draw above earlier ones; an image shown again goes back to its own place.
+                val below = shown.drop(i + 1).map { USER + it.id }.firstOrNull { s.getLayer(it) != null } ?: top
                 val source = when (l.kind) {
                     UserLayer.Kind.TILES -> l.url?.takeIf(UserLayer::validTileUrl)?.let { RasterSource(id, TileSet("2.2.0", it), 256) }
                     UserLayer.Kind.IMAGE -> images[l.id]?.takeIf { l.corners.size == 4 }?.let { bmp ->
                         val c = l.corners.map { LatLng(it.lat, it.lon) }
                         ImageSource(id, LatLngQuad(c[0], c[1], c[2], c[3]), bmp)
                     }
-                } ?: continue
+                } ?: return@forEachIndexed
                 s.addSource(source)
                 s.addLayerBelow(RasterLayer(id, id), below)
             }

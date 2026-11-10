@@ -10,12 +10,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 
 /**
  * Kōkōwai: bark-brown ink on near-neutral paper with a red-ochre accent. Position blue and status
- * green stay conventional; DOC tracks keep their own orange so lists match the map.
+ * green stay conventional; DOC tracks use the map's track red so lists match the map.
  */
 object Alidade {
     val Ink = Color(0xFF2A211B)
@@ -39,7 +38,7 @@ object Alidade {
     val FixTint = Color(0xFFE6EEFA)
     val Water = Color(0xFF3D86B8)
     val Good = Color(0xFF0F6B5A)
-    val Track = Color(0xFFE8590C)
+    val Track = Color(0xFFD8352A)
 }
 
 private val Condensed = FontFamily(
@@ -51,8 +50,11 @@ private val Condensed = FontFamily(
 )
 
 object Type {
-    val eyebrow = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.4.sp, color = Alidade.Ink3)
-    val title = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 24.sp, color = Alidade.Ink)
+    /** What kind of thing a page is ("DOC hut"), above its title. Sentence case: capitals read as shouting. */
+    val eyebrow = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp, color = Alidade.Ink3)
+    /** A group heading inside a page body. */
+    val section = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp, color = Alidade.Ink)
+    val title =TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 24.sp, color = Alidade.Ink)
     val meta = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, color = Alidade.Ink3)
     val big = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 30.sp, color = Alidade.Ink,
         fontFeatureSettings = "tnum")
@@ -63,8 +65,6 @@ object Type {
     val label = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Alidade.Ink)
     val small = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = Alidade.Ink3)
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 15.sp, color = Alidade.Ink2)
-    val tab = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.1.sp,
-        textAlign = TextAlign.Center)
 }
 
 @Composable

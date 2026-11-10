@@ -30,6 +30,26 @@ class DocMapFilesTest {
         assertNull("another revision's copies are never used", DocMapFiles.existing(DocFilesRef("r2", doc.tracksFile), root))
     }
 
+    @Test fun tracksCarryTheirDrawingClassAndClosure() {
+        assertEquals("walk", DocMapFiles.trackClass("Great walk/easy tramping track"))
+        assertEquals("walk", DocMapFiles.trackClass("Easy access (wheelchair)"))
+        assertEquals("walk", DocMapFiles.trackClass("Short walk"))
+        assertEquals("walk", DocMapFiles.trackClass("Walking track"))
+        assertEquals("tramp", DocMapFiles.trackClass("Tramping track"))
+        assertEquals("route", DocMapFiles.trackClass("Route"))
+        assertEquals("uncategorised claims no formed track", "tramp", DocMapFiles.trackClass(null))
+        val text = temp.root.resolve("classes.geojson").apply { writeText(
+            """{"type":"FeatureCollection","features":[""" +
+                """{"type":"Feature","geometry":{"type":"LineString","coordinates":[[173.05,-40.96],[173.06,-40.96]]},"properties":{"assetId":"R","name":"R",""" +
+                """"characteristics":{"WEB_CATEGORY_TRACK":["Route"],"USER_STATUS":["CLSD"]}}},""" +
+                """{"type":"Feature","geometry":{"type":"LineString","coordinates":[[173.05,-40.96],[173.06,-40.96]]},"properties":{"assetId":"W","name":"W",""" +
+                """"characteristics":{"WEB_CATEGORY_TRACK":["Short walk"],"USER_STATUS":["OPEN"]}}}]}""") }
+        val doc = snapshot("r1").copy(tracks = DocFeatures.parseTracks(text.readText()))
+        val written = DocMapFiles.prepare(doc, temp.newFolder("doc-map")).getValue(DocMapFiles.TRACKS).readText()
+        assertTrue(written.contains(""""assetId":"R","name":"R","class":"route","closed":true}"""))
+        assertTrue(written.contains(""""assetId":"W","name":"W","class":"walk"}"""))
+    }
+
     @Test fun aCopyTheSystemClearedIsWrittenAgainDespiteItsMarker() {
         val root = temp.newFolder("doc-map")
         val doc = snapshot("r1")

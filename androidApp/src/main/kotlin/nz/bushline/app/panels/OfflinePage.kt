@@ -48,11 +48,11 @@ fun ColumnScope.OfflinePage(state: ShellState, actions: ShellActions, nav: PageN
     PeekArea {
         Header("Offline maps", when {
             installed.isEmpty() -> "Maps for places without signal"
-            else -> "${installed.size} area${if (installed.size == 1) "" else "s"} · ${Units.bytes(ui.installedBytes)} · work without signal"
+            else -> "${installed.size} area${if (installed.size == 1) "" else "s"} · ${Units.bytes(ui.installedBytes)} · they work without signal"
         }, nav)
         active?.let { JobLine(it, offline, compact = true) }
         if (ui.configured) ActionRow {
-            ActionButton("Download an area", Icons.Frame, primary = true, onClick = {
+            ActionButton("Download an area", Icons.Download, primary = true, onClick = {
                 offline.draft.value = AreaDraft()
                 actions.update { it.open(Route.NewArea) }
             })
@@ -61,10 +61,10 @@ fun ColumnScope.OfflinePage(state: ShellState, actions: ShellActions, nav: PageN
     Section("Areas on this phone")
     when {
         ui.opening -> Text("Checking…", style = Type.meta)
-        ui.areas.isEmpty() -> Text("None yet. Frame the part of the map you'll be walking in and download it: it then works with no signal at all.", style = Type.body)
+        ui.areas.isEmpty() -> Text("None yet. Download the part of the map you'll be walking in, and it works with no signal at all.", style = Type.body)
     }
     ui.areas.forEach { a -> AreaRow(a, offline, controls = a !== active) { actions.update { it.open(Route.Area(a.id)) } } }
-    Section("Always offline")
+    Section("Always on this phone")
     DocRow(doc, docBytes)
     Section("Storage")
     Storage(ui.usage, docBytes)
@@ -83,16 +83,16 @@ fun docMissing(doc: DocSnapshot?): String? {
         doc != null || stored != null || !checked || !loaded -> null
         graph.tiles.origin == null -> "This build has no map server, so DOC tracks and huts can't be downloaded."
         release == null -> "DOC tracks and huts aren't on this phone yet; they arrive with the map."
-        release?.datasets?.none { it.dataset.id == "doc" } == true -> "The current map release has no DOC tracks and huts."
+        release?.datasets?.none { it.dataset.id == "doc" } == true -> "This version of the map has no DOC tracks and huts."
         else -> "DOC tracks and huts haven't downloaded yet; they're retried whenever the map refreshes."
     }
 }
 
 @Composable
-private fun DocRow(doc: DocSnapshot?, bytes: Long) = KeptRow(Icons.Hut, "DOC tracks and huts", when {
+private fun DocRow(doc: DocSnapshot?, bytes: Long) = KeptRow(Icons.Hut, "DOC tracks, huts and campsites", when {
     doc == null -> "Not on this phone yet"
-    else -> listOfNotNull("National, kept offline", bytes.takeIf { it > 0 }?.let { Units.bytes(it) },
-        doc.snapshotDate?.let { "from DOC $it" }).joinToString(" · ")
+    else -> listOfNotNull("All of New Zealand", bytes.takeIf { it > 0 }?.let { Units.bytes(it) },
+        docDate(doc)?.let { "DOC data of $it" }).joinToString(" · ")
 })
 
 @Composable
@@ -112,11 +112,11 @@ private fun KeptRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 private fun ColumnScope.Storage(u: StorageUsage?, docBytes: Long) {
     if (u == null) return Text("Checking…", style = Type.meta)
     val used = u.uniqueObjectBytes + u.partialBytes + u.metadataBytes + docBytes
-    Text("${Units.bytes(used)} used · ${Units.bytes(u.usableBytes)} free on this phone", style = Type.label, modifier = Modifier.padding(bottom = 6.dp))
+    Text("Bushline uses ${Units.bytes(used)} · ${Units.bytes(u.usableBytes)} free on this phone", style = Type.label, modifier = Modifier.padding(bottom = 6.dp))
     Bar(used.toDouble() / (used + u.usableBytes).coerceAtLeast(1), Alidade.Ink)
     val extra = listOfNotNull(
         u.partialBytes.takeIf { it > 0 }?.let { "${Units.bytes(it)} in unfinished downloads" },
-        u.reclaimableObjectBytes.takeIf { it > 0 }?.let { "${Units.bytes(it)} being freed" },
+        u.reclaimableObjectBytes.takeIf { it > 0 }?.let { "${Units.bytes(it)} being cleared" },
     )
     if (extra.isNotEmpty()) Note(extra.joinToString(" · "))
 }

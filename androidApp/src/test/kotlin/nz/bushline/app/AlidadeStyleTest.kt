@@ -118,9 +118,9 @@ class AlidadeStyleTest {
         assertEquals(16.5, AlidadeStyle.maxZoom(Basemap.Vector), 0.0)
     }
 
-    @Test fun mapCopiesOfDocKeepOnlyGeometryIdAndName() {
+    @Test fun mapCopiesOfDocKeepOnlyGeometryIdNameAndClass() {
         val text = files.getValue("doc-tracks").readText()
-        assertEquals("""{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"assetId":"M","name":"Two \"Part\" Track"},""" +
+        assertEquals("""{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"assetId":"M","name":"Two \"Part\" Track","class":"tramp"},""" +
             """"geometry":{"type":"MultiLineString","coordinates":[[[173.05,-40.96],[173.06,-40.96]],[[173.07,-40.96],[173.07,-40.95]]]}}]}""", text)
         assertEquals(files, DocMapFiles.prepare(doc, File(dir, "map")))
     }
@@ -146,9 +146,57 @@ class AlidadeStyleTest {
         assertTrue(AlidadeStyle.networkReferences(reloaded, origin).isEmpty())
     }
 
+    @Test fun tracksAreOneHairlineAtRegionalZoomThenDrawnByClass() {
+        val layers = json["layers"]!!.jsonArray.map { it.jsonObject }.associateBy { it["id"]!!.jsonPrimitive.content }
+        fun paint(id: String) = layers.getValue(id)["paint"]!!.jsonObject
+        val detail = layers.getValue("doc-track-overview")["maxzoom"]!!.jsonPrimitive.content.toDouble()
+        for (id in listOf("doc-track", "doc-track-tramp", "doc-track-route")) {
+            assertEquals("$id takes over where the overview stops", detail, layers.getValue(id)["minzoom"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        }
+        assertFalse("formed walks are solid", "line-dasharray" in paint("doc-track"))
+        assertTrue("tramping tracks are dashed", "line-dasharray" in paint("doc-track-tramp"))
+        assertEquals("routes are dotted", "round", layers.getValue("doc-track-route")["layout"]!!.jsonObject["line-cap"]!!.jsonPrimitive.content)
+        assertEquals("""["!",["in",["get","class"],["literal",["walk","route"]]]]""", layers.getValue("doc-track-tramp")["filter"].toString())
+        val o = Overlays()
+        assertTrue("photos need a paper edge", AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Aerial, o))
+        assertFalse("printed maps do not", AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Topo, o))
+        assertFalse(AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Vector, o))
+        assertFalse(AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Aerial, o.copy(docTracks = false)))
+        assertEquals("user rasters go under every DOC layer", AlidadeStyle.TRACK_HALO, ids(style).first { it.startsWith("doc-") })
+    }
+
     @Test fun tappableAndSelectedLayersExist() {
         val layers = ids(style).toSet()
         assertTrue(layers.containsAll(AlidadeStyle.SELECTED_TRACK_LAYERS))
         assertTrue(layers.containsAll(AlidadeStyle.TAPPABLE_LAYERS.toList()))
+    }
+
+    @Test fun vectorDetailIsNotDrawnUnderARasterBasemapOnceItCovers() {
+        val o = Overlays()
+        for (b in listOf(Basemap.Topo, Basemap.Aerial)) {
+            assertTrue(AlidadeStyle.isVisible("vec-road", b, o))
+            assertFalse(AlidadeStyle.isVisible("vec-road", b, o, underRaster = true))
+            assertFalse(AlidadeStyle.isVisible("vec-building", b, o, underRaster = true))
+            // Land and water stay as the backdrop while raster tiles load.
+            assertTrue(AlidadeStyle.isVisible("vec-earth", b, o, underRaster = true))
+        }
+        assertTrue(AlidadeStyle.isVisible("topo-water", Basemap.Topo, o, underRaster = true))
+        assertTrue(AlidadeStyle.isVisible("vec-road", Basemap.Vector, o, underRaster = true))
+        val wired = AlidadeStyle.build(template, TestRelease.NZ, origin)
+        val from = AlidadeStyle.rasterFrom(wired)
+        val topoMin = Json.parseToJsonElement(wired).jsonObject["sources"]!!.jsonObject["topo"]!!.jsonObject["minzoom"]!!.jsonPrimitive.content.toDouble()
+        assertEquals(topoMin - 0.5, from.getValue(Basemap.Topo), 1e-9)
+        assertFalse(Basemap.Vector in from)
+        val at = from.getValue(Basemap.Topo)
+        // Hidden a level above where the raster starts, and shown again half a level before it stops.
+        assertFalse(AlidadeStyle.underRaster(at, at + 0.9, was = false))
+        assertTrue(AlidadeStyle.underRaster(at, at + 1.0, was = false))
+        assertTrue(AlidadeStyle.underRaster(at, at + 0.6, was = true))
+        assertFalse(AlidadeStyle.underRaster(at, at + 0.4, was = true))
+        assertFalse(AlidadeStyle.underRaster(null, 20.0, was = true))
+        fun roads(zoom: Double) = Json.parseToJsonElement(AlidadeStyle.withVisibility(wired, Basemap.Topo, o, zoom)).jsonObject["layers"]!!.jsonArray
+            .first { it.jsonObject["id"]!!.jsonPrimitive.content == "vec-road" }.jsonObject["layout"]!!.jsonObject["visibility"]!!.jsonPrimitive.content
+        assertEquals("none", roads(at + 2))
+        assertEquals("visible", roads(at - 1))
     }
 }

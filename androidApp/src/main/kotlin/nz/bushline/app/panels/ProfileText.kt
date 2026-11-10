@@ -19,28 +19,30 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
     val noDataMetres = p.gaps.filter { it.why == DemGap.NO_DATA }.sumOf { it.to - it.from }
     val datumWarn = p.datum != DatumSummary.NZVD2016
 
-    fun datumFlag(): String = when (p.datum) {
-        DatumSummary.NZVD2016 -> "Heights NZVD2016"
-        DatumSummary.UNVERIFIED, null -> "Height datum unverified"
-        DatumSummary.MIXED -> "NZVD2016 for ${Units.distance(p.verifiedMetres)} · datum unverified for ${Units.distance(p.coveredMetres - p.verifiedMetres)}"
+    /** What the heights are measured from, in words first and the datum's name after. */
+    fun datum(): String = when (p.datum) {
+        DatumSummary.NZVD2016 -> "Above sea level (NZVD2016)"
+        DatumSummary.UNVERIFIED, null -> "Probably above sea level; the survey doesn't say"
+        DatumSummary.MIXED -> "Above sea level (NZVD2016) for ${Units.distance(p.verifiedMetres)}; " +
+            "the survey doesn't say for ${Units.distance(p.coveredMetres - p.verifiedMetres)}"
     }
 
     fun notes(): List<String> = listOfNotNull(
-        if (noDataMetres > 0) "No elevation data for ${Units.distance(noDataMetres)} (sea, or beyond the map's coverage), left as a gap." else null,
-        if (offlineMetres > 0) "${Units.distance(offlineMetres)} couldn't be read: not on this phone, and not reachable now. Connect, or download this area with Elevation, then try again." else null,
-        if (p.degraded) "Some of this line used a coarser elevation grid because finer tiles couldn't be read." else null,
-        if (!p.complete && p.hasHeights) "Climb and descent count the covered ${Units.distance(p.coveredMetres)} only." else null,
+        if (noDataMetres > 0) "No heights for ${Units.distance(noDataMetres)} (sea, or beyond the map), left as a gap." else null,
+        if (offlineMetres > 0) "No heights for ${Units.distance(offlineMetres)}: they aren't on this phone and there's no signal. Download this area, or try again with signal." else null,
+        if (p.degraded) "Some heights are less detailed, because the finer ones couldn't be read." else null,
+        if (!p.complete && p.hasHeights) "Climb and descent count only the ${Units.distance(p.coveredMetres)} with heights." else null,
     )
 
     fun noHeights(): String =
-        if (offlineMetres > 0) "Elevation for this line couldn't be read: not on this phone, and not reachable now. Connect, or download this area with Elevation."
-        else "No elevation data along this line in this map release."
+        if (offlineMetres > 0) "Heights for this line aren't on this phone and there's no signal. Download this area, or try again with signal."
+        else "The map has no heights along this line."
 
     fun sampling(): String {
         val lat = p.pixelLatitude
         val z = p.coarsestZoom ?: index.layer.maxZoom
         val pixel = 2 * PI * 6_378_137.0 * cos(lat * PI / 180) / (index.layer.tileSize.toDouble() * (1 shl z))
-        return "Every ${metres(p.spacingMetres)} along the line · elevation grid about ${metres(pixel)}"
+        return "A height every ${metres(p.spacingMetres)} along the line, from a grid about ${metres(pixel)} across"
     }
 
     /** Sources of the cells whose pixels went into these heights. */
@@ -67,7 +69,7 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
 
     fun description(): String = "Terrain profile, ${Units.distance(p.length)}, " +
         "${Units.number(p.minMetres ?: 0.0)} to ${Units.number(p.maxMetres ?: 0.0)} metres, climb ${Units.number(p.ascentMetres)} metres, " +
-        "descent ${Units.number(p.descentMetres)} metres. ${datumFlag()}." + notes().joinToString(" ", prefix = " ")
+        "descent ${Units.number(p.descentMetres)} metres. Heights ${datum().replaceFirstChar { it.lowercase() }}." + notes().joinToString(" ", prefix = " ")
 
     private fun metres(m: Double) = if (m < 10) "${"%.1f".format(java.util.Locale.ROOT, m)} m" else "${m.roundToInt()} m"
 }

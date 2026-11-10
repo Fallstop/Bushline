@@ -6,6 +6,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,17 +83,18 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     val keyboard = LocalSoftwareKeyboardController.current
     if (state.focusSearch) LaunchedEffect(Unit) { search.requestFocus(); keyboard?.show(); actions.update { it.copy(focusSearch = false) } }
     PeekArea {
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SearchField(
-                state.query,
-                onQuery = { q -> actions.update { it.copy(query = q, detent = Detent.Full) } },
-                onFocus = { actions.update { s -> if (s.detent == Detent.Full) s else s.copy(detent = Detent.Full) } },
-                onDone = { focus.clearFocus() },
-                modifier = Modifier.weight(1f), focus = search,
-            )
-            RoundIcon(Icons.Route, "Plan a route", { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } },
-                Modifier.padding(start = 2.dp).testTag("plan"), primary = true)
-            RoundIcon(Icons.Library, "Library", { focus.clearFocus(); actions.update { it.open(Route.Library) } })
+        SearchField(
+            state.query,
+            onQuery = { q -> actions.update { it.copy(query = q, detent = Detent.Full) } },
+            onFocus = { actions.update { s -> if (s.detent == Detent.Full) s else s.copy(detent = Detent.Full) } },
+            onDone = { focus.clearFocus() },
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp), focus = search,
+        )
+        // Results take the room while they are read; at a glance the starts stay, even with a search kept.
+        if (state.query.isEmpty() || state.detent != Detent.Full) Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Start(Icons.Route, "Plan a route", Modifier.weight(1f).testTag("plan")) { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } }
+            Start(Icons.Download, "Offline maps", Modifier.weight(1f).testTag("offline")) { focus.clearFocus(); actions.update { it.open(Route.Offline) } }
+            Start(Icons.Library, "Library", Modifier.weight(1f).testTag("library")) { focus.clearFocus(); actions.update { it.open(Route.Library) } }
         }
     }
     val centre = state.camera?.target
@@ -103,15 +108,15 @@ private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: Live
     val all = remember(live.yours, live.walks) { yourItems(live) }
     val near = remember(all, centre) { distances(all, centre) }
     val items = remember(all, near, centre) { withBearings(quickYours(all, near), centre) }
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Eyebrow("Yours", Modifier.weight(1f).semantics { heading() })
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Yours", style = Type.section, modifier = Modifier.weight(1f).semantics { heading() })
         if (all.isNotEmpty()) Text(if (all.size > items.size) "All ${all.size} in Library" else "Library",
             style = Type.label.copy(color = Alidade.Ink2),
             modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { actions.update { it.open(Route.Library) } }
                 .wrapContentHeight().padding(horizontal = 8.dp).testTag("all-yours"))
     }
     if (items.isEmpty()) {
-        Text("Nothing saved yet. Plan a route with the route button, long-press the map to drop a pin, or follow a track to record a walk.",
+        Text("Nothing saved yet. Plan a route, long-press the map to drop a pin, or open a DOC track and tap Follow to record a walk.",
             style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
         return
     }
@@ -165,6 +170,20 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
 @Composable
 private fun ItemRow(item: YourItem, last: Boolean, onClick: () -> Unit) =
     ListRow(item.title, item.detail, item.figure, onClick, leading = { Mark(item.icon, item.tint, item.ink) }, divider = !last)
+
+/** One of the things Home starts: an icon over a word, so nothing on Home is an unlabelled symbol. */
+@Composable
+private fun Start(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier.heightIn(min = 64.dp).clip(shape).background(Alidade.Tint, shape).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, tint = Alidade.Ink, modifier = Modifier.size(20.dp))
+        Text(label, style = Type.label.copy(fontSize = 13.sp), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+    }
+}
 
 @Composable
 fun Mark(icon: ImageVector, tint: Color, ink: Color) {

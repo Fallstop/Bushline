@@ -109,20 +109,28 @@ private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, doc: DocSnapshot?, 
     }
 }
 
+@Composable
 private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs: List<nz.bushline.shared.plan.Leg>, outlines: String): MapOverlayData {
-    val sectionDef = live.recording?.takeIf { it.problem == null }?.section ?: state.draft?.let { d ->
-        doc?.track(d.trackId)?.let { SectionChoice.definition(it, doc.revision, d) }
+    // Camera settles, sheet changes and search keystrokes must not serialize every saved feature again.
+    val sectionDef = remember(live.recording, state.draft, doc) {
+        live.recording?.takeIf { it.problem == null }?.section ?: state.draft?.let { d ->
+            doc?.track(d.trackId)?.let { SectionChoice.definition(it, doc.revision, d) }
+        }
     }
+    val section = remember(sectionDef) { sectionDef?.let { AlidadeStyle.lineGeoJson(SectionChoice.line(it)) } ?: AlidadeStyle.EMPTY }
     val fix = live.location.fix
-    return MapOverlayData(
-        section = sectionDef?.let { AlidadeStyle.lineGeoJson(SectionChoice.line(it)) } ?: AlidadeStyle.EMPTY,
-        position = AlidadeStyle.positionGeoJson(fix, fix != null && live.isFresh(fix)),
-        pin = UserOverlays.pointGeoJson(state.pin),
-        plan = state.plan?.takeIf { state.planning }?.let { UserOverlays.planGeoJson(legs, it.points) } ?: savedRoute(state, live),
-        shown = shownLine(state, live),
-        places = UserOverlays.placesGeoJson(live.yours.places.map { it.id to it.at.latLon }),
-        available = outlines,
-    )
+    val fresh = fix != null && live.isFresh(fix)
+    val position = remember(fix, fresh) { AlidadeStyle.positionGeoJson(fix, fresh) }
+    val pin = remember(state.pin) { UserOverlays.pointGeoJson(state.pin) }
+    val saved = state.stack.lastOrNull { it is Route.SavedRoute || it is Route.Recording }
+    val plan = remember(state.plan, state.planning, legs, saved, live.yours.routes) {
+        state.plan?.takeIf { state.planning }?.let { UserOverlays.planGeoJson(legs, it.points) } ?: savedRoute(state, live)
+    }
+    val shown = remember(saved, state.planning, live.walks) { shownLine(state, live) }
+    val places = remember(live.yours.places) { UserOverlays.placesGeoJson(live.yours.places.map { it.id to it.at.latLon }) }
+    return remember(section, position, pin, plan, shown, places, outlines) {
+        MapOverlayData(section = section, position = position, pin = pin, plan = plan, shown = shown, places = places, available = outlines)
+    }
 }
 
 /** A saved route keeps its waypoints and dashed straight legs, drawn the way it was planned. */

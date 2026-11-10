@@ -60,7 +60,7 @@ class ReliefTest {
         val order = ids(style(DemFixture.index()))
         fun at(id: String) = order.indexOf(id).also { assertTrue("$id missing", it >= 0) }
         assertTrue(at("vec-water") < at("relief-vector") && at("relief-vector") < at("vec-stream"))
-        assertTrue(at("topo-raster") < at("relief-raster") && at("relief-raster") < at("doc-track-casing"))
+        assertTrue(at("topo-raster") < at("relief-raster") && at("relief-raster") < at("doc-track-halo"))
         assertTrue(at("relief-raster") < at("section-casing") && at("relief-raster") < at("vec-place-label"))
     }
 

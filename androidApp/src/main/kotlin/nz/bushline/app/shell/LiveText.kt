@@ -6,7 +6,6 @@ import nz.bushline.app.tracking.OrientationState
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.tracking.FixRejection
 import nz.bushline.shared.tracking.HeadingAccuracy
-import nz.bushline.shared.tracking.SessionState
 import kotlin.math.roundToInt
 
 /** A compact readout: short [value] for the bezel, full [description] for speech and the panels. */
@@ -18,20 +17,20 @@ object LiveText {
         val loc = live.location
         val fix = loc.fix
         return when {
-            loc.clockUnavailable -> Readout("n/a", "Location unavailable: this device does not report a boot identity", true)
+            loc.clockUnavailable -> Readout("n/a", "Location unavailable: this phone doesn't report the time Bushline needs", true)
             !loc.wanted && fix == null -> Readout("off", "Location is off")
             loc.access == LocationAccess.NONE -> Readout("off", if (live.locationBlocked) "Location permission denied. Change it in Settings." else "Location permission needed", true)
-            loc.access == LocationAccess.APPROXIMATE -> Readout("approx", "Only approximate location is allowed. Precise location is needed for GNSS" +
+            loc.access == LocationAccess.APPROXIMATE -> Readout("approx", "Only approximate location is allowed. Bushline needs precise location" +
                 if (live.locationBlocked) "; change it in Settings." else ".", true)
             loc.source == LocationSourceState.PROVIDER_DISABLED -> Readout("off", "Location is turned off in system settings", true)
-            loc.source == LocationSourceState.HARDWARE_UNAVAILABLE -> Readout("n/a", "This device has no GNSS receiver", true)
+            loc.source == LocationSourceState.HARDWARE_UNAVAILABLE -> Readout("n/a", "This phone has no GPS", true)
             loc.source == LocationSourceState.ERROR -> Readout("error", "Location stopped because of an error", true)
             fix == null -> Readout("…", rejectionNote(loc.rejection) ?: "Finding your position")
-            !live.isFresh(fix) -> Readout("old", "Last fix ${age(live, fix)} old. Waiting for a new one.", true)
+            !live.isFresh(fix) -> Readout("old", "Last position ${age(live, fix)} old. Waiting for a new one.", true)
             else -> {
                 val acc = fix.horizontalAccuracyMetres
                 Readout(acc?.let { "±${it.roundToInt()} m" } ?: "±?",
-                    "Position " + (acc?.let { "within about ${it.roundToInt()} metres (68% confidence)" } ?: "with unknown accuracy"))
+                    acc?.let { "Accurate to about ${it.roundToInt()} m" } ?: "Accuracy unknown")
             }
         }
     }
@@ -55,7 +54,7 @@ object LiveText {
         val c = live.compass
         val r = c.reading
         return when {
-            c.state == OrientationState.UNAVAILABLE -> Readout("—", "No compass sensor on this device", true)
+            c.state == OrientationState.UNAVAILABLE -> Readout("—", "This phone has no compass", true)
             c.state == OrientationState.ERROR -> Readout("—", "Compass stopped because of an error", true)
             r == null -> Readout("…", "Compass starting")
             r.accuracy == HeadingAccuracy.UNRELIABLE -> Readout("${Units.degrees(r.magneticHeadingDegrees)}M?",
