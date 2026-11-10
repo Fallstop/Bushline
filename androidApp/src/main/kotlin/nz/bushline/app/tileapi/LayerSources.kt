@@ -53,11 +53,14 @@ object LayerSources {
      * [generation] > 0 adds a URL fragment, so MapLibre sees new tiles: re-setting an identical source would
      * keep its loaded tiles, including the empty ones answered while offline. TileInterceptor strips the
      * fragment, so the route and OkHttp's cache key are unchanged. The split DEM sources copy these tiles.
+     * DEM URLs also say `fill`: MapLibre's own cache keys on the full URL, so tiles it cached before
+     * DemFillInterceptor existed, with their false cliffs, are never drawn again.
      */
     private fun sourceJson(layer: Layer, origin: String, dem: Boolean, generation: Int) = buildJsonObject {
         put("type", JsonPrimitive(if (dem) "raster-dem" else layer.kind))
         if (dem) put("encoding", JsonPrimitive("mapbox"))
-        put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it + if (generation > 0) "#$generation" else "") }))
+        val fragment = listOfNotNull("fill".takeIf { dem }, generation.takeIf { it > 0 }?.toString()).joinToString("-")
+        put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it + if (fragment.isEmpty()) "" else "#$fragment") }))
         put("minzoom", JsonPrimitive(layer.minZoom))
         put("maxzoom", JsonPrimitive(layer.maxZoom))
         put("tileSize", JsonPrimitive(layer.tileSize))

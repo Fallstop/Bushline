@@ -233,3 +233,14 @@ The reviewer confirmed the `RENDER_VERSION` claim. At or below 1 m the new check
 ## Round 2 (2026-11-09) and outcome
 
 LGTM on `cb69da2`, with no new findings and all 24 tests passing. The reviewer ran `land_coverage.py` end to end on one elevation cell and its aerial children, but did not repeat the national total. No test exercises the failure sort or the recycle path; both were checked by reading the code and the data.
+
+## DEM fill (#29) and aerial gap review ledger
+
+Scope: `2b51f43..6b1cb3c`, the app-side fix for #29 (`DemFillInterceptor`), planner progress logging and the aerial gap analysis. Reviewer: Opus 5.5 High.
+
+### Round 1 (2026-11-10)
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 54 | Medium | `TileRuntime.kt` / `DemFill.kt`: MapLibre's own tile cache (`mbgl-offline.db`) sits above OkHttp, and tiles are `immutable` for a year. A DEM tile cached by a build without the fix is served from that cache and never reaches the interceptor, so its cliff stays. Clearing that cache alone would not help: a revalidation gets a 304, which the interceptor passes through. | **Fixed.** DEM source URLs now end in `#fill` (`#fill-N` with a reload generation). MapLibre keys its cache on the full URL, so old entries are never used again. `TileInterceptor` already strips fragments, so OkHttp's cache and the server see the same URL as before. `ReliefTest` checks both DEM sources and that no other source carries the fragment. |
+| 55 | Low | `coverage-progress.md`: "LINZ has no modern aerial survey over any of it" contradicts the 61 km² inside locked surveys' capture areas, and that 61 km² was not placed in either bucket. | **Fixed.** The section now says no locked survey has pixels there. It gives each bucket by measurement: 2,869 km² outside the lock (2,866 km² of it film, 65 km² rural surveys outside the basemaps config) and 449 km² in no aerial capture area at all. The 1990+ and 2000+ figures are now attributed to all surveys outside the lock, not to film alone. |

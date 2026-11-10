@@ -42,12 +42,17 @@ class ReliefTest {
         assertEquals("dem-overview", layer(s, "relief-raster-overview").getValue("source").jsonPrimitive.content)
     }
 
-    @Test fun aReloadGenerationReachesBothDemSources() {
+    @Test fun bothDemSourcesAskForFilledTilesAndCarryTheReloadGeneration() {
         val release = TestRelease.of(*(TestRelease.NZ.indices + DemFixture.index()).toTypedArray())
-        val sources = Json.parseToJsonElement(AlidadeStyle.build(template, release, origin, generation = 3)).jsonObject.getValue("sources").jsonObject
-        for (id in listOf("dem", "dem-overview")) {
-            val tiles = sources.getValue(id).jsonObject.getValue("tiles").jsonArray.map { it.jsonPrimitive.content }
-            assertTrue("$id: $tiles", tiles.isNotEmpty() && tiles.all { it.endsWith("#3") })
+        for ((generation, fragment) in listOf(0 to "#fill", 3 to "#fill-3")) {
+            val sources = Json.parseToJsonElement(AlidadeStyle.build(template, release, origin, generation = generation)).jsonObject.getValue("sources").jsonObject
+            for (id in listOf("dem", "dem-overview")) {
+                val tiles = sources.getValue(id).jsonObject.getValue("tiles").jsonArray.map { it.jsonPrimitive.content }
+                assertTrue("$id: $tiles", tiles.isNotEmpty() && tiles.all { it.endsWith(fragment) })
+            }
+            val other = sources.values.map { it.jsonObject }.filter { it["type"]?.jsonPrimitive?.content != "raster-dem" && "tiles" in it }
+                .flatMap { it.getValue("tiles").jsonArray.map { t -> t.jsonPrimitive.content } }
+            assertTrue(other.isNotEmpty() && other.none { "fill" in it })
         }
     }
 

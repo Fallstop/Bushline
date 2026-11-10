@@ -312,9 +312,15 @@ The tier table above counts a cell's whole land area, so it is an upper bound: 9
 
 The gap pixels, on a 0.005° grid (17,143 points, 3,324 km²), were tested against the capture areas of all 277 South Island and national RGB collections in `s3://nz-imagery` (from `catalog.json`; 761 RGB collections nationally), not only the 127 in the lock.
 
-- **LINZ has no modern aerial survey over any of it.** Every point lies inside the 10 m satellite mosaics, which are already the fallback.
-- **Only historical scanned film covers it.** These are the Crown aerial surveys (`SN…`), which LINZ's basemaps aerial config, and so the lock, leaves out. By capture area they cover 2,869 km²: 1,584 km² by surveys from 1990 onwards and 653 km² by surveys from 2000 onwards. The rest, 455 km², has no aerial survey at all. The biggest: SN9065 (1990, 0.75 m) 922 km², SN8321 (1984–85, 0.375 m) 877 km², SN8595 (1986–87, 0.96 m) 830 km².
+- **No survey in the lock has pixels over any of it.** Every point lies inside the 10 m satellite mosaics, which are already the fallback. By capture area, 12 locked surveys touch 61 km² of it but have no pixels there, probably because capture areas are generalised outlines (not checked).
+- **Outside the lock, almost all of it is historical scanned film.** These are the Crown aerial surveys (`SN…`), which LINZ's basemaps aerial config leaves out, and so the lock does too.
+  - Surveys outside the lock cover 2,869 km² by capture area, and film alone covers 2,866 km². Of the 2,869 km², 1,584 km² is covered by a survey from 1990 or later and 653 km² by one from 2000 or later.
+  - The biggest are SN9065 (1990, 0.75 m) at 922 km², SN8321 (1984–85, 0.375 m) at 877 km² and SN8595 (1986–87, 0.96 m) at 830 km².
+  - Rural surveys outside the basemaps config cover 65 km², mostly Tasman 2001–02 at 1 m (43 km²).
+  - 449 km² lies inside no aerial capture area at all, locked or not.
 - **The 1980s–1990 film is greyscale.** Sampled COGs of SN9065 and SN8321 have equal R, G and B (mean difference 0.02).
-- **One colour candidate: SNC50452, Tasman / West Coast 2004–05, 0.64 m** (mean |R−G| 9, |G−B| 16). It covers 609 km² of the gap, all in Kahurangi (172.0–172.75°E, 41.0–41.75°S), under CC BY 4.0. Adding it under every modern survey would raise land coverage to about 99.0%, with 21-year-old imagery labelled by its dates. That needs a new lock and a rebuild of the affected Kahurangi cells. It is a product decision and is not done.
-- 61 km² lies inside the capture areas of 12 surveys that are in the lock but has no pixels in them, probably because capture areas are generalised outlines (not checked).
+- **One colour candidate: SNC50452, Tasman / West Coast 2004–05, 0.64 m** (mean |R−G| 9, |G−B| 16).
+  - It covers 609 km² of the gap, all in Kahurangi (172.0–172.75°E, 41.0–41.75°S), under CC BY 4.0.
+  - Adding it under every modern survey would raise land coverage to about 99.0%, with 21-year-old imagery labelled by its dates.
+  - That needs a new lock and a rebuild of the affected Kahurangi cells. It is a product decision and is not done.
 
