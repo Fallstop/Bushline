@@ -9,14 +9,17 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * The map draws slim copies of the DOC files: geometry, asset ID and name only. MapLibre copies every
- * feature property into each GeoJSON tile it cuts: on the emulator the full national tracks file took
- * about 333 MB of native heap against 44 MB for its copy (docs/release-map.md). Written once per revision.
+ * The map draws slim copies of the DOC files: geometry, asset ID, name and, for tracks, the drawing class.
+ * MapLibre copies every feature property into each GeoJSON tile it cuts: on the emulator the full national
+ * tracks file took about 333 MB of native heap against 44 MB for its copy (docs/release-map.md). Written
+ * once per revision and [FORMAT].
  */
 object DocMapFiles {
     const val TRACKS = "doc-tracks"
     const val HUTS = "doc-huts"
     const val CAMPSITES = "doc-campsites"
+    /** Part of the copy's directory name, so copies written by an older build are never drawn as these. */
+    private const val FORMAT = 2
 
     /**
      * Source ID to slim file; written to [root] if this revision has none yet. Call off the main thread.
@@ -32,7 +35,8 @@ object DocMapFiles {
         dir.deleteRecursively()
         dir.mkdirs()
         write(files.getValue(TRACKS), doc.tracks.map { t ->
-            feature(t.assetId, t.name, """{"type":"MultiLineString","coordinates":[${t.parts.joinToString(",") { line(it) }}]}""")
+            val extra = ""","class":"${trackClass(t.category)}"""" + if (t.userStatus == "CLSD") ""","closed":true""" else ""
+            feature(t.assetId, t.name, """{"type":"MultiLineString","coordinates":[${t.parts.joinToString(",") { line(it) }}]}""", extra)
         })
         write(files.getValue(HUTS), doc.huts.map(::point))
         write(files.getValue(CAMPSITES), doc.campsites.map(::point))
@@ -47,13 +51,24 @@ object DocMapFiles {
     /** Android may clear cache files one at a time, oldest first, so the marker can outlive the data it vouches for. */
     private fun isComplete(dir: File, files: Map<String, File>) = File(dir, "complete").isFile && files.values.all { it.isFile }
 
-    private fun dir(root: File, revision: String, tracksFile: File) = File(root, digest(revision + "\n" + tracksFile.absolutePath))
+    private fun dir(root: File, revision: String, tracksFile: File) = File(root, digest("$FORMAT\n" + revision + "\n" + tracksFile.absolutePath))
     private fun files(dir: File) = mapOf(TRACKS to File(dir, "tracks.geojson"), HUTS to File(dir, "huts.geojson"), CAMPSITES to File(dir, "campsites.geojson"))
 
     private fun point(p: DocHut) = feature(p.assetId, p.name, """{"type":"Point","coordinates":${coord(p.position)}}""")
 
-    private fun feature(assetId: String, name: String, geometry: String) =
-        """{"type":"Feature","properties":{"assetId":${JsonPrimitive(assetId)},"name":${JsonPrimitive(name)}},"geometry":$geometry}"""
+    /**
+     * DOC's WEB_CATEGORY_TRACK folded into the three ways the map draws a track, as DOC and topo maps do:
+     * formed walks solid, tramping tracks dashed, unformed routes dotted. Uncategorised tracks claim no more
+     * than a tramping track.
+     */
+    fun trackClass(category: String?): String = when (category) {
+        "Route" -> "route"
+        "Easy access (wheelchair)", "Short walk", "Walking track", "Great walk/easy tramping track" -> "walk"
+        else -> "tramp"
+    }
+
+    private fun feature(assetId: String, name: String, geometry: String, extra: String = "") =
+        """{"type":"Feature","properties":{"assetId":${JsonPrimitive(assetId)},"name":${JsonPrimitive(name)}$extra},"geometry":$geometry}"""
 
     private fun line(points: List<LatLon>) = points.joinToString(",", "[", "]", transform = ::coord)
     private fun coord(p: LatLon) = "[${micro(p.lon)},${micro(p.lat)}]"

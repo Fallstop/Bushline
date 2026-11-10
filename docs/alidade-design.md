@@ -43,11 +43,30 @@ Decided 2026-11-03 after the user opened the old menu page, called Library, and 
 
 ## Identity kept
 
-- Colours are **Kōkōwai**: bark-brown ink `#2a211b` on near-neutral paper `#faf9f7`, with a red-ochre accent `#b5432a` (heading readout, compass mark, saved places). Chosen over bush-green/kōwhai and slate/teal options; the paper was de-tinted from the warmer first proposal. Position stays fix blue and DOC tracks keep their map orange `#e8590c`, so a track in a list matches the map.
+- Colours are **Kōkōwai**: bark-brown ink `#2a211b` on near-neutral paper `#faf9f7`, with a red-ochre accent `#b5432a` (heading readout, compass mark, saved places). Chosen over bush-green/kōwhai and slate/teal options; the paper was de-tinted from the warmer first proposal. Position stays fix blue. DOC tracks are drawn in track red `#d8352a` (see *Track cartography*); the list mark (`Alidade.Track`) still uses the old map orange `#e8590c` until it is changed to match.
 - The condensed display face and mono numerals.
 - The heading tape and the scale bar, each shown only where it does work (heading-up and walks; measuring).
 - Bark-ink route lines with white casing, like a route ruled onto a paper map; walks are fix blue.
 - DOC huts are solid ink dots; DOC campsites are tents ruled in ink on paper beside them (added with the national data, see [release-map.md](release-map.md)).
+
+## Track cartography
+
+Redrawn 2026-11-10 after the owner found the DOC tracks ugly: a fat orange line on a white casing covered Topo50's own track linework, melted into its orange contours and roads, and turned whole regions into scribble at z9–11. Before/after pairs are in [screenshots/design-pass](screenshots/design-pass/). The calls, one reason each:
+
+- **Hierarchy.** Your route or walk is loudest (bark ink on a white casing), a selected DOC track next, every other DOC track is quiet reference ink. The followed section is drawn at the plan's weight (ink 3→5 px, casing 6→10), not heavier.
+- **Track red `#d8352a`, not orange.** Topo50 prints contours and roads in orange, so an orange track read as one more contour; red is the colour topo and DOC maps use for tracks and is still kōkōwai. It is 4.5:1 on paper. Labels use a darker `#9e2318`.
+- **Three classes, as DOC and Topo50 draw them**, from `WEB_CATEGORY_TRACK` (2026-11-03 snapshot: Tramping track 1,423 records / 7,866 km, Walking track 981, Route 326 / 1,967 km, Great walk/easy tramping track 233, Short walk 227, Easy access 46, none 21):
+  - *Formed walks*, solid: Easy access, Short walk, Walking track, Great walk/easy tramping track.
+  - *Tramping tracks*, dashed: Tramping track, and records with no category, which claim no more than that.
+  - *Routes*, dotted: unformed, at most poled or cairned.
+- **Thin, with no casing on Topo50 or OSM.** 1.3 px where classes start (z11.5) to 3 px at z16. The casing hid Topo50's own black track symbol and labels and made every digitising kink in DOC's often script-made geometry obvious; a thin red line runs beside Topo50's symbol instead of over it.
+- **One hairline at regional zoom.** Below z11.5 every class is the same solid 1–1.4 px line (`doc-track-overview`): dashes and dots at that scale are noise, and the job there is "where are the tracks", not "what kind".
+- **A paper edge on aerial only** (`doc-track-halo`, 75 % paper, about 1 px each side). Photos have no paper to read red against, on dark bush or pale sand; the drawn basemaps do.
+- **Closed tracks fade** (`USER_STATUS` CLSD, 141 records) to 45 % and their label says "(closed)", so a closure shows before the page is opened.
+- **Selected track**: solid red 1.8→4.4 px on a paper casing, whatever its class. It replaces a near-black 9 px casing that was heavier than the user's own route.
+- **Labels** start at z12.5, 10 px, set just off the line and spaced 400 px apart, so a name sits beside the track rather than on it.
+- **Huts and campsites recede to match**: hut dots 2.6→5.5 px radius with a 1–1.5 px paper ring (were 4→7 with 2 px white), labels 10.5→12 px; tents from z10 (were z9) at 0.5→0.85 size.
+- **Tapping is unchanged in feel**: `MapCamera.hitTest` searches a 44 dp box, so a 1 px hairline or a dotted route taps as easily as the old line. Huts and campsites still win over tracks inside that box.
 
 ## Sheet behaviour
 

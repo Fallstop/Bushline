@@ -122,7 +122,7 @@ object UserOverlays {
         val wanted = layers.map { USER + it.id }.toSet()
         s.layers.map { it.id }.filter { it.startsWith(USER) && it !in wanted }.forEach { s.removeLayer(it) }
         s.sources.map { it.id }.filter { it.startsWith(USER) && it !in wanted }.forEach { s.removeSource(it) }
-        val below = RASTER_BELOW.takeIf { s.getLayer(it) != null } ?: "doc-track-casing"
+        val below = RASTER_BELOW.takeIf { s.getLayer(it) != null } ?: AlidadeStyle.TRACK_HALO
         for (l in layers) {
             val id = USER + l.id
             if (s.getSource(id) == null) {
