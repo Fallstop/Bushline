@@ -47,7 +47,11 @@ def read_level(res, zoom, south_lat):
 def cells_for(region, spec, surveys):
     out = {}
     if region.get('cover') in ('capture', 'tiers'):
-        area = shapely.union_all([stac.capture_area(sv) for sv in surveys])
+        # coverSurveys picks cells by those surveys' captures only; every eligible survey still draws in them.
+        picks = [sv for sv in surveys if sv['id'] in region['coverSurveys']] if 'coverSurveys' in region else surveys
+        if not picks:
+            raise SystemExit('coverSurveys names no survey in the lock')
+        area = shapely.union_all([stac.capture_area(sv) for sv in picks])
         areas = tiers.tier_areas(region['docSnapshot']) if region['cover'] == 'tiers' else None
         w, s, e, n = area.bounds
         x0, y0 = b.lonlat_to_tile(w, n, spec.cell_zoom)

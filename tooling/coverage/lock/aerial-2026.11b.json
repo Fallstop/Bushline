@@ -1,0 +1,4104 @@
+{
+ "schemaVersion": 1,
+ "name": "aerial-2026.11b",
+ "createdUtc": "2026-11-10T06:25:47Z",
+ "basemapsConfig": {
+  "commit": "581b44a87dfbd946ced1027c610b586ffa71c838",
+  "url": "https://raw.githubusercontent.com/linz/basemaps-config/581b44a87dfbd946ced1027c610b586ffa71c838/config/tileset/aerial.json",
+  "sha256": "22ea381a6044e5e3d3c7527d8bb3ba096ef718c12b1ab28c428c8998b63d62a3",
+  "order": "later layers draw on top"
+ },
+ "catalogueSha256": "69447fa11c1b5ff479675ce13bd0128d6898827ecf36c7b32c6136b92428adb1",
+ "unmatched": [
+  "chatham-islands-digital-globe-2014-2019-0.5m",
+  "auckland-islands-satellite-2014-2021-0.5m",
+  "antipodes-islands-satellite-2019-2020-0.5m",
+  "bounty-islands-satellite-2020-0.5m",
+  "campbell-island-motu-ihupuku-satellite-2015-2020-0.5m",
+  "kermadec-islands-satellite-2020-2021-0.5m",
+  "snares-islands-tini-heke-satellite-2019-2020-0.5m"
+ ],
+ "excluded": [
+  "gebco-2020-305.75m",
+  "geographx-nz-dem-2012-8m",
+  "geographx-nz-texture-shade-2012-8m"
+ ],
+ "surveys": [
+  {
+   "id": "new-zealand-2025-2026-10m",
+   "priority": 2,
+   "title": "New Zealand 10m Satellite Imagery (2025-2026)",
+   "category": "Satellite Imagery",
+   "basemapsMinZoom": 0,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/new-zealand/new-zealand_2025-2026_10m/rgb/2193/collection.json",
+   "collectionSha256": "a18c5cef69dd3c0bdf607937c6946a4647b822d1026b34dce8f3c695930dbf46",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/new-zealand/new-zealand_2025-2026_10m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b49d6643a5fdbb0e4d8c06e8211c1d65ec0079d3a49d6065a098df30e9a03a24",
+   "resolutionMetres": 10.0,
+   "captureStartUtc": "2025-08-31T12:00:00Z",
+   "captureEndUtc": "2026-04-29T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Planet"
+   ],
+   "producers": [
+    "European Space Agency"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    166.2762613,
+    -47.5487027,
+    178.8832065,
+    -34.0291036
+   ]
+  },
+  {
+   "id": "nz-nearshore-islands-satellite-2010-2021-0.5m",
+   "priority": 8,
+   "title": "Nearshore Islands 0.5m Satellite Imagery (2010-2021)",
+   "category": "Satellite Imagery",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/new-zealand/nearshore-islands_2010-2021_0.5m/rgb/2193/collection.json",
+   "collectionSha256": "fb869b4d03ab89ace4e604ffaa1bfe0f14e29bdc06710bdea3c08fd5723a7f04",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/new-zealand/nearshore-islands_2010-2021_0.5m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "4b9fb1598d912325e7766b449e678c657550fb6de2b41f80276343e86c0e2d38",
+   "resolutionMetres": 0.5,
+   "captureStartUtc": "2009-12-31T11:00:00Z",
+   "captureEndUtc": "2021-12-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "producers": [
+    "Maxar"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    166.8283863,
+    -46.8541067,
+    176.5649961,
+    -34.1286928
+   ]
+  },
+  {
+   "id": "tasman-2004-2005-1m",
+   "priority": 10,
+   "title": "Tasman 1m Rural Aerial Photos (2004-2005)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2004-2005_1m/rgb/2193/collection.json",
+   "collectionSha256": "87b7933ed75c373f29d1c92597db8f1a6aa978a5ecb227eca9063e6fac396233",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2004-2005_1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d69bd8e9513f56916b422bbec2f09cfa8f769175df02b4f1fda8a16714d4f23b",
+   "resolutionMetres": 1.0,
+   "captureStartUtc": "2004-08-31T12:00:00Z",
+   "captureEndUtc": "2005-04-29T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "New Zealand Aerial Mapping"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.1174156,
+    -41.2381103,
+    173.1419458,
+    -40.4590873
+   ]
+  },
+  {
+   "id": "southland-2005-2011-0.75m",
+   "priority": 11,
+   "title": "Southland 0.75m Rural Aerial Photos (2005-2011)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2005-2011_0.75m/rgb/2193/collection.json",
+   "collectionSha256": "fdbc256cb5c41cd16de4a7ac55f2a7c7403e6ae84eb387378039e755d2a5d44b",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2005-2011_0.75m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "6c511c1e77f508a92ecf63d8328a95027406ee983cfb01599aada51768ab00db",
+   "resolutionMetres": 0.75,
+   "captureStartUtc": "2005-01-01T11:00:00Z",
+   "captureEndUtc": "2011-12-31T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "The Southland Consortium"
+   ],
+   "producers": [
+    "Unknown"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    166.39297,
+    -47.3351152,
+    169.2782666,
+    -44.2426806
+   ]
+  },
+  {
+   "id": "canterbury-2013-2014-0.4m",
+   "priority": 12,
+   "title": "Canterbury 0.4m Rural Aerial Photos (2013-2014)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2013-2014_0.4m/rgb/2193/collection.json",
+   "collectionSha256": "bafd81c6664d0d036a8da31b631f34a64ff95c5c70fb2392f6e1cef91a897115",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2013-2014_0.4m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "1130d09b25332c13af26898b2dfb95e8fdf3b1f82a6ad269083da63b99e05b06",
+   "resolutionMetres": 0.4,
+   "captureStartUtc": "2013-10-28T11:00:00Z",
+   "captureEndUtc": "2014-03-26T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Canterbury Aerial Imagery Consortium (CAI)"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.4200673,
+    -45.1001996,
+    171.2979602,
+    -43.6074265
+   ]
+  },
+  {
+   "id": "southland-central-otago-2013-2014-0.4m",
+   "priority": 13,
+   "title": "Southland & Central Otago 0.4m Rural Aerial Photos (2013-2014)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland-central-otago_2013-2014_0.4m/rgb/2193/collection.json",
+   "collectionSha256": "733f5d7ff8144ba3cd5e086230a9de131511b92085c0fadd5d04148090a33daf",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland-central-otago_2013-2014_0.4m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "30dcf13ce93ec114bf4fe93363ab9955e9987d990f0eb195aa5f1bd7cb67e9d1",
+   "resolutionMetres": 0.4,
+   "captureStartUtc": "2014-02-04T11:00:00Z",
+   "captureEndUtc": "2014-03-25T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "producers": [
+    "New Zealand Aerial Mapping"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    167.33616,
+    -46.6863264,
+    170.3855901,
+    -44.4274472
+   ]
+  },
+  {
+   "id": "canterbury-2014-2015-0.3m",
+   "priority": 14,
+   "title": "Canterbury 0.3m Rural Aerial Photos (2014-2015)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2014-2015_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "9db23d250b466f74a57d48428823e072788a2de719e632dfcade0974e0a1b1d6",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2014-2015_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "909b98697367df0caf2765754bceeb9727a938746840a67e99e8c05c8faf71a8",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2015-01-08T11:00:00Z",
+   "captureEndUtc": "2015-01-23T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Canterbury Aerial Imagery Consortium (CAI)"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.7681974,
+    -43.345188,
+    174.1575953,
+    -41.8493227
+   ]
+  },
+  {
+   "id": "northland-2014-2016-0.4m",
+   "priority": 15,
+   "title": "Northland 0.4m Rural Aerial Photos (2014-2016)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2014-2016_0.4m/rgb/2193/collection.json",
+   "collectionSha256": "27fa8952283ed954b95dff4f9dfd41760289920e3634ff99c42ce6fb78612103",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2014-2016_0.4m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "3d53f8fa499057fbfc4d4467cf76acb792f11f9cb5231786078f3fda163b6677",
+   "resolutionMetres": 0.4,
+   "captureStartUtc": "2014-11-08T11:00:00Z",
+   "captureEndUtc": "2016-06-30T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Northland Aerial Imagery Consortium (NAIC)"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.6077595,
+    -36.9147157,
+    174.791452,
+    -34.3588693
+   ]
+  },
+  {
+   "id": "canterbury-2015-2016-0.3m",
+   "priority": 16,
+   "title": "Canterbury 0.3m Rural Aerial Photos (2015-2016)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2015-2016_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "3ebf06f810023d2a1176c72b8f6f9ccf09159ca43d62ee473a0fe3b515c4f63c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2015-2016_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "99aea6509ef86bcb8741684bab5df240033b8dd199a716a61bcd0f7b285a08db",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2015-11-15T11:00:00Z",
+   "captureEndUtc": "2016-04-09T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Canterbury Aerial Imagery Consortium (CAI)"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.9589923,
+    -43.9291124,
+    173.1491725,
+    -42.7237054
+   ]
+  },
+  {
+   "id": "southland-central-otago-2015-2017-0.4m",
+   "priority": 17,
+   "title": "Southland & Central Otago 0.4m Rural Aerial Photos (2015-2017)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland-central-otago_2015-2017_0.4m/rgb/2193/collection.json",
+   "collectionSha256": "815234afa5d6e4681d2c58faa13746328fce35799bff6c4eb4bca69c5c38f036",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland-central-otago_2015-2017_0.4m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "3a02f8c51aa62fb43af9fc6a2dff284fbc8885932ee899aab7b3be8ea782b7af",
+   "resolutionMetres": 0.4,
+   "captureStartUtc": "2015-02-25T11:00:00Z",
+   "captureEndUtc": "2017-03-07T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Southland"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    167.3461123,
+    -46.539127,
+    170.4681533,
+    -44.9665157
+   ]
+  },
+  {
+   "id": "southland-2023-0.25m",
+   "priority": 18,
+   "title": "Southland 0.25m Rural Aerial Photos (2023-2024)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2023_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "de396dab852d5814027d832f64107929a3f437213dc9ccfae73bf447bea843a0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2023_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "67f4ba3f4d0be39654ef1a229265e6f4f7af036e1ae87644d3e92210319b62ea",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2023-01-06T11:00:00Z",
+   "captureEndUtc": "2024-04-13T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Southland"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    167.2876352,
+    -46.6863264,
+    169.3028879,
+    -44.6247872
+   ]
+  },
+  {
+   "id": "west-coast-2015-2016-0.3m",
+   "priority": 19,
+   "title": "West Coast 0.3m Rural Aerial Photos (2015-2016)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2015-2016_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "efdf531d92bdfdcb2b81e1bdf190932c8cd469c13b4eb8c99825ccb5476a18e8",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2015-2016_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "38595406ebc08f9019f1623e991a09a0ee774774ef5d21d0f94e3009ec953720",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2015-12-25T11:00:00Z",
+   "captureEndUtc": "2016-05-31T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "West Coast Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.0666438,
+    -42.8479877,
+    172.4274907,
+    -41.0724292
+   ]
+  },
+  {
+   "id": "canterbury-2016-2018-0.3m",
+   "priority": 20,
+   "title": "Canterbury 0.3m Rural Aerial Photos (2017-2018)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2017-2018_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "f628d3eb11855fe919d9f7bab4edc8cb8b989e7c03d843c725707358d580f63f",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2017-2018_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "607d903046840b2b1547d1245ce9ad416c70bef8eb668d346d4b79db57cbc6ee",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2017-02-13T11:00:00Z",
+   "captureEndUtc": "2018-03-29T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Canterbury Aerial Imagery Consortium (CAI)"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.5626434,
+    -45.5922567,
+    172.2234969,
+    -43.4008818
+   ]
+  },
+  {
+   "id": "kaikoura-post-earthquake-2016-2017-0.3m",
+   "priority": 21,
+   "title": "Kaikōura Earthquake 0.3m Rural Aerial Photos (2016-2017)",
+   "category": "Event",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura-earthquake_2016-2017_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "37e37e474855d82eba934d9b625a10d038155414759737455c98c1bfe19c2d3d",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura-earthquake_2016-2017_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d4697681352e9b7cb620b9d8e5bea0a4ff64e407cacc36dd2140918755d12ef7",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2016-12-19T11:00:00Z",
+   "captureEndUtc": "2017-02-23T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3526888,
+    -43.2482147,
+    174.3009447,
+    -41.458861
+   ]
+  },
+  {
+   "id": "west-coast-2016-2017-0.3m",
+   "priority": 22,
+   "title": "West Coast 0.3m Rural Aerial Photos (2016-2017)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2016-2017_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "0dbd13011bab735a752cc2ebf4bb5fab5f687de5132b1b07fca8c04ba4568668",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2016-2017_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d10aceb1488d479f2f1b96c7cbb98d080b685f897df96ec582679b1bde963f53",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2017-02-07T11:00:00Z",
+   "captureEndUtc": "2017-03-08T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "West Coast Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.4401054,
+    -44.1499927,
+    171.8561655,
+    -42.4879949
+   ]
+  },
+  {
+   "id": "otago-2017-2019-0.3m",
+   "priority": 23,
+   "title": "Otago 0.3m Rural Aerial Photos (2017-2019)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2017-2019_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "42780357c26be1591c08ff0655b4cbc5e9f5fa19171fa33ee4e5b5b5d3963165",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2017-2019_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "7d28b8c4ddbea0060ce3960777620a49aee5df9ad43b030dbce5916cf2b5d772",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2017-12-27T11:00:00Z",
+   "captureEndUtc": "2019-04-05T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    167.9797132,
+    -46.1317203,
+    170.8410772,
+    -43.8774483
+   ]
+  },
+  {
+   "id": "waikato-2017-2019-0.3m",
+   "priority": 24,
+   "title": "Waikato 0.3m Rural Aerial Photos (2016-2019)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2016-2019_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "80ba6fdf8d655df992fe7b99d5c9cb01b909929cb571bf92da58248f64acd390",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2016-2019_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "3b0d8ef9699d012e8075f69250108f581199c789c40a72e247aa165463e04572",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2016-09-09T12:00:00Z",
+   "captureEndUtc": "2019-04-14T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waikato Regional Aerial Photography Service (WRAPS)"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.5297583,
+    -39.3269841,
+    176.7103599,
+    -36.3811521
+   ]
+  },
+  {
+   "id": "nelson-2018-2019-0.3m",
+   "priority": 25,
+   "title": "Nelson 0.3m Rural Aerial Photos (2018-2019)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2018-2019_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "fbdcc8e7978c5e2030a378448ec4dc2da0bdb64729fbbdb0e74dd3c8c599ba28",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2018-2019_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "f0979929ef279479640a34190e31669bbf417230714f181c70a44f206bc8a7ac",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2019-01-15T11:00:00Z",
+   "captureEndUtc": "2019-02-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Nelson City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.1719264,
+    -41.4001631,
+    173.6011333,
+    -41.0420661
+   ]
+  },
+  {
+   "id": "bay-of-plenty-2016-2017-0.3m",
+   "priority": 26,
+   "title": "Bay of Plenty 0.3m Rural Aerial Photos (2016-2017)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2016-2017_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "2bb575b11a2d3b0373856a6b7e5bf2e2207dee08c332be81ec3015ed52685bdf",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2016-2017_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "28d09a1167bee34dd92a466a10f3bdd509498b1ce22e22fc18c82608470e343b",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2016-11-08T11:00:00Z",
+   "captureEndUtc": "2017-02-09T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.7954587,
+    -39.0168413,
+    178.1994095,
+    -37.2353163
+   ]
+  },
+  {
+   "id": "tasman-2020-0.3m",
+   "priority": 27,
+   "title": "Tasman 0.3m Rural Aerial Photos (2020)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2020_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "d2603c27565c4a3114e5742a755c96c3ec69d47a1f52c41e1a45028c4131ad81",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2020_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "7f9520f105768122168f689815de13f3bc941b65ca9795dc33eecd717b59dcca",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2020-01-15T11:00:00Z",
+   "captureEndUtc": "2020-12-15T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.0140185,
+    -42.3395863,
+    173.0577105,
+    -41.3339074
+   ]
+  },
+  {
+   "id": "tasman-2022-2023-0.25m",
+   "priority": 28,
+   "title": "Tasman 0.25m Rural Aerial Photos (2022-2023)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2022-2023_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "0d1afe2b73a0396225fc6dafde3416445c3fefce573f90786f44d121e748c650",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2022-2023_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "444d8d4aee31008ba43308fc842e04057a95c769e6c0f35b41f0ae807458c185",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2022-09-30T11:00:00Z",
+   "captureEndUtc": "2023-03-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.1046388,
+    -42.1438226,
+    172.9426343,
+    -41.2703388
+   ]
+  },
+  {
+   "id": "canterbury-2019-0.3m",
+   "priority": 29,
+   "title": "Canterbury 0.3m Rural Aerial Photos (2019)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2019_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "27bdbda0a99786e342e409e8ce03b06eb24ec1d4eb7e8470d7a2d23c8765ddd3",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2019_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "c1166ebfe755f129d95c976390666e48422a23b2d786085681b7d4e4a153d1f5",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2019-02-08T11:00:00Z",
+   "captureEndUtc": "2019-04-30T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.5446188,
+    -43.9266718,
+    173.0297863,
+    -42.8884091
+   ]
+  },
+  {
+   "id": "canterbury-2020-0.3m",
+   "priority": 30,
+   "title": "Canterbury 0.3m Rural Aerial Photos (2020)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "a9dbc4375f6a7bf7cdb987031451271cabb376357147c6705122d3b90d861895",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b0f8c1ab84cd67a8679d85df5728533b4537559cb84981d0ade344038d2a8b4f",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2020-10-23T11:00:00Z",
+   "captureEndUtc": "2020-11-12T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.8452721,
+    -43.959082,
+    173.1492532,
+    -43.0847955
+   ]
+  },
+  {
+   "id": "canterbury-2020-2021-0.2m",
+   "priority": 31,
+   "title": "Canterbury 0.2m Rural Aerial Photos (2020-2021)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020-2021_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "68cf9718a3457a4fe7fa55dab049dfe85576ed3323415ec46192ca15362ff756",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2020-2021_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "e2fecbd65d13e493d19f4337ac0d0654b33ef4253f4cfb3df7becf84d14ace42",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2020-12-02T11:00:00Z",
+   "captureEndUtc": "2021-03-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.7716574,
+    -44.5634189,
+    172.2836111,
+    -43.1072316
+   ]
+  },
+  {
+   "id": "canterbury-waitaki-2021-0.3m",
+   "priority": 32,
+   "title": "Waitaki 0.3m Rural Aerial Photos (2021)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waitaki_2021_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "451e2d85a414e9fbfefe25c634d200ca5bb9288a8063094c23e2a4f84147b35c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waitaki_2021_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "dd3f1c744cb78256e21d42e19cea0718dc1d62f2767502f5eea5e654ce106577",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2021-02-05T11:00:00Z",
+   "captureEndUtc": "2021-03-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.1407482,
+    -45.6557846,
+    171.2099186,
+    -44.2590364
+   ]
+  },
+  {
+   "id": "canterbury-mackenzie-2021-0.3m",
+   "priority": 33,
+   "title": "Mackenzie 0.3m Rural Aerial Photos (2021)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2021_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "d9efcf6442b56537b6f40d55d64e8cf1b3e739f1429899a30400659f37bf5734",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2021_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "8ab40010d5c8ac464a0f511b087c4a119d6ac10f5cef17dab1cac108d7c4ef92",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2021-01-13T11:00:00Z",
+   "captureEndUtc": "2021-03-18T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.5794922,
+    -44.70234,
+    170.7954319,
+    -43.6767732
+   ]
+  },
+  {
+   "id": "marlborough-2021-2022-0.25m",
+   "priority": 34,
+   "title": "Marlborough 0.25m Rural Aerial Photos (2021-2022)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2021-2022_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "4eb0ab1533f2e96a957d0f53ff7096732f3784f8c0be61041891ff1a1ac61c25",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2021-2022_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b4f34b6a5c3688175de2044b86551f0171a262c203d08ea2e8455eb8c303e66c",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2021-11-07T11:00:00Z",
+   "captureEndUtc": "2022-01-29T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Marlborough District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.7152358,
+    -42.4962761,
+    174.3107865,
+    -41.3636282
+   ]
+  },
+  {
+   "id": "marlborough-2023-0.25m",
+   "priority": 35,
+   "title": "Marlborough 0.25m Rural Aerial Photos (2023-2024)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2023_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "0205e6e690e27f4eeb0c5fca3bfcdd5dcc5727cdce6a4635e181b22a19b69270",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2023_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "e1757fcf5b602d9ef18b1d91d2ef7c2e383330c7e2d4169e2b5aec60b3a341d7",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2023-01-19T11:00:00Z",
+   "captureEndUtc": "2024-09-10T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Marlborough District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.0057635,
+    -41.6921534,
+    174.4466921,
+    -40.649988
+   ]
+  },
+  {
+   "id": "taranaki-2021-2022-0.25m",
+   "priority": 36,
+   "title": "Taranaki 0.25m Rural Aerial Photos (2021-2022)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2021-2022_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "893bad26bb5856514e733f063a4a984f88f2bb975ee48c7c5e1d2072193a82fb",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2021-2022_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "c4498cd867db016d3a488776968fb88dbf73d8004498c98b5b39c01b94f0153b",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2021-11-23T11:00:00Z",
+   "captureEndUtc": "2022-01-07T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taranaki Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.7232477,
+    -39.8962506,
+    175.0153988,
+    -38.6957157
+   ]
+  },
+  {
+   "id": "manawatu-whanganui-2021-2022-0.3m",
+   "priority": 37,
+   "title": "Manawatū-Whanganui 0.3m Rural Aerial Photos (2021-2022)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2021-2022_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "5e236f485d137970fc26c802d6d3c4e89bb504308180c481fc5866fa7f00fbd0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2021-2022_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "37bdfa3aa03ab0264fec935bc8250b08ff6eb613c36d31921abc43a0b8fd8e57",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2021-01-26T11:00:00Z",
+   "captureEndUtc": "2022-07-03T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Manawatū-Whanganui LASS"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.6649364,
+    -40.8034341,
+    176.681633,
+    -38.4532011
+   ]
+  },
+  {
+   "id": "manawatu-whanganui-2023-2024-0.2m",
+   "priority": 38,
+   "title": "Manawatū-Whanganui 0.2m Rural Aerial Photos (2023-2024)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2023-2024_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "c78267354fadbacb26d45e283744c3368c6854ce9f1d1ecae98ec3edeedc667a",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2023-2024_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "4ed1eee86b98d3013ea0245f804fbdf790c60ca9c552153ed64bcc8bcf600bcb",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2023-12-20T11:00:00Z",
+   "captureEndUtc": "2024-03-09T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "National Institute of Water and Atmospheric Research"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.5661071,
+    -40.7448334,
+    176.6533676,
+    -39.738576
+   ]
+  },
+  {
+   "id": "bay-of-plenty-2021-2022-0.2m",
+   "priority": 39,
+   "title": "Bay of Plenty 0.2m Rural Aerial Photos (2021-2022)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2021-2022_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "1e7e015a90639ce679809b7ed49e13941c9fc607ec61d9ec6c0487711279080e",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2021-2022_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "ff0ccdcc4c7538511c32bc1238868029abde503b0555ea0c9e2f54c2b295c6ce",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2021-12-01T11:00:00Z",
+   "captureEndUtc": "2022-05-05T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.4620537,
+    -38.8704907,
+    178.1159018,
+    -37.5040892
+   ]
+  },
+  {
+   "id": "canterbury-2022-0.3m",
+   "priority": 40,
+   "title": "Canterbury 0.3m Rural Aerial Photos (2022)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2022_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "49b35cc23e742348bf3a734e6ad086b83cab91b6ca9bc331524ed42d38cea3db",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2022_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "c2af87cf393dc44be028c0e1360df56e3221148c022e754fe9f6027ba9db07b0",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2021-12-31T11:00:00Z",
+   "captureEndUtc": "2022-03-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.2491649,
+    -44.8868648,
+    174.0718765,
+    -41.9141607
+   ]
+  },
+  {
+   "id": "waikato-2021-2023-0.3m",
+   "priority": 41,
+   "title": "Waikato 0.3m Rural Aerial Photos (2021-2024)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021-2023_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "23cc97d3d79493944db205c5ba07f19e39a8606c39a40ac5ed5e76044fc0f57e",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021-2023_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "a9a4c83629f562c0e40d0678c5a141a59f19ae0f7be2b901770cb437bf0333cd",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2021-01-23T11:00:00Z",
+   "captureEndUtc": "2024-03-19T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waikato Regional Aerial Photography Service (WRAPS)"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.5297583,
+    -39.329461,
+    176.7120508,
+    -36.3811521
+   ]
+  },
+  {
+   "id": "waikato-2023-2024-0.3m",
+   "priority": 42,
+   "title": "Waikato 0.3m Rural Aerial Photos (2023-2024)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2023-2024_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "a9dd0c7ee5a4fcc2dea1008dcbcbfdf688207e66d86c305701e14677ed2a19e0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2023-2024_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "5b4ccbd51586bfa2a3a1844960001e33d517eabd5873b4a2679fd4d9ae777f2c",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2023-11-08T11:00:00Z",
+   "captureEndUtc": "2024-03-18T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "National Institute of Water and Atmospheric Research"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.5731104,
+    -38.8237518,
+    176.1276692,
+    -36.3811521
+   ]
+  },
+  {
+   "id": "gisborne-2024-2025-0.2m",
+   "priority": 43,
+   "title": "Gisborne 0.2m Rural Aerial Photos (2024-2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2024-2025_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "b7688d9111931bf9f7ebd90be29da81c097235428328e629947cbff168781b6d",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2024-2025_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "044189ff03ae036677541cc720f4b26b853200e5c78a9b79613fd45ff9b69481",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2024-09-28T12:00:00Z",
+   "captureEndUtc": "2025-01-07T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Gisborne District Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    177.1156421,
+    -38.6618607,
+    178.5838495,
+    -37.5284958
+   ]
+  },
+  {
+   "id": "gisborne-2024-2025-0.1m",
+   "priority": 44,
+   "title": "Gisborne 0.1m Rural Aerial Photos (2024-2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2024-2025_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "202d8022080951ceb3e78de5e70fef3362c1b0b3d8659d583be04b8e2af95e7b",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2024-2025_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "eac4fa11c64c87a8cf61d8e1ac81fd168b268ff799df0cf146c4b74f5d656a94",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2024-09-28T12:00:00Z",
+   "captureEndUtc": "2025-01-07T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Gisborne District Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    177.4034138,
+    -38.9760729,
+    178.466825,
+    -37.7304396
+   ]
+  },
+  {
+   "id": "otago-2023-2024-0.2m",
+   "priority": 45,
+   "title": "Otago 0.2m Rural Aerial Photos (2023-2024)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2023-2024_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "c08232325f0fcd45b3a5503592e115bbbfec12289254c4815ea4136080ed4fe6",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2023-2024_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "61a6c39e50002513d1e2585a7297c24ef6df87dd794c7792253268f3172f1762",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2023-11-24T11:00:00Z",
+   "captureEndUtc": "2024-11-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.7266139,
+    -46.0669944,
+    170.7781554,
+    -45.2232546
+   ]
+  },
+  {
+   "id": "canterbury-2024-0.2m",
+   "priority": 46,
+   "title": "Canterbury 0.2m Rural Aerial Photos (2024)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2024_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "e25ccc38aaef3a010b0d341a23d9ab72616632dbe12c59d328421ba8ab0de6a9",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2024_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "3748bbd12a8223ea8bb08a119f57177ece3e7049f7891019fe21f828b5090907",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2024-01-10T11:00:00Z",
+   "captureEndUtc": "2024-04-19T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.8013469,
+    -44.5310251,
+    172.7333572,
+    -42.7240017
+   ]
+  },
+  {
+   "id": "bay-of-plenty-2024-0.2m",
+   "priority": 47,
+   "title": "Bay of Plenty West 0.2m Rural Aerial Photos (2024-2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2024_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "a3e0ee125c3f83e1fcafa683e04c13e05351c073dec2ffd61a09022cc2a85f49",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2024_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "be547481b63743b2f3f655d8ab0debae2054f1613167ba0eb6b20109b42875e5",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2024-01-25T11:00:00Z",
+   "captureEndUtc": "2025-01-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.784855,
+    -39.0226788,
+    176.7342564,
+    -37.3345833
+   ]
+  },
+  {
+   "id": "otago-2025-0.2m",
+   "priority": 48,
+   "title": "Otago 0.2m Rural Aerial Photos (2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2025_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "622b82770ef198e73d9f7cbbde41c7c5db2dee7a0effa4e56c8cc0a83629bfbd",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2025_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "24dbad60ff996f14bd30be22bc8154f5ad57153ddf212b471c6ea78e49acd58b",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2025-01-15T11:00:00Z",
+   "captureEndUtc": "2025-04-24T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.7346833,
+    -46.6590479,
+    170.4681533,
+    -44.4265284
+   ]
+  },
+  {
+   "id": "bay-of-plenty-east-2024-2025-0.2m",
+   "priority": 49,
+   "title": "Bay of Plenty East 0.2m Rural Aerial Photos (2024-2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty-east_2024-2025_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "9382badf673b78dfddaef2d4c29bb5184b0c4ccd957e6ff28f3c09b6047440aa",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty-east_2024-2025_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "c09438d36ee3a6ecd3172d6cb82ae1846b45876a62632d838e860da2115f66a3",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2024-11-18T11:00:00Z",
+   "captureEndUtc": "2025-01-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.4717983,
+    -38.8708396,
+    178.1159018,
+    -37.5044752
+   ]
+  },
+  {
+   "id": "tasman-2024-2025-0.25m",
+   "priority": 50,
+   "title": "Tasman 0.25m Rural Aerial Photos (2024-2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "dbf4cbd4238d616de36853d4c91069cfb9c695af25da92d10bce627657933811",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2024-2025_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "ac0ae538ce8ace31a683cf4ba7ac74d27885b0d3c2b29562a4434fc33997f313",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2024-12-05T11:00:00Z",
+   "captureEndUtc": "2025-03-26T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.2024297,
+    -41.627326,
+    173.3164527,
+    -40.4916196
+   ]
+  },
+  {
+   "id": "canterbury-2025-0.25m",
+   "priority": 51,
+   "title": "Canterbury 0.25m Rural Aerial Photos (2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2025_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "dfd6f79144ab85850fc68de504d93217241c8387eb0ae1d78ae067ec816dce8f",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2025_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "234b07ec5b504d5de203a4e72b6429c0f73c35458f45aed3acb19c2bd9a1a0bc",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2025-02-04T11:00:00Z",
+   "captureEndUtc": "2025-04-08T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.7968923,
+    -43.9939421,
+    174.1303787,
+    -41.8176775
+   ]
+  },
+  {
+   "id": "selwyn-2025-0.2m",
+   "priority": 52,
+   "title": "Selwyn 0.2m Rural Aerial Photos (2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/selwyn_2025_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "d9dc18b3092d7b01ba4fb857899070a5b5b89ead5feafac689e45bfd33990de5",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/selwyn_2025_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "e2179978e2b615934f69c65c66b46da7b5885e3b0182ff7ca58e61e50876f05c",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2025-03-15T11:00:00Z",
+   "captureEndUtc": "2025-04-09T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.1645582,
+    -43.9268634,
+    172.7920561,
+    -42.8819929
+   ]
+  },
+  {
+   "id": "waimakariri-2025-0.25m",
+   "priority": 53,
+   "title": "Waimakariri 0.25m Rural Aerial Photos (2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2025_0.25m/rgb/2193/collection.json",
+   "collectionSha256": "4e3941455443964f9304a1afb76765ac7802b976b58090f64b49b4dfc128c9e0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2025_0.25m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d25bc811fc9d33d5be795c2e2ab708b410241c5a13b7c565d0ecefbab409c609",
+   "resolutionMetres": 0.25,
+   "captureStartUtc": "2025-10-24T11:00:00Z",
+   "captureEndUtc": "2025-11-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waimakariri District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.8446573,
+    -43.507419,
+    172.8524917,
+    -42.9201103
+   ]
+  },
+  {
+   "id": "wellington-2025-0.2m",
+   "priority": 54,
+   "title": "Wellington 0.2m Rural Aerial Photos (2025-2026)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "31dc2478ed05e4b0c94fd9b406f875f60afa47e8b0afc2e16e92d2087ae0b6b6",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "8334ce58a0ebdc1b6d2b99a5fcc0a60b06abf5916248d8c27687e142f12395a7",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2025-01-22T11:00:00Z",
+   "captureEndUtc": "2026-01-04T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Greater Wellington Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.6035556,
+    -41.6383317,
+    176.3536955,
+    -40.6407393
+   ]
+  },
+  {
+   "id": "west-coast-2024-2026-0.2m",
+   "priority": 55,
+   "title": "West Coast 0.2m Rural Aerial Photos (2024-2026)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2024-2026_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "5c4f604722932acd31b31f29bb9cfe2531efcb939f13cfcfafab291420045a2e",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/west-coast_2024-2026_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "0d2ea21586ca208e4a7a40b3e44ca8030f2a3faa9b768d1a068d26cfc75697b6",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2024-12-16T11:00:00Z",
+   "captureEndUtc": "2026-03-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "West Coast Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.0379359,
+    -44.3136923,
+    172.4464428,
+    -40.7490089
+   ]
+  },
+  {
+   "id": "hawkes-bay-2025-2026-0.2m",
+   "priority": 56,
+   "title": "Hawke's Bay 0.2m Rural Aerial Photos (2025-2026)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2025-2026_0.2m/rgb/2193/collection.json",
+   "collectionSha256": "956b23550eb161727107f287194b33e0b036d51730c7956ab32b19bd0bf7f6a7",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2025-2026_0.2m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "2399ba19a6d22a66094e28ace36dbdb683a36526bcff0a7d673c7210b761a222",
+   "resolutionMetres": 0.2,
+   "captureStartUtc": "2025-11-19T11:00:00Z",
+   "captureEndUtc": "2026-04-01T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hawke's Bay Regional Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.0358006,
+    -40.4415595,
+    178.0237405,
+    -38.5683905
+   ]
+  },
+  {
+   "id": "auckland-2024-0.075m",
+   "priority": 57,
+   "title": "Auckland 0.075m Urban Aerial Photos (2024-2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/auckland/auckland_2024_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "7496f528a7f102c816c46afc61683eb4ecf60aa4b7a544f0b494aa2a31a915d3",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/auckland/auckland_2024_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "fe6357590d3ee173daa293660c45134e7ecbb30c8f9d9d44ef02fd87b82c18bf",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2024-01-31T11:00:00Z",
+   "captureEndUtc": "2025-03-05T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Auckland Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.1568679,
+    -37.2950242,
+    175.5557893,
+    -36.0230606
+   ]
+  },
+  {
+   "id": "northland-2014-2015-0.1m",
+   "priority": 58,
+   "title": "Northland 0.1m Urban Aerial Photos (2014-2015)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2014-2015_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "9383bc67145f9623c2ffd6f8cbfcae1dec1aed78f868cc7b3175fd6aec80ce14",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2014-2015_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d08af26fbc5c7513f6f5cbbd2062c1cb3145cf27fa5af277ad623d9762a97106",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2014-10-09T11:00:00Z",
+   "captureEndUtc": "2015-05-03T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Northland Aerial Imagery Consortium (NAIC)"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.1102017,
+    -36.1749915,
+    174.6025874,
+    -34.8008067
+   ]
+  },
+  {
+   "id": "northland-2023-2024-0.3m",
+   "priority": 59,
+   "title": "Northland 0.3m Rural Aerial Photos (2023-2025)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2023-2024_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "2a6de5b5787d29c84a611ed6f8522edfbd29ca1996f0299e6470015bb4bdd60b",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2023-2024_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d4336652fb315093bc9468dd1abc507cd48a5995eb5190d368af9f23aa0ec248",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2023-11-12T11:00:00Z",
+   "captureEndUtc": "2025-03-24T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "National Institute of Water and Atmospheric Research"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.6079116,
+    -36.4324847,
+    174.8084793,
+    -34.3593284
+   ]
+  },
+  {
+   "id": "marlborough-2023-0.075m",
+   "priority": 60,
+   "title": "Marlborough 0.075m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2023_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "3843283d2903958aba4cfb78cffa7de7c02f2ad992fd3bb091c4f79f0b5f522e",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/marlborough/marlborough_2023_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "57348c8c27f904e76048c165bd728f845556eb10db4bbf5305019e73f4015aa5",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2023-10-22T11:00:00Z",
+   "captureEndUtc": "2023-11-22T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Marlborough District Council"
+   ],
+   "producers": [
+    "SKYCAN"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.5122766,
+    -41.8391007,
+    174.1619132,
+    -41.0474557
+   ]
+  },
+  {
+   "id": "dunedin-2018-2019-0.1m",
+   "priority": 61,
+   "title": "Dunedin 0.1m Urban Aerial Photos (2018-2019)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/dunedin_2018-2019_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "12764d236752aab65134f9d33b43464da00e78882de03549f184124324c63d72",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/dunedin_2018-2019_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b7482a740e05efc71e1eaf0aa395698908719ec72db930eb471d3f0a94191001",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2018-01-13T11:00:00Z",
+   "captureEndUtc": "2019-04-06T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Dunedin City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.1016142,
+    -46.0275569,
+    170.746538,
+    -45.2896267
+   ]
+  },
+  {
+   "id": "hurunui-2018-2019-0.075m",
+   "priority": 62,
+   "title": "Hurunui 0.075m Urban Aerial Photos (2018-2019)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui_2018-2019_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "5d06a92f726b041a7ce1671f3bf1bb5c5126411b9176b62e808da6c9b0af735a",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui_2018-2019_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "1445e58f89018c0f63541a4774e0b614e855e4968057a6f9a0cfa1f6d0466b84",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2018-11-10T11:00:00Z",
+   "captureEndUtc": "2019-01-26T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hurunui District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.5743037,
+    -43.2509575,
+    173.4971847,
+    -42.4669882
+   ]
+  },
+  {
+   "id": "otago-2018-0.1m",
+   "priority": 63,
+   "title": "Otago 0.1m Urban Aerial Photos (2018)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2018_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "59768b5749ccca7962edb72b4a95c5c14b8a657bc573976223c0cf6b967c3344",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2018_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "7bffbd11dc8bc9984b9143806829e5985fcce5d3489010232a4753f6c942f4c2",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2018-01-14T11:00:00Z",
+   "captureEndUtc": "2018-01-28T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Central Otago District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.1141488,
+    -45.5686336,
+    170.1679453,
+    -44.9494545
+   ]
+  },
+  {
+   "id": "manawatu-2022-2023-0.1m",
+   "priority": 64,
+   "title": "Manawatū 0.1m Urban Aerial Photos (2022-2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu_2022-2023_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "d374f9f87f55d9f016c58240efe5c7de5f642b479c52c763e3c58f289b02b073",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu_2022-2023_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "0908f4723bc51798dc3a76578dbb6578f574bf734b485a0b4ec62ecdbea990a0",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2022-09-30T11:00:00Z",
+   "captureEndUtc": "2023-03-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Manawatū District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.2127585,
+    -40.4126476,
+    175.8316951,
+    -40.0043777
+   ]
+  },
+  {
+   "id": "porirua-2024-0.1m",
+   "priority": 65,
+   "title": "Porirua 0.1m Urban Aerial Photos (2024)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2024_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "546623d5fe2eba88b7f7c6fbc5f3f0ab41131f9d26ac8097e115b412e12c8d1f",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2024_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "187153a41264ebdacaec4982feb70e2822f8c26e0542f3a66a14a845ff0588e8",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2024-01-06T11:00:00Z",
+   "captureEndUtc": "2024-01-07T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Porirua City Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.7657337,
+    -41.1656353,
+    175.0006802,
+    -41.0012497
+   ]
+  },
+  {
+   "id": "south-wairarapa-2021-0.075m",
+   "priority": 66,
+   "title": "South Wairarapa 0.075m Urban Aerial Photos (2021)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2021_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "c3d9b0a7e9d4fd7764d9e7209b6a893514e7d67496b8e1e0d564b1325796f58f",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2021_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "3ce542490f49dbcb30aa123844c8f028eb6a0f695f2101aa0dee839b4c50f18c",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2021-01-04T11:00:00Z",
+   "captureEndUtc": "2021-01-24T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "South Wairarapa District Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1442312,
+    -41.6052017,
+    175.5093756,
+    -41.0510807
+   ]
+  },
+  {
+   "id": "rangitikei-2021-0.125m",
+   "priority": 67,
+   "title": "Rangitīkei 0.125m Urban Aerial Photos (2021)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/rangitikei_2021_0.125m/rgb/2193/collection.json",
+   "collectionSha256": "efb9b60372b77052a863ddf5ae5237563e8ba414c7bf1a87ada75352cb64363a",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/rangitikei_2021_0.125m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "4f5ed96fd9a33fb0886d17c6078264ebc68b254fb75fc9dcaaf1350bc547e0b0",
+   "resolutionMetres": 0.125,
+   "captureStartUtc": "2020-08-31T12:00:00Z",
+   "captureEndUtc": "2021-04-29T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Rangitīkei District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1108251,
+    -40.3149861,
+    175.86285,
+    -39.628026
+   ]
+  },
+  {
+   "id": "northland-2016-0.1m",
+   "priority": 68,
+   "title": "Northland 0.1m Urban Aerial Photos (2016)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2016_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "2ca99ecd8e73fd33355f23a0c840af5343c17b00b8a0e459592e41cedf857327",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/northland/northland_2016_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "53f11713318aae7963e452f8df7b85538bb84be92ed9840faea32b6d3ab69816",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2016-03-19T11:00:00Z",
+   "captureEndUtc": "2016-07-01T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Northland Aerial Imagery Consortium (NAIC)"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.9004729,
+    -36.3695389,
+    174.2640182,
+    -34.609317
+   ]
+  },
+  {
+   "id": "bay-of-plenty-2023-0.1m",
+   "priority": 69,
+   "title": "Bay of Plenty 0.1m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2023_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "d401461ad5ef808628b2d50269f2f376ff9e8ea22d1ca0b4508854113739da33",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2023_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "17de1999f575d93d97a83afc16fe489792020ae59ccc6fef48101829a7265d79",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2023-03-10T11:00:00Z",
+   "captureEndUtc": "2023-04-26T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "AAM"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.8578196,
+    -38.468168,
+    177.3140766,
+    -37.3867045
+   ]
+  },
+  {
+   "id": "christchurch-2023-0.075m",
+   "priority": 70,
+   "title": "Christchurch 0.075m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2023_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "0724b25b1c40a060fd4b27725c861a9b1a571c8b92a1024ad7fe193857024046",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2023_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "76fcc0b5b0e24864e072a713f9d0c64c39c2e46b65e5dea874e3a10d001d3c3c",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2023-01-15T11:00:00Z",
+   "captureEndUtc": "2023-04-04T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3917851,
+    -43.8350827,
+    173.0983689,
+    -43.3873534
+   ]
+  },
+  {
+   "id": "taranaki-2022-0.1m",
+   "priority": 71,
+   "title": "Taranaki 0.1m Urban Aerial Photos (2022)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "8041227930c307070654e5fc441ab326f447a9a9c8398f849e334eb08fd9343c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "7a3f5e031fa5e4a613c83848cf22a57f11e1a5cfbf1d4f74b56f5d813ccc6338",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2022-01-07T11:00:00Z",
+   "captureEndUtc": "2022-03-22T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taranaki Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.8614872,
+    -39.6256825,
+    174.6007638,
+    -38.8141385
+   ]
+  },
+  {
+   "id": "taranaki-2022-2023-0.1m",
+   "priority": 72,
+   "title": "Taranaki 0.1m Urban Aerial Photos (2022-2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022-2023_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "31596e94665200d0a4af161032868e3f3d90cb0e5f2a4b5ca800255fb87c0a31",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022-2023_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "f04f81a1bd27bc038fbddf1695a3d39a268024acdfb3126ae17e7dbbecddc369",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2022-02-28T11:00:00Z",
+   "captureEndUtc": "2023-04-13T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taranaki Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.7729585,
+    -39.8694428,
+    174.7537975,
+    -39.139632
+   ]
+  },
+  {
+   "id": "taranaki-2022-0.05m",
+   "priority": 73,
+   "title": "Taranaki 0.05m Urban Aerial Photos (2022)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "35026c922160d5fe7e66e381e0293e48c6d992dbab880bb80b0961c967a6d19c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b71ba3c2ee599d3d88f54230f5df92fc622e40a95a8d518fb7e8b11b72dcacc8",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2022-01-07T11:00:00Z",
+   "captureEndUtc": "2022-03-22T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taranaki Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.4436952,
+    -39.8354095,
+    174.6380232,
+    -39.6593424
+   ]
+  },
+  {
+   "id": "taranaki-2022-2023-0.05m",
+   "priority": 74,
+   "title": "Taranaki 0.05m Urban Aerial Photos (2022-2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022-2023_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "e771da4f9e6daf35e71069470fd9d4980f559425eaed157913e7a3d9299945f4",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/taranaki/taranaki_2022-2023_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b3918f4b980bdcd6224e65b2b76952645eb25193f936ec7ec67330b82fd9ee4f",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2022-12-26T11:00:00Z",
+   "captureEndUtc": "2023-04-13T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taranaki Regional Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.7973698,
+    -39.5503032,
+    174.8601595,
+    -38.9760619
+   ]
+  },
+  {
+   "id": "invercargill-2022-0.1m",
+   "priority": 75,
+   "title": "Invercargill 0.1m Urban Aerial Photos (2022)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/invercargill_2022_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "98743ce040c5e9e85772644a0c6927c58f2a8caedbe97129457fbfe6139f19f6",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/invercargill_2022_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "1fe869ce4184f3d5d5fdc5c6612e7eb54e8a6d57615cd8ade252bcec738c2cb5",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2022-02-20T11:00:00Z",
+   "captureEndUtc": "2022-02-20T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Invercargill City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.1916795,
+    -46.6279865,
+    168.5441519,
+    -46.287563
+   ]
+  },
+  {
+   "id": "invercargill-2022-0.05m",
+   "priority": 76,
+   "title": "Invercargill 0.05m Urban Aerial Photos (2022)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/invercargill_2022_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "66294c34ea1cf99172deb2933f232dcbf0bc6b3e6b890701de5247c476b9f3ca",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/invercargill_2022_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b4d447ac998d6bb6f8c12c84efcb3e851bb30f643ae6537d4687745e1280a5dc",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2022-02-20T11:00:00Z",
+   "captureEndUtc": "2022-03-18T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Invercargill City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.2531261,
+    -46.6153242,
+    168.4611922,
+    -46.355213
+   ]
+  },
+  {
+   "id": "southland-2023-0.1m",
+   "priority": 77,
+   "title": "Southland 0.1m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2023_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "6d027f703fdb97c971cb9bd8cf8cfb4cb824445d1941f41885b28e24157f420b",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/southland/southland_2023_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "321ebd2e8048b2443d6c6ad6e79b9695d0ca43b8e30da6f313e01e01d527d1c6",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2023-01-07T11:00:00Z",
+   "captureEndUtc": "2023-04-29T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Southland"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    167.5987691,
+    -46.9381522,
+    169.1438288,
+    -44.6648733
+   ]
+  },
+  {
+   "id": "palmerston-north-2024-0.1m",
+   "priority": 78,
+   "title": "Palmerston North 0.1m Urban Aerial Photos (2024)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/palmerston-north_2024_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "fab81b85ce5e0d52163e35228f37acaff37eee1ddd4b638e4bbfa11a8dd72d22",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/palmerston-north_2024_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "45ba9d3bc07d120cf0ff4721c7acfbc9118fc4ba87d7f5458bc09276a4bdf050",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2024-02-14T11:00:00Z",
+   "captureEndUtc": "2024-04-28T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Palmerston North City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.5324659,
+    -40.4488335,
+    175.7795942,
+    -40.2643597
+   ]
+  },
+  {
+   "id": "queenstown-lakes-2022-2023-0.1m",
+   "priority": 79,
+   "title": "Queenstown Lakes 0.1m Urban Aerial Photos (2022-2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown-lakes_2022-2023_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "aa7877be4e449b339c8400ee301651d51cfd2d8806c347fffd67449921deaf4c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown-lakes_2022-2023_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "8220d9346b1d15c6a14a1eae528169cc68021226d724ee1168cdcfe933957b31",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2022-12-06T11:00:00Z",
+   "captureEndUtc": "2023-01-25T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown-Lakes District Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.0918736,
+    -44.7568136,
+    169.2893251,
+    -44.6062695
+   ]
+  },
+  {
+   "id": "taupo-2019-0.1m",
+   "priority": 80,
+   "title": "Taupō 0.1m Urban Aerial Photos (2019)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2019_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "2a4b9de0a8988f97b925056077a38babd667af02ec29715644ef4a73d09027cd",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2019_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "317b9fe902992b36efdfbd341332bb1def3bc3a3b9701b54fd8103d59ca4a877",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2018-12-17T11:00:00Z",
+   "captureEndUtc": "2019-01-03T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taupō District Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.7184284,
+    -38.9684906,
+    175.7934701,
+    -38.7146977
+   ]
+  },
+  {
+   "id": "taupo-2021-0.1m",
+   "priority": 81,
+   "title": "Taupō 0.1m Urban Aerial Photos (2021)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2021_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "a244e515ee6a36943b68ffbb3abf7b8dfaa258bb0f50efeb45add54b20e37b54",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2021_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "1a5b39316aa2217f721616b02877dca4a30e5b9bcdd838bc4676987fa978816c",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2021-01-25T11:00:00Z",
+   "captureEndUtc": "2021-01-25T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taupō District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.7519779,
+    -39.0056729,
+    176.2961344,
+    -38.3509748
+   ]
+  },
+  {
+   "id": "ōtorohanga-urban-2021-0.1m",
+   "priority": 82,
+   "title": "Ōtorohanga 0.1m Urban Aerial Photos (2021)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/otorohanga_2021_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "b7974ba17d0e63806263e256d1f017e132e8a620ea7e43589fa4fd32c9c63014",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/otorohanga_2021_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "c829a786036f017ed9ee435efdb58fc859189ce4c8274076fb4d64a424512648",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2021-02-17T11:00:00Z",
+   "captureEndUtc": "2021-02-17T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.8005252,
+    -38.2075793,
+    175.2578636,
+    -37.9995767
+   ]
+  },
+  {
+   "id": "waipa-2021-0.1m",
+   "priority": 83,
+   "title": "Waipa 0.1m Urban Aerial Photos (2021)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waipa_2021_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "014342f3cece7dfaaedd3ecdaf0520f742ba74334f60241052f1dfc3089ca2ad",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waipa_2021_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "898c67d6d36afebcfd42feb822eb6e69c3042a6c2de29de1df6123b1f9f5626c",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2021-01-30T11:00:00Z",
+   "captureEndUtc": "2021-02-18T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.0694451,
+    -38.1531959,
+    175.6996572,
+    -37.7952575
+   ]
+  },
+  {
+   "id": "waikato-2021-0.1m",
+   "priority": 84,
+   "title": "Waikato 0.1m Urban Aerial Photos (2021)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "60b4b30c0fc1cc107ccade1a43bf010a555312a5cae3a054314ae9bcce27089c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2021_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "212c2558fa1d1eddba8ef560eccb6a994d2f673ca6d8f74ec6a9d5eb0c492510",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2021-01-25T11:00:00Z",
+   "captureEndUtc": "2021-03-22T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.7023515,
+    -37.8550235,
+    175.4160939,
+    -37.2109235
+   ]
+  },
+  {
+   "id": "whanganui-2022-0.075m",
+   "priority": 85,
+   "title": "Whanganui 0.075m Urban Aerial Photos (2022)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/whanganui_2022_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "2111e3a06733b0c1cf66760447836c95ae61c668d6adedc7b4c29c9e4e3710f5",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/whanganui_2022_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "1395d93540f907ac941e0fe1b9766abda28f8c3b3f9479a97ffbe823ec2477af",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2022-12-26T11:00:00Z",
+   "captureEndUtc": "2022-12-26T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Whanganui District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.8800975,
+    -39.9879192,
+    175.2199595,
+    -39.8562391
+   ]
+  },
+  {
+   "id": "taupo-2023-0.075m",
+   "priority": 86,
+   "title": "Taupō 0.075m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2023_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "dc31a603b04b441febfd18ab9a20a316f3ef3375996618a7e6d4f18f492e40c0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2023_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d218632ab436754e18e4d606175df1907efd179eab71a1053656aa025014f1cd",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2023-02-13T11:00:00Z",
+   "captureEndUtc": "2023-02-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taupō District Council"
+   ],
+   "producers": [
+    "AAM NZ"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.9005629,
+    -38.804196,
+    176.1779105,
+    -38.6149918
+   ]
+  },
+  {
+   "id": "queenstown-2021-0.1m",
+   "priority": 87,
+   "title": "Queenstown 0.1m Urban Aerial Photos (2021)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2021_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "73481544e1b3aa08dad1b280dacb8bd1e7e2dcbb715d23545689eeaaa3ad6d18",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2021_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "772351d644c7ceca7d02082a83674b4213f15583193c8eecdf6e53b5a9c61476",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2021-03-12T11:00:00Z",
+   "captureEndUtc": "2021-03-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown-Lakes District Council"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.6167982,
+    -45.1078028,
+    168.863241,
+    -44.9339579
+   ]
+  },
+  {
+   "id": "canterbury-2023-0.3m",
+   "priority": 88,
+   "title": "Canterbury 0.3m Rural Aerial Photos (2023)",
+   "category": "Rural Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2023_0.3m/rgb/2193/collection.json",
+   "collectionSha256": "6e9cc4aa013630431c192ec8582303f7aa445f108a6acc7cc15b14541e3baa6c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/canterbury_2023_0.3m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "932387c0dac8b6ec4e6a7d3cd9c4cb6cd5bb4a6f14e2fbbceb58cf4cb6483d23",
+   "resolutionMetres": 0.3,
+   "captureStartUtc": "2023-04-04T12:00:00Z",
+   "captureEndUtc": "2023-04-24T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3429505,
+    -43.9291124,
+    173.1491725,
+    -43.5722488
+   ]
+  },
+  {
+   "id": "mackenzie-2025-2026-0.075m",
+   "priority": 89,
+   "title": "Mackenzie 0.075m Urban Aerial Photos (2025-2026)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2025-2026_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "51d646c9a7ab8ab2125647c538e442a52df0c90fd957fe1707a6735df2d4f32b",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/mackenzie_2025-2026_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "69d7ead79ee48395f9d01564b2eb74429b1d00284b47fc22bc584b68c79e2ea1",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-11-13T11:00:00Z",
+   "captureEndUtc": "2026-02-11T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.9207095,
+    -44.2907596,
+    170.8845121,
+    -43.9785884
+   ]
+  },
+  {
+   "id": "hurunui-2023-0.075m",
+   "priority": 90,
+   "title": "Hurunui 0.075m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui_2023_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "4720fa8bcdbc2000c1a8615663bccc9f5c6bf37c55b701016dc4e74d0dd8a9bc",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/hurunui_2023_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "9c63ff87ecaf8852eafb652b76cd9b0e940422709c2edfdc1ebf71ce5328b1c2",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2023-01-14T11:00:00Z",
+   "captureEndUtc": "2023-03-23T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.5831943,
+    -43.2444432,
+    173.4797619,
+    -42.4767226
+   ]
+  },
+  {
+   "id": "tasman-2023-0.1m",
+   "priority": 91,
+   "title": "Tasman 0.1m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2023_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "c696cb3d957e28fa5bf118d8fcb1adc114639a98b915aa12c4e42e2fe05de8f2",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2023_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "38c4b344aedc8f61684883ede502660a8af2a1413a9cea87e295886b4fafbd5f",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2023-10-10T11:00:00Z",
+   "captureEndUtc": "2023-10-27T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3065212,
+    -41.8136033,
+    173.137787,
+    -40.6733288
+   ]
+  },
+  {
+   "id": "tasman-2023-0.075m",
+   "priority": 92,
+   "title": "Tasman 0.075m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2023_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "c603a90c93a2dfc43ca64eec76aa1866b73e914b2040f6daeba79917fa410f47",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_2023_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "ebce625b8cd2f1761b4c33a79f5661fed5ec2f1e6d1a9e4240345d187be1d4eb",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2023-10-10T11:00:00Z",
+   "captureEndUtc": "2023-10-27T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tasman District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.1319672,
+    -41.3678355,
+    173.2237921,
+    -41.3158095
+   ]
+  },
+  {
+   "id": "tararua-2024-0.1m",
+   "priority": 93,
+   "title": "Tararua 0.1m Urban Aerial Photos (2024)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/tararua_2024_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "031940120e02b8adf7bfe73f63d0c33ff1a180b216994a51a9001bb72f2bbeda",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/tararua_2024_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "6e6d2863467020af4cc0f83a966a4c026b0229a1fd9e75259407777ea457d0b9",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2024-02-03T11:00:00Z",
+   "captureEndUtc": "2024-02-04T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Tararua District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.6788062,
+    -40.6752192,
+    176.5749061,
+    -40.0578804
+   ]
+  },
+  {
+   "id": "otago-2023-2024-0.1m",
+   "priority": 94,
+   "title": "Otago 0.1m Urban Aerial Photos (2023-2024)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2023-2024_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "c2d2b4416d911ef0b5448c1f12e084252268e7d60b7f83016759261a6384958d",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/otago_2023-2024_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "2ca84d3989901fb332891d91778036574b9a62b29a5a76d02271ff29696c217e",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2023-10-24T11:00:00Z",
+   "captureEndUtc": "2024-02-17T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Otago Regional Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.138494,
+    -45.9774145,
+    170.7406305,
+    -44.9625898
+   ]
+  },
+  {
+   "id": "waitaki-2023-2024-0.075m",
+   "priority": 95,
+   "title": "Waitaki 0.075m Urban Aerial Photos (2023-2024)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waitaki_2023-2024_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "8d647fc26592f69f6d9ce2b7245cdb7c0e7a0d70dc77eb56f0d1975ff22809c3",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waitaki_2023-2024_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "e363202f82c3c3a2140916dc5bab3e8c1f9b2e7e6de55e6949c19c8a21e7d4ee",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2023-12-13T11:00:00Z",
+   "captureEndUtc": "2024-02-17T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "SKYCAN",
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    169.9540169,
+    -45.4977508,
+    171.1020316,
+    -44.4694063
+   ]
+  },
+  {
+   "id": "ashburton-2023-2024-0.075m",
+   "priority": 96,
+   "title": "Ashburton 0.075m Urban Aerial Photos (2023-2024)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/ashburton_2023-2024_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "dc635e955ff1cab7428873f4b2a7892d67416046844d69da39bcad7cc78c883a",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/ashburton_2023-2024_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "aa6b431c1ee06a7225a98a145d33eed1b396a692de040625442f1f749cd41aaf",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2023-12-19T11:00:00Z",
+   "captureEndUtc": "2024-02-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys",
+    "SKYCAN"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.0367883,
+    -44.1917453,
+    172.1991728,
+    -43.5126799
+   ]
+  },
+  {
+   "id": "kaikoura-2023-0.05m",
+   "priority": 97,
+   "title": "Kaikōura 0.05m Urban Aerial Photos (2023)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura_2023_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "d8a68364e2041b20c1f345660499d42a673b5ab21a2ed44c751bb3e911b03878",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/kaikoura_2023_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "0ed597c0bf1d3480e7937651098855c692cfc2595342d4efce3795456e03f609",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2023-12-14T11:00:00Z",
+   "captureEndUtc": "2023-12-14T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "SKYCAN",
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.6386994,
+    -42.4261794,
+    173.7088714,
+    -42.3710316
+   ]
+  },
+  {
+   "id": "south-wairarapa-2025-0.075m",
+   "priority": 98,
+   "title": "South Wairarapa 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "2ad27a7c5ec780810e2cc5a20f8be902999ea2bf9017357f0e0c812aebfb9d43",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/south-wairarapa_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "4cb440577063d3b2e8e08ea4616f09227997e96fb6ec51071b00a95f72ecb449",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-02-21T11:00:00Z",
+   "captureEndUtc": "2025-03-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "South Wairarapa District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1442312,
+    -41.6052017,
+    175.5093756,
+    -41.0510807
+   ]
+  },
+  {
+   "id": "tauranga-2025-0.1m",
+   "priority": 99,
+   "title": "Tauranga 0.1m Ancillary Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/tauranga_2025_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "4fc205b8bf704f9613e7bd36953a35816bb6bab02d3baa22e01ea7312b524e09",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/tauranga_2025_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "a51b70726580c1494fcdc656cf997831e245a4dff7c97366892807bad80b0416",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2025-02-11T11:00:00Z",
+   "captureEndUtc": "2025-03-01T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.0145482,
+    -37.8388559,
+    176.4273057,
+    -37.6205734
+   ]
+  },
+  {
+   "id": "napier-2024-2025-0.05m",
+   "priority": 100,
+   "title": "Napier 0.05m Urban Aerial Photos (2024-2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/napier_2024-2025_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "68b96607ff035a00e5c633564d66e3eba1650e560ebc9208defc13701470df8b",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/napier_2024-2025_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "bd0cbbfea3a2d09c9f62f70fdbc0231c3170b56000b3394a0b888821ff1accc4",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2024-12-12T11:00:00Z",
+   "captureEndUtc": "2025-02-24T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Napier City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.8275888,
+    -39.5632851,
+    176.927647,
+    -39.3990781
+   ]
+  },
+  {
+   "id": "hawkes-bay-2024-2025-0.1m",
+   "priority": 101,
+   "title": "Hawke's Bay 0.1m Urban Aerial Photos (2024-2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2024-2025_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "80f7fbbe0f4679e1c065efc9f48f47515be5ee6949a7b59931395023fb6ff7d0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/hawkes-bay/hawkes-bay_2024-2025_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "2bc4934c8e12618ccba4c0a738643702f6fa2e9a461c2e4ff7062e9ddc037734",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2024-12-12T11:00:00Z",
+   "captureEndUtc": "2025-02-24T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Napier City Council",
+    "Central Hawke's Bay District Council",
+    "Hastings District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    176.3122772,
+    -40.3198799,
+    177.0370161,
+    -39.3171429
+   ]
+  },
+  {
+   "id": "buller-2024-2025-0.075m",
+   "priority": 102,
+   "title": "Buller 0.075m Urban Aerial Photos (2024-2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/buller_2024-2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "fc99b941cda1f204b77d41cfe4333a63fe46f796bf5d1351df99be669aea0dd2",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/buller_2024-2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "85b53076929a9f91e739ecb26d718cecd27e58e320b5ddcd64dabb3ab953ed41",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2024-12-16T11:00:00Z",
+   "captureEndUtc": "2025-09-18T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Buller District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.3216678,
+    -42.1341029,
+    172.1350249,
+    -41.2281581
+   ]
+  },
+  {
+   "id": "carterton-2025-0.075m",
+   "priority": 103,
+   "title": "Carterton 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/carterton_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "6e801ef07dfe6fda9285cffe9b9cd147b7eb0ca4e59c6f09e0a7bd74306530df",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/carterton_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "0b5c31bf22e5015e3d2f0d57b01c7f7dafd93d90997210ffdba575afa21f1cc0",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-02-27T11:00:00Z",
+   "captureEndUtc": "2025-02-27T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Carterton District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.487309,
+    -41.2490246,
+    175.9617072,
+    -40.9559098
+   ]
+  },
+  {
+   "id": "waimakariri-2025-0.04m",
+   "priority": 104,
+   "title": "Waimakariri 0.04m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2025_0.04m/rgb/2193/collection.json",
+   "collectionSha256": "9a680bd0481d1dc0a94e030108e604c21f6f884225b4c18ef5c605040935b57b",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimakariri_2025_0.04m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "9400f1ddf852e7d6311e7a6b09ac1ab18c5e665ca05a42ac4f9e6346f7d40c30",
+   "resolutionMetres": 0.04,
+   "captureStartUtc": "2025-02-08T11:00:00Z",
+   "captureEndUtc": "2025-02-16T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Waimakariri District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.1417287,
+    -43.4101301,
+    172.7427244,
+    -43.2572206
+   ]
+  },
+  {
+   "id": "westland-2024-0.075m",
+   "priority": 105,
+   "title": "Westland 0.075m Urban Aerial Photos (2024-2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/westland_2024_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "2c8b66949da72b87d68fd3a3033514bed4bf3e298cba5067075aad40564078d6",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/westland_2024_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "8c712be2474630f2529bdb7e88a41ba5ae97344bc758bef4c7c90e523b189265",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2024-12-28T11:00:00Z",
+   "captureEndUtc": "2025-12-29T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Westland District Council "
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.1669323,
+    -43.4017418,
+    171.0193897,
+    -42.6860355
+   ]
+  },
+  {
+   "id": "grey-2025-0.075m",
+   "priority": 106,
+   "title": "Grey 0.075m Urban Aerial Photos (2025-2026)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/grey_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "bac3b1b22287a7de78f82523876c8fb0695a596b3b06593611948c4db60382c9",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/west-coast/grey_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "fd6bd9fb02108ea4e962ae5e182340f13344f5cc747754036c6514cdde51adc8",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-03-08T11:00:00Z",
+   "captureEndUtc": "2026-02-14T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Grey District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.1109675,
+    -42.640829,
+    171.748646,
+    -42.3660448
+   ]
+  },
+  {
+   "id": "hutt-city-2025-0.075m",
+   "priority": 107,
+   "title": "Hutt City 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/hutt-city_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "88996666ac476a925fdbba92585df69365866600d3fd58b0f06b1290dffbf9e7",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/hutt-city_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "342b3f2b725b397cf362bef30428c5a20c622d7059472d4574a89af6f7c84472",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-03-28T11:00:00Z",
+   "captureEndUtc": "2025-12-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hutt City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.8468393,
+    -41.3193504,
+    175.0026514,
+    -41.1429728
+   ]
+  },
+  {
+   "id": "upper-hutt-2025-0.075m",
+   "priority": 108,
+   "title": "Upper Hutt 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/upper-hutt_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "1caefd6e174d87ea1b768da480b6f6843c573d92e9c050889fc5217ea5bd573d",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/upper-hutt_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "ecc82da630bb52ec3eb76c0bb8da21fea094e963f388cc6e611f7c09d72daffa",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-03-28T11:00:00Z",
+   "captureEndUtc": "2025-12-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Upper Hutt City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.9989056,
+    -41.1783229,
+    175.1491,
+    -41.0827532
+   ]
+  },
+  {
+   "id": "masterton-2025-0.075m",
+   "priority": 109,
+   "title": "Masterton 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/masterton_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "e4d9f4a1a3e4fcc4244af81e7cd239ead232954fe2f2ddfffeacb5c09c648c83",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/masterton_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "1f01574089be2fc35131755e269436f78e2ef4dea865398fa99608efdcbb9dfb",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-02-21T11:00:00Z",
+   "captureEndUtc": "2025-03-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Masterton District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.5561002,
+    -41.1066377,
+    176.2684264,
+    -40.7719414
+   ]
+  },
+  {
+   "id": "banks-peninsula-2025-0.075m",
+   "priority": 110,
+   "title": "Banks Peninsula 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/banks-peninsula_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "60ea5724c080cef4eb7b1536de5e27a92175458b81884c95cbe0122d57c33b4a",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/banks-peninsula_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "48c47f59265528a8356576fe83de97105ac8da1b83f3aebd75f85fdb13efe9d1",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-03-14T11:00:00Z",
+   "captureEndUtc": "2025-03-15T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.6745949,
+    -43.8448194,
+    173.1043475,
+    -43.6275324
+   ]
+  },
+  {
+   "id": "waimate-2025-0.075m",
+   "priority": 111,
+   "title": "Waimate 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimate_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "a77a64ce3f9e688e830369eb2c77c590a1246cf98986f36cd31490151b34679c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/waimate_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "2cef64996835bdcfab45e72bb60f0fae9c4adacec7c01ebafa51fb60279864a3",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-02-15T11:00:00Z",
+   "captureEndUtc": "2025-03-05T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    170.4684723,
+    -44.9508083,
+    171.2246045,
+    -44.4979643
+   ]
+  },
+  {
+   "id": "hamilton-2024-2025-0.05m",
+   "priority": 112,
+   "title": "Hamilton 0.05m Urban Aerial Photos (2024-2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2024-2025_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "ae6c2283b12a434561538b1c4077f5f52c5933a4614fb6630a22a021e3bba339",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2024-2025_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "670dccdbab866186278c29f359b02e60eca4479a49751b0c9606d4d92e24de88",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2024-12-17T11:00:00Z",
+   "captureEndUtc": "2024-12-27T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hamilton City Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1272909,
+    -37.9068966,
+    175.3957647,
+    -37.6369305
+   ]
+  },
+  {
+   "id": "christchurch-2025-0.075m",
+   "priority": 113,
+   "title": "Christchurch 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "4daf92564bf30914dd6df07756ee847c4689a00b9430cab960aa561768d33a48",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "58ce76ad29814be82d42f3a6acc4fc393a95bd2c70760312f0568203742213d7",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-03-14T11:00:00Z",
+   "captureEndUtc": "2025-03-15T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.3769515,
+    -43.6822319,
+    172.8424045,
+    -43.3712458
+   ]
+  },
+  {
+   "id": "christchurch-2025-0.05m",
+   "priority": 114,
+   "title": "Christchurch 0.05m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2025_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "a534fb12a4a9333da8593c1d4a3cbec2d8bb599651f0310e1040d02892289be0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/christchurch_2025_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "7c5b86449f01d9f6205f624f6d46ea1519c79f1f1947e9243814b78464a35520",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2025-03-05T11:00:00Z",
+   "captureEndUtc": "2025-03-14T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    172.6048675,
+    -43.546128,
+    172.6614953,
+    -43.5135323
+   ]
+  },
+  {
+   "id": "cardrona-2025-0.05m",
+   "priority": 115,
+   "title": "Cardrona 0.05m Ancillary Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/cardrona_2025_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "433d76129e8a41e1cadc1037641f8a8ee6b58a254f9d9f71f2f1daae1a4830c4",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/cardrona_2025_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "d2d3593ad627544c57c1c61ab8eb5f0044d8bda7bfffca93a29faafa4d2e32b3",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2025-03-11T11:00:00Z",
+   "captureEndUtc": "2025-03-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown-Lakes District Council"
+   ],
+   "producers": [
+    "Recon"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.9877631,
+    -44.8963418,
+    169.0328854,
+    -44.8571223
+   ]
+  },
+  {
+   "id": "levin-2024-0.05m",
+   "priority": 116,
+   "title": "Levin 0.05m Ancillary Aerial Photos (2024)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/levin_2024_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "74b0b95a67dc39ed7a1c2858ea969434e286ec507f3904df04ddc6fa742f1acb",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/levin_2024_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "dbe03249b5d99ceba7908f294d504ea254e5237cef6d3bcfc229c18c06ca7819",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2024-12-05T11:00:00Z",
+   "captureEndUtc": "2024-12-27T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "New Zealand Transport Agency Waka Kotahi"
+   ],
+   "producers": [
+    "Landpro"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1374755,
+    -40.7706405,
+    175.3553562,
+    -40.5665393
+   ]
+  },
+  {
+   "id": "porirua-2025-0.075m",
+   "priority": 117,
+   "title": "Porirua 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "4464b3f51f25603b395bbb4e94dd23fb7bffcd774fb87402d8af5fbe82563790",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/porirua_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "8260686745d66b10acb23e8ee2b1fa87886c973c8cdc890527e17616e115147d",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-10-16T11:00:00Z",
+   "captureEndUtc": "2025-10-16T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Porirua City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.8076712,
+    -41.1656353,
+    174.9555534,
+    -41.0214584
+   ]
+  },
+  {
+   "id": "timaru-2025-0.075m",
+   "priority": 118,
+   "title": "Timaru 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/timaru_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "ef13ea8a398310e5b3b955b9b91b474c9311e052aca4d19e6730f9e12256f4b8",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/timaru_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "b056311d23edb309d8a55efeb6800b2a4766be41c2e14bfc22b72581f20a3797",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-11-13T11:00:00Z",
+   "captureEndUtc": "2025-11-19T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.1117218,
+    -44.4987251,
+    171.3110084,
+    -44.0644391
+   ]
+  },
+  {
+   "id": "gisborne-2025-0.05m",
+   "priority": 119,
+   "title": "Gisborne 0.05m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2025_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "e214f8ee996a2943ae59ce83cd6a263590052468b9e7cb2c9d4405d3b602d54c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/gisborne/gisborne_2025_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "de87e3742f3ac59f07466f2c4ce9817d516f0e5d3516d652610a9cffbfbd0598",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2025-12-04T11:00:00Z",
+   "captureEndUtc": "2025-12-08T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS",
+    "Gisborne District Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    177.8975561,
+    -38.7278701,
+    178.1082202,
+    -38.6075412
+   ]
+  },
+  {
+   "id": "bay-of-plenty-2025-0.1m",
+   "priority": 120,
+   "title": "Bay of Plenty 0.1m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2025_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "78ab492c7ba6ca5bf0e5a2481f698ea214e7cd8ea7fe46dc62e5443a4858e478",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2025_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "4d974d34691c11136833779675176443e5aac8bcbc2ce0793fd548373c074094",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2025-10-30T11:00:00Z",
+   "captureEndUtc": "2025-12-07T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "BOPLASS"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.8521455,
+    -38.4879404,
+    178.1069416,
+    -37.3410647
+   ]
+  },
+  {
+   "id": "bay-of-plenty-2026-0.1m",
+   "priority": 121,
+   "title": "Bay of Plenty Severe Weather 0.1m Aerial Photos (2026)",
+   "category": "Event",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2026_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "ba76e282c5a76025680a7616d89c24e115f7d0710baabb496bd061a57b7723c0",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/bay-of-plenty/bay-of-plenty_2026_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "3cbb9bba337cbb58a9d4ca38f659da2ee5c1d1522922397ba293ef596dc6bf55",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2026-03-14T11:00:00Z",
+   "captureEndUtc": "2026-03-30T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Bay of Plenty Regional Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.8521455,
+    -37.8515907,
+    176.5183352,
+    -37.4065525
+   ]
+  },
+  {
+   "id": "manawatu-whanganui-2026-0.1m",
+   "priority": 122,
+   "title": "Manawatū-Whanganui 0.1m Urban Aerial Photos (2026)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2026_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "e220077f7be934f5c89ebe74cfd54bcf4d21ce63939eda9a3a301e9e972b0df2",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/manawatu-whanganui/manawatu-whanganui_2026_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "f5cb837237f956f4fc5c21e3406cb09f807338787d8b199ef3d726d92249b30c",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2026-01-04T11:00:00Z",
+   "captureEndUtc": "2026-01-04T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Manawatū District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.2018974,
+    -40.4063822,
+    175.8196203,
+    -40.0371808
+   ]
+  },
+  {
+   "id": "taupo-2025-0.1m",
+   "priority": 123,
+   "title": "Taupō 0.1m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2025_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "51165333f031fecfe8b26a01c973cbd7932400b76da1eebb048420cf3d555eaa",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/taupo_2025_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "a7594429dd1479e6852e18ca95054f53e79fe7994729449a0d90e7148706620e",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2025-09-20T12:00:00Z",
+   "captureEndUtc": "2025-11-04T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Taupō District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.7110761,
+    -39.0321237,
+    176.3068437,
+    -38.3503221
+   ]
+  },
+  {
+   "id": "kapiti-coast-2025-0.075m",
+   "priority": 124,
+   "title": "Kapiti Coast 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/kapiti-coast_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "327877c85157dcbb10f151cf439342b4d9398fd26028fd19fe8bd02b6a6fe1fa",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/kapiti-coast_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "c1770f97d555a2b3a37fb8d829463fc25c65c0d51c3b51aca7dd1b0caa7e6def",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-10-16T11:00:00Z",
+   "captureEndUtc": "2025-11-16T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Kāpiti Coast District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.9290902,
+    -41.0143103,
+    175.2180838,
+    -40.6991303
+   ]
+  },
+  {
+   "id": "nelson-2025-0.075m",
+   "priority": 125,
+   "title": "Nelson 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "c202d6ea48f7f357f790512afafbd0dca808f72780316d7185ca41877e44dd92",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/nelson/nelson_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "edfb27df419d9bf68bff5112165a6fb88b04808655306f1cf6952e2b2065f2c8",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-11-30T11:00:00Z",
+   "captureEndUtc": "2025-12-03T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Nelson City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    173.1834789,
+    -41.3934951,
+    173.5661143,
+    -41.1006647
+   ]
+  },
+  {
+   "id": "wellington-2025-0.075m",
+   "priority": 126,
+   "title": "Wellington 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "195c84627d3fbce51b1d8fc2630ad076e1d537fc5a93551d6392fa2b74383ffd",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "aaa6b703480d2517aa4282b3e444c94cf885044705a4842c588c3e3b5ced78c5",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-10-23T11:00:00Z",
+   "captureEndUtc": "2025-10-23T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Wellington City Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.6961558,
+    -41.3681707,
+    174.8670568,
+    -41.1456442
+   ]
+  },
+  {
+   "id": "hamilton-2025-0.05m",
+   "priority": 127,
+   "title": "Hamilton 0.05m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2025_0.05m/rgb/2193/collection.json",
+   "collectionSha256": "750ad728a142dc0151a68ec842a39414025816f312d3473ff5d549da853ced22",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hamilton_2025_0.05m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "670dccdbab866186278c29f359b02e60eca4479a49751b0c9606d4d92e24de88",
+   "resolutionMetres": 0.05,
+   "captureStartUtc": "2025-12-12T11:00:00Z",
+   "captureEndUtc": "2025-12-13T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Hamilton City Council"
+   ],
+   "producers": [
+    "Woolpert"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.1272909,
+    -37.9068966,
+    175.3957647,
+    -37.6369305
+   ]
+  },
+  {
+   "id": "queenstown-2026-0.1m",
+   "priority": 128,
+   "title": "Queenstown 0.1m Urban Aerial Photos (2026)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2026_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "4faca199aca2513770b987e7e75624df55fdd9a1d913c766f0073841551ed7d1",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/otago/queenstown_2026_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "68bfcdad14af09d173925ace56ea373208aab5caeaf7c39ad77833d6f7f25ac1",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2026-02-11T11:00:00Z",
+   "captureEndUtc": "2026-03-02T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Queenstown Lakes District Council"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    168.4850916,
+    -45.1153942,
+    169.0395074,
+    -44.9169473
+   ]
+  },
+  {
+   "id": "ashburton-2025-0.075m",
+   "priority": 129,
+   "title": "Ashburton 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/ashburton_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "28509bb3f680c19ac4be3d1a4838e35e5bf061546972bc07361b30f99068cce5",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/canterbury/ashburton_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "0e76763d902bceac3611d7391a7c3db6f8b1e7386a2ca5900f2fbde56330556f",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-11-13T11:00:00Z",
+   "captureEndUtc": "2025-11-19T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Environment Canterbury"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.0367883,
+    -44.1919007,
+    172.1991728,
+    -43.5126799
+   ]
+  },
+  {
+   "id": "hauraki-2025-0.125m",
+   "priority": 130,
+   "title": "Hauraki 0.125m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hauraki_2025_0.125m/rgb/2193/collection.json",
+   "collectionSha256": "d8502da9c0e7213777d89682b96651daccdf32d9342a5ff339c2a95911a83fc1",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/hauraki_2025_0.125m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "1317f185e055276f34adfccfa3eedc1745041746818d7f797b8e5a795fe956d0",
+   "resolutionMetres": 0.125,
+   "captureStartUtc": "2025-12-06T11:00:00Z",
+   "captureEndUtc": "2025-12-06T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.2655944,
+    -37.4447579,
+    175.9246947,
+    -36.9983112
+   ]
+  },
+  {
+   "id": "matamata-piako-2025-0.075m",
+   "priority": 131,
+   "title": "Matamata-Piako 0.075m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/matamata-piako_2025_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "9ae8319d4be4069fa4aa8f90f3d4a4475981cd967e3d25415a29ac58c95c529c",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/matamata-piako_2025_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "4fd55d0b3158f66725ec14d90eb58f81ba735493ee5443144356b2f50a9efed2",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-12-08T11:00:00Z",
+   "captureEndUtc": "2025-12-08T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.4250307,
+    -37.8907827,
+    175.9064167,
+    -37.4941912
+   ]
+  },
+  {
+   "id": "waitomo-2025-0.125m",
+   "priority": 132,
+   "title": "Waitomo 0.125m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waitomo_2025_0.125m/rgb/2193/collection.json",
+   "collectionSha256": "d27a476a5a45bb767645f5f004bf2052d0ae6e2a4b1a200422a42b7cc63c7d1d",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waitomo_2025_0.125m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "800db391510422f58ec1436100801e0e8c2cb49737fa0c80bc11056f51b98f5e",
+   "resolutionMetres": 0.125,
+   "captureStartUtc": "2025-12-05T11:00:00Z",
+   "captureEndUtc": "2025-12-12T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.5992552,
+    -38.7297084,
+    175.3961843,
+    -38.1099222
+   ]
+  },
+  {
+   "id": "otorohanga-2025-0.125m",
+   "priority": 133,
+   "title": "Ōtorohanga 0.125m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/otorohanga_2025_0.125m/rgb/2193/collection.json",
+   "collectionSha256": "4066c064d366372244be5e2d92b6f833e33d6ee263f200c12fa4e5bd5d25d70f",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/otorohanga_2025_0.125m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "fc438c7a101fab481e55ac9e4b43061200cb9177b8fae8a0c96eb873635c2b31",
+   "resolutionMetres": 0.125,
+   "captureStartUtc": "2025-12-05T11:00:00Z",
+   "captureEndUtc": "2025-12-05T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.8036077,
+    -38.2335165,
+    175.2475089,
+    -37.980204
+   ]
+  },
+  {
+   "id": "thames-coromandel-2025-0.1m",
+   "priority": 134,
+   "title": "Thames-Coromandel 0.1m Urban Aerial Photos (2025)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/thames-coromandel_2025_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "ced9c44be8dccb7e401af33803f23b81575dee69b9225ce6cccc565c9d3ad10d",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/thames-coromandel_2025_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "e1de6dfb2850c13062751c5c7548dddf0c108c21b22b0f787201453aa935201e",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2025-12-06T11:00:00Z",
+   "captureEndUtc": "2025-12-12T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.4150395,
+    -37.3163158,
+    175.8951603,
+    -36.5081381
+   ]
+  },
+  {
+   "id": "south-waikato-2025-0.1m",
+   "priority": 135,
+   "title": "South Waikato 0.1m Urban Aerial Photos (2025-2026)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/south-waikato_2025_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "9c61a7cd48572ef8da230baff04cba1741167927a5859bd7191184e0a7e6615d",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/south-waikato_2025_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "c3acff45bb90aa6d7961bf656676141f2df7199f67dc235bac21e44544936942",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2025-11-28T11:00:00Z",
+   "captureEndUtc": "2026-02-20T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.5989011,
+    -38.317258,
+    175.9372096,
+    -37.9283816
+   ]
+  },
+  {
+   "id": "waikato-2025-2026-0.075m",
+   "priority": 136,
+   "title": "Waikato 0.075m Urban Aerial Photos (2025-2026)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2025-2026_0.075m/rgb/2193/collection.json",
+   "collectionSha256": "1a06671f70b091c7b7cd2f0d9552d150aa6d7ba1c55c799ed63ace59a3b289a5",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waikato_2025-2026_0.075m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "0df140272641a3ba84ba2f15c8ed6dacf22021be15a65e493213f6076b9464b2",
+   "resolutionMetres": 0.075,
+   "captureStartUtc": "2025-12-08T11:00:00Z",
+   "captureEndUtc": "2026-02-23T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    174.7080652,
+    -37.8498838,
+    175.4636291,
+    -37.1952352
+   ]
+  },
+  {
+   "id": "waipa-2026-0.1m",
+   "priority": 137,
+   "title": "Waipa 0.1m Urban Aerial Photos (2026)",
+   "category": "Urban Aerial Photos",
+   "basemapsMinZoom": 14,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waipa_2026_0.1m/rgb/2193/collection.json",
+   "collectionSha256": "3bd3ae044a501fee4803950a56203dd53a3951c27d4345a5ce0eb8f354c32270",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/waikato/waipa_2026_0.1m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "2a3351086b044bb2b08983d50247c86aef8869233ff43f0805d26c1924cad82a",
+   "resolutionMetres": 0.1,
+   "captureStartUtc": "2026-02-20T11:00:00Z",
+   "captureEndUtc": "2026-02-22T11:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "CoLAB"
+   ],
+   "producers": [
+    "Aerial Surveys"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    175.0749021,
+    -38.1626644,
+    175.6785271,
+    -37.771329
+   ]
+  },
+  {
+   "id": "tasman-west-coast-snc50452-2004-2005-0.64m",
+   "priority": -1,
+   "title": "Tasman / West Coast 0.64m SNC50452 (2004-2005)",
+   "category": "Scanned Aerial Photos",
+   "basemapsMinZoom": 13,
+   "collection": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_west-coast_snc50452_2004-2005_0.64m/rgb/2193/collection.json",
+   "collectionSha256": "a5b7e60c6ea3804ad4dea5c78cdd9efb8704e4f2f17f42cd1cfc7bcd7314f230",
+   "captureArea": "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_west-coast_snc50452_2004-2005_0.64m/rgb/2193/capture-area.geojson",
+   "captureAreaSha256": "7876261038e4a0ab738b4ec7c1384c81500a1a8194cc72b9865be52cc965d168",
+   "resolutionMetres": 0.64,
+   "captureStartUtc": "2004-11-18T11:00:00Z",
+   "captureEndUtc": "2005-04-05T12:00:00Z",
+   "licence": "CC-BY-4.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "licensors": [
+    "Toitū Te Whenua Land Information New Zealand",
+    "Ministry for Primary Industries"
+   ],
+   "producers": [
+    "New Zealand Aerial Mapping",
+    "SKYVUW"
+   ],
+   "hosts": [
+    "Toitū Te Whenua Land Information New Zealand"
+   ],
+   "bbox": [
+    171.8764422,
+    -41.6268891,
+    173.0855833,
+    -40.4590873
+   ]
+  }
+ ],
+ "extends": {
+  "name": "aerial-2026.11",
+  "sha256": "2fbe4073cf86a8674bf107a252889029b681da14994ef01b45b5ff4ef70a6c7f",
+  "extra": [
+   "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/tasman/tasman_west-coast_snc50452_2004-2005_0.64m/rgb/2193/collection.json"
+  ]
+ }
+}
