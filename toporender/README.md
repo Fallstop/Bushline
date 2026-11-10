@@ -269,12 +269,19 @@ thread. `REVIEW.md` has the history.
 - Type: a constant outward growth of the glyphs was tried and measured on
   four sheets; the best value was zero, so the remaining label mismatch is
   font and placement, not weight.
-- There is no national pack yet. `pack --sheets` builds regions, but the
-  builder holds every tile in memory, so the whole country needs a streaming
-  writer. Estimate, not a measurement: at the 6 to 8 kB per km2 measured on
-  five sheets, the 445 sheets would come to 2 to 3 GB. Vectors are about 1.3
-  bytes per vertex already; a 1 m coordinate step instead of 0.5 m saves only
-  5%, so a smaller pack means fewer vertices, not tighter coding.
+- There is no national pack yet. `pack --sheets` builds regions (nine
+  sheets, 7,777 km2: 46.9 MB, 6.0 kB per km2, built in 130 s), but the builder
+  holds every tile in memory and has not been run on the whole country.
+  Estimate, not a measurement: at that density the 445 sheets come to 2 to
+  3 GB and about two hours. Vectors are about 1.3 bytes per vertex already; a
+  1 m coordinate step instead of 0.5 m saves only 5%, so a smaller pack means
+  fewer vertices, not tighter coding.
+- Overview levels are still heavy on dense land: a whole sheet of hill
+  country at 42 m per pixel is four level-3 tiles and 506,000 line segments.
+  Raising the thin-line cut-off from 0.3 to 0.45 px drops intermediate
+  contours and the 1 km grid from level 2 (346,000 segments to 93,000 on
+  BP25, pack 12% smaller) at the cost of the fine contour texture; that is a
+  choice about the look and has not been made.
 - The Chatham Islands sheets (west longitudes) are untested.
 - The GPU draws every stroke with round joins, and round caps unless butt;
   the CPU reference honours `cap: square` and `join: miter|bevel`. The style
