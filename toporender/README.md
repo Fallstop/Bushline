@@ -257,7 +257,12 @@ thread. `REVIEW.md` has the history.
 - Packs carry outlines of the Nimbus Sans LINZ glyphs they use (not the font
   files). The fonts are AGPL-3.0: resolve the licence, or switch to a
   metric-compatible family such as TeX Gyre Heros, before shipping a pack.
-- The relief raster dominates pack size; it is stored at its full 10 m.
+- Relief is a third to a half of a pack (stored at its full 10 m); on dense
+  sheets the linework is the larger part.
+- Stipples and area patterns (mud, scrub, orchard) have the right density and
+  marks, but their dots do not land where LINZ's do, so they count as
+  mismatch without looking different: the mud stipple is three quarters of
+  the error in the worst sample window.
 - Overview levels are new and tuned by eye on one sheet only. Between 10 and
   20 m per pixel the full-detail tiles are still drawn (nothing can be
   dropped there without changing the look), so that band is the heaviest to
