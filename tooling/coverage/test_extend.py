@@ -62,7 +62,8 @@ class Extend(unittest.TestCase):
                        'spatial': {'bbox': [[172.0, -42.0, 173.0, -41.0]]}},
             'assets': {'capture_area': {'href': './capture-area.geojson', 'file:checksum': '1220' + 'a' * 64}},
         }).encode()
-        base = {'name': 'base', 'surveys': [{'id': 'top', 'priority': 7}], 'unmatched': [], 'excluded': []}
+        base = {'name': 'base', 'surveys': [{'id': 'top', 'priority': 7, 'collection': b.S3 + 'x/top/rgb/2193/collection.json'}],
+                'unmatched': [], 'excluded': []}
         with tempfile.TemporaryDirectory() as d, mock.patch.object(b, 'LOCKS', pathlib.Path(d)), \
                 mock.patch.object(b, 'get', return_value=collection):
             (pathlib.Path(d) / 'base.json').write_text(json.dumps(base))
@@ -76,6 +77,13 @@ class Extend(unittest.TestCase):
             self.assertEqual(got['extends']['sha256'], b.sha256_file(pathlib.Path(d) / 'base.json'))
             with self.assertRaises(SystemExit):  # the same collection twice
                 lock.extend(argparse.Namespace(name='again', extend='new', extra=[self.URL]))
+            with self.assertRaises(SystemExit):  # twice in one call
+                lock.extend(argparse.Namespace(name='twice', extend='base', extra=[self.URL, self.URL]))
+            aliased = {**base, 'surveys': [{'id': 'canterbury-waitaki-2021-0.3m', 'priority': 3,
+                                             'collection': b.S3 + 'canterbury/waitaki_2021_0.3m/rgb/2193/collection.json'}]}
+            (pathlib.Path(d) / 'aliased.json').write_text(json.dumps(aliased))
+            with self.assertRaises(SystemExit):  # same collection under a basemaps name
+                lock.extend(argparse.Namespace(name='alias', extend='aliased', extra=[aliased['surveys'][0]['collection']]))
 
 
 if __name__ == '__main__':

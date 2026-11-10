@@ -79,14 +79,17 @@ def survey(priority, layer, url):
 def extend(args):
     base_path = b.LOCKS / f'{args.extend}.json'
     lock = json.loads(base_path.read_text())
-    taken = {s['id'] for s in lock['surveys']}
+    # Base ids are basemaps layer names, which can differ from the slug (ALIASES), so match collections too.
+    ids, urls = {s['id'] for s in lock['surveys']}, {s['collection'] for s in lock['surveys']}
     for rank, url in enumerate(args.extra):
         if not url.startswith(b.S3) or not url.endswith('/rgb/2193/collection.json'):
             raise SystemExit(f'{url}: not an nz-imagery RGB collection')
-        c = json.loads(b.get(url, 64 << 20))
         sid = url[len(b.S3):].split('/')[1].replace('_', '-')
-        if sid in taken:
-            raise SystemExit(f'{sid} is already in {args.extend}')
+        if sid in ids or url in urls:
+            raise SystemExit(f'{sid} is already in the lock')
+        ids.add(sid)
+        urls.add(url)
+        c = json.loads(b.get(url, 64 << 20))
         layer = {'name': sid, 'title': c.get('title') or sid, 'category': (c.get('linz:geospatial_category') or '').replace('-', ' ').title(), 'minZoom': 13}
         lock['surveys'].append(survey(-1 - rank, layer, url))
     lock.update(name=args.name, createdUtc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),

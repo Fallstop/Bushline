@@ -329,7 +329,7 @@ The gap pixels, on a 0.005° grid (17,143 points, 3,324 km²), were tested again
 - **Decision (user, 2026-11-10):** add the colour SNC50452 survey (Tasman / West Coast 2004–05, 0.64 m, CC BY 4.0) beneath every other survey, so it draws only where none of them does. Its tiles are labelled with its own dates and resolution and stop at z16 (`nominal_max_zoom(0.64)`).
 - **Lock `aerial-2026.11b`:** the pinned `aerial-2026.11` with its 130 surveys unchanged, plus this one at priority −1 (`lock.py --extend`). Reading the current basemaps config instead would have pulled in surveys published since.
 - **Plan `aerial-kahurangi-2004`:** the 177 z12 cells under its capture area (`coverSurveys`), with every survey drawing.
-  - 82 got new build keys, each because the new survey draws in it. That was more than the dozen first estimated, because planning grows a survey's footprint by about 20 m at the edges of the surveys above it.
+  - 82 got new build keys because planning includes the new survey in them, and it drew pixels in 57. In the other 25 it was planned only because planning grows its footprint by about 20 m at the edges of the surveys above it, so they were rebuilt with no visible change. That is why the count was well above the dozen first estimated.
   - The other 95 kept their keys and were not rebuilt. 4 cells were new.
 - **Build:** 06:31–08:18Z, no failures, 6 worker recycles. Cell wall time totalled 1.52 h, and the cells hold 2.43 GB. Downloads were 681 items (78.4 GB), of which 103 came from the new survey.
 - **Land with aerial imagery: 271,211 of 273,927 km², 99.01%** (`land_coverage.py`), up 608 km² against the 609 km² predicted from the capture area. The Kahurangi/Buller box has left the largest gaps.
