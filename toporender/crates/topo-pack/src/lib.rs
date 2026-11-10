@@ -18,6 +18,9 @@ use topo_core::scene::Scene;
 
 const MAGIC: &[u8; 8] = b"TOPOPACK";
 const VERSION: u32 = 1;
+/// Smallest tile edge accepted, in metres. Packs use kilometres; anything
+/// tiny would make a view span an absurd number of tiles.
+const MIN_TILE: f64 = 100.0;
 /// Most tiles `Grid::cover` will list.
 pub const MAX_COVER: usize = 4096;
 /// Largest decompressed block accepted: far above any real tile, small enough
@@ -98,7 +101,7 @@ pub fn read_header(head: &[u8]) -> Result<Header> {
         bail!("pack version {version} is not supported (expected {VERSION})");
     }
     let grid = Grid { origin: Pt::new(r.f64()?, r.f64()?), tile_size: r.f64()? };
-    if !(grid.origin.x.is_finite() && grid.origin.y.is_finite() && grid.tile_size.is_finite() && grid.tile_size >= 1.0) {
+    if !(grid.origin.x.is_finite() && grid.origin.y.is_finite() && grid.tile_size.is_finite() && grid.tile_size >= MIN_TILE) {
         bail!("pack grid is not usable");
     }
     let style = codec::decode_style(&unzstd(r.bytes()?)?)?;

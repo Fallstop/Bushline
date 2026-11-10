@@ -78,6 +78,13 @@ pub enum Prim {
     },
 }
 
+/// Glyph outlines of one font, in font units with y up.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GlyphSet {
+    pub units_per_em: f32,
+    pub glyphs: std::collections::BTreeMap<u16, Path>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Glyph {
     pub id: u16,
@@ -126,6 +133,10 @@ pub struct Scene {
     pub rasters: Vec<RasterLayer>,
     /// Font keys (see the style's `fonts`), indexed by `Prim::Glyphs::font`.
     pub fonts: Vec<String>,
+    /// Outlines of every glyph the scene draws, one set per font. A scene (and
+    /// a pack built from it) carries these rather than font files, so nothing
+    /// downstream parses a font.
+    pub glyph_sets: std::sync::Arc<Vec<GlyphSet>>,
     pub classes: Vec<String>,
     pub inks: crate::ink::InkModel,
 }

@@ -11,5 +11,5 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 lyon = "1.0.19"
 pollster = "1.0.1"
 topo-core = { version = "0.1.0", path = "../topo-core" }
-ttf-parser = "0.25.1"
+web-time = "1.1.0"
 wgpu = "30.0.1"

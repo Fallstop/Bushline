@@ -187,7 +187,7 @@ impl State {
                 let n = b.gaps.len();
                 let mean = b.gaps.iter().sum::<f64>() / n as f64;
                 log(&format!(
-                    "bench {}x{}: {:.1} fps, frame mean {:.2} ms, median {:.2}, p95 {:.2}, worst {:.2}; draw call work {:.2} ms",
+                    "bench {}x{}: {:.1} fps, frame mean {:.2} ms, median {:.2}, p95 {:.2}, worst {:.2}; draw call work {:.2} ms; {} tiles loaded, {} failed",
                     self.config.width,
                     self.config.height,
                     1.0 / mean,
@@ -195,7 +195,9 @@ impl State {
                     b.gaps[n / 2] * 1e3,
                     b.gaps[n * 95 / 100] * 1e3,
                     b.gaps[n - 1] * 1e3,
-                    b.cpu / n as f64 * 1e3
+                    b.cpu / n as f64 * 1e3,
+                    self.map.tile_counts().0,
+                    self.map.tile_counts().1
                 ));
                 b.gaps.clear();
                 b.cpu = 0.0;

@@ -23,6 +23,12 @@ use topo_core::style::{Blend, Cap, Join, Rgba};
 const MAX_VERTS: usize = 3_000_000;
 const MAX_INDICES: usize = 12_000_000;
 const MAX_LINES: usize = 3_000_000;
+/// Points in one polygon. Tessellation time grows faster than linearly with a
+/// polygon's crossings; real polygons cut to a tile are far smaller.
+const MAX_FILL_POINTS: usize = 60_000;
+/// A tile that takes longer than this to mesh is abandoned. Real tiles take
+/// tens of milliseconds on a desktop.
+const DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Curve flattening tolerance in paper mm.
 const TOLERANCE: f32 = 0.004;
@@ -46,6 +52,9 @@ struct Builder<'a> {
     dash_ids: BTreeMap<Vec<u32>, f32>,
     /// Set once the tile has outgrown what a renderer should be asked to hold.
     overflow: bool,
+    /// Vertices tessellated so far, whether or not they were drawn.
+    total: usize,
+    started: web_time::Instant,
     fill: FillTessellator,
     stroke: StrokeTessellator,
 }
@@ -95,7 +104,7 @@ impl Builder<'_> {
         let mut mesh = Mesh::new();
         let rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
         let opts = FillOptions::tolerance(TOLERANCE).with_fill_rule(rule);
-        let _ = self.fill.tessellate_path(path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow });
+        let _ = self.fill.tessellate_path(path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow, total: &mut self.total });
         mesh
     }
 
@@ -112,7 +121,7 @@ impl Builder<'_> {
             Join::Bevel => LineJoin::Bevel,
         };
         let opts = StrokeOptions::tolerance(TOLERANCE).with_line_width(s.width as f32).with_line_cap(cap).with_line_join(join);
-        let _ = self.stroke.tessellate_path(path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow });
+        let _ = self.stroke.tessellate_path(path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut self.overflow, total: &mut self.total });
         mesh
     }
 
@@ -220,9 +229,8 @@ impl Builder<'_> {
 /// `owns` is the tile's own box; `None` draws everything in the scene.
 /// Fails if the tile would need more than the caps above: no real tile comes
 /// close, and a renderer must never be handed buffers it cannot allocate.
-pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<String, Vec<u8>>) -> Result<TileMesh> {
+pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>) -> Result<TileMesh> {
     let mpm = scene.metres_per_mm;
-    let faces: Vec<Option<ttf_parser::Face>> = scene.fonts.iter().map(|k| fonts.get(k).and_then(|d| ttf_parser::Face::parse(d, 0).ok())).collect();
     let mut b = Builder {
         scene,
         out: TileMesh {
@@ -240,12 +248,16 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
         halos: HashMap::new(),
         dash_ids: BTreeMap::new(),
         overflow: false,
+        total: 0,
+        started: web_time::Instant::now(),
         fill: FillTessellator::new(),
         stroke: StrokeTessellator::new(),
     };
     let local = |p: Pt| [(p.x - origin.x) as f32, (p.y - origin.y) as f32];
     for item in &scene.items {
-        if b.overflow {
+        // Stop at the first limit: size, or time (a hostile shape can be slow well below the size caps).
+        if b.overflow || b.started.elapsed() > DEADLINE {
+            b.overflow = true;
             break;
         }
         // Erasing with no ink (white) clears nothing; skip it as the CPU does.
@@ -274,6 +286,10 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
                 // One polygon at a time: holes are even-odd within a polygon, but
                 // separate polygons that overlap must both paint.
                 for rings in polys {
+                    if rings.iter().map(Vec::len).sum::<usize>() > MAX_FILL_POINTS {
+                        b.overflow = true;
+                        break;
+                    }
                     let mut pb = LyonPath::builder();
                     for ring in rings.iter().filter(|r| r.len() >= 3) {
                         let l = local(ring[0]);
@@ -317,6 +333,10 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
                 }
             }
             Prim::Markers { symbol, instances } => {
+                // Nothing to draw: do not spend tessellation on it.
+                if instances.is_empty() {
+                    continue;
+                }
                 b.symbol(*symbol);
                 let shape = b.symbols.remove(symbol).expect("just built");
                 for inst in instances {
@@ -330,25 +350,20 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
                 b.symbols.insert(*symbol, shape);
             }
             Prim::Glyphs { font, color, halo, glyphs } => {
-                let Some(face) = &faces[*font as usize] else { continue };
-                let upm = face.units_per_em() as f32;
+                let Some(set) = scene.glyph_sets.get(*font as usize) else { continue };
+                let upm = set.units_per_em;
                 let ink = pack(scene, *color);
                 // The halo erases the text's ink round every glyph before the text prints.
                 let passes: &[bool] = if *halo > 0.0 { &[true, false] } else { &[false] };
                 for &erasing in passes {
                     for g in glyphs {
                         if !b.glyphs.contains_key(&(*font, g.id)) {
-                            let mut ob = Outline(LyonPath::builder(), false);
-                            let ok = face.outline_glyph(ttf_parser::GlyphId(g.id), &mut ob).is_some();
-                            if ob.1 {
-                                ob.0.end(false);
-                            }
                             // Tessellate in font units; the tolerance scales with a typical 2 mm em.
-                            let entry = ok.then(|| {
-                                let path = ob.0.build();
+                            let entry = set.glyphs.get(&g.id).filter(|p| !p.0.is_empty()).map(|outline| {
+                                let path = lyon_path(&outline.0);
                                 let mut mesh = Mesh::new();
                                 let opts = FillOptions::tolerance(TOLERANCE * upm / 2.0).with_fill_rule(FillRule::NonZero);
-                                let _ = b.fill.tessellate_path(&path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut b.overflow });
+                                let _ = b.fill.tessellate_path(&path, &opts, &mut Sink { mesh: &mut mesh, overflow: &mut b.overflow, total: &mut b.total });
                                 (path, mesh)
                             });
                             b.glyphs.insert((*font, g.id), entry);
@@ -368,7 +383,7 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
                             if !b.halos.contains_key(&key) {
                                 let mut ring = Mesh::new();
                                 let opts = StrokeOptions::tolerance(TOLERANCE * upm / 2.0).with_line_width(width).with_line_join(LineJoin::Round);
-                                let _ = b.stroke.tessellate_path(&path, &opts, &mut Sink { mesh: &mut ring, overflow: &mut b.overflow });
+                                let _ = b.stroke.tessellate_path(&path, &opts, &mut Sink { mesh: &mut ring, overflow: &mut b.overflow, total: &mut b.total });
                                 b.halos.insert(key, ring);
                             }
                             let ring = b.halos.remove(&key).expect("just built");
@@ -398,31 +413,6 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
     Ok(b.out)
 }
 
-struct Outline(lyon::path::path::Builder, bool);
-
-impl ttf_parser::OutlineBuilder for Outline {
-    fn move_to(&mut self, x: f32, y: f32) {
-        if self.1 {
-            self.0.end(false);
-        }
-        self.0.begin(point(x, y));
-        self.1 = true;
-    }
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.0.line_to(point(x, y));
-    }
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.0.quadratic_bezier_to(point(x1, y1), point(x, y));
-    }
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.0.cubic_bezier_to(point(x1, y1), point(x2, y2), point(x, y));
-    }
-    fn close(&mut self) {
-        self.0.end(true);
-        self.1 = false;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -449,7 +439,7 @@ mod tests {
             fill(vec![square(40.0)], Blend::Multiply),
             fill(vec![square(60.0)], Blend::Multiply),
         ]);
-        let mesh = build(&s, Pt::new(0.0, 0.0), None, &BTreeMap::new()).unwrap();
+        let mesh = build(&s, Pt::new(0.0, 0.0), None).unwrap();
         // Overprint, then the knock-out, then the two later overprints as one draw.
         let modes: Vec<(u8, u32)> = mesh.cmds.iter().map(|c| (c.mode, c.count)).collect();
         assert_eq!(modes, vec![(0, 6), (1, 6), (0, 12)]);
@@ -468,6 +458,6 @@ mod tests {
             ring
         };
         let s = scene(vec![fill(vec![vec![comb(false), comb(true)]], Blend::Multiply)]);
-        assert!(build(&s, Pt::new(0.0, 0.0), None, &BTreeMap::new()).is_err());
+        assert!(build(&s, Pt::new(0.0, 0.0), None).is_err());
     }
 }

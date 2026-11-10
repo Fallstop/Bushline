@@ -19,7 +19,8 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, out: &Path) -> R
     let area = view.ground_bbox(mpm);
     let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size };
     let t0 = Instant::now();
-    let mut style = None;
+    let mut style_scene = None;
+    let mut glyph_sets: Vec<topo_core::scene::GlyphSet> = Vec::new();
     let mut tiles = Vec::new();
     let (mut raw_total, mut items_before, mut items_after) = (0usize, 0usize, 0usize);
     for (tx, ty) in grid.cover(&area).context("the area needs too many tiles; use a larger --tile-size")? {
@@ -29,12 +30,19 @@ pub fn pack(ses: &mut Session, target: &Target, tile_size: f64, out: &Path) -> R
         let mut cut = tile::clip(&scene, &bbox, MARGIN);
         tile::compact(&mut cut);
         items_after += cut.items.len();
-        style.get_or_insert_with(|| codec::StyleBlock::of(&scene, &ses.fonts));
+        // The pack's glyph outlines are the union over its tiles.
+        if glyph_sets.is_empty() {
+            glyph_sets = scene.glyph_sets.as_ref().clone();
+        }
+        for (all, tile) in glyph_sets.iter_mut().zip(scene.glyph_sets.iter()) {
+            all.glyphs.extend(tile.glyphs.iter().map(|(id, path)| (*id, path.clone())));
+        }
+        style_scene.get_or_insert_with(|| topo_core::scene::Scene { items: Vec::new(), rasters: Vec::new(), ..scene.clone() });
         let raw = codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y));
         raw_total += raw.len();
         tiles.push(((tx, ty), raw));
     }
-    let style = style.context("no tiles in the requested area")?;
+    let style = codec::StyleBlock::of(&style_scene.context("no tiles in the requested area")?, glyph_sets);
     let bytes = topo_pack::write(grid, &style, &tiles)?;
     std::fs::write(out, &bytes)?;
     let km2 = tiles.len() as f64 * tile_size * tile_size / 1e6;
@@ -53,8 +61,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
     let cpu = image::rgba_to_rgb(&topo_raster::render(&scene, &view, Mode::Color, &ses.fonts));
     let gpu = topo_gpu::Gpu::headless()?;
     let mut renderer = topo_gpu::Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, &scene.inks);
-    let fonts = &ses.fonts;
-    renderer.set_patterns(&gpu, &scene, fonts);
+    renderer.set_patterns(&gpu, &scene);
     let t0 = Instant::now();
     // Tiles from a pack, or the whole window as one tile straight from the scene.
     let (meshes, scenes): (Vec<topo_gpu::TileMesh>, Vec<topo_core::scene::Scene>) = match pack {
@@ -72,7 +79,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
                 .par_iter()
                 .map(|(e, bbox): &(topo_pack::Entry, BBox)| {
                     let scene = header.tile(header.slice(&bytes, e)?)?;
-                    Ok((topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(*bbox), fonts)?, scene))
+                    Ok((topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(*bbox))?, scene))
                 })
                 .collect();
             decoded.into_iter().collect::<Result<Vec<_>>>()?.into_iter().unzip()
@@ -81,7 +88,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
             // Without a pack, cut the scene to the view first: features run far beyond it.
             let mut cut = tile::clip(&scene, &area, MARGIN);
             tile::compact(&mut cut);
-            (vec![topo_gpu::mesh::build(&cut, view.origin, None, fonts)?], vec![cut])
+            (vec![topo_gpu::mesh::build(&cut, view.origin, None)?], vec![cut])
         }
     };
     let loaded = t0.elapsed();

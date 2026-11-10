@@ -2486,7 +2486,7 @@ dependencies = [
  "lyon",
  "pollster",
  "topo-core",
- "ttf-parser",
+ "web-time",
  "wgpu",
 ]
 

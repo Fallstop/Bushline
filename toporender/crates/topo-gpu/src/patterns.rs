@@ -5,7 +5,6 @@
 
 use crate::mesh;
 use crate::renderer::{Gpu, GpuTile, PLATE_FORMAT, PlateTargets, Renderer, SAMPLES};
-use std::collections::BTreeMap;
 use topo_core::geom::{BBox, Pt};
 use topo_core::scene::{Instance, Item, Prim, Scene};
 use topo_core::style::Blend;
@@ -45,7 +44,7 @@ pub fn placeholder(gpu: &Gpu, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sa
 
 impl Renderer {
     /// Bake the patterns of `scene`'s style. Call once per style.
-    pub fn set_patterns(&mut self, gpu: &Gpu, scene: &Scene, fonts: &BTreeMap<String, Vec<u8>>) {
+    pub fn set_patterns(&mut self, gpu: &Gpu, scene: &Scene) {
         if scene.patterns.is_empty() {
             return;
         }
@@ -54,6 +53,8 @@ impl Renderer {
         let tex = texture(gpu, scene.patterns.len() as u32 * 2, mips, SIZE);
         // The marks of each pattern as an ordinary one-tile scene, repeated into
         // the neighbouring cells so marks that straddle the edge wrap round.
+        // Vertices plus indices across every pattern: a few tens of megabytes at most.
+        let mut budget: usize = 2_000_000;
         let tiles: Vec<(GpuTile, [f64; 2])> = scene
             .patterns
             .iter()
@@ -69,8 +70,13 @@ impl Renderer {
                     // Later marks cover earlier ones, as in the reference renderer.
                     mini.items.push(Item { z: 0, class: 0, blend: Blend::Normal, bbox: BBox::EMPTY, prim: Prim::Markers { symbol: *symbol, instances } });
                 }
-                // A pattern too large to mesh is left blank rather than fatal.
-                let built = mesh::build(&mini, Pt::new(0.0, 0.0), None, fonts).unwrap_or_default();
+                // A pattern too large to mesh is left blank rather than fatal, and
+                // so is any pattern once the set as a whole has used its budget.
+                let mut built = mesh::build(&mini, Pt::new(0.0, 0.0), None).unwrap_or_default();
+                budget = budget.saturating_sub(built.verts.len() + built.indices.len());
+                if budget == 0 {
+                    built = mesh::TileMesh::default();
+                }
                 (self.upload(gpu, &built, &mini), pat.tile)
             })
             .collect();

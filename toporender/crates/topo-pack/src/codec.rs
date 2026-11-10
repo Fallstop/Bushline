@@ -15,6 +15,8 @@ const TILE_MAGIC: &[u8; 4] = b"TPT1";
 /// 300 dpi, well inside the data's accuracy, and keeps most vertex deltas to
 /// one byte.
 pub const STEP: f64 = 0.5;
+/// Glyph outline coordinates are stored in quarter font units.
+const GLYPH_SCALE: f64 = 4.0;
 /// Angles are stored in units of 2*pi / 65536.
 const ANGLE: f32 = 65536.0 / std::f32::consts::TAU;
 
@@ -23,29 +25,26 @@ const ANGLE: f32 = 65536.0 / std::f32::consts::TAU;
 pub struct StyleBlock {
     pub metres_per_mm: f64,
     pub fonts: Vec<String>,
-    /// Font files, parallel to `fonts`, so a pack renders with nothing else.
-    pub font_data: Vec<Vec<u8>>,
+    /// Outlines of every glyph the pack's tiles draw, parallel to `fonts`. A
+    /// pack carries these, not font files: a font is a program, and outlining
+    /// an untrusted one cannot be bounded.
+    pub glyph_sets: std::sync::Arc<Vec<GlyphSet>>,
     pub symbols: Vec<Symbol>,
     pub patterns: Vec<Pattern>,
     pub inks: InkModel,
 }
 
 impl StyleBlock {
-    pub fn of(scene: &Scene, fonts: &std::collections::BTreeMap<String, Vec<u8>>) -> StyleBlock {
-        let font_data = scene.fonts.iter().map(|k| fonts.get(k).cloned().unwrap_or_default()).collect();
+    /// The style of `scene`, with `glyph_sets` covering every tile of the pack.
+    pub fn of(scene: &Scene, glyph_sets: Vec<GlyphSet>) -> StyleBlock {
         StyleBlock {
             metres_per_mm: scene.metres_per_mm,
             fonts: scene.fonts.clone(),
-            font_data,
+            glyph_sets: std::sync::Arc::new(glyph_sets),
             symbols: scene.symbols.clone(),
             patterns: scene.patterns.clone(),
             inks: scene.inks.clone(),
         }
-    }
-
-    /// Fonts keyed by name, as the renderers take them.
-    pub fn font_map(&self) -> std::collections::BTreeMap<String, Vec<u8>> {
-        self.fonts.iter().cloned().zip(self.font_data.iter().cloned()).collect()
     }
 
     /// A scene with this style and no marks, e.g. for baking patterns.
@@ -55,6 +54,7 @@ impl StyleBlock {
             symbols: self.symbols.clone(),
             patterns: self.patterns.clone(),
             fonts: self.fonts.clone(),
+            glyph_sets: self.glyph_sets.clone(),
             inks: self.inks.clone(),
             ..Scene::default()
         }
@@ -92,9 +92,31 @@ pub fn encode_style(s: &StyleBlock) -> Vec<u8> {
     w.buf.extend_from_slice(STYLE_MAGIC);
     w.f64(s.metres_per_mm);
     w.uint(s.fonts.len() as u64);
-    for (name, data) in s.fonts.iter().zip(&s.font_data) {
+    for (i, name) in s.fonts.iter().enumerate() {
         w.str(name);
-        w.bytes(data);
+        let empty = GlyphSet::default();
+        let set = s.glyph_sets.get(i).unwrap_or(&empty);
+        w.f32(set.units_per_em);
+        w.uint(set.glyphs.len() as u64);
+        for (id, path) in &set.glyphs {
+            w.uint(*id as u64);
+            w.uint(path.0.len() as u64);
+            for seg in &path.0 {
+                let (tag, pts): (u8, &[Pt]) = match seg {
+                    Seg::Move(a) => (0, std::slice::from_ref(a)),
+                    Seg::Line(a) => (1, std::slice::from_ref(a)),
+                    Seg::Quad(a, b) => (2, &[*a, *b]),
+                    Seg::Cubic(a, b, c) => (3, &[*a, *b, *c]),
+                    Seg::Close => (4, &[]),
+                };
+                w.u8(tag);
+                // Font units, in quarters: outlines are on or near whole units.
+                pts.iter().for_each(|p| {
+                    w.int((p.x * GLYPH_SCALE).round() as i64);
+                    w.int((p.y * GLYPH_SCALE).round() as i64);
+                });
+            }
+        }
     }
     w.uint(s.symbols.len() as u64);
     for sym in &s.symbols {
@@ -153,10 +175,28 @@ pub fn decode_style(bytes: &[u8]) -> Result<StyleBlock> {
     }
     let mut r = Reader::new(&bytes[4..]);
     let metres_per_mm = r.f64()?;
-    let (mut fonts, mut font_data) = (Vec::new(), Vec::new());
+    let (mut fonts, mut glyph_sets) = (Vec::new(), Vec::new());
     for _ in 0..r.count()? {
         fonts.push(r.str()?);
-        font_data.push(r.bytes()?.to_vec());
+        let mut set = GlyphSet { units_per_em: r.f32()?, glyphs: Default::default() };
+        for _ in 0..r.count()? {
+            let id = r.uint()? as u16;
+            let mut segs = Vec::new();
+            for _ in 0..r.count()? {
+                let tag = r.u8()?;
+                let mut pt = || -> Result<Pt> { Ok(Pt::new(r.int()? as f64 / GLYPH_SCALE, r.int()? as f64 / GLYPH_SCALE)) };
+                segs.push(match tag {
+                    0 => Seg::Move(pt()?),
+                    1 => Seg::Line(pt()?),
+                    2 => Seg::Quad(pt()?, pt()?),
+                    3 => Seg::Cubic(pt()?, pt()?, pt()?),
+                    4 => Seg::Close,
+                    t => bail!("bad glyph segment tag {t}"),
+                });
+            }
+            set.glyphs.insert(id, Path(segs));
+        }
+        glyph_sets.push(set);
     }
     let mut symbols = Vec::new();
     for _ in 0..r.count()? {
@@ -205,7 +245,14 @@ pub fn decode_style(bytes: &[u8]) -> Result<StyleBlock> {
     for _ in 0..r.count()? {
         assigned.push(([r.u8()?, r.u8()?, r.u8()?], (r.u8()?, r.u8()?)));
     }
-    let block = StyleBlock { metres_per_mm, fonts, font_data, symbols, patterns, inks: InkModel::from_parts(plates, ramps, assigned) };
+    let block = StyleBlock {
+        metres_per_mm,
+        fonts,
+        glyph_sets: std::sync::Arc::new(glyph_sets),
+        symbols,
+        patterns,
+        inks: InkModel::from_parts(plates, ramps, assigned),
+    };
     crate::check::style(&block)?;
     Ok(block)
 }
@@ -352,9 +399,11 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
             }
             5 => {
                 let (font, color, halo) = (r.uint()? as u32, read_rgba(&mut r)?, r.f32()?);
-                let glyphs: Vec<Glyph> = (0..r.count()?)
+                let mut glyphs: Vec<Glyph> = (0..r.count()?)
                     .map(|_| Ok(Glyph { id: r.uint()? as u16, at: q.p(r.pt()?), angle: r.int()? as f32 / ANGLE, size: r.f32()?, stretch: r.f32()? }))
                     .collect::<Result<_>>()?;
+                // Type too small to see is dropped, not an error: real data has a few such labels.
+                glyphs.retain(|g| g.size.is_nan() || g.size >= crate::check::MIN_GLYPH);
                 let em = glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max);
                 (BBox::of(glyphs.iter().map(|g| g.at)).grow((em * 1.5 + halo as f64) * mpm), Prim::Glyphs { font, color, halo, glyphs })
             }

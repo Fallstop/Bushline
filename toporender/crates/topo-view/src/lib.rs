@@ -2,7 +2,7 @@
 //! function. No windowing; the host supplies the device and the target.
 
 use anyhow::Result;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use topo_core::geom::{BBox, Pt};
 use topo_gpu::{Gpu, GpuTile, Renderer, View};
 use topo_pack::{Entry, Header};
@@ -14,6 +14,9 @@ const LOADS_PER_FRAME: usize = 2;
 const MAX_VISIBLE: usize = 30;
 /// Uploaded tiles kept beyond the visible ones.
 const CACHE_SPARE: usize = 8;
+/// GPU memory all uploaded tiles may hold together. A real tile is a few
+/// megabytes; a tile that would take the total past this is left blank.
+const CACHE_BYTES: usize = 512 << 20;
 /// Closest zoom, in ground metres per pixel.
 const MIN_UNITS_PER_PX: f64 = 0.02;
 
@@ -22,7 +25,6 @@ pub struct MapView {
     header: Header,
     entries: HashMap<(i32, i32), Entry>,
     pack: Vec<u8>,
-    fonts: BTreeMap<String, Vec<u8>>,
     /// Uploaded tiles and the frame each was last drawn in.
     tiles: HashMap<(i32, i32), (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
@@ -38,14 +40,18 @@ impl MapView {
     /// `pack` is a whole pack file. The view starts centred on its tiles.
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, pack: Vec<u8>) -> Result<MapView> {
         let header = topo_pack::read_header(&pack)?;
-        let fonts = header.style.font_map();
         let style_scene = header.style.empty_scene();
         let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
-        renderer.set_patterns(gpu, &style_scene, &fonts);
+        renderer.set_patterns(gpu, &style_scene);
         let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
         let entries = header.tiles.iter().map(|e| ((e.tx, e.ty), *e)).collect();
-        Ok(MapView { renderer, header, entries, pack, fonts, tiles: HashMap::new(), failed: HashSet::new(), frame: 0, center, units_per_px: 4.0 })
+        Ok(MapView { renderer, header, entries, pack, tiles: HashMap::new(), failed: HashSet::new(), frame: 0, center, units_per_px: 4.0 })
+    }
+
+    /// Tiles currently uploaded, and tiles given up on (bad data or over budget).
+    pub fn tile_counts(&self) -> (usize, usize) {
+        (self.tiles.len(), self.failed.len())
     }
 
     pub fn pan(&mut self, dx_px: f64, dy_px: f64) {
@@ -107,11 +113,17 @@ impl MapView {
                 }
             };
             let bbox = self.header.grid.bbox(key.0, key.1);
-            let Ok(mesh) = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox), &self.fonts) else {
+            let Ok(mesh) = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox)) else {
                 self.failed.insert(*key);
                 continue;
             };
-            self.tiles.insert(*key, (self.renderer.upload(gpu, &mesh, &scene), self.frame));
+            let tile = self.renderer.upload(gpu, &mesh, &scene);
+            // Counts bound how many tiles are held; this bounds how much they hold.
+            if self.tiles.values().map(|t| t.0.bytes).sum::<usize>() + tile.bytes > CACHE_BYTES {
+                self.failed.insert(*key);
+                continue;
+            }
+            self.tiles.insert(*key, (tile, self.frame));
         }
         for key in &wanted {
             if let Some(t) = self.tiles.get_mut(key) {

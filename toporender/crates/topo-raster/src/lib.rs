@@ -174,7 +174,12 @@ fn render_tile(scene: &Scene, symbols: &[SymPaths], faces: &[Option<ttf_parser::
                         let t = Transform::from_scale(s * g.stretch, -s).post_rotate(g.angle.to_degrees()).post_translate(x, y);
                         if pass {
                             // Stroke width is in font units, so undo the glyph scale.
-                            let st = tiny_skia::Stroke { width: 2.0 * halo * upm / g.size, line_join: tiny_skia::LineJoin::Round, ..Default::default() };
+                            // Never wider than the em, as on the GPU: a halo round invisible type would swamp it.
+                            let st = tiny_skia::Stroke {
+                                width: (2.0 * halo * upm / g.size).min(2.0 * upm),
+                                line_join: tiny_skia::LineJoin::Round,
+                                ..Default::default()
+                            };
                             p.each(&mut canvas, *color, &erase, |pm, paint| {
                                 pm.fill_path(path, paint, FillRule::Winding, t, None);
                                 pm.stroke_path(path, paint, &st, t, None);

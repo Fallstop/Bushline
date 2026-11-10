@@ -59,6 +59,8 @@ pub struct GpuTile {
     dashes: Vec<[f32; 4]>,
     tints: Vec<Option<Tint>>,
     clip: [f32; 4],
+    /// Bytes of GPU memory this tile holds, for cache budgets.
+    pub bytes: usize,
 }
 
 /// Where the plates pass draws: multisampled storage and what it resolves to.
@@ -169,6 +171,10 @@ impl Renderer {
             dashes: mesh.dashes.clone(),
             tints,
             clip: mesh.clip,
+            bytes: std::mem::size_of_val(&mesh.verts[..])
+                + std::mem::size_of_val(&mesh.indices[..])
+                + std::mem::size_of_val(&mesh.lines[..])
+                + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>(),
         }
     }
 

@@ -78,11 +78,12 @@ fn pack_round_trip() {
     tile::compact(&mut cut);
     assert_eq!(cut.items.len(), 5, "the two blue strokes merged; nothing else did");
 
-    let style = codec::StyleBlock::of(&full, &[("Regular".to_string(), vec![1, 2, 3])].into_iter().collect());
+    let outlines = GlyphSet { units_per_em: 1000.0, glyphs: [(42u16, Path::rect(0.0, 0.0, 500.25, 700.0))].into_iter().collect() };
+    let style = codec::StyleBlock::of(&full, vec![outlines.clone()]);
     let bytes = topo_pack::write(grid, &style, &[((0, 0), codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y)))]).unwrap();
     let header = topo_pack::read_header(&bytes).unwrap();
     assert_eq!(header.grid, grid);
-    assert_eq!(header.style.font_data, vec![vec![1, 2, 3]]);
+    assert_eq!(*header.style.glyph_sets, vec![outlines]);
     let e = header.entry(0, 0).unwrap();
     let back = header.tile(header.slice(&bytes, e).unwrap()).unwrap();
 
@@ -129,7 +130,7 @@ fn damaged_packs_fail_cleanly() {
     let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size: 1000.0 };
     let full = scene();
     let cut = tile::clip(&full, &grid.bbox(0, 0), 50.0);
-    let style = codec::StyleBlock::of(&full, &Default::default());
+    let style = codec::StyleBlock::of(&full, vec![GlyphSet { units_per_em: 1000.0, glyphs: Default::default() }]);
     let raw_tile = codec::encode_tile(&cut, Pt::new(0.0, 0.0));
     let raw_style = codec::encode_style(&style);
     for len in 0..raw_tile.len() {

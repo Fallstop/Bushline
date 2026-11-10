@@ -78,3 +78,20 @@ Scope: commit 88f44e3. The reviewer confirmed round-2 findings 3, 5, 6 and
 
 Tests added: draw-command batching and ordering in `mesh::build`, and the
 geometry cap.
+
+## Round 4: re-check of round 3's fix, 2026-11-10 (Opus 5.5, high)
+
+Scope: commits cc3ab6c and 2278c17. The reviewer confirmed round-3 findings D
+and E fixed, and reproduced new findings 1–4 and 7 by running probes and
+crafted packs.
+
+| # | Finding | Decision |
+|---|---|---|
+| 1 | High: a font file in a pack could make glyph outlining take exponential time and memory (nested composites) | Fixed structurally: packs no longer carry font files. The scene builder outlines the glyphs it draws from the local, trusted fonts; the pack stores those outlines, validated like any other path. Nothing downstream of a pack parses a font, and `topo-gpu` no longer depends on a font parser |
+| 2 | High: tessellated shapes that were cached but never drawn were not counted against any cap | Fixed: every vertex the tessellation sink produces counts toward a per-build total; once a limit trips nothing more is tessellated; markers with no instances are skipped before tessellating |
+| 3 | Medium: tessellation time grows faster than linearly below the size caps, on the render thread | Mitigated: polygons over 60,000 points fail the tile, and a build is abandoned after 5 s (checked between marks). Not done: meshing on a worker thread, so a slow tile still stalls drawing until the limit. Recorded in the README |
+| 4 | Medium (introduced in 2278c17): one real BP25 tile went blank because a 0.11 mm label failed the new minimum glyph size | Fixed: type below the minimum is dropped when a tile is decoded, not treated as an error. Verified on that tile |
+| 5 | Medium: caps were per mesh while the renderer holds many (64 patterns, 38 tiles) | Fixed: one vertex-and-index budget across all pattern meshes, and a 512 MB budget across uploaded tiles; a tile that would exceed it is left blank |
+| 6 | Low: black overprinted instead of knocked out differs slightly at anti-aliased edges; the rule hard-codes #000000 | Accepted: the difference is within the documented CPU/GPU edge difference, print mode has no anti-aliased edges, and revealing colour under an erase is the intent |
+| 7 | Low: the zoom bound failed for packs with tiles under about 25 m | Fixed: tiles must be at least 100 m |
+| 8 | Low (introduced in 2278c17): the GPU capped a halo at one em and the CPU did not | Fixed: both cap it |

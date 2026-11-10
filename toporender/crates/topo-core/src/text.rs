@@ -2,6 +2,7 @@
 //! advance widths, which is all the printed map's Latin labels need.
 
 use crate::geom::{Pt, line_length};
+use crate::path::{Path, Seg};
 use crate::scene::Glyph;
 use ttf_parser::Face;
 
@@ -134,4 +135,31 @@ pub fn on_point(face: &Face, text: &str, em: f64, at: Pt, degrees: f64, mpm: f64
     let half = width / 2.0 * mpm;
     let path = [Pt::new(at.x - t.x * half, at.y - t.y * half), Pt::new(at.x + t.x * half, at.y + t.y * half)];
     on_baseline(face, text, em, &path, mpm, Fit::Centre, tracking, rise - cap / 2.0, out);
+}
+
+/// The outline of a glyph in font units, y up; `None` for glyphs with no
+/// outline (a space). Only call this on fonts you trust: outlining walks the
+/// font's own composite and subroutine structure without limit.
+pub fn outline(face: &Face, id: u16) -> Option<Path> {
+    struct Collect(Vec<Seg>);
+    impl ttf_parser::OutlineBuilder for Collect {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.push(Seg::Move(Pt::new(x as f64, y as f64)));
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.push(Seg::Line(Pt::new(x as f64, y as f64)));
+        }
+        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+            self.0.push(Seg::Quad(Pt::new(x1 as f64, y1 as f64), Pt::new(x as f64, y as f64)));
+        }
+        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+            self.0.push(Seg::Cubic(Pt::new(x1 as f64, y1 as f64), Pt::new(x2 as f64, y2 as f64), Pt::new(x as f64, y as f64)));
+        }
+        fn close(&mut self) {
+            self.0.push(Seg::Close);
+        }
+    }
+    let mut c = Collect(Vec::new());
+    face.outline_glyph(ttf_parser::GlyphId(id), &mut c)?;
+    Some(Path(c.0))
 }

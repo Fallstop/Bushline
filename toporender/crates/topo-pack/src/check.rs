@@ -20,10 +20,14 @@ const MAX_WIDTH: f64 = 50.0;
 const MAX_SYMBOL: f64 = 500.0;
 const MAX_GLYPH: f64 = 200.0;
 /// Type below this size is invisible; a halo is a fraction of a millimetre.
-const MIN_GLYPH: f32 = 0.2;
+pub(crate) const MIN_GLYPH: f32 = 0.2;
 const MAX_HALO: f32 = 5.0;
 /// Marks in one pattern repeat; real stipples have a few dozen.
 const MAX_PATTERN_ITEMS: usize = 512;
+/// Glyph outlines: a complex glyph is a few hundred segments; a pack uses a
+/// few hundred glyphs per face.
+const MAX_GLYPH_SEGS: usize = 4000;
+const MAX_GLYPHS: usize = 20_000;
 /// Budgets per tile, so a small block cannot expand into gigabytes of mesh.
 const MAX_POINTS: u64 = 4_000_000;
 const MAX_MARK_VERTICES: u64 = 8_000_000;
@@ -64,6 +68,27 @@ pub fn style(s: &StyleBlock) -> Result<()> {
                 }
             }
             part.stroke.as_ref().map(stroke).transpose()?;
+        }
+    }
+    if s.glyph_sets.len() != s.fonts.len() || s.glyph_sets.iter().map(|g| g.glyphs.len()).sum::<usize>() > MAX_GLYPHS {
+        bail!("style has an unusable set of glyphs");
+    }
+    for set in s.glyph_sets.iter() {
+        let upm = set.units_per_em as f64;
+        if !(16.0..=65536.0).contains(&upm) {
+            bail!("font units per em is out of range");
+        }
+        for path in set.glyphs.values() {
+            let reach = |p: &topo_core::geom::Pt| p.x.abs() <= upm * 8.0 && p.y.abs() <= upm * 8.0;
+            let ok = path.0.iter().all(|seg| match seg {
+                Seg::Move(a) | Seg::Line(a) => reach(a),
+                Seg::Quad(a, b) => reach(a) && reach(b),
+                Seg::Cubic(a, b, c) => reach(a) && reach(b) && reach(c),
+                Seg::Close => true,
+            });
+            if path.0.len() > MAX_GLYPH_SEGS || !ok {
+                bail!("glyph outline is out of range");
+            }
         }
     }
     if s.patterns.len() > MAX_PATTERNS {
@@ -116,7 +141,7 @@ pub fn tile(style: &StyleBlock, scene: &Scene) -> Result<()> {
             }
             Prim::Glyphs { font, halo, glyphs, .. } => {
                 let ok =
-                    |g: &Glyph| g.angle.is_finite() && g.size >= MIN_GLYPH && g.size as f64 <= MAX_GLYPH && g.stretch.is_finite() && g.stretch.abs() <= 100.0;
+                    |g: &Glyph| g.angle.is_finite() && g.size.is_finite() && g.size as f64 <= MAX_GLYPH && g.stretch.is_finite() && g.stretch.abs() <= 100.0;
                 if *font as usize >= style.fonts.len() || !(0.0..=MAX_HALO).contains(halo) || !glyphs.iter().all(ok) {
                     bail!("tile has unusable text");
                 }

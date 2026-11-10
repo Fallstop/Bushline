@@ -98,7 +98,8 @@ tiles cannot disturb each other's stacking. Nothing needs more than WebGL2 /
 GLES 3; the same code has been run on Vulkan (desktop and the Android
 emulator) and WebGL2 (headless Chrome).
 
-**Pack.** One style block (symbols, patterns, inks, fonts) and one block per
+**Pack.** One style block (symbols, patterns, inks, and the outlines of the
+glyphs its tiles use) and one block per
 tile, on a square NZTM grid. Tiles hold the scene's marks already styled,
 clipped with a small overlap, merged by style, quantised to 0.5 m and
 zstd-compressed.
@@ -107,7 +108,7 @@ Measured on this workstation (RTX 3090), sheet BP25:
 
 | | |
 |---|---|
-| Pack size | 3.8 MB for the sheet (1,280 km2 in 8 km tiles) against 145 MB for the raster: about 1.4 MB of vectors, 1.9 MB of relief at 10 m and 0.45 MB of fonts (once per pack) |
+| Pack size | 3.5 MB for the sheet (1,280 km2 in 8 km tiles) against 145 MB for the raster: roughly 1.5 MB of vectors and glyph outlines and 1.9 MB of relief at 10 m. An alpine window (BW17) is about three times denser |
 | Tile load | 4 tiles decoded and meshed in 140 to 175 ms, in parallel |
 | Frame | 0.3 to 0.6 ms at 900x700 and about 1.4 ms at 3120x1440, 4 tiles, about 10 draw calls per tile, GPU work complete |
 | GPU against CPU reference | about 1% of pixels differ by more than 32 levels at 300 dpi, almost none by more than 64; the difference is edge anti-aliasing and pattern softness |
@@ -182,6 +183,17 @@ mismatch is real change on the ground rather than a styling error. Prefer
 recently published sheets when calibrating; `compare` prints each sheet's
 edition.
 
+## Reading packs safely
+
+A pack is meant to come from Bushline's own server, but the reader does not
+rely on that. Every decoded block is validated (indices, sizes, numbers);
+decompression is capped; glyphs arrive as checked outlines, never as font
+files; and the mesh builder enforces hard limits where geometry is made (per
+shape, per tile, a time limit, and a byte budget across cached tiles). A
+tile that breaks a limit is left blank. What is not done: meshing still runs
+on the render thread, so a deliberately slow tile can stall drawing for up to
+the time limit (5 s) before it is abandoned. `REVIEW.md` has the history.
+
 ## Known gaps
 
 - Cross-ink overprint is a product of plates, about 10 levels lighter or
@@ -190,9 +202,9 @@ edition.
 - Packs are NZTM only. Drawing under a Web Mercator map needs a reprojection
   step when tiles are built; the renderers do not care which system a scene
   is in.
-- Packs embed the Nimbus Sans LINZ font files, which are AGPL-3.0. Resolve
-  the licence, or switch to a metric-compatible family such as TeX Gyre
-  Heros, before shipping one.
+- Packs carry outlines of the Nimbus Sans LINZ glyphs they use (not the font
+  files). The fonts are AGPL-3.0: resolve the licence, or switch to a
+  metric-compatible family such as TeX Gyre Heros, before shipping a pack.
 - The relief raster dominates pack size; it is stored at its full 10 m.
 - There is one level of detail. Zoomed far out, every tile's full geometry
   is drawn; an overview level (simplified vectors or a raster) is needed.

@@ -13,18 +13,25 @@ pub(crate) type Mesh = VertexBuffers<[f32; 2], u32>;
 /// tile is a few tens of thousands.
 pub(crate) const SHAPE_CAP: usize = 200_000;
 
+/// Most vertices one tile build may tessellate in total, drawn or not:
+/// cached shapes that are never drawn count too.
+pub(crate) const BUILD_CAP: usize = 6_000_000;
+
 pub(crate) struct Sink<'a> {
     pub mesh: &'a mut Mesh,
-    /// Set when the shape was abandoned for being too large.
+    /// Set when the build has outgrown its limits; once set, nothing more is tessellated.
     pub overflow: &'a mut bool,
+    /// Vertices tessellated so far in this build.
+    pub total: &'a mut usize,
 }
 
 impl Sink<'_> {
     fn vertex(&mut self, p: [f32; 2]) -> Result<VertexId, GeometryBuilderError> {
-        if self.mesh.vertices.len() >= SHAPE_CAP {
+        if *self.overflow || self.mesh.vertices.len() >= SHAPE_CAP || *self.total >= BUILD_CAP {
             *self.overflow = true;
             return Err(GeometryBuilderError::TooManyVertices);
         }
+        *self.total += 1;
         self.mesh.vertices.push(p);
         Ok(VertexId(self.mesh.vertices.len() as u32 - 1))
     }

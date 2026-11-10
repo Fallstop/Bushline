@@ -109,6 +109,17 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
         b.scene.rasters.push(RasterLayer { origin, pixel, width, height, data, plate: 0 });
         loaded.push(def.id.clone());
     }
+    // Outlines of the glyphs actually drawn, so the scene needs no font files.
+    let mut sets: Vec<GlyphSet> = b.faces.iter().map(|f| GlyphSet { units_per_em: f.units_per_em() as f32, glyphs: BTreeMap::new() }).collect();
+    for item in &b.scene.items {
+        if let Prim::Glyphs { font, glyphs, .. } = &item.prim {
+            for g in glyphs {
+                let face = &b.faces[*font as usize];
+                sets[*font as usize].glyphs.entry(g.id).or_insert_with(|| text::outline(face, g.id).unwrap_or_default());
+            }
+        }
+    }
+    b.scene.glyph_sets = std::sync::Arc::new(sets);
     // Stable: equal z keeps style order, then feature order.
     b.scene.items.sort_by_key(|i| i.z);
     // Every tint raster gets a plate whether or not this window has data for it.
