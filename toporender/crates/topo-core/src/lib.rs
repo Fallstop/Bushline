@@ -7,6 +7,7 @@ pub mod draw;
 pub mod expr;
 pub mod geom;
 pub mod ink;
+mod masks;
 pub mod path;
 pub mod prep;
 pub mod proj;

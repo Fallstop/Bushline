@@ -1,7 +1,10 @@
 //! Interactive viewer for a topo pack: drag to pan, wheel or pinch to zoom.
 //! The same code runs on the desktop and, compiled to WebAssembly, in a browser.
 
+mod platform;
+
 use anyhow::{Context, Result, anyhow};
+use platform::{log, setting};
 use std::collections::HashMap;
 use std::sync::Arc;
 use topo_gpu::Gpu;
@@ -43,20 +46,6 @@ struct Bench {
     /// Seconds between presents, and seconds spent in `draw`, since the last report.
     gaps: Vec<f64>,
     cpu: f64,
-}
-
-/// A debug setting: `adb shell setprop debug.toporender.<name> <n>` on Android,
-/// `TOPO_<NAME>=<n>` elsewhere. Zero when unset.
-fn setting(name: &str) -> u32 {
-    #[cfg(target_os = "android")]
-    {
-        let key = std::ffi::CString::new(format!("debug.toporender.{name}")).unwrap_or_default();
-        let mut value = [0u8; 92];
-        let n = unsafe { __system_property_get(key.as_ptr(), value.as_mut_ptr().cast()) };
-        return std::str::from_utf8(&value[..n.max(0) as usize]).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-    }
-    #[cfg(not(target_os = "android"))]
-    std::env::var(format!("TOPO_{}", name.to_uppercase())).ok().and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 /// Benchmark mode is on when the `bench` setting is 1.
@@ -274,25 +263,6 @@ impl State {
         self.moving_until = web_time::Instant::now() + std::time::Duration::from_millis(150);
         self.window.request_redraw();
     }
-}
-
-fn log(msg: &str) {
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::log_1(&msg.into());
-    #[cfg(target_os = "android")]
-    {
-        // stderr goes nowhere on Android; write to logcat.
-        let text = std::ffi::CString::new(msg).unwrap_or_default();
-        unsafe { __android_log_write(4, c"toporender".as_ptr(), text.as_ptr()) };
-    }
-    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-    eprintln!("{msg}");
-}
-
-#[cfg(target_os = "android")]
-unsafe extern "C" {
-    fn __android_log_write(prio: std::ffi::c_int, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> std::ffi::c_int;
-    fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> std::ffi::c_int;
 }
 
 /// Android entry point: shows the pack bundled as the asset `map.tpk`.
