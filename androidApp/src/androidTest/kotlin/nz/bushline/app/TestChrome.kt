@@ -53,9 +53,9 @@ fun ComposeContentTestRule.launchChrome(
     return captured
 }
 
-/** The map has a camera once the ruler has a scale. */
+/** The map has a camera once the scale bar has a length. */
 fun ComposeTestRule.waitForMap(ms: Long = 30_000) = waitUntil(ms) {
-    onAllNodes(hasContentDescription("Scale ruler", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    onAllNodes(hasContentDescription("Map scale: the bar", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 }
 
 fun ComposeTestRule.assertTouchTargets() {

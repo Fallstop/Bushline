@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
@@ -37,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import nz.bushline.app.map.MapInsets
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
-import nz.bushline.app.map.MapCredits
 import nz.bushline.app.map.view
 import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.TrueNorth
@@ -75,14 +78,17 @@ fun BushlineLayout(
 
         val at = live.location.fix?.point ?: state.camera?.target
         val coarse = at?.let { LatLon((it.lat * 10).roundToInt() / 10.0, (it.lon * 10).roundToInt() / 10.0) }
+        var topRowBottom by remember { mutableFloatStateOf(0f) }
         // The instrument row drops into place on launch while the sheet rises to meet it.
         val entered = remember { MutableTransitionState(false).apply { targetState = true } }
         AnimatedVisibility(entered, enter = slideInVertically(tween(420, delayMillis = 80)) { -it * 2 } + fadeIn(tween(300, delayMillis = 80))) {
-        Row(Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val recording = live.recording?.state?.takeIf { it != SessionState.STOPPED }
+        Row(Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp).onPlaced { topRowBottom = it.boundsInParent().bottom },
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CompassButton(
                 bearing = { camera()?.bearing ?: 0.0 },
                 headingUp = state.headingUp,
-                recording = live.recording?.state?.takeIf { it != SessionState.STOPPED },
+                recording = recording,
                 onClick = {
                     val rotated = camera()?.bearing?.let { b -> val d = ((b % 360) + 360) % 360; d > 0.5 && d < 359.5 } == true
                     // Heading up turns off back to north; a hand-rotated map returns to north first.
@@ -93,7 +99,12 @@ fun BushlineLayout(
                     }
                 },
             )
-            Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.weight(1f))
+            // The heading tape is shown only while it is doing work: the map turning with the phone, or a walk under way.
+            Box(Modifier.weight(1f)) {
+                androidx.compose.animation.AnimatedVisibility(state.headingUp || recording != null, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
+                    Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.fillMaxWidth())
+                }
+            }
             Island(Icons.Layers, "Map layers", { actions.update { it.toggle(Route.Layers) } }, Modifier.testTag("layers-button"),
                 active = Route.Layers in state.stack, activeFill = Alidade.Line2)
         }
@@ -107,7 +118,9 @@ fun BushlineLayout(
         var rowPx by remember { mutableIntStateOf(0) }
         val gap = with(density) { 8.dp.toPx() }
         val fadeSpan = with(density) { 96.dp.toPx() }
-        val visible by remember(side) { derivedStateOf { side || controlsAlpha(sheet, fadeSpan) > 0.05f } }
+        // In a short window the sheet edge can sit under the top row; then they step aside rather than cover it.
+        val room = { sheet.top - rowPx - gap >= topRowBottom }
+        val visible by remember(side) { derivedStateOf { side || (controlsAlpha(sheet, fadeSpan) > 0.05f && room()) } }
         if (visible) {
             Row(
                 Modifier.fillMaxWidth().padding(start = if (side) sheetWidth + 8.dp else 8.dp, end = 12.dp)
@@ -121,7 +134,7 @@ fun BushlineLayout(
             ) {
                 Box(Modifier.weight(1f)) {
                     val credit = remember(live.release, state.basemap, state.camera, live.doc, state.overlays.hillshade) {
-                        MapCredits.line(live.release, state.basemap, state.camera?.view(), live.doc, state.overlays.hillshade)
+                        Credit.line(Credit.names(live.release, state.basemap, state.camera?.view(), live.doc != null, state.overlays.hillshade))
                     }
                     AttributionChip(credit, onClick = { actions.update { it.open(Route.About) } })
                 }

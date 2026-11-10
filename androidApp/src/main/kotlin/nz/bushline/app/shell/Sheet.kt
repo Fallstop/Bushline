@@ -57,6 +57,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -201,21 +204,25 @@ fun MapSheet(
                 .anchoredDraggable(drag, Orientation.Vertical, flingBehavior = AnchoredDraggableDefaults.flingBehavior(drag, animationSpec = SnapSpring))
                 .testTag("plate"),
         ) {
-            // The ruler is the handle: drag it to move the sheet, tap it to start measuring.
+            // The handle moves the sheet: drag it, or tap it to step through the heights. Tapping the
+            // scale bar at its left end starts measuring, since that is what a scale is for.
             val measure by rememberUpdatedState(onMeasure)
+            val step by rememberUpdatedState { scope.launch { drag.animateTo(next(wanted, anchors), SnapSpring) }; Unit }
+            var scaleEnd by remember { mutableFloatStateOf(0f) }
             Box(
                 Modifier.fillMaxWidth().height(HANDLE).testTag("grab")
-                    .pointerInput(Unit) { detectTapGestures { measure() } }
-                    // A finger's tap measures, but TalkBack's double-tap does what the handle says: move the sheet.
+                    .pointerInput(Unit) { detectTapGestures { at -> if (at.x <= scaleEnd + 12.dp.toPx()) measure() else step() } }
                     .semantics {
                         val label = grabLabel(wanted, next(wanted, anchors))
                         contentDescription = "Panel handle"
                         stateDescription = when (wanted) { Detent.Peek -> "Summary"; Detent.Half -> "Details"; Detent.Full -> "Full height" }
-                        onClick(label) { scope.launch { drag.animateTo(next(wanted, anchors), SnapSpring) }; true }
+                        onClick(label) { step(); true }
                         customActions = listOf(CustomAccessibilityAction("Measure distance") { measure(); true })
                     },
             ) {
-                RulerEdge(metersPerPixel, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                Box(Modifier.align(Alignment.Center).size(width = 36.dp, height = 4.dp).background(Alidade.Line, CircleShape))
+                ScaleBar(metersPerPixel, Modifier.align(Alignment.CenterStart).padding(start = 16.dp, top = 4.dp)
+                    .onPlaced { scaleEnd = it.boundsInParent().right })
             }
             AnimatedContent(
                 targetState = route to stack.size,
