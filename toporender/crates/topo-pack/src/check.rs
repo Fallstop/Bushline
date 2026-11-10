@@ -1,6 +1,8 @@
 //! Validation of decoded blocks. A pack may come over the network, so every
 //! index, size and number is checked before a renderer sees it; the renderers
-//! index and allocate on trust.
+//! index on trust. These checks reject nonsense early and cheaply; the hard
+//! limit on how much geometry a tile may become is enforced where it is made,
+//! in `topo_gpu::mesh`, because tessellation output cannot be predicted here.
 
 use crate::codec::StyleBlock;
 use anyhow::{Result, bail};
@@ -17,6 +19,11 @@ const MAX_PATTERNS: usize = 64;
 const MAX_WIDTH: f64 = 50.0;
 const MAX_SYMBOL: f64 = 500.0;
 const MAX_GLYPH: f64 = 200.0;
+/// Type below this size is invisible; a halo is a fraction of a millimetre.
+const MIN_GLYPH: f32 = 0.2;
+const MAX_HALO: f32 = 5.0;
+/// Marks in one pattern repeat; real stipples have a few dozen.
+const MAX_PATTERN_ITEMS: usize = 512;
 /// Budgets per tile, so a small block cannot expand into gigabytes of mesh.
 const MAX_POINTS: u64 = 4_000_000;
 const MAX_MARK_VERTICES: u64 = 8_000_000;
@@ -65,7 +72,8 @@ pub fn style(s: &StyleBlock) -> Result<()> {
     for p in &s.patterns {
         finite("pattern", &p.tile)?;
         // A repeat far below a printable size would make renderers loop forever.
-        if p.tile.iter().any(|t| !(0.01..=MAX_SYMBOL).contains(t))
+        if p.items.len() > MAX_PATTERN_ITEMS
+            || p.tile.iter().any(|t| !(0.01..=MAX_SYMBOL).contains(t))
             || p.items.iter().any(|(sym, t)| *sym as usize >= s.symbols.len() || !t.0.iter().all(|v| v.is_finite()))
         {
             bail!("pattern is not usable");
@@ -107,8 +115,9 @@ pub fn tile(style: &StyleBlock, scene: &Scene) -> Result<()> {
                 marks += instances.len() as u64 * costs[*symbol as usize];
             }
             Prim::Glyphs { font, halo, glyphs, .. } => {
-                let ok = |g: &Glyph| g.angle.is_finite() && g.size > 0.0 && g.size as f64 <= MAX_GLYPH && g.stretch.is_finite() && g.stretch.abs() <= 100.0;
-                if *font as usize >= style.fonts.len() || !(0.0..=MAX_WIDTH as f32).contains(halo) || !glyphs.iter().all(ok) {
+                let ok =
+                    |g: &Glyph| g.angle.is_finite() && g.size >= MIN_GLYPH && g.size as f64 <= MAX_GLYPH && g.stretch.is_finite() && g.stretch.abs() <= 100.0;
+                if *font as usize >= style.fonts.len() || !(0.0..=MAX_HALO).contains(halo) || !glyphs.iter().all(ok) {
                     bail!("tile has unusable text");
                 }
                 // A glyph and its halo: a few hundred vertices at most.

@@ -145,7 +145,9 @@ impl State {
             }
             // A lost surface has to be made again from the window.
             T::Lost => {
-                self.surface = self.instance.create_surface(self.window.clone()).ok();
+                // Drop the old one first: a window can back only one surface at a time.
+                self.surface = None;
+                self.surface = self.instance.create_surface(self.window.clone()).inspect_err(|e| log(&format!("recreating surface: {e}"))).ok();
                 if let Some(surface) = &self.surface {
                     surface.configure(&self.gpu.device, &self.config);
                     self.window.request_redraw();

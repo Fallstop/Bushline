@@ -68,11 +68,11 @@ impl MapView {
 
     /// The coarsest zoom at which a `w` x `h` pixel view touches at most
     /// `MAX_VISIBLE` tiles wherever it sits: a view spanning `a` tiles one way
-    /// can touch `a + 1`, so solve `(a + 1)(b + 1) = MAX_VISIBLE`.
+    /// can touch `floor(a) + 2`, so solve `(a + 2)(b + 2) = MAX_VISIBLE`.
     fn widest(&self, w: f64, h: f64) -> f64 {
         let (w, h) = (w.max(1.0), h.max(1.0));
-        let root = ((w + h).powi(2) + 4.0 * w * h * (MAX_VISIBLE as f64 - 1.0)).sqrt();
-        (self.header.grid.tile_size * (root - (w + h)) / (2.0 * w * h)).max(MIN_UNITS_PER_PX)
+        let root = ((w + h).powi(2) + w * h * (MAX_VISIBLE as f64 - 4.0)).sqrt();
+        (self.header.grid.tile_size * (root - (w + h)) / (w * h)).max(MIN_UNITS_PER_PX)
     }
 
     /// Draw the view into `target`. Returns true while tiles are still loading,
@@ -107,7 +107,10 @@ impl MapView {
                 }
             };
             let bbox = self.header.grid.bbox(key.0, key.1);
-            let mesh = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox), &self.fonts);
+            let Ok(mesh) = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox), &self.fonts) else {
+                self.failed.insert(*key);
+                continue;
+            };
             self.tiles.insert(*key, (self.renderer.upload(gpu, &mesh, &scene), self.frame));
         }
         for key in &wanted {

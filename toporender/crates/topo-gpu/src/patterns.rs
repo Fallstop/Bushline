@@ -69,7 +69,8 @@ impl Renderer {
                     // Later marks cover earlier ones, as in the reference renderer.
                     mini.items.push(Item { z: 0, class: 0, blend: Blend::Normal, bbox: BBox::EMPTY, prim: Prim::Markers { symbol: *symbol, instances } });
                 }
-                let built = mesh::build(&mini, Pt::new(0.0, 0.0), None, fonts);
+                // A pattern too large to mesh is left blank rather than fatal.
+                let built = mesh::build(&mini, Pt::new(0.0, 0.0), None, fonts).unwrap_or_default();
                 (self.upload(gpu, &built, &mini), pat.tile)
             })
             .collect();

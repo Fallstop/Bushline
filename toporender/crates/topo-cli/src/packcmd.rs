@@ -72,7 +72,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
                 .par_iter()
                 .map(|(e, bbox): &(topo_pack::Entry, BBox)| {
                     let scene = header.tile(header.slice(&bytes, e)?)?;
-                    Ok((topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(*bbox), fonts), scene))
+                    Ok((topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(*bbox), fonts)?, scene))
                 })
                 .collect();
             decoded.into_iter().collect::<Result<Vec<_>>>()?.into_iter().unzip()
@@ -81,7 +81,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
             // Without a pack, cut the scene to the view first: features run far beyond it.
             let mut cut = tile::clip(&scene, &area, MARGIN);
             tile::compact(&mut cut);
-            (vec![topo_gpu::mesh::build(&cut, view.origin, None, fonts)], vec![cut])
+            (vec![topo_gpu::mesh::build(&cut, view.origin, None, fonts)?], vec![cut])
         }
     };
     let loaded = t0.elapsed();

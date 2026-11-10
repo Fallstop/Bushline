@@ -62,3 +62,19 @@ reproduced new findings 1–3 and 5 by running probes.
 | 10 | Low: a header over 4 GiB truncated silently | Fixed: an error |
 
 Round-1 finding 9 stays partly fixed: there is still one level of detail.
+
+## Round 3: re-check of round 2's fixes, 2026-11-10 (Opus 5.5, high)
+
+Scope: commit 88f44e3. The reviewer confirmed round-2 findings 3, 5, 6 and
+8–10 fixed, and reproduced A–D by running probes and a crafted pack.
+
+| # | Finding | Decision |
+|---|---|---|
+| A | High: glyph size had no lower bound and halos were costed flat, so a few hundred bytes of pack became an 812 MB buffer and panicked the GPU | Fixed structurally, as the reviewer suggested: `topo-gpu/src/sink.rs` stops any single tessellation at 200,000 vertices and `mesh::build` fails a tile past 3 M vertices, 12 M indices or 3 M line segments. A failed tile is left blank. Glyphs must also be at least 0.2 mm with a halo of at most 5 mm, and a halo is never wider than the em. The reviewer's crafted pack is now refused |
+| B | Medium: pattern items had no budget | Fixed: at most 512 marks per pattern; a pattern too large to mesh is left blank |
+| C | Medium: the symbol and point budgets were not upper bounds on tessellation (curves, round joins, self-crossing fills) | Fixed by the same caps: the bound is enforced where vertices are made, not predicted. Tested with a self-crossing comb, which now fails in under two seconds |
+| D | Medium: the zoom-out limit still let a view touch more than 30 tiles, leaving a blank strip | Fixed: the limit solves `(a + 2)(b + 2) = 30` |
+| E | Low: a lost surface was recreated while the old one was alive | Fixed: the old surface is dropped first and a failure is logged |
+
+Tests added: draw-command batching and ordering in `mesh::build`, and the
+geometry cap.

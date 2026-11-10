@@ -17,6 +17,7 @@ mod offscreen;
 mod patterns;
 pub mod renderer;
 mod setup;
+mod sink;
 
 pub use mesh::TileMesh;
 pub use offscreen::{render_rgba, time_frames};
