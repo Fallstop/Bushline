@@ -1,9 +1,10 @@
 # Roads, tracks, railways, bridges, tunnels, ferries, airfields, cableways and
-# highway shields. Road widths are measured from the rasters; the TDD figures
-# are 0.05 mm narrower.
-# z: 500 runways, 502 tracks, 504 railways, 506-507 tunnels and road bridges,
-# 508 road casings, 510-514 road fills, 516-531 portals, other bridges,
-# flyovers and cableways, 720 point symbols, 790 shields.
+# highway shields. Widths are fitted to the rasters in print mode; they run
+# about one 600 dpi dot (0.04 mm) over the TDD figures.
+# z: 500 runways, 502 tracks, 503 rail bridge beds, 504 railways, 506-507
+# tunnels and road bridge rails, 508 road casings, 510-515 road fills, 516-531
+# portals, other bridges, flyovers and cableways, 720 point symbols, 790 shields.
+# Continued in 40-transport-b.yaml.
 palette:
   road_highway: "#ea6300"
   rail_station: "#dc6000"
@@ -14,29 +15,31 @@ symbols:
   rail_tick: {parts: [{d: "M 0 -0.525 L 0 0.525", stroke: black, width: 0.25}]}
   rail_station: {parts: [{circle: [0, 0, 0.65], fill: rail_station, stroke: black, width: 0.16}]}
   # Bridge ends. x runs along the bridge, so these cross it.
-  road_bridge_wing: {parts: [{d: "M 0 -0.825 L 0 -0.43 M 0 0.43 L 0 0.825", stroke: black, width: 0.2}]}
-  road_bridge_bar: {parts: [{d: "M 0 -0.325 L 0 0.325", stroke: black, width: 0.25}]}
+  road_bridge_wing: {parts: [{d: "M 0 -0.825 L 0 -0.43 M 0 0.43 L 0 0.825", stroke: black, width: 0.25}]}
+  road_bridge_wing4: {parts: [{d: "M 0 -0.95 L 0 -0.555 M 0 0.555 L 0 0.95", stroke: black, width: 0.25}]}
+  road_bridge_bar: {parts: [{d: "M 0 -0.34 L 0 0.34", stroke: black, width: 0.3}]}
+  road_bridge_bar_wide: {parts: [{d: "M 0 -0.445 L 0 0.445", stroke: black, width: 0.3}]}
   road_footbridge_start: {parts: [{d: "M -0.54 -0.44 L 0 0 L -0.54 0.44", stroke: black, width: 0.3}]}
   road_footbridge_end: {parts: [{d: "M 0.54 -0.44 L 0 0 L 0.54 0.44", stroke: black, width: 0.3}]}
-  rail_bridge_start: {parts: [{d: "M -0.3 -0.8 L 0 -0.5 M -0.3 0.8 L 0 0.5", stroke: black, width: 0.2}]}
-  rail_bridge_end: {parts: [{d: "M 0.3 -0.8 L 0 -0.5 M 0.3 0.8 L 0 0.5", stroke: black, width: 0.2}]}
+  rail_bridge_end: {parts: [{d: "M 0 -0.89 L 0 -0.381 M 0 0.381 L 0 0.89", stroke: black, width: 0.254}]}
   # Tunnel portals bulge into the tunnel: radius 2.5 mm, chord 2 mm (roads) or 1.5 mm.
-  road_portal_start: {parts: [{d: "M -0.21 -1 Q 0.21 0 -0.21 1", stroke: black, width: 0.2}]}
-  road_portal_end: {parts: [{d: "M 0.21 -1 Q -0.21 0 0.21 1", stroke: black, width: 0.2}]}
-  road_portal_small_start: {parts: [{d: "M -0.11 -0.75 Q 0.11 0 -0.11 0.75", stroke: black, width: 0.2}]}
-  road_portal_small_end: {parts: [{d: "M 0.11 -0.75 Q -0.11 0 0.11 0.75", stroke: black, width: 0.2}]}
-  road_portal_river_start: {parts: [{d: "M -0.11 -0.75 Q 0.11 0 -0.11 0.75", stroke: ink_blue, width: 0.25}]}
-  road_portal_river_end: {parts: [{d: "M 0.11 -0.75 Q -0.11 0 0.11 0.75", stroke: ink_blue, width: 0.25}]}
-  road_gate: {parts: [{d: "M 0 -0.75 L 0 0.75", stroke: black, width: 0.25}]}
-  road_gate_locked: {parts: [{d: "M 0 -0.75 L 0 0.75", stroke: road_highway, width: 0.25}]}
+  road_portal_start: {parts: [{d: "M -0.21 -1 Q 0.21 0 -0.21 1", stroke: black, width: 0.22}]}
+  road_portal_end: {parts: [{d: "M 0.21 -1 Q -0.21 0 0.21 1", stroke: black, width: 0.22}]}
+  road_portal_small_start: {parts: [{d: "M -0.11 -0.78 Q 0.11 0 -0.11 0.78", stroke: black, width: 0.22}]}
+  road_portal_small_end: {parts: [{d: "M 0.11 -0.78 Q -0.11 0 0.11 0.78", stroke: black, width: 0.22}]}
+  road_portal_river_start: {parts: [{d: "M -0.11 -0.78 Q 0.11 0 -0.11 0.78", stroke: ink_blue, width: 0.25}]}
+  road_portal_river_end: {parts: [{d: "M 0.11 -0.78 Q -0.11 0 0.11 0.78", stroke: ink_blue, width: 0.25}]}
+  road_gate: {parts: [{d: "M 0 -0.78 L 0 0.78", stroke: black, width: 0.25}]}
+  road_gate_locked: {parts: [{d: "M 0 -0.78 L 0 0.78", stroke: road_highway, width: 0.25}]}
   # Three 0.15 mm bars 0.3 mm apart, 2 mm long. No cattlestops in release 67; from the TDD figure.
   road_cattlestop: {parts: [{d: "M -0.45 -1 L -0.45 1 M 0 -1 L 0 1 M 0.45 -1 L 0.45 1", stroke: black, width: 0.15}]}
   road_ladder: {parts: [{circle: [0, 0, 0.3], fill: black}]}
   road_ladder_end: {parts: [{d: "M 0 -0.25 L 0 0.25", stroke: black, width: 0.1}]}
   # nztopo50_helipad.svg has a shorter, heavier H than the raster.
+  air_helipad_clear: {parts: [{circle: [0, 0, 1.05], fill: black}]}
   air_helipad:
     parts:
-      - {circle: [0, 0, 0.975], stroke: black, width: 0.1}
+      - {circle: [0, 0, 1.0], stroke: black, width: 0.1}
       - {d: "M -0.4 -0.89 L -0.4 0.89 M 0.4 -0.89 L 0.4 0.89 M -0.4 0 L 0.4 0", stroke: black, width: 0.17}
   transport_car: {parts: [{rect: [-0.34, -0.34, 0.68, 0.68], stroke: black, width: 0.125}]}
   transport_tow: {parts: [{circle: [0, 0, 0.25], fill: black}]}
@@ -47,17 +50,27 @@ symbols:
       - {d: "M 0 1.56 C -1.266 1.017 -1.95 -0.364 -1.056 -1.44 L 1.056 -1.44 C 1.95 -0.364 1.266 1.017 0 1.56 Z", fill: white, stroke: road_highway, width: 0.175, join: round}
 
 layers:
+  # Tracks stop 0.75 mm short of a vehicle bridge or a tunnel portal. A mask
+  # only has a minimum length, so that holds for structures under 50 m (drawn
+  # 1 mm long); at longer ones the track runs up to the symbol.
   - id: road_track
     source: topo.track_line
+    cut:
+      - {source: topo.bridge_line, where: type = 'foot_traffic', buffer: 0.1, min_length: 1.0}
+      - {source: topo.bridge_line, where: "type in ('vehicle', 'farm')", buffer: 0.3, min_length: 2.5}
+      - &road_under_rail {source: topo.bridge_line, where: "type in ('train', 'cablecar')", buffer: 0.5, min_length: 1.0}
+      - {source: topo.tunnel_line, where: "type in ('vehicle', 'livestock', 'foot_traffic')", buffer: 0.3, min_length: 2.5}
     rules:
-      - {name: vehicle, when: subtype = 'vehicle', draw: [{z: 502, line: {color: black, width: 0.25, dash: [2.5, 0.5]}}]}
-      - {name: closed, when: status = 'closed', draw: [{z: 502, line: {color: black, width: 0.25, dash: [1.0, 2.0]}}]}
+      - {name: vehicle, when: subtype = 'vehicle', draw: [{z: 502, line: {color: black, width: 0.275, dash: [2.5, 0.5]}}]}
+      - {name: closed, when: status = 'closed', draw: [{z: 502, line: {color: black, width: 0.275, dash: [1.0, 2.0]}}]}
       - {name: connector, when: track_type = 'connector', draw: [{z: 502, markers: {symbol: road_dot_small, placement: interval, interval: 1.02, rotate: false}}]}
       - {name: route, when: track_type = 'route', draw: [{z: 502, markers: {symbol: road_dot, placement: interval, interval: 1.02, rotate: false}}]}
-      - {name: foot, draw: [{z: 502, line: {color: black, width: 0.25, dash: [1.0, 0.5]}}]}
+      - {name: foot, draw: [{z: 502, line: {color: black, width: 0.275, dash: [1.0, 0.5]}}]}
 
   - id: rail_line
     source: topo.railway_line
+    cut:
+      - {source: topo.tunnel_line, where: "type in ('train', 'tram', 'cablecar')", buffer: 0.04, min_length: 1.0}
     rules:
       # Trams, cable cars and bush railways: ticks 1 mm long every 3 mm.
       - {name: tram, when: vehicle_type != 'train', draw: [{z: 504, line: {color: black, width: 0.25}}, {z: 504, markers: {symbol: rail_tick, placement: interval, interval: 3.0}}]}
@@ -69,37 +82,16 @@ layers:
           - {z: 505, line: {color: white, width: 0.2, dash: [2.0, 1.0]}}
       - {name: single, draw: [{z: 504, line: {color: black, width: 0.43}}]}
 
-  - id: rail_station
-    source: topo.railway_point
-    rules:
-      - draw:
-          - {z: 720, marker: {symbol: rail_station}}
-
-  # Inside a tunnel the road, track or railway gives way to thin dashes. The
-  # engine cannot cut those lines here, so only the portals show for now.
-  - id: road_tunnel
-    source: topo.tunnel_line
-    rules:
-      - name: vehicle
-        when: type = 'vehicle'
-        draw:
-          - {z: 506, line: {color: black, width: 0.15, dash: [1.0, 0.5], offset: 0.35}}
-          - {z: 506, line: {color: black, width: 0.15, dash: [1.0, 0.5], offset: -0.35}}
-          - {z: 516, markers: {symbol: road_portal_start, placement: first}}
-          - {z: 516, markers: {symbol: road_portal_end, placement: last}}
-      - name: river
-        when: type = 'river'
-        draw:
-          - {z: 506, blend: overprint, markers: {symbol: road_portal_river_start, placement: first}}
-          - {z: 506, blend: overprint, markers: {symbol: road_portal_river_end, placement: last}}
-      - name: other
-        draw:
-          - {z: 506, line: {color: black, width: 0.12, dash: [1.0, 0.5]}}
-          - {z: 516, markers: {symbol: road_portal_small_start, placement: first}}
-          - {z: 516, markers: {symbol: road_portal_small_end, placement: last}}
-
+  # A vehicle bridge takes its form from what it carries: rails and wings beside
+  # a road of two or more lanes, otherwise a bar with ends as wide as the road.
   - id: road_bridge
     source: topo.bridge_line
+    join:
+      - {source: topo.road_line, radius: 0.1, columns: [lane_count, name, highway_number], prefix: road_}
+      # The wider road a one-lane bridge interrupts: same name or highway, close by.
+      - {source: topo.road_line, where: lane_count >= 2, radius: 2.0, columns: [name, highway_number], prefix: wide_}
+      - {source: topo.track_line, radius: 0.1, columns: [subtype], prefix: track_}
+    min_length: 1.0
     rules:
       - name: foot
         when: type = 'foot_traffic'
@@ -107,137 +99,105 @@ layers:
           - {z: 520, line: {color: black, width: 0.3}}
           - {z: 520, markers: {symbol: road_footbridge_start, placement: first}}
           - {z: 520, markers: {symbol: road_footbridge_end, placement: last}}
+      # Rails 0.25 mm wide either side of a white band, under the railway line.
       - name: train
         when: type in ('train', 'cablecar')
         draw:
-          - {z: 520, line: {color: black, width: 0.2, offset: 0.5}}
-          - {z: 520, line: {color: black, width: 0.2, offset: -0.5}}
-          - {z: 520, markers: {symbol: rail_bridge_start, placement: first}}
-          - {z: 520, markers: {symbol: rail_bridge_end, placement: last}}
-      - name: farm
-        when: type = 'farm'
+          - {z: 503, line: {color: white, width: 0.762}}
+          - {z: 520, line: {color: black, width: 0.254, offset: 0.508}}
+          - {z: 520, line: {color: black, width: 0.254, offset: -0.508}}
+          - {z: 520, markers: {symbol: rail_bridge_end, placement: ends}}
+      - name: lanes4
+        when: type = 'vehicle' and road_lane_count >= 4
         draw:
-          - {z: 520, line: {color: black, width: 0.25}}
-          - {z: 520, markers: {symbol: road_bridge_bar, placement: ends}}
-      # Drawn for a two-lane road: a rail 0.1 mm outside each casing, and wings.
-      # Under the road, so a wider road simply covers the rails.
-      - name: vehicle
+          - {z: 507, line: {color: black, width: 0.2, offset: 0.555}}
+          - {z: 507, line: {color: black, width: 0.2, offset: -0.555}}
+          - {z: 507, markers: {symbol: road_bridge_wing4, placement: ends}}
+      - name: lanes2
+        when: type = 'vehicle' and road_lane_count >= 2
         draw:
           - {z: 507, line: {color: black, width: 0.2, offset: 0.43}}
           - {z: 507, line: {color: black, width: 0.2, offset: -0.43}}
           - {z: 507, markers: {symbol: road_bridge_wing, placement: ends}}
+      - name: lane1_wide
+        when: type = 'vehicle' and (road_name = wide_name or road_highway_number = wide_highway_number)
+        draw:
+          - {z: 520, line: {color: black, width: 0.3}}
+          - {z: 520, markers: {symbol: road_bridge_bar_wide, placement: ends}}
+      - name: lane1
+        draw:
+          - {z: 520, line: {color: black, width: 0.3}}
+          - {z: 520, markers: {symbol: road_bridge_bar, placement: ends}}
 
-  - id: road_ferry
-    source: topo.ferry_line
-    rules:
-      - draw:
-          - {z: 502, line: {color: black, width: 0.17, dash: [1.05, 0.95]}}
-
-  - id: road_casing
+  # Roads: casing and fill. A road stops under a rail bridge and in a vehicle
+  # tunnel (`road_tunnel` draws the dashed casings). A one-lane road also stops
+  # at each end of any vehicle bridge, where the bridge bar replaces it. A wider
+  # road stops only beside the one-lane stretch a bridge sits on (LINZ splits
+  # the road there), which takes two layers: the road outside bridges, plus the
+  # part at bridges that is not beside a one-lane stretch.
+  - id: road_wide
     source: topo.road_line
-    rules:
-      - {name: lanes4, when: lane_count >= 4, draw: [{z: 508, line: {color: black, width: 1.10}}]}
-      - {name: lanes2, when: lane_count >= 2, draw: [{z: 508, line: {color: black, width: 0.85}}]}
-      - {name: narrow, draw: [{z: 508, line: {color: black, width: 0.64}}]}
-
-  - id: road_fill
-    source: topo.road_line
-    rules:
+    where: lane_count >= 2
+    cut:
+      - &road_at_bridge {source: topo.bridge_line, where: type = 'vehicle', buffer: 0.1, min_length: 1.0}
+      - *road_under_rail
+      - &road_in_tunnel {source: topo.tunnel_line, where: type = 'vehicle' and subtype is null, buffer: 0.04, min_length: 1.0}
+    rules: &road_wide_rules
       # `status` (under construction, closed) changes nothing: `surface` already says what is printed.
-      - {name: hwy4, when: lane_count >= 4 and highway_number is not null, draw: [{z: 514, line: {color: road_highway, width: 0.80}}]}
-      - {name: hwy2, when: lane_count >= 2 and highway_number is not null, draw: [{z: 514, line: {color: road_highway, width: 0.55}}]}
-      - {name: hwy1, when: highway_number is not null, draw: [{z: 514, line: {color: road_highway, width: 0.34}}]}
-      - {name: sealed4, when: lane_count >= 4 and surface = 'sealed', draw: [{z: 512, line: {color: ink_orange, width: 0.80}}]}
-      - {name: sealed2, when: lane_count >= 2 and surface = 'sealed', draw: [{z: 512, line: {color: ink_orange, width: 0.55}}]}
-      - {name: sealed1, when: surface = 'sealed', draw: [{z: 512, line: {color: ink_orange, width: 0.34}}]}
+      - {name: hwy4, when: lane_count >= 4 and highway_number is not null, draw: [&road_casing4 {z: 508, line: {color: black, width: 1.10}}, {z: 514, line: {color: road_highway, width: 0.80}}]}
+      - {name: hwy2, when: highway_number is not null, draw: [&road_casing2 {z: 508, line: {color: black, width: 0.85}}, {z: 514, line: {color: road_highway, width: 0.55}}]}
+      - {name: sealed4, when: lane_count >= 4 and surface = 'sealed', draw: [*road_casing4, {z: 512, line: {color: ink_orange, width: 0.80}}]}
+      - {name: sealed2, when: surface = 'sealed', draw: [*road_casing2, {z: 512, line: {color: ink_orange, width: 0.55}}]}
       - name: metalled4
         when: lane_count >= 4 and surface = 'metalled'
         draw:
-          - {z: 510, line: {color: white, width: 0.80}}
+          - *road_casing4
+          - &road_bare4 {z: 510, line: {color: white, width: 0.80}}
           - {z: 512, line: {color: ink_orange, width: 0.80, dash: [3, 1]}}
       - name: metalled2
-        when: lane_count >= 2 and surface = 'metalled'
+        when: surface = 'metalled'
         draw:
-          - {z: 510, line: {color: white, width: 0.55}}
+          - *road_casing2
+          - &road_bare2 {z: 510, line: {color: white, width: 0.55}}
           - {z: 512, line: {color: ink_orange, width: 0.55, dash: [3, 1]}}
+      - {name: unmetalled4, when: lane_count >= 4, draw: [*road_casing4, *road_bare4]}
+      - {name: unmetalled2, draw: [*road_casing2, *road_bare2]}
+
+  - id: road_wide_bridge
+    source: topo.road_line
+    where: lane_count >= 2
+    within: [*road_at_bridge]
+    cut:
+      - {source: topo.road_line, where: lane_count < 2, buffer: 0.06, min_length: 1.0}
+      - *road_under_rail
+      - *road_in_tunnel
+    rules: *road_wide_rules
+
+  - id: road_narrow
+    source: topo.road_line
+    where: lane_count < 2
+    cut: [*road_at_bridge, *road_under_rail, *road_in_tunnel]
+    rules:
+      - {name: hwy1, when: highway_number is not null, draw: [&road_casing1 {z: 508, line: {color: black, width: 0.65}}, {z: 514, line: {color: road_highway, width: 0.34}}]}
+      - {name: sealed1, when: surface = 'sealed', draw: [*road_casing1, {z: 512, line: {color: ink_orange, width: 0.34}}]}
       - name: metalled1
         when: surface = 'metalled'
         draw:
-          - {z: 510, line: {color: white, width: 0.34}}
+          - *road_casing1
+          - &road_bare1 {z: 510, line: {color: white, width: 0.34}}
           - {z: 512, line: {color: ink_orange, width: 0.34, dash: [3, 1]}}
-      - {name: unmetalled4, when: lane_count >= 4, draw: [{z: 510, line: {color: white, width: 0.80}}]}
-      - {name: unmetalled2, when: lane_count >= 2, draw: [{z: 510, line: {color: white, width: 0.55}}]}
-      - {name: unmetalled1, draw: [{z: 510, line: {color: white, width: 0.34}}]}
+      - {name: unmetalled1, draw: [*road_casing1, *road_bare1]}
 
-  # A ford turns the road fill blue for 0.75 mm either side of the point.
+  # A ford turns the road fill blue for 0.75 mm either side of the point. Every
+  # road inside the disc turns, not only the one the ford is on.
   - id: road_ford
     source: topo.road_line
     within:
-      - {source: topo.transport_point, where: "type = 'ford'", box: {width: "1.5", height: 1.5}}
+      - {source: topo.transport_point, where: "type = 'ford'", buffer: 0.77}
     rules:
       - {name: lanes4, when: lane_count >= 4, draw: [{z: 515, line: {color: ink_blue, width: 0.80}}]}
       - {name: lanes2, when: lane_count >= 2, draw: [{z: 515, line: {color: ink_blue, width: 0.55}}]}
       - {name: narrow, draw: [{z: 515, line: {color: ink_blue, width: 0.34}}]}
-
-  - id: air_runway
-    source: topo.runway
-    rules:
-      - {name: sealed, when: surface = 'sealed', draw: [{z: 500, line: {color: black, width: 0.24}}]}
-      - {name: grass, draw: [{z: 500, line: {color: black, width: 0.17, dash: [1.0, 0.5]}}]}
-
-  # topo.airport is the aerodrome boundary, which Topo50 does not print.
-  - id: air_airport
-    source: topo.airport
-    rules:
-      - draw: []
-
-  - id: transport_cable
-    source: topo.structure_line
-    where: type in ('cableway_people', 'cableway_industrial', 'ski_lift', 'ski_tow', 'walkwire', 'ladder')
-    rules:
-      - name: walkwire
-        when: type = 'walkwire'
-        draw:
-          - {z: 530, line: {color: black, width: 0.3}}
-          - {z: 530, markers: {symbol: road_footbridge_start, placement: first}}
-          - {z: 530, markers: {symbol: road_footbridge_end, placement: last}}
-      - name: ladder
-        when: type = 'ladder'
-        draw:
-          - {z: 530, line: {color: black, width: 0.1}}
-          - {z: 530, markers: {symbol: road_ladder_end, placement: ends}}
-      # Lifts and tows carry a mark every 4 or 5 mm, the first 2 mm from the start.
-      - name: ski_tow
-        when: type = 'ski_tow'
-        draw:
-          - {z: 530, line: {color: black, width: 0.1}}
-          - {z: 531, markers: {symbol: transport_tow, placement: interval, interval: 5.0, start: 2.0}}
-      - name: cableway_people
-        when: type = 'cableway_people'
-        draw:
-          - {z: 530, line: {color: black, width: 0.25}}
-          - {z: 531, markers: {symbol: transport_end, placement: ends}}
-      - name: lift
-        draw:
-          - {z: 530, line: {color: black, width: 0.125}}
-          - {z: 531, markers: {symbol: transport_car, placement: interval, interval: 4.0, start: 2.0}}
-
-  - id: transport_point
-    source: topo.transport_point
-    where: type = 'helipad'
-    rules:
-      - draw:
-          - {z: 720, marker: {symbol: air_helipad}}
-
-  - id: road_gate
-    source: topo.structure_point
-    where: type in ('gate', 'ladder', 'cattlestop')
-    rules:
-      - {name: ladder, when: type = 'ladder', draw: [{z: 720, marker: {symbol: road_ladder}}]}
-      - {name: cattlestop, when: type = 'cattlestop', draw: [{z: 720, marker: {symbol: road_cattlestop, angle: "90 - orientation * 57.29578"}}]}
-      # `orientation` is radians anticlockwise; the gate bar lies across the road.
-      - {name: locked, when: subtype = 'locked', draw: [{z: 720, blend: overprint, marker: {symbol: road_gate_locked, angle: "-orientation * 57.29578"}}]}
-      - {name: gate, draw: [{z: 720, marker: {symbol: road_gate, angle: "-orientation * 57.29578"}}]}
 
   # Flyovers. Only the legacy road table says which road is on top
   # (`rd_priority`), so those few hundred roads are drawn again, casing and
@@ -249,7 +209,7 @@ layers:
     rules:
       - {name: casing4, when: num_lanes >= 4, draw: [{z: 522, line: {color: black, width: 1.10}}]}
       - {name: casing2, when: num_lanes >= 2 and num_lanes < 4, draw: [{z: 522, line: {color: black, width: 0.85}}]}
-      - {name: casing1, when: num_lanes < 2, draw: [{z: 522, line: {color: black, width: 0.64}}]}
+      - {name: casing1, when: num_lanes < 2, draw: [{z: 522, line: {color: black, width: 0.65}}]}
       - {name: hwy4, when: num_lanes >= 4 and hway_num is not null, draw: [{z: 524, line: {color: road_highway, width: 0.80}}]}
       - {name: hwy2, when: num_lanes >= 2 and num_lanes < 4 and hway_num is not null, draw: [{z: 524, line: {color: road_highway, width: 0.55}}]}
       - {name: hwy1, when: num_lanes < 2 and hway_num is not null, draw: [{z: 524, line: {color: road_highway, width: 0.34}}]}
@@ -259,10 +219,3 @@ layers:
       - {name: bare4, when: num_lanes >= 4 and hway_num is null and surface != 'sealed', draw: [{z: 523, line: {color: white, width: 0.80}}]}
       - {name: bare2, when: num_lanes < 4 and hway_num is null and surface != 'sealed', draw: [{z: 523, line: {color: white, width: 0.55}}]}
 
-  - id: road_shield
-    source: product.nztopo50_carto_symbol
-    where: type = 'highway_shield'
-    rules:
-      - draw:
-          - {z: 790, marker: {symbol: road_shield}}
-          - {z: 791, text: {text: label, font: "'Bold'", size: 2.03, color: road_highway, layout: point, rise: 0.135}}

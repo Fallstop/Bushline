@@ -68,18 +68,21 @@ impl Mask {
         }
     }
 
-    /// Split `line` into the runs inside and outside the mask.
-    pub fn split(&self, line: &[Pt]) -> (Vec<Vec<Pt>>, Vec<Vec<Pt>>) {
+    /// Split `line` into the runs inside and outside the mask. `base` is the
+    /// distance along the original line at which `line` starts; each piece
+    /// records where it starts on that original line.
+    pub fn split(&self, line: &[Pt], base: f64) -> (Vec<Piece>, Vec<Piece>) {
         let (mut inside, mut outside) = (Vec::new(), Vec::new());
         if line.len() < 2 || !self.bbox.intersects(&BBox::of(line.iter().copied())) {
-            outside.push(line.to_vec());
+            outside.push(Piece { points: line.to_vec(), start: base });
             return (inside, outside);
         }
         let mut run: Vec<Pt> = Vec::new();
-        let mut run_inside = false;
+        let (mut run_inside, mut run_start, mut dist) = (false, base, base);
         let mut ts = Vec::new();
         for w in line.windows(2) {
             let (a, b) = (w[0], w[1]);
+            let len = a.dist(b);
             ts.clear();
             if self.bbox.intersects(&BBox::of([a, b])) {
                 self.crossings(a, b, &mut ts);
@@ -94,32 +97,42 @@ impl Mask {
                 let is_in = self.contains(p.lerp(q, 0.5));
                 if run.is_empty() {
                     run.push(p);
-                    run_inside = is_in;
+                    (run_inside, run_start) = (is_in, dist + prev * len);
                 } else if is_in != run_inside {
-                    let done = std::mem::replace(&mut run, vec![p]);
+                    let done = Piece { points: std::mem::replace(&mut run, vec![p]), start: run_start };
                     if run_inside { &mut inside } else { &mut outside }.push(done);
-                    run_inside = is_in;
+                    (run_inside, run_start) = (is_in, dist + prev * len);
                 }
                 run.push(q);
                 prev = t;
             }
+            dist += len;
         }
         if run.len() >= 2 {
-            if run_inside { &mut inside } else { &mut outside }.push(run);
+            if run_inside { &mut inside } else { &mut outside }.push(Piece { points: run, start: run_start });
         }
         (inside, outside)
     }
 }
 
+/// A stretch of a masked line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub points: Vec<Pt>,
+    /// Distance (metres) along the original line at which the piece starts,
+    /// so a dash pattern carries on across the gaps a mask cuts.
+    pub start: f64,
+}
+
 /// Parts of `lines` outside every mask in `cut` and, when `within` is given,
 /// inside at least one of its masks (so `Some(&[])` keeps nothing).
-pub fn apply(lines: Vec<Vec<Pt>>, cut: &[Mask], within: Option<&[Mask]>) -> Vec<Vec<Pt>> {
-    let mut cur = lines;
+pub fn apply(lines: Vec<Vec<Pt>>, cut: &[Mask], within: Option<&[Mask]>) -> Vec<Piece> {
+    let mut cur: Vec<Piece> = lines.into_iter().map(|points| Piece { points, start: 0.0 }).collect();
     if let Some(within) = within {
-        cur = cur.iter().flat_map(|l| within.iter().flat_map(|m| m.split(l).0).collect::<Vec<_>>()).collect();
+        cur = cur.iter().flat_map(|l| within.iter().flat_map(|m| m.split(&l.points, l.start).0).collect::<Vec<_>>()).collect();
     }
     for m in cut {
-        cur = cur.iter().flat_map(|l| m.split(l).1).collect();
+        cur = cur.iter().flat_map(|l| m.split(&l.points, l.start).1).collect();
     }
     cur
 }
@@ -227,11 +240,12 @@ mod tests {
     fn cuts_a_gap() {
         let sq = Mask::new(vec![vec![Pt::new(4.0, -1.0), Pt::new(6.0, -1.0), Pt::new(6.0, 1.0), Pt::new(4.0, 1.0)]]);
         let line = vec![Pt::new(0.0, 0.0), Pt::new(5.0, 0.0), Pt::new(10.0, 0.0)];
-        let (inside, outside) = sq.split(&line);
-        assert_eq!(inside, vec![vec![Pt::new(4.0, 0.0), Pt::new(5.0, 0.0), Pt::new(6.0, 0.0)]]);
+        let (inside, outside) = sq.split(&line, 0.0);
+        assert_eq!(inside, vec![Piece { points: vec![Pt::new(4.0, 0.0), Pt::new(5.0, 0.0), Pt::new(6.0, 0.0)], start: 4.0 }]);
         assert_eq!(outside.len(), 2);
-        assert_eq!(outside[0], vec![Pt::new(0.0, 0.0), Pt::new(4.0, 0.0)]);
-        assert_eq!(outside[1], vec![Pt::new(6.0, 0.0), Pt::new(10.0, 0.0)]);
+        assert_eq!(outside[0], Piece { points: vec![Pt::new(0.0, 0.0), Pt::new(4.0, 0.0)], start: 0.0 });
+        // The far side of the gap remembers how far along the line it starts.
+        assert_eq!(outside[1], Piece { points: vec![Pt::new(6.0, 0.0), Pt::new(10.0, 0.0)], start: 6.0 });
         assert_eq!(apply(vec![line.clone()], std::slice::from_ref(&sq), None).len(), 2);
         // A 20-gon ring whose first vertex is in view, with the far side out of
         // reach, comes back as one run through that vertex.

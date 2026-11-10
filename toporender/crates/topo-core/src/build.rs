@@ -214,7 +214,7 @@ impl<'a> Builder<'a> {
             }
             // Masks split lines, and keep or drop whole points.
             let masked = !cut.is_empty() || within.is_some();
-            let lines: Option<Vec<Vec<Pt>>> = match &f.geom {
+            let lines: Option<Vec<clip::Piece>> = match &f.geom {
                 Geometry::Lines(l) if masked => Some(clip::apply(l.clone(), cut, within)),
                 _ => None,
             };
@@ -260,11 +260,11 @@ impl<'a> Builder<'a> {
         self.scene.items.push(Item { z: c.draw.z, class: c.class, blend, bbox, prim });
     }
 
-    fn draw(&mut self, c: &Compiled, f: &Feature, clipped: Option<&[Vec<Pt>]>) -> Result<()> {
+    fn draw(&mut self, c: &Compiled, f: &Feature, clipped: Option<&[clip::Piece]>) -> Result<()> {
         let mpm = self.scene.metres_per_mm;
         let d = c.draw;
         let (lines, closed): (Vec<Vec<Pt>>, bool) = match (&f.geom, clipped) {
-            (_, Some(l)) => (l.to_vec(), false),
+            (_, Some(l)) => (l.iter().map(|p| p.points.clone()).collect(), false),
             (Geometry::Lines(l), None) => (l.clone(), false),
             (Geometry::Polygons(p), None) => (p.iter().flatten().cloned().collect(), true),
             (Geometry::Points(_), None) => (Vec::new(), false),
@@ -276,8 +276,21 @@ impl<'a> Builder<'a> {
             }
             let stroke =
                 StrokeStyle { color: self.style.color(&l.color)?, width: l.width, cap: l.cap, join: l.join, dash: l.dash.clone(), dash_offset: l.dash_offset };
-            let bbox = BBox::of(lines.iter().flatten().copied()).grow((l.width / 2.0 + 0.2) * mpm);
-            self.push(c, bbox, Prim::Stroke { lines, closed, stroke });
+            let reach = (l.width / 2.0 + 0.2) * mpm;
+            match clipped.filter(|_| !l.dash.is_empty()) {
+                // Pieces of a masked, dashed line each start where they sit on the
+                // whole line, so the pattern carries on across the gaps.
+                Some(pieces) => {
+                    for (line, piece) in lines.into_iter().zip(pieces) {
+                        let stroke = StrokeStyle { dash_offset: l.dash_offset + piece.start / mpm, ..stroke.clone() };
+                        self.push(c, BBox::of(line.iter().copied()).grow(reach), Prim::Stroke { lines: vec![line], closed: false, stroke });
+                    }
+                }
+                None => {
+                    let bbox = BBox::of(lines.iter().flatten().copied()).grow(reach);
+                    self.push(c, bbox, Prim::Stroke { lines, closed, stroke });
+                }
+            }
         } else if let Some(fill) = &d.fill {
             let Geometry::Polygons(polys) = &f.geom else { return Ok(()) };
             let paint = match (&fill.color, &fill.pattern) {
