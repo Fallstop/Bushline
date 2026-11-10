@@ -157,17 +157,31 @@ pub fn ring_to_box(ring: &[Pt], b: &BBox) -> Vec<Pt> {
     cur
 }
 
-/// Runs of consecutive segments that touch `reach`, each with the distance
-/// (metres) from the start of the line to the start of the run.
-pub fn line_runs(line: &[Pt], closed: bool, reach: &BBox) -> Vec<(Vec<Pt>, f64)> {
+/// A stretch of a line kept for drawing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub points: Vec<Pt>,
+    /// Distance (metres) from the start of the line to the start of the run,
+    /// which keeps dashes in phase.
+    pub start: f64,
+    /// The run is the whole of a closed ring and should be drawn closed.
+    pub whole_ring: bool,
+}
+
+/// Runs of consecutive segments that touch `reach`. `join_ring` lets a run
+/// continue through a ring's start vertex, so the corner there gets a join
+/// rather than two caps; leave it off for dashed strokes, whose pattern
+/// restarts at that vertex.
+pub fn line_runs(line: &[Pt], closed: bool, join_ring: bool, reach: &BBox) -> Vec<Run> {
     let n = line.len();
     if n < 2 {
         return Vec::new();
     }
-    if BBox::of(line.iter().copied()).grow(0.0).intersects(reach) && n <= 16 {
-        return vec![(line.to_vec(), 0.0)];
+    let whole = || vec![Run { points: line.to_vec(), start: 0.0, whole_ring: closed }];
+    if BBox::of(line.iter().copied()).intersects(reach) && n <= 16 {
+        return whole();
     }
-    let mut out: Vec<(Vec<Pt>, f64)> = Vec::new();
+    let mut out: Vec<Run> = Vec::new();
     let mut run: Vec<Pt> = Vec::new();
     let (mut dist, mut run_start, mut all) = (0.0, 0.0, true);
     let segs = if closed { n } else { n - 1 };
@@ -182,26 +196,25 @@ pub fn line_runs(line: &[Pt], closed: bool, reach: &BBox) -> Vec<(Vec<Pt>, f64)>
         } else {
             all = false;
             if run.len() >= 2 {
-                out.push((std::mem::take(&mut run), run_start));
+                out.push(Run { points: std::mem::take(&mut run), start: run_start, whole_ring: false });
             }
             run.clear();
         }
         dist += a.dist(b);
     }
     if all {
-        // Untouched closed rings go back whole so the caller can close the path.
-        return vec![(line.to_vec(), 0.0)];
+        return whole();
     }
     if run.len() >= 2 {
-        out.push((run, run_start));
+        out.push(Run { points: run, start: run_start, whole_ring: false });
     }
     // A ring whose start vertex is in view comes out as a run ending there and
-    // a run starting there; join them so the corner gets a join, not two caps.
-    if closed && out.len() >= 2 && out[0].1 == 0.0 && out.last().is_some_and(|l| l.0.last() == Some(&line[0])) {
-        let (mut tail, start) = out.pop().expect("checked");
-        let (head, _) = out.remove(0);
-        tail.extend_from_slice(&head[1..]);
-        out.push((tail, start));
+    // a run starting there.
+    if closed && join_ring && out.len() >= 2 && out[0].start == 0.0 && out.last().is_some_and(|l| l.points.last() == Some(&line[0])) {
+        let mut tail = out.pop().expect("checked");
+        let head = out.remove(0);
+        tail.points.extend_from_slice(&head.points[1..]);
+        out.push(tail);
     }
     out
 }
@@ -223,9 +236,20 @@ mod tests {
         // A 20-gon ring whose first vertex is in view, with the far side out of
         // reach, comes back as one run through that vertex.
         let ring: Vec<Pt> = (0..20).map(|i| (i as f64 / 20.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| Pt::new(100.0 * c, 100.0 * s)).collect();
-        let runs = line_runs(&ring, true, &BBox::new(50.0, -60.0, 120.0, 60.0));
+        let reach = BBox::new(50.0, -60.0, 120.0, 60.0);
+        let runs = line_runs(&ring, true, true, &reach);
         assert_eq!(runs.len(), 1, "{runs:?}");
-        assert!(runs[0].0.contains(&ring[0]) && runs[0].0.first() != Some(&ring[0]));
+        assert!(runs[0].points.contains(&ring[0]) && runs[0].points.first() != Some(&ring[0]) && !runs[0].whole_ring);
+        // Dashed strokes keep the two runs: the dash pattern restarts at the ring's start.
+        let runs = line_runs(&ring, true, false, &reach);
+        assert_eq!(runs.len(), 2);
+        assert_eq!((runs[0].start, runs[0].points[0]), (0.0, ring[0]));
+        // A ring with a single segment out of reach is not mistaken for the whole ring.
+        let mut far = ring.clone();
+        far[10] = Pt::new(-5000.0, 0.0);
+        far[11] = Pt::new(-5000.0, -10.0);
+        let runs = line_runs(&far, true, true, &BBox::new(-200.0, -200.0, 200.0, 200.0));
+        assert!(runs.iter().all(|r| !r.whole_ring), "{runs:?}");
         assert!(apply(vec![line], &[], Some(&[])).is_empty(), "an empty `within` keeps nothing");
     }
 }

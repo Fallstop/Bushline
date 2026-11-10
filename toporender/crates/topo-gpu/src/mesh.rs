@@ -130,13 +130,17 @@ impl Builder<'_> {
 
     /// Append triangles, mapping each mesh vertex to tile-local ground coordinates.
     fn emit(&mut self, mesh: &Mesh, ink: u32, mode: u8, place: impl Fn([f32; 2]) -> ([f32; 2], [f32; 2])) {
+        let pattern = ink >> 16 != 0;
+        // Erasing with no ink (white) clears nothing, whatever kind of mark asks.
+        if mode == 2 && !pattern && ink & 0xff == 0 {
+            return;
+        }
         let base = self.out.verts.len() as u32;
         self.out.verts.extend(mesh.vertices.iter().map(|v| {
             let (pos, uv) = place(*v);
             TriVertex { pos, uv, ink }
         }));
         let idx = mesh.indices.iter().map(|i| base + i);
-        let pattern = ink >> 16 != 0;
         if mode != 0 {
             self.flush();
             let start = self.out.indices.len() as u32;

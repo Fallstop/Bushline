@@ -160,6 +160,20 @@ fn damaged_packs_fail_cleanly() {
         prim: Prim::Markers { symbol: 7, instances: vec![Instance { at: Pt::new(1.0, 1.0), angle: 0.0, scale: 1.0 }] },
     }];
     assert!(codec::decode_tile(&style, &codec::encode_tile(&wrong, Pt::new(0.0, 0.0))).is_err());
+    // So are an empty tint raster (no GPU texture can be made from it) and a
+    // stroke far wider than any map symbol (it would tessellate without bound).
+    let mut empty = full.clone();
+    empty.rasters = vec![RasterLayer { origin: Pt::new(0.0, 0.0), pixel: 10.0, width: 0, height: 0, data: Vec::new(), plate: 0 }];
+    empty.items = vec![Item { z: 0, class: 0, blend: Blend::Multiply, bbox: BBox::new(0.0, 0.0, 1.0, 1.0), prim: Prim::Raster(0) }];
+    assert!(codec::decode_tile(&style, &codec::encode_tile(&empty, Pt::new(0.0, 0.0))).is_err());
+    let mut wide = full.clone();
+    wide.items.retain(|i| matches!(i.prim, Prim::Stroke { .. }));
+    for item in &mut wide.items {
+        if let Prim::Stroke { stroke, .. } = &mut item.prim {
+            stroke.width = 1e6;
+        }
+    }
+    assert!(codec::decode_tile(&style, &codec::encode_tile(&wide, Pt::new(0.0, 0.0))).is_err());
     // A tile entry pointing past the end of the pack is an error, not a panic.
     let bytes = topo_pack::write(grid, &style, &[((0, 0), raw_tile)]).unwrap();
     let header = topo_pack::read_header(&bytes).unwrap();

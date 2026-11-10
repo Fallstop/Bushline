@@ -31,20 +31,17 @@ pub fn clip(scene: &Scene, tile: &BBox, margin: f64) -> Scene {
                 let dashed = stroke.dash.len() >= 2;
                 let mut solid = Vec::new();
                 for line in lines {
-                    for (run, start) in line_runs(line, *closed, &reach) {
-                        let whole = run.len() == line.len();
-                        if dashed && !whole {
+                    for run in line_runs(line, *closed, !dashed, &reach) {
+                        let bbox = BBox::of(run.points.iter().copied()).grow(stroke.width * mpm);
+                        if run.whole_ring {
+                            push(bbox, Prim::Stroke { lines: vec![run.points], closed: true, stroke: stroke.clone() });
+                        } else if dashed {
                             // A run cut out of a dashed line carries its own phase.
                             let mut s = stroke.clone();
-                            s.dash_offset += start / mpm;
-                            push(BBox::of(run.iter().copied()).grow(stroke.width * mpm), Prim::Stroke { lines: vec![run], closed: false, stroke: s });
-                        } else if whole && *closed {
-                            push(
-                                BBox::of(run.iter().copied()).grow(stroke.width * mpm),
-                                Prim::Stroke { lines: vec![run], closed: true, stroke: stroke.clone() },
-                            );
+                            s.dash_offset += run.start / mpm;
+                            push(bbox, Prim::Stroke { lines: vec![run.points], closed: false, stroke: s });
                         } else {
-                            solid.push(run);
+                            solid.push(run.points);
                         }
                     }
                 }

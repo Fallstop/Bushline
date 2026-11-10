@@ -134,9 +134,9 @@ fn render_tile(scene: &Scene, symbols: &[SymPaths], faces: &[Option<ttf_parser::
                 let reach = tile_box.grow((stroke.width * 2.0 + 1.0) * mpm);
                 for line in lines {
                     // Each run keeps its distance from the line start so dashes stay in phase.
-                    for (run, start) in clip::line_runs(line, *closed, &reach) {
-                        let whole = run.len() == line.len() && *closed;
-                        let Some(path) = p.rings(std::iter::once(&run), whole) else { continue };
+                    for run in clip::line_runs(line, *closed, stroke.dash.is_empty(), &reach) {
+                        let (start, whole) = (run.start, run.whole_ring);
+                        let Some(path) = p.rings(std::iter::once(&run.points), whole) else { continue };
                         let mut st = p.stroke(stroke, p.ppm);
                         if st.dash.is_some() {
                             st.dash =

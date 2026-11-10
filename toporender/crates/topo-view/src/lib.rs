@@ -58,9 +58,7 @@ impl MapView {
         if !(factor.is_finite() && factor > 0.0) {
             return;
         }
-        // Far enough out that MAX_VISIBLE tiles cover the view, and no further.
-        let widest = self.header.grid.tile_size * ((MAX_VISIBLE as f64).sqrt() - 1.0) / w.max(h).max(1.0);
-        let next = (self.units_per_px / factor).clamp(MIN_UNITS_PER_PX, widest.max(MIN_UNITS_PER_PX));
+        let next = (self.units_per_px / factor).clamp(MIN_UNITS_PER_PX, self.widest(w, h));
         // Move the centre by the zoom actually applied, so hitting a limit does not pan.
         let k = next / self.units_per_px;
         let (ox, oy) = ((x - w / 2.0) * self.units_per_px, (h / 2.0 - y) * self.units_per_px);
@@ -68,19 +66,28 @@ impl MapView {
         self.units_per_px = next;
     }
 
+    /// The coarsest zoom at which a `w` x `h` pixel view touches at most
+    /// `MAX_VISIBLE` tiles wherever it sits: a view spanning `a` tiles one way
+    /// can touch `a + 1`, so solve `(a + 1)(b + 1) = MAX_VISIBLE`.
+    fn widest(&self, w: f64, h: f64) -> f64 {
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        let root = ((w + h).powi(2) + 4.0 * w * h * (MAX_VISIBLE as f64 - 1.0)).sqrt();
+        (self.header.grid.tile_size * (root - (w + h)) / (2.0 * w * h)).max(MIN_UNITS_PER_PX)
+    }
+
     /// Draw the view into `target`. Returns true while tiles are still loading,
     /// in which case the host should draw another frame. `scale` is the plate
     /// resolution relative to the output (see `View::scale`).
     pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, width: u32, height: u32, scale: f32) -> bool {
         self.frame += 1;
+        // A resize can leave the view wider than the limit `zoom_at` enforced.
+        self.units_per_px = self.units_per_px.min(self.widest(width as f64, height as f64));
         let (hw, hh) = (width as f64 / 2.0 * self.units_per_px, height as f64 / 2.0 * self.units_per_px);
         let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
-        // Too many tiles in view (zoomed out beyond the single level of detail): draw none.
+        // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
         let mut wanted: Vec<(i32, i32)> = self.header.grid.cover(&area).unwrap_or_default();
         wanted.retain(|k| self.entries.contains_key(k) && !self.failed.contains(k));
-        if wanted.len() > MAX_VISIBLE {
-            wanted.clear();
-        }
+        wanted.truncate(MAX_VISIBLE);
         let mut loads = 0;
         for key in &wanted {
             if self.tiles.contains_key(key) {
@@ -109,12 +116,14 @@ impl MapView {
             }
         }
         // Keep what is on screen plus the most recently used few.
-        if self.tiles.len() > wanted.len() + CACHE_SPARE {
-            let mut old: Vec<u64> = self.tiles.values().map(|t| t.1).filter(|age| *age != self.frame).collect();
-            old.sort_unstable_by(|a, b| b.cmp(a));
-            let cutoff = old.get(CACHE_SPARE.saturating_sub(1)).copied().unwrap_or(0);
-            let frame = self.frame;
-            self.tiles.retain(|_, t| t.1 == frame || t.1 >= cutoff);
+        let frame = self.frame;
+        let mut spare: Vec<((i32, i32), u64)> = self.tiles.iter().filter(|(_, t)| t.1 != frame).map(|(k, t)| (*k, t.1)).collect();
+        if spare.len() > CACHE_SPARE {
+            // Newest first; ties broken by key so exactly CACHE_SPARE survive.
+            spare.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            for (key, _) in &spare[CACHE_SPARE..] {
+                self.tiles.remove(key);
+            }
         }
         let visible: Vec<&GpuTile> = wanted.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
         let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height, scale };

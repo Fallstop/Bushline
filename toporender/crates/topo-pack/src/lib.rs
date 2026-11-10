@@ -140,7 +140,7 @@ pub fn write(grid: Grid, style: &StyleBlock, tiles: &[((i32, i32), Vec<u8>)]) ->
         let mut w = wire::Writer::default();
         w.buf.extend_from_slice(MAGIC);
         // The header's own length, so a reader knows how much to fetch first.
-        w.buf.extend_from_slice(&(base as u32).to_le_bytes());
+        w.buf.extend_from_slice(&u32::try_from(base).unwrap_or(u32::MAX).to_le_bytes());
         w.uint(VERSION as u64);
         w.f64(grid.origin.x);
         w.f64(grid.origin.y);
@@ -165,6 +165,9 @@ pub fn write(grid: Grid, style: &StyleBlock, tiles: &[((i32, i32), Vec<u8>)]) ->
             break;
         }
         base = next;
+    }
+    if base >= u32::MAX as u64 {
+        bail!("pack header is too large");
     }
     let mut out = build(base);
     blobs.iter().for_each(|b| out.extend_from_slice(b));

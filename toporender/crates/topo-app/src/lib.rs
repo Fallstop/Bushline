@@ -139,9 +139,18 @@ impl State {
         let frame = match surface.get_current_texture() {
             T::Success(f) | T::Suboptimal(f) => f,
             // Reconfigure and try again next frame, or the map would stay stale until the next input.
-            T::Outdated | T::Lost => {
+            T::Outdated => {
                 surface.configure(&self.gpu.device, &self.config);
                 return self.window.request_redraw();
+            }
+            // A lost surface has to be made again from the window.
+            T::Lost => {
+                self.surface = self.instance.create_surface(self.window.clone()).ok();
+                if let Some(surface) = &self.surface {
+                    surface.configure(&self.gpu.device, &self.config);
+                    self.window.request_redraw();
+                }
+                return;
             }
             T::Timeout => return self.window.request_redraw(),
             _ => return,
@@ -211,12 +220,20 @@ impl State {
             }
             WindowEvent::RedrawRequested => return self.draw(),
             WindowEvent::CursorMoved { position, .. } => {
-                if self.dragging {
+                let dragged = self.dragging;
+                if dragged {
                     self.map.pan(position.x - self.cursor.x, position.y - self.cursor.y);
                 }
                 self.cursor = position;
+                // A pointer merely passing over the map changes nothing.
+                if !dragged {
+                    return;
+                }
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => self.dragging = state == ElementState::Pressed,
+            WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
+                self.dragging = state == ElementState::Pressed;
+                return;
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y as f64,

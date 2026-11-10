@@ -83,8 +83,17 @@ impl Expr {
                 Value::Null => Value::Null,
                 v => b(!v.truthy()),
             },
-            Expr::And(l, r) => b(l.eval(row).truthy() && r.eval(row).truthy()),
-            Expr::Or(l, r) => b(l.eval(row).truthy() || r.eval(row).truthy()),
+            // Three-valued, as in SQL: a definite answer wins over NULL.
+            Expr::And(l, r) => match (truth(&l.eval(row)), truth(&r.eval(row))) {
+                (Some(false), _) | (_, Some(false)) => b(false),
+                (Some(true), Some(true)) => b(true),
+                _ => Value::Null,
+            },
+            Expr::Or(l, r) => match (truth(&l.eval(row)), truth(&r.eval(row))) {
+                (Some(true), _) | (_, Some(true)) => b(true),
+                (Some(false), Some(false)) => b(false),
+                _ => Value::Null,
+            },
             Expr::IsNull(e, neg) => b((e.eval(row) == Value::Null) != *neg),
             Expr::In(e, list, neg) => match e.eval(row) {
                 Value::Null => Value::Null,
@@ -138,6 +147,11 @@ impl Expr {
     pub fn matches(&self, row: &[Value]) -> bool {
         self.eval(row).truthy()
     }
+}
+
+/// A value as a truth value; NULL is unknown.
+fn truth(v: &Value) -> Option<bool> {
+    if *v == Value::Null { None } else { Some(v.truthy()) }
 }
 
 fn loose_eq(a: &Value, b: &Value) -> bool {
@@ -364,6 +378,8 @@ mod tests {
         for e in ["subtype != 'foot'", "not (subtype = 'foot')", "not subtype = 'foot'", "subtype not in ('foot')", "subtype in ('foot')"] {
             assert!(!ok(e), "{e}");
         }
+        assert!(!ok("not (subtype = 'x' or subtype = 'y')") && !ok("not (subtype = 'x' and lanes = 2)"));
+        assert!(ok("subtype = 'x' or lanes = 2") && ok("not (subtype = 'x' and lanes = 3)"));
         assert!(ok("\"type\" = 'track' AND LENGTH(type) = 5 and 'it''s' = 'it''s'"));
         assert!(Expr::parse("typo = 1", &cols).is_err());
     }

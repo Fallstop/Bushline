@@ -41,3 +41,24 @@ Tests added: line offsetting, ring runs, NULL semantics and precedence, pack
 round trip, and a truncation and corruption sweep over tile and style blocks.
 Still untested: `mesh::build`, the effect of `compact` on rendering, text
 layout, ink ramp collisions.
+
+## Round 2: re-check of the fixes, 2026-11-10 (Opus 5.5, high)
+
+Scope: commit e44904d. The reviewer confirmed round-1 findings 2–4, 6, 11,
+13, 14, 16–19, 21 and 22 fixed, agreed that 7, 15 and 23 are limits, and
+reproduced new findings 1–3 and 5 by running probes.
+
+| # | Finding | Decision |
+|---|---|---|
+| 1 | High: a 0x0 tint raster passed validation and panicked wgpu; raster, pattern and buffer sizes could exceed GPU limits | Fixed: rasters must be 1 to 2,048 samples a side; at most 64 patterns; tested |
+| 2 | Medium: sizes were checked as finite but unbounded, so a 1 kB pack could tessellate to gigabytes; a block of empty lines grew 23x | Fixed: stroke widths, halos, glyph sizes, symbol extents and marker scales are bounded to printable values, and each tile has a point budget and a symbol-vertex budget; tested |
+| 3 | Medium (introduced in e44904d): joining a ring's runs through its start vertex shifted the dash phase, and a joined run of full length was mistaken for the whole ring | Fixed: runs are joined only for undashed strokes (a dash pattern restarts at that vertex anyway), and a run says explicitly whether it is a whole ring; tested |
+| 4 | Medium: at the zoom-out limit a squarish view could touch 36 tiles, more than the 30 allowed, and the map went blank | Fixed: the limit is solved from the view's shape and applied on every draw; the tile list is truncated, never cleared |
+| 5 | Low: `and` / `or` were still two-valued under `not` | Fixed: three-valued throughout; tested |
+| 6 | Low: cache eviction kept every tile tied at the cut-off frame | Fixed: exactly 8 spare tiles survive |
+| 7 | Low: a lost surface was only reconfigured | Fixed: recreated from the window |
+| 8 | Low: halo passes and erase markers in white still erased on the GPU | Fixed: the skip is in the mesh emitter |
+| 9 | Low: hovering the pointer counted as motion and dropped the resolution | Fixed |
+| 10 | Low: a header over 4 GiB truncated silently | Fixed: an error |
+
+Round-1 finding 9 stays partly fixed: there is still one level of detail.

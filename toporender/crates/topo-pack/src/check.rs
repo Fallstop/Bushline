@@ -8,8 +8,18 @@ use topo_core::ink::MAX_PLATES;
 use topo_core::path::Seg;
 use topo_core::scene::*;
 
-/// Largest tint raster edge accepted, in samples.
-const MAX_RASTER: u32 = 8192;
+/// Largest tint raster edge accepted, in samples: within every GPU's texture limit.
+const MAX_RASTER: u32 = 2048;
+/// Pattern tiles are baked two layers each into one array texture.
+const MAX_PATTERNS: usize = 64;
+/// Sizes in paper mm beyond these are not map symbology, and renderers
+/// tessellate in proportion to them.
+const MAX_WIDTH: f64 = 50.0;
+const MAX_SYMBOL: f64 = 500.0;
+const MAX_GLYPH: f64 = 200.0;
+/// Budgets per tile, so a small block cannot expand into gigabytes of mesh.
+const MAX_POINTS: u64 = 4_000_000;
+const MAX_MARK_VERTICES: u64 = 8_000_000;
 
 fn finite(what: &str, v: &[f64]) -> Result<()> {
     if v.iter().all(|x| x.is_finite()) { Ok(()) } else { bail!("{what} is not a finite number") }
@@ -19,7 +29,8 @@ fn stroke(s: &StrokeStyle) -> Result<()> {
     finite("stroke", &[s.width, s.dash_offset])?;
     finite("dash", &s.dash)?;
     let n = s.dash.len();
-    if s.width < 0.0 || !(n == 0 || n == 2 || n == 4) || s.dash.iter().any(|d| *d < 0.0) || (n > 0 && s.dash.iter().sum::<f64>() <= 0.0) {
+    if !(0.0..=MAX_WIDTH).contains(&s.width) || !(n == 0 || n == 2 || n == 4) || s.dash.iter().any(|d| *d < 0.0) || (n > 0 && s.dash.iter().sum::<f64>() <= 0.0)
+    {
         bail!("stroke has an unusable width or dash");
     }
     Ok(())
@@ -41,19 +52,31 @@ pub fn style(s: &StyleBlock) -> Result<()> {
                     Seg::Cubic(a, b, c) => &[*a, *b, *c],
                     Seg::Close => &[],
                 };
-                finite("symbol path", &pts.iter().flat_map(|p| [p.x, p.y]).collect::<Vec<_>>())?;
+                if pts.iter().any(|p| !(p.x.abs() <= MAX_SYMBOL && p.y.abs() <= MAX_SYMBOL)) {
+                    bail!("symbol path is out of range");
+                }
             }
             part.stroke.as_ref().map(stroke).transpose()?;
         }
     }
+    if s.patterns.len() > MAX_PATTERNS {
+        bail!("style has more than {MAX_PATTERNS} patterns");
+    }
     for p in &s.patterns {
         finite("pattern", &p.tile)?;
         // A repeat far below a printable size would make renderers loop forever.
-        if p.tile.iter().any(|t| *t < 0.01) || p.items.iter().any(|(sym, t)| *sym as usize >= s.symbols.len() || !t.0.iter().all(|v| v.is_finite())) {
+        if p.tile.iter().any(|t| !(0.01..=MAX_SYMBOL).contains(t))
+            || p.items.iter().any(|(sym, t)| *sym as usize >= s.symbols.len() || !t.0.iter().all(|v| v.is_finite()))
+        {
             bail!("pattern is not usable");
         }
     }
     Ok(())
+}
+
+/// Vertices one instance of a symbol may tessellate to, generously.
+fn symbol_cost(sym: &Symbol) -> u64 {
+    sym.parts.iter().map(|p| p.path.0.len() as u64 * 64).sum::<u64>().max(1)
 }
 
 pub fn tile(style: &StyleBlock, scene: &Scene) -> Result<()> {
@@ -61,29 +84,42 @@ pub fn tile(style: &StyleBlock, scene: &Scene) -> Result<()> {
     for r in &scene.rasters {
         finite("raster", &[r.origin.x, r.origin.y, r.pixel])?;
         let samples = r.width as u64 * r.height as u64;
-        if r.pixel <= 0.0 || r.width > MAX_RASTER || r.height > MAX_RASTER || samples != r.data.len() as u64 || r.plate as usize >= plates {
+        let sized = (1..=MAX_RASTER).contains(&r.width) && (1..=MAX_RASTER).contains(&r.height);
+        if r.pixel <= 0.0 || !sized || samples != r.data.len() as u64 || r.plate as usize >= plates {
             bail!("tint raster is not usable");
         }
     }
+    let costs: Vec<u64> = style.symbols.iter().map(symbol_cost).collect();
+    let (mut points, mut marks) = (0u64, 0u64);
     for item in &scene.items {
         match &item.prim {
             Prim::Fill { paint: Paint::Pattern(p), .. } if *p as usize >= style.patterns.len() => bail!("tile refers to pattern {p}"),
-            Prim::Fill { .. } => {}
-            Prim::Stroke { stroke: s, .. } => stroke(s)?,
+            Prim::Fill { polys, .. } => points += polys.iter().flatten().map(|r| r.len() as u64 + 1).sum::<u64>() + polys.len() as u64,
+            Prim::Stroke { stroke: s, lines, .. } => {
+                stroke(s)?;
+                points += lines.iter().map(|l| l.len() as u64 + 1).sum::<u64>();
+            }
             Prim::Markers { symbol, instances } => {
-                if *symbol as usize >= style.symbols.len() || instances.iter().any(|i| !(i.angle.is_finite() && i.scale.is_finite())) {
+                let ok = |i: &Instance| i.angle.is_finite() && i.scale.is_finite() && i.scale.abs() <= 100.0;
+                if *symbol as usize >= style.symbols.len() || !instances.iter().all(ok) {
                     bail!("tile has an unusable marker");
                 }
+                marks += instances.len() as u64 * costs[*symbol as usize];
             }
             Prim::Glyphs { font, halo, glyphs, .. } => {
-                let ok = |g: &Glyph| g.angle.is_finite() && g.size.is_finite() && g.size > 0.0 && g.stretch.is_finite();
-                if *font as usize >= style.fonts.len() || !halo.is_finite() || !glyphs.iter().all(ok) {
+                let ok = |g: &Glyph| g.angle.is_finite() && g.size > 0.0 && g.size as f64 <= MAX_GLYPH && g.stretch.is_finite() && g.stretch.abs() <= 100.0;
+                if *font as usize >= style.fonts.len() || !(0.0..=MAX_WIDTH as f32).contains(halo) || !glyphs.iter().all(ok) {
                     bail!("tile has unusable text");
                 }
+                // A glyph and its halo: a few hundred vertices at most.
+                marks += glyphs.len() as u64 * 1024;
             }
             Prim::Raster(i) if *i as usize >= scene.rasters.len() => bail!("tile refers to raster {i}"),
             Prim::Raster(_) => {}
         }
+    }
+    if points > MAX_POINTS || marks > MAX_MARK_VERTICES {
+        bail!("tile is too large to draw ({points} points, about {marks} symbol vertices)");
     }
     Ok(())
 }
