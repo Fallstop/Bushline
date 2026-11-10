@@ -70,7 +70,7 @@ keep style order) and optional `blend`, plus exactly one of:
 | `fill` | polygons | `color` **or** `pattern` |
 | `marker` | points (also line midpoints, polygon centroids) | `symbol`, `scale`, `angle` (expression, clockwise degrees), `offset: [x, y]` |
 | `markers` | along lines and polygon outlines | `symbol`, `placement: interval|fit|vertex|first|last|ends|center` (`fit`: one at each end, the rest evenly between, as near `interval` apart as fits), `interval`, `start` (first marker's distance, default half the interval), `rotate` (default true: symbol x axis follows the line), `offset` (perpendicular), `scale` |
-| `text` | `layout: baseline` (lines) or `layout: point` | `text`, `font`, `size` (em, mm), `color`, `fit`, `angle`, `tracking`, `rise`, `scale`, `halo` (mm round each glyph in which the text's ink is erased first); `text`/`font`/`size`/`fit`/`angle` are expressions, so quote literals: `font: "'Narrow Italic'"` |
+| `text` | `layout: baseline` (lines) or `layout: point` | `text`, `font`, `size` (em, mm), `color`, `fit`, `angle`, `tracking`, `rise`, `scale`, `halo` (mm round each glyph in which the text's ink is erased first), `align` (`start|centre|end` for unfitted text and rows of multi-line labels), `chars` (true when the baseline has one segment per character); `text`/`font`/`size`/`fit`/`angle` are expressions, so quote literals: `font: "'Narrow Italic'"` |
 
 A marker symbol drawn with `rotate: true` has its **x axis along the line**
 and negative y to the line's left. A tick on the left side is

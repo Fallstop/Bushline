@@ -85,7 +85,7 @@ layers:
       - {source: topo.landcover, where: "type = 'ice'"}
     rules:
       - draw:
-          - {z: 205, blend: overprint, text: {text: label, font: "'Narrow Italic'", size: "1.86", rise: 0.04, color: ink_orange, layout: point, angle: orientation}}
+          - {z: 205, blend: overprint, text: {text: label, font: "'Narrow Italic'", size: "1.84", rise: 0.03, color: ink_orange, layout: point, angle: orientation}}
   # LINZ puts a tick on each end of a line and spaces the rest evenly, at most
   # the interval apart: `placement: fit`.
   - id: relief_line

@@ -23,4 +23,4 @@ layers:
       - {source: topo.landcover, where: "type = 'ice'"}
     rules:
       - draw:
-          - {z: 205, blend: overprint, text: {text: label, font: "'Narrow Italic'", size: "1.86", rise: 0.04, color: ink_blue, layout: point, angle: orientation}}
+          - {z: 205, blend: overprint, text: {text: label, font: "'Narrow Italic'", size: "1.84", rise: 0.03, color: ink_blue, layout: point, angle: orientation}}

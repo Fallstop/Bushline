@@ -5,14 +5,18 @@ use crate::geom::{Pt, line_length};
 use crate::scene::Glyph;
 use ttf_parser::Face;
 
-/// How text fills a baseline longer than itself.
+/// How a line of text sits on its baseline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
-    /// Sit centred at natural width (rows of a multi-line label).
+    /// At natural width from the start of the baseline, overhanging its end if longer.
+    Start,
+    /// At natural width, centred on the baseline.
     Centre,
-    /// Spread the gaps between words.
+    /// At natural width, ending at the end of the baseline.
+    End,
+    /// Fitted to the baseline: spread the gaps between words.
     Word,
-    /// Spread every gap.
+    /// Fitted to the baseline: spread every gap.
     Character,
 }
 
@@ -70,10 +74,10 @@ pub fn on_baseline(face: &Face, text: &str, em: f64, path: &[Pt], mpm: f64, fit:
     let ratio = length / width;
     let spaces = glyphs.iter().filter(|g| g.space).count();
     let (stretch, start, per_space, per_gap) = match fit {
-        Fit::Centre => {
-            let s = ratio.min(1.0);
-            (s, (length - width * s) / 2.0, 0.0, 0.0)
-        }
+        // Unfitted text keeps its natural width and may overhang the baseline.
+        Fit::Start => (1.0, 0.0, 0.0, 0.0),
+        Fit::Centre => (1.0, (length - width) / 2.0, 0.0, 0.0),
+        Fit::End => (1.0, length - width, 0.0, 0.0),
         _ if CONDENSE.contains(&ratio) => (ratio, 0.0, 0.0, 0.0),
         Fit::Word if spaces > 0 => (1.0, 0.0, (length - width) / spaces as f64, 0.0),
         _ if glyphs.len() > 1 => (1.0, 0.0, 0.0, (length - width) / (glyphs.len() - 1) as f64),
@@ -90,6 +94,32 @@ pub fn on_baseline(face: &Face, text: &str, em: f64, path: &[Pt], mpm: f64, fit:
         out.push(Glyph { id: g.id, at, angle: (-t.y).atan2(t.x) as f32, size: em as f32, stretch: stretch as f32 });
         d += adv + per_gap + if g.space { per_space } else { 0.0 };
     }
+}
+
+/// Lay text on a baseline that has one segment (two points) per character,
+/// which is how the original stored letter-spaced and curved names: character
+/// `i` starts at point `2i` and runs towards point `2i + 1`. Returns false,
+/// placing nothing, when the baseline does not have that shape.
+#[allow(clippy::too_many_arguments)]
+pub fn on_segments(face: &Face, text: &str, em: f64, path: &[Pt], mpm: f64, rise: f64, out: &mut Vec<Glyph>) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() || path.len() != chars.len() * 2 {
+        return false;
+    }
+    let upm = face.units_per_em() as f64;
+    for (c, seg) in chars.iter().zip(path.chunks(2)) {
+        let len = seg[0].dist(seg[1]);
+        let Some(id) = face.glyph_index(*c).filter(|_| *c != ' ' && len > 0.0) else { continue };
+        let advance = face.glyph_hor_advance(id).unwrap_or(0) as f64 / upm * em;
+        let t = Pt::new((seg[1].x - seg[0].x) / len, (seg[1].y - seg[0].y) / len);
+        // The segment is the character's width in the original face; ours is
+        // within a few per cent, so squeeze or widen the glyph to match.
+        let ratio = len / mpm / advance.max(1e-9);
+        let stretch = if (0.8..1.25).contains(&ratio) { ratio } else { 1.0 };
+        let at = Pt::new(seg[0].x - t.y * rise * mpm, seg[0].y + t.x * rise * mpm);
+        out.push(Glyph { id: id.0, at, angle: (-t.y).atan2(t.x) as f32, size: em as f32, stretch: stretch as f32 });
+    }
+    true
 }
 
 /// Lay text centred on `at`, rotated `degrees` clockwise, centred vertically on

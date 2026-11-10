@@ -159,12 +159,19 @@ Measured on BP25, edition 1.05 (2024):
   both contours and road fill; blue ink (0, 139, 202); sea tint
   (209, 231, 245); native forest (225, 235, 195); scrub (236, 242, 218).
 - **Labels.** `nztopo50_carto_text` holds every printed label. Its geometry
-  is the text baseline, start to end; multi-line labels zig-zag (line 1
-  start, line 1 end, line 2 start, line 2 end). Text is stretched to fit the
-  baseline. `nztopo50_carto_symbol` holds contour numbers (point, value,
+  is a line along the text: the baseline, the middle of the capitals or
+  their tops, by `placement` (AL, OL, BL). Multi-line labels zig-zag (line 1
+  start, line 1 end, line 2 start, line 2 end). `charplace` says whether the
+  text is spaced to fill the line; where it is NULL the text is at natural
+  width, anchored by the units digit of `text_placement`. `text_bend` 7 lines
+  have one segment per character (curved and letter-spaced names).
+  `text_height` is the capital height or the em, by `text_size_type`. `nztopo50_carto_symbol` holds contour numbers (point, value,
   rotation), highway shields and a few placed symbols. Contour lines are
   broken under their numbers. Black labels clear black linework and symbols
   in a margin round each letter; colour beneath carries through.
+- **Type.** The original face was AT Triumvirate; Nimbus Sans matches its
+  widths to 1% but its stems are 5 to 13% lighter. Grid numbers and the
+  graticule labels on sheet edges are not in the data and are not drawn.
 - **Area patterns** (orchard marks, stipples, cemetery crosses) are coherent
   across a sheet but anchored, and even pitched, per sheet. Ours are anchored
   to the ground once for the whole country, so they match in shape and

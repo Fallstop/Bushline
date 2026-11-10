@@ -38,6 +38,8 @@ struct Compiled<'s> {
     angle: Option<Expr>,
     text: Option<[Expr; 3]>,
     fit: Option<Expr>,
+    align: Option<Expr>,
+    chars: Option<Expr>,
 }
 
 /// Apply `style` to everything the inputs have inside `bbox`.
@@ -189,6 +191,8 @@ impl<'a> Builder<'a> {
                     angle: angle.map(parse).transpose()?,
                     text: d.text.as_ref().map(|t| Ok::<_, anyhow::Error>([parse(&t.text)?, parse(&t.font)?, parse(&t.size)?])).transpose()?,
                     fit: d.text.as_ref().and_then(|t| t.fit.as_deref()).map(parse).transpose()?,
+                    align: d.text.as_ref().and_then(|t| t.align.as_deref()).map(parse).transpose()?,
+                    chars: d.text.as_ref().and_then(|t| t.chars.as_deref()).map(parse).transpose()?,
                 });
             }
             rules.push((when, draws));
@@ -334,10 +338,19 @@ impl<'a> Builder<'a> {
             if em <= 0.0 {
                 return Ok(());
             }
+            // Rows of a multi-line label, and labels the data does not fit to
+            // their baseline, sit at natural width where `align` says.
+            let aligned = match c.align.as_ref().map(|e| e.eval(&f.values)) {
+                Some(Value::Text(a)) if a == "start" => Fit::Start,
+                Some(Value::Text(a)) if a == "end" => Fit::End,
+                _ => Fit::Centre,
+            };
             let fit = match c.fit.as_ref().map(|e| e.eval(&f.values)) {
+                Some(Value::Null) => aligned,
                 Some(Value::Text(s)) if s.contains("Character") => Fit::Character,
                 _ => Fit::Word,
             };
+            let per_char = c.chars.as_ref().is_some_and(|e| e.matches(&f.values));
             let face = &self.faces[fi];
             let mut glyphs = Vec::new();
             match (t.layout, &f.geom) {
@@ -350,9 +363,9 @@ impl<'a> Builder<'a> {
                         text::on_baseline(face, &rows.join(" "), em, &pts, mpm, fit, t.tracking, t.rise, &mut glyphs);
                     } else if rows.len() > 1 {
                         for (row, seg) in rows.iter().zip(pts.chunks(2)) {
-                            text::on_baseline(face, row, em, seg, mpm, Fit::Centre, t.tracking, t.rise, &mut glyphs);
+                            text::on_baseline(face, row, em, seg, mpm, aligned, t.tracking, t.rise, &mut glyphs);
                         }
-                    } else {
+                    } else if !(per_char && text::on_segments(face, &string, em, &pts, mpm, t.rise, &mut glyphs)) {
                         text::on_baseline(face, &string, em, &pts, mpm, fit, t.tracking, t.rise, &mut glyphs);
                     }
                 }

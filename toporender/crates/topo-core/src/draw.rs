@@ -123,10 +123,20 @@ pub struct TextDraw {
     pub color: String,
     #[serde(default)]
     pub layout: TextLayout,
-    /// Expression: when a baseline is much longer than the text, a value
-    /// containing `Character` spreads every gap; otherwise word gaps are spread.
+    /// Expression for fitted text. NULL means the label is not fitted to its
+    /// baseline (see `align`); a value containing `Character` spreads every
+    /// gap of a long baseline; anything else spreads the word gaps.
     #[serde(default)]
     pub fit: Option<String>,
+    /// Expression giving `start`, `centre` or `end`: where text that is not
+    /// fitted sits on its baseline (rows of a multi-line label, and labels
+    /// whose `fit` value is NULL). Default centre.
+    #[serde(default)]
+    pub align: Option<String>,
+    /// Expression: when true, the baseline has one segment per character and
+    /// each character is drawn on its own segment.
+    #[serde(default)]
+    pub chars: Option<String>,
     /// Point layout: expression giving clockwise degrees.
     #[serde(default)]
     pub angle: Option<String>,

@@ -9,24 +9,87 @@ fonts:
   Narrow Italic: NimbusSansLINZ-NarrowItalic.otf
   Narrow Bold: NimbusSansLINZ-NarrowBold.otf
   Narrow Bold Italic: NimbusSansLINZ-NarrowBoldItalic.otf
-# The legacy `text_height` is the capital height (size type 0) or the em size
-# (size type 2), in paper metres when below 1, otherwise ground metres (type 0)
-# or points (type 2). Nimbus Sans capitals are 0.718 em.
+palette:
+  text_red: "#e76400"            # warm red of warning notes, on white paper
+# Size. `text_height` is the capital height (size type 0) or the em (type 2):
+# paper metres below 1, points from 1 to 20, ground metres above (type 0), or
+# points (type 2). The em then carries a factor per face, measured against the
+# rasters, because Nimbus Sans is not the original AT Triumvirate: its upright
+# and italic capitals are 0.729 em, its Narrow lower case is smaller, and its
+# Narrow digits (spot heights) are 4% shorter than the capitals.
+#
+# Layout. A label whose `charplace` is NULL is not fitted to its line: it is
+# drawn at natural width from the start, about the middle or up to the end of
+# the line, by the units digit of `text_placement` (1-3, 4-6, 7-9). Rows of a
+# multi-line label align the same way. `text_bend` 7 lines have one segment
+# per character.
+#
+# Height. `placement` says where the stored line runs: AL along the baseline,
+# OL through the middle of the capitals, BL along their tops. `rise` is a
+# constant, so each common height has its own rule (OL 0.495 and BL 0.99 of
+# the capital height, down); the rules of a layer differ in nothing else.
 layers:
-  - id: carto_text
+  # Blue labels clear black linework round each letter too. The first item of
+  # each rule prints nothing: drawn with `erase`, the letters and their halo only
+  # remove black. Blue linework should clear as well, but erasing the blue plate
+  # would also take the sea and lake tints.
+  - id: text_blue
     source: product.nztopo50_carto_text
-    where: style is not null and text_string is not null
+    where: style is not null and text_string is not null and colour = 'process_blue'
     rules:
-      - when: colour = 'process_blue'
-        name: blue
-        draw:
-          - {z: 900, blend: overprint, text: {text: text_string, font: style, size: "if(text_size_type = 2, if(text_height < 1, text_height * 1000, text_height * 0.3528), if(text_height < 1, text_height * 1000, text_height / 50) / 0.718)", color: ink_blue, fit: charplace}}
-      - when: colour = 'warm_red'
-        name: red
-        draw:
-          - {z: 900, blend: overprint, text: {text: text_string, font: style, size: "if(text_size_type = 2, if(text_height < 1, text_height * 1000, text_height * 0.3528), if(text_height < 1, text_height * 1000, text_height / 50) / 0.718)", color: ink_red, fit: charplace}}
-      # Black labels clear black linework (fences, buildings, casings) round each
-      # letter; colour underneath carries through.
-      - name: black
-        draw:
-          - {z: 910, text: {text: text_string, font: style, size: "if(text_size_type = 2, if(text_height < 1, text_height * 1000, text_height * 0.3528), if(text_height < 1, text_height * 1000, text_height / 50) / 0.718)", color: black, fit: charplace, halo: 0.3}}
+      - {name: al, when: "placement = 'AL'", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: &text_size "if(text_size_type = 2, if(text_height < 1, text_height * 1000, text_height * 0.3528), if(text_height < 1, text_height * 1000, if(text_height < 20, text_height * 0.3528, text_height / 50)) / 0.718) * if(style = 'Narrow', 1.027, if(style = 'Narrow Bold', 1.007, if(style = 'Narrow Italic', if(text_height = 75 or text_height = 0.001446, 1.045, 1.012), if(text_size_type = 2, if(text_height = 0.00194 or text_height = 5.5, 0.98, 0.996), if(text_height = 0.001446, 0.988, 0.977)))))", color: black, fit: charplace, align: &text_align "if(text_placement % 10 <= 3, 'start', if(text_placement % 10 <= 6, 'centre', 'end'))", chars: "text_bend = 7", halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7"}}]}
+      - {name: ol_0_001446, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001446", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.72, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.72}}]}
+      - {name: ol_0_001693, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001693", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.84, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.84}}]}
+      - {name: ol_0_00194, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.00194", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.96, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.96}}]}
+      - {name: ol_0_002399, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.002399", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.19, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.19}}]}
+      - {name: ol_0_002152, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.002152", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.07, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.07}}]}
+      - {name: ol_0_002893, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.002893", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.43, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.43}}]}
+      - {name: ol_0_001341, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001341", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.66, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.66}}]}
+      - {name: ol_0_003351, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.003351", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.66, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.66}}]}
+      - {name: ol_75, when: "placement = 'OL' and text_size_type = 0 and text_height = 75", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.74, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.74}}]}
+      - {name: ol_other, when: "placement = 'OL'", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.71, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.71}}]}
+      - {name: bl_0_001446, when: "placement = 'BL' and text_size_type = 0 and text_height = 0.001446", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.43, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.43}}]}
+      - {name: bl_0_001693, when: "placement = 'BL' and text_size_type = 0 and text_height = 0.001693", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.68, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.68}}]}
+      - {name: bl_0_00194, when: "placement = 'BL' and text_size_type = 0 and text_height = 0.00194", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.92, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.92}}]}
+      - {name: bl_other, when: "placement = 'BL'", draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -2.08, halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -2.08}}]}
+      - {name: other, draw: [{z: 900, blend: erase, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", halo: 0.3}}, {z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: ink_blue, fit: charplace, align: *text_align, chars: "text_bend = 7"}}]}
+  - id: text_red
+    source: product.nztopo50_carto_text
+    where: style is not null and text_string is not null and colour = 'warm_red'
+    rules:
+      - {name: al, when: "placement = 'AL'", draw: [{z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: text_red, fit: charplace, align: *text_align, chars: "text_bend = 7"}}]}
+      - {name: ol_0_001446, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001446", draw: [{z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: text_red, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.72}}]}
+      - {name: ol_other, when: "placement = 'OL'", draw: [{z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: text_red, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.72}}]}
+      - {name: bl_other, when: "placement = 'BL'", draw: [{z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: text_red, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.44}}]}
+      - {name: other, draw: [{z: 905, blend: overprint, text: {text: text_string, font: style, size: *text_size, color: text_red, fit: charplace, align: *text_align, chars: "text_bend = 7"}}]}
+  # Black labels clear what is printed in black round each letter (fences,
+  # buildings, casings); colour underneath carries through.
+  - id: text_black
+    source: product.nztopo50_carto_text
+    where: style is not null and text_string is not null and colour = 'black'
+    rules:
+      - {name: al, when: "placement = 'AL'", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", halo: 0.3}}]}
+      - {name: ol_0_00194em, when: "placement = 'OL' and text_size_type = 2 and text_height = 0.00194", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.69, halo: 0.3}}]}
+      - {name: ol_5_5em, when: "placement = 'OL' and text_size_type = 2 and text_height = 5.5", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.69, halo: 0.3}}]}
+      - {name: ol_5em, when: "placement = 'OL' and text_size_type = 2 and text_height = 5", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.63, halo: 0.3}}]}
+      - {name: ol_0_001446, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001446", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.72, halo: 0.3}}]}
+      - {name: ol_0_0017em, when: "placement = 'OL' and text_size_type = 2 and text_height = 0.0017", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.60, halo: 0.3}}]}
+      - {name: ol_0_001693, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001693", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.84, halo: 0.3}}]}
+      - {name: ol_0_00194, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.00194", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.96, halo: 0.3}}]}
+      - {name: ol_0_002399, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.002399", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.19, halo: 0.3}}]}
+      - {name: ol_4_8em, when: "placement = 'OL' and text_size_type = 2 and text_height = 4.8", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.60, halo: 0.3}}]}
+      - {name: ol_0_002893, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.002893", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.43, halo: 0.3}}]}
+      - {name: ol_4_1, when: "placement = 'OL' and text_size_type = 0 and text_height = 4.1", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.72, halo: 0.3}}]}
+      - {name: ol_0_003351, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.003351", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.66, halo: 0.3}}]}
+      - {name: ol_0_001341, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001341", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.66, halo: 0.3}}]}
+      - {name: ol_0_001235, when: "placement = 'OL' and text_size_type = 0 and text_height = 0.001235", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.61, halo: 0.3}}]}
+      - {name: ol_0_00172em, when: "placement = 'OL' and text_size_type = 2 and text_height = 0.00172", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.61, halo: 0.3}}]}
+      - {name: ol_other, when: "placement = 'OL'", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -0.77, halo: 0.3}}]}
+      - {name: bl_75, when: "placement = 'BL' and text_size_type = 0 and text_height = 75", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.48, halo: 0.3}}]}
+      - {name: bl_0_001446, when: "placement = 'BL' and text_size_type = 0 and text_height = 0.001446", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.43, halo: 0.3}}]}
+      - {name: bl_0_00194em, when: "placement = 'BL' and text_size_type = 2 and text_height = 0.00194", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.38, halo: 0.3}}]}
+      - {name: bl_0_001693, when: "placement = 'BL' and text_size_type = 0 and text_height = 0.001693", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.68, halo: 0.3}}]}
+      - {name: bl_0_00194, when: "placement = 'BL' and text_size_type = 0 and text_height = 0.00194", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.92, halo: 0.3}}]}
+      - {name: bl_0_0017em, when: "placement = 'BL' and text_size_type = 2 and text_height = 0.0017", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.21, halo: 0.3}}]}
+      - {name: bl_other, when: "placement = 'BL'", draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", rise: -1.28, halo: 0.3}}]}
+      - {name: other, draw: [{z: 910, text: {text: text_string, font: style, size: *text_size, color: black, fit: charplace, align: *text_align, chars: "text_bend = 7", halo: 0.3}}]}
