@@ -33,6 +33,8 @@ pub struct LineInst {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmdKind {
     Tris,
+    /// Triangles filled from a pattern tile; same buffers as `Tris`.
+    Patterns,
     Lines,
     /// Index into `Scene::rasters`.
     Raster(u32),

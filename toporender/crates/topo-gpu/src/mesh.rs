@@ -33,6 +33,7 @@ struct Builder<'a> {
     out: TileMesh,
     /// Pending overprint work, flushed before any knock-out.
     over_tris: Vec<u32>,
+    over_patterns: Vec<u32>,
     over_lines: Vec<LineInst>,
     symbols: HashMap<u32, Shape>,
     glyphs: HashMap<(u32, u16), Option<(LyonPath, Mesh)>>,
@@ -135,11 +136,14 @@ impl Builder<'_> {
             TriVertex { pos, uv, ink }
         }));
         let idx = mesh.indices.iter().map(|i| base + i);
+        let pattern = ink >> 16 != 0;
         if mode != 0 {
             self.flush();
             let start = self.out.indices.len() as u32;
             self.out.indices.extend(idx);
-            self.cmd(CmdKind::Tris, mode, start, mesh.indices.len() as u32);
+            self.cmd(if pattern { CmdKind::Patterns } else { CmdKind::Tris }, mode, start, mesh.indices.len() as u32);
+        } else if pattern {
+            self.over_patterns.extend(idx);
         } else {
             self.over_tris.extend(idx);
         }
@@ -163,6 +167,10 @@ impl Builder<'_> {
         let start = self.out.indices.len() as u32;
         self.out.indices.extend(&tris);
         self.cmd(CmdKind::Tris, 0, start, tris.len() as u32);
+        let pats = std::mem::take(&mut self.over_patterns);
+        let start = self.out.indices.len() as u32;
+        self.out.indices.extend(&pats);
+        self.cmd(CmdKind::Patterns, 0, start, pats.len() as u32);
         let lines = std::mem::take(&mut self.over_lines);
         let start = self.out.lines.len() as u32;
         self.out.lines.extend(&lines);
@@ -201,6 +209,7 @@ pub fn build(scene: &Scene, origin: Pt, owns: Option<BBox>, fonts: &BTreeMap<Str
             ..TileMesh::default()
         },
         over_tris: Vec::new(),
+        over_patterns: Vec::new(),
         over_lines: Vec::new(),
         symbols: HashMap::new(),
         glyphs: HashMap::new(),

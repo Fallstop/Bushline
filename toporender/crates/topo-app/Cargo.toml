@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 anyhow = "1.0.104"
+topo-core = { version = "0.1.0", path = "../topo-core" }
 topo-gpu = { version = "0.1.0", path = "../topo-gpu" }
 topo-view = { version = "0.1.0", path = "../topo-view" }
 web-time = "1.1.0"

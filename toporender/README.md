@@ -111,9 +111,24 @@ Measured on this workstation (RTX 3090), sheet BP25:
 | Frame | 0.3 to 0.6 ms at 900x700 and about 1.4 ms at 3120x1440, 4 tiles, about 10 draw calls per tile, GPU work complete |
 | GPU against CPU reference | 0.5% of pixels differ by more than 32 levels at 300 dpi |
 
-These are desktop numbers. The Android build runs (checked on an emulator,
-whose software rasteriser says nothing about speed); nothing has been
-measured on a phone yet.
+These are desktop numbers. On a phone, with the viewer's benchmark mode (the
+camera flies a 3 km circle while zooming between 2 and 10 m per pixel,
+drawing every frame, vsync off):
+
+| OnePlus 6T (2018, Snapdragon 845 / Adreno 630, 1080x2340, Vulkan) | Frames per second |
+|---|---|
+| Plates at full resolution | 40 to 77 |
+| Plates at 70% while moving (what the viewer does) | 51 to 122 |
+| Plates at 50% | 65 to 162 |
+| Nothing drawn (targets, composition and present only) | about 180 |
+
+The low end of each range is the zoomed-out part of the loop, where a dozen
+tiles and their line segments are on screen; that is geometry-bound, and is
+what an overview level would remove. A still map costs nothing: the viewer
+only draws on input. Run it with
+`adb shell setprop debug.toporender.bench 1` (and `debug.toporender.scale`
+as a percentage, `debug.toporender.skip` as a bit mask of lines, triangles,
+relief, composition to leave out), or `TOPO_BENCH=1` on the desktop.
 
 ## What the rasters are
 
@@ -171,5 +186,9 @@ edition.
   the licence, or switch to a metric-compatible family such as TeX Gyre
   Heros, before shipping one.
 - The relief raster dominates pack size; it is stored at its full 10 m.
+- There is one level of detail. Zoomed far out, every tile's full geometry
+  is drawn; an overview level (simplified vectors or a raster) is needed.
+- Tiles are decoded and meshed on the render thread, which shows as a hitch
+  of tens of milliseconds when new tiles come into view.
 - The Chatham Islands sheets cross the antimeridian; bbox queries there are
   untested.

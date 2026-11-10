@@ -53,7 +53,8 @@ impl MapView {
 
     /// Draw the view into `target`. Returns true while tiles are still loading,
     /// in which case the host should draw another frame.
-    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, width: u32, height: u32) -> Result<bool> {
+    /// `scale` is the plate resolution relative to the output (see `View::scale`).
+    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, width: u32, height: u32, scale: f32) -> Result<bool> {
         self.frame += 1;
         let (hw, hh) = (width as f64 / 2.0 * self.units_per_px, height as f64 / 2.0 * self.units_per_px);
         let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
@@ -85,7 +86,7 @@ impl MapView {
             self.tiles.retain(|_, t| t.1 >= cutoff);
         }
         let visible: Vec<&GpuTile> = wanted.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
-        let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height };
+        let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height, scale };
         self.renderer.render(gpu, &view, &visible, target);
         Ok(visible.len() < wanted.len())
     }

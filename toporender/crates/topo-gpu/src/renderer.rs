@@ -9,6 +9,10 @@ use wgpu::util::DeviceExt;
 pub(crate) const PLATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub(crate) const SAMPLES: u32 = 4;
 
+/// Profiling switches: bit 0 skips lines, bit 1 triangles, bit 2 the relief,
+/// bit 3 the composition pass. Zero in normal use.
+pub static SKIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -22,6 +26,9 @@ pub struct View {
     pub units_per_px: f64,
     pub width: u32,
     pub height: u32,
+    /// Resolution of the ink plates relative to the output: 1 for full
+    /// quality, less while the map is moving on a slow device.
+    pub scale: f32,
 }
 
 #[repr(C)]
@@ -75,6 +82,7 @@ pub struct Renderer {
     pub(crate) compose_layout: wgpu::BindGroupLayout,
     // Indexed by blend: 0 overprint, 1 knock-out, 2 erase.
     pub(crate) tri: [wgpu::RenderPipeline; 3],
+    pub(crate) pattern: [wgpu::RenderPipeline; 2],
     pub(crate) line: [wgpu::RenderPipeline; 3],
     pub(crate) tint: [wgpu::RenderPipeline; 2],
     pub(crate) compose: wgpu::RenderPipeline,
@@ -83,7 +91,8 @@ pub struct Renderer {
     /// Clamped: a tint raster must not wrap round at its edges.
     pub(crate) tint_sampler: wgpu::Sampler,
     pub(crate) ramps: wgpu::TextureView,
-    pub(crate) targets: Option<Targets>,
+    /// Plate targets by size; a couple are kept so switching scale does not reallocate.
+    pub(crate) targets: Vec<Targets>,
 }
 
 impl Renderer {
@@ -163,9 +172,13 @@ impl Renderer {
         }
     }
 
-    fn targets(&mut self, gpu: &Gpu, w: u32, h: u32) {
-        if self.targets.as_ref().is_some_and(|t| t.size == (w, h)) {
-            return;
+    /// Index of the plate targets of this size, creating them if needed.
+    fn targets(&mut self, gpu: &Gpu, w: u32, h: u32) -> usize {
+        if let Some(i) = self.targets.iter().position(|t| t.size == (w, h)) {
+            return i;
+        }
+        if self.targets.len() >= 3 {
+            self.targets.remove(0);
         }
         let make = |samples: u32, usage| {
             let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
@@ -187,9 +200,15 @@ impl Renderer {
         let compose_bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("compose"),
             layout: &self.compose_layout,
-            entries: &[entry(0, &resolved[0]), entry(1, &resolved[1]), entry(2, &self.ramps)],
+            entries: &[
+                entry(0, &resolved[0]),
+                entry(1, &resolved[1]),
+                entry(2, &self.ramps),
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tint_sampler) },
+            ],
         });
-        self.targets = Some(Targets { size: (w, h), plates: PlateTargets { msaa, resolved }, compose_bind });
+        self.targets.push(Targets { size: (w, h), plates: PlateTargets { msaa, resolved }, compose_bind });
+        self.targets.len() - 1
     }
 
     /// Point each tile's uniforms at a view. `upp` is ground metres per pixel on each axis.
@@ -226,12 +245,25 @@ impl Renderer {
             enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("plates"), color_attachments: &[attach(0), attach(1)], ..Default::default() });
         for tile in tiles {
             pass.set_bind_group(0, &tile.bind, &[]);
+            let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
             for cmd in &tile.cmds {
                 let k = cmd.mode as usize;
+                let bit = match cmd.kind {
+                    CmdKind::Lines => 1,
+                    CmdKind::Tris | CmdKind::Patterns => 2,
+                    CmdKind::Raster(_) => 4,
+                };
+                if skip & bit != 0 {
+                    continue;
+                }
                 match cmd.kind {
-                    CmdKind::Tris => {
-                        pass.set_pipeline(&self.tri[k]);
-                        pass.set_bind_group(1, &self.patterns, &[]);
+                    CmdKind::Tris | CmdKind::Patterns => {
+                        if cmd.kind == CmdKind::Patterns {
+                            pass.set_pipeline(&self.pattern[k.min(1)]);
+                            pass.set_bind_group(1, &self.patterns, &[]);
+                        } else {
+                            pass.set_pipeline(&self.tri[k]);
+                        }
                         pass.set_vertex_buffer(0, tile.verts.slice(..));
                         pass.set_index_buffer(tile.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
@@ -255,9 +287,12 @@ impl Renderer {
 
     /// Draw `tiles` as seen through `view` into `target`.
     pub fn render(&mut self, gpu: &Gpu, view: &View, tiles: &[&GpuTile], target: &wgpu::TextureView) {
-        self.targets(gpu, view.width, view.height);
-        let t = self.targets.as_ref().expect("targets");
-        self.aim(gpu, tiles, view.origin, [view.units_per_px; 2], [view.width, view.height]);
+        let scale = view.scale.clamp(0.25, 1.0) as f64;
+        let (pw, ph) = (((view.width as f64 * scale).ceil() as u32).max(1), ((view.height as f64 * scale).ceil() as u32).max(1));
+        let i = self.targets(gpu, pw, ph);
+        let t = &self.targets[i];
+        // The plates cover the same ground with fewer, larger pixels.
+        self.aim(gpu, tiles, view.origin, [view.units_per_px * view.width as f64 / pw as f64, view.units_per_px * view.height as f64 / ph as f64], [pw, ph]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         self.plates_pass(&mut enc, tiles, &t.plates);
         {
@@ -268,9 +303,11 @@ impl Renderer {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
             });
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("compose"), color_attachments: &[attach], ..Default::default() });
-            pass.set_pipeline(&self.compose);
-            pass.set_bind_group(0, &t.compose_bind, &[]);
-            pass.draw(0..3, 0..1);
+            if SKIP.load(std::sync::atomic::Ordering::Relaxed) & 8 == 0 {
+                pass.set_pipeline(&self.compose);
+                pass.set_bind_group(0, &t.compose_bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
         gpu.queue.submit([enc.finish()]);
     }

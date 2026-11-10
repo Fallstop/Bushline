@@ -71,23 +71,26 @@ fn tri_vs(@location(0) pos: vec2f, @location(1) uv: vec2f, @location(2) ink: u32
 @group(1) @binding(0) var pattern_tex: texture_2d_array<f32>;
 @group(1) @binding(1) var pattern_smp: sampler;
 
+// Solid fills, symbols and glyphs: no texture work at all.
 @fragment
 fn tri_fs(in: TriOut) -> Plates {
-    let pattern = in.ink >> 16u;
-    // Sample outside the branch: derivatives must not depend on control flow.
-    let layer = i32(max(pattern, 1u) - 1u) * 2;
-    let a = textureSample(pattern_tex, pattern_smp, in.uv, layer);
-    let b = textureSample(pattern_tex, pattern_smp, in.uv, layer + 1);
     if (outside(in.local)) {
         discard;
     }
-    if (pattern != 0u) {
-        var out: Plates;
-        out.a = a;
-        out.b = b;
-        return out;
-    }
     return plates(in.ink, 1.0);
+}
+
+// Pattern fills: the baked tile already holds premultiplied plate coverage.
+@fragment
+fn pattern_fs(in: TriOut) -> Plates {
+    let layer = i32(max(in.ink >> 16u, 1u) - 1u) * 2;
+    var out: Plates;
+    out.a = textureSample(pattern_tex, pattern_smp, in.uv, layer);
+    out.b = textureSample(pattern_tex, pattern_smp, in.uv, layer + 1);
+    if (outside(in.local)) {
+        discard;
+    }
+    return out;
 }
 
 @fragment

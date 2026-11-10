@@ -82,7 +82,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
     let loaded = t0.elapsed();
     let tiles: Vec<topo_gpu::GpuTile> = meshes.iter().zip(&scenes).map(|(m, sc)| renderer.upload(&gpu, m, sc)).collect();
     let refs: Vec<&topo_gpu::GpuTile> = tiles.iter().collect();
-    let gview = topo_gpu::View { origin: view.origin, units_per_px: mpm / view.px_per_mm, width: view.width, height: view.height };
+    let gview = topo_gpu::View { origin: view.origin, units_per_px: mpm / view.px_per_mm, width: view.width, height: view.height, scale: 1.0 };
     let rgba = topo_gpu::render_rgba(&gpu, &mut renderer, &gview, &refs)?;
     // Time steady-state frames, after the first has warmed the pipelines.
     let frame = topo_gpu::time_frames(&gpu, &mut renderer, &gview, &refs, 200)?;

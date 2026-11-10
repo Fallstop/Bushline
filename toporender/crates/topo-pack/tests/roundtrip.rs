@@ -23,12 +23,47 @@ fn scene() -> Scene {
         items: vec![
             item(10, Blend::Normal, Prim::Fill { polys: square, paint: Paint::Solid(BLUE) }),
             // Two overprinted strokes of one style merge into one item.
-            item(20, Blend::Multiply, Prim::Stroke { lines: vec![vec![Pt::new(0.0, 500.0), Pt::new(1000.0, 500.0)]], closed: false, stroke: stroke(BLUE, vec![]) }),
-            item(20, Blend::Multiply, Prim::Stroke { lines: vec![vec![Pt::new(500.0, 0.0), Pt::new(500.0, 1000.0)]], closed: false, stroke: stroke(BLUE, vec![]) }),
+            item(
+                20,
+                Blend::Multiply,
+                Prim::Stroke { lines: vec![vec![Pt::new(0.0, 500.0), Pt::new(1000.0, 500.0)]], closed: false, stroke: stroke(BLUE, vec![]) },
+            ),
+            item(
+                20,
+                Blend::Multiply,
+                Prim::Stroke { lines: vec![vec![Pt::new(500.0, 0.0), Pt::new(500.0, 1000.0)]], closed: false, stroke: stroke(BLUE, vec![]) },
+            ),
             // A dashed line running across three tiles keeps its dash phase where it is cut.
-            item(30, Blend::Normal, Prim::Stroke { lines: vec![(0..=30).map(|i| Pt::new(-1000.0 + i as f64 * 100.0, 250.0)).collect()], closed: false, stroke: stroke(BLACK, vec![2.0, 1.0]) }),
-            item(40, Blend::Normal, Prim::Markers { symbol: 0, instances: vec![Instance { at: Pt::new(250.5, 750.25), angle: 1.0, scale: 1.0 }, Instance { at: Pt::new(5000.0, 5000.0), angle: 0.0, scale: 1.0 }] }),
-            item(50, Blend::Erase, Prim::Glyphs { font: 0, color: BLACK, halo: 0.3, glyphs: vec![Glyph { id: 42, at: Pt::new(400.0, 400.0), angle: -0.5, size: 2.0, stretch: 0.9 }] }),
+            item(
+                30,
+                Blend::Normal,
+                Prim::Stroke {
+                    lines: vec![(0..=30).map(|i| Pt::new(-1000.0 + i as f64 * 100.0, 250.0)).collect()],
+                    closed: false,
+                    stroke: stroke(BLACK, vec![2.0, 1.0]),
+                },
+            ),
+            item(
+                40,
+                Blend::Normal,
+                Prim::Markers {
+                    symbol: 0,
+                    instances: vec![
+                        Instance { at: Pt::new(250.5, 750.25), angle: 1.0, scale: 1.0 },
+                        Instance { at: Pt::new(5000.0, 5000.0), angle: 0.0, scale: 1.0 },
+                    ],
+                },
+            ),
+            item(
+                50,
+                Blend::Erase,
+                Prim::Glyphs {
+                    font: 0,
+                    color: BLACK,
+                    halo: 0.3,
+                    glyphs: vec![Glyph { id: 42, at: Pt::new(400.0, 400.0), angle: -0.5, size: 2.0, stretch: 0.9 }],
+                },
+            ),
         ],
         ..Scene::default()
     }

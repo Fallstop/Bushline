@@ -78,8 +78,20 @@ impl Renderer {
                 },
             ],
         });
-        let compose_layout =
-            d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("compose"), entries: &[tex(0, false), tex(1, false), tex(2, false)] });
+        let compose_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("compose"),
+            entries: &[
+                tex(0, true),
+                tex(1, true),
+                tex(2, true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
         let plain =
             d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("lines"), bind_group_layouts: &[Some(&view_layout)], immediate_size: 0 });
         let with_patterns = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -119,7 +131,8 @@ impl Renderer {
         let line_buf =
             || wgpu::VertexBufferLayout { array_stride: size_of::<LineInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &LINE_ATTRS };
         let fs = |name: &'static str, mode: usize| if mode == 2 { [name, "_erase_fs"].concat() } else { [name, "_fs"].concat() };
-        let tri = [0, 1, 2].map(|m| pipeline("tri", &with_patterns, "tri_vs", &fs("tri", m), tri_buf(), false, m));
+        let tri = [0, 1, 2].map(|m| pipeline("tri", &plain, "tri_vs", &fs("tri", m), tri_buf(), false, m));
+        let pattern = [0, 1].map(|m| pipeline("pattern", &with_patterns, "tri_vs", "pattern_fs", tri_buf(), false, m));
         let line = [0, 1, 2].map(|m| pipeline("line", &plain, "line_vs", &fs("line", m), line_buf(), true, m));
         let tint = [0, 1].map(|m| pipeline("tint", &with_tint, "tint_vs", "tint_fs", tri_buf(), false, m));
         let compose_pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -173,6 +186,21 @@ impl Renderer {
         let tint_sampler =
             d.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let patterns = crate::patterns::placeholder(gpu, &pattern_layout, &sampler);
-        Renderer { view_layout, pattern_layout, patterns, tint_layout, compose_layout, tri, line, tint, compose, sampler, tint_sampler, ramps, targets: None }
+        Renderer {
+            view_layout,
+            pattern_layout,
+            patterns,
+            tint_layout,
+            compose_layout,
+            tri,
+            pattern,
+            line,
+            tint,
+            compose,
+            sampler,
+            tint_sampler,
+            ramps,
+            targets: Vec::new(),
+        }
     }
 }

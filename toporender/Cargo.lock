@@ -2428,6 +2428,7 @@ dependencies = [
  "console_error_panic_hook",
  "js-sys",
  "pollster",
+ "topo-core",
  "topo-gpu",
  "topo-view",
  "wasm-bindgen",

@@ -24,6 +24,43 @@ struct State {
     touches: HashMap<u64, PhysicalPosition<f64>>,
     frames: u32,
     since: web_time::Instant,
+    bench: Option<Bench>,
+    bench_scale: f32,
+    /// Input counts as motion until this instant.
+    moving_until: web_time::Instant,
+}
+
+/// Plate resolution while the map is being dragged or zoomed.
+const MOVING_SCALE: f32 = 0.7;
+
+/// Benchmark mode: the camera flies a fixed loop, drawing as fast as the
+/// display allows, and the log reports frame times.
+struct Bench {
+    home: topo_core::geom::Pt,
+    started: web_time::Instant,
+    last: web_time::Instant,
+    /// Seconds between presents, and seconds spent in `draw`, since the last report.
+    gaps: Vec<f64>,
+    cpu: f64,
+}
+
+/// A debug setting: `adb shell setprop debug.toporender.<name> <n>` on Android,
+/// `TOPO_<NAME>=<n>` elsewhere. Zero when unset.
+fn setting(name: &str) -> u32 {
+    #[cfg(target_os = "android")]
+    {
+        let key = std::ffi::CString::new(format!("debug.toporender.{name}")).unwrap_or_default();
+        let mut value = [0u8; 92];
+        let n = unsafe { __system_property_get(key.as_ptr(), value.as_mut_ptr().cast()) };
+        return std::str::from_utf8(&value[..n.max(0) as usize]).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+    }
+    #[cfg(not(target_os = "android"))]
+    std::env::var(format!("TOPO_{}", name.to_uppercase())).ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// Benchmark mode is on when the `bench` setting is 1.
+fn bench_requested() -> bool {
+    setting("bench") == 1
 }
 
 async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
@@ -50,7 +87,8 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
         format,
         width: size.width.max(1),
         height: size.height.max(1),
-        present_mode: wgpu::PresentMode::AutoVsync,
+        // Benchmarks should not be capped at the refresh rate where the platform allows.
+        present_mode: if bench_requested() { wgpu::PresentMode::AutoNoVsync } else { wgpu::PresentMode::AutoVsync },
         desired_maximum_frame_latency: 2,
         alpha_mode: caps.alpha_modes[0],
         view_formats: vec![],
@@ -60,6 +98,13 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
     log(&format!("rendering with {:?} on {}", adapter.get_info().backend, adapter.get_info().name));
     let gpu = Gpu { device, queue };
     let map = MapView::new(&gpu, format.remove_srgb_suffix(), pack)?;
+    let now = web_time::Instant::now();
+    let bench = bench_requested().then(|| Bench { home: map.center, started: now, last: now, gaps: Vec::new(), cpu: 0.0 });
+    if bench.is_some() {
+        let skip = setting("skip");
+        topo_gpu::renderer::SKIP.store(skip, std::sync::atomic::Ordering::Relaxed);
+        log(&format!("benchmark mode, present mode {:?}, skip mask {skip}", config.present_mode));
+    }
     Ok(State {
         window,
         instance,
@@ -72,6 +117,12 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
         touches: HashMap::new(),
         frames: 0,
         since: web_time::Instant::now(),
+        bench,
+        bench_scale: match setting("scale") {
+            0 => 1.0,
+            pct => pct as f32 / 100.0,
+        },
+        moving_until: now,
     })
 }
 
@@ -88,13 +139,52 @@ impl State {
             _ => return,
         };
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.config.format.remove_srgb_suffix()), ..Default::default() });
-        match self.map.draw(&self.gpu, &view, self.config.width, self.config.height) {
-            // Keep drawing while tiles arrive.
-            Ok(true) => self.window.request_redraw(),
-            Ok(false) => {}
+        if let Some(b) = &self.bench {
+            // A circle of 3 km radius every 20 s, zooming between 2 and 10 m per pixel every 13 s.
+            let t = b.started.elapsed().as_secs_f64();
+            let (sn, cs) = (t * std::f64::consts::TAU / 20.0).sin_cos();
+            self.map.center = topo_core::geom::Pt::new(b.home.x + 3000.0 * cs, b.home.y + 3000.0 * sn);
+            self.map.units_per_px = 6.0 + 4.0 * (t * std::f64::consts::TAU / 13.0).sin();
+        }
+        let began = web_time::Instant::now();
+        // Reduced plate resolution while the map moves; one full-quality frame once it settles.
+        let moving = began < self.moving_until;
+        let scale = match &self.bench {
+            Some(_) => self.bench_scale,
+            None if moving => MOVING_SCALE,
+            None => 1.0,
+        };
+        match self.map.draw(&self.gpu, &view, self.config.width, self.config.height, scale) {
+            // Keep drawing while tiles arrive or the map is still moving.
+            Ok(loading) if loading || moving => self.window.request_redraw(),
+            Ok(_) => {}
             Err(e) => log(&format!("draw failed: {e:#}")),
         }
         self.gpu.queue.present(frame);
+        if let Some(b) = &mut self.bench {
+            b.cpu += began.elapsed().as_secs_f64();
+            b.gaps.push(b.last.elapsed().as_secs_f64());
+            b.last = web_time::Instant::now();
+            if b.gaps.len() >= 240 {
+                b.gaps.sort_by(|x, y| x.total_cmp(y));
+                let n = b.gaps.len();
+                let mean = b.gaps.iter().sum::<f64>() / n as f64;
+                log(&format!(
+                    "bench {}x{}: {:.1} fps, frame mean {:.2} ms, median {:.2}, p95 {:.2}, worst {:.2}; draw call work {:.2} ms",
+                    self.config.width,
+                    self.config.height,
+                    1.0 / mean,
+                    mean * 1e3,
+                    b.gaps[n / 2] * 1e3,
+                    b.gaps[n * 95 / 100] * 1e3,
+                    b.gaps[n - 1] * 1e3,
+                    b.cpu / n as f64 * 1e3
+                ));
+                b.gaps.clear();
+                b.cpu = 0.0;
+            }
+            return self.window.request_redraw();
+        }
         self.frames += 1;
         let dt = self.since.elapsed().as_secs_f64();
         if dt > 2.0 {
@@ -152,6 +242,7 @@ impl State {
             }
             _ => return,
         }
+        self.moving_until = web_time::Instant::now() + std::time::Duration::from_millis(150);
         self.window.request_redraw();
     }
 }
@@ -172,6 +263,7 @@ fn log(msg: &str) {
 #[cfg(target_os = "android")]
 unsafe extern "C" {
     fn __android_log_write(prio: std::ffi::c_int, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> std::ffi::c_int;
+    fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> std::ffi::c_int;
 }
 
 /// Android entry point: shows the pack bundled as the asset `map.tpk`.
