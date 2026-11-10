@@ -1,0 +1,231 @@
+# Land cover: stipples, swamp, rock outcrops, fumaroles, dredge tailings.
+#
+# The stipple is three independent lattices laid over each other, each tiled
+# from NZTM (0, 0): small dots (designed tile 1.92 mm), larger dots (2.22 mm)
+# and open circles (2.52 mm). Tiles are n/128 pt: see 10-land.yaml.
+palette:
+  land_fumarole: "#e46200"   # red-orange, (212,92,0) under flat relief
+symbols:
+  land_dot_s:
+    parts:
+      - {circle: [0, 0, 0.0775], fill: black}
+  land_dot_m:
+    parts:
+      - {circle: [0, 0, 0.1], fill: black}
+  land_ring:
+    parts:
+      - {circle: [0, 0, 0.105], stroke: black, width: 0.05}
+  land_dot_s_blue:
+    parts:
+      - {circle: [0, 0, 0.0775], fill: ink_blue}
+  land_dot_m_blue:
+    parts:
+      - {circle: [0, 0, 0.1], fill: ink_blue}
+  land_wall_dot:
+    parts:
+      - {circle: [0, 0, 0.085], fill: black}
+  land_swamp_tuft:           # origin: middle of the upper base line
+    parts:
+      - {d: "M -0.857 0 L 0.857 0", stroke: ink_blue, width: 0.15}
+      - {d: "M -0.625 0.257 L 0.475 0.257", stroke: ink_blue, width: 0.125}
+      - {d: "M -0.55 0 L -0.55 -0.39 L -0.67 -0.5", stroke: ink_blue, width: 0.115}
+      - {d: "M -0.2 0 L -0.2 -0.52 L -0.33 -0.62", stroke: ink_blue, width: 0.115}
+      - {d: "M 0.16 0 L 0.16 -0.64 L 0.3 -0.75", stroke: ink_blue, width: 0.115}
+      - {d: "M 0.52 0 L 0.52 -0.26 L 0.67 -0.37", stroke: ink_blue, width: 0.115}
+  land_swamp_dash1:
+    parts:
+      - {d: "M -0.307 0 L 0.307 0", stroke: ink_blue, width: 0.125}
+  land_swamp_dash2:
+    parts:
+      - {d: "M -0.434 0 L 0.434 0", stroke: ink_blue, width: 0.125}
+  land_swamp_dash3:
+    parts:
+      - {d: "M -0.37 0 L 0.37 0", stroke: ink_blue, width: 0.125}
+  land_swamp_dash4:
+    parts:
+      - {d: "M -0.603 0 L 0.603 0", stroke: ink_blue, width: 0.125}
+  land_swamp_point:
+    svg: nztopo50_swamp_point.svg
+    size: 1.28
+    stroke: ink_blue
+  land_fumarole:
+    parts:
+      - {d: "M -0.68 -0.68 L 0.68 0.68 M -0.68 0.68 L 0.68 -0.68", stroke: land_fumarole, width: 0.2}
+  land_tailing_arc:           # 100 degrees of a 0.65 mm circle, bulging back along the line
+    parts:
+      - {d: "M -0.018 0.498 C -0.328 0.238 -0.328 -0.238 -0.018 -0.498", stroke: black, width: 0.1}
+  # Rock outcrops: flat, or with the base tilted 25 degrees up or down to the
+  # right (mirrored) and shortened; the blocks stay upright.
+  land_rock_large_flat:
+    parts:
+      - {d: "M -1.460 0.000 L 1.460 0.000 M 0.342 0.000 L 0.162 -1.623 L -0.226 -1.658 L -0.310 -1.058 M 0.205 -1.235 L 0.794 -1.235 L 0.818 -0.917 L 0.889 -0.353 L 1.005 0.000 M -0.900 0.000 L -0.818 -0.811 L -0.727 -1.023 L -0.310 -1.058 L -0.120 0.000", stroke: black, width: 0.12, join: round}
+  land_rock_large_up:
+    parts:
+      - {d: "M -0.997 0.465 L 0.997 -0.465 M 0.342 -0.159 L 0.162 -1.623 L -0.226 -1.658 L -0.310 -1.058 M 0.205 -1.235 L 0.794 -1.235 L 0.818 -0.917 L 0.889 -0.353 L 1.005 -0.469 M -0.900 0.420 L -0.818 -0.811 L -0.727 -1.023 L -0.310 -1.058 L -0.120 0.056", stroke: black, width: 0.12, join: round}
+  land_rock_large_down:
+    parts:
+      - {d: "M 0.997 0.465 L -0.997 -0.465 M -0.342 -0.159 L -0.162 -1.623 L 0.226 -1.658 L 0.310 -1.058 M -0.205 -1.235 L -0.794 -1.235 L -0.818 -0.917 L -0.889 -0.353 L -1.005 -0.469 M 0.900 0.420 L 0.818 -0.811 L 0.727 -1.023 L 0.310 -1.058 L 0.120 0.056", stroke: black, width: 0.12, join: round}
+  land_rock_small_flat:
+    parts:
+      - {d: "M -1.220 0.000 L 1.220 0.000 M 0.600 0.000 L 0.466 -0.423 L 0.374 -0.847 L 0.293 -1.341 L -0.039 -1.305 L -0.106 -0.917 M -0.624 0.000 L -0.568 -0.635 L -0.505 -0.917 L -0.106 -0.917 L -0.046 -0.564 L 0.071 0.000", stroke: black, width: 0.12, join: round}
+  land_rock_small_up:
+    parts:
+      - {d: "M -0.807 0.376 L 0.807 -0.376 M 0.600 -0.280 L 0.466 -0.423 L 0.374 -0.847 L 0.293 -1.341 L -0.039 -1.305 L -0.106 -0.917 M -0.624 0.291 L -0.568 -0.635 L -0.505 -0.917 L -0.106 -0.917 L -0.046 -0.564 L 0.071 -0.033", stroke: black, width: 0.12, join: round}
+  land_rock_small_down:
+    parts:
+      - {d: "M 0.807 0.376 L -0.807 -0.376 M -0.600 -0.280 L -0.466 -0.423 L -0.374 -0.847 L -0.293 -1.341 L 0.039 -1.305 L 0.106 -0.917 M 0.624 0.291 L 0.568 -0.635 L 0.505 -0.917 L 0.106 -0.917 L 0.046 -0.564 L -0.071 -0.033", stroke: black, width: 0.12, join: round}
+  land_rock_boulder_flat:
+    parts:
+      - {d: "M -0.810 0.000 L 0.810 0.000 M 0.392 0.000 L 0.339 -0.363 L 0.275 -0.963 L 0.254 -1.203 L 0.092 -1.161 L -0.152 -1.122 L -0.208 -0.963 L -0.212 -0.921 L -0.258 -0.561 L -0.307 0.000", stroke: black, width: 0.12, join: round}
+  land_rock_boulder_up:
+    parts:
+      - {d: "M -0.725 0.338 L 0.725 -0.338 M 0.392 -0.183 L 0.339 -0.363 L 0.275 -0.963 L 0.254 -1.203 L 0.092 -1.161 L -0.152 -1.122 L -0.208 -0.963 L -0.212 -0.921 L -0.258 -0.561 L -0.307 0.143", stroke: black, width: 0.12, join: round}
+  land_rock_boulder_down:
+    parts:
+      - {d: "M 0.725 0.338 L -0.725 -0.338 M -0.392 -0.183 L -0.339 -0.363 L -0.275 -0.963 L -0.254 -1.203 L -0.092 -1.161 L 0.152 -1.122 L 0.208 -0.963 L 0.212 -0.921 L 0.258 -0.561 L 0.307 0.143", stroke: black, width: 0.12, join: round}
+patterns:
+  land_stipple_a:
+    tile: [1.9182291667, 1.9182291667]     # 696/128 pt
+    items:
+      - {symbol: land_dot_s, at: [0.8896, 0.1372]}
+      - {symbol: land_dot_s, at: [0.41, 0.3769]}
+      - {symbol: land_dot_s, at: [1.6089, 0.6167]}
+      - {symbol: land_dot_s, at: [1.1294, 0.8565]}
+      - {symbol: land_dot_s, at: [0.1702, 1.0963]}
+      - {symbol: land_dot_s, at: [0.6498, 1.336]}
+      - {symbol: land_dot_s, at: [1.3691, 1.5758]}
+      - {symbol: land_dot_s, at: [1.8487, 1.8156]}
+  land_stipple_b:
+    tile: [2.2186414931, 2.2186414931]     # 805/128 pt
+    items:
+      - {symbol: land_dot_m, at: [0.138, 0.685]}
+      - {symbol: land_dot_m, at: [1.757, 1.166]}
+      - {symbol: land_dot_m, at: [0.797, 2.063]}
+  land_stipple_c:
+    tile: [2.5190538194, 2.5190538194]     # 914/128 pt
+    items:
+      - {symbol: land_ring, at: [2.0, 1.045]}
+      - {symbol: land_ring, at: [1.22, 2.247]}
+  land_stipple_a_blue:
+    tile: [1.9182291667, 1.9182291667]
+    items:
+      - {symbol: land_dot_s_blue, at: [0.8896, 0.1372]}
+      - {symbol: land_dot_s_blue, at: [0.41, 0.3769]}
+      - {symbol: land_dot_s_blue, at: [1.6089, 0.6167]}
+      - {symbol: land_dot_s_blue, at: [1.1294, 0.8565]}
+      - {symbol: land_dot_s_blue, at: [0.1702, 1.0963]}
+      - {symbol: land_dot_s_blue, at: [0.6498, 1.336]}
+      - {symbol: land_dot_s_blue, at: [1.3691, 1.5758]}
+      - {symbol: land_dot_s_blue, at: [1.8487, 1.8156]}
+  land_stipple_b_blue:
+    tile: [2.2186414931, 2.2186414931]
+    items:
+      - {symbol: land_dot_m_blue, at: [0.138, 0.685]}
+      - {symbol: land_dot_m_blue, at: [1.757, 1.166]}
+      - {symbol: land_dot_m_blue, at: [0.797, 2.063]}
+  land_swamp:
+    tile: [4.6770616319, 4.4372123175]     # 1697/128 pt, and 37/39 of it
+    items:
+      - {symbol: land_swamp_tuft, at: [1.3445, 0.1507]}
+      - {symbol: land_swamp_tuft, at: [0.1405, 2.45]}
+      - {symbol: land_swamp_dash1, at: [3.312, 0.65]}
+      - {symbol: land_swamp_dash2, at: [1.153, 1.25]}
+      - {symbol: land_swamp_dash3, at: [3.969, 3.052]}
+      - {symbol: land_swamp_dash4, at: [2.53, 3.412]}
+  land_moraine_wall:          # stand-in: LINZ runs rows of dots across each wall
+    tile: [0.3, 0.5]
+    items:
+      - {symbol: land_wall_dot, at: [0.15, 0.25]}
+layers:
+  # Black dots sit above the sea tint: sand below high water stays black.
+  - id: land_cover
+    source: topo.landcover
+    rules:
+      - when: type in ('shingle', 'scree', 'moraine')
+        name: stipple
+        draw:
+          - {z: 197, fill: {pattern: land_stipple_a}}
+          - {z: 197, fill: {pattern: land_stipple_b}}
+          - {z: 197, fill: {pattern: land_stipple_c}}
+      - when: type = 'sand'
+        name: sand
+        draw:
+          - {z: 197, fill: {pattern: land_stipple_a}}
+          - {z: 197, fill: {pattern: land_stipple_b}}
+      # Every mud polygon has a twin sand polygon and lies in the sea. The tint
+      # hides the twin's black dots: the map shows mud with blue dots only.
+      - when: type = 'mud'
+        name: mud
+        draw:
+          - {z: 198, fill: {color: land_sea}}
+          - {z: 199, blend: overprint, fill: {pattern: land_stipple_a_blue}}
+          - {z: 199, blend: overprint, fill: {pattern: land_stipple_b_blue}}
+      - when: type = 'swamp'
+        name: swamp
+        draw:
+          - {z: 130, blend: overprint, fill: {pattern: land_swamp}}
+          - {z: 131, blend: overprint, line: {color: ink_blue, width: 0.1, dash: [1.0, 0.5]}}
+      - when: type = 'moraine_wall'
+        name: moraine_wall
+        draw:
+          - {z: 197, fill: {pattern: land_moraine_wall}}
+      - name: ice                # shown only by blue contours
+        draw: []
+  - id: land_cover_point
+    source: topo.landcover_point
+    where: type in ('swamp', 'fumarole')
+    rules:
+      - when: type = 'swamp'
+        name: swamp
+        draw:
+          - {z: 430, blend: overprint, marker: {symbol: land_swamp_point, offset: [0, -0.52]}}
+      - when: type = 'fumarole'
+        name: fumarole
+        draw:
+          - {z: 430, blend: overprint, marker: {symbol: land_fumarole}}
+  - id: land_rock
+    source: topo.landcover_point
+    where: type = 'rock_outcrop'
+    rules:
+      - when: subtype = 'large_rock_outcrop' and orientation >= 0.1
+        name: rock_large_up
+        draw:
+          - {z: 450, marker: {symbol: land_rock_large_up}}
+      - when: subtype = 'large_rock_outcrop' and orientation <= -0.1
+        name: rock_large_down
+        draw:
+          - {z: 450, marker: {symbol: land_rock_large_down}}
+      - when: subtype = 'large_rock_outcrop'
+        name: rock_large_flat
+        draw:
+          - {z: 450, marker: {symbol: land_rock_large_flat}}
+      - when: subtype = 'small_rock_outcrop' and orientation >= 0.1
+        name: rock_small_up
+        draw:
+          - {z: 450, marker: {symbol: land_rock_small_up}}
+      - when: subtype = 'small_rock_outcrop' and orientation <= -0.1
+        name: rock_small_down
+        draw:
+          - {z: 450, marker: {symbol: land_rock_small_down}}
+      - when: subtype = 'small_rock_outcrop'
+        name: rock_small_flat
+        draw:
+          - {z: 450, marker: {symbol: land_rock_small_flat}}
+      - when: subtype = 'large_boulder' and orientation >= 0.1
+        name: rock_boulder_up
+        draw:
+          - {z: 450, marker: {symbol: land_rock_boulder_up}}
+      - when: subtype = 'large_boulder' and orientation <= -0.1
+        name: rock_boulder_down
+        draw:
+          - {z: 450, marker: {symbol: land_rock_boulder_down}}
+      - when: subtype = 'large_boulder'
+        name: rock_boulder_flat
+        draw:
+          - {z: 450, marker: {symbol: land_rock_boulder_flat}}
+  - id: land_cover_line
+    source: topo.landcover_line
+    rules:
+      - name: dredge_tailing     # arcs every 1.8 mm, the first at the line's start
+        draw:
+          - {z: 440, markers: {symbol: land_tailing_arc, placement: interval, interval: 1.8, start: 0}}

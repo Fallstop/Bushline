@@ -1,0 +1,32 @@
+# Printed labels. LINZ's product data already holds every label's baseline, so
+# nothing here places text; it only draws it.
+fonts:
+  Regular: NimbusSansLINZ-Regular.otf
+  Italic: NimbusSansLINZ-Italic.otf
+  Bold: NimbusSansLINZ-Bold.otf
+  Bold Italic: NimbusSansLINZ-BoldItalic.otf
+  Narrow: NimbusSansLINZ-Narrow.otf
+  Narrow Italic: NimbusSansLINZ-NarrowItalic.otf
+  Narrow Bold: NimbusSansLINZ-NarrowBold.otf
+  Narrow Bold Italic: NimbusSansLINZ-NarrowBoldItalic.otf
+# The legacy `text_height` is the capital height (size type 0) or the em size
+# (size type 2), in paper metres when below 1, otherwise ground metres (type 0)
+# or points (type 2). Nimbus Sans capitals are 0.718 em.
+layers:
+  - id: carto_text
+    source: product.nztopo50_carto_text
+    where: style is not null and text_string is not null
+    rules:
+      - when: colour = 'process_blue'
+        name: blue
+        draw:
+          - {z: 900, blend: overprint, text: {text: text_string, font: style, size: "if(text_size_type = 2, if(text_height < 1, text_height * 1000, text_height * 0.3528), if(text_height < 1, text_height * 1000, text_height / 50) / 0.718)", color: ink_blue, fit: charplace}}
+      - when: colour = 'warm_red'
+        name: red
+        draw:
+          - {z: 900, blend: overprint, text: {text: text_string, font: style, size: "if(text_size_type = 2, if(text_height < 1, text_height * 1000, text_height * 0.3528), if(text_height < 1, text_height * 1000, text_height / 50) / 0.718)", color: ink_red, fit: charplace}}
+      # Black labels clear black linework (fences, buildings, casings) round each
+      # letter; colour underneath carries through.
+      - name: black
+        draw:
+          - {z: 910, text: {text: text_string, font: style, size: "if(text_size_type = 2, if(text_height < 1, text_height * 1000, text_height * 0.3528), if(text_height < 1, text_height * 1000, text_height / 50) / 0.718)", color: black, fit: charplace, halo: 0.3}}

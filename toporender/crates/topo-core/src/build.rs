@@ -1,0 +1,378 @@
+//! Applies a style to features, producing the scene.
+
+use crate::clip::{self, Mask};
+use crate::expr::{Expr, Value};
+use crate::geom::{BBox, Geometry, Pt, line_length, offset_line, point_at};
+use crate::path::Affine;
+use crate::scene::*;
+use crate::style::{Draw, Layer, MaskDef, Placement, Style, SymbolDef, TextLayout};
+use crate::text::{self, Fit};
+use anyhow::{Context, Result, anyhow};
+use std::collections::BTreeMap;
+use ttf_parser::Face;
+
+pub struct Inputs<'a> {
+    pub source: &'a mut dyn FeatureSource,
+    pub rasters: &'a mut dyn RasterSource,
+    /// Loads an SVG-backed symbol.
+    pub svg: &'a dyn Fn(&SymbolDef) -> Result<Symbol>,
+    /// Font file bytes by style font key.
+    pub fonts: &'a BTreeMap<String, Vec<u8>>,
+    /// Restricts which layer and raster ids are drawn.
+    pub only: Option<&'a dyn Fn(&str) -> bool>,
+}
+
+struct Builder<'a> {
+    style: &'a Style,
+    scene: Scene,
+    symbol_ids: BTreeMap<String, u32>,
+    symbol_radius: Vec<f64>,
+    pattern_ids: BTreeMap<String, u32>,
+    faces: Vec<Face<'a>>,
+}
+
+/// A draw with its expressions compiled against one table.
+struct Compiled<'s> {
+    draw: &'s Draw,
+    class: u32,
+    angle: Option<Expr>,
+    text: Option<[Expr; 3]>,
+    fit: Option<Expr>,
+}
+
+/// Apply `style` to everything the inputs have inside `bbox`.
+pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Result<Scene> {
+    let mpm = style.metres_per_mm();
+    let mut b = Builder {
+        style,
+        scene: Scene { metres_per_mm: mpm, ..Scene::default() },
+        symbol_ids: BTreeMap::new(),
+        symbol_radius: Vec::new(),
+        pattern_ids: BTreeMap::new(),
+        faces: Vec::new(),
+    };
+    for (name, def) in &style.symbols {
+        let sym = Symbol::from_def(style, def, inputs.svg).with_context(|| format!("symbol `{name}`"))?;
+        b.symbol_ids.insert(name.clone(), b.scene.symbols.len() as u32);
+        b.symbol_radius.push(sym.radius());
+        b.scene.symbols.push(sym);
+    }
+    for (name, def) in &style.patterns {
+        let mut items = Vec::new();
+        for it in &def.items {
+            let t = Affine::translate(it.at[0], it.at[1]).after(Affine::rotate(it.angle.to_radians())).after(Affine::scale(it.scale));
+            items.push((b.symbol(&it.symbol)?, t));
+        }
+        b.pattern_ids.insert(name.clone(), b.scene.patterns.len() as u32);
+        b.scene.patterns.push(Pattern { tile: def.tile, items });
+    }
+    for key in style.fonts.keys() {
+        let data = inputs.fonts.get(key).ok_or_else(|| anyhow!("font `{key}` was not loaded"))?;
+        b.faces.push(Face::parse(data, 0).map_err(|e| anyhow!("font `{key}`: {e}"))?);
+        b.scene.fonts.push(key.clone());
+    }
+    // Symbols and wide strokes just outside the window still paint into it.
+    let query = bbox.grow(8.0 * mpm);
+    let wanted = |id: &str| inputs.only.is_none_or(|f| f(id));
+    for layer in style.layers.iter().filter(|l| wanted(&l.id)) {
+        let run = |b: &mut Builder, source: &mut dyn FeatureSource| -> Result<()> {
+            let (db, table) = split_source(&layer.source)?;
+            let mut tbl = source.query(db, table, query)?;
+            for def in &layer.join {
+                let (jdb, jtable) = split_source(&def.source)?;
+                let other = source.query(jdb, jtable, query)?;
+                crate::prep::join(&mut tbl, &other, def, mpm)?;
+            }
+            if layer.min_length > 0.0 {
+                for f in &mut tbl.rows {
+                    if let Geometry::Lines(lines) = &mut f.geom {
+                        lines.iter_mut().for_each(|l| *l = crate::prep::extend_min(l, layer.min_length * mpm));
+                    }
+                }
+            }
+            let cut = masks(&layer.cut, source, query, mpm)?;
+            // A layer with `within` keeps only what is inside, even when no shape is in view.
+            let within = if layer.within.is_empty() { None } else { Some(masks(&layer.within, source, query, mpm)?) };
+            b.layer(layer, &tbl, &cut, within.as_deref())
+        };
+        run(&mut b, inputs.source).with_context(|| format!("layer `{}`", layer.id))?;
+    }
+    let mut loaded = Vec::new();
+    for def in style.rasters.iter().filter(|r| wanted(&r.id)) {
+        let Some(TintData { origin, pixel, width, height, data }) = inputs.rasters.load(&def.id, bbox)? else { continue };
+        let extent = BBox::new(origin.x, origin.y - height as f64 * pixel, origin.x + width as f64 * pixel, origin.y);
+        b.scene.classes.push(format!("{}/raster", def.id));
+        let class = b.scene.classes.len() as u32 - 1;
+        b.scene.items.push(Item { z: def.z, class, blend: def.blend, bbox: extent, prim: Prim::Raster(b.scene.rasters.len() as u32) });
+        b.scene.rasters.push(RasterLayer { origin, pixel, width, height, data, plate: 0 });
+        loaded.push(def.id.clone());
+    }
+    // Stable: equal z keeps style order, then feature order.
+    b.scene.items.sort_by_key(|i| i.z);
+    // Every tint raster gets a plate whether or not this window has data for it.
+    let tints: Vec<(String, [f64; 3])> = style.rasters.iter().map(|r| (r.id.clone(), r.absorb)).collect();
+    let inks = style.inks.iter().map(|(name, c)| Ok((name.clone(), style.color(c)?))).collect::<Result<Vec<_>>>()?;
+    // SVG symbols bring colours the style file does not name.
+    let sym = b.scene.symbols.iter().flat_map(|s| &s.parts).flat_map(|p| p.fill.into_iter().chain(p.stroke.as_ref().map(|s| s.color)));
+    b.scene.inks = crate::ink::InkModel::build(&inks, style.all_colors().into_iter().chain(sym).collect::<Vec<_>>(), &tints);
+    for (i, id) in loaded.iter().enumerate() {
+        b.scene.rasters[i].plate = b.scene.inks.plate(id).expect("raster plate");
+    }
+    Ok(b.scene)
+}
+
+fn split_source(source: &str) -> Result<(&str, &str)> {
+    source.split_once('.').ok_or_else(|| anyhow!("source `{source}` must be `db.table`"))
+}
+
+/// Resolve mask definitions to polygons in ground coordinates.
+fn masks(defs: &[MaskDef], source: &mut dyn FeatureSource, query: BBox, mpm: f64) -> Result<Vec<Mask>> {
+    let mut out = Vec::new();
+    for def in defs {
+        let (db, table) = split_source(&def.source)?;
+        let tbl = source.query(db, table, query)?;
+        let filter = def.filter.as_deref().map(|f| Expr::parse(f, &tbl.columns)).transpose()?;
+        let rect = match &def.rect {
+            Some(r) => Some((Expr::parse(&r.width, &tbl.columns)?, r.height, r.angle.as_deref().map(|a| Expr::parse(a, &tbl.columns)).transpose()?)),
+            None => None,
+        };
+        for f in tbl.rows.iter().filter(|f| filter.as_ref().is_none_or(|e| e.matches(&f.values))) {
+            match (&f.geom, &rect) {
+                (Geometry::Polygons(polys), _) => out.extend(polys.iter().map(|p| Mask::new(p.clone()))),
+                (Geometry::Lines(lines), _) => {
+                    let Some(r) = def.buffer else { continue };
+                    for l in lines {
+                        crate::prep::band(&crate::prep::extend_min(l, def.min_length * mpm), r * mpm, &mut out);
+                    }
+                }
+                (Geometry::Points(pts), None) => {
+                    let Some(r) = def.buffer else { continue };
+                    out.extend(pts.iter().map(|p| crate::prep::disc(*p, r * mpm)));
+                }
+                (Geometry::Points(pts), Some((width, height, angle))) => {
+                    let w = width.eval(&f.values).as_f64().unwrap_or(0.0) / 2.0 * mpm;
+                    let h = height / 2.0 * mpm;
+                    let deg = angle.as_ref().and_then(|a| a.eval(&f.values).as_f64()).unwrap_or(0.0);
+                    let (s, c) = deg.to_radians().sin_cos();
+                    for p in pts {
+                        // Clockwise on paper is clockwise on the ground seen from above.
+                        let corner = |x: f64, y: f64| Pt::new(p.x + x * c + y * s, p.y - x * s + y * c);
+                        out.push(Mask::new(vec![vec![corner(-w, -h), corner(w, -h), corner(w, h), corner(-w, h)]]));
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+impl<'a> Builder<'a> {
+    fn symbol(&self, name: &str) -> Result<u32> {
+        self.symbol_ids.get(name).copied().ok_or_else(|| anyhow!("unknown symbol `{name}`"))
+    }
+
+    fn layer(&mut self, layer: &Layer, tbl: &Table, cut: &[Mask], within: Option<&[Mask]>) -> Result<()> {
+        let cols = &tbl.columns;
+        let parse = |e: &str| Expr::parse(e, cols);
+        let filter = layer.filter.as_deref().map(parse).transpose()?;
+        let mut rules = Vec::new();
+        for (ri, rule) in layer.rules.iter().enumerate() {
+            let when = rule.when.as_deref().map(parse).transpose()?;
+            let mut draws = Vec::new();
+            for (di, d) in rule.draw.iter().enumerate() {
+                let label = rule.name.clone().unwrap_or_else(|| ri.to_string());
+                self.scene.classes.push(format!("{}/{}/{}", layer.id, label, di));
+                let angle = d.marker.as_ref().and_then(|m| m.angle.as_deref()).or(d.text.as_ref().and_then(|t| t.angle.as_deref()));
+                draws.push(Compiled {
+                    draw: d,
+                    class: self.scene.classes.len() as u32 - 1,
+                    angle: angle.map(parse).transpose()?,
+                    text: d.text.as_ref().map(|t| Ok::<_, anyhow::Error>([parse(&t.text)?, parse(&t.font)?, parse(&t.size)?])).transpose()?,
+                    fit: d.text.as_ref().and_then(|t| t.fit.as_deref()).map(parse).transpose()?,
+                });
+            }
+            rules.push((when, draws));
+        }
+        for f in &tbl.rows {
+            if filter.as_ref().is_some_and(|e| !e.matches(&f.values)) {
+                continue;
+            }
+            // Masks split lines, and keep or drop whole points.
+            let masked = !cut.is_empty() || within.is_some();
+            let lines: Option<Vec<Vec<Pt>>> = match &f.geom {
+                Geometry::Lines(l) if masked => Some(clip::apply(l.clone(), cut, within)),
+                _ => None,
+            };
+            let points = match &f.geom {
+                Geometry::Points(pts) if masked => {
+                    let keep = |p: &Pt| !cut.iter().any(|m| m.contains(*p)) && within.is_none_or(|w| w.iter().any(|m| m.contains(*p)));
+                    Some(Feature { geom: Geometry::Points(pts.iter().copied().filter(keep).collect()), values: f.values.clone() })
+                }
+                _ => None,
+            };
+            let f = points.as_ref().unwrap_or(f);
+            for (when, draws) in &rules {
+                if when.as_ref().is_some_and(|e| !e.matches(&f.values)) {
+                    continue;
+                }
+                for c in draws {
+                    self.draw(c, f, lines.as_deref())?;
+                }
+                if !layer.all {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, c: &Compiled, bbox: BBox, prim: Prim) {
+        self.scene.items.push(Item { z: c.draw.z, class: c.class, blend: c.draw.blend, bbox, prim });
+    }
+
+    fn draw(&mut self, c: &Compiled, f: &Feature, clipped: Option<&[Vec<Pt>]>) -> Result<()> {
+        let mpm = self.scene.metres_per_mm;
+        let d = c.draw;
+        let (lines, closed): (Vec<Vec<Pt>>, bool) = match (&f.geom, clipped) {
+            (_, Some(l)) => (l.to_vec(), false),
+            (Geometry::Lines(l), None) => (l.clone(), false),
+            (Geometry::Polygons(p), None) => (p.iter().flatten().cloned().collect(), true),
+            (Geometry::Points(_), None) => (Vec::new(), false),
+        };
+        if let Some(l) = &d.line {
+            let lines: Vec<Vec<Pt>> = if l.offset != 0.0 { lines.iter().map(|x| offset_line(x, l.offset * mpm)).collect() } else { lines };
+            if lines.is_empty() {
+                return Ok(());
+            }
+            let stroke =
+                StrokeStyle { color: self.style.color(&l.color)?, width: l.width, cap: l.cap, join: l.join, dash: l.dash.clone(), dash_offset: l.dash_offset };
+            let bbox = BBox::of(lines.iter().flatten().copied()).grow((l.width / 2.0 + 0.2) * mpm);
+            self.push(c, bbox, Prim::Stroke { lines, closed, stroke });
+        } else if let Some(fill) = &d.fill {
+            let Geometry::Polygons(polys) = &f.geom else { return Ok(()) };
+            let paint = match (&fill.color, &fill.pattern) {
+                (Some(col), None) => Paint::Solid(self.style.color(col)?),
+                (None, Some(p)) => Paint::Pattern(*self.pattern_ids.get(p).ok_or_else(|| anyhow!("unknown pattern `{p}`"))?),
+                _ => return Err(anyhow!("fill needs exactly one of color/pattern")),
+            };
+            self.push(c, f.geom.bbox(), Prim::Fill { polys: polys.clone(), paint });
+        } else if let Some(m) = &d.marker {
+            let symbol = self.symbol(&m.symbol)?;
+            let deg = c.angle.as_ref().and_then(|e| e.eval(&f.values).as_f64()).unwrap_or(0.0);
+            let pts: Vec<Pt> = match &f.geom {
+                Geometry::Points(p) => p.clone(),
+                Geometry::Lines(l) => l.iter().filter_map(|x| point_at(x, line_length(x) / 2.0).map(|t| t.0)).collect(),
+                Geometry::Polygons(p) => p.iter().filter_map(|rings| rings.first().map(|r| centroid(r))).collect(),
+            };
+            let off = Affine::rotate(deg.to_radians()).apply(Pt::new(m.offset[0], m.offset[1]));
+            let instances = pts
+                .iter()
+                .map(|p| Instance { at: Pt::new(p.x + off.x * mpm, p.y - off.y * mpm), angle: deg.to_radians() as f32, scale: m.scale as f32 })
+                .collect();
+            self.push_markers(c, symbol, instances);
+        } else if let Some(m) = &d.markers {
+            let symbol = self.symbol(&m.symbol)?;
+            let mut instances = Vec::new();
+            for line in &lines {
+                let line = if m.offset != 0.0 { offset_line(line, m.offset * mpm) } else { line.clone() };
+                let total = line_length(&line);
+                let dists: Vec<f64> = match m.placement {
+                    Placement::Interval if m.interval > 0.0 => {
+                        let step = m.interval * mpm;
+                        let first = m.start.map_or(step / 2.0, |s| s * mpm);
+                        (0..).map(|i| first + i as f64 * step).take_while(|x| *x <= total).collect()
+                    }
+                    Placement::Interval => Vec::new(),
+                    Placement::Fit => {
+                        let gaps = (total / (m.interval.max(1e-6) * mpm)).ceil().max(1.0);
+                        (0..=gaps as usize).map(|i| total * i as f64 / gaps).collect()
+                    }
+                    Placement::First => vec![0.0],
+                    Placement::Last => vec![total],
+                    Placement::Ends => vec![0.0, total],
+                    Placement::Center => vec![total / 2.0],
+                    Placement::Vertex => std::iter::once(0.0)
+                        .chain(line.windows(2).scan(0.0, |acc, w| {
+                            Some({
+                                *acc += w[0].dist(w[1]);
+                                *acc
+                            })
+                        }))
+                        .collect(),
+                };
+                for dist in dists {
+                    if let Some((p, t)) = point_at(&line, dist.min(total)) {
+                        // Ground y is north, paper y is down, so the paper tangent is (tx, -ty).
+                        let angle = if m.rotate { (-t.y).atan2(t.x) as f32 } else { 0.0 };
+                        instances.push(Instance { at: p, angle, scale: m.scale as f32 });
+                    }
+                }
+            }
+            self.push_markers(c, symbol, instances);
+        } else if let (Some(t), Some([text, font, size])) = (&d.text, &c.text) {
+            let Value::Text(string) = text.eval(&f.values) else { return Ok(()) };
+            let key = font.eval(&f.values);
+            let key = key.as_str().ok_or_else(|| anyhow!("text font expression gave no name"))?;
+            let fi = self.scene.fonts.iter().position(|k| k == key).ok_or_else(|| anyhow!("unknown font `{key}`"))?;
+            let em = size.eval(&f.values).as_f64().unwrap_or(0.0) * t.scale;
+            if em <= 0.0 {
+                return Ok(());
+            }
+            let fit = match c.fit.as_ref().map(|e| e.eval(&f.values)) {
+                Some(Value::Text(s)) if s.contains("Character") => Fit::Character,
+                _ => Fit::Word,
+            };
+            let face = &self.faces[fi];
+            let mut glyphs = Vec::new();
+            match (t.layout, &f.geom) {
+                (TextLayout::Baseline, Geometry::Lines(parts)) => {
+                    let rows: Vec<&str> = string.split('\n').collect();
+                    let pts: Vec<Pt> = parts.iter().flatten().copied().collect();
+                    if rows.len() > 1 {
+                        for (row, seg) in rows.iter().zip(pts.chunks(2)) {
+                            text::on_baseline(face, row, em, seg, mpm, Fit::Centre, t.tracking, t.rise, &mut glyphs);
+                        }
+                    } else {
+                        text::on_baseline(face, &string, em, &pts, mpm, fit, t.tracking, t.rise, &mut glyphs);
+                    }
+                }
+                (TextLayout::Point, Geometry::Points(pts)) => {
+                    let deg = c.angle.as_ref().and_then(|e| e.eval(&f.values).as_f64()).unwrap_or(0.0);
+                    for p in pts {
+                        text::on_point(face, &string, em, *p, deg, mpm, t.tracking, t.rise, &mut glyphs);
+                    }
+                }
+                _ => {}
+            }
+            if !glyphs.is_empty() {
+                let bbox = BBox::of(glyphs.iter().map(|g| g.at)).grow((em * 1.5 + t.halo) * mpm);
+                self.push(c, bbox, Prim::Glyphs { font: fi as u32, color: self.style.color(&t.color)?, halo: t.halo as f32, glyphs });
+            }
+        }
+        Ok(())
+    }
+
+    fn push_markers(&mut self, c: &Compiled, symbol: u32, instances: Vec<Instance>) {
+        if instances.is_empty() {
+            return;
+        }
+        let scale = instances.iter().map(|i| i.scale as f64).fold(0.0, f64::max);
+        let r = (self.symbol_radius[symbol as usize] * scale + 0.2) * self.scene.metres_per_mm;
+        let bbox = BBox::of(instances.iter().map(|i| i.at)).grow(r);
+        self.push(c, bbox, Prim::Markers { symbol, instances });
+    }
+}
+
+fn centroid(ring: &[Pt]) -> Pt {
+    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
+    for w in ring.windows(2) {
+        let cross = w[0].x * w[1].y - w[1].x * w[0].y;
+        a += cross;
+        cx += (w[0].x + w[1].x) * cross;
+        cy += (w[0].y + w[1].y) * cross;
+    }
+    if a.abs() < 1e-9 {
+        return ring.first().copied().unwrap_or_default();
+    }
+    Pt::new(cx / (3.0 * a), cy / (3.0 * a))
+}

@@ -1,0 +1,263 @@
+# Buildings, structures, utilities, fences and historic sites.
+#
+# Sizes are measured off the 2024-2026 rasters, which differ from the Data
+# Dictionary drawings: LINZ's own SVG symbols (1 unit = 1 pt = 0.3528 mm) are
+# the better guide. Tall symbols (mast, tower, windmill, monument, church,
+# rock bivouac) stand on the feature point; the rest are centred on it.
+#
+# z: fences 400, pipelines 410 and buildings 480 lie under the roads (500s).
+# Power and telephone lines (605) and every point symbol (700) lie over them.
+palette:
+  struct_red: "#e76400"          # warm red: geothermal bore, historic site
+symbols:
+  struct_building:
+    parts:
+      - {rect: [-0.275, -0.275, 0.55, 0.55], fill: black}
+  struct_hut:                    # hut, shelter, bivouac
+    parts:
+      - {rect: [-0.42, -0.42, 0.84, 0.84], fill: black}
+  struct_church:
+    parts:
+      - {rect: [-0.275, -0.55, 0.55, 0.55], fill: black}
+      - {d: "M 0 -0.55 L 0 -1.19 M -0.26 -0.9 L 0.26 -0.9", stroke: black, width: 0.08, cap: round}
+  struct_tank_fuel:
+    parts:
+      - {circle: [0, 0, 0.475], fill: black}
+  struct_silo:
+    parts:
+      - {circle: [0, 0, 0.5], fill: black}
+  struct_ring:                   # water tank
+    parts:
+      - {circle: [0, 0, 0.46], stroke: black, width: 0.1}
+  struct_well:
+    parts:
+      - {circle: [0, 0, 0.365], stroke: black, width: 0.09}
+  struct_disc:                   # chimney, radar dome
+    parts:
+      - {circle: [0, 0, 0.515], fill: black}
+  struct_dot:                    # satellite station
+    parts:
+      - {circle: [0, 0, 0.315], fill: black}
+  struct_flare:                  # flare, gas valve
+    parts:
+      - {rect: [-0.32, -0.32, 0.64, 0.64], fill: black}
+  struct_mast:
+    parts:
+      - {d: "M -0.82 0 L 0.82 0", stroke: black, width: 0.12, cap: round}
+      - {d: "M -0.63 0 L 0 -2.0 L 0.63 0", stroke: black, width: 0.12, join: round}
+  struct_stockyard:
+    parts:
+      - {rect: [-0.73, -0.73, 1.46, 1.46], stroke: black, width: 0.23, join: miter}
+      - {d: "M -0.73 0 L 0.73 0 M 0 -0.73 L 0 0.73", stroke: black, width: 0.13}
+  struct_windmill:               # also wind turbines
+    parts:
+      - {d: "M -0.8 -1.29 L 0.78 -2.07 M -0.8 -2.07 L 0.78 -1.29", stroke: black, width: 0.15, cap: round}
+      - {d: "M -0.2 -0.1 L -0.56 -0.1 L -0.56 0.1 L 0.56 0.1 L 0.56 -0.1 L 0.2 -0.1 L 0.07 -1.66 L -0.07 -1.66 Z", fill: black}
+  struct_bivouac_rock:
+    parts:
+      - {d: "M -0.82 0 L 0.82 0", stroke: black, width: 0.12, cap: round}
+      - {d: "M 0.47 0 L 0.53 -0.42 L 0.512 -0.557 L 0.459 -0.685 L 0.375 -0.795 L 0.265 -0.879 L 0.137 -0.932 L 0 -0.95 L -0.137 -0.932 L -0.265 -0.879 L -0.375 -0.795 L -0.459 -0.685 L -0.512 -0.557 L -0.53 -0.42 L -0.47 0 Z", fill: black}
+  struct_tower:
+    parts:
+      - {d: "M -0.68 0 L 0.68 0 M -0.5 -1.5 L 0.5 -1.5", stroke: black, width: 0.11, cap: round}
+      - {d: "M -0.49 0 L -0.36 -1.5 L 0.36 -1.5 L 0.49 0 Z", fill: black}
+  struct_redoubt:
+    parts:
+      - {rect: [-0.6, -0.6, 1.2, 1.2], stroke: black, width: 0.12, join: miter}
+      - {d: "M -0.6 -0.6 L 0.6 0.6 M 0.6 -0.6 L -0.6 0.6", stroke: black, width: 0.12}
+  struct_shaft:                  # north-west half solid
+    parts:
+      - {circle: [0, 0, 0.52], stroke: black, width: 0.13}
+      - {d: "M 0.368 -0.368 L 0.26 -0.45 L 0.135 -0.502 L 0 -0.52 L -0.135 -0.502 L -0.26 -0.45 L -0.368 -0.368 L -0.45 -0.26 L -0.502 -0.135 L -0.52 0 L -0.502 0.135 L -0.45 0.26 L -0.368 0.368 Z", fill: black}
+  struct_pylon:
+    parts:
+      - {rect: [-0.375, -0.375, 0.75, 0.75], stroke: black, width: 0.1, join: miter}
+  struct_pole:
+    parts:
+      - {circle: [0, 0, 0.5], stroke: black, width: 0.2}
+  struct_phone_dot:
+    parts:
+      - {circle: [0, 0, 0.22], fill: black}
+  struct_pipe_arrow:             # tip on the marker point
+    parts:
+      - {d: "M -0.53 -0.53 L 0 0 L -0.53 0.53", stroke: black, width: 0.14, join: miter}
+  struct_geo_bore:
+    parts:
+      - {circle: [0, 0, 0.75], stroke: struct_red, width: 0.19}
+      - {d: "M -0.49 -0.49 L 0.49 0.49 M 0.49 -0.49 L -0.49 0.49", stroke: struct_red, width: 0.16, cap: round}
+  struct_pa:
+    parts:
+      - {rect: [-0.475, -0.475, 0.95, 0.95], stroke: black, width: 0.11, join: miter}
+      - {d: "M -0.475 -0.475 L -0.84 -0.84 M 0.475 -0.475 L 0.84 -0.84 M 0.475 0.475 L 0.84 0.84 M -0.475 0.475 L -0.84 0.84", stroke: black, width: 0.11, cap: round}
+  struct_monument:
+    parts:
+      - {d: "M 0.66 0 L 0.52 -0.14 L 0.43 -0.28 L 0.36 -0.53 L 0.24 -1.41 L 0 -1.8 L -0.25 -1.41 L -0.37 -0.53 L -0.43 -0.28 L -0.54 -0.11 L -0.66 0 Z", fill: black}
+  struct_star:
+    parts:
+      - {d: "M 0 -0.79 L 0.177 -0.244 L 0.751 -0.244 L 0.287 0.0933 L 0.464 0.639 L 0 0.302 L -0.464 0.639 L -0.287 0.0933 L -0.751 -0.244 L -0.177 -0.244 Z", fill: struct_red}
+layers:
+  - id: struct_fence
+    source: topo.fence_line
+    rules:
+      - name: fence
+        draw:
+          - {z: 400, line: {color: black, width: 0.14}}
+  - id: struct_utility_line
+    source: topo.utility_line
+    rules:
+      - name: powerline_pylon      # pylons are topo.utility_point; the line runs through them
+        when: type = 'powerline' and support_type = 'pylon'
+        draw:
+          - {z: 605, line: {color: black, width: 0.14}}
+      - name: powerline_pole       # the dash gaps open the line inside each circle
+        when: type = 'powerline'
+        draw:
+          - {z: 605, line: {color: black, width: 0.14, dash: [3.8, 1.2], dash_offset: 1.9}}
+          - {z: 606, markers: {symbol: struct_pole, interval: 5.0}}
+      - name: telephone
+        when: type = 'telephone'
+        draw:
+          - {z: 605, line: {color: black, width: 0.14, dash: [3.0, 1.0]}}
+          - {z: 606, markers: {symbol: struct_phone_dot, interval: 4.0, start: 1.5}}
+      - name: pipeline_gas         # legacy class, from the spec: no longer in the data or on the sheets checked
+        when: type = 'pipeline' and subtype = 'gas' and visibility = 'underground'
+        draw:
+          - {z: 410, blend: overprint, line: {color: struct_red, width: 0.15}}
+      - name: pipeline_underground
+        when: type = 'pipeline' and visibility = 'underground'
+        draw:
+          - {z: 410, line: {color: black, width: 0.3, dash: [4.0, 1.0]}}
+          - {z: 411, markers: {symbol: struct_pipe_arrow, interval: 5.0, start: 2.0}}
+      - name: pipeline
+        when: type = 'pipeline'
+        draw:
+          - {z: 410, line: {color: black, width: 0.3}}
+          - {z: 411, markers: {symbol: struct_pipe_arrow, interval: 5.0, start: 2.0}}
+  - id: struct_utility_point
+    source: topo.utility_point
+    rules:
+      - name: pylon                # orientation is radians anticlockwise
+        when: type = 'pylon'
+        draw:
+          - {z: 606, marker: {symbol: struct_pylon, angle: "0 - orientation * 57.29578"}}
+      - name: gas_valve
+        when: type = 'gas_valve'
+        draw:
+          - {z: 700, marker: {symbol: struct_flare}}
+      - name: geo_bore
+        when: type = 'geo_bore'
+        draw:
+          - {z: 700, blend: overprint, marker: {symbol: struct_geo_bore}}
+  - id: struct_building
+    source: topo.building
+    rules:
+      - name: greenhouse           # outline only: the ground shows through
+        when: subtype = 'greenhouse'
+        draw:
+          - {z: 481, line: {color: black, width: 0.16}}
+      - name: building_poly
+        draw:
+          - {z: 480, fill: {color: black}}
+  - id: struct_tank_poly
+    source: topo.structure
+    where: type = 'tank'
+    rules:
+      - name: tank_poly_fuel
+        when: subtype = 'fuel'
+        draw:
+          - {z: 600, fill: {color: black}}
+      - name: tank_poly_water
+        draw:
+          - {z: 601, line: {color: black, width: 0.24}}
+  - id: struct_building_point
+    source: topo.building_point
+    rules:
+      - name: hut
+        when: subtype in ('hut', 'shelter')
+        draw:
+          - {z: 482, marker: {symbol: struct_hut, angle: "0 - orientation * 57.29578"}}
+      - name: church
+        when: subtype = 'church'
+        draw:
+          - {z: 482, marker: {symbol: struct_church}}
+      - name: silo
+        when: subtype = 'silo'
+        draw:
+          - {z: 482, marker: {symbol: struct_silo}}
+      - name: building
+        draw:
+          - {z: 482, marker: {symbol: struct_building, angle: "0 - orientation * 57.29578"}}
+  - id: struct_point               # other types belong to the transport and water families
+    source: topo.structure_point
+    rules:
+      - name: tank_fuel
+        when: type = 'tank' and subtype in ('fuel', 'silo')
+        draw:
+          - {z: 700, marker: {symbol: struct_tank_fuel}}
+      - name: tank_water
+        when: type = 'tank'
+        draw:
+          - {z: 700, marker: {symbol: struct_ring}}
+      - name: well
+        when: type = 'well'
+        draw:
+          - {z: 700, marker: {symbol: struct_well}}
+      - name: mast
+        when: type = 'mast'
+        draw:
+          - {z: 700, marker: {symbol: struct_mast}}
+      - name: stockyard
+        when: type = 'stockyard'
+        draw:
+          - {z: 700, marker: {symbol: struct_stockyard}}
+      - name: windmill
+        when: type = 'windmill'
+        draw:
+          - {z: 700, marker: {symbol: struct_windmill}}
+      - name: bivouac_rock
+        when: type = 'bivouac' and subtype = 'rock'
+        draw:
+          - {z: 700, marker: {symbol: struct_bivouac_rock}}
+      - name: bivouac
+        when: type = 'bivouac'
+        draw:
+          - {z: 700, marker: {symbol: struct_hut, angle: "0 - orientation * 57.29578"}}
+      - name: tower
+        when: type = 'tower'
+        draw:
+          - {z: 700, marker: {symbol: struct_tower}}
+      - name: redoubt
+        when: type = 'redoubt'
+        draw:
+          - {z: 700, marker: {symbol: struct_redoubt}}
+      - name: disc
+        when: type in ('chimney', 'radar_dome')
+        draw:
+          - {z: 700, marker: {symbol: struct_disc}}
+      - name: satellite_station
+        when: type = 'satellite_station'
+        draw:
+          - {z: 700, marker: {symbol: struct_dot}}
+      - name: flare
+        when: type = 'flare'
+        draw:
+          - {z: 700, marker: {symbol: struct_flare}}
+      - name: shaft
+        when: type = 'shaft'
+        draw:
+          - {z: 700, marker: {symbol: struct_shaft}}
+  - id: struct_place               # cave and grave belong to other families
+    source: topo.place_point
+    rules:
+      - name: pa
+        when: type = 'pa'
+        draw:
+          - {z: 700, marker: {symbol: struct_pa}}
+      - name: monument
+        when: type = 'monument'
+        draw:
+          - {z: 700, marker: {symbol: struct_monument}}
+      - name: historic_site
+        when: type = 'historic_site'
+        draw:
+          - {z: 700, blend: overprint, marker: {symbol: struct_star}}

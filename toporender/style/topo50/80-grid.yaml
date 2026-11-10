@@ -1,0 +1,7 @@
+# The 1000 m NZTM grid.
+layers:
+  - id: grid
+    source: product.nztopo50_grid
+    rules:
+      - draw:
+          - {z: 800, blend: overprint, line: {color: ink_blue, width: 0.13}}

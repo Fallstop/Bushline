@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Topo50 vector</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #edf0ec; overflow: hidden; }
+  canvas { width: 100vw; height: 100vh; display: block; touch-action: none; }
+  #note { position: fixed; left: 12px; bottom: 10px; font: 12px system-ui, sans-serif; color: #333;
+          background: rgba(255, 255, 255, .8); padding: 4px 8px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="note">Loading…</div>
+<script type="module">
+  import init, { start } from "./pkg/topo_app.js";
+  const note = document.getElementById("note");
+  try {
+    // ?pack=name.tpk picks a pack next to this page.
+    const name = new URLSearchParams(location.search).get("pack") ?? "map.tpk";
+    const [, response] = await Promise.all([init(), fetch(name)]);
+    if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    note.textContent = `Contains data sourced from the LINZ Data Service licensed for reuse under CC BY 4.0 · ${(bytes.length / 1e6).toFixed(1)} MB pack`;
+    start(bytes);
+  } catch (e) {
+    note.textContent = `Could not start: ${e.message ?? e}`;
+  }
+</script>
+</body>
+</html>

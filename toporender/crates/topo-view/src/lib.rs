@@ -1,0 +1,92 @@
+//! A map view over a pack: a camera, a cache of uploaded tiles, and a frame
+//! function. No windowing; the host supplies the device and the target.
+
+use anyhow::Result;
+use std::collections::{BTreeMap, HashMap};
+use topo_core::geom::{BBox, Pt};
+use topo_gpu::{Gpu, GpuTile, Renderer, View};
+use topo_pack::Header;
+
+/// Tiles decoded and uploaded per frame at most, so a pan never stalls.
+const LOADS_PER_FRAME: usize = 2;
+/// Uploaded tiles kept before the least recently drawn are dropped.
+const CACHE_TILES: usize = 24;
+
+pub struct MapView {
+    renderer: Renderer,
+    header: Header,
+    pack: Vec<u8>,
+    fonts: BTreeMap<String, Vec<u8>>,
+    tiles: HashMap<(i32, i32), (GpuTile, u64)>,
+    frame: u64,
+    /// Ground position at the centre of the view.
+    pub center: Pt,
+    /// Ground metres per output pixel.
+    pub units_per_px: f64,
+}
+
+impl MapView {
+    /// `pack` is a whole pack file. The view starts centred on its tiles.
+    pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, pack: Vec<u8>) -> Result<MapView> {
+        let header = topo_pack::read_header(&pack)?;
+        let fonts = header.style.font_map();
+        let style_scene = header.style.empty_scene();
+        let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
+        renderer.set_patterns(gpu, &style_scene, &fonts);
+        let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.bbox(e.tx, e.ty)));
+        let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
+        Ok(MapView { renderer, header, pack, fonts, tiles: HashMap::new(), frame: 0, center, units_per_px: 4.0 })
+    }
+
+    pub fn pan(&mut self, dx_px: f64, dy_px: f64) {
+        self.center = Pt::new(self.center.x - dx_px * self.units_per_px, self.center.y + dy_px * self.units_per_px);
+    }
+
+    /// Zoom by `factor` (> 1 zooms in), keeping the ground under pixel
+    /// (`x`, `y`) fixed. `w`, `h` are the view size in pixels.
+    pub fn zoom_at(&mut self, factor: f64, x: f64, y: f64, w: f64, h: f64) {
+        let (ox, oy) = ((x - w / 2.0) * self.units_per_px, (h / 2.0 - y) * self.units_per_px);
+        self.units_per_px = (self.units_per_px / factor).clamp(0.02, 200.0);
+        let k = 1.0 / factor;
+        self.center = Pt::new(self.center.x + ox * (1.0 - k), self.center.y + oy * (1.0 - k));
+    }
+
+    /// Draw the view into `target`. Returns true while tiles are still loading,
+    /// in which case the host should draw another frame.
+    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, width: u32, height: u32) -> Result<bool> {
+        self.frame += 1;
+        let (hw, hh) = (width as f64 / 2.0 * self.units_per_px, height as f64 / 2.0 * self.units_per_px);
+        let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
+        let wanted: Vec<(i32, i32)> = self.header.grid.cover(&area).into_iter().filter(|(x, y)| self.header.entry(*x, *y).is_some()).collect();
+        let mut loads = 0;
+        for key in &wanted {
+            if self.tiles.contains_key(key) {
+                continue;
+            }
+            if loads == LOADS_PER_FRAME {
+                break;
+            }
+            let e = *self.header.entry(key.0, key.1).expect("filtered above");
+            let scene = self.header.tile(&self.pack[e.offset as usize..e.offset as usize + e.len as usize])?;
+            let bbox = self.header.grid.bbox(key.0, key.1);
+            let mesh = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox), &self.fonts);
+            self.tiles.insert(*key, (self.renderer.upload(gpu, &mesh, &scene), self.frame));
+            loads += 1;
+        }
+        for key in &wanted {
+            if let Some(t) = self.tiles.get_mut(key) {
+                t.1 = self.frame;
+            }
+        }
+        if self.tiles.len() > CACHE_TILES {
+            let mut ages: Vec<u64> = self.tiles.values().map(|t| t.1).collect();
+            ages.sort_unstable();
+            let cutoff = ages[ages.len() - CACHE_TILES];
+            self.tiles.retain(|_, t| t.1 >= cutoff);
+        }
+        let visible: Vec<&GpuTile> = wanted.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
+        let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height };
+        self.renderer.render(gpu, &view, &visible, target);
+        Ok(visible.len() < wanted.len())
+    }
+}

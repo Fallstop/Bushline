@@ -1,0 +1,5 @@
+/target
+/out
+/topo.local.toml
+# Calibration agents work in throwaway copies of the style.
+/style/work-*/

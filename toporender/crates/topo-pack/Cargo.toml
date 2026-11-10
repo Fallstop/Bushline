@@ -1,0 +1,17 @@
+[package]
+name = "topo-pack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+ruzstd = "0.9.1"
+topo-core = { version = "0.1.0", path = "../topo-core" }
+zstd = { version = "0.14.3", optional = true }
+
+[features]
+default = ["encode"]
+# Writing packs needs the C zstd library; reading is pure Rust.
+encode = ["dep:zstd"]

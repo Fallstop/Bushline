@@ -1,0 +1,88 @@
+//! A scene survives being cut into a tile, written to a pack and read back.
+
+use topo_core::geom::{BBox, Pt};
+use topo_core::ink::InkModel;
+use topo_core::path::Path;
+use topo_core::scene::*;
+use topo_core::style::{Blend, Cap, Join, Rgba};
+use topo_pack::{Grid, codec, tile};
+
+const BLACK: Rgba = Rgba([0, 0, 0, 255]);
+const BLUE: Rgba = Rgba([0, 139, 202, 255]);
+
+fn scene() -> Scene {
+    let stroke = |color, dash: Vec<f64>| StrokeStyle { color, width: 0.25, cap: Cap::Butt, join: Join::Round, dash, dash_offset: 0.0 };
+    let item = |z, blend, prim| Item { z, class: 0, blend, bbox: BBox::new(-1e6, -1e6, 1e6, 1e6), prim };
+    let square = vec![vec![vec![Pt::new(100.0, 100.0), Pt::new(900.0, 100.0), Pt::new(900.0, 900.0), Pt::new(100.0, 900.0)]]];
+    let inks = InkModel::build(&[("black".into(), BLACK), ("blue".into(), BLUE)], [BLACK, BLUE], &[]);
+    Scene {
+        metres_per_mm: 50.0,
+        symbols: vec![Symbol { parts: vec![SymbolPart { path: Path::circle(0.0, 0.0, 0.3), fill: Some(BLACK), even_odd: false, stroke: None }] }],
+        fonts: vec!["Regular".into()],
+        inks,
+        items: vec![
+            item(10, Blend::Normal, Prim::Fill { polys: square, paint: Paint::Solid(BLUE) }),
+            // Two overprinted strokes of one style merge into one item.
+            item(20, Blend::Multiply, Prim::Stroke { lines: vec![vec![Pt::new(0.0, 500.0), Pt::new(1000.0, 500.0)]], closed: false, stroke: stroke(BLUE, vec![]) }),
+            item(20, Blend::Multiply, Prim::Stroke { lines: vec![vec![Pt::new(500.0, 0.0), Pt::new(500.0, 1000.0)]], closed: false, stroke: stroke(BLUE, vec![]) }),
+            // A dashed line running across three tiles keeps its dash phase where it is cut.
+            item(30, Blend::Normal, Prim::Stroke { lines: vec![(0..=30).map(|i| Pt::new(-1000.0 + i as f64 * 100.0, 250.0)).collect()], closed: false, stroke: stroke(BLACK, vec![2.0, 1.0]) }),
+            item(40, Blend::Normal, Prim::Markers { symbol: 0, instances: vec![Instance { at: Pt::new(250.5, 750.25), angle: 1.0, scale: 1.0 }, Instance { at: Pt::new(5000.0, 5000.0), angle: 0.0, scale: 1.0 }] }),
+            item(50, Blend::Erase, Prim::Glyphs { font: 0, color: BLACK, halo: 0.3, glyphs: vec![Glyph { id: 42, at: Pt::new(400.0, 400.0), angle: -0.5, size: 2.0, stretch: 0.9 }] }),
+        ],
+        ..Scene::default()
+    }
+}
+
+#[test]
+fn pack_round_trip() {
+    let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size: 1000.0 };
+    let full = scene();
+    let bbox = grid.bbox(0, 0);
+    let mut cut = tile::clip(&full, &bbox, 50.0);
+    tile::compact(&mut cut);
+    assert_eq!(cut.items.len(), 5, "the two blue strokes merged; nothing else did");
+
+    let style = codec::StyleBlock::of(&full, &[("Regular".to_string(), vec![1, 2, 3])].into_iter().collect());
+    let bytes = topo_pack::write(grid, &style, &[((0, 0), codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y)))]).unwrap();
+    let header = topo_pack::read_header(&bytes).unwrap();
+    assert_eq!(header.grid, grid);
+    assert_eq!(header.style.font_data, vec![vec![1, 2, 3]]);
+    let e = header.entry(0, 0).unwrap();
+    let back = header.tile(&bytes[e.offset as usize..e.offset as usize + e.len as usize]).unwrap();
+
+    assert_eq!(back.items.len(), cut.items.len());
+    assert_eq!(back.inks.assign(BLUE), full.inks.assign(BLUE));
+    let near = |a: Pt, b: Pt| a.dist(b) <= codec::STEP;
+    for (a, b) in cut.items.iter().zip(&back.items) {
+        assert_eq!((a.z, a.blend), (b.z, b.blend));
+        match (&a.prim, &b.prim) {
+            (Prim::Fill { polys: p, paint: x }, Prim::Fill { polys: q, paint: y }) => {
+                assert_eq!(x, y);
+                assert!(p.iter().flatten().flatten().zip(q.iter().flatten().flatten()).all(|(a, b)| near(*a, *b)));
+            }
+            (Prim::Stroke { lines: p, stroke: s, .. }, Prim::Stroke { lines: q, stroke: t, .. }) => {
+                assert_eq!(p.len(), q.len());
+                assert!(p.iter().flatten().zip(q.iter().flatten()).all(|(a, b)| near(*a, *b)));
+                assert_eq!((s.color, s.dash.len()), (t.color, t.dash.len()));
+                assert!((s.dash_offset - t.dash_offset).abs() < 1e-4);
+            }
+            (Prim::Markers { instances: p, .. }, Prim::Markers { instances: q, .. }) => {
+                assert_eq!(q.len(), 1, "the marker outside the tile was dropped");
+                assert!(near(p[0].at, q[0].at) && (p[0].angle - q[0].angle).abs() < 1e-3);
+            }
+            (Prim::Glyphs { halo: h, glyphs: p, .. }, Prim::Glyphs { halo: i, glyphs: q, .. }) => {
+                assert_eq!((h, p[0].id, p[0].stretch), (i, q[0].id, q[0].stretch));
+                assert!((p[0].angle - q[0].angle).abs() < 1e-3);
+            }
+            (a, b) => panic!("item kind changed: {a:?} vs {b:?}"),
+        }
+    }
+    // The dashed line starts 1000 m (20 mm) before the tile; its kept run starts
+    // one segment early, so its phase is 900 m = 18 mm along.
+    let dashed = back.items.iter().find_map(|i| match &i.prim {
+        Prim::Stroke { stroke, .. } if !stroke.dash.is_empty() => Some(stroke.dash_offset),
+        _ => None,
+    });
+    assert_eq!(dashed, Some(18.0));
+}

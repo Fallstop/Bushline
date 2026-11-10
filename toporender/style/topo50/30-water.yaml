@@ -1,0 +1,165 @@
+# Inland water, coast and marine features. Water structures are in
+# 30-water-structures.yaml. Line weights are measured from the rasters, which
+# run about 0.05 mm heavier than the data dictionary's nominal widths.
+palette:
+  water_tint: "#d1e7f5"
+  water_hot: "#ed6600"
+symbols:
+  water_soakhole:
+    parts:
+      - {d: "M -0.71 -0.71 L 0 0 L -0.71 0.71", stroke: ink_blue, width: 0.26}
+  water_spring_cold:
+    parts:
+      - {d: "M -0.53 -0.53 L 0.53 0.53 M -0.53 0.53 L 0.53 -0.53", stroke: ink_blue, width: 0.18}
+  water_spring_hot:
+    parts:
+      - {d: "M -0.53 -0.53 L 0.53 0.53 M -0.53 0.53 L 0.53 -0.53", stroke: water_hot, width: 0.18}
+  water_fall:
+    parts:
+      - {d: "M -0.25 -0.5 L -0.25 0.5 M 0.25 -0.5 L 0.25 0.5", stroke: ink_blue, width: 0.17}
+  water_tick:
+    parts:
+      - {d: "M 0 -0.5 L 0 0.5", stroke: ink_blue, width: 0.17}
+  water_rock_dot:
+    parts:
+      - {circle: [0, 0, 0.29], fill: black}
+  # Coastal rock edge: a run of ledges 1 mm deep hanging inward from the
+  # outline (+y is inward), in short pieces so that it bends with the outline.
+  water_rock_a: {parts: [{d: "M -0.17 0.4 L -0.17 0.1 L 0.17 0.1 L 0.17 0.9", stroke: black, width: 0.1}]}
+  water_rock_b: {parts: [{d: "M -0.25 0 L 0 0 L 0 0.65 M 0 0.3 L 0.25 0.3 L 0.25 0.95", stroke: black, width: 0.1}]}
+  water_rock_c: {parts: [{d: "M -0.15 0.5 L 0.12 0.5 L 0.08 1", stroke: black, width: 0.1}]}
+  water_rock_d: {parts: [{d: "M -0.25 1 L 0 0.4 L 0.2 0.1 M -0.05 0.75 L 0.2 0.5", stroke: black, width: 0.1}]}
+  water_rock_e: {parts: [{d: "M -0.15 0.1 L 0.1 0.45 L 0 1", stroke: black, width: 0.1}]}
+  water_mangrove: {svg: nztopo50_mangrove.svg, size: 4.5, stroke: ink_green}
+patterns:
+  water_mangrove:
+    tile: [4.5, 4.5]
+    items:
+      - {symbol: water_mangrove, at: [2.25, 2.25]}
+layers:
+  - id: water_poly
+    source: topo.water
+    rules:
+      # The sea, cut into tiles: its outline is the coast plus tile edges, so
+      # only the tint is drawn. The coast comes from coastline and island.
+      - name: moana
+        when: type = 'moana'
+        draw:
+          - {z: 195, fill: {color: water_tint}}
+      - name: area
+        draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.26}}
+  - id: water_island
+    source: topo.island
+    rules:
+      - draw:
+          - {z: 320, blend: overprint, line: {color: ink_blue, width: 0.26}}
+  - id: water_coastline
+    source: topo.coastline
+    rules:
+      - draw:
+          - {z: 320, blend: overprint, line: {color: ink_blue, width: 0.26}}
+  - id: water_line
+    source: topo.water_line
+    rules:
+      - name: river
+        when: type = 'river'
+        draw:
+          - {z: 330, blend: overprint, line: {color: ink_blue, width: 0.26, cap: round}}
+      - name: drain
+        when: type = 'drain'
+        draw:
+          - {z: 330, blend: overprint, line: {color: ink_blue, width: 0.185, cap: round}}
+      - name: canal
+        when: type = 'canal'
+        draw:
+          - {z: 330, blend: overprint, line: {color: ink_blue, width: 0.2, cap: round}}
+  - id: water_marine
+    source: topo.marine
+    rules:
+      - name: rock
+        when: type = 'rock'
+        draw:
+          - {z: 340, markers: {symbol: water_rock_a, interval: 3.6, start: 0.2}}
+          - {z: 340, markers: {symbol: water_rock_b, interval: 3.6, start: 0.7}}
+          - {z: 340, markers: {symbol: water_rock_c, interval: 3.6, start: 1.15}}
+          - {z: 340, markers: {symbol: water_rock_d, interval: 3.6, start: 1.6}}
+          - {z: 340, markers: {symbol: water_rock_e, interval: 3.6, start: 1.95}}
+          - {z: 340, markers: {symbol: water_rock_a, interval: 3.6, start: 2.4}}
+          - {z: 340, markers: {symbol: water_rock_b, interval: 3.6, start: 2.9}}
+          - {z: 340, markers: {symbol: water_rock_c, interval: 3.6, start: 3.35}}
+      - name: mangrove
+        when: type = 'mangrove'
+        draw:
+          - {z: 340, blend: overprint, fill: {pattern: water_mangrove}}
+          - {z: 341, blend: overprint, line: {color: ink_green, width: 0.12, dash: [1, 0.5]}}
+      # Reefs print as shoals do (the dictionary has no drawing for them).
+      - name: shoal
+        when: type in ('shoal', 'reef')
+        draw:
+          - {z: 340, blend: overprint, line: {color: ink_blue, width: 0.225, dash: [2.5, 2]}}
+  - id: water_marine_point
+    source: topo.marine_point
+    rules:
+      - name: rock
+        draw:
+          - {z: 700, marker: {symbol: water_rock_dot}}
+  - id: water_point
+    source: topo.water_point
+    rules:
+      - name: soakhole
+        when: type = 'soakhole'
+        draw:
+          - {z: 700, blend: overprint, marker: {symbol: water_soakhole, angle: "0 - orientation * 57.29578"}}
+      - name: spring_hot
+        when: type = 'spring' and temperature_indicator = 'hot'
+        draw:
+          - {z: 700, blend: overprint, marker: {symbol: water_spring_hot}}
+      - name: spring
+        when: type = 'spring'
+        draw:
+          - {z: 700, blend: overprint, marker: {symbol: water_spring_cold}}
+      # orientation is radians anticlockwise from east.
+      - name: waterfall
+        when: type = 'waterfall' and orientation is not null
+        draw:
+          - {z: 700, blend: overprint, marker: {symbol: water_fall, angle: "0 - orientation * 57.29578"}}
+      - name: waterfall_unoriented
+        when: type = 'waterfall'
+        draw:
+          - {z: 700, blend: overprint, marker: {symbol: water_fall}}
+  # Every relief_point waterfall is also a water_point waterfall, drawn above.
+  - id: water_relief_point
+    source: topo.relief_point
+    where: type = 'waterfall'
+    rules:
+      - name: waterfall_duplicate
+        draw: []
+  - id: water_relief_line
+    source: topo.relief_line
+    where: type in ('rapid', 'waterfall_edge', 'waterfall')
+    rules:
+      - name: waterfall_edge
+        when: type = 'waterfall_edge'
+        draw:
+          - {z: 335, blend: overprint, line: {color: ink_blue, width: 0.17}}
+      # A tick across the stream at each end of the rapid or fall.
+      - name: rapid
+        draw:
+          - {z: 335, blend: overprint, markers: {symbol: water_tick, placement: ends}}
+  - id: water_relief_poly
+    source: topo.relief
+    where: type in ('rapid', 'waterfall')
+    rules:
+      # A rapid or fall in a wide river is a stretch of the river polygon closed
+      # off by a line across each end.
+      - name: rapid
+        when: type = 'rapid'
+        draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.2}}
+      - name: waterfall
+        draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.26}}
