@@ -1,6 +1,7 @@
 //! The print model. The map is a handful of inks, each on its own plate. A
 //! plate holds a coverage per pixel; where two marks of one ink overlap the
-//! heavier wins, and the plates multiply together to give the final colour.
+//! heavier wins. Coloured inks add reciprocal-reflectance densities; neutral
+//! inks and raster tints multiply the result.
 //!
 //! Styles name colours as RGB on white paper. Each colour is assigned to the
 //! ink whose hue it shares, and each ink's coverage-to-colour ramp is made to
@@ -17,6 +18,7 @@ pub struct InkModel {
     pub plates: Vec<String>,
     /// Colour of each plate at each coverage (0 = bare paper).
     pub ramps: Vec<Vec<[u8; 3]>>,
+    mixed_plates: u8,
     assigned: BTreeMap<[u8; 3], (u8, u8)>,
 }
 
@@ -76,6 +78,7 @@ impl InkModel {
             model.plates.push(name.clone());
         }
         assert!(model.plates.len() <= MAX_PLATES, "at most {MAX_PLATES} plates");
+        model.update_mixed_plates();
         model
     }
 
@@ -95,25 +98,50 @@ impl InkModel {
 
     /// Rebuild a model from its serialised parts.
     pub fn from_parts(plates: Vec<String>, ramps: Vec<Vec<[u8; 3]>>, assigned: impl IntoIterator<Item = ([u8; 3], (u8, u8))>) -> InkModel {
-        InkModel { plates, ramps, assigned: assigned.into_iter().collect() }
+        let mut model = InkModel { plates, ramps, assigned: assigned.into_iter().collect(), mixed_plates: 0 };
+        model.update_mixed_plates();
+        model
     }
 
     pub fn plate(&self, name: &str) -> Option<u8> {
         self.plates.iter().position(|p| p == name).map(|p| p as u8)
     }
 
+    fn update_mixed_plates(&mut self) {
+        // Raster tints have no style-colour assignments. Neutral inks retain
+        // ordinary multiplication, including screened black.
+        for &(plate, _) in self.assigned.values() {
+            if let Some(c) = self.ramps.get(plate as usize).and_then(|r| r.last())
+                && (c[0] != c[1] || c[1] != c[2])
+            {
+                self.mixed_plates |= 1u8.checked_shl(plate as u32).unwrap_or(0);
+            }
+        }
+    }
+
+    /// Whether this plate contributes coloured-ink density rather than a multiplier.
+    pub fn mixes(&self, plate: usize) -> bool {
+        self.mixed_plates & 1u8.checked_shl(plate as u32).unwrap_or(0) != 0
+    }
+
     /// Final colour for a pixel's plate coverages.
     pub fn compose(&self, coverage: &[u8]) -> [u8; 3] {
-        let mut out = [255.0f64; 3];
-        for (ramp, cov) in self.ramps.iter().zip(coverage) {
-            if *cov != 0 {
-                let c = ramp[*cov as usize];
-                for i in 0..3 {
-                    out[i] *= c[i] as f64 / 255.0;
+        let mut product = [1.0f64; 3];
+        let mut density = [0.0f64; 3];
+        for (p, (ramp, cov)) in self.ramps.iter().zip(coverage).enumerate() {
+            let c = ramp[*cov as usize];
+            for i in 0..3 {
+                let v = c[i] as f64 / 255.0;
+                if self.mixes(p) {
+                    // Reciprocal reflectance density: white adds zero and a
+                    // single ink reconstructs exactly. Zero stays absorbing.
+                    density[i] += 1.0 / v.max(1e-10) - 1.0;
+                } else {
+                    product[i] *= v;
                 }
             }
         }
-        out.map(|v| v.round() as u8)
+        [0, 1, 2].map(|i| (255.0 * product[i] / (1.0 + density[i])).round() as u8)
     }
 }
 
@@ -155,5 +183,42 @@ mod tests {
         let mut cov = [0u8; 4];
         cov[3] = 25;
         assert_eq!(m.compose(&cov), [236, 239, 235]);
+    }
+
+    #[test]
+    fn single_inks_and_relief_keep_every_ramp_value() {
+        let inks = vec![("blue".into(), Rgba([0, 139, 202, 255])), ("green".into(), Rgba([164, 190, 92, 255]))];
+        let m = InkModel::build(&inks, inks.iter().map(|i| i.1), &[("shade".into(), [0.76, 0.65, 0.79])]);
+        for p in 0..3 {
+            for level in 0..256 {
+                let mut cov = [0; 3];
+                cov[p] = level as u8;
+                assert_eq!(m.compose(&cov), m.ramps[p][level]);
+                if p < 2 {
+                    for shade in [1, 25, 128, 255] {
+                        cov[2] = shade;
+                        let expected = [0, 1, 2].map(|ch| (m.ramps[p][level][ch] as f64 * m.ramps[2][shade as usize][ch] as f64 / 255.0).round() as u8);
+                        assert_eq!(m.compose(&cov), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn crossings_survive_pack_reconstruction_and_plate_order() {
+        let blue = Rgba([0, 139, 202, 255]);
+        let forest = Rgba([225, 235, 195, 255]);
+        let inks = vec![("forest".into(), forest), ("blue".into(), blue), ("black".into(), Rgba([0, 0, 0, 255]))];
+        let m = InkModel::build(&inks, inks.iter().map(|i| i.1), &[("shade".into(), [0.76, 0.65, 0.79])]);
+        let restored = InkModel::from_parts(m.plates.clone(), m.ramps.clone(), m.assignments());
+        let cov = [255, 255, 0, 24];
+        assert_eq!(m.compose(&cov), [0, 125, 150]);
+        assert_eq!(restored.compose(&cov), m.compose(&cov));
+        assert_eq!(restored.compose(&[255, 255, 255, 24]), [0; 3]);
+        assert!(restored.mixes(0));
+        assert!(restored.mixes(1));
+        assert!(!restored.mixes(2));
+        assert!(!restored.mixes(3));
     }
 }

@@ -161,6 +161,7 @@ impl Renderer {
         for (p, ramp) in inks.ramps.iter().enumerate() {
             for (v, c) in ramp.iter().enumerate() {
                 data[(p * 256 + v) * 4..(p * 256 + v) * 4 + 3].copy_from_slice(c);
+                data[(p * 256 + v) * 4 + 3] = if inks.mixes(p) { 255 } else { 0 };
             }
         }
         let size = wgpu::Extent3d { width: 256, height: MAX_PLATES as u32, depth_or_array_layers: 1 };

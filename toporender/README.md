@@ -84,9 +84,21 @@ and each ink's coverage-to-colour ramp passes exactly through the style's
 colours. Drawing writes coverage onto the ink's plate. Overprinting keeps the
 heavier coverage on that plate; a knock-out replaces every plate; an erase
 clears one plate (labels and some symbols clear the black beneath them and
-nothing else); the plates multiply into the final colour. This is what makes a blue coastline over the
-blue sea tint come out as plain blue, and it is why the GPU can draw a whole
-tile in a few calls: overprinted marks commute, so they batch freely.
+nothing else). Coloured inks add reciprocal-reflectance densities: for each
+normalised RGB channel `c`, density is `1/c - 1`, and the combined channel is
+`1/(1 + sum(density))`; a zero channel remains zero. Black and relief still
+multiply the result. This empirical approximation preserves every single-ink
+ramp colour and ink-times-relief, while reducing the dark bias at blue/green
+and orange/green crossings. It needs the same six plates and no new pack
+fields: raster plates have no colour assignments, and the GPU ramp's alpha
+channel identifies the coloured inks. A blue coastline over the blue sea
+tint still comes out as plain blue. Overprinted marks commute, so they batch
+freely.
+
+Calibrated on BP25, BM35 and BW17 windows. The 30-window `report --windows 3`
+improved from MAE 3.53 to 3.48; bad>32 stayed 3.39%, and bad>64 fell from
+1.10% to 1.09%. BP25's packed GPU check measured MAE 1.85, bad>32 1.02% and
+bad>64 0.09% against the CPU reference.
 
 **GPU.** Fills, symbols and glyphs are triangles (tessellated when a tile
 loads); strokes are instanced segments with analytic anti-aliasing, round
@@ -152,9 +164,9 @@ Measured on BP25, edition 1.05 (2024):
   `1 - (1 - v/255) * (0.76, 0.65, 0.79)`, multiplied into what is below.
   Flat ground is 230, giving the familiar off-white (237, 240, 236).
 - **Overprint and knock-out.** Land tints, contours and blue linework
-  overprint: inks multiply, to within about 10 levels (the original seems to
-  have been composited in CMYK), and a full-strength ink hides a tint of the
-  same ink. Road fills and black knock out everything beneath, relief
+  overprint: the original appears to use a CMYK composite. The renderer
+  approximates coloured-ink crossings with reciprocal-reflectance densities,
+  and a full-strength ink hides a tint of the same ink. Road fills and black knock out everything beneath, relief
   included. Sea is not relief shaded.
 - **Colours** (on white paper, before relief): orange ink (241, 145, 0) for
   both contours and road fill; blue ink (0, 139, 202); sea tint
@@ -199,8 +211,12 @@ time limit before it is abandoned. `REVIEW.md` has the history.
 
 ## Known gaps
 
-- Cross-ink overprint is a product of plates, about 10 levels lighter or
-  darker than the original's CMYK composite where blue crosses a green tint.
+- Cross-ink overprint is still an RGB approximation of the original CMYK
+  composite. Reciprocal densities reduce the common blue/green and
+  orange/green errors but do not eliminate them. Orange/blue crossings can
+  have a nonzero blue channel in the raster even though orange's RGB ramp
+  reaches zero; this model cannot recover it. Red/green, pale-sand crossings
+  and unshaded green tints lack clean calibration samples.
 - GPU pattern fills are softer than the reference at 300 dpi (mip filtering).
 - Packs are NZTM only. Drawing under a Web Mercator map needs a reprojection
   step when tiles are built; the renderers do not care which system a scene
