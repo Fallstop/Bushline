@@ -8,7 +8,8 @@ export function addTent(map: MlMap) {
   const d = 2;
   const w = 20 * d, h = 17 * d, inset = 2.4 * d;
   const c = new OffscreenCanvas(w, h);
-  const g = c.getContext('2d')!;
+  // Read back once below: a software canvas saves spinning up (and reading from) a GPU one.
+  const g = c.getContext('2d', { willReadFrequently: true })!;
   const outline = new Path2D(`M${w / 2} ${inset}L${w - inset} ${h - inset}L${inset} ${h - inset}Z`);
   const door = new Path2D(`M${w / 2 - 2.6 * d} ${h - inset}L${w / 2} ${h - inset - 5.2 * d}L${w / 2 + 2.6 * d} ${h - inset}Z`);
   g.lineJoin = 'round';
@@ -31,32 +32,33 @@ let registered = false;
 /**
  * Elevation tiles mark no-data with alpha 0 over the RGB of 0 m; a decoder
  * that premultiplies reads those as -10,000 m and draws cliffs along every
- * gap (docs/tile-api.md). Rewrite them to opaque 0 m before MapLibre sees them.
+ * gap (docs/tile-api.md). Rewrite them to opaque 0 m before MapLibre sees them,
+ * in dem.worker.ts: decoding and reading back every tile is too much for the page's thread.
  */
 export function registerDemFill() {
   if (registered) return;
   registered = true;
-  maplibregl.addProtocol('demfill', async (params, abort) => {
-    const res = await fetch(params.url.replace(/^demfill:\/\//, ''), { signal: abort.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    let img: ImageData;
-    if (res.status === 204) {
-      // No data anywhere in the tile: all of it is the no-data value.
-      img = new ImageData(512, 512);
-    } else {
-      const bitmap = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      const c = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const g = c.getContext('2d', { willReadFrequently: true })!;
-      g.drawImage(bitmap, 0, 0);
-      img = g.getImageData(0, 0, c.width, c.height);
-    }
-    const px = img.data;
-    // 0 m in the mapbox encoding: (0 + 10000) / 0.1 = 100000 = 1·65536 + 134·256 + 160.
-    for (let i = 0; i < px.length; i += 4) {
-      if (px[i + 3] === 0) {
-        px[i] = 1; px[i + 1] = 134; px[i + 2] = 160; px[i + 3] = 255;
-      }
-    }
-    return { data: await createImageBitmap(img) };
+  const workers = [0, 1].map(() => new Worker(new URL('./dem.worker.ts', import.meta.url), { type: 'module' }));
+  const waiting = new Map<number, { resolve: (b: ImageBitmap) => void; reject: (e: Error) => void }>();
+  let next = 0;
+  for (const w of workers)
+    w.onmessage = (e: MessageEvent<{ id: number; data?: ImageBitmap; error?: string }>) => {
+      const p = waiting.get(e.data.id);
+      waiting.delete(e.data.id);
+      if (e.data.data) p?.resolve(e.data.data);
+      else p?.reject(new Error(e.data.error));
+    };
+  maplibregl.addProtocol('demfill', (params, abort) => {
+    const id = ++next;
+    const w = workers[id % workers.length];
+    return new Promise<{ data: ImageBitmap }>((resolve, reject) => {
+      waiting.set(id, { resolve: (data) => resolve({ data }), reject });
+      abort.signal.addEventListener('abort', () => {
+        if (!waiting.delete(id)) return;
+        w.postMessage({ id, abort: true });
+        reject(new DOMException('Aborted', 'AbortError'));
+      });
+      w.postMessage({ id, url: new URL(params.url.replace(/^demfill:\/\//, ''), location.href).href });
+    });
   });
 }
