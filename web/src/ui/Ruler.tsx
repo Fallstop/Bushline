@@ -16,8 +16,9 @@ const label = (m: number) => (m >= 1000 ? `${+(m / 1000).toFixed(2)} km` : `${m}
 function draw(c: HTMLCanvasElement, mpp: number) {
   const dpr = window.devicePixelRatio || 1;
   const w = c.clientWidth, h = 30;
+  // Resizing reallocates the canvas, so only when the size changes; clearRect empties it otherwise.
   if (c.width !== w * dpr) c.width = w * dpr;
-  c.height = h * dpr;
+  if (c.height !== h * dpr) c.height = h * dpr;
   const g = c.getContext('2d')!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);

@@ -41,6 +41,14 @@ export function loadData(records: { doc?: Record; places?: Record }, on: Listene
   worker.postMessage({ type: 'load', ...records });
 }
 
+let placesWanted = false;
+/** Let the place names download (after DOC); until then they wait. */
+export function wantPlaces() {
+  if (placesWanted) return;
+  placesWanted = true;
+  worker.postMessage({ type: 'places' });
+}
+
 export const search = (q: string, from: LngLat) => ask<{ doc: SearchHit[]; places: SearchHit[] }>({ type: 'search', q, from });
 export const docDetail = (featureId: string) => ask<DocDetail | null>({ type: 'detail', featureId });
 export const nearby = (at: LngLat, radius = 5000, limit = 6) => ask<SearchHit[]>({ type: 'near', at, radius, limit });

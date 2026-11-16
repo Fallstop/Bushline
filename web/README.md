@@ -28,7 +28,8 @@ Not here yet: route planning, the Library, offline areas, recording, GPX, elevat
 | Data | `src/lib/data.worker.ts` | Downloads, verifies (SHA-256, as `docs/tile-api.md` requires), inflates and indexes the `doc` and `places` datasets off the main thread. Hands the map slim copies; answers searches and detail lookups. |
 | Elevation | `src/map/symbols.ts` | `demfill://` rewrites no-data pixels to 0 m before MapLibre's hillshade sees them (tile API, "Elevation"). |
 | UI | `src/ui/` | React, styled from the app's design tokens (`androidApp/.../theme/Theme.kt`): colours, type scale, radii, icons. |
-| Edge | `worker/index.ts`, `wrangler.jsonc` | Cloudflare Worker with static assets. It proxies `/v1/*` (tile API) and `/topo/*` (vector packs) to the tile server, so the site uses one origin and the server needs no CORS. Immutable tile routes are cached at the edge. |
+| Edge | `worker/index.ts`, `wrangler.jsonc` | Cloudflare Worker with static assets. It proxies `/v1/*` (tile API) and `/topo/*` (vector packs) to the tile server, so the site uses one origin and the server needs no CORS. Immutable tile routes, and each byte range of a pack, are cached at the edge. |
+| Return visits | `public/sw.js` | A service worker: the page and the two mutable pointers network first (offline start), and the pack ranges a visit fetched, which Chrome's HTTP cache does not keep when they are fetched together. |
 
 The vector pack is published on the tile server under `/topo/`.
 - `current.json` names the current immutable `.tpk` file.
