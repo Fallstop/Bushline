@@ -153,6 +153,9 @@ pub struct TextDraw {
     /// first, so labels clear the linework beneath them.
     #[serde(default)]
     pub halo: f64,
+    /// Point layout: shift in paper mm (x right, y down), turned with `angle`.
+    #[serde(default)]
+    pub offset: [f64; 2],
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

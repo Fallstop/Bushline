@@ -1,0 +1,21 @@
+# NZ Topo250 style. The language, inks and z bands are those of the Topo50
+# style (see ../README.md); lengths are paper millimetres at 1:250,000
+# (1 mm = 250 m on the ground, 11.811 px at 300 dpi). Measured from the LINZ
+# Topo250 rasters, which are printed in the same inks as Topo50.
+scale: 250000
+databases:
+  # LDS Topo250 layers merged by tools/topo250-merge.py.
+  t250: topo250.gpkg
+  # The NZTM grid of the Topo50 product data, for its 10 km lines.
+  product: ../../topo-vector/work/topographic-product-data/topographic-product-data.gpkg
+inks: {black: black, blue: ink_blue, orange: ink_orange, green: ink_green, red: ink_red}
+palette:
+  black: "#000000"
+  white: "#ffffff"
+  ink_orange: "#f19100"
+  ink_blue: "#008bca"
+  ink_green: "#a4be5c"
+  ink_red: "#e4281c"
+rasters:
+  # LINZ's Topo250 relief shade, 50 m, printed like Topo50's.
+  - {id: relief, z: 190, blend: overprint, absorb: [0.76, 0.65, 0.79]}

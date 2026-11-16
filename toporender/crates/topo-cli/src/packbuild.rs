@@ -21,9 +21,9 @@ use topo_pack::{Grid, TileKey, build, codec, tile};
 
 /// Overlap between neighbouring tiles, in metres: wider than any stroke.
 const MARGIN: f64 = 60.0;
-/// Blocks are at least this level wide (64 tiles), so that a pack without
-/// overview levels still streams.
-const MIN_BLOCK_LEVEL: u8 = 3;
+/// Blocks are one tile of this level (64 full-detail tiles). Levels above it
+/// are built from the blocks' tiles of this level once every block is done.
+const BLOCK_LEVEL: u8 = 3;
 
 pub struct Options<'a> {
     pub tile_size: f64,
@@ -60,7 +60,10 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
     ses.relief.index()?;
     let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size: opt.tile_size };
     let top = opt.levels.iter().copied().max().unwrap_or(0).min(topo_pack::MAX_LEVEL);
-    let span = 1i32 << top.max(MIN_BLOCK_LEVEL);
+    if top > BLOCK_LEVEL && !opt.levels.contains(&BLOCK_LEVEL) {
+        bail!("levels above {BLOCK_LEVEL} are built from level {BLOCK_LEVEL}, so it must be stored too");
+    }
+    let span = 1i32 << BLOCK_LEVEL;
     let mut blocks: BTreeMap<(i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
     for (tx, ty) in coverage.tiles(grid)? {
         blocks.entry((ty.div_euclid(span), tx.div_euclid(span))).or_default().push((tx, ty));
@@ -73,7 +76,7 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
     let params = serde_json::json!({
         "tileSize": opt.tile_size, "levels": opt.levels, "tiles": tiles,
         "binary": stamp(&[std::env::current_exe()?])?, "databases": stamp(&databases)?,
-        "style": stamp_dir(&ses.env.style)?, "fonts": stamp_dir(&ses.font_dir)?, "symbols": stamp_dir(&ses.symbols)?,
+        "style": stamp_dir(&ses.env.style_dir())?, "fonts": stamp_dir(&ses.font_dir)?, "symbols": stamp_dir(&ses.symbols)?,
     });
     claim_work_dir(&work, &params)?;
     if let Some(path) = opt.summary {
@@ -122,7 +125,7 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
                             if state.remaining == 0 { open.remove(&block) } else { None }
                         };
                         if let Some(state) = finished {
-                            let n = finish(grid, top, opt.levels, &path_of(block), state.tiles)?;
+                            let n = finish(grid, top.min(BLOCK_LEVEL), opt.levels, &path_of(block), state.tiles)?;
                             let d = done.fetch_add(1, Ordering::Relaxed) + 1;
                             let el = t0.elapsed().as_secs_f64();
                             let left = next.load(Ordering::Relaxed).min(jobs.len());
@@ -149,7 +152,15 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
     if let Some(e) = first_error.into_inner().unwrap_or_else(|p| p.into_inner()) {
         return Err(e.context(format!("finished blocks are kept in {}; run the same command again to resume", work.display())));
     }
-    let paths: Vec<PathBuf> = blocks.keys().map(|b| path_of(*b)).collect();
+    let mut paths: Vec<PathBuf> = blocks.keys().map(|b| path_of(*b)).collect();
+    if top > BLOCK_LEVEL {
+        let path = work.join("upper.blk");
+        if !path.exists() {
+            let n = upper(grid, top, opt.levels, &paths, &path)?;
+            eprintln!("levels {} to {top}: {n} tiles", BLOCK_LEVEL + 1);
+        }
+        paths.push(path);
+    }
     let built = t0.elapsed();
     let packed = build::assemble(opt.out, grid, &paths)?;
     release_work_dir(&work)?;
@@ -249,14 +260,21 @@ fn finish(grid: Grid, top: u8, levels: &[u8], path: &Path, mut built: Vec<Built>
         tiles.push(((0, b.key.0, b.key.1), b.blob));
         scenes.insert(b.key, b.scene);
     }
-    // Each overview level is built from the one below it.
-    for level in 1..=top {
+    overviews(grid, 0, top, levels, scenes, &mut tiles)?;
+    build::write_block(path, &codec::StyleBlock::of(&style_scene, glyphs), &tiles)?;
+    Ok(tiles.len())
+}
+
+/// Build levels `from + 1 ..= to` from the tiles of level `from`, each level
+/// from the one below it, and add the levels asked for to `tiles`.
+fn overviews(grid: Grid, from: u8, to: u8, levels: &[u8], mut scenes: BTreeMap<Cell, Scene>, tiles: &mut Vec<(TileKey, Vec<u8>)>) -> Result<()> {
+    for level in from + 1..=to {
         let px = grid.tile_size / topo_pack::TILE_PIXELS * f64::from(1u32 << (level - 1));
-        let mut groups: BTreeMap<(i32, i32), Vec<&Scene>> = BTreeMap::new();
+        let mut groups: BTreeMap<Cell, Vec<&Scene>> = BTreeMap::new();
         for ((tx, ty), scene) in &scenes {
             groups.entry((tx.div_euclid(2), ty.div_euclid(2))).or_default().push(scene);
         }
-        let parents: Vec<((i32, i32), Scene)> =
+        let parents: Vec<(Cell, Scene)> =
             groups.into_par_iter().filter_map(|(key, children)| Some((key, topo_pack::overview::parent(&children, px)?))).collect();
         scenes = parents.into_iter().collect();
         // Levels not asked for are only stepping stones to the next.
@@ -271,6 +289,22 @@ fn finish(grid: Grid, top: u8, levels: &[u8], path: &Path, mut built: Vec<Built>
             tiles.extend(blobs.into_iter().collect::<Result<Vec<_>>>()?);
         }
     }
-    build::write_block(path, &codec::StyleBlock::of(&style_scene, glyphs), &tiles)?;
+    Ok(())
+}
+
+/// Levels above the blocks, built once every block is done from the blocks'
+/// own top level, decoded. Those tiles were quantised to 0.5 m, which no
+/// level this coarse can show.
+fn upper(grid: Grid, top: u8, levels: &[u8], blocks: &[PathBuf], path: &Path) -> Result<usize> {
+    let mut style = None;
+    let mut scenes = BTreeMap::new();
+    for block in blocks {
+        let (s, tiles) = build::read_level(block, BLOCK_LEVEL)?;
+        style.get_or_insert(s);
+        scenes.extend(tiles.into_iter().map(|((_, tx, ty), scene)| ((tx, ty), scene)));
+    }
+    let mut tiles = Vec::new();
+    overviews(grid, BLOCK_LEVEL, top, levels, scenes, &mut tiles)?;
+    build::write_block(path, &style.context("no blocks")?, &tiles)?;
     Ok(tiles.len())
 }

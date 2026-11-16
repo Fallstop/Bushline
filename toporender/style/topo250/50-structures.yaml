@@ -1,0 +1,20 @@
+# Buildings, power lines.
+symbols:
+  struct_building:
+    parts:
+      - {rect: [-0.3, -0.3, 0.6, 0.6], fill: black}
+  struct_pylon:
+    parts:
+      - {circle: [0, 0, 0.4], stroke: black, width: 0.1}
+layers:
+  - id: struct_building
+    source: t250.building_points
+    rules:
+      - draw:
+          - {z: 700, blend: overprint, marker: {symbol: struct_building}}
+  - id: struct_powerline
+    source: t250.powerline_centrelines
+    rules:
+      - draw:
+          - {z: 600, blend: overprint, line: {color: black, width: 0.08}}
+          - {z: 601, markers: {symbol: struct_pylon, placement: interval, interval: 5, rotate: false}}
