@@ -58,3 +58,31 @@ fn a_build_stops_at_its_deadline() {
     // Not exact: the clock is read every few hundred vertices.
     assert!(start.elapsed() < std::time::Duration::from_millis(500), "took {:?}", start.elapsed());
 }
+
+fn labels(items: Vec<Item>) -> Scene {
+    let square = topo_core::path::Path(vec![
+        Seg::Move(Pt::new(0.0, 0.0)),
+        Seg::Line(Pt::new(500.0, 0.0)),
+        Seg::Line(Pt::new(500.0, 700.0)),
+        Seg::Line(Pt::new(0.0, 700.0)),
+        Seg::Close,
+    ]);
+    let set = topo_core::scene::GlyphSet { units_per_em: 1000.0, glyphs: [(1, square)].into_iter().collect() };
+    Scene { glyph_sets: std::sync::Arc::new(vec![set]), ..scene(items) }
+}
+
+fn label(x: f64) -> Item {
+    let glyphs = vec![topo_core::scene::Glyph { id: 1, at: Pt::new(x, 0.0), angle: 0.0, size: 2.0, stretch: 1.0 }];
+    Item { z: 0, class: 0, blend: Blend::Multiply, bbox: BBox::new(-1e9, -1e9, 1e9, 1e9), prim: Prim::Glyphs { font: 0, color: BLACK, halo: 0.2, glyphs } }
+}
+
+#[test]
+fn consecutive_label_halos_share_one_erase() {
+    let kinds = |s: &Scene| build(s, Pt::new(0.0, 0.0), None).unwrap().cmds.iter().map(|c| (c.kind, c.mode)).collect::<Vec<_>>();
+    // Three labels in a row: every halo erases first, then all their type prints.
+    assert_eq!(kinds(&labels(vec![label(0.0), label(500.0), label(1000.0)])), vec![(CmdKind::Tris, 2), (CmdKind::Tris, 0)]);
+    // A mark between two labels must still be erased by the second halo.
+    let square = vec![vec![Pt::new(0.0, 0.0), Pt::new(10.0, 0.0), Pt::new(10.0, 10.0), Pt::new(0.0, 10.0)]];
+    let between = labels(vec![label(0.0), fill(vec![square], Blend::Multiply), label(500.0)]);
+    assert_eq!(kinds(&between), vec![(CmdKind::Tris, 2), (CmdKind::Tris, 0), (CmdKind::Tris, 2), (CmdKind::Tris, 0)]);
+}
