@@ -44,11 +44,18 @@ fn colour(uv: vec2f) -> vec3f {
     // map is moving); filtering is exact when they are the same size.
     let a = textureSampleLevel(plates_a, ramp_smp, uv, 0.0).rgb;
     let b = textureSampleLevel(plates_b, ramp_smp, uv, 0.0).rgb;
-    let coverages = array<f32, 6>(a.r, a.g, a.b, b.r, b.g, b.b);
+    // No local arrays: strict GLSL ES compilers reject the precision-less
+    // float[6] naga writes for one.
     var product = vec3f(1.0);
     var density = vec3f(0.0);
     for (var p = 0; p < 6; p++) {
-        let ink = ramp(p, coverages[p]);
+        var cov: f32;
+        if p < 3 {
+            cov = a[p];
+        } else {
+            cov = b[p - 3];
+        }
+        let ink = ramp(p, cov);
         if ink.a > 0.5 {
             density += 1.0 / max(ink.rgb, vec3f(1e-10)) - 1.0;
         } else {
