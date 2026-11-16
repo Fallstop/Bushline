@@ -126,6 +126,9 @@ export function vectorDraws(mpp = useMap.getState().mpp): boolean {
   return mpp / (window.devicePixelRatio || 1) <= (s?.widestUpp ?? VECTOR_WIDEST_UPP);
 }
 let lastVectorDraws: boolean | null = null;
+/** The sea as vector Topo prints it (style colour land_sea), and the template's own background. */
+const VECTOR_SEA = new URLSearchParams(location.search).get('bg') ? `#${new URLSearchParams(location.search).get('bg')}` : '#d1e7f5';
+const TEMPLATE_SEA = '#a9cfe1';
 
 /** A layer's visibility; the position layers also wait for a position, so their source cuts no tiles until then. */
 const shown = (id: string, basemap: Basemap, overlays: Overlays, under: boolean, vector: boolean) =>
@@ -146,6 +149,9 @@ function applyVisibility() {
     if (map.getLayoutProperty(l.id, 'visibility') !== want) map.setLayoutProperty(l.id, 'visibility', want);
   }
   map.setMaxZoom(MAX_ZOOM[basemap]);
+  // Vector Topo leaves bare paper transparent: beneath it, and beyond the
+  // packs, the map is the packs' own sea tint.
+  if (map.getLayer('background')) map.setPaintProperty('background', 'background-color', basemap === 'topo' && vector ? VECTOR_SEA : TEMPLATE_SEA);
   if (basemap === 'topo') {
     if (topoSoon || z >= TOPO_EAGER_ZOOM) void ensureTopo();
   } else if (map.getLayer(TOPO_LAYER)) map.removeLayer(TOPO_LAYER);

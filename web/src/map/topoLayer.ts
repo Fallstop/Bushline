@@ -9,7 +9,7 @@ import { type CustomLayerInterface, type Map as MlMap } from 'maplibre-gl';
 import init, { TopoLayer } from '../topo/pkg/topo_web.js';
 import wasmUrl from '../topo/pkg/topo_web_bg.wasm?url';
 
-export interface TopoPointer { url: string; bytes: number; sheets?: number; built?: string; note?: string }
+export interface TopoPointer { url: string; bytes: number; sheets?: number; built?: string; note?: string; minUpp?: number; maxUpp?: number }
 
 export interface TopoInfo {
   pointer: TopoPointer;
@@ -71,9 +71,9 @@ interface Diagnostics {
  */
 const OVERVIEW_BELOW = 11.1, MAIN_ABOVE = 11.4;
 /**
- * The widest view vector Topo draws, ground metres per device pixel. Topo250's
- * two coarsest levels (5, 6) leave offshore tile area white instead of sea;
- * until the pack is fixed, views wider than level 4's show OpenStreetMap.
+ * The widest view vector Topo draws, ground metres per device pixel (Topo250
+ * level 4). Levels 5 and 6 print a band of sea tint across Canterbury along a
+ * tile edge; wider views show OpenStreetMap until the pack is fixed.
  */
 const OVERVIEW_MAX_UPP = 640;
 /** Workers of the overview pack's own: its tiles are few and large. */
@@ -301,7 +301,8 @@ export async function createTopoLayer(
     });
     try {
       topo.add_overview(o.head, o.pointer.url, own);
-      topo.set_max_upp(OVERVIEW_MAX_UPP);
+      // The pack says how far out its style is designed for, less the levels still being fixed.
+      topo.set_max_upp(Math.min(o.pointer.maxUpp ?? Infinity, OVERVIEW_MAX_UPP));
       overview = o.pointer;
       choosePack();
       map.triggerRepaint();
