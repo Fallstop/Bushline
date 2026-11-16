@@ -14,8 +14,10 @@ self.onmessage = async (e: MessageEvent) => {
     return;
   }
   try {
+    // The download need not wait for the module.
+    const response = fetch(m.url, { headers: { Range: `bytes=${m.offset}-${m.offset + m.len - 1}` } });
     await ready;
-    const res = await fetch(m.url, { headers: { Range: `bytes=${m.offset}-${m.offset + m.len - 1}` } });
+    const res = await response;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     let block = new Uint8Array(await res.arrayBuffer());
     // A server that ignores Range sends the whole pack.

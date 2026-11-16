@@ -70,7 +70,11 @@ pub trait TileSource {
 }
 
 pub struct MapView {
-    renderer: Renderer,
+    /// Built on first use, so the first frame asks for tiles before it
+    /// spends time on pipelines and patterns.
+    renderer: Option<Renderer>,
+    output: wgpu::TextureFormat,
+    transparent: bool,
     header: Arc<Header>,
     entries: HashMap<Key, Entry>,
     loader: Box<dyn TileSource>,
@@ -102,19 +106,21 @@ impl MapView {
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, pack: Vec<u8>) -> Result<MapView> {
         let header = Arc::new(topo_pack::read_header(&pack)?);
         let loader = loader::Loader::new(header.clone(), pack)?;
-        Ok(Self::with_source(gpu, output, header, Box::new(loader)))
+        let mut map = Self::with_source(output, header, Box::new(loader));
+        Self::renderer(&mut map.renderer, gpu, &map.header, output, false);
+        Ok(map)
     }
 
-    /// A view over a pack whose tiles come from `source`.
-    pub fn with_source(gpu: &Gpu, output: wgpu::TextureFormat, header: Arc<Header>, source: Box<dyn TileSource>) -> MapView {
-        let style_scene = header.style.empty_scene();
-        let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
-        renderer.set_patterns(gpu, &style_scene);
+    /// A view over a pack whose tiles come from `source`. The renderer is
+    /// built in the first `update` that needs it, after the first requests.
+    pub fn with_source(output: wgpu::TextureFormat, header: Arc<Header>, source: Box<dyn TileSource>) -> MapView {
         let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.at(e.level).bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
         let entries = header.tiles.iter().map(|e| ((e.level, e.tx, e.ty), *e)).collect();
         MapView {
-            renderer,
+            renderer: None,
+            output,
+            transparent: false,
             header,
             entries,
             loader: source,
@@ -133,10 +139,21 @@ impl MapView {
         }
     }
 
+    fn renderer<'a>(renderer: &'a mut Option<Renderer>, gpu: &Gpu, header: &Header, output: wgpu::TextureFormat, transparent: bool) -> &'a mut Renderer {
+        renderer.get_or_insert_with(|| {
+            let style_scene = header.style.empty_scene();
+            let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
+            renderer.set_patterns(gpu, &style_scene);
+            renderer.transparent = transparent;
+            renderer
+        })
+    }
+
     /// The second half of `draw_area`: draw what `update` chose.
     pub fn render_shown(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: [u32; 2], scale: f32, place: &dyn Fn(Pt) -> Placement) {
+        let renderer = Self::renderer(&mut self.renderer, gpu, &self.header, self.output, self.transparent);
         let visible: Vec<&GpuTile> = self.drawn.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
-        self.renderer.render_placed(gpu, size, scale, place, &visible, target);
+        renderer.render_placed(gpu, size, scale, place, &visible, target);
     }
 
     /// Whether tiles are part-way to the GPU, so the next frame has work.
@@ -161,7 +178,10 @@ impl MapView {
 
     /// Leave the output transparent where there are no tiles (see `Renderer::transparent`).
     pub fn set_transparent(&mut self, on: bool) {
-        self.renderer.transparent = on;
+        self.transparent = on;
+        if let Some(r) = &mut self.renderer {
+            r.transparent = on;
+        }
     }
 
     /// Tiles currently uploaded, and tiles given up on (bad data or over budget).
@@ -302,9 +322,10 @@ impl MapView {
                 };
                 continue;
             }
+            let renderer = Self::renderer(&mut self.renderer, gpu, &self.header, self.output, self.transparent);
             let pending = match prepared.bulk {
-                Some(bulk) => self.renderer.begin_upload_from(gpu, &prepared.mesh, &prepared.scene, bulk),
-                None => self.renderer.begin_upload(gpu, prepared.mesh, prepared.scene),
+                Some(bulk) => renderer.begin_upload_from(gpu, &prepared.mesh, &prepared.scene, bulk),
+                None => renderer.begin_upload(gpu, prepared.mesh, prepared.scene),
             };
             // A tile that arrives unwanted waits too, in case the view comes back.
             let at = if rank(&key).is_some() { self.frame } else { 0 };

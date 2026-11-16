@@ -171,6 +171,14 @@ export async function createTopoLayer(
   let webgpu = new URLSearchParams(location.search).get('gpu') === 'webgpu';
   let fallback: string | undefined;
   let topo: TopoLayer & Diagnostics, canvas: HTMLCanvasElement, pointer: TopoPointer;
+  // Workers start now, so their scripts load while the page is still free.
+  const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+  const workers = Array.from({ length: count }, () => {
+    const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+    w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
+    w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
+    return w;
+  });
   try {
     // The module compiles while the pointer and the pack's header download.
     const compiling = WebAssembly.compileStreaming(fetch(wasmUrl));
@@ -182,14 +190,7 @@ export async function createTopoLayer(
     const [module, head] = await Promise.all([compiling, packHead(pointer.url)]);
     performance.mark('topo-compiled');
     // Workers set up their own instances meanwhile.
-    const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
-    const workers = Array.from({ length: count }, () => {
-      const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-      w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
-      w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
-      w.postMessage({ type: 'init', module, head });
-      return w;
-    });
+    for (const w of workers) w.postMessage({ type: 'init', module, head });
     await init({ module_or_path: module });
     const create = async (c: HTMLCanvasElement, gpu: boolean) =>
       (await TopoLayer.create(c, head, pointer.url, workers, () => map.triggerRepaint(), gpu)) as unknown as TopoLayer & Diagnostics;
@@ -205,6 +206,7 @@ export async function createTopoLayer(
       topo = await create(canvas, false);
     }
   } catch (e) {
+    for (const w of workers) w.terminate();
     report({ state: 'failed', reason: String((e as Error)?.message ?? e), tiles });
     throw e;
   }

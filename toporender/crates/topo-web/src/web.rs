@@ -83,8 +83,8 @@ const TOO_WIDE: u32 = 4;
 const SHARED: u32 = 8;
 const FAILED: u32 = 16;
 
-fn new_map(gpu: &Gpu, format: wgpu::TextureFormat, header: Arc<Header>, source: WorkerSource) -> Box<MapView> {
-    let mut map = MapView::with_source(gpu, format, header, Box::new(source));
+fn new_map(format: wgpu::TextureFormat, header: Arc<Header>, source: WorkerSource) -> Box<MapView> {
+    let mut map = MapView::with_source(format, header, Box::new(source));
     map.set_transparent(true);
     Box::new(map)
 }
@@ -177,7 +177,7 @@ impl TopoLayer {
         // has cost the page its WebGL context in testing. `webgpu` opts in.
         if webgpu {
             let (output, gpu, format, backend) = webgpu_output(&canvas, &error).await?;
-            let map = new_map(&gpu, format, header.clone(), source);
+            let map = new_map(format, header.clone(), source);
             return Ok(layer(output, State::Ready { gpu, map }, backend, header, error));
         }
         let (adapter, shared) = Shared::adapter(&canvas)?;
@@ -216,7 +216,7 @@ impl TopoLayer {
             match Shared::device(&adapter) {
                 Ok(gpu) => {
                     watch(&gpu.device, &self.error);
-                    let map = new_map(&gpu, wgpu::TextureFormat::Rgba8Unorm, header, source);
+                    let map = new_map(wgpu::TextureFormat::Rgba8Unorm, header, source);
                     self.state = State::Ready { gpu, map };
                 }
                 Err(e) => {
