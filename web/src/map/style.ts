@@ -20,9 +20,15 @@ export interface Wired {
   topoBefore?: string;
 }
 
+/**
+ * The app's offline areas and route sections, which the web does not have yet. Their sources
+ * would stay empty, yet MapLibre's worker would still cut a tile of each for every tile in view.
+ */
+const NOT_ON_WEB = new Set(['available', 'section']);
+
 export function buildStyle(layers: Map<string, LayerJson>): Wired {
   const t = structuredClone(template) as unknown as StyleSpecification;
-  const sources: { [id: string]: SourceSpecification } = { ...t.sources };
+  const sources: { [id: string]: SourceSpecification } = Object.fromEntries(Object.entries(t.sources).filter(([id]) => !NOT_ON_WEB.has(id)));
   let dem: LayerJson | undefined;
   for (const [id, l] of layers) {
     const sid = SOURCE_FOR_LAYER[id];

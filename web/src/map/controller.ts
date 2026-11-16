@@ -126,6 +126,10 @@ export function vectorDraws(mpp = useMap.getState().mpp): boolean {
 }
 let lastVectorDraws: boolean | null = null;
 
+/** A layer's visibility; the position layers also wait for a position, so their source cuts no tiles until then. */
+const shown = (id: string, basemap: Basemap, overlays: Overlays, under: boolean, vector: boolean) =>
+  isVisible(id, basemap, overlays, under, vector) && (!id.startsWith('position-') || useMap.getState().position != null);
+
 function applyVisibility() {
   if (!map || !wired || !styled) return;
   const { basemap, overlays } = useApp.getState();
@@ -137,7 +141,7 @@ function applyVisibility() {
   under = from != null && z >= from + (under ? 0.5 : 1);
   for (const l of map.getStyle().layers) {
     if (l.id === TOPO_LAYER) continue;
-    const want = isVisible(l.id, basemap, overlays, under, vector) ? 'visible' : 'none';
+    const want = shown(l.id, basemap, overlays, under, vector) ? 'visible' : 'none';
     if (map.getLayoutProperty(l.id, 'visibility') !== want) map.setLayoutProperty(l.id, 'visibility', want);
   }
   map.setMaxZoom(MAX_ZOOM[basemap]);
@@ -286,7 +290,7 @@ async function build(container: HTMLElement) {
     // Hidden in the style itself: MapLibre fetches tiles for every visible layer as soon as it loads.
     const { basemap, overlays } = useApp.getState();
     const vector = vectorDraws(startMpp());
-    for (const l of wired.style.layers) l.layout = { ...l.layout, visibility: isVisible(l.id, basemap, overlays, false, vector) ? 'visible' : 'none' } as never;
+    for (const l of wired.style.layers) l.layout = { ...l.layout, visibility: shown(l.id, basemap, overlays, false, vector) ? 'visible' : 'none' } as never;
     const saved = savedCamera();
     map = new maplibregl.Map({
       container,
@@ -409,7 +413,9 @@ export function zoomBy(delta: number) {
 }
 
 export function setPosition(p: { at: LngLat; accuracy: number } | null) {
+  const had = useMap.getState().position != null;
   useMap.setState({ position: p });
+  if (had !== (p != null)) applyVisibility();
   const src = map?.getSource('position') as maplibregl.GeoJSONSource | undefined;
   if (!src) return;
   if (!p) return src.setData({ type: 'FeatureCollection', features: [] });
