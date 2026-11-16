@@ -35,6 +35,8 @@ pub struct Options<'a> {
     pub jobs: usize,
     /// A JSON summary of the build, for publishing.
     pub summary: Option<&'a Path>,
+    /// Cover whole top-level tiles (see `topo pack --whole-top-tiles`).
+    pub whole_top_tiles: bool,
 }
 
 /// A full-detail tile, built and compressed, waiting for the rest of its block.
@@ -65,7 +67,17 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
     }
     let span = 1i32 << BLOCK_LEVEL;
     let mut blocks: BTreeMap<(i32, i32), Vec<(i32, i32)>> = BTreeMap::new();
-    for (tx, ty) in coverage.tiles(grid)? {
+    let mut keys = coverage.tiles(grid)?;
+    if opt.whole_top_tiles {
+        let top_span = 1i32 << top;
+        // Every top-level tile in the rectangle the area touches, so a zoomed-out
+        // view shows no gap between them either.
+        let tops: Vec<Cell> = keys.iter().map(|(tx, ty)| (tx.div_euclid(top_span), ty.div_euclid(top_span))).collect();
+        let (x0, x1) = (tops.iter().map(|t| t.0).min().unwrap_or(0), tops.iter().map(|t| t.0).max().unwrap_or(-1));
+        let (y0, y1) = (tops.iter().map(|t| t.1).min().unwrap_or(0), tops.iter().map(|t| t.1).max().unwrap_or(-1));
+        keys = (y0 * top_span..(y1 + 1) * top_span).flat_map(|y| (x0 * top_span..(x1 + 1) * top_span).map(move |x| (x, y))).collect();
+    }
+    for (tx, ty) in keys {
         blocks.entry((ty.div_euclid(span), tx.div_euclid(span))).or_default().push((tx, ty));
     }
     let work = opt.work.map(Path::to_path_buf).unwrap_or_else(|| opt.out.with_extension("work"));
@@ -276,6 +288,9 @@ fn overviews(grid: Grid, from: u8, to: u8, levels: &[u8], mut scenes: BTreeMap<C
         }
         let parents: Vec<(Cell, Scene)> =
             groups.into_par_iter().filter_map(|(key, children)| Some((key, topo_pack::overview::parent(&children, px)?))).collect();
+        // Fills reach three of this level's coarsest pixels past the tile.
+        let mut parents = parents;
+        parents.par_iter_mut().for_each(|((tx, ty), scene)| topo_pack::overview::widen_edges(scene, &grid.at(level).bbox(*tx, *ty), 6.0 * px));
         scenes = parents.into_iter().collect();
         // Levels not asked for are only stepping stones to the next.
         if levels.contains(&level) {

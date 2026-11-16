@@ -173,8 +173,8 @@ def append_chatham(db, path):
 
 
 def sea_table(db):
-    """`sea`: one polygon, a box round all the land with every land outline as
-    a hole (filled even-odd), so the sea can be printed over the relief."""
+    """`sea`: one polygon, a box far round all the land with every land outline
+    as a hole (filled even-odd), so the sea can be printed over the relief."""
     land = [ring for (g,) in db.execute('select geom from coastlines_and_islands_polygons where geom is not null') for ring in rings(g)]
     # Even-odd would turn land inside other land back into sea: leave out any
     # outline that lies within another (an island in a lagoon).
@@ -183,9 +183,9 @@ def sea_table(db):
               if any(j != i and o[0] <= b[0] and o[1] <= b[1] and o[2] >= b[2] and o[3] >= b[3] and inside(r[0], r[1], land[j])
                      for j, o in enumerate(boxes))}
     land = [r for i, r in enumerate(land) if i not in nested]
-    xs = [v for ring in land for v in ring[0::2]]
-    ys = [v for ring in land for v in ring[1::2]]
-    x0, y0, x1, y1 = min(xs) - 50000, min(ys) - 50000, max(xs) + 50000, max(ys) + 50000
+    # Far beyond the land: overview tiles reach 2,048 km and more, and every
+    # bit of a tile the land does not cover must be sea, not paper.
+    x0, y0, x1, y1 = -2048000.0, 2048000.0, 6144000.0, 10240000.0
     box = (x0, y0, x1, y0, x1, y1, x0, y1, x0, y0)
     wkb = struct.pack('<BII', 1, 3, 1 + len(land))
     for ring in [box] + land:
