@@ -49,6 +49,8 @@ cargo build --release
 ./target/release/topo pack --sheet BP25 -o out/bp25.tpk
 # Build the union of several sheets, sharing tiles and overview levels.
 ./target/release/topo pack --sheets BP24,BP25,BQ24,BQ25 -o out/region.tpk
+# The whole country, built and published for the web app (see "National pack").
+tools/national-pack.sh
 ./target/release/topo gpu --sheet BP25 --window 2600,3300,900,700 --pack out/bp25.tpk --out out/gpu
 # Explore a pack: drag to pan, wheel or pinch to zoom.
 ./target/release/topo-app out/bp25.tpk
@@ -61,7 +63,8 @@ android/build.sh out/bp25.tpk && adb install -r android/build/outputs/apk/debug/
 ```
 
 `pack --sheets` accepts comma-separated sheet codes and excludes tiles outside
-all named extents. `--sheet` still accepts `--window`; `--sheets` uses whole
+all named extents; `--all-sheets` takes every sheet in the raster directory.
+`--sheet` still accepts `--window`; `--sheets` uses whole
 sheets and cannot be combined with either option. A code such as BP26 falls
 back to its combined part sheet (BP26ptBP27) when no exact raster exists;
 that sheet's published extent is used, so neighbouring codes need not form
@@ -246,6 +249,104 @@ the 512 MB cache budget. The browser has no worker threads yet and prepares
 one tile per frame synchronously. Pattern setup still runs on the render
 thread. `REVIEW.md` has the history.
 
+## National pack
+
+`tools/national-pack.sh` builds every raster sheet into one pack and
+publishes it for the web app. Run it from anywhere; it builds the CLI first.
+
+```sh
+tools/national-pack.sh                 # build (or resume) and publish
+tools/national-pack.sh --no-publish    # build only
+tools/national-pack.sh --publish-only  # publish the last build
+tools/national-pack.sh --fresh         # discard a half-finished build first
+# Long runs: as a user service, so it outlives the terminal.
+systemd-run --user --unit=bushline-topo-national --collect \
+  --setenv=PATH="$PATH" --setenv=HOME="$HOME" "$PWD/tools/national-pack.sh"
+```
+
+**Building.** `topo pack` cuts the area into blocks one level-3 tile wide
+(64 km, up to 64 full-detail tiles). Worker threads build full-detail tiles
+block by block; when a block's last tile is in, its overview tiles are built
+from its tiles and the whole block goes to `nz.work/<x>_<y>.blk`. A parent
+tile depends only on tiles inside its block, so the pack is exactly what an
+in-memory build would make (checked byte for byte on four sheets). At the
+end the blocks are assembled into the pack, tiles in level, row, column
+order, and the work directory is deleted. A killed or failed build keeps its
+finished blocks, and the same command resumes from them. The work directory
+records the tile list, levels and the style files' sizes and times, and
+refuses to resume a build with different ones; after a data or code change,
+use `--fresh`. The build runs at `nice 10` in a cgroup capped at 30 GB
+(`TOPO_MEMORY_MAX`) with 20 workers (`TOPO_JOBS`), next to the aerial
+coverage builder. Before publishing, `topo pack-info` decodes every tile.
+
+**Publishing.** Packs go to `~/.local/share/bushline/topo-packs/`
+(`TOPO_PACKS`), which the dev server serves at `/topo/<file>` with range
+requests. A pack is immutable and named by build date and content:
+`nz-topo50-<YYYYMMDD>-<first 12 hex of its sha256>.tpk`. `current.json` is
+replaced by a rename and reads
+`{"schemaVersion":1,"url":"/topo/<file>","bytes":N,"sha256":"<hex>","built":"<RFC3339>","sheets":N,"extentNztm":[minx,miny,maxx,maxy],"levels":[0,2,3]}`.
+The previous pack stays for 24 hours for clients still reading it; a
+one-shot user timer (`topo-pack-retire-*`) then deletes it unless it has
+become current again.
+
+**Measured** (2026-11-17, 445 sheets, release 67 data, 24 threads with 20
+workers, sharing the machine with the coverage builder):
+
+| | |
+|---|---|
+| Pack | 1,520 MB: 4.1 kB per km2 of the 373,796 km2 the sheets cover, sea included; header (style, glyph outlines, index) 121 kB |
+| Level 0 (8 km) | 6,252 tiles, 1,060 MB |
+| Level 2 (32 km) | 475 tiles, 355 MB |
+| Level 3 (64 km) | 143 tiles, 105 MB |
+| Build | 21 min 54 s wall, 7 h 11 min CPU, at `nice 10` beside the coverage builder |
+| Peak memory | 19.5 GB for the build's cgroup, page cache included |
+
+The earlier estimate (2 to 3 GB, two hours) was high on size: much of the
+country is sea or sparse land. The first full build did take two hours:
+masking cut every contour, some hundreds of kilometres long, against every
+contour number in view. Cutting stroked lines to the tile's reach before
+masking (dashes keep their phase) made it five times faster; checked on 48
+windows across eight sheets, 29 render identically and the rest differ by
+anti-aliasing (3,204 pixels in 376 million, none more than 47 levels).
+
+The 62 densest overview tiles (Auckland, Hamilton, the Bay of Plenty:
+buildings and tree dots) failed the reader's symbol-vertex pre-check, which
+charges every path segment as a curve. Built for real, the worst meshes to
+1.04 million vertices, a third of the mesh builder's cap, so the pre-check's
+ceiling was raised; viewers built before that change leave those tiles
+blank.
+
+**What is left out.** The Chatham Islands. LINZ publishes six Topo50
+sheets for them (CI01 to CI06, on the Chatham Islands projection), but they
+were not downloaded with the other 445, and the vector data here has only
+their roads and names, without coastline, contours or placed labels.
+No level beyond 3: level 3 already serves everything coarser than 40 m per
+pixel, and the web client switches to the raster Topo50 at 60 to 80 m per
+pixel, so a level-4 tile would never be drawn. Showing the whole country in
+vectors would need level 7 or so (1,500 m per pixel) and blocks 16 times
+larger.
+
+**Refreshing the data.** The pack is only as current as the GeoPackages in
+`topo-vector/work/` (release 67, see `topo-vector/PROVENANCE.md`). LINZ
+publishes Topo50 releases to its public Kart repositories on GitHub
+(`linz/topographic-data`, `-contour-data`, `-product-data`,
+`-source-data`); the copies here were committed between August and October
+2026. Check monthly, and rebuild when a release lands. To refresh:
+
+1. Check the latest release on each repository's GitHub page.
+2. In each `work/<repo>/`, run Kart 0.17.1's `kart pull`, then
+   `kart diff --exit-code` to confirm a clean working copy (`kart status`
+   crashes on this machine). Record the new commits and GeoPackage hashes in
+   `PROVENANCE.md`.
+3. The raster sheets (`topo50/`) and relief (`topo-relief/`) change only
+   with new sheet editions; refresh them when LINZ republishes sheets.
+4. Run `tools/national-pack.sh --fresh`.
+
+The Nimbus Sans LINZ fonts are AGPL-3.0 and the pack carries outlines of the
+glyphs it uses (see Known gaps). The Topo50 data is CC BY 4.0;
+`PROVENANCE.md` asks that LINZ confirm redistribution of builds from the
+GitHub copies before anything leaves Bushline's own servers.
+
 ## Known gaps
 
 - Cross-ink overprint is still an RGB approximation of the original CMYK
@@ -278,20 +379,16 @@ thread. `REVIEW.md` has the history.
 - Type: a constant outward growth of the glyphs was tried and measured on
   four sheets; the best value was zero, so the remaining label mismatch is
   font and placement, not weight.
-- There is no national pack yet. `pack --sheets` builds regions (nine
-  sheets, 7,777 km2: 46.9 MB, 6.0 kB per km2, built in 130 s), but the builder
-  holds every tile in memory and has not been run on the whole country.
-  Estimate, not a measurement: at that density the 445 sheets come to 2 to
-  3 GB and about two hours. Vectors are about 1.3 bytes per vertex already; a
-  1 m coordinate step instead of 0.5 m saves only 5%, so a smaller pack means
-  fewer vertices, not tighter coding.
+- A smaller national pack means fewer vertices, not tighter coding: vectors
+  are about 1.3 bytes per vertex already, and a 1 m coordinate step instead
+  of 0.5 m saves only 5%.
 - Overview levels are still heavy on dense land: a whole sheet of hill
   country at 42 m per pixel is four level-3 tiles and 506,000 line segments.
   Raising the thin-line cut-off from 0.3 to 0.45 px drops intermediate
   contours and the 1 km grid from level 2 (346,000 segments to 93,000 on
   BP25, pack 12% smaller) at the cost of the fine contour texture; that is a
   choice about the look and has not been made.
-- The Chatham Islands sheets (west longitudes) are untested.
+- The Chatham Islands are not in any pack (see National pack).
 - The GPU draws every stroke with round joins, and round caps unless butt;
   the CPU reference honours `cap: square` and `join: miter|bevel`. The style
   uses those only inside symbols, which are tessellated and so correct.

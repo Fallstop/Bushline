@@ -30,6 +30,8 @@ struct Builder<'a> {
     symbol_radius: Vec<f64>,
     pattern_ids: BTreeMap<String, u32>,
     faces: Vec<Face<'a>>,
+    /// Everything that can reach the scene's box.
+    query: BBox,
 }
 
 /// A draw with its expressions compiled against one table.
@@ -53,6 +55,7 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
         symbol_radius: Vec::new(),
         pattern_ids: BTreeMap::new(),
         faces: Vec::new(),
+        query: bbox,
     };
     for (name, def) in &style.symbols {
         let sym = Symbol::from_def(style, def, inputs.svg).with_context(|| format!("symbol `{name}`"))?;
@@ -76,6 +79,7 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
     }
     // Symbols and wide strokes just outside the window still paint into it.
     let query = bbox.grow(8.0 * mpm);
+    b.query = query;
     let wanted = |id: &str| inputs.only.is_none_or(|f| f(id));
     for layer in style.layers.iter().filter(|l| wanted(&l.id)) {
         let run = |b: &mut Builder, source: &mut dyn FeatureSource| -> Result<()> {
@@ -164,14 +168,20 @@ impl<'a> Builder<'a> {
             }
             rules.push((when, draws));
         }
+        let plain = |c: &Compiled| c.draw.marker.is_none() && c.draw.markers.is_none() && c.draw.text.is_none();
         for f in &tbl.rows {
             if filter.as_ref().is_some_and(|e| !e.matches(&f.values)) {
                 continue;
             }
-            // Masks split lines, and keep or drop whole points.
+            let mut matched = rules.iter().filter(|(when, _)| when.as_ref().is_none_or(|e| e.matches(&f.values))).map(|(_, d)| d);
+            let matched: Vec<&Vec<Compiled>> = if layer.all { matched.collect() } else { matched.next().into_iter().collect() };
+            // Masks split lines, and keep or drop whole points. Lines that are
+            // only stroked may be cut to the area first; markers and text are
+            // placed from a line's ends, which must not move.
             let masked = !cut.is_empty() || within.is_some();
+            let bounds = matched.iter().copied().flatten().all(plain).then_some(self.query);
             let lines: Option<Vec<clip::Piece>> = match &f.geom {
-                Geometry::Lines(l) if masked => Some(clip::apply(l.clone(), cut, within)),
+                Geometry::Lines(l) if masked => Some(clip::apply(l.clone(), bounds, cut, within)),
                 _ => None,
             };
             let points = match &f.geom {
@@ -182,16 +192,8 @@ impl<'a> Builder<'a> {
                 _ => None,
             };
             let f = points.as_ref().unwrap_or(f);
-            for (when, draws) in &rules {
-                if when.as_ref().is_some_and(|e| !e.matches(&f.values)) {
-                    continue;
-                }
-                for c in draws {
-                    self.draw(c, f, lines.as_deref())?;
-                }
-                if !layer.all {
-                    break;
-                }
+            for c in matched.into_iter().flatten() {
+                self.draw(c, f, lines.as_deref())?;
             }
         }
         Ok(())
