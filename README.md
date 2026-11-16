@@ -49,6 +49,7 @@ Bushline never bulk-downloads from public OSM tile servers.
 | Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 33 (Android 13), target 37. One map with a bottom sheet of pages; no tabs, no WebView. |
 | Shared module | `shared/` | Kotlin Multiplatform (JVM and Android targets; iOS not yet). Tile API client, offline area planning and downloads, DOC data, route planning, GPX, elevation sampling, tracking and recording. |
 | Tile server | `tileserver/` | Rust (Axum), serving PMTiles v3 archives under [tile API v1](docs/tile-api.md): immutable releases with content-addressed objects. Ships as a Docker image. |
+| Web app | `web/` | An MVP of the app for browsers (React, MapLibre GL JS), defaulting to the vector Topo50 drawn by `toporender/` in WebAssembly. Served by a Cloudflare Worker that proxies the tile API. See [web/README.md](web/README.md). |
 | Data pipelines | `tooling/` | Python builders for aerial, satellite and Topo50 AVIF cells, the lossless Terrain-RGB elevation layer, and DOC snapshots, with inputs pinned in lock files. |
 
 Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF quality is graded by zoom (q35 at z18 up to q80 at z15 and coarser), and Topo50 is AVIF q75 4:2:0.

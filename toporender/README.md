@@ -16,6 +16,7 @@ Phase 2 is a compact tile format and a GPU core for phones and browsers.
 | `crates/topo-gpu` | The GPU renderer (wgpu): scene to buffers, plates pass, composition pass. |
 | `crates/topo-view` | A map view over a pack: camera and tile cache, no windowing. |
 | `crates/topo-app` | Interactive viewer (winit) for desktop and, as WebAssembly, the browser. |
+| `crates/topo-web` | The vector Topo layer of Bushline's web app (`../web`): draws a pack under a MapLibre map, placing each NZTM tile into Web Mercator by a second-order fit, with tiles streamed by range request and prepared in Web Workers. |
 | `crates/topo-cli` | `topo compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`. |
 | `style/topo50/*.yaml` | The style, merged in file-name order. Sizes are paper mm at 1:50,000. See `style/README.md`. |
 | `web/` | Browser demo page and build script. |
@@ -125,6 +126,16 @@ tested against its tile's box, so every pixel belongs to exactly one tile and
 tiles cannot disturb each other's stacking. Nothing needs more than WebGL2 /
 GLES 3; the same code has been run on Vulkan (desktop and the Android
 emulator) and WebGL2 (headless Chrome).
+
+**Projected views.** `Renderer::render_placed` draws each tile through a
+`Placement`: an affine map from ground to output pixels plus second-order
+terms, evaluated at the tile's centre. A flat NZTM view is the exact affine
+case. The web app passes NZTM-to-Web-Mercator placements fitted from the
+projection (`topo-web/src/camera.rs`). Across a 64 km level-3 tile they are
+under 0.05 px out, so packs stay in NZTM. With `Renderer::transparent` set,
+each tile first marks its own box on the plates, and the output is
+premultiplied and transparent where no tile draws. That lets a pack sit
+between another map's layers.
 
 **Pack.** One style block (symbols, patterns, inks, and the outlines of the
 glyphs its tiles use) and one block per
@@ -255,9 +266,8 @@ thread. `REVIEW.md` has the history.
   reaches zero; this model cannot recover it. Red/green, pale-sand crossings
   and unshaded green tints lack clean calibration samples.
 - GPU pattern fills are softer than the reference at 300 dpi (mip filtering).
-- Packs are NZTM only. Drawing under a Web Mercator map needs a reprojection
-  step when tiles are built; the renderers do not care which system a scene
-  is in.
+- Packs are NZTM. Web Mercator maps draw them through projected placements
+  (see "Projected views"), so no reprojection step is needed when tiles are built.
 - Packs carry outlines of the Nimbus Sans LINZ glyphs they use (not the font
   files). The fonts are AGPL-3.0: resolve the licence, or switch to a
   metric-compatible family such as TeX Gyre Heros, before shipping a pack.

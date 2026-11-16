@@ -1,0 +1,66 @@
+# Bushline on the web
+
+An MVP of the Bushline app for browsers, defaulting to the **vector Topo50**
+basemap: LINZ's vector Topo50 data drawn live by toporender (`../toporender`),
+matched to the printed sheets and sharp at any zoom.
+
+What it does:
+
+- **Four basemaps:** vector Topo (default), the scanned Topo50 sheets, OpenStreetMap and aerial photos.
+  - Vector Topo falls back to the scanned sheets where its pack has no tiles, and when the map is zoomed out past the pack's coarsest overview level.
+  - Hill shading is drawn as in the app.
+- **DOC tracks, huts and campsites**, with their pages: facilities, details, nearby places, coordinates and notes.
+- **Search** over DOC names, NZ Gazetteer place names (macrons folded) and pasted coordinates (lat/lon or NZTM).
+- **The app's shell:**
+  - the bezel (map bearing) with compass and layers islands
+  - the bottom sheet with its ruler handle and three detents, which becomes a left column on wide screens
+  - the credit line, built from the sources in view
+  - locate
+
+Not here yet: route planning, the Library, offline areas, recording, GPX, elevation profiles, your own layers.
+
+## How it fits together
+
+| Part | Path | What |
+| --- | --- | --- |
+| Map | `src/map/controller.ts`, `style.ts` | One MapLibre GL JS map. The style is the Android app's template (`androidApp/src/main/assets/style/alidade.json`), wired to the current tile release as `AlidadeStyle`/`LayerSources`/`ReliefStyle` do there. |
+| Vector Topo | `src/map/topoLayer.ts`, `topo.worker.ts` | A MapLibre custom layer. `toporender/crates/topo-web` (WebAssembly, wgpu on WebGL2) draws the pack into its own canvas with MapLibre's camera in the same frame. Each NZTM tile is placed into Web Mercator by a second-order fit, under 0.05 px off. The layer composites that canvas between the scanned sheets and the overlays. Tiles stream by HTTP range request and are decoded and meshed in Web Workers. |
+| Data | `src/lib/data.worker.ts` | Downloads, verifies (SHA-256, as `docs/tile-api.md` requires), inflates and indexes the `doc` and `places` datasets off the main thread. Hands the map slim copies; answers searches and detail lookups. |
+| Elevation | `src/map/symbols.ts` | `demfill://` rewrites no-data pixels to 0 m before MapLibre's hillshade sees them (tile API, "Elevation"). |
+| UI | `src/ui/` | React, styled from the app's design tokens (`androidApp/.../theme/Theme.kt`): colours, type scale, radii, icons. |
+| Edge | `worker/index.ts`, `wrangler.jsonc` | Cloudflare Worker with static assets. It proxies `/v1/*` (tile API) and `/topo/*` (vector packs) to the tile server, so the site uses one origin and the server needs no CORS. Immutable tile routes are cached at the edge. |
+
+The vector pack is published on the tile server under `/topo/`.
+- `current.json` names the current immutable `.tpk` file.
+- The "data steward" pipeline (`toporender`) builds and publishes packs.
+- On the development server, a static file server alongside the tile server handles `/topo/`; it is configured outside the repository.
+
+## Develop
+
+Needs Node 22+, pnpm, Rust with the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli` matching the `wasm-bindgen` crate.
+
+```sh
+pnpm install
+pnpm topo        # build the vector Topo renderer to src/topo/pkg (ignored)
+pnpm dev         # http://127.0.0.1:8090, proxying /v1 and /topo to BUSHLINE_API_ORIGIN
+pnpm check       # TypeScript
+```
+
+The dev server reads `BUSHLINE_API_ORIGIN` from the repository's ignored `.env`. `pnpm dev` and `pnpm build` copy the Android app's map glyphs into `public/glyphs` (ignored).
+
+Add `?gpu=webgpu` to draw the vector Topo with WebGPU instead of WebGL2. In testing, Chrome dropped MapLibre's WebGL context when a WebGPU device started beside it, so WebGL2 is the default.
+
+## Deploy
+
+```sh
+pnpm deploy
+```
+
+`scripts/deploy.sh` builds and runs `wrangler deploy`. It takes these from the ignored `.env`, never from the repository:
+- the custom domain (`BUSHLINE_WEB_DOMAIN`)
+- the tile server origin (`BUSHLINE_API_ORIGIN`, set as the Worker's `ORIGIN` variable)
+- the Cloudflare account (`BUSHLINE_CF_ACCOUNT_ID`)
+
+## Licences
+
+Map data is credited on the map and in About. The vector Topo packs carry glyph outlines of LINZ's Nimbus Sans fonts (AGPL-3.0). Their licence for public serving is an open question; see `toporender/README.md`.
