@@ -29,8 +29,12 @@ const MAX_PATTERN_ITEMS: usize = 512;
 const MAX_GLYPH_SEGS: usize = 4000;
 const MAX_GLYPHS: usize = 20_000;
 /// Budgets per tile, so a small block cannot expand into gigabytes of mesh.
+/// The symbol estimate charges every path segment as a flattened curve, so it
+/// runs 10 to 20 times high: the national pack's densest overview tile
+/// (Auckland, level 2) estimates 17.3 million and meshes to 1.04 million
+/// vertices. The mesh builder enforces the real cap.
 const MAX_POINTS: u64 = 4_000_000;
-const MAX_MARK_VERTICES: u64 = 8_000_000;
+const MAX_MARK_VERTICES: u64 = 32_000_000;
 
 fn finite(what: &str, v: &[f64]) -> Result<()> {
     if v.iter().all(|x| x.is_finite()) { Ok(()) } else { bail!("{what} is not a finite number") }
@@ -156,4 +160,35 @@ pub fn tile(style: &StyleBlock, scene: &Scene) -> Result<()> {
         bail!("tile is too large to draw ({points} points, about {marks} symbol vertices)");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use topo_core::geom::{BBox, Pt};
+    use topo_core::path::Path;
+
+    #[test]
+    fn a_dense_town_overview_passes() {
+        // About the national pack's densest overview tile: 22,000 buildings,
+        // 17,000 tree dots and 2,000 glyphs.
+        let part = |path| SymbolPart { path, fill: None, even_odd: false, stroke: None };
+        let scene = Scene {
+            symbols: vec![Symbol { parts: vec![part(Path::rect(0.0, 0.0, 0.5, 0.5))] }, Symbol { parts: vec![part(Path::circle(0.0, 0.0, 0.3))] }],
+            fonts: vec!["Regular".into()],
+            ..Scene::default()
+        };
+        let instances = |n| (0..n).map(|i| Instance { at: Pt::new(i as f64, 0.0), angle: 0.0, scale: 1.0 }).collect();
+        let item = |prim| Item { z: 0, class: 0, blend: topo_core::style::Blend::Normal, bbox: BBox::new(0.0, 0.0, 1.0, 1.0), prim };
+        let glyphs = (0..2_000).map(|i| Glyph { id: 1, at: Pt::new(i as f64, 0.0), angle: 0.0, size: 2.0, stretch: 1.0 }).collect();
+        let dense = Scene {
+            items: vec![
+                item(Prim::Markers { symbol: 0, instances: instances(22_000) }),
+                item(Prim::Markers { symbol: 1, instances: instances(17_000) }),
+                item(Prim::Glyphs { font: 0, color: topo_core::style::Rgba([0, 0, 0, 255]), halo: 0.0, glyphs }),
+            ],
+            ..scene.clone()
+        };
+        tile(&StyleBlock::of(&scene, vec![]), &dense).unwrap();
+    }
 }
