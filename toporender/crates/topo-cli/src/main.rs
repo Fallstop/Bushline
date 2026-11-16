@@ -164,6 +164,11 @@ enum Cmd {
         /// Write a JSON summary of the build here.
         #[arg(long)]
         summary: Option<PathBuf>,
+        /// Build every full-detail tile under the rectangle of top-level tiles
+        /// the area touches, so every overview tile has all its children
+        /// (offshore sea included) instead of paper where the area stops.
+        #[arg(long)]
+        whole_top_tiles: bool,
     },
     /// Score sample windows of several sheets and write an HTML report.
     Report {
@@ -292,8 +297,16 @@ fn main() -> Result<()> {
         }
         Cmd::Gpu { target, zoom, pack, out } => packcmd::gpu(&mut ses, target, *zoom, pack.as_deref(), out)?,
         Cmd::PackInfo { pack, detail } => packcmd::info(pack, *detail)?,
-        Cmd::Pack { target, tile_size, levels, out, work, jobs, summary } => {
-            let opt = packbuild::Options { tile_size: *tile_size, levels, out, work: work.as_deref(), jobs: *jobs, summary: summary.as_deref() };
+        Cmd::Pack { target, tile_size, levels, out, work, jobs, summary, whole_top_tiles } => {
+            let opt = packbuild::Options {
+                tile_size: *tile_size,
+                levels,
+                out,
+                work: work.as_deref(),
+                jobs: *jobs,
+                summary: summary.as_deref(),
+                whole_top_tiles: *whole_top_tiles,
+            };
             packbuild::pack(&mut ses, target, &opt)?
         }
         Cmd::Find { source, filter, limit, size } => {
