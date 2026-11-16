@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { toNztm } from '../lib/geo';
 import { getMap, useMap, vectorDraws } from '../map/controller';
+import type { TopoStatus } from '../map/topoLayer';
 import { useApp } from '../state/store';
 import { Icon } from './icons';
 
@@ -73,18 +75,47 @@ export function Hud() {
     };
   }, [hud]);
   if (!hud) return null;
-  const f = status?.frame;
+  const st = status as (TopoStatus & HudExtra) | null;
+  const f = st?.frame, net = st?.net, area = st?.area;
   const lines = [
-    page ? `page   ${page.fps.toFixed(0)} fps  p95 ${page.p95.toFixed(1)} ms  worst ${page.worst.toFixed(0)} ms` : 'page   –',
-    basemap !== 'topo' ? `topo   off (${basemap})` : `topo   ${status?.state ?? 'not started'}${status?.reason ? `: ${status.reason}` : ''}`,
-    f ? `frame  ${f.cpuMs.toFixed(1)} ms cpu  ${f.uploadMs.toFixed(1)} ms upload  ${f.fps.toFixed(0)} fps` : null,
-    status ? `tiles  ${status.tiles.shown} shown  ${status.tiles.loading} loading  ${status.tiles.failed} failed` : null,
-    status?.upp != null ? `scale  ${status.upp.toFixed(1)} m/px (limit ${status.widestUpp?.toFixed(0) ?? '–'})  z${zoom}` : `zoom   ${zoom}`,
-    status?.backend ? `gpu    ${status.backend}` : null,
+    basemap !== 'topo' ? `topo   off (${basemap})` : `topo   ${st?.state ?? 'not started'}${st?.reason ? `: ${st.reason}` : ''}`,
+    area
+      ? `area   view ${km2(area.viewKm2)} · shown ${km2(area.shownKm2)} · held ${km2(area.loadedKm2)}`
+      : `area   view ${km2(viewArea())}`,
+    area ? `       level ${area.level} · ${area.tileKm} km tiles · ${area.gpuMB.toFixed(0)} MB on GPU` : null,
+    net
+      ? `net    ${net.tiles} tiles · ${bytes(net.bytes)}${net.cachedTiles ? ` (${net.cachedTiles} cached)` : ''} · avg ${bytes(net.tiles ? net.bytes / net.tiles : 0)}`
+      : null,
+    net ? `       last ${bytes(net.lastBytes)} · ${net.inflight} in flight` : null,
+    st ? `tiles  ${st.tiles.shown} shown · ${st.tiles.loading} loading · ${st.tiles.failed} failed` : null,
+    f ? `frame  ${f.cpuMs.toFixed(1)} ms cpu · ${f.uploadMs.toFixed(1)} ms upload` : null,
+    page ? `page   ${page.fps.toFixed(0)} fps · p95 ${page.p95.toFixed(1)} ms · worst ${page.worst.toFixed(0)} ms` : null,
+    st?.upp != null ? `scale  ${st.upp.toFixed(1)} m/px (vector to ${st.widestUpp?.toFixed(0) ?? '–'}) · z${zoom}` : `zoom   ${zoom}`,
+    st?.backend ? `gpu    ${st.backend.replace(/^Gl on ANGLE \((.*)\)$/, '$1').slice(0, 48)}` : null,
   ].filter(Boolean);
   return (
-    <button className="hud" onClick={() => setHud(false)} title="Hide frame times">
+    <button className="hud" onClick={() => setHud(false)} title="Hide (About → Show frame times brings it back)">
       {lines.join('\n')}
     </button>
   );
 }
+
+/** Download and area figures the vector layer reports (see `TopoStatus`). */
+interface HudExtra {
+  net?: { tiles: number; bytes: number; lastBytes: number; inflight: number; cachedTiles?: number };
+  area?: { level: number; tileKm: number; shownKm2: number; loadedKm2: number; gpuMB: number; viewKm2: number };
+}
+
+/** Ground area of the map view, from its corners in NZTM. */
+function viewArea(): number {
+  const b = getMap()?.getBounds();
+  if (!b) return 0;
+  const [w, s, e, n] = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+  const c = [toNztm([w, n]), toNztm([e, n]), toNztm([e, s]), toNztm([w, s])];
+  let a = 0;
+  for (let i = 0; i < 4; i++) a += c[i][0] * c[(i + 1) % 4][1] - c[(i + 1) % 4][0] * c[i][1];
+  return Math.abs(a) / 2 / 1e6;
+}
+
+const bytes = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`);
+const km2 = (a: number) => `${a >= 1000 ? Math.round(a).toLocaleString('en-NZ') : a.toFixed(a >= 10 ? 0 : 1)} km²`;

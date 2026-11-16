@@ -48,7 +48,8 @@ export const useApp = create<State>()(
       stack: [{ page: 'home' }],
       detent: 'peek',
       selectedTrack: null,
-      hud: new URLSearchParams(location.search).has('hud'),
+      // On by default while the web version is being tuned; ?hud=0 hides it.
+      hud: new URLSearchParams(location.search).get('hud') !== '0',
       setHud: (hud) => set({ hud }),
       setBasemap: (basemap) => set({ basemap }),
       toggle: (k) => set((s) => ({ overlays: { ...s.overlays, [k]: !s.overlays[k] } })),
@@ -64,7 +65,13 @@ export const useApp = create<State>()(
       setDetent: (detent) => set({ detent }),
       selectTrack: (selectedTrack) => set({ selectedTrack }),
     }),
-    { name: 'bushline', partialize: (s) => ({ basemap: s.basemap, overlays: s.overlays, hud: s.hud }) },
+    {
+      name: 'bushline',
+      version: 1,
+      partialize: (s) => ({ basemap: s.basemap, overlays: s.overlays, hud: s.hud }),
+      // Version 1 turned the overlay on by default; earlier saves had it off unasked.
+      migrate: (saved, version) => (version < 1 ? { ...(saved as object), hud: true } : saved) as never,
+    },
   ),
 );
 
