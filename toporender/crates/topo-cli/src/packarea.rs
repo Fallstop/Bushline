@@ -44,7 +44,7 @@ impl PackTarget {
             let mpm = ses.style.metres_per_mm();
             boxes.push(view_for(&sheet, win, 1.0, mpm).ground_bbox(mpm));
         }
-        anyhow::ensure!(self.extents.len() % 4 == 0, "--extents takes four numbers per area");
+        anyhow::ensure!(self.extents.len().is_multiple_of(4), "--extents takes four numbers per area");
         boxes.extend(self.extents.chunks(4).map(|e| BBox::new(e[0], e[1], e[2], e[3])));
         Ok(Coverage(boxes))
     }
