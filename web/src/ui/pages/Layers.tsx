@@ -53,7 +53,7 @@ export function Layers() {
         : inPack
           ? 'LINZ Topo50, drawn live from the vector data: sharp at any zoom, and the same map as the printed sheets.'
           : 'The vector Topo does not cover this spot yet, so the scanned Topo50 sheets show instead.',
-    scan: belowScan ?'LINZ Topo50 maps start as you zoom in; OpenStreetMap shows until then.' : 'LINZ Topo50, the 1:50,000 maps of New Zealand, as scanned sheets.',
+    scan: belowScan ? 'LINZ Topo50 maps start as you zoom in; OpenStreetMap shows until then.' : 'LINZ Topo50, the 1:50,000 maps of New Zealand, as scanned sheets.',
     osm: 'OpenStreetMap: roads, paths, buildings and place names, drawn by Bushline.',
     aerial: 'Aerial photos where Bushline has them; satellite images show elsewhere and as you zoom out.',
   }[basemap];

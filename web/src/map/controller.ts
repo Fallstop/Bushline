@@ -249,6 +249,8 @@ async function build(container: HTMLElement) {
       dragRotate: true,
       fadeDuration: 0,
       cancelPendingTileRequestsWhileZooming: true,
+      // The style is built here from a checked-in template; validating it cost ~0.9 s on a 4x-slowed CPU.
+      validateStyle: false,
     });
     const m = map;
     m.touchPitch.disable();
