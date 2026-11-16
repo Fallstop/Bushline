@@ -13,3 +13,7 @@ pollster = "1.0.1"
 topo-core = { version = "0.1.0", path = "../topo-core" }
 web-time = "1.1.0"
 wgpu = "30.0.1"
+
+[dev-dependencies]
+# The version wgpu uses, to translate shaders as its WebGL2 backend does.
+naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
