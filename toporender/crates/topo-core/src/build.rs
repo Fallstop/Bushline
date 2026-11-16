@@ -2,7 +2,7 @@
 
 use crate::clip::{self, Mask};
 use crate::expr::{Expr, Value};
-use crate::geom::{BBox, Geometry, Pt, line_length, offset_line, point_at};
+use crate::geom::{BBox, Geometry, Pt, centroid, line_length, offset_line, point_at};
 use crate::masks::{masks, split_source};
 use crate::path::Affine;
 use crate::scene::*;
@@ -89,6 +89,10 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
                 let (jdb, jtable) = split_source(&def.source)?;
                 let other = source.query(jdb, jtable, query)?;
                 crate::prep::join(&mut tbl, &other, def, mpm)?;
+            }
+            if let Some(def) = &layer.snap {
+                let other = source.query(split_source(&def.source)?.0, split_source(&def.source)?.1, query)?;
+                crate::snap::snap(&mut tbl, &other, def, mpm)?;
             }
             if layer.min_length > 0.0 {
                 for f in &mut tbl.rows {
@@ -312,9 +316,9 @@ impl<'a> Builder<'a> {
             }
             self.push_markers(c, symbol, instances);
         } else if let (Some(t), Some([text, font, size])) = (&d.text, &c.text) {
+            // Numbers (spot heights) print as they are: whole ones without a point.
             let string = match text.eval(&f.values) {
                 Value::Text(s) => s,
-                // Spot heights and the like: whole numbers print without a decimal point.
                 Value::Num(n) if n.is_finite() => format!("{n}"),
                 _ => return Ok(()),
             };
@@ -356,7 +360,8 @@ impl<'a> Builder<'a> {
                         text::on_baseline(face, &string, em, &pts, mpm, fit, t.tracking, t.rise, &mut glyphs);
                     }
                 }
-                (TextLayout::Point, Geometry::Points(pts)) => {
+                // A baseline label whose point found no line to lie along stays a point label.
+                (_, Geometry::Points(pts)) => {
                     let deg = c.angle.as_ref().and_then(|e| e.eval(&f.values).as_f64()).unwrap_or(0.0);
                     for p in pts {
                         let anchor = match aligned {
@@ -386,18 +391,4 @@ impl<'a> Builder<'a> {
         let bbox = BBox::of(instances.iter().map(|i| i.at)).grow(r);
         self.push(c, bbox, Prim::Markers { symbol, instances });
     }
-}
-
-fn centroid(ring: &[Pt]) -> Pt {
-    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
-    for w in ring.windows(2) {
-        let cross = w[0].x * w[1].y - w[1].x * w[0].y;
-        a += cross;
-        cx += (w[0].x + w[1].x) * cross;
-        cy += (w[0].y + w[1].y) * cross;
-    }
-    if a.abs() < 1e-9 {
-        return ring.first().copied().unwrap_or_default();
-    }
-    Pt::new(cx / (3.0 * a), cy / (3.0 * a))
 }

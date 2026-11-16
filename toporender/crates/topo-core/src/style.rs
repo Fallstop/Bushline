@@ -109,6 +109,9 @@ pub struct Layer {
     /// Lines shorter than this (mm) are lengthened about their middle before drawing.
     #[serde(default)]
     pub min_length: f64,
+    /// Points laid along the nearest line of another table, for labels.
+    #[serde(default)]
+    pub snap: Option<SnapDef>,
     pub rules: Vec<Rule>,
 }
 
@@ -124,6 +127,18 @@ pub struct JoinDef {
     pub radius: f64,
     pub columns: Vec<String>,
     pub prefix: String,
+}
+
+/// Lay each point along the nearest line of `source` within `radius` mm,
+/// as a stretch `length` mm long (an expression); see `crate::snap`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapDef {
+    pub source: String,
+    #[serde(default, rename = "where")]
+    pub filter: Option<String>,
+    pub radius: f64,
+    pub length: String,
 }
 
 /// Shapes taken from another table: its polygons, or boxes around its points.

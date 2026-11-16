@@ -7,6 +7,7 @@ renamed from `nz_contours_topo_1250k` to `contours`; the R-tree index, the
 geometry-column and contents rows come along, which is all the renderer reads.
 See "Topo250" in toporender/README.md.
 """
+import math
 import pathlib
 import re
 import struct
@@ -83,6 +84,76 @@ def sea_table(db):
     print(f'sea: {len(land)} land outlines as holes')
 
 
+def lines(blob):
+    """Parts of a GeoPackage (Multi)LineString blob, as lists of (x, y)."""
+    env = {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}[(blob[3] >> 1) & 7]
+    b, out = memoryview(blob)[8 + env:], []
+
+    def geometry(i):
+        order = '<' if b[i] == 1 else '>'
+        kind = struct.unpack_from(order + 'I', b, i + 1)[0] % 1000
+        i += 5
+        (n,) = struct.unpack_from(order + 'I', b, i)
+        i += 4
+        if kind == 5:
+            for _ in range(n):
+                i = geometry(i)
+            return i
+        assert kind == 2, f'unexpected WKB type {kind}'
+        pts = struct.unpack_from(order + f'{2 * n}d', b, i)
+        out.append(list(zip(pts[0::2], pts[1::2])))
+        return i + 16 * n
+
+    geometry(0)
+    return out
+
+
+def river_chains(db):
+    """`river_chains`: river centrelines joined end to end, through each
+    junction along the straightest branch (under 60 degrees of turn), so a name
+    can be laid along a long stretch of its river."""
+    parts = [p for (g,) in db.execute('select geom from river_centrelines') for p in lines(g) if len(p) >= 2]
+    ends = {}
+    for i, p in enumerate(parts):
+        for end in (p[0], p[-1]):
+            ends.setdefault(end, []).append(i)
+    used, chains = [False] * len(parts), []
+    for start in range(len(parts)):
+        if used[start]:
+            continue
+        used[start] = True
+        chain = list(parts[start])
+        for forward in (True, False):
+            while True:
+                tip, before = (chain[-1], chain[-2]) if forward else (chain[0], chain[1])
+                heading = math.atan2(tip[1] - before[1], tip[0] - before[0])
+                best = None
+                for j in ends.get(tip, []):
+                    if used[j]:
+                        continue
+                    seg = parts[j] if parts[j][0] == tip else parts[j][::-1]
+                    turn = abs((math.atan2(seg[1][1] - tip[1], seg[1][0] - tip[0]) - heading + math.pi) % (2 * math.pi) - math.pi)
+                    if turn < math.radians(60) and (best is None or turn < best[0]):
+                        best = (turn, j, seg)
+                if best is None:
+                    break
+                used[best[1]] = True
+                seg = best[2]
+                chain = chain + seg[1:] if forward else seg[::-1][:-1] + chain
+        chains.append(chain)
+    db.execute('create table river_chains (fid integer primary key autoincrement not null, geom LINESTRING)')
+    db.execute('create virtual table rtree_river_chains_geom using rtree(id, minx, maxx, miny, maxy)')
+    for i, c in enumerate(chains, 1):
+        wkb = struct.pack('<BII', 1, 2, len(c)) + struct.pack(f'<{2 * len(c)}d', *(v for p in c for v in p))
+        db.execute('insert into river_chains values (?, ?)', (i, b'GP' + struct.pack('<BBi', 0, 1, 2193) + wkb))
+        xs, ys = [p[0] for p in c], [p[1] for p in c]
+        db.execute('insert into rtree_river_chains_geom values (?, ?, ?, ?, ?)', (i, min(xs), max(xs), min(ys), max(ys)))
+    db.execute("insert into gpkg_geometry_columns values ('river_chains', 'geom', 'LINESTRING', 2193, 0, 0)")
+    db.execute("insert into gpkg_contents (table_name, data_type, identifier, srs_id) values ('river_chains', 'features', 'River chains', 2193)")
+    db.commit()
+    print(f'river_chains: {len(parts)} parts joined into {len(chains)} chains')
+
+
 tables = []
 for path in sorted(src.glob('*/*.gpkg')):
     db.execute('attach ? as s', (str(path),))
@@ -102,6 +173,7 @@ for path in sorted(src.glob('*/*.gpkg')):
     db.commit()
     db.execute('detach s')
 sea_table(db)
+river_chains(db)
 db.execute('pragma application_id = 1196444487')  # 'GPKG'
 db.execute('pragma user_version = 10300')
 db.commit()

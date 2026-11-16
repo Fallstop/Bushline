@@ -14,7 +14,7 @@ layers:
           - {z: 508, line: {color: black, width: 0.8}}
           - {z: 514, line: {color: road_highway, width: 0.47}}
       - name: sealed
-        when: surface = 'sealed' and lane_count >= 2
+        when: surface = 'sealed'
         draw:
           - {z: 508, line: {color: black, width: 0.7}}
           - {z: 512, line: {color: ink_orange, width: 0.42}}
