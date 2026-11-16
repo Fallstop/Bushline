@@ -123,9 +123,18 @@ joins and dashes computed in the fragment shader; area patterns are baked
 once into a mip-mapped array texture. The plates are two RGBA8 targets with
 MAX blending, followed by one full-screen composition pass. Each fragment is
 tested against its tile's box, so every pixel belongs to exactly one tile and
-tiles cannot disturb each other's stacking. Nothing needs more than WebGL2 /
+tiles cannot disturb each other's stacking. That also leaves the order
+between tiles free, so the plates pass gathers draws that share a pipeline
+across tiles; consecutive label halos share one erase draw. The plates are
+4x multisampled; `Renderer::prepare_samples` adds single-sampled pipelines,
+which the web layer uses for close views on screens of 2.5 device pixels per
+CSS pixel or more (lines are anti-aliased in the shader either way).
+Nothing needs more than WebGL2 /
 GLES 3; the same code has been run on Vulkan (desktop and the Android
-emulator) and WebGL2 (headless Chrome).
+emulator) and WebGL2 (headless Chrome). `tests/glsl_es.rs` translates every
+shader entry point to GLSL ES 3.00 as wgpu's WebGL2 backend does and rejects
+what strict ES compilers do (local arrays), compiling with
+`glslangValidator` when it is installed.
 
 **Projected views.** `Renderer::render_placed` draws each tile through a
 `Placement`: an affine map from ground to output pixels plus second-order
