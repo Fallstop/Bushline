@@ -119,10 +119,10 @@ impl Renderer {
                 let targets = PlateTargets { msaa: Some(msaa.clone()), resolved: [layer(0), layer(1)] };
                 // Pattern marks are triangles, which only multisampling smooths.
                 self.plates_pass(&mut enc, &[tile], &targets, self.set(SAMPLES).expect("the default set is always built"));
-                // Uniform writes are queued, not recorded: submit per pattern so
-                // each pass sees its own view.
-                gpu.queue.submit([std::mem::replace(&mut enc, gpu.device.create_command_encoder(&Default::default())).finish()]);
             }
+            // Uniform writes are queued, not recorded: each pattern has its own
+            // buffer, but each level rewrites it, so submit once per level.
+            gpu.queue.submit([std::mem::replace(&mut enc, gpu.device.create_command_encoder(&Default::default())).finish()]);
         }
         self.patterns = bind(gpu, &self.pattern_layout, &self.sampler, &tex);
         self.pattern_tiles = scene.patterns.iter().map(|p| p.tile).collect();
