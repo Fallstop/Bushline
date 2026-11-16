@@ -239,6 +239,8 @@ impl TopoLayer {
             fits.borrow_mut().clear();
         }
         let place = |at: Pt| merc.apply(fits.borrow_mut().entry([at.x.to_bits(), at.y.to_bits()]).or_insert_with(|| Fit::at(at)));
+        // Reduced plates mean the map is moving; a still map takes tiles in faster.
+        map.upload_time = if scale < 1.0 { topo_view::UPLOAD_TIME_MOVING } else { topo_view::UPLOAD_TIME_STILL };
         let loading = match &mut self.output {
             Output::Shared(shared) => {
                 let t0 = web_time::Instant::now();

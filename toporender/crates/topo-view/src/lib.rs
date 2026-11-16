@@ -25,11 +25,13 @@ const AHEAD: usize = 12;
 /// GPU memory all uploaded tiles may hold together. A real tile is a few
 /// megabytes; a tile that would take the total past this is left blank.
 const CACHE_BYTES: usize = 512 << 20;
-/// Uploads go a slice at a time, for at most about this long per frame (at
-/// least one slice): a fast device takes a large tile in one frame, a slow
-/// one spreads it out.
+/// Uploads go a slice at a time, for at most about `MapView::upload_time`
+/// per frame (at least one slice): a fast device takes a large tile in one
+/// frame, a slow one spreads it out.
 const UPLOAD_SLICE: usize = 512 << 10;
-const UPLOAD_TIME: std::time::Duration = std::time::Duration::from_millis(4);
+/// Upload time per frame while the view moves, and while it is still.
+pub const UPLOAD_TIME_MOVING: std::time::Duration = std::time::Duration::from_millis(4);
+pub const UPLOAD_TIME_STILL: std::time::Duration = std::time::Duration::from_millis(24);
 /// Closest zoom, in ground metres per pixel.
 const MIN_UNITS_PER_PX: f64 = 0.02;
 
@@ -95,6 +97,10 @@ pub struct MapView {
     generation: u64,
     frame: u64,
     pub stats: FrameStats,
+    /// How long `update` may spend uploading per frame. A host raises it
+    /// while the view is still, when there is no motion to keep smooth
+    /// and tiles are wanted sooner.
+    pub upload_time: std::time::Duration,
     /// Ground position at the centre of the view.
     pub center: Pt,
     /// Ground metres per output pixel.
@@ -134,6 +140,7 @@ impl MapView {
             generation: 0,
             frame: 0,
             stats: FrameStats::default(),
+            upload_time: UPLOAD_TIME_MOVING,
             center,
             units_per_px: 4.0,
         }
@@ -337,7 +344,7 @@ impl MapView {
         // Slices are sent as they are written, even if nothing is drawn, so the
         // copy is timed here and never piles up behind a later frame.
         let t0 = web_time::Instant::now();
-        while t0.elapsed() < UPLOAD_TIME && self.uploading.first().is_some_and(|u| rank(&u.0).is_some()) {
+        while t0.elapsed() < self.upload_time && self.uploading.first().is_some_and(|u| rank(&u.0).is_some()) {
             self.uploading[0].1.advance(gpu, UPLOAD_SLICE);
             gpu.queue.submit([]);
             if self.uploading[0].1.is_done() {
