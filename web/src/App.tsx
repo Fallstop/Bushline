@@ -29,7 +29,8 @@ function Page() {
 
 function Edge() {
   const credits = useCredits();
-  const { position, locating } = useMap();
+  const position = useMap((s) => s.position);
+  const locating = useMap((s) => s.locating);
   const open = useApp((s) => s.open);
   return (
     <>
@@ -44,7 +45,7 @@ function Edge() {
 }
 
 function Status() {
-  const { error } = useMap();
+  const error = useMap((s) => s.error);
   if (!error) return null;
   return (
     <div className="status-slip" role="status">

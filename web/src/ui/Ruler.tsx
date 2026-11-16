@@ -13,52 +13,60 @@ function step(mpp: number, min: number) {
 
 const label = (m: number) => (m >= 1000 ? `${+(m / 1000).toFixed(2)} km` : `${m} m`);
 
+function draw(c: HTMLCanvasElement, mpp: number) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = 30;
+  if (c.width !== w * dpr) c.width = w * dpr;
+  c.height = h * dpr;
+  const g = c.getContext('2d')!;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  // The grab bar, centred, as every sheet has.
+  g.fillStyle = '#d7d2cc';
+  g.beginPath();
+  g.roundRect(w / 2 - 18, 6, 36, 4, 2);
+  g.fill();
+  const major = step(mpp, 56);
+  const minor = major / (String(major)[0] === '2' ? 4 : 5);
+  const left = 18, right = w - 18;
+  g.strokeStyle = '#6b6058';
+  g.fillStyle = '#4c4038';
+  g.font = '10px "Roboto Mono", monospace';
+  g.textBaseline = 'alphabetic';
+  for (let i = 0; ; i++) {
+    const x = left + (i * minor) / mpp;
+    if (x > right) break;
+    const isMajor = Math.abs(((i * minor) / major) % 1) < 1e-6 || Math.abs(((i * minor) / major) % 1) > 1 - 1e-6;
+    g.lineWidth = isMajor ? 1.2 : 0.8;
+    g.beginPath();
+    g.moveTo(x, 14);
+    g.lineTo(x, isMajor ? 22 : 18);
+    g.stroke();
+    if (isMajor) {
+      const text = i === 0 ? '0' : label(Math.round(i * minor));
+      const tw = g.measureText(text).width;
+      if (x + tw / 2 < right + 10) g.fillText(text, i === 0 ? x : x - tw / 2, 30);
+    }
+  }
+  g.beginPath();
+  g.lineWidth = 1;
+  g.moveTo(left, 14);
+  g.lineTo(right, 14);
+  g.stroke();
+}
+
 /** The sheet's handle: a scale ruler for the map at its centre (RulerEdge on Android). */
 export function Ruler() {
   const ref = useRef<HTMLCanvasElement>(null);
-  const mpp = useMap((s) => s.mpp);
+  // React renders only the label; the canvas redraws straight from the store as the map moves.
+  const tick = useMap((s) => label(step(s.mpp, 56)));
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = c.clientWidth, h = 30;
-    if (c.width !== w * dpr) c.width = w * dpr;
-    c.height = h * dpr;
-    const g = c.getContext('2d')!;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    // The grab bar, centred, as every sheet has.
-    g.fillStyle = '#d7d2cc';
-    g.beginPath();
-    g.roundRect(w / 2 - 18, 6, 36, 4, 2);
-    g.fill();
-    const major = step(mpp, 56);
-    const minor = major / (String(major)[0] === '2' ? 4 : 5);
-    const left = 18, right = w - 18;
-    g.strokeStyle = '#6b6058';
-    g.fillStyle = '#4c4038';
-    g.font = '10px "Roboto Mono", monospace';
-    g.textBaseline = 'alphabetic';
-    for (let i = 0; ; i++) {
-      const x = left + (i * minor) / mpp;
-      if (x > right) break;
-      const isMajor = Math.abs(((i * minor) / major) % 1) < 1e-6 || Math.abs(((i * minor) / major) % 1) > 1 - 1e-6;
-      g.lineWidth = isMajor ? 1.2 : 0.8;
-      g.beginPath();
-      g.moveTo(x, 14);
-      g.lineTo(x, isMajor ? 22 : 18);
-      g.stroke();
-      if (isMajor) {
-        const text = i === 0 ? '0' : label(Math.round(i * minor));
-        const tw = g.measureText(text).width;
-        if (x + tw / 2 < right + 10) g.fillText(text, i === 0 ? x : x - tw / 2, 30);
-      }
-    }
-    g.beginPath();
-    g.lineWidth = 1;
-    g.moveTo(left, 14);
-    g.lineTo(right, 14);
-    g.stroke();
-  }, [mpp]);
-  return <canvas ref={ref} className="ruler" aria-label={`Scale: ${label(step(mpp, 56))} per tick`} role="img" />;
+    draw(c, useMap.getState().mpp);
+    return useMap.subscribe((s, prev) => {
+      if (s.mpp !== prev.mpp) draw(c, s.mpp);
+    });
+  }, []);
+  return <canvas ref={ref} className="ruler" aria-label={`Scale: ${tick} per tick`} role="img" />;
 }

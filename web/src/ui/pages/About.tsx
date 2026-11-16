@@ -2,7 +2,10 @@ import { useMap } from '../../map/controller';
 import { Fact, PageHeader, Section } from '../common';
 
 export function About() {
-  const { release, layers, datasets, topo } = useMap();
+  const release = useMap((s) => s.release);
+  const layers = useMap((s) => s.layers);
+  const datasets = useMap((s) => s.datasets);
+  const topo = useMap((s) => s.topo);
   return (
     <div>
       <div data-peek>
