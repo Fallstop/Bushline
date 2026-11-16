@@ -43,6 +43,21 @@ pub struct FrameStats {
     pub missing: u32,
 }
 
+/// The widest zoom a `w` x `h` pixel view of a pack may have, in ground
+/// metres per pixel. The view must touch at most `MAX_VISIBLE` tiles of the
+/// coarsest level wherever it sits: a view spanning `a` tiles one way can
+/// touch `floor(a) + 2`, so solve `(a + 2)(b + 2) = MAX_VISIBLE`.
+pub fn widest(header: &Header, w: f64, h: f64) -> f64 {
+    let (w, h) = (w.max(1.0), h.max(1.0));
+    let root = ((w + h).powi(2) + w * h * (MAX_VISIBLE as f64 - 4.0)).sqrt();
+    let top = header.grid.at(header.top_level());
+    let by_tiles = top.tile_size * (root - (w + h)) / (w * h);
+    // An overview level is thinned for scales down to one where its tiles are
+    // `TILE_PIXELS` wide; drawn much smaller than that it is all sub-pixel work.
+    let by_detail = if header.top_level() > 0 { top.tile_size / topo_pack::TILE_PIXELS } else { f64::INFINITY };
+    by_tiles.min(by_detail).max(MIN_UNITS_PER_PX)
+}
+
 /// Where prepared tiles come from: worker threads over a pack in memory, or
 /// whatever a host supplies (a browser streams them over HTTP).
 pub trait TileSource {
@@ -154,6 +169,12 @@ impl MapView {
         (self.tiles.len(), self.failed.len())
     }
 
+    /// Tiles drawn in the last frame, and tiles the view still lacks
+    /// (loading or part-way to the GPU).
+    pub fn shown_and_missing(&self) -> (usize, usize) {
+        (self.drawn.len(), self.stats.missing as usize)
+    }
+
     pub fn pan(&mut self, dx_px: f64, dy_px: f64) {
         self.center = Pt::new(self.center.x - dx_px * self.units_per_px, self.center.y + dy_px * self.units_per_px);
     }
@@ -172,19 +193,8 @@ impl MapView {
         self.units_per_px = next;
     }
 
-    /// The coarsest zoom allowed. A `w` x `h` pixel view must touch at most
-    /// `MAX_VISIBLE` tiles of the coarsest level wherever it sits: a view
-    /// spanning `a` tiles one way can touch `floor(a) + 2`, so solve
-    /// `(a + 2)(b + 2) = MAX_VISIBLE`.
     fn widest(&self, w: f64, h: f64) -> f64 {
-        let (w, h) = (w.max(1.0), h.max(1.0));
-        let root = ((w + h).powi(2) + w * h * (MAX_VISIBLE as f64 - 4.0)).sqrt();
-        let top = self.header.grid.at(self.header.top_level());
-        let by_tiles = top.tile_size * (root - (w + h)) / (w * h);
-        // An overview level is thinned for scales down to one where its tiles are
-        // `TILE_PIXELS` wide; drawn much smaller than that it is all sub-pixel work.
-        let by_detail = if self.header.top_level() > 0 { top.tile_size / topo_pack::TILE_PIXELS } else { f64::INFINITY };
-        by_tiles.min(by_detail).max(MIN_UNITS_PER_PX)
+        widest(&self.header, w, h)
     }
 
     /// Draw the view into `target`. Returns true while tiles are still loading,

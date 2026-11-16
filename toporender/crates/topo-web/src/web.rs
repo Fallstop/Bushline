@@ -5,12 +5,12 @@ use crate::camera::{Fit, Mercator};
 use crate::shared::Shared;
 use crate::source::{DecodeStats, WorkerSource};
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use topo_core::geom::{BBox, Pt};
 use topo_gpu::Gpu;
 use topo_pack::{Entry, Header};
-use topo_view::MapView;
+use topo_view::{Key, MapView};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -50,13 +50,37 @@ pub struct TopoLayer {
     fits: RefCell<HashMap<[u64; 2], Fit>>,
     /// The last frame's milliseconds in `update`, `render_shown` and `finish`.
     timing: [f64; 3],
+    header: Arc<Header>,
+    keys: HashSet<Key>,
+    /// The first device error (validation, out of memory, device lost), for the page to report.
+    error: Errors,
 }
+
+type Errors = Arc<Mutex<Option<String>>>;
+
+/// Keep the first error a device reports; later ones are usually its consequences.
+fn watch(device: &wgpu::Device, errors: &Errors) {
+    let e = errors.clone();
+    device.on_uncaptured_error(Arc::new(move |err: wgpu::Error| {
+        e.lock().unwrap().get_or_insert_with(|| format!("GPU error: {err}"));
+    }));
+    let e = errors.clone();
+    device.set_device_lost_callback(move |reason, message| {
+        e.lock().unwrap().get_or_insert_with(|| format!("GPU device lost ({reason:?}): {message}"));
+    });
+}
+
+/// `view_state` codes.
+const VIEW_OK: f64 = 0.0;
+const VIEW_TOO_WIDE: f64 = 1.0;
+const VIEW_OUTSIDE: f64 = 2.0;
 
 /// `render` result bits.
 const DREW: u32 = 1;
 const LOADING: u32 = 2;
 const TOO_WIDE: u32 = 4;
 const SHARED: u32 = 8;
+const FAILED: u32 = 16;
 
 fn new_map(gpu: &Gpu, format: wgpu::TextureFormat, header: Arc<Header>, source: WorkerSource) -> Box<MapView> {
     let mut map = MapView::with_source(gpu, format, header, Box::new(source));
@@ -66,6 +90,48 @@ fn new_map(gpu: &Gpu, format: wgpu::TextureFormat, header: Arc<Header>, source: 
 
 fn describe(adapter: &wgpu::Adapter) -> String {
     format!("{:?} on {}", adapter.get_info().backend, adapter.get_info().name)
+}
+
+/// A WebGPU device drawing onto `canvas`.
+async fn webgpu_output(canvas: &web_sys::HtmlCanvasElement, error: &Errors) -> Result<(Output, Gpu, wgpu::TextureFormat, String), JsValue> {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = wgpu::Backends::BROWSER_WEBGPU;
+    let instance = wgpu::Instance::new(desc);
+    let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).map_err(js_err)?;
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            // Asking for a different GPU than the page's WebGL context can make the
+            // browser switch GPUs, which loses that context (MapLibre's).
+            power_preference: wgpu::PowerPreference::None,
+            ..Default::default()
+        })
+        .await
+        .map_err(js_err)?;
+    let required_limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits, ..Default::default() }).await.map_err(js_err)?;
+    let caps = surface.get_capabilities(&adapter);
+    // The renderer writes display-ready bytes, so the surface must not re-encode them.
+    let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(caps.formats[0]);
+    let alpha_mode = [wgpu::CompositeAlphaMode::PreMultiplied, wgpu::CompositeAlphaMode::Auto]
+        .into_iter()
+        .find(|m| caps.alpha_modes.contains(m))
+        .unwrap_or(caps.alpha_modes[0]);
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        width: canvas.width().max(1),
+        height: canvas.height().max(1),
+        present_mode: wgpu::PresentMode::AutoVsync,
+        desired_maximum_frame_latency: 1,
+        alpha_mode,
+        view_formats: if format.is_srgb() { vec![format.remove_srgb_suffix()] } else { vec![] },
+        color_space: wgpu::SurfaceColorSpace::Auto,
+    };
+    let gpu = Gpu { device, queue };
+    watch(&gpu.device, error);
+    surface.configure(&gpu.device, &config);
+    Ok((Output::Canvas { canvas: canvas.clone(), surface, config }, gpu, format.remove_srgb_suffix(), describe(&adapter)))
 }
 
 #[wasm_bindgen]
@@ -90,62 +156,33 @@ impl TopoLayer {
         let workers = workers.iter().filter_map(|w| w.dyn_into::<web_sys::Worker>().ok()).collect();
         let source = WorkerSource::new(workers, url, on_tile.clone());
         let decoded = source.decoded.clone();
-        let layer = |output, state, adapter: &wgpu::Adapter| TopoLayer {
+        let keys = header.tiles.iter().map(|e| (e.level, e.tx, e.ty)).collect();
+        let layer = |output, state, backend: String, header: Arc<Header>, error: Errors| TopoLayer {
             output,
             state,
             extent,
-            backend: describe(adapter),
+            backend,
             decoded,
             on_tile,
             last: None,
             fits: RefCell::default(),
             timing: [0.0; 3],
+            header,
+            keys,
+            error,
         };
+        let error = Errors::default();
         // WebGL2 by default: MapLibre draws with WebGL, and a WebGPU device beside it
         // has cost the page its WebGL context in testing. `webgpu` opts in.
-        if !webgpu {
-            let (adapter, shared) = Shared::adapter(&canvas)?;
-            let state = State::Waiting(Box::new((adapter.clone(), header, source)));
-            return Ok(layer(Output::Shared(shared), state, &adapter));
+        if webgpu {
+            let (output, gpu, format, backend) = webgpu_output(&canvas, &error).await?;
+            let map = new_map(&gpu, format, header.clone(), source);
+            return Ok(layer(output, State::Ready { gpu, map }, backend, header, error));
         }
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = wgpu::Backends::BROWSER_WEBGPU;
-        let instance = wgpu::Instance::new(desc);
-        let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).map_err(js_err)?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                compatible_surface: Some(&surface),
-                // Asking for a different GPU than the page's WebGL context can make the
-                // browser switch GPUs, which loses that context (MapLibre's).
-                power_preference: wgpu::PowerPreference::None,
-                ..Default::default()
-            })
-            .await
-            .map_err(js_err)?;
-        let required_limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
-        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits, ..Default::default() }).await.map_err(js_err)?;
-        let caps = surface.get_capabilities(&adapter);
-        // The renderer writes display-ready bytes, so the surface must not re-encode them.
-        let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(caps.formats[0]);
-        let alpha_mode = [wgpu::CompositeAlphaMode::PreMultiplied, wgpu::CompositeAlphaMode::Auto]
-            .into_iter()
-            .find(|m| caps.alpha_modes.contains(m))
-            .unwrap_or(caps.alpha_modes[0]);
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: canvas.width().max(1),
-            height: canvas.height().max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
-            desired_maximum_frame_latency: 1,
-            alpha_mode,
-            view_formats: if format.is_srgb() { vec![format.remove_srgb_suffix()] } else { vec![] },
-            color_space: wgpu::SurfaceColorSpace::Auto,
-        };
-        let gpu = Gpu { device, queue };
-        surface.configure(&gpu.device, &config);
-        let map = new_map(&gpu, format.remove_srgb_suffix(), header, source);
-        Ok(layer(Output::Canvas { canvas, surface, config }, State::Ready { gpu, map }, &adapter))
+        let (adapter, shared) = Shared::adapter(&canvas)?;
+        let backend = describe(&adapter);
+        let state = State::Waiting(Box::new((adapter, header.clone(), source)));
+        Ok(layer(Output::Shared(shared), state, backend, header, error))
     }
 
     /// Draw one frame of a `width` x `height` pixel view. `camera` holds six
@@ -166,13 +203,20 @@ impl TopoLayer {
             let (adapter, header, source) = *waiting;
             match Shared::device(&adapter) {
                 Ok(gpu) => {
+                    watch(&gpu.device, &self.error);
                     let map = new_map(&gpu, wgpu::TextureFormat::Rgba8Unorm, header, source);
                     self.state = State::Ready { gpu, map };
                 }
-                Err(e) => web_sys::console::error_2(&"vector Topo device:".into(), &e),
+                Err(e) => {
+                    let why = e.as_string().unwrap_or_else(|| format!("{e:?}"));
+                    self.error.lock().unwrap().get_or_insert_with(|| format!("GPU device: {why}"));
+                }
             }
         }
-        let State::Ready { gpu, map } = &mut self.state else { return 0 };
+        if self.error.lock().unwrap().is_some() {
+            return FAILED;
+        }
+        let State::Ready { gpu, map } = &mut self.state else { return FAILED };
         let merc = Mercator { a };
         let (area, upp) = merc.view(w as f64, h as f64);
         if upp > map.zoom_limits(w as f64, h as f64).1 {
@@ -254,11 +298,37 @@ impl TopoLayer {
         vec![s.uploads as f64, s.upload_ms, s.missing as f64, n as f64, ms, update, draw, finish]
     }
 
-    /// Tiles uploaded, and tiles given up on.
+    /// Tiles uploaded, tiles given up on, tiles drawn in the last frame, and
+    /// tiles that view still lacks.
     pub fn tile_counts(&self) -> Vec<u32> {
-        let State::Ready { map, .. } = &self.state else { return vec![0, 0] };
-        let (a, b) = map.tile_counts();
-        vec![a as u32, b as u32]
+        let State::Ready { map, .. } = &self.state else { return vec![0; 4] };
+        let ((a, b), (c, d)) = (map.tile_counts(), map.shown_and_missing());
+        vec![a as u32, b as u32, c as u32, d as u32]
+    }
+
+    /// Whether a `width` x `height` view with this `camera` (as for `render`)
+    /// can draw, without touching the GPU: returns a code (0 it can, 1 it is
+    /// zoomed out past the coarsest level, 2 it shows no tile of the pack),
+    /// the view's ground metres per pixel, and the widest it may be.
+    pub fn view_state(&self, width: u32, height: u32, camera: &[f64]) -> Vec<f64> {
+        let Ok(a) = <[f64; 6]>::try_from(camera) else { return vec![VIEW_OUTSIDE, 0.0, 0.0] };
+        let (w, h) = (width.max(1) as f64, height.max(1) as f64);
+        let (area, upp) = Mercator { a }.view(w, h);
+        let widest = topo_view::widest(&self.header, w, h);
+        if upp > widest {
+            return vec![VIEW_TOO_WIDE, upp, widest];
+        }
+        // Any level will do: every level covers the same ground.
+        let level = self.header.level_for(upp);
+        let grid = self.header.grid.at(level);
+        let on_pack = grid.cover(&area).unwrap_or_default().into_iter().any(|(x, y)| self.keys.contains(&(level, x, y)));
+        vec![if on_pack { VIEW_OK } else { VIEW_OUTSIDE }, upp, widest]
+    }
+
+    /// The first GPU error since the layer started (validation, out of
+    /// memory, a lost device), if any. Drawing stops once there is one.
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().unwrap().clone()
     }
 }
 

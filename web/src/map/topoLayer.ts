@@ -1,8 +1,8 @@
 // The vector Topo basemap as a MapLibre custom layer. toporender draws the
 // pack (NZTM) with MapLibre's camera, in the same frame and the same WebGL2
-// context, between the scanned Topo50 fallback below and the overlays above.
-// Where the pack has no tiles it draws nothing and the scanned sheets show
-// through.
+// context, under the overlays. Where the pack has no tiles it draws nothing.
+// `onStatus` says honestly what it is doing, so the page can switch to
+// another basemap when it cannot draw.
 
 import * as maplibregl from 'maplibre-gl';
 import { type CustomLayerInterface, type Map as MlMap } from 'maplibre-gl';
@@ -41,7 +41,13 @@ interface FrameStat {
   drawMs: number;
   finishMs: number;
 }
-interface Diagnostics { stats(): Float64Array }
+/** Methods of the wasm layer that its generated typings (`../topo/pkg.d.ts`) do not list yet. */
+interface Diagnostics {
+  stats(): Float64Array;
+  view_state(width: number, height: number, camera: Float64Array): Float64Array;
+  error(): string | undefined;
+  tile_counts(): Uint32Array;
+}
 
 async function range(url: string, start: number, end: number): Promise<Uint8Array> {
   const res = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
@@ -95,36 +101,139 @@ function cameraAffine(map: MlMap, scale: number): Float64Array {
   return new Float64Array([a0, a1, p0.x * scale - a0 * c.x - a1 * c.y, a3, a4, p0.y * scale - a3 * c.x - a4 * c.y]);
 }
 
-export async function createTopoLayer(map: MlMap, id: string, onInfo: (info: TopoInfo) => void): Promise<CustomLayerInterface> {
+/** What the vector layer is doing, for the page to show. */
+export interface TopoStatus {
+  /**
+   * `starting` until the first frame; `drawing` with every visible tile in;
+   * `loading` while some are missing; `too-wide` zoomed out past the coarsest
+   * level (a camera test, known before any tile loads); `outside` no tile of
+   * the pack in view; `failed` the layer cannot draw (see `reason`).
+   */
+  state: 'starting' | 'drawing' | 'loading' | 'too-wide' | 'outside' | 'failed';
+  /** Why it failed, or what it fell back from. */
+  reason?: string;
+  backend?: string;
+  tiles: { shown: number; loading: number; failed: number };
+  /** Main-thread milliseconds of the last frame, the part spent uploading tiles, and frames per second over the last second. */
+  frame?: { cpuMs: number; uploadMs: number; fps: number };
+  /** Ground metres per device pixel now, and the most the layer draws at: zoom in past `widestUpp` to see it. */
+  upp?: number;
+  widestUpp?: number;
+}
+
+/** Reports a new state at once and the same state at most this often while frames draw. */
+const STATUS_MS = 250;
+/** Frames after start whose GL errors are checked, then one frame in this many. */
+const GL_CHECK_FIRST = 3, GL_CHECK_EVERY = 600;
+
+/** The page-facing status, sent through `onStatus` on change and while drawing. */
+function statusReporter(onStatus: (s: TopoStatus) => void) {
+  let last: TopoStatus | null = null, sent = 0;
+  return (status: TopoStatus) => {
+    const next = { ...status, tiles: { ...status.tiles } };
+    const now = performance.now();
+    const changed = !last || last.state !== next.state || last.reason !== next.reason || last.backend !== next.backend;
+    last = next;
+    if (!changed && now - sent < STATUS_MS) return;
+    sent = now;
+    try {
+      onStatus(next);
+      (globalThis as { __topoStatus?: TopoStatus[] }).__topoStatus?.push(next);
+    } catch (e) {
+      console.error('vector Topo status callback:', e);
+    }
+  };
+}
+
+export async function createTopoLayer(
+  map: MlMap,
+  id: string,
+  onInfo: (info: TopoInfo) => void,
+  onStatus: (status: TopoStatus) => void = () => {},
+): Promise<CustomLayerInterface> {
+  const report = statusReporter(onStatus);
+  const tiles = { shown: 0, loading: 0, failed: 0 };
+  report({ state: 'starting', tiles });
   performance.mark('topo-start');
-  const pointer: TopoPointer = await fetch('/topo/current.json', { cache: 'no-cache' }).then((r) => {
-    if (!r.ok) throw new Error(`vector Topo pointer: HTTP ${r.status}`);
-    return r.json();
-  });
-  const [module, prefix] = await Promise.all([WebAssembly.compileStreaming(fetch(wasmUrl)), range(pointer.url, 0, 12)]);
-  if (new TextDecoder().decode(prefix.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
-  const headLen = new DataView(prefix.buffer, prefix.byteOffset).getUint32(8, true);
-  performance.mark('topo-compiled');
-  const [head] = await Promise.all([range(pointer.url, 0, headLen), init({ module_or_path: module })]);
-  const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
-  const workers = Array.from({ length: count }, () => {
-    const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-    w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
-    w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
-    w.postMessage({ type: 'init', module, head });
-    return w;
-  });
   // toporender draws inside MapLibre's WebGL2 context; only the opt-in WebGPU
   // path draws onto a canvas of its own, which `render` then copies in.
-  const webgpu = new URLSearchParams(location.search).get('gpu') === 'webgpu';
-  const canvas = webgpu ? document.createElement('canvas') : map.getCanvas();
-  const topo = await TopoLayer.create(canvas, head, pointer.url, workers, () => map.triggerRepaint(), webgpu);
+  let webgpu = new URLSearchParams(location.search).get('gpu') === 'webgpu';
+  let fallback: string | undefined;
+  let topo: TopoLayer & Diagnostics, canvas: HTMLCanvasElement, pointer: TopoPointer;
+  try {
+    pointer = await fetch('/topo/current.json', { cache: 'no-cache' }).then((r) => {
+      if (!r.ok) throw new Error(`vector Topo pointer: HTTP ${r.status}`);
+      return r.json();
+    });
+    const [module, prefix] = await Promise.all([WebAssembly.compileStreaming(fetch(wasmUrl)), range(pointer.url, 0, 12)]);
+    if (new TextDecoder().decode(prefix.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
+    const headLen = new DataView(prefix.buffer, prefix.byteOffset).getUint32(8, true);
+    performance.mark('topo-compiled');
+    const [head] = await Promise.all([range(pointer.url, 0, headLen), init({ module_or_path: module })]);
+    const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+    const workers = Array.from({ length: count }, () => {
+      const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+      w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
+      w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
+      w.postMessage({ type: 'init', module, head });
+      return w;
+    });
+    const create = async (c: HTMLCanvasElement, gpu: boolean) =>
+      (await TopoLayer.create(c, head, pointer.url, workers, () => map.triggerRepaint(), gpu)) as unknown as TopoLayer & Diagnostics;
+    canvas = webgpu ? document.createElement('canvas') : map.getCanvas();
+    try {
+      topo = await create(canvas, webgpu);
+    } catch (e) {
+      if (!webgpu) throw e;
+      fallback = `WebGPU unavailable (${(e as Error)?.message ?? e}); drawing with WebGL2`;
+      console.warn(`vector Topo: ${fallback}`);
+      webgpu = false;
+      canvas = map.getCanvas();
+      topo = await create(canvas, false);
+    }
+  } catch (e) {
+    report({ state: 'failed', reason: String((e as Error)?.message ?? e), tiles });
+    throw e;
+  }
   performance.mark('topo-ready');
-  onInfo({ pointer, backend: topo.backend(), extent: Array.from(topo.extent()) as TopoInfo['extent'] });
+  const backend = topo.backend();
+  onInfo({ pointer, backend, extent: Array.from(topo.extent()) as TopoInfo['extent'] });
 
   // A benchmark sets `__topoStats` to an array before load to collect per-frame timings.
   const stats = (globalThis as { __topoStats?: FrameStat[] }).__topoStats;
   if (stats) (globalThis as { __topoMap?: MlMap }).__topoMap = map;
+
+  let failure: string | undefined, drawn = false, frames = 0;
+  const frameTimes: number[] = [];
+  const fail = (reason: string) => {
+    failure ??= reason;
+    console.error(`vector Topo: ${failure}`);
+    report({ state: 'failed', reason: failure, backend, tiles });
+  };
+  const counts = () => {
+    const [, failed, shown, missing] = topo.tile_counts();
+    Object.assign(tiles, { shown, loading: missing, failed });
+  };
+  /** The camera test, which needs no GPU: run on every move, drawn or not. */
+  const look = (): TopoStatus | null => {
+    const c = map.getCanvas();
+    const [code, upp, widestUpp] = topo.view_state(c.width, c.height, cameraAffine(map, c.width / c.clientWidth));
+    if (code === 0) return null;
+    return { state: code === 1 ? 'too-wide' : 'outside', reason: fallback, backend, tiles, upp, widestUpp };
+  };
+  const onMove = () => {
+    if (failure) return;
+    const view = look();
+    if (view) report(view);
+    // The layer may be off the map (the page shows another basemap when this one
+    // cannot draw); say it would load once it is back.
+    else if (!map.getLayer(id)) report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
+  };
+  map.on('move', onMove);
+  map.on('resize', onMove);
+  map.getCanvas().addEventListener('webglcontextlost', () => fail('the WebGL context was lost'));
+  onMove();
+
   // Moving frames draw at reduced plate resolution; the frame after the map
   // stops draws at full resolution again.
   const sharpen = () => map.triggerRepaint();
@@ -156,17 +265,38 @@ export async function createTopoLayer(map: MlMap, id: string, onInfo: (info: Top
       g.deleteVertexArray(vao);
     },
     render(gl) {
+      if (failure) return;
       const g = gl as WebGL2RenderingContext;
       const w = g.drawingBufferWidth, h = g.drawingBufferHeight;
       const scale = w / map.getCanvas().clientWidth;
-      const t0 = stats ? performance.now() : 0;
-      const plates = map.isMoving() ? MOVING_PLATES : 1;
-      const flags = topo.render(w, h, cameraAffine(map, scale), plates);
-      const t1 = stats ? performance.now() : 0;
-      (globalThis as { __topo?: unknown }).__topo = { flags, tiles: Array.from(topo.tile_counts()), w, h };
-      if (stats) {
-        const [uploads, uploadMs, missing, decodes, decodeMs, updateMs, drawMs, finishMs] = (topo as unknown as Diagnostics).stats();
-        stats.push({ t: t0, render: t1 - t0, copy: 0, flags, uploads, uploadMs, missing, decodes, decodeMs, updateMs, drawMs, finishMs });
+      // GL errors are checked on a few frames: before drawing to set aside the
+      // map's own, after to catch toporender's. Each check waits on the GPU process.
+      const check = frames < GL_CHECK_FIRST || frames % GL_CHECK_EVERY === 0;
+      if (check) while (g.getError() !== g.NO_ERROR);
+      frames++;
+      const t0 = performance.now();
+      let flags: number;
+      try {
+        flags = topo.render(w, h, cameraAffine(map, scale), map.isMoving() ? MOVING_PLATES : 1);
+      } catch (e) {
+        return fail(`drawing failed: ${(e as Error)?.message ?? e}`);
+      }
+      const t1 = performance.now();
+      const glError = check ? g.getError() : g.NO_ERROR;
+      const error = topo.error();
+      if (error) return fail(error);
+      if (glError !== g.NO_ERROR) return fail(`WebGL error 0x${glError.toString(16)} while drawing`);
+      const [uploads, uploadMs, missing, decodes, decodeMs, updateMs, drawMs, finishMs] = topo.stats();
+      if (stats) stats.push({ t: t0, render: t1 - t0, copy: 0, flags, uploads, uploadMs, missing, decodes, decodeMs, updateMs, drawMs, finishMs });
+      counts();
+      while (frameTimes.length && frameTimes[0] < t0 - 1000) frameTimes.shift();
+      frameTimes.push(t0);
+      const view = flags & RENDER_TOO_WIDE ? look() : null;
+      if (view) report(view);
+      else if (flags & RENDER_DREW) {
+        drawn = true;
+        const state = missing > 0 ? 'loading' : (look()?.state ?? 'drawing');
+        report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length } });
       }
       if (flags & (RENDER_TOO_WIDE | RENDER_SHARED) || !(flags & RENDER_DREW)) return;
       g.useProgram(prog);
