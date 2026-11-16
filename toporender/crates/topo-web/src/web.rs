@@ -55,6 +55,9 @@ pub struct TopoLayer {
     keys: HashSet<Key>,
     /// The first device error (validation, out of memory, device lost), for the page to report.
     error: Errors,
+    /// Views at or closer than this many ground metres per pixel draw
+    /// single-sampled plates; 0 never does.
+    single_sample_upp: f64,
 }
 
 type Errors = Arc<Mutex<Option<String>>>;
@@ -171,6 +174,7 @@ impl TopoLayer {
             header,
             keys,
             error,
+            single_sample_upp: 0.0,
         };
         let error = Errors::default();
         // WebGL2 by default: MapLibre draws with WebGL, and a WebGPU device beside it
@@ -239,6 +243,7 @@ impl TopoLayer {
             fits.borrow_mut().clear();
         }
         let place = |at: Pt| merc.apply(fits.borrow_mut().entry([at.x.to_bits(), at.y.to_bits()]).or_insert_with(|| Fit::at(at)));
+        map.set_samples(if upp <= self.single_sample_upp { 1 } else { topo_gpu::renderer::SAMPLES });
         // Reduced plates mean the map is moving; a still map takes tiles in faster.
         map.upload_time = if scale < 1.0 { topo_view::UPLOAD_TIME_MOVING } else { topo_view::UPLOAD_TIME_STILL };
         let loading = match &mut self.output {
@@ -283,9 +288,21 @@ impl TopoLayer {
         if map.uploading() {
             // Tiles go up a slice per frame; ask for the frame that continues.
             let _ = self.on_tile.call0(&JsValue::NULL);
+        } else if !loading && map.needs_samples() {
+            // Settled: a good moment for the pipelines the next frames want.
+            map.prepare_samples(gpu);
         }
         let shared = matches!(self.output, Output::Shared(_));
         DREW | if shared { SHARED } else { 0 } | if loading { LOADING } else { 0 }
+    }
+
+    /// Draw views at or closer than `upp` ground metres per pixel with
+    /// single-sampled plates (0, the default, never does). Lines are
+    /// anti-aliased in the shader either way; this leaves triangle edges
+    /// (fills, symbols, type) unsmoothed, which a dense enough screen hides
+    /// when zoomed in, and takes a third or more off the plates pass.
+    pub fn set_single_sample_upp(&mut self, upp: f64) {
+        self.single_sample_upp = upp;
     }
 
     /// Longitude and latitude bounds of the pack: west, south, east, north.

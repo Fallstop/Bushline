@@ -23,6 +23,68 @@ const TRI_ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Uint
 const QUAD_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32];
 const LINE_ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Uint32x4, 1 => Uint32];
 
+/// What plates pipelines are built from.
+pub(crate) struct Layouts {
+    shader: wgpu::ShaderModule,
+    plain: wgpu::PipelineLayout,
+    with_patterns: wgpu::PipelineLayout,
+    with_tint: wgpu::PipelineLayout,
+}
+
+/// The plates-pass pipelines for one sample count. Indexed by blend:
+/// 0 overprint, 1 knock-out, 2 erase.
+pub(crate) struct PlateSet {
+    pub samples: u32,
+    pub tri: [wgpu::RenderPipeline; 3],
+    pub paper: wgpu::RenderPipeline,
+    pub pattern: [wgpu::RenderPipeline; 2],
+    pub line: [wgpu::RenderPipeline; 3],
+    pub tint: [wgpu::RenderPipeline; 2],
+}
+
+impl PlateSet {
+    pub fn new(d: &wgpu::Device, layouts: &Layouts, samples: u32) -> PlateSet {
+        let Layouts { shader, plain, with_patterns, with_tint } = layouts;
+        let pipeline = |layout: &wgpu::PipelineLayout, vs: &str, fs: &str, buffer: wgpu::VertexBufferLayout, strip: bool, mode: usize| {
+            let target = Some(wgpu::ColorTargetState { format: PLATE_FORMAT, blend: Some(blend(mode)), write_mask: wgpu::ColorWrites::ALL });
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(fs),
+                layout: Some(layout),
+                vertex: wgpu::VertexState { module: shader, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[Some(buffer)] },
+                primitive: wgpu::PrimitiveState {
+                    topology: if strip { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList },
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[target.clone(), target],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let tri_buf =
+            || wgpu::VertexBufferLayout { array_stride: size_of::<TriVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &TRI_ATTRS };
+        let quad_buf =
+            || wgpu::VertexBufferLayout { array_stride: size_of::<QuadVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &QUAD_ATTRS };
+        let line_buf =
+            || wgpu::VertexBufferLayout { array_stride: size_of::<LineInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &LINE_ATTRS };
+        let fs = |name: &'static str, mode: usize| if mode == 2 { [name, "_erase_fs"].concat() } else { [name, "_fs"].concat() };
+        PlateSet {
+            samples,
+            tri: [0, 1, 2].map(|m| pipeline(plain, "tri_vs", &fs("tri", m), tri_buf(), false, m)),
+            pattern: [0, 1].map(|m| pipeline(with_patterns, "tri_vs", "pattern_fs", tri_buf(), false, m)),
+            line: [0, 1, 2].map(|m| pipeline(plain, "line_vs", &fs("line", m), line_buf(), true, m)),
+            tint: [0, 1].map(|m| pipeline(with_tint, "tint_vs", "tint_fs", quad_buf(), false, m)),
+            paper: pipeline(plain, "tint_vs", "paper_fs", quad_buf(), false, 0),
+        }
+    }
+}
+
 impl Renderer {
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, inks: &InkModel) -> Renderer {
         let d = &gpu.device;
@@ -106,40 +168,8 @@ impl Renderer {
             bind_group_layouts: &[Some(&view_layout), None, Some(&tint_layout)],
             immediate_size: 0,
         });
-        let pipeline = |label: &str, layout: &wgpu::PipelineLayout, vs: &str, fs: &str, buffer: wgpu::VertexBufferLayout, strip: bool, mode: usize| {
-            let target = Some(wgpu::ColorTargetState { format: PLATE_FORMAT, blend: Some(blend(mode)), write_mask: wgpu::ColorWrites::ALL });
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[Some(buffer)] },
-                primitive: wgpu::PrimitiveState {
-                    topology: if strip { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList },
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[target.clone(), target],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let tri_buf =
-            || wgpu::VertexBufferLayout { array_stride: size_of::<TriVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &TRI_ATTRS };
-        let quad_buf =
-            || wgpu::VertexBufferLayout { array_stride: size_of::<QuadVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &QUAD_ATTRS };
-        let line_buf =
-            || wgpu::VertexBufferLayout { array_stride: size_of::<LineInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &LINE_ATTRS };
-        let fs = |name: &'static str, mode: usize| if mode == 2 { [name, "_erase_fs"].concat() } else { [name, "_fs"].concat() };
-        let tri = [0, 1, 2].map(|m| pipeline("tri", &plain, "tri_vs", &fs("tri", m), tri_buf(), false, m));
-        let pattern = [0, 1].map(|m| pipeline("pattern", &with_patterns, "tri_vs", "pattern_fs", tri_buf(), false, m));
-        let line = [0, 1, 2].map(|m| pipeline("line", &plain, "line_vs", &fs("line", m), line_buf(), true, m));
-        let tint = [0, 1].map(|m| pipeline("tint", &with_tint, "tint_vs", "tint_fs", quad_buf(), false, m));
-        let paper = pipeline("paper", &plain, "tint_vs", "paper_fs", quad_buf(), false, 0);
+        let layouts = Layouts { shader, plain, with_patterns, with_tint };
+        let sets = vec![PlateSet::new(d, &layouts, SAMPLES)];
         let compose_pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("compose"),
             bind_group_layouts: &[Some(&compose_layout)],
@@ -201,11 +231,9 @@ impl Renderer {
             patterns,
             tint_layout,
             compose_layout,
-            tri,
-            paper,
-            pattern,
-            line,
-            tint,
+            sets,
+            samples: SAMPLES,
+            layouts,
             compose,
             transparent: false,
             sampler,

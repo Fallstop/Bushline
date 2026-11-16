@@ -288,3 +288,30 @@ fn a_level_change_needing_more_tiles_than_spare_slots_completes() {
     assert!(map.shown.len() > CACHE_SPARE, "{:?}", map.shown);
     assert!(map.shown.iter().all(|k| k.0 == 0 && map.tiles.contains_key(k)));
 }
+
+#[test]
+fn single_sampled_plates_differ_only_on_triangle_edges() {
+    let gpu = Gpu::headless().unwrap();
+    let output = texture(&gpu);
+    let target = output.create_view(&Default::default());
+    let mut map = MapView::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, pack()).unwrap();
+    // The pack's west edge (x = 0) 0.4 of the way across pixel column 20.
+    map.units_per_px = 7.3;
+    map.center = Pt::new(11.6 * 7.3, 500.0);
+    settle(&mut map, &gpu, &target);
+    let msaa = pixels(&gpu, &output);
+    map.set_samples(1);
+    map.draw(&gpu, &target, 64, 64, 1.0);
+    assert_eq!(pixels(&gpu, &output), msaa, "until its pipelines are built, frames keep the default");
+    assert!(map.needs_samples());
+    map.prepare_samples(&gpu);
+    assert!(!map.needs_samples());
+    map.draw(&gpu, &target, 64, 64, 1.0);
+    let single = pixels(&gpu, &output);
+    let differing: Vec<usize> = (0..64 * 64).filter(|i| single[i * 4..i * 4 + 4] != msaa[i * 4..i * 4 + 4]).collect();
+    assert_eq!(differing.len(), 64, "only the edge column differs");
+    assert!(differing.iter().all(|i| i % 64 == 20));
+    // Its pixel centres are inside the fill: solid without multisampling, partial with it.
+    assert_eq!(&single[20 * 4..20 * 4 + 3], &[0, 0, 0]);
+    assert!(msaa[20 * 4] > 0 && msaa[20 * 4] < 255);
+}

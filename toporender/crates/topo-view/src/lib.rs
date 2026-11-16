@@ -77,6 +77,7 @@ pub struct MapView {
     renderer: Option<Renderer>,
     output: wgpu::TextureFormat,
     transparent: bool,
+    samples: u32,
     header: Arc<Header>,
     entries: HashMap<Key, Entry>,
     loader: Box<dyn TileSource>,
@@ -127,6 +128,7 @@ impl MapView {
             renderer: None,
             output,
             transparent: false,
+            samples: topo_gpu::renderer::SAMPLES,
             header,
             entries,
             loader: source,
@@ -159,6 +161,7 @@ impl MapView {
     /// The second half of `draw_area`: draw what `update` chose.
     pub fn render_shown(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: [u32; 2], scale: f32, place: &dyn Fn(Pt) -> Placement) {
         let renderer = Self::renderer(&mut self.renderer, gpu, &self.header, self.output, self.transparent);
+        renderer.samples = self.samples;
         let visible: Vec<&GpuTile> = self.drawn.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
         renderer.render_placed(gpu, size, scale, place, &visible, target);
     }
@@ -181,6 +184,26 @@ impl MapView {
     /// Closest and widest zoom for a `w` x `h` pixel view, in ground metres per pixel.
     pub fn zoom_limits(&self, w: f64, h: f64) -> (f64, f64) {
         (MIN_UNITS_PER_PX, self.widest(w, h))
+    }
+
+    /// Samples per plate pixel to draw with (see `Renderer::samples`): 1 or
+    /// `topo_gpu::renderer::SAMPLES`. Until `prepare_samples` has built
+    /// them, frames use the default.
+    pub fn set_samples(&mut self, samples: u32) {
+        self.samples = samples;
+    }
+
+    /// Whether `prepare_samples` has work to do.
+    pub fn needs_samples(&self) -> bool {
+        self.renderer.as_ref().is_some_and(|r| r.needs_samples(self.samples))
+    }
+
+    /// Build the pipelines `set_samples` asked for: as costly as the first
+    /// frame's, so a host calls it while the map is idle.
+    pub fn prepare_samples(&mut self, gpu: &Gpu) {
+        if let Some(r) = &mut self.renderer {
+            r.prepare_samples(gpu, self.samples);
+        }
     }
 
     /// Leave the output transparent where there are no tiles (see `Renderer::transparent`).

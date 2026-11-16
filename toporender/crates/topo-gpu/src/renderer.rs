@@ -5,7 +5,8 @@ use crate::mesh::CmdKind;
 use topo_core::geom::Pt;
 
 pub(crate) const PLATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-pub(crate) const SAMPLES: u32 = 4;
+/// Samples per plate pixel by default, and always for baked patterns.
+pub const SAMPLES: u32 = 4;
 
 /// Profiling switches: bit 0 skips lines, bit 1 triangles, bit 2 the relief,
 /// bit 3 the composition pass. Zero in normal use.
@@ -92,14 +93,15 @@ pub struct GpuTile {
     pub bytes: usize,
 }
 
-/// Where the plates pass draws: multisampled storage and what it resolves to.
+/// Where the plates pass draws: multisampled storage, if any, and what it resolves to.
 pub(crate) struct PlateTargets {
-    pub msaa: [wgpu::TextureView; 2],
+    pub msaa: Option<[wgpu::TextureView; 2]>,
     pub resolved: [wgpu::TextureView; 2],
 }
 
 pub(crate) struct Targets {
-    size: (u32, u32),
+    /// Width, height and samples per pixel.
+    size: (u32, u32, u32),
     plates: PlateTargets,
     compose_bind: wgpu::BindGroup,
 }
@@ -111,12 +113,15 @@ pub struct Renderer {
     pub(crate) patterns: wgpu::BindGroup,
     pub(crate) tint_layout: wgpu::BindGroupLayout,
     pub(crate) compose_layout: wgpu::BindGroupLayout,
-    // Indexed by blend: 0 overprint, 1 knock-out, 2 erase.
-    pub(crate) tri: [wgpu::RenderPipeline; 3],
-    pub(crate) paper: wgpu::RenderPipeline,
-    pub(crate) pattern: [wgpu::RenderPipeline; 2],
-    pub(crate) line: [wgpu::RenderPipeline; 3],
-    pub(crate) tint: [wgpu::RenderPipeline; 2],
+    /// Plates-pass pipelines by sample count; `SAMPLES` always, others once
+    /// `prepare_samples` builds them.
+    pub(crate) sets: Vec<crate::setup::PlateSet>,
+    /// Samples per plate pixel to draw with, when that set is built (see
+    /// `prepare_samples`); otherwise `SAMPLES`. Lines are anti-aliased in
+    /// the shader either way; only triangle edges need multisampling, and
+    /// on a dense enough screen they barely show without it.
+    pub samples: u32,
+    pub(crate) layouts: crate::setup::Layouts,
     /// Opaque, and premultiplied with paper alpha (see `transparent`).
     pub(crate) compose: [wgpu::RenderPipeline; 2],
     /// Leave the output transparent where no tile is drawn, instead of white
@@ -134,9 +139,9 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// Index of the plate targets of this size, creating them if needed.
-    fn targets(&mut self, gpu: &Gpu, w: u32, h: u32) -> usize {
-        if let Some(i) = self.targets.iter().position(|t| t.size == (w, h)) {
+    /// Index of the plate targets of this size and sample count, creating them if needed.
+    fn targets(&mut self, gpu: &Gpu, w: u32, h: u32, samples: u32) -> usize {
+        if let Some(i) = self.targets.iter().position(|t| t.size == (w, h, samples)) {
             return i;
         }
         if self.targets.len() >= 3 {
@@ -156,7 +161,7 @@ impl Renderer {
             };
             gpu.device.create_texture(&desc).create_view(&Default::default())
         };
-        let msaa = [0, 1].map(|_| make(SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT));
+        let msaa = (samples > 1).then(|| [0, 1].map(|_| make(samples, wgpu::TextureUsages::RENDER_ATTACHMENT)));
         let resolved = [0, 1].map(|_| make(1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING));
         let entry = |binding, view| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) };
         let compose_bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -169,7 +174,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tint_sampler) },
             ],
         });
-        self.targets.push(Targets { size: (w, h), plates: PlateTargets { msaa, resolved }, compose_bind });
+        self.targets.push(Targets { size: (w, h, samples), plates: PlateTargets { msaa, resolved }, compose_bind });
         self.targets.len() - 1
     }
 
@@ -206,15 +211,45 @@ impl Renderer {
         }
     }
 
-    /// The plates pass: print every tile's marks onto the ink plates.
-    pub(crate) fn plates_pass(&self, enc: &mut wgpu::CommandEncoder, tiles: &[&GpuTile], targets: &PlateTargets) {
+    /// The set of plates pipelines for `samples` per pixel, if built.
+    pub(crate) fn set(&self, samples: u32) -> Option<&crate::setup::PlateSet> {
+        self.sets.iter().find(|s| s.samples == samples)
+    }
+
+    /// Build the plates pipelines for `samples` per pixel (1 or `SAMPLES`),
+    /// so that `samples` takes effect. Costs as much again as the
+    /// pipelines `new` builds: a host does it when the map is idle.
+    pub fn prepare_samples(&mut self, gpu: &Gpu, samples: u32) {
+        if self.set(samples).is_none() {
+            let set = crate::setup::PlateSet::new(&gpu.device, &self.layouts, samples);
+            self.sets.push(set);
+        }
+    }
+
+    /// Whether drawing with `samples` per pixel needs `prepare_samples` first.
+    pub fn needs_samples(&self, samples: u32) -> bool {
+        self.set(samples).is_none()
+    }
+
+    /// The plates pass: print every tile's marks onto the ink plates, with
+    /// the pipelines of `set` (whose sample count the targets must have).
+    pub(crate) fn plates_pass(&self, enc: &mut wgpu::CommandEncoder, tiles: &[&GpuTile], targets: &PlateTargets, set: &crate::setup::PlateSet) {
         let attach = |i: usize| {
-            Some(wgpu::RenderPassColorAttachment {
-                view: &targets.msaa[i],
-                depth_slice: None,
-                resolve_target: Some(&targets.resolved[i]),
-                // Multisampled storage is only needed until the resolve.
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+            let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+            Some(match &targets.msaa {
+                Some(msaa) => wgpu::RenderPassColorAttachment {
+                    view: &msaa[i],
+                    depth_slice: None,
+                    resolve_target: Some(&targets.resolved[i]),
+                    // Multisampled storage is only needed until the resolve.
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Discard },
+                },
+                None => wgpu::RenderPassColorAttachment {
+                    view: &targets.resolved[i],
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                },
             })
         };
         let mut pass =
@@ -222,7 +257,7 @@ impl Renderer {
         for tile in tiles {
             pass.set_bind_group(0, &tile.bind, &[]);
             if self.transparent {
-                pass.set_pipeline(&self.paper);
+                pass.set_pipeline(&set.paper);
                 pass.set_vertex_buffer(0, tile.paper.slice(..));
                 pass.draw(0..6, 0..1);
             }
@@ -240,23 +275,23 @@ impl Renderer {
                 match cmd.kind {
                     CmdKind::Tris | CmdKind::Patterns => {
                         if cmd.kind == CmdKind::Patterns {
-                            pass.set_pipeline(&self.pattern[k.min(1)]);
+                            pass.set_pipeline(&set.pattern[k.min(1)]);
                             pass.set_bind_group(1, &self.patterns, &[]);
                         } else {
-                            pass.set_pipeline(&self.tri[k]);
+                            pass.set_pipeline(&set.tri[k]);
                         }
                         pass.set_vertex_buffer(0, tile.verts.slice(..));
                         pass.set_index_buffer(tile.indices.slice(..), wgpu::IndexFormat::Uint32);
                         pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
                     }
                     CmdKind::Lines => {
-                        pass.set_pipeline(&self.line[k]);
+                        pass.set_pipeline(&set.line[k]);
                         pass.set_vertex_buffer(0, tile.lines.slice(..));
                         pass.draw(0..4, cmd.start..cmd.start + cmd.count);
                     }
                     CmdKind::Raster(r) => {
                         let Some(Some(tint)) = tile.tints.get(r as usize) else { continue };
-                        pass.set_pipeline(&self.tint[k.min(1)]);
+                        pass.set_pipeline(&set.tint[k.min(1)]);
                         pass.set_bind_group(2, &tint.bind, &[]);
                         pass.set_vertex_buffer(0, tint.quad.slice(..));
                         pass.draw(0..6, 0..1);
@@ -277,12 +312,13 @@ impl Renderer {
     pub fn render_placed(&mut self, gpu: &Gpu, size: [u32; 2], scale: f32, place: &dyn Fn(Pt) -> Placement, tiles: &[&GpuTile], target: &wgpu::TextureView) {
         let scale = scale.clamp(0.25, 1.0) as f64;
         let (pw, ph) = (((size[0] as f64 * scale).ceil() as u32).max(1), ((size[1] as f64 * scale).ceil() as u32).max(1));
-        let i = self.targets(gpu, pw, ph);
+        let samples = if self.set(self.samples).is_some() { self.samples } else { SAMPLES };
+        let i = self.targets(gpu, pw, ph, samples);
         let t = &self.targets[i];
         // The plates cover the same ground with fewer, larger pixels.
         self.aim(gpu, tiles, place, size, [pw, ph]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        self.plates_pass(&mut enc, tiles, &t.plates);
+        self.plates_pass(&mut enc, tiles, &t.plates, self.set(samples).expect("the default set is always built"));
         {
             let attach = Some(wgpu::RenderPassColorAttachment {
                 view: target,

@@ -25,6 +25,15 @@ const RENDER_DREW = 1, RENDER_TOO_WIDE = 4, RENDER_SHARED = 8;
  * of the GPU's work, at the cost of slightly soft lines until it stops.
  */
 const MOVING_PLATES = 0.7;
+/**
+ * On screens this dense, views closer than this many ground metres per
+ * device pixel draw the plates without multisampling, which takes a third
+ * or more off their GPU time. Lines are anti-aliased in the shader either
+ * way; fill and type edges are unsmoothed, which at a third of a CSS pixel
+ * and type a dozen pixels high does not show. Further out, small type and
+ * buildings would break up, so those views keep it.
+ */
+const SINGLE_SAMPLE_DPR = 2.5, SINGLE_SAMPLE_UPP = 4;
 
 /** One frame's timings (ms) and tile traffic, collected only when a benchmark asks. */
 interface FrameStat {
@@ -47,6 +56,7 @@ interface Diagnostics {
   view_state(width: number, height: number, camera: Float64Array): Float64Array;
   error(): string | undefined;
   tile_counts(): Uint32Array;
+  set_single_sample_upp(upp: number): void;
 }
 
 async function range(url: string, start: number, end: number): Promise<Uint8Array> {
@@ -210,6 +220,7 @@ export async function createTopoLayer(
     report({ state: 'failed', reason: String((e as Error)?.message ?? e), tiles });
     throw e;
   }
+  topo.set_single_sample_upp(devicePixelRatio >= SINGLE_SAMPLE_DPR ? SINGLE_SAMPLE_UPP : 0);
   performance.mark('topo-ready');
   const backend = topo.backend();
   onInfo({ pointer, backend, extent: Array.from(topo.extent()) as TopoInfo['extent'] });
