@@ -32,14 +32,21 @@ def short(name):
     return re.sub(r'_topo_1250k$', '', re.sub(r'^nz_(chatham_island_)?', '', name))
 
 
+def header(b, i):
+    """Byte order, geometry kind and coordinates per point of the WKB at `i`
+    (ISO codes: +1000 Z, +2000 M, +3000 ZM)."""
+    order = '<' if b[i] == 1 else '>'
+    code = struct.unpack_from(order + 'I', b, i + 1)[0]
+    return order, code % 1000, 2 + (code // 1000 in (1, 3)) + (code // 1000 in (2, 3))
+
+
 def rings(blob):
     """Exterior rings of a GeoPackage (Multi)Polygon blob, as flat x, y tuples."""
     env = {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}[(blob[3] >> 1) & 7]
     b, out = memoryview(blob)[8 + env:], []
 
     def geometry(i):
-        order = '<' if b[i] == 1 else '>'
-        kind = struct.unpack_from(order + 'I', b, i + 1)[0] % 1000
+        order, kind, dims = header(b, i)
         i += 5
         if kind == 6:
             (n,) = struct.unpack_from(order + 'I', b, i)
@@ -52,20 +59,37 @@ def rings(blob):
         i += 4
         for r in range(n):
             (m,) = struct.unpack_from(order + 'I', b, i)
-            pts = struct.unpack_from(order + f'{2 * m}d', b, i + 4)
+            pts = struct.unpack_from(order + f'{dims * m}d', b, i + 4)
             if r == 0:
-                out.append(pts)
-            i += 4 + 16 * m
+                out.append(tuple(v for k in range(m) for v in pts[dims * k:dims * k + 2]))
+            i += 4 + 8 * dims * m
         return i
 
     geometry(0)
     return out
 
 
+def inside(x, y, ring):
+    """Whether (x, y) is inside a flat x, y ring (even-odd)."""
+    hit = False
+    for i in range(0, len(ring) - 2, 2):
+        x0, y0, x1, y1 = ring[i], ring[i + 1], ring[i + 2], ring[i + 3]
+        if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+            hit = not hit
+    return hit
+
+
 def sea_table(db):
     """`sea`: one polygon, a box round all the land with every land outline as
     a hole (filled even-odd), so the sea can be printed over the relief."""
-    land = [ring for (g,) in db.execute('select geom from coastlines_and_islands_polygons') for ring in rings(g)]
+    land = [ring for (g,) in db.execute('select geom from coastlines_and_islands_polygons where geom is not null') for ring in rings(g)]
+    # Even-odd would turn land inside other land back into sea: leave out any
+    # outline that lies within another (an island in a lagoon).
+    boxes = [(min(r[0::2]), min(r[1::2]), max(r[0::2]), max(r[1::2])) for r in land]
+    nested = {i for i, (r, b) in enumerate(zip(land, boxes))
+              if any(j != i and o[0] <= b[0] and o[1] <= b[1] and o[2] >= b[2] and o[3] >= b[3] and inside(r[0], r[1], land[j])
+                     for j, o in enumerate(boxes))}
+    land = [r for i, r in enumerate(land) if i not in nested]
     xs = [v for ring in land for v in ring[0::2]]
     ys = [v for ring in land for v in ring[1::2]]
     x0, y0, x1, y1 = min(xs) - 50000, min(ys) - 50000, max(xs) + 50000, max(ys) + 50000
@@ -81,7 +105,7 @@ def sea_table(db):
     db.execute("insert into gpkg_geometry_columns values ('sea', 'geom', 'POLYGON', 2193, 0, 0)")
     db.execute("insert into gpkg_contents (table_name, data_type, identifier, srs_id) values ('sea', 'features', 'Sea', 2193)")
     db.commit()
-    print(f'sea: {len(land)} land outlines as holes')
+    print(f'sea: {len(land)} land outlines as holes, {len(nested)} nested ones left out')
 
 
 def lines(blob):
@@ -90,8 +114,7 @@ def lines(blob):
     b, out = memoryview(blob)[8 + env:], []
 
     def geometry(i):
-        order = '<' if b[i] == 1 else '>'
-        kind = struct.unpack_from(order + 'I', b, i + 1)[0] % 1000
+        order, kind, dims = header(b, i)
         i += 5
         (n,) = struct.unpack_from(order + 'I', b, i)
         i += 4
@@ -100,9 +123,9 @@ def lines(blob):
                 i = geometry(i)
             return i
         assert kind == 2, f'unexpected WKB type {kind}'
-        pts = struct.unpack_from(order + f'{2 * n}d', b, i)
-        out.append(list(zip(pts[0::2], pts[1::2])))
-        return i + 16 * n
+        pts = struct.unpack_from(order + f'{dims * n}d', b, i)
+        out.append([(pts[dims * k], pts[dims * k + 1]) for k in range(n)])
+        return i + 8 * dims * n
 
     geometry(0)
     return out
@@ -112,7 +135,7 @@ def river_chains(db):
     """`river_chains`: river centrelines joined end to end, through each
     junction along the straightest branch (under 60 degrees of turn), so a name
     can be laid along a long stretch of its river."""
-    parts = [p for (g,) in db.execute('select geom from river_centrelines') for p in lines(g) if len(p) >= 2]
+    parts = [p for (g,) in db.execute('select geom from river_centrelines where geom is not null') for p in lines(g) if len(p) >= 2]
     ends = {}
     for i, p in enumerate(parts):
         for end in (p[0], p[-1]):

@@ -84,14 +84,15 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
     for layer in style.layers.iter().filter(|l| wanted(&l.id)) {
         let run = |b: &mut Builder, source: &mut dyn FeatureSource| -> Result<()> {
             let (db, table) = split_source(&layer.source)?;
-            let mut tbl = source.query(db, table, query)?;
+            let mut tbl = source.query(db, table, query.grow(layer.reach * mpm))?;
             for def in &layer.join {
                 let (jdb, jtable) = split_source(&def.source)?;
                 let other = source.query(jdb, jtable, query)?;
                 crate::prep::join(&mut tbl, &other, def, mpm)?;
             }
             if let Some(def) = &layer.snap {
-                let other = source.query(split_source(&def.source)?.0, split_source(&def.source)?.1, query)?;
+                let (sdb, stable) = split_source(&def.source)?;
+                let other = source.query(sdb, stable, query.grow((layer.reach + def.radius) * mpm))?;
                 crate::snap::snap(&mut tbl, &other, def, mpm)?;
             }
             if layer.min_length > 0.0 {

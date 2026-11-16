@@ -109,6 +109,11 @@ pub struct Layer {
     /// Lines shorter than this (mm) are lengthened about their middle before drawing.
     #[serde(default)]
     pub min_length: f64,
+    /// How far (mm) beyond the usual margin this layer's features may draw:
+    /// a label can run far from its point, and a tile must fetch every point
+    /// whose label reaches it.
+    #[serde(default)]
+    pub reach: f64,
     /// Points laid along the nearest line of another table, for labels.
     #[serde(default)]
     pub snap: Option<SnapDef>,

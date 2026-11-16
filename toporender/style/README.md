@@ -52,6 +52,10 @@ layers:
       - draw: []                 # no `when` matches everything; an empty draw hides it
 ```
 
+`reach: mm` widens the area a layer fetches its features from, for labels
+that run far from their point: a tile must fetch every point whose label
+reaches into it.
+
 `snap: {source: db.table, radius: 2.0, length: "<mm expression>"}` lays each
 point along the nearest line of another table within `radius` mm: a stretch
 `length` mm long centred on the point's foot, running left to right, for

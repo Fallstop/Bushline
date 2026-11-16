@@ -84,7 +84,7 @@ echo "published /topo/$name in /topo/$pointer"
 # Clients may still be reading the previous pack: delete it after a day,
 # unless a pointer names it again by then. A marker per retired pack lets a
 # later run finish the job if the timer is lost (a reboot drops it).
-live() { cat "$packs"/*.json 2>/dev/null | grep -qF "$1"; }
+live() { grep -qsF -- "$1" "$packs"/*.json; }
 mkdir -p "$build/retired"
 while IFS= read -r marker; do
   live "$(basename "$marker")" || rm -f -- "$packs/$(basename "$marker")"

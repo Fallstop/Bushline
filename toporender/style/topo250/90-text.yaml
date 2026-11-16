@@ -1,7 +1,8 @@
 # Names. The data has each named feature's position, not the printed label's,
 # so labels sit to the right of their point, as most printed ones do. `size`
 # is about 0.45 mm of em per unit (measured on sheet 09: "Taringamotu", size
-# 4.1, is 9.1 mm wide; "Taumarunui", 6.1, is 15.4 mm).
+# 4.1, is 9.1 mm wide; "Taumarunui", 6.1, is 15.4 mm). Labels run up to about
+# 25 mm from their point, so text layers fetch points that far out (`reach`).
 fonts:
   Regular: NimbusSansLINZ-Regular.otf
   Italic: NimbusSansLINZ-Italic.otf
@@ -19,7 +20,7 @@ symbols:
 layers:
   - id: text_town_dot
     source: t250.geographic_names
-    where: desc_code in ('TOWN', 'CITY')
+    where: desc_code in ('TOWN', 'CITY', 'METR')
     rules:
       - draw:
           - {z: 750, marker: {symbol: text_town}}
@@ -34,30 +35,34 @@ layers:
   - id: text_stream
     source: t250.geographic_names
     where: desc_code = 'STRM'
+    reach: 40
     snap: {source: t250.river_chains, radius: 2.0, length: "length(name) * size * 0.45"}
     rules:
       - draw:
           - {z: 905, blend: overprint, text: {text: name, font: "'Italic'", size: size * 0.45, color: ink_blue, rise: 0.3, align: "'start'", offset: [1.2, 0]}}
   - id: text_water
     source: t250.geographic_names
+    reach: 30
     where: desc_code in ('LAKE', 'BAY', 'STRA', 'BCH', 'WWAY', 'LGN', 'HBR')
     rules:
       - draw:
           - {z: 905, blend: overprint, text: {text: name, font: "'Italic'", size: size * 0.45, color: ink_blue, layout: point, align: "'start'", offset: [1.2, 0]}}
   - id: text_place
     source: t250.geographic_names
-    where: desc_code in ('POPL', 'TOWN', 'USAT', 'HSTD', 'LOC', 'SBRB', 'CITY')
+    reach: 30
+    where: desc_code in ('POPL', 'TOWN', 'USAT', 'HSTD', 'LOC', 'SBRB', 'CITY', 'METR')
     rules:
       # Towns sit above their dot (Taumarunui: 3.2 mm up, starting over it).
       - name: town
-        when: desc_code in ('TOWN', 'CITY')
+        when: desc_code in ('TOWN', 'CITY', 'METR')
         draw:
           - {z: 900, blend: overprint, text: {text: name, font: "'Narrow Bold'", size: size * 0.45, color: black, layout: point, align: "'start'", offset: [-0.2, -3.2]}}
       - draw:
           - {z: 900, blend: overprint, text: {text: name, font: "'Narrow Bold'", size: size * 0.45, color: black, layout: point, align: "'start'", offset: [1.2, 0]}}
   - id: text_other
     source: t250.geographic_names
-    where: desc_code not in ('STRM', 'LAKE', 'BAY', 'STRA', 'BCH', 'WWAY', 'LGN', 'HBR', 'POPL', 'TOWN', 'USAT', 'HSTD', 'LOC', 'SBRB', 'CITY')
+    reach: 30
+    where: desc_code not in ('STRM', 'LAKE', 'BAY', 'STRA', 'BCH', 'WWAY', 'LGN', 'HBR', 'POPL', 'TOWN', 'USAT', 'HSTD', 'LOC', 'SBRB', 'CITY', 'METR')
     rules:
       - draw:
           - {z: 900, blend: overprint, text: {text: name, font: "'Italic'", size: size * 0.45, color: black, layout: point, align: "'start'", offset: [1.2, 0]}}
