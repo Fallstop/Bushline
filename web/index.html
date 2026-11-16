@@ -15,9 +15,6 @@ window.__boot = fetch('/v1/release', { cache: 'no-cache' })
   .then((release) => ({ release, bodies: new Map(release.layers.map((l) => [l.url, fetch(l.url).then((r) => (r.ok ? r.arrayBuffer() : null), () => null)])) }));
 window.__boot.catch(() => {});
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@500;600&family=Roboto:wght@400;600&family=Roboto+Mono&display=swap">
 </head>
 <body>
 <div id="root"></div>
