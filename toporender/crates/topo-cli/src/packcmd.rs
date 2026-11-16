@@ -190,8 +190,16 @@ pub fn info(path: &Path, detail: bool) -> Result<()> {
         header.style.fonts.len(),
         header.style.inks.plates
     );
+    let mut failed = 0;
     for e in &header.tiles {
-        let scene = header.tile(header.slice(&bytes, e)?)?;
+        let scene = match header.tile(header.slice(&bytes, e)?) {
+            Ok(scene) => scene,
+            Err(err) => {
+                failed += 1;
+                println!("level {} tile {},{}: {:.0} kB, unreadable: {err:#}", e.level, e.tx, e.ty, e.len as f64 / 1e3);
+                continue;
+            }
+        };
         let mut n = [0usize; 5];
         for item in &scene.items {
             let (kind, count) = match &item.prim {
@@ -228,5 +236,6 @@ pub fn info(path: &Path, detail: bool) -> Result<()> {
             n[3]
         );
     }
+    anyhow::ensure!(failed == 0, "{failed} of {} tiles cannot be read", header.tiles.len());
     Ok(())
 }
