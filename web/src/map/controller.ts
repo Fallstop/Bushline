@@ -280,6 +280,8 @@ async function build(container: HTMLElement) {
       validateStyle: false,
     });
     const m = map;
+    // The camera now, not the store's placeholder: style.load picks the basemap's layers from it.
+    report();
     // For diagnosing the map from the console.
     (globalThis as { __map?: MlMap }).__map = m;
     m.touchPitch.disable();
