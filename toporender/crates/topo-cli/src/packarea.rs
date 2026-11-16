@@ -14,6 +14,11 @@ pub(crate) struct PackTarget {
     /// Every sheet in the raster directory: the whole country.
     #[arg(long, conflicts_with = "window")]
     all_sheets: bool,
+    /// More areas to cover, in NZTM metres: minx,miny,maxx,maxy, repeated
+    /// for each area (for land no sheet covers in NZTM, such as the Chatham
+    /// Islands on Topo250's Chatham sheet).
+    #[arg(long, value_delimiter = ',', allow_hyphen_values = true, conflicts_with = "window")]
+    extents: Vec<f64>,
     /// Window in pixels of a single --sheet: x,y,width,height.
     #[arg(long, value_delimiter = ',')]
     window: Vec<u32>,
@@ -39,6 +44,8 @@ impl PackTarget {
             let mpm = ses.style.metres_per_mm();
             boxes.push(view_for(&sheet, win, 1.0, mpm).ground_bbox(mpm));
         }
+        anyhow::ensure!(self.extents.len() % 4 == 0, "--extents takes four numbers per area");
+        boxes.extend(self.extents.chunks(4).map(|e| BBox::new(e[0], e[1], e[2], e[3])));
         Ok(Coverage(boxes))
     }
 }

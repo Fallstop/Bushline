@@ -1,8 +1,10 @@
 """Merge LDS's one-layer-per-file Topo250 GeoPackage export into one GeoPackage.
 
-    python3 -I tools/topo250-merge.py EXPORT_DIR OUT.gpkg
+    python3 -I tools/topo250-merge.py EXPORT_DIR OUT.gpkg [CHATHAM_DIR]
 
-EXPORT_DIR holds the unzipped export (<layer>/<layer>.gpkg). Tables are
+EXPORT_DIR holds the unzipped export (<layer>/<layer>.gpkg). CHATHAM_DIR
+holds the Chatham Islands export (NZGD2000), which is reprojected to NZTM
+and appended to the tables of the same name. Tables are
 renamed from `nz_contours_topo_1250k` to `contours`; the R-tree index, the
 geometry-column and contents rows come along, which is all the renderer reads.
 See "Topo250" in toporender/README.md.
@@ -26,6 +28,25 @@ create table gpkg_contents (table_name text primary key, data_type text not null
 create table gpkg_geometry_columns (table_name text not null, column_name text not null, geometry_type_name text not null,
   srs_id integer not null, z tinyint not null, m tinyint not null, primary key (table_name, column_name));
 ''')
+
+
+def to_nztm(lon, lat):
+    """NZGD2000 longitude and latitude to NZTM (Kruger series on GRS80, as
+    topo_core::proj); west longitudes (the Chatham Islands) wrap east."""
+    a, f, k0, lon0, fe, fn = 6378137.0, 1 / 298.257222101, 0.9996, 173.0, 1600000.0, 10000000.0
+    n = f / (2 - f)
+    big_a = a / (1 + n) * (1 + n ** 2 / 4 + n ** 4 / 64)
+    alpha = (n / 2 - 2 * n ** 2 / 3 + 5 * n ** 3 / 16 + 41 * n ** 4 / 180, 13 * n ** 2 / 48 - 3 * n ** 3 / 5 + 557 * n ** 4 / 1440,
+             61 * n ** 3 / 240 - 103 * n ** 4 / 140, 49561 * n ** 4 / 161280)
+    if lon < 0:
+        lon += 360
+    phi, lam = math.radians(lat), math.radians(lon - lon0)
+    e = 2 * math.sqrt(n) / (1 + n)
+    t = math.sinh(math.atanh(math.sin(phi)) - e * math.atanh(e * math.sin(phi)))
+    xi1, eta1 = math.atan2(t, math.cos(lam)), math.atanh(math.sin(lam) / math.sqrt(1 + t * t))
+    xi = xi1 + sum(al * math.sin(2 * j * xi1) * math.cosh(2 * j * eta1) for j, al in enumerate(alpha, 1))
+    eta = eta1 + sum(al * math.cos(2 * j * xi1) * math.sinh(2 * j * eta1) for j, al in enumerate(alpha, 1))
+    return fe + k0 * big_a * eta, fn + k0 * big_a * xi
 
 
 def short(name):
@@ -77,6 +98,78 @@ def inside(x, y, ring):
         if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
             hit = not hit
     return hit
+
+
+def reproject(blob):
+    """A GeoPackage geometry blob in NZGD2000 rewritten in NZTM, with no
+    envelope, and its NZTM bounding box."""
+    env = {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}[(blob[3] >> 1) & 7]
+    b, out, xs, ys = memoryview(blob)[8 + env:], bytearray(), [], []
+
+    def geometry(i):
+        order, kind, dims = header(b, i)
+        out.extend(struct.pack('<BI', 1, struct.unpack_from(order + 'I', b, i + 1)[0]))
+        i += 5
+
+        def points(i, n):
+            for k in range(n):
+                v = struct.unpack_from(order + f'{dims}d', b, i + 8 * dims * k)
+                x, y = to_nztm(v[0], v[1])
+                xs.append(x)
+                ys.append(y)
+                out.extend(struct.pack(f'<{dims}d', x, y, *v[2:]))
+            return i + 8 * dims * n
+
+        if kind == 1:
+            return points(i, 1)
+        (n,) = struct.unpack_from(order + 'I', b, i)
+        out.extend(struct.pack('<I', n))
+        i += 4
+        if kind == 2:
+            return points(i, n)
+        for _ in range(n):
+            if kind == 3:
+                (m,) = struct.unpack_from(order + 'I', b, i)
+                out.extend(struct.pack('<I', m))
+                i = points(i + 4, m)
+            else:
+                i = geometry(i)
+        return i
+
+    geometry(0)
+    return b'GP' + struct.pack('<BBi', 0, 1, 2193) + bytes(out), (min(xs), max(xs), min(ys), max(ys))
+
+
+def append_chatham(db, path):
+    """Append a Chatham Islands GeoPackage's table, reprojected, to the merged
+    table of the same name (created if the mainland has none). Returns the
+    table name and the NZTM boxes of its features."""
+    db.execute('attach ? as s', (str(path),))
+    (table, geom, gtype) = db.execute('select table_name, column_name, geometry_type_name from s.gpkg_geometry_columns').fetchone()
+    name = short(table)
+    have = [r[1] for r in db.execute(f'pragma main.table_info("{name}")')]
+    if not have:
+        sql = db.execute("select sql from s.sqlite_master where type = 'table' and name = ?", (table,)).fetchone()[0]
+        db.execute(sql.replace(f'"{table}"', f'"{name}"', 1).replace(f'CREATE TABLE {table}', f'CREATE TABLE "{name}"', 1))
+        db.execute(f'create virtual table "rtree_{name}_{geom}" using rtree(id, minx, maxx, miny, maxy)')
+        db.execute('insert into gpkg_geometry_columns values (?, ?, ?, 2193, 0, 0)', (name, geom, gtype))
+        db.execute("insert into gpkg_contents (table_name, data_type, identifier, srs_id) values (?, 'features', ?, 2193)", (name, name))
+        have = [r[1] for r in db.execute(f'pragma main.table_info("{name}")')]
+    (mgeom,) = db.execute('select column_name from gpkg_geometry_columns where table_name = ?', (name,)).fetchone()
+    pk = [r[1] for r in db.execute(f'pragma main.table_info("{name}")') if r[5] == 1][0]
+    src = [r[1] for r in db.execute(f'pragma s.table_info("{table}")')]
+    common = [c for c in src if c in have and c not in (geom, mgeom, pk)]
+    boxes = []
+    for row in db.execute(f'select "{geom}", {", ".join(f"""\"{c}\"""" for c in common) or "null"} from s."{table}" where "{geom}" is not null').fetchall():
+        blob, box = reproject(row[0])
+        cols = [mgeom] + common
+        cur = db.execute(f'insert into "{name}" ({", ".join(f"""\"{c}\"""" for c in cols)}) values ({", ".join("?" * len(cols))})',
+                         (blob, *row[1:1 + len(common)]))
+        db.execute(f'insert into "rtree_{name}_{mgeom}" values (?, ?, ?, ?, ?)', (cur.lastrowid, *box))
+        boxes.append(box)
+    db.commit()
+    db.execute('detach s')
+    return name, boxes
 
 
 def sea_table(db):
@@ -195,6 +288,15 @@ for path in sorted(src.glob('*/*.gpkg')):
         tables.append((name, gtype, count))
     db.commit()
     db.execute('detach s')
+# The NZTM coastline layer already includes the Chatham Islands, so the sea
+# is cut from it alone; their island polygons would only duplicate it.
+chatham_box = None
+if len(sys.argv) > 3:
+    for path in sorted(pathlib.Path(sys.argv[3]).glob('*/*.gpkg')):
+        name, boxes = append_chatham(db, path)
+        tables.append((f'{name} (Chatham)', '', len(boxes)))
+        if name == 'island_polygons':
+            chatham_box = (min(b[0] for b in boxes), min(b[2] for b in boxes), max(b[1] for b in boxes), max(b[3] for b in boxes))
 sea_table(db)
 river_chains(db)
 db.execute('pragma application_id = 1196444487')  # 'GPKG'
@@ -206,3 +308,5 @@ tmp.replace(out)
 for name, gtype, count in tables:
     print(f'{name:32} {gtype:16} {count:>8}')
 print(f'{len(tables)} tables -> {out}')
+if chatham_box:
+    print('Chatham Islands NZTM extent: ' + ','.join(f'{v:.0f}' for v in chatham_box))

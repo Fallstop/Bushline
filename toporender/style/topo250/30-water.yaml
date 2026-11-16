@@ -41,6 +41,12 @@ layers:
       - draw:
           - {z: 196, fill: {color: water_tint}}
           - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.1}}
+  - id: water_lagoon
+    source: t250.lagoon_polygons
+    rules:
+      - draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.1}}
   - id: water_pond
     source: t250.pond_polygons
     rules:
