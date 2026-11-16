@@ -94,6 +94,8 @@ pub struct MapView {
     /// Whether the renderer's patterns are baked: a frame after its
     /// pipelines, so neither makes one long task of the first frame.
     baked: bool,
+    /// Whether the last `update` held back requests for tiles ahead.
+    held_back: bool,
     header: Arc<Header>,
     entries: HashMap<Key, Entry>,
     loader: Box<dyn TileSource>,
@@ -147,6 +149,7 @@ impl MapView {
             transparent: false,
             samples: topo_gpu::renderer::SAMPLES,
             baked: false,
+            held_back: false,
             header,
             entries,
             loader: source,
@@ -180,6 +183,12 @@ impl MapView {
             r.set_patterns(gpu, &self.header.style.empty_scene());
             self.baked = true;
         }
+    }
+
+    /// Whether the next `update` has tiles ahead to ask for, held back while
+    /// visible ones loaded, so the host should draw another frame.
+    pub fn ahead_pending(&self) -> bool {
+        self.held_back
     }
 
     /// Whether the next `update` has patterns to bake, so the host should draw another frame.
@@ -371,6 +380,9 @@ impl MapView {
         // Tiles ahead wait until every visible one has arrived: on a slow link
         // they would share it with, and so delay, what is on screen.
         let ahead_now: &[Key] = if wanted.iter().all(fetched) { &ahead } else { &[] };
+        // Held back this frame: the host must come back to ask for them.
+        let held_back = ahead_now.is_empty() && ahead.iter().any(|k| !fetched(k));
+        self.held_back = held_back;
         let requests = wanted.iter().chain(ahead_now).filter(|k| !fetched(k)).map(|k| (*k, self.entries[k])).collect();
         for (key, result) in self.loader.load(requests) {
             let needed = wanted.contains(&key);
@@ -457,7 +469,10 @@ impl MapView {
         self.shown = show;
         self.stats.missing = wanted.iter().filter(|k| !self.tiles.contains_key(k)).count() as u32;
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
-        self.loader.pending() || self.uploading() || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
+        self.loader.pending()
+            || self.uploading()
+            || held_back
+            || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
     }
 
     /// Tiles worth loading before they are needed: the next coarser level

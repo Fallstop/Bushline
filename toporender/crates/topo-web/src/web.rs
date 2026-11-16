@@ -294,9 +294,10 @@ impl TopoLayer {
                 loading
             }
         };
-        if map.uploading() || map.patterns_pending() {
-            // Tiles go up a slice per frame, and patterns bake the frame after the
-            // pipelines are built: ask for the frame that continues.
+        if map.uploading() || map.patterns_pending() || map.ahead_pending() {
+            // Tiles go up a slice per frame, patterns bake the frame after the
+            // pipelines are built, and tiles ahead are asked for once the visible
+            // ones are in: ask for the frame that continues.
             let _ = self.on_tile.call0(&JsValue::NULL);
         } else if !loading && map.needs_samples() {
             // Settled: a good moment for the pipelines the next frames want.
