@@ -10,7 +10,7 @@ use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use topo_core::geom::{BBox, Pt};
-use topo_gpu::{Gpu, GpuTile, Placement, Renderer, View};
+use topo_gpu::{Gpu, GpuTile, PendingTile, Placement, Renderer, View};
 use topo_pack::{Entry, Header};
 
 /// A tile address in the pack: overview level, then column and row in that level's grid.
@@ -25,8 +25,38 @@ const AHEAD: usize = 12;
 /// GPU memory all uploaded tiles may hold together. A real tile is a few
 /// megabytes; a tile that would take the total past this is left blank.
 const CACHE_BYTES: usize = 512 << 20;
+/// Uploads go a slice at a time, for at most about this long per frame (at
+/// least one slice): a fast device takes a large tile in one frame, a slow
+/// one spreads it out.
+const UPLOAD_SLICE: usize = 512 << 10;
+const UPLOAD_TIME: std::time::Duration = std::time::Duration::from_millis(4);
 /// Closest zoom, in ground metres per pixel.
 const MIN_UNITS_PER_PX: f64 = 0.02;
+
+/// What the last `update` did, for diagnostics.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FrameStats {
+    /// Tiles that finished uploading, and the milliseconds spent writing slices.
+    pub uploads: u32,
+    pub upload_ms: f64,
+    /// Tiles the view needs that are not uploaded yet.
+    pub missing: u32,
+}
+
+/// The widest zoom a `w` x `h` pixel view of a pack may have, in ground
+/// metres per pixel. The view must touch at most `MAX_VISIBLE` tiles of the
+/// coarsest level wherever it sits: a view spanning `a` tiles one way can
+/// touch `floor(a) + 2`, so solve `(a + 2)(b + 2) = MAX_VISIBLE`.
+pub fn widest(header: &Header, w: f64, h: f64) -> f64 {
+    let (w, h) = (w.max(1.0), h.max(1.0));
+    let root = ((w + h).powi(2) + w * h * (MAX_VISIBLE as f64 - 4.0)).sqrt();
+    let top = header.grid.at(header.top_level());
+    let by_tiles = top.tile_size * (root - (w + h)) / (w * h);
+    // An overview level is thinned for scales down to one where its tiles are
+    // `TILE_PIXELS` wide; drawn much smaller than that it is all sub-pixel work.
+    let by_detail = if header.top_level() > 0 { top.tile_size / topo_pack::TILE_PIXELS } else { f64::INFINITY };
+    by_tiles.min(by_detail).max(MIN_UNITS_PER_PX)
+}
 
 /// Where prepared tiles come from: worker threads over a pack in memory, or
 /// whatever a host supplies (a browser streams them over HTTP).
@@ -44,6 +74,8 @@ pub struct MapView {
     header: Arc<Header>,
     entries: HashMap<Key, Entry>,
     loader: Box<dyn TileSource>,
+    /// Tiles on their way to the GPU, most wanted first, and the frame each was last wanted in.
+    uploading: Vec<(Key, PendingTile, u64)>,
     /// Uploaded tiles and the frame each was last drawn in.
     tiles: HashMap<Key, (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
@@ -54,7 +86,11 @@ pub struct MapView {
     covered: Vec<Key>,
     /// Tiles drawn in the last frame.
     shown: Vec<Key>,
+    /// Those of them uploaded, and a count of how often that list has changed.
+    drawn: Vec<Key>,
+    generation: u64,
     frame: u64,
+    pub stats: FrameStats,
     /// Ground position at the centre of the view.
     pub center: Pt,
     /// Ground metres per output pixel.
@@ -82,15 +118,35 @@ impl MapView {
             header,
             entries,
             loader: source,
+            uploading: Vec::new(),
             tiles: HashMap::new(),
             failed: HashSet::new(),
             crowded: HashSet::new(),
             covered: Vec::new(),
             shown: Vec::new(),
+            drawn: Vec::new(),
+            generation: 0,
             frame: 0,
+            stats: FrameStats::default(),
             center,
             units_per_px: 4.0,
         }
+    }
+
+    /// The second half of `draw_area`: draw what `update` chose.
+    pub fn render_shown(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: [u32; 2], scale: f32, place: &dyn Fn(Pt) -> Placement) {
+        let visible: Vec<&GpuTile> = self.drawn.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
+        self.renderer.render_placed(gpu, size, scale, place, &visible, target);
+    }
+
+    /// Whether tiles are part-way to the GPU, so the next frame has work.
+    pub fn uploading(&self) -> bool {
+        self.uploading.first().is_some_and(|u| u.2 == self.frame)
+    }
+
+    /// Changes whenever the tiles `render_shown` would draw change.
+    pub fn shown_generation(&self) -> u64 {
+        self.generation
     }
 
     /// Ground extent of every tile in the pack.
@@ -113,6 +169,12 @@ impl MapView {
         (self.tiles.len(), self.failed.len())
     }
 
+    /// Tiles drawn in the last frame, and tiles the view still lacks
+    /// (loading or part-way to the GPU).
+    pub fn shown_and_missing(&self) -> (usize, usize) {
+        (self.drawn.len(), self.stats.missing as usize)
+    }
+
     pub fn pan(&mut self, dx_px: f64, dy_px: f64) {
         self.center = Pt::new(self.center.x - dx_px * self.units_per_px, self.center.y + dy_px * self.units_per_px);
     }
@@ -131,19 +193,8 @@ impl MapView {
         self.units_per_px = next;
     }
 
-    /// The coarsest zoom allowed. A `w` x `h` pixel view must touch at most
-    /// `MAX_VISIBLE` tiles of the coarsest level wherever it sits: a view
-    /// spanning `a` tiles one way can touch `floor(a) + 2`, so solve
-    /// `(a + 2)(b + 2) = MAX_VISIBLE`.
     fn widest(&self, w: f64, h: f64) -> f64 {
-        let (w, h) = (w.max(1.0), h.max(1.0));
-        let root = ((w + h).powi(2) + w * h * (MAX_VISIBLE as f64 - 4.0)).sqrt();
-        let top = self.header.grid.at(self.header.top_level());
-        let by_tiles = top.tile_size * (root - (w + h)) / (w * h);
-        // An overview level is thinned for scales down to one where its tiles are
-        // `TILE_PIXELS` wide; drawn much smaller than that it is all sub-pixel work.
-        let by_detail = if self.header.top_level() > 0 { top.tile_size / topo_pack::TILE_PIXELS } else { f64::INFINITY };
-        by_tiles.min(by_detail).max(MIN_UNITS_PER_PX)
+        widest(&self.header, w, h)
     }
 
     /// Draw the view into `target`. Returns true while tiles are still loading,
@@ -174,7 +225,17 @@ impl MapView {
         units_per_px: f64,
         place: &dyn Fn(Pt) -> Placement,
     ) -> bool {
+        let loading = self.update(gpu, area, units_per_px);
+        self.render_shown(gpu, target, size, scale, place);
+        loading
+    }
+
+    /// The first half of `draw_area`: take in finished tiles, ask for more,
+    /// and choose what to show. A host that keeps the last frame can skip
+    /// `render_shown` while the camera and `shown_generation` are unchanged.
+    pub fn update(&mut self, gpu: &Gpu, area: BBox, units_per_px: f64) -> bool {
         self.frame += 1;
+        self.stats = FrameStats::default();
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
         let mut level = self.header.level_for(units_per_px);
         let cover = |level: u8| self.header.grid.at(level).cover(&area).unwrap_or_default();
@@ -199,20 +260,35 @@ impl MapView {
         let mut ahead = self.ahead(level, &area);
         ahead.retain(|k| usable(k) && !wanted.contains(k));
         ahead.truncate(AHEAD);
-        let requests = wanted.iter().chain(&ahead).filter(|k| !self.tiles.contains_key(k)).map(|k| (*k, self.entries[k])).collect();
+        // Most wanted first: on screen, then ahead.
+        let rank = |k: &Key| wanted.iter().chain(&ahead).position(|w| w == k);
+        // Uploads no longer wanted wait at the back, as spare uploaded tiles do,
+        // since views come back; past CACHE_SPARE the longest unwanted go.
+        for u in &mut self.uploading {
+            if rank(&u.0).is_some() {
+                u.2 = self.frame;
+            }
+        }
+        self.uploading.sort_by_key(|u| (rank(&u.0).is_none(), rank(&u.0), std::cmp::Reverse(u.2)));
+        let spare = self.uploading.iter().position(|u| rank(&u.0).is_none()).unwrap_or(self.uploading.len());
+        self.uploading.truncate(spare + CACHE_SPARE);
+        let requests = wanted
+            .iter()
+            .chain(&ahead)
+            .filter(|k| !self.tiles.contains_key(k) && !self.uploading.iter().any(|u| u.0 == **k))
+            .map(|k| (*k, self.entries[k]))
+            .collect();
         for (key, result) in self.loader.load(requests) {
             let needed = wanted.contains(&key);
-            if !needed && !ahead.contains(&key) {
-                continue;
-            }
-            let Ok(loader::Prepared { mesh, scene }) = result else {
+            let Ok(prepared) = result else {
                 self.failed.insert(key);
                 continue;
             };
             // Counts bound how many tiles are held; this bounds how much they hold.
             // Spare tiles go first: only what is on screen can crowd out a new tile.
-            let bytes = mesh.bytes() + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>();
-            let held = |tiles: &HashMap<Key, (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>();
+            let bytes = prepared.bytes();
+            let uploading = self.uploading.iter().map(|u| u.1.bytes()).sum::<usize>();
+            let held = |tiles: &HashMap<Key, (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>() + uploading;
             // A tile loaded ahead never evicts anything to make room for itself.
             if needed && held(&self.tiles) + bytes > CACHE_BYTES {
                 self.tiles.retain(|k, _| wanted.contains(k) || self.shown.contains(k));
@@ -226,15 +302,39 @@ impl MapView {
                 };
                 continue;
             }
-            let tile = self.renderer.upload(gpu, &mesh, &scene);
-            self.tiles.insert(key, (tile, self.frame));
+            let pending = match prepared.bulk {
+                Some(bulk) => self.renderer.begin_upload_from(gpu, &prepared.mesh, &prepared.scene, bulk),
+                None => self.renderer.begin_upload(gpu, prepared.mesh, prepared.scene),
+            };
+            // A tile that arrives unwanted waits too, in case the view comes back.
+            let at = if rank(&key).is_some() { self.frame } else { 0 };
+            self.uploading.push((key, pending, at));
         }
+        // Uploads go a slice per frame, most wanted first, so a large tile or
+        // several at once never stall a frame for long.
+        self.uploading.sort_by_key(|u| (rank(&u.0).is_none(), rank(&u.0), std::cmp::Reverse(u.2)));
+        // Slices are sent as they are written, even if nothing is drawn, so the
+        // copy is timed here and never piles up behind a later frame.
+        let t0 = web_time::Instant::now();
+        while t0.elapsed() < UPLOAD_TIME && self.uploading.first().is_some_and(|u| rank(&u.0).is_some()) {
+            self.uploading[0].1.advance(gpu, UPLOAD_SLICE);
+            gpu.queue.submit([]);
+            if self.uploading[0].1.is_done() {
+                let (key, pending, _) = self.uploading.remove(0);
+                self.tiles.insert(key, (pending.finish(), self.frame));
+                self.stats.uploads += 1;
+            }
+        }
+        self.stats.upload_ms = t0.elapsed().as_secs_f64() * 1e3;
         // Changing level would flash blank while its tiles load, so the tiles
         // last shown stay up until every tile of the new level is in.
         let ready = wanted.iter().all(|k| self.tiles.contains_key(k));
         let other_level = self.shown.first().is_some_and(|k| k.0 != level);
         let show = if !ready && other_level { self.shown.clone() } else { wanted.clone() };
-        for key in show.iter().chain(&ahead) {
+        // Wanted tiles count as used even while the old level is still shown:
+        // otherwise, with more of them than spare slots, those loaded first
+        // were evicted before the last arrived, and the level never came in.
+        for key in show.iter().chain(&wanted).chain(&ahead) {
             if let Some(t) = self.tiles.get_mut(key) {
                 t.1 = self.frame;
             }
@@ -249,11 +349,15 @@ impl MapView {
                 self.tiles.remove(key);
             }
         }
-        let visible: Vec<&GpuTile> = show.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
-        self.renderer.render_placed(gpu, size, scale, place, &visible, target);
+        let drawn: Vec<Key> = show.iter().copied().filter(|k| self.tiles.contains_key(k)).collect();
+        if drawn != self.drawn {
+            self.drawn = drawn;
+            self.generation += 1;
+        }
         self.shown = show;
+        self.stats.missing = wanted.iter().filter(|k| !self.tiles.contains_key(k)).count() as u32;
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
-        self.loader.pending() || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
+        self.loader.pending() || self.uploading() || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
     }
 
     /// Tiles worth loading before they are needed: the next coarser level

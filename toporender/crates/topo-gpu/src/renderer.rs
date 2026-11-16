@@ -1,10 +1,8 @@
 //! The wgpu renderer: a plates pass (two targets, six ink plates) followed by
 //! a composition pass that multiplies the plates into colour.
 
-use crate::mesh::{CmdKind, LineInst, TileMesh, TriVertex};
+use crate::mesh::CmdKind;
 use topo_core::geom::Pt;
-use topo_core::scene::Scene;
-use wgpu::util::DeviceExt;
 
 pub(crate) const PLATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub(crate) const SAMPLES: u32 = 4;
@@ -59,29 +57,37 @@ pub(crate) struct ViewUniform {
     clip: [f32; 4],
     quad_x: [f32; 4],
     quad_y: [f32; 4],
+    quant: [f32; 4],
+    patterns: [[f32; 4]; MAX_PATTERNS],
     dashes: [[f32; 4]; 32],
 }
 
-struct Tint {
-    quad: wgpu::Buffer,
-    bind: wgpu::BindGroup,
+/// Patterns a style may use; any beyond these are left blank.
+pub(crate) const MAX_PATTERNS: usize = 32;
+
+pub(crate) struct Tint {
+    pub(crate) quad: wgpu::Buffer,
+    pub(crate) bind: wgpu::BindGroup,
 }
 
 /// One tile's buffers on the GPU.
 pub struct GpuTile {
-    origin: Pt,
-    metres_per_mm: f64,
-    verts: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    lines: wgpu::Buffer,
-    uniform: wgpu::Buffer,
-    bind: wgpu::BindGroup,
-    cmds: Vec<crate::mesh::Cmd>,
-    dashes: Vec<[f32; 4]>,
-    tints: Vec<Option<Tint>>,
-    clip: [f32; 4],
+    pub(crate) origin: Pt,
+    pub(crate) metres_per_mm: f64,
+    pub(crate) verts: wgpu::Buffer,
+    pub(crate) indices: wgpu::Buffer,
+    pub(crate) lines: wgpu::Buffer,
+    pub(crate) uniform: wgpu::Buffer,
+    pub(crate) bind: wgpu::BindGroup,
+    pub(crate) cmds: Vec<crate::mesh::Cmd>,
+    pub(crate) dashes: Vec<[f32; 4]>,
+    pub(crate) tints: Vec<Option<Tint>>,
+    pub(crate) clip: [f32; 4],
+    pub(crate) quant: [f32; 3],
+    /// Per pattern: its phase at the tile origin and repeats per tile-local metre.
+    pub(crate) patterns: [[f32; 4]; MAX_PATTERNS],
     /// The clip box as two triangles, marking where the tile is drawn at all.
-    paper: wgpu::Buffer,
+    pub(crate) paper: wgpu::Buffer,
     /// Bytes of GPU memory this tile holds, for cache budgets.
     pub bytes: usize,
 }
@@ -107,6 +113,7 @@ pub struct Renderer {
     pub(crate) compose_layout: wgpu::BindGroupLayout,
     // Indexed by blend: 0 overprint, 1 knock-out, 2 erase.
     pub(crate) tri: [wgpu::RenderPipeline; 3],
+    pub(crate) paper: wgpu::RenderPipeline,
     pub(crate) pattern: [wgpu::RenderPipeline; 2],
     pub(crate) line: [wgpu::RenderPipeline; 3],
     pub(crate) tint: [wgpu::RenderPipeline; 2],
@@ -120,92 +127,13 @@ pub struct Renderer {
     /// Clamped: a tint raster must not wrap round at its edges.
     pub(crate) tint_sampler: wgpu::Sampler,
     pub(crate) ramps: wgpu::TextureView,
+    /// The repeat of each baked pattern, paper mm.
+    pub(crate) pattern_tiles: Vec<[f64; 2]>,
     /// Plate targets by size; a couple are kept so switching scale does not reallocate.
     pub(crate) targets: Vec<Targets>,
 }
 
 impl Renderer {
-    /// Upload one tile. `scene` supplies the tint rasters the mesh refers to.
-    pub fn upload(&self, gpu: &Gpu, mesh: &TileMesh, scene: &Scene) -> GpuTile {
-        let d = &gpu.device;
-        // wgpu rejects empty buffers, so pad to one element.
-        let buf = |label: &str, bytes: &[u8], usage: wgpu::BufferUsages, min: usize| {
-            let padded;
-            let contents = if bytes.is_empty() {
-                padded = vec![0u8; min];
-                &padded[..]
-            } else {
-                bytes
-            };
-            d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
-        };
-        let uniform = d.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("view"),
-            size: size_of::<ViewUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("view"),
-            layout: &self.view_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
-        });
-        let mut tints: Vec<Option<Tint>> = Vec::new();
-        for r in &scene.rasters {
-            let size = wgpu::Extent3d { width: r.width, height: r.height, depth_or_array_layers: 1 };
-            let desc = wgpu::TextureDescriptor {
-                label: Some("tint"),
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            };
-            let view = d.create_texture_with_data(&gpu.queue, &desc, wgpu::util::TextureDataOrder::LayerMajor, &r.data).create_view(&Default::default());
-            let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tint"),
-                layout: &self.tint_layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tint_sampler) },
-                ],
-            });
-            let (x0, y1) = ((r.origin.x - mesh.origin.x) as f32, (r.origin.y - mesh.origin.y) as f32);
-            let (x1, y0) = (x0 + (r.width as f64 * r.pixel) as f32, y1 - (r.height as f64 * r.pixel) as f32);
-            let ink = (r.plate as u32) << 8;
-            let v = |pos, uv| TriVertex { pos, uv, ink };
-            let quad = [
-                v([x0, y1], [0.0, 0.0]),
-                v([x1, y1], [1.0, 0.0]),
-                v([x0, y0], [0.0, 1.0]),
-                v([x0, y0], [0.0, 1.0]),
-                v([x1, y1], [1.0, 0.0]),
-                v([x1, y0], [1.0, 1.0]),
-            ];
-            tints.push(Some(Tint { quad: buf("tint quad", bytemuck::cast_slice(&quad), wgpu::BufferUsages::VERTEX, 0), bind }));
-        }
-        let [x0, y0, x1, y1] = mesh.clip;
-        // Coverage 0 with alpha 1: under the MAX blend this only marks the plates' alpha.
-        let paper = [[x0, y0], [x1, y0], [x0, y1], [x0, y1], [x1, y0], [x1, y1]].map(|pos| TriVertex { pos, uv: [0.0; 2], ink: 0 });
-        GpuTile {
-            paper: buf("paper", bytemuck::cast_slice(&paper), wgpu::BufferUsages::VERTEX, 0),
-            origin: mesh.origin,
-            metres_per_mm: scene.metres_per_mm,
-            verts: buf("verts", bytemuck::cast_slice(&mesh.verts), wgpu::BufferUsages::VERTEX, size_of::<TriVertex>()),
-            indices: buf("indices", bytemuck::cast_slice(&mesh.indices), wgpu::BufferUsages::INDEX, 4),
-            lines: buf("lines", bytemuck::cast_slice(&mesh.lines), wgpu::BufferUsages::VERTEX, size_of::<LineInst>()),
-            uniform,
-            bind,
-            cmds: mesh.cmds.clone(),
-            dashes: mesh.dashes.clone(),
-            tints,
-            clip: mesh.clip,
-            bytes: mesh.bytes() + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>(),
-        }
-    }
-
     /// Index of the plate targets of this size, creating them if needed.
     fn targets(&mut self, gpu: &Gpu, w: u32, h: u32) -> usize {
         if let Some(i) = self.targets.iter().position(|t| t.size == (w, h)) {
@@ -267,6 +195,8 @@ impl Renderer {
                 clip: tile.clip,
                 quad_x: [(2.0 * q[0][0] / w) as f32, (2.0 * q[0][1] / w) as f32, (2.0 * q[0][2] / w) as f32, (c.x - tile.origin.x) as f32],
                 quad_y: [(-2.0 * q[1][0] / h) as f32, (-2.0 * q[1][1] / h) as f32, (-2.0 * q[1][2] / h) as f32, (c.y - tile.origin.y) as f32],
+                quant: [tile.quant[0], tile.quant[1], tile.quant[2], 0.0],
+                patterns: tile.patterns,
                 dashes: [[0.0; 4]; 32],
             };
             for (slot, dash) in u.dashes.iter_mut().zip(&tile.dashes) {
@@ -292,7 +222,7 @@ impl Renderer {
         for tile in tiles {
             pass.set_bind_group(0, &tile.bind, &[]);
             if self.transparent {
-                pass.set_pipeline(&self.tri[0]);
+                pass.set_pipeline(&self.paper);
                 pass.set_vertex_buffer(0, tile.paper.slice(..));
                 pass.draw(0..6, 0..1);
             }

@@ -155,7 +155,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
     let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
     let segs: usize = meshes.iter().map(|m| m.lines.len()).sum();
     let draws: usize = meshes.iter().map(|m| m.cmds.len()).sum();
-    let bytes: usize = meshes.iter().map(|m| m.verts.len() * 20 + m.indices.len() * 4 + m.lines.len() * 36).sum();
+    let bytes: usize = meshes.iter().map(|m| m.bytes()).sum();
     println!(
         "{} tile(s): {} triangles, {} line segments, {} draw calls, {:.1} MB of buffers; decoded and meshed in {:.1?}",
         meshes.len(),

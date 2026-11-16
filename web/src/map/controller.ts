@@ -14,7 +14,7 @@ import type { DatasetInfo, DocKind } from '../lib/types';
 import { useApp, type Basemap, type Overlays } from '../state/store';
 import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
 import { addTent, registerDemFill } from './symbols';
-import type { TopoInfo } from './topoLayer';
+import type { TopoInfo, TopoStatus } from './topoLayer';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -36,6 +36,8 @@ interface MapState {
   dataDone: boolean;
   topo: TopoInfo | null;
   topoError: string | null;
+  /** What vector Topo is doing (see `TopoStatus`); null until it starts. */
+  topoStatus: TopoStatus | null;
   zoom: number;
   bearing: number;
   centre: LngLat;
@@ -54,6 +56,7 @@ export const useMap = create<MapState>(() => ({
   dataDone: false,
   topo: null,
   topoError: null,
+  topoStatus: null,
   zoom: 5,
   bearing: 0,
   centre: [172.5, -41],
@@ -135,7 +138,7 @@ async function ensureTopo() {
       (topoLayer = await createTopoLayer(map, TOPO_LAYER, (topo) => {
         console.info(`vector Topo: ${topo.backend}, pack ${(topo.pointer.bytes / 1e6).toFixed(1)} MB`);
         useMap.setState({ topo });
-      }));
+      }, (topoStatus) => useMap.setState({ topoStatus })));
     if (useApp.getState().basemap === 'topo' && !map.getLayer(TOPO_LAYER)) map.addLayer(layer, wired.topoBefore);
   } catch (e) {
     console.error(e);

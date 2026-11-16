@@ -124,5 +124,6 @@ impl Renderer {
             }
         }
         self.patterns = bind(gpu, &self.pattern_layout, &self.sampler, &tex);
+        self.pattern_tiles = scene.patterns.iter().map(|p| p.tile).collect();
     }
 }
