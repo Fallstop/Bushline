@@ -1,6 +1,6 @@
 //! Building the renderer: bind group layouts, pipelines, the ink ramp texture.
 
-use crate::buffers::{LineInst, TriVertex};
+use crate::buffers::{LineInst, QuadVertex, TriVertex};
 use crate::renderer::{Gpu, PLATE_FORMAT, Renderer, SAMPLES};
 use topo_core::ink::{InkModel, MAX_PLATES};
 use wgpu::util::DeviceExt;
@@ -18,8 +18,10 @@ fn blend(mode: usize) -> wgpu::BlendState {
     wgpu::BlendState { color: c, alpha: c }
 }
 
-const TRI_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32];
-const LINE_ATTRS: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32];
+// Few attributes, each packing several fields: on WebGL every attribute costs several calls per draw.
+const TRI_ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Uint32x2];
+const QUAD_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32];
+const LINE_ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Uint32x4, 1 => Uint32];
 
 impl Renderer {
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, inks: &InkModel) -> Renderer {
@@ -128,13 +130,16 @@ impl Renderer {
         };
         let tri_buf =
             || wgpu::VertexBufferLayout { array_stride: size_of::<TriVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &TRI_ATTRS };
+        let quad_buf =
+            || wgpu::VertexBufferLayout { array_stride: size_of::<QuadVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &QUAD_ATTRS };
         let line_buf =
             || wgpu::VertexBufferLayout { array_stride: size_of::<LineInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &LINE_ATTRS };
         let fs = |name: &'static str, mode: usize| if mode == 2 { [name, "_erase_fs"].concat() } else { [name, "_fs"].concat() };
         let tri = [0, 1, 2].map(|m| pipeline("tri", &plain, "tri_vs", &fs("tri", m), tri_buf(), false, m));
         let pattern = [0, 1].map(|m| pipeline("pattern", &with_patterns, "tri_vs", "pattern_fs", tri_buf(), false, m));
         let line = [0, 1, 2].map(|m| pipeline("line", &plain, "line_vs", &fs("line", m), line_buf(), true, m));
-        let tint = [0, 1].map(|m| pipeline("tint", &with_tint, "tint_vs", "tint_fs", tri_buf(), false, m));
+        let tint = [0, 1].map(|m| pipeline("tint", &with_tint, "tint_vs", "tint_fs", quad_buf(), false, m));
+        let paper = pipeline("paper", &plain, "tint_vs", "paper_fs", quad_buf(), false, 0);
         let compose_pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("compose"),
             bind_group_layouts: &[Some(&compose_layout)],
@@ -197,6 +202,7 @@ impl Renderer {
             tint_layout,
             compose_layout,
             tri,
+            paper,
             pattern,
             line,
             tint,
@@ -205,6 +211,7 @@ impl Renderer {
             sampler,
             tint_sampler,
             ramps,
+            pattern_tiles: Vec::new(),
             targets: Vec::new(),
         }
     }

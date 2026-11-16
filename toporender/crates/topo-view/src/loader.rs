@@ -4,6 +4,7 @@ use crate::Key;
 use anyhow::Result;
 use std::sync::Arc;
 use topo_core::{geom::Pt, scene::Scene};
+use topo_gpu::TileBytes;
 use topo_gpu::mesh::TileMesh;
 use topo_pack::{Entry, Header};
 
@@ -11,6 +12,18 @@ use topo_pack::{Entry, Header};
 pub struct Prepared {
     pub mesh: TileMesh,
     pub scene: Scene,
+    /// Where the arrays and samples are, when they are not in `mesh` and `scene`.
+    pub bulk: Option<Box<dyn TileBytes>>,
+}
+
+impl Prepared {
+    /// Bytes of GPU memory the tile will take.
+    pub fn bytes(&self) -> usize {
+        match &self.bulk {
+            Some(b) => (0..3 + self.scene.rasters.len()).map(|p| b.len(p)).sum(),
+            None => self.mesh.bytes() + self.scene.rasters.iter().map(|r| r.data.len()).sum::<usize>(),
+        }
+    }
 }
 
 pub(crate) type Completed = (Key, Result<Prepared>);
@@ -22,7 +35,7 @@ pub fn prepare(header: &Header, block: &[u8], entry: Entry) -> Result<Prepared> 
     let mesh = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox))?;
     // Drop decoded geometry on the worker; upload needs only the rasters and paper scale.
     let scene = Scene { metres_per_mm: scene.metres_per_mm, rasters: scene.rasters, ..Scene::default() };
-    Ok(Prepared { mesh, scene })
+    Ok(Prepared { mesh, scene, bulk: None })
 }
 
 #[cfg(not(target_arch = "wasm32"))]

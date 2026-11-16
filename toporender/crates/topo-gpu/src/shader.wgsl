@@ -16,6 +16,10 @@ struct View {
     // and the tile-local point they are taken about. Zero for a flat view.
     quad_x: vec4f,
     quad_y: vec4f,
+    // The vertex grid: step, then the tile-local position of step 0.
+    quant: vec4f,
+    // Per pattern: phase at the tile origin and repeats per metre, x then y.
+    patterns: array<vec4f, 32>,
     dashes: array<vec4f, 32>,
 }
 @group(0) @binding(0) var<uniform> view: View;
@@ -47,6 +51,11 @@ fn outside(local: vec2f) -> bool {
     return any(local < view.clip.xy) || any(local >= view.clip.zw);
 }
 
+// A position packed as two u16 grid steps, x in the low half.
+fn dequant(q: u32) -> vec2f {
+    return vec2f(f32(q & 0xffffu), f32(q >> 16u)) * view.quant.x + view.quant.yz;
+}
+
 fn to_clip(p: vec2f) -> vec2f {
     let d = p - vec2f(view.quad_x.w, view.quad_y.w);
     let dd = vec3f(d.x * d.x, 2.0 * d.x * d.y, d.y * d.y);
@@ -64,10 +73,14 @@ struct TriOut {
 }
 
 @vertex
-fn tri_vs(@location(0) pos: vec2f, @location(1) uv: vec2f, @location(2) ink: u32) -> TriOut {
+// The vertex is (position, ink).
+fn tri_vs(@location(0) v: vec2u) -> TriOut {
+    let pos = dequant(v.x);
+    let ink = v.y;
     var out: TriOut;
     out.pos = vec4f(to_clip(pos), 0.0, 1.0);
-    out.uv = uv;
+    let pattern = view.patterns[min(max(ink >> 16u, 1u) - 1u, 31u)];
+    out.uv = pattern.xy + pos * pattern.zw;
     out.ink = ink;
     out.local = pos;
     return out;
@@ -123,7 +136,11 @@ struct LineOut {
 }
 
 @vertex
-fn line_vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2f, @location(1) p1: vec2f, @location(2) params: vec4f, @location(3) ink: u32) -> LineOut {
+// The instance is (p0, p1, distance at p0, width) and the style.
+fn line_vs(@builtin(vertex_index) vi: u32, @location(0) seg: vec4u, @location(1) style: u32) -> LineOut {
+    let p0 = dequant(seg.x);
+    let p1 = dequant(seg.y);
+    let params = vec2f(bitcast<f32>(seg.z), bitcast<f32>(seg.w));
     let half_vp = view.px.xy * 0.5;
     let s0 = to_clip(p0) * half_vp;
     let s1 = to_clip(p1) * half_vp;
@@ -147,9 +164,9 @@ fn line_vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2f, @location(1) 
     out.local = p0 + vec2f(view.row1.y * q.x - view.row0.y * q.y, view.row0.x * q.y - view.row1.x * q.x) / det;
     out.along = along;
     out.across = v * reach;
-    out.seg = vec4f(len, half_w, params.x, params.z);
-    out.ink = ink;
-    out.caps = u32(params.w);
+    out.seg = vec4f(len, half_w, params.x, f32(i32(style >> 18u)) - 1.0);
+    out.ink = style & 0xffffu;
+    out.caps = (style >> 16u) & 3u;
     return out;
 }
 
@@ -226,6 +243,15 @@ fn tint_vs(@location(0) pos: vec2f, @location(1) uv: vec2f, @location(2) ink: u3
     out.ink = ink;
     out.local = pos;
     return out;
+}
+
+// The paper under a tile: no ink, but alpha marks where the tile is drawn.
+@fragment
+fn paper_fs(in: TintOut) -> Plates {
+    if (outside(in.local)) {
+        discard;
+    }
+    return plates(0u, 1.0);
 }
 
 @fragment

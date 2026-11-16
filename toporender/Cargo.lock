@@ -2522,6 +2522,7 @@ dependencies = [
  "topo-core",
  "topo-gpu",
  "topo-pack",
+ "web-time",
  "wgpu",
 ]
 
@@ -2531,6 +2532,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
+ "glow",
  "js-sys",
  "topo-core",
  "topo-gpu",
@@ -2539,6 +2541,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "web-time",
  "wgpu",
 ]
 
