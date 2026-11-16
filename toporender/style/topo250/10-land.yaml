@@ -1,0 +1,68 @@
+# Sea, land cover and built-up areas. The data has no sea polygon;
+# tools/topo250-merge.py makes one from the land (`sea`), so the sea can knock
+# out the relief as on the printed map.
+palette:
+  land_sea: "#d1e7f5"
+  land_native: "#e1ebc3"   # 40% green, as Topo50
+  land_exotic: "#ebf1d9"   # 20% green: (220,229,203) under flat relief
+  land_green: "#a4be5c"
+  land_residential: "#c9c6c4"
+  land_ice: "#ffffff"
+  land_sand: "#f6ead2"
+symbols:
+  land_conifer:
+    parts:
+      - {d: "M 0 -0.45 L 0 0.45", stroke: land_green, width: 0.1}
+      - {d: "M -0.25 0.1 L 0 -0.2 L 0.25 0.1", stroke: land_green, width: 0.1}
+  land_dot:
+    parts:
+      - {circle: [0, 0, 0.07], fill: black}
+patterns:
+  land_shingle:
+    tile: [0.8, 0.8]
+    items:
+      - {symbol: land_dot, at: [0.2, 0.2]}
+      - {symbol: land_dot, at: [0.6, 0.6]}
+  land_exotic_trees:
+    tile: [2.5, 2.5]
+    items:
+      - {symbol: land_conifer, at: [0.6, 0.6]}
+      - {symbol: land_conifer, at: [1.85, 1.85]}
+layers:
+  - id: land_sea
+    source: t250.sea
+    rules:
+      - draw:
+          - {z: 195, fill: {color: land_sea}}
+  - id: land_native
+    source: t250.native_polygons
+    rules:
+      - draw:
+          - {z: 10, blend: overprint, fill: {color: land_native}}
+          - {z: 13, blend: overprint, line: {color: land_green, width: 0.08}}
+  - id: land_exotic
+    source: t250.exotic_polygons
+    rules:
+      - draw:
+          - {z: 11, blend: overprint, fill: {color: land_exotic}}
+          - {z: 12, blend: overprint, fill: {pattern: land_exotic_trees}}
+  - id: land_residential
+    source: t250.residential_area_polygons
+    rules:
+      - draw:
+          - {z: 20, blend: overprint, fill: {color: land_residential}}
+  - id: land_snow
+    source: t250.snow_polygons
+    rules:
+      - draw:
+          - {z: 30, fill: {color: land_ice}}
+  - id: land_shingle
+    source: t250.shingle_polygons
+    rules:
+      - draw:
+          - {z: 32, blend: overprint, fill: {pattern: land_shingle}}
+  - id: land_sand
+    source: t250.sand_polygons
+    rules:
+      - draw:
+          - {z: 31, blend: overprint, fill: {color: land_sand}}

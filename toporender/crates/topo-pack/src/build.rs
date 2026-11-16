@@ -75,6 +75,19 @@ fn read_block(path: &Path) -> Result<BlockIndex> {
     Ok(BlockIndex { style, tiles })
 }
 
+/// The style and the decoded tiles of one level in a block file.
+pub fn read_level(path: &Path, level: u8) -> Result<(StyleBlock, Vec<(TileKey, topo_core::scene::Scene)>)> {
+    let block = read_block(path)?;
+    let file = File::open(path)?;
+    let mut tiles = Vec::new();
+    for (key, at, len) in block.tiles.into_iter().filter(|(k, ..)| k.0 == level) {
+        let mut buf = vec![0u8; usize::try_from(len)?];
+        file.read_exact_at(&mut buf, at)?;
+        tiles.push((key, codec::decode_tile(&block.style, &zstd::decode_all(&buf[..])?)?));
+    }
+    Ok((block.style, tiles))
+}
+
 /// What `assemble` wrote.
 pub struct Assembled {
     pub bytes: u64,

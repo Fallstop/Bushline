@@ -312,7 +312,12 @@ impl<'a> Builder<'a> {
             }
             self.push_markers(c, symbol, instances);
         } else if let (Some(t), Some([text, font, size])) = (&d.text, &c.text) {
-            let Value::Text(string) = text.eval(&f.values) else { return Ok(()) };
+            let string = match text.eval(&f.values) {
+                Value::Text(s) => s,
+                // Spot heights and the like: whole numbers print without a decimal point.
+                Value::Num(n) if n.is_finite() => format!("{n}"),
+                _ => return Ok(()),
+            };
             // A row with no usable font is skipped, not fatal: one bad label must not lose the map.
             let key = font.eval(&f.values);
             let Some(fi) = key.as_str().and_then(|k| self.scene.fonts.iter().position(|f| f == k)) else { return Ok(()) };
@@ -354,7 +359,12 @@ impl<'a> Builder<'a> {
                 (TextLayout::Point, Geometry::Points(pts)) => {
                     let deg = c.angle.as_ref().and_then(|e| e.eval(&f.values).as_f64()).unwrap_or(0.0);
                     for p in pts {
-                        text::on_point(face, &string, em, *p, deg, mpm, t.tracking, t.rise, &mut glyphs);
+                        let anchor = match aligned {
+                            Fit::Start => 0.0,
+                            Fit::End => 1.0,
+                            _ => 0.5,
+                        };
+                        text::on_point(face, &string, em, *p, deg, anchor, t.offset, mpm, t.tracking, t.rise, &mut glyphs);
                     }
                 }
                 _ => {}

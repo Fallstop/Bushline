@@ -31,13 +31,16 @@ struct Cli {
 
 #[derive(Args, Clone)]
 pub(crate) struct Env {
-    /// Style directory (merged *.yaml).
-    #[arg(long, global = true, default_value = "style/topo50")]
-    style: PathBuf,
+    /// The map series: picks the default style, data, raster sheets and relief.
+    #[arg(long, global = true, value_enum, default_value = "topo50")]
+    product: Product,
+    /// Style directory (merged *.yaml). Default: style/<product>.
+    #[arg(long, global = true)]
+    style: Option<PathBuf>,
     /// Directory the style's database paths are relative to.
     #[arg(long, global = true, env = "TOPO_DATA")]
     data: Option<PathBuf>,
-    /// Directory of LINZ Topo50 GeoTIFF sheets.
+    /// Directory of the product's LINZ GeoTIFF sheets.
     #[arg(long, global = true, env = "TOPO_RASTERS")]
     rasters: Option<PathBuf>,
     /// Directory of LINZ relief shade TIFFs (<SHEET>_reliefshade.tiff).
@@ -53,6 +56,29 @@ pub(crate) struct Env {
     /// Directory of SVG symbols.
     #[arg(long, global = true, env = "TOPO_SYMBOLS")]
     symbols: Option<PathBuf>,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Product {
+    Topo50,
+    Topo250,
+}
+
+impl Product {
+    /// Default style directory, then data, raster sheets and relief under the
+    /// sources directory.
+    fn defaults(self) -> [&'static str; 4] {
+        match self {
+            Product::Topo50 => ["style/topo50", "topo-vector/work", "topo50", "topo-relief"],
+            Product::Topo250 => ["style/topo250", "topo250-vector/work", "topo250", "topo250-relief"],
+        }
+    }
+}
+
+impl Env {
+    pub(crate) fn style_dir(&self) -> PathBuf {
+        self.style.clone().unwrap_or_else(|| PathBuf::from(self.product.defaults()[0]))
+    }
 }
 
 #[derive(Args, Clone)]
@@ -191,8 +217,9 @@ impl Session {
     pub(crate) fn new(env: &Env) -> Result<Session> {
         let home = std::env::var("HOME").unwrap_or_default();
         let sources = PathBuf::from(home).join(".local/share/bushline/sources");
-        let style = Style::load_dir(&env.style)?;
-        let data = env.data.clone().unwrap_or_else(|| sources.join("topo-vector/work"));
+        let [_, data_dir, raster_dir, relief_dir] = env.product.defaults();
+        let style = Style::load_dir(&env.style_dir())?;
+        let data = env.data.clone().unwrap_or_else(|| sources.join(data_dir));
         let font_dir = env.fonts.clone().unwrap_or_else(|| sources.join("topo-vector/qgis/topographic-qgis/fonts"));
         let mut fonts = BTreeMap::new();
         for (key, file) in &style.fonts {
@@ -204,10 +231,10 @@ impl Session {
             data,
             font_dir,
             symbols: env.symbols.clone().unwrap_or_else(|| sources.join("topo-vector/qgis/topographic-qgis/map-series/nztopo50/symbol")),
-            rasters: env.rasters.clone().unwrap_or_else(|| sources.join("topo50")),
+            rasters: env.rasters.clone().unwrap_or_else(|| sources.join(raster_dir)),
             fonts,
             registration: [env.registration.first().copied().unwrap_or(0.0), env.registration.get(1).copied().unwrap_or(0.0)],
-            relief: relief::Relief::new(env.relief.clone().unwrap_or_else(|| sources.join("topo-relief"))),
+            relief: relief::Relief::new(env.relief.clone().unwrap_or_else(|| sources.join(relief_dir))),
             style,
             env: env.clone(),
         })

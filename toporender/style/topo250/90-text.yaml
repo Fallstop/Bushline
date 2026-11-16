@@ -1,0 +1,30 @@
+# Names. The data has each named feature's position, not the printed label's,
+# so labels sit to the right of their point, as most printed ones do. `size`
+# is about 0.45 mm of em per unit (measured on sheet 09: "Taringamotu", size
+# 4.1, is 9.1 mm wide; "Taumarunui", 6.1, is 15.4 mm).
+fonts:
+  Regular: NimbusSansLINZ-Regular.otf
+  Italic: NimbusSansLINZ-Italic.otf
+  Bold: NimbusSansLINZ-Bold.otf
+  Narrow: NimbusSansLINZ-Narrow.otf
+  Narrow Italic: NimbusSansLINZ-NarrowItalic.otf
+  Narrow Bold: NimbusSansLINZ-NarrowBold.otf
+layers:
+  - id: text_water
+    source: t250.geographic_names
+    where: desc_code in ('STRM', 'LAKE', 'BAY', 'STRA', 'BCH', 'WWAY', 'LGN', 'HBR')
+    rules:
+      - draw:
+          - {z: 905, blend: overprint, text: {text: name, font: "'Italic'", size: size * 0.45, color: ink_blue, layout: point, align: "'start'", offset: [1.2, 0]}}
+  - id: text_place
+    source: t250.geographic_names
+    where: desc_code in ('POPL', 'TOWN', 'USAT', 'HSTD', 'LOC', 'SBRB', 'CITY')
+    rules:
+      - draw:
+          - {z: 900, blend: overprint, text: {text: name, font: "'Narrow Bold'", size: size * 0.45, color: black, layout: point, align: "'start'", offset: [1.2, 0]}}
+  - id: text_other
+    source: t250.geographic_names
+    where: desc_code not in ('STRM', 'LAKE', 'BAY', 'STRA', 'BCH', 'WWAY', 'LGN', 'HBR', 'POPL', 'TOWN', 'USAT', 'HSTD', 'LOC', 'SBRB', 'CITY')
+    rules:
+      - draw:
+          - {z: 900, blend: overprint, text: {text: name, font: "'Italic'", size: size * 0.45, color: black, layout: point, align: "'start'", offset: [1.2, 0]}}
