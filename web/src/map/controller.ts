@@ -68,7 +68,8 @@ let under = false;
 let topoAdding = false;
 /** Set once DOC is on the map: vector Topo then starts even before it can draw. */
 let topoSoon = false;
-let loaded = false;
+/** The style has loaded (`isStyleLoaded` also waits for every tile, including DOC's GeoJSON). */
+let styled = false;
 /** DOC layers waiting for their sources, as object URLs. */
 const pendingDoc = new Map<DocKind, string>();
 let watchId: number | null = null;
@@ -106,7 +107,7 @@ function report() {
 }
 
 function applyVisibility() {
-  if (!map || !wired || !map.isStyleLoaded()) return;
+  if (!map || !wired || !styled) return;
   const { basemap, overlays } = useApp.getState();
   const from = basemap === 'aerial' ? wired.rasterFrom.aerial : basemap === 'osm' ? undefined : wired.rasterFrom.topo;
   // Hysteresis, so a pinch around the boundary does not reload the vector detail.
@@ -166,8 +167,8 @@ function topoWhenIdle() {
   if (topoSoon) return;
   const go = () => {
     topoSoon = true;
-    // Before the map loads, its load handler starts it.
-    if (loaded && useApp.getState().basemap === 'topo') void ensureTopo();
+    // Before the style loads, its handler starts it.
+    if (styled && useApp.getState().basemap === 'topo') void ensureTopo();
   };
   if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 3000 });
   else setTimeout(go, 500);
@@ -256,10 +257,14 @@ async function build(container: HTMLElement) {
     m.touchPitch.disable();
     m.once('styledata', () => m.hasImage('doc-tent') || addTent(m));
     m.on('styledata', flushDoc);
-    m.on('load', () => {
-      loaded = true;
+    // Layers can be shown, hidden and added once the style itself has loaded; its tiles needn't have.
+    m.once('style.load', () => {
+      styled = true;
       applyVisibility();
       applySelection();
+    });
+    m.on('load', () => {
+      applyVisibility();
       report();
       useMap.setState({ ready: true });
     });
