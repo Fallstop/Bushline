@@ -6,6 +6,7 @@ import { type Map as MlMap, type LngLatBoundsLike, type PaddingOptions } from 'm
 import 'maplibre-gl/dist/maplibre-gl.css';
 // Bundled by Vite with its imports; MapLibre's own lookup assumes its dist folder layout.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import wasmUrl from '../topo/pkg/topo_web_bg.wasm?url';
 import { create } from 'zustand';
 import * as api from '../lib/api';
 import { loadData } from '../lib/data';
@@ -229,6 +230,23 @@ function applySelection() {
 
 let starting: Promise<void> | null = null;
 
+/** Metres per CSS pixel the map opens at: the camera from the link, else the saved one, else the whole country. */
+function startMpp() {
+  const hash = location.hash.match(/map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/);
+  const start = hash ? { zoom: +hash[1], center: [+hash[3], +hash[2]] as LngLat } : savedCamera();
+  return start ? (40075016.686 * Math.cos((start.center[1] * Math.PI) / 180)) / (512 * 2 ** start.zoom) : 1e6;
+}
+
+/**
+ * Opening where vector Topo draws, its renderer (the largest download) starts with the app's
+ * own requests instead of after the style loads; the layer's fetch then takes the preloaded copy.
+ */
+if (useApp.getState().basemap === 'topo' && vectorDraws(startMpp())) {
+  void import('./topoLayer').catch(() => {});
+  const link = Object.assign(document.createElement('link'), { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: wasmUrl });
+  document.head.append(link);
+}
+
 /** Started on import, before React first renders: the data worker needs only the release. */
 const releasing = api.release();
 releasing.then(startData, () => {});
@@ -250,11 +268,7 @@ async function build(container: HTMLElement) {
     wired = buildStyle(layers);
     // Hidden in the style itself: MapLibre fetches tiles for every visible layer as soon as it loads.
     const { basemap, overlays } = useApp.getState();
-    // Before the map exists: the camera from the link, else the saved one, else the whole country.
-    const hash = location.hash.match(/map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/);
-    const start = hash ? { zoom: +hash[1], center: [+hash[3], +hash[2]] as LngLat } : savedCamera();
-    const startMpp = start ? (40075016.686 * Math.cos((start.center[1] * Math.PI) / 180)) / (512 * 2 ** start.zoom) : 1e6;
-    const vector = vectorDraws(startMpp);
+    const vector = vectorDraws(startMpp());
     for (const l of wired.style.layers) l.layout = { ...l.layout, visibility: isVisible(l.id, basemap, overlays, false, vector) ? 'visible' : 'none' } as never;
     const saved = savedCamera();
     map = new maplibregl.Map({
