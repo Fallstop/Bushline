@@ -21,4 +21,4 @@ mod sink;
 
 pub use mesh::TileMesh;
 pub use offscreen::{render_rgba, time_frames};
-pub use renderer::{Gpu, GpuTile, Renderer, View};
+pub use renderer::{Gpu, GpuTile, Placement, Renderer, View};

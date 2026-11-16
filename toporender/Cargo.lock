@@ -2518,9 +2518,27 @@ name = "topo-view"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "topo-core",
  "topo-gpu",
  "topo-pack",
+ "wgpu",
+]
+
+[[package]]
+name = "topo-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "console_error_panic_hook",
+ "js-sys",
+ "topo-core",
+ "topo-gpu",
+ "topo-pack",
+ "topo-view",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
 ]
 

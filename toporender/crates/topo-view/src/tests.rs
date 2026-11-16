@@ -187,10 +187,10 @@ fn prepared_tiles_preserve_paper_scale() {
     let header = Arc::new(topo_pack::read_header(&bytes).unwrap());
     let entry = *header.entry(0, 0, 0).unwrap();
     let mut loader = loader::Loader::new(header, bytes).unwrap();
-    assert!(loader.load(std::iter::once(((0, 0, 0), entry))).is_empty());
+    assert!(loader.load(vec![((0, 0, 0), entry)]).is_empty());
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let mut ready = loader.load(std::iter::empty());
+        let mut ready = loader.load(Vec::new());
         if let Some((key, result)) = ready.pop() {
             assert_eq!(key, (0, 0, 0));
             let tile = result.unwrap();
@@ -203,4 +203,19 @@ fn prepared_tiles_preserve_paper_scale() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+#[test]
+fn prepared_tiles_survive_the_worker_wire() {
+    let bytes = pack();
+    let header = topo_pack::read_header(&bytes).unwrap();
+    let entry = *header.entry(0, 3, 0).unwrap();
+    let mut tile = prepare(&header, header.slice(&bytes, &entry).unwrap(), entry).unwrap();
+    tile.scene.rasters.push(topo_core::scene::RasterLayer { origin: Pt::new(1.0, 2.0), pixel: 10.0, width: 2, height: 1, data: vec![7, 9], plate: 3 });
+    let back = Prepared::decode(&tile.encode()).unwrap();
+    assert_eq!(back.encode(), tile.encode());
+    assert_eq!(back.mesh.indices, tile.mesh.indices);
+    assert_eq!(back.mesh.origin, tile.mesh.origin);
+    assert_eq!(back.scene.metres_per_mm, 50.0);
+    assert_eq!(back.scene.rasters[0].data, vec![7, 9]);
 }

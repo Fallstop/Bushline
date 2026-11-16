@@ -1,0 +1,66 @@
+/* Alidade, the Android app's design (androidApp/.../theme/Theme.kt): bark-brown
+   ink on near-neutral paper with a red-ochre accent. Light only, as the app is. */
+:root {
+  --ink: #2a211b;
+  --ink2: #4c4038;
+  --ink3: #6b6058;
+  --mist: #e8e5e1;
+  --paper: #ffffff;
+  --sheet: #faf9f7;
+  --plate: rgb(250 249 247 / 0.95);
+  --glass: rgb(250 249 247 / 0.86);
+  --button: rgb(250 249 247 / 0.97);
+  --line: #d7d2cc;
+  --line2: #e6e2de;
+  --tint: #efece8;
+  --marker: #b5432a;
+  --marker-ink: #8e3320;
+  --marker-tint: #f6e6e0;
+  --warn: #fbeeea;
+  --fix: #1f63c6;
+  --fix-tint: #e6eefa;
+  --water: #3d86b8;
+  --good: #0f6b5a;
+  --track: #d8352a;
+
+  --condensed: "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  --sans: Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+
+  --island-shadow: 0 2px 6px rgb(42 33 27 / 0.25);
+  --island-border: 1px solid rgb(42 33 27 / 0.12);
+  --sheet-shadow: 0 -4px 18px rgb(42 33 27 / 0.25);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body {
+  background: var(--mist);
+  color: var(--ink);
+  font: 14px/19px var(--sans);
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--fix); outline-offset: 2px; }
+
+/* Type scale (Type in Theme.kt). Sentence case throughout; nothing in capitals. */
+.t-eyebrow { font: 500 13px/16px var(--condensed); letter-spacing: 0.2px; color: var(--ink3); }
+.t-section { font: 600 16px/20px var(--condensed); color: var(--ink); }
+.t-title { font: 600 21px/24px var(--condensed); color: var(--ink); }
+.t-meta { font: 400 13px/17px var(--sans); color: var(--ink3); }
+.t-big { font: 600 28px/30px var(--condensed); font-variant-numeric: tabular-nums; }
+.t-readout { font: 600 20px/22px var(--condensed); font-variant-numeric: tabular-nums; }
+.t-number { font: 600 16px/20px var(--condensed); font-variant-numeric: tabular-nums; }
+.t-body { font: 400 14px/19px var(--sans); color: var(--ink2); }
+.t-label { font: 600 14px/18px var(--sans); color: var(--ink); }
+.t-small { font: 400 12px/16px var(--sans); color: var(--ink3); }
+.t-mono { font: 400 11.5px/15px var(--mono); color: var(--ink2); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

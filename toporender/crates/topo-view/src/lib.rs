@@ -2,12 +2,15 @@
 //! function. No windowing; the host supplies the device and the target.
 
 mod loader;
+mod wire;
+
+pub use loader::{Prepared, prepare};
 
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use topo_core::geom::{BBox, Pt};
-use topo_gpu::{Gpu, GpuTile, Renderer, View};
+use topo_gpu::{Gpu, GpuTile, Placement, Renderer, View};
 use topo_pack::{Entry, Header};
 
 /// A tile address in the pack: overview level, then column and row in that level's grid.
@@ -15,19 +18,32 @@ pub type Key = (u8, i32, i32);
 /// Most tiles drawn at once. A view that would need more moves to a coarser
 /// level, and past the coarsest the zoom stops.
 const MAX_VISIBLE: usize = 48;
-/// Uploaded tiles kept beyond the visible ones.
+/// Uploaded tiles kept beyond the visible and prefetched ones.
 const CACHE_SPARE: usize = 8;
+/// Most tiles loaded ahead of need: the next coarser level, then neighbours.
+const AHEAD: usize = 12;
 /// GPU memory all uploaded tiles may hold together. A real tile is a few
 /// megabytes; a tile that would take the total past this is left blank.
 const CACHE_BYTES: usize = 512 << 20;
 /// Closest zoom, in ground metres per pixel.
 const MIN_UNITS_PER_PX: f64 = 0.02;
 
+/// Where prepared tiles come from: worker threads over a pack in memory, or
+/// whatever a host supplies (a browser streams them over HTTP).
+pub trait TileSource {
+    /// Start preparing `requests`, most wanted first, as far as capacity allows;
+    /// return every tile finished since the last call. Requests still in
+    /// flight may be repeated and must be ignored.
+    fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<(Key, Result<Prepared>)>;
+    /// Whether any request is still in flight.
+    fn pending(&self) -> bool;
+}
+
 pub struct MapView {
     renderer: Renderer,
     header: Arc<Header>,
     entries: HashMap<Key, Entry>,
-    loader: loader::Loader,
+    loader: Box<dyn TileSource>,
     /// Uploaded tiles and the frame each was last drawn in.
     tiles: HashMap<Key, (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
@@ -49,18 +65,23 @@ impl MapView {
     /// `pack` is a whole pack file. The view starts centred on its tiles.
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, pack: Vec<u8>) -> Result<MapView> {
         let header = Arc::new(topo_pack::read_header(&pack)?);
+        let loader = loader::Loader::new(header.clone(), pack)?;
+        Ok(Self::with_source(gpu, output, header, Box::new(loader)))
+    }
+
+    /// A view over a pack whose tiles come from `source`.
+    pub fn with_source(gpu: &Gpu, output: wgpu::TextureFormat, header: Arc<Header>, source: Box<dyn TileSource>) -> MapView {
         let style_scene = header.style.empty_scene();
         let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
         renderer.set_patterns(gpu, &style_scene);
         let extent = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.at(e.level).bbox(e.tx, e.ty)));
         let center = Pt::new((extent.min_x + extent.max_x) / 2.0, (extent.min_y + extent.max_y) / 2.0);
         let entries = header.tiles.iter().map(|e| ((e.level, e.tx, e.ty), *e)).collect();
-        let loader = loader::Loader::new(header.clone(), pack)?;
-        Ok(MapView {
+        MapView {
             renderer,
             header,
             entries,
-            loader,
+            loader: source,
             tiles: HashMap::new(),
             failed: HashSet::new(),
             crowded: HashSet::new(),
@@ -69,7 +90,22 @@ impl MapView {
             frame: 0,
             center,
             units_per_px: 4.0,
-        })
+        }
+    }
+
+    /// Ground extent of every tile in the pack.
+    pub fn extent(&self) -> BBox {
+        self.entries.values().fold(BBox::EMPTY, |b, e| b.union(self.header.grid.at(e.level).bbox(e.tx, e.ty)))
+    }
+
+    /// Closest and widest zoom for a `w` x `h` pixel view, in ground metres per pixel.
+    pub fn zoom_limits(&self, w: f64, h: f64) -> (f64, f64) {
+        (MIN_UNITS_PER_PX, self.widest(w, h))
+    }
+
+    /// Leave the output transparent where there are no tiles (see `Renderer::transparent`).
+    pub fn set_transparent(&mut self, on: bool) {
+        self.renderer.transparent = on;
     }
 
     /// Tiles currently uploaded, and tiles given up on (bad data or over budget).
@@ -114,13 +150,33 @@ impl MapView {
     /// in which case the host should draw another frame. `scale` is the plate
     /// resolution relative to the output (see `View::scale`).
     pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, width: u32, height: u32, scale: f32) -> bool {
-        self.frame += 1;
         // A resize can leave the view wider than the limit `zoom_at` enforced.
         self.units_per_px = self.units_per_px.min(self.widest(width as f64, height as f64));
         let (hw, hh) = (width as f64 / 2.0 * self.units_per_px, height as f64 / 2.0 * self.units_per_px);
         let area = BBox::new(self.center.x - hw, self.center.y - hh, self.center.x + hw, self.center.y + hh);
+        let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height, scale };
+        self.draw_area(gpu, target, [width, height], scale, area, self.units_per_px, &|at| view.placement(at))
+    }
+
+    /// Draw with the host's camera, in any projection: `area` is the ground
+    /// (pack coordinates) the output shows, `units_per_px` the ground metres
+    /// per output pixel, and `place` maps ground to output pixels. The camera
+    /// in `center` and `units_per_px` is ignored. Returns true while tiles
+    /// are still loading. A view wider than `zoom_limits` draws only part.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_area(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+        scale: f32,
+        area: BBox,
+        units_per_px: f64,
+        place: &dyn Fn(Pt) -> Placement,
+    ) -> bool {
+        self.frame += 1;
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
-        let mut level = self.header.level_for(self.units_per_px);
+        let mut level = self.header.level_for(units_per_px);
         let cover = |level: u8| self.header.grid.at(level).cover(&area).unwrap_or_default();
         let mut tiles = cover(level);
         // A large window can need too many tiles of the level its scale asks for.
@@ -137,11 +193,16 @@ impl MapView {
             self.crowded.clear();
             self.covered.clone_from(&wanted);
         }
-        wanted.retain(|k| self.entries.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k));
+        let usable = |k: &Key| self.entries.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k);
+        wanted.retain(usable);
         wanted.truncate(MAX_VISIBLE);
-        let requests = wanted.iter().filter(|k| !self.tiles.contains_key(k)).map(|k| (*k, self.entries[k]));
+        let mut ahead = self.ahead(level, &area);
+        ahead.retain(|k| usable(k) && !wanted.contains(k));
+        ahead.truncate(AHEAD);
+        let requests = wanted.iter().chain(&ahead).filter(|k| !self.tiles.contains_key(k)).map(|k| (*k, self.entries[k])).collect();
         for (key, result) in self.loader.load(requests) {
-            if !wanted.contains(&key) {
+            let needed = wanted.contains(&key);
+            if !needed && !ahead.contains(&key) {
                 continue;
             }
             let Ok(loader::Prepared { mesh, scene }) = result else {
@@ -152,7 +213,8 @@ impl MapView {
             // Spare tiles go first: only what is on screen can crowd out a new tile.
             let bytes = mesh.bytes() + scene.rasters.iter().map(|r| r.data.len()).sum::<usize>();
             let held = |tiles: &HashMap<Key, (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>();
-            if held(&self.tiles) + bytes > CACHE_BYTES {
+            // A tile loaded ahead never evicts anything to make room for itself.
+            if needed && held(&self.tiles) + bytes > CACHE_BYTES {
                 self.tiles.retain(|k, _| wanted.contains(k) || self.shown.contains(k));
             }
             if held(&self.tiles) + bytes > CACHE_BYTES {
@@ -172,12 +234,12 @@ impl MapView {
         let ready = wanted.iter().all(|k| self.tiles.contains_key(k));
         let other_level = self.shown.first().is_some_and(|k| k.0 != level);
         let show = if !ready && other_level { self.shown.clone() } else { wanted.clone() };
-        for key in &show {
+        for key in show.iter().chain(&ahead) {
             if let Some(t) = self.tiles.get_mut(key) {
                 t.1 = self.frame;
             }
         }
-        // Keep what is on screen plus the most recently used few.
+        // Keep what is on screen and ahead, plus the most recently used few.
         let frame = self.frame;
         let mut spare: Vec<(Key, u64)> = self.tiles.iter().filter(|(_, t)| t.1 != frame).map(|(k, t)| (*k, t.1)).collect();
         if spare.len() > CACHE_SPARE {
@@ -188,11 +250,35 @@ impl MapView {
             }
         }
         let visible: Vec<&GpuTile> = show.iter().filter_map(|k| self.tiles.get(k).map(|t| &t.0)).collect();
-        let view = View { origin: Pt::new(area.min_x, area.max_y), units_per_px: self.units_per_px, width, height, scale };
-        self.renderer.render(gpu, &view, &visible, target);
+        self.renderer.render_placed(gpu, size, scale, place, &visible, target);
         self.shown = show;
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
         self.loader.pending() || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
+    }
+
+    /// Tiles worth loading before they are needed: the next coarser level
+    /// over this view, so zooming out never shows a gap, then this level's
+    /// tiles within half a view of the edges, nearest first.
+    fn ahead(&self, level: u8, area: &BBox) -> Vec<Key> {
+        let mut out = Vec::new();
+        if let Some(up) = self.header.levels.iter().copied().find(|l| *l > level) {
+            let cover = self.header.grid.at(up).cover(area).unwrap_or_default();
+            if cover.len() <= AHEAD / 2 {
+                out.extend(cover.into_iter().map(|(x, y)| (up, x, y)));
+            }
+        }
+        let (gw, gh) = ((area.max_x - area.min_x) / 2.0, (area.max_y - area.min_y) / 2.0);
+        let grown = BBox::new(area.min_x - gw, area.min_y - gh, area.max_x + gw, area.max_y + gh);
+        let grid = self.header.grid.at(level);
+        let mut ring = grid.cover(&grown).unwrap_or_default();
+        let (cx, cy) = ((area.min_x + area.max_x) / 2.0, (area.min_y + area.max_y) / 2.0);
+        let distance = |t: &(i32, i32)| {
+            let b = grid.bbox(t.0, t.1);
+            ((b.min_x + b.max_x) / 2.0 - cx).hypot((b.min_y + b.max_y) / 2.0 - cy)
+        };
+        ring.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+        out.extend(ring.into_iter().map(|(x, y)| (level, x, y)));
+        out
     }
 }
 

@@ -140,22 +140,25 @@ impl Renderer {
             bind_group_layouts: &[Some(&compose_layout)],
             immediate_size: 0,
         });
-        let compose = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("compose"),
-            layout: Some(&compose_pl),
-            vertex: wgpu::VertexState { module: &compose_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &compose_shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(output.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let compose_with = |entry: &str| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("compose"),
+                layout: Some(&compose_pl),
+                vertex: wgpu::VertexState { module: &compose_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &compose_shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(output.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let compose = [compose_with("fs"), compose_with("fs_alpha")];
         // Ramp texture: one row per plate, white where a plate is unused.
         let mut data = vec![255u8; 256 * MAX_PLATES * 4];
         for (p, ramp) in inks.ramps.iter().enumerate() {
@@ -198,6 +201,7 @@ impl Renderer {
             line,
             tint,
             compose,
+            transparent: false,
             sampler,
             tint_sampler,
             ramps,

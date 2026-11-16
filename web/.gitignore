@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.wrangler/
+public/glyphs/
+src/topo/pkg/
+wrangler.deploy.jsonc
+.dev.vars

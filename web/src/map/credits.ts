@@ -1,0 +1,68 @@
+// The credit line (shell/Credit.kt): the licensors of the sources drawn in
+// view, basemap first, then DOC, then elevation; "© A, B, C and N more".
+
+import { useEffect, useState } from 'react';
+import * as api from '../lib/api';
+import { useApp } from '../state/store';
+import { useMap, visibleBounds } from './controller';
+
+const cellIndex = new Map<string, Promise<{ cellZoom: number; cells: api.Cell[] } | null>>();
+
+function cellsOf(id: string, l: api.LayerJson) {
+  if (!cellIndex.has(id)) cellIndex.set(id, (api.cells(l) ?? Promise.resolve(null)).catch(() => null));
+  return cellIndex.get(id)!;
+}
+
+const tileLon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
+const tileLat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+
+function shorten(name: string) {
+  if (name === 'Toitū Te Whenua Land Information New Zealand' || name === 'Toitū Te Whenua LINZ') return 'LINZ';
+  if (name === 'OpenStreetMap contributors') return 'OpenStreetMap';
+  return name;
+}
+
+async function licensors(id: string, l: api.LayerJson, zoom: number): Promise<string[]> {
+  if (l.bushline.kind === 'raster' && Math.round(zoom) < l.minzoom) return [];
+  const b = visibleBounds();
+  const index = await cellsOf(id, l);
+  let sources = l.bushline.sources;
+  if (index && b && Math.round(zoom) >= index.cellZoom) {
+    const z = index.cellZoom;
+    const ids = new Set<string>();
+    for (const c of index.cells) {
+      const [w, e, n, s] = [tileLon(c.x, z), tileLon(c.x + 1, z), tileLat(c.y, z), tileLat(c.y + 1, z)];
+      if (e >= b[0] && w <= b[2] && n >= b[1] && s <= b[3]) c.sourceIds.forEach((x) => ids.add(x));
+    }
+    sources = sources.filter((s) => ids.has(s.id));
+  }
+  return sources.flatMap((s) => s.licensors).map(shorten);
+}
+
+export function useCredits(): string {
+  const { basemap, overlays } = useApp();
+  const { layers, zoom, centre, datasets } = useMap();
+  const [text, setText] = useState('Map data');
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(async () => {
+      const base = basemap === 'osm' ? ['osm'] : basemap === 'aerial' ? ['aerial', 'satellite', 'osm'] : ['topo50', 'osm'];
+      const names: string[] = [];
+      for (const id of base) {
+        const l = layers.get(id);
+        if (l) names.push(...(await licensors(id, l, zoom)));
+      }
+      if (datasets.some((d) => d.id === 'doc') && (overlays.tracks || overlays.huts || overlays.campsites)) names.push('DOC');
+      const dem = layers.get('elevation');
+      if (dem && overlays.hillshade && basemap !== 'aerial') names.push(...(await licensors('elevation', dem, zoom)));
+      const unique = [...new Set(names)];
+      const line = unique.length === 0 ? 'Map data' : unique.length > 3 ? `© ${unique.slice(0, 3).join(', ')} and ${unique.length - 3} more` : `© ${unique.join(', ')}`;
+      if (live) setText(line);
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [basemap, overlays, layers, zoom, centre, datasets]);
+  return text;
+}

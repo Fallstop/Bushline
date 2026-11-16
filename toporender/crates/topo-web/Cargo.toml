@@ -1,0 +1,27 @@
+[package]
+name = "topo-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# The vector Topo layer for Bushline's web app: draws a pack, streamed over
+# HTTP range requests and prepared in Web Workers, under a MapLibre map.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1.0.104"
+topo-core = { version = "0.1.0", path = "../topo-core" }
+topo-gpu = { version = "0.1.0", path = "../topo-gpu" }
+topo-pack = { version = "0.1.0", path = "../topo-pack", default-features = false }
+topo-view = { version = "0.1.0", path = "../topo-view" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1.7"
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-sys = { version = "0.3.107", features = ["HtmlCanvasElement", "Worker", "MessageEvent", "console"] }
+wgpu = { version = "30.0.1", features = ["webgpu", "webgl"] }

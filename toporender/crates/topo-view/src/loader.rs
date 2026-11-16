@@ -7,15 +7,17 @@ use topo_core::{geom::Pt, scene::Scene};
 use topo_gpu::mesh::TileMesh;
 use topo_pack::{Entry, Header};
 
-pub(crate) struct Prepared {
+/// A tile ready to upload: its mesh, and the scene's rasters and paper scale.
+pub struct Prepared {
     pub mesh: TileMesh,
     pub scene: Scene,
 }
 
-type Completed = (Key, Result<Prepared>);
+pub(crate) type Completed = (Key, Result<Prepared>);
 
-fn prepare(header: &Header, pack: &[u8], entry: Entry) -> Result<Prepared> {
-    let scene = header.tile(header.slice(pack, &entry)?)?;
+/// Decode and mesh one tile from its compressed block (`entry.len` bytes at `entry.offset`).
+pub fn prepare(header: &Header, block: &[u8], entry: Entry) -> Result<Prepared> {
+    let scene = header.tile(block)?;
     let bbox = header.grid.at(entry.level).bbox(entry.tx, entry.ty);
     let mesh = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox))?;
     // Drop decoded geometry on the worker; upload needs only the rasters and paper scale.
@@ -53,7 +55,7 @@ mod native {
                         let request = rx.lock().unwrap().recv();
                         let Ok((key, entry)) = request else { break };
                         // A pan can make this result obsolete; the view discards it.
-                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prepare(&header, &pack, entry)))
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prepare(&header, header.slice(&pack, &entry)?, entry)))
                             .unwrap_or_else(|_| Err(anyhow::anyhow!("tile worker panicked")));
                         if tx.send((key, result)).is_err() {
                             break;
@@ -63,8 +65,10 @@ mod native {
             }
             Ok(Self { requests, results, pending: HashSet::new() })
         }
+    }
 
-        pub fn load(&mut self, requests: impl Iterator<Item = (Key, Entry)>) -> Vec<Completed> {
+    impl crate::TileSource for Loader {
+        fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<Completed> {
             let completed: Vec<_> = self.results.try_iter().collect();
             for (key, _) in &completed {
                 self.pending.remove(key);
@@ -84,7 +88,7 @@ mod native {
             completed
         }
 
-        pub fn pending(&self) -> bool {
+        fn pending(&self) -> bool {
             !self.pending.is_empty()
         }
     }
@@ -104,12 +108,18 @@ impl Loader {
     pub fn new(header: Arc<Header>, pack: Vec<u8>) -> Result<Self> {
         Ok(Self { header, pack })
     }
+}
 
-    pub fn load(&mut self, requests: impl Iterator<Item = (Key, Entry)>) -> Vec<Completed> {
-        requests.take(1).map(|(key, entry)| (key, prepare(&self.header, &self.pack, entry))).collect()
+/// Without threads, one tile per frame on the render thread. Browsers that
+/// stream a pack over HTTP use workers instead (see topo-app).
+#[cfg(target_arch = "wasm32")]
+impl crate::TileSource for Loader {
+    fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<Completed> {
+        let header = &self.header;
+        requests.into_iter().take(1).map(|(key, entry)| (key, header.slice(&self.pack, &entry).and_then(|b| prepare(header, b, entry)))).collect()
     }
 
-    pub fn pending(&self) -> bool {
+    fn pending(&self) -> bool {
         false
     }
 }

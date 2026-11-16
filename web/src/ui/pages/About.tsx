@@ -1,0 +1,42 @@
+import { useMap } from '../../map/controller';
+import { Fact, PageHeader, Section } from '../common';
+
+export function About() {
+  const { release, layers, datasets, topo } = useMap();
+  return (
+    <div>
+      <div data-peek>
+        <PageHeader eyebrow="Bushline on the web" title="About Bushline" meta={release ? `Map release ${release.release}` : undefined} />
+      </div>
+      <p className="t-body">
+        A hiking map for Aotearoa New Zealand: LINZ Topo50 drawn live from its vector data, OpenStreetMap and aerial photos, with DOC tracks, huts and campsites. This is an early web version of the Android app.
+      </p>
+      <p className="note warn">Not field-tested. Don’t rely on Bushline as your only means of navigation, and check DOC for closures and alerts before you go.</p>
+      <Section title="Vector Topo">
+        {topo ? (
+          <>
+            <Fact k="Pack" v={`${(topo.pointer.bytes / 1e6).toFixed(0)} MB${topo.pointer.sheets ? `, ${topo.pointer.sheets} sheets` : ''}`} />
+            {topo.pointer.note && <Fact k="Coverage" v={topo.pointer.note} />}
+            <Fact k="Drawn with" v={topo.backend} />
+          </>
+        ) : (
+          <p className="t-small">Starts when the Topo basemap is shown.</p>
+        )}
+        <p className="t-small">Drawn in your browser from LINZ’s vector Topo50 data by Bushline’s renderer, matched to the printed 1:50,000 sheets.</p>
+      </Section>
+      <Section title="Map data">
+        {[...layers.entries()].map(([id, l]) => (
+          <Fact key={id} k={l.name} v={l.attribution} />
+        ))}
+        {datasets.map((d) => (
+          <Fact key={d.id} k={d.name} v={d.attribution} />
+        ))}
+      </Section>
+      <Section title="Open source">
+        <p className="t-small">
+          Map rendering by MapLibre GL JS (BSD-3-Clause). Map type is Noto Sans (SIL Open Font License), the interface Roboto (Apache 2.0). Vector Topo rendering uses wgpu, lyon and ruzstd (MIT/Apache-2.0).
+        </p>
+      </Section>
+    </div>
+  );
+}

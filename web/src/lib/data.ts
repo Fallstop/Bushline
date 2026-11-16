@@ -1,0 +1,45 @@
+// Main-thread side of data.worker.ts.
+
+import type { Record } from './api';
+import type { LngLat } from './geo';
+import type { DatasetInfo, DocDetail, DocKind, SearchHit } from './types';
+
+type Listener = {
+  layer?: (kind: DocKind, data: GeoJSON.FeatureCollection) => void;
+  dataset?: (info: DatasetInfo) => void;
+  error?: (message: string) => void;
+  loaded?: () => void;
+};
+
+const worker = new Worker(new URL('./data.worker.ts', import.meta.url), { type: 'module' });
+const waiting = new Map<number, (m: { value?: unknown; error?: string }) => void>();
+let next = 1;
+let listener: Listener = {};
+
+worker.onmessage = (e: MessageEvent) => {
+  const m = e.data;
+  if (m.type === 'reply') {
+    waiting.get(m.id)?.(m);
+    waiting.delete(m.id);
+  } else if (m.type === 'layer') listener.layer?.(m.kind, m.data);
+  else if (m.type === 'dataset') listener.dataset?.(m.info);
+  else if (m.type === 'error') listener.error?.(m.error);
+  else if (m.type === 'loaded') listener.loaded?.();
+};
+
+function ask<T>(msg: object): Promise<T> {
+  const id = next++;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, (m) => (m.error ? reject(new Error(m.error)) : resolve(m.value as T)));
+    worker.postMessage({ ...msg, id });
+  });
+}
+
+export function loadData(records: { doc?: Record; places?: Record }, on: Listener) {
+  listener = on;
+  worker.postMessage({ type: 'load', ...records });
+}
+
+export const search = (q: string, from: LngLat) => ask<{ doc: SearchHit[]; places: SearchHit[] }>({ type: 'search', q, from });
+export const docDetail = (featureId: string) => ask<DocDetail | null>({ type: 'detail', featureId });
+export const nearby = (at: LngLat, radius = 5000, limit = 6) => ask<SearchHit[]>({ type: 'near', at, radius, limit });

@@ -31,6 +31,25 @@ pub struct View {
     pub scale: f32,
 }
 
+/// How ground maps to output pixels near one point (`at`): with `d = ground - at`,
+/// pixel `i` is `px[i] + m[i]·d + (q[i][0] dx² + 2 q[i][1] dx dy + q[i][2] dy²) / 2`,
+/// x to the right and y down. Any smooth map projection works: second order
+/// is exact to well under a pixel across a tile.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Placement {
+    pub m: [[f64; 2]; 2],
+    pub px: [f64; 2],
+    pub q: [[f64; 3]; 2],
+}
+
+impl View {
+    /// This view's (exactly affine) mapping, around `at`.
+    pub fn placement(&self, at: Pt) -> Placement {
+        let k = 1.0 / self.units_per_px;
+        Placement { m: [[k, 0.0], [0.0, -k]], px: [(at.x - self.origin.x) * k, (self.origin.y - at.y) * k], q: [[0.0; 3]; 2] }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct ViewUniform {
@@ -38,6 +57,8 @@ pub(crate) struct ViewUniform {
     row1: [f32; 4],
     px: [f32; 4],
     clip: [f32; 4],
+    quad_x: [f32; 4],
+    quad_y: [f32; 4],
     dashes: [[f32; 4]; 32],
 }
 
@@ -59,6 +80,8 @@ pub struct GpuTile {
     dashes: Vec<[f32; 4]>,
     tints: Vec<Option<Tint>>,
     clip: [f32; 4],
+    /// The clip box as two triangles, marking where the tile is drawn at all.
+    paper: wgpu::Buffer,
     /// Bytes of GPU memory this tile holds, for cache budgets.
     pub bytes: usize,
 }
@@ -87,7 +110,11 @@ pub struct Renderer {
     pub(crate) pattern: [wgpu::RenderPipeline; 2],
     pub(crate) line: [wgpu::RenderPipeline; 3],
     pub(crate) tint: [wgpu::RenderPipeline; 2],
-    pub(crate) compose: wgpu::RenderPipeline,
+    /// Opaque, and premultiplied with paper alpha (see `transparent`).
+    pub(crate) compose: [wgpu::RenderPipeline; 2],
+    /// Leave the output transparent where no tile is drawn, instead of white
+    /// paper, so the map can sit between layers of another one.
+    pub transparent: bool,
     /// Repeating, mip-mapped: for pattern tiles.
     pub(crate) sampler: wgpu::Sampler,
     /// Clamped: a tint raster must not wrap round at its edges.
@@ -159,7 +186,11 @@ impl Renderer {
             ];
             tints.push(Some(Tint { quad: buf("tint quad", bytemuck::cast_slice(&quad), wgpu::BufferUsages::VERTEX, 0), bind }));
         }
+        let [x0, y0, x1, y1] = mesh.clip;
+        // Coverage 0 with alpha 1: under the MAX blend this only marks the plates' alpha.
+        let paper = [[x0, y0], [x1, y0], [x0, y1], [x0, y1], [x1, y0], [x1, y1]].map(|pos| TriVertex { pos, uv: [0.0; 2], ink: 0 });
         GpuTile {
+            paper: buf("paper", bytemuck::cast_slice(&paper), wgpu::BufferUsages::VERTEX, 0),
             origin: mesh.origin,
             metres_per_mm: scene.metres_per_mm,
             verts: buf("verts", bytemuck::cast_slice(&mesh.verts), wgpu::BufferUsages::VERTEX, size_of::<TriVertex>()),
@@ -214,16 +245,28 @@ impl Renderer {
         self.targets.len() - 1
     }
 
-    /// Point each tile's uniforms at a view. `upp` is ground metres per pixel on each axis.
-    pub(crate) fn aim(&self, gpu: &Gpu, tiles: &[&GpuTile], origin: Pt, upp: [f64; 2], size: [u32; 2]) {
+    /// Point each tile's uniforms at the output (`size` pixels), drawn onto
+    /// plates of `plates` pixels.
+    pub(crate) fn aim(&self, gpu: &Gpu, tiles: &[&GpuTile], place: &dyn Fn(Pt) -> Placement, size: [u32; 2], plates: [u32; 2]) {
+        let (w, h) = (size[0] as f64, size[1] as f64);
         for tile in tiles {
+            // Placed at the tile's centre, where an approximate mapping is best.
+            let c = Pt::new(tile.origin.x + (tile.clip[0] + tile.clip[2]) as f64 / 2.0, tile.origin.y + (tile.clip[1] + tile.clip[3]) as f64 / 2.0);
+            let Placement { m, px, q } = place(c);
+            let o = [
+                px[0] + m[0][0] * (tile.origin.x - c.x) + m[0][1] * (tile.origin.y - c.y),
+                px[1] + m[1][0] * (tile.origin.x - c.x) + m[1][1] * (tile.origin.y - c.y),
+            ];
+            // Output pixels per ground metre along x; a conformal mapping has no other.
+            let k = m[0][0].hypot(m[1][0]);
             // Tile-local metres -> clip space, in f64 before narrowing.
-            let (sx, sy) = (2.0 / (upp[0] * size[0] as f64), 2.0 / (upp[1] * size[1] as f64));
             let mut u = ViewUniform {
-                row0: [sx as f32, 0.0, ((tile.origin.x - origin.x) * sx - 1.0) as f32, 0.0],
-                row1: [0.0, sy as f32, (1.0 - (origin.y - tile.origin.y) * sy) as f32, 0.0],
-                px: [size[0] as f32, size[1] as f32, (tile.metres_per_mm / upp[0]) as f32, 0.0],
+                row0: [(2.0 * m[0][0] / w) as f32, (2.0 * m[0][1] / w) as f32, (2.0 * o[0] / w - 1.0) as f32, 0.0],
+                row1: [(-2.0 * m[1][0] / h) as f32, (-2.0 * m[1][1] / h) as f32, (1.0 - 2.0 * o[1] / h) as f32, 0.0],
+                px: [plates[0] as f32, plates[1] as f32, (tile.metres_per_mm * k * plates[0] as f64 / w) as f32, 0.0],
                 clip: tile.clip,
+                quad_x: [(2.0 * q[0][0] / w) as f32, (2.0 * q[0][1] / w) as f32, (2.0 * q[0][2] / w) as f32, (c.x - tile.origin.x) as f32],
+                quad_y: [(-2.0 * q[1][0] / h) as f32, (-2.0 * q[1][1] / h) as f32, (-2.0 * q[1][2] / h) as f32, (c.y - tile.origin.y) as f32],
                 dashes: [[0.0; 4]; 32],
             };
             for (slot, dash) in u.dashes.iter_mut().zip(&tile.dashes) {
@@ -248,6 +291,11 @@ impl Renderer {
             enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("plates"), color_attachments: &[attach(0), attach(1)], ..Default::default() });
         for tile in tiles {
             pass.set_bind_group(0, &tile.bind, &[]);
+            if self.transparent {
+                pass.set_pipeline(&self.tri[0]);
+                pass.set_vertex_buffer(0, tile.paper.slice(..));
+                pass.draw(0..6, 0..1);
+            }
             let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
             for cmd in &tile.cmds {
                 let k = cmd.mode as usize;
@@ -290,12 +338,19 @@ impl Renderer {
 
     /// Draw `tiles` as seen through `view` into `target`.
     pub fn render(&mut self, gpu: &Gpu, view: &View, tiles: &[&GpuTile], target: &wgpu::TextureView) {
-        let scale = view.scale.clamp(0.25, 1.0) as f64;
-        let (pw, ph) = (((view.width as f64 * scale).ceil() as u32).max(1), ((view.height as f64 * scale).ceil() as u32).max(1));
+        self.render_placed(gpu, [view.width, view.height], view.scale, &|at| view.placement(at), tiles, target);
+    }
+
+    /// Draw `tiles` into a `size` pixel `target`, each placed by `place`
+    /// (which may be a different map projection). `scale` is the plate
+    /// resolution relative to the output (see `View::scale`).
+    pub fn render_placed(&mut self, gpu: &Gpu, size: [u32; 2], scale: f32, place: &dyn Fn(Pt) -> Placement, tiles: &[&GpuTile], target: &wgpu::TextureView) {
+        let scale = scale.clamp(0.25, 1.0) as f64;
+        let (pw, ph) = (((size[0] as f64 * scale).ceil() as u32).max(1), ((size[1] as f64 * scale).ceil() as u32).max(1));
         let i = self.targets(gpu, pw, ph);
         let t = &self.targets[i];
         // The plates cover the same ground with fewer, larger pixels.
-        self.aim(gpu, tiles, view.origin, [view.units_per_px * view.width as f64 / pw as f64, view.units_per_px * view.height as f64 / ph as f64], [pw, ph]);
+        self.aim(gpu, tiles, place, size, [pw, ph]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         self.plates_pass(&mut enc, tiles, &t.plates);
         {
@@ -303,11 +358,14 @@ impl Renderer {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(if self.transparent { wgpu::Color::TRANSPARENT } else { wgpu::Color::WHITE }),
+                    store: wgpu::StoreOp::Store,
+                },
             });
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("compose"), color_attachments: &[attach], ..Default::default() });
             if SKIP.load(std::sync::atomic::Ordering::Relaxed) & 8 == 0 {
-                pass.set_pipeline(&self.compose);
+                pass.set_pipeline(&self.compose[self.transparent as usize]);
                 pass.set_bind_group(0, &t.compose_bind, &[]);
                 pass.draw(0..3, 0..1);
             }

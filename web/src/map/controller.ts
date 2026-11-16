@@ -1,0 +1,315 @@
+// The one MapLibre map: built from the release, kept in step with the app
+// state (basemap, overlays, selection), and asked by the UI to move.
+
+import * as maplibregl from 'maplibre-gl';
+import { type Map as MlMap, type LngLatBoundsLike, type PaddingOptions } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+// Bundled by Vite with its imports; MapLibre's own lookup assumes its dist folder layout.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { create } from 'zustand';
+import * as api from '../lib/api';
+import { loadData } from '../lib/data';
+import type { LngLat } from '../lib/geo';
+import type { DatasetInfo, DocKind } from '../lib/types';
+import { useApp, type Basemap, type Overlays } from '../state/store';
+import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
+import { addTent, registerDemFill } from './symbols';
+import { createTopoLayer, type TopoInfo } from './topoLayer';
+
+maplibregl.setWorkerUrl(workerUrl);
+
+const MAINLAND: LngLatBoundsLike = [166.4, -47.3, 178.6, -34.4];
+const LIMITS: LngLatBoundsLike = [[163, -49], [182, -32]];
+const TOPO_LAYER = 'topo-vector';
+const CAMERA_KEY = 'bushline-camera';
+
+/** What the UI shows about the map and its data. */
+interface MapState {
+  ready: boolean;
+  error: string | null;
+  release: api.Release | null;
+  layers: Map<string, api.LayerJson>;
+  datasets: DatasetInfo[];
+  topo: TopoInfo | null;
+  topoError: string | null;
+  zoom: number;
+  bearing: number;
+  centre: LngLat;
+  /** Metres per CSS pixel at the centre. */
+  mpp: number;
+  position: { at: LngLat; accuracy: number } | null;
+  locating: boolean;
+}
+
+export const useMap = create<MapState>(() => ({
+  ready: false,
+  error: null,
+  release: null,
+  layers: new Map(),
+  datasets: [],
+  topo: null,
+  topoError: null,
+  zoom: 5,
+  bearing: 0,
+  centre: [172.5, -41],
+  mpp: 1000,
+  position: null,
+  locating: false,
+}));
+
+let map: MlMap | null = null;
+let wired: Wired | null = null;
+let under = false;
+let topoAdding = false;
+let watchId: number | null = null;
+/** Pixels the sheet covers, so framing keeps things in the visible part. */
+let cover = { top: 0, bottom: 0, left: 0, right: 0 };
+
+export const getMap = () => map;
+
+export function setCover(p: Partial<typeof cover>) {
+  cover = { ...cover, ...p };
+}
+
+const padding = (extra = 48): PaddingOptions => ({
+  top: cover.top + extra + 64,
+  bottom: cover.bottom + extra,
+  left: cover.left + extra,
+  right: cover.right + extra,
+});
+
+function savedCamera(): { center: LngLat; zoom: number; bearing: number } | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null');
+    return c && Array.isArray(c.center) ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+function report() {
+  if (!map) return;
+  const c = map.getCenter();
+  const zoom = map.getZoom();
+  const mpp = (40075016.686 * Math.cos((c.lat * Math.PI) / 180)) / (512 * 2 ** zoom);
+  useMap.setState({ zoom, bearing: map.getBearing(), centre: [c.lng, c.lat], mpp });
+}
+
+function applyVisibility() {
+  if (!map || !wired || !map.isStyleLoaded()) return;
+  const { basemap, overlays } = useApp.getState();
+  const from = basemap === 'aerial' ? wired.rasterFrom.aerial : basemap === 'osm' ? undefined : wired.rasterFrom.topo;
+  // Hysteresis, so a pinch around the boundary does not reload the vector detail.
+  const z = map.getZoom();
+  under = from != null && z >= from + (under ? 0.5 : 1);
+  for (const l of map.getStyle().layers) {
+    if (l.id === TOPO_LAYER) continue;
+    const want = isVisible(l.id, basemap, overlays, under) ? 'visible' : 'none';
+    if (map.getLayoutProperty(l.id, 'visibility') !== want) map.setLayoutProperty(l.id, 'visibility', want);
+  }
+  map.setMaxZoom(MAX_ZOOM[basemap]);
+  if (basemap === 'topo') void ensureTopo();
+  else if (map.getLayer(TOPO_LAYER)) map.removeLayer(TOPO_LAYER);
+  map.getCanvas().style.background = basemap === 'aerial' ? '#061a2c' : '';
+}
+
+async function ensureTopo() {
+  if (!map || !wired || map.getLayer(TOPO_LAYER) || topoAdding || useMap.getState().topoError) return;
+  topoAdding = true;
+  try {
+    const layer =
+      topoLayer ??
+      (topoLayer = await createTopoLayer(map, TOPO_LAYER, (topo) => {
+        console.info(`vector Topo: ${topo.backend}, pack ${(topo.pointer.bytes / 1e6).toFixed(1)} MB`);
+        useMap.setState({ topo });
+      }));
+    if (useApp.getState().basemap === 'topo' && !map.getLayer(TOPO_LAYER)) map.addLayer(layer, wired.topoBefore);
+  } catch (e) {
+    console.error(e);
+    useMap.setState({ topoError: String((e as Error).message ?? e) });
+  } finally {
+    topoAdding = false;
+  }
+}
+let topoLayer: maplibregl.CustomLayerInterface | null = null;
+
+function setDoc(kind: DocKind, data: GeoJSON.FeatureCollection) {
+  const src = map?.getSource(`doc-${kind}`) as maplibregl.GeoJSONSource | undefined;
+  src?.setData(data);
+}
+
+function applySelection() {
+  if (!map) return;
+  const id = useApp.getState().selectedTrack ?? '';
+  for (const l of ['doc-track-selected-casing', 'doc-track-selected']) if (map.getLayer(l)) map.setFilter(l, ['==', ['get', 'assetId'], id]);
+}
+
+let starting: Promise<void> | null = null;
+
+/** Build the map once; React's development double-mount calls this twice. */
+export function start(container: HTMLElement) {
+  starting ??= build(container);
+  return starting;
+}
+
+async function build(container: HTMLElement) {
+  registerDemFill();
+  try {
+    const release = await api.release();
+    const entries = await Promise.all(release.layers.map(async (r) => [r.id, await api.layer(r)] as const));
+    const layers = new Map(entries);
+    useMap.setState({ release, layers });
+    wired = buildStyle(layers);
+    // Hidden in the style itself: MapLibre fetches tiles for every visible layer as soon as it loads.
+    const { basemap, overlays } = useApp.getState();
+    for (const l of wired.style.layers) l.layout = { ...l.layout, visibility: isVisible(l.id, basemap, overlays, false) ? 'visible' : 'none' } as never;
+    const saved = savedCamera();
+    map = new maplibregl.Map({
+      container,
+      style: wired.style,
+      bounds: saved ? undefined : MAINLAND,
+      fitBoundsOptions: { padding: 16 },
+      center: saved?.center,
+      zoom: saved?.zoom,
+      bearing: saved?.bearing ?? 0,
+      minZoom: 4,
+      maxZoom: MAX_ZOOM[useApp.getState().basemap],
+      maxBounds: LIMITS,
+      maxPitch: 0,
+      hash: 'map',
+      attributionControl: false,
+      // Rotation stays available on desktop (right-drag) and touch (twist).
+      pitchWithRotate: false,
+      dragRotate: true,
+      fadeDuration: 0,
+      cancelPendingTileRequestsWhileZooming: true,
+    });
+    const m = map;
+    m.touchPitch.disable();
+    m.once('styledata', () => m.hasImage('doc-tent') || addTent(m));
+    m.on('load', () => {
+      applyVisibility();
+      applySelection();
+      report();
+      useMap.setState({ ready: true });
+      const doc = release.datasets?.find((d) => d.id === 'doc');
+      const places = release.datasets?.find((d) => d.id === 'places');
+      loadData(
+        { doc, places },
+        {
+          layer: setDoc,
+          dataset: (info) => useMap.setState((s) => ({ datasets: [...s.datasets.filter((d) => d.id !== info.id), info] })),
+          error: (message) => console.error('data', message),
+          loaded: () => console.info('DOC data and place names loaded'),
+        },
+      );
+    });
+    // A context loss (or MapLibre restarting its workers) rebuilds the style without custom layers.
+    m.on('webglcontextrestored', () => {
+      const again = () => {
+        if (!m.isStyleLoaded()) return void m.once('styledata', again);
+        if (!m.hasImage('doc-tent')) addTent(m);
+        applyVisibility();
+        applySelection();
+      };
+      again();
+    });
+    m.on('move', report);
+    m.on('zoomend', applyVisibility);
+    m.on('moveend', () => {
+      const c = m.getCenter();
+      localStorage.setItem(CAMERA_KEY, JSON.stringify({ center: [c.lng, c.lat], zoom: m.getZoom(), bearing: m.getBearing() }));
+    });
+    m.on('click', onClick);
+    useApp.subscribe((s, prev) => {
+      if (s.basemap !== prev.basemap || s.overlays !== prev.overlays) applyVisibility();
+      if (s.selectedTrack !== prev.selectedTrack) applySelection();
+    });
+  } catch (e) {
+    console.error(e);
+    useMap.setState({ error: String((e as Error).message ?? e) });
+  }
+}
+
+/** Taps hit a finger-sized box: huts and campsites win over tracks (MapCamera.hitTest). */
+function onClick(e: maplibregl.MapMouseEvent) {
+  if (!map) return;
+  const r = 22;
+  const box: [maplibregl.PointLike, maplibregl.PointLike] = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+  const layers = (ids: string[]) => ids.filter((id) => map!.getLayer(id) && map!.getLayoutProperty(id, 'visibility') !== 'none');
+  const nearest = (fs: maplibregl.MapGeoJSONFeature[]) =>
+    fs.sort((a, b) => {
+      const d = (f: maplibregl.MapGeoJSONFeature) => {
+        const g = f.geometry as GeoJSON.Point;
+        if (g.type !== 'Point') return 0;
+        const p = map!.project(g.coordinates as [number, number]);
+        return (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2;
+      };
+      return d(a) - d(b);
+    })[0];
+  const point = nearest(map.queryRenderedFeatures(box, { layers: layers(['doc-hut', 'doc-hut-label', 'doc-campsite']) }));
+  const track = point ? undefined : map.queryRenderedFeatures(box, { layers: layers(['doc-track-overview', 'doc-track', 'doc-track-tramp', 'doc-track-route', 'doc-track-label']) })[0];
+  const f = point ?? track;
+  const app = useApp.getState();
+  if (!f) {
+    if (app.stack.length > 1) app.home();
+    return;
+  }
+  const assetId = f.properties.assetId as string;
+  app.selectTrack(track ? assetId : null);
+  app.open({ page: 'doc', id: `doc:${assetId}` });
+}
+
+export function flyTo(at: LngLat, zoom = 14) {
+  if (!map) return;
+  // Keep a closer zoom the user chose, but never jump in further than asked.
+  const z = map.getZoom() > zoom && map.getBounds().contains(at) ? map.getZoom() : zoom;
+  map.flyTo({ center: at, zoom: z, padding: padding(0), essential: true, maxDuration: 2500 });
+}
+
+export function frame(bounds: [number, number, number, number], maxZoom = 15) {
+  map?.fitBounds(bounds, { padding: padding(), maxZoom, essential: true, maxDuration: 2500 });
+}
+
+export function resetNorth() {
+  map?.easeTo({ bearing: 0, duration: 300 });
+}
+
+export function zoomBy(delta: number) {
+  map?.easeTo({ zoom: map.getZoom() + delta, duration: 250 });
+}
+
+export function setPosition(p: { at: LngLat; accuracy: number } | null) {
+  useMap.setState({ position: p });
+  const src = map?.getSource('position') as maplibregl.GeoJSONSource | undefined;
+  if (!src) return;
+  if (!p) return src.setData({ type: 'FeatureCollection', features: [] });
+  const r0 = p.accuracy / ((40075016.686 * Math.cos((p.at[1] * Math.PI) / 180)) / 512);
+  src.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { r0, fresh: true }, geometry: { type: 'Point', coordinates: p.at } }] });
+}
+
+/** Start following the device's position, centring on the first fix; a second press re-centres. */
+export function locate() {
+  const known = useMap.getState().position;
+  if (known) flyTo(known.at, 14);
+  if (watchId != null || !('geolocation' in navigator)) return;
+  useMap.setState({ locating: true });
+  let first = !known;
+  watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const at: LngLat = [pos.coords.longitude, pos.coords.latitude];
+      setPosition({ at, accuracy: pos.coords.accuracy });
+      if (first) flyTo(at, 14);
+      first = false;
+    },
+    () => {
+      useMap.setState({ locating: false });
+      if (watchId != null) navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    },
+    { enableHighAccuracy: true, maximumAge: 10000 },
+  );
+}
+
+export const visibleBounds = () => map?.getBounds().toArray().flat() as [number, number, number, number] | undefined;
+export type { Basemap, Overlays };

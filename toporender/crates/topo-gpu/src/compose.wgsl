@@ -29,10 +29,21 @@ fn ramp(plate: i32, cov: f32) -> vec4f {
 
 @fragment
 fn fs(in: Out) -> @location(0) vec4f {
+    return vec4f(colour(in.uv), 1.0);
+}
+
+// Premultiplied, transparent where no tile is drawn: for layering under other maps.
+@fragment
+fn fs_alpha(in: Out) -> @location(0) vec4f {
+    let a = textureSampleLevel(plates_a, ramp_smp, in.uv, 0.0).a;
+    return vec4f(colour(in.uv) * a, a);
+}
+
+fn colour(uv: vec2f) -> vec3f {
     // The plates may be smaller than the output (reduced resolution while the
     // map is moving); filtering is exact when they are the same size.
-    let a = textureSampleLevel(plates_a, ramp_smp, in.uv, 0.0).rgb;
-    let b = textureSampleLevel(plates_b, ramp_smp, in.uv, 0.0).rgb;
+    let a = textureSampleLevel(plates_a, ramp_smp, uv, 0.0).rgb;
+    let b = textureSampleLevel(plates_b, ramp_smp, uv, 0.0).rgb;
     let coverages = array<f32, 6>(a.r, a.g, a.b, b.r, b.g, b.b);
     var product = vec3f(1.0);
     var density = vec3f(0.0);
@@ -44,6 +55,5 @@ fn fs(in: Out) -> @location(0) vec4f {
             product *= ink.rgb;
         }
     }
-    let c = product / (1.0 + density);
-    return vec4f(c, 1.0);
+    return product / (1.0 + density);
 }

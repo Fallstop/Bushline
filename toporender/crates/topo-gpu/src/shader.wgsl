@@ -12,6 +12,10 @@ struct View {
     // Fragments outside it are dropped, so each pixel belongs to one tile and
     // a tile can never paint over a neighbour's finished marks.
     clip: vec4f,
+    // Second-order terms of a projected view, per output axis: (xx, xy, yy)
+    // and the tile-local point they are taken about. Zero for a flat view.
+    quad_x: vec4f,
+    quad_y: vec4f,
     dashes: array<vec4f, 32>,
 }
 @group(0) @binding(0) var<uniform> view: View;
@@ -44,7 +48,10 @@ fn outside(local: vec2f) -> bool {
 }
 
 fn to_clip(p: vec2f) -> vec2f {
-    return vec2f(dot(view.row0.xy, p) + view.row0.z, dot(view.row1.xy, p) + view.row1.z);
+    let d = p - vec2f(view.quad_x.w, view.quad_y.w);
+    let dd = vec3f(d.x * d.x, 2.0 * d.x * d.y, d.y * d.y);
+    let curve = 0.5 * vec2f(dot(view.quad_x.xyz, dd), dot(view.quad_y.xyz, dd));
+    return vec2f(dot(view.row0.xy, p) + view.row0.z, dot(view.row1.xy, p) + view.row1.z) + curve;
 }
 
 // ---- triangles -------------------------------------------------------------
@@ -133,8 +140,11 @@ fn line_vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2f, @location(1) 
     let p = s0 + dir * along + nrm * v * reach;
     var out: LineOut;
     out.pos = vec4f(p / half_vp, 0.0, 1.0);
-    // Back to tile-local coordinates; the view transform has no rotation.
-    out.local = vec2f((out.pos.x - view.row0.z) / view.row0.x, (out.pos.y - view.row1.z) / view.row1.y);
+    // Back to tile-local coordinates, from p0 through the inverse of the
+    // linear part: the curvature is negligible across a stroke's width.
+    let q = out.pos.xy - to_clip(p0);
+    let det = view.row0.x * view.row1.y - view.row0.y * view.row1.x;
+    out.local = p0 + vec2f(view.row1.y * q.x - view.row0.y * q.y, view.row0.x * q.y - view.row1.x * q.x) / det;
     out.along = along;
     out.across = v * reach;
     out.seg = vec4f(len, half_w, params.x, params.z);

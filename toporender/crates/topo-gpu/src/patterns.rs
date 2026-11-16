@@ -4,7 +4,7 @@
 //! however dense the stipple.
 
 use crate::mesh;
-use crate::renderer::{Gpu, GpuTile, PLATE_FORMAT, PlateTargets, Renderer, SAMPLES};
+use crate::renderer::{Gpu, GpuTile, PLATE_FORMAT, Placement, PlateTargets, Renderer, SAMPLES};
 use topo_core::geom::{BBox, Pt};
 use topo_core::scene::{Instance, Item, Prim, Scene};
 use topo_core::style::Blend;
@@ -13,6 +13,9 @@ use topo_core::style::Blend;
 const SIZE: u32 = 256;
 
 fn texture(gpu: &Gpu, layers: u32, mips: u32, size: u32) -> wgpu::Texture {
+    // The GL backend takes a texture of 6n layers for a cube map, which WebGL2
+    // can neither bind as an array nor render into layer by layer.
+    let layers = if layers.is_multiple_of(6) { layers + 2 } else { layers };
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("patterns"),
         size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: layers },
@@ -111,7 +114,8 @@ impl Renderer {
                 };
                 // One repeat fills the texture exactly, so texels need not be square.
                 let upp = [repeat[0] * mpm / size as f64, repeat[1] * mpm / size as f64];
-                self.aim(gpu, &[tile], Pt::new(0.0, 0.0), upp, [size, size]);
+                let place = |at: Pt| Placement { m: [[1.0 / upp[0], 0.0], [0.0, -1.0 / upp[1]]], px: [at.x / upp[0], -at.y / upp[1]], q: [[0.0; 3]; 2] };
+                self.aim(gpu, &[tile], &place, [size, size], [size, size]);
                 let targets = PlateTargets { msaa: msaa.clone(), resolved: [layer(0), layer(1)] };
                 self.plates_pass(&mut enc, &[tile], &targets);
                 // Uniform writes are queued, not recorded: submit per pattern so
