@@ -6,6 +6,8 @@
 //! each level above covers four tiles of the one below with less detail. Everything is addressed by byte range, so a
 //! pack can be read from a file or over HTTP range requests.
 
+#[cfg(feature = "encode")]
+pub mod build;
 mod check;
 pub mod codec;
 #[cfg(feature = "encode")]
@@ -173,9 +175,18 @@ impl Header {
 /// Assemble a pack. Tile blocks are raw (uncompressed) `codec::encode_tile` output.
 #[cfg(feature = "encode")]
 pub fn write(grid: Grid, style: &StyleBlock, tiles: &[(TileKey, Vec<u8>)]) -> Result<Vec<u8>> {
-    let level = 19;
-    let blobs: Vec<Vec<u8>> = tiles.iter().map(|(_, raw)| zstd::bulk::compress(raw, level)).collect::<std::io::Result<_>>()?;
-    let style = zstd::bulk::compress(&codec::encode_style(style), level)?;
+    let blobs: Vec<Vec<u8>> = tiles.iter().map(|(_, raw)| build::compress(raw)).collect::<Result<_>>()?;
+    let style = build::compress(&codec::encode_style(style))?;
+    let index: Vec<(TileKey, u64)> = tiles.iter().zip(&blobs).map(|((key, _), b)| (*key, b.len() as u64)).collect();
+    let mut out = header(grid, &style, &index)?;
+    blobs.iter().for_each(|b| out.extend_from_slice(b));
+    Ok(out)
+}
+
+/// The pack header for a compressed style block and tile blocks of these
+/// lengths, stored in this order straight after it.
+#[cfg(feature = "encode")]
+fn header(grid: Grid, style: &[u8], tiles: &[(TileKey, u64)]) -> Result<Vec<u8>> {
     // The index stores absolute offsets, which depend on its own length, so
     // write it twice: once to measure, once for real.
     let build = |base: u64| {
@@ -187,16 +198,16 @@ pub fn write(grid: Grid, style: &StyleBlock, tiles: &[(TileKey, Vec<u8>)]) -> Re
         w.f64(grid.origin.x);
         w.f64(grid.origin.y);
         w.f64(grid.tile_size);
-        w.bytes(&style);
+        w.bytes(style);
         w.uint(tiles.len() as u64);
         let mut at = base;
-        for (((level, tx, ty), _), blob) in tiles.iter().zip(&blobs) {
+        for ((level, tx, ty), len) in tiles {
             w.uint(*level as u64);
             w.int(*tx as i64);
             w.int(*ty as i64);
             w.uint(at);
-            w.uint(blob.len() as u64);
-            at += blob.len() as u64;
+            w.uint(*len);
+            at += len;
         }
         w.buf
     };
@@ -212,7 +223,5 @@ pub fn write(grid: Grid, style: &StyleBlock, tiles: &[(TileKey, Vec<u8>)]) -> Re
     if base >= u32::MAX as u64 {
         bail!("pack header is too large");
     }
-    let mut out = build(base);
-    blobs.iter().for_each(|b| out.extend_from_slice(b));
-    Ok(out)
+    Ok(build(base))
 }

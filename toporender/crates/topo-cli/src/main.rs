@@ -3,6 +3,7 @@
 mod find;
 mod image;
 mod packarea;
+mod packbuild;
 mod packcmd;
 mod relief;
 mod report;
@@ -127,6 +128,16 @@ enum Cmd {
         levels: Vec<u8>,
         #[arg(short, long)]
         out: PathBuf,
+        /// Directory for finished blocks until the pack is assembled; a
+        /// rerun resumes from them. Default: the output path with `.work`.
+        #[arg(long)]
+        work: Option<PathBuf>,
+        /// Worker threads. Each holds one tile's scene, a few hundred MB on dense land.
+        #[arg(long, default_value_t = std::thread::available_parallelism().map_or(4, |n| n.get()))]
+        jobs: usize,
+        /// Write a JSON summary of the build here.
+        #[arg(long)]
+        summary: Option<PathBuf>,
     },
     /// Score sample windows of several sheets and write an HTML report.
     Report {
@@ -249,7 +260,10 @@ fn main() -> Result<()> {
         }
         Cmd::Gpu { target, zoom, pack, out } => packcmd::gpu(&mut ses, target, *zoom, pack.as_deref(), out)?,
         Cmd::PackInfo { pack, detail } => packcmd::info(pack, *detail)?,
-        Cmd::Pack { target, tile_size, levels, out } => packcmd::pack(&mut ses, target, *tile_size, levels, out)?,
+        Cmd::Pack { target, tile_size, levels, out, work, jobs, summary } => {
+            let opt = packbuild::Options { tile_size: *tile_size, levels, out, work: work.as_deref(), jobs: *jobs, summary: summary.as_deref() };
+            packbuild::pack(&mut ses, target, &opt)?
+        }
         Cmd::Find { source, filter, limit, size } => {
             let size = [size.first().copied().unwrap_or(600), size.get(1).copied().unwrap_or(450)];
             for h in find::find(&mut ses.source, &ses.rasters, source, filter.as_deref(), size, *limit)? {
