@@ -72,6 +72,11 @@ impl Mask {
     /// distance along the original line at which `line` starts; each piece
     /// records where it starts on that original line.
     pub fn split(&self, line: &[Pt], base: f64) -> (Vec<Piece>, Vec<Piece>) {
+        self.split_measured(line, &lengths(line), base)
+    }
+
+    /// `split` with the line's segment lengths already measured.
+    fn split_measured(&self, line: &[Pt], lens: &[f64], base: f64) -> (Vec<Piece>, Vec<Piece>) {
         let (mut inside, mut outside) = (Vec::new(), Vec::new());
         if line.len() < 2 || !self.bbox.intersects(&BBox::of(line.iter().copied())) {
             outside.push(Piece { points: line.to_vec(), start: base });
@@ -80,11 +85,13 @@ impl Mask {
         let mut run: Vec<Pt> = Vec::new();
         let (mut run_inside, mut run_start, mut dist) = (false, base, base);
         let mut ts = Vec::new();
-        for w in line.windows(2) {
+        for (w, &len) in line.windows(2).zip(lens) {
             let (a, b) = (w[0], w[1]);
-            let len = a.dist(b);
             ts.clear();
-            if self.bbox.intersects(&BBox::of([a, b])) {
+            // A segment clear of the mask's box is outside it: skip the
+            // point-in-polygon test, which dominates on long lines.
+            let near = self.bbox.intersects(&BBox::of([a, b]));
+            if near {
                 self.crossings(a, b, &mut ts);
                 ts.sort_by(|x, y| x.total_cmp(y));
             }
@@ -94,7 +101,7 @@ impl Mask {
                     continue;
                 }
                 let (p, q) = (a.lerp(b, prev), a.lerp(b, t));
-                let is_in = self.contains(p.lerp(q, 0.5));
+                let is_in = near && self.contains(p.lerp(q, 0.5));
                 if run.is_empty() {
                     run.push(p);
                     (run_inside, run_start) = (is_in, dist + prev * len);
@@ -124,17 +131,56 @@ pub struct Piece {
     pub start: f64,
 }
 
-/// Parts of `lines` outside every mask in `cut` and, when `within` is given,
-/// inside at least one of its masks (so `Some(&[])` keeps nothing).
-pub fn apply(lines: Vec<Vec<Pt>>, cut: &[Mask], within: Option<&[Mask]>) -> Vec<Piece> {
-    let mut cur: Vec<Piece> = lines.into_iter().map(|points| Piece { points, start: 0.0 }).collect();
+/// Parts of `lines` inside `bounds` (when given), outside every mask in `cut`
+/// and, when `within` is given, inside at least one of its masks (so
+/// `Some(&[])` keeps nothing). Pieces cut at `bounds` keep their `start`, but
+/// anything placed relative to a piece's own ends moves, so only plain
+/// strokes may be bounded.
+pub fn apply(lines: Vec<Vec<Pt>>, bounds: Option<BBox>, cut: &[Mask], within: Option<&[Mask]>) -> Vec<Piece> {
+    // Each piece keeps its box and segment lengths: most masks miss most
+    // pieces, and a piece a mask misses passes through unchanged.
+    let measured = |p: Piece| (BBox::of(p.points.iter().copied()), lengths(&p.points), p);
+    // A contour can run for hundreds of kilometres; cut it to the area being
+    // built first, so the masks' work is proportional to that area.
+    let b = bounds.unwrap_or(BBox::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY));
+    let frame = Mask::new(vec![vec![Pt::new(b.min_x, b.min_y), Pt::new(b.max_x, b.min_y), Pt::new(b.max_x, b.max_y), Pt::new(b.min_x, b.max_y)]]);
+    let mut cur: Vec<(BBox, Vec<f64>, Piece)> = lines
+        .into_iter()
+        .flat_map(|points| {
+            let lens = lengths(&points);
+            let inside = BBox::of(points.iter().copied());
+            if inside.min_x >= b.min_x && inside.max_x <= b.max_x && inside.min_y >= b.min_y && inside.max_y <= b.max_y {
+                vec![(inside, lens, Piece { points, start: 0.0 })]
+            } else {
+                frame.split_measured(&points, &lens, 0.0).0.into_iter().map(measured).collect()
+            }
+        })
+        .collect();
     if let Some(within) = within {
-        cur = cur.iter().flat_map(|l| within.iter().flat_map(|m| m.split(&l.points, l.start).0).collect::<Vec<_>>()).collect();
+        cur = cur
+            .iter()
+            .flat_map(|(b, lens, l)| {
+                within.iter().filter(|m| m.bbox.intersects(b)).flat_map(|m| m.split_measured(&l.points, lens, l.start).0).collect::<Vec<_>>()
+            })
+            .map(measured)
+            .collect();
     }
     for m in cut {
-        cur = cur.iter().flat_map(|l| m.split(&l.points, l.start).1).collect();
+        let mut next = Vec::with_capacity(cur.len());
+        for (b, lens, l) in cur {
+            if l.points.len() < 2 || !m.bbox.intersects(&b) {
+                next.push((b, lens, l));
+            } else {
+                next.extend(m.split_measured(&l.points, &lens, l.start).1.into_iter().map(measured));
+            }
+        }
+        cur = next;
     }
-    cur
+    cur.into_iter().map(|(_, _, p)| p).collect()
+}
+
+fn lengths(line: &[Pt]) -> Vec<f64> {
+    line.windows(2).map(|w| w[0].dist(w[1])).collect()
 }
 
 /// Sutherland-Hodgman clip of a ring to a box. The result may run along the box
@@ -246,7 +292,16 @@ mod tests {
         assert_eq!(outside[0], Piece { points: vec![Pt::new(0.0, 0.0), Pt::new(4.0, 0.0)], start: 0.0 });
         // The far side of the gap remembers how far along the line it starts.
         assert_eq!(outside[1], Piece { points: vec![Pt::new(6.0, 0.0), Pt::new(10.0, 0.0)], start: 6.0 });
-        assert_eq!(apply(vec![line.clone()], std::slice::from_ref(&sq), None).len(), 2);
+        assert_eq!(apply(vec![line.clone()], None, std::slice::from_ref(&sq), None).len(), 2);
+        // Bounds cut the line first; the gap's far side still knows where it is.
+        let pieces = apply(vec![line.clone()], Some(BBox::new(2.0, -5.0, 8.0, 5.0)), std::slice::from_ref(&sq), None);
+        assert_eq!(
+            pieces,
+            vec![
+                Piece { points: vec![Pt::new(2.0, 0.0), Pt::new(4.0, 0.0)], start: 2.0 },
+                Piece { points: vec![Pt::new(6.0, 0.0), Pt::new(8.0, 0.0)], start: 6.0 }
+            ]
+        );
         // A 20-gon ring whose first vertex is in view, with the far side out of
         // reach, comes back as one run through that vertex.
         let ring: Vec<Pt> = (0..20).map(|i| (i as f64 / 20.0 * std::f64::consts::TAU).sin_cos()).map(|(s, c)| Pt::new(100.0 * c, 100.0 * s)).collect();
@@ -264,6 +319,6 @@ mod tests {
         far[11] = Pt::new(-5000.0, -10.0);
         let runs = line_runs(&far, true, true, &BBox::new(-200.0, -200.0, 200.0, 200.0));
         assert!(runs.iter().all(|r| !r.whole_ring), "{runs:?}");
-        assert!(apply(vec![line], &[], Some(&[])).is_empty(), "an empty `within` keeps nothing");
+        assert!(apply(vec![line], None, &[], Some(&[])).is_empty(), "an empty `within` keeps nothing");
     }
 }
