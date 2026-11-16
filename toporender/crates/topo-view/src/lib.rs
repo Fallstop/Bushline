@@ -91,6 +91,9 @@ pub struct MapView {
     output: wgpu::TextureFormat,
     transparent: bool,
     samples: u32,
+    /// Whether the renderer's patterns are baked: a frame after its
+    /// pipelines, so neither makes one long task of the first frame.
+    baked: bool,
     header: Arc<Header>,
     entries: HashMap<Key, Entry>,
     loader: Box<dyn TileSource>,
@@ -128,6 +131,7 @@ impl MapView {
         let loader = loader::Loader::new(header.clone(), pack)?;
         let mut map = Self::with_source(output, header, Box::new(loader));
         Self::renderer(&mut map.renderer, gpu, &map.header, output, false);
+        map.bake(gpu);
         Ok(map)
     }
 
@@ -142,6 +146,7 @@ impl MapView {
             output,
             transparent: false,
             samples: topo_gpu::renderer::SAMPLES,
+            baked: false,
             header,
             entries,
             loader: source,
@@ -165,10 +170,21 @@ impl MapView {
         renderer.get_or_insert_with(|| {
             let style_scene = header.style.empty_scene();
             let mut renderer = Renderer::new(gpu, output, &style_scene.inks);
-            renderer.set_patterns(gpu, &style_scene);
             renderer.transparent = transparent;
             renderer
         })
+    }
+
+    fn bake(&mut self, gpu: &Gpu) {
+        if let Some(r) = self.renderer.as_mut().filter(|_| !self.baked) {
+            r.set_patterns(gpu, &self.header.style.empty_scene());
+            self.baked = true;
+        }
+    }
+
+    /// Whether the next `update` has patterns to bake, so the host should draw another frame.
+    pub fn patterns_pending(&self) -> bool {
+        self.renderer.is_some() && !self.baked
     }
 
     /// The second half of `draw_area`: draw what `update` chose.
@@ -313,6 +329,8 @@ impl MapView {
     pub fn update(&mut self, gpu: &Gpu, area: BBox, units_per_px: f64) -> bool {
         self.frame += 1;
         self.stats = FrameStats::default();
+        // Before any upload or draw, so no tile is ever drawn without its patterns.
+        self.bake(gpu);
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
         let mut level = self.header.level_for(units_per_px);
         let cover = |level: u8| self.header.grid.at(level).cover(&area).unwrap_or_default();
@@ -353,12 +371,7 @@ impl MapView {
         // Tiles ahead wait until every visible one has arrived: on a slow link
         // they would share it with, and so delay, what is on screen.
         let ahead_now: &[Key] = if wanted.iter().all(fetched) { &ahead } else { &[] };
-        let requests = wanted
-            .iter()
-            .chain(ahead_now)
-            .filter(|k| !fetched(k))
-            .map(|k| (*k, self.entries[k]))
-            .collect();
+        let requests = wanted.iter().chain(ahead_now).filter(|k| !fetched(k)).map(|k| (*k, self.entries[k])).collect();
         for (key, result) in self.loader.load(requests) {
             let needed = wanted.contains(&key);
             let Ok(prepared) = result else {
@@ -383,7 +396,12 @@ impl MapView {
                 };
                 continue;
             }
-            let renderer = Self::renderer(&mut self.renderer, gpu, &self.header, self.output, self.transparent);
+            if self.renderer.is_none() {
+                // A tile before any frame was drawn: no frame comes between to bake in.
+                Self::renderer(&mut self.renderer, gpu, &self.header, self.output, self.transparent);
+                self.bake(gpu);
+            }
+            let renderer = self.renderer.as_mut().expect("just built");
             let pending = match prepared.bulk {
                 Some(bulk) => renderer.begin_upload_from(gpu, &prepared.mesh, &prepared.scene, bulk),
                 None => renderer.begin_upload(gpu, prepared.mesh, prepared.scene),
