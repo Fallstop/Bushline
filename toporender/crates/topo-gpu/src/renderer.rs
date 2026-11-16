@@ -93,6 +93,59 @@ pub struct GpuTile {
     pub bytes: usize,
 }
 
+/// The pipeline a command draws with: its kind and blend mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum PipeKind {
+    Paper,
+    Tris,
+    Patterns,
+    Lines,
+    Tint,
+}
+pub(crate) type Pipe = (PipeKind, u8);
+
+/// The pipeline for a command, or for a tile's paper (`None`).
+fn pipe(cmd: Option<&crate::mesh::Cmd>) -> Pipe {
+    let Some(cmd) = cmd else { return (PipeKind::Paper, 0) };
+    let kind = match cmd.kind {
+        CmdKind::Tris => PipeKind::Tris,
+        CmdKind::Patterns => PipeKind::Patterns,
+        CmdKind::Lines => PipeKind::Lines,
+        CmdKind::Raster(_) => PipeKind::Tint,
+    };
+    (kind, cmd.mode)
+}
+
+/// An order to draw every tile's commands in, as (tile, command) pairs,
+/// keeping each tile's own order. Tiles never draw over each other (a
+/// fragment outside its tile's box is discarded), so the order between
+/// tiles is free: commands with the same pipeline are gathered across
+/// tiles, which on WebGL saves several calls per draw. Tiles share the
+/// style's order, so their sequences mostly line up.
+pub(crate) fn interleave(keys: &[Vec<Pipe>]) -> Vec<(usize, usize)> {
+    let mut next = vec![0usize; keys.len()];
+    let mut out = Vec::with_capacity(keys.iter().map(Vec::len).sum());
+    while out.len() < out.capacity() {
+        // The pipeline most tiles want next; ties go to the first tile's.
+        let mut wanted: Vec<(Pipe, usize)> = Vec::new();
+        for head in keys.iter().zip(&next).filter_map(|(k, &n)| k.get(n)) {
+            match wanted.iter_mut().find(|w| w.0 == *head) {
+                Some(w) => w.1 += 1,
+                None => wanted.push((*head, 1)),
+            }
+        }
+        let most = wanted.iter().map(|w| w.1).max().expect("commands remain");
+        let key = wanted.iter().find(|w| w.1 == most).expect("commands remain").0;
+        for (t, k) in keys.iter().enumerate() {
+            while k.get(next[t]) == Some(&key) {
+                out.push((t, next[t]));
+                next[t] += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Where the plates pass draws: multisampled storage, if any, and what it resolves to.
 pub(crate) struct PlateTargets {
     pub msaa: Option<[wgpu::TextureView; 2]>,
@@ -254,48 +307,74 @@ impl Renderer {
         };
         let mut pass =
             enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("plates"), color_attachments: &[attach(0), attach(1)], ..Default::default() });
-        for tile in tiles {
-            pass.set_bind_group(0, &tile.bind, &[]);
-            if self.transparent {
-                pass.set_pipeline(&set.paper);
-                pass.set_vertex_buffer(0, tile.paper.slice(..));
-                pass.draw(0..6, 0..1);
+        let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
+        // Each tile's commands (None: its paper), skipping what profiling asks to.
+        let cmds: Vec<Vec<Option<&crate::mesh::Cmd>>> = tiles
+            .iter()
+            .map(|tile| {
+                let paper = self.transparent.then_some(None);
+                let kept = tile.cmds.iter().filter(|cmd| {
+                    let bit = match cmd.kind {
+                        CmdKind::Lines => 1,
+                        CmdKind::Tris | CmdKind::Patterns => 2,
+                        CmdKind::Raster(_) => 4,
+                    };
+                    skip & bit == 0
+                });
+                paper.into_iter().chain(kept.map(Some)).collect()
+            })
+            .collect();
+        let keys: Vec<Vec<Pipe>> = cmds.iter().map(|c| c.iter().map(|cmd| pipe(*cmd)).collect()).collect();
+        // What is bound: pipeline, tile (bind group 0) and that tile's vertex buffer.
+        let (mut pipeline, mut bound, mut buffer) = (None, usize::MAX, None);
+        for (t, i) in interleave(&keys) {
+            let (tile, cmd, key) = (tiles[t], cmds[t][i], keys[t][i]);
+            if bound != t {
+                pass.set_bind_group(0, &tile.bind, &[]);
+                (bound, buffer) = (t, None);
             }
-            let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
-            for cmd in &tile.cmds {
-                let k = cmd.mode as usize;
-                let bit = match cmd.kind {
-                    CmdKind::Lines => 1,
-                    CmdKind::Tris | CmdKind::Patterns => 2,
-                    CmdKind::Raster(_) => 4,
-                };
-                if skip & bit != 0 {
-                    continue;
+            if pipeline != Some(key) {
+                let k = key.1 as usize;
+                pass.set_pipeline(match key.0 {
+                    PipeKind::Paper => &set.paper,
+                    PipeKind::Tris => &set.tri[k],
+                    PipeKind::Patterns => &set.pattern[k.min(1)],
+                    PipeKind::Lines => &set.line[k],
+                    PipeKind::Tint => &set.tint[k.min(1)],
+                });
+                if key.0 == PipeKind::Patterns {
+                    pass.set_bind_group(1, &self.patterns, &[]);
                 }
-                match cmd.kind {
-                    CmdKind::Tris | CmdKind::Patterns => {
-                        if cmd.kind == CmdKind::Patterns {
-                            pass.set_pipeline(&set.pattern[k.min(1)]);
-                            pass.set_bind_group(1, &self.patterns, &[]);
-                        } else {
-                            pass.set_pipeline(&set.tri[k]);
-                        }
+                pipeline = Some(key);
+            }
+            let Some(cmd) = cmd else {
+                pass.set_vertex_buffer(0, tile.paper.slice(..));
+                buffer = None;
+                pass.draw(0..6, 0..1);
+                continue;
+            };
+            match cmd.kind {
+                CmdKind::Tris | CmdKind::Patterns => {
+                    if buffer != Some(CmdKind::Tris) {
                         pass.set_vertex_buffer(0, tile.verts.slice(..));
                         pass.set_index_buffer(tile.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
+                        buffer = Some(CmdKind::Tris);
                     }
-                    CmdKind::Lines => {
-                        pass.set_pipeline(&set.line[k]);
+                    pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
+                }
+                CmdKind::Lines => {
+                    if buffer != Some(CmdKind::Lines) {
                         pass.set_vertex_buffer(0, tile.lines.slice(..));
-                        pass.draw(0..4, cmd.start..cmd.start + cmd.count);
+                        buffer = Some(CmdKind::Lines);
                     }
-                    CmdKind::Raster(r) => {
-                        let Some(Some(tint)) = tile.tints.get(r as usize) else { continue };
-                        pass.set_pipeline(&set.tint[k.min(1)]);
-                        pass.set_bind_group(2, &tint.bind, &[]);
-                        pass.set_vertex_buffer(0, tint.quad.slice(..));
-                        pass.draw(0..6, 0..1);
-                    }
+                    pass.draw(0..4, cmd.start..cmd.start + cmd.count);
+                }
+                CmdKind::Raster(r) => {
+                    let Some(Some(tint)) = tile.tints.get(r as usize) else { continue };
+                    pass.set_bind_group(2, &tint.bind, &[]);
+                    pass.set_vertex_buffer(0, tint.quad.slice(..));
+                    buffer = None;
+                    pass.draw(0..6, 0..1);
                 }
             }
         }
@@ -337,5 +416,27 @@ impl Renderer {
             }
         }
         gpu.queue.submit([enc.finish()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PipeKind::*, interleave};
+
+    #[test]
+    fn interleaving_keeps_each_tiles_order_and_gathers_pipelines() {
+        let a = vec![(Paper, 0), (Tint, 0), (Tris, 0), (Lines, 1), (Tris, 2), (Tris, 0)];
+        let b = vec![(Paper, 0), (Tint, 0), (Tris, 0), (Tris, 2), (Tris, 0)];
+        let c = vec![(Paper, 0), (Lines, 0), (Tris, 0)];
+        let keys = [a, b, c];
+        let order = interleave(&keys);
+        assert_eq!(order.len(), keys.iter().map(Vec::len).sum::<usize>());
+        for (t, k) in keys.iter().enumerate() {
+            let mine: Vec<usize> = order.iter().filter(|o| o.0 == t).map(|o| o.1).collect();
+            assert_eq!(mine, (0..k.len()).collect::<Vec<_>>(), "tile {t} out of order");
+        }
+        let switches = order.windows(2).filter(|w| keys[w[0].0][w[0].1] != keys[w[1].0][w[1].1]).count();
+        // Tile by tile this is 13 changes of pipeline; gathered, 7 at most.
+        assert!(switches <= 7, "{switches} pipeline changes: {order:?}");
     }
 }
