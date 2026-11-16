@@ -56,6 +56,17 @@ async function range(url: string, start: number, end: number): Promise<Uint8Arra
   return res.status === 200 ? bytes.subarray(start, end) : bytes;
 }
 
+/** Bytes asked for in the pack's first request: more than a national pack's header, so one request usually reads all of it. */
+const HEAD_GUESS = 256 << 10;
+
+/** The pack's header, read with one range request, or two if it is longer than guessed. */
+async function packHead(url: string): Promise<Uint8Array> {
+  const first = await range(url, 0, HEAD_GUESS);
+  if (first.length < 12 || new TextDecoder().decode(first.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
+  const headLen = new DataView(first.buffer, first.byteOffset).getUint32(8, true);
+  return headLen <= first.length ? first.slice(0, headLen) : range(url, 0, headLen);
+}
+
 /** Vertex shader for one full-screen triangle; the texture is the toporender canvas. */
 const VS = `#version 300 es
 out vec2 uv;
@@ -161,15 +172,16 @@ export async function createTopoLayer(
   let fallback: string | undefined;
   let topo: TopoLayer & Diagnostics, canvas: HTMLCanvasElement, pointer: TopoPointer;
   try {
+    // The module compiles while the pointer and the pack's header download.
+    const compiling = WebAssembly.compileStreaming(fetch(wasmUrl));
+    compiling.catch(() => {});
     pointer = await fetch('/topo/current.json', { cache: 'no-cache' }).then((r) => {
       if (!r.ok) throw new Error(`vector Topo pointer: HTTP ${r.status}`);
       return r.json();
     });
-    const [module, prefix] = await Promise.all([WebAssembly.compileStreaming(fetch(wasmUrl)), range(pointer.url, 0, 12)]);
-    if (new TextDecoder().decode(prefix.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
-    const headLen = new DataView(prefix.buffer, prefix.byteOffset).getUint32(8, true);
+    const [module, head] = await Promise.all([compiling, packHead(pointer.url)]);
     performance.mark('topo-compiled');
-    const [head] = await Promise.all([range(pointer.url, 0, headLen), init({ module_or_path: module })]);
+    // Workers set up their own instances meanwhile.
     const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
     const workers = Array.from({ length: count }, () => {
       const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
@@ -178,6 +190,7 @@ export async function createTopoLayer(
       w.postMessage({ type: 'init', module, head });
       return w;
     });
+    await init({ module_or_path: module });
     const create = async (c: HTMLCanvasElement, gpu: boolean) =>
       (await TopoLayer.create(c, head, pointer.url, workers, () => map.triggerRepaint(), gpu)) as unknown as TopoLayer & Diagnostics;
     canvas = webgpu ? document.createElement('canvas') : map.getCanvas();
