@@ -34,9 +34,10 @@ case $product in
     options=(--all-sheets) pointer=current.json extra='{}' ;;
   topo250)
     # 32 km tiles: level 0 serves to 40 m per pixel, level 6 to 2,560. Sheet
-    # 31 (the Chatham Islands) has no vector data in the merged GeoPackage.
+    # 31 is on the Chatham Islands projection, so the islands are covered by
+    # their NZTM extent (from tools/topo250-merge.py, 10 km added) instead.
     sheets=$(printf '250-%02d,' {1..30})
-    options=(--sheets "${sheets%,}" --tile-size 32000 --levels 2,3,4,5,6)
+    options=(--sheets "${sheets%,}" --tile-size 32000 --levels 2,3,4,5,6 --extents 2398000,5013000,2507000,5136000)
     pointer=topo250.json extra='{"minUpp":20,"maxUpp":2560}' ;;
   *) echo "unknown product $product" >&2; exit 2 ;;
 esac
