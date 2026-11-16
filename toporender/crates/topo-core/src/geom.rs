@@ -161,6 +161,22 @@ pub fn offset_line(line: &[Pt], d: f64) -> Vec<Pt> {
     out
 }
 
+/// Centroid of a ring (the area-weighted mean), or its first point when it
+/// has no area.
+pub fn centroid(ring: &[Pt]) -> Pt {
+    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
+    for w in ring.windows(2) {
+        let cross = w[0].x * w[1].y - w[1].x * w[0].y;
+        a += cross;
+        cx += (w[0].x + w[1].x) * cross;
+        cy += (w[0].y + w[1].y) * cross;
+    }
+    if a.abs() < 1e-9 {
+        return ring.first().copied().unwrap_or_default();
+    }
+    Pt::new(cx / (3.0 * a), cy / (3.0 * a))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,20 +198,4 @@ mod tests {
         assert_eq!(o.first(), o.last());
         assert!((o[0].x + 1.0).abs() < 1e-9 && (o[0].y + 1.0).abs() < 1e-9, "{o:?}");
     }
-}
-
-/// Centroid of a ring (the area-weighted mean), or its first point when it
-/// has no area.
-pub fn centroid(ring: &[Pt]) -> Pt {
-    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
-    for w in ring.windows(2) {
-        let cross = w[0].x * w[1].y - w[1].x * w[0].y;
-        a += cross;
-        cx += (w[0].x + w[1].x) * cross;
-        cy += (w[0].y + w[1].y) * cross;
-    }
-    if a.abs() < 1e-9 {
-        return ring.first().copied().unwrap_or_default();
-    }
-    Pt::new(cx / (3.0 * a), cy / (3.0 * a))
 }
