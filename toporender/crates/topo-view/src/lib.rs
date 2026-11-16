@@ -349,10 +349,14 @@ impl MapView {
         self.uploading.sort_by_key(|u| (rank(&u.0).is_none(), rank(&u.0), std::cmp::Reverse(u.2)));
         let spare = self.uploading.iter().position(|u| rank(&u.0).is_none()).unwrap_or(self.uploading.len());
         self.uploading.truncate(spare + CACHE_SPARE);
+        let fetched = |k: &Key| self.tiles.contains_key(k) || self.uploading.iter().any(|u| u.0 == *k);
+        // Tiles ahead wait until every visible one has arrived: on a slow link
+        // they would share it with, and so delay, what is on screen.
+        let ahead_now: &[Key] = if wanted.iter().all(fetched) { &ahead } else { &[] };
         let requests = wanted
             .iter()
-            .chain(&ahead)
-            .filter(|k| !self.tiles.contains_key(k) && !self.uploading.iter().any(|u| u.0 == **k))
+            .chain(ahead_now)
+            .filter(|k| !fetched(k))
             .map(|k| (*k, self.entries[k]))
             .collect();
         for (key, result) in self.loader.load(requests) {
