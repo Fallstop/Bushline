@@ -1,7 +1,8 @@
 # toporender
 
 Renders LINZ's vector Topo50 data so that it matches the published NZ Topo50
-raster maps, at any resolution. Phase 1 (this directory today) is a CPU
+raster maps, at any resolution. `TOPO250.md` covers the vector Topo250 built
+the same way for the zoomed-out map. Phase 1 (this directory today) is a CPU
 reference renderer and a harness that scores it against the LINZ rasters.
 Phase 2 is a compact tile format and a GPU core for phones and browsers.
 
@@ -255,7 +256,7 @@ thread. `REVIEW.md` has the history.
 publishes it for the web app. Run it from anywhere; it builds the CLI first.
 
 ```sh
-tools/national-pack.sh                 # build (or resume) and publish
+tools/national-pack.sh                 # build (or resume) and publish; --product topo250 for Topo250
 tools/national-pack.sh --no-publish    # build only
 tools/national-pack.sh --publish-only  # publish the last build
 tools/national-pack.sh --fresh         # discard a half-finished build first
