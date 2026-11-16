@@ -159,12 +159,16 @@ function nearestOnLines(f: DocFeature & { at: LngLat }, at: LngLat): LngLat {
   return best;
 }
 
+/** Place names wait for the page to ask (`wantPlaces`), so they stay off a slow link while the basemap loads. */
+let placesWanted: () => void;
+const placesGo = new Promise<void>((resolve) => (placesWanted = resolve));
+
 self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
   try {
     if (m.type === 'load') {
       // DOC first: it is what the map draws, and on a slow link the gazetteer would halve its bandwidth.
-      const jobs: [Record | undefined, (r: Record) => Promise<void>][] = [[m.doc, loadDoc], [m.places, loadPlaces]];
+      const jobs: [Record | undefined, (r: Record) => Promise<void>][] = [[m.doc, loadDoc], [m.places, (r) => placesGo.then(() => loadPlaces(r))]];
       let ok = true;
       for (const [r, load] of jobs) {
         if (!r) continue;
@@ -176,6 +180,8 @@ self.onmessage = async (e: MessageEvent) => {
         }
       }
       if (ok) self.postMessage({ type: 'loaded' });
+    } else if (m.type === 'places') {
+      placesWanted();
     } else if (m.type === 'search') {
       self.postMessage({ type: 'reply', id: m.id, value: search(m.q, m.from) });
     } else if (m.type === 'near') {

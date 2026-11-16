@@ -9,7 +9,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import wasmUrl from '../topo/pkg/topo_web_bg.wasm?url';
 import { create } from 'zustand';
 import * as api from '../lib/api';
-import { loadData } from '../lib/data';
+import { loadData, wantPlaces } from '../lib/data';
 import type { LngLat } from '../lib/geo';
 import type { DatasetInfo, DocKind } from '../lib/types';
 import { useApp, type Basemap, type Overlays } from '../state/store';
@@ -220,6 +220,23 @@ function startData(release: api.Release) {
     },
   );
   if (!doc) topoWhenIdle();
+  placesAfterBasemap();
+}
+
+/** Place names (a megabyte, only for search) wait while vector Topo fetches its first tiles; search asks for them at once. */
+function placesAfterBasemap() {
+  if (useApp.getState().basemap !== 'topo' || !vectorDraws(startMpp())) return wantPlaces();
+  const settled = () => {
+    const { topoStatus: s, topoError } = useMap.getState();
+    return !!topoError || (s != null && s.state !== 'starting' && s.state !== 'loading') || useApp.getState().basemap !== 'topo';
+  };
+  const stop = [useMap.subscribe(() => settled() && go()), useApp.subscribe(() => settled() && go())];
+  const t = setTimeout(go, 20000);
+  function go() {
+    clearTimeout(t);
+    stop.forEach((f) => f());
+    wantPlaces();
+  }
 }
 
 function applySelection() {
