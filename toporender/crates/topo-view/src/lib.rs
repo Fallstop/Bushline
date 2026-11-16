@@ -56,8 +56,8 @@ pub struct MapView {
     header: Arc<Header>,
     entries: HashMap<Key, Entry>,
     loader: Box<dyn TileSource>,
-    /// Tiles on their way to the GPU, most wanted first.
-    uploading: Vec<(Key, PendingTile)>,
+    /// Tiles on their way to the GPU, most wanted first, and the frame each was last wanted in.
+    uploading: Vec<(Key, PendingTile, u64)>,
     /// Uploaded tiles and the frame each was last drawn in.
     tiles: HashMap<Key, (GpuTile, u64)>,
     /// Tiles that failed to decode; skipped rather than retried every frame.
@@ -123,7 +123,7 @@ impl MapView {
 
     /// Whether tiles are part-way to the GPU, so the next frame has work.
     pub fn uploading(&self) -> bool {
-        !self.uploading.is_empty()
+        self.uploading.first().is_some_and(|u| u.2 == self.frame)
     }
 
     /// Changes whenever the tiles `render_shown` would draw change.
@@ -247,18 +247,26 @@ impl MapView {
         let mut ahead = self.ahead(level, &area);
         ahead.retain(|k| usable(k) && !wanted.contains(k));
         ahead.truncate(AHEAD);
-        self.uploading.retain(|(k, _)| wanted.contains(k) || ahead.contains(k));
+        // Most wanted first: on screen, then ahead.
+        let rank = |k: &Key| wanted.iter().chain(&ahead).position(|w| w == k);
+        // Uploads no longer wanted wait at the back, as spare uploaded tiles do,
+        // since views come back; past CACHE_SPARE the longest unwanted go.
+        for u in &mut self.uploading {
+            if rank(&u.0).is_some() {
+                u.2 = self.frame;
+            }
+        }
+        self.uploading.sort_by_key(|u| (rank(&u.0).is_none(), rank(&u.0), std::cmp::Reverse(u.2)));
+        let spare = self.uploading.iter().position(|u| rank(&u.0).is_none()).unwrap_or(self.uploading.len());
+        self.uploading.truncate(spare + CACHE_SPARE);
         let requests = wanted
             .iter()
             .chain(&ahead)
-            .filter(|k| !self.tiles.contains_key(k) && !self.uploading.iter().any(|(u, _)| u == *k))
+            .filter(|k| !self.tiles.contains_key(k) && !self.uploading.iter().any(|u| u.0 == **k))
             .map(|k| (*k, self.entries[k]))
             .collect();
         for (key, result) in self.loader.load(requests) {
             let needed = wanted.contains(&key);
-            if !needed && !ahead.contains(&key) {
-                continue;
-            }
             let Ok(prepared) = result else {
                 self.failed.insert(key);
                 continue;
@@ -285,20 +293,21 @@ impl MapView {
                 Some(bulk) => self.renderer.begin_upload_from(gpu, &prepared.mesh, &prepared.scene, bulk),
                 None => self.renderer.begin_upload(gpu, prepared.mesh, prepared.scene),
             };
-            self.uploading.push((key, pending));
+            // A tile that arrives unwanted waits too, in case the view comes back.
+            let at = if rank(&key).is_some() { self.frame } else { 0 };
+            self.uploading.push((key, pending, at));
         }
-        // Uploads go a slice per frame, what is on screen first, so a large
-        // tile or several at once never stall a frame for long.
-        let rank = |k: &Key| wanted.iter().chain(&ahead).position(|w| w == k);
-        self.uploading.sort_by_key(|(k, _)| rank(k));
+        // Uploads go a slice per frame, most wanted first, so a large tile or
+        // several at once never stall a frame for long.
+        self.uploading.sort_by_key(|u| (rank(&u.0).is_none(), rank(&u.0), std::cmp::Reverse(u.2)));
         let t0 = web_time::Instant::now();
         let mut budget = UPLOAD_BYTES;
-        while budget > 0 && !self.uploading.is_empty() {
+        while budget > 0 && self.uploading.first().is_some_and(|u| rank(&u.0).is_some()) {
             budget = budget.saturating_sub(self.uploading[0].1.advance(gpu, budget));
             if !self.uploading[0].1.is_done() {
                 break;
             }
-            let (key, pending) = self.uploading.remove(0);
+            let (key, pending, _) = self.uploading.remove(0);
             self.tiles.insert(key, (pending.finish(), self.frame));
             self.stats.uploads += 1;
         }
@@ -313,7 +322,10 @@ impl MapView {
         let ready = wanted.iter().all(|k| self.tiles.contains_key(k));
         let other_level = self.shown.first().is_some_and(|k| k.0 != level);
         let show = if !ready && other_level { self.shown.clone() } else { wanted.clone() };
-        for key in show.iter().chain(&ahead) {
+        // Wanted tiles count as used even while the old level is still shown:
+        // otherwise, with more of them than spare slots, those loaded first
+        // were evicted before the last arrived, and the level never came in.
+        for key in show.iter().chain(&wanted).chain(&ahead) {
             if let Some(t) = self.tiles.get_mut(key) {
                 t.1 = self.frame;
             }
@@ -336,9 +348,7 @@ impl MapView {
         self.shown = show;
         self.stats.missing = wanted.iter().filter(|k| !self.tiles.contains_key(k)).count() as u32;
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
-        self.loader.pending()
-            || !self.uploading.is_empty()
-            || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
+        self.loader.pending() || self.uploading() || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))
     }
 
     /// Tiles worth loading before they are needed: the next coarser level

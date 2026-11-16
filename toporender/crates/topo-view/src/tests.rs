@@ -219,3 +219,72 @@ fn prepared_tiles_survive_the_worker_wire() {
     assert_eq!(back.scene.metres_per_mm, 50.0);
     assert_eq!(back.scene.rasters[0].data, vec![7, 9]);
 }
+
+/// A pack of `keys`, each tile a black square over its whole box.
+fn pack_of(keys: &[Key]) -> Vec<u8> {
+    let black = Rgba([0, 0, 0, 255]);
+    let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size: 1000.0 };
+    let scene = |b: BBox| Scene {
+        metres_per_mm: 50.0,
+        classes: vec!["test".into()],
+        inks: InkModel::build(&[("black".into(), black)], [black], &[]),
+        items: vec![Item {
+            z: 0,
+            class: 0,
+            blend: Blend::Normal,
+            bbox: b,
+            prim: Prim::Fill {
+                polys: vec![vec![vec![Pt::new(b.min_x, b.min_y), Pt::new(b.max_x, b.min_y), Pt::new(b.max_x, b.max_y), Pt::new(b.min_x, b.max_y)]]],
+                paint: Paint::Solid(black),
+            },
+        }],
+        ..Scene::default()
+    };
+    let tiles: Vec<_> = keys
+        .iter()
+        .map(|&(level, x, y)| {
+            let b = grid.at(level).bbox(x, y);
+            ((level, x, y), codec::encode_tile(&scene(b), Pt::new(b.min_x, b.min_y)))
+        })
+        .collect();
+    topo_pack::write(grid, &codec::StyleBlock::of(&scene(BBox::new(0.0, 0.0, 1.0, 1.0)), vec![]), &tiles).unwrap()
+}
+
+#[test]
+fn a_level_change_needing_more_tiles_than_spare_slots_completes() {
+    let gpu = Gpu::headless().unwrap();
+    let size = 1024;
+    let target = gpu
+        .device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("level test"),
+            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&Default::default());
+    let mut keys: Vec<Key> = (0..4).flat_map(|x| (0..4).map(move |y| (0, x, y))).collect();
+    keys.push((2, 0, 0));
+    let mut map = MapView::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, pack_of(&keys)).unwrap();
+    let settle = |map: &mut MapView| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while map.draw(&gpu, &target, size, size, 1.0) {
+            assert!(Instant::now() < deadline, "tile loading never settled");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    // The overview tile first, then level 0 over a view that needs more of its
+    // tiles than the spare cache holds while the overview is still shown.
+    map.center = Pt::new(2000.0, 2000.0);
+    map.units_per_px = 3.0;
+    settle(&mut map);
+    assert_eq!(map.shown, vec![(2, 0, 0)]);
+    map.units_per_px = 2.4;
+    settle(&mut map);
+    assert!(map.shown.len() > CACHE_SPARE, "{:?}", map.shown);
+    assert!(map.shown.iter().all(|k| k.0 == 0 && map.tiles.contains_key(k)));
+}
