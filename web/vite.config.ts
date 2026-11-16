@@ -14,6 +14,20 @@ export default defineConfig(({ mode }) => {
     server: { port: 8090, proxy, fs: { allow: ['..'] } },
     preview: { proxy },
     worker: { format: 'es' },
-    build: { target: 'es2022', sourcemap: true },
+    build: {
+      target: 'es2022',
+      sourcemap: true,
+      // Libraries in chunks of their own, so a release that changes only the app leaves them cached.
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'maplibre', test: /node_modules[\\/]maplibre-gl[\\/]/ },
+              { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|zustand)[\\/]/ },
+            ],
+          },
+        },
+      },
+    },
   };
 });
