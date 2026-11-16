@@ -25,8 +25,11 @@ const AHEAD: usize = 12;
 /// GPU memory all uploaded tiles may hold together. A real tile is a few
 /// megabytes; a tile that would take the total past this is left blank.
 const CACHE_BYTES: usize = 512 << 20;
-/// Tile bytes uploaded per frame, beyond the slice in progress.
-const UPLOAD_BYTES: usize = 2 << 20;
+/// Uploads go a slice at a time, for at most about this long per frame (at
+/// least one slice): a fast device takes a large tile in one frame, a slow
+/// one spreads it out.
+const UPLOAD_SLICE: usize = 512 << 10;
+const UPLOAD_TIME: std::time::Duration = std::time::Duration::from_millis(4);
 /// Closest zoom, in ground metres per pixel.
 const MIN_UNITS_PER_PX: f64 = 0.02;
 
@@ -300,21 +303,17 @@ impl MapView {
         // Uploads go a slice per frame, most wanted first, so a large tile or
         // several at once never stall a frame for long.
         self.uploading.sort_by_key(|u| (rank(&u.0).is_none(), rank(&u.0), std::cmp::Reverse(u.2)));
+        // Slices are sent as they are written, even if nothing is drawn, so the
+        // copy is timed here and never piles up behind a later frame.
         let t0 = web_time::Instant::now();
-        let mut budget = UPLOAD_BYTES;
-        while budget > 0 && self.uploading.first().is_some_and(|u| rank(&u.0).is_some()) {
-            budget = budget.saturating_sub(self.uploading[0].1.advance(gpu, budget));
-            if !self.uploading[0].1.is_done() {
-                break;
-            }
-            let (key, pending, _) = self.uploading.remove(0);
-            self.tiles.insert(key, (pending.finish(), self.frame));
-            self.stats.uploads += 1;
-        }
-        if budget < UPLOAD_BYTES {
-            // Send this frame's slices now, even if nothing is drawn, so they
-            // never pile up behind a later frame.
+        while t0.elapsed() < UPLOAD_TIME && self.uploading.first().is_some_and(|u| rank(&u.0).is_some()) {
+            self.uploading[0].1.advance(gpu, UPLOAD_SLICE);
             gpu.queue.submit([]);
+            if self.uploading[0].1.is_done() {
+                let (key, pending, _) = self.uploading.remove(0);
+                self.tiles.insert(key, (pending.finish(), self.frame));
+                self.stats.uploads += 1;
+            }
         }
         self.stats.upload_ms = t0.elapsed().as_secs_f64() * 1e3;
         // Changing level would flash blank while its tiles load, so the tiles
