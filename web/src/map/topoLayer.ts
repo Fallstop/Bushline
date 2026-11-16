@@ -57,6 +57,7 @@ interface Diagnostics {
   error(): string | undefined;
   tile_counts(): Uint32Array;
   set_single_sample_upp(upp: number): void;
+  hud(): Float64Array;
 }
 
 async function range(url: string, start: number, end: number): Promise<Uint8Array> {
@@ -140,6 +141,32 @@ export interface TopoStatus {
   /** Ground metres per device pixel now, and the most the layer draws at: zoom in past `widestUpp` to see it. */
   upp?: number;
   widestUpp?: number;
+  /** Tile downloads this session. */
+  net?: {
+    /** Tile ranges fetched (completed). */
+    tiles: number;
+    /** Compressed bytes received for them. */
+    bytes: number;
+    /** Size of the most recent tile fetched. */
+    lastBytes: number;
+    /** Ranges in flight now. */
+    inflight: number;
+    /** Of `tiles`, those a cache (service worker or HTTP) served, judged by nothing crossing the network. */
+    cachedTiles?: number;
+  };
+  /** What is loaded and drawn. */
+  area?: {
+    /** Pack level being drawn, and its tile edge in km. */
+    level: number;
+    tileKm: number;
+    /** Area of the tiles drawn this frame, and of every tile held on the GPU (all levels), km². */
+    shownKm2: number;
+    loadedKm2: number;
+    /** GPU memory those tiles hold, MB (10⁶ bytes). */
+    gpuMB: number;
+    /** Ground area of the view itself, km². */
+    viewKm2: number;
+  };
 }
 
 /** Reports a new state at once and the same state at most this often while frames draw. */
@@ -318,13 +345,16 @@ export async function createTopoLayer(
       counts();
       while (frameTimes.length && frameTimes[0] < t0 - 1000) frameTimes.shift();
       frameTimes.push(t0);
+      const [nTiles, bytes, lastBytes, inflight, cachedTiles, level, tileKm, shownKm2, loadedKm2, gpuMB, viewKm2] = topo.hud();
+      const net = { tiles: nTiles, bytes, lastBytes, inflight, cachedTiles };
+      const area = { level, tileKm, shownKm2, loadedKm2, gpuMB, viewKm2 };
       const view = flags & RENDER_TOO_WIDE ? look() : null;
-      if (view) report(view);
+      if (view) report({ ...view, net, area });
       else if (flags & RENDER_DREW) {
         drawn = true;
         // Only a view showing no tile can be outside the pack.
         const state = missing > 0 ? 'loading' : tiles.shown > 0 ? 'drawing' : (look()?.state ?? 'drawing');
-        report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length } });
+        report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length }, net, area });
       }
       if (flags & (RENDER_TOO_WIDE | RENDER_SHARED) || !(flags & RENDER_DREW)) return;
       g.useProgram(prog);

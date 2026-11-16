@@ -3,7 +3,7 @@
 
 use crate::camera::{Fit, Mercator};
 use crate::shared::Shared;
-use crate::source::{DecodeStats, WorkerSource};
+use crate::source::{DecodeStats, NetStats, WorkerSource};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -43,6 +43,10 @@ pub struct TopoLayer {
     extent: [f64; 4],
     backend: String,
     decoded: DecodeStats,
+    net: std::rc::Rc<std::cell::Cell<NetStats>>,
+    inflight: std::rc::Rc<std::cell::Cell<u32>>,
+    /// The last frame's ground metres per pixel and size, for `hud`.
+    view: (f64, [u32; 2]),
     /// Asks the page for another frame.
     on_tile: js_sys::Function,
     /// What the shared frame texture last showed: camera, size, plate scale, tiles.
@@ -160,6 +164,7 @@ impl TopoLayer {
         let workers = workers.iter().filter_map(|w| w.dyn_into::<web_sys::Worker>().ok()).collect();
         let source = WorkerSource::new(workers, url, on_tile.clone());
         let decoded = source.decoded.clone();
+        let (net, inflight) = (source.net.clone(), source.inflight.clone());
         let keys = header.tiles.iter().map(|e| (e.level, e.tx, e.ty)).collect();
         let layer = |output, state, backend: String, header: Arc<Header>, error: Errors| TopoLayer {
             output,
@@ -167,6 +172,9 @@ impl TopoLayer {
             extent,
             backend,
             decoded,
+            net,
+            inflight,
+            view: (0.0, [0, 0]),
             on_tile,
             last: None,
             fits: RefCell::default(),
@@ -235,6 +243,7 @@ impl TopoLayer {
         let State::Ready { gpu, map } = &mut self.state else { return FAILED };
         let merc = Mercator { a };
         let (area, upp) = merc.view(w as f64, h as f64);
+        self.view = (upp, [w, h]);
         if upp > map.zoom_limits(w as f64, h as f64).1 {
             return TOO_WIDE;
         }
@@ -327,6 +336,35 @@ impl TopoLayer {
         let (n, ms) = self.decoded.take();
         let [update, draw, finish] = self.timing;
         vec![s.uploads as f64, s.upload_ms, s.missing as f64, n as f64, ms, update, draw, finish]
+    }
+
+    /// Counters for the page's overlay, in order: tiles downloaded this
+    /// session, their bytes, the last one's bytes, downloads in flight, how
+    /// many of the downloads a cache served; then the level drawn, its tile
+    /// edge (km), the area drawn in the last frame, the area of every tile
+    /// on the GPU (km²), the GPU memory they hold (MB, 10⁶ bytes), and the
+    /// ground area of the view (km²).
+    pub fn hud(&self) -> Vec<f64> {
+        let n = self.net.get();
+        let held = match &self.state {
+            State::Ready { map, .. } => map.holding(),
+            _ => Default::default(),
+        };
+        let (upp, [w, h]) = self.view;
+        let km = held.tile_size / 1e3;
+        vec![
+            n.tiles as f64,
+            n.bytes,
+            n.last_bytes,
+            self.inflight.get() as f64,
+            n.cached as f64,
+            held.level as f64,
+            km,
+            held.shown as f64 * km * km,
+            held.loaded_m2 / 1e6,
+            held.gpu_bytes as f64 / 1e6,
+            w as f64 * h as f64 * upp * upp / 1e6,
+        ]
     }
 
     /// Tiles uploaded, tiles given up on, tiles drawn in the last frame, and

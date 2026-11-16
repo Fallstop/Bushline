@@ -45,6 +45,19 @@ pub struct FrameStats {
     pub missing: u32,
 }
 
+/// What a view holds, for diagnostics (see `MapView::holding`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Holding {
+    /// The level drawn (or wanted, before any tile is in) and its tile edge, ground metres.
+    pub level: u8,
+    pub tile_size: f64,
+    /// Tiles drawn in the last frame.
+    pub shown: usize,
+    /// Ground area of every uploaded tile, all levels, square metres, and the GPU bytes they hold.
+    pub loaded_m2: f64,
+    pub gpu_bytes: usize,
+}
+
 /// The widest zoom a `w` x `h` pixel view of a pack may have, in ground
 /// metres per pixel. The view must touch at most `MAX_VISIBLE` tiles of the
 /// coarsest level wherever it sits: a view spanning `a` tiles one way can
@@ -217,6 +230,20 @@ impl MapView {
     /// Tiles currently uploaded, and tiles given up on (bad data or over budget).
     pub fn tile_counts(&self) -> (usize, usize) {
         (self.tiles.len(), self.failed.len())
+    }
+
+    /// What the view holds: the level drawn, tiles shown, and the ground and
+    /// GPU memory of every tile uploaded.
+    pub fn holding(&self) -> Holding {
+        let level = self.shown.first().or(self.covered.first()).map_or(0, |k| k.0);
+        let edge = |l: u8| self.header.grid.at(l).tile_size;
+        Holding {
+            level,
+            tile_size: edge(level),
+            shown: self.drawn.len(),
+            loaded_m2: self.tiles.keys().map(|k| edge(k.0).powi(2)).sum(),
+            gpu_bytes: self.tiles.values().map(|t| t.0.bytes).sum(),
+        }
     }
 
     /// Tiles drawn in the last frame, and tiles the view still lacks
