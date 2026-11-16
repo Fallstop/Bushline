@@ -67,8 +67,19 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
     }
     let work = opt.work.map(Path::to_path_buf).unwrap_or_else(|| opt.out.with_extension("work"));
     let tiles: Vec<&(i32, i32)> = blocks.values().flatten().collect();
-    let params = serde_json::json!({ "tileSize": opt.tile_size, "levels": opt.levels, "tiles": tiles, "style": style_stamp(&ses.env.style)? });
+    // Everything a block depends on, so a resumed build cannot mix blocks made
+    // from different code, data or style.
+    let databases: Vec<PathBuf> = ses.style.databases.values().map(|rel| ses.data.join(rel)).collect();
+    let params = serde_json::json!({
+        "tileSize": opt.tile_size, "levels": opt.levels, "tiles": tiles,
+        "binary": stamp(&[std::env::current_exe()?])?, "databases": stamp(&databases)?,
+        "style": stamp_dir(&ses.env.style)?, "fonts": stamp_dir(&ses.font_dir)?, "symbols": stamp_dir(&ses.symbols)?,
+    });
     claim_work_dir(&work, &params)?;
+    if let Some(path) = opt.summary {
+        // A summary left by an earlier build must not describe this pack.
+        let _ = std::fs::remove_file(path);
+    }
     let path_of = |(by, bx): (i32, i32)| work.join(format!("{bx}_{by}.blk"));
     let pending: Vec<(Cell, &Vec<Cell>)> = blocks.iter().filter(|(b, _)| !path_of(**b).exists()).map(|(b, t)| (*b, t)).collect();
     let jobs: Vec<((i32, i32), (i32, i32))> = pending.iter().flat_map(|(b, tiles)| tiles.iter().map(move |t| (*b, *t))).collect();
@@ -141,7 +152,7 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
     let paths: Vec<PathBuf> = blocks.keys().map(|b| path_of(*b)).collect();
     let built = t0.elapsed();
     let packed = build::assemble(opt.out, grid, &paths)?;
-    std::fs::remove_dir_all(&work)?;
+    release_work_dir(&work)?;
     let km2 = coverage.area() / 1e6;
     for (level, (n, bytes)) in &packed.levels {
         println!("level {level}: {n} tiles, {:.2} MB", *bytes as f64 / 1e6);
@@ -168,32 +179,58 @@ pub fn pack(ses: &mut Session, target: &PackTarget, opt: &Options) -> Result<()>
     Ok(())
 }
 
-/// Use `work` for this build, refusing one left by a build with other parameters.
+/// Use `work` for this build: a new or empty directory, or one left by a
+/// build with the same parameters. Anything else is refused, since the
+/// directory is deleted when the pack is done.
 fn claim_work_dir(work: &Path, params: &serde_json::Value) -> Result<()> {
     let file = work.join("params.json");
     match std::fs::read(&file) {
         Ok(old) if serde_json::from_slice::<serde_json::Value>(&old).ok().as_ref() == Some(params) => Ok(()),
-        Ok(_) => bail!("{} holds a build with different parameters; delete it to start again", work.display()),
-        Err(_) => {
+        Ok(_) => bail!("{} holds a build with different parameters or code; delete it to start again", work.display()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             std::fs::create_dir_all(work)?;
-            std::fs::write(&file, serde_json::to_vec(params)?)?;
+            if std::fs::read_dir(work)?.next().is_some() {
+                bail!("{} is not empty and holds no build; choose another --work", work.display());
+            }
+            let tmp = work.join("params.json.part");
+            std::fs::write(&tmp, serde_json::to_vec(params)?)?;
+            std::fs::rename(&tmp, &file)?;
             Ok(())
         }
+        Err(e) => Err(e).with_context(|| format!("reading {}", file.display())),
     }
 }
 
-/// Names, sizes and modification times of the style files, so a changed
-/// style is not mixed into a resumed build.
-fn style_stamp(dir: &Path) -> Result<Vec<(String, u64, u64)>> {
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let entry = entry?;
-        let meta = std::fs::metadata(entry.path())?;
-        let modified = meta.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_secs();
-        files.push((entry.file_name().to_string_lossy().into_owned(), meta.len(), modified));
+/// Delete the work directory's own files, then the directory if it is empty.
+fn release_work_dir(work: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(work)? {
+        let path = entry?.path();
+        let ours = path.extension().is_some_and(|x| x == "blk" || x == "part") || path.file_name().is_some_and(|n| n == "params.json");
+        if ours {
+            std::fs::remove_file(&path)?;
+        }
     }
+    let _ = std::fs::remove_dir(work);
+    Ok(())
+}
+
+/// Path, size and modification time of each file.
+fn stamp(files: &[PathBuf]) -> Result<Vec<(String, u64, u64)>> {
+    files
+        .iter()
+        .map(|f| {
+            let meta = std::fs::metadata(f).with_context(|| format!("reading {}", f.display()))?;
+            Ok((f.display().to_string(), meta.len(), meta.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_secs()))
+        })
+        .collect()
+}
+
+/// `stamp` of every file in `dir`.
+fn stamp_dir(dir: &Path) -> Result<Vec<(String, u64, u64)>> {
+    let mut files: Vec<PathBuf> =
+        std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<_>>()?;
     files.sort();
-    Ok(files)
+    stamp(&files)
 }
 
 /// Build a finished block's overview tiles and write the block. Returns how

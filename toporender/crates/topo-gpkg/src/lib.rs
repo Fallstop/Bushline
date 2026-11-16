@@ -102,7 +102,9 @@ impl FeatureSource for GpkgSource {
         // Some features are huge multi-part geometries (one contour level across
         // half the South Island); parts that cannot reach the query are left out
         // before reprojection. The margin covers the curvature of the box's edges
-        // in longitude and latitude.
+        // in longitude and latitude. Joins (`prep::anchor`) and text along lines
+        // read a feature's first or every part; the tables they use are all
+        // single-part today, so no part they read is ever dropped.
         let near = if info.geographic { q.grow(0.01) } else { q.grow(1000.0) };
         let (columns, geographic) = (info.columns.clone(), info.geographic);
         let c = &self.conns[db];

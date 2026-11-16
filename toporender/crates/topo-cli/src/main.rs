@@ -180,6 +180,9 @@ pub(crate) struct Session {
     relief: relief::Relief,
     registration: [f64; 2],
     pub(crate) fonts: BTreeMap<String, Vec<u8>>,
+    /// Where the GeoPackages and fonts were read from.
+    pub(crate) data: PathBuf,
+    pub(crate) font_dir: PathBuf,
     /// What the session was opened with, so worker threads can open their own.
     pub(crate) env: Env,
 }
@@ -198,6 +201,8 @@ impl Session {
         }
         Ok(Session {
             source: GpkgSource::new(&data, &style.databases),
+            data,
+            font_dir,
             symbols: env.symbols.clone().unwrap_or_else(|| sources.join("topo-vector/qgis/topographic-qgis/map-series/nztopo50/symbol")),
             rasters: env.rasters.clone().unwrap_or_else(|| sources.join("topo50")),
             fonts,
