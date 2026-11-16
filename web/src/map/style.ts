@@ -90,10 +90,22 @@ function splitRelief(sources: { [id: string]: SourceSpecification }, layers: Lay
 /** Vector detail an opaque raster basemap covers completely once it draws. */
 const UNDER_RASTER = new Set(['vec-wood', 'vec-scrub', 'vec-rock', 'vec-sand', 'vec-wetland', 'vec-settled', 'vec-stream', 'vec-reserve-edge', 'vec-building', 'vec-ferry', 'vec-road-casing', 'vec-road', 'vec-road-major', 'vec-path']);
 
-/** Which layers draw for a basemap and overlays (AlidadeStyle.isVisible); `under` is true once the raster covers. */
-export function isVisible(id: string, basemap: Basemap, o: Overlays, under: boolean): boolean {
-  const topo = basemap === 'topo' || basemap === 'scan';
+/**
+ * Which layers draw for a basemap and overlays (AlidadeStyle.isVisible); `under` is true once the
+ * raster covers. Vector Topo has no raster beneath it: while it draws, MapLibre shows only the
+ * overlays above it, and where it cannot (`vectorDraws` false: zoomed out past its coarsest level,
+ * or failed) the map is the OSM basemap, which the UI says.
+ */
+export function isVisible(id: string, basemap: Basemap, o: Overlays, under: boolean, vectorDraws = true): boolean {
   if (id === TOPO_VECTOR_LAYER) return basemap === 'topo';
+  if (basemap === 'topo') {
+    if (!vectorDraws) return isVisible(id, 'osm', o, false);
+    // Only the sea colour outside the pack, and the overlays.
+    if (id === 'background') return true;
+    if (/^(topo-|vec-|relief-|imagery-)/.test(id)) return false;
+    return isVisible(id, 'scan', o, under);
+  }
+  const topo = basemap === 'scan';
   if (UNDER_RASTER.has(id)) return basemap === 'osm' || !under;
   if (id.startsWith('topo-')) return topo;
   if (id.startsWith('imagery-')) return basemap === 'aerial';

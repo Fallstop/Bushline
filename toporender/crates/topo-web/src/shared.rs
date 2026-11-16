@@ -79,6 +79,26 @@ impl Shared {
         self.gl.get_parameter(Gl::FRAMEBUFFER_BINDING).ok().and_then(|f| f.dyn_into().ok())
     }
 
+    /// Put back the state wgpu (and `begin`) change and the map does not
+    /// track, on a frame that draws nothing: the map's texture uploads go
+    /// wrong otherwise. `finish` does the same after drawing.
+    pub fn reset(&self, framebuffer: Option<&WebGlFramebuffer>) {
+        let gl = &self.gl;
+        gl.bind_framebuffer(Gl::FRAMEBUFFER, framebuffer);
+        gl.bind_vertex_array(None);
+        gl.use_program(None);
+        for unit in 0..SAMPLER_UNITS {
+            gl.bind_sampler(unit, None);
+        }
+        gl.disable(Gl::SCISSOR_TEST);
+        gl.color_mask(true, true, true, true);
+        for (key, value) in
+            [(Gl::UNPACK_ROW_LENGTH, 0), (Gl::UNPACK_IMAGE_HEIGHT, 0), (Gl::PACK_ROW_LENGTH, 0), (Gl::PACK_ALIGNMENT, 4), (Gl::UNPACK_ALIGNMENT, 4)]
+        {
+            gl.pixel_storei(key, value);
+        }
+    }
+
     /// The texture a `size` frame is composed into.
     pub fn target(&mut self, gpu: &Gpu, size: [u32; 2]) -> &wgpu::TextureView {
         if self.frame.as_ref().is_none_or(|f| f.size != size) {
@@ -148,6 +168,7 @@ impl Shared {
             gl.pixel_store_i32(glow::UNPACK_IMAGE_HEIGHT, 0);
             gl.pixel_store_i32(glow::PACK_ROW_LENGTH, 0);
             gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
             gl.use_program(None);
         }
     }

@@ -1,11 +1,15 @@
 import { useMap } from '../../map/controller';
-import { Fact, PageHeader, Section } from '../common';
+import { useApp } from '../../state/store';
+import { Fact, PageHeader, Section, Switch } from '../common';
 
 export function About() {
   const release = useMap((s) => s.release);
   const layers = useMap((s) => s.layers);
   const datasets = useMap((s) => s.datasets);
   const topo = useMap((s) => s.topo);
+  const status = useMap((s) => s.topoStatus);
+  const hud = useApp((s) => s.hud);
+  const setHud = useApp((s) => s.setHud);
   return (
     <div>
       <div data-peek>
@@ -21,11 +25,13 @@ export function About() {
             <Fact k="Pack" v={`${(topo.pointer.bytes / 1e6).toFixed(0)} MB${topo.pointer.sheets ? `, ${topo.pointer.sheets} sheets` : ''}`} />
             {topo.pointer.note && <Fact k="Coverage" v={topo.pointer.note} />}
             <Fact k="Drawn with" v={topo.backend} />
+            {status && <Fact k="Now" v={`${status.state}${status.reason ? `: ${status.reason}` : ''}`} />}
           </>
         ) : (
           <p className="t-small">Starts when the Topo basemap is shown.</p>
         )}
         <p className="t-small">Drawn in your browser from LINZ’s vector Topo50 data by Bushline’s renderer, matched to the printed 1:50,000 sheets.</p>
+        <Switch label="Show frame times" detail="Frame rate, the vector layer’s cost per frame, and its tiles" on={hud} onChange={() => setHud(!hud)} />
       </Section>
       <Section title="Map data">
         {[...layers.entries()].map(([id, l]) => (

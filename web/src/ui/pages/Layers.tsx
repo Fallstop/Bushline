@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useMap } from '../../map/controller';
 import { useApp, type Basemap } from '../../state/store';
 import { PageHeader, Section, Switch } from '../common';
+import { useVectorProblem } from '../TopoState';
 
 const BASEMAPS: { id: Basemap; label: string; badge?: string }[] = [
   { id: 'topo', label: 'Topo', badge: 'Vector' },
@@ -27,14 +28,12 @@ const OSM_SWATCH = `url("data:image/svg+xml,${encodeURIComponent(
 export function Layers() {
   const { basemap, setBasemap, overlays, toggle } = useApp();
   const layers = useMap((s) => s.layers);
-  const topoError = useMap((s) => s.topoError);
+  const problem = useVectorProblem();
   const topoFrom = layers.get('topo50')?.minzoom ?? 8;
   // Only what the page shows, so moving the map re-renders it only when that changes.
   const zoomStep = useMap((s) => Math.round(s.zoom));
   const near = useMap((s) => `${s.centre[0].toFixed(2)},${s.centre[1].toFixed(2)}`);
-  const closeIn = useMap((s) => s.zoom >= 10.5);
   const belowScan = useMap((s) => s.zoom < topoFrom);
-  const inPack = useMap((s) => !!s.topo && s.centre[0] >= s.topo.extent[0] && s.centre[0] <= s.topo.extent[2] && s.centre[1] >= s.topo.extent[1] && s.centre[1] <= s.topo.extent[3]);
   const previews = useMemo(() => {
     const { centre, zoom } = useMap.getState();
     const z = Math.max(8, Math.min(13, Math.round(zoom) - 2));
@@ -46,13 +45,7 @@ export function Layers() {
   }, [layers, zoomStep, near]);
 
   const note = {
-    topo: topoError
-      ? `The vector Topo could not start here (${topoError}); the scanned Topo50 shows instead.`
-      : !closeIn
-        ? 'LINZ Topo50, drawn from the vector data as you zoom in; the scanned sheets show until then.'
-        : inPack
-          ? 'LINZ Topo50, drawn live from the vector data: sharp at any zoom, and the same map as the printed sheets.'
-          : 'The vector Topo does not cover this spot yet, so the scanned Topo50 sheets show instead.',
+    topo: problem?.text ?? 'LINZ Topo50, drawn live in your browser from the vector data: sharp at any zoom, and the same map as the printed sheets.',
     scan: belowScan ? 'LINZ Topo50 maps start as you zoom in; OpenStreetMap shows until then.' : 'LINZ Topo50, the 1:50,000 maps of New Zealand, as scanned sheets.',
     osm: 'OpenStreetMap: roads, paths, buildings and place names, drawn by Bushline.',
     aerial: 'Aerial photos where Bushline has them; satellite images show elsewhere and as you zoom out.',
@@ -80,7 +73,7 @@ export function Layers() {
         <Switch label="Campsites" on={overlays.campsites} onChange={() => toggle('campsites')} />
         <Switch
           label="Hill shading"
-          detail={basemap === 'aerial' ? 'Not drawn over aerial photos, which have their own light and shade' : basemap === 'topo' ? 'Shading that shows the shape of the land; the vector Topo carries LINZ’s own' : 'Shading that shows the shape of the land'}
+          detail={basemap === 'aerial' ? 'Not drawn over aerial photos, which have their own light and shade' : basemap === 'topo' ? 'Vector Topo carries LINZ’s own relief shading; this adds shading only where OpenStreetMap shows' : 'Shading that shows the shape of the land'}
           on={overlays.hillshade}
           onChange={() => toggle('hillshade')}
         />

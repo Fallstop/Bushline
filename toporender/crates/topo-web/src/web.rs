@@ -13,6 +13,7 @@ use topo_pack::{Entry, Header};
 use topo_view::{Key, MapView};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
+use web_sys::WebGlFramebuffer;
 
 fn js_err(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
@@ -192,12 +193,23 @@ impl TopoLayer {
     /// still loading, 4 the view is too wide to draw, 8 drawn straight into
     /// the map's framebuffer (otherwise the page copies this layer's canvas).
     pub fn render(&mut self, width: u32, height: u32, camera: &[f64], scale: f32) -> u32 {
-        let Ok(a) = <[f64; 6]>::try_from(camera) else { return 0 };
-        let (w, h) = (width.max(1), height.max(1));
         let framebuffer = match &self.output {
             Output::Shared(shared) => shared.begin(),
             Output::Canvas { .. } => None,
         };
+        let flags = self.render_with(width, height, camera, scale, framebuffer.as_ref());
+        // Every frame that did not compose into the map still changed its GL state.
+        if let Output::Shared(shared) = &self.output
+            && flags & SHARED == 0
+        {
+            shared.reset(framebuffer.as_ref());
+        }
+        flags
+    }
+
+    fn render_with(&mut self, width: u32, height: u32, camera: &[f64], scale: f32, framebuffer: Option<&WebGlFramebuffer>) -> u32 {
+        let Ok(a) = <[f64; 6]>::try_from(camera) else { return 0 };
+        let (w, h) = (width.max(1), height.max(1));
         if matches!(self.state, State::Waiting(_)) {
             let State::Waiting(waiting) = std::mem::replace(&mut self.state, State::Failed) else { unreachable!() };
             let (adapter, header, source) = *waiting;
@@ -239,7 +251,7 @@ impl TopoLayer {
                     self.last = Some(key);
                 }
                 let t2 = web_time::Instant::now();
-                shared.finish(gpu, framebuffer.as_ref());
+                shared.finish(gpu, framebuffer);
                 let ms = |a: web_time::Instant, b: web_time::Instant| (b - a).as_secs_f64() * 1e3;
                 self.timing = [ms(t0, t1), ms(t1, t2), ms(t2, web_time::Instant::now())];
                 loading

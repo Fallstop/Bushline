@@ -5,6 +5,7 @@ import { currentPage, useApp } from './state/store';
 import { Icon } from './ui/icons';
 import { Sheet, useWide } from './ui/Sheet';
 import { TopBar } from './ui/TopBar';
+import { Hud, TopoNotice } from './ui/TopoState';
 import { About } from './ui/pages/About';
 import { Doc } from './ui/pages/Doc';
 import { Home } from './ui/pages/Home';
@@ -85,7 +86,11 @@ export function App() {
     <div className={wide ? 'wide' : undefined}>
       <div ref={mapEl} className="map" role="application" aria-label="Map" />
       <TopBar />
-      <Status />
+      <div className="slips">
+        <Status />
+        <TopoNotice />
+        <Hud />
+      </div>
       <div className="zoom-buttons">
         <button className="island" onClick={() => zoomBy(1)} aria-label="Zoom in">
           <Icon name="plus" />

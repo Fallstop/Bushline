@@ -6,7 +6,7 @@ set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here/../toporender"
 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release -p topo-web --lib --target wasm32-unknown-unknown
-wasm-bindgen --target web --no-typescript --out-dir "$here/src/topo/pkg" target/wasm32-unknown-unknown/release/topo_web.wasm
+wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$here/src/topo/pkg" target/wasm32-unknown-unknown/release/topo_web.wasm
 if command -v wasm-opt >/dev/null; then
   wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int -o "$here/src/topo/pkg/topo_web_bg.wasm" "$here/src/topo/pkg/topo_web_bg.wasm"
 fi

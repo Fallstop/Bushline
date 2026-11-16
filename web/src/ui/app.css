@@ -173,13 +173,17 @@ button.row:hover .row-title { text-decoration: underline; text-decoration-color:
 .switch.on { background: var(--ink); }
 .switch.on::after { transform: translateX(16px); }
 
+.slips {
+  position: fixed; top: calc(var(--safe-top) + 64px); left: 8px; right: 8px; z-index: 25;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+}
+.slips > * { pointer-events: auto; }
+.wide .slips { left: 416px; }
 .status-slip {
-  position: fixed; top: calc(var(--safe-top) + 64px); left: 50%; transform: translateX(-50%); z-index: 25;
-  max-width: min(460px, calc(100vw - 16px)); display: flex; gap: 8px; align-items: center;
+  max-width: min(460px, 100%); display: flex; gap: 8px; align-items: center;
   background: var(--warn); color: var(--marker-ink); border-radius: 12px; padding: 8px 12px; box-shadow: var(--island-shadow);
   font: 12px/16px var(--sans);
 }
-.wide .status-slip { left: calc(416px + (100vw - 416px) / 2); }
 
 details.more { border-top: 1px solid var(--line2); margin-top: 18px; }
 details.more summary { list-style: none; cursor: pointer; padding: 14px 0 10px; display: flex; justify-content: space-between; align-items: center; }
@@ -189,3 +193,11 @@ details.more summary svg { transform: rotate(90deg); transition: transform 150ms
 
 .empty { padding: 16px 0; }
 .loading-dots::after { content: "…"; }
+
+.status-slip.quiet { background: var(--button); color: var(--ink2); }
+.slip-action { margin-left: 4px; padding: 3px 10px; border-radius: 12px; background: var(--ink); color: var(--paper); font: 600 12px/16px var(--sans); white-space: nowrap; }
+.hud {
+  align-self: flex-end; max-width: 100%;
+  white-space: pre; text-align: left; font: 11px/15px var(--mono); color: #e8f0e0;
+  background: rgb(20 18 16 / 0.82); border-radius: 8px; padding: 6px 8px; pointer-events: auto; overflow: hidden;
+}

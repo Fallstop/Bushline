@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import * as api from '../lib/api';
 import { useApp } from '../state/store';
-import { useMap, visibleBounds } from './controller';
+import { useMap, vectorDraws, visibleBounds } from './controller';
 
 const cellIndex = new Map<string, Promise<{ cellZoom: number; cells: api.Cell[] } | null>>();
 
@@ -27,7 +27,8 @@ async function licensors(id: string, l: api.LayerJson, zoom: number): Promise<st
   const b = visibleBounds();
   const index = await cellsOf(id, l);
   let sources = l.bushline.sources;
-  if (index && b && Math.round(zoom) >= index.cellZoom) {
+  // Cells name their sources at every zoom; the overview below cellZoom is made from them.
+  if (index && b) {
     const z = index.cellZoom;
     const ids = new Set<string>();
     for (const c of index.cells) {
@@ -57,22 +58,24 @@ export function useCredits(): string {
     const update = async () => {
       const run = ++latest;
       const { zoom } = useMap.getState();
-      const base = basemap === 'osm' ? ['osm'] : basemap === 'aerial' ? ['aerial', 'satellite', 'osm'] : ['topo50', 'osm'];
-      const names: string[] = [];
+      const vector = basemap === 'topo' && vectorDraws();
+      const base = basemap === 'osm' || (basemap === 'topo' && !vector) ? ['osm'] : basemap === 'aerial' ? ['aerial', 'satellite', 'osm'] : basemap === 'scan' ? ['topo50', 'osm'] : [];
+      // Vector Topo is drawn from LINZ's Topo50 vector data.
+      const names: string[] = vector ? ['LINZ'] : [];
       for (const id of base) {
         const l = layers.get(id);
         if (l) names.push(...(await licensors(id, l, zoom)));
       }
       if (datasets.some((d) => d.id === 'doc') && (overlays.tracks || overlays.huts || overlays.campsites)) names.push('DOC');
       const dem = layers.get('elevation');
-      if (dem && overlays.hillshade && basemap !== 'aerial') names.push(...(await licensors('elevation', dem, zoom)));
+      if (dem && overlays.hillshade && basemap !== 'aerial' && !vector) names.push(...(await licensors('elevation', dem, zoom)));
       const unique = [...new Set(names)];
       const line = unique.length === 0 ? 'Map data' : unique.length > 3 ? `© ${unique.slice(0, 3).join(', ')} and ${unique.length - 3} more` : `© ${unique.join(', ')}`;
       if (live && run === latest) setText(line);
     };
     schedule();
     const unsubscribe = useMap.subscribe((s, prev) => {
-      if (s.zoom !== prev.zoom || s.centre !== prev.centre) schedule();
+      if (s.zoom !== prev.zoom || s.centre !== prev.centre || s.topoStatus?.state !== prev.topoStatus?.state) schedule();
     });
     return () => {
       live = false;

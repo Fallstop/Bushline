@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from 'react';
+import { getMap, useMap, vectorDraws } from '../map/controller';
+import { useApp } from '../state/store';
+import { Icon } from './icons';
+
+/** Why vector Topo is not what the map shows, in words, or null when it is. */
+export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed'; text: string; zoomTo?: number } | null {
+  const basemap = useApp((s) => s.basemap);
+  const status = useMap((s) => s.topoStatus);
+  const error = useMap((s) => s.topoError);
+  // Re-evaluated as the zoom changes, before the layer has reported.
+  const coarse = useMap((s) => Math.round(Math.log2(s.mpp) * 4));
+  void coarse;
+  if (basemap !== 'topo') return null;
+  if (error || status?.state === 'failed') return { kind: 'failed', text: `Vector Topo can’t draw in this browser (${status?.reason ?? error}). Showing OpenStreetMap instead.` };
+  if (status?.state === 'outside') return { kind: 'outside', text: 'No vector Topo here. Showing OpenStreetMap.' };
+  if (!vectorDraws()) {
+    const map = getMap();
+    const dpr = window.devicePixelRatio || 1;
+    const upp = status?.upp ?? useMap.getState().mpp / dpr;
+    const widest = status?.widestUpp ?? 80;
+    const zoomTo = map ? map.getZoom() + Math.log2(upp / widest) + 0.1 : undefined;
+    return { kind: 'zoom', text: 'Zoom in to see vector Topo. Showing OpenStreetMap until then.', zoomTo };
+  }
+  return null;
+}
+
+/** A slip under the top bar whenever vector Topo is chosen but something else is drawn. */
+export function TopoNotice() {
+  const problem = useVectorProblem();
+  if (!problem) return null;
+  const zoomIn = problem.zoomTo != null ? () => getMap()?.easeTo({ zoom: problem.zoomTo, duration: 600 }) : undefined;
+  return (
+    <div className={`status-slip${problem.kind === 'failed' ? '' : ' quiet'}`} role="status">
+      <Icon name={problem.kind === 'failed' ? 'noSignal' : 'info'} size={16} />
+      <span>{problem.text}</span>
+      {zoomIn && (
+        <button className="slip-action" onClick={zoomIn}>
+          Zoom in
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Frame times: the page's own frame rate from rAF, and what the vector layer reports. */
+export function Hud() {
+  const hud = useApp((s) => s.hud);
+  const setHud = useApp((s) => s.setHud);
+  const basemap = useApp((s) => s.basemap);
+  const status = useMap((s) => s.topoStatus);
+  const zoom = useMap((s) => Math.round(s.zoom * 10) / 10);
+  const [page, setPage] = useState<{ fps: number; p95: number; worst: number } | null>(null);
+  const gaps = useRef<number[]>([]);
+  useEffect(() => {
+    if (!hud) return;
+    let raf = 0, last = performance.now();
+    const tick = (t: number) => {
+      gaps.current.push(t - last);
+      last = t;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    const every = setInterval(() => {
+      const g = gaps.current.splice(0).sort((a, b) => a - b);
+      if (g.length === 0) return;
+      const mean = g.reduce((a, b) => a + b, 0) / g.length;
+      setPage({ fps: 1000 / mean, p95: g[Math.floor(g.length * 0.95)], worst: g[g.length - 1] });
+    }, 1000);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearInterval(every);
+    };
+  }, [hud]);
+  if (!hud) return null;
+  const f = status?.frame;
+  const lines = [
+    page ? `page   ${page.fps.toFixed(0)} fps  p95 ${page.p95.toFixed(1)} ms  worst ${page.worst.toFixed(0)} ms` : 'page   –',
+    basemap !== 'topo' ? `topo   off (${basemap})` : `topo   ${status?.state ?? 'not started'}${status?.reason ? `: ${status.reason}` : ''}`,
+    f ? `frame  ${f.cpuMs.toFixed(1)} ms cpu  ${f.uploadMs.toFixed(1)} ms upload  ${f.fps.toFixed(0)} fps` : null,
+    status ? `tiles  ${status.tiles.shown} shown  ${status.tiles.loading} loading  ${status.tiles.failed} failed` : null,
+    status?.upp != null ? `scale  ${status.upp.toFixed(1)} m/px (limit ${status.widestUpp?.toFixed(0) ?? '–'})  z${zoom}` : `zoom   ${zoom}`,
+    status?.backend ? `gpu    ${status.backend}` : null,
+  ].filter(Boolean);
+  return (
+    <button className="hud" onClick={() => setHud(false)} title="Hide frame times">
+      {lines.join('\n')}
+    </button>
+  );
+}

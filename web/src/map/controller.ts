@@ -109,16 +109,34 @@ function report() {
   useMap.setState({ zoom, bearing: map.getBearing(), centre: [c.lng, c.lat], mpp });
 }
 
+/** Ground metres per device pixel past which vector Topo's coarsest level stops; the status gives the exact figure. */
+const VECTOR_WIDEST_UPP = 80;
+
+/**
+ * Whether vector Topo is what the map shows. There is no raster under it: where it cannot draw
+ * (zoomed out past its coarsest level, off the pack, or failed) the map is OSM, and says so.
+ */
+export function vectorDraws(mpp = useMap.getState().mpp): boolean {
+  const { topoStatus: s, topoError } = useMap.getState();
+  if (topoError) return false;
+  if (s && s.state !== 'starting') return s.state !== 'too-wide' && s.state !== 'outside' && s.state !== 'failed';
+  // Before the layer has started: the same camera test, from the zoom.
+  return mpp / (window.devicePixelRatio || 1) <= (s?.widestUpp ?? VECTOR_WIDEST_UPP);
+}
+let lastVectorDraws: boolean | null = null;
+
 function applyVisibility() {
   if (!map || !wired || !styled) return;
   const { basemap, overlays } = useApp.getState();
+  const vector = vectorDraws();
+  lastVectorDraws = vector;
   const from = basemap === 'aerial' ? wired.rasterFrom.aerial : basemap === 'osm' ? undefined : wired.rasterFrom.topo;
   // Hysteresis, so a pinch around the boundary does not reload the vector detail.
   const z = map.getZoom();
   under = from != null && z >= from + (under ? 0.5 : 1);
   for (const l of map.getStyle().layers) {
     if (l.id === TOPO_LAYER) continue;
-    const want = isVisible(l.id, basemap, overlays, under) ? 'visible' : 'none';
+    const want = isVisible(l.id, basemap, overlays, under, vector) ? 'visible' : 'none';
     if (map.getLayoutProperty(l.id, 'visibility') !== want) map.setLayoutProperty(l.id, 'visibility', want);
   }
   map.setMaxZoom(MAX_ZOOM[basemap]);
@@ -232,7 +250,12 @@ async function build(container: HTMLElement) {
     wired = buildStyle(layers);
     // Hidden in the style itself: MapLibre fetches tiles for every visible layer as soon as it loads.
     const { basemap, overlays } = useApp.getState();
-    for (const l of wired.style.layers) l.layout = { ...l.layout, visibility: isVisible(l.id, basemap, overlays, false) ? 'visible' : 'none' } as never;
+    // Before the map exists: the camera from the link, else the saved one, else the whole country.
+    const hash = location.hash.match(/map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/);
+    const start = hash ? { zoom: +hash[1], center: [+hash[3], +hash[2]] as LngLat } : savedCamera();
+    const startMpp = start ? (40075016.686 * Math.cos((start.center[1] * Math.PI) / 180)) / (512 * 2 ** start.zoom) : 1e6;
+    const vector = vectorDraws(startMpp);
+    for (const l of wired.style.layers) l.layout = { ...l.layout, visibility: isVisible(l.id, basemap, overlays, false, vector) ? 'visible' : 'none' } as never;
     const saved = savedCamera();
     map = new maplibregl.Map({
       container,
@@ -257,6 +280,8 @@ async function build(container: HTMLElement) {
       validateStyle: false,
     });
     const m = map;
+    // For diagnosing the map from the console.
+    (globalThis as { __map?: MlMap }).__map = m;
     m.touchPitch.disable();
     m.once('styledata', () => m.hasImage('doc-tent') || addTent(m));
     m.on('styledata', flushDoc);
@@ -288,6 +313,10 @@ async function build(container: HTMLElement) {
       localStorage.setItem(CAMERA_KEY, JSON.stringify({ center: [c.lng, c.lat], zoom: m.getZoom(), bearing: m.getBearing() }));
     });
     m.on('click', onClick);
+    // Flip between vector Topo and OSM as soon as the layer's state (or, before it starts, the zoom) says so.
+    useMap.subscribe((s, prev) => {
+      if ((s.topoStatus !== prev.topoStatus || s.mpp !== prev.mpp || s.topoError !== prev.topoError) && vectorDraws() !== lastVectorDraws) applyVisibility();
+    });
     useApp.subscribe((s, prev) => {
       if (s.basemap !== prev.basemap || s.overlays !== prev.overlays) applyVisibility();
       if (s.selectedTrack !== prev.selectedTrack) applySelection();

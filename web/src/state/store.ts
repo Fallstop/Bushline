@@ -28,6 +28,9 @@ interface State {
   detent: Detent;
   /** DOC asset of the track drawn highlighted, if any. */
   selectedTrack: string | null;
+  /** The frame-time overlay. */
+  hud: boolean;
+  setHud: (on: boolean) => void;
   setBasemap: (b: Basemap) => void;
   toggle: (k: keyof Overlays) => void;
   open: (p: Page, detent?: Detent) => void;
@@ -45,6 +48,8 @@ export const useApp = create<State>()(
       stack: [{ page: 'home' }],
       detent: 'peek',
       selectedTrack: null,
+      hud: new URLSearchParams(location.search).has('hud'),
+      setHud: (hud) => set({ hud }),
       setBasemap: (basemap) => set({ basemap }),
       toggle: (k) => set((s) => ({ overlays: { ...s.overlays, [k]: !s.overlays[k] } })),
       open: (p, detent) =>
@@ -59,7 +64,7 @@ export const useApp = create<State>()(
       setDetent: (detent) => set({ detent }),
       selectTrack: (selectedTrack) => set({ selectedTrack }),
     }),
-    { name: 'bushline', partialize: (s) => ({ basemap: s.basemap, overlays: s.overlays }) },
+    { name: 'bushline', partialize: (s) => ({ basemap: s.basemap, overlays: s.overlays, hud: s.hud }) },
   ),
 );
 
