@@ -123,17 +123,33 @@ pub fn on_segments(face: &Face, text: &str, em: f64, path: &[Pt], mpm: f64, rise
     true
 }
 
-/// Lay text centred on `at`, rotated `degrees` clockwise, centred vertically on
-/// the capital height.
+/// Lay text on `at`, rotated `degrees` clockwise and centred vertically on the
+/// capital height. `anchor` is the fraction of the text's width before `at`
+/// (0 starts there, 0.5 centres), after shifting by `offset` paper mm (x
+/// right, y down) turned with the text.
 #[allow(clippy::too_many_arguments)]
-pub fn on_point(face: &Face, text: &str, em: f64, at: Pt, degrees: f64, mpm: f64, tracking: f64, rise: f64, out: &mut Vec<Glyph>) {
+pub fn on_point(
+    face: &Face,
+    text: &str,
+    em: f64,
+    at: Pt,
+    degrees: f64,
+    anchor: f64,
+    offset: [f64; 2],
+    mpm: f64,
+    tracking: f64,
+    rise: f64,
+    out: &mut Vec<Glyph>,
+) {
     let width: f64 = shape(face, text, em, tracking).iter().map(|g| g.advance).sum::<f64>() - tracking;
     let cap = face.capital_height().unwrap_or((face.units_per_em() as f64 * 0.7) as i16) as f64 / face.units_per_em() as f64 * em;
     let (s, c) = degrees.to_radians().sin_cos();
-    // Paper direction (c, s) with y down is ground direction (c, -s).
+    // Paper direction (c, s) with y down is ground direction (c, -s); paper
+    // down, turned, is (-s, -c) on the ground.
     let t = Pt::new(c, -s);
-    let half = width / 2.0 * mpm;
-    let path = [Pt::new(at.x - t.x * half, at.y - t.y * half), Pt::new(at.x + t.x * half, at.y + t.y * half)];
+    let at = Pt::new(at.x + (t.x * offset[0] - s * offset[1]) * mpm, at.y + (t.y * offset[0] - c * offset[1]) * mpm);
+    let (before, after) = (width * anchor * mpm, width * (1.0 - anchor) * mpm);
+    let path = [Pt::new(at.x - t.x * before, at.y - t.y * before), Pt::new(at.x + t.x * after, at.y + t.y * after)];
     on_baseline(face, text, em, &path, mpm, Fit::Centre, tracking, rise - cap / 2.0, out);
 }
 

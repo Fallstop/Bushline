@@ -1,0 +1,35 @@
+# Roads (casing and fill), railways, tracks. Widths measured across roads on
+# sheet 09: a highway is 0.47 mm of fill inside 0.8 mm of casing.
+palette:
+  road_highway: "#ea6300"
+  road_minor: "#f9c68c"     # 45% orange
+layers:
+  - id: road
+    source: t250.road_centrelines
+    where: status is null
+    rules:
+      - name: highway
+        when: hway_num is not null
+        draw:
+          - {z: 508, line: {color: black, width: 0.8}}
+          - {z: 514, line: {color: road_highway, width: 0.47}}
+      - name: sealed
+        when: surface = 'sealed'
+        draw:
+          - {z: 508, line: {color: black, width: 0.7}}
+          - {z: 512, line: {color: ink_orange, width: 0.42}}
+      - name: minor
+        draw:
+          - {z: 507, line: {color: black, width: 0.62}}
+          - {z: 510, line: {color: road_minor, width: 0.42}}
+  - id: rail
+    source: t250.railway_centrelines
+    where: status is null
+    rules:
+      - draw:
+          - {z: 520, blend: overprint, line: {color: black, width: 0.35}}
+  - id: track
+    source: t250.track_centrelines
+    rules:
+      - draw:
+          - {z: 505, blend: overprint, line: {color: black, width: 0.2, dash: [1.0, 0.5]}}

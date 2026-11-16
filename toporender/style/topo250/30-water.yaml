@@ -1,0 +1,70 @@
+# Rivers, lakes and the coast.
+palette:
+  water_tint: "#d1e7f5"
+symbols:
+  # Swamp tuft over a short base line, anchored on the base.
+  water_tuft:
+    parts:
+      - {d: "M -0.45 0 L 0.45 0", stroke: ink_blue, width: 0.08}
+      - {d: "M 0 0 L 0 -0.5 M -0.2 0 L -0.32 -0.4 M 0.2 0 L 0.32 -0.4", stroke: ink_blue, width: 0.07}
+  water_dash:
+    parts:
+      - {d: "M -0.3 0 L 0.3 0", stroke: ink_blue, width: 0.08}
+patterns:
+  water_swamp:
+    tile: [2.4, 1.2]
+    items:
+      - {symbol: water_tuft, at: [0.6, 0.3]}
+      - {symbol: water_dash, at: [1.8, 0.3]}
+      - {symbol: water_dash, at: [0.6, 0.9]}
+      - {symbol: water_dash, at: [1.8, 0.9]}
+layers:
+  - id: water_swamp
+    source: t250.swamp_polygons
+    rules:
+      - draw:
+          - {z: 197, blend: overprint, fill: {pattern: water_swamp}}
+  - id: water_swamp_point
+    source: t250.swamp_points
+    rules:
+      - draw:
+          - {z: 700, blend: overprint, marker: {symbol: water_tuft}}
+  - id: water_lake
+    source: t250.lake_polygons
+    rules:
+      - draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.1}}
+  - id: water_river_area
+    source: t250.river_polygons
+    rules:
+      - draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.1}}
+  - id: water_lagoon
+    source: t250.lagoon_polygons
+    rules:
+      - draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.1}}
+  - id: water_pond
+    source: t250.pond_polygons
+    rules:
+      - draw:
+          - {z: 196, fill: {color: water_tint}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.1}}
+  - id: water_coast
+    source: t250.coastlines_and_islands_polygons
+    rules:
+      - draw:
+          - {z: 320, blend: overprint, line: {color: ink_blue, width: 0.15}}
+  - id: water_river
+    source: t250.river_centrelines
+    rules:
+      - draw:
+          - {z: 300, blend: overprint, line: {color: ink_blue, width: 0.2, cap: round}}
+  - id: water_canal
+    source: t250.canal_centrelines
+    rules:
+      - draw:
+          - {z: 300, blend: overprint, line: {color: ink_blue, width: 0.16}}

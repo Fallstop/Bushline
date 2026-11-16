@@ -12,5 +12,6 @@ pub mod path;
 pub mod prep;
 pub mod proj;
 pub mod scene;
+pub mod snap;
 pub mod style;
 pub mod text;

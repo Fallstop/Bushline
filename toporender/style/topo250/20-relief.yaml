@@ -1,0 +1,27 @@
+# Contours every 100 m, heavier every 500 m; spot heights. Contour widths are
+# scored over 12 land windows (0.12 and 0.25 mm; 0.15 and 0.18 scored worse).
+symbols:
+  relief_height:
+    parts:
+      - {circle: [0, 0, 0.2], fill: black}
+layers:
+  - id: relief_contour
+    source: t250.contours
+    rules:
+      - name: supplementary
+        when: designated = 'supplementary'
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.09, dash: [1.5, 0.75]}}
+      - name: index
+        when: elevation % 500 = 0
+        draw:
+          - {z: 201, blend: overprint, line: {color: ink_orange, width: 0.25}}
+      - name: intermediate
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.12}}
+  - id: relief_height
+    source: t250.height_points
+    rules:
+      - draw:
+          - {z: 700, blend: overprint, marker: {symbol: relief_height}}
+          - {z: 900, blend: overprint, text: {text: elevation, font: "'Italic'", size: 1.5, color: black, layout: point, align: "'start'", offset: [0.35, 0]}}

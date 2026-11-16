@@ -5,8 +5,8 @@ palette colours, symbols, patterns and layer ids are global, so prefix them
 with the family (`water_`, `road_` ...). The schema is `topo-core/src/style.rs`;
 unknown keys are errors.
 
-All lengths are **paper millimetres at 1:50,000** (1 mm = 50 m on the ground,
-11.811 px at 300 dpi). Symbol coordinates are x right, y **down**, origin at
+All lengths are **paper millimetres at the style's `scale`** (1:50,000 for
+Topo50: 1 mm = 50 m on the ground; 11.811 px at 300 dpi). Symbol coordinates are x right, y **down**, origin at
 the anchor.
 
 ```yaml
@@ -52,6 +52,16 @@ layers:
       - draw: []                 # no `when` matches everything; an empty draw hides it
 ```
 
+`reach: mm` widens the area a layer fetches its features from, for labels
+that run far from their point: a tile must fetch every point whose label
+reaches into it.
+
+`snap: {source: db.table, radius: 2.0, length: "<mm expression>"}` lays each
+point along the nearest line of another table within `radius` mm: a stretch
+`length` mm long centred on the point's foot, running left to right, for
+labels along rivers. Points with no line near keep their point and draw as
+point labels.
+
 `cut` and `within` shapes come from polygons, from points (`box:` for a
 rotated box, or `buffer: r` for a disc) or from lines (`buffer: r` for a band
 either side; add `min_length` to match a layer drawn with one). A layer with
@@ -70,7 +80,7 @@ keep style order) and optional `blend`, plus exactly one of:
 | `fill` | polygons | `color` **or** `pattern` |
 | `marker` | points (also line midpoints, polygon centroids) | `symbol`, `scale`, `angle` (expression, clockwise degrees), `offset: [x, y]` |
 | `markers` | along lines and polygon outlines | `symbol`, `placement: interval|fit|vertex|first|last|ends|center` (`fit`: one at each end, the rest evenly between, as near `interval` apart as fits), `interval`, `start` (first marker's distance, default half the interval), `rotate` (default true: symbol x axis follows the line), `offset` (perpendicular), `scale` |
-| `text` | `layout: baseline` (lines) or `layout: point` | `text`, `font`, `size` (em, mm), `color`, `fit`, `angle`, `tracking`, `rise`, `scale`, `halo` (mm round each glyph in which the text's ink is erased first), `align` (`start|centre|end` for unfitted text and rows of multi-line labels), `chars` (true when the baseline has one segment per character); `text`/`font`/`size`/`fit`/`angle` are expressions, so quote literals: `font: "'Narrow Italic'"` |
+| `text` | `layout: baseline` (lines) or `layout: point` | `text`, `font`, `size` (em, mm), `color`, `fit`, `angle`, `tracking`, `rise`, `scale`, `halo` (mm round each glyph in which the text's ink is erased first), `align` (`start|centre|end` for unfitted text, rows of multi-line labels and point labels), `offset: [x, y]` (point labels: paper mm, y down, turned with the text), `chars` (true when the baseline has one segment per character); `text`/`font`/`size`/`fit`/`angle` are expressions, so quote literals: `font: "'Narrow Italic'"` |
 
 A marker symbol drawn with `rotate: true` has its **x axis along the line**
 and negative y to the line's left. A tick on the left side is

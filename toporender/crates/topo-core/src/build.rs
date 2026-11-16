@@ -2,7 +2,7 @@
 
 use crate::clip::{self, Mask};
 use crate::expr::{Expr, Value};
-use crate::geom::{BBox, Geometry, Pt, line_length, offset_line, point_at};
+use crate::geom::{BBox, Geometry, Pt, centroid, line_length, offset_line, point_at};
 use crate::masks::{masks, split_source};
 use crate::path::Affine;
 use crate::scene::*;
@@ -30,6 +30,8 @@ struct Builder<'a> {
     symbol_radius: Vec<f64>,
     pattern_ids: BTreeMap<String, u32>,
     faces: Vec<Face<'a>>,
+    /// Everything that can reach the scene's box.
+    query: BBox,
 }
 
 /// A draw with its expressions compiled against one table.
@@ -53,6 +55,7 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
         symbol_radius: Vec::new(),
         pattern_ids: BTreeMap::new(),
         faces: Vec::new(),
+        query: bbox,
     };
     for (name, def) in &style.symbols {
         let sym = Symbol::from_def(style, def, inputs.svg).with_context(|| format!("symbol `{name}`"))?;
@@ -76,15 +79,21 @@ pub fn build_scene<'a>(style: &'a Style, bbox: BBox, inputs: Inputs<'a>) -> Resu
     }
     // Symbols and wide strokes just outside the window still paint into it.
     let query = bbox.grow(8.0 * mpm);
+    b.query = query;
     let wanted = |id: &str| inputs.only.is_none_or(|f| f(id));
     for layer in style.layers.iter().filter(|l| wanted(&l.id)) {
         let run = |b: &mut Builder, source: &mut dyn FeatureSource| -> Result<()> {
             let (db, table) = split_source(&layer.source)?;
-            let mut tbl = source.query(db, table, query)?;
+            let mut tbl = source.query(db, table, query.grow(layer.reach * mpm))?;
             for def in &layer.join {
                 let (jdb, jtable) = split_source(&def.source)?;
                 let other = source.query(jdb, jtable, query)?;
                 crate::prep::join(&mut tbl, &other, def, mpm)?;
+            }
+            if let Some(def) = &layer.snap {
+                let (sdb, stable) = split_source(&def.source)?;
+                let other = source.query(sdb, stable, query.grow((layer.reach + def.radius) * mpm))?;
+                crate::snap::snap(&mut tbl, &other, def, mpm)?;
             }
             if layer.min_length > 0.0 {
                 for f in &mut tbl.rows {
@@ -164,14 +173,20 @@ impl<'a> Builder<'a> {
             }
             rules.push((when, draws));
         }
+        let plain = |c: &Compiled| c.draw.marker.is_none() && c.draw.markers.is_none() && c.draw.text.is_none();
         for f in &tbl.rows {
             if filter.as_ref().is_some_and(|e| !e.matches(&f.values)) {
                 continue;
             }
-            // Masks split lines, and keep or drop whole points.
+            let mut matched = rules.iter().filter(|(when, _)| when.as_ref().is_none_or(|e| e.matches(&f.values))).map(|(_, d)| d);
+            let matched: Vec<&Vec<Compiled>> = if layer.all { matched.collect() } else { matched.next().into_iter().collect() };
+            // Masks split lines, and keep or drop whole points. Lines that are
+            // only stroked may be cut to the area first; markers and text are
+            // placed from a line's ends, which must not move.
             let masked = !cut.is_empty() || within.is_some();
+            let bounds = matched.iter().copied().flatten().all(plain).then_some(self.query);
             let lines: Option<Vec<clip::Piece>> = match &f.geom {
-                Geometry::Lines(l) if masked => Some(clip::apply(l.clone(), cut, within)),
+                Geometry::Lines(l) if masked => Some(clip::apply(l.clone(), bounds, cut, within)),
                 _ => None,
             };
             let points = match &f.geom {
@@ -182,16 +197,8 @@ impl<'a> Builder<'a> {
                 _ => None,
             };
             let f = points.as_ref().unwrap_or(f);
-            for (when, draws) in &rules {
-                if when.as_ref().is_some_and(|e| !e.matches(&f.values)) {
-                    continue;
-                }
-                for c in draws {
-                    self.draw(c, f, lines.as_deref())?;
-                }
-                if !layer.all {
-                    break;
-                }
+            for c in matched.into_iter().flatten() {
+                self.draw(c, f, lines.as_deref())?;
             }
         }
         Ok(())
@@ -310,7 +317,12 @@ impl<'a> Builder<'a> {
             }
             self.push_markers(c, symbol, instances);
         } else if let (Some(t), Some([text, font, size])) = (&d.text, &c.text) {
-            let Value::Text(string) = text.eval(&f.values) else { return Ok(()) };
+            // Numbers (spot heights) print as they are: whole ones without a point.
+            let string = match text.eval(&f.values) {
+                Value::Text(s) => s,
+                Value::Num(n) if n.is_finite() => format!("{n}"),
+                _ => return Ok(()),
+            };
             // A row with no usable font is skipped, not fatal: one bad label must not lose the map.
             let key = font.eval(&f.values);
             let Some(fi) = key.as_str().and_then(|k| self.scene.fonts.iter().position(|f| f == k)) else { return Ok(()) };
@@ -349,10 +361,16 @@ impl<'a> Builder<'a> {
                         text::on_baseline(face, &string, em, &pts, mpm, fit, t.tracking, t.rise, &mut glyphs);
                     }
                 }
-                (TextLayout::Point, Geometry::Points(pts)) => {
+                // A baseline label whose point found no line to lie along stays a point label.
+                (_, Geometry::Points(pts)) => {
                     let deg = c.angle.as_ref().and_then(|e| e.eval(&f.values).as_f64()).unwrap_or(0.0);
                     for p in pts {
-                        text::on_point(face, &string, em, *p, deg, mpm, t.tracking, t.rise, &mut glyphs);
+                        let anchor = match aligned {
+                            Fit::Start => 0.0,
+                            Fit::End => 1.0,
+                            _ => 0.5,
+                        };
+                        text::on_point(face, &string, em, *p, deg, anchor, t.offset, mpm, t.tracking, t.rise, &mut glyphs);
                     }
                 }
                 _ => {}
@@ -374,18 +392,4 @@ impl<'a> Builder<'a> {
         let bbox = BBox::of(instances.iter().map(|i| i.at)).grow(r);
         self.push(c, bbox, Prim::Markers { symbol, instances });
     }
-}
-
-fn centroid(ring: &[Pt]) -> Pt {
-    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
-    for w in ring.windows(2) {
-        let cross = w[0].x * w[1].y - w[1].x * w[0].y;
-        a += cross;
-        cx += (w[0].x + w[1].x) * cross;
-        cy += (w[0].y + w[1].y) * cross;
-    }
-    if a.abs() < 1e-9 {
-        return ring.first().copied().unwrap_or_default();
-    }
-    Pt::new(cx / (3.0 * a), cy / (3.0 * a))
 }

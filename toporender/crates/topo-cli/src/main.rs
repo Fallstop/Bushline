@@ -3,6 +3,7 @@
 mod find;
 mod image;
 mod packarea;
+mod packbuild;
 mod packcmd;
 mod relief;
 mod report;
@@ -30,13 +31,16 @@ struct Cli {
 
 #[derive(Args, Clone)]
 pub(crate) struct Env {
-    /// Style directory (merged *.yaml).
-    #[arg(long, global = true, default_value = "style/topo50")]
-    style: PathBuf,
+    /// The map series: picks the default style, data, raster sheets and relief.
+    #[arg(long, global = true, value_enum, default_value = "topo50")]
+    product: Product,
+    /// Style directory (merged *.yaml). Default: style/<product>.
+    #[arg(long, global = true)]
+    style: Option<PathBuf>,
     /// Directory the style's database paths are relative to.
     #[arg(long, global = true, env = "TOPO_DATA")]
     data: Option<PathBuf>,
-    /// Directory of LINZ Topo50 GeoTIFF sheets.
+    /// Directory of the product's LINZ GeoTIFF sheets.
     #[arg(long, global = true, env = "TOPO_RASTERS")]
     rasters: Option<PathBuf>,
     /// Directory of LINZ relief shade TIFFs (<SHEET>_reliefshade.tiff).
@@ -52,6 +56,29 @@ pub(crate) struct Env {
     /// Directory of SVG symbols.
     #[arg(long, global = true, env = "TOPO_SYMBOLS")]
     symbols: Option<PathBuf>,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Product {
+    Topo50,
+    Topo250,
+}
+
+impl Product {
+    /// Default style directory, then data, raster sheets and relief under the
+    /// sources directory.
+    fn defaults(self) -> [&'static str; 4] {
+        match self {
+            Product::Topo50 => ["style/topo50", "topo-vector/work", "topo50", "topo-relief"],
+            Product::Topo250 => ["style/topo250", "topo250-vector/work", "topo250", "topo250-relief"],
+        }
+    }
+}
+
+impl Env {
+    pub(crate) fn style_dir(&self) -> PathBuf {
+        self.style.clone().unwrap_or_else(|| PathBuf::from(self.product.defaults()[0]))
+    }
 }
 
 #[derive(Args, Clone)]
@@ -127,6 +154,16 @@ enum Cmd {
         levels: Vec<u8>,
         #[arg(short, long)]
         out: PathBuf,
+        /// Directory for finished blocks until the pack is assembled; a
+        /// rerun resumes from them. Default: the output path with `.work`.
+        #[arg(long)]
+        work: Option<PathBuf>,
+        /// Worker threads. Each holds one tile's scene, a few hundred MB on dense land.
+        #[arg(long, default_value_t = std::thread::available_parallelism().map_or(4, |n| n.get()))]
+        jobs: usize,
+        /// Write a JSON summary of the build here.
+        #[arg(long)]
+        summary: Option<PathBuf>,
     },
     /// Score sample windows of several sheets and write an HTML report.
     Report {
@@ -169,6 +206,9 @@ pub(crate) struct Session {
     relief: relief::Relief,
     registration: [f64; 2],
     pub(crate) fonts: BTreeMap<String, Vec<u8>>,
+    /// Where the GeoPackages and fonts were read from.
+    pub(crate) data: PathBuf,
+    pub(crate) font_dir: PathBuf,
     /// What the session was opened with, so worker threads can open their own.
     pub(crate) env: Env,
 }
@@ -177,8 +217,9 @@ impl Session {
     pub(crate) fn new(env: &Env) -> Result<Session> {
         let home = std::env::var("HOME").unwrap_or_default();
         let sources = PathBuf::from(home).join(".local/share/bushline/sources");
-        let style = Style::load_dir(&env.style)?;
-        let data = env.data.clone().unwrap_or_else(|| sources.join("topo-vector/work"));
+        let [_, data_dir, raster_dir, relief_dir] = env.product.defaults();
+        let style = Style::load_dir(&env.style_dir())?;
+        let data = env.data.clone().unwrap_or_else(|| sources.join(data_dir));
         let font_dir = env.fonts.clone().unwrap_or_else(|| sources.join("topo-vector/qgis/topographic-qgis/fonts"));
         let mut fonts = BTreeMap::new();
         for (key, file) in &style.fonts {
@@ -187,11 +228,13 @@ impl Session {
         }
         Ok(Session {
             source: GpkgSource::new(&data, &style.databases),
+            data,
+            font_dir,
             symbols: env.symbols.clone().unwrap_or_else(|| sources.join("topo-vector/qgis/topographic-qgis/map-series/nztopo50/symbol")),
-            rasters: env.rasters.clone().unwrap_or_else(|| sources.join("topo50")),
+            rasters: env.rasters.clone().unwrap_or_else(|| sources.join(raster_dir)),
             fonts,
             registration: [env.registration.first().copied().unwrap_or(0.0), env.registration.get(1).copied().unwrap_or(0.0)],
-            relief: relief::Relief::new(env.relief.clone().unwrap_or_else(|| sources.join("topo-relief"))),
+            relief: relief::Relief::new(env.relief.clone().unwrap_or_else(|| sources.join(relief_dir))),
             style,
             env: env.clone(),
         })
@@ -249,7 +292,10 @@ fn main() -> Result<()> {
         }
         Cmd::Gpu { target, zoom, pack, out } => packcmd::gpu(&mut ses, target, *zoom, pack.as_deref(), out)?,
         Cmd::PackInfo { pack, detail } => packcmd::info(pack, *detail)?,
-        Cmd::Pack { target, tile_size, levels, out } => packcmd::pack(&mut ses, target, *tile_size, levels, out)?,
+        Cmd::Pack { target, tile_size, levels, out, work, jobs, summary } => {
+            let opt = packbuild::Options { tile_size: *tile_size, levels, out, work: work.as_deref(), jobs: *jobs, summary: summary.as_deref() };
+            packbuild::pack(&mut ses, target, &opt)?
+        }
         Cmd::Find { source, filter, limit, size } => {
             let size = [size.first().copied().unwrap_or(600), size.get(1).copied().unwrap_or(450)];
             for h in find::find(&mut ses.source, &ses.rasters, source, filter.as_deref(), size, *limit)? {

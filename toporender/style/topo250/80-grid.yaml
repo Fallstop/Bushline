@@ -1,0 +1,8 @@
+# The 10 km NZTM grid.
+layers:
+  - id: grid
+    source: product.nztopo50_grid
+    where: value % 10000 = 0
+    rules:
+      - draw:
+          - {z: 800, blend: overprint, line: {color: ink_blue, width: 0.1}}

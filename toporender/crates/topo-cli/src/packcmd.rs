@@ -1,4 +1,4 @@
-//! `topo pack` and `topo gpu`: build tile packs and render from them on the GPU.
+//! `topo gpu` and `topo pack-info`: render from tile packs on the GPU and describe them.
 
 use crate::{Session, Target, image, view_for};
 use anyhow::{Context, Result};
@@ -6,97 +6,11 @@ use rayon::prelude::*;
 use std::path::Path;
 use std::time::Instant;
 use topo_core::geom::{BBox, Pt};
-use topo_pack::{Grid, codec, tile};
+use topo_pack::tile;
 use topo_raster::Mode;
 
 /// Overlap between neighbouring tiles, in metres: wider than any stroke.
 const MARGIN: f64 = 60.0;
-
-pub fn pack(ses: &mut Session, target: &crate::packarea::PackTarget, tile_size: f64, levels: &[u8], out: &Path) -> Result<()> {
-    let coverage = target.coverage(ses)?;
-    let scene_target = target.scene_target();
-    ses.relief.index()?;
-    let relief = ses.relief.clone();
-    let grid = Grid { origin: Pt::new(0.0, 0.0), tile_size };
-    let t0 = Instant::now();
-    let mut style_scene = None;
-    let mut glyph_sets: Vec<topo_core::scene::GlyphSet> = Vec::new();
-    let mut tiles = Vec::new();
-    let mut scenes = std::collections::BTreeMap::new();
-    let (mut raw_total, mut items_before, mut items_after) = (0usize, 0usize, 0usize);
-    // Each worker opens the databases for itself: connections cannot be shared.
-    let keys = coverage.tiles(grid)?;
-    let env = ses.env.clone();
-    let built: Vec<Result<_>> = keys
-        .par_iter()
-        .map_init(
-            || {
-                Session::new(&env).map(|mut s| {
-                    s.relief = relief.clone();
-                    s
-                })
-            },
-            |ses, &(tx, ty)| {
-                let ses = ses.as_mut().map_err(|e| anyhow::anyhow!("{e:#}"))?;
-                let bbox = grid.bbox(tx, ty);
-                let scene = ses.scene_for(&scene_target, bbox.grow(MARGIN))?;
-                let mut cut = tile::clip(&scene, &bbox, MARGIN);
-                tile::compact(&mut cut);
-                Ok(((tx, ty), scene.items.len(), scene.glyph_sets.clone(), cut))
-            },
-        )
-        .collect();
-    for tile in built {
-        let ((tx, ty), before, sets, cut) = tile?;
-        items_before += before;
-        items_after += cut.items.len();
-        // The pack's glyph outlines are the union over its tiles.
-        if glyph_sets.is_empty() {
-            glyph_sets = sets.as_ref().clone();
-        }
-        for (all, tile) in glyph_sets.iter_mut().zip(sets.iter()) {
-            all.glyphs.extend(tile.glyphs.iter().map(|(id, path)| (*id, path.clone())));
-        }
-        style_scene.get_or_insert_with(|| topo_core::scene::Scene { items: Vec::new(), rasters: Vec::new(), ..cut.clone() });
-        let bbox = grid.bbox(tx, ty);
-        let raw = codec::encode_tile(&cut, Pt::new(bbox.min_x, bbox.min_y));
-        raw_total += raw.len();
-        tiles.push(((0, tx, ty), raw));
-        scenes.insert((tx, ty), cut);
-    }
-    let base = tiles.len();
-    // Each overview level is built from the one below it.
-    for level in 1..=levels.iter().copied().max().unwrap_or(0).min(topo_pack::MAX_LEVEL) {
-        let px = tile_size / topo_pack::TILE_PIXELS * f64::from(1u32 << (level - 1));
-        let mut groups: std::collections::BTreeMap<(i32, i32), Vec<&topo_core::scene::Scene>> = Default::default();
-        for ((tx, ty), scene) in &scenes {
-            groups.entry((tx.div_euclid(2), ty.div_euclid(2))).or_default().push(scene);
-        }
-        let built: Vec<((i32, i32), topo_core::scene::Scene)> =
-            groups.into_par_iter().filter_map(|(key, children)| Some((key, topo_pack::overview::parent(&children, px)?))).collect();
-        scenes = built.into_iter().collect();
-        // Levels not asked for are only stepping stones to the next.
-        for ((tx, ty), scene) in scenes.iter().filter(|_| levels.contains(&level)) {
-            let bbox = grid.at(level).bbox(*tx, *ty);
-            let raw = codec::encode_tile(scene, Pt::new(bbox.min_x, bbox.min_y));
-            raw_total += raw.len();
-            tiles.push(((level, *tx, *ty), raw));
-        }
-    }
-    let style = codec::StyleBlock::of(&style_scene.context("no tiles in the requested area")?, glyph_sets);
-    let bytes = topo_pack::write(grid, &style, &tiles)?;
-    std::fs::write(out, &bytes)?;
-    let km2 = coverage.area() / 1e6;
-    println!(
-        "{base} tiles of {:.0} km ({km2:.2} km2 land-and-sea coverage) and {} overview tiles in {:.1?}",
-        tile_size / 1000.0,
-        tiles.len() - base,
-        t0.elapsed()
-    );
-    println!("items {} -> {} after merging", items_before, items_after);
-    println!("raw {:.2} MB -> pack {:.2} MB ({:.1} kB per km2)", raw_total as f64 / 1e6, bytes.len() as f64 / 1e6, bytes.len() as f64 / 1e3 / km2);
-    Ok(())
-}
 
 pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, out: &Path) -> Result<()> {
     let (s, win) = ses.sheet(target)?;

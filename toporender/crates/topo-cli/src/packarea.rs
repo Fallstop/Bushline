@@ -6,11 +6,19 @@ use topo_core::geom::BBox;
 
 #[derive(Args)]
 pub(crate) struct PackTarget {
-    #[arg(long, required_unless_present = "sheets", conflicts_with = "sheets")]
+    #[arg(long, required_unless_present_any = ["sheets", "all_sheets"], conflicts_with_all = ["sheets", "all_sheets"])]
     sheet: Option<String>,
     /// Comma-separated sheet codes; covers their union.
-    #[arg(long, value_delimiter = ',', required_unless_present = "sheet", conflicts_with_all = ["sheet", "window"])]
+    #[arg(long, value_delimiter = ',', required_unless_present_any = ["sheet", "all_sheets"], conflicts_with_all = ["sheet", "window", "all_sheets"])]
     sheets: Vec<String>,
+    /// Every sheet in the raster directory: the whole country.
+    #[arg(long, conflicts_with = "window")]
+    all_sheets: bool,
+    /// More areas to cover, in NZTM metres: minx,miny,maxx,maxy, repeated
+    /// for each area (for land no sheet covers in NZTM, such as the Chatham
+    /// Islands on Topo250's Chatham sheet).
+    #[arg(long, value_delimiter = ',', allow_hyphen_values = true, conflicts_with = "window")]
+    extents: Vec<f64>,
     /// Window in pixels of a single --sheet: x,y,width,height.
     #[arg(long, value_delimiter = ',')]
     window: Vec<u32>,
@@ -24,17 +32,36 @@ impl PackTarget {
     }
 
     pub fn coverage(&self, ses: &Session) -> Result<Coverage> {
-        let codes: Vec<_> = self.sheet.iter().chain(self.sheets.iter()).collect();
+        let mut codes: Vec<String> = self.sheet.iter().chain(self.sheets.iter()).cloned().collect();
+        if self.all_sheets {
+            codes = all_sheets(&ses.rasters)?;
+        }
         let mut boxes = Vec::new();
         for code in codes {
-            let target = Target { sheet: code.clone(), ..self.scene_target() };
+            let target = Target { sheet: code, ..self.scene_target() };
             let (sheet, win) = ses.sheet(&target)?;
             anyhow::ensure!(win[2] > 0 && win[3] > 0, "pack window must have positive dimensions");
             let mpm = ses.style.metres_per_mm();
             boxes.push(view_for(&sheet, win, 1.0, mpm).ground_bbox(mpm));
         }
+        anyhow::ensure!(self.extents.len().is_multiple_of(4), "--extents takes four numbers per area");
+        boxes.extend(self.extents.chunks(4).map(|e| BBox::new(e[0], e[1], e[2], e[3])));
         Ok(Coverage(boxes))
     }
+}
+
+/// Sheet codes of every raster sheet in `dir`, e.g. BP25 or BP26ptBP27.
+fn all_sheets(dir: &std::path::Path) -> Result<Vec<String>> {
+    let mut codes = Vec::new();
+    for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if let Some((code, _)) = name.strip_suffix(".tif").and_then(|n| n.split_once("_GeoTif")) {
+            codes.push(code.to_string());
+        }
+    }
+    codes.sort();
+    anyhow::ensure!(!codes.is_empty(), "no raster sheets in {}", dir.display());
+    Ok(codes)
 }
 
 pub(crate) struct Coverage(Vec<BBox>);
@@ -54,6 +81,15 @@ impl Coverage {
             }
         }
         Ok(keys.into_iter().map(|(y, x)| (x, y)).collect())
+    }
+
+    pub fn sheets(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The bounding box of every sheet.
+    pub fn extent(&self) -> BBox {
+        self.0.iter().fold(BBox::EMPTY, |a, b| a.union(*b))
     }
 
     pub fn area(&self) -> f64 {
@@ -99,10 +135,13 @@ mod tests {
         use clap::Parser;
         assert!(crate::Cli::try_parse_from(["topo", "pack", "--sheets", "BP25,BP26,BQ25,BQ26", "-o", "x"]).is_ok());
         assert!(crate::Cli::try_parse_from(["topo", "pack", "--sheet", "BP25", "--window", "0,0,20,20", "-o", "x"]).is_ok());
+        assert!(crate::Cli::try_parse_from(["topo", "pack", "--all-sheets", "-o", "x"]).is_ok());
         for args in [
             vec!["topo", "pack", "-o", "x"],
             vec!["topo", "pack", "--sheets", "BP25,BP26", "--sheet", "BP25", "-o", "x"],
             vec!["topo", "pack", "--sheets", "BP25,BP26", "--window", "0,0,20,20", "-o", "x"],
+            vec!["topo", "pack", "--all-sheets", "--sheets", "BP25", "-o", "x"],
+            vec!["topo", "pack", "--all-sheets", "--sheet", "BP25", "-o", "x"],
         ] {
             assert!(crate::Cli::try_parse_from(args).is_err());
         }
