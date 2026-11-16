@@ -171,6 +171,8 @@ export interface TopoStatus {
 
 /** Reports a new state at once and the same state at most this often while frames draw. */
 const STATUS_MS = 250;
+/** While the layer cannot draw (off the map, or zoomed out too far), its camera test runs at most this often during a move. */
+const IDLE_LOOK_MS = 200;
 /** Frames after start whose GL errors are checked, then one frame in this many. */
 const GL_CHECK_FIRST = 3, GL_CHECK_EVERY = 600;
 
@@ -274,9 +276,20 @@ export async function createTopoLayer(
     if (code === 0) return null;
     return { state: code === 1 ? 'too-wide' : 'outside', reason: fallback, backend, tiles, upp, widestUpp };
   };
-  const onMove = () => {
-    // On the map, the layer's own frame reports, and that frame follows every move.
-    if (failure || map.getLayer(id)) return;
+  let lastLook = -Infinity, tooWide = false;
+  /** Whether a camera test is due now: always once the map stops, a few times a second while it moves. */
+  const lookDue = (moving: boolean) => {
+    const now = performance.now();
+    if (moving && now - lastLook < IDLE_LOOK_MS) return false;
+    lastLook = now;
+    return true;
+  };
+  const onMove = (e?: { type: string }) => {
+    if (failure) return;
+    // On the map, the layer's own frame reports, and that frame follows every
+    // move; it may not follow the last one when it was too wide to draw.
+    if (map.getLayer(id) && !(tooWide && e?.type === 'moveend')) return;
+    if (!lookDue(e?.type === 'move')) return;
     const view = look();
     if (view) report(view);
     // Off the map (the page shows another basemap when this one cannot draw):
@@ -284,6 +297,7 @@ export async function createTopoLayer(
     else report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
   };
   map.on('move', onMove);
+  map.on('moveend', onMove);
   map.on('resize', onMove);
   map.getCanvas().addEventListener('webglcontextlost', () => fail('the WebGL context was lost'));
   onMove();
@@ -348,7 +362,8 @@ export async function createTopoLayer(
       const [nTiles, bytes, lastBytes, inflight, cachedTiles, level, tileKm, shownKm2, loadedKm2, gpuMB, viewKm2] = topo.hud();
       const net = { tiles: nTiles, bytes, lastBytes, inflight, cachedTiles };
       const area = { level, tileKm, shownKm2, loadedKm2, gpuMB, viewKm2 };
-      const view = flags & RENDER_TOO_WIDE ? look() : null;
+      tooWide = !!(flags & RENDER_TOO_WIDE);
+      const view = tooWide && lookDue(map.isMoving()) ? look() : null;
       if (view) report({ ...view, net, area });
       else if (flags & RENDER_DREW) {
         drawn = true;
