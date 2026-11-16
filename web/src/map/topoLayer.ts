@@ -25,6 +25,15 @@ const RENDER_DREW = 1, RENDER_TOO_WIDE = 4, RENDER_SHARED = 8;
  * of the GPU's work, at the cost of slightly soft lines until it stops.
  */
 const MOVING_PLATES = 0.7;
+/**
+ * On screens this dense, views closer than this many ground metres per
+ * device pixel draw the plates without multisampling, which takes a third
+ * or more off their GPU time. Lines are anti-aliased in the shader either
+ * way; fill and type edges are unsmoothed, which at a third of a CSS pixel
+ * and type a dozen pixels high does not show. Further out, small type and
+ * buildings would break up, so those views keep it.
+ */
+const SINGLE_SAMPLE_DPR = 2.5, SINGLE_SAMPLE_UPP = 4;
 
 /** One frame's timings (ms) and tile traffic, collected only when a benchmark asks. */
 interface FrameStat {
@@ -47,6 +56,8 @@ interface Diagnostics {
   view_state(width: number, height: number, camera: Float64Array): Float64Array;
   error(): string | undefined;
   tile_counts(): Uint32Array;
+  set_single_sample_upp(upp: number): void;
+  hud(): Float64Array;
 }
 
 async function range(url: string, start: number, end: number): Promise<Uint8Array> {
@@ -54,6 +65,17 @@ async function range(url: string, start: number, end: number): Promise<Uint8Arra
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   return res.status === 200 ? bytes.subarray(start, end) : bytes;
+}
+
+/** Bytes asked for in the pack's first request: more than a national pack's header, so one request usually reads all of it. */
+const HEAD_GUESS = 256 << 10;
+
+/** The pack's header, read with one range request, or two if it is longer than guessed. */
+async function packHead(url: string): Promise<Uint8Array> {
+  const first = await range(url, 0, HEAD_GUESS);
+  if (first.length < 12 || new TextDecoder().decode(first.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
+  const headLen = new DataView(first.buffer, first.byteOffset).getUint32(8, true);
+  return headLen <= first.length ? first.slice(0, headLen) : range(url, 0, headLen);
 }
 
 /** Vertex shader for one full-screen triangle; the texture is the toporender canvas. */
@@ -119,10 +141,38 @@ export interface TopoStatus {
   /** Ground metres per device pixel now, and the most the layer draws at: zoom in past `widestUpp` to see it. */
   upp?: number;
   widestUpp?: number;
+  /** Tile downloads this session. */
+  net?: {
+    /** Tile ranges fetched (completed). */
+    tiles: number;
+    /** Compressed bytes received for them. */
+    bytes: number;
+    /** Size of the most recent tile fetched. */
+    lastBytes: number;
+    /** Ranges in flight now. */
+    inflight: number;
+    /** Of `tiles`, those a cache (service worker or HTTP) served, judged by nothing crossing the network. */
+    cachedTiles?: number;
+  };
+  /** What is loaded and drawn. */
+  area?: {
+    /** Pack level being drawn, and its tile edge in km. */
+    level: number;
+    tileKm: number;
+    /** Area of the tiles drawn this frame, and of every tile held on the GPU (all levels), km². */
+    shownKm2: number;
+    loadedKm2: number;
+    /** GPU memory those tiles hold, MB (10⁶ bytes). */
+    gpuMB: number;
+    /** Ground area of the view itself, km². */
+    viewKm2: number;
+  };
 }
 
 /** Reports a new state at once and the same state at most this often while frames draw. */
 const STATUS_MS = 250;
+/** While the layer cannot draw (off the map, or zoomed out too far), its camera test runs at most this often during a move. */
+const IDLE_LOOK_MS = 200;
 /** Frames after start whose GL errors are checked, then one frame in this many. */
 const GL_CHECK_FIRST = 3, GL_CHECK_EVERY = 600;
 
@@ -160,24 +210,27 @@ export async function createTopoLayer(
   let webgpu = new URLSearchParams(location.search).get('gpu') === 'webgpu';
   let fallback: string | undefined;
   let topo: TopoLayer & Diagnostics, canvas: HTMLCanvasElement, pointer: TopoPointer;
+  // Workers start now, so their scripts load while the page is still free.
+  const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+  const workers = Array.from({ length: count }, () => {
+    const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+    w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
+    w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
+    return w;
+  });
   try {
+    // The module compiles while the pointer and the pack's header download.
+    const compiling = WebAssembly.compileStreaming(fetch(wasmUrl));
+    compiling.catch(() => {});
     pointer = await fetch('/topo/current.json', { cache: 'no-cache' }).then((r) => {
       if (!r.ok) throw new Error(`vector Topo pointer: HTTP ${r.status}`);
       return r.json();
     });
-    const [module, prefix] = await Promise.all([WebAssembly.compileStreaming(fetch(wasmUrl)), range(pointer.url, 0, 12)]);
-    if (new TextDecoder().decode(prefix.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
-    const headLen = new DataView(prefix.buffer, prefix.byteOffset).getUint32(8, true);
+    const [module, head] = await Promise.all([compiling, packHead(pointer.url)]);
     performance.mark('topo-compiled');
-    const [head] = await Promise.all([range(pointer.url, 0, headLen), init({ module_or_path: module })]);
-    const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
-    const workers = Array.from({ length: count }, () => {
-      const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-      w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
-      w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
-      w.postMessage({ type: 'init', module, head });
-      return w;
-    });
+    // Workers set up their own instances meanwhile.
+    for (const w of workers) w.postMessage({ type: 'init', module, head });
+    await init({ module_or_path: module });
     const create = async (c: HTMLCanvasElement, gpu: boolean) =>
       (await TopoLayer.create(c, head, pointer.url, workers, () => map.triggerRepaint(), gpu)) as unknown as TopoLayer & Diagnostics;
     canvas = webgpu ? document.createElement('canvas') : map.getCanvas();
@@ -192,9 +245,11 @@ export async function createTopoLayer(
       topo = await create(canvas, false);
     }
   } catch (e) {
+    for (const w of workers) w.terminate();
     report({ state: 'failed', reason: String((e as Error)?.message ?? e), tiles });
     throw e;
   }
+  topo.set_single_sample_upp(devicePixelRatio >= SINGLE_SAMPLE_DPR ? SINGLE_SAMPLE_UPP : 0);
   performance.mark('topo-ready');
   const backend = topo.backend();
   onInfo({ pointer, backend, extent: Array.from(topo.extent()) as TopoInfo['extent'] });
@@ -221,15 +276,28 @@ export async function createTopoLayer(
     if (code === 0) return null;
     return { state: code === 1 ? 'too-wide' : 'outside', reason: fallback, backend, tiles, upp, widestUpp };
   };
-  const onMove = () => {
+  let lastLook = -Infinity, tooWide = false;
+  /** Whether a camera test is due now: always once the map stops, a few times a second while it moves. */
+  const lookDue = (moving: boolean) => {
+    const now = performance.now();
+    if (moving && now - lastLook < IDLE_LOOK_MS) return false;
+    lastLook = now;
+    return true;
+  };
+  const onMove = (e?: { type: string }) => {
     if (failure) return;
+    // On the map, the layer's own frame reports, and that frame follows every
+    // move; it may not follow the last one when it was too wide to draw.
+    if (map.getLayer(id) && !(tooWide && e?.type === 'moveend')) return;
+    if (!lookDue(e?.type === 'move')) return;
     const view = look();
     if (view) report(view);
-    // The layer may be off the map (the page shows another basemap when this one
-    // cannot draw); say it would load once it is back.
-    else if (!map.getLayer(id)) report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
+    // Off the map (the page shows another basemap when this one cannot draw):
+    // say it would load once it is back.
+    else report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
   };
   map.on('move', onMove);
+  map.on('moveend', onMove);
   map.on('resize', onMove);
   map.getCanvas().addEventListener('webglcontextlost', () => fail('the WebGL context was lost'));
   onMove();
@@ -291,12 +359,17 @@ export async function createTopoLayer(
       counts();
       while (frameTimes.length && frameTimes[0] < t0 - 1000) frameTimes.shift();
       frameTimes.push(t0);
-      const view = flags & RENDER_TOO_WIDE ? look() : null;
-      if (view) report(view);
+      const [nTiles, bytes, lastBytes, inflight, cachedTiles, level, tileKm, shownKm2, loadedKm2, gpuMB, viewKm2] = topo.hud();
+      const net = { tiles: nTiles, bytes, lastBytes, inflight, cachedTiles };
+      const area = { level, tileKm, shownKm2, loadedKm2, gpuMB, viewKm2 };
+      tooWide = !!(flags & RENDER_TOO_WIDE);
+      const view = tooWide && lookDue(map.isMoving()) ? look() : null;
+      if (view) report({ ...view, net, area });
       else if (flags & RENDER_DREW) {
         drawn = true;
-        const state = missing > 0 ? 'loading' : (look()?.state ?? 'drawing');
-        report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length } });
+        // Only a view showing no tile can be outside the pack.
+        const state = missing > 0 ? 'loading' : tiles.shown > 0 ? 'drawing' : (look()?.state ?? 'drawing');
+        report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length }, net, area });
       }
       if (flags & (RENDER_TOO_WIDE | RENDER_SHARED) || !(flags & RENDER_DREW)) return;
       g.useProgram(prog);

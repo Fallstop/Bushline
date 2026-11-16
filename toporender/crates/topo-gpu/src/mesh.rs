@@ -51,6 +51,11 @@ struct Builder<'a> {
     over_tris: Vec<u32>,
     over_patterns: Vec<u32>,
     over_lines: Vec<DraftLine>,
+    /// Whether everything pending is type, printed since the last halo.
+    pending_type_only: bool,
+    /// What part of a label is being emitted: its halo (`Some(true)`), its
+    /// type (`Some(false)`), or neither.
+    label: Option<bool>,
     symbols: HashMap<u32, Shape>,
     glyphs: HashMap<(u32, u16), Option<(LyonPath, Mesh)>>,
     /// Halo outlines by font, glyph and stroke width in font units.
@@ -175,16 +180,36 @@ impl Builder<'_> {
         let base = self.verts.len() as u32;
         self.verts.extend(mesh.vertices.iter().map(|v| (place(*v), ink)));
         let idx = mesh.indices.iter().map(|i| base + i);
-        if mode != 0 {
+        if mode == 2 && self.label == Some(true) && self.halo_joins_last() {
+            // The previous label's halo is the last command and only its type
+            // is pending: this halo joins that one, ahead of the type.
+            let start = self.out.indices.len() as u32;
+            self.out.indices.extend(idx);
+            self.cmd(CmdKind::Tris, 2, start, mesh.indices.len() as u32);
+        } else if mode != 0 {
             self.flush();
             let start = self.out.indices.len() as u32;
             self.out.indices.extend(idx);
             self.cmd(if pattern { CmdKind::Patterns } else { CmdKind::Tris }, mode, start, mesh.indices.len() as u32);
         } else if pattern {
+            self.pending_type_only = false;
             self.over_patterns.extend(idx);
         } else {
+            self.pending_type_only &= self.label == Some(false);
             self.over_tris.extend(idx);
         }
+    }
+
+    /// Whether an erase can join the last command instead of following the
+    /// pending overprints: they are only type, and the last command is an
+    /// erase they follow. Halos erase what lies beneath a label; moved ahead
+    /// of the labels printed since the last halo, one no longer erases
+    /// another label's type where the two touch, and nothing else changes.
+    fn halo_joins_last(&self) -> bool {
+        self.pending_type_only
+            && self.over_patterns.is_empty()
+            && self.over_lines.is_empty()
+            && self.out.cmds.last().is_some_and(|c| c.kind == CmdKind::Tris && c.mode == 2 && c.start + c.count == self.out.indices.len() as u32)
     }
 
     fn cmd(&mut self, kind: CmdKind, mode: u8, start: u32, count: u32) {
@@ -201,6 +226,7 @@ impl Builder<'_> {
 
     /// Emit everything overprinted so far as one draw of each kind.
     fn flush(&mut self) {
+        self.pending_type_only = true;
         let tris = std::mem::take(&mut self.over_tris);
         let start = self.out.indices.len() as u32;
         self.out.indices.extend(&tris);
@@ -260,6 +286,8 @@ pub fn build_until(scene: &Scene, origin: Pt, owns: Option<BBox>, deadline: web_
         over_tris: Vec::new(),
         over_patterns: Vec::new(),
         over_lines: Vec::new(),
+        pending_type_only: false,
+        label: None,
         verts: Vec::new(),
         lines: Vec::new(),
         symbols: HashMap::new(),
@@ -392,6 +420,7 @@ pub fn build_until(scene: &Scene, origin: Pt, owns: Option<BBox>, deadline: web_
                 // The halo erases the text's ink round every glyph before the text prints.
                 let passes: &[bool] = if *halo > 0.0 { &[true, false] } else { &[false] };
                 for &erasing in passes {
+                    b.label = Some(erasing);
                     for g in glyphs {
                         if !b.glyphs.contains_key(&(*font, g.id)) {
                             // Tessellate in font units; the tolerance scales with a typical 2 mm em.
@@ -440,6 +469,7 @@ pub fn build_until(scene: &Scene, origin: Pt, owns: Option<BBox>, deadline: web_
                         b.glyphs.insert((*font, g.id), Some((path, mesh)));
                     }
                 }
+                b.label = None;
             }
             Prim::Raster(r) => {
                 // An overprinted tint commutes with the pending overprints; anything else is ordered.

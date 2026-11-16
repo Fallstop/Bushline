@@ -16,6 +16,17 @@ type Inbox = Rc<RefCell<Vec<(Key, usize, Result<js_sys::Uint8Array, String>)>>>;
 /// Tiles decoded on the page's thread since the last `stats` call, and the milliseconds that took.
 pub(crate) type DecodeStats = Rc<std::cell::Cell<(u32, f64)>>;
 
+/// Tile downloads this session, as the workers report them.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct NetStats {
+    pub tiles: u32,
+    /// Bytes received, and the last download's.
+    pub bytes: f64,
+    pub last_bytes: f64,
+    /// Of `tiles`, those a cache served.
+    pub cached: u32,
+}
+
 fn set(obj: &js_sys::Object, key: &str, value: impl Into<JsValue>) {
     let _ = js_sys::Reflect::set(obj, &key.into(), &value.into());
 }
@@ -69,23 +80,34 @@ pub(crate) struct WorkerSource {
     inbox: Inbox,
     pending: HashMap<Key, usize>,
     pub decoded: DecodeStats,
+    pub net: Rc<std::cell::Cell<NetStats>>,
+    /// Requests the workers hold now.
+    pub inflight: Rc<std::cell::Cell<u32>>,
     _handlers: Vec<Closure<dyn FnMut(web_sys::MessageEvent)>>,
 }
 
 impl WorkerSource {
     pub fn new(workers: Vec<web_sys::Worker>, url: String, on_tile: js_sys::Function) -> Self {
         let inbox: Inbox = Rc::default();
+        let net: Rc<std::cell::Cell<NetStats>> = Rc::default();
         let handlers = workers
             .iter()
             .enumerate()
             .map(|(i, w)| {
-                let (inbox, on_tile) = (inbox.clone(), on_tile.clone());
+                let (inbox, on_tile, net) = (inbox.clone(), on_tile.clone(), net.clone());
                 let handler = Closure::<dyn FnMut(_)>::new(move |e: web_sys::MessageEvent| {
                     let data = e.data();
                     let get = |k: &str| js_sys::Reflect::get(&data, &k.into()).unwrap_or(JsValue::UNDEFINED);
                     let key = js_sys::Array::from(&get("key"));
                     let n = |j: u32| key.get(j).as_f64().unwrap_or(0.0);
                     let key: Key = (n(0) as u8, n(1) as i32, n(2) as i32);
+                    let download = get("net");
+                    if let Some(bytes) = js_sys::Reflect::get(&download, &"bytes".into()).ok().and_then(|b| b.as_f64()) {
+                        let cached = js_sys::Reflect::get(&download, &"cached".into()).is_ok_and(|c| c.is_truthy());
+                        let mut n = net.get();
+                        (n.tiles, n.bytes, n.last_bytes, n.cached) = (n.tiles + 1, n.bytes + bytes, bytes, n.cached + cached as u32);
+                        net.set(n);
+                    }
                     let result = get("data").dyn_into::<js_sys::Uint8Array>().map_err(|_| get("error").as_string().unwrap_or_default());
                     inbox.borrow_mut().push((key, i, result));
                     let _ = on_tile.call0(&JsValue::NULL);
@@ -95,7 +117,17 @@ impl WorkerSource {
             })
             .collect();
         let n = workers.len();
-        WorkerSource { workers, in_flight: vec![0; n], url, inbox, pending: HashMap::new(), decoded: DecodeStats::default(), _handlers: handlers }
+        WorkerSource {
+            workers,
+            in_flight: vec![0; n],
+            url,
+            inbox,
+            pending: HashMap::new(),
+            decoded: DecodeStats::default(),
+            net,
+            inflight: Rc::default(),
+            _handlers: handlers,
+        }
     }
 }
 
@@ -136,6 +168,7 @@ impl TileSource for WorkerSource {
                 self.pending.insert(key, worker);
             }
         }
+        self.inflight.set(self.pending.len() as u32);
         completed
     }
 

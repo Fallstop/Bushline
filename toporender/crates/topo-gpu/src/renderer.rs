@@ -5,7 +5,8 @@ use crate::mesh::CmdKind;
 use topo_core::geom::Pt;
 
 pub(crate) const PLATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-pub(crate) const SAMPLES: u32 = 4;
+/// Samples per plate pixel by default, and always for baked patterns.
+pub const SAMPLES: u32 = 4;
 
 /// Profiling switches: bit 0 skips lines, bit 1 triangles, bit 2 the relief,
 /// bit 3 the composition pass. Zero in normal use.
@@ -92,14 +93,68 @@ pub struct GpuTile {
     pub bytes: usize,
 }
 
-/// Where the plates pass draws: multisampled storage and what it resolves to.
+/// The pipeline a command draws with: its kind and blend mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum PipeKind {
+    Paper,
+    Tris,
+    Patterns,
+    Lines,
+    Tint,
+}
+pub(crate) type Pipe = (PipeKind, u8);
+
+/// The pipeline for a command, or for a tile's paper (`None`).
+fn pipe(cmd: Option<&crate::mesh::Cmd>) -> Pipe {
+    let Some(cmd) = cmd else { return (PipeKind::Paper, 0) };
+    let kind = match cmd.kind {
+        CmdKind::Tris => PipeKind::Tris,
+        CmdKind::Patterns => PipeKind::Patterns,
+        CmdKind::Lines => PipeKind::Lines,
+        CmdKind::Raster(_) => PipeKind::Tint,
+    };
+    (kind, cmd.mode)
+}
+
+/// An order to draw every tile's commands in, as (tile, command) pairs,
+/// keeping each tile's own order. Tiles never draw over each other (a
+/// fragment outside its tile's box is discarded), so the order between
+/// tiles is free: commands with the same pipeline are gathered across
+/// tiles, which on WebGL saves several calls per draw. Tiles share the
+/// style's order, so their sequences mostly line up.
+pub(crate) fn interleave(keys: &[Vec<Pipe>]) -> Vec<(usize, usize)> {
+    let mut next = vec![0usize; keys.len()];
+    let mut out = Vec::with_capacity(keys.iter().map(Vec::len).sum());
+    while out.len() < out.capacity() {
+        // The pipeline most tiles want next; ties go to the first tile's.
+        let mut wanted: Vec<(Pipe, usize)> = Vec::new();
+        for head in keys.iter().zip(&next).filter_map(|(k, &n)| k.get(n)) {
+            match wanted.iter_mut().find(|w| w.0 == *head) {
+                Some(w) => w.1 += 1,
+                None => wanted.push((*head, 1)),
+            }
+        }
+        let most = wanted.iter().map(|w| w.1).max().expect("commands remain");
+        let key = wanted.iter().find(|w| w.1 == most).expect("commands remain").0;
+        for (t, k) in keys.iter().enumerate() {
+            while k.get(next[t]) == Some(&key) {
+                out.push((t, next[t]));
+                next[t] += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Where the plates pass draws: multisampled storage, if any, and what it resolves to.
 pub(crate) struct PlateTargets {
-    pub msaa: [wgpu::TextureView; 2],
+    pub msaa: Option<[wgpu::TextureView; 2]>,
     pub resolved: [wgpu::TextureView; 2],
 }
 
 pub(crate) struct Targets {
-    size: (u32, u32),
+    /// Width, height and samples per pixel.
+    size: (u32, u32, u32),
     plates: PlateTargets,
     compose_bind: wgpu::BindGroup,
 }
@@ -111,12 +166,15 @@ pub struct Renderer {
     pub(crate) patterns: wgpu::BindGroup,
     pub(crate) tint_layout: wgpu::BindGroupLayout,
     pub(crate) compose_layout: wgpu::BindGroupLayout,
-    // Indexed by blend: 0 overprint, 1 knock-out, 2 erase.
-    pub(crate) tri: [wgpu::RenderPipeline; 3],
-    pub(crate) paper: wgpu::RenderPipeline,
-    pub(crate) pattern: [wgpu::RenderPipeline; 2],
-    pub(crate) line: [wgpu::RenderPipeline; 3],
-    pub(crate) tint: [wgpu::RenderPipeline; 2],
+    /// Plates-pass pipelines by sample count; `SAMPLES` always, others once
+    /// `prepare_samples` builds them.
+    pub(crate) sets: Vec<crate::setup::PlateSet>,
+    /// Samples per plate pixel to draw with, when that set is built (see
+    /// `prepare_samples`); otherwise `SAMPLES`. Lines are anti-aliased in
+    /// the shader either way; only triangle edges need multisampling, and
+    /// on a dense enough screen they barely show without it.
+    pub samples: u32,
+    pub(crate) layouts: crate::setup::Layouts,
     /// Opaque, and premultiplied with paper alpha (see `transparent`).
     pub(crate) compose: [wgpu::RenderPipeline; 2],
     /// Leave the output transparent where no tile is drawn, instead of white
@@ -134,9 +192,9 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// Index of the plate targets of this size, creating them if needed.
-    fn targets(&mut self, gpu: &Gpu, w: u32, h: u32) -> usize {
-        if let Some(i) = self.targets.iter().position(|t| t.size == (w, h)) {
+    /// Index of the plate targets of this size and sample count, creating them if needed.
+    fn targets(&mut self, gpu: &Gpu, w: u32, h: u32, samples: u32) -> usize {
+        if let Some(i) = self.targets.iter().position(|t| t.size == (w, h, samples)) {
             return i;
         }
         if self.targets.len() >= 3 {
@@ -156,7 +214,7 @@ impl Renderer {
             };
             gpu.device.create_texture(&desc).create_view(&Default::default())
         };
-        let msaa = [0, 1].map(|_| make(SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT));
+        let msaa = (samples > 1).then(|| [0, 1].map(|_| make(samples, wgpu::TextureUsages::RENDER_ATTACHMENT)));
         let resolved = [0, 1].map(|_| make(1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING));
         let entry = |binding, view| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) };
         let compose_bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -169,7 +227,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tint_sampler) },
             ],
         });
-        self.targets.push(Targets { size: (w, h), plates: PlateTargets { msaa, resolved }, compose_bind });
+        self.targets.push(Targets { size: (w, h, samples), plates: PlateTargets { msaa, resolved }, compose_bind });
         self.targets.len() - 1
     }
 
@@ -206,61 +264,117 @@ impl Renderer {
         }
     }
 
-    /// The plates pass: print every tile's marks onto the ink plates.
-    pub(crate) fn plates_pass(&self, enc: &mut wgpu::CommandEncoder, tiles: &[&GpuTile], targets: &PlateTargets) {
+    /// The set of plates pipelines for `samples` per pixel, if built.
+    pub(crate) fn set(&self, samples: u32) -> Option<&crate::setup::PlateSet> {
+        self.sets.iter().find(|s| s.samples == samples)
+    }
+
+    /// Build the plates pipelines for `samples` per pixel (1 or `SAMPLES`),
+    /// so that `samples` takes effect. Costs as much again as the
+    /// pipelines `new` builds: a host does it when the map is idle.
+    pub fn prepare_samples(&mut self, gpu: &Gpu, samples: u32) {
+        if self.set(samples).is_none() {
+            let set = crate::setup::PlateSet::new(&gpu.device, &self.layouts, samples);
+            self.sets.push(set);
+        }
+    }
+
+    /// Whether drawing with `samples` per pixel needs `prepare_samples` first.
+    pub fn needs_samples(&self, samples: u32) -> bool {
+        self.set(samples).is_none()
+    }
+
+    /// The plates pass: print every tile's marks onto the ink plates, with
+    /// the pipelines of `set` (whose sample count the targets must have).
+    pub(crate) fn plates_pass(&self, enc: &mut wgpu::CommandEncoder, tiles: &[&GpuTile], targets: &PlateTargets, set: &crate::setup::PlateSet) {
         let attach = |i: usize| {
-            Some(wgpu::RenderPassColorAttachment {
-                view: &targets.msaa[i],
-                depth_slice: None,
-                resolve_target: Some(&targets.resolved[i]),
-                // Multisampled storage is only needed until the resolve.
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+            let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+            Some(match &targets.msaa {
+                Some(msaa) => wgpu::RenderPassColorAttachment {
+                    view: &msaa[i],
+                    depth_slice: None,
+                    resolve_target: Some(&targets.resolved[i]),
+                    // Multisampled storage is only needed until the resolve.
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Discard },
+                },
+                None => wgpu::RenderPassColorAttachment {
+                    view: &targets.resolved[i],
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                },
             })
         };
         let mut pass =
             enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("plates"), color_attachments: &[attach(0), attach(1)], ..Default::default() });
-        for tile in tiles {
-            pass.set_bind_group(0, &tile.bind, &[]);
-            if self.transparent {
-                pass.set_pipeline(&self.paper);
-                pass.set_vertex_buffer(0, tile.paper.slice(..));
-                pass.draw(0..6, 0..1);
+        let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
+        // Each tile's commands (None: its paper), skipping what profiling asks to.
+        let cmds: Vec<Vec<Option<&crate::mesh::Cmd>>> = tiles
+            .iter()
+            .map(|tile| {
+                let paper = self.transparent.then_some(None);
+                let kept = tile.cmds.iter().filter(|cmd| {
+                    let bit = match cmd.kind {
+                        CmdKind::Lines => 1,
+                        CmdKind::Tris | CmdKind::Patterns => 2,
+                        CmdKind::Raster(_) => 4,
+                    };
+                    skip & bit == 0
+                });
+                paper.into_iter().chain(kept.map(Some)).collect()
+            })
+            .collect();
+        let keys: Vec<Vec<Pipe>> = cmds.iter().map(|c| c.iter().map(|cmd| pipe(*cmd)).collect()).collect();
+        // What is bound: pipeline, tile (bind group 0) and that tile's vertex buffer.
+        let (mut pipeline, mut bound, mut buffer) = (None, usize::MAX, None);
+        for (t, i) in interleave(&keys) {
+            let (tile, cmd, key) = (tiles[t], cmds[t][i], keys[t][i]);
+            if bound != t {
+                pass.set_bind_group(0, &tile.bind, &[]);
+                (bound, buffer) = (t, None);
             }
-            let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
-            for cmd in &tile.cmds {
-                let k = cmd.mode as usize;
-                let bit = match cmd.kind {
-                    CmdKind::Lines => 1,
-                    CmdKind::Tris | CmdKind::Patterns => 2,
-                    CmdKind::Raster(_) => 4,
-                };
-                if skip & bit != 0 {
-                    continue;
+            if pipeline != Some(key) {
+                let k = key.1 as usize;
+                pass.set_pipeline(match key.0 {
+                    PipeKind::Paper => &set.paper,
+                    PipeKind::Tris => &set.tri[k],
+                    PipeKind::Patterns => &set.pattern[k.min(1)],
+                    PipeKind::Lines => &set.line[k],
+                    PipeKind::Tint => &set.tint[k.min(1)],
+                });
+                if key.0 == PipeKind::Patterns {
+                    pass.set_bind_group(1, &self.patterns, &[]);
                 }
-                match cmd.kind {
-                    CmdKind::Tris | CmdKind::Patterns => {
-                        if cmd.kind == CmdKind::Patterns {
-                            pass.set_pipeline(&self.pattern[k.min(1)]);
-                            pass.set_bind_group(1, &self.patterns, &[]);
-                        } else {
-                            pass.set_pipeline(&self.tri[k]);
-                        }
+                pipeline = Some(key);
+            }
+            let Some(cmd) = cmd else {
+                pass.set_vertex_buffer(0, tile.paper.slice(..));
+                buffer = None;
+                pass.draw(0..6, 0..1);
+                continue;
+            };
+            match cmd.kind {
+                CmdKind::Tris | CmdKind::Patterns => {
+                    if buffer != Some(CmdKind::Tris) {
                         pass.set_vertex_buffer(0, tile.verts.slice(..));
                         pass.set_index_buffer(tile.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
+                        buffer = Some(CmdKind::Tris);
                     }
-                    CmdKind::Lines => {
-                        pass.set_pipeline(&self.line[k]);
+                    pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
+                }
+                CmdKind::Lines => {
+                    if buffer != Some(CmdKind::Lines) {
                         pass.set_vertex_buffer(0, tile.lines.slice(..));
-                        pass.draw(0..4, cmd.start..cmd.start + cmd.count);
+                        buffer = Some(CmdKind::Lines);
                     }
-                    CmdKind::Raster(r) => {
-                        let Some(Some(tint)) = tile.tints.get(r as usize) else { continue };
-                        pass.set_pipeline(&self.tint[k.min(1)]);
-                        pass.set_bind_group(2, &tint.bind, &[]);
-                        pass.set_vertex_buffer(0, tint.quad.slice(..));
-                        pass.draw(0..6, 0..1);
-                    }
+                    pass.draw(0..4, cmd.start..cmd.start + cmd.count);
+                }
+                CmdKind::Raster(r) => {
+                    let Some(Some(tint)) = tile.tints.get(r as usize) else { continue };
+                    pass.set_bind_group(2, &tint.bind, &[]);
+                    pass.set_vertex_buffer(0, tint.quad.slice(..));
+                    buffer = None;
+                    pass.draw(0..6, 0..1);
                 }
             }
         }
@@ -277,12 +391,13 @@ impl Renderer {
     pub fn render_placed(&mut self, gpu: &Gpu, size: [u32; 2], scale: f32, place: &dyn Fn(Pt) -> Placement, tiles: &[&GpuTile], target: &wgpu::TextureView) {
         let scale = scale.clamp(0.25, 1.0) as f64;
         let (pw, ph) = (((size[0] as f64 * scale).ceil() as u32).max(1), ((size[1] as f64 * scale).ceil() as u32).max(1));
-        let i = self.targets(gpu, pw, ph);
+        let samples = if self.set(self.samples).is_some() { self.samples } else { SAMPLES };
+        let i = self.targets(gpu, pw, ph, samples);
         let t = &self.targets[i];
         // The plates cover the same ground with fewer, larger pixels.
         self.aim(gpu, tiles, place, size, [pw, ph]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        self.plates_pass(&mut enc, tiles, &t.plates);
+        self.plates_pass(&mut enc, tiles, &t.plates, self.set(samples).expect("the default set is always built"));
         {
             let attach = Some(wgpu::RenderPassColorAttachment {
                 view: target,
@@ -301,5 +416,27 @@ impl Renderer {
             }
         }
         gpu.queue.submit([enc.finish()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PipeKind::*, interleave};
+
+    #[test]
+    fn interleaving_keeps_each_tiles_order_and_gathers_pipelines() {
+        let a = vec![(Paper, 0), (Tint, 0), (Tris, 0), (Lines, 1), (Tris, 2), (Tris, 0)];
+        let b = vec![(Paper, 0), (Tint, 0), (Tris, 0), (Tris, 2), (Tris, 0)];
+        let c = vec![(Paper, 0), (Lines, 0), (Tris, 0)];
+        let keys = [a, b, c];
+        let order = interleave(&keys);
+        assert_eq!(order.len(), keys.iter().map(Vec::len).sum::<usize>());
+        for (t, k) in keys.iter().enumerate() {
+            let mine: Vec<usize> = order.iter().filter(|o| o.0 == t).map(|o| o.1).collect();
+            assert_eq!(mine, (0..k.len()).collect::<Vec<_>>(), "tile {t} out of order");
+        }
+        let switches = order.windows(2).filter(|w| keys[w[0].0][w[0].1] != keys[w[1].0][w[1].1]).count();
+        // Tile by tile this is 13 changes of pipeline; gathered, 7 at most.
+        assert!(switches <= 7, "{switches} pipeline changes: {order:?}");
     }
 }
