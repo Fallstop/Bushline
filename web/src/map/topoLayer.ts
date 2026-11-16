@@ -248,12 +248,13 @@ export async function createTopoLayer(
     return { state: code === 1 ? 'too-wide' : 'outside', reason: fallback, backend, tiles, upp, widestUpp };
   };
   const onMove = () => {
-    if (failure) return;
+    // On the map, the layer's own frame reports, and that frame follows every move.
+    if (failure || map.getLayer(id)) return;
     const view = look();
     if (view) report(view);
-    // The layer may be off the map (the page shows another basemap when this one
-    // cannot draw); say it would load once it is back.
-    else if (!map.getLayer(id)) report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
+    // Off the map (the page shows another basemap when this one cannot draw):
+    // say it would load once it is back.
+    else report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
   };
   map.on('move', onMove);
   map.on('resize', onMove);
@@ -321,7 +322,8 @@ export async function createTopoLayer(
       if (view) report(view);
       else if (flags & RENDER_DREW) {
         drawn = true;
-        const state = missing > 0 ? 'loading' : (look()?.state ?? 'drawing');
+        // Only a view showing no tile can be outside the pack.
+        const state = missing > 0 ? 'loading' : tiles.shown > 0 ? 'drawing' : (look()?.state ?? 'drawing');
         report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length } });
       }
       if (flags & (RENDER_TOO_WIDE | RENDER_SHARED) || !(flags & RENDER_DREW)) return;
