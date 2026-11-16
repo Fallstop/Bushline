@@ -31,6 +31,39 @@ fn merc_inv(x: f64, y: f64) -> (f64, f64) {
     (x * 360.0 - 180.0, lat)
 }
 
+/// NZTM to Mercator world units near one ground point, to second order:
+/// with `d = ground - at`, Mercator is `m0 + dx d.x + dy d.y` plus, per axis
+/// `i`, `(h[i][0] d.x² + 2 h[i][1] d.x d.y + h[i][2] d.y²) / 2`. It does not
+/// depend on the camera, so a tile needs it only once.
+#[derive(Clone, Copy, Debug)]
+pub struct Fit {
+    m0: [f64; 2],
+    dx: [f64; 2],
+    dy: [f64; 2],
+    h: [[f64; 3]; 2],
+}
+
+impl Fit {
+    pub fn at(at: Pt) -> Fit {
+        let m = |dx: f64, dy: f64| {
+            let (lon, lat) = from_nztm(Pt::new(at.x + dx, at.y + dy));
+            let (x, y) = merc(lon, lat);
+            [x, y]
+        };
+        let d = |dx: f64, dy: f64| {
+            let (p, q) = (m(dx, dy), m(-dx, -dy));
+            [(p[0] - q[0]) / (2.0 * STEP), (p[1] - q[1]) / (2.0 * STEP)]
+        };
+        let m0 = m(0.0, 0.0);
+        let c = CURVE_STEP;
+        let (xp, xm, yp, ym) = (m(c, 0.0), m(-c, 0.0), m(0.0, c), m(0.0, -c));
+        let (pp, pm, mp, mm) = (m(c, c), m(c, -c), m(-c, c), m(-c, -c));
+        let h2 = c * c;
+        let h = [0, 1].map(|i| [(xp[i] - 2.0 * m0[i] + xm[i]) / h2, (pp[i] - pm[i] - mp[i] + mm[i]) / (4.0 * h2), (yp[i] - 2.0 * m0[i] + ym[i]) / h2]);
+        Fit { m0, dx: d(STEP, 0.0), dy: d(0.0, STEP), h }
+    }
+}
+
 impl Mercator {
     pub fn pixel(&self, g: Pt) -> [f64; 2] {
         let (lon, lat) = from_nztm(g);
@@ -49,18 +82,18 @@ impl Mercator {
     }
 
     pub fn placement(&self, at: Pt) -> Placement {
-        let d = |dx: f64, dy: f64| {
-            let (p, q) = (self.pixel(Pt::new(at.x + dx, at.y + dy)), self.pixel(Pt::new(at.x - dx, at.y - dy)));
-            [(p[0] - q[0]) / (2.0 * STEP), (p[1] - q[1]) / (2.0 * STEP)]
-        };
-        let (ex, ey) = (d(STEP, 0.0), d(0.0, STEP));
-        let px = self.pixel(at);
-        let f = |dx: f64, dy: f64| self.pixel(Pt::new(at.x + dx * CURVE_STEP, at.y + dy * CURVE_STEP));
-        let h2 = CURVE_STEP * CURVE_STEP;
-        let (xp, xm, yp, ym) = (f(1.0, 0.0), f(-1.0, 0.0), f(0.0, 1.0), f(0.0, -1.0));
-        let (pp, pm, mp, mm) = (f(1.0, 1.0), f(1.0, -1.0), f(-1.0, 1.0), f(-1.0, -1.0));
-        let q = [0, 1].map(|i| [(xp[i] - 2.0 * px[i] + xm[i]) / h2, (pp[i] - pm[i] - mp[i] + mm[i]) / (4.0 * h2), (yp[i] - 2.0 * px[i] + ym[i]) / h2]);
-        Placement { m: [[ex[0], ey[0]], [ex[1], ey[1]]], px, q }
+        self.apply(&Fit::at(at))
+    }
+
+    /// A placement from a fit made once for the point: the camera is affine
+    /// in Mercator, so it carries the fit's expansion through unchanged.
+    pub fn apply(&self, fit: &Fit) -> Placement {
+        let a = &self.a;
+        let lin = |v: [f64; 2]| [a[0] * v[0] + a[1] * v[1], a[3] * v[0] + a[4] * v[1]];
+        let px = lin(fit.m0);
+        let (ex, ey) = (lin(fit.dx), lin(fit.dy));
+        let q = [0, 1].map(|i| [0, 1, 2].map(|k| a[3 * i] * fit.h[0][k] + a[3 * i + 1] * fit.h[1][k]));
+        Placement { m: [[ex[0], ey[0]], [ex[1], ey[1]]], px: [px[0] + a[2], px[1] + a[5]], q }
     }
 
     /// The ground a `w` x `h` pixel output shows, padded slightly for the

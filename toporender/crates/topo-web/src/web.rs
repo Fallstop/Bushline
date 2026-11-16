@@ -1,134 +1,80 @@
 //! Browser bindings: the layer the page draws through, and the functions its
 //! tile workers call.
 
-use crate::camera::Mercator;
+use crate::camera::{Fit, Mercator};
+use crate::shared::Shared;
+use crate::source::{DecodeStats, WorkerSource};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
+use topo_core::geom::{BBox, Pt};
 use topo_gpu::Gpu;
 use topo_pack::{Entry, Header};
-use topo_view::{Key, MapView, Prepared, TileSource};
+use topo_view::MapView;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-
-/// Requests each worker may hold: one decoding while the next downloads.
-const PER_WORKER: usize = 2;
-
-type Inbox = Rc<RefCell<Vec<(Key, usize, anyhow::Result<Prepared>)>>>;
 
 fn js_err(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
-fn set(obj: &js_sys::Object, key: &str, value: impl Into<JsValue>) {
-    let _ = js_sys::Reflect::set(obj, &key.into(), &value.into());
+/// Where frames go.
+enum Output {
+    /// Into the map's own WebGL2 context (see `shared`).
+    Shared(Shared),
+    /// WebGPU: onto a canvas of its own, which the page copies into its map.
+    Canvas { canvas: web_sys::HtmlCanvasElement, surface: wgpu::Surface<'static>, config: wgpu::SurfaceConfiguration },
 }
 
-/// Tiles fetched by range request and prepared in Web Workers. Each worker
-/// runs `topo-worker.js`: it fetches the bytes, calls `worker_prepare` and
-/// posts the encoded result back.
-struct WorkerSource {
-    workers: Vec<web_sys::Worker>,
-    in_flight: Vec<usize>,
-    url: String,
-    inbox: Inbox,
-    pending: HashMap<Key, usize>,
-    _handlers: Vec<Closure<dyn FnMut(web_sys::MessageEvent)>>,
+/// A shared context's device is opened in the first frame: opening it
+/// changes GL state, which the map restores only around its `render` call.
+enum State {
+    Waiting(Box<(wgpu::Adapter, Arc<Header>, WorkerSource)>),
+    Ready { gpu: Gpu, map: Box<MapView> },
+    Failed,
 }
 
-impl WorkerSource {
-    fn new(workers: Vec<web_sys::Worker>, url: String, on_tile: js_sys::Function) -> Self {
-        let inbox: Inbox = Rc::default();
-        let handlers = workers
-            .iter()
-            .enumerate()
-            .map(|(i, w)| {
-                let (inbox, on_tile) = (inbox.clone(), on_tile.clone());
-                let handler = Closure::<dyn FnMut(_)>::new(move |e: web_sys::MessageEvent| {
-                    let data = e.data();
-                    let get = |k: &str| js_sys::Reflect::get(&data, &k.into()).unwrap_or(JsValue::UNDEFINED);
-                    let key = js_sys::Array::from(&get("key"));
-                    let n = |j: u32| key.get(j).as_f64().unwrap_or(0.0);
-                    let key: Key = (n(0) as u8, n(1) as i32, n(2) as i32);
-                    let result = match get("data").dyn_into::<js_sys::Uint8Array>() {
-                        Ok(bytes) => Prepared::decode(&bytes.to_vec()),
-                        Err(_) => Err(anyhow::anyhow!("tile {key:?}: {}", get("error").as_string().unwrap_or_default())),
-                    };
-                    if let Err(e) = &result {
-                        web_sys::console::warn_1(&format!("{e:#}").into());
-                    }
-                    inbox.borrow_mut().push((key, i, result));
-                    let _ = on_tile.call0(&JsValue::NULL);
-                });
-                w.set_onmessage(Some(handler.as_ref().unchecked_ref()));
-                handler
-            })
-            .collect();
-        let n = workers.len();
-        WorkerSource { workers, in_flight: vec![0; n], url, inbox, pending: HashMap::new(), _handlers: handlers }
-    }
-}
-
-impl TileSource for WorkerSource {
-    fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<(Key, anyhow::Result<Prepared>)> {
-        let done: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
-        let mut completed = Vec::with_capacity(done.len());
-        for (key, worker, result) in done {
-            self.pending.remove(&key);
-            self.in_flight[worker] = self.in_flight[worker].saturating_sub(1);
-            completed.push((key, result));
-        }
-        for (key, entry) in requests {
-            if self.pending.contains_key(&key) || completed.iter().any(|(k, _)| *k == key) {
-                continue;
-            }
-            let Some((worker, load)) = self.in_flight.iter().copied().enumerate().min_by_key(|(_, n)| *n) else { break };
-            if load >= PER_WORKER {
-                break;
-            }
-            let msg = js_sys::Object::new();
-            set(&msg, "key", js_sys::Array::of3(&key.0.into(), &key.1.into(), &key.2.into()));
-            set(&msg, "url", self.url.as_str());
-            set(&msg, "offset", entry.offset as f64);
-            set(&msg, "len", entry.len);
-            if self.workers[worker].post_message(&msg).is_ok() {
-                self.in_flight[worker] += 1;
-                self.pending.insert(key, worker);
-            }
-        }
-        completed
-    }
-
-    fn pending(&self) -> bool {
-        !self.pending.is_empty()
-    }
-}
-
-/// The vector Topo layer: draws into its own canvas, which the page then
-/// composites into its map.
+/// The vector Topo layer, drawn from a MapLibre custom layer.
 #[wasm_bindgen]
 pub struct TopoLayer {
-    canvas: web_sys::HtmlCanvasElement,
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-    gpu: Gpu,
-    map: MapView,
+    output: Output,
+    state: State,
     extent: [f64; 4],
     backend: String,
+    decoded: DecodeStats,
+    /// Asks the page for another frame.
+    on_tile: js_sys::Function,
+    /// What the shared frame texture last showed: camera, size, plate scale, tiles.
+    last: Option<([f64; 6], [u32; 2], u32, u64)>,
+    /// Each drawn tile's projection fit, by its centre.
+    fits: RefCell<HashMap<[u64; 2], Fit>>,
+    /// The last frame's milliseconds in `update`, `render_shown` and `finish`.
+    timing: [f64; 3],
 }
 
 /// `render` result bits.
 const DREW: u32 = 1;
 const LOADING: u32 = 2;
 const TOO_WIDE: u32 = 4;
+const SHARED: u32 = 8;
+
+fn new_map(gpu: &Gpu, format: wgpu::TextureFormat, header: Arc<Header>, source: WorkerSource) -> Box<MapView> {
+    let mut map = MapView::with_source(gpu, format, header, Box::new(source));
+    map.set_transparent(true);
+    Box::new(map)
+}
+
+fn describe(adapter: &wgpu::Adapter) -> String {
+    format!("{:?} on {}", adapter.get_info().backend, adapter.get_info().name)
+}
 
 #[wasm_bindgen]
 impl TopoLayer {
-    /// `head` is the start of the pack (at least its header), `url` where the
-    /// rest is, `workers` running `topo-worker.js` and already initialised
-    /// with the module and `head`. `on_tile` is called whenever a tile arrives,
-    /// so the page can ask for a frame.
+    /// `canvas` is the map's own (WebGL2, drawn into directly) or, with
+    /// `webgpu`, a canvas for this layer alone. `head` is the start of the
+    /// pack (at least its header), `url` where the rest is, `workers` running
+    /// `topo-worker.js` and already initialised with the module and `head`.
+    /// `on_tile` is called whenever a tile arrives, so the page can ask for a frame.
     pub async fn create(
         canvas: web_sys::HtmlCanvasElement,
         head: Vec<u8>,
@@ -139,10 +85,31 @@ impl TopoLayer {
     ) -> Result<TopoLayer, JsValue> {
         console_error_panic_hook::set_once();
         let header = Arc::new(topo_pack::read_header(&head).map_err(js_err)?);
+        let bounds = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.at(e.level).bbox(e.tx, e.ty)));
+        let extent = Mercator::lnglat_bounds(&bounds);
+        let workers = workers.iter().filter_map(|w| w.dyn_into::<web_sys::Worker>().ok()).collect();
+        let source = WorkerSource::new(workers, url, on_tile.clone());
+        let decoded = source.decoded.clone();
+        let layer = |output, state, adapter: &wgpu::Adapter| TopoLayer {
+            output,
+            state,
+            extent,
+            backend: describe(adapter),
+            decoded,
+            on_tile,
+            last: None,
+            fits: RefCell::default(),
+            timing: [0.0; 3],
+        };
         // WebGL2 by default: MapLibre draws with WebGL, and a WebGPU device beside it
         // has cost the page its WebGL context in testing. `webgpu` opts in.
+        if !webgpu {
+            let (adapter, shared) = Shared::adapter(&canvas)?;
+            let state = State::Waiting(Box::new((adapter.clone(), header, source)));
+            return Ok(layer(Output::Shared(shared), state, &adapter));
+        }
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = if webgpu { wgpu::Backends::BROWSER_WEBGPU } else { wgpu::Backends::GL };
+        desc.backends = wgpu::Backends::BROWSER_WEBGPU;
         let instance = wgpu::Instance::new(desc);
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).map_err(js_err)?;
         let adapter = instance
@@ -177,47 +144,90 @@ impl TopoLayer {
         };
         let gpu = Gpu { device, queue };
         surface.configure(&gpu.device, &config);
-        let backend = format!("{:?} on {}", adapter.get_info().backend, adapter.get_info().name);
-        let workers = workers.iter().filter_map(|w| w.dyn_into::<web_sys::Worker>().ok()).collect();
-        let source = WorkerSource::new(workers, url, on_tile);
-        let mut map = MapView::with_source(&gpu, format.remove_srgb_suffix(), header, Box::new(source));
-        map.set_transparent(true);
-        let extent = Mercator::lnglat_bounds(&map.extent());
-        Ok(TopoLayer { canvas, surface, config, gpu, map, extent, backend })
+        let map = new_map(&gpu, format.remove_srgb_suffix(), header, source);
+        Ok(layer(Output::Canvas { canvas, surface, config }, State::Ready { gpu, map }, &adapter))
     }
 
     /// Draw one frame of a `width` x `height` pixel view. `camera` holds six
     /// numbers mapping Web Mercator world units (0..1, y down) to pixels:
     /// `x = c0 mx + c1 my + c2`, `y = c3 mx + c4 my + c5`. `scale` is the
     /// plate resolution (1 for full quality). Returns bits: 1 drew, 2 tiles
-    /// still loading, 4 the view is too wide to draw.
+    /// still loading, 4 the view is too wide to draw, 8 drawn straight into
+    /// the map's framebuffer (otherwise the page copies this layer's canvas).
     pub fn render(&mut self, width: u32, height: u32, camera: &[f64], scale: f32) -> u32 {
         let Ok(a) = <[f64; 6]>::try_from(camera) else { return 0 };
         let (w, h) = (width.max(1), height.max(1));
-        if (w, h) != (self.config.width, self.config.height) {
-            self.canvas.set_width(w);
-            self.canvas.set_height(h);
-            (self.config.width, self.config.height) = (w, h);
-            self.surface.configure(&self.gpu.device, &self.config);
+        let framebuffer = match &self.output {
+            Output::Shared(shared) => shared.begin(),
+            Output::Canvas { .. } => None,
+        };
+        if matches!(self.state, State::Waiting(_)) {
+            let State::Waiting(waiting) = std::mem::replace(&mut self.state, State::Failed) else { unreachable!() };
+            let (adapter, header, source) = *waiting;
+            match Shared::device(&adapter) {
+                Ok(gpu) => {
+                    let map = new_map(&gpu, wgpu::TextureFormat::Rgba8Unorm, header, source);
+                    self.state = State::Ready { gpu, map };
+                }
+                Err(e) => web_sys::console::error_2(&"vector Topo device:".into(), &e),
+            }
         }
+        let State::Ready { gpu, map } = &mut self.state else { return 0 };
         let merc = Mercator { a };
         let (area, upp) = merc.view(w as f64, h as f64);
-        if upp > self.map.zoom_limits(w as f64, h as f64).1 {
+        if upp > map.zoom_limits(w as f64, h as f64).1 {
             return TOO_WIDE;
         }
-        use wgpu::CurrentSurfaceTexture as T;
-        let frame = match self.surface.get_current_texture() {
-            T::Success(f) | T::Suboptimal(f) => f,
-            T::Outdated | T::Lost => {
-                self.surface.configure(&self.gpu.device, &self.config);
-                return LOADING;
+        let fits = &self.fits;
+        if fits.borrow().len() > 1024 {
+            fits.borrow_mut().clear();
+        }
+        let place = |at: Pt| merc.apply(fits.borrow_mut().entry([at.x.to_bits(), at.y.to_bits()]).or_insert_with(|| Fit::at(at)));
+        let loading = match &mut self.output {
+            Output::Shared(shared) => {
+                let t0 = web_time::Instant::now();
+                let loading = map.update(gpu, area, upp);
+                let t1 = web_time::Instant::now();
+                // The map repaints for its own reasons too; then the last frame serves.
+                let key = (a, [w, h], scale.to_bits(), map.shown_generation());
+                if self.last != Some(key) {
+                    map.render_shown(gpu, shared.target(gpu, [w, h]), [w, h], scale, &place);
+                    self.last = Some(key);
+                }
+                let t2 = web_time::Instant::now();
+                shared.finish(gpu, framebuffer.as_ref());
+                let ms = |a: web_time::Instant, b: web_time::Instant| (b - a).as_secs_f64() * 1e3;
+                self.timing = [ms(t0, t1), ms(t1, t2), ms(t2, web_time::Instant::now())];
+                loading
             }
-            _ => return LOADING,
+            Output::Canvas { canvas, surface, config } => {
+                if (w, h) != (config.width, config.height) {
+                    canvas.set_width(w);
+                    canvas.set_height(h);
+                    (config.width, config.height) = (w, h);
+                    surface.configure(&gpu.device, config);
+                }
+                use wgpu::CurrentSurfaceTexture as T;
+                let frame = match surface.get_current_texture() {
+                    T::Success(f) | T::Suboptimal(f) => f,
+                    T::Outdated | T::Lost => {
+                        surface.configure(&gpu.device, config);
+                        return LOADING;
+                    }
+                    _ => return LOADING,
+                };
+                let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(config.format.remove_srgb_suffix()), ..Default::default() });
+                let loading = map.draw_area(gpu, &view, [w, h], scale, area, upp, &place);
+                gpu.queue.present(frame);
+                loading
+            }
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.config.format.remove_srgb_suffix()), ..Default::default() });
-        let loading = self.map.draw_area(&self.gpu, &view, [w, h], scale, area, upp, &|at| merc.placement(at));
-        self.gpu.queue.present(frame);
-        DREW | if loading { LOADING } else { 0 }
+        if map.uploading() {
+            // Tiles go up a slice per frame; ask for the frame that continues.
+            let _ = self.on_tile.call0(&JsValue::NULL);
+        }
+        let shared = matches!(self.output, Output::Shared(_));
+        DREW | if shared { SHARED } else { 0 } | if loading { LOADING } else { 0 }
     }
 
     /// Longitude and latitude bounds of the pack: west, south, east, north.
@@ -230,9 +240,24 @@ impl TopoLayer {
         self.backend.clone()
     }
 
+    /// Diagnostics: tiles uploaded in the last frame and the milliseconds that
+    /// took, visible tiles still missing, tiles decoded on this thread since
+    /// the last call and the milliseconds that took, then the last frame's
+    /// milliseconds taking tiles in, drawing, and composing into the map.
+    pub fn stats(&self) -> Vec<f64> {
+        let s = match &self.state {
+            State::Ready { map, .. } => map.stats,
+            _ => Default::default(),
+        };
+        let (n, ms) = self.decoded.take();
+        let [update, draw, finish] = self.timing;
+        vec![s.uploads as f64, s.upload_ms, s.missing as f64, n as f64, ms, update, draw, finish]
+    }
+
     /// Tiles uploaded, and tiles given up on.
     pub fn tile_counts(&self) -> Vec<u32> {
-        let (a, b) = self.map.tile_counts();
+        let State::Ready { map, .. } = &self.state else { return vec![0, 0] };
+        let (a, b) = map.tile_counts();
         vec![a as u32, b as u32]
     }
 }
