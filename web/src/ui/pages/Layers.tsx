@@ -26,27 +26,34 @@ const OSM_SWATCH = `url("data:image/svg+xml,${encodeURIComponent(
 
 export function Layers() {
   const { basemap, setBasemap, overlays, toggle } = useApp();
-  const { layers, centre, zoom, topo, topoError } = useMap();
+  const layers = useMap((s) => s.layers);
+  const topoError = useMap((s) => s.topoError);
+  const topoFrom = layers.get('topo50')?.minzoom ?? 8;
+  // Only what the page shows, so moving the map re-renders it only when that changes.
+  const zoomStep = useMap((s) => Math.round(s.zoom));
+  const near = useMap((s) => `${s.centre[0].toFixed(2)},${s.centre[1].toFixed(2)}`);
+  const closeIn = useMap((s) => s.zoom >= 10.5);
+  const belowScan = useMap((s) => s.zoom < topoFrom);
+  const inPack = useMap((s) => !!s.topo && s.centre[0] >= s.topo.extent[0] && s.centre[0] <= s.topo.extent[2] && s.centre[1] >= s.topo.extent[1] && s.centre[1] <= s.topo.extent[3]);
   const previews = useMemo(() => {
+    const { centre, zoom } = useMap.getState();
     const z = Math.max(8, Math.min(13, Math.round(zoom) - 2));
     const topoTile = tileUrl(layers.get('topo50')?.tiles[0], centre, Math.max(8, Math.min(13, z)));
     const aerial = tileUrl(layers.get('aerial')?.tiles[0], centre, Math.max(layers.get('aerial')?.minzoom ?? 0, z)) ?? tileUrl(layers.get('satellite')?.tiles[0], centre, Math.min(z, layers.get('satellite')?.maxzoom ?? z));
     return { topo: topoTile && `url(${topoTile})`, scan: topoTile && `url(${topoTile})`, osm: OSM_SWATCH, aerial: aerial && `url(${aerial})` } as { [b in Basemap]?: string };
     // Previews follow the view, but only once it settles at a new tile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers, Math.round(zoom), centre[0].toFixed(2), centre[1].toFixed(2)]);
+  }, [layers, zoomStep, near]);
 
-  const topoFrom = layers.get('topo50')?.minzoom ?? 8;
-  const inPack = topo && centre[0] >= topo.extent[0] && centre[0] <= topo.extent[2] && centre[1] >= topo.extent[1] && centre[1] <= topo.extent[3];
   const note = {
     topo: topoError
       ? `The vector Topo could not start here (${topoError}); the scanned Topo50 shows instead.`
-      : zoom < 10.5
+      : !closeIn
         ? 'LINZ Topo50, drawn from the vector data as you zoom in; the scanned sheets show until then.'
         : inPack
           ? 'LINZ Topo50, drawn live from the vector data: sharp at any zoom, and the same map as the printed sheets.'
           : 'The vector Topo does not cover this spot yet, so the scanned Topo50 sheets show instead.',
-    scan: zoom < topoFrom ? 'LINZ Topo50 maps start as you zoom in; OpenStreetMap shows until then.' : 'LINZ Topo50, the 1:50,000 maps of New Zealand, as scanned sheets.',
+    scan: belowScan ? 'LINZ Topo50 maps start as you zoom in; OpenStreetMap shows until then.' : 'LINZ Topo50, the 1:50,000 maps of New Zealand, as scanned sheets.',
     osm: 'OpenStreetMap: roads, paths, buildings and place names, drawn by Bushline.',
     aerial: 'Aerial photos where Bushline has them; satellite images show elsewhere and as you zoom out.',
   }[basemap];

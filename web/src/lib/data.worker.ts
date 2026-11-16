@@ -79,7 +79,9 @@ async function loadDoc(r: Record) {
         f.properties.kind = kind;
         docs.set(f.id, Object.assign(f, { at: kind === 'tracks' ? midpoint(f) : (f.geometry.coordinates as LngLat), bounds: bounds(f), folded: fold(f.properties.name ?? '') }));
       }
-      self.postMessage({ type: 'layer', kind, data: { type: 'FeatureCollection', features: fc.features.map((f) => slim(kind, f)) } });
+      // As JSON in a Blob: MapLibre's worker parses it, so the page's thread never clones megabytes of features.
+      const json = JSON.stringify({ type: 'FeatureCollection', features: fc.features.map((f) => slim(kind, f)) });
+      self.postMessage({ type: 'layer', kind, data: new Blob([json], { type: 'application/json' }) });
     }),
   );
   self.postMessage({ type: 'dataset', info });
@@ -161,8 +163,19 @@ self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
   try {
     if (m.type === 'load') {
-      await Promise.all([m.doc && loadDoc(m.doc), m.places && loadPlaces(m.places)].filter(Boolean));
-      self.postMessage({ type: 'loaded' });
+      // DOC first: it is what the map draws, and on a slow link the gazetteer would halve its bandwidth.
+      const jobs: [Record | undefined, (r: Record) => Promise<void>][] = [[m.doc, loadDoc], [m.places, loadPlaces]];
+      let ok = true;
+      for (const [r, load] of jobs) {
+        if (!r) continue;
+        try {
+          await load(r);
+        } catch (err) {
+          ok = false;
+          self.postMessage({ type: 'error', error: String(err) });
+        }
+      }
+      if (ok) self.postMessage({ type: 'loaded' });
     } else if (m.type === 'search') {
       self.postMessage({ type: 'reply', id: m.id, value: search(m.q, m.from) });
     } else if (m.type === 'near') {

@@ -29,10 +29,14 @@ export function openHit(hit: SearchHit) {
   else flyTo(hit.at, 13.5);
 }
 
+/** The map centre, in its own component: it changes every frame the map moves. */
+function NearHere() {
+  return useMap((s) => formatLatLon(s.centre));
+}
+
 export function Home() {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<{ doc: SearchHit[]; places: SearchHit[] } | null>(null);
-  const centre = useMap((s) => s.centre);
   const datasets = useMap((s) => s.datasets);
   const setDetent = useApp((s) => s.setDetent);
   const input = useRef<HTMLInputElement>(null);
@@ -60,7 +64,8 @@ export function Home() {
   }, []);
 
   const searching = q.trim().length > 0;
-  const loaded = datasets.length > 0;
+  // Place names load after DOC, so this waits for both.
+  const loaded = useMap((s) => s.dataDone);
   return (
     <div>
       <label className="search" data-peek>
@@ -136,7 +141,7 @@ export function Home() {
             ))}
           </div>
           <p className="t-small" style={{ marginTop: 12 }}>
-            Tap a hut, campsite or track on the map for its details. Near {formatLatLon(centre)}.
+            Tap a hut, campsite or track on the map for its details. Near <NearHere />.
           </p>
         </Section>
       )}

@@ -40,12 +40,23 @@ async function licensors(id: string, l: api.LayerJson, zoom: number): Promise<st
 }
 
 export function useCredits(): string {
-  const { basemap, overlays } = useApp();
-  const { layers, zoom, centre, datasets } = useMap();
+  const basemap = useApp((s) => s.basemap);
+  const overlays = useApp((s) => s.overlays);
+  const layers = useMap((s) => s.layers);
+  const datasets = useMap((s) => s.datasets);
   const [text, setText] = useState('Map data');
   useEffect(() => {
     let live = true;
-    const t = setTimeout(async () => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    let latest = 0;
+    // Recounted 250 ms after the view stops changing; moving the map re-renders nothing.
+    const schedule = () => {
+      clearTimeout(t);
+      t = setTimeout(update, 250);
+    };
+    const update = async () => {
+      const run = ++latest;
+      const { zoom } = useMap.getState();
       const base = basemap === 'osm' ? ['osm'] : basemap === 'aerial' ? ['aerial', 'satellite', 'osm'] : ['topo50', 'osm'];
       const names: string[] = [];
       for (const id of base) {
@@ -57,12 +68,17 @@ export function useCredits(): string {
       if (dem && overlays.hillshade && basemap !== 'aerial') names.push(...(await licensors('elevation', dem, zoom)));
       const unique = [...new Set(names)];
       const line = unique.length === 0 ? 'Map data' : unique.length > 3 ? `© ${unique.slice(0, 3).join(', ')} and ${unique.length - 3} more` : `© ${unique.join(', ')}`;
-      if (live) setText(line);
-    }, 250);
+      if (live && run === latest) setText(line);
+    };
+    schedule();
+    const unsubscribe = useMap.subscribe((s, prev) => {
+      if (s.zoom !== prev.zoom || s.centre !== prev.centre) schedule();
+    });
     return () => {
       live = false;
       clearTimeout(t);
+      unsubscribe();
     };
-  }, [basemap, overlays, layers, zoom, centre, datasets]);
+  }, [basemap, overlays, layers, datasets]);
   return text;
 }
