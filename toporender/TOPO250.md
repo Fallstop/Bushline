@@ -13,14 +13,15 @@ licence in `topo250-vector/PROVENANCE.md`.
 |---|---|
 | `topo250-vector/main`, `chatham` | LDS exports: 55 mainland layers (NZTM) and 31 Chatham Islands layers (NZGD2000), one GeoPackage each. LINZ's GitHub repos have no Topo250, so this needs an LDS API key (`LINZ_LDS_API_KEY` in the main checkout's ignored `.env`). |
 | `topo250-vector/work/topo250.gpkg` | The mainland layers merged by `tools/topo250-merge.py`, with the Chatham Islands layers reprojected to NZTM and appended to the tables of the same name, and two derived tables: `sea` (a box round the land with every land outline as a hole, so the sea can knock out the relief) and `river_chains` (river centrelines joined through each junction along the straightest branch, for laying names along). |
-| `topo250-relief/` | LDS layer 50766 (NZ Terrain Relief, Topo250, 50 m), converted by `tools/topo250-relief.py` to single-band GeoTIFFs. |
+| `topo250-relief/` | LDS layers 50766 (NZ Terrain Relief, Topo250, 50 m) and 50792 (the Chatham Islands', on their own projection, resampled to NZTM), converted by `tools/topo250-relief.py` to single-band GeoTIFFs. Every piece of land carries relief ink, which the web map relies on: bare paper there shows the page's sea colour. |
 | `topo250/` | The 31 published Topo250 GeoTIFFs (300 dpi, 21.17 m per pixel; the same layout as Topo50 sheets), for calibration. |
 
 ## Running
 
 ```sh
 python3 -I tools/topo250-merge.py $SRC/topo250-vector/main $SRC/topo250-vector/work/topo250.gpkg $SRC/topo250-vector/chatham
-python3 -I tools/topo250-relief.py $SRC/topo250-vector/relief $SRC/topo250-relief
+python3 -I tools/topo250-relief.py $SRC/topo250-vector/relief $SRC/topo250-relief \
+  $SRC/topo250-vector/chatham-relief/nz-chatham-is-terrain-relief-topo250.tif
 # Score a sheet window against LINZ's raster (--product picks the style, data, rasters and relief).
 ./target/release/topo --product topo250 compare --sheet 250-09 --window 2700,3000,900,700 --out out/c250
 # Build and publish the national pack (/topo/topo250.json).
@@ -79,8 +80,7 @@ their tile's edge so tiles meet without a seam. Measured 2026-11-17:
 - Labels: no placement data. Names are near, not on, LINZ's positions;
   river names follow the river but not LINZ's exact stretch. Contour numbers
   are not in the data and are not drawn.
-- The Chatham Islands have no relief yet (LDS layer 50792 is not exported)
-  and are not scored: their sheet is on the Chatham Islands projection,
+- The Chatham Islands are not scored: their sheet is on the Chatham Islands projection,
   which the harness does not read. Islands within Te Whanga Lagoon print as
   lagoon.
 - Point symbols are first drafts or missing: huts, airports, mines, masts,
