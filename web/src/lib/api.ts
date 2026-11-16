@@ -46,11 +46,25 @@ async function sha256(bytes: ArrayBuffer): Promise<string> {
   return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** What index.html started fetching before the app loaded (absent in workers). */
+interface Boot { release: Release; bodies: Map<string, Promise<ArrayBuffer | null>> }
+const boot = (globalThis as { __boot?: Promise<Boot> }).__boot?.catch(() => null);
+
+async function early(url: string): Promise<ArrayBuffer | null> {
+  const b = await boot;
+  const body = b?.bodies.get(url);
+  b?.bodies.delete(url);
+  return (await body) ?? null;
+}
+
 /** Fetch bytes and check them against the size and SHA-256 the release advertised. */
 export async function verified(url: string, sha: string, bytes: number, init?: RequestInit): Promise<ArrayBuffer> {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const body = await res.arrayBuffer();
+  let body = await early(url);
+  if (!body) {
+    const res = await fetch(url, init);
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    body = await res.arrayBuffer();
+  }
   if (body.byteLength !== bytes || (await sha256(body)) !== sha) throw new Error(`${url} does not match its release record`);
   return body;
 }
@@ -58,6 +72,9 @@ export async function verified(url: string, sha: string, bytes: number, init?: R
 const json = <T>(buf: ArrayBuffer): T => JSON.parse(new TextDecoder().decode(buf)) as T;
 
 export async function release(): Promise<Release> {
+  // An early fetch that failed is simply made again here.
+  const b = await boot;
+  if (b) return b.release;
   const res = await fetch('/v1/release', { cache: 'no-cache' });
   if (!res.ok) throw new Error(`release: HTTP ${res.status}`);
   return res.json();

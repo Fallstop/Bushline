@@ -60,7 +60,8 @@ export function Home() {
   }, []);
 
   const searching = q.trim().length > 0;
-  const loaded = datasets.length > 0;
+  // Place names load after DOC, so this waits for both.
+  const loaded = useMap((s) => s.dataDone);
   return (
     <div>
       <label className="search" data-peek>

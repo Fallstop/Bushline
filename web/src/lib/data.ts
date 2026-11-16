@@ -5,7 +5,8 @@ import type { LngLat } from './geo';
 import type { DatasetInfo, DocDetail, DocKind, SearchHit } from './types';
 
 type Listener = {
-  layer?: (kind: DocKind, data: GeoJSON.FeatureCollection) => void;
+  /** A slim FeatureCollection for the map, as JSON. */
+  layer?: (kind: DocKind, data: Blob) => void;
   dataset?: (info: DatasetInfo) => void;
   error?: (message: string) => void;
   loaded?: () => void;

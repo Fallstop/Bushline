@@ -14,7 +14,7 @@ import type { DatasetInfo, DocKind } from '../lib/types';
 import { useApp, type Basemap, type Overlays } from '../state/store';
 import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
 import { addTent, registerDemFill } from './symbols';
-import { createTopoLayer, type TopoInfo } from './topoLayer';
+import type { TopoInfo } from './topoLayer';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -22,6 +22,8 @@ const MAINLAND: LngLatBoundsLike = [166.4, -47.3, 178.6, -34.4];
 const LIMITS: LngLatBoundsLike = [[163, -49], [182, -32]];
 const TOPO_LAYER = 'topo-vector';
 const CAMERA_KEY = 'bushline-camera';
+/** Vector Topo draws from about z8 on a 3x phone (z10 on a desktop), so below this its start can wait. */
+const TOPO_EAGER_ZOOM = 7;
 
 /** What the UI shows about the map and its data. */
 interface MapState {
@@ -30,6 +32,8 @@ interface MapState {
   release: api.Release | null;
   layers: Map<string, api.LayerJson>;
   datasets: DatasetInfo[];
+  /** Every dataset has loaded, or one failed. */
+  dataDone: boolean;
   topo: TopoInfo | null;
   topoError: string | null;
   zoom: number;
@@ -47,6 +51,7 @@ export const useMap = create<MapState>(() => ({
   release: null,
   layers: new Map(),
   datasets: [],
+  dataDone: false,
   topo: null,
   topoError: null,
   zoom: 5,
@@ -61,6 +66,11 @@ let map: MlMap | null = null;
 let wired: Wired | null = null;
 let under = false;
 let topoAdding = false;
+/** Set once DOC is on the map: vector Topo then starts even before it can draw. */
+let topoSoon = false;
+let loaded = false;
+/** DOC layers waiting for their sources, as object URLs. */
+const pendingDoc = new Map<DocKind, string>();
 let watchId: number | null = null;
 /** Pixels the sheet covers, so framing keeps things in the visible part. */
 let cover = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -108,8 +118,9 @@ function applyVisibility() {
     if (map.getLayoutProperty(l.id, 'visibility') !== want) map.setLayoutProperty(l.id, 'visibility', want);
   }
   map.setMaxZoom(MAX_ZOOM[basemap]);
-  if (basemap === 'topo') void ensureTopo();
-  else if (map.getLayer(TOPO_LAYER)) map.removeLayer(TOPO_LAYER);
+  if (basemap === 'topo') {
+    if (topoSoon || z >= TOPO_EAGER_ZOOM) void ensureTopo();
+  } else if (map.getLayer(TOPO_LAYER)) map.removeLayer(TOPO_LAYER);
   map.getCanvas().style.background = basemap === 'aerial' ? '#061a2c' : '';
 }
 
@@ -117,6 +128,7 @@ async function ensureTopo() {
   if (!map || !wired || map.getLayer(TOPO_LAYER) || topoAdding || useMap.getState().topoError) return;
   topoAdding = true;
   try {
+    const { createTopoLayer } = await import('./topoLayer');
     const layer =
       topoLayer ??
       (topoLayer = await createTopoLayer(map, TOPO_LAYER, (topo) => {
@@ -133,9 +145,58 @@ async function ensureTopo() {
 }
 let topoLayer: maplibregl.CustomLayerInterface | null = null;
 
-function setDoc(kind: DocKind, data: GeoJSON.FeatureCollection) {
-  const src = map?.getSource(`doc-${kind}`) as maplibregl.GeoJSONSource | undefined;
-  src?.setData(data);
+/** MapLibre's worker fetches and parses the layer itself. The URL stays live in case it fetches again. */
+function setDoc(kind: DocKind, data: Blob) {
+  pendingDoc.set(kind, URL.createObjectURL(data));
+  flushDoc();
+}
+
+/** Hand DOC layers to their sources, which exist once the style has loaded (before its tiles have). */
+function flushDoc() {
+  for (const [kind, url] of pendingDoc) {
+    const src = map?.getSource(`doc-${kind}`) as maplibregl.GeoJSONSource | undefined;
+    if (!src) continue;
+    src.setData(url);
+    pendingDoc.delete(kind);
+  }
+}
+
+/** Start vector Topo once the page is idle after DOC loads, so it is ready by the time anyone zooms in. */
+function topoWhenIdle() {
+  if (topoSoon) return;
+  const go = () => {
+    topoSoon = true;
+    // Before the map loads, its load handler starts it.
+    if (loaded && useApp.getState().basemap === 'topo') void ensureTopo();
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 3000 });
+  else setTimeout(go, 500);
+}
+
+/** DOC and place names load in a worker while the map starts. */
+function startData(release: api.Release) {
+  const doc = release.datasets?.find((d) => d.id === 'doc');
+  const places = release.datasets?.find((d) => d.id === 'places');
+  loadData(
+    { doc, places },
+    {
+      layer: setDoc,
+      dataset: (info) => {
+        useMap.setState((s) => ({ datasets: [...s.datasets.filter((d) => d.id !== info.id), info] }));
+        if (info.id === 'doc') topoWhenIdle();
+      },
+      error: (message) => {
+        console.error('data', message);
+        useMap.setState({ dataDone: true });
+        topoWhenIdle();
+      },
+      loaded: () => {
+        console.info('DOC data and place names loaded');
+        useMap.setState({ dataDone: true });
+      },
+    },
+  );
+  if (!doc) topoWhenIdle();
 }
 
 function applySelection() {
@@ -146,6 +207,12 @@ function applySelection() {
 
 let starting: Promise<void> | null = null;
 
+/** Started on import, before React first renders: the data worker needs only the release. */
+const releasing = api.release();
+releasing.then(startData, () => {});
+const metadata = releasing.then((release) => Promise.all(release.layers.map(async (r) => [r.id, await api.layer(r)] as const)));
+metadata.catch(() => {});
+
 /** Build the map once; React's development double-mount calls this twice. */
 export function start(container: HTMLElement) {
   starting ??= build(container);
@@ -155,9 +222,8 @@ export function start(container: HTMLElement) {
 async function build(container: HTMLElement) {
   registerDemFill();
   try {
-    const release = await api.release();
-    const entries = await Promise.all(release.layers.map(async (r) => [r.id, await api.layer(r)] as const));
-    const layers = new Map(entries);
+    const release = await releasing;
+    const layers = new Map(await metadata);
     useMap.setState({ release, layers });
     wired = buildStyle(layers);
     // Hidden in the style itself: MapLibre fetches tiles for every visible layer as soon as it loads.
@@ -187,22 +253,13 @@ async function build(container: HTMLElement) {
     const m = map;
     m.touchPitch.disable();
     m.once('styledata', () => m.hasImage('doc-tent') || addTent(m));
+    m.on('styledata', flushDoc);
     m.on('load', () => {
+      loaded = true;
       applyVisibility();
       applySelection();
       report();
       useMap.setState({ ready: true });
-      const doc = release.datasets?.find((d) => d.id === 'doc');
-      const places = release.datasets?.find((d) => d.id === 'places');
-      loadData(
-        { doc, places },
-        {
-          layer: setDoc,
-          dataset: (info) => useMap.setState((s) => ({ datasets: [...s.datasets.filter((d) => d.id !== info.id), info] })),
-          error: (message) => console.error('data', message),
-          loaded: () => console.info('DOC data and place names loaded'),
-        },
-      );
     });
     // A context loss (or MapLibre restarting its workers) rebuilds the style without custom layers.
     m.on('webglcontextrestored', () => {
