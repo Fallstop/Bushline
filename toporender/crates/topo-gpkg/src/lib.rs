@@ -90,9 +90,11 @@ impl FeatureSource for GpkgSource {
             bbox
         };
         let cols: Vec<String> = info.columns.iter().map(|c| format!("t.\"{c}\"")).collect();
+        // Select the ids first: ordering the joined rows would make SQLite sort
+        // the geometry blobs, spilling hundreds of MB per query to temp files.
         let sql = format!(
-            "select t.\"{g}\", {cols} from \"{table}\" t join \"rtree_{table}_{g}\" r on r.id = t.\"{pk}\" \
-             where r.maxx >= ?1 and r.minx <= ?2 and r.maxy >= ?3 and r.miny <= ?4 order by t.\"{pk}\"",
+            "select t.\"{g}\", {cols} from \"{table}\" t where t.\"{pk}\" in \
+             (select id from \"rtree_{table}_{g}\" where maxx >= ?1 and minx <= ?2 and maxy >= ?3 and miny <= ?4) order by t.\"{pk}\"",
             g = info.geom_col,
             cols = cols.join(", "),
             pk = info.pk,
