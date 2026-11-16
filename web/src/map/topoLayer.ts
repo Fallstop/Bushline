@@ -58,7 +58,26 @@ interface Diagnostics {
   tile_counts(): Uint32Array;
   set_single_sample_upp(upp: number): void;
   hud(): Float64Array;
+  add_overview(head: Uint8Array, url: string, workers: Worker[]): void;
+  set_overview(on: boolean): void;
+  drew_overview(): boolean;
+  set_max_upp(upp: number): void;
 }
+
+/**
+ * Topo250 serves the zoomed-out scales and Topo50 the rest, switched by the
+ * map's zoom (so the switch falls at the same place on every screen), with a
+ * little hysteresis so a pinch at the boundary does not flip back and forth.
+ */
+const OVERVIEW_BELOW = 11.1, MAIN_ABOVE = 11.4;
+/**
+ * The widest view vector Topo draws, ground metres per device pixel. Topo250's
+ * two coarsest levels (5, 6) leave offshore tile area white instead of sea;
+ * until the pack is fixed, views wider than level 4's show OpenStreetMap.
+ */
+const OVERVIEW_MAX_UPP = 640;
+/** Workers of the overview pack's own: its tiles are few and large. */
+const OVERVIEW_WORKERS = 2;
 
 async function range(url: string, start: number, end: number): Promise<Uint8Array> {
   const res = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
@@ -154,6 +173,8 @@ export interface TopoStatus {
     /** Of `tiles`, those a cache (service worker or HTTP) served, judged by nothing crossing the network. */
     cachedTiles?: number;
   };
+  /** The pack drawn: Topo250 zoomed out, Topo50 closer in. */
+  pack?: 'Topo50' | 'Topo250';
   /** What is loaded and drawn. */
   area?: {
     /** Pack level being drawn, and its tile edge in km. */
@@ -210,6 +231,8 @@ export async function createTopoLayer(
   let webgpu = new URLSearchParams(location.search).get('gpu') === 'webgpu';
   let fallback: string | undefined;
   let topo: TopoLayer & Diagnostics, canvas: HTMLCanvasElement, pointer: TopoPointer;
+  let overviewHead: Promise<{ pointer: TopoPointer; head: Uint8Array } | null> = Promise.resolve(null);
+  let compiled: WebAssembly.Module | undefined;
   // Workers start now, so their scripts load while the page is still free.
   const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
   const workers = Array.from({ length: count }, () => {
@@ -222,11 +245,20 @@ export async function createTopoLayer(
     // The module compiles while the pointer and the pack's header download.
     const compiling = WebAssembly.compileStreaming(fetch(wasmUrl));
     compiling.catch(() => {});
+    // The overview pack is optional: without it the main pack's own overview levels serve.
+    overviewHead = fetch('/topo/topo250.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? (r.json() as Promise<TopoPointer>) : null))
+      .then(async (p) => (p ? { pointer: p, head: await packHead(p.url) } : null))
+      .catch((e) => {
+        console.warn('vector Topo250 unavailable:', e);
+        return null;
+      });
     pointer = await fetch('/topo/current.json', { cache: 'no-cache' }).then((r) => {
       if (!r.ok) throw new Error(`vector Topo pointer: HTTP ${r.status}`);
       return r.json();
     });
     const [module, head] = await Promise.all([compiling, packHead(pointer.url)]);
+    compiled = module;
     performance.mark('topo-compiled');
     // Workers set up their own instances meanwhile.
     for (const w of workers) w.postMessage({ type: 'init', module, head });
@@ -250,6 +282,34 @@ export async function createTopoLayer(
     throw e;
   }
   topo.set_single_sample_upp(devicePixelRatio >= SINGLE_SAMPLE_DPR ? SINGLE_SAMPLE_UPP : 0);
+  let overview: TopoPointer | null = null;
+  let overviewOn = false;
+  /** Which pack the zoom asks for, with hysteresis; set before each camera test and frame. */
+  const choosePack = () => {
+    if (!overview) return;
+    const z = map.getZoom();
+    overviewOn = overviewOn ? z < MAIN_ABOVE : z < OVERVIEW_BELOW;
+    topo.set_overview(overviewOn);
+  };
+  void overviewHead.then((o) => {
+    if (!o || !compiled) return;
+    const own = Array.from({ length: OVERVIEW_WORKERS }, () => {
+      const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+      w.addEventListener('error', (e) => console.error('vector Topo250 worker:', e.message || e));
+      w.postMessage({ type: 'init', module: compiled, head: o.head });
+      return w;
+    });
+    try {
+      topo.add_overview(o.head, o.pointer.url, own);
+      topo.set_max_upp(OVERVIEW_MAX_UPP);
+      overview = o.pointer;
+      choosePack();
+      map.triggerRepaint();
+    } catch (e) {
+      console.warn('vector Topo250 unavailable:', e);
+      own.forEach((w) => w.terminate());
+    }
+  });
   performance.mark('topo-ready');
   const backend = topo.backend();
   onInfo({ pointer, backend, extent: Array.from(topo.extent()) as TopoInfo['extent'] });
@@ -271,6 +331,7 @@ export async function createTopoLayer(
   };
   /** The camera test, which needs no GPU: run on every move, drawn or not. */
   const look = (): TopoStatus | null => {
+    choosePack();
     const c = map.getCanvas();
     const [code, upp, widestUpp] = topo.view_state(c.width, c.height, cameraAffine(map, c.width / c.clientWidth));
     if (code === 0) return null;
@@ -344,6 +405,7 @@ export async function createTopoLayer(
       frames++;
       const t0 = performance.now();
       let flags: number;
+      choosePack();
       try {
         flags = topo.render(w, h, cameraAffine(map, scale), map.isMoving() ? MOVING_PLATES : 1);
       } catch (e) {
@@ -369,7 +431,8 @@ export async function createTopoLayer(
         drawn = true;
         // Only a view showing no tile can be outside the pack.
         const state = missing > 0 ? 'loading' : tiles.shown > 0 ? 'drawing' : (look()?.state ?? 'drawing');
-        report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length }, net, area });
+        const pack = overview && topo.drew_overview() ? 'Topo250' : 'Topo50';
+        report({ state, reason: fallback, backend, tiles, frame: { cpuMs: t1 - t0, uploadMs, fps: frameTimes.length }, net, area, pack });
       }
       if (flags & (RENDER_TOO_WIDE | RENDER_SHARED) || !(flags & RENDER_DREW)) return;
       g.useProgram(prog);

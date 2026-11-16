@@ -35,11 +35,30 @@ enum State {
     Failed,
 }
 
+/// A second pack for the zoomed-out scales (Topo250), drawn instead of the
+/// main one when the page asks: generalised for those scales, and far
+/// lighter than the main pack's overview levels.
+struct Overview {
+    header: Arc<Header>,
+    keys: HashSet<Key>,
+    map: Box<MapView>,
+    net: std::rc::Rc<std::cell::Cell<NetStats>>,
+    inflight: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
 /// The vector Topo layer, drawn from a MapLibre custom layer.
 #[wasm_bindgen]
 pub struct TopoLayer {
     output: Output,
     state: State,
+    /// The pixel format maps draw for.
+    format: wgpu::TextureFormat,
+    overview: Option<Overview>,
+    /// Whether the page wants the overview pack now, and which pack the last frame drew.
+    want_overview: bool,
+    drew_overview: bool,
+    /// The widest view drawn, ground metres per pixel, whatever the packs reach.
+    max_upp: f64,
     extent: [f64; 4],
     backend: String,
     decoded: DecodeStats,
@@ -49,8 +68,8 @@ pub struct TopoLayer {
     view: (f64, [u32; 2]),
     /// Asks the page for another frame.
     on_tile: js_sys::Function,
-    /// What the shared frame texture last showed: camera, size, plate scale, tiles.
-    last: Option<([f64; 6], [u32; 2], u32, u64)>,
+    /// What the shared frame texture last showed.
+    last: Option<Shown>,
     /// Each drawn tile's projection fit, by its centre.
     fits: RefCell<HashMap<[u64; 2], Fit>>,
     /// The last frame's milliseconds in `update`, `render_shown` and `finish`.
@@ -65,6 +84,8 @@ pub struct TopoLayer {
 }
 
 type Errors = Arc<Mutex<Option<String>>>;
+/// A frame's camera, size, plate scale, pack (overview or not) and drawn tiles' generation.
+type Shown = ([f64; 6], [u32; 2], u32, bool, u64);
 
 /// Keep the first error a device reports; later ones are usually its consequences.
 fn watch(device: &wgpu::Device, errors: &Errors) {
@@ -166,9 +187,14 @@ impl TopoLayer {
         let decoded = source.decoded.clone();
         let (net, inflight) = (source.net.clone(), source.inflight.clone());
         let keys = header.tiles.iter().map(|e| (e.level, e.tx, e.ty)).collect();
-        let layer = |output, state, backend: String, header: Arc<Header>, error: Errors| TopoLayer {
+        let layer = |output, state, format, backend: String, header: Arc<Header>, error: Errors| TopoLayer {
             output,
             state,
+            format,
+            overview: None,
+            want_overview: false,
+            drew_overview: false,
+            max_upp: f64::INFINITY,
             extent,
             backend,
             decoded,
@@ -190,12 +216,51 @@ impl TopoLayer {
         if webgpu {
             let (output, gpu, format, backend) = webgpu_output(&canvas, &error).await?;
             let map = new_map(format, header.clone(), source);
-            return Ok(layer(output, State::Ready { gpu, map }, backend, header, error));
+            return Ok(layer(output, State::Ready { gpu, map }, format, backend, header, error));
         }
         let (adapter, shared) = Shared::adapter(&canvas)?;
         let backend = describe(&adapter);
         let state = State::Waiting(Box::new((adapter, header.clone(), source)));
-        Ok(layer(Output::Shared(shared), state, backend, header, error))
+        Ok(layer(Output::Shared(shared), state, wgpu::TextureFormat::Rgba8Unorm, backend, header, error))
+    }
+
+    /// Add the pack drawn when the page asks for the overview (see
+    /// `set_overview`): `head` its header, `url` where it is, `workers` of
+    /// its own, initialised with the module and `head`.
+    pub fn add_overview(&mut self, head: Vec<u8>, url: String, workers: js_sys::Array) -> Result<(), JsValue> {
+        let header = Arc::new(topo_pack::read_header(&head).map_err(js_err)?);
+        let workers = workers.iter().filter_map(|w| w.dyn_into::<web_sys::Worker>().ok()).collect();
+        let source = WorkerSource::new(workers, url, self.on_tile.clone());
+        let (net, inflight) = (source.net.clone(), source.inflight.clone());
+        let keys = header.tiles.iter().map(|e| (e.level, e.tx, e.ty)).collect();
+        let map = new_map(self.format, header.clone(), source);
+        self.overview = Some(Overview { header, keys, map, net, inflight });
+        Ok(())
+    }
+
+    /// Draw the overview pack (when there is one) rather than the main one.
+    /// The pack on screen stays until every visible tile of the other is in.
+    pub fn set_overview(&mut self, on: bool) {
+        self.want_overview = on;
+    }
+
+    /// Draw nothing wider than `upp` ground metres per pixel (infinite by default).
+    pub fn set_max_upp(&mut self, upp: f64) {
+        self.max_upp = if upp > 0.0 { upp } else { f64::INFINITY };
+    }
+
+    /// Whether the last frame drew the overview pack.
+    pub fn drew_overview(&self) -> bool {
+        self.drew_overview
+    }
+
+    /// The map the last frame drew.
+    fn drawn(&self) -> Option<&MapView> {
+        match (&self.state, &self.overview) {
+            (_, Some(o)) if self.drew_overview => Some(&o.map),
+            (State::Ready { map, .. }, _) => Some(map),
+            _ => None,
+        }
     }
 
     /// Draw one frame of a `width` x `height` pixel view. `camera` holds six
@@ -240,11 +305,17 @@ impl TopoLayer {
         if self.error.lock().unwrap().is_some() {
             return FAILED;
         }
-        let State::Ready { gpu, map } = &mut self.state else { return FAILED };
+        let State::Ready { gpu, map: main } = &mut self.state else { return FAILED };
         let merc = Mercator { a };
         let (area, upp) = merc.view(w as f64, h as f64);
         self.view = (upp, [w, h]);
-        if upp > map.zoom_limits(w as f64, h as f64).1 {
+        let want_overview = self.want_overview && self.overview.is_some();
+        let (map, mut other) = match &mut self.overview {
+            Some(o) if want_overview => (&mut o.map, Some(main)),
+            Some(o) => (main, Some(&mut o.map)),
+            None => (main, None),
+        };
+        if upp > map.zoom_limits(w as f64, h as f64).1.min(self.max_upp) {
             return TOO_WIDE;
         }
         let fits = &self.fits;
@@ -252,25 +323,38 @@ impl TopoLayer {
             fits.borrow_mut().clear();
         }
         let place = |at: Pt| merc.apply(fits.borrow_mut().entry([at.x.to_bits(), at.y.to_bits()]).or_insert_with(|| Fit::at(at)));
-        map.set_samples(if upp <= self.single_sample_upp { 1 } else { topo_gpu::renderer::SAMPLES });
+        let samples = if upp <= self.single_sample_upp { 1 } else { topo_gpu::renderer::SAMPLES };
         // Reduced plates mean the map is moving; a still map takes tiles in faster.
-        map.upload_time = if scale < 1.0 { topo_view::UPLOAD_TIME_MOVING } else { topo_view::UPLOAD_TIME_STILL };
+        let upload_time = if scale < 1.0 { topo_view::UPLOAD_TIME_MOVING } else { topo_view::UPLOAD_TIME_STILL };
+        for m in std::iter::once(&mut **map).chain(other.as_deref_mut().map(|m| &mut **m)) {
+            m.set_samples(samples);
+            m.upload_time = upload_time;
+        }
         let loading = match &mut self.output {
             Output::Shared(shared) => {
                 let t0 = web_time::Instant::now();
                 let loading = map.update(gpu, area, upp);
                 let t1 = web_time::Instant::now();
+                // Switching packs, the one on screen stays until the other has every visible tile.
+                let (shown, missing) = map.shown_and_missing();
+                let keep_other =
+                    want_overview != self.drew_overview && (missing > 0 || shown == 0) && other.as_ref().is_some_and(|o| o.shown_and_missing().0 > 0);
+                let (draw, drew_overview): (&mut MapView, bool) = match other {
+                    Some(o) if keep_other => (&mut **o, !want_overview),
+                    _ => (&mut **map, want_overview),
+                };
+                self.drew_overview = drew_overview;
                 // The map repaints for its own reasons too; then the last frame serves.
-                let key = (a, [w, h], scale.to_bits(), map.shown_generation());
+                let key = (a, [w, h], scale.to_bits(), drew_overview, draw.shown_generation());
                 if self.last != Some(key) {
-                    map.render_shown(gpu, shared.target(gpu, [w, h]), [w, h], scale, &place);
+                    draw.render_shown(gpu, shared.target(gpu, [w, h]), [w, h], scale, &place);
                     self.last = Some(key);
                 }
                 let t2 = web_time::Instant::now();
                 shared.finish(gpu, framebuffer);
                 let ms = |a: web_time::Instant, b: web_time::Instant| (b - a).as_secs_f64() * 1e3;
                 self.timing = [ms(t0, t1), ms(t1, t2), ms(t2, web_time::Instant::now())];
-                loading
+                loading || keep_other
             }
             Output::Canvas { canvas, surface, config } => {
                 if (w, h) != (config.width, config.height) {
@@ -291,6 +375,7 @@ impl TopoLayer {
                 let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(config.format.remove_srgb_suffix()), ..Default::default() });
                 let loading = map.draw_area(gpu, &view, [w, h], scale, area, upp, &place);
                 gpu.queue.present(frame);
+                self.drew_overview = want_overview;
                 loading
             }
         };
@@ -331,10 +416,7 @@ impl TopoLayer {
     /// the last call and the milliseconds that took, then the last frame's
     /// milliseconds taking tiles in, drawing, and composing into the map.
     pub fn stats(&self) -> Vec<f64> {
-        let s = match &self.state {
-            State::Ready { map, .. } => map.stats,
-            _ => Default::default(),
-        };
+        let s = self.drawn().map(|m| m.stats).unwrap_or_default();
         let (n, ms) = self.decoded.take();
         let [update, draw, finish] = self.timing;
         vec![s.uploads as f64, s.upload_ms, s.missing as f64, n as f64, ms, update, draw, finish]
@@ -347,18 +429,25 @@ impl TopoLayer {
     /// on the GPU (km²), the GPU memory they hold (MB, 10⁶ bytes), and the
     /// ground area of the view (km²).
     pub fn hud(&self) -> Vec<f64> {
-        let n = self.net.get();
-        let held = match &self.state {
-            State::Ready { map, .. } => map.holding(),
-            _ => Default::default(),
-        };
+        // Downloads count both packs; what is held is the pack on screen.
+        let mut n = self.net.get();
+        let mut inflight = self.inflight.get();
+        if let Some(o) = &self.overview {
+            let m = o.net.get();
+            (n.tiles, n.bytes, n.cached) = (n.tiles + m.tiles, n.bytes + m.bytes, n.cached + m.cached);
+            if self.drew_overview {
+                n.last_bytes = m.last_bytes;
+            }
+            inflight += o.inflight.get();
+        }
+        let held = self.drawn().map(|m| m.holding()).unwrap_or_default();
         let (upp, [w, h]) = self.view;
         let km = held.tile_size / 1e3;
         vec![
             n.tiles as f64,
             n.bytes,
             n.last_bytes,
-            self.inflight.get() as f64,
+            inflight as f64,
             n.cached as f64,
             held.level as f64,
             km,
@@ -372,7 +461,7 @@ impl TopoLayer {
     /// Tiles uploaded, tiles given up on, tiles drawn in the last frame, and
     /// tiles that view still lacks.
     pub fn tile_counts(&self) -> Vec<u32> {
-        let State::Ready { map, .. } = &self.state else { return vec![0; 4] };
+        let Some(map) = self.drawn() else { return vec![0; 4] };
         let ((a, b), (c, d)) = (map.tile_counts(), map.shown_and_missing());
         vec![a as u32, b as u32, c as u32, d as u32]
     }
@@ -385,14 +474,19 @@ impl TopoLayer {
         let Ok(a) = <[f64; 6]>::try_from(camera) else { return vec![VIEW_OUTSIDE, 0.0, 0.0] };
         let (w, h) = (width.max(1) as f64, height.max(1) as f64);
         let (area, upp) = Mercator { a }.view(w, h);
-        let widest = topo_view::widest(&self.header, w, h);
+        // The pack the page asked for decides: the overview reaches much further out.
+        let (header, keys) = match &self.overview {
+            Some(o) if self.want_overview => (&o.header, &o.keys),
+            _ => (&self.header, &self.keys),
+        };
+        let widest = topo_view::widest(header, w, h).min(self.max_upp);
         if upp > widest {
             return vec![VIEW_TOO_WIDE, upp, widest];
         }
         // Any level will do: every level covers the same ground.
-        let level = self.header.level_for(upp);
-        let grid = self.header.grid.at(level);
-        let on_pack = grid.cover(&area).unwrap_or_default().into_iter().any(|(x, y)| self.keys.contains(&(level, x, y)));
+        let level = header.level_for(upp);
+        let grid = header.grid.at(level);
+        let on_pack = grid.cover(&area).unwrap_or_default().into_iter().any(|(x, y)| keys.contains(&(level, x, y)));
         vec![if on_pack { VIEW_OK } else { VIEW_OUTSIDE }, upp, widest]
     }
 

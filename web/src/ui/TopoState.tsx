@@ -78,7 +78,7 @@ export function Hud() {
   const st = status as (TopoStatus & HudExtra) | null;
   const f = st?.frame, net = st?.net, area = st?.area;
   const lines = [
-    basemap !== 'topo' ? `topo   off (${basemap})` : `topo   ${st?.state ?? 'not started'}${st?.reason ? `: ${st.reason}` : ''}`,
+    basemap !== 'topo' ? `topo   off (${basemap})` : `topo   ${st?.pack ? `${st.pack} · ` : ''}${st?.state ?? 'not started'}${st?.reason ? `: ${st.reason}` : ''}`,
     area
       ? `area   view ${km2(area.viewKm2)} · shown ${km2(area.shownKm2)} · held ${km2(area.loadedKm2)}`
       : `area   view ${km2(viewArea())}`,

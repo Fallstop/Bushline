@@ -24,7 +24,8 @@ const LIMITS: LngLatBoundsLike = [[163, -49], [182, -32]];
 const TOPO_LAYER = 'topo-vector';
 const CAMERA_KEY = 'bushline-camera';
 /** Vector Topo draws from about z8 on a 3x phone (z10 on a desktop), so below this its start can wait. */
-const TOPO_EAGER_ZOOM = 7;
+// Topo250 reaches the whole country, so vector Topo is wanted at any zoom.
+const TOPO_EAGER_ZOOM = 0;
 
 /** What the UI shows about the map and its data. */
 interface MapState {
@@ -111,7 +112,7 @@ function report() {
 }
 
 /** Ground metres per device pixel past which vector Topo's coarsest level stops; the status gives the exact figure. */
-const VECTOR_WIDEST_UPP = 80;
+const VECTOR_WIDEST_UPP = 2560;
 
 /**
  * Whether vector Topo is what the map shows. There is no raster under it: where it cannot draw
