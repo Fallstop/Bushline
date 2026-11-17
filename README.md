@@ -1,6 +1,6 @@
 # Bushline
 
-An offline-first hiking map for Aotearoa New Zealand: Topo50, aerial photos and DOC tracks and huts on a native Android app, served from Bushline's own tile server.
+An offline-first hiking map for Aotearoa New Zealand: LINZ Topo maps, aerial photos and DOC tracks and huts on a native Android app, served from Bushline's own server.
 
 ![Bushline on OSM with hillshade, Topo50 and aerial photos](docs/screenshots/banner.webp)
 
@@ -11,11 +11,11 @@ An offline-first hiking map for Aotearoa New Zealand: Topo50, aerial photos and 
 | ![The Library](docs/screenshots/05-library.webp) | ![Choosing an offline area](docs/screenshots/06-offline-area.webp) | ![A DOC hut page](docs/screenshots/07-hut.webp) | ![Map layers](docs/screenshots/08-layers.webp) |
 | The Library | Choosing an offline area | A DOC hut page | Layers, previewed from the current view |
 
-Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3 to 6 and 8, taken after national elevation arrived. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
+Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3 to 6 and 8, taken after national elevation arrived. Where they show Topo, it is the raster Topo50 the app drew then; it now draws vector Topo. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
 
 ## What it does today
 
-- **Three basemaps:** national LINZ Topo50, OpenStreetMap vector, and aerial photos over a national 10 m satellite base. Layer previews are rendered from the current view. Hillshade sits under OSM and, lighter, under Topo50; it is never drawn over photos.
+- **Three basemaps:** LINZ Topo, OpenStreetMap vector, and aerial photos over a national 10 m satellite base. Topo is drawn on the phone from LINZ vector data in the style of the printed maps: NZ Topo50 zoomed in, NZ Topo250 zoomed out. The OSM and aerial previews on the Layers page are rendered from the current view; Topo's is a fixed sample, since the snapshot renderer cannot draw it. Hillshade is for OSM only: Topo prints LINZ's own relief shading, and photos have their own light and shade.
 - **DOC tracks, huts and campsites, nationally:** 3,257 tracks, 953 huts and 327 campsites from the 2026-11-03 snapshot. They are downloaded once per release and kept offline. Hut and campsite pages give facilities, NZTM and lat/lon. Track pages give length, category and a profile. Every page states the DOC snapshot date.
 - **Plan a route by tapping.** A leg follows the DOC track network when both ends are on it. Otherwise it is a straight dashed line, so it can't be mistaken for a path. Tapping the ruler on the sheet's edge measures a distance.
 - **Elevation profiles** for routes, tracks, walks and imports. Scrubbing the chart moves a marker along the line on the map. Gaps stay gaps, and the height datum is stated, never assumed.
@@ -29,11 +29,11 @@ Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with
 
 ## Map data and licences
 
-Imagery and Topo50 are re-encoded as AVIF, and elevation as lossless WebP. Bushline keeps only its own derivatives, not the source files. Details: [nationwide-sources.md](docs/nationwide-sources.md), [coverage-progress.md](docs/coverage-progress.md).
+Imagery is re-encoded as AVIF, and elevation as lossless WebP. Topo is drawn by Bushline from LINZ's vector data into packs ([toporender/README.md](toporender/README.md), [TOPO250.md](toporender/TOPO250.md)). Bushline keeps only its own derivatives, not the source files. Details: [nationwide-sources.md](docs/nationwide-sources.md), [coverage-progress.md](docs/coverage-progress.md).
 
 | Layer | Source | Coverage in `2026.11-nz10` | Licence |
 | --- | --- | --- | --- |
-| Topo50 | LINZ NZ Topo50 sheets | National (Chatham Islands not yet), z8–13 | CC BY 4.0, Toitū Te Whenua LINZ |
+| Topo | LINZ NZ Topo50 vector data (release 67) and relief shade; NZ Topo250 vector data and relief zoomed out. Drawn by Bushline; not part of the tile release | Topo50 national without the Chatham Islands; Topo250 national with them | CC BY 4.0, Toitū Te Whenua LINZ |
 | OSM | Protomaps build of OpenStreetMap | National (Chatham Islands not yet), z0–14 | ODbL, © OpenStreetMap contributors |
 | Aerial | LINZ `nz-imagery` surveys, never upsampled; finest level about 0.25 m (z18), coarser surveys stay coarse | 1,707 cells covering up to 87,600 km² (under a third of NZ), growing | CC BY 4.0; the licensor is the council or agency for each survey |
 | Satellite | LINZ 10 m mosaic, Sept 2025–April 2026 | National | CC BY 4.0, Planet; contains modified Copernicus Sentinel data 2025–2026 |
@@ -46,15 +46,16 @@ Bushline never bulk-downloads from public OSM tile servers.
 
 | Part | Path | What |
 | --- | --- | --- |
-| Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 33 (Android 13), target 37. One map with a bottom sheet of pages; no tabs, no WebView. |
+| Android app | `androidApp/` | Kotlin, Jetpack Compose and MapLibre Native 13.7.1. minSdk 33 (Android 13), target 37. One map with a bottom sheet of pages; no tabs, no WebView. Topo is a MapLibre custom layer drawn by the native `toporender` renderer inside MapLibre's own frame. |
 | Shared module | `shared/` | Kotlin Multiplatform (JVM and Android targets; iOS not yet). Tile API client, offline area planning and downloads, DOC data, route planning, GPX, elevation sampling, tracking and recording. |
 | Tile server | `tileserver/` | Rust (Axum), serving PMTiles v3 archives under [tile API v1](docs/tile-api.md): immutable releases with content-addressed objects. Ships as a Docker image. |
+| Topo renderer | `toporender/` | Rust. Builds Topo packs from LINZ vector data and draws them on the GPU, for the app and the web. A pack is one immutable file: about 1.5 GB for national Topo50 and 97 MB for Topo250. The app reads it a tile at a time by range request and keeps the tiles it has read on disk. |
 | Web app | `web/` | An MVP of the app for browsers (React, MapLibre GL JS), defaulting to the vector Topo50 drawn by `toporender/` in WebAssembly. Served by a Cloudflare Worker that proxies the tile API. See [web/README.md](web/README.md). |
-| Data pipelines | `tooling/` | Python builders for aerial, satellite and Topo50 AVIF cells, the lossless Terrain-RGB elevation layer, and DOC snapshots, with inputs pinned in lock files. |
+| Data pipelines | `tooling/` | Python builders for aerial and satellite AVIF cells, the lossless Terrain-RGB elevation layer, and DOC snapshots, with inputs pinned in lock files. |
 
-Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF quality is graded by zoom (q35 at z18 up to q80 at z15 and coarser), and Topo50 is AVIF q75 4:2:0.
+Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF quality is graded by zoom (q35 at z18 up to q80 at z15 and coarser).
 
-**Measured** on a Pixel 9 Pro with the benchmark build, on 2026-11-03 ([performance.md](docs/performance.md)). This was before GPX import, hillshade and the Library merged, so treat it as a baseline:
+**Measured** on a Pixel 9 Pro with the benchmark build, on 2026-11-03 ([performance.md](docs/performance.md)). This was before GPX import, hillshade, the Library and vector Topo merged, so treat it as a baseline; "Topo50" here is the raster Topo50 the app drew then:
 - cold start to first frame 276 ms (median); stored DOC data then takes 3.4–6.6 s to appear, an open follow-up;
 - panning and zooming near 120 Hz: map frame p99 8.5 ms on Topo50 and 16.7 ms (two vsyncs) on aerial;
 - memory (PSS) 388 MB on Topo50 and 512 MB on aerial.
@@ -83,6 +84,8 @@ The app reads its tile server from the Gradle property `bushline.apiOrigin`. Kee
 export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=$HOME/Android/Sdk
 sdkmanager 'ndk;28.2.13676358'
 uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --jobs 4
+rustup target add aarch64-linux-android x86_64-linux-android
+tooling/topo/build.sh                     # the vector Topo renderer, see docs/vector-topo.md
 set -a; . ./.env; set +a
 ./gradlew :androidApp:assembleDebug -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN"
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug   # tests and lint

@@ -11,7 +11,10 @@ import androidx.compose.ui.unit.dp
 import nz.bushline.app.map.LayerCredit
 import nz.bushline.app.map.MapCredits
 import nz.bushline.app.map.SourceInfo
+import nz.bushline.app.map.TopoCredit
+import nz.bushline.app.map.TopoEdition
 import nz.bushline.app.map.view
+import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.Alidade
@@ -21,7 +24,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Every source in the map release, read from its metadata, with the ones drawing the view spelt out. */
+/** Every map source: the vector Topo packs, and each release layer read from its metadata with the ones drawing the view spelt out. */
 @Composable
 fun ColumnScope.MapSources(state: ShellState, live: LiveUi) {
     val release = live.release
@@ -29,8 +32,11 @@ fun ColumnScope.MapSources(state: ShellState, live: LiveUi) {
         val day = runCatching { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(Instant.parse(r.release.published).atZone(ZoneId.of("Pacific/Auckland"))) }
         Text("Map release ${r.release.id}" + (day.getOrNull()?.let { " · published $it" } ?: ""), style = Type.meta)
     }
-    if (release == null) Note("No map release is on this phone, so there are no map sources to credit yet.")
+    val topoFirst = state.basemap == Basemap.Topo
+    if (topoFirst) TopoBlock(live.topo)
+    if (release == null) Note("No map release is on this phone, so there are no " + (if (live.topo.isEmpty()) "" else "other ") + "map sources to credit yet.")
     else MapCredits.credits(release, state.basemap, state.camera?.view(), state.overlays.hillshade).forEach { LayerBlock(it) }
+    if (!topoFirst) TopoBlock(live.topo)
     live.doc?.let { doc ->
         Section("DOC tracks, huts and campsites")
         Text(doc.attribution, style = Type.body.copy(color = Alidade.Ink))
@@ -52,6 +58,24 @@ private fun LayerBlock(c: LayerCredit) {
         else -> "$rest $noun"
     }
     if (rest > 0) Note(where + " · " + c.licences.joinToString(", "))
+}
+
+/** The vector Topo basemap, which is drawn from packs rather than release tiles, so it has no sources in view. */
+@Composable
+private fun TopoBlock(editions: List<TopoEdition>) {
+    if (editions.isEmpty()) return
+    Section("Topo")
+    Text(TopoCredit.LICENSOR, style = Type.body.copy(color = Alidade.Ink))
+    editions.forEachIndexed { i, e ->
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text("${e.scale.title} · ${e.scale.ratio}", style = Type.label)
+            val facts = listOfNotNull("Not the Chatham Islands".takeIf { e.scale == TopoEdition.Scale.Topo50 }, e.drawn?.let { "Drawn $it" })
+            if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = Type.small)
+        }
+        if (i != editions.lastIndex) HorizontalDivider(color = Alidade.Line2)
+    }
+    Text(TopoCredit.LICENCE + " · " + TopoCredit.LICENCE_URL, style = Type.mono)
+    Text("Changes: ${TopoCredit.CHANGES}", style = Type.small, modifier = Modifier.padding(top = 2.dp))
 }
 
 @Composable

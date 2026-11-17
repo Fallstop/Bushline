@@ -42,6 +42,13 @@ jobs:
       - name: Pinned MapLibre AVIF renderer (arm64 and x86_64)
         run: uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --sdk "$ANDROID_HOME" --jobs 2
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+
+      - name: Vector Topo renderer (arm64 and x86_64)
+        run: tooling/topo/build.sh
+
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain
 

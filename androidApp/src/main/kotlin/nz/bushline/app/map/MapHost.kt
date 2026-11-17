@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import nz.bushline.app.Perf
@@ -45,6 +46,7 @@ import nz.bushline.app.shell.MapCommand
 import nz.bushline.app.shell.Overlays
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.tileapi.VerifiedRelease
+import nz.bushline.app.topo.TopoLayer
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.UserLayer
 import org.maplibre.android.camera.CameraPosition
@@ -114,6 +116,9 @@ fun MapHost(
     val tapCallback by rememberUpdatedState(onTap)
     val longPressCallback by rememberUpdatedState(onLongPress)
     val quickTaps = remember { QuickTaps(context) }
+    val topo = remember { TopoLayer(context, graph.topo) }
+    val topoPacks by graph.topo.packs.collectAsState()
+    val online by remember { tiles.net.map { it.online } }.collectAsState(true)
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -146,12 +151,15 @@ fun MapHost(
             MapBridge.style.value = null
             MapBridge.restyling.value = false
             mapView.onDestroy()
+            topo.close()
         }
     }
 
-    // Whether the raster basemap now hides the vector detail beneath it, which is then not drawn at all.
+    // Whether the basemap now hides the vector detail beneath it, which is then not drawn at all.
     var rasterFrom by remember { mutableStateOf(emptyMap<Basemap, Double>()) }
     var underRaster by remember { mutableStateOf(false) }
+    // Topo covers from wherever its packs draw on this screen; with no packs it covers nothing.
+    fun coveredFrom(b: Basemap) = if (b == Basemap.Topo) topo.drawsFrom else rasterFrom[b]
     // Listeners and the starting camera are set once; only the style follows the release.
     var ready by remember { mutableStateOf<MapLibreMap?>(null) }
     var revealed by remember { mutableStateOf(false) }
@@ -162,7 +170,7 @@ fun MapHost(
         val ratio = mapView.pixelRatio
         m.addOnCameraMoveListener {
             cameraCallback(MapCamera.readout(m, ratio, includeBounds = false), false)
-            underRaster = AlidadeStyle.underRaster(rasterFrom[shownBasemap], m.cameraPosition.zoom, underRaster)
+            underRaster = AlidadeStyle.underRaster(coveredFrom(shownBasemap), m.cameraPosition.zoom, underRaster)
         }
         m.addOnCameraIdleListener { cameraCallback(MapCamera.readout(m, ratio), true) }
         val tap = { point: LatLng ->
@@ -177,6 +185,7 @@ fun MapHost(
         if (Perf.logging) mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) Perf.mark("map.fullyRendered") }
         if (nz.bushline.app.BuildConfig.DEBUG) FrameStats.attach(mapView)
         MapBridge.fromScreen = { p -> m.projection.fromScreenLocation(p).let { LatLon(it.latitude, it.longitude) } }
+        topo.bind(m)
         ready = m
     }
     // Ready before the style where possible, so the style that loads gets DOC in the same step. Until the
@@ -247,9 +256,14 @@ fun MapHost(
 
     LaunchedEffect(map, basemap) { map?.setMaxZoomPreference(AlidadeStyle.maxZoom(basemap)) }
 
-    LaunchedEffect(map, basemap, rasterFrom) {
-        map?.let { underRaster = AlidadeStyle.underRaster(rasterFrom[basemap], it.cameraPosition.zoom, underRaster) }
+    LaunchedEffect(map, basemap, rasterFrom, topoPacks) {
+        topo.setPacks(topoPacks)
+        map?.let { underRaster = AlidadeStyle.underRaster(coveredFrom(basemap), it.cameraPosition.zoom, underRaster) }
     }
+    // The Topo basemap is its own layer, in the style only while it is the basemap.
+    LaunchedEffect(style, basemap, topoPacks) { style.ready()?.let { topo.setPacks(topoPacks); topo.show(it, basemap == Basemap.Topo) } }
+    // Tiles that could not be read while offline are asked for again.
+    LaunchedEffect(online) { if (online) topo.retry() }
     LaunchedEffect(style, basemap, overlays, underRaster) {
         val s = style.ready() ?: return@LaunchedEffect
         for (layer in s.layers) {

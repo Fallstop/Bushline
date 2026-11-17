@@ -34,7 +34,10 @@ object TestRelease {
 
     private const val LINZ = "Toitū Te Whenua Land Information New Zealand"
 
-    /** Anchorage (Abel Tasman) and Wellington each get one Topo50 sheet and one aerial survey. */
+    /**
+     * Anchorage (Abel Tasman) and Wellington each get one aerial survey, and one raster Topo50 sheet: releases
+     * still carry that retired layer, which the app must ignore.
+     */
     val NZ = of(
         layer("topo50", "raster", 8, 13, listOf(
             source("BQ25", "NZ Topo50 BQ25 - Tākaka", LINZ, extra = ""","edition":"v1-06""""),

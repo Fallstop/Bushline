@@ -67,7 +67,7 @@ fun ColumnScope.OfflinePage(state: ShellState, actions: ShellActions, nav: PageN
     Section("Always on this phone")
     DocRow(doc, docBytes)
     Section("Storage")
-    Storage(ui.usage, docBytes)
+    Storage(ui.usage, docBytes + ui.topoDiskBytes)
 }
 
 /** Why DOC data is missing, or null while it loads or once it is here; shared by search and Layers. */
@@ -109,9 +109,10 @@ private fun KeptRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 }
 
 @Composable
-private fun ColumnScope.Storage(u: StorageUsage?, docBytes: Long) {
+/** [otherBytes]: DOC data and kept Topo blocks, which live outside the area store. */
+private fun ColumnScope.Storage(u: StorageUsage?, otherBytes: Long) {
     if (u == null) return Text("Checking…", style = Type.meta)
-    val used = u.uniqueObjectBytes + u.partialBytes + u.metadataBytes + docBytes
+    val used = u.uniqueObjectBytes + u.partialBytes + u.metadataBytes + otherBytes
     Text("Bushline uses ${Units.bytes(used)} · ${Units.bytes(u.usableBytes)} free on this phone", style = Type.label, modifier = Modifier.padding(bottom = 6.dp))
     Bar(used.toDouble() / (used + u.usableBytes).coerceAtLeast(1), Alidade.Ink)
     val extra = listOfNotNull(

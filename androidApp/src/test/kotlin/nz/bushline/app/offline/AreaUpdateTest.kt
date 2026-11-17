@@ -18,7 +18,9 @@ import java.nio.file.Files
 class AreaUpdateTest {
     private val ring = AreaPlanner.bounds(Bounds(-170.0, 5.0, -10.0, 70.0))
 
-    @Test fun newerReleaseOffersExactlyTheChangedArchivesAndInstallsOnlyThose() = FakeRelease().use { fake ->
+    private val noRasterTopo = listOf("aerial" to "avif", "elevation" to "png", "osm" to "mvt")
+
+    @Test fun newerReleaseOffersExactlyTheChangedArchivesAndInstallsOnlyThose() = FakeRelease(noRasterTopo).use { fake ->
         val root = Files.createTempDirectory("area-update").toFile()
         val transport = OriginHttpTransport(fake.server.url("/").toString().replace("localhost", "127.0.0.1"), true)
         val metadata = MetadataClient(transport, File(root, "metadata"))
@@ -32,7 +34,7 @@ class AreaUpdateTest {
         assertTrue("same release offers nothing", AreaUiBuilder.offers(mapOf("a1" to rec), StoreSnap.read(areas, decode), r1).isEmpty())
 
         // The server publishes r2, in which cell (0, 0) of every layer changed.
-        FakeRelease(release = "r2", changed = setOf(0 to 0)).use { next -> fake.paths.putAll(next.paths) }
+        FakeRelease(noRasterTopo, release = "r2", changed = setOf(0 to 0)).use { next -> fake.paths.putAll(next.paths) }
         val r2 = metadata.refresh()
         val snap = StoreSnap.read(areas, decode)
         val offer = AreaUiBuilder.offers(mapOf("a1" to rec), snap, r2).getValue("a1")
@@ -60,9 +62,36 @@ class AreaUpdateTest {
         areas.close(); areas.store.close()
     }
 
+    @Test fun areasMadeWithTheRasterTopo50KeepTheirOtherLayersAndAreOfferedTopo() = FakeRelease().use { fake ->
+        val root = Files.createTempDirectory("area-retired").toFile()
+        val transport = OriginHttpTransport(fake.server.url("/").toString().replace("localhost", "127.0.0.1"), true)
+        val metadata = MetadataClient(transport, File(root, "metadata"))
+        val areas = AreaStore(DownloadStore(File(root, "areas"), transport, safetyReserveBytes = 0), metadata)
+        val r1 = metadata.refresh()
+        areas.install("a1", "r1.1", AreaPlanner.plan(r1.indices, ring, AreaQuotes.ALL_ZOOMS), r1)
+        val decode = { _: String, m: nz.bushline.shared.download.HostedManifest -> metadata.decode(m.sourceManifestJson.encodeToByteArray()) }
+        val adopted = AreaUiBuilder.orphans(StoreSnap.read(areas, decode), emptySet()).single()
+        assertEquals("its raster Topo50 now asks for the vector Topo", setOf("aerial", TOPO_LAYER, "osm"), adopted.layers)
+        val rec = adopted.copy(ring = ring)
+
+        FakeRelease(release = "r2", changed = setOf(0 to 0)).use { next -> fake.paths.putAll(next.paths) }
+        val r2 = metadata.refresh()
+        val offer = AreaUiBuilder.offers(mapOf("a1" to rec), StoreSnap.read(areas, decode), r2).getValue("a1")
+        val changed = r2.indices.filter { it.layer.id != "topo50" }.map { i -> i.cells.single { it.x == 0 && it.y == 0 }.archive.blob }
+        assertEquals("the raster Topo50 is not downloaded again", changed.sumOf { it.bytes }, offer.downloadBytes)
+        assertEquals(2, offer.changed)
+        assertFalse(offer.topo)
+
+        val withTopo = AreaUiBuilder.offers(mapOf("a1" to rec), StoreSnap.read(areas, decode), r1) { 500L }.getValue("a1")
+        assertEquals("a Topo offer stands on its own when the release is unchanged", 500L, withTopo.downloadBytes)
+        assertTrue(withTopo.topo); assertTrue(withTopo.topoFirst); assertEquals(0, withTopo.changed)
+        areas.close(); areas.store.close()
+    }
+
     @Test fun recordsRoundTripAndRejectBadIds() {
-        val r = AreaRecord("a1x-2", "Tōtaranui \"north\"", ring, setOf("osm", "topo50"), 42, wanted = true, next = 3, updateRequested = true)
+        val r = AreaRecord("a1x-2", "Tōtaranui \"north\"", ring, setOf("osm", TOPO_LAYER), 42, wanted = true, next = 3, updateRequested = true)
         assertEquals(r, AreaRecords.parse(AreaRecords.encode(r)))
+        assertEquals("a raster Topo50 record reads as Topo", r, AreaRecords.parse(AreaRecords.encode(r.copy(layers = setOf("osm", "topo50")))))
         assertThrows(IllegalArgumentException::class.java) { AreaRecords.parse(AreaRecords.encode(r.copy(id = "../x"))) }
         val dir = Files.createTempDirectory("records").toFile()
         val store = AreaRecords(dir)

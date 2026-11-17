@@ -18,16 +18,15 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(AndroidJUnit4::class)
 class TileAreaRenderTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
-    /** A real LINZ Topo50 AVIF tile from androidTest assets, served as a one-cell release. */
+    /** A real aerial AVIF tile from androidTest assets, served as a one-cell release. */
     @Test fun coldStoreRendersInstalledAvifCellWithoutNetworkThenFetchesLive() {
-        val t = Topo50Tiles.TILES.first()
-        val tile = t.tile; val z = tile.z; val x = tile.x; val y = tile.y
-        val avif = t.avif()
-        val decoded = Topo50Tiles.pixels(Topo50Tiles.imageDecoder(avif).bitmap)
-        // Texels 200..224 square: compared as means, like Topo50AvifTest's blocks, so a contour line can't decide it.
+        val tile = AerialTiles.LAND.first(); val z = tile.z; val x = tile.x; val y = tile.y
+        val avif = AerialTiles.bytes(tile)
+        val decoded = ImageryProbe.pixels(AerialTiles.decode(avif))
+        // Texels 200..224 square: compared as means, so a single edge in the photo can't decide it.
         val (x0, x1) = 200 to 224
-        val colour = Topo50Tiles.mean(decoded, 512, x0, x0, x1, x1)
-        val (lat, lon) = t.latLon(212.0, 212.0)
+        val colour = ImageryProbe.mean(decoded, 512, x0, x0, x1, x1)
+        val (lat, lon) = AerialTiles.latLon(tile, 212.0, 212.0)
         TileApiFixture(tile, avif).use { fake ->
             val root = File(rule.activity.cacheDir, "area-proof-${System.nanoTime()}").apply { mkdirs() }
             val transport = OriginHttpTransport(fake.origin, true)
@@ -50,12 +49,12 @@ class TileAreaRenderTest {
                 HttpRequestUtil.setOkHttpClient(offline)
                 ImageryProbe.onMain { map.setMaxZoomPreference(20.0); map.setStyle(Style.Builder().fromJson(style("device-r1"))) }
                 ImageryProbe.move(rule.activity, map, lat, lon, z.toDouble())
-                val corner = { texel: Int -> t.latLon(texel.toDouble(), texel.toDouble()).let { (a, o) -> ImageryProbe.screen(map, a, o) } }
+                val corner = { texel: Int -> AerialTiles.latLon(tile, texel.toDouble(), texel.toDouble()).let { (a, o) -> ImageryProbe.screen(map, a, o) } }
                 val (sx0, sy0) = corner(x0); val (sx1, sy1) = corner(x1)
-                val drawn = ImageryProbe.untilRendered(map, sample = { b -> Topo50Tiles.mean(Topo50Tiles.pixels(b), b.width, sx0, sy0, sx1, sy1) }) {
-                    Topo50Tiles.maxDiff(it, colour) <= 8
+                val drawn = ImageryProbe.untilRendered(map, sample = { b -> ImageryProbe.mean(ImageryProbe.pixels(b), b.width, sx0, sy0, sx1, sy1) }) {
+                    ImageryProbe.maxDiff(it, colour) <= 8
                 }
-                assertTrue("drew $drawn, decoded $colour", Topo50Tiles.maxDiff(drawn, colour) <= 8)
+                assertTrue("drew $drawn, decoded $colour", ImageryProbe.maxDiff(drawn, colour) <= 8)
                 // The interceptor reads the network state on every request (offline-idle); what matters is that none left the phone.
                 assertTrue(served.get() > 0); assertEquals(before, fake.requests.size)
                 TileApiFixture(tile, avif).use { liveServer ->

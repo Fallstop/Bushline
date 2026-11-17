@@ -39,7 +39,7 @@ class AlidadeStyleTest {
     @Test fun tilesComeFromTheReleaseAndDocFromItsLocalFiles() {
         val sources = json["sources"]!!.jsonObject
         assertEquals("$origin/v1/r/r1/t/osm/{z}/{x}/{y}", sources["vector"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content)
-        assertEquals("$origin/v1/r/r1/t/topo50/{z}/{x}/{y}", sources["topo"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content)
+        assertFalse("Topo is drawn from its packs, not release tiles", "topo" in sources || style.contains("/t/topo50/"))
         assertEquals(AlidadeStyle.fileUrl(files.getValue("doc-tracks")), sources["doc-tracks"]!!.jsonObject["data"]!!.jsonPrimitive.content)
         assertTrue(AlidadeStyle.build(template, TestRelease.NZ, origin).let { Json.parseToJsonElement(it) }.jsonObject["sources"]!!
             .jsonObject["doc-campsites"]!!.jsonObject["data"] is JsonObject)
@@ -60,14 +60,15 @@ class AlidadeStyleTest {
     @Test fun noReleaseMeansNoBasemapLayersButDocAndOverlaysStay() {
         val empty = AlidadeStyle.build(template, null, origin, files)
         val layers = ids(empty)
-        assertTrue(layers.none { it.startsWith("vec-") || it.startsWith("topo-raster") || it.startsWith("imagery-") && it != "imagery-background" })
+        assertTrue(layers.none { it.startsWith("vec-") || it.startsWith("imagery-") && it != "imagery-background" })
         assertTrue(layers.containsAll(listOf("background", "doc-track", "doc-hut", "doc-campsite", "position-dot")))
         assertTrue(AlidadeStyle.networkReferences(empty, origin, urls).isEmpty())
     }
 
-    @Test fun rasterLayersStackSatelliteSeaFallbackAerialThenTopo() {
-        val order = ids(style).filter { it.startsWith("imagery-") && it != "imagery-background" || it == "topo-raster" }
-        assertEquals(listOf("imagery-satellite-raster", "imagery-sea", "imagery-fallback-raster", "imagery-raster", "topo-raster"), order)
+    @Test fun rasterLayersStackSatelliteSeaFallbackThenAerialAndTopoIsNotOne() {
+        val order = ids(style).filter { it.startsWith("imagery-") && it != "imagery-background" }
+        assertEquals(listOf("imagery-satellite-raster", "imagery-sea", "imagery-fallback-raster", "imagery-raster"), order)
+        assertTrue(ids(style).none { it == "topo-raster" || it.startsWith("relief-raster") })
     }
 
     @Test fun everyLayerUsesADeclaredSourceAndBundledFont() {
@@ -97,9 +98,8 @@ class AlidadeStyleTest {
 
     @Test fun eachBasemapShowsItsOwnLayersAndLowZoomTopoKeepsPlaceNames() {
         val o = Overlays()
-        assertTrue(AlidadeStyle.isVisible("topo-raster", Basemap.Topo, o))
-        assertFalse(AlidadeStyle.isVisible("topo-raster", Basemap.Vector, o))
         assertTrue(AlidadeStyle.isVisible("topo-water", Basemap.Topo, o))
+        assertFalse(AlidadeStyle.isVisible("topo-water", Basemap.Vector, o))
         assertTrue(AlidadeStyle.isVisible("topo-place-label", Basemap.Topo, o))
         assertFalse(AlidadeStyle.isVisible("topo-place-label", Basemap.Vector, o))
         assertTrue(AlidadeStyle.isVisible("vec-earth", Basemap.Topo, o))
@@ -111,10 +111,10 @@ class AlidadeStyleTest {
         assertFalse(AlidadeStyle.isVisible("doc-hut", Basemap.Topo, o.copy(huts = false)))
         assertFalse(AlidadeStyle.isVisible("doc-campsite", Basemap.Topo, o.copy(campsites = false)))
         val low = json["layers"]!!.jsonArray.map { it.jsonObject }.single { it["id"]!!.jsonPrimitive.content == "topo-place-label" }
-        // Topo50 rasters draw from rounded zoom 8, so its own names take over at 7.5.
-        assertEquals(7.5, low["maxzoom"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        // The template's value: OSM names show on Topo only when zoomed right out.
+        assertEquals(AlidadeStyle.TOPO_FROM, low["maxzoom"]!!.jsonPrimitive.content.toDouble(), 0.0)
         assertEquals(17.5, AlidadeStyle.maxZoom(Basemap.Aerial), 0.0)
-        assertEquals(15.0, AlidadeStyle.maxZoom(Basemap.Topo), 0.0)
+        assertEquals("vector Topo stays sharp", 17.5, AlidadeStyle.maxZoom(Basemap.Topo), 0.0)
         assertEquals(16.5, AlidadeStyle.maxZoom(Basemap.Vector), 0.0)
     }
 
@@ -130,19 +130,19 @@ class AlidadeStyleTest {
             it.jsonObject["id"]!!.jsonPrimitive.content to (it.jsonObject["layout"] as? JsonObject)?.get("visibility")?.jsonPrimitive?.content
         }
         val topo = visibility(AlidadeStyle.build(template, TestRelease.NZ, origin, basemap = Basemap.Topo))
-        assertEquals("visible", topo["topo-raster"])
+        assertEquals("visible", topo["topo-water"])
         assertEquals("none", topo["imagery-satellite-raster"])
         assertEquals("none", topo["imagery-raster"])
         val aerial = visibility(AlidadeStyle.build(template, TestRelease.NZ, origin, basemap = Basemap.Aerial, overlays = Overlays(huts = false)))
         assertEquals("visible", aerial["imagery-satellite-raster"])
-        assertEquals("none", aerial["topo-raster"])
+        assertEquals("none", aerial["topo-water"])
         assertEquals("none", aerial["doc-hut"])
     }
 
     @Test fun aReloadGenerationGivesMapLibreNewTileUrlsThatStillPassTheGuard() {
         val reloaded = AlidadeStyle.build(template, TestRelease.NZ, origin, generation = 2)
-        val tiles = Json.parseToJsonElement(reloaded).jsonObject["sources"]!!.jsonObject["topo"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content
-        assertEquals("$origin/v1/r/r1/t/topo50/{z}/{x}/{y}#2", tiles)
+        val tiles = Json.parseToJsonElement(reloaded).jsonObject["sources"]!!.jsonObject["vector"]!!.jsonObject["tiles"]!!.jsonArray.single().jsonPrimitive.content
+        assertEquals("$origin/v1/r/r1/t/osm/{z}/{x}/{y}#2", tiles)
         assertTrue(AlidadeStyle.networkReferences(reloaded, origin).isEmpty())
     }
 
@@ -184,8 +184,7 @@ class AlidadeStyleTest {
         assertTrue(AlidadeStyle.isVisible("vec-road", Basemap.Vector, o, underRaster = true))
         val wired = AlidadeStyle.build(template, TestRelease.NZ, origin)
         val from = AlidadeStyle.rasterFrom(wired)
-        val topoMin = Json.parseToJsonElement(wired).jsonObject["sources"]!!.jsonObject["topo"]!!.jsonObject["minzoom"]!!.jsonPrimitive.content.toDouble()
-        assertEquals(topoMin - 0.5, from.getValue(Basemap.Topo), 1e-9)
+        assertEquals("Topo covers from where its packs draw, not from a release layer", AlidadeStyle.TOPO_FROM, from.getValue(Basemap.Topo), 0.0)
         assertFalse(Basemap.Vector in from)
         val at = from.getValue(Basemap.Topo)
         // Hidden a level above where the raster starts, and shown again half a level before it stops.

@@ -18,5 +18,9 @@ set(MLN_WITH_GLFW OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 add_subdirectory("${BUSHLINE_SOURCES}/maplibre/platform/android/MapLibreAndroid/src/cpp" maplibre)
 target_include_directories(mbgl-core PRIVATE "${BUSHLINE_SOURCES}/libavif/include")
+# With the renderer's own sources, so it sees the Vulkan types exactly as they do.
+target_sources(mbgl-core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/topo_host.cpp")
+# Nothing in MapLibre refers to the host; the app's Rust library finds it by name.
+target_link_options(maplibre PRIVATE "-Wl,--undefined=bushline_topo_host_new")
 target_link_libraries(maplibre PRIVATE avif)
 target_link_options(maplibre PRIVATE "-Wl,-z,max-page-size=16384")

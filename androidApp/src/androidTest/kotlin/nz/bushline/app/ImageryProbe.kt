@@ -98,6 +98,18 @@ object ImageryProbe {
     }
 
     fun maxDiff(a: IntArray, b: List<Int>) = (0..2).maxOf { abs(a[it] - b[it]) }
+    fun maxDiff(a: List<Int>, b: List<Int>) = (0..2).maxOf { abs(a[it] - b[it]) }
+
+    fun pixels(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+
+    /** Mean RGB of texels [x0, x1) × [y0, y1). */
+    fun mean(px: IntArray, width: Int, x0: Int, y0: Int, x1: Int, y1: Int): List<Int> {
+        val s = LongArray(3); var n = 0
+        for (y in y0 until y1) for (x in x0 until x1) {
+            val c = px[y * width + x]; s[0] += Color.red(c); s[1] += Color.green(c); s[2] += Color.blue(c); n++
+        }
+        return s.map { (it / n).toInt() }
+    }
 
     /** Polls rendered frames until [ok] holds or the timeout passes; returns the last frame's verdict. */
     fun <T> untilRendered(map: MapLibreMap, timeoutMs: Long = 15_000, sample: (Bitmap) -> T, ok: (T) -> Boolean): T {

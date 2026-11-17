@@ -4,6 +4,7 @@ import nz.bushline.app.download.DownloadState
 import nz.bushline.app.download.StorageUsage
 import nz.bushline.app.download.StoredJob
 import nz.bushline.app.tileapi.AreaStore
+import nz.bushline.app.topo.TopoPins
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.offline.AreaQuote
@@ -21,38 +22,64 @@ internal data class StoreSnap(
     val jobReleases: Map<String, String> = emptyMap(),
     val durable: Map<String, Map<String, Long>> = emptyMap(),
     val usage: StorageUsage? = null,
+    /** The vector Topo blocks areas keep, beside the store. */
+    val topo: TopoPins.Status = TopoPins.Status(),
 ) {
     val hashes: Set<String> = installed.values.flatMap { it.hashes }.toSet()
 
+    /** A Topo download not finished yet. */
+    fun topoPending(id: String) = topo.areas[id]?.pending
+
     companion object {
         /** Receipts are immutable per area revision, so their decoded metadata is cached across reads. */
-        fun read(areas: AreaStore, decode: (String, HostedManifest) -> VerifiedRelease): StoreSnap {
+        fun read(areas: AreaStore, decode: (String, HostedManifest) -> VerifiedRelease, pins: TopoPins? = null): StoreSnap {
             val s = areas.store
             val installed = s.installedIds().associateWith { id -> s.installedManifest(id)!!.let { Receipt(it, decode(id, it)) } }
             val jobs = s.jobs().associateBy { it.manifest.packId }
             return StoreSnap(installed, jobs, jobs.mapValues { decode(it.key, it.value.manifest).release.id },
-                jobs.mapValues { s.durableBytes(it.value.manifest) }, s.usage())
+                jobs.mapValues { s.durableBytes(it.value.manifest) }, s.usage(), pins?.status() ?: TopoPins.Status())
         }
     }
 }
 
-/** Live transfer counters, written by the transfer thread and read when publishing. */
+/**
+ * Live transfer counters, written by the transfer thread and read when publishing. The store's objects count
+ * from [base] (already on the phone) to [total]; the Topo blocks from [topoDone] to [topoTotal].
+ */
 internal class Running(
     val id: String, val host: TransferHost, val control: nz.bushline.app.download.DownloadControl,
     durable: Map<String, Long>, val base: Long, val total: Long, @Volatile var name: String,
+    private val topoTotal: Long = 0, topoDone: Long = 0,
 ) {
     private val bytes = java.util.concurrent.ConcurrentHashMap(durable)
+    private val topo = java.util.concurrent.atomic.AtomicLong(topoDone)
     fun progress(sha: String, durable: Long) { bytes[sha] = durable }
-    val done: Long get() = (bytes.values.sum() - base).coerceAtLeast(0)
+    fun topoProgress(kept: Long) { topo.addAndGet(kept) }
+    val done: Long get() = (bytes.values.sum() - base).coerceAtLeast(0) + topo.get().coerceAtMost(topoTotal)
+    /** What this download fetches in all. */
+    val size: Long get() = total - base + topoTotal
 }
 
 internal object AreaUiBuilder {
-    fun offers(recs: Map<String, AreaRecord>, snap: StoreSnap, current: VerifiedRelease?): Map<String, UpdateUi> {
+    /** [topo] is the download that brings an area's Topo to the newest packs, null when it has them. */
+    fun offers(recs: Map<String, AreaRecord>, snap: StoreSnap, current: VerifiedRelease?, topo: (AreaRecord) -> Long? = { null }): Map<String, UpdateUi> {
+        val raster = rasterOffers(recs, snap, current)
+        return snap.installed.keys.mapNotNull { id ->
+            val rec = recs[id] ?: return@mapNotNull null
+            val t = topo(rec)
+            val r = raster[id]
+            if (t == null) return@mapNotNull r?.let { id to it }
+            id to UpdateUi(r?.release ?: current?.release?.id ?: snap.installed.getValue(id).metadata.release.id,
+                (r?.downloadBytes ?: 0) + t, r?.changed ?: 0, t, topo = true, topoFirst = snap.topo.areas[id]?.installed == null)
+        }.toMap()
+    }
+
+    private fun rasterOffers(recs: Map<String, AreaRecord>, snap: StoreSnap, current: VerifiedRelease?): Map<String, UpdateUi> {
         val release = current ?: return emptyMap()
         return snap.installed.mapNotNull { (id, receipt) ->
             val rec = recs[id] ?: return@mapNotNull null
             if (receipt.metadata.release.id == release.release.id) return@mapNotNull null
-            val indices = release.indices.filter { it.layer.id in rec.layers }
+            val indices = release.indices.filter { it.layer.id in rec.layers && it.layer.id !in RETIRED_LAYERS }
             if (indices.isEmpty()) return@mapNotNull null
             val plan = runCatching { AreaPlanner.plan(indices, rec.ring, AreaQuotes.ALL_ZOOMS, snap.hashes, receipt.hashes) }.getOrNull()
                 ?: return@mapNotNull null
@@ -73,7 +100,7 @@ internal object AreaUiBuilder {
             val bounds = cells.map { (l, c) -> nz.bushline.shared.tileapi.Tile(l.cellZoom, c.x, c.y) }.map(::tileBounds)
             val ring = AreaPlanner.bounds(nz.bushline.shared.tileapi.Bounds(bounds.minOf { it[0] }, bounds.minOf { it[1] }, bounds.maxOf { it[2] }, bounds.maxOf { it[3] }))
             // Its old revision counter is unknown; starting high keeps new revisions clear of used ones.
-            AreaRecord(id, "Offline area", ring, cells.map { it.first.id }.toSet(), 0, wanted = false, next = 1000)
+            AreaRecord(id, "Offline area", ring, cells.map { AreaRecords.migrateLayer(it.first.id) }.toSet(), 0, wanted = false, next = 1000)
         }
 
     private fun tileBounds(t: nz.bushline.shared.tileapi.Tile): DoubleArray {
@@ -92,37 +119,40 @@ internal object AreaUiBuilder {
             // Deleting frees only what nothing else keeps: other areas and pending downloads both pin archives.
             val others = snap.installed.filterKeys { it != rec.id }.values.flatMap { it.hashes }.toSet() +
                 snap.jobs.filterKeys { it != rec.id }.values.flatMap { j -> j.manifest.components.map { it.objectRef.sha256 } }
+            val topo = snap.topo.areas[rec.id]
             val installed = receipt?.let { r ->
                 val unique = r.manifest.components.distinctBy { it.objectRef.sha256 }
-                InstalledUi(r.metadata.release.id, r.metadata.release.published, unique.sumOf { it.objectRef.bytes },
-                    unique.filter { it.objectRef.sha256 !in others }.sumOf { it.objectRef.bytes }, quoteOf(rec, r))
+                InstalledUi(r.metadata.release.id, r.metadata.release.published, unique.sumOf { it.objectRef.bytes } + (topo?.installed?.bytes ?: 0),
+                    unique.filter { it.objectRef.sha256 !in others }.sumOf { it.objectRef.bytes } + (topo?.ownBytes ?: 0), quoteOf(rec, r))
             }
             AreaUi(rec, installed, job(rec, snap, running, failures[rec.id], notes[rec.id], networkUp),
-                offers[rec.id].takeIf { snap.jobs[rec.id] == null && !rec.updateRequested })
+                offers[rec.id].takeIf { snap.jobs[rec.id] == null && snap.topoPending(rec.id) == null && !rec.updateRequested })
         }
         val installedBytes = snap.installed.values.flatMap { it.manifest.components.map { c -> c.objectRef } }.distinctBy { it.sha256 }.sumOf { it.bytes }
-        return OfflineUi(false, configured, release, areas, snap.usage, snap.hashes, installedBytes = installedBytes)
+        return OfflineUi(false, configured, release, areas, snap.usage, snap.hashes, installedBytes = installedBytes + snap.topo.keptBytes,
+            topoDiskBytes = snap.topo.diskBytes)
     }
 
     private fun job(rec: AreaRecord, snap: StoreSnap, running: Running?, failure: String?, note: String?, networkUp: Boolean): AreaJobUi? {
         val stored = snap.jobs[rec.id]
         val update = snap.installed[rec.id] != null
-        if (running?.id == rec.id) return AreaJobUi(JobPhase.Running, running.done, running.total - running.base, null, update)
-        if (stored == null) {
+        val topo = snap.topoPending(rec.id)
+        if (running?.id == rec.id) return AreaJobUi(JobPhase.Running, running.done, running.size, null, update)
+        if (stored == null && topo == null) {
             if (rec.wanted) return AreaJobUi(if (running != null) JobPhase.Queued else waiting(networkUp), 0, 0, note, update)
             if (failure != null) return AreaJobUi(JobPhase.Failed, 0, 0, failure, update)
             // Queued, then paused before its turn: still an area to resume, not a dead record.
             return if (update) null else AreaJobUi(JobPhase.Paused, 0, 0, null, false)
         }
-        val unique = stored.manifest.components.map { it.objectRef }.distinctBy { it.sha256 }
+        val unique = stored?.manifest?.components.orEmpty().map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }
-        val done = ((snap.durable[rec.id]?.values?.sum() ?: 0) - base).coerceAtLeast(0)
-        val total = unique.sumOf { it.bytes } - base
+        val done = ((snap.durable[rec.id]?.values?.sum() ?: 0) - base).coerceAtLeast(0) + (topo?.done ?: 0)
+        val total = unique.sumOf { it.bytes } - base + (topo?.fetch ?: 0)
         // The store records an interrupted transfer as FAILED too; only a reason kept this run means Retry.
         val phase = when {
             rec.wanted -> if (running != null) JobPhase.Queued else waiting(networkUp)
             failure != null -> JobPhase.Failed
-            stored.state == DownloadState.CANCELLED -> JobPhase.Cancelled
+            stored?.state == DownloadState.CANCELLED -> JobPhase.Cancelled
             else -> JobPhase.Paused
         }
         return AreaJobUi(phase, done, total, if (rec.wanted) note else failure, update)

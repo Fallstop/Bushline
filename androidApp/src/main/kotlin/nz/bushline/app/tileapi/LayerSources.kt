@@ -7,8 +7,11 @@ import nz.bushline.shared.tileapi.Layer
 import org.maplibre.android.style.sources.*
 
 object LayerSources {
-    /** Style source IDs for the release layers the Alidade style knows how to draw. */
-    val SOURCE_FOR_LAYER = mapOf("osm" to "vector", "topo50" to "topo", "aerial" to "imagery", "satellite" to "satellite", "elevation" to ReliefStyle.SOURCE)
+    /**
+     * Style source IDs for the release layers the Alidade style knows how to draw. Topo is not one of them:
+     * it is drawn from vector packs by its own layer (nz.bushline.app.topo), not from release tiles.
+     */
+    val SOURCE_FOR_LAYER = mapOf("osm" to "vector", "aerial" to "imagery", "satellite" to "satellite", "elevation" to ReliefStyle.SOURCE)
     private const val SCHEMA = "protomaps-basemap"
     private const val SCHEMA_VERSION = "4.15.2"
 

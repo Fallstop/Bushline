@@ -116,7 +116,7 @@ class NativeAvifRenderTest {
             val (lat, lon) = AerialTiles.latLon(tile, 256.0, 256.0)
             ImageryProbe.move(rule.activity, map, lat, lon, 18.0)
             fun differences(bitmap: Bitmap): List<Int> {
-                val pixels = Topo50Tiles.pixels(bitmap)
+                val pixels = ImageryProbe.pixels(bitmap)
                 return (0 until blocks.length()).mapNotNull { n ->
                     val b = blocks.getJSONObject(n)
                     val h = b.getInt("half")
@@ -126,7 +126,7 @@ class NativeAvifRenderTest {
                     val (x1, y1) = ImageryProbe.screen(map, upper.first, upper.second)
                     if (x0 < 0 || y0 < 0 || x1 > bitmap.width || y1 > bitmap.height) return@mapNotNull null
                     val expected = b.getJSONArray("rgb").let { rgb -> (0..2).map(rgb::getInt) }
-                    Topo50Tiles.maxDiff(expected, Topo50Tiles.mean(pixels, bitmap.width, x0, y0, x1, y1))
+                    ImageryProbe.maxDiff(expected, ImageryProbe.mean(pixels, bitmap.width, x0, y0, x1, y1))
                 }
             }
             val result = ImageryProbe.untilRendered(map, sample = ::differences) { it.size >= 2 && it.all { d -> d <= 8 } }

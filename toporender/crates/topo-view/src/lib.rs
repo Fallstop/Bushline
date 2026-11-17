@@ -1,9 +1,12 @@
 //! A map view over a pack: a camera, a cache of uploaded tiles, and a frame
 //! function. No windowing; the host supplies the device and the target.
 
+mod cells;
 mod loader;
+pub mod mercator;
 mod wire;
 
+pub use cells::CellJob;
 pub use loader::{Prepared, prepare};
 
 use anyhow::Result;
@@ -22,9 +25,10 @@ const MAX_VISIBLE: usize = 48;
 const CACHE_SPARE: usize = 8;
 /// Most tiles loaded ahead of need: the next coarser level, then neighbours.
 const AHEAD: usize = 12;
-/// GPU memory all uploaded tiles may hold together. A real tile is a few
-/// megabytes; a tile that would take the total past this is left blank.
-const CACHE_BYTES: usize = 512 << 20;
+/// GPU memory all uploaded tiles may hold together by default (see
+/// `MapView::cache_bytes`). A real tile is a few megabytes; a tile that would
+/// take the total past the budget is left blank.
+pub const CACHE_BYTES: usize = 512 << 20;
 /// Uploads go a slice at a time, for at most about `MapView::upload_time`
 /// per frame (at least one slice): a fast device takes a large tile in one
 /// frame, a slow one spreads it out.
@@ -84,6 +88,12 @@ pub trait TileSource {
     fn pending(&self) -> bool;
 }
 
+/// A source over a whole pack held in memory, prepared on worker threads
+/// where the platform has them.
+pub fn memory_source(header: Arc<Header>, pack: Vec<u8>) -> Result<Box<dyn TileSource>> {
+    Ok(Box::new(loader::Loader::new(header, pack)?))
+}
+
 pub struct MapView {
     /// Built on first use, so the first frame asks for tiles before it
     /// spends time on pipelines and patterns.
@@ -109,6 +119,8 @@ pub struct MapView {
     /// view covered then. Retried once the view covers something else.
     crowded: HashSet<Key>,
     covered: Vec<Key>,
+    /// The level the last `update` chose.
+    level: u8,
     /// Tiles drawn in the last frame.
     shown: Vec<Key>,
     /// Those of them uploaded, and a count of how often that list has changed.
@@ -120,6 +132,8 @@ pub struct MapView {
     /// while the view is still, when there is no motion to keep smooth
     /// and tiles are wanted sooner.
     pub upload_time: std::time::Duration,
+    /// GPU memory all uploaded tiles may hold together; a phone lowers it.
+    pub cache_bytes: usize,
     /// Ground position at the centre of the view.
     pub center: Pt,
     /// Ground metres per output pixel.
@@ -158,12 +172,14 @@ impl MapView {
             failed: HashSet::new(),
             crowded: HashSet::new(),
             covered: Vec::new(),
+            level: 0,
             shown: Vec::new(),
             drawn: Vec::new(),
             generation: 0,
             frame: 0,
             stats: FrameStats::default(),
             upload_time: UPLOAD_TIME_MOVING,
+            cache_bytes: CACHE_BYTES,
             center,
             units_per_px: 4.0,
         }
@@ -250,6 +266,23 @@ impl MapView {
         if let Some(r) = &mut self.renderer {
             r.transparent = on;
         }
+    }
+
+    /// Give back every tile's GPU memory; they load again when a view wants them.
+    pub fn drop_tiles(&mut self) {
+        self.tiles.clear();
+        self.uploading.clear();
+        self.shown.clear();
+        if !self.drawn.is_empty() {
+            self.drawn.clear();
+            self.generation += 1;
+        }
+    }
+
+    /// Try again the tiles given up on: a source that reads over a network
+    /// fails for reasons that pass.
+    pub fn forget_failed(&mut self) {
+        self.failed.clear();
     }
 
     /// Tiles currently uploaded, and tiles given up on (bad data or over budget).
@@ -353,6 +386,7 @@ impl MapView {
                 (level, tiles) = (coarser, cover(coarser));
             }
         }
+        self.level = level;
         let mut wanted: Vec<Key> = tiles.into_iter().map(|(x, y)| (level, x, y)).collect();
         if wanted != self.covered {
             self.crowded.clear();
@@ -396,12 +430,12 @@ impl MapView {
             let uploading = self.uploading.iter().map(|u| u.1.bytes()).sum::<usize>();
             let held = |tiles: &HashMap<Key, (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>() + uploading;
             // A tile loaded ahead never evicts anything to make room for itself.
-            if needed && held(&self.tiles) + bytes > CACHE_BYTES {
+            if needed && held(&self.tiles) + bytes > self.cache_bytes {
                 self.tiles.retain(|k, _| wanted.contains(k) || self.shown.contains(k));
             }
-            if held(&self.tiles) + bytes > CACHE_BYTES {
+            if held(&self.tiles) + bytes > self.cache_bytes {
                 // Too big ever to fit, or only too big beside what is on screen now.
-                if bytes > CACHE_BYTES {
+                if bytes > self.cache_bytes {
                     self.failed.insert(key)
                 } else {
                     self.crowded.insert(key)

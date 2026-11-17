@@ -100,6 +100,9 @@ android {
         buildTypes.getByName("benchmark").proguardFiles(layout.buildDirectory.file("generated/benchmarkTestHost/keep.pro"))
     }
 
+    // The vector Topo renderer, built by tooling/topo/build.sh; like the MapLibre fork it stays out of git.
+    sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("build/native-topo/jniLibs"))
+
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -203,7 +206,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
-    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-avif.1")
+    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-bushline.2")
     else implementation(libs.maplibre.android)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

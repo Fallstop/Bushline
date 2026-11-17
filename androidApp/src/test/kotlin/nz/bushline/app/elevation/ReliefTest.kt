@@ -39,7 +39,8 @@ class ReliefTest {
         assertFalse("attribution" in overview)
         assertEquals(10, layer(s, "relief-vector").getValue("minzoom").jsonPrimitive.int)
         assertEquals(10, layer(s, "relief-vector-overview").getValue("maxzoom").jsonPrimitive.int)
-        assertEquals("dem-overview", layer(s, "relief-raster-overview").getValue("source").jsonPrimitive.content)
+        assertEquals("dem-overview", layer(s, "relief-vector-overview").getValue("source").jsonPrimitive.content)
+        assertTrue("vector Topo prints its own relief", ids(s).none { it.startsWith("relief-raster") })
     }
 
     @Test fun bothDemSourcesAskForFilledTilesAndCarryTheReloadGeneration() {
@@ -60,8 +61,8 @@ class ReliefTest {
         val order = ids(style(DemFixture.index()))
         fun at(id: String) = order.indexOf(id).also { assertTrue("$id missing", it >= 0) }
         assertTrue(at("vec-water") < at("relief-vector") && at("relief-vector") < at("vec-stream"))
-        assertTrue(at("topo-raster") < at("relief-raster") && at("relief-raster") < at("doc-track-halo"))
-        assertTrue(at("relief-raster") < at("section-casing") && at("relief-raster") < at("vec-place-label"))
+        assertTrue(at("relief-vector") < at("doc-track-halo"))
+        assertTrue(at("relief-vector") < at("section-casing") && at("relief-vector") < at("vec-place-label"))
     }
 
     @Test fun otherEncodingsAndReleasesWithoutElevationDrawNoRelief() {
@@ -72,14 +73,12 @@ class ReliefTest {
         }
     }
 
-    @Test fun reliefDrawsOnOsmAndTopoButNeverOverAerial() {
+    @Test fun reliefDrawsOnlyOnOsm() {
         val on = Overlays(); val off = Overlays(hillshade = false)
         assertTrue(AlidadeStyle.isVisible("relief-vector-overview", Basemap.Vector, on))
-        assertFalse(AlidadeStyle.isVisible("relief-raster", Basemap.Vector, on))
-        assertTrue(AlidadeStyle.isVisible("relief-raster", Basemap.Topo, on))
-        assertFalse(AlidadeStyle.isVisible("relief-vector", Basemap.Topo, on))
-        listOf("relief-vector", "relief-raster").forEach { id ->
-            assertFalse(AlidadeStyle.isVisible(id, Basemap.Aerial, on))
+        listOf("relief-vector", "relief-vector-overview").forEach { id ->
+            assertFalse("Topo prints its own", AlidadeStyle.isVisible(id, Basemap.Topo, on))
+            assertFalse("photos have their own", AlidadeStyle.isVisible(id, Basemap.Aerial, on))
             Basemap.entries.forEach { b -> assertFalse(AlidadeStyle.isVisible(id, b, off)) }
         }
     }
@@ -90,9 +89,11 @@ class ReliefTest {
         assertTrue(MapCredits.line(release, Basemap.Vector, view, null, relief = true).contains("Elevation: LINZ"))
         assertFalse(MapCredits.line(release, Basemap.Vector, view, null, relief = false).contains("Elevation"))
         assertFalse(MapCredits.line(release, Basemap.Aerial, view, null, relief = true).contains("Elevation"))
-        val credit = MapCredits.credits(release, Basemap.Topo, view, relief = true).first { it.name == "Elevation" }
+        assertFalse("Topo draws its own relief", MapCredits.line(release, Basemap.Topo, view, null, relief = true).contains("Elevation"))
+        val credit = MapCredits.credits(release, Basemap.Vector, view, relief = true).first { it.name == "Elevation" }
         assertEquals(2, credit.total)
         assertTrue(credit.drawn)
+        assertFalse(MapCredits.credits(release, Basemap.Topo, view, relief = true).first { it.name == "Elevation" }.drawn)
         assertFalse(MapCredits.credits(release, Basemap.Aerial, view, relief = true).first { it.name == "Elevation" }.drawn)
         assertEquals(listOf("CC BY 4.0"), credit.licences)
     }

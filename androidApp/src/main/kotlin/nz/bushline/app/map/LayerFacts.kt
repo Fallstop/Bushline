@@ -11,31 +11,20 @@ data class BasemapFacts(val coverage: String?, val here: String?)
 object LayerFacts {
     private fun n(v: Number) = NumberFormat.getIntegerInstance(Locale.UK).format(v)
 
-    fun of(release: VerifiedRelease?, basemap: Basemap, view: MapView?): BasemapFacts {
+    fun of(release: VerifiedRelease?, basemap: Basemap, view: MapView?, topo: List<TopoEdition> = emptyList()): BasemapFacts {
+        if (basemap == Basemap.Topo) return topo(topo)
         release ?: return BasemapFacts("No map data on this phone yet.", null)
-        return when (basemap) {
-            Basemap.Topo -> topo(release, view)
-            Basemap.Vector -> osm(release)
-            Basemap.Aerial -> aerial(release, view)
-        }
+        return if (basemap == Basemap.Vector) osm(release) else aerial(release, view)
     }
 
-    private fun topo(release: VerifiedRelease, view: MapView?): BasemapFacts {
-        val index = MapCredits.index(release, "topo50") ?: return BasemapFacts("Topo50 is not in this map release.", null)
-        val sheets = ReleaseSources.of(index.layer)
-        val coverage = "${n(sheets.size)} NZ Topo50 sheets, 1:50,000 · from zoom ${index.layer.minZoom}"
-        view ?: return BasemapFacts(coverage, null)
-        val here = ReleaseSources.inView(index, view.bounds, view.zoom)
-        return BasemapFacts(coverage, when {
-            here == null -> "Zoomed out: OpenStreetMap until Topo50 starts"
-            here.isEmpty() -> "No Topo50 sheet here"
-            here.size <= 2 -> "In view: " + here.joinToString(", ") { sheetName(it) }
-            else -> "In view: ${here.size} sheets"
-        })
+    /** Topo is drawn from packs, not sheets, so there is nothing per view to name. */
+    private fun topo(editions: List<TopoEdition>): BasemapFacts {
+        if (!TopoCredit.drawn(editions)) return BasemapFacts("Topo is not on this phone yet.", null)
+        val main = editions.first { it.scale == TopoEdition.Scale.Topo50 }
+        val wide = editions.any { it.scale == TopoEdition.Scale.Topo250 }
+        return BasemapFacts("NZ Topo50, 1:50,000, not the Chathams" + (if (wide) "; NZ Topo250 zoomed out" else "") +
+            (main.drawn?.let { " · drawn $it" } ?: ""), null)
     }
-
-    /** "BQ25 Tākaka · v1-06" from "NZ Topo50 BQ25 - Tākaka" and its edition. */
-    fun sheetName(s: SourceInfo) = s.title.removePrefix("NZ Topo50 ").replace(" - ", " ") + (s.edition?.let { " · $it" } ?: "")
 
     private fun osm(release: VerifiedRelease): BasemapFacts {
         val index = MapCredits.index(release, "osm") ?: return BasemapFacts("OpenStreetMap is not in this map release.", null)

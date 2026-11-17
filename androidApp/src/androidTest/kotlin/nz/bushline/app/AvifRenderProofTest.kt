@@ -33,24 +33,24 @@ class AvifRenderProofTest {
         AerialArea(rule.activity).use { area ->
             area.attach(map)
             for (t in AerialTiles.LAND) {
-                val decoded = Topo50Tiles.pixels(AerialTiles.decode(AerialTiles.bytes(t)))
+                val decoded = ImageryProbe.pixels(AerialTiles.decode(AerialTiles.bytes(t)))
                 val (lat, lon) = AerialTiles.latLon(t, 256.0, 256.0)
                 ImageryProbe.move(rule.activity, map, lat, lon, 18.0)
                 fun blocks(b: Bitmap): List<Triple<Pair<Int, Int>, List<Int>, List<Int>>> {
-                    val screen = Topo50Tiles.pixels(b)
+                    val screen = ImageryProbe.pixels(b)
                     return (0 until 16).flatMap { by -> (0 until 16).mapNotNull { bx ->
                         val (lat0, lon0) = AerialTiles.latLon(t, bx * 32 + 4.0, by * 32 + 4.0); val (lat1, lon1) = AerialTiles.latLon(t, bx * 32 + 28.0, by * 32 + 28.0)
                         val (x0, y0) = ImageryProbe.screen(map, lat0, lon0); val (x1, y1) = ImageryProbe.screen(map, lat1, lon1)
                         if (x0 < 0 || y0 < 0 || x1 > b.width || y1 > b.height) return@mapNotNull null
-                        Triple(bx to by, Topo50Tiles.mean(decoded, 512, bx * 32 + 4, by * 32 + 4, bx * 32 + 28, by * 32 + 28), Topo50Tiles.mean(screen, b.width, x0, y0, x1, y1))
+                        Triple(bx to by, ImageryProbe.mean(decoded, 512, bx * 32 + 4, by * 32 + 4, bx * 32 + 28, by * 32 + 28), ImageryProbe.mean(screen, b.width, x0, y0, x1, y1))
                     } }
                 }
-                val result = ImageryProbe.untilRendered(map, sample = ::blocks) { r -> r.isNotEmpty() && r.all { Topo50Tiles.maxDiff(it.second, it.third) <= MAX_BLOCK } }
-                val worst = result.maxBy { Topo50Tiles.maxDiff(it.second, it.third) }
+                val result = ImageryProbe.untilRendered(map, sample = ::blocks) { r -> r.isNotEmpty() && r.all { ImageryProbe.maxDiff(it.second, it.third) <= MAX_BLOCK } }
+                val worst = result.maxBy { ImageryProbe.maxDiff(it.second, it.third) }
                 Log.i(TAG, "${t.z}-${t.x}-${t.y} z18: ${result.size} blocks; worst ${worst.first} decoded ${worst.second} drew ${worst.third}; " +
-                    "mean diff %.2f".format(result.map { Topo50Tiles.maxDiff(it.second, it.third) }.average()))
+                    "mean diff %.2f".format(result.map { ImageryProbe.maxDiff(it.second, it.third) }.average()))
                 assertTrue("only ${result.size} blocks visible", result.size >= 50)
-                assertTrue("block ${worst.first}: decoded ${worst.second}, drew ${worst.third}", Topo50Tiles.maxDiff(worst.second, worst.third) <= MAX_BLOCK)
+                assertTrue("block ${worst.first}: decoded ${worst.second}, drew ${worst.third}", ImageryProbe.maxDiff(worst.second, worst.third) <= MAX_BLOCK)
             }
             assertTrue("no tile came from the installed area", area.served.get() > 0)
             assertEquals("server contacted after install", area.requestsAfterInstall, area.fake.requests.size)

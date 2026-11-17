@@ -18,6 +18,8 @@ Phase 2 is a compact tile format and a GPU core for phones and browsers.
 | `crates/topo-view` | A map view over a pack: camera and tile cache, no windowing. |
 | `crates/topo-app` | Interactive viewer (winit) for desktop and, as WebAssembly, the browser. |
 | `crates/topo-web` | The vector Topo layer of Bushline's web app (`../web`): draws a pack under a MapLibre map, placing each NZTM tile into Web Mercator by a second-order fit, with tiles streamed by range request and prepared in Web Workers. |
+| `crates/topo-layer` | A pack as a layer of another map: drawn into cached cells that the host places with its own camera, so a moving map redraws almost nothing. No platform code. |
+| `crates/topo-android` | The Topo basemap of Bushline's Android app: `topo-layer` on MapLibre Native's own Vulkan device, as a custom layer. See `../docs/vector-topo.md`. |
 | `crates/topo-cli` | `topo compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`. |
 | `style/topo50/*.yaml` | The style, merged in file-name order. Sizes are paper mm at 1:50,000. See `style/README.md`. |
 | `web/` | Browser demo page and build script. |

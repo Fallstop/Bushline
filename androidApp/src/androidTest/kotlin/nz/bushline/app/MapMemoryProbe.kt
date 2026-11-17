@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
  * basemap, each until MapLibre is idle, then process memory is read. Camera moves rather than gestures keep
  * runs comparable. Run one variant per process:
  *
- *     am instrument -w -e class nz.bushline.app.MapMemoryProbe -e mapMemory Topo50|Aerial
+ *     am instrument -w -e class nz.bushline.app.MapMemoryProbe -e mapMemory Topo|Aerial
  *         [-e prefetchDelta N] [-e tileCache false] nz.bushline.app.test/androidx.test.runner.AndroidJUnitRunner
  */
 @RunWith(AndroidJUnit4::class)
@@ -34,11 +34,12 @@ class MapMemoryProbe {
 
     @Test fun visitTheSameViews() {
         val basemap = args.getString("mapMemory")
-        assumeTrue("opt-in: -e mapMemory Topo50|Aerial", basemap != null)
+        assumeTrue("opt-in: -e mapMemory Topo|Aerial", basemap != null)
         val map = ImageryProbe.settledMap(rule, rule.activity)
-        val layer = if (basemap == "Aerial") "aerial" else "topo50"
-        assumeTrue("the release has no $layer layer, so the views would measure nothing",
-            ImageryProbe.graph(rule.activity).tiles.release.value?.indices?.any { it.layer.id == layer } == true)
+        val graph = ImageryProbe.graph(rule.activity)
+        val drawable = if (basemap == "Aerial") graph.tiles.release.value?.indices?.any { it.layer.id == "aerial" } == true
+            else graph.topo.packs.value.isNotEmpty()
+        assumeTrue("no $basemap data on this phone, so the views would measure nothing", drawable)
         rule.onNodeWithContentDescription("Map layers").performClick()
         rule.onNodeWithText(basemap!!).performClick()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -49,7 +50,7 @@ class MapMemoryProbe {
             delta?.let { map.prefetchZoomDelta = it }
             cache?.let { map.setTileCacheEnabled(it) }
         }
-        // Tongariro: Topo50, aerial photos and DOC tracks all cover it.
+        // Tongariro: Topo, aerial photos and DOC tracks all cover it.
         val views = (0 until 4).flatMap { i -> (0 until 4).flatMap { j ->
             listOf(13.0, 15.0).map { z -> Triple(-39.10 - i * 0.03, 175.55 + j * 0.04, z) }
         } }

@@ -59,9 +59,9 @@ fun areaOutlines(route: nz.bushline.app.shell.Route): String {
 @Composable
 fun offlineAreas(): OfflineAreas = (LocalContext.current.applicationContext as BushlineApplication).graph.offline
 
-/** Release layer ids in the order a hiker weighs them. */
-val LAYER_ORDER = listOf("topo50", "aerial", "satellite", "elevation", "osm")
-fun layerLabel(id: String) = when (id) { "topo50" -> "Topo50"; "aerial" -> "Aerial"; "satellite" -> "Satellite"; "elevation" -> "Elevation"; "osm" -> "OSM"; else -> id }
+/** Area layer ids in the order a hiker weighs them; "topo" is the vector Topo, the rest are release layers. */
+val LAYER_ORDER = listOf("topo", "aerial", "satellite", "elevation", "osm")
+fun layerLabel(id: String) = when (id) { "topo" -> "Topo"; "aerial" -> "Aerial"; "satellite" -> "Satellite"; "elevation" -> "Elevation"; "osm" -> "OSM"; else -> id }
 fun layerList(ids: Set<String>) = ids.sortedBy { LAYER_ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }.joinToString(", ") { layerLabel(it) }
 
 /** One area: its outline as a mark, a name, one line of facts, and its download state under it. */

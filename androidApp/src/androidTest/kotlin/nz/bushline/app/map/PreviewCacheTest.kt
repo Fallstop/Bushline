@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PreviewCacheTest {
     @Test fun memoryPressureAndBackgroundingReleaseCacheWithoutRecyclingVisibleBitmap() {
-        val key = PreviewRequest("{}", Basemap.Topo, true, 0, 0, 0, 112, 72, 1f, 1080)
+        val key = PreviewRequest("{}", Basemap.Aerial, true, 0, 0, 0, 112, 72, 1f, 1080)
         val bitmap = Bitmap.createBitmap(112, 72, Bitmap.Config.ARGB_8888)
         try {
             for (level in listOf(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)) {
@@ -25,7 +25,7 @@ class PreviewCacheTest {
         } finally { PreviewBitmaps.evictAll(); bitmap.recycle() }
     }
     @Test fun bitmapRetentionIsBoundedAndEvictsLeastRecentlyUsedPreview() {
-        val key = PreviewRequest("{}", Basemap.Topo, true, 0, 0, 0, 512, 512, 1f, 1080)
+        val key = PreviewRequest("{}", Basemap.Aerial, true, 0, 0, 0, 512, 512, 1f, 1080)
         val bitmaps = List(3) { Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888) }
         PreviewBitmaps.evictAll()
         try {

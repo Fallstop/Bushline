@@ -1,0 +1,25 @@
+[package]
+name = "topo-android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# The vector Topo layer of Bushline's Android app: draws packs inside
+# MapLibre Native's own Vulkan frame, as a custom layer.
+
+[lib]
+name = "bushline_topo"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+anyhow = "1.0.104"
+ash = "0.38.0"
+jni = "0.21.1"
+libc = "0.2"
+topo-core = { version = "0.1.0", path = "../topo-core" }
+topo-gpu = { version = "0.1.0", path = "../topo-gpu" }
+topo-layer = { version = "0.1.0", path = "../topo-layer" }
+topo-pack = { version = "0.1.0", path = "../topo-pack", default-features = false }
+topo-view = { version = "0.1.0", path = "../topo-view" }
+wgpu = "30.0.1"

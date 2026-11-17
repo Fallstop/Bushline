@@ -103,9 +103,12 @@ pub(crate) enum PipeKind {
     Tint,
 }
 pub(crate) type Pipe = (PipeKind, u8);
+/// One draw of a plates pass: a tile (by position in the pass's list) and
+/// one of its commands, or `None` for its paper.
+pub(crate) type Draw = (usize, Option<usize>);
 
 /// The pipeline for a command, or for a tile's paper (`None`).
-fn pipe(cmd: Option<&crate::mesh::Cmd>) -> Pipe {
+pub(crate) fn pipe(cmd: Option<&crate::mesh::Cmd>) -> Pipe {
     let Some(cmd) = cmd else { return (PipeKind::Paper, 0) };
     let kind = match cmd.kind {
         CmdKind::Tris => PipeKind::Tris,
@@ -155,7 +158,7 @@ pub(crate) struct PlateTargets {
 pub(crate) struct Targets {
     /// Width, height and samples per pixel.
     size: (u32, u32, u32),
-    plates: PlateTargets,
+    pub(crate) plates: PlateTargets,
     compose_bind: wgpu::BindGroup,
 }
 
@@ -193,7 +196,7 @@ pub struct Renderer {
 
 impl Renderer {
     /// Index of the plate targets of this size and sample count, creating them if needed.
-    fn targets(&mut self, gpu: &Gpu, w: u32, h: u32, samples: u32) -> usize {
+    pub(crate) fn targets(&mut self, gpu: &Gpu, w: u32, h: u32, samples: u32) -> usize {
         if let Some(i) = self.targets.iter().position(|t| t.size == (w, h, samples)) {
             return i;
         }
@@ -284,99 +287,22 @@ impl Renderer {
         self.set(samples).is_none()
     }
 
-    /// The plates pass: print every tile's marks onto the ink plates, with
-    /// the pipelines of `set` (whose sample count the targets must have).
-    pub(crate) fn plates_pass(&self, enc: &mut wgpu::CommandEncoder, tiles: &[&GpuTile], targets: &PlateTargets, set: &crate::setup::PlateSet) {
-        let attach = |i: usize| {
-            let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-            Some(match &targets.msaa {
-                Some(msaa) => wgpu::RenderPassColorAttachment {
-                    view: &msaa[i],
-                    depth_slice: None,
-                    resolve_target: Some(&targets.resolved[i]),
-                    // Multisampled storage is only needed until the resolve.
-                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Discard },
-                },
-                None => wgpu::RenderPassColorAttachment {
-                    view: &targets.resolved[i],
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-                },
-            })
-        };
-        let mut pass =
-            enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("plates"), color_attachments: &[attach(0), attach(1)], ..Default::default() });
-        let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
-        // Each tile's commands (None: its paper), skipping what profiling asks to.
-        let cmds: Vec<Vec<Option<&crate::mesh::Cmd>>> = tiles
-            .iter()
-            .map(|tile| {
-                let paper = self.transparent.then_some(None);
-                let kept = tile.cmds.iter().filter(|cmd| {
-                    let bit = match cmd.kind {
-                        CmdKind::Lines => 1,
-                        CmdKind::Tris | CmdKind::Patterns => 2,
-                        CmdKind::Raster(_) => 4,
-                    };
-                    skip & bit == 0
-                });
-                paper.into_iter().chain(kept.map(Some)).collect()
-            })
-            .collect();
-        let keys: Vec<Vec<Pipe>> = cmds.iter().map(|c| c.iter().map(|cmd| pipe(*cmd)).collect()).collect();
-        // What is bound: pipeline, tile (bind group 0) and that tile's vertex buffer.
-        let (mut pipeline, mut bound, mut buffer) = (None, usize::MAX, None);
-        for (t, i) in interleave(&keys) {
-            let (tile, cmd, key) = (tiles[t], cmds[t][i], keys[t][i]);
-            if bound != t {
-                pass.set_bind_group(0, &tile.bind, &[]);
-                (bound, buffer) = (t, None);
-            }
-            if pipeline != Some(key) {
-                let k = key.1 as usize;
-                pass.set_pipeline(match key.0 {
-                    PipeKind::Paper => &set.paper,
-                    PipeKind::Tris => &set.tri[k],
-                    PipeKind::Patterns => &set.pattern[k.min(1)],
-                    PipeKind::Lines => &set.line[k],
-                    PipeKind::Tint => &set.tint[k.min(1)],
-                });
-                if key.0 == PipeKind::Patterns {
-                    pass.set_bind_group(1, &self.patterns, &[]);
-                }
-                pipeline = Some(key);
-            }
-            let Some(cmd) = cmd else {
-                pass.set_vertex_buffer(0, tile.paper.slice(..));
-                buffer = None;
-                pass.draw(0..6, 0..1);
-                continue;
-            };
-            match cmd.kind {
-                CmdKind::Tris | CmdKind::Patterns => {
-                    if buffer != Some(CmdKind::Tris) {
-                        pass.set_vertex_buffer(0, tile.verts.slice(..));
-                        pass.set_index_buffer(tile.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        buffer = Some(CmdKind::Tris);
-                    }
-                    pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
-                }
-                CmdKind::Lines => {
-                    if buffer != Some(CmdKind::Lines) {
-                        pass.set_vertex_buffer(0, tile.lines.slice(..));
-                        buffer = Some(CmdKind::Lines);
-                    }
-                    pass.draw(0..4, cmd.start..cmd.start + cmd.count);
-                }
-                CmdKind::Raster(r) => {
-                    let Some(Some(tint)) = tile.tints.get(r as usize) else { continue };
-                    pass.set_bind_group(2, &tint.bind, &[]);
-                    pass.set_vertex_buffer(0, tint.quad.slice(..));
-                    buffer = None;
-                    pass.draw(0..6, 0..1);
-                }
-            }
+    /// The composition pass: the plates of target set `i` multiplied into colour on `target`.
+    pub(crate) fn compose_pass(&self, enc: &mut wgpu::CommandEncoder, i: usize, target: &wgpu::TextureView) {
+        let attach = Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(if self.transparent { wgpu::Color::TRANSPARENT } else { wgpu::Color::WHITE }),
+                store: wgpu::StoreOp::Store,
+            },
+        });
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("compose"), color_attachments: &[attach], ..Default::default() });
+        if SKIP.load(std::sync::atomic::Ordering::Relaxed) & 8 == 0 {
+            pass.set_pipeline(&self.compose[self.transparent as usize]);
+            pass.set_bind_group(0, &self.targets[i].compose_bind, &[]);
+            pass.draw(0..3, 0..1);
         }
     }
 
@@ -393,28 +319,11 @@ impl Renderer {
         let (pw, ph) = (((size[0] as f64 * scale).ceil() as u32).max(1), ((size[1] as f64 * scale).ceil() as u32).max(1));
         let samples = if self.set(self.samples).is_some() { self.samples } else { SAMPLES };
         let i = self.targets(gpu, pw, ph, samples);
-        let t = &self.targets[i];
         // The plates cover the same ground with fewer, larger pixels.
         self.aim(gpu, tiles, place, size, [pw, ph]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        self.plates_pass(&mut enc, tiles, &t.plates, self.set(samples).expect("the default set is always built"));
-        {
-            let attach = Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(if self.transparent { wgpu::Color::TRANSPARENT } else { wgpu::Color::WHITE }),
-                    store: wgpu::StoreOp::Store,
-                },
-            });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("compose"), color_attachments: &[attach], ..Default::default() });
-            if SKIP.load(std::sync::atomic::Ordering::Relaxed) & 8 == 0 {
-                pass.set_pipeline(&self.compose[self.transparent as usize]);
-                pass.set_bind_group(0, &t.compose_bind, &[]);
-                pass.draw(0..3, 0..1);
-            }
-        }
+        self.plates_pass(&mut enc, tiles, &self.targets[i].plates, self.set(samples).expect("the default set is always built"));
+        self.compose_pass(&mut enc, i, target);
         gpu.queue.submit([enc.finish()]);
     }
 }

@@ -24,7 +24,7 @@ class TileHttpHookTest {
         // Only after the app's own style has loaded, or its release tiles would come through this client.
         val map = ImageryProbe.settledMap(rule, rule.activity)
         HttpRequestUtil.setOkHttpClient(http)
-        val style = """{"version":8,"sources":{"test":{"type":"raster","tiles":["https://bushline.invalid/v1/r/proof/t/topo50/{z}/{x}/{y}"],"tileSize":256,"minzoom":0,"maxzoom":0}},"layers":[{"id":"test","type":"raster","source":"test"}]}"""
+        val style = """{"version":8,"sources":{"test":{"type":"raster","tiles":["https://bushline.invalid/v1/r/proof/t/aerial/{z}/{x}/{y}"],"tileSize":256,"minzoom":0,"maxzoom":0}},"layers":[{"id":"test","type":"raster","source":"test"}]}"""
         try {
             MapLibre.setConnected(false)
             ImageryProbe.onMain { map.setStyle(Style.Builder().fromJson(style)) }

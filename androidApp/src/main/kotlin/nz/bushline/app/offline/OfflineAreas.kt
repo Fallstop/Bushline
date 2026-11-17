@@ -17,6 +17,7 @@ import nz.bushline.app.download.DownloadStopped
 import nz.bushline.app.tileapi.AreaStore
 import nz.bushline.app.tileapi.TileRuntime
 import nz.bushline.app.tileapi.VerifiedRelease
+import nz.bushline.app.topo.TopoPacks
 import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.offline.AreaQuote
 import nz.bushline.shared.offline.AreaQuotes
@@ -37,7 +38,10 @@ interface TransferHost {
  * nothing on the worker may touch the store while [running] is set.
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class OfflineAreas(private val app: Application, private val tiles: TileRuntime, private val scope: CoroutineScope, doc: StateFlow<DocSnapshot?>) {
+class OfflineAreas(
+    private val app: Application, private val tiles: TileRuntime, private val scope: CoroutineScope, doc: StateFlow<DocSnapshot?>,
+    private val topo: TopoPacks, private val topoAreas: AreaTopo,
+) {
     private fun thread(name: String) = Executors.newSingleThreadExecutor { Thread(it, name).apply { isDaemon = true } }.asCoroutineDispatcher()
     private val worker = thread("bushline-areas")
     private val transferThread = thread("bushline-area-transfer")
@@ -68,9 +72,11 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     val state: StateFlow<OfflineUi> = _state.asStateFlow()
     val draft = MutableStateFlow<AreaDraft?>(null)
 
-    val quote: StateFlow<QuoteUi?> = combine(draft, tiles.release, state.map { it.installedHashes to it.areas.map { a -> a.name } }.distinctUntilChanged(), doc) { d, r, (hashes, names), docs ->
-        Quoting(d, r, hashes, names.toSet(), docs)
-    }.debounce(120).mapLatest { q -> withContext(Dispatchers.Default) { q.compute(state.value.usage?.let { it.usableBytes - it.safetyReserveBytes }) } }
+    val quote: StateFlow<QuoteUi?> = combine(draft, tiles.release,
+        state.map { Triple(it.installedHashes, it.areas.map { a -> a.name }, it.topoDiskBytes) }.distinctUntilChanged(), doc, topo.latest,
+    ) { d, r, (hashes, names, _), docs, packs ->
+        Quoting(d, r, hashes, names.toSet(), docs, packs)
+    }.debounce(120).mapLatest { q -> withContext(Dispatchers.Default) { q.compute(state.value.usage?.let { it.usableBytes - it.safetyReserveBytes }, topoAreas::quote) } }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     fun start() {
@@ -79,10 +85,11 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             areas = tiles.areas!!
             recs = records.load().toMutableMap()
             // Receipts whose record was lost (a discard racing completion, an unreadable file) stay visible and deletable.
-            val found = StoreSnap.read(areas, ::decode)
+            val found = read()
             AreaUiBuilder.orphans(found, recs.keys).forEach { put(it) }
             // A pending download with no record and nothing installed cannot be shown or resumed: reclaim it.
             (found.jobs.keys - found.installed.keys - recs.keys).forEach { areas.discard(it) }
+            (topoAreas.pins.ids() - recs.keys).forEach { topoAreas.pins.remove(it) }
             settle()
             while (true) {
                 run(commands.receive())
@@ -90,9 +97,10 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
                 settle()
             }
         }
-        scope.launch { tiles.release.drop(1).collect { post { offers = AreaUiBuilder.offers(recs, snap, it) } } }
+        scope.launch { tiles.release.drop(1).collect { post { offers = offers(it) } } }
+        scope.launch { topo.latest.drop(1).collect { post { offers = offers(tiles.release.value) } } }
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { post {} }
+            override fun onAvailable(network: Network) { topo.recheck(); post {} }
             override fun onLost(network: Network) { post {} }
         })
         // Scheduling a user-initiated job is only allowed while the app is visible.
@@ -153,7 +161,8 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
     fun discard(id: String) = post {
         exclusive(id) {
             areas.discard(id)
-            if (failures[id]?.contains("no longer on the server") == true) tiles.refresh()
+            topoAreas.pins.discardPending(id)
+            if (failures[id]?.contains("no longer on the server") == true) { tiles.refresh(); scope.launch(Dispatchers.IO) { topo.refresh() } }
             failures.remove(id); notes.remove(id)
             val rec = recs[id] ?: return@exclusive
             if (snap.installed[id] == null) forget(id) else put(rec.copy(wanted = false, updateRequested = false))
@@ -177,17 +186,19 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         running?.let { r -> if (r.id == id) r.control.cancel() else r.control.pause() }
         transfer?.join()
         // The transfer may have just installed: decide on the store as it is now.
-        snap = StoreSnap.read(areas, ::decode)
+        snap = read()
         block()
     }
 
     private fun put(rec: AreaRecord) { records.save(rec); recs[rec.id] = rec }
-    private fun forget(id: String) { records.delete(id); recs.remove(id) }
+    private fun forget(id: String) { records.delete(id); recs.remove(id); topoAreas.pins.remove(id) }
+    private fun read() = StoreSnap.read(areas, ::decode, topoAreas.pins)
+    private fun offers(release: VerifiedRelease?) = AreaUiBuilder.offers(recs, snap, release) { topoAreas.offer(it, snap.topo.areas[it.id], topo.latest.value) }
 
     private suspend fun settle() {
         if (transfer == null) {
-            snap = StoreSnap.read(areas, ::decode)
-            offers = AreaUiBuilder.offers(recs, snap, tiles.release.value)
+            snap = read()
+            offers = offers(tiles.release.value)
         }
         publish()
         pump()
@@ -195,8 +206,12 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
 
     private fun publish() {
         _state.value = AreaUiBuilder.build(recs, snap, running, failures, notes, offers, networkUp(), tiles.origin != null, tiles.release.value?.release?.id) { rec, r ->
-            quotes.getOrPut("${rec.id}/${r.manifest.revision}/${rec.layers.sorted()}") {
-                runCatching { AreaQuotes.quote(r.metadata.indices, rec.ring, rec.layers, previous = r.hashes) }.getOrNull()
+            val topoFacts = topoAreas.installed(snap.topo.areas[rec.id])
+            quotes.getOrPut("${rec.id}/${r.manifest.revision}/${rec.layers.sorted()}/${topoFacts?.bytes}") {
+                runCatching {
+                    val q = AreaQuotes.quote(r.metadata.indices.filter { it.layer.id !in RETIRED_LAYERS }, rec.ring, rec.layers, previous = r.hashes)
+                    q.copy(layers = q.layers + listOfNotNull(topoFacts))
+                }.getOrNull()
             }
         }
     }
@@ -207,69 +222,98 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
         for (next in recs.values.filter { it.wanted }.sortedBy { it.created }) {
             if (h == null) {
                 val replace = nudge.also { nudge = false }
-                if (!scheduler.ensure(snap.jobs[next.id]?.manifest?.totalUniqueBytes ?: 0, replace)) {
+                val bytes = (snap.jobs[next.id]?.manifest?.totalUniqueBytes ?: 0) + (snap.topoPending(next.id)?.fetch ?: 0)
+                if (!scheduler.ensure(bytes, replace)) {
                     notes[next.id] = "Android didn't start the download. Open Bushline to continue."
                     publish()
                 }
                 return
             }
-            val manifest = prepare(next) ?: continue
-            return start(next, manifest, h)
+            val work = prepare(next) ?: continue
+            return start(next, work, h)
         }
         // Nothing can start: finish, rescheduling while areas still wait (for the release) so the job backs off.
         if (h != null) { host = null; h.finish(recs.values.any { it.wanted }) }
         publish()
     }
 
-    /** A durable PAUSED store job with exact objects, so the space check and plan happen up front. */
-    private fun prepare(rec: AreaRecord): HostedManifest? {
+    /** What a transfer does: the store job's objects, then (if [topo]) the area's planned Topo blocks. */
+    private class Work(val manifest: HostedManifest?, val topo: Boolean)
+
+    /**
+     * A durable PAUSED store job with exact objects and a durable Topo plan, so the space checks and plans
+     * happen up front. Null when there is nothing to do or it must wait.
+     */
+    private fun prepare(rec: AreaRecord): Work? {
         val job = snap.jobs[rec.id]
         val release = tiles.release.value
-        if (job != null && !(rec.updateRequested && release != null && snap.jobReleases[rec.id] != release.release.id)) return job.manifest
-        if (snap.installed[rec.id] != null && !rec.updateRequested) { put(rec.copy(wanted = false)); return null }
-        if (release == null) { notes[rec.id] = "Waiting for the map server"; return null }
+        val installed = snap.installed[rec.id]
+        val packs = topo.latest.value
+        val pins = snap.topo.areas[rec.id]
+        val needStore = when {
+            job != null -> rec.updateRequested && release != null && snap.jobReleases[rec.id] != release.release.id
+            installed == null -> true
+            else -> rec.updateRequested && release != null && installed.metadata.release.id != release.release.id
+        }
+        val names = packs.map { it.pointer.name }
+        val needTopo = TOPO_LAYER in rec.layers && when {
+            pins?.pending != null -> rec.updateRequested && packs.isNotEmpty() && pins.pending.packs != names
+            pins?.installed == null -> true
+            else -> rec.updateRequested && packs.isNotEmpty() && pins.installed.packs != names
+        }
+        if (!needStore && !needTopo && job == null && pins?.pending == null) { put(rec.copy(wanted = false, updateRequested = false)); return null }
+        if ((needStore && release == null) || (needTopo && packs.isEmpty())) { notes[rec.id] = "Waiting for the map server"; return null }
         return try {
-            if (job != null) areas.discard(rec.id)
-            val indices = release.indices.filter { it.layer.id in rec.layers }
-            val plan = AreaPlanner.plan(indices, rec.ring, AreaQuotes.ALL_ZOOMS, snap.hashes, snap.installed[rec.id]?.hashes.orEmpty())
-            val revision = "${release.release.id.take(56)}.${rec.next}"
-            put(rec.copy(next = rec.next + 1))
-            try { areas.install(rec.id, revision, plan, release, check = { throw DownloadStopped(DownloadState.PAUSED) }) } catch (_: DownloadStopped) {}
-            // Only now is the update a store job; a failure before this keeps it requested for Retry.
+            if (needStore) {
+                if (job != null) areas.discard(rec.id)
+                val indices = release!!.indices.filter { it.layer.id in rec.layers && it.layer.id !in RETIRED_LAYERS }
+                val plan = AreaPlanner.plan(indices, rec.ring, AreaQuotes.ALL_ZOOMS, snap.hashes, installed?.hashes.orEmpty())
+                val revision = "${release.release.id.take(56)}.${rec.next}"
+                put(rec.copy(next = rec.next + 1))
+                try { areas.install(rec.id, revision, plan, release, check = { throw DownloadStopped(DownloadState.PAUSED) }) } catch (_: DownloadStopped) {}
+            }
+            if (needTopo) topoAreas.plan(rec.id, packs, rec.ring)
+            // Only now is the update planned; a failure before this keeps it requested for Retry.
             recs[rec.id]?.let { put(it.copy(updateRequested = false)) }
             failures.remove(rec.id); notes.remove(rec.id)
-            snap = StoreSnap.read(areas, ::decode)
-            snap.jobs[rec.id]?.manifest
+            snap = read()
+            Work(snap.jobs[rec.id]?.manifest, snap.topoPending(rec.id) != null).takeIf { it.manifest != null || it.topo }
         } catch (e: Exception) {
             Log.w(TAG, "Preparing ${rec.id} failed", e)
             failures[rec.id] = describe(e)
             recs[rec.id]?.let { put(it.copy(wanted = false)) }
-            snap = StoreSnap.read(areas, ::decode)
+            snap = read()
             null
         }
     }
 
-    private fun start(rec: AreaRecord, manifest: HostedManifest, h: TransferHost) {
-        val unique = manifest.components.map { it.objectRef }.distinctBy { it.sha256 }
+    private fun start(rec: AreaRecord, work: Work, h: TransferHost) {
+        val unique = work.manifest?.components.orEmpty().map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }
-        val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name)
+        val pending = snap.topoPending(rec.id)
+        val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name,
+            pending?.fetch ?: 0, pending?.done ?: 0)
         val startDone = r.done
         running = r
         failures.remove(rec.id); notes.remove(rec.id)
         publish()
         var last = 0L
+        fun report() {
+            val now = System.nanoTime()
+            if (now - last >= 500_000_000L) {
+                last = now
+                h.progress(r.name, r.done, r.size)
+                _state.update { s -> s.copy(areas = s.areas.map { a -> if (a.id == rec.id) a.copy(job = a.job?.copy(doneBytes = r.done)) else a }) }
+            }
+        }
         transfer = scope.launch(transferThread) {
             val result = runCatching {
-                areas.store.installBlocking(manifest, { r.control.check() }) { p ->
-                    r.progress(p.sha256, p.durableBytes)
-                    val now = System.nanoTime()
-                    if (now - last >= 500_000_000L) {
-                        last = now
-                        h.progress(r.name, r.done, r.total - r.base)
-                        _state.update { s -> s.copy(areas = s.areas.map { a -> if (a.id == rec.id) a.copy(job = a.job?.copy(doneBytes = r.done)) else a }) }
-                    }
+                // Topo first: while the store job is unfinished the area reads as downloading, and it finishes last.
+                if (work.topo) topoAreas.pins.fetch(rec.id, topo::range, { r.control.check() }) { r.topoProgress(it); report() }
+                work.manifest?.let { m ->
+                    areas.store.installBlocking(m, { r.control.check() }) { p -> r.progress(p.sha256, p.durableBytes); report() }
+                    areas.refresh()
                 }
-                areas.refresh()
             }
             post { ended(rec.id, result.exceptionOrNull(), progressed = r.done > startDone) }
         }
@@ -298,7 +342,7 @@ class OfflineAreas(private val app: Application, private val tiles: TileRuntime,
             else -> {
                 Log.w(TAG, "Download $id failed", failure)
                 // A dropped release means this phone's metadata is stale too; fresh metadata makes the next offer good.
-                if (failure.message?.startsWith("Object HTTP 404") == true) tiles.refresh()
+                if (failure.message?.startsWith("Object HTTP 404") == true) { tiles.refresh(); scope.launch(Dispatchers.IO) { topo.refresh() } }
                 failures[id] = describe(failure, update = snap.installed[id] != null); put(rec.copy(wanted = false))
             }
         }

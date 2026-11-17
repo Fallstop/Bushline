@@ -25,7 +25,7 @@ Together they are **Yours**. Home shows a few of them; the **Library** holds the
 7. **Everything can leave the app.** Places share as text with NZTM, lat/lon and a link; routes and walks export as GPX through the share sheet; every point has Copy. Search accepts pasted coordinates in lat/lon or NZTM.
 8. **Bring your own map.** Layers lists *Your layers*: an XYZ tile URL (HTTPS, fetched live, never saved offline), or a picture of a map. The picture is held still on screen while you move the map under it until they match, then pinned by its four corners through the map's own projection. Precise multi-point georeferencing can come later; this already handles scans and sign boards.
 9. **No coverage shading toggle.** Offline coverage matters when choosing downloads, so it is shown on Offline maps, not as a map overlay you must manage.
-10. **Layer choices are real previews** of the current view in each basemap (MapLibre snapshots), not swatches.
+10. **Layer choices are real previews** of the current view in each basemap (MapLibre snapshots), not swatches. Topo is the exception: the snapshotter cannot draw its custom layer, so it shows a fixed patch of Topo in the printed maps' inks (contours, bush, a tarn, a track).
 11. **Bring your own hikes.** A GPX file opened with or shared to Bushline is previewed on the map, then saved: tracks and routes become Routes whose legs are the file's own lines (solid, never re-routed), waypoints become Places. A timed track stays a Route that keeps its times; a Walk is only ever a Bushline recording. See [gpx-import.md](gpx-import.md).
 
 ## Navigation
@@ -79,14 +79,14 @@ Redrawn 2026-11-10 after the owner found the DOC tracks ugly: a fat orange line 
 
 ## Elevation
 
-Relief shading and terrain profiles come from the release's `elevation` layer: relief under every line on OSM and (lighter) Topo50, never over aerial photos; profiles you can scrub, with gaps kept and the height datum stated. See [elevation-profiles.md](elevation-profiles.md).
+Relief shading and terrain profiles come from the release's `elevation` layer: relief under every line on OSM, never over Topo (which prints LINZ's own relief shading) or aerial photos; profiles you can scrub, with gaps kept and the height datum stated. See [elevation-profiles.md](elevation-profiles.md).
 
 ## First run and edge states
 
 Added 2026-11-04 (W11). Accessibility findings are in [accessibility.md](accessibility.md).
 
 - **One page, once.** A new install opens on the map of New Zealand with a **Welcome** page in the sheet. It is a page, not a slideshow or a tab: the map stays above it, and back, its close button ("Skip introduction") or any start leaves it for good. It has three parts:
-  - "Maps for your own hikes", with one line on Topo50, aerial photos and DOC data.
+  - "Maps for your own hikes", with one line on Topo, aerial photos and DOC data.
   - A legend headed *Without signal*. Its swatches are drawn the way the map draws those things: a dashed area outline for "Areas you download", a DOC track with a hut dot for "DOC tracks, huts and campsites" (all of New Zealand, kept on this phone), and bare grid paper for "Everywhere else" (browsing needs signal, so download before you go).
   - *Start here*: Find a place (focuses search and opens the keyboard), Plan a route, and Download an area for a trip (the chooser, with Offline maps under it so a confirmed download lands on its progress).
 

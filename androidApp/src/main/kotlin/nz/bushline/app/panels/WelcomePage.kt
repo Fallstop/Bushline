@@ -52,12 +52,12 @@ fun ColumnScope.WelcomePage(actions: ShellActions, live: LiveUi, hasServer: Bool
     PeekArea {
         PageHeader("Maps for your own hikes", null, onClose = done, closeLabel = "Skip introduction", kicker = "Kia ora")
         // Body text, not the header's two-line facts slot, so the aerial qualifier is never cut off.
-        Text("Topo50 and DOC tracks and huts for all of Aotearoa New Zealand, with aerial photos for a growing share of it.",
+        Text("Topo maps and DOC tracks and huts for all of Aotearoa New Zealand, with aerial photos for a growing share of it.",
             style = Type.body, modifier = Modifier.padding(top = 2.dp))
     }
     if (live.release == null) MapMissing(hasServer, live, actions)
     Section("Without signal")
-    Legend({ areaSwatch() }, "Areas you download", "The layers you pick for a trip, such as Topo50 and aerial photos. They work anywhere.")
+    Legend({ areaSwatch() }, "Areas you download", "The layers you pick for a trip, such as Topo and aerial photos. They work anywhere.")
     Legend({ docSwatch() }, "DOC tracks, huts and campsites",
         if (live.doc != null) "All of New Zealand, kept on this phone." else "All of New Zealand, kept on this phone once Bushline is online.")
     Legend({ blankSwatch() }, "Everywhere else", "Browsing the map needs signal, so download an area before you go.")

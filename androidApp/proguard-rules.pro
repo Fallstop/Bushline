@@ -9,3 +9,8 @@
 # Crash traces stay readable with the mapping file kept beside each release.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# The vector Topo renderer finds these by name over JNI.
+-keepclasseswithmembernames class nz.bushline.app.topo.TopoNative { native <methods>; }
+-keep interface nz.bushline.app.topo.TopoSink { *; }
+-keepclassmembers class * implements nz.bushline.app.topo.TopoSink { byte[] block(int, int, int, int, long, int); void repaint(); }

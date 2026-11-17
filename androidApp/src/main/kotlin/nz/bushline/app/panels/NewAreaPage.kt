@@ -54,6 +54,7 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
     val quote = q?.quote
     val name = draft?.name ?: q?.suggestedName.orEmpty()
     val plan = quote?.plan
+    val downloadBytes = q?.downloadBytes ?: 0
     val confirm = {
         val quoted = q
         val ring = quoted?.ring
@@ -78,18 +79,18 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
         val problem = q?.problem
         if (problem != null) Text(problem, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
         else if (plan != null) ActionRow {
-            ActionButton("Download ${Units.bytes(plan.downloadBytes)}", Icons.Download, primary = true, onClick = start)
+            ActionButton("Download ${Units.bytes(downloadBytes)}", Icons.Download, primary = true, onClick = start)
             q?.freeBytes?.let { Text("of ${Units.bytes(it)} free", style = Type.small, modifier = Modifier.padding(start = 8.dp)) }
         }
         // Android slows and starts refusing writes as storage fills; say so before the download, not after.
-        val left = q?.freeBytes?.let { f -> plan?.let { f - it.downloadBytes } }
+        val left = q?.freeBytes?.let { f -> plan?.let { f - downloadBytes } }
         if (problem == null && left != null && left < NEARLY_FULL) Text("This leaves only ${Units.bytes(left)} free on the phone. Photos, updates and other apps need room too.",
             style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp).testTag("nearly-full"))
         else if (q?.quote == null && q?.problem == null) Text("Measuring the area…", style = Type.meta, modifier = Modifier.padding(top = 8.dp))
     }
     Section("Name")
     DraftNameField(name) { v -> offline.draft.update { it?.copy(name = v) } }
-    plan?.let { p ->
+    q?.takeIf { plan != null }?.let { p ->
         val shared = p.totalBytes - p.downloadBytes
         if (shared > 0) Note("${Units.bytes(shared)} of this is already on this phone and won't download again.")
     }
@@ -138,7 +139,7 @@ fun layerFacts(l: LayerQuote): String {
     val res = AreaQuotes.resolution(l.sources)
     val years = AreaQuotes.years(l.sources)
     return when (l.id) {
-        "topo50" -> if (l.cells == 0) "No Topo50 here" else "LINZ 1:50,000 maps" + sheetNames(l).let { if (it.isEmpty()) "" else " · $it" }
+        "topo" -> if (l.cells == 0) "No Topo here" else "LINZ Topo50 and Topo250 maps, 1:50,000 and 1:250,000"
         "aerial" -> if (l.cells == 0) "No aerial imagery here yet; satellite fills in" else
             listOfNotNull(coverage(l.coverage), res, years).joinToString(" · ")
         "satellite" -> listOfNotNull(res, years, "fills gaps in aerial").joinToString(" · ")
@@ -147,8 +148,6 @@ fun layerFacts(l: LayerQuote): String {
         else -> l.name
     }
 }
-
-private fun sheetNames(l: LayerQuote) = l.sources.map { it.title.substringAfter(" - ", it.title) }.distinct().take(3).joinToString(", ")
 
 private fun coverage(f: Double): String {
     val pct = (f * 100).roundToInt()

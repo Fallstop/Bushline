@@ -28,6 +28,8 @@ data class LiveUi(
     val notificationsAllowed: Boolean = true,
     /** The verified tile release the map draws, or null when this phone has none. */
     val release: VerifiedRelease? = null,
+    /** The vector Topo packs the map has, for credits; empty until one is known. */
+    val topo: List<nz.bushline.app.map.TopoEdition> = emptyList(),
     /** DOC tracks, huts and campsites, or null until loaded. */
     val doc: DocSnapshot? = null,
     /** The user's own places, routes and layers, plus finished walks read from their journals. */

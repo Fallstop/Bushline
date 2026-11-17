@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import nz.bushline.app.offline.UpdateUi
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
@@ -59,9 +60,7 @@ fun ColumnScope.AreaPage(id: String, state: ShellState, actions: ShellActions, n
     }
     a.update?.let { u ->
         Section("Update")
-        Text(if (u.downloadBytes > 0) "A newer map changes ${u.changed} file${if (u.changed == 1) "" else "s"} here: ${Units.bytes(u.downloadBytes)} to download. " +
-            "This area keeps working until the update finishes."
-            else "A newer map rearranges the files here. Nothing new to download.", style = Type.body)
+        Text(updateText(u), style = Type.body)
         ActionRow { ActionButton(if (u.downloadBytes > 0) "Update · ${Units.bytes(u.downloadBytes)}" else "Update", Icons.Download, primary = true, onClick = { offline.update(id) }) }
     }
     Section("Name")
@@ -75,4 +74,19 @@ fun ColumnScope.AreaPage(id: String, state: ShellState, actions: ShellActions, n
     val size = AreaGeometry.size(a.record.ring)
     Fact("Area", "${AreaGeometry.label(size)} · ${Units.number(size.areaKm2)} km²")
     if (installed == null) Text("This area works offline once it has finished downloading.", style = Type.small.copy(color = Alidade.Ink3), modifier = Modifier.padding(top = 8.dp))
+}
+
+/** Topo packs share no tiles from one edition to the next, so a Topo update is the whole Topo of the area. */
+fun updateText(u: UpdateUi): String {
+    if (u.downloadBytes == 0L) return "A newer map rearranges the files here. Nothing new to download."
+    val raster = u.downloadBytes - u.topoBytes
+    val parts = listOfNotNull(
+        if (u.changed > 0) "A newer map changes ${u.changed} file${if (u.changed == 1) "" else "s"} here: ${Units.bytes(raster)}." else null,
+        when {
+            !u.topo -> null
+            u.topoFirst -> "Topo is now drawn on the phone, so this area needs it downloaded again: ${Units.bytes(u.topoBytes)}."
+            else -> "Topo has a new edition. Its changes can't be picked out, so this area's Topo downloads again in full: ${Units.bytes(u.topoBytes)}."
+        },
+    )
+    return parts.joinToString(" ") + " This area keeps working until the update finishes."
 }

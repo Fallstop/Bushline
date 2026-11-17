@@ -36,10 +36,19 @@ object MapBridge {
     @Volatile var alignRect: Rect? = null
 }
 
-/** The current view drawn in [basemap], so the layer choice shows real map rather than a swatch. */
+/**
+ * The current view drawn in [basemap], so the layer choice shows real map rather than a swatch. Topo is the
+ * exception: a snapshot cannot draw its custom layer, so it shows a [TopoSwatch].
+ */
 @Composable
 fun BasemapPreview(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heightDp: Int,
     renderer: PreviewRenderer, modifier: Modifier = Modifier, relief: Boolean = true) {
+    if (basemap == Basemap.Topo) TopoSwatch(modifier) else Snapshot(basemap, camera, widthDp, heightDp, renderer, modifier, relief)
+}
+
+@Composable
+private fun Snapshot(basemap: Basemap, camera: CameraReadout?, widthDp: Int, heightDp: Int,
+    renderer: PreviewRenderer, modifier: Modifier, relief: Boolean) {
     val density = LocalDensity.current.density
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val json by MapBridge.style.collectAsState()

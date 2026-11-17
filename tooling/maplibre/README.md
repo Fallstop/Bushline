@@ -1,4 +1,7 @@
-# Native AVIF decoding for MapLibre Android
+# Bushline's MapLibre Android build
+
+Two changes to MapLibre Native 13.7.1, both described here: native AVIF decoding (most of this page),
+and the host for the vector Topo layer ([Vector Topo host](#vector-topo-host)).
 
 The Android 13 OnePlus A6013 platform decoder drops AVIF alpha: both
 `BitmapFactory` and software `ImageDecoder` return an opaque bitmap for the
@@ -19,6 +22,17 @@ Android's existing decoder rather than being silently ignored; on Android 13
 that fallback retains the platform's alpha limitation.
 Decoded dimensions are limited to 4096 and 16 million pixels; encoded input is
 limited to 32 MiB. Animated AVIF is not a map-tile format and is rejected.
+
+## Vector Topo host
+
+`topo_host.cpp` is compiled into MapLibre's core. It implements a custom layer host that forwards
+MapLibre's callbacks to the app's Rust renderer (`toporender/crates/topo-android`) together with what the
+public custom-layer parameters leave out: the Vulkan instance, the graphics queue family and the
+framebuffer's size. The renderer finds it by name (`bushline_topo_host_new`), so `version-script.in`
+(MapLibre's, with that one symbol added) exports it. One line of MapLibre itself is edited, by `build.py`:
+the Vulkan instance asks for API 1.1 instead of 1.0, which the renderer (wgpu, sharing MapLibre's device)
+requires and Android 13 guarantees. `build.py` refuses a tree where that line has changed, and packaging
+checks the symbol is exported. See [vector-topo.md](../../docs/vector-topo.md).
 
 ## Build
 
@@ -58,7 +72,7 @@ checked out at the commits recorded by the pinned renderer tree. The fork
 retains the upstream AAR's classes, resources, manifest, consumer rules and
 transitive Maven dependencies; it replaces its JNI libraries with the two
 new builds. The local module is
-`nz.bushline.native:maplibre-android:13.7.1-avif.1`, under the ignored
+`nz.bushline.native:maplibre-android:13.7.1-bushline.2`, under the ignored
 `build/native-maven` directory. Sixteen-KiB ELF page alignment is explicit.
 The native build retains the upstream artifact's Vulkan renderer. Packaging
 checks the Java renderer strategy and both libraries' backend symbols together;

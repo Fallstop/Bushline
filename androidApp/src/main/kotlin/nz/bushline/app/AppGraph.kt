@@ -35,6 +35,12 @@ class AppGraph(context: Context) {
 
     val tiles = nz.bushline.app.tileapi.TileRuntime(app, appScope)
 
+    /** Topo blocks offline areas keep; never evicted. */
+    private val topoPins = nz.bushline.app.topo.TopoPins(File(privateRoot, "topo-pins"))
+
+    /** The vector Topo packs the map draws its Topo basemap from. */
+    val topo = nz.bushline.app.topo.TopoPacks(File(privateRoot, "topo"), File(app.cacheDir, "topo"), tiles.origin, { tiles.http }, appScope, pins = topoPins)
+
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
     private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets)
     val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
@@ -45,7 +51,8 @@ class AppGraph(context: Context) {
     val profiles = nz.bushline.app.elevation.ProfileService(app, tiles)
 
     /** Offline areas on the unified tile API: choosing, downloading in the background, updating. */
-    val offline = nz.bushline.app.offline.OfflineAreas(app as android.app.Application, tiles, appScope, doc)
+    val offline = nz.bushline.app.offline.OfflineAreas(app as android.app.Application, tiles, appScope, doc, topo,
+        nz.bushline.app.offline.AreaTopo(topoPins, nz.bushline.app.topo.TopoIndex.native))
 
     private val clock = { AndroidTrackingClock.from(app) }
     val location = LocationHub(app, clock)
@@ -56,6 +63,7 @@ class AppGraph(context: Context) {
 
     fun start() {
         tiles.start()
+        topo.start()
         docs.start()
         offline.start()
         appScope.launch(Dispatchers.IO) { RetiredPack.clean(app) }

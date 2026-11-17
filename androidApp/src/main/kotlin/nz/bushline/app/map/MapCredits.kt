@@ -22,33 +22,41 @@ data class LayerCredit(
 
 /** Credits and coverage wording, all read from the verified release and the DOC snapshot. */
 object MapCredits {
-    /** Release layers each basemap draws, most prominent first. OSM labels sit over every basemap. */
+    /**
+     * Release layers each basemap draws, most prominent first. OSM labels sit over every basemap, and OSM
+     * fills under Topo where it has no pack. Topo itself is not a release layer: see [TopoCredit].
+     */
     fun layers(basemap: Basemap): List<String> = when (basemap) {
-        Basemap.Topo -> listOf("topo50", "osm")
-        Basemap.Vector -> listOf("osm")
+        Basemap.Topo, Basemap.Vector -> listOf("osm")
         Basemap.Aerial -> listOf("aerial", "satellite", "osm")
     }
 
-    private val LABELS = mapOf("topo50" to "Topo50", "aerial" to "Aerial", "satellite" to "Satellite", "elevation" to "Elevation")
-    private val SHORT = mapOf("Toitū Te Whenua Land Information New Zealand" to "Toitū Te Whenua LINZ")
+    /** Release layers the app no longer draws or keeps. Releases still carry raster Topo50; it credits nothing. */
+    val RETIRED = setOf("topo50")
 
-    fun index(release: VerifiedRelease?, layer: String): CellIndex? = release?.indices?.firstOrNull { it.layer.id == layer }
+    private val LABELS = mapOf("aerial" to "Aerial", "satellite" to "Satellite", "elevation" to "Elevation")
+    private val SHORT = mapOf(TopoCredit.LICENSOR to "Toitū Te Whenua LINZ")
 
-    /** [layers] plus the elevation layer where its relief is drawn; aerial photos never get relief. */
+    fun index(release: VerifiedRelease?, layer: String): CellIndex? =
+        if (layer in RETIRED) null else release?.indices?.firstOrNull { it.layer.id == layer }
+
+    /** [layers] plus the elevation layer where its relief is drawn: OSM only, as Topo prints its own and photos have their own. */
     fun drawn(release: VerifiedRelease?, basemap: Basemap, relief: Boolean): List<String> {
         val dem = index(release, "elevation")?.let { DemEncoding.of(it.layer)?.drawableByMapLibre } == true
-        return layers(basemap) + listOfNotNull("elevation".takeIf { relief && dem && basemap != Basemap.Aerial })
+        return layers(basemap) + listOfNotNull("elevation".takeIf { relief && dem && basemap == Basemap.Vector })
     }
 
     /** The one-line credit under the map: who made what is on screen now, including drawn [relief]. */
-    fun line(release: VerifiedRelease?, basemap: Basemap, view: MapView?, doc: DocSnapshot?, relief: Boolean = false): String {
+    fun line(release: VerifiedRelease?, basemap: Basemap, view: MapView?, doc: DocSnapshot?, relief: Boolean = false,
+        topo: List<TopoEdition> = emptyList()): String {
         val parts = drawn(release, basemap, relief).mapNotNull { id ->
             val index = index(release, id) ?: return@mapNotNull null
             val sources = (if (view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else ReleaseSources.of(index.layer))
                 ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             short(id, sources)
         }
-        return (parts + listOfNotNull(doc?.let { "DOC" })).joinToString(" · ").ifEmpty { "No map loaded" }
+        val topoPart = "Topo: ${SHORT.getValue(TopoCredit.LICENSOR)} ${TopoCredit.LICENCE}".takeIf { basemap == Basemap.Topo && TopoCredit.drawn(topo) }
+        return (listOfNotNull(topoPart) + parts + listOfNotNull(doc?.let { "DOC" })).joinToString(" · ").ifEmpty { "No map loaded" }
     }
 
     private fun short(id: String, sources: List<SourceInfo>): String {
@@ -68,7 +76,7 @@ object MapCredits {
     /** Every layer of the release, those the shown basemap draws first, with the sources in view. */
     fun credits(release: VerifiedRelease, basemap: Basemap, view: MapView?, relief: Boolean = false): List<LayerCredit> {
         val order = drawn(release, basemap, relief)
-        return release.indices.sortedBy { order.indexOf(it.layer.id).let { i -> if (i < 0) order.size else i } }.map { index ->
+        return release.indices.filter { it.layer.id !in RETIRED }.sortedBy { order.indexOf(it.layer.id).let { i -> if (i < 0) order.size else i } }.map { index ->
             val all = ReleaseSources.of(index.layer)
             val here = if (index.layer.id in order && view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else null
             LayerCredit(index.layer.name, index.layer.attribution, if (all.size <= 3) all else here.orEmpty(), all.size,

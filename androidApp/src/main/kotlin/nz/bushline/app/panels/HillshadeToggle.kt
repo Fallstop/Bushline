@@ -25,7 +25,7 @@ import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.elevation.DemEncoding
 
-/** Relief shading from the release's elevation layer; it says where it is drawn and where it is not. */
+/** Relief shading from the release's elevation layer, for OSM; it says where it is drawn and where it is not. */
 @Composable
 fun HillshadeToggle(state: ShellState, live: LiveUi, actions: ShellActions) {
     val index = MapCredits.index(live.release, "elevation")?.takeIf { DemEncoding.of(it.layer)?.drawableByMapLibre == true }
@@ -33,6 +33,7 @@ fun HillshadeToggle(state: ShellState, live: LiveUi, actions: ShellActions) {
     val detail = when {
         index == null -> "This version of the map has no heights to shade"
         state.basemap == Basemap.Aerial -> "Not drawn over aerial photos, which have their own light and shade"
+        state.basemap == Basemap.Topo -> "For OSM. Topo has its own shading, as the printed maps do"
         else -> "Shading that shows the shape of the land"
     }
     Row(

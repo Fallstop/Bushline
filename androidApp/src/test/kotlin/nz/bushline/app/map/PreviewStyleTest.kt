@@ -28,9 +28,11 @@ class PreviewStyleTest {
     }
 
     @Test fun hillshadeOffDropsDemSourceWithoutChangingOtherTileDefinitions() {
-        val on = Json.parseToJsonElement(previewStyle(style, Basemap.Topo, true)).jsonObject
-        val off = Json.parseToJsonElement(previewStyle(style, Basemap.Topo, false)).jsonObject
-        assertTrue(on.getValue("layers").jsonArray.any { it.jsonObject.getValue("id").jsonPrimitive.content.startsWith("relief-raster") })
+        val on = Json.parseToJsonElement(previewStyle(style, Basemap.Vector, true)).jsonObject
+        val off = Json.parseToJsonElement(previewStyle(style, Basemap.Vector, false)).jsonObject
+        assertTrue(on.getValue("layers").jsonArray.any { it.jsonObject.getValue("id").jsonPrimitive.content.startsWith("relief-vector") })
+        assertTrue("dem" in on.getValue("sources").jsonObject)
+        assertFalse("dem" in off.getValue("sources").jsonObject)
         assertFalse(off.getValue("layers").jsonArray.any { it.jsonObject.getValue("id").jsonPrimitive.content.startsWith("relief-") })
         val originalSources = Json.parseToJsonElement(style).jsonObject.getValue("sources").jsonObject
         off.getValue("sources").jsonObject.forEach { (id, value) -> assertEquals(originalSources[id], value) }

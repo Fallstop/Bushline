@@ -24,6 +24,14 @@ SUBMODULES += ["maplibre-native-base/deps/" + name for name in
                 "shelf-pack-cpp", "variant", "geojson.hpp"]]
 ABIS = {"arm64-v8a": ("aarch64", "aarch64-linux-android"), "x86_64": ("x86_64", "x86_64-linux-android")}
 SOURCES = ("maplibre", "libavif", "dav1d", "libyuv")
+# Files of this recipe that replace MapLibre's own, by path in its tree.
+OVERLAYS = {"image.cpp": "platform/android/src/image.cpp", "version-script.in": "platform/android/version-script.in"}
+# One-line edits to MapLibre's sources: path, the upstream text, its replacement. The vector Topo
+# renderer (wgpu) shares MapLibre's Vulkan device and needs Vulkan 1.1, which Android 13 guarantees.
+EDITS = [("src/mln/vulkan/renderer_backend.cpp",
+          '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_0)',
+          '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_1)')]
+RECIPE = ("pins.json", "CMakeLists.txt", "image.cpp", "version-script.in", "topo_host.cpp", "build.py")
 
 
 def run(*args, **kwargs):
@@ -52,7 +60,7 @@ def verify_clean_source(source, name):
     actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     if actual != PINS[name]["revision"]:
         raise RuntimeError(f"Wrong {name} revision: {actual}")
-    allowed = {"platform/android/src/image.cpp"} if name == "maplibre" else set()
+    allowed = set(OVERLAYS.values()) | {path for path, _, _ in EDITS} if name == "maplibre" else set()
     changed = subprocess.check_output(
         ["git", "-C", str(source), "diff", "--name-only", "HEAD"], text=True).splitlines()
     untracked = subprocess.check_output(
@@ -93,8 +101,29 @@ endian = 'little'
 
 
 def recipe_hash():
-    return hashlib.sha256(b"".join((HERE / name).read_bytes() for name in
-        ("pins.json", "CMakeLists.txt", "image.cpp", "build.py"))).hexdigest()
+    return hashlib.sha256(b"".join((HERE / name).read_bytes() for name in RECIPE)).hexdigest()
+
+
+def apply_recipe(source):
+    """Put the recipe's overlays and edits into the pinned MapLibre tree; safe to repeat."""
+    for name, path in OVERLAYS.items():
+        shutil.copy2(HERE / name, source / path)
+    for path, upstream, ours in EDITS:
+        text = (source / path).read_text()
+        if ours not in text:
+            if text.count(upstream) != 1:
+                raise RuntimeError(f"{path} no longer has the line this recipe edits")
+            (source / path).write_text(text.replace(upstream, ours))
+
+
+def verify_recipe(source):
+    for name, path in OVERLAYS.items():
+        if (source / path).read_bytes() != (HERE / name).read_bytes():
+            raise RuntimeError(f"Cached MapLibre {path} differs from the build recipe overlay")
+    for path, upstream, ours in EDITS:
+        text = (source / path).read_text()
+        if ours not in text or upstream in text:
+            raise RuntimeError(f"Cached MapLibre {path} lacks the build recipe edit")
 
 
 def native_build(root, ndk, abi, dav1d, jobs):
@@ -134,14 +163,15 @@ def verify_renderer(aar, native, ndk):
         symbols = subprocess.check_output([nm, "--defined-only", "--demangle", library], text=True)
         if "mln::android::AndroidVulkanRendererBackend::" not in symbols or "mln::gl::Context::" in symbols:
             raise RuntimeError(f"Native {abi} renderer does not match upstream Java Vulkan backend")
+        exported = subprocess.check_output([nm, "--defined-only", "--dynamic", library], text=True)
+        if " T bushline_topo_host_new" not in exported:
+            raise RuntimeError(f"Native {abi} library does not export the vector Topo layer host")
 
 
 def package(root, native, ndk):
     for name in SOURCES:
         verify_clean_source(root / "src" / name, name)
-    overlay = root / "src/maplibre/platform/android/src/image.cpp"
-    if overlay.read_bytes() != (HERE / "image.cpp").read_bytes():
-        raise RuntimeError("Cached MapLibre decoder differs from the build recipe overlay")
+    verify_recipe(root / "src/maplibre")
     upstream_aar = upstream_file(root, "aar")
     verify_renderer(upstream_aar, native, ndk)
     version = PINS["artifactVersion"]
@@ -187,7 +217,7 @@ def main():
     sources = {name: fetch_source(root, name) for name in SOURCES}
     run("git", "-C", sources["maplibre"], "submodule", "update", "--init", "--recursive", "--force", "--depth", "1",
         "--jobs", args.jobs, "--", *["vendor/" + name for name in SUBMODULES])
-    shutil.copy2(HERE / "image.cpp", sources["maplibre"] / "platform/android/src/image.cpp")
+    apply_recipe(sources["maplibre"])
     for abi in args.abi or ABIS:
         dav1d = dav1d_build(root, sources["dav1d"], ndk, abi, args.jobs)
         native_build(root, ndk, abi, dav1d, args.jobs)

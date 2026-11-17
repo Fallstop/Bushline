@@ -15,13 +15,16 @@ mod buffers;
 pub mod mesh;
 mod offscreen;
 mod patterns;
+mod plates;
 mod quant;
 pub mod renderer;
 mod setup;
 mod sink;
+mod slices;
 mod upload;
 
 pub use mesh::TileMesh;
 pub use offscreen::{render_rgba, time_frames};
 pub use renderer::{Gpu, GpuTile, Placement, Renderer, View};
+pub use slices::Slices;
 pub use upload::{PendingTile, TileBytes};

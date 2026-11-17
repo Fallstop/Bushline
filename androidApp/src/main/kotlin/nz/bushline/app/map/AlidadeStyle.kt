@@ -85,10 +85,11 @@ object AlidadeStyle {
     }
 
     /**
-     * How far each basemap zooms before it only magnifies: Topo50 stops at z13 tiles of a 4.2 m scan,
-     * so beyond z15 it is a blur; 512 px z18 aerial is first used at 17.5; OSM vectors stay sharp.
+     * How far each basemap zooms before it only magnifies: 512 px z18 aerial is first used at 17.5; OSM
+     * vectors stay sharp. Topo is drawn from vectors and stays sharp too, but past 17.5 a screen holds
+     * less than a printed centimetre of the sheet.
      */
-    fun maxZoom(basemap: Basemap) = when (basemap) { Basemap.Aerial -> 17.5; Basemap.Topo -> 15.0; Basemap.Vector -> 16.5 }
+    fun maxZoom(basemap: Basemap) = when (basemap) { Basemap.Aerial -> 17.5; Basemap.Topo -> 17.5; Basemap.Vector -> 16.5 }
 
     /**
      * Vector detail an opaque raster basemap covers completely once it draws. MapLibre still parses,
@@ -98,7 +99,13 @@ object AlidadeStyle {
     private val UNDER_RASTER = setOf("vec-wood", "vec-scrub", "vec-rock", "vec-sand", "vec-wetland", "vec-settled", "vec-stream",
         "vec-reserve-edge", "vec-building", "vec-ferry", "vec-road-casing", "vec-road", "vec-road-major", "vec-path")
 
-    /** The display zoom from which each raster basemap in [style] draws everywhere it has tiles. */
+    /**
+     * Where vector Topo starts on a phone screen, for a style built before its packs are known: it draws
+     * to a fixed ground distance per device pixel, which is about this zoom. TopoLayer.drawsFrom is exact.
+     */
+    const val TOPO_FROM = 5.5
+
+    /** The display zoom from which each opaque basemap in [style] draws everywhere it has tiles. */
     fun rasterFrom(style: String): Map<Basemap, Double> = rasterFrom(Json.parseToJsonElement(style).jsonObject)
 
     private fun rasterFrom(root: JsonObject): Map<Basemap, Double> {
@@ -110,7 +117,7 @@ object AlidadeStyle {
             min - 0.5 - kotlin.math.log2(512.0 / size)
         }
         return buildMap {
-            from("topo")?.let { put(Basemap.Topo, it) }
+            put(Basemap.Topo, TOPO_FROM)
             // The satellite base lies under the aerial photos wherever those have gaps.
             (from("satellite") ?: from("imagery"))?.let { put(Basemap.Aerial, it) }
         }
@@ -124,9 +131,10 @@ object AlidadeStyle {
     fun underRaster(from: Double?, zoom: Double, was: Boolean): Boolean = from != null && zoom >= from + if (was) 0.5 else 1.0
 
     /**
-     * Vector fills stay on as context outside raster coverage; vector labels would clash with Topo's own.
-     * Aerial photos carry their own sunlit shadows, which drawn relief would contradict. Only photos need the
-     * paper halo under DOC tracks: on Topo50 and OSM it hid the printed linework the thin track sits on.
+     * Vector fills stay on as context outside the basemap's coverage; vector labels would clash with Topo's own.
+     * Aerial photos carry their own sunlit shadows, which drawn relief would contradict, and Topo prints its
+     * own relief shading. Only photos need the paper halo under DOC tracks: on Topo and OSM it hid the
+     * printed linework the thin track sits on.
      */
     fun isVisible(layerId: String, basemap: Basemap, overlays: Overlays, underRaster: Boolean = false): Boolean = when {
         layerId in UNDER_RASTER -> basemap == Basemap.Vector || !underRaster
@@ -134,7 +142,6 @@ object AlidadeStyle {
         layerId.startsWith("imagery-") -> basemap == Basemap.Aerial
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo
         layerId.startsWith("relief-vector") -> overlays.hillshade && basemap == Basemap.Vector
-        layerId.startsWith("relief-raster") -> overlays.hillshade && basemap == Basemap.Topo
         layerId == TRACK_HALO -> overlays.docTracks && basemap == Basemap.Aerial
         layerId.startsWith("doc-track") -> overlays.docTracks
         layerId.startsWith("doc-hut") -> overlays.huts

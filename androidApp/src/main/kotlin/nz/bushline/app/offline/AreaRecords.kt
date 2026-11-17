@@ -38,6 +38,9 @@ class AreaRecords(private val dir: File, private val disk: DurableFiles = Durabl
     companion object {
         private val ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
 
+        /** Areas made with the raster Topo50 want Topo: that is now the vector Topo, offered as their update. */
+        fun migrateLayer(id: String) = if (id in RETIRED_LAYERS) TOPO_LAYER else id
+
         fun newId(now: Long, random: Long): String = "a" + now.toString(36) + "-" + (random and 0xffffff).toString(36)
 
         fun encode(r: AreaRecord): String = buildJsonObject {
@@ -55,7 +58,7 @@ class AreaRecords(private val dir: File, private val disk: DurableFiles = Durabl
             require(ring.size >= 3)
             return AreaRecord(
                 id, o.getValue("name").jsonPrimitive.content, ring,
-                o.getValue("layers").jsonArray.map { it.jsonPrimitive.content }.toSet(),
+                o.getValue("layers").jsonArray.map { migrateLayer(it.jsonPrimitive.content) }.toSet(),
                 o.getValue("created").jsonPrimitive.long, o.getValue("wanted").jsonPrimitive.boolean,
                 o.getValue("next").jsonPrimitive.int, o["updateRequested"]?.jsonPrimitive?.boolean ?: false,
             )

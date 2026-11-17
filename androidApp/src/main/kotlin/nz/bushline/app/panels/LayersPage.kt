@@ -37,6 +37,8 @@ import nz.bushline.app.map.BasemapPreview
 import nz.bushline.app.map.MapCredits
 import nz.bushline.app.map.MapView
 import nz.bushline.app.map.ReleaseSources
+import nz.bushline.app.map.TopoCredit
+import nz.bushline.app.map.TopoEdition
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.app.map.view
 import nz.bushline.app.shell.Basemap
@@ -56,7 +58,7 @@ import nz.bushline.shared.plan.UserLayer
 fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val previews = rememberPreviewRenderer()
     val view = state.camera?.view()
-    val note = remember(live.release, state.basemap, view) { basemapNote(live.release, state.basemap, view) }
+    val note = remember(live.release, live.topo, state.basemap, view) { basemapNote(live.release, state.basemap, view, live.topo) }
     Column(Modifier.semantics { paneTitle = "Map layers" }.testTag("layers")) {
         PeekArea {
             Header("Map layers", null, nav)
@@ -120,14 +122,15 @@ private fun Toggle(title: String, on: Boolean, last: Boolean = false, onChange: 
  * One plain line on what the chosen basemap shows here. Survey names, resolutions and cell counts
  * are on About Bushline, which lists every source.
  */
-fun basemapNote(release: VerifiedRelease?, basemap: Basemap, view: MapView?): String {
-    release ?: return "The map isn't on this phone yet."
+fun basemapNote(release: VerifiedRelease?, basemap: Basemap, view: MapView?, topo: List<TopoEdition> = emptyList()): String {
+    // Topo comes from its own packs, so it can be on the phone before a release is.
+    if (release == null && basemap != Basemap.Topo) return "The map isn't on this phone yet."
     fun here(id: String) = MapCredits.index(release, id)?.let { i -> view?.let { ReleaseSources.inView(i, it.bounds, it.zoom) } ?: ReleaseSources.of(i.layer) }
     return when (basemap) {
-        Basemap.Topo -> when (val sheets = here("topo50")) {
-            null -> "LINZ Topo50 maps start as you zoom in; OpenStreetMap shows until then."
-            emptyList<nz.bushline.app.map.SourceInfo>() -> "No Topo50 map covers this spot; OpenStreetMap shows instead."
-            else -> "LINZ Topo50, the 1:50,000 maps of New Zealand" + if (sheets.size == 1) ", sheet ${sheets[0].title.removePrefix("NZ Topo50 ").substringBefore(" - ")}." else "."
+        Basemap.Topo -> when {
+            !TopoCredit.drawn(topo) -> "Topo isn't on this phone yet; OpenStreetMap shows instead."
+            topo.any { it.scale == TopoEdition.Scale.Topo250 } -> "LINZ Topo50, the 1:50,000 maps of New Zealand, with Topo250 when zoomed out."
+            else -> "LINZ Topo50, the 1:50,000 maps of New Zealand."
         }
         Basemap.Vector -> "OpenStreetMap: roads, paths, buildings and place names, drawn by Bushline."
         Basemap.Aerial -> {

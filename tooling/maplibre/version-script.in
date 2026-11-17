@@ -1,0 +1,7 @@
+{
+  global:
+    JNI_OnLoad;
+    bushline_topo_host_new;
+@MLN_PLUGIN_EXPORTS@
+  local: *;
+};

@@ -3,6 +3,7 @@ package nz.bushline.app.tileapi
 import kotlinx.serialization.json.*
 import nz.bushline.app.download.OriginHttpTransport
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -24,8 +25,9 @@ class LayerSourcesTest {
         val sources = s.getValue("sources").jsonObject
         assertTrue("satellite" in sources && "imagery" in sources)
         assertTrue(sources.getValue("satellite").jsonObject.getValue("tiles").jsonArray.single().jsonPrimitive.content.endsWith("/t/satellite/{z}/{x}/{y}"))
-        val order = ids(s).filter { it.startsWith("imagery-") && it != "imagery-background" || it == "topo-raster" }
-        assertEquals(listOf("imagery-satellite-raster", "imagery-sea", "imagery-fallback-raster", "imagery-raster", "topo-raster"), order)
+        val order = ids(s).filter { it.startsWith("imagery-") && it != "imagery-background" }
+        assertEquals(listOf("imagery-satellite-raster", "imagery-sea", "imagery-fallback-raster", "imagery-raster"), order)
+        assertFalse("raster Topo50 in a release is not drawn", "topo" in sources || s.toString().contains("/t/topo50/"))
     }
 
     @Test fun aerialFallbackReusesTheTilesOneZoomLower() {
@@ -60,7 +62,7 @@ class LayerSourcesTest {
         val s = wired(listOf("satellite" to "avif", "elevation" to "png"))
         val order = ids(s)
         assertTrue("imagery-satellite-raster" in order)
-        assertTrue(order.none { it.startsWith("vec-") || it == "imagery-sea" || it == "topo-raster" || it == "imagery-raster" || it == "imagery-fallback-raster" })
+        assertTrue(order.none { it.startsWith("vec-") || it == "imagery-sea" || it == "imagery-raster" || it == "imagery-fallback-raster" })
         assertTrue("elevation" !in s.getValue("sources").jsonObject)
     }
 }
