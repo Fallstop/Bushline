@@ -57,10 +57,10 @@ drew about 440 mA (Topo50) and 510 mA (Topo250) less from its battery while doin
 one place (the Marlborough Sounds), tiles already on disk, and a current reading net of charging; it is
 not a battery-life figure. A still map draws nothing at all in either mode.
 
-Also run on the Android 16 x86_64 emulator, whose Vulkan is a software 1.4 driver (llvmpipe): the map
-draws there too, which is the only check so far on a driver newer than Vulkan 1.1. MapLibre's device is
-made for 1.1 without the timeline-semaphore feature, which wgpu may use on a 1.2+ driver, so a real
-1.2+ phone (the Pixel 9 Pro) still needs a run, with validation layers if it misbehaves.
+Also run, without measuring, on two newer Vulkan drivers: a Pixel 9 Pro (Mali-G715, Vulkan 1.4, release
+build 10003) and the Android 16 x86_64 emulator (llvmpipe, 1.4). Both draw the map with nothing in the
+log. MapLibre's device is made for Vulkan 1.1 without the timeline-semaphore feature, which wgpu may use
+on a 1.2+ driver; neither driver objected, but neither run had validation layers on.
 
 Not yet measured: pinch zoom pacing (the scripted pinches were too short to say), memory, cold starts
 with nothing on disk, and any other phone.
