@@ -57,10 +57,12 @@ Add `?gpu=webgpu` to draw the vector Topo with WebGPU instead of WebGL2. In test
 pnpm deploy
 ```
 
-`scripts/deploy.sh` builds and runs `wrangler deploy`. It takes these from the ignored `.env`, never from the repository:
+`scripts/deploy.sh` builds and runs `wrangler deploy`. It takes these from the environment or the ignored `.env`, never from the repository:
 - the custom domain (`BUSHLINE_WEB_DOMAIN`)
 - the tile server origin (`BUSHLINE_API_ORIGIN`, set as the Worker's `ORIGIN` variable)
 - the Cloudflare account (`BUSHLINE_CF_ACCOUNT_ID`)
+
+Pushes to `main` that touch the site, the renderer crates or the glyphs deploy automatically (`.github/workflows/deploy-web.yml`; it can also be run by hand). That workflow reads the same three values from repository secrets, plus `CLOUDFLARE_API_TOKEN`: a token made from Cloudflare's "Edit Cloudflare Workers" template.
 
 ## Licences
 
