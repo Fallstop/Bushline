@@ -80,6 +80,70 @@ fn thin(item: &Item, px: f64, mpm: f64, radius: &[f64]) -> Option<Item> {
     Some(Item { prim, ..item.clone() })
 }
 
+/// Push the edges along which `tile`'s fills were cut out to `reach` metres
+/// beyond the tile. Full-detail tiles are cut a few metres past their box;
+/// at an overview's scale that is under a pixel, and the tile's last row of
+/// pixels would be only partly filled, a visible seam. Only runs of vertices
+/// on a cut line outside the tile move, and the points where the shape
+/// crosses the cut line stay, so nothing inside the tile changes.
+pub fn widen_edges(scene: &mut Scene, tile: &BBox, reach: f64) {
+    for item in &mut scene.items {
+        let Prim::Fill { polys, .. } = &mut item.prim else { continue };
+        for ring in polys.iter_mut().flatten() {
+            for side in 0..4 {
+                widen(ring, side, tile, reach);
+            }
+        }
+    }
+}
+
+/// `widen_edges` for one side of the tile: 0 west, 1 east, 2 south, 3 north.
+fn widen(ring: &mut Vec<Pt>, side: usize, tile: &BBox, reach: f64) {
+    let coord = |p: &Pt| if side < 2 { p.x } else { p.y };
+    let set = |p: Pt, v: f64| if side < 2 { Pt::new(v, p.y) } else { Pt::new(p.x, v) };
+    let closed = ring.len() > 1 && ring.first() == ring.last();
+    let n = ring.len() - usize::from(closed);
+    if n < 3 {
+        return;
+    }
+    // The cut line is the ring's extreme on this side, when that lies outside
+    // the tile and short of `reach`.
+    let (edge, dir) = match side {
+        0 => (tile.min_x, -1.0),
+        1 => (tile.max_x, 1.0),
+        2 => (tile.min_y, -1.0),
+        _ => (tile.max_y, 1.0),
+    };
+    let line = ring[..n].iter().map(|p| coord(p) * dir).fold(f64::NEG_INFINITY, f64::max) * dir;
+    let target = edge + dir * reach;
+    if (line - edge) * dir <= 0.0 || (target - line) * dir <= 0.0 {
+        return;
+    }
+    let on = |p: &Pt| (coord(p) - line).abs() < 1e-6;
+    if ring[..n].iter().all(on) {
+        return;
+    }
+    let mut out = Vec::with_capacity(n + 4);
+    for i in 0..n {
+        let v = ring[i];
+        if !on(&v) {
+            out.push(v);
+            continue;
+        }
+        let (prev, next) = (on(&ring[(i + n - 1) % n]), on(&ring[(i + 1) % n]));
+        match (prev, next) {
+            (true, true) => out.push(set(v, target)),
+            (false, true) => out.extend([v, set(v, target)]),
+            (true, false) => out.extend([set(v, target), v]),
+            (false, false) => out.push(v),
+        }
+    }
+    if closed {
+        out.push(out[0]);
+    }
+    *ring = out;
+}
+
 /// Douglas-Peucker: the fewest of `line`'s vertices that stay within `tol` of it.
 pub fn simplify(line: &[Pt], tol: f64) -> Vec<Pt> {
     if line.len() < 3 {
@@ -143,6 +207,25 @@ fn mosaic(children: &[&Scene]) -> Option<RasterLayer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cut_edges_move_out_and_crossings_stay() {
+        // A square cut 1 m west of a tile whose west edge is x = 0.
+        let tile = BBox::new(0.0, 0.0, 10.0, 10.0);
+        let ring = [(-1.0, 2.0), (5.0, 2.0), (5.0, 8.0), (-1.0, 8.0)].map(|(x, y)| Pt::new(x, y)).to_vec();
+        let item = Item {
+            z: 0,
+            class: 0,
+            blend: topo_core::style::Blend::Normal,
+            bbox: tile,
+            prim: Prim::Fill { polys: vec![vec![ring]], paint: topo_core::scene::Paint::Solid(topo_core::style::Rgba([0, 0, 0, 255])) },
+        };
+        let mut scene = Scene { items: vec![item], ..Scene::default() };
+        widen_edges(&mut scene, &tile, 50.0);
+        let Prim::Fill { polys, .. } = &scene.items[0].prim else { unreachable!() };
+        let got: Vec<(f64, f64)> = polys[0][0].iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(got, vec![(-50.0, 2.0), (-1.0, 2.0), (5.0, 2.0), (5.0, 8.0), (-1.0, 8.0), (-50.0, 8.0)]);
+    }
 
     #[test]
     fn simplify_keeps_corners_and_drops_wiggles() {
