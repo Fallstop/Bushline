@@ -245,13 +245,17 @@ fn tint_vs(@location(0) pos: vec2f, @location(1) uv: vec2f, @location(2) ink: u3
     return out;
 }
 
-// The paper under a tile: no ink, but alpha marks where the tile is drawn.
+// The paper under a tile: no ink. Alpha on the first target marks where the
+// tile is drawn; alpha on the second marks where any mark is printed, white
+// knock-outs included, and stays clear here.
 @fragment
 fn paper_fs(in: TintOut) -> Plates {
     if (outside(in.local)) {
         discard;
     }
-    return plates(0u, 1.0);
+    var out = plates(0u, 1.0);
+    out.b.a = 0.0;
+    return out;
 }
 
 @fragment

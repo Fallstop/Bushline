@@ -37,12 +37,12 @@ fn fs(in: Out) -> @location(0) vec4f {
 fn fs_alpha(in: Out) -> @location(0) vec4f {
     let pa = textureSampleLevel(plates_a, ramp_smp, in.uv, 0.0);
     let pb = textureSampleLevel(plates_b, ramp_smp, in.uv, 0.0);
-    // Bare paper, no ink on any plate, is left transparent as well, so the
-    // map's own background shows there: offshore, coarse tiles carry no sea
-    // tint, and the page paints the sea colour beneath. Land always carries
-    // relief ink. Two levels of ink make a pixel opaque, so edges stay smooth.
+    // Paper that nothing printed on is left transparent too, so the page's
+    // sea colour shows there: offshore, coarse tiles carry no sea tint. A
+    // white knock-out (a road's fill) is printed, so it stays opaque; so does
+    // any ink, from two levels up, which keeps edges smooth.
     let ink = max(max(max(pa.r, pa.g), pa.b), max(max(pb.r, pb.g), pb.b));
-    let a = pa.a * clamp(ink * 127.5, 0.0, 1.0);
+    let a = pa.a * clamp(max(ink * 127.5, pb.a), 0.0, 1.0);
     return vec4f(colour(in.uv) * a, a);
 }
 
