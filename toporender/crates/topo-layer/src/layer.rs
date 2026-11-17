@@ -3,8 +3,8 @@
 
 use crate::affine::{self, Affine};
 use crate::cells::{Sealer, Textures};
-use crate::generation::{Active, Generation, Side, Slot, cell_range, signature, view_box};
-use crate::types::{Camera, Frame, Options, Pack, Quad, State};
+use crate::generation::{ALIGNED, Active, Generation, Side, Slot, cell_range, heads_for, signature, travel, view_box};
+use crate::types::{Camera, Frame, Options, Pack, State};
 use std::collections::HashMap;
 use topo_core::geom::Pt;
 use topo_gpu::Gpu;
@@ -23,8 +23,6 @@ const MINIFY_MIN: f64 = 0.85;
 /// A generation made while zooming out is drawn for a scale this far ahead,
 /// so it covers the screen with few cells and lasts about a zoom level.
 const AHEAD_OUT: f64 = 0.6;
-/// Scale and turn within this of none count as none: cells then land on whole pixels.
-const ALIGNED: f64 = 1e-4;
 /// A generation shown over an older one waits this long for missing tiles
 /// before it draws cells without them.
 const WAIT: Duration = Duration::from_millis(400);
@@ -37,8 +35,12 @@ const HIDDEN_FRAMES: u64 = 600;
 /// time plus 10 ms per million, so this leaves a 60 Hz frame half free; a
 /// dense cell is about a million, drawn over three frames and composed in a fourth.
 const SLICE: u64 = 400_000;
+/// A cell blank on screen gets this many times the usual share of a frame: a longer frame shows less than a hole.
+const URGENT: u64 = 8;
 /// Cells are at most about this large; a screen is cut into equal ones.
 const CELL_MAX: [f64; 2] = [1200.0, 640.0];
+
+mod access;
 
 pub struct Layer {
     opts: Options,
@@ -55,6 +57,8 @@ pub struct Layer {
     generations: u64,
     /// Which pack is on show (true: the overview) and for how many frames running.
     hidden: (bool, u64),
+    /// Where the view last travelled, in cells of the generation on show per frame; zero at rest.
+    heading: [f64; 2],
     last: Option<Affine>,
 }
 
@@ -72,6 +76,7 @@ impl Layer {
             frame: 0,
             generations: 0,
             hidden: (false, 0),
+            heading: [0.0; 2],
             last: None,
         }
     }
@@ -79,34 +84,6 @@ impl Layer {
     /// The pack for the zoomed-out scales, drawn below `OVERVIEW_BELOW`.
     pub fn set_overview(&mut self, format: wgpu::TextureFormat, pack: Pack) {
         self.overview = Some(Side::new(format, pack, &self.opts));
-    }
-
-    /// The view of a quad's texture.
-    pub fn texture(&self, id: u64) -> Option<&wgpu::TextureView> {
-        self.textures.view(id)
-    }
-
-    /// Textures freed since the last call: a host drops what it kept for them.
-    pub fn take_freed(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.textures.freed)
-    }
-
-    /// Ask again for tiles that could not be read, as when a network returns.
-    pub fn retry(&mut self) {
-        self.main.map.forget_failed();
-        if let Some(o) = &mut self.overview {
-            o.map.forget_failed();
-        }
-    }
-
-    /// GPU bytes held: the packs' tiles, then cells (on screen and spare).
-    pub fn held(&self) -> (usize, usize) {
-        let tiles = self.main.map.holding().gpu_bytes + self.overview.as_ref().map_or(0, |o| o.map.holding().gpu_bytes);
-        (tiles, self.cell_bytes() + self.textures.idle_bytes())
-    }
-
-    fn cell_bytes(&self) -> usize {
-        self.gens.iter().flat_map(|g| g.cells.values()).map(|s| if let Slot::Drawn { tex, .. } = s { tex.bytes() } else { 0 }).sum()
     }
 
     fn retire(textures: &mut Textures, frame: u64, generation: Generation) {
@@ -134,7 +111,7 @@ impl Layer {
         // Still only once the host says so and a frame has repeated the camera.
         let still = !cam.moving && prev == Some(cam.mercator);
         out.more = !cam.moving && !still;
-        let Layer { main, overview, gens, textures, opts, sealer, job, generations, hidden, .. } = self;
+        let Layer { main, overview, gens, textures, opts, sealer, job, generations, hidden, heading, .. } = self;
         let side = match overview {
             Some(o) if overview_on => o,
             _ => main,
@@ -175,7 +152,7 @@ impl Layer {
                 Self::retire(textures, frame, gens.remove(worse));
             }
             *generations += 1;
-            gens.push(Generation { id: *generations, g, overview: overview_on, cell, cells: HashMap::new(), born: Instant::now() });
+            gens.push(Generation { id: *generations, g, overview: overview_on, cell, cells: HashMap::new(), born: Instant::now(), level: None });
         }
         let has_older = gens.len() > 1;
         let target = gens.last_mut().expect("just ensured");
@@ -183,23 +160,48 @@ impl Layer {
         let range = cell_range(view_box(&affine::invert(&t).expect("cameras invert"), w, h), target.cell);
         let (cw, ch) = (target.cell[0] as f64, target.cell[1] as f64);
         let gen_merc = Mercator { a: target.g };
-        // Tiles are wanted for every cell that shows, whole.
-        let wanted = gen_merc.ground_bounds([range[0] as f64 * cw, range[1] as f64 * ch, (range[2] + 1) as f64 * cw, (range[3] + 1) as f64 * ch]);
+        // Which way the view is travelling over this generation, and whether it is widening (zooming out).
+        let inv = affine::invert(&t).expect("cameras invert");
+        let centre = affine::apply(&inv, [w / 2.0, h / 2.0]);
+        let before = prev.and_then(|p| affine::invert(&affine::compose(&p, &affine::invert(&target.g)?))).filter(|_| !still);
+        let widening = before.is_some_and(|b| affine::scale(&b) > affine::scale(&inv) * 1.002);
+        *heading = travel(*heading, still, before.map(|b| affine::apply(&b, [w / 2.0, h / 2.0])), centre, [cw, ch]);
+        let heading = *heading;
+        // A cell of the ring that the view is heading for: worth drawing before it shows.
+        let ahead = |k: &(i32, i32)| opts.ahead && (widening || heads_for(k, range, heading));
+        // Tiles are wanted for every cell that shows, whole, and for the cells the view is heading into.
+        let grow = |v: f64| if still { 0 } else { v.signum() as i64 * (v.abs() > 1e-4) as i64 };
+        let (gx, gy) = if widening { (0, 0) } else { (grow(heading[0]), grow(heading[1])) };
+        let pad = widening as i64;
+        let wanted = gen_merc.ground_bounds([
+            (range[0] + gx.min(0) - pad) as f64 * cw,
+            (range[1] + gy.min(0) - pad) as f64 * ch,
+            (range[2] + 1 + gx.max(0) + pad) as f64 * cw,
+            (range[3] + 1 + gy.max(0) + pad) as f64 * ch,
+        ]);
         let upp_gen = upp * affine::scale(&t);
         let samples = if upp_gen <= opts.single_sample_upp { 1 } else { topo_gpu::renderer::SAMPLES };
         side.map.set_samples(samples);
         side.map.upload_time = if still { topo_view::UPLOAD_TIME_STILL } else { topo_view::UPLOAD_TIME_MOVING };
+        // One level for the generation's whole life, chosen for the view and the ring round it:
+        // a level that changed as the wanted area grew and shrank would redraw every cell each time.
+        let level = *target.level.get_or_insert_with(|| {
+            let ringed =
+                gen_merc.ground_bounds([(range[0] - 1) as f64 * cw, (range[1] - 1) as f64 * ch, (range[2] + 2) as f64 * cw, (range[3] + 2) as f64 * ch]);
+            side.map.choose_level(&ringed, upp_gen)
+        });
+        side.map.pin_level(Some(level));
         let loading = side.map.update(gpu, wanted, upp_gen);
         out.missing = side.map.shown_and_missing().1 as u32;
 
-        // Cells on screen, nearest the middle first, then (when still) the ring round them.
-        let centre = affine::apply(&affine::invert(&t).expect("cameras invert"), [w / 2.0, h / 2.0]);
+        // Cells on screen, nearest the middle first, then the ring round them: all of it at rest, the part ahead while moving.
         let distance = |k: &(i32, i32)| ((k.0 as f64 + 0.5) * cw - centre[0]).hypot((k.1 as f64 + 0.5) * ch - centre[1]);
         let on_screen = |k: &(i32, i32)| (range[0]..=range[2]).contains(&(k.0 as i64)) && (range[1]..=range[3]).contains(&(k.1 as i64));
         let mut order: Vec<(i32, i32)> = (range[1] - 1..=range[3] + 1).flat_map(|y| (range[0] - 1..=range[2] + 1).map(move |x| (x as i32, y as i32))).collect();
         order.sort_by(|a, b| (!on_screen(a), distance(a)).partial_cmp(&(!on_screen(b), distance(b))).unwrap_or(std::cmp::Ordering::Equal));
         let waited = target.born.elapsed() > WAIT;
         let slice = if opts.slice > 0 { opts.slice } else { SLICE };
+        let urgent = if opts.urgent > 0 { opts.urgent } else { URGENT };
         let mut fresh: Vec<(i32, i32)> = Vec::new();
         // Cells waiting for tiles (their arrival brings a frame), and cells waiting only for a later frame's share of the GPU.
         let (mut pending, mut over_budget) = (false, false);
@@ -211,21 +213,26 @@ impl Layer {
                 textures.retire(frame, active.tex);
             } else if active.printed {
                 side.map.finish_cell(gpu, active.job, &active.tex.view);
-                if let Some(Slot::Drawn { tex, .. }) =
-                    target.cells.insert(active.key, Slot::Drawn { tex: active.tex, sig: active.sig, complete: active.complete })
-                {
-                    textures.retire(frame, tex);
-                }
+                out.redrawn += target.put(textures, frame, active.key, active.tex, active.sig, active.complete) as u32;
                 fresh.push(active.key);
                 worked = true;
             } else {
                 let before = active.job.slices.done;
-                match side.map.advance_cell(gpu, &mut active.job, slice) {
+                // A blank cell on screen is worth a longer frame; one drawn ahead is not.
+                let share = if on_screen(&active.key) { slice * urgent } else { slice };
+                match side.map.advance_cell(gpu, &mut active.job, share) {
                     Some(printed) => {
                         out.work += active.job.slices.done - before;
                         active.printed = printed;
-                        *job = Some(active);
                         worked = true;
+                        if printed && on_screen(&active.key) {
+                            // Blank on screen: composed in the same frame, not the next.
+                            side.map.finish_cell(gpu, active.job, &active.tex.view);
+                            out.redrawn += target.put(textures, frame, active.key, active.tex, active.sig, active.complete) as u32;
+                            fresh.push(active.key);
+                        } else {
+                            *job = Some(active);
+                        }
                     }
                     // A tile it draws was evicted; the cell is started again when wanted.
                     None => textures.retire(frame, active.tex),
@@ -236,8 +243,9 @@ impl Layer {
         let mut room = opts.cell_bytes.saturating_sub(held) / (target.cell[0] as usize * target.cell[1] as usize * 4).max(1);
         for key in &order {
             let shows = on_screen(key);
-            // The ring is drawn ahead only at rest, with tiles already here, and within the memory budget.
-            if !shows && (!still || room == 0 || opts.direct) {
+            // The ring is drawn ahead with tiles already here and within the memory budget:
+            // all of it at rest, and while moving the cells the view is heading for.
+            if !shows && (room == 0 || opts.direct || !(still || ahead(key))) {
                 continue;
             }
             if job.as_ref().is_some_and(|a| a.key == *key) {
@@ -255,7 +263,12 @@ impl Layer {
             let sig = signature(&keys);
             let current = match target.cells.get(key) {
                 Some(Slot::Empty) => keys.is_empty(),
-                Some(Slot::Drawn { sig: s, complete: c, .. }) => *s == sig && *c == complete,
+                // A finished cell is redrawn only for a different finished set of tiles, never for a
+                // lesser one: a tile of its evicted and coming back must not undo it.
+                Some(Slot::Drawn { sig: s, complete: true, .. }) => !complete || *s == sig,
+                // One drawn with tiles missing waits for them all: a redraw per arriving tile would
+                // take the GPU from cells that have nothing to show.
+                Some(Slot::Drawn { complete: false, .. }) => !complete,
                 None => false,
             };
             if current {
@@ -288,25 +301,22 @@ impl Layer {
             let place = |at: Pt| cell_merc.apply(fits.borrow_mut().entry([at.x.to_bits(), at.y.to_bits()]).or_insert_with(|| Fit::at(at)));
             if opts.direct {
                 side.map.render_keys(gpu, &tex.view, target.cell, &place, &keys);
-                if let Some(Slot::Drawn { tex, .. }) = target.cells.insert(*key, Slot::Drawn { tex, sig, complete }) {
-                    textures.retire(frame, tex);
-                }
+                out.redrawn += target.put(textures, frame, *key, tex, sig, complete) as u32;
                 fresh.push(*key);
                 continue;
             }
             let mut active =
                 Active { generation: target.id, key: *key, tex, sig, complete, job: side.map.begin_cell(gpu, target.cell, &place, &keys), printed: false };
             worked = true;
-            match side.map.advance_cell(gpu, &mut active.job, slice) {
+            let share = if shows { slice * urgent } else { slice };
+            match side.map.advance_cell(gpu, &mut active.job, share) {
                 Some(printed) => {
                     out.work += active.job.slices.done;
                     active.printed = printed;
-                    // A light cell is printed and composed in the one frame.
-                    if printed && active.job.slices.total <= slice / 2 {
+                    // A light cell, or one blank on screen, is printed and composed in the one frame.
+                    if printed && (shows || active.job.slices.total <= share / 2) {
                         side.map.finish_cell(gpu, active.job, &active.tex.view);
-                        if let Some(Slot::Drawn { tex, .. }) = target.cells.insert(*key, Slot::Drawn { tex: active.tex, sig, complete }) {
-                            textures.retire(frame, tex);
-                        }
+                        out.redrawn += target.put(textures, frame, *key, active.tex, sig, complete) as u32;
                         fresh.push(*key);
                     } else {
                         *job = Some(active);
@@ -332,6 +342,10 @@ impl Layer {
         }
         // Once the new generation has every cell on screen, the old one goes.
         let covered = order.iter().filter(|k| on_screen(k)).all(|k| target.cells.contains_key(k));
+        out.waiting = pending;
+        out.generations = *generations;
+        // With an older generation still up, its cells cover for the new one's.
+        out.blank = if has_older { 0 } else { order.iter().filter(|k| on_screen(k) && !target.cells.contains_key(k)).count() as u32 };
         if covered && has_older {
             let newest = gens.pop().expect("the target");
             for g in gens.drain(..) {
@@ -341,21 +355,7 @@ impl Layer {
         }
         // The new generation below, the old one over it until it goes.
         for g in gens.iter().rev() {
-            let t = affine::compose(&cam.mercator, &affine::invert(&g.g).expect("generations start from a camera"));
-            let aligned = (affine::scale(&t) - 1.0).abs() <= ALIGNED && affine::rotation(&t).abs() <= ALIGNED;
-            let [x0, y0, x1, y1] = cell_range(view_box(&affine::invert(&t).expect("cameras invert"), w, h), g.cell);
-            for (key, slot) in &g.cells {
-                let Slot::Drawn { tex, .. } = slot else { continue };
-                if !((x0..=x1).contains(&(key.0 as i64)) && (y0..=y1).contains(&(key.1 as i64))) {
-                    continue;
-                }
-                let mut q = affine::compose(&t, &affine::translate(key.0 as f64 * g.cell[0] as f64, key.1 as f64 * g.cell[1] as f64));
-                if aligned {
-                    // Texel for pixel: exactly as drawn.
-                    q = [1.0, 0.0, q[2].round(), 0.0, 1.0, q[5].round()];
-                }
-                out.quads.push(Quad { texture: tex.id, size: g.cell, affine: q.map(|v| v as f32) });
-            }
+            g.quads(&cam.mercator, [w, h], &mut out.quads);
         }
         let idle = still && !loading && !pending && !over_budget;
         if !loading && !pending && !over_budget && side.map.needs_samples() {

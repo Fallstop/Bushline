@@ -115,7 +115,7 @@ impl Rig {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let source = topo_view::memory_source(header.clone(), bytes.clone()).unwrap();
         // A slice this small spreads every cell of the test pack over several frames.
-        let opts = Options { tile_bytes: 64 << 20, cell_bytes: 64 << 20, single_sample_upp: 0.0, seal: true, direct: false, slice: 20 };
+        let opts = Options { tile_bytes: 64 << 20, cell_bytes: 64 << 20, single_sample_upp: 0.0, seal: true, direct: false, slice: 20, ahead: true, urgent: 0 };
         let layer = Layer::new(format, Pack { header: header.clone(), source, max_upp: f64::INFINITY }, opts);
         let mut reference = MapView::with_source(format, header.clone(), topo_view::memory_source(header, bytes).unwrap());
         reference.set_transparent(true);
@@ -223,4 +223,25 @@ fn zooming_out_keeps_the_screen_covered_and_bounded() {
     rig.settle(end);
     rig.frame(end, false);
     assert_eq!(rig.differing(end, 2), 0);
+}
+
+#[test]
+fn panning_a_turned_map_never_redraws_a_finished_cell() {
+    let mut rig = Rig::new();
+    let at = Pt::new(ORIGIN.x + 4_000.0, ORIGIN.y + 4_000.0);
+    let home = camera(at, WORLD, 276.0);
+    rig.settle(home);
+    let (mut redrawn, mut drawn) = (0, 0);
+    // Out and back, a few times, as a hand drags a map: sixty pixels a frame.
+    for step in 0..240 {
+        let swing = ((step % 80) as f64 - 40.0).abs() - 20.0;
+        let mut cam = home;
+        (cam[2], cam[5]) = (home[2] + swing * 30.0, home[5] + swing * 60.0);
+        let f = rig.frame(cam, true);
+        redrawn += f.redrawn;
+        drawn += f.rendered;
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(drawn > 0, "the pan drew nothing new");
+    assert_eq!(redrawn, 0, "{redrawn} of {drawn} cells drawn replaced a finished one");
 }

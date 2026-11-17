@@ -65,6 +65,22 @@ on a 1.2+ driver; neither driver objected, but neither run had validation layers
 Not yet measured: pinch zoom pacing (the scripted pinches were too short to say), memory, cold starts
 with nothing on disk, and any other phone.
 
+**Blank cells.** A cell that scrolls into view before it is drawn shows the pale backdrop until it is: a
+square that flicks over to the map. Counted as moving frames with any such cell on screen, on a turned
+Topo250 view (2026-11-18), 16 flings of about 7 s and 12 drags:
+
+| | Flings | Drags |
+| --- | ---: | ---: |
+| As first merged | 282 and 333 of about 355 frames | 58 of 301 |
+| Now | 0 and 1 of about 370 | 0 of 336 |
+
+Most of it was one fault: the pack level was chosen afresh each frame from the area wanted, so on a view
+near the tile limit it flipped between two levels as the pan went on, and each flip redrew every cell on
+screen (nine cells in ten drawn were redraws, which left the blank ones waiting). A generation now keeps
+the level it starts with. Besides that, cells the view is heading for are drawn before they show, a cell
+blank on screen gets up to eight times a frame's usual share and is composed in the same frame, and a
+finished cell is never redrawn for a lesser set of tiles. Late frames in those runs stayed at 0.3%.
+
 **Known long frames.** The first frame of a launch on Topo builds the renderer's pipelines (about
 250 ms, under the launch cover). The pack not on show is readied once the map is at rest, in two frames
 of about 180 and 50 ms a second or so after launch, so that crossing between Topo50 and Topo250 mid-pinch
@@ -89,12 +105,14 @@ Set before the app starts (`adb shell setprop debug.bushline.topo.<name> <value>
 
 | Property | Effect |
 | --- | --- |
-| `log` 1 | A line of frame timings and the battery current to logcat each second (tags `BushlineTopo`, `Topo`). |
+| `log` 1 | A line of frame timings (with frames showing a blank cell, and cells redrawn) and the battery current to logcat each second (tags `BushlineTopo`, `Topo`). |
 | `direct` 1 | No cell cache: redraw the view on every camera change. The baseline above. |
 | `gpu` 1 | Wait for the GPU after each part of a cell and log its time. Stalls frames; for costing, not pacing. |
 | `slice` n | Draw n thousand vertices of a cell per frame instead of 400. |
 | `skip` mask | Leave out lines (1), triangles (2), relief (4) or composition (8). |
 | `single` n | Draw without multisampling closer than n metres per pixel. |
+| `noahead` 1 | Do not draw cells ahead of a moving view. |
+| `urgent` n | A cell blank on screen gets n times a frame's share instead of 8. |
 
 ## Offline areas
 

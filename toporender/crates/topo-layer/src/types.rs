@@ -30,6 +30,10 @@ pub struct Options {
     /// How much of a cell is drawn in one frame, in `topo_gpu::Slices` cost
     /// (0: the default). A cell costing more is spread over several frames.
     pub slice: u64,
+    /// While the map moves, draw the cells it is heading for before they show.
+    pub ahead: bool,
+    /// How many times a frame's usual share a cell gets while it is blank on screen (0: the default).
+    pub urgent: u64,
 }
 
 /// One frame's camera.
@@ -74,4 +78,11 @@ pub struct Frame {
     pub missing: u32,
     /// Drawing done this frame, in `topo_gpu::Slices` cost.
     pub work: u64,
+    /// Cells on screen with nothing to show yet: the backdrop shows through there.
+    pub blank: u32,
+    /// Whether a cell on screen is waiting for tiles rather than for its turn to be drawn.
+    pub waiting: bool,
+    /// Of the cells finished, those that replaced one already drawn; and how many generations there have been.
+    pub redrawn: u32,
+    pub generations: u64,
 }

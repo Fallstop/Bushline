@@ -121,6 +121,8 @@ pub struct MapView {
     covered: Vec<Key>,
     /// The level the last `update` chose.
     level: u8,
+    /// See `pin_level`.
+    pinned: Option<u8>,
     /// Tiles drawn in the last frame.
     shown: Vec<Key>,
     /// Those of them uploaded, and a count of how often that list has changed.
@@ -173,6 +175,7 @@ impl MapView {
             crowded: HashSet::new(),
             covered: Vec::new(),
             level: 0,
+            pinned: None,
             shown: Vec::new(),
             drawn: Vec::new(),
             generation: 0,
@@ -365,6 +368,31 @@ impl MapView {
         loading
     }
 
+    /// The level to draw `area` at `units_per_px`: the one its scale asks
+    /// for, or a coarser one if the area would need too many of its tiles.
+    pub fn choose_level(&self, area: &BBox, units_per_px: f64) -> u8 {
+        let mut level = self.header.level_for(units_per_px);
+        let count = |level: u8| self.header.grid.at(level).cover(area).map_or(usize::MAX, |t| t.len());
+        // A large window can need too many tiles of the level its scale asks for.
+        for coarser in self.header.levels.iter().copied() {
+            if count(level) <= MAX_VISIBLE {
+                break;
+            }
+            if coarser > level {
+                level = coarser;
+            }
+        }
+        level
+    }
+
+    /// Draw this level whatever the area (`None`: choose per frame, as
+    /// `choose_level` does). A host that keeps what it draws pins the level
+    /// it started with: a change of level changes every tile, and so
+    /// everything it has kept.
+    pub fn pin_level(&mut self, level: Option<u8>) {
+        self.pinned = level;
+    }
+
     /// The first half of `draw_area`: take in finished tiles, ask for more,
     /// and choose what to show. A host that keeps the last frame can skip
     /// `render_shown` while the camera and `shown_generation` are unchanged.
@@ -374,18 +402,8 @@ impl MapView {
         // Before any upload or draw, so no tile is ever drawn without its patterns.
         self.bake(gpu);
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
-        let mut level = self.header.level_for(units_per_px);
-        let cover = |level: u8| self.header.grid.at(level).cover(&area).unwrap_or_default();
-        let mut tiles = cover(level);
-        // A large window can need too many tiles of the level its scale asks for.
-        for coarser in self.header.levels.iter().copied() {
-            if tiles.len() <= MAX_VISIBLE {
-                break;
-            }
-            if coarser > level {
-                (level, tiles) = (coarser, cover(coarser));
-            }
-        }
+        let level = self.pinned.unwrap_or_else(|| self.choose_level(&area, units_per_px));
+        let tiles = self.header.grid.at(level).cover(&area).unwrap_or_default();
         self.level = level;
         let mut wanted: Vec<Key> = tiles.into_iter().map(|(x, y)| (level, x, y)).collect();
         if wanted != self.covered {

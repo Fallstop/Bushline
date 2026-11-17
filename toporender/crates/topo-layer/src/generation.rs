@@ -2,8 +2,8 @@
 //! and bearing, and the pack they are drawn from.
 
 use crate::affine::{self, Affine};
-use crate::cells::Tex;
-use crate::types::{Options, Pack};
+use crate::cells::{Tex, Textures};
+use crate::types::{Options, Pack, Quad};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,6 +11,9 @@ use topo_pack::Header;
 use topo_view::mercator::Fit;
 use topo_view::{CellJob, Key, MapView};
 use web_time::Instant;
+
+/// Scale and turn within this of none count as none: cells then land on whole pixels.
+pub(crate) const ALIGNED: f64 = 1e-4;
 
 // A few dozen exist at once; boxing the drawn ones would only add an allocation each.
 #[allow(clippy::large_enum_variant)]
@@ -44,6 +47,8 @@ pub(crate) struct Generation {
     pub(crate) cell: [u32; 2],
     pub(crate) cells: HashMap<(i32, i32), Slot>,
     pub(crate) born: Instant,
+    /// The pack level its cells are drawn from, chosen with its first frame.
+    pub(crate) level: Option<u8>,
 }
 
 pub(crate) struct Side {
@@ -85,4 +90,59 @@ pub(crate) fn signature(keys: &[Key]) -> u64 {
         }
     }
     h
+}
+
+/// Where the view is travelling over a generation, in cells per frame:
+/// `heading` as it was, unless the centre has moved from `was` to `now`
+/// (generation pixels); nowhere at rest.
+pub(crate) fn travel(heading: [f64; 2], still: bool, was: Option<[f64; 2]>, now: [f64; 2], cell: [f64; 2]) -> [f64; 2] {
+    if still {
+        return [0.0; 2];
+    }
+    let Some(was) = was else { return heading };
+    let moved = [(now[0] - was[0]) / cell[0], (now[1] - was[1]) / cell[1]];
+    if moved[0].hypot(moved[1]) > 1e-4 { moved } else { heading }
+}
+
+/// Whether cell `k`, outside the cells on screen (`range`: first and last
+/// column and row), lies the way the view is `heading`.
+pub(crate) fn heads_for(k: &(i32, i32), range: [i64; 4], heading: [f64; 2]) -> bool {
+    let off = |v: i64, lo: i64, hi: i64| (v > hi) as i64 as f64 - (v < lo) as i64 as f64;
+    let (ox, oy) = (off(k.0 as i64, range[0], range[2]), off(k.1 as i64, range[1], range[3]));
+    let (len, to) = (heading[0].hypot(heading[1]), ox.hypot(oy));
+    len > 0.0 && to > 0.0 && (ox * heading[0] + oy * heading[1]) / (len * to) > 0.3
+}
+
+impl Generation {
+    /// Put a drawn cell on show; true if it replaced one already drawn, which is retired.
+    pub(crate) fn put(&mut self, textures: &mut Textures, frame: u64, key: (i32, i32), tex: Tex, sig: u64, complete: bool) -> bool {
+        match self.cells.insert(key, Slot::Drawn { tex, sig, complete }) {
+            Some(Slot::Drawn { tex, .. }) => {
+                textures.retire(frame, tex);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The quads that put this generation's drawn cells on a `size` output seen through `camera`.
+    pub(crate) fn quads(&self, camera: &Affine, size: [f64; 2], out: &mut Vec<Quad>) {
+        let Some(back) = affine::invert(&self.g) else { return };
+        let t = affine::compose(camera, &back);
+        let Some(inv) = affine::invert(&t) else { return };
+        let aligned = (affine::scale(&t) - 1.0).abs() <= ALIGNED && affine::rotation(&t).abs() <= ALIGNED;
+        let [x0, y0, x1, y1] = cell_range(view_box(&inv, size[0], size[1]), self.cell);
+        for (key, slot) in &self.cells {
+            let Slot::Drawn { tex, .. } = slot else { continue };
+            if !((x0..=x1).contains(&(key.0 as i64)) && (y0..=y1).contains(&(key.1 as i64))) {
+                continue;
+            }
+            let mut q = affine::compose(&t, &affine::translate(key.0 as f64 * self.cell[0] as f64, key.1 as f64 * self.cell[1] as f64));
+            if aligned {
+                // Texel for pixel: exactly as drawn.
+                q = [1.0, 0.0, q[2].round(), 0.0, 1.0, q[5].round()];
+            }
+            out.push(Quad { texture: tex.id, size: self.cell, affine: q.map(|v| v as f32) });
+        }
+    }
 }

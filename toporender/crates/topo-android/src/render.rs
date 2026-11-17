@@ -204,6 +204,8 @@ impl Shared {
             seal: true,
             direct: s.direct,
             slice: number(c"debug.bushline.topo.slice") as u64 * 1000,
+            ahead: number(c"debug.bushline.topo.noahead") == 0,
+            urgent: number(c"debug.bushline.topo.urgent") as u64,
         };
         topo_gpu::renderer::SKIP.store(number(c"debug.bushline.topo.skip"), Ordering::Relaxed);
         let format = wgpu::TextureFormat::Rgba8Unorm;
@@ -258,7 +260,7 @@ impl Shared {
         }
         let size = output_size(frame);
         let cam = Camera { mercator: camera(frame, size), size, zoom: frame.zoom, moving: self.moving.load(Ordering::Relaxed) };
-        let out = layer.frame(&live.gpu, &cam);
+        let mut out = layer.frame(&live.gpu, &cam);
         let cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
         if self.settings.gpu_time && (out.rendered > 0 || out.work > 0) {
             let t = Instant::now();
@@ -286,7 +288,7 @@ impl Shared {
         live.gpu.device.poll(wgpu::PollType::Poll).ok();
         let (tile_bytes, cell_bytes) = layer.held();
         live.size = size;
-        live.quads = out.quads;
+        live.quads = std::mem::take(&mut out.quads);
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         {
             let mut s = lock(&self.stats);
@@ -302,41 +304,7 @@ impl Shared {
         }
         drop(guard);
         if self.settings.log {
-            let mut t = lock(&self.timing);
-            t.frames += 1;
-            t.cells += out.rendered;
-            t.prepare_ms += ms;
-            t.worst_prepare_ms = t.worst_prepare_ms.max(ms);
-            let moving = self.moving.load(Ordering::Relaxed);
-            if let Some(last) = t.last_moving.filter(|_| moving) {
-                let gap = (t0 - last).as_secs_f64() * 1e3;
-                t.moving_gaps += 1;
-                t.long_gaps += (gap > 25.0) as u32;
-                t.worst_gap_ms = t.worst_gap_ms.max(gap);
-            }
-            t.last_moving = moving.then_some(t0);
-            let since = *t.since.get_or_insert(t0);
-            let seconds = since.elapsed().as_secs_f64();
-            if seconds >= 1.0 {
-                log(
-                    Priority::Info,
-                    &format!(
-                        "frames {} in {:.2} s, cells {}, prepare mean {:.2} worst {:.2} ms, place worst {:.2} ms, tiles {} MB, cells {} MB, moving gaps {} long {} worst {:.1} ms",
-                        t.frames,
-                        seconds,
-                        t.cells,
-                        t.prepare_ms / t.frames as f64,
-                        t.worst_prepare_ms,
-                        t.worst_render_ms,
-                        tile_bytes >> 20,
-                        cell_bytes >> 20,
-                        t.moving_gaps,
-                        t.long_gaps,
-                        t.worst_gap_ms
-                    ),
-                );
-                *t = Timing { last_moving: t.last_moving, ..Timing::default() };
-            }
+            lock(&self.timing).frame(t0, ms, self.moving.load(Ordering::Relaxed), &out, [tile_bytes, cell_bytes]);
         }
         if out.more {
             self.sink.repaint();
