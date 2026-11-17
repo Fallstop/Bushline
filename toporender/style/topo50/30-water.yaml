@@ -81,6 +81,8 @@ layers:
       - name: rock
         when: type = 'rock'
         draw:
+          # The ledges hang from the rock's outline, which prints as well.
+          - {z: 340, line: {color: black, width: 0.1}}
           - {z: 340, markers: {symbol: water_rock_a, interval: 3.6, start: 0.2}}
           - {z: 340, markers: {symbol: water_rock_b, interval: 3.6, start: 0.7}}
           - {z: 340, markers: {symbol: water_rock_c, interval: 3.6, start: 1.15}}
