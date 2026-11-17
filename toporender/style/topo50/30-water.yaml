@@ -23,15 +23,17 @@ symbols:
   water_rock_dot:
     parts:
       - {circle: [0, 0, 0.29], fill: black}
-  # Rock edge: ledges 1 mm deep (+y is inward) hanging from a crenellated
-  # top that sits 0.2 mm outside the outline, as the sheets print it; in
-  # short pieces so that it bends with the outline.
-  water_rock_top: {parts: [{d: "M -0.3 -0.20 L 0.3 -0.20", stroke: black, width: 0.1}]}
-  water_rock_a: {parts: [{d: "M -0.17 0.20 L -0.17 -0.10 L 0.17 -0.10 L 0.17 0.70", stroke: black, width: 0.1}]}
-  water_rock_b: {parts: [{d: "M -0.25 -0.20 L 0 -0.20 L 0 0.45 M 0 0.10 L 0.25 0.10 L 0.25 0.75", stroke: black, width: 0.1}]}
-  water_rock_c: {parts: [{d: "M -0.15 0.30 L 0.12 0.30 L 0.08 0.80", stroke: black, width: 0.1}]}
-  water_rock_d: {parts: [{d: "M -0.25 0.80 L 0 0.20 L 0.2 -0.10 M -0.05 0.55 L 0.2 0.30", stroke: black, width: 0.1}]}
-  water_rock_e: {parts: [{d: "M -0.15 -0.10 L 0.1 0.25 L 0 0.80", stroke: black, width: 0.1}]}
+  # Rock ledges: one 1.6 mm repeat of the line pattern LINZ prints, measured
+  # from the sheets. x runs along the outline, which is the pattern's top;
+  # +y is into the rock. A stepped top edge, then the four teeth that hang
+  # from its steps.
+  water_rock_ledge:
+    parts:
+      - stroke: black
+        width: 0.15
+        d: >-
+          M 0 0.78 L 0 0.05 L 0.1 0.07 L 0.2 0.13 L 0.31 0.24 L 0.62 0.25 L 0.62 0.59 L 1.24 0.59 L 1.24 0.25 L 1.6 0.25
+          M 0.31 0.24 L 0.31 0.96 M 0.62 0.59 L 0.62 0.96 M 0.93 0.59 L 0.93 1.07 M 1.24 0.59 L 1.24 1.07
   water_mangrove: {svg: nztopo50_mangrove.svg, size: 4.5, stroke: ink_green}
 patterns:
   water_mangrove:
@@ -77,9 +79,10 @@ layers:
         when: type = 'canal'
         draw:
           - {z: 330, blend: overprint, line: {color: ink_blue, width: 0.2, cap: round}}
-  # Rock: ledges hang into it from its outline, following the outline's
-  # general run and shortening where it is narrow. Where the rock meets the
-  # coast the outline is left bare, as the sheets print it.
+  # Rock: the ledge pattern runs round the outline, inside it and bending
+  # with it. Where the rock is too narrow to hold the pattern, the pattern
+  # stands 0.43 mm out to sea instead. Where the rock meets the coast the
+  # outline is left bare. All as the sheets print it.
   - id: water_marine_rock
     source: topo.marine
     where: type = 'rock'
@@ -87,15 +90,7 @@ layers:
       - {source: topo.coastline, buffer: 0.2}
     rules:
       - draw:
-          - {z: 340, markers: {symbol: water_rock_top, interval: 0.5, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_a, interval: 3.4, start: 0.2, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_b, interval: 3.4, start: 0.66, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_c, interval: 3.4, start: 1.09, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_d, interval: 3.4, start: 1.5, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_e, interval: 3.4, start: 1.84, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_a, interval: 3.4, start: 2.27, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_b, interval: 3.4, start: 2.75, smooth: 0.3, inward: 0.8}}
-          - {z: 340, markers: {symbol: water_rock_c, interval: 3.4, start: 3.17, smooth: 0.3, inward: 0.8}}
+          - {z: 340, markers: {symbol: water_rock_ledge, interval: 1.6, start: 0, bend: true, smooth: 0.3, inward: 1.1, narrow: 0.43}}
   - id: water_marine
     source: topo.marine
     rules:

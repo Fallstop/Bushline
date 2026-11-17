@@ -107,6 +107,18 @@ pub struct MarkersDraw {
     /// polygon is too narrow to hold that depth.
     #[serde(default)]
     pub inward: Option<f64>,
+    /// With `inward`: where the polygon is narrower than that depth (to a
+    /// cut part of its outline, or to halfway across to a drawn one), the
+    /// outline moves outward by this many mm and markers keep their size
+    /// instead of shrinking.
+    #[serde(default)]
+    pub narrow: Option<f64>,
+    /// Bend the symbol to follow the line instead of placing it rigid: a
+    /// symbol point (x, y) lies x mm along the line and y mm to its right.
+    /// Stroked parts only, repeated every `interval` (round a ring, stretched
+    /// to a whole number of repeats); `smooth` rounds the line's corners.
+    #[serde(default)]
+    pub bend: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

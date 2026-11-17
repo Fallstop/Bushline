@@ -1,12 +1,13 @@
 //! Applies a style to features, producing the scene.
 
+use crate::along::{GAP, bend_all, make_room, place};
 use crate::clip::{self, Mask};
 use crate::expr::{Expr, Value};
 use crate::geom::{BBox, Geometry, Pt, SegmentGrid, centroid, inward_rings, line_length, offset_line, point_at};
 use crate::masks::{masks, split_source};
 use crate::path::Affine;
 use crate::scene::*;
-use crate::style::{Blend, Draw, Layer, Placement, Rgba, Style, SymbolDef, TextLayout};
+use crate::style::{Blend, Draw, Layer, Rgba, Style, SymbolDef, TextLayout};
 use crate::text::{self, Fit};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
@@ -279,9 +280,7 @@ impl<'a> Builder<'a> {
                 .collect();
             self.push_markers(c, symbol, instances);
         } else if let Some(m) = &d.markers {
-            const GAP: f64 = 0.05;
             let symbol = self.symbol(&m.symbol)?;
-            let mut instances = Vec::new();
             // Inward markers: every ring runs with the polygon's inside on its
             // right, which is where a turned symbol's +y points. A masked
             // outline arrives already turned. Room is measured to the whole
@@ -289,66 +288,29 @@ impl<'a> Builder<'a> {
             let (lines, grid) = match (&f.geom, m.inward) {
                 (Geometry::Polygons(p), Some(depth)) => {
                     let rings = inward_rings(p);
-                    let grid = SegmentGrid::new(rings.iter().map(|r| &r[..]), (depth + GAP) * mpm);
-                    (if clipped.is_some() { lines } else { rings }, Some((grid, depth * mpm)))
+                    let cell = (depth + GAP) * mpm;
+                    let grid = SegmentGrid::new(rings.iter().map(|r| &r[..]), cell);
+                    let mut lines = if clipped.is_some() { lines } else { rings };
+                    if let Some(shift) = m.narrow {
+                        // What a mask cut away is not drawn, so it does not move out.
+                        let drawn = clipped.map(|_| SegmentGrid::new(lines.iter().map(|l| &l[..]), cell));
+                        lines = lines.iter().map(|l| make_room(l, &grid, drawn.as_ref().unwrap_or(&grid), cell, shift * mpm, 0.8 * mpm)).collect();
+                    }
+                    (lines, Some((grid, depth * mpm)))
                 }
                 _ => (lines, None),
             };
-            for line in &lines {
-                let line = if m.offset != 0.0 { offset_line(line, m.offset * mpm) } else { line.clone() };
-                let total = line_length(&line);
-                let ring = closed && line.len() > 3 && line[0].dist(line[line.len() - 1]) <= 1e-9;
-                let dists: Vec<f64> = match m.placement {
-                    Placement::Interval if m.interval > 0.0 => {
-                        let step = m.interval * mpm;
-                        let first = m.start.map_or(step / 2.0, |s| s * mpm);
-                        (0..).map(|i| first + i as f64 * step).take_while(|x| *x <= total).collect()
-                    }
-                    Placement::Interval => Vec::new(),
-                    Placement::Fit if m.interval <= 0.0 => Vec::new(),
-                    Placement::Fit => {
-                        let gaps = (total / (m.interval * mpm)).ceil().max(1.0);
-                        (0..=gaps as usize).map(|i| total * i as f64 / gaps).collect()
-                    }
-                    Placement::First => vec![0.0],
-                    Placement::Last => vec![total],
-                    Placement::Ends => vec![0.0, total],
-                    Placement::Center => vec![total / 2.0],
-                    Placement::Vertex => std::iter::once(0.0)
-                        .chain(line.windows(2).scan(0.0, |acc, w| {
-                            Some({
-                                *acc += w[0].dist(w[1]);
-                                *acc
-                            })
-                        }))
-                        .collect(),
-                };
-                // Distance along the line, wrapped round a ring, clamped on a line.
-                let along = |d: f64| if ring { d.rem_euclid(total) } else { d.clamp(0.0, total) };
-                for dist in dists {
-                    let Some((p, mut t)) = point_at(&line, dist.min(total)) else { continue };
-                    if m.smooth > 0.0 {
-                        let s = m.smooth * mpm;
-                        if let (Some((a, _)), Some((b, _))) = (point_at(&line, along(dist - s)), point_at(&line, along(dist + s))) {
-                            let len = a.dist(b);
-                            if len > 1e-9 {
-                                t = Pt::new((b.x - a.x) / len, (b.y - a.y) / len);
-                            }
-                        }
-                    }
-                    let mut scale = m.scale;
-                    if let Some((grid, reach)) = &grid {
-                        // Right of travel; the first 0.05 mm skips the outline the
-                        // marker sits on. It stops short of the far side by GAP.
-                        let room = grid.ray(p, Pt::new(t.y, -t.x), 0.05 * mpm, reach + GAP * mpm) - GAP * mpm;
-                        // Never below half size: a narrow rock still prints as rock.
-                        scale *= (room / reach).clamp(0.5, 1.0);
-                    }
-                    // Ground y is north, paper y is down, so the paper tangent is (tx, -ty).
-                    let angle = if m.rotate { (-t.y).atan2(t.x) as f32 } else { 0.0 };
-                    instances.push(Instance { at: p, angle, scale: scale as f32 });
+            if m.bend {
+                let lines: Vec<Vec<Pt>> = if m.offset != 0.0 { lines.iter().map(|l| offset_line(l, m.offset * mpm)).collect() } else { lines };
+                let first = m.start.unwrap_or(m.interval / 2.0) * mpm;
+                for (stroke, lines) in bend_all(&self.scene.symbols[symbol as usize], &lines, m.interval * mpm, first, m.smooth * mpm, mpm) {
+                    let bbox = BBox::of(lines.iter().flatten().copied()).grow((stroke.width / 2.0 + 0.2) * mpm);
+                    self.push(c, bbox, Prim::Stroke { lines, closed: false, stroke });
                 }
+                return Ok(());
             }
+            let grid = grid.as_ref().filter(|_| m.narrow.is_none()).map(|(g, reach)| (g, *reach));
+            let instances = lines.iter().flat_map(|line| place(m, line, closed, grid, mpm)).collect();
             self.push_markers(c, symbol, instances);
         } else if let (Some(t), Some([text, font, size])) = (&d.text, &c.text) {
             // Numbers (spot heights) print as they are: whole ones without a point.

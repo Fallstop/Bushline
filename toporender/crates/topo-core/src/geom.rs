@@ -231,10 +231,16 @@ impl SegmentGrid {
     /// Distance from `p` along the unit vector `dir` to the nearest segment
     /// crossed beyond `skip` and within `reach`, or `reach` when none is.
     pub fn ray(&self, p: Pt, dir: Pt, skip: f64, reach: f64) -> f64 {
+        self.hit(p, dir, skip, reach).0
+    }
+
+    /// As `ray`, with the unit direction of the segment crossed.
+    pub fn hit(&self, p: Pt, dir: Pt, skip: f64, reach: f64) -> (f64, Option<Pt>) {
         let end = Pt::new(p.x + dir.x * reach, p.y + dir.y * reach);
         let (x0, y0) = self.key(Pt::new(p.x.min(end.x), p.y.min(end.y)));
         let (x1, y1) = self.key(Pt::new(p.x.max(end.x), p.y.max(end.y)));
         let mut best = reach;
+        let mut along = None;
         let mut seen = Vec::new();
         for x in x0..=x1 {
             for y in y0..=y1 {
@@ -254,11 +260,13 @@ impl SegmentGrid {
                     let v = (w.x * dir.y - w.y * dir.x) / denom;
                     if u > skip && u < best && (0.0..=1.0).contains(&v) {
                         best = u;
+                        let len = e.x.hypot(e.y);
+                        along = Some(Pt::new(e.x / len, e.y / len));
                     }
                 }
             }
         }
-        best
+        (best, along)
     }
 }
 

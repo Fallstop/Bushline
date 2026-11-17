@@ -1,6 +1,7 @@
 //! Backend-neutral core of the Topo50 vector renderer: geometry, projection,
 //! the style model and the scene (display list) builder.
 
+pub mod along;
 pub mod build;
 pub mod clip;
 pub mod draw;
