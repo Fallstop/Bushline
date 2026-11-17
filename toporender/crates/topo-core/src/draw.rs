@@ -98,6 +98,15 @@ pub struct MarkersDraw {
     pub offset: f64,
     #[serde(default = "one")]
     pub scale: f64,
+    /// Take each marker's direction from the chord this many mm either side
+    /// of it, so small wiggles in the data do not spin it. 0: the segment's own.
+    #[serde(default)]
+    pub smooth: f64,
+    /// Polygon outlines only: the symbol's depth in mm along its +y. Rings are
+    /// turned so +y points into the polygon, and a marker shrinks where the
+    /// polygon is too narrow to hold that depth.
+    #[serde(default)]
+    pub inward: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

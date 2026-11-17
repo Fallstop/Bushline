@@ -177,9 +177,115 @@ pub fn centroid(ring: &[Pt]) -> Pt {
     Pt::new(cx / (3.0 * a), cy / (3.0 * a))
 }
 
+/// Twice the signed area of a ring: positive anticlockwise (y north).
+pub fn ring_area2(ring: &[Pt]) -> f64 {
+    ring.windows(2).map(|w| w[0].x * w[1].y - w[1].x * w[0].y).sum()
+}
+
+/// The rings of some polygons, each turned to run with the polygon's inside
+/// on its right (outer rings clockwise, holes anticlockwise, y north).
+pub fn inward_rings(polys: &[Vec<Vec<Pt>>]) -> Vec<Vec<Pt>> {
+    polys
+        .iter()
+        .flat_map(|rings| {
+            rings.iter().enumerate().map(|(i, r)| {
+                let clockwise = ring_area2(r) < 0.0;
+                if clockwise == (i == 0) { r.clone() } else { r.iter().rev().copied().collect() }
+            })
+        })
+        .collect()
+}
+
+/// Segments of some lines, bucketed on a square grid, for nearest-crossing
+/// queries along short rays.
+pub struct SegmentGrid {
+    cell: f64,
+    segs: Vec<(Pt, Pt)>,
+    cells: std::collections::HashMap<(i64, i64), Vec<u32>>,
+}
+
+impl SegmentGrid {
+    /// `cell` should be about the longest ray asked about.
+    pub fn new<'a>(lines: impl IntoIterator<Item = &'a [Pt]>, cell: f64) -> SegmentGrid {
+        let mut g = SegmentGrid { cell, segs: Vec::new(), cells: Default::default() };
+        for line in lines {
+            for w in line.windows(2) {
+                let i = g.segs.len() as u32;
+                g.segs.push((w[0], w[1]));
+                let (x0, y0) = g.key(Pt::new(w[0].x.min(w[1].x), w[0].y.min(w[1].y)));
+                let (x1, y1) = g.key(Pt::new(w[0].x.max(w[1].x), w[0].y.max(w[1].y)));
+                for x in x0..=x1 {
+                    for y in y0..=y1 {
+                        g.cells.entry((x, y)).or_default().push(i);
+                    }
+                }
+            }
+        }
+        g
+    }
+
+    fn key(&self, p: Pt) -> (i64, i64) {
+        ((p.x / self.cell).floor() as i64, (p.y / self.cell).floor() as i64)
+    }
+
+    /// Distance from `p` along the unit vector `dir` to the nearest segment
+    /// crossed beyond `skip` and within `reach`, or `reach` when none is.
+    pub fn ray(&self, p: Pt, dir: Pt, skip: f64, reach: f64) -> f64 {
+        let end = Pt::new(p.x + dir.x * reach, p.y + dir.y * reach);
+        let (x0, y0) = self.key(Pt::new(p.x.min(end.x), p.y.min(end.y)));
+        let (x1, y1) = self.key(Pt::new(p.x.max(end.x), p.y.max(end.y)));
+        let mut best = reach;
+        let mut seen = Vec::new();
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                for &i in self.cells.get(&(x, y)).into_iter().flatten() {
+                    if seen.contains(&i) {
+                        continue;
+                    }
+                    seen.push(i);
+                    let (a, b) = self.segs[i as usize];
+                    let e = Pt::new(b.x - a.x, b.y - a.y);
+                    let denom = dir.x * e.y - dir.y * e.x;
+                    if denom.abs() < 1e-12 {
+                        continue;
+                    }
+                    let w = Pt::new(a.x - p.x, a.y - p.y);
+                    let u = (w.x * e.y - w.y * e.x) / denom;
+                    let v = (w.x * dir.y - w.y * dir.x) / denom;
+                    if u > skip && u < best && (0.0..=1.0).contains(&v) {
+                        best = u;
+                    }
+                }
+            }
+        }
+        best
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inward_rings_put_the_inside_on_the_right_and_rays_find_the_far_side() {
+        // A 10 x 2 box with a hole, both digitised anticlockwise.
+        let outer = vec![Pt::new(0.0, 0.0), Pt::new(10.0, 0.0), Pt::new(10.0, 2.0), Pt::new(0.0, 2.0), Pt::new(0.0, 0.0)];
+        let hole = vec![Pt::new(4.0, 0.5), Pt::new(6.0, 0.5), Pt::new(6.0, 1.5), Pt::new(4.0, 1.5), Pt::new(4.0, 0.5)];
+        let rings = inward_rings(&[vec![outer.clone(), hole.clone()]]);
+        assert!(ring_area2(&rings[0]) < 0.0 && ring_area2(&rings[1]) > 0.0);
+        // Right of travel along the outer ring's first edge points inside.
+        let (a, b) = (rings[0][0], rings[0][1]);
+        let t = Pt::new((b.x - a.x) / a.dist(b), (b.y - a.y) / a.dist(b));
+        let inside = Pt::new(a.x + t.x * 0.5 + t.y * 0.1, a.y + t.y * 0.5 - t.x * 0.1);
+        assert!(inside.x > 0.0 && inside.y > 0.0 && inside.y < 2.0, "{inside:?}");
+        let grid = SegmentGrid::new(rings.iter().map(|r| &r[..]), 1.0);
+        // From the bottom edge straight up: the top edge, 2 away.
+        assert!((grid.ray(Pt::new(1.0, 0.0), Pt::new(0.0, 1.0), 0.01, 5.0) - 2.0).abs() < 1e-9);
+        // Under the hole the hole's edge comes first.
+        assert!((grid.ray(Pt::new(5.0, 0.0), Pt::new(0.0, 1.0), 0.01, 5.0) - 0.5).abs() < 1e-9);
+        // Nothing within reach: the reach.
+        assert_eq!(grid.ray(Pt::new(1.0, 0.0), Pt::new(0.0, 1.0), 0.01, 1.5), 1.5);
+    }
 
     #[test]
     fn offset_handles_repeats_hairpins_and_rings() {

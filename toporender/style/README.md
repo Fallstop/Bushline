@@ -36,7 +36,7 @@ layers:
     source: topo.water_line      # database alias (see 00-base.yaml) . table
     where: type != 'drain'       # optional layer filter
     all: false                   # false: first matching rule wins; true: every match draws
-    cut:                         # remove line parts inside these shapes
+    cut:                         # remove line parts (and polygon outlines, not fills) inside these shapes
       - {source: topo.landcover, where: "type = 'ice'"}                      # polygons
       - {source: product.nztopo50_carto_symbol, where: "type = 'contour_number'",
          box: {width: "0.4 + 0.85 * length(label)", height: 1.6, angle: orientation}}  # boxes round points
@@ -79,7 +79,7 @@ keep style order) and optional `blend`, plus exactly one of:
 | `line` | lines, polygon outlines | `color`, `width`, `dash: [on, off, ...]`, `dash_offset`, `cap: butt|round|square`, `join: miter|round|bevel`, `offset` (parallel shift, + is left of the digitised direction) |
 | `fill` | polygons | `color` **or** `pattern` |
 | `marker` | points (also line midpoints, polygon centroids) | `symbol`, `scale`, `angle` (expression, clockwise degrees), `offset: [x, y]` |
-| `markers` | along lines and polygon outlines | `symbol`, `placement: interval|fit|vertex|first|last|ends|center` (`fit`: one at each end, the rest evenly between, as near `interval` apart as fits), `interval`, `start` (first marker's distance, default half the interval), `rotate` (default true: symbol x axis follows the line), `offset` (perpendicular), `scale` |
+| `markers` | along lines and polygon outlines | `symbol`, `placement: interval|fit|vertex|first|last|ends|center` (`fit`: one at each end, the rest evenly between, as near `interval` apart as fits), `interval`, `start` (first marker's distance, default half the interval), `rotate` (default true: symbol x axis follows the line), `offset` (perpendicular), `scale`, `smooth` (mm either side of a marker its direction is averaged over), `inward` (polygons: the symbol's depth in mm; rings turn so +y points inside, and markers shrink, to half at most, where the polygon is narrower) |
 | `text` | `layout: baseline` (lines) or `layout: point` | `text`, `font`, `size` (em, mm), `color`, `fit`, `angle`, `tracking`, `rise`, `scale`, `halo` (mm round each glyph in which the text's ink is erased first), `align` (`start|centre|end` for unfitted text, rows of multi-line labels and point labels), `offset: [x, y]` (point labels: paper mm, y down, turned with the text), `chars` (true when the baseline has one segment per character); `text`/`font`/`size`/`fit`/`angle` are expressions, so quote literals: `font: "'Narrow Italic'"` |
 
 A marker symbol drawn with `rotate: true` has its **x axis along the line**

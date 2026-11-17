@@ -2,7 +2,7 @@
 
 use crate::clip::{self, Mask};
 use crate::expr::{Expr, Value};
-use crate::geom::{BBox, Geometry, Pt, centroid, line_length, offset_line, point_at};
+use crate::geom::{BBox, Geometry, Pt, SegmentGrid, centroid, inward_rings, line_length, offset_line, point_at};
 use crate::masks::{masks, split_source};
 use crate::path::Affine;
 use crate::scene::*;
@@ -187,6 +187,8 @@ impl<'a> Builder<'a> {
             let bounds = matched.iter().copied().flatten().all(plain).then_some(self.query);
             let lines: Option<Vec<clip::Piece>> = match &f.geom {
                 Geometry::Lines(l) if masked => Some(clip::apply(l.clone(), bounds, cut, within)),
+                // A polygon's outline, turned as inward markers expect; its fill stays whole.
+                Geometry::Polygons(p) if masked => Some(clip::apply(inward_rings(p), None, cut, within)),
                 _ => None,
             };
             let points = match &f.geom {
@@ -277,11 +279,25 @@ impl<'a> Builder<'a> {
                 .collect();
             self.push_markers(c, symbol, instances);
         } else if let Some(m) = &d.markers {
+            const GAP: f64 = 0.05;
             let symbol = self.symbol(&m.symbol)?;
             let mut instances = Vec::new();
+            // Inward markers: every ring runs with the polygon's inside on its
+            // right, which is where a turned symbol's +y points. A masked
+            // outline arrives already turned. Room is measured to the whole
+            // outline either way.
+            let (lines, grid) = match (&f.geom, m.inward) {
+                (Geometry::Polygons(p), Some(depth)) => {
+                    let rings = inward_rings(p);
+                    let grid = SegmentGrid::new(rings.iter().map(|r| &r[..]), (depth + GAP) * mpm);
+                    (if clipped.is_some() { lines } else { rings }, Some((grid, depth * mpm)))
+                }
+                _ => (lines, None),
+            };
             for line in &lines {
                 let line = if m.offset != 0.0 { offset_line(line, m.offset * mpm) } else { line.clone() };
                 let total = line_length(&line);
+                let ring = closed && line.len() > 3 && line[0].dist(line[line.len() - 1]) <= 1e-9;
                 let dists: Vec<f64> = match m.placement {
                     Placement::Interval if m.interval > 0.0 => {
                         let step = m.interval * mpm;
@@ -307,12 +323,30 @@ impl<'a> Builder<'a> {
                         }))
                         .collect(),
                 };
+                // Distance along the line, wrapped round a ring, clamped on a line.
+                let along = |d: f64| if ring { d.rem_euclid(total) } else { d.clamp(0.0, total) };
                 for dist in dists {
-                    if let Some((p, t)) = point_at(&line, dist.min(total)) {
-                        // Ground y is north, paper y is down, so the paper tangent is (tx, -ty).
-                        let angle = if m.rotate { (-t.y).atan2(t.x) as f32 } else { 0.0 };
-                        instances.push(Instance { at: p, angle, scale: m.scale as f32 });
+                    let Some((p, mut t)) = point_at(&line, dist.min(total)) else { continue };
+                    if m.smooth > 0.0 {
+                        let s = m.smooth * mpm;
+                        if let (Some((a, _)), Some((b, _))) = (point_at(&line, along(dist - s)), point_at(&line, along(dist + s))) {
+                            let len = a.dist(b);
+                            if len > 1e-9 {
+                                t = Pt::new((b.x - a.x) / len, (b.y - a.y) / len);
+                            }
+                        }
                     }
+                    let mut scale = m.scale;
+                    if let Some((grid, reach)) = &grid {
+                        // Right of travel; the first 0.05 mm skips the outline the
+                        // marker sits on. It stops short of the far side by GAP.
+                        let room = grid.ray(p, Pt::new(t.y, -t.x), 0.05 * mpm, reach + GAP * mpm) - GAP * mpm;
+                        // Never below half size: a narrow rock still prints as rock.
+                        scale *= (room / reach).clamp(0.5, 1.0);
+                    }
+                    // Ground y is north, paper y is down, so the paper tangent is (tx, -ty).
+                    let angle = if m.rotate { (-t.y).atan2(t.x) as f32 } else { 0.0 };
+                    instances.push(Instance { at: p, angle, scale: scale as f32 });
                 }
             }
             self.push_markers(c, symbol, instances);
