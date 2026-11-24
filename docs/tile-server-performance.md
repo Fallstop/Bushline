@@ -74,6 +74,18 @@ A download used to be read 4 KiB at a time, each chunk a round trip to the block
 
 **Restarts and size.** Timed with `date` around `docker stop`: 10.3 s on the old image, because PID 1 ignored SIGTERM until Docker killed it, and 0.3 s now with no request in flight (requests in flight get up to 8 s). Deploying round 1, which had to stop the old image, took 2.9 s from `docker compose up -t 1` to the first healthy response. From exec to the first `200` on `/v1/release`, polling every 0.5 ms: 60 ms (median of 7 starts; the baseline measured 63–72 ms over three such sets), because the snapshot starts loading before the first request arrives. `docker images` reports 10 MB for the image instead of 122 MB.
 
+## Baseline to final in one run
+
+The two ends compared directly (`3e7749f` against `56aa9f8`), alternating, while other work held the machine at a load average of 27–50; `…-end-to-end-*.json`, medians:
+
+| Condition | Requests/s | p50 | p99 | p99.9 | Server CPU per request | RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| Warm, 16 connections, five passes | 3,384 → 5,680 | 3.32 → 1.84 ms | 22.2 → 15.3 ms | 37.1 → 25.4 ms | 415 → 233 µs | 87 → 64 MiB |
+| Warm, 1 connection, three passes | 4,390 → 6,813 | 0.172 → 0.103 ms | 1.33 → 0.82 ms | 2.17 → 1.48 ms | 171 → 87 µs | 39 → 44 MiB |
+| Cold, 16 connections, five passes | 14,743 → 22,674 | 0.862 → 0.485 ms | 3.93 → 2.99 ms | 5.81 → 5.45 ms | 336 → 235 µs | 67 → 56 MiB |
+
+The warm row is slower in absolute terms than the cold one only because the machine was busier when it ran. On the quietest run of round 1 the same warm comparison was 20,158 → 44,020 req/s and p50 0.746 → 0.271 ms.
+
 ## Through the tunnel, and rollout
 
 The development server is reached through a Cloudflare tunnel, which speaks HTTP/1.1 to it. Measured from the server's own desk with `curl`, so both directions share one uplink:
