@@ -5,7 +5,8 @@
 #
 # Each binary is started on its own loopback port. Passes alternate between the binaries so
 # that drifting machine load hits both alike. BENCH_MODE=cold restarts the server and drops
-# the sampled archives from the page cache before every pass.
+# the sampled archives from the page cache before every pass. BENCH_URLS replays a prepared
+# request list instead of sampling one.
 set -euo pipefail
 : "${BUSHLINE_DATA_DIR:?Set BUSHLINE_DATA_DIR to the store to read}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,8 +20,14 @@ cargo build --locked --release --manifest-path "$here/Cargo.toml" --example samp
 target="${CARGO_TARGET_DIR:-$here/target}"
 sample="$target/release/examples/sample"
 load="$target/release/examples/load"
-"$sample" "$BUSHLINE_DATA_DIR" --viewports "${BENCH_VIEWPORTS:-3000}" --seed "${BENCH_SEED:-1}" \
-  --out "$out/requests.txt" --objects "$out/objects.txt" >&2
+if [ -n "${BENCH_URLS:-}" ]; then
+  # A prepared list, for example archive downloads; cold mode then needs BENCH_OBJECTS too.
+  cp "$BENCH_URLS" "$out/requests.txt"
+  cp "${BENCH_OBJECTS:-/dev/null}" "$out/objects.txt"
+else
+  "$sample" "$BUSHLINE_DATA_DIR" --viewports "${BENCH_VIEWPORTS:-3000}" --seed "${BENCH_SEED:-1}" \
+    --out "$out/requests.txt" --objects "$out/objects.txt" >&2
+fi
 
 declare -A binary pid listen
 names=()
@@ -57,8 +64,8 @@ for round in $(seq "$rounds"); do
       python3 -c '
 import json, sys
 d = json.loads(sys.stdin.read()); m = d["milliseconds"]; s = d["server"] or {}
-print("%-28s %7.0f req/s  p50 %.3f  p99 %.3f  p99.9 %.3f ms  server CPU %.0f us/req  RSS %d MiB  errors %d" % (
-    d["label"][:28], d["requestsPerSecond"], m["p50"], m["p99"], m["p999"],
+print("%-28s %7.0f req/s  %5.0f MB/s  p50 %.3f  p99 %.3f  p99.9 %.3f ms  server CPU %.0f us/req  RSS %d MiB  errors %d" % (
+    d["label"][:28], d["requestsPerSecond"], d["megabytesPerSecond"], m["p50"], m["p99"], m["p999"],
     s.get("cpuMicrosecondsPerRequest", 0), (s.get("residentKiB") or 0) // 1024, d["errors"]))'
   done
 done

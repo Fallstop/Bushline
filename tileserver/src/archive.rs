@@ -6,6 +6,7 @@ use anyhow::{Result, ensure};
 use lru::LruCache;
 use std::{
     fs::File,
+    mem::MaybeUninit,
     num::NonZeroUsize,
     os::{
         fd::AsRawFd,
@@ -56,27 +57,38 @@ fn read_cached(file: &File, offset: u64, length: u64) -> Result<Vec<u8>> {
     }
     let length = length as usize;
     let mut bytes = Vec::<u8>::with_capacity(length);
+    // A short count means part of the tile is not cached: read it properly.
+    if read_nowait(file, offset, &mut bytes.spare_capacity_mut()[..length]) != Some(length) {
+        return would_block();
+    }
+    // SAFETY: `read_nowait` reported all `length` bytes of the spare capacity as written.
+    unsafe { bytes.set_len(length) };
+    Ok(bytes)
+}
+/// Copies what the page cache holds at `offset` into `into` and returns how many bytes that
+/// was, without ever waiting for disk. `None` covers EAGAIN, an offset the kernel cannot take
+/// and a filesystem (tmpfs) or sandbox without `RWF_NOWAIT`: the caller then reads normally.
+pub fn read_nowait(file: &File, offset: u64, into: &mut [MaybeUninit<u8>]) -> Option<usize> {
     let part = libc::iovec {
-        iov_base: bytes.as_mut_ptr().cast(),
-        iov_len: length,
+        iov_base: into.as_mut_ptr().cast(),
+        iov_len: into.len(),
     };
-    // SAFETY: the kernel writes at most `length` bytes into the `length` bytes of capacity, and
-    // the length is only set once it reports having written all of them.
+    // SAFETY: one valid iovec; the kernel writes at most `into.len()` bytes through it.
     let n = unsafe {
         libc::preadv2(
             file.as_raw_fd(),
             &part,
             1,
-            libc::off_t::try_from(offset)?,
+            libc::off_t::try_from(offset).ok()?,
             libc::RWF_NOWAIT,
         )
     };
-    // A short count, EAGAIN or a filesystem without RWF_NOWAIT all mean the same: read it properly.
-    if n < 0 || n as usize != length {
-        return would_block();
-    }
-    unsafe { bytes.set_len(length) };
-    Ok(bytes)
+    usize::try_from(n).ok()
+}
+/// Whether an open file is still the published object: not unlinked or replaced, same size.
+pub fn intact(file: &File, size: u64) -> bool {
+    file.metadata()
+        .is_ok_and(|m| m.nlink() > 0 && m.len() == size)
 }
 impl Drop for Archive {
     fn drop(&mut self) {
@@ -120,12 +132,6 @@ impl Archive {
             root,
             leaves: Mutex::new(LruCache::new(NonZeroUsize::new(LEAVES).unwrap())),
         })
-    }
-    /// Whether the open file is still the published object: not unlinked or replaced, same size.
-    pub fn intact(&self, size: u64) -> bool {
-        self.file
-            .metadata()
-            .is_ok_and(|m| m.nlink() > 0 && m.len() == size)
     }
     fn leaf(&self, e: &Entry, block: bool) -> Result<Arc<Vec<Entry>>> {
         ensure!(e.length <= directory::LIMIT, "leaf exceeds limit");

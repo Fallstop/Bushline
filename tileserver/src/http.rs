@@ -1,11 +1,13 @@
+use crate::snapshot::Gzip;
 pub use crate::snapshot::etag;
+use crate::stream::{CHUNK, RangeReader};
 use axum::{
     body::Body,
     http::{HeaderMap, Method, Response, StatusCode},
 };
 use bytes::Bytes;
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+const JSON: &str = "application/json";
 pub const IMMUTABLE: &str = "public, max-age=31536000, immutable, no-transform";
 pub fn error(code: u16) -> Response<Body> {
     Response::builder()
@@ -77,6 +79,47 @@ pub fn data(
     })
     .unwrap()
 }
+pub fn accepts_gzip(headers: &HeaderMap) -> bool {
+    let refused = |q: &str| {
+        let q = q.trim();
+        q.get(..2).is_some_and(|k| k.eq_ignore_ascii_case("q="))
+            && q[2..].trim().parse::<f32>().is_ok_and(|v| v == 0.0)
+    };
+    headers
+        .get_all("accept-encoding")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|coding| {
+            let mut parts = coding.split(';');
+            let name = parts.next().unwrap_or_default().trim();
+            (name.eq_ignore_ascii_case("gzip") || name.eq_ignore_ascii_case("x-gzip"))
+                && !parts.any(refused)
+        })
+}
+/// JSON metadata: as stored, or as `gzip` when the caller found the request accepts it. Each
+/// representation has its own strong validator, and caches are told the choice varies.
+pub fn json(
+    method: &Method,
+    headers: &HeaderMap,
+    bytes: &Bytes,
+    etag: &str,
+    gzip: Option<&Gzip>,
+    cache: &str,
+) -> Response<Body> {
+    let mut r = match gzip {
+        Some(gzip) => {
+            let packed = gzip.bytes.clone();
+            data(method, headers, packed, &gzip.etag, JSON, cache, true)
+        }
+        None => data(method, headers, bytes.clone(), etag, JSON, cache, false),
+    };
+    if r.status() == 200 || r.status() == 304 {
+        r.headers_mut()
+            .insert("vary", "accept-encoding".parse().unwrap());
+    }
+    r
+}
 // u128 saturation preserves the distinction between malformed and beyond EOF.
 fn integer(s: &str) -> Option<u128> {
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
@@ -111,7 +154,7 @@ pub fn range(value: &str, total: u64) -> Option<Result<(u64, u64), ()>> {
         Ok((start as u64, end.min(total - 1) as u64))
     })
 }
-pub async fn object(
+pub fn object(
     method: &Method,
     headers: &HeaderMap,
     file: Arc<std::fs::File>,
@@ -159,17 +202,11 @@ pub async fn object(
     if method == Method::HEAD {
         return r.body(Body::empty()).unwrap();
     }
-    // A fresh /proc descriptor has its own cursor; dup/try_clone would share it.
-    use std::os::fd::AsRawFd;
-    let path = format!("/proc/self/fd/{}", file.as_raw_fd());
-    let Ok(mut reader) = tokio::fs::File::open(path).await else {
-        return error(503);
-    };
-    if reader.seek(std::io::SeekFrom::Start(start)).await.is_err() {
-        return error(503);
-    }
-    r.body(Body::from_stream(tokio_util::io::ReaderStream::new(
-        reader.take(length),
-    )))
+    r.body(Body::from_stream(
+        tokio_util::io::ReaderStream::with_capacity(
+            RangeReader::new(file, start, length),
+            CHUNK.min(length.max(1) as usize),
+        ),
+    ))
     .unwrap()
 }

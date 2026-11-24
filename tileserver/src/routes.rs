@@ -3,7 +3,8 @@ use crate::{
     coords::tile_id,
     hash,
     http::{self, IMMUTABLE},
-    store::{Metadata, Store},
+    snapshot::Packed,
+    store::{Metadata, Snapshot, Store},
     valid_hash, valid_id,
 };
 use axum::{
@@ -13,21 +14,57 @@ use axum::{
     http::{Method, Request, Response},
 };
 use bytes::Bytes;
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 pub fn router(store: Arc<Store>) -> Router {
     Router::new().fallback(handle).with_state(store)
 }
-fn metadata(m: &Metadata, method: &Method, headers: &axum::http::HeaderMap) -> Response<Body> {
-    http::data(
-        method,
-        headers,
-        m.bytes.clone(),
-        &m.etag,
-        "application/json",
-        IMMUTABLE,
-        false,
-    )
+/// A kind of whole file served at `/v1/o/<sha256><suffix>` from its own store directory,
+/// if the snapshot lists it. Another kind is another row.
+struct Kind {
+    suffix: &'static str,
+    dir: &'static str,
+    mime: &'static str,
+    listed: fn(&Snapshot) -> &BTreeMap<String, u64>,
+}
+const KINDS: &[Kind] = &[
+    Kind {
+        suffix: ".pmtiles",
+        dir: "objects",
+        mime: "application/vnd.pmtiles",
+        listed: |s| &s.objects,
+    },
+    Kind {
+        suffix: ".geojson.gz",
+        dir: crate::datasets::OBJECTS,
+        mime: "application/gzip",
+        listed: |s| &s.dataset_objects,
+    },
+];
+fn kind(name: &str) -> Option<(&'static Kind, &str)> {
+    KINDS.iter().find_map(|k| {
+        let hash = name.strip_suffix(k.suffix).filter(|h| valid_hash(h))?;
+        Some((k, hash))
+    })
+}
+type Asked<'a> = (&'a Method, &'a axum::http::HeaderMap, bool);
+fn json(
+    bytes: &Bytes,
+    etag: &str,
+    gzip: &Packed,
+    cache: &str,
+    (method, headers, block): Asked,
+) -> anyhow::Result<Resolved> {
+    let gzip = if http::accepts_gzip(headers) {
+        gzip.of(bytes, block)?
+    } else {
+        None
+    };
+    let r = http::json(method, headers, bytes, etag, gzip, cache);
+    Ok(Resolved::Response(r))
+}
+fn metadata(m: &Metadata, asked: Asked) -> anyhow::Result<Resolved> {
+    json(&m.bytes, &m.etag, &m.gzip, IMMUTABLE, asked)
 }
 async fn handle(State(store): State<Arc<Store>>, request: Request<Body>) -> Response<Body> {
     let started = std::time::Instant::now();
@@ -57,7 +94,7 @@ async fn handle(State(store): State<Arc<Store>>, request: Request<Body>) -> Resp
         match resolved {
             Ok(Resolved::Response(r)) => r,
             Ok(Resolved::Object(file, size, hash, mime)) => {
-                http::object(&method, &headers, file, size, &hash, mime).await
+                http::object(&method, &headers, file, size, &hash, mime)
             }
             Err(_) => http::error(503),
         }
@@ -97,8 +134,7 @@ fn inner(
     let parts: Vec<_> = path.split('/').collect();
     let recognized = path == "/healthz"
         || path == "/v1/release"
-        || matches!(parts.as_slice(),["","v1","o",name] if name.strip_suffix(".pmtiles").is_some_and(valid_hash))
-        || matches!(parts.as_slice(),["","v1","o",name] if name.strip_suffix(".geojson.gz").is_some_and(valid_hash))
+        || matches!(parts.as_slice(),["","v1","o",name] if kind(name).is_some())
         || matches!(parts.as_slice(),["","v1","r",r,"datasets",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
         || matches!(parts.as_slice(),["","v1","r",r,"layers",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
         || matches!(parts.as_slice(),["","v1","r",r,"layers",l,"cells.json"] if valid_id(r) && valid_id(l))
@@ -137,57 +173,26 @@ fn inner(
         )));
     }
     if path == "/v1/release" {
-        return Ok(Resolved::Response(http::data(
-            method,
-            headers,
-            snap.pointer.clone(),
-            &snap.etag,
-            "application/json",
-            "no-cache",
-            false,
-        )));
+        let asked = (method, headers, block);
+        return json(&snap.pointer, &snap.etag, &snap.gzip, "no-cache", asked);
     }
     if parts[2] == "o" {
-        if let Some(h) = parts[3].strip_suffix(".geojson.gz") {
-            let Some(&size) = snap.dataset_objects.get(h) else {
-                return err(404);
-            };
-            if !block {
-                return crate::would_block();
-            }
-            if !store.dataset_path(h).exists() {
-                return err(404);
-            }
-            let f = store.dataset_file(h, size)?;
-            return Ok(Resolved::Object(f, size, h.to_owned(), "application/gzip"));
-        }
-        let h = parts[3].strip_suffix(".pmtiles").unwrap();
-        let Some(&size) = snap.objects.get(h) else {
+        let (kind, h) = kind(parts[3]).unwrap();
+        let Some(&size) = (kind.listed)(&snap).get(h) else {
             return err(404);
         };
-        if !block {
-            return crate::would_block();
-        }
-        if !store.object_path(h).exists() {
-            return err(404);
-        }
-        let f = store.object_file(h, size)?;
-        return Ok(Resolved::Object(
-            f,
-            size,
-            h.to_owned(),
-            "application/vnd.pmtiles",
-        ));
+        return Ok(match store.file(kind.dir, parts[3], size, block)? {
+            Some(file) => Resolved::Object(file, size, h.to_owned(), kind.mime),
+            None => Resolved::Response(http::error(404)),
+        });
     }
     let release = parts[3];
     if parts[4] == "datasets" {
         let id = parts[5].strip_suffix(".json").unwrap();
-        return Ok(Resolved::Response(
-            match snap.datasets.get(&(release.to_owned(), id.to_owned())) {
-                Some(m) => metadata(m, method, headers),
-                None => http::error(404),
-            },
-        ));
+        return match snap.datasets.get(&(release.to_owned(), id.to_owned())) {
+            Some(m) => metadata(m, (method, headers, block)),
+            None => err(404),
+        };
     }
     let layer = if coords.is_some() {
         parts[5]
@@ -251,9 +256,8 @@ fn inner(
         }
         return Ok(Resolved::Response(r));
     }
-    Ok(Resolved::Response(metadata(
+    metadata(
         if parts.len() == 6 { &l.meta } else { &l.index },
-        method,
-        headers,
-    )))
+        (method, headers, block),
+    )
 }

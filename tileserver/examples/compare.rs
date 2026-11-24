@@ -1,9 +1,10 @@
 //! Checks that two servers answer a request list identically: status, headers and body.
 //! Run a new build beside the deployed one, over the same store, before swapping it in.
+//! Name deliberate header additions with `--allow-added`.
 use anyhow::{Result, ensure};
 use clap::Parser;
 use reqwest::{Client, Method, header::HeaderMap};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, io::Read, path::PathBuf};
 
 #[derive(Parser)]
 struct Args {
@@ -93,10 +94,26 @@ async fn main() -> Result<()> {
             variants.push((Method::GET, gzip, "Accept-Encoding: gzip"));
         }
         for (method, request, name) in variants {
-            let a = ask(&client, &args.expected, path, &method, &request, &ignore).await?;
+            let mut a = ask(&client, &args.expected, path, &method, &request, &ignore).await?;
             let mut b = ask(&client, &args.actual, path, &method, &request, &ignore).await?;
             b.headers
                 .retain(|k, _| a.headers.contains_key(k) || !added.contains(&k.as_str()));
+            // A server that newly negotiates gzip for a body is compared on the decoded bytes.
+            let packed = |x: &Answer| {
+                x.headers
+                    .get("content-encoding")
+                    .is_some_and(|v| v == b"gzip")
+            };
+            if packed(&b) && !packed(&a) {
+                let mut decoded = Vec::new();
+                flate2::read::GzDecoder::new(&b.body[..]).read_to_end(&mut decoded)?;
+                b.body = decoded.into();
+                for side in [&mut a, &mut b] {
+                    for header in ["content-encoding", "content-length", "etag"] {
+                        side.headers.remove(header);
+                    }
+                }
+            }
             compared += 1;
             if a.status != b.status || a.headers != b.headers || a.body != b.body {
                 different += 1;

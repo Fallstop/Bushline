@@ -10,6 +10,7 @@ pub mod http;
 pub mod routes;
 pub mod snapshot;
 pub mod store;
+pub mod stream;
 pub mod writer;
 
 /// Returned instead of waiting for disk when a request is being answered on an async worker;

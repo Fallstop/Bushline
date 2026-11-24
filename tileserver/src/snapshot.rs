@@ -6,9 +6,10 @@ use serde_json::Value;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::Read,
+    io::{Read, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 /// Identifies one version of a file without reading it. A rename, the only way a store is
@@ -46,11 +47,44 @@ pub fn bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
 pub fn etag(hash: &str) -> String {
     format!("\"sha256-{hash}\"")
 }
+/// The gzip representation of a JSON body, with the validator of those encoded bytes.
+pub struct Gzip {
+    pub bytes: Bytes,
+    pub etag: String,
+}
+/// A body's gzip representation, made by the first request that asks for it and kept for
+/// the snapshot's life: compressing everything at load would hold up every request during a
+/// publication for representations of retained releases that nobody fetches.
+#[derive(Default)]
+pub struct Packed(OnceLock<Option<Gzip>>);
+impl Packed {
+    /// `None` when gzip would not make the body smaller. With `block` false, fails with
+    /// [`crate::WouldBlock`] rather than compress on an async worker.
+    pub fn of(&self, bytes: &[u8], block: bool) -> Result<Option<&Gzip>> {
+        if let Some(made) = self.0.get() {
+            return Ok(made.as_ref());
+        }
+        if !block {
+            return crate::would_block();
+        }
+        Ok(self.0.get_or_init(|| gzip(bytes)).as_ref())
+    }
+}
+fn gzip(bytes: &[u8]) -> Option<Gzip> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+    encoder.write_all(bytes).ok()?;
+    let packed = encoder.finish().ok()?;
+    (packed.len() < bytes.len()).then(|| Gzip {
+        etag: etag(&hash(&packed)),
+        bytes: packed.into(),
+    })
+}
 /// A metadata file held in memory after verification; routes serve these bytes, not the disk's.
 pub struct Metadata {
     pub bytes: Bytes,
     pub hash: String,
     pub etag: String,
+    pub gzip: Packed,
     pub path: PathBuf,
     stamp: Stamp,
 }
@@ -59,6 +93,7 @@ impl Metadata {
         let hash = hash(&bytes);
         Self {
             etag: etag(&hash),
+            gzip: Packed::default(),
             bytes: bytes.into(),
             hash,
             path,
@@ -78,6 +113,7 @@ pub struct Layer {
 pub struct Snapshot {
     pub pointer: Bytes,
     pub etag: String,
+    pub gzip: Packed,
     pub layers: BTreeMap<(String, String), Layer>,
     pub objects: BTreeMap<String, u64>,
     /// Dataset descriptors by (release, dataset) and the gzip objects they reference.
@@ -120,6 +156,7 @@ impl Snapshot {
         }
         let mut out = Self {
             etag: etag(&hash(&pointer)),
+            gzip: Packed::default(),
             pointer: pointer.into(),
             layers: BTreeMap::new(),
             objects: BTreeMap::new(),

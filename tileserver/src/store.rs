@@ -1,6 +1,6 @@
 pub use crate::snapshot::{Layer, Metadata, Snapshot, bounded};
 use crate::{
-    archive::Archive,
+    archive::{Archive, intact},
     snapshot::{Stamp, stamped},
     would_block,
 };
@@ -19,6 +19,8 @@ pub const RECHECK: Duration = Duration::from_secs(1);
 /// Open archives kept with their decoded directories, across `SHARDS` independent locks.
 const ARCHIVES: usize = 512;
 const SHARDS: usize = 16;
+/// Open handles kept for whole-object responses of every kind (archives, dataset files).
+const FILES: usize = 64;
 
 /// Locked on its own while an archive is opened, so one cold archive does not stall the rest.
 type Slot = Arc<Mutex<Option<Arc<Archive>>>>;
@@ -51,7 +53,7 @@ impl Store {
             recheck,
             current: RwLock::new(None),
             reload: Mutex::new(()),
-            files: Mutex::new(LruCache::new(NonZeroUsize::new(64).unwrap())),
+            files: Mutex::new(LruCache::new(NonZeroUsize::new(FILES).unwrap())),
             archives: (0..SHARDS)
                 .map(|_| Mutex::new(LruCache::new(NonZeroUsize::new(ARCHIVES / SHARDS).unwrap())))
                 .collect(),
@@ -104,27 +106,26 @@ impl Store {
     pub fn object_path(&self, h: &str) -> PathBuf {
         self.dir.join("objects").join(format!("{h}.pmtiles"))
     }
-    pub fn dataset_path(&self, h: &str) -> PathBuf {
-        self.dir
-            .join(crate::datasets::OBJECTS)
-            .join(format!("{h}.geojson.gz"))
-    }
-    pub fn object_file(&self, h: &str, size: u64) -> Result<Arc<File>> {
-        self.open_file(self.object_path(h), size)
-    }
-    pub fn dataset_file(&self, h: &str, size: u64) -> Result<Arc<File>> {
-        self.open_file(self.dataset_path(h), size)
-    }
-    fn open_file(&self, path: PathBuf, size: u64) -> Result<Arc<File>> {
-        ensure!(fs::metadata(&path)?.len() == size, "object size mismatch");
-        let key = path.to_string_lossy().into_owned();
-        let mut files = self.files.lock().unwrap();
-        if let Some(f) = files.get(&key) {
-            return Ok(f.clone());
+    /// An open handle on `<store>/<dir>/<name>`, whatever kind of object that is, or `None`
+    /// when no such file exists. Handles are shared and never read through their cursor. With
+    /// `block` false, fails with [`crate::WouldBlock`] unless a still-valid handle is cached.
+    pub fn file(&self, dir: &str, name: &str, size: u64, block: bool) -> Result<Option<Arc<File>>> {
+        let key = format!("{dir}/{name}");
+        let cached = self.files.lock().unwrap().get(&key).cloned();
+        if let Some(f) = cached.filter(|f| intact(f, size)) {
+            return Ok(Some(f));
         }
-        let f = Arc::new(File::open(path)?);
-        files.put(key, f.clone());
-        Ok(f)
+        if !block {
+            return would_block();
+        }
+        let f = match File::open(self.dir.join(dir).join(name)) {
+            Ok(f) => Arc::new(f),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        ensure!(f.metadata()?.len() == size, "object size mismatch");
+        self.files.lock().unwrap().put(key, f.clone());
+        Ok(Some(f))
     }
     /// With `block` false, fails with [`crate::WouldBlock`] unless the archive is already open.
     pub fn archive(&self, h: &str, size: u64, block: bool) -> Result<Arc<Archive>> {
@@ -152,7 +153,7 @@ impl Store {
                 Err(TryLockError::WouldBlock) => return would_block(),
             }
         };
-        if let Some(a) = held.as_ref().filter(|a| a.intact(size)) {
+        if let Some(a) = held.as_ref().filter(|a| intact(&a.file, size)) {
             return Ok(a.clone());
         }
         if !block {

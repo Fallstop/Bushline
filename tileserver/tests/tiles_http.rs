@@ -200,3 +200,82 @@ async fn h2c() {
     assert_eq!(r.version(), reqwest::Version::HTTP_2);
     assert_eq!(r.status(), 200);
 }
+#[tokio::test]
+async fn json_metadata_negotiates_gzip() {
+    use std::io::Read;
+    let dir = tempfile::tempdir().unwrap();
+    build(dir.path(), "r1", &[]);
+    let s = Server::start(dir.path()).await;
+    let ask = |path: &str, accept: Option<&str>, etag: Option<String>| {
+        let mut r = s.client.get(format!("{}{path}", s.url));
+        if let Some(accept) = accept {
+            r = r.header("accept-encoding", accept);
+        }
+        if let Some(etag) = etag {
+            r = r.header("if-none-match", etag);
+        }
+        async move { r.send().await.unwrap() }
+    };
+    for path in [
+        "/v1/release",
+        "/v1/r/r1/layers/osm.json",
+        "/v1/r/r1/layers/osm/cells.json",
+    ] {
+        let plain = ask(path, None, None).await;
+        assert!(plain.headers().get("content-encoding").is_none(), "{path}");
+        assert_eq!(plain.headers()["vary"], "accept-encoding");
+        let plain_etag = plain.headers()["etag"].to_str().unwrap().to_owned();
+        let stored = plain.bytes().await.unwrap();
+        assert_eq!(
+            plain_etag,
+            format!("\"sha256-{}\"", bushline_tiles::hash(&stored))
+        );
+        // Refusals and other codings get the stored bytes, like a client that sends nothing.
+        for accept in ["identity", "gzip;q=0", "br, gzip; q=0.0", "deflate"] {
+            let r = ask(path, Some(accept), None).await;
+            assert!(
+                r.headers().get("content-encoding").is_none(),
+                "{path} {accept}"
+            );
+            assert_eq!(r.bytes().await.unwrap(), stored);
+        }
+        for accept in ["gzip", "br, GZIP;q=0.5", "x-gzip", "deflate,gzip"] {
+            let r = ask(path, Some(accept), None).await;
+            assert_eq!(r.status(), 200);
+            assert_eq!(r.headers()["content-encoding"], "gzip", "{path} {accept}");
+            assert_eq!(r.headers()["vary"], "accept-encoding");
+            assert_eq!(r.headers()["content-type"], "application/json");
+            let etag = r.headers()["etag"].to_str().unwrap().to_owned();
+            let length = r.headers()["content-length"].to_str().unwrap().to_owned();
+            let packed = r.bytes().await.unwrap();
+            assert!(packed.len() < stored.len());
+            assert_eq!(length, packed.len().to_string());
+            // Each representation is validated by the hash of its own bytes.
+            assert_eq!(
+                etag,
+                format!("\"sha256-{}\"", bushline_tiles::hash(&packed))
+            );
+            assert_ne!(etag, plain_etag);
+            let mut decoded = Vec::new();
+            flate2::read::GzDecoder::new(&packed[..])
+                .read_to_end(&mut decoded)
+                .unwrap();
+            assert_eq!(decoded, stored);
+            let fresh = ask(path, Some(accept), Some(etag.clone())).await;
+            assert_eq!(fresh.status(), 304);
+            assert_eq!(fresh.headers()["vary"], "accept-encoding");
+            // A validator from the other representation is not this one's.
+            assert_eq!(
+                ask(path, Some(accept), Some(plain_etag.clone()))
+                    .await
+                    .status(),
+                200
+            );
+            assert_eq!(ask(path, None, Some(etag)).await.status(), 200);
+        }
+    }
+    // Tiles and archives are never negotiated.
+    let tile = ask("/v1/r/r1/t/osm/12/0/0", Some("identity"), None).await;
+    assert_eq!(tile.headers()["content-encoding"], "gzip");
+    assert!(tile.headers().get("vary").is_none());
+}

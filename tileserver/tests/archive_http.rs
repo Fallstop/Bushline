@@ -5,9 +5,14 @@ use serde_json::Value;
 use std::fs;
 
 async fn setup() -> (tempfile::TempDir, Server, String, Vec<u8>) {
-    let dir = tempfile::tempdir().unwrap();
+    sized(tempfile::tempdir().unwrap(), 100003).await
+}
+async fn sized(
+    dir: tempfile::TempDir,
+    size: usize,
+) -> (tempfile::TempDir, Server, String, Vec<u8>) {
     build(dir.path(), "r1", &[]);
-    let bytes: Vec<_> = (0..100003)
+    let bytes: Vec<_> = (0..size)
         .map(|i| ((i * 31 + (i >> 8)) % 256) as u8)
         .collect();
     let h = hash(&bytes);
@@ -265,4 +270,48 @@ async fn errors_and_empty() {
             .status(),
         416
     );
+}
+/// Bodies longer than one stream chunk, read from the page cache and then from disk.
+#[tokio::test]
+async fn bodies_cross_chunk_boundaries() {
+    use bushline_tiles::stream::CHUNK;
+    use std::os::fd::AsRawFd;
+    // Not /tmp: tmpfs has no RWF_NOWAIT, and the cached branch would never run.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let (dir, s, path, bytes) = sized(dir, 2 * CHUNK + 175_713).await;
+    let file = fs::File::open(dir.path().join("objects").join(&path[6..])).unwrap();
+    for pass in ["cached", "evicted"] {
+        let r = s.get(&path).await;
+        assert_eq!(r.headers()["content-length"], bytes.len().to_string());
+        assert_eq!(r.bytes().await.unwrap(), bytes, "{pass}");
+        let last = bytes.len() - 1;
+        let ranges = [
+            (CHUNK - 4, CHUNK + 5),
+            (CHUNK, 2 * CHUNK - 1),
+            (0, CHUNK - 1),
+            (2 * CHUNK - 1, last),
+            (last, last),
+        ];
+        let fetches = ranges.map(|(a, b)| {
+            let request = s
+                .client
+                .get(format!("{}{path}", s.url))
+                .header("range", format!("bytes={a}-{b}"));
+            async move { (a, b, request.send().await.unwrap()) }
+        });
+        // Sent together: ranges of one open file must not disturb each other.
+        let mut pending = Vec::new();
+        for fetch in fetches {
+            pending.push(tokio::spawn(fetch));
+        }
+        for task in pending {
+            let (a, b, r) = task.await.unwrap();
+            assert_eq!(r.status(), 206);
+            assert_eq!(r.bytes().await.unwrap(), bytes[a..=b], "{pass} {a}-{b}");
+        }
+        // Best effort: with the pages dropped the next pass reads on the blocking pool.
+        file.sync_all().unwrap();
+        // SAFETY: an open descriptor and constant arguments.
+        unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+    }
 }

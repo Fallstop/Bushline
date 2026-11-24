@@ -81,10 +81,26 @@ async fn main() -> Result<()> {
     match cli.command {
         Command::Serve { listen } => {
             raise_open_files();
+            let store = Arc::new(Store::new(dir));
+            // Started now rather than by the first request, which then waits for less of it.
+            // A store that is not ready yet is reported by the requests themselves.
+            let early = store.clone();
+            tokio::task::spawn_blocking(move || early.snapshot().map(drop));
             let listener = tokio::net::TcpListener::bind(&listen).await?;
-            axum::serve(listener, routes::router(Arc::new(Store::new(dir))))
+            axum::serve(listener, routes::router(store))
                 .with_graceful_shutdown(async {
-                    let _ = tokio::signal::ctrl_c().await;
+                    // `docker stop` sends SIGTERM, which a process running as PID 1 ignores
+                    // unless it asks for it: the container then takes ten seconds to be killed.
+                    use tokio::signal::unix::{SignalKind, signal};
+                    match signal(SignalKind::terminate()) {
+                        Ok(mut terminate) => tokio::select! {
+                            _ = tokio::signal::ctrl_c() => {}
+                            _ = terminate.recv() => {}
+                        },
+                        Err(_) => {
+                            let _ = tokio::signal::ctrl_c().await;
+                        }
+                    }
                 })
                 .await?;
         }
