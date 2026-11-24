@@ -24,12 +24,12 @@ Not here yet: route planning, the Library, offline areas, recording, GPX, elevat
 | Part | Path | What |
 | --- | --- | --- |
 | Map | `src/map/controller.ts`, `style.ts` | One MapLibre GL JS map. The style is the Android app's template (`androidApp/src/main/assets/style/alidade.json`), wired to the current tile release as `AlidadeStyle`/`LayerSources`/`ReliefStyle` do there. |
-| Vector Topo | `src/map/topoLayer.ts`, `topo.worker.ts` | A MapLibre custom layer. `toporender/crates/topo-web` (WebAssembly, wgpu on WebGL2) draws the pack into its own canvas with MapLibre's camera in the same frame. Each NZTM tile is placed into Web Mercator by a second-order fit, under 0.05 px off. The layer composites that canvas between the scanned sheets and the overlays. Tiles stream by HTTP range request and are decoded and meshed in Web Workers. |
+| Vector Topo | `src/map/topoLayer.ts`, `topo.worker.ts` | A MapLibre custom layer. `toporender/crates/topo-web` (WebAssembly, wgpu on WebGL2) draws the pack into its own canvas with MapLibre's camera in the same frame. Each NZTM tile is placed into Web Mercator by a second-order fit, under 0.05 px off. The layer composites that canvas between the scanned sheets and the overlays. Tiles stream by HTTP range request and are decoded and meshed in Web Workers. `topoBoot.ts` starts the renderer and pack headers downloading before the map exists; `packCache.ts` keeps every range fetched in the Cache API, so a return visit downloads none of them and can start offline. |
 | Data | `src/lib/data.worker.ts` | Downloads, verifies (SHA-256, as `docs/tile-api.md` requires), inflates and indexes the `doc` and `places` datasets off the main thread. Hands the map slim copies; answers searches and detail lookups. |
 | Elevation | `src/map/symbols.ts` | `demfill://` rewrites no-data pixels to 0 m before MapLibre's hillshade sees them (tile API, "Elevation"). |
 | UI | `src/ui/` | React, styled from the app's design tokens (`androidApp/.../theme/Theme.kt`): colours, type scale, radii, icons. |
 | Edge | `worker/index.ts`, `wrangler.jsonc` | Cloudflare Worker with static assets. It proxies `/v1/*` (tile API) and `/topo/*` (vector packs) to the tile server, so the site uses one origin and the server needs no CORS. Immutable tile routes, and each byte range of a pack, are cached at the edge. |
-| Return visits | `public/sw.js` | A service worker: the page and the two mutable pointers network first (offline start), and the pack ranges a visit fetched, which Chrome's HTTP cache does not keep when they are fetched together. |
+| Return visits | `public/sw.js` | A service worker: the page and the mutable pointers (the release, the two packs) network first, the last good copy offline. Everything else goes around it. |
 
 The vector pack is published on the tile server under `/topo/`.
 - `current.json` names the current immutable `.tpk` file.
@@ -45,6 +45,7 @@ pnpm install
 pnpm topo        # build the vector Topo renderer to src/topo/pkg (ignored)
 pnpm dev         # http://127.0.0.1:8090, proxying /v1 and /topo to BUSHLINE_API_ORIGIN
 pnpm check       # TypeScript
+node scripts/bench.mjs --url http://localhost:4173   # load and frame timings; see ../docs/web-performance.md
 ```
 
 The dev server reads `BUSHLINE_API_ORIGIN` from the repository's ignored `.env`. `pnpm dev` and `pnpm build` copy the Android app's map glyphs into `public/glyphs` (ignored).

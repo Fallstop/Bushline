@@ -1,5 +1,5 @@
 // Lets Bushline start without a connection on a return visit. The page and
-// the two mutable pointers (the tile API release, the vector Topo pack) come
+// the mutable pointers (the tile API release, the two vector Topo packs) come
 // through here: network first, the last good copy when offline. Everything
 // else is routed straight to the network without waking this worker: the
 // assets and tiles are immutable and content-addressed, which the HTTP cache
@@ -7,7 +7,7 @@
 // (src/map/packCache.ts, in caches named bushline-pack-*).
 
 const CACHE = 'bushline-pointers-v1';
-const POINTERS = new Set(['/v1/release', '/topo/current.json']);
+const POINTERS = new Set(['/v1/release', '/topo/current.json', '/topo/topo250.json']);
 const PACKS = 'bushline-pack-';
 
 self.addEventListener('install', (e) => {

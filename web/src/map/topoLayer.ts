@@ -167,9 +167,9 @@ export async function createTopoLayer(
   /** Bring in the overview pack, once. */
   const loadOverview = () =>
     (overviewLoading ??= boot.overview().then((o) => {
-      if (!o) return;
       // With both pointers known, the ranges kept of packs since replaced can go.
-      void keepOnlyPacks([pointer.url, o.pointer.url]);
+      void keepOnlyPacks(o ? [pointer.url, o.pointer.url] : [pointer.url]);
+      if (!o) return;
       const own = Array.from({ length: OVERVIEW_WORKERS }, () => {
         const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
         w.addEventListener('error', (e) => console.error('vector Topo250 worker:', e.message || e));
@@ -187,7 +187,7 @@ export async function createTopoLayer(
         console.warn('vector Topo250 unavailable:', e);
         own.forEach((w) => w.terminate());
       }
-    }));
+    }, (e) => console.warn('vector Topo250 unavailable:', e)));
   let overviewAsked = false;
   /**
    * The overview pack is a guess at what comes next unless the view is on it: it loads once the

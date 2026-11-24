@@ -37,7 +37,8 @@ export interface TopoBoot {
   /** Topo50. */
   main: Promise<PackStart>;
   /**
-   * Topo250, or null without one (it is optional: the main pack's own overview levels then serve).
+   * Topo250, or null when none is published (it is optional: the main pack's own overview levels
+   * then serve); rejects when it could not be fetched.
    * Its header downloads on the first call: at once for a view that opens on it, else once the
    * main pack's first view is in, so that it does not share a slow link with what is on screen.
    */
@@ -78,14 +79,8 @@ export function bootTopo(overviewFirst = false): TopoBoot {
   });
   const overviewPointer = pointerOf('topo250');
   let overviewStart: Promise<PackStart | null> | undefined;
-  const overview = () =>
-    (overviewStart ??= overviewPointer
-      .then(async (pointer) => (pointer ? { pointer, head: await packHead(pointer) } : null))
-      .catch((e) => {
-        console.warn('vector Topo250 unavailable:', e);
-        return null;
-      }));
+  const overview = () => (overviewStart ??= overviewPointer.then(async (pointer) => (pointer ? { pointer, head: await packHead(pointer) } : null)));
   for (const p of [module, main, overviewPointer]) p.catch(() => {});
-  if (overviewFirst) void overview();
+  if (overviewFirst) overview().catch(() => {});
   return (boot = { module, main, overview });
 }

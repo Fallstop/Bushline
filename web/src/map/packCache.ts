@@ -28,10 +28,13 @@ export async function packRange(url: string, start: number, end: number): Promis
   const cache = await open(url);
   // The key the service worker stored ranges under, so what a visitor already holds still serves.
   const key = `${new URL(url, location.href).pathname}?bytes=${start}-${end - 1}`;
-  const hit = await cache?.match(key).catch(() => undefined);
-  if (hit) return { bytes: new Uint8Array(await hit.arrayBuffer()), cached: true };
+  const held = await cache
+    ?.match(key)
+    .then((hit) => hit?.arrayBuffer())
+    .catch(() => undefined);
+  if (held) return { bytes: new Uint8Array(held), cached: true };
   // Kept here, so not in the HTTP cache as well.
-  const res = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` }, cache: 'no-store' });
+  const res = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` }, cache: cache ? 'no-store' : 'default' });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   // A server that ignores Range sends the whole pack: used, never kept.
@@ -40,15 +43,18 @@ export async function packRange(url: string, start: number, end: number): Promis
   // A range past the end of the pack comes back short; only the range asked for is kept.
   if (cache && got && +got[1] === start && +got[2] === end - 1) {
     const body = new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length) } });
-    void cache.put(key, body).then(() => (++stored % TRIM_EVERY ? undefined : trim(cache)), () => {});
+    void cache
+      .put(key, body)
+      .then(() => (++stored % TRIM_EVERY ? undefined : trim(cache)))
+      .catch(() => {});
   }
   return { bytes, cached: false };
 }
 
-/** Drops the pack's oldest ranges past the limit. */
+/** Drops the pack's oldest tiles past the limit. Its header (the range from byte 0) stays: without it no tile is any use. */
 async function trim(cache: Cache) {
-  const keys = await cache.keys();
-  await Promise.all(keys.slice(0, Math.max(0, keys.length - PACK_RANGES)).map((k) => cache.delete(k)));
+  const tiles = (await cache.keys()).filter((k) => !k.url.includes('?bytes=0-'));
+  await Promise.all(tiles.slice(0, Math.max(0, tiles.length - PACK_RANGES)).map((k) => cache.delete(k)));
 }
 
 /** Drops the caches of packs other than the ones now published at `urls`. */
