@@ -264,7 +264,9 @@ costs that changed (garbage, parsing and the driver's compiler).
   (`dumpsys meminfo`, Heap Alloc; PSS 190 to 210 MB) on main's Topo source since `56aa9f8`, with or
   without tonight's changes, against 91 MB with the older library, whose build predates that commit. A
   launch straight at zoom 12 followed by one loop of twelve drags holds 99 MB on both. The layer reports the
-  same tile and cell budgets either way, so what stays is on the CPU side. It needs a heap profile of
+  same tile and cell budgets either way, so what stays is on the CPU side. It arrives on the way back
+  out (101 to 123 MB allocated at zoom 15, 155 to 165 MB on return to zoom 12) and is the same with
+  drawing ahead turned off (`noahead`), so it is not the cells drawn ahead. It needs a heap profile of
   the layer (`topo-view`'s tiles after a change of level are the first place to look).
 - **A still map** draws no frames. Fifteen seconds at rest cost about 0.1 s of CPU, nearly all of it the
   compass.
