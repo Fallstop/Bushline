@@ -8,8 +8,19 @@ import * as maplibregl from 'maplibre-gl';
 import { type CustomLayerInterface, type Map as MlMap } from 'maplibre-gl';
 import init, { TopoLayer } from '../topo/pkg/topo_web.js';
 import wasmUrl from '../topo/pkg/topo_web_bg.wasm?url';
+import { keepOnlyPacks, packRange } from './packCache';
 
-export interface TopoPointer { url: string; bytes: number; sheets?: number; built?: string; note?: string; minUpp?: number; maxUpp?: number }
+export interface TopoPointer {
+  url: string;
+  bytes: number;
+  /** Length of the pack's header, when its publisher says: the first request then asks for exactly that. */
+  headBytes?: number;
+  sheets?: number;
+  built?: string;
+  note?: string;
+  minUpp?: number;
+  maxUpp?: number;
+}
 
 export interface TopoInfo {
   pointer: TopoPointer;
@@ -79,22 +90,15 @@ const OVERVIEW_MAX_UPP = 640;
 /** Workers of the overview pack's own: its tiles are few and large. */
 const OVERVIEW_WORKERS = 2;
 
-async function range(url: string, start: number, end: number): Promise<Uint8Array> {
-  const res = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  return res.status === 200 ? bytes.subarray(start, end) : bytes;
-}
-
-/** Bytes asked for in the pack's first request: more than a national pack's header, so one request usually reads all of it. */
+/** Bytes asked for in a pack's first request when its pointer does not say how long its header is: more than a national pack's. */
 const HEAD_GUESS = 256 << 10;
 
-/** The pack's header, read with one range request, or two if it is longer than guessed. */
-async function packHead(url: string): Promise<Uint8Array> {
-  const first = await range(url, 0, HEAD_GUESS);
+/** The pack's header, read with one range request, or two if the pointer gave no length and the guess was short. */
+async function packHead(pointer: TopoPointer): Promise<Uint8Array> {
+  const first = (await packRange(pointer.url, 0, pointer.headBytes ?? HEAD_GUESS)).bytes;
   if (first.length < 12 || new TextDecoder().decode(first.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
   const headLen = new DataView(first.buffer, first.byteOffset).getUint32(8, true);
-  return headLen <= first.length ? first.slice(0, headLen) : range(url, 0, headLen);
+  return headLen <= first.length ? first.slice(0, headLen) : (await packRange(pointer.url, 0, headLen)).bytes;
 }
 
 /** Vertex shader for one full-screen triangle; the texture is the toporender canvas. */
@@ -248,7 +252,7 @@ export async function createTopoLayer(
     // The overview pack is optional: without it the main pack's own overview levels serve.
     overviewHead = fetch('/topo/topo250.json', { cache: 'no-cache' })
       .then((r) => (r.ok ? (r.json() as Promise<TopoPointer>) : null))
-      .then(async (p) => (p ? { pointer: p, head: await packHead(p.url) } : null))
+      .then(async (p) => (p ? { pointer: p, head: await packHead(p) } : null))
       .catch((e) => {
         console.warn('vector Topo250 unavailable:', e);
         return null;
@@ -257,7 +261,7 @@ export async function createTopoLayer(
       if (!r.ok) throw new Error(`vector Topo pointer: HTTP ${r.status}`);
       return r.json();
     });
-    const [module, head] = await Promise.all([compiling, packHead(pointer.url)]);
+    const [module, head] = await Promise.all([compiling, packHead(pointer)]);
     compiled = module;
     performance.mark('topo-compiled');
     // Workers set up their own instances meanwhile.
@@ -292,6 +296,8 @@ export async function createTopoLayer(
     topo.set_overview(overviewOn);
   };
   void overviewHead.then((o) => {
+    // With both pointers known, the ranges kept of packs since replaced can go.
+    if (o) void keepOnlyPacks([pointer.url, o.pointer.url]);
     if (!o || !compiled) return;
     const own = Array.from({ length: OVERVIEW_WORKERS }, () => {
       const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
