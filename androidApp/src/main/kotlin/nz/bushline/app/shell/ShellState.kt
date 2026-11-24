@@ -9,7 +9,14 @@ enum class Detent { Peek, Half, Full }
 
 enum class Basemap(val label: String) { Topo("Topo"), Vector("OSM"), Aerial("Aerial") }
 
-data class Overlays(val docTracks: Boolean = true, val huts: Boolean = true, val campsites: Boolean = true, val hillshade: Boolean = true)
+/** [docTracks] is the choice made on the Layers page, kept for every basemap; null until one is made. */
+data class Overlays(val docTracks: Boolean? = null, val huts: Boolean = true, val campsites: Boolean = true, val hillshade: Boolean = true) {
+    /**
+     * DOC's lines on [basemap]. Unchosen, they are off on Topo, which prints 92% of DOC's track length as
+     * its own lines, and on elsewhere: photos have no lines underneath, and OSM's paths were not measured.
+     */
+    fun docTracksOn(basemap: Basemap): Boolean = docTracks ?: (basemap != Basemap.Topo)
+}
 
 /** The three kinds of thing the user makes; each has its own list in the Library. */
 enum class YourKind(val label: String, val one: String) { Routes("Routes", "route"), Places("Places", "place"), Walks("Walks", "walk") }

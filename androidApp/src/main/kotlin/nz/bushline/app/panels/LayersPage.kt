@@ -43,6 +43,7 @@ import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.app.map.view
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.LiveUi
+import nz.bushline.app.shell.Overlays
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.Route
@@ -72,7 +73,9 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
         }
         Section("On the map")
         docMissing(live.doc)?.let { Note(it) }
-        Toggle("DOC tracks", state.overlays.docTracks) { v -> actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) } }
+        Toggle("DOC tracks", state.overlays.docTracksOn(state.basemap), detail = docTracksDetail(state.overlays, state.basemap)) { v ->
+            actions.update { it.copy(overlays = it.overlays.copy(docTracks = v)) }
+        }
         Toggle("Huts", state.overlays.huts) { v -> actions.update { it.copy(overlays = it.overlays.copy(huts = v)) } }
         Toggle("Campsites", state.overlays.campsites) { v -> actions.update { it.copy(overlays = it.overlays.copy(campsites = v)) } }
         HillshadeToggle(state, live, actions)
@@ -110,12 +113,26 @@ private fun UserLayerRow(l: UserLayer, actions: ShellActions) {
 }
 
 @Composable
-private fun Toggle(title: String, on: Boolean, last: Boolean = false, onChange: (Boolean) -> Unit) {
+private fun Toggle(title: String, on: Boolean, last: Boolean = false, detail: String? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = Type.label, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f).padding(vertical = if (detail != null) 6.dp else 0.dp)) {
+            Text(title, style = Type.label)
+            detail?.let { Text(it, style = Type.small) }
+        }
         Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink), modifier = Modifier.scale(0.82f))
     }
     if (!last) HorizontalDivider(color = Alidade.Line2)
+}
+
+/** Why DOC's lines are on or off here: the basemap's default until a choice is made, which then holds everywhere. */
+fun docTracksDetail(overlays: Overlays, basemap: Basemap): String = when (overlays.docTracks) {
+    true -> "Shown on every map, as you chose"
+    false -> "Hidden on every map, as you chose. Search still finds them"
+    null -> when (basemap) {
+        Basemap.Topo -> "Off on Topo, which prints the tracks itself. Search still finds them"
+        Basemap.Aerial -> "On over aerial photos, which have no lines of their own"
+        Basemap.Vector -> "DOC's own lines, with closed tracks faded"
+    }
 }
 
 /**

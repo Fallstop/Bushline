@@ -82,6 +82,10 @@ object PlanMath {
         else -> RoutePlanner.snap(at, near(at, RoutePlanner.SNAP_METRES))
     }
 
+    /** [place] over the walking network: a tapped hut or campsite, else the tap, moved onto the nearest line within reach. */
+    fun placeOnNetwork(at: LatLon, hut: LatLon?, snap: (LatLon, Double) -> LatLon): LatLon =
+        if (hut != null) snap(hut, HUT_SNAP_METRES) else snap(at, RoutePlanner.SNAP_METRES)
+
     fun save(plan: PlanDraft, legs: List<Leg>, doc: DocSnapshot?, now: Long = System.currentTimeMillis(), existing: SavedRoute? = null) = SavedRoute(
         id = existing?.id ?: plan.routeId ?: UUID.randomUUID().toString(),
         name = plan.name.ifBlank { existing?.name ?: autoName(plan.points, doc, now) },

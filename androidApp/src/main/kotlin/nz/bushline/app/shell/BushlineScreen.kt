@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +68,8 @@ fun BushlineScreen(vm: ShellViewModel) {
     val map by vm.mapRelease.collectAsStateWithLifecycle()
     val outlines = nz.bushline.app.panels.areaOutlines(state.route)
     val importing = nz.bushline.app.panels.importPreview(state.route)
+    val scope = rememberCoroutineScope()
+    val planTaps = remember(vm) { PlanTaps(scope, vm::update) }
     BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
         val doc = live.doc
         // Only planning snaps to tracks, so the graph is not built until a plan starts.
@@ -76,7 +79,10 @@ fun BushlineScreen(vm: ShellViewModel) {
             release = map.release, releaseKnown = map.known, doc = doc, basemap = state.basemap, overlays = state.overlays,
             selectedTrackAssetId = state.selectedTrackId?.let { doc?.track(it)?.assetId },
             insets = insets, commands = vm.commands, onCamera = vm::onCamera,
-            onTap = { (tap, at) -> vm.update { s -> onMapTap(s, tap, at, doc) { p, within -> PlanLegs.candidates(graph, p, within) } } },
+            onTap = { (tap, at) ->
+                val near = { p: LatLon, within: Double -> PlanLegs.candidates(graph, p, within) }
+                if (!planTap(vm.state.value, tap, at, doc, planTaps, near)) vm.update { s -> onMapTap(s, tap, at, doc, near) }
+            },
             onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
             modifier = Modifier.fillMaxSize(),
             live = overlayData(state, live, doc, legs, outlines).let { d -> importing?.let { d.copy(plan = it) } ?: d },
@@ -86,6 +92,22 @@ fun BushlineScreen(vm: ShellViewModel) {
         )
         if (map.known && map.release == null && state.route != Route.Welcome) NoMapNotice(live.hasServer, live.net, insets, actions)
     }
+}
+
+/**
+ * A planning tap that has to wait: snapping onto the walking network happens off the main thread, and
+ * a tap made while one is waiting goes after it. False leaves the tap to [onMapTap], as without a network.
+ */
+private fun planTap(s: ShellState, tap: MapTap, at: LatLon, doc: DocSnapshot?, taps: PlanTaps, near: (LatLon, Double) -> List<nz.bushline.shared.plan.Snappable>): Boolean {
+    val plan = s.plan?.takeIf { s.planning && s.route == Route.Plan } ?: return false
+    val hut = (tap as? MapTap.Hut)?.let { h -> doc?.pointByAsset(h.assetId)?.position }
+    val net = PlanLegs.network?.takeIf { plan.follow && it.name.value != null }
+    when {
+        net != null -> taps.tap(plan.session, hut ?: at) { PlanMath.placeOnNetwork(at, hut, net::snap) }
+        !taps.idle -> taps.tap(plan.session, PlanMath.place(at, plan, near, hut), null)
+        else -> return false
+    }
+    return true
 }
 
 /** While planning every tap adds a point; otherwise taps open what they hit, or close what was open. */

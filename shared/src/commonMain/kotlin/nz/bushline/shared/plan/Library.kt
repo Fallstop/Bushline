@@ -35,7 +35,7 @@ data class SavedRoute(
     val length: Double by lazy { RoutePlanner.length(legs) }
     val bounds: BoundingBox? by lazy { BoundingBox.around(line) }
     /** Share of the distance that follows a mapped line rather than going cross-country. */
-    val followedShare: Double by lazy { if (length <= 0) 0.0 else legs.filter { it.mode == LegMode.FOLLOWS_LINE }.sumOf { it.length } / length }
+    val followedShare: Double by lazy { if (length <= 0) 0.0 else legs.sumOf { it.followedMetres } / length }
 }
 
 /** Where an imported route came from, as the file itself said. */

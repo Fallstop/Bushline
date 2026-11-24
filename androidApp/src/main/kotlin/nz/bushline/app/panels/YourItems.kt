@@ -131,9 +131,10 @@ fun routeFacts(r: SavedRoute): String = listOfNotNull(
     if (r.imported != null) "from GPX" else "${r.waypoints.size} points",
     when {
         r.legs.isEmpty() || r.legs.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } -> null
-        r.followedShare >= 0.995 -> "all on tracks"
         r.followedShare <= 0.005 -> "cross-country"
-        else -> "${(r.followedShare * 100).roundToInt()}% on tracks"
+        // Routes the walking network did not route followed DOC's tracks alone.
+        else -> nz.bushline.app.shell.LegText.share(r.legs)
+            ?: if (r.followedShare >= 0.995) "all on tracks" else "${(r.followedShare * 100).roundToInt()}% on tracks"
     },
 ).joinToString(" · ")
 

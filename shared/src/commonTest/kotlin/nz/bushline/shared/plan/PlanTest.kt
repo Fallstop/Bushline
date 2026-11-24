@@ -154,7 +154,7 @@ class PlanTest {
         val a = LatLon(-39.30, 175.50); val b = LatLon(-39.30, 175.51); val c = LatLon(-39.31, 175.51); val hut = LatLon(-39.311, 175.511)
         val leg = NetworkLeg.of(a, hut, followed = true, pieces = listOf(
             NetworkPiece(RunKind.FOOT_TRACK.code, 0b0100_0011, "Round the Mountain Track", 860.0, listOf(a, b)),
-            NetworkPiece(RunKind.ROAD_SEALED.code, 1, "Ohakune Mountain Road", 1110.0, listOf(b, c)),
+            NetworkPiece(RunKind.ROAD_SEALED.code, 0b101, "Ohakune Mountain Road", 1110.0, listOf(b, c)),
             NetworkPiece(RunKind.OFF.code, 0, null, 140.0, listOf(c, hut)),
         ))
         assertEquals(LegMode.FOLLOWS_LINE, leg.mode)
@@ -162,6 +162,7 @@ class PlanTest {
         assertEquals(listOf(0, 1, 2), leg.runs.map { it.start })
         assertEquals(2, leg.runs[0].doc, "DOC's category rides in the flags")
         assertEquals(0, leg.runs[1].doc)
+        assertEquals(listOf(false, true, false), leg.runs.map { it.closed })
         assertEquals(listOf(listOf(a, b), listOf(b, c), listOf(c, hut)), leg.runLines().map { r -> r.second.map { it.latLon } })
         assertEquals(1970.0, leg.onNetwork)
         // Saved and read back, the runs are still there; a leg without any writes none.

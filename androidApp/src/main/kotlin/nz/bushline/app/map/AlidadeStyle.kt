@@ -134,7 +134,7 @@ object AlidadeStyle {
      * Vector fills stay on as context outside the basemap's coverage; vector labels would clash with Topo's own.
      * Aerial photos carry their own sunlit shadows, which drawn relief would contradict, and Topo prints its
      * own relief shading. Only photos need the paper halo under DOC tracks: on Topo and OSM it hid the
-     * printed linework the thin track sits on.
+     * printed linework the thin track sits on. A selected track is drawn even with DOC's lines hidden.
      */
     fun isVisible(layerId: String, basemap: Basemap, overlays: Overlays, underRaster: Boolean = false): Boolean = when {
         layerId in UNDER_RASTER -> basemap == Basemap.Vector || !underRaster
@@ -142,8 +142,9 @@ object AlidadeStyle {
         layerId.startsWith("imagery-") -> basemap == Basemap.Aerial
         layerId.startsWith("vec-") && layerId.endsWith("-label") -> basemap != Basemap.Topo
         layerId.startsWith("relief-vector") -> overlays.hillshade && basemap == Basemap.Vector
-        layerId == TRACK_HALO -> overlays.docTracks && basemap == Basemap.Aerial
-        layerId.startsWith("doc-track") -> overlays.docTracks
+        layerId in SELECTED_TRACK_LAYERS -> true
+        layerId == TRACK_HALO -> overlays.docTracksOn(basemap) && basemap == Basemap.Aerial
+        layerId.startsWith("doc-track") -> overlays.docTracksOn(basemap)
         layerId.startsWith("doc-hut") -> overlays.huts
         layerId.startsWith("doc-campsite") -> overlays.campsites
         else -> true

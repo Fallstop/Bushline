@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Confirm
+import nz.bushline.app.shell.LegText
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
@@ -47,15 +48,14 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
         if (busy) Note("End the walk you're recording to follow this.")
         else if (RoutePlanner.parts(r.legs).size > 1) Note("This route has gaps. Follow guides you along the piece you're on, one at a time.")
     }
-    if (r.legs.indices.any { r.legs[it].mode == LegMode.STRAIGHT && !RoutePlanner.isGap(r.legs, it) })
-        Note("Dashed legs are straight lines, not tracks. Check the ground before you go.")
+    LegText.notes(r.legs, LegText.straightLegs(r.legs)).forEach { Note(it) }
     RouteElevation(r) {
         r.legs.forEachIndexed { i, leg ->
-            Fact("Leg ${i + 1}", Units.distance(leg.length) + when (leg.mode) {
+            Fact("Leg ${i + 1}", LegText.leg(leg) ?: (Units.distance(leg.length) + when (leg.mode) {
                 LegMode.FOLLOWS_LINE -> " along ${PlanMath.along(leg.lineIds, doc)}"
                 LegMode.IMPORTED -> " as in the file"
                 LegMode.STRAIGHT -> if (RoutePlanner.isGap(r.legs, i)) " gap, not counted" else " straight across country"
-            })
+            }))
         }
         ImportedFacts(r)
     }

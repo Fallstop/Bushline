@@ -211,6 +211,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { _state.map { it.basemap }.distinctUntilChanged().collect { b -> cameraPrefs.edit { putString("basemap", b.name) } } }
         if (!cameraPrefs.getBoolean("hillshade", true)) _state.update { it.copy(overlays = it.overlays.copy(hillshade = false)) }
         viewModelScope.launch { _state.map { it.overlays.hillshade }.distinctUntilChanged().collect { h -> cameraPrefs.edit { putBoolean("hillshade", h) } } }
+        if (cameraPrefs.contains("docTracks")) _state.update { it.copy(overlays = it.overlays.copy(docTracks = cameraPrefs.getBoolean("docTracks", true))) }
+        viewModelScope.launch { _state.map { it.overlays.docTracks }.distinctUntilChanged().collect { d -> if (d != null) cameraPrefs.edit { putBoolean("docTracks", d) } } }
         // With nothing saved the map opens on the whole country, or on you when that is already allowed.
         if (savedCamera == null) {
             val nz = nz.bushline.app.map.MapCamera.MAINLAND

@@ -19,6 +19,8 @@ data class LegRun(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val name: String? = null,
     /** Where a DOC track runs here, DOC's category: 1 formed walk, 2 tramping track, 3 route. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val doc: Int = 0,
+    /** Closed by its source when the network was built (DOC's closures, mostly); routed over only for want of an open way. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val closed: Boolean = false,
 )
 
 /** The kinds of line in the walking network, numbered as its file numbers them. */
@@ -50,6 +52,7 @@ data class NetworkPiece(val kind: Int, val flags: Int, val name: String?, val me
 
 object NetworkLeg {
     private const val DOC_FLAG = 1 shl 1
+    private const val CLOSED_FLAG = 1 shl 2
     private const val DOC_CATEGORY_SHIFT = 5
 
     /**
@@ -63,7 +66,7 @@ object NetworkLeg {
         val runs = usable.map { p ->
             val start = (points.size - 1).coerceAtLeast(0)
             points += (if (points.isEmpty()) p.points else p.points.drop(1)).map(Pt::of)
-            LegRun(start, p.kind, p.metres, p.name?.ifBlank { null }, if (p.flags and DOC_FLAG != 0) (p.flags shr DOC_CATEGORY_SHIFT) and 3 else 0)
+            LegRun(start, p.kind, p.metres, p.name?.ifBlank { null }, if (p.flags and DOC_FLAG != 0) (p.flags shr DOC_CATEGORY_SHIFT) and 3 else 0, p.flags and CLOSED_FLAG != 0)
         }
         return Leg(LegMode.FOLLOWS_LINE, points, runs = runs)
     }
@@ -76,3 +79,83 @@ fun Leg.runLines(): List<Pair<LegRun?, List<Pt>>> =
 
 /** Metres of a leg that lie on the network rather than between a point and it. */
 val Leg.onNetwork: Double get() = runs.filter { it.kind != RunKind.OFF.code }.sumOf { it.metres }
+
+/**
+ * What a stretch runs over, as a tramper sorts it: every road surface is one, a cycle track is a track,
+ * and a foot track DOC calls a route is a route, since DOC manages it. [OTHER] is a kind this build
+ * does not know.
+ */
+enum class Ground { TRACK, ROUTE, VEHICLE_TRACK, ROAD, HIGHWAY, FERRY, OTHER, OFF }
+
+val LegRun.ground: Ground get() = when (RunKind.of(kind)) {
+    RunKind.OFF -> Ground.OFF
+    RunKind.ROUTE -> Ground.ROUTE
+    RunKind.FOOT_TRACK -> if (doc == 3) Ground.ROUTE else Ground.TRACK
+    RunKind.CYCLE_TRACK -> Ground.TRACK
+    RunKind.VEHICLE_TRACK -> Ground.VEHICLE_TRACK
+    RunKind.ROAD_UNMETALLED, RunKind.ROAD_METALLED, RunKind.ROAD_SEALED -> Ground.ROAD
+    RunKind.HIGHWAY, RunKind.MOTORWAY -> Ground.HIGHWAY
+    RunKind.FERRY -> Ground.FERRY
+    null -> Ground.OTHER
+}
+
+/** A stretch of a leg drawn one way: dashed when [straight], faded when [closed]. */
+data class LegStroke(val straight: Boolean, val closed: Boolean, val points: List<Pt>)
+
+/**
+ * The leg as the map draws it. Off the network is straight, like a straight leg; runs next to each
+ * other that draw alike are one stroke, so a leg of many short edges is not many lines.
+ */
+fun Leg.strokes(): List<LegStroke> {
+    if (runs.isEmpty()) return listOf(LegStroke(mode == LegMode.STRAIGHT, false, points))
+    val out = mutableListOf<LegStroke>()
+    var from = runs.first().start
+    runs.forEachIndexed { i, r ->
+        val straight = r.kind == RunKind.OFF.code
+        val closed = r.closed && !straight
+        val next = runs.getOrNull(i + 1)
+        if (next != null && (next.kind == RunKind.OFF.code) == straight && (next.closed && !straight) == closed) return@forEachIndexed
+        val to = (next?.start ?: points.lastIndex).coerceIn(0, points.lastIndex)
+        val start = from.coerceIn(0, points.lastIndex)
+        out += LegStroke(straight, closed, points.subList(start, maxOf(to, start + 1).coerceAtMost(points.lastIndex) + 1))
+        from = to
+    }
+    return out
+}
+
+/** Metres of this leg along a mapped line: a network leg's runs off the network are not. */
+val Leg.followedMetres: Double get() = when {
+    runs.isNotEmpty() -> runs.sumOf { it.metres }.takeIf { it > 0 }?.let { length * onNetwork / it } ?: 0.0
+    mode == LegMode.FOLLOWS_LINE -> length
+    else -> 0.0
+}
+
+/** Runs of one [ground], open or [closed], over one leg or a whole plan: metres, and names longest first. */
+data class GroundShare(val ground: Ground, val closed: Boolean, val metres: Double, val names: List<String>)
+
+/** [legs]' runs by what they run over, longest first. Legs the network did not route are left out. */
+fun groundShares(legs: List<Leg>): List<GroundShare> =
+    legs.flatMap { it.runs }.groupBy { it.ground to (it.closed && it.ground != Ground.OFF) }.map { (key, runs) ->
+        val names = runs.filter { it.name != null }.groupBy { it.name!! }.mapValues { (_, r) -> r.sumOf { it.metres } }
+            .entries.sortedByDescending { it.value }.map { it.key }
+        GroundShare(key.first, key.second, runs.sumOf { it.metres }, names)
+    }.sortedByDescending { it.metres }
+
+/**
+ * Metres of a plan by what they run over, scaled to the legs' own lengths. A followed leg with no runs
+ * went along DOC tracks; a straight leg is [Ground.OFF]; an imported leg is nobody's to sort and is left out.
+ */
+fun groundMetres(legs: List<Leg>): Map<Ground, Double> = buildMap<Ground, Double> {
+    fun add(g: Ground, m: Double) { put(g, (get(g) ?: 0.0) + m) }
+    legs.forEach { leg ->
+        when {
+            leg.runs.isNotEmpty() -> {
+                val total = leg.runs.sumOf { it.metres }.takeIf { it > 0 } ?: return@forEach
+                leg.runs.forEach { add(it.ground, leg.length * it.metres / total) }
+            }
+            leg.mode == LegMode.FOLLOWS_LINE -> add(Ground.TRACK, leg.length)
+            leg.mode == LegMode.STRAIGHT -> add(Ground.OFF, leg.length)
+            else -> Unit
+        }
+    }
+}

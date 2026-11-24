@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.style.TextOverflow
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Confirm
+import nz.bushline.app.shell.LegText
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.PlanLegs
@@ -49,8 +51,8 @@ import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.RoutePlanner
 
 /**
- * Drawing a route, or measuring one. Taps on the map add points; a leg follows a track when both of
- * its ends are on it, otherwise it is straight and dashed. Measuring is the same, unsaved.
+ * Drawing a route, or measuring one. Taps on the map add points; a leg follows the lines between its
+ * ends when there are any, otherwise it is straight and dashed. Measuring is the same, unsaved.
  */
 @Composable
 fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi) {
@@ -75,7 +77,8 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                     style = Type.title.copy(color = Alidade.Ink2))
                 else Row(verticalAlignment = Alignment.Bottom) {
                     Text(Units.distance(length), style = Type.big)
-                    Text("  " + listOfNotNull("${plan.points.size} points", if (length > 0 && followed > 0) "${(followed / length * 100).toInt()}% on DOC tracks" else null)
+                    val share = LegText.share(legs) ?: if (length > 0 && followed > 0) "${(followed / length * 100).toInt()}% on DOC tracks" else null
+                    Text("  " + listOfNotNull("${plan.points.size} points", share)
                         .joinToString(" · "), style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
                 }
             }
@@ -89,7 +92,7 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 ActionButton("Discard", Icons.Trash, primary = true, onClick = { actions.update { it.copy(confirm = null).back() } })
             }
         } else ActionRow {
-            FollowSwitch(plan.follow) { v -> set { it.copy(follow = v) } }
+            FollowSwitch(plan.follow, roads = PlanLegs.network?.name?.collectAsState()?.value != null) { v -> set { it.copy(follow = v) } }
             Box(Modifier.weight(1f))
             if (plan.points.size >= 2) ActionButton(if (plan.measuring) "Keep as a route" else "Save route", Icons.Check, primary = true, onClick = {
                 val saved = PlanMath.save(plan, PlanMath.legs(plan, graph), doc, existing = existing)
@@ -115,16 +118,16 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
     plan.points.forEachIndexed { i, p ->
         val leg = legs.getOrNull(i - 1)
         val detail = leg?.let {
-            Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, doc)}"
+            LegText.leg(it) ?: (Units.distance(it.length) + " " + if (it.mode == LegMode.FOLLOWS_LINE) "along ${PlanMath.along(it.lineIds, doc)}"
             else if (it.mode == LegMode.IMPORTED) "as in the file"
             else if (RoutePlanner.isGap(legs, i - 1)) "gap, not counted"
-            else "straight, heading ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}"
+            else "straight, heading ${Units.degrees(Geodesy.bearing(plan.points[i - 1], p))}")
         } ?: "Start"
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(26.dp).background(if (i == 0) Alidade.Ink else Alidade.Tint, CircleShape), contentAlignment = Alignment.Center) {
                 Text("${i + 1}", style = Type.number.copy(fontSize = 13.sp, color = if (i == 0) Alidade.Paper else Alidade.Ink))
             }
-            Text(detail, style = Type.body.copy(color = Alidade.Ink), maxLines = if (largeText()) 4 else 2, overflow = TextOverflow.Ellipsis,
+            Text(detail, style = Type.body.copy(color = Alidade.Ink), maxLines = if (largeText()) 8 else 4, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = 12.dp))
             // Removing a point that ends an imported line would replace that line with a straight one.
             if (i in pinned) Box(Modifier.size(48.dp))
@@ -133,19 +136,22 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             })
         }
     }
-    if (legs.any { it.mode == LegMode.STRAIGHT }) Note("Dashed legs are straight lines, not tracks. Check the ground before you go.")
+    LegText.notes(legs, straightLegs = legs.any { it.mode == LegMode.STRAIGHT }).forEach { Note(it) }
     if (pinned.isNotEmpty()) Note("Points at the ends of a line from a file can't be removed, so the line is never lost.")
 }
 
-/** Legs between two points on the same track trace it instead of cutting across. A real switch, so it reads as a setting. */
+/**
+ * Legs trace the lines between their points instead of cutting across. A real switch, so it reads as a
+ * setting; it names roads only when the walking network, which has them, is there to follow.
+ */
 @Composable
-private fun FollowSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun FollowSwitch(on: Boolean, roads: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).toggleable(on, role = Role.Switch, onValueChange = onChange)
             .padding(end = 4.dp).testTag("follow-tracks"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Follow tracks", style = Type.label, modifier = Modifier.padding(end = 4.dp))
+        Text(if (roads) "Follow tracks and roads" else "Follow tracks", style = Type.label, modifier = Modifier.padding(end = 4.dp))
         Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Alidade.Ink), modifier = Modifier.scale(0.82f))
     }
 }

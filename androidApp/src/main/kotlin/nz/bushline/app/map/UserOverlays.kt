@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.Leg
-import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.strokes
 import nz.bushline.shared.plan.UserLayer
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngQuad
@@ -40,6 +40,8 @@ object UserOverlays {
     private const val RASTER_BELOW = "coverage-mask"
     private const val LINES_BELOW = "vec-water-label"
     val TAPPABLE = arrayOf("$PLACES-dot")
+    /** As closed DOC tracks fade (alidade-design.md, Track cartography), so does a closed stretch of your route. */
+    private const val CLOSED_OPACITY = 0.45f
 
     fun install(s: Style) {
         if (s.getSource(SHOWN) != null) return
@@ -54,7 +56,9 @@ object UserOverlays {
         line("$SHOWN-casing", SHOWN, PropertyFactory.lineColor("#ffffff"), width(6f, 11f))
         line("$SHOWN-line", SHOWN, PropertyFactory.lineColor(Expression.switchCase(walk, Expression.literal("#1f63c6"), Expression.literal(INK))), width(3f, 5f))
         line("$PLAN-casing", PLAN, PropertyFactory.lineColor("#ffffff"), width(6f, 10f))
-        line("$PLAN-follow", PLAN, PropertyFactory.lineColor(INK), width(3f, 5f)).setFilter(Expression.eq(Expression.get("mode"), "follow"))
+        line("$PLAN-follow", PLAN, PropertyFactory.lineColor(INK), width(3f, 5f), PropertyFactory.lineOpacity(
+            Expression.switchCase(Expression.has("closed"), Expression.literal(CLOSED_OPACITY), Expression.literal(1f)),
+        )).setFilter(Expression.eq(Expression.get("mode"), "follow"))
         line("$PLAN-straight", PLAN, PropertyFactory.lineColor(INK), width(2.5f, 4f), PropertyFactory.lineDasharray(arrayOf(1.6f, 1.4f)))
             .setFilter(Expression.eq(Expression.get("mode"), "straight"))
         s.addLayer(CircleLayer("$PLAN-points", PLAN).withProperties(
@@ -90,9 +94,10 @@ object UserOverlays {
     // By identity: editing an imported route keeps its legs, so only new legs are written out again.
     private val legFeatures = java.util.IdentityHashMap<Leg, String>()
 
-    private fun legFeature(l: Leg): String = legFeatures[l] ?: feature(
-        """{"mode":"${if (l.mode == LegMode.STRAIGHT) "straight" else "follow"}"}""", line(l.points.map { it.latLon }),
-    ).also { if (legFeatures.size >= 512) legFeatures.clear(); legFeatures[l] = it }
+    /** A leg's strokes: off the network dashed like a straight leg, a closed stretch faded like a closed DOC track. */
+    private fun legFeature(l: Leg): String = legFeatures[l] ?: l.strokes().joinToString(",") { s ->
+        feature("""{"mode":"${if (s.straight) "straight" else "follow"}"${if (s.closed) ""","closed":true""" else ""}}""", line(s.points.map { it.latLon }))
+    }.also { if (legFeatures.size >= 512) legFeatures.clear(); legFeatures[l] = it }
 
     private fun buildPlan(legs: List<Leg>, waypoints: List<LatLon>): String {
         val f = mutableListOf<String>()

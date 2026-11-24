@@ -165,6 +165,29 @@ class AlidadeStyleTest {
         assertEquals("user rasters go under every DOC layer", AlidadeStyle.TRACK_HALO, ids(style).first { it.startsWith("doc-") })
     }
 
+    @Test fun docLinesAreOffOnTopoUntilChosenAndASelectedTrackIsAlwaysDrawn() {
+        val auto = Overlays()
+        assertFalse("Topo prints the tracks itself", AlidadeStyle.isVisible("doc-track", Basemap.Topo, auto))
+        assertFalse(AlidadeStyle.isVisible("doc-track-overview", Basemap.Topo, auto))
+        assertTrue("photos have no lines", AlidadeStyle.isVisible("doc-track", Basemap.Aerial, auto))
+        assertTrue(AlidadeStyle.isVisible(AlidadeStyle.TRACK_HALO, Basemap.Aerial, auto))
+        assertTrue(AlidadeStyle.isVisible("doc-track", Basemap.Vector, auto))
+        // A choice made on the Layers page holds on every basemap.
+        for (b in Basemap.entries) {
+            assertTrue(AlidadeStyle.isVisible("doc-track-label", b, auto.copy(docTracks = true)))
+            assertFalse(AlidadeStyle.isVisible("doc-track-label", b, auto.copy(docTracks = false)))
+            for (o in listOf(auto, auto.copy(docTracks = false))) AlidadeStyle.SELECTED_TRACK_LAYERS.forEach {
+                assertTrue("$it on $b", AlidadeStyle.isVisible(it, b, o))
+            }
+        }
+        assertTrue("huts are unaffected", AlidadeStyle.isVisible("doc-hut", Basemap.Topo, auto))
+        assertTrue(AlidadeStyle.isVisible("doc-campsite", Basemap.Topo, auto.copy(docTracks = false)))
+        assertEquals("Off on Topo, which prints the tracks itself. Search still finds them",
+            nz.bushline.app.panels.docTracksDetail(auto, Basemap.Topo))
+        assertEquals("Hidden on every map, as you chose. Search still finds them",
+            nz.bushline.app.panels.docTracksDetail(auto.copy(docTracks = false), Basemap.Aerial))
+    }
+
     @Test fun tappableAndSelectedLayersExist() {
         val layers = ids(style).toSet()
         assertTrue(layers.containsAll(AlidadeStyle.SELECTED_TRACK_LAYERS))
