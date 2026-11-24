@@ -4,6 +4,7 @@
 //
 //   node scripts/bench.mjs --url http://127.0.0.1:4173 [--view topo50] [--runs 3] [--cpu 4]
 //                          [--net fast4g] [--device phone] [--move] [--out results.json]
+//                          [--cdp http://localhost:9222]   an already running browser instead
 //
 // Never point --view osm at a public tile server: the site's own OSM layer comes from Bushline's.
 
@@ -219,15 +220,30 @@ async function load(context, label) {
   return { page, result };
 }
 
-const browser = await chromium.launch({
-  executablePath: arg('chrome', '/usr/bin/google-chrome-stable'),
-  headless: true,
-  args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu'],
-});
+// --cdp drives a browser that is already running (a phone's Chrome, say, after
+// `adb forward tcp:9222 localabstract:chrome_devtools_remote`): its own screen, its own profile.
+const remote = arg('cdp', null);
+const browser = remote
+  ? await chromium.connectOverCDP(String(remote))
+  : await chromium.launch({
+      executablePath: arg('chrome', '/usr/bin/google-chrome-stable'),
+      headless: true,
+      args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu'],
+    });
 
-const out = { view: viewName, device, cpu, net, runs: [], loadavg: loadavg()[0], when: new Date().toISOString() };
+/** A cold start in a profile that cannot be thrown away: the site's cache, storage and service worker cleared. */
+async function forget(context) {
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Network.clearBrowserCache');
+  await cdp.send('Storage.clearDataForOrigin', { origin: base, storageTypes: 'all' });
+  await page.close();
+}
+
+const out = { view: viewName, device: remote ? 'remote browser' : device, cpu, net, runs: [], loadavg: loadavg()[0], when: new Date().toISOString() };
 for (let i = 0; i < runs; i++) {
-  const context = await browser.newContext({ ...DEVICES[device], serviceWorkers: has('no-sw') ? 'block' : 'allow' });
+  const context = remote ? browser.contexts()[0] : await browser.newContext({ ...DEVICES[device], serviceWorkers: has('no-sw') ? 'block' : 'allow' });
+  if (remote) await forget(context);
   const cold = await load(context, 'cold');
   let moved = null;
   if (has('move') && i === 0) {
@@ -262,7 +278,7 @@ for (let i = 0; i < runs; i++) {
   await cold.page.close();
   const warm = await load(context, 'warm');
   await warm.page.close();
-  await context.close();
+  if (!remote) await context.close();
   out.runs.push({ cold: cold.result, warm: warm.result, move: moved });
   process.stderr.write(`run ${i + 1}/${runs}: cold complete ${round(cold.result.topoComplete ?? cold.result.mapIdle)} ms, warm ${round(warm.result.topoComplete ?? warm.result.mapIdle)} ms\n`);
 }
@@ -272,7 +288,7 @@ const KEYS = ['ttfb', 'fcp', 'mapCreated', 'mapFirstRender', 'mapLoad', 'mapIdle
 const table = {};
 for (const k of KEYS) table[k] = { cold: round(median(out.runs.map((r) => r.cold[k]))), warm: round(median(out.runs.map((r) => r.warm[k]))) };
 out.median = table;
-console.log(`\n${viewName} on ${device}, cpu x${cpu}, net ${net ?? 'unthrottled'}, ${runs} runs (medians, ms), load average ${out.loadavg.toFixed(1)}`);
+console.log(`\n${viewName} on ${out.device}, cpu x${cpu}, net ${net ?? 'unthrottled'}, ${runs} runs (medians, ms), load average ${out.loadavg.toFixed(1)}`);
 console.table(table);
 console.log(`link judged: cold ${out.runs.map((r) => r.cold.link).join(', ')}; warm ${out.runs.map((r) => r.warm.link).join(', ')}`);
 console.log('cold transfer by kind (first run):');
