@@ -64,10 +64,24 @@ export function Ruler() {
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
-    draw(c, useMap.getState().mpp);
-    return useMap.subscribe((s, prev) => {
-      if (s.mpp !== prev.mpp) draw(c, s.mpp);
+    let drawn = 0, width = 1;
+    const redraw = () => {
+      drawn = useMap.getState().mpp;
+      width = c.clientWidth;
+      draw(c, drawn);
+    };
+    redraw();
+    const resized = new ResizeObserver(redraw);
+    resized.observe(c);
+    // Panning north or south changes the scale by a hair every frame; a change that would move
+    // no tick a tenth of a pixel draws the same ruler, so it is not drawn again.
+    const stop = useMap.subscribe((s) => {
+      if (Math.abs(s.mpp / drawn - 1) * width > 0.1) redraw();
     });
+    return () => {
+      stop();
+      resized.disconnect();
+    };
   }, []);
   return <canvas ref={ref} className="ruler" aria-label={`Scale: ${tick} per tick`} role="img" />;
 }
