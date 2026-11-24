@@ -15,7 +15,7 @@ import type { DatasetInfo, DocKind } from '../lib/types';
 import { useApp, type Basemap, type Overlays } from '../state/store';
 import { docUrl } from './docScheme';
 import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
-import { addTent, registerDemFill } from './symbols';
+import { addTent, registerDemFill, registerDocJson } from './symbols';
 import { bootTopo, OVERVIEW_BELOW, OVERVIEW_MAX_UPP } from './topoBoot';
 import type { TopoInfo, TopoStatus } from './topoLayer';
 
@@ -322,6 +322,7 @@ export function start(container: HTMLElement) {
 
 async function build(container: HTMLElement) {
   registerDemFill();
+  registerDocJson();
   try {
     const release = await releasing;
     const layers = new Map(await metadata);

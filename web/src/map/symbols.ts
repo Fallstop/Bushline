@@ -2,6 +2,7 @@
 
 import * as maplibregl from 'maplibre-gl';
 import { type Map as MlMap } from 'maplibre-gl';
+import { DOC_SCHEME } from './docScheme';
 
 /** The campsite tent, as DocSymbols.tent draws it on Android. */
 export function addTent(map: MlMap) {
@@ -28,6 +29,17 @@ export function addTent(map: MlMap) {
 }
 
 let registered = false;
+
+/**
+ * The DOC layers' protocol on the page: MapLibre's worker has its own (maplibre.worker.ts) and
+ * never asks, unless a future MapLibre stops letting workers register protocols.
+ */
+export function registerDocJson() {
+  maplibregl.addProtocol(DOC_SCHEME, async (params, abort) => {
+    const res = await fetch(`blob:${location.origin}/${params.url.slice(DOC_SCHEME.length + 3)}`, { signal: abort.signal });
+    return { data: await res.json() };
+  });
+}
 
 /**
  * Elevation tiles mark no-data with alpha 0 over the RGB of 0 m; a decoder
