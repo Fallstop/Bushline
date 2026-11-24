@@ -95,14 +95,10 @@ pub fn accepts_gzip(headers: &HeaderMap) -> bool {
             continue;
         }
         for parameter in parts {
-            let parameter = parameter.trim();
-            if parameter
-                .get(..2)
-                .is_some_and(|k| k.eq_ignore_ascii_case("q="))
-                && !parameter[2..]
-                    .trim()
-                    .parse::<f32>()
-                    .is_ok_and(|q| q > 0.0 && q <= 1.0)
+            let (key, weight) = parameter.split_once('=').unwrap_or((parameter, ""));
+            let usable = |q: f32| q > 0.0 && q <= 1.0;
+            if key.trim().eq_ignore_ascii_case("q")
+                && !weight.trim().parse::<f32>().is_ok_and(usable)
             {
                 return false;
             }

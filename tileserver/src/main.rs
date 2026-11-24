@@ -115,7 +115,8 @@ async fn main() -> Result<()> {
             };
             tokio::select! {
                 result = served => result?,
-                _ = deadline => {}
+                // Not a return: dropping the runtime would wait for reads still on the pool.
+                _ = deadline => std::process::exit(0),
             }
         }
         Command::Assemble {

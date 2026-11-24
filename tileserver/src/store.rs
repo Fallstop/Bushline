@@ -162,7 +162,7 @@ impl Store {
         *held = None;
         let path = self.object_path(h);
         ensure!(fs::metadata(&path)?.len() == size, "object size mismatch");
-        let a = Arc::new(Archive::open(&path)?);
+        let a = Arc::new(Archive::open_for_tiles(&path)?);
         *held = Some(a.clone());
         Ok(a)
     }

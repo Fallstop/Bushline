@@ -90,19 +90,14 @@ fn leaf_directories_and_concurrent_positional_reads() {
     assert!(declined.is::<bushline_tiles::WouldBlock>());
     assert_eq!(cold.tile(last).unwrap().unwrap(), [(last % 251) as u8]);
     // With the leaf decoded and the page cached, the answer must come from memory, or warm
-    // requests silently lose their fast path. tmpfs has no RWF_NOWAIT and always declines.
+    // requests silently lose their fast path. Some filesystems (tmpfs) have no RWF_NOWAIT
+    // and always decline: the first byte of the file, read above, tells which this is.
+    let mut probe = [std::mem::MaybeUninit::<u8>::uninit()];
+    let supported = bushline_tiles::archive::read_nowait(&cold.file, 0, &mut probe) == Some(1);
     match cold.tile_if(last, false) {
         Ok(bytes) => assert_eq!(bytes.unwrap(), [(last % 251) as u8]),
-        Err(e) => assert!(e.is::<bushline_tiles::WouldBlock>() && on_tmpfs(dir.path())),
+        Err(e) => assert!(e.is::<bushline_tiles::WouldBlock>() && !supported),
     }
-}
-fn on_tmpfs(path: &std::path::Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: a NUL-terminated path and a buffer for the kernel to fill.
-    let filled = unsafe { libc::statfs(path.as_ptr(), stat.as_mut_ptr()) } == 0;
-    filled && unsafe { stat.assume_init() }.f_type == libc::TMPFS_MAGIC
 }
 
 #[test]

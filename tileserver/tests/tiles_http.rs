@@ -239,6 +239,7 @@ async fn json_metadata_negotiates_gzip() {
             "*",
             "gzip, gzip;q=0",
             "gzip;q=abc",
+            "gzip; q =0",
             "gzip;q=2",
         ];
         for accept in refusals {
