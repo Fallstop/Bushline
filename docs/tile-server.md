@@ -53,10 +53,12 @@ releases/<release>/release.json
 releases/<release>/layers/<layer>.json
 releases/<release>/layers/<layer>/cells.json
 releases/<release>/datasets/<dataset>.json
+releases/<release>/datasets/<dataset>.media.json
 dataset-objects/<lowercase-sha256>.geojson.gz
+media-objects/<lowercase-sha256>.avif
 ```
 
-Dataset objects have their own directory so a `gc` built before datasets existed, which only scans `objects/`, can never delete them.
+Dataset objects and media objects have their own directories so a `gc` built before them, which only scans `objects/`, can never delete them. A `.media.json` file is the server-side index of a dataset's photos ([tile-api.md](tile-api.md#dataset-media)); it is pinned by the descriptor and never served.
 
 `current.json` contains the exact `/v1/release` JSON bytes. A release's immutable `release.json` preserves its original publication record. Only the current pointer's `retained` list determines access to older releases; older pointers' own retained lists are not followed recursively. Object access uses the union of references from that set of releases. Unlisted files remain inaccessible even if they exist on disk.
 
@@ -106,9 +108,9 @@ Repeat `--config` for each layer and `--retain` for each older release. Supply a
 
 Instead of `input`, a config may give `"cells": "/path/to/manifest.json"` (exactly one of the two): `{"overview": "<path>" | null, "cells": [{"x": 4016, "y": 2559, "path": "<archive>", "sourceIds": ["<layer source id>"]}]}`. Each prebuilt archive must hold only tiles at or above `cellZoom` inside its own cell, and the overview only tiles below it. Every `sourceIds` entry must name a configured source, so per-cell provenance can be precise. All archives must share tile type and compression. Layer zooms come from the tiles and bounds from the union of archive headers. Archives are rewritten through the same canonical writer, so a cell's object hash does not depend on which path produced it. The national pipeline uses this mode ([coverage-pipeline.md](coverage-pipeline.md)).
 
-Repeat `--dataset /path/to/dataset.json` to publish datasets with the release ([tile-api.md](tile-api.md#datasets)). The config rejects unknown fields: `{"id", "name", "snapshotDate", "attribution", "sources", "files": [{"id", "path"}]}`. Assemble parses each GeoJSON file (a FeatureCollection with unique string feature IDs, at most 64 MiB), gzips it at the best level with a zero timestamp so identical input gives an identical object, and checks the descriptor against the client's rules. `tooling/maps/doc_national.py` writes the DOC config; see [doc-national.md](doc-national.md).
+Repeat `--dataset /path/to/dataset.json` to publish datasets with the release ([tile-api.md](tile-api.md#datasets)). The config rejects unknown fields: `{"id", "name", "snapshotDate", "attribution", "sources", "files": [{"id", "path"}], "media": {"dir"}}`, where the optional `media.dir` holds the AVIF objects the files link to, each named by its SHA-256. Assemble parses each GeoJSON file (a FeatureCollection with unique string feature IDs, at most 64 MiB), gzips it at the best level with a zero timestamp so identical input gives an identical object, and checks the descriptor against the client's rules. `tooling/maps/doc_national.py` writes the DOC config; see [doc-national.md](doc-national.md).
 
-`bushline-tiles gc` lists objects and dataset objects that no current or retained release references; `gc --delete` removes them. It refuses to run within 10 minutes of a `current.json` change so in-flight reads of the previous pointer can drain. Release directories are left in place.
+`bushline-tiles gc` lists objects, dataset objects and media objects that no current or retained release references; `gc --delete` removes them. It refuses to run within 10 minutes of a `current.json` change so in-flight reads of the previous pointer can drain. Release directories are left in place.
 
 Before publishing, cross-check a store with the app's own parsers: `BUSHLINE_RELEASE_STORE=<data dir> [BUSHLINE_RELEASE=<id>] ./gradlew :shared:jvmTest --tests '*ReleaseStoreTest'`. It verifies every layer JSON and cell index hash and size, parses them with the shared tile API rules, and checks every referenced object's size and SHA-256.
 

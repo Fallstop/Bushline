@@ -121,6 +121,9 @@ pub fn check_dataset(d: &Value) -> Result<()> {
             "dataset file {id} needs a feature count"
         );
     }
+    if let Some(media) = d.get("media") {
+        crate::media::check(media)?;
+    }
     let sources = d["sources"]
         .as_array()
         .map(Vec::as_slice)

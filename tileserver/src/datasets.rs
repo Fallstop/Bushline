@@ -2,9 +2,10 @@
 //!
 //! Config JSON for `assemble --dataset` (paths resolve against the process working directory):
 //! `{"id": "doc", "name": "…", "snapshotDate": "2026-11-03", "attribution": "…", "sources": [{…}],
-//!   "files": [{"id": "tracks", "path": "…/doc-tracks.geojson"}]}`.
+//!   "files": [{"id": "tracks", "path": "…/doc-tracks.geojson"}]}`, plus an optional `"media"` (see `media.rs`).
 use crate::{
     compat, hash,
+    media::{self, MediaInput},
     store::bounded,
     valid_hash, valid_id,
     writer::{atomic, sync_dir},
@@ -12,7 +13,13 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashSet, fs, io::Write, path::Path, path::PathBuf};
+use std::{
+    collections::{BTreeSet, HashSet},
+    fs,
+    io::Write,
+    path::Path,
+    path::PathBuf,
+};
 
 pub const DESCRIPTOR_LIMIT: usize = 256 * 1024;
 /// Decompressed size cap per file; the Android client holds a file in memory to parse it.
@@ -29,6 +36,8 @@ pub struct DatasetConfig {
     pub attribution: String,
     pub sources: Vec<Value>,
     pub files: Vec<FileInput>,
+    #[serde(default)]
+    pub media: Option<MediaInput>,
 }
 
 #[derive(Deserialize)]
@@ -81,13 +90,20 @@ fn store_object(objects: &Path, sha256: &str, bytes: &[u8]) -> Result<()> {
 }
 
 /// Descriptors hold no release ID, so unchanged data keeps its descriptor hash across releases.
-pub fn build(config: &DatasetConfig, store: &Path) -> Result<Vec<u8>> {
+/// Returns the descriptor and, for a dataset with media, the media index that goes beside it.
+pub fn build(config: &DatasetConfig, store: &Path) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     ensure!(valid_id(&config.id), "invalid dataset ID {}", config.id);
+    // `x`'s media index is `datasets/x.media.json`, which is also where dataset `x.media` would go.
+    ensure!(
+        !config.id.ends_with(".media"),
+        "dataset IDs may not end in .media"
+    );
     ensure!(
         !config.files.is_empty() && config.files.len() <= MAX_FILES,
         "a dataset needs 1-{MAX_FILES} files"
     );
     let mut files = Vec::new();
+    let mut linked = BTreeSet::new();
     for f in &config.files {
         let content = bounded(&f.path, CONTENT_LIMIT as usize)
             .with_context(|| format!("dataset file {}", f.path.display()))?;
@@ -98,6 +114,7 @@ pub fn build(config: &DatasetConfig, store: &Path) -> Result<Vec<u8>> {
         );
         let count = features(&content)
             .with_context(|| format!("dataset file {} is not valid", f.path.display()))?;
+        media::references(&content, &mut linked);
         let packed = gzip(&content)?;
         let sha = hash(&packed);
         store_object(&store.join(OBJECTS), &sha, &packed)?;
@@ -107,17 +124,32 @@ pub fn build(config: &DatasetConfig, store: &Path) -> Result<Vec<u8>> {
             "content": {"sha256": hash(&content), "bytes": content.len()}, "features": count,
         }));
     }
-    let descriptor = json!({
+    let mut descriptor = json!({
         "schemaVersion": 1, "id": config.id, "name": config.name, "snapshotDate": config.snapshot_date,
         "attribution": config.attribution, "files": files, "sources": config.sources,
     });
+    let index = match &config.media {
+        Some(input) => {
+            let (value, index) = media::build(input, store, &linked)?;
+            descriptor["media"] = value;
+            Some(index)
+        }
+        None => {
+            ensure!(
+                linked.is_empty(),
+                "dataset {} links media objects but names no media directory",
+                config.id
+            );
+            None
+        }
+    };
     compat::check_dataset(&descriptor)?;
     let bytes = serde_json::to_vec(&descriptor)?;
     ensure!(
         bytes.len() <= DESCRIPTOR_LIMIT,
         "dataset descriptor exceeds 256 KiB"
     );
-    Ok(bytes)
+    Ok((bytes, index))
 }
 
 pub fn stage(
@@ -130,11 +162,12 @@ pub fn stage(
     let mut records = Vec::new();
     for config in configs {
         ensure!(ids.insert(&config.id), "duplicate dataset ID {}", config.id);
-        let bytes = build(config, store)?;
-        atomic(
-            &stage.join("datasets").join(format!("{}.json", config.id)),
-            &bytes,
-        )?;
+        let (bytes, index) = build(config, store)?;
+        let dir = stage.join("datasets");
+        atomic(&dir.join(format!("{}.json", config.id)), &bytes)?;
+        if let Some(index) = index {
+            atomic(&dir.join(format!("{}.media.json", config.id)), &index)?;
+        }
         records.push(json!({
             "id": config.id, "url": format!("/v1/r/{release}/datasets/{}.json", config.id),
             "sha256": hash(&bytes), "bytes": bytes.len(),

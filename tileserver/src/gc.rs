@@ -27,6 +27,11 @@ pub fn gc(store: &Path, delete: bool) -> Result<(u64, u64)> {
             ".geojson.gz",
             &snapshot.dataset_objects,
         ),
+        (
+            crate::media::OBJECTS,
+            crate::media::SUFFIX,
+            &snapshot.media_objects,
+        ),
     ];
     for (dir, suffix, live) in dirs {
         let Ok(entries) = fs::read_dir(store.join(dir)) else {

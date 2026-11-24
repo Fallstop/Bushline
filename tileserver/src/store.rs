@@ -19,7 +19,7 @@ pub const RECHECK: Duration = Duration::from_secs(1);
 /// Open archives kept with their decoded directories, across `SHARDS` independent locks.
 const ARCHIVES: usize = 512;
 const SHARDS: usize = 16;
-/// Open handles kept for whole-object responses of every kind (archives, dataset files).
+/// Open handles kept for whole-object responses of every kind (archives, dataset files, media).
 const FILES: usize = 64;
 
 /// Locked on its own while an archive is opened, so one cold archive does not stall the rest.

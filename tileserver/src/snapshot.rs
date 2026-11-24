@@ -119,6 +119,8 @@ pub struct Snapshot {
     /// Dataset descriptors by (release, dataset) and the gzip objects they reference.
     pub datasets: BTreeMap<(String, String), Metadata>,
     pub dataset_objects: BTreeMap<String, u64>,
+    /// Images that dataset features link to, from each descriptor's media index.
+    pub media_objects: BTreeMap<String, u64>,
     records: Vec<Metadata>,
 }
 fn text(v: &Value) -> Result<&str> {
@@ -162,6 +164,7 @@ impl Snapshot {
             objects: BTreeMap::new(),
             datasets: BTreeMap::new(),
             dataset_objects: BTreeMap::new(),
+            media_objects: BTreeMap::new(),
             records: Vec::new(),
         };
         for release in releases {
@@ -317,6 +320,19 @@ impl Snapshot {
                 if let Some(old) = self.dataset_objects.insert(h, n) {
                     ensure!(old == n, "conflicting dataset object size");
                 }
+            }
+            if let Some(media) = v.get("media") {
+                let index = verified(
+                    path.join("datasets").join(format!("{id}.media.json")),
+                    &media["index"],
+                    crate::media::INDEX_LIMIT,
+                )?;
+                for (h, n) in crate::media::index(&index.bytes, media)? {
+                    if let Some(old) = self.media_objects.insert(h, n) {
+                        ensure!(old == n, "conflicting media object size");
+                    }
+                }
+                self.records.push(index);
             }
             ensure!(
                 self.datasets

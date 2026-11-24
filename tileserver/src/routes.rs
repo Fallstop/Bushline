@@ -50,6 +50,12 @@ const KINDS: &[Kind] = &[
         mime: "application/gzip",
         listed: |s| &s.dataset_objects,
     },
+    Kind {
+        suffix: crate::media::SUFFIX,
+        dir: crate::media::OBJECTS,
+        mime: "image/avif",
+        listed: |s| &s.media_objects,
+    },
 ];
 fn kind(name: &str) -> Option<(&'static Kind, &str)> {
     KINDS.iter().find_map(|k| {

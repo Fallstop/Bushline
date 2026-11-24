@@ -174,6 +174,22 @@ Added 2026-11-03. A dataset is reference data that a client downloads whole and 
 
 `/v1/o/{sha256}.geojson.gz` follows the archive contract (strong ETag, `Accept-Ranges`, `206`/`416`, `If-Range`, `If-Match`/`If-None-Match`, no `Content-Encoding`), with `Content-Type: application/gzip`. The gzip bytes are the object; the server never decodes them, so proxies cannot transparently decompress them and ranges stay byte-exact. Only objects referenced by a dataset of the current or a retained release are served; others return `404`.
 
+### Dataset media
+
+Added 2026-11-24. A dataset may carry media: small immutable images that its features link to, such as the hut photos of the `doc-guide` dataset. The extension is additive. The descriptor gains an optional `media` value, which clients built before it ignore.
+
+```json
+"media": { "format": "avif", "objects": 1234, "bytes": 23456789,
+           "index": { "sha256": "<64 hex>", "bytes": 98765 } }
+```
+
+- Each object is served at `/v1/o/{sha256}.avif` under the archive contract (strong ETag, `Accept-Ranges`, `206`/`416`, immutable caching), with `Content-Type: image/avif`. The name is the SHA-256 of the bytes, so a client can verify what it fetched.
+- Features link objects by that URL, anywhere in their properties. A client needs nothing else: the dataset says where each photo is, and how large.
+- `objects` and `bytes` are the count and total size. At most 65,536 objects, each at most 4 MiB.
+- `index` is the hash and size of `datasets/{id}.media.json` in the release directory: a JSON array of `[sha256, bytes]` pairs in hash order. It tells the server which objects are live and is not served. A server whose index does not match the descriptor serves nothing (`503`), like any other tampered metadata. Because of this file, `assemble` refuses dataset IDs ending in `.media`.
+- `assemble` takes the objects from the config's `"media": {"dir": "…"}`, a directory of `<sha256>.avif` files. It refuses a file whose name is not the hash of its bytes or that is not AVIF, a link to an object the directory lacks, and an object that no dataset file links.
+- Only objects in the index of a dataset of the current or a retained release are served; `gc` removes the rest from `media-objects/`.
+
 ## Errors
 
 Error responses have no body and `Cache-Control: no-store`. A server whose store is missing or inconsistent returns `503` for metadata and tiles. Clients treat any failure as "keep using what is installed".
