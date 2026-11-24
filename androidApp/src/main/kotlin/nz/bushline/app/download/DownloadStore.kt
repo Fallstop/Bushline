@@ -53,6 +53,7 @@ class DownloadStore(
     private val hashed = mutableMapOf<String, Pair<Long, Long>>()
     private val verified = File(this.root, "verified")
     private var unsaved = false
+    private val parsed = mutableMapOf<String, HostedManifest>()
     private var closed = false
     private var installing = false
     private val transfer = ObjectTransfer(staging, objects, transport, disk, ::requireSpace)
@@ -154,11 +155,17 @@ class DownloadStore(
         return hash
     }
 
+    /**
+     * Read, hashed and parsed once per process: a manifest is megabytes (an area's carries its release) and
+     * opening the store asked for each one four times, which held every tile request back at launch.
+     */
     private fun manifest(hash: String): HostedManifest {
         requireHash(hash)
-        val bytes = File(manifests, "$hash.json").boundedBytes(64 * 1024 * 1024)
-        require(sha256(bytes) == hash) { "Stored manifest corrupted" }
-        return HostedManifest.parse(bytes)
+        return parsed.getOrPut(hash) {
+            val bytes = File(manifests, "$hash.json").boundedBytes(64 * 1024 * 1024)
+            require(sha256(bytes) == hash) { "Stored manifest corrupted" }
+            HostedManifest.parse(bytes)
+        }
     }
     private fun job(id: String, hash: String, state: DownloadState) =
         disk.write(File(jobs, id), "$hash\n${state.name}".toByteArray())
@@ -259,12 +266,17 @@ class DownloadStore(
     }
 
     private fun installed() = active.listFiles().orEmpty().map { current(it.name)!! }
+    /** The manifest hashes that installed revisions and pending jobs point at. */
+    private fun pointers(): Set<String> = (active.listFiles().orEmpty().map { it.boundedBytes(64).decodeToString() } +
+        jobs.listFiles().orEmpty().map { it.boundedBytes(128).decodeToString().substringBefore('\n') }).toSet()
     private fun pending() = jobs.listFiles().orEmpty().map { readJob(it.name)!!.manifest }
     private fun hashes(manifests: List<HostedManifest>) = manifests.flatMap { it.components }.map { it.objectRef.sha256 }.toSet()
 
     @Synchronized fun collectGarbage() {
         open(); check(!installing)
         val retained = hashes(installed() + pending()) + leases.keys
+        // Manifests of areas that have since been deleted or replaced are let go with their objects.
+        parsed.keys.retainAll(pointers())
         objects.listFiles().orEmpty().filter { it.name !in retained }.forEach { disk.delete(it) }
         staging.listFiles().orEmpty().filter { it.name.substringBefore('.') !in retained }.forEach { disk.delete(it) }
     }

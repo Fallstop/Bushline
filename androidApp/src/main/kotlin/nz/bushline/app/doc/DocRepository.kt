@@ -80,9 +80,9 @@ class DocRepository(
             val campsites = files["campsites"]
             val d = installed.dataset
             return DocSnapshot(
-                tracks = DocFeatures.parseTracks(tracks.readText()),
-                huts = DocFeatures.parseHuts(huts.readText()),
-                campsites = campsites?.let { DocFeatures.parseCampsites(it.readText()) }.orEmpty(),
+                tracks = DocFeatures.parseTracks(tracks.readBytes()),
+                huts = DocFeatures.parseHuts(huts.readBytes()),
+                campsites = campsites?.let { DocFeatures.parseCampsites(it.readBytes()) }.orEmpty(),
                 tracksFile = tracks, hutsFile = huts, campsitesFile = campsites,
                 revision = d.revision, snapshotDate = d.snapshotDate, attribution = d.attribution,
             )

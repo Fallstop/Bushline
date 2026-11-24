@@ -67,8 +67,9 @@ class TopoPacks(
     fun start() {
         scope.launch(Dispatchers.IO) {
             // What the last launch knew first, so the map draws at once and without a network.
-            newest.value = SLOTS.mapIndexedNotNull { slot, file -> kept(slot, file) }
+            newest.value = nz.bushline.app.Perf.span("topo.kept") { SLOTS.mapIndexedNotNull { slot, file -> kept(slot, file) } }
             publish()
+            nz.bushline.app.Perf.mark("topo.packs")
             if (origin != null) refresh()
             trim()
         }

@@ -26,6 +26,12 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     val datasets = DatasetStore(transport, File(root, "datasets"))
     private val state = MutableStateFlow<VerifiedRelease?>(null)
     val release = state.asStateFlow()
+    private val checked = MutableStateFlow(0)
+    /**
+     * Counts finished release checks. One that finds the release unchanged publishes nothing new in
+     * [release], and what retries on every check (a DOC download that failed) follows this instead.
+     */
+    val checks = checked.asStateFlow()
     private val known = MutableStateFlow(false)
     /** True once the persisted release has been read, so "no release" means none rather than not yet. */
     val loaded = known.asStateFlow()
@@ -121,6 +127,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
             if (origin != null) {
                 val self = coroutineContext[Job]
                 state.value = nz.bushline.app.Perf.span("release.refresh") { refreshed() }
+                checked.update { it + 1 }
                 // Free the slot before the retry below, which would otherwise find this very job still running.
                 synchronized(this@TileRuntime) { if (checkJob === self) checkJob = null }
             }
@@ -136,7 +143,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     /** One check at a time: taps on Try again while one runs join it rather than queue more. */
     @Synchronized fun refresh() {
         if (checkJob?.isActive == true) return
-        checkJob = scope.launch(Dispatchers.IO) { state.value = refreshed() }
+        checkJob = scope.launch(Dispatchers.IO) { state.value = refreshed(); checked.update { it + 1 } }
     }
 
     @Volatile private var returnedDuringFirst = false

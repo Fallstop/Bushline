@@ -80,3 +80,43 @@ their own spread. The one late frame after the change was the
 known frame that readies the second pack just after launch ([vector-topo.md](vector-topo.md)). Screenshots
 of the same camera on Topo, OSM and Aerial before and after differ only in the compass needle and one
 place name's sub-pixel position.
+
+## Launch: half a gigabyte of garbage, and the main thread waiting for it
+
+The launch log showed the collector running five or six times in the first two seconds and freeing
+560 to 750 MB of large objects, with the heap at 240 of its 256 MB limit, and the main thread and the
+render thread each stopped for 100 to 290 ms at a time waiting for it (`WaitForGcToComplete blocked
+Alloc`): 677 ms of every launch on the main thread. Three things made nearly all of it.
+
+- **DOC was parsed as one String and one JSON tree.** The national tracks file is 9.5 MB. `readText`
+  built it through a growing buffer, and the tree made an object of every property of 3,257 tracks to
+  keep a handful of them. `DocFeatures` now reads the file's bytes with a small cursor (`JsonBytes`) that parses
+  coordinates in place and steps over what it does not keep. The parser it replaced stays in the tests as
+  the reference: both give the same tracks, huts and campsites for the national files
+  (`NationalDocTest`, opt-in) and for a set of awkward inputs (`DocFeaturesParityTest`).
+- **Each offline area's manifest was parsed four times.** A manifest carries a copy of its release, so it
+  is megabytes; opening the store read, hashed and parsed it at each of four steps, and tile requests wait
+  for that store. `DownloadStore` now parses a manifest once per process. Like its objects, a manifest is
+  then hashed once per process, not at every read.
+- **The whole release was fetched and decoded again at every launch.** After the stored release was
+  decoded, `MetadataClient.refresh` downloaded every layer descriptor and cell index again (2.23 MB,
+  uncompressed), parsed and hashed them and rewrote the snapshot, although nothing had changed. The
+  server's pointer names every layer and dataset by hash, so a pointer equal to the stored one is the
+  stored release: the refresh now fetches the 1.2 KB pointer and stops there. A release stored without one
+  of its datasets is still fetched in full, so that dataset is tried again. The server's own log counts
+  the old behaviour: 721 fetches of the 1.18 MB aerial index in three weeks of development.
+
+| Cold start, ten launches each | Before | After |
+| --- | --- | --- |
+| First frame (`TotalTime`) | 658 ms (595 to 738) | 461 ms (428 to 494) |
+| `map.ready` | 654 ms (599 to 741) | 410 ms (400 to 444) |
+| `style.loaded` | 732 ms (638 to 930) | 440 ms (430 to 473) |
+| `map.fullyRendered` | 1,671 ms (1,474 to 2,028) | 1,101 ms (1,064 to 1,120) |
+| Main thread stopped for the collector | 677 ms (559 to 862) | 0 |
+| Collections, large objects freed | 5 or 6, 687 MB (564 to 753) | 1, 125 MB |
+| `doc.parse` | 1,379 ms (1,274 to 1,561) | 365 ms (339 to 404) |
+| `release.areas` (tile requests wait for it) | 1,160 ms (848 to 1,373) | 422 ms (413 to 462) |
+
+`release.refresh` went from 1.3 to 1.5 s to about 140 ms in the launches where it was read (two each),
+and 2.23 MB less is downloaded per launch. `release.areas` is now the wait for `release.decode`, the
+one large parse left at launch (about 420 ms off the main thread, and most of the 125 MB still freed).

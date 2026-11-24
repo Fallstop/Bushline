@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import nz.bushline.app.doc.DocRepository
@@ -47,7 +48,7 @@ class AppGraph(context: Context) {
     }.also { nz.bushline.app.shell.PlanLegs.network = it }
 
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
-    private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets)
+    private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release.combine(tiles.checks) { release, _ -> release }, tiles.datasets)
     val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
     val docChecked: StateFlow<Boolean> = docs.checked
     val docStored: StateFlow<nz.bushline.app.doc.DocFilesRef?> = docs.stored

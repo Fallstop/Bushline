@@ -6,6 +6,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -28,7 +30,7 @@ class DocRepositoryTest {
     private fun transport(fake: FakeRelease) = OriginHttpTransport(fake.server.url("/").toString().replace("localhost", "127.0.0.1"), true)
     private fun <T> wait(block: suspend () -> T): T = runBlocking { withTimeout(20_000) { block() } }
 
-    private fun repo(transport: DownloadTransport, releases: MutableStateFlow<VerifiedRelease?>) =
+    private fun repo(transport: DownloadTransport, releases: Flow<VerifiedRelease?>) =
         DocRepository(scope, Dispatchers.IO, releases, DatasetStore(transport, File(root, "datasets"))).also { it.start() }
 
     @Test fun nothingWithoutAnyNationalSnapshot() {
@@ -57,22 +59,29 @@ class DocRepositoryTest {
     }
 
     @Test fun aFailedUpdateKeepsTheLastStoredSnapshotAndRetries() = FakeRelease(doc = FakeDatasets.all).use { fake ->
-        val releases = MutableStateFlow<VerifiedRelease?>(MetadataClient(transport(fake), File(root, "m1")).refresh())
-        val r = repo(transport(fake), releases)
+        // As the app has them: one client, its release, and a count of finished checks (TileRuntime.checks).
+        val client = MetadataClient(transport(fake), File(root, "m1"))
+        val releases = MutableStateFlow<VerifiedRelease?>(client.refresh())
+        val checks = MutableStateFlow(0)
+        val r = repo(transport(fake), releases.combine(checks) { release, _ -> release })
         val old = wait { r.snapshot.first { it != null } }!!
         val updated = FakeDatasets.all + ("tracks" to FakeDatasets.tracks.replace("National track", "Renamed track"))
         val record = FakeDatasets.publish(updated, fake.paths)
         val pointer = fake.paths.getValue("/v1/release").decodeToString()
         fake.paths["/v1/release"] = pointer.replace(Regex(""""datasets":\[.*]}$"""), """"datasets":[$record]}""").toByteArray()
-        val next = MetadataClient(transport(fake), File(root, "m2")).refresh()
+        val next = client.refresh()
         val revision = next.datasets.single().dataset.revision
         assertNotEquals(old.revision, revision)
         fake.corruptPath = next.datasets.single().dataset.file("tracks")!!.url
         releases.value = next
+        checks.value++
         wait { delay(500) }
         assertEquals("a failed download keeps the stored snapshot", old.revision, r.snapshot.value!!.revision)
         fake.corruptPath = null
-        releases.value = MetadataClient(transport(fake), File(root, "m2")).refresh()
+        // The next check finds the same release, and publishes the very same object: the download is still tried again.
+        assertSame(next, client.refresh())
+        releases.value = next
+        checks.value++
         val renamed = wait { r.snapshot.first { it?.revision == revision } }!!
         assertEquals(listOf("Renamed track"), renamed.tracks.map { it.name })
     }

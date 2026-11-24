@@ -39,6 +39,8 @@ class MetadataConcurrencyTest {
             assertEquals(release.indices.map { it.layer.id }, client.lastVerified()!!.indices.map { it.layer.id })
             val layerPath = release.release.layers.first().json.url
             fake.paths[layerPath] = byteArrayOf(0)
+            // A pointer that differs is fetched in full; the bad layer fails it and the stored release stays.
+            fake.paths["/v1/release"] = fake.paths.getValue("/v1/release").decodeToString().replace("\"retained\":[]", "\"retained\": []").toByteArray()
             assertThrows(IllegalArgumentException::class.java) { client.refresh() }
             assertEquals(release.release.id, client.lastVerified()!!.release.id)
         } finally { root.deleteRecursively() }

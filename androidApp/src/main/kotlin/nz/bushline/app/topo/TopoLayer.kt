@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import nz.bushline.app.Perf
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CustomLayer
@@ -74,7 +75,8 @@ class TopoLayer(context: Context, private val packs: TopoPacks) : TopoSink {
         if (handle == 0L || list.map { it.pointer.name } == shown.map { it.pointer.name }) return
         for (slot in listOf(TopoNative.MAIN, TopoNative.OVERVIEW)) {
             val pack = list.firstOrNull { it.slot == slot }
-            if (!TopoNative.setPack(handle, slot, pack?.head, pack?.let(::maxUpp) ?: 0.0)) Log.w(TAG, "Pack ${pack?.pointer?.name} not accepted")
+            val set = Perf.span("topo.setPack") { TopoNative.setPack(handle, slot, pack?.head, pack?.let(::maxUpp) ?: 0.0) }
+            if (!set) Log.w(TAG, "Pack ${pack?.pointer?.name} not accepted")
         }
         shown = list
         map?.triggerRepaint()
@@ -93,6 +95,7 @@ class TopoLayer(context: Context, private val packs: TopoPacks) : TopoSink {
         if (host == 0L) return
         val layer = CustomLayer(ID, host)
         if (style.getLayer(BELOW) != null) style.addLayerBelow(layer, BELOW) else style.addLayer(layer)
+        Perf.mark("topo.layer")
     }
 
     /** Asks again for tiles that could not be read, as when the network returns. */

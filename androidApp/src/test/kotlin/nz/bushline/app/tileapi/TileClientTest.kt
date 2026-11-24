@@ -17,9 +17,21 @@ class TileClientTest {
         val release = c.refresh()
         assertEquals(3, release.indices.size)
         assertEquals("r1", client(fake, root).lastVerified()!!.release.id)
+        // The same pointer is the release already verified here, so only the pointer is fetched.
+        val before = fake.requestedPaths().size
+        assertSame(release, c.refresh())
+        assertEquals(listOf("/v1/release"), fake.requestedPaths().drop(before))
         fake.corruptPath = "/v1/r/r1/layers/aerial.json"
+        // A phone without the release fetches all of it and refuses the tampered layer; this one never asks for it.
+        assertThrows(IllegalArgumentException::class.java) { client(fake, dir()).refresh() }
+        assertSame(release, c.refresh())
+        // A changed pointer is fetched in full here too, and a refresh that fails leaves the stored release as it was.
+        val pointer = fake.paths.getValue("/v1/release")
+        fake.paths["/v1/release"] = pointer.decodeToString().replace("\"retained\":[]", "\"retained\": []").also { assertNotEquals(pointer.decodeToString(), it) }.toByteArray()
         assertThrows(IllegalArgumentException::class.java) { c.refresh() }
         assertEquals("r1", c.lastVerified()!!.release.id)
+        assertEquals("r1", client(fake, root).lastVerified()!!.release.id)
+        fake.paths["/v1/release"] = pointer
         val layer = release.indices.first().layer
         assertThrows(IllegalArgumentException::class.java) { verify(byteArrayOf(), layer.index.blob) }
         assertThrows(IllegalArgumentException::class.java) { CellIndex.parse(ByteArray(INDEX_LIMIT + 1), layer) }

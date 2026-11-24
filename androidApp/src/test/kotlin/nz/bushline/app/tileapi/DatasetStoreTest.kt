@@ -20,7 +20,9 @@ class DatasetStoreTest {
         assertEquals(FakeDatasets.ATTRIBUTION, v.dataset.attribution)
         assertEquals(v.dataset, MetadataClient(offline, root).lastVerified()!!.datasets.single().dataset)
         fake.corruptPath = FakeDatasets.DESCRIPTOR
-        val skipped = MetadataClient(transport(fake), root).refresh()
+        // Verified here already, under the same pointer: kept, and not asked for again.
+        assertEquals(listOf(v.dataset), MetadataClient(transport(fake), root).refresh().datasets.map { it.dataset })
+        val skipped = MetadataClient(transport(fake), dir()).refresh()
         assertEquals("a bad descriptor never blocks the layers", 3, skipped.indices.size)
         assertEquals(emptyList<VerifiedDataset>(), skipped.datasets)
         fake.corruptPath = null

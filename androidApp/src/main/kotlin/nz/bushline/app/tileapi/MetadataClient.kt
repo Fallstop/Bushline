@@ -6,7 +6,9 @@ import nz.bushline.shared.tileapi.*
 import java.io.File
 
 data class VerifiedRelease(val release: Release, val indices: List<CellIndex>, val snapshot: ByteArray,
-    val datasets: List<VerifiedDataset> = emptyList())
+    val datasets: List<VerifiedDataset> = emptyList(),
+    /** The server's release pointer, byte for byte, that [release] was read from. */
+    val pointer: ByteArray = ByteArray(0))
 
 /** A descriptor whose exact bytes matched the release pointer; its files are fetched separately. */
 class VerifiedDataset(val dataset: Dataset, val descriptor: ByteArray)
@@ -18,6 +20,7 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
 
     @Synchronized fun refresh(): VerifiedRelease {
         val pointer = fetch("/v1/release", JSON_LIMIT)
+        unchanged(pointer)?.let { return it }
         val release = Release.parse(pointer)
         val layers = parallelLayers(release.layers) { ref ->
             val bytes = fetch(ref.json.url, JSON_LIMIT).also { verify(it, ref.json.blob) }
@@ -47,12 +50,21 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
         }.toString().toByteArray()
         require(envelope.size <= 64 * 1024 * 1024) { "Release metadata exceeds local snapshot capacity" }
         // Every component was hashed and parsed above; parsing the envelope again duplicates the full graph.
-        val verified = VerifiedRelease(release, layers.map { it.index }, envelope, datasets)
+        val verified = VerifiedRelease(release, layers.map { it.index }, envelope, datasets, pointer)
         synchronized(decoded) { decoded[sha256(envelope)] = lazyOf(verified) }
         // A local write failure is the phone's, not the server's; callers tell the two apart by type.
         try { disk.write(snapshot, envelope) } catch (e: java.io.IOException) { throw IllegalStateException("Could not store release metadata", e) }
         return verified
     }
+
+    /**
+     * The stored release, when the server's pointer is the one it was built from. A pointer names every layer
+     * and dataset by hash, so the same pointer is the same release: fetching its descriptors and cell indices
+     * again (megabytes, at every launch) could only verify once more what is stored verified. A release stored
+     * without one of its datasets is fetched in full, so that dataset is tried again.
+     */
+    private fun unchanged(pointer: ByteArray): VerifiedRelease? = runCatching { lastVerified() }.getOrNull()
+        ?.takeIf { it.pointer.contentEquals(pointer) && it.datasets.size == it.release.datasets.size }
 
     private data class FetchedLayer(val descriptor: ByteArray, val cells: ByteArray, val index: CellIndex)
 
@@ -79,7 +91,8 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
 
     private fun parse(bytes: ByteArray): VerifiedRelease {
         val root = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
-        val release = Release.parse(root.getValue("pointer").jsonPrimitive.content.toByteArray())
+        val pointer = root.getValue("pointer").jsonPrimitive.content.toByteArray()
+        val release = Release.parse(pointer)
         val layers = root.getValue("layers").jsonArray
         require(layers.size == release.layers.size)
         // One index is most of the work, so a second worker takes the rest; more would only compete with the launch.
@@ -99,7 +112,7 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
                 verify(b, ref.json.blob); VerifiedDataset(Dataset.parse(b, ref.id, ref.json.blob.sha256), b)
             }
         }
-        return VerifiedRelease(release, indices, bytes, datasets)
+        return VerifiedRelease(release, indices, bytes, datasets, pointer)
     }
 
     private fun fetch(path: String, cap: Int): ByteArray = transport.get(path, emptyMap()).use { r ->
