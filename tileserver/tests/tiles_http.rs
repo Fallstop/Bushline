@@ -231,7 +231,17 @@ async fn json_metadata_negotiates_gzip() {
             format!("\"sha256-{}\"", bushline_tiles::hash(&stored))
         );
         // Refusals and other codings get the stored bytes, like a client that sends nothing.
-        for accept in ["identity", "gzip;q=0", "br, gzip; q=0.0", "deflate"] {
+        let refusals = [
+            "identity",
+            "gzip;q=0",
+            "br, gzip; q=0.0",
+            "deflate",
+            "*",
+            "gzip, gzip;q=0",
+            "gzip;q=abc",
+            "gzip;q=2",
+        ];
+        for accept in refusals {
             let r = ask(path, Some(accept), None).await;
             assert!(
                 r.headers().get("content-encoding").is_none(),
@@ -271,9 +281,29 @@ async fn json_metadata_negotiates_gzip() {
                     .status(),
                 200
             );
-            assert_eq!(ask(path, None, Some(etag)).await.status(), 200);
+            assert_eq!(ask(path, None, Some(etag.clone())).await.status(), 200);
+            let request = |method: reqwest::Method| {
+                s.client
+                    .request(method, format!("{}{path}", s.url))
+                    .header("accept-encoding", accept)
+            };
+            let head = request(reqwest::Method::HEAD).send().await.unwrap();
+            assert_eq!(head.headers()["content-encoding"], "gzip");
+            assert_eq!(head.headers()["content-length"], length.as_str());
+            assert_eq!(head.headers()["etag"], etag.as_str());
+            assert!(head.bytes().await.unwrap().is_empty());
+            let other = request(reqwest::Method::GET)
+                .header("if-match", plain_etag.clone())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(other.status(), 412);
+            assert!(other.headers().get("vary").is_none());
         }
     }
+    let missing = ask("/v1/r/r1/layers/none.json", Some("gzip"), None).await;
+    assert_eq!(missing.status(), 404);
+    assert!(missing.headers().get("vary").is_none());
     // Tiles and archives are never negotiated.
     let tile = ask("/v1/r/r1/t/osm/12/0/0", Some("identity"), None).await;
     assert_eq!(tile.headers()["content-encoding"], "gzip");

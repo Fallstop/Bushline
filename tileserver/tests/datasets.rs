@@ -44,6 +44,14 @@ fn json_file(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+async fn gzip(s: &Server, path: &str) -> reqwest::Response {
+    let request = s.client.get(format!("{}{path}", s.url));
+    request
+        .header("accept-encoding", "gzip")
+        .send()
+        .await
+        .unwrap()
+}
 fn gunzip(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     flate2::read::GzDecoder::new(bytes)
@@ -82,7 +90,16 @@ async fn descriptors_and_objects_follow_the_archive_contract() {
         .await
         .unwrap();
     assert_eq!(not_modified.status(), 304);
+    // The descriptor is JSON and negotiates gzip; the gzip object it lists never does.
+    let packed = gzip(&s, "/v1/r/r1/datasets/doc.json").await;
+    assert_eq!(packed.headers()["content-encoding"], "gzip");
+    assert_eq!(packed.headers()["vary"], "accept-encoding");
+    assert_eq!(gunzip(&packed.bytes().await.unwrap()), bytes);
     let d: Value = serde_json::from_slice(&bytes).unwrap();
+    let object = gzip(&s, d["files"][0]["url"].as_str().unwrap()).await;
+    assert_eq!(object.status(), 200);
+    assert!(object.headers().get("content-encoding").is_none());
+    assert!(object.headers().get("vary").is_none());
     assert!(
         d.get("release").is_none(),
         "descriptors must not name their release"

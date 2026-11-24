@@ -104,7 +104,9 @@ impl Server {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let router = routes::router(Arc::new(store));
         let task = tokio::spawn(async move {
-            axum::serve(listener, router).await.unwrap();
+            axum::serve(routes::listener(listener), router)
+                .await
+                .unwrap();
         });
         Self {
             url,

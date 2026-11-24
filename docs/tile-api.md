@@ -30,6 +30,8 @@ Immutable means `Cache-Control: public, max-age=31536000, immutable, no-transfor
 
 Added 2026-11-24. The JSON routes (`/v1/release`, layer JSON, cell index, dataset descriptor) answer a request whose `Accept-Encoding` lists `gzip` (or `x-gzip`) with a non-zero weight with `Content-Encoding: gzip`. Any other request, including one with no `Accept-Encoding` or with `identity`, gets the stored bytes exactly as before, so clients built before this are unaffected. Both forms carry `Vary: Accept-Encoding`. Each has its own strong ETag, the SHA-256 of the bytes sent, and `Content-Length` is the length sent. Every `sha256` and `bytes` in the API describes the decoded JSON: a client that asks for gzip decodes first, then verifies. Tiles, archives and dataset objects are never negotiated: tile `Content-Encoding` follows the layer's `tileCompression` alone.
 
+This describes the origin. A proxy in front of it may ask the origin for gzip whatever its own client sent and decode for that client, as Cloudflare does; the client then sees the decoded JSON, possibly without `Content-Length` and with a weakened or absent ETag. The `sha256` and `bytes` checks hold either way.
+
 ### `/v1/release`
 
 ```json

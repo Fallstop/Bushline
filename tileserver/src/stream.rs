@@ -14,8 +14,8 @@ use tokio::{
     task::JoinHandle,
 };
 
-/// Bytes per body chunk: large enough that a download is not one pool round trip per 4 KiB,
-/// small enough that many concurrent downloads stay cheap to hold.
+/// Bytes per body chunk: large enough that a download is not one pool round trip per 4 KiB.
+/// A stalled client holds one chunk here plus what the HTTP layer has queued for its socket.
 pub const CHUNK: usize = 256 * 1024;
 
 /// Reads `[offset, offset + remaining)` with positional reads, so readers of one open file
@@ -25,7 +25,13 @@ pub struct RangeReader {
     file: Arc<File>,
     offset: u64,
     remaining: u64,
+    page_cache: bool,
+    /// Set by a read from the page cache: the next poll gives the worker back first.
+    rest: bool,
     pending: Option<JoinHandle<io::Result<Vec<u8>>>>,
+    /// Bytes from the blocking pool not yet handed out, and how many of them were.
+    read: (Vec<u8>, usize),
+    blocking_reads: u64,
 }
 impl RangeReader {
     pub fn new(file: Arc<File>, offset: u64, length: u64) -> Self {
@@ -33,8 +39,21 @@ impl RangeReader {
             file,
             offset,
             remaining: length,
+            page_cache: true,
+            rest: false,
             pending: None,
+            read: (Vec::new(), 0),
+            blocking_reads: 0,
         }
+    }
+    /// `false` sends every read to the blocking pool, as when nothing is cached.
+    pub fn page_cache(mut self, allowed: bool) -> Self {
+        self.page_cache = allowed;
+        self
+    }
+    /// Reads that went to the blocking pool; zero means the page cache held everything.
+    pub fn blocking_reads(&self) -> u64 {
+        self.blocking_reads
     }
     fn advance(&mut self, n: usize) {
         self.offset += n as u64;
@@ -47,36 +66,55 @@ impl AsyncRead for RangeReader {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        let this = &mut *self;
         loop {
-            if let Some(task) = self.pending.as_mut() {
-                let bytes = ready!(Pin::new(task).poll(cx)).map_err(io::Error::other)??;
-                self.pending = None;
+            if this.read.1 < this.read.0.len() {
+                let n = buf.remaining().min(this.read.0.len() - this.read.1);
+                buf.put_slice(&this.read.0[this.read.1..this.read.1 + n]);
+                this.read.1 += n;
+                this.advance(n);
+                return Poll::Ready(Ok(()));
+            }
+            if let Some(task) = this.pending.as_mut() {
+                let joined = ready!(Pin::new(task).poll(cx));
+                this.pending = None;
+                let bytes = joined.map_err(io::Error::other)??;
                 // The object was checked against its published size, so running out is corruption.
                 if bytes.is_empty() {
                     return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into()));
                 }
-                buf.put_slice(&bytes);
-                self.advance(bytes.len());
-                return Poll::Ready(Ok(()));
+                this.read = (bytes, 0);
+                continue;
             }
-            let want = (buf.remaining() as u64).min(self.remaining) as usize;
+            let want = (buf.remaining() as u64).min(this.remaining) as usize;
             if want == 0 {
                 return Poll::Ready(Ok(()));
             }
-            // SAFETY: `read_nowait` only writes, and exactly the bytes it reports are then
-            // marked initialised.
-            let cached = read_nowait(&self.file, self.offset, unsafe {
-                &mut buf.unfilled_mut()[..want]
-            });
+            // A fast client draining a cached archive would otherwise keep this worker, and
+            // every request queued on it, for the whole download: tiles slowed measurably.
+            if std::mem::take(&mut this.rest) {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            let cached = if this.page_cache {
+                // SAFETY: `read_nowait` only writes into the unfilled part.
+                let unfilled = unsafe { &mut buf.unfilled_mut()[..want] };
+                read_nowait(&this.file, this.offset, unfilled)
+            } else {
+                None
+            };
             if let Some(n) = cached.filter(|n| *n > 0) {
+                // SAFETY: the kernel reported writing the first `n` unfilled bytes.
                 unsafe { buf.assume_init(n) };
                 buf.advance(n);
-                self.advance(n);
+                this.advance(n);
+                this.rest = true;
                 return Poll::Ready(Ok(()));
             }
-            let (file, offset) = (self.file.clone(), self.offset);
+            this.blocking_reads += 1;
+            let (file, offset) = (this.file.clone(), this.offset);
             // Polled on the next turn of the loop, which registers this task's waker.
-            self.pending = Some(tokio::task::spawn_blocking(move || {
+            this.pending = Some(tokio::task::spawn_blocking(move || {
                 let mut bytes = vec![0; want];
                 let n = file.read_at(&mut bytes, offset)?;
                 bytes.truncate(n);

@@ -100,6 +100,11 @@ impl Drop for Archive {
 impl Archive {
     pub fn open(path: &Path) -> Result<Self> {
         let file = Arc::new(File::open(path)?);
+        // Tiles are read whole and in no order. Default readahead pulled in nearly twice the
+        // bytes a cold request list needed, pushing useful pages out of a cache far smaller
+        // than the store. Advice only: nothing depends on it being honoured.
+        // SAFETY: an open descriptor and constant arguments.
+        unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_RANDOM) };
         let size = file.metadata()?.len();
         let mut header = [0; 127];
         file.read_exact_at(&mut header, 0)?;

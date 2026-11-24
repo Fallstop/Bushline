@@ -12,12 +12,22 @@ use axum::{
     body::Body,
     extract::State,
     http::{Method, Request, Response},
+    serve::{ListenerExt, TapIo},
 };
 use bytes::Bytes;
 use std::{collections::BTreeMap, sync::Arc};
+use tokio::net::{TcpListener, TcpStream};
 
 pub fn router(store: Arc<Store>) -> Router {
     Router::new().fallback(handle).with_state(store)
+}
+/// Accepts connections with Nagle's algorithm off. With it on, HTTP/2 frames of a small
+/// response wait for the client's delayed ACK: one request in a hundred took 40 ms.
+pub fn listener(listener: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
+    fn no_delay(stream: &mut TcpStream) {
+        let _ = stream.set_nodelay(true);
+    }
+    listener.tap_io(no_delay as fn(&mut TcpStream))
 }
 /// A kind of whole file served at `/v1/o/<sha256><suffix>` from its own store directory,
 /// if the snapshot lists it. Another kind is another row.

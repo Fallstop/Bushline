@@ -79,23 +79,37 @@ pub fn data(
     })
     .unwrap()
 }
+/// Whether the request lists gzip with a weight above zero. A zero or malformed weight on
+/// any mention of it is a refusal; `*` is not taken as a request for gzip.
 pub fn accepts_gzip(headers: &HeaderMap) -> bool {
-    let refused = |q: &str| {
-        let q = q.trim();
-        q.get(..2).is_some_and(|k| k.eq_ignore_ascii_case("q="))
-            && q[2..].trim().parse::<f32>().is_ok_and(|v| v == 0.0)
-    };
-    headers
+    let mut accepted = false;
+    let codings = headers
         .get_all("accept-encoding")
         .iter()
         .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .any(|coding| {
-            let mut parts = coding.split(';');
-            let name = parts.next().unwrap_or_default().trim();
-            (name.eq_ignore_ascii_case("gzip") || name.eq_ignore_ascii_case("x-gzip"))
-                && !parts.any(refused)
-        })
+        .flat_map(|v| v.split(','));
+    for coding in codings {
+        let mut parts = coding.split(';');
+        let name = parts.next().unwrap_or_default().trim();
+        if !name.eq_ignore_ascii_case("gzip") && !name.eq_ignore_ascii_case("x-gzip") {
+            continue;
+        }
+        for parameter in parts {
+            let parameter = parameter.trim();
+            if parameter
+                .get(..2)
+                .is_some_and(|k| k.eq_ignore_ascii_case("q="))
+                && !parameter[2..]
+                    .trim()
+                    .parse::<f32>()
+                    .is_ok_and(|q| q > 0.0 && q <= 1.0)
+            {
+                return false;
+            }
+        }
+        accepted = true;
+    }
+    accepted
 }
 /// JSON metadata: as stored, or as `gzip` when the caller found the request accepts it. Each
 /// representation has its own strong validator, and caches are told the choice varies.

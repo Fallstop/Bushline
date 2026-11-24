@@ -49,6 +49,8 @@ fn read_all<T: serde::de::DeserializeOwned>(paths: &[PathBuf]) -> Result<Vec<T>>
         })
         .collect()
 }
+/// Shorter than the ten seconds Docker waits before killing a stopping container.
+const DRAIN: std::time::Duration = std::time::Duration::from_secs(8);
 /// The caches hold up to 576 files open (512 archives, 64 downloads) besides the connections;
 /// containers commonly start with a soft limit of 1024 under a much higher hard limit.
 fn raise_open_files() {
@@ -86,9 +88,11 @@ async fn main() -> Result<()> {
             // A store that is not ready yet is reported by the requests themselves.
             let early = store.clone();
             tokio::task::spawn_blocking(move || early.snapshot().map(drop));
-            let listener = tokio::net::TcpListener::bind(&listen).await?;
-            axum::serve(listener, routes::router(store))
-                .with_graceful_shutdown(async {
+            let listener = routes::listener(tokio::net::TcpListener::bind(&listen).await?);
+            let stopping = Arc::new(tokio::sync::Notify::new());
+            let stop = stopping.clone();
+            let served =
+                axum::serve(listener, routes::router(store)).with_graceful_shutdown(async move {
                     // `docker stop` sends SIGTERM, which a process running as PID 1 ignores
                     // unless it asks for it: the container then takes ten seconds to be killed.
                     use tokio::signal::unix::{SignalKind, signal};
@@ -101,8 +105,18 @@ async fn main() -> Result<()> {
                             let _ = tokio::signal::ctrl_c().await;
                         }
                     }
-                })
-                .await?;
+                    stop.notify_one();
+                });
+            // Requests in flight get this long to finish; a download to a stalled client
+            // would otherwise keep a stopped server alive.
+            let deadline = async {
+                stopping.notified().await;
+                tokio::time::sleep(DRAIN).await;
+            };
+            tokio::select! {
+                result = served => result?,
+                _ = deadline => {}
+            }
         }
         Command::Assemble {
             release,
