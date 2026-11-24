@@ -43,7 +43,8 @@ pub(crate) struct PlateSet {
 }
 
 impl PlateSet {
-    pub fn new(d: &wgpu::Device, layouts: &Layouts, samples: u32) -> PlateSet {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, samples: u32) -> PlateSet {
+        let d = &gpu.device;
         let Layouts { shader, plain, with_patterns, with_tint } = layouts;
         let pipeline = |layout: &wgpu::PipelineLayout, vs: &str, fs: &str, buffer: wgpu::VertexBufferLayout, strip: bool, mode: usize| {
             let target = Some(wgpu::ColorTargetState { format: PLATE_FORMAT, blend: Some(blend(mode)), write_mask: wgpu::ColorWrites::ALL });
@@ -64,7 +65,7 @@ impl PlateSet {
                     targets: &[target.clone(), target],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: gpu.pipeline_cache.as_ref(),
             })
         };
         let tri_buf =
@@ -169,7 +170,7 @@ impl Renderer {
             immediate_size: 0,
         });
         let layouts = Layouts { shader, plain, with_patterns, with_tint };
-        let sets = vec![PlateSet::new(d, &layouts, SAMPLES)];
+        let sets = vec![PlateSet::new(gpu, &layouts, SAMPLES)];
         let compose_pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("compose"),
             bind_group_layouts: &[Some(&compose_layout)],
@@ -190,7 +191,7 @@ impl Renderer {
                     targets: &[Some(output.into())],
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: gpu.pipeline_cache.as_ref(),
             })
         };
         let compose = [compose_with("fs"), compose_with("fs_alpha")];

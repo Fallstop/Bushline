@@ -65,7 +65,7 @@ impl Shared {
         // A GL device is made synchronously; the future is already resolved.
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         match request.as_mut().poll(&mut cx) {
-            std::task::Poll::Ready(Ok((device, queue))) => Ok(Gpu { device, queue }),
+            std::task::Poll::Ready(Ok((device, queue))) => Ok(Gpu { device, queue, pipeline_cache: None }),
             std::task::Poll::Ready(Err(e)) => Err(e.to_string().into()),
             std::task::Poll::Pending => Err("WebGL2 device not ready".into()),
         }

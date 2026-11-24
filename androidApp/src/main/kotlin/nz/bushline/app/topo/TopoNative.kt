@@ -18,8 +18,11 @@ internal object TopoNative {
     val available: Boolean = runCatching { System.loadLibrary("bushline_topo") }
         .onFailure { android.util.Log.e("Topo", "Vector Topo renderer not loaded", it) }.isSuccess
 
-    /** A layer drawing through [sink]; the budgets are GPU bytes for each pack's tiles and for drawn cells. 0 on failure. */
-    external fun create(sink: TopoSink, tileBytes: Long, cellBytes: Long, density: Float, sdk: Int): Long
+    /**
+     * A layer drawing through [sink]; the budgets are GPU bytes for each pack's tiles and for drawn cells, and
+     * [cacheDir] is where the GPU driver's compiled pipelines are kept between launches. 0 on failure.
+     */
+    external fun create(sink: TopoSink, tileBytes: Long, cellBytes: Long, density: Float, sdk: Int, cacheDir: String?): Long
 
     /** A host for one MapLibre CustomLayer, which then owns it; 0 if this MapLibre build cannot take one. */
     external fun newHost(handle: Long): Long

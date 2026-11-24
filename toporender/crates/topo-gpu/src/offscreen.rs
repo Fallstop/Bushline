@@ -18,7 +18,7 @@ impl Gpu {
                 .await
                 .map_err(|e| anyhow!("no GPU adapter: {e}"))?;
             let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.context("requesting GPU device")?;
-            Ok(Gpu { device, queue })
+            Ok(Gpu { device, queue, pipeline_cache: None })
         })
     }
 }

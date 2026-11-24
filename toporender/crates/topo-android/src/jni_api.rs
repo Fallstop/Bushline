@@ -4,7 +4,7 @@ use crate::host;
 use crate::render::{Settings, Shared};
 use crate::source::Sink;
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JClass, JObject};
+use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::{jboolean, jdouble, jdoubleArray, jfloat, jint, jlong, jlongArray};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -22,17 +22,22 @@ fn shared(handle: jlong) -> Option<Arc<Shared>> {
 }
 
 /// A layer: `sink` is the app's `TopoSink`, the budgets GPU bytes for tiles
-/// (per pack) and for drawn cells. Returns a handle, or 0.
+/// (per pack) and for drawn cells, `cache_dir` a directory for compiled
+/// pipelines (null for none). Returns a handle, or 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_create<'l>(
-    env: JNIEnv<'l>,
+    mut env: JNIEnv<'l>,
     _class: JClass<'l>,
     sink: JObject<'l>,
     tile_bytes: jlong,
     cell_bytes: jlong,
     density: jfloat,
     sdk: jint,
+    cache_dir: JString<'l>,
 ) -> jlong {
+    // `debug.bushline.topo.nopipelines`: compile every pipeline at each launch, as before they were kept.
+    let keep = !cache_dir.is_null() && !crate::debug::property(c"debug.bushline.topo.nopipelines");
+    let cache_dir = if keep { env.get_string(&cache_dir).ok().map(|s| std::path::PathBuf::from(String::from(s))) } else { None };
     let made = env.new_global_ref(sink).and_then(|object| Sink::new(&env, object));
     let Ok(sink) = made else { return 0 };
     let settings = Settings {
@@ -44,7 +49,7 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_create<'l>(
         log: crate::debug::property(c"debug.bushline.topo.log"),
         gpu_time: crate::debug::property(c"debug.bushline.topo.gpu"),
     };
-    Arc::into_raw(Arc::new(Shared::new(sink, settings))) as jlong
+    Arc::into_raw(Arc::new(Shared::new(sink, settings, cache_dir))) as jlong
 }
 
 /// A host for one MapLibre `CustomLayer`, which owns it; 0 if MapLibre cannot take one.

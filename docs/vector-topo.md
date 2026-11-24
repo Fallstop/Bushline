@@ -85,7 +85,9 @@ finished cell is never redrawn for a lesser set of tiles. Late frames in those r
 250 ms, under the launch cover). The pack not on show is readied once the map is at rest, in two frames
 of about 180 and 50 ms a second or so after launch, so that crossing between Topo50 and Topo250 mid-pinch
 does not stop for it: three pinches each way across the boundary gave 54 moving frames, none late. A
-gesture that starts in exactly those two frames would wait for them.
+gesture that starts in exactly those two frames would wait for them. *Since 2026-11-24 the driver's
+compiled pipelines are kept between launches, and both frames are about 50 ms from the second launch on;
+see [app-performance.md](app-performance.md).*
 
 ## Building
 
@@ -113,6 +115,7 @@ Set before the app starts (`adb shell setprop debug.bushline.topo.<name> <value>
 | `single` n | Draw without multisampling closer than n metres per pixel. |
 | `noahead` 1 | Do not draw cells ahead of a moving view. |
 | `urgent` n | A cell blank on screen gets n times a frame's share instead of 8. |
+| `nopipelines` 1 | Compile every pipeline at each launch: no compiled pipelines are read or kept. |
 
 ## Offline areas
 

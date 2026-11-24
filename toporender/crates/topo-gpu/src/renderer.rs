@@ -15,6 +15,9 @@ pub static SKIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// The driver's compiled pipelines, where a host keeps them between runs
+    /// (the Android app does); every pipeline is built through it.
+    pub pipeline_cache: Option<wgpu::PipelineCache>,
 }
 
 /// What to draw: `origin` is the ground position of the output's top-left
@@ -277,7 +280,7 @@ impl Renderer {
     /// pipelines `new` builds: a host does it when the map is idle.
     pub fn prepare_samples(&mut self, gpu: &Gpu, samples: u32) {
         if self.set(samples).is_none() {
-            let set = crate::setup::PlateSet::new(&gpu.device, &self.layouts, samples);
+            let set = crate::setup::PlateSet::new(gpu, &self.layouts, samples);
             self.sets.push(set);
         }
     }

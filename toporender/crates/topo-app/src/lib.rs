@@ -89,7 +89,7 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
     };
     surface.configure(&device, &config);
     log(&format!("rendering with {:?} on {}", adapter.get_info().backend, adapter.get_info().name));
-    let gpu = Gpu { device, queue };
+    let gpu = Gpu { device, queue, pipeline_cache: None };
     let map = MapView::new(&gpu, format.remove_srgb_suffix(), pack)?;
     let now = web_time::Instant::now();
     let bench = bench_requested().then(|| Bench { home: map.center, started: now, last: now, gaps: Vec::new(), cpu: 0.0, fixed: setting("upp") });

@@ -31,7 +31,8 @@ class TopoLayer(context: Context, private val packs: TopoPacks) : TopoSink {
 
     init {
         val lowRam = context.getSystemService(ActivityManager::class.java).isLowRamDevice
-        handle = if (TopoNative.available) TopoNative.create(this, (if (lowRam) 96L else 160L) shl 20, (if (lowRam) 48L else 72L) shl 20, density, Build.VERSION.SDK_INT) else 0
+        handle = if (TopoNative.available) TopoNative.create(this, (if (lowRam) 96L else 160L) shl 20, (if (lowRam) 48L else 72L) shl 20, density,
+            Build.VERSION.SDK_INT, java.io.File(context.cacheDir, "topo-pipelines").path) else 0
         if (handle != 0L && TopoNative.logging()) logPower(context.getSystemService(BatteryManager::class.java))
     }
 

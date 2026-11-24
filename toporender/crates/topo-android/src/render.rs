@@ -4,6 +4,7 @@ use crate::adopt::adopt;
 use crate::compositor::{Compositor, Target};
 use crate::debug::{Timing, number};
 use crate::host::{Device, FrameInfo};
+use crate::pipelines::Pipelines;
 use crate::source::{JniSource, Sink};
 use crate::{Priority, log};
 use anyhow::Result;
@@ -60,6 +61,7 @@ pub(crate) struct Stats {
 
 struct Live {
     gpu: Gpu,
+    pipelines: Option<Pipelines>,
     raw: ash::Device,
     layer: Option<Layer>,
     compositor: Option<Compositor>,
@@ -95,6 +97,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub(crate) struct Shared {
     sink: Sink,
     settings: Settings,
+    /// Where compiled pipelines are kept between launches.
+    cache_dir: Option<std::path::PathBuf>,
     pub moving: AtomicBool,
     failed: AtomicBool,
     pub stats: Mutex<Stats>,
@@ -133,10 +137,11 @@ fn output_size(frame: &FrameInfo) -> [u32; 2] {
 }
 
 impl Shared {
-    pub fn new(sink: Sink, settings: Settings) -> Shared {
+    pub fn new(sink: Sink, settings: Settings, cache_dir: Option<std::path::PathBuf>) -> Shared {
         Shared {
             sink,
             settings,
+            cache_dir,
             moving: AtomicBool::new(false),
             failed: AtomicBool::new(false),
             stats: Mutex::default(),
@@ -171,8 +176,8 @@ impl Shared {
             return;
         }
         // SAFETY: the handles are MapLibre's live instance and device, which outlive the layer.
-        match unsafe { adopt(device, self.settings.sdk) } {
-            Ok((gpu, raw)) => {
+        match unsafe { adopt(device, self.settings.sdk, self.cache_dir.as_deref()) } {
+            Ok((gpu, raw, pipelines)) => {
                 let failed = Arc::new(Mutex::new(None::<String>));
                 let seen = failed.clone();
                 gpu.device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
@@ -182,7 +187,7 @@ impl Shared {
                         *first = Some(e.to_string());
                     }
                 }));
-                inner.live = Some(Live { gpu, raw, layer: None, compositor: None, quads: Vec::new(), size: [0, 0] });
+                inner.live = Some(Live { gpu, pipelines, raw, layer: None, compositor: None, quads: Vec::new(), size: [0, 0] });
                 inner.built = false;
             }
             Err(e) => self.fail(&format!("cannot draw on MapLibre's device: {e:#}")),
@@ -287,6 +292,12 @@ impl Shared {
         // Lets wgpu release what its finished submissions held.
         live.gpu.device.poll(wgpu::PollType::Poll).ok();
         let (tile_bytes, cell_bytes) = layer.held();
+        if !out.more
+            && !cam.moving
+            && let Some(pipelines) = &mut live.pipelines
+        {
+            pipelines.rest();
+        }
         live.size = size;
         live.quads = std::mem::take(&mut out.quads);
         let ms = t0.elapsed().as_secs_f64() * 1e3;
@@ -358,7 +369,7 @@ impl Shared {
             std::mem::forget(live);
             return;
         }
-        let Live { gpu, raw, layer, compositor, .. } = live;
+        let Live { gpu, pipelines, raw, layer, compositor, .. } = live;
         // SAFETY: MapLibre calls this on its render thread with its device alive; waiting first
         // means none of the layer's objects are still in a frame.
         unsafe {
@@ -368,6 +379,10 @@ impl Shared {
             }
         }
         drop(layer);
+        // A short visit to Topo still keeps what it compiled.
+        if let Some(mut pipelines) = pipelines {
+            pipelines.keep();
+        }
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok();
         drop(gpu);
     }

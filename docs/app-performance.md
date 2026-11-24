@@ -120,3 +120,25 @@ Alloc`): 677 ms of every launch on the main thread. Three things made nearly all
 `release.refresh` went from 1.3 to 1.5 s to about 140 ms in the launches where it was read (two each),
 and 2.23 MB less is downloaded per launch. `release.areas` is now the wait for `release.decode`, the
 one large parse left at launch (about 420 ms off the main thread, and most of the 125 MB still freed).
+
+## The GPU driver compiled every Topo pipeline at every launch
+
+With the garbage gone, a launch profile put the renderer's first frames in the Adreno driver, compiling
+and linking shaders for each pipeline (`vkCreateGraphicsPipelines`): the frame that draws the first cell,
+under the launch cover, and again about a second later when the pack not on show is readied. The app now
+gives wgpu a pipeline cache and keeps the driver's data in the app's cache directory (`topo-pipelines`,
+61 KB on this phone), written once the map is at rest and again only if it has grown. The file carries
+a checksum, since the driver trusts what it is given; wgpu refuses data from another driver or GPU; and
+a cleared cache directory costs one launch of compiling.
+`debug.bushline.topo.nopipelines 1` turns it off, which is how the two columns were measured, on one APK.
+
+| Ten launches each | Not kept | Kept |
+| --- | --- | --- |
+| Longest Topo frame of the launch | 225 ms (207 to 234) | 54 ms (52 to 66) |
+| `map.fullyRendered` | 1,056 ms (1,001 to 1,113) | 1,009 ms (977 to 1,134) |
+| First frame (`TotalTime`) | 453 ms (424 to 513) | 476 ms (443 to 575) |
+
+The frame that readies the second pack went from 171 to 200 ms (four launches read) to 47 to 55 ms
+(six). The launch itself gains only about 50 ms: once the first cell no longer waits for the compiler,
+the map waits for its tiles and for MapLibre's own shaders instead (see what is left). `TotalTime` is
+unaffected; the two columns differ by less than their spread.

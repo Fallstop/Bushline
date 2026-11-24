@@ -15,6 +15,7 @@ mod debug;
 mod host;
 mod jni_api;
 mod net_api;
+mod pipelines;
 mod render;
 mod source;
 

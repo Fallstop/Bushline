@@ -157,7 +157,7 @@ async fn webgpu_output(canvas: &web_sys::HtmlCanvasElement, error: &Errors) -> R
         view_formats: if format.is_srgb() { vec![format.remove_srgb_suffix()] } else { vec![] },
         color_space: wgpu::SurfaceColorSpace::Auto,
     };
-    let gpu = Gpu { device, queue };
+    let gpu = Gpu { device, queue, pipeline_cache: None };
     watch(&gpu.device, error);
     surface.configure(&gpu.device, &config);
     Ok((Output::Canvas { canvas: canvas.clone(), surface, config }, gpu, format.remove_srgb_suffix(), describe(&adapter)))

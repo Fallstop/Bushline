@@ -160,7 +160,7 @@ impl Sealer {
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
-            cache: None,
+            cache: gpu.pipeline_cache.as_ref(),
         });
         let target = device
             .create_texture(&wgpu::TextureDescriptor {
