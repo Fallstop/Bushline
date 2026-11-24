@@ -164,6 +164,11 @@ and otherwise after DOC; on a slow link DOC in turn follows the map's own first 
   renderer 1,123 kB to 867 kB, MapLibre 289 to 234 kB, its worker 146 to 122 kB, React 69 to 59 kB.
 - **The ruler** redrew its canvas on every frame of any pan with north or south in it: 3.5 to 3.9% of
   the page thread's work in two profiles of a scripted pan (CPU x4), 0.1% after.
+- **Tile workers start with the early boot.** Made with the layer, they were still loading when its
+  first frame asked for tiles, and the page finished its own set-up and then waited on them. A warm
+  load on the desktop profile is complete in 339 to 344 ms where it took 380 to 397 (three rounds of
+  four runs); on the phone profile with the CPU slowed, 20 to 80 ms sooner. Cold loads, which wait on
+  the download, are unchanged.
 - **Elevation workers** (two) start on first use; vector Topo draws no relief.
 - **Pack pointers carry `headBytes`** from the next publish, so the first request asks for the
   header exactly (121 kB and 182 kB) instead of 256 kB each.
@@ -205,6 +210,13 @@ failed before, having no header or tiles kept); Chrome is sent the Brotli copies
 868,382 bytes, was 1,123 kB; scripts 336 kB in all, was 415 kB) and a client that takes only gzip or
 nothing gets the edge's own encoding as before; time to first byte through the Worker is the same
 30 ms as the static path once warm.
+
+Moving the map, on the deployed site after these changes (one run each, quiet machine): on the phone
+profile with the CPU slowed four times every frame of the scripted pan and zoom was on time (gap p99
+16.8 ms, the layer's own time p95 2 to 4 ms), with or without the 4G limit; on 4G, 13 of 331 frames
+of the pan over new ground had a tile still on its way. Six rounds of pans and zooms across both
+packs (about 400 tiles fetched) left the JavaScript heap where it started (12.5 MB after the first
+round and after the sixth) and the tiles' GPU memory between 4 and 123 MB with the view.
 
 ## Left alone, and why
 
