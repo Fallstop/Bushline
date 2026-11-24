@@ -86,6 +86,16 @@ The two ends compared directly (`3e7749f` against `56aa9f8`), alternating, while
 
 The warm row is slower in absolute terms than the cold one only because the machine was busier when it ran. On the quietest run, which compared the baseline with round 1 only, the warm figures were 20,158 → 44,020 req/s and p50 0.746 → 0.271 ms.
 
+The same comparison on a quiet machine, 23:29 NZDT the same day: load average 1.4 before it started and 3–7 during it, most of that the benchmark. Three passes each, `…-quiet-*.json`, medians:
+
+| Condition | Requests/s | p50 | p99 | p99.9 | Server CPU per request | RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| Warm, 16 connections | 19,959 → 42,218 | 0.747 → 0.284 ms | 2.16 → 1.47 ms | 3.11 → 2.22 ms | 216 → 149 µs | 72 → 56 MiB |
+| Warm, 1 connection | 4,432 → 6,915 | 0.172 → 0.101 ms | 1.29 → 0.66 ms | 1.97 → 1.41 ms | 169 → 85 µs | 40 → 44 MiB |
+| Cold, 16 connections | 16,721 → 27,487 | 0.800 → 0.398 ms | 3.26 → 2.53 ms | 4.74 → 4.47 ms | 299 → 223 µs | 66 → 57 MiB |
+
+The same run included main at `12ee017`, which adds dataset media objects (`3d16e02`: a third row of object kinds and a media allowlist in the snapshot). Its medians were 39,745, 6,621 and 26,521 req/s and 155, 88 and 229 µs of CPU per request; its passes overlap the final build's in every condition, so it is not measurably different. `compare` found no difference from the deployed build over 12,909 responses.
+
 ## Through the tunnel, and rollout
 
 The development server is reached through a Cloudflare tunnel, which speaks HTTP/1.1 to it. Measured from the server's own desk with `curl`, so both directions share one uplink:
@@ -94,7 +104,7 @@ The development server is reached through a Cloudflare tunnel, which speaks HTTP
 - A 48 MB archive: 7.1 and 8.1 MB/s, with the tunnel process using 0.73–0.84 s of CPU per download, about 13% of one core. The uplink is the limit, not the proxy or the server.
 - The aerial cell index (1,183,317 bytes) took 0.19–0.21 s before round 2 whatever the client asked for. After it, 0.07 s for a gzip client (320,053 bytes on the wire), and the same for an identity client, because the edge now asks the origin for gzip and decodes it. The 12 metadata files of the release are 2,231,936 → 528,084 bytes for a gzip client.
 
-Each rollout ran the new image beside the live one on a spare port first (`compare`: 12,899 responses, none different beyond the `Vary` header and negotiated gzip of round 2), then recorded status, headers and body hash for 676 local and 260 public requests before the swap and again after it. Bodies and statuses were identical both times. After round 2, JSON fetched through the tunnel with `Accept-Encoding: identity`, as released app builds do, has no `Content-Encoding`, matches the release's SHA-256 and length, and differs in two headers: no `Content-Length`, and a weak ETag of the gzip representation. Revalidating `/v1/release` with the ETag received returns `304`. Restarts took 2.9 s and 3.1 s.
+Each rollout ran the new image beside the live one on a spare port first (`compare`: 12,899 responses, none different beyond the `Vary` header and negotiated gzip of round 2), then recorded status, headers and body hash for 676 local and 260 public requests before the swap and again after it. Bodies and statuses were identical both times. After round 2, JSON fetched through the tunnel with `Accept-Encoding: identity`, as released app builds do, has no `Content-Encoding`, matches the release's SHA-256 and length, and differs in two headers: no `Content-Length`, and a weak ETag of the gzip representation. Revalidating `/v1/release` with the ETag received returns `304`. Restarts took 2.9 s and 3.1 s with the old image's ten-second stop cut short, and 1.1 s once the running image handled SIGTERM.
 
 ## What changed
 
