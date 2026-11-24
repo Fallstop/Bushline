@@ -146,7 +146,10 @@ by a rename. Unchanged bytes keep the name they were first published under.
 The previous file is deleted after 24 hours, like a pack.
 
 The Android app reads the pointer, the header and then tiles by range request
-(`androidApp/.../topo/WalkNetwork.kt`), and keeps every tile it has read.
+(`androidApp/.../topo/WalkNetwork.kt`), and keeps every tile it has read. A
+phone that keeps an offline area, or is on a network that is not metered,
+fetches the whole file once and checks it against the pointer's SHA-256, so
+legs route anywhere without a signal.
 `Session` (`session.rs`) is what a host that is not Rust drives: points in
 degrees, tiles in, bytes out.
 

@@ -86,3 +86,19 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: docker build -t bushline-tiles:test .
+
+  network:
+    name: Walking network (format, router and builder)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: toporender
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check -p topo-net -p topo-netbuild
+      - run: cargo clippy --locked -p topo-net -p topo-netbuild --all-targets -- -D warnings
+      - run: cargo test --locked -p topo-net -p topo-netbuild

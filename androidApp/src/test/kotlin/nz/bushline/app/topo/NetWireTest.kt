@@ -54,8 +54,11 @@ class NetWireTest {
     }
 
     @Test fun onlyANetworkFileUnderTopoIsAnAddress() {
-        assertEquals("/topo/nz-network-20261124-0123456789ab.tnk" to "nz-network-20261124-0123456789ab.tnk",
-            WalkNetwork.address("""{"schemaVersion":1,"url":"/topo/nz-network-20261124-0123456789ab.tnk","bytes":18113274}"""))
+        val sha = "4622db2636cf73e1ca0d1d766403a32ebd873bcbcfb50f582835c6d596a22da3"
+        assertEquals(WalkNetwork.Address("/topo/nz-network-20261124-4622db2636cf.tnk", "nz-network-20261124-4622db2636cf.tnk", 17598226, sha),
+            WalkNetwork.address("""{"schemaVersion":1,"url":"/topo/nz-network-20261124-4622db2636cf.tnk","bytes":17598226,"sha256":"$sha"}"""))
+        // Without a size and hash the tiles can still be read one at a time; the whole file is never fetched.
+        assertEquals(WalkNetwork.Address("/topo/a.tnk", "a.tnk", 0, null), WalkNetwork.address("""{"url":"/topo/a.tnk"}"""))
         assertNull(WalkNetwork.address("""{"url":"https://elsewhere.example/topo/x.tnk"}"""))
         assertNull(WalkNetwork.address("""{"url":"/topo/../v1/x.tnk"}"""))
         assertNull(WalkNetwork.address("""{"url":"/topo/pack.tpk"}"""))

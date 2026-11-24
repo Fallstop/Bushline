@@ -18,11 +18,18 @@ import java.nio.ByteOrder
 /**
  * The walking network: every road and track as one graph a leg can be routed over, in a single immutable
  * file on Bushline's server (toporender/NETWORK.md). Like the Topo packs it is read a tile at a time by
- * range request. Tiles once read are kept for good: the whole country is about 18 MB, and a leg planned
- * at home must still route in the hills.
+ * range request, and tiles once read are kept for good. The whole country is about 18 MB, so a phone that
+ * keeps an offline area, or is on a network that is not metered, fetches all of it once ([keepAll]): a leg
+ * must still route in the hills.
  */
-class WalkNetwork(private val root: File, private val origin: String?, private val http: () -> OkHttpClient, private val scope: CoroutineScope) {
-    private class Net(val name: String, val url: String, val head: ByteArray)
+class WalkNetwork(
+    private val root: File, private val origin: String?, private val http: () -> OkHttpClient, private val scope: CoroutineScope,
+    /** Whether fetching the whole file unasked would cost the user nothing. */
+    private val unmetered: () -> Boolean = { false },
+) {
+    /** What the pointer says: where the file is, and its size and SHA-256 when it gives them. */
+    internal data class Address(val url: String, val name: String, val bytes: Long, val sha256: String?)
+    private class Net(val at: Address, val head: ByteArray) { val name get() = at.name; val url get() = at.url }
 
     private val current = MutableStateFlow<String?>(null)
     /** The network's file name once one is known, which names its content; null until then. */
@@ -30,11 +37,50 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
     @Volatile private var net: Net? = null
     private var handle = 0L
     private var opened: Net? = null
+    @Volatile private var wanted = false
+    private val fetching = java.util.concurrent.atomic.AtomicBoolean()
 
     fun start() {
         scope.launch(Dispatchers.IO) {
             kept()?.let(::use)
             if (origin != null) runCatching { fetched() }.onSuccess(::use).onFailure { Log.w(TAG, "Network pointer not read: ${it.message}") }
+            if (wanted || runCatching(unmetered).getOrDefault(false)) whole()
+        }
+    }
+
+    /** Fetches the whole network in the background, once, so legs route anywhere without a signal. */
+    fun keepAll() {
+        wanted = true
+        scope.launch(Dispatchers.IO) { whole() }
+    }
+
+    /** The whole file, if this phone has all of it. */
+    private fun kept(n: Net): File? = File(root, n.name).takeIf { it.isFile && it.length() == n.at.bytes }
+
+    private fun whole() {
+        val n = net ?: return
+        if (origin == null || n.at.bytes <= 0 || n.at.sha256 == null || kept(n) != null || !fetching.compareAndSet(false, true)) return
+        val temp = File(root, n.name + ".part")
+        try {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            http().newCall(Request.Builder().url(origin + n.url).build()).execute().use { response ->
+                val body = response.body?.takeIf { response.code == 200 } ?: throw IOException("HTTP ${response.code}")
+                temp.outputStream().use { out ->
+                    val buffer = ByteArray(64 shl 10)
+                    body.byteStream().use { input ->
+                        while (true) { val read = input.read(buffer); if (read < 0) break; digest.update(buffer, 0, read); out.write(buffer, 0, read) }
+                    }
+                }
+            }
+            if (temp.length() != n.at.bytes || digest.digest().joinToString("") { "%02x".format(it) } != n.at.sha256) throw IOException("the file is not what the pointer names")
+            if (!temp.renameTo(File(root, n.name))) throw IOException("could not keep ${n.name}")
+            // Every tile is in the file now.
+            File(root, n.name + TILES).deleteRecursively()
+        } catch (e: IOException) {
+            Log.w(TAG, "Whole network not fetched: ${e.message}")
+        } finally {
+            temp.delete()
+            fetching.set(false)
         }
     }
 
@@ -42,8 +88,9 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
         if (net?.name == n.name) return
         net = n
         current.value = n.name
-        // Tiles of a network no longer current are never read again.
-        root.listFiles()?.filter { it.isDirectory && it.name != n.name }?.forEach { it.deleteRecursively() }
+        // A network no longer current is never read again.
+        val live = setOf(POINTER, n.name, n.name + TILES, n.name + ".head")
+        root.listFiles()?.filter { it.name !in live }?.forEach { it.deleteRecursively() }
     }
 
     /**
@@ -65,7 +112,7 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
             when (val answer = NetWire.parse(step(h))) {
                 is NetWire.Need -> for (t in answer.tiles) {
                     val bytes = block(n, t) ?: return null
-                    if (!NetNative.insert(h, t.tile, bytes)) { File(File(root, n.name), t.tile.toString()).delete(); return null }
+                    if (!NetNative.insert(h, t.tile, bytes)) { File(File(root, n.name + TILES), t.tile.toString()).delete(); return null }
                 }
                 else -> return answer
             }
@@ -85,7 +132,10 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
 
     private fun block(n: Net, t: NetWire.Block): ByteArray? {
         if (t.length !in 1..MAX_BLOCK || t.offset < 0) return null
-        val file = File(File(root, n.name), t.tile.toString())
+        kept(n)?.let { whole ->
+            runCatching { return java.io.RandomAccessFile(whole, "r").use { f -> f.seek(t.offset); ByteArray(t.length).also(f::readFully) } }
+        }
+        val file = File(File(root, n.name + TILES), t.tile.toString())
         if (file.length() == t.length.toLong()) runCatching { return file.readBytes() }
         return try {
             // Only a true partial response: a portal page or a server ignoring Range must not be kept as a tile.
@@ -98,13 +148,14 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
     }
 
     private fun kept(): Net? = runCatching {
-        val (url, name) = address(File(root, POINTER).readText()) ?: return null
-        Net(name, url, File(root, "$name.head").readBytes().also { if (it.size < headLength(it)) return null })
+        val at = address(File(root, POINTER).readText()) ?: return null
+        Net(at, File(root, "${at.name}.head").readBytes().also { if (it.size < headLength(it)) return null })
     }.getOrNull()
 
     private fun fetched(): Net {
         val text = get("/topo/$POINTER", null).decodeToString()
-        val (url, name) = address(text) ?: throw IOException("unexpected network address")
+        val at = address(text) ?: throw IOException("unexpected network address")
+        val (url, name) = at.url to at.name
         net?.takeIf { it.name == name }?.let { return it }
         var head = get(url, 0L until HEAD_GUESS)
         val length = headLength(head)
@@ -112,8 +163,7 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
         root.mkdirs()
         replace(File(root, "$name.head"), head)
         replace(File(root, POINTER), text.encodeToByteArray())
-        root.listFiles { f -> f.name.endsWith(".head") && f.name != "$name.head" }?.forEach { it.delete() }
-        return Net(name, url, head)
+        return Net(at, head)
     }
 
     private fun get(path: String, range: LongRange?, partial: Boolean = false): ByteArray {
@@ -136,7 +186,11 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
     companion object {
         private const val TAG = "WalkNetwork"
         private const val POINTER = "network.json"
+        /** The directory of tiles read one at a time, beside where the whole file goes. */
+        private const val TILES = ".tiles"
         private val URL = Regex("\"url\"\\s*:\\s*\"(/topo/([A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.tnk))\"")
+        private val BYTES = Regex("\"bytes\"\\s*:\\s*(\\d{1,12})")
+        private val SHA256 = Regex("\"sha256\"\\s*:\\s*\"([0-9a-f]{64})\"")
         /** More than a national network's header, so one request reads it all. */
         private const val HEAD_GUESS = 64L shl 10
         private const val MAX_HEAD = 4 shl 20
@@ -145,7 +199,9 @@ class WalkNetwork(private val root: File, private val origin: String?, private v
         private const val MOST_ROUNDS = 400
 
         /** The network's address and file name from the pointer: only a file directly under /topo/ on Bushline's own origin. */
-        internal fun address(pointer: String): Pair<String, String>? = URL.find(pointer)?.let { it.groupValues[1] to it.groupValues[2] }
+        internal fun address(pointer: String): Address? = URL.find(pointer)?.let {
+            Address(it.groupValues[1], it.groupValues[2], BYTES.find(pointer)?.groupValues?.get(1)?.toLong() ?: 0, SHA256.find(pointer)?.groupValues?.get(1))
+        }
 
         /** The header's length, from a network file's first bytes. */
         internal fun headLength(head: ByteArray): Int {

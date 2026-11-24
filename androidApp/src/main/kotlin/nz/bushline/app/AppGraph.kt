@@ -42,8 +42,9 @@ class AppGraph(context: Context) {
     val topo = nz.bushline.app.topo.TopoPacks(File(privateRoot, "topo"), File(app.cacheDir, "topo"), tiles.origin, { tiles.http }, appScope, pins = topoPins)
 
     /** Every road and track as one graph, which plan legs follow. */
-    val network = nz.bushline.app.topo.WalkNetwork(File(privateRoot, "network"), tiles.origin, { tiles.http }, appScope)
-        .also { nz.bushline.app.shell.PlanLegs.network = it }
+    val network = nz.bushline.app.topo.WalkNetwork(File(privateRoot, "network"), tiles.origin, { tiles.http }, appScope) {
+        app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
+    }.also { nz.bushline.app.shell.PlanLegs.network = it }
 
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
     private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets)
@@ -71,6 +72,8 @@ class AppGraph(context: Context) {
         network.start()
         docs.start()
         offline.start()
+        // Someone who keeps maps for where there is no signal wants legs to route there too.
+        appScope.launch { offline.state.map { it.areas.isNotEmpty() }.distinctUntilChanged().collect { if (it) network.keepAll() } }
         appScope.launch(Dispatchers.IO) { RetiredPack.clean(app) }
         sessions.recover()
         library.start()
