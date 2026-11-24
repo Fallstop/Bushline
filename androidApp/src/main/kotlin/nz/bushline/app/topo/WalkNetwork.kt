@@ -38,20 +38,29 @@ class WalkNetwork(
     private var handle = 0L
     private var opened: Net? = null
     @Volatile private var wanted = false
+    /** This launch has looked for the pointer, so [net] is the network to keep whole. */
+    @Volatile private var looked = false
+    /** After a tile could not be fetched, the server is not asked again until then: a leg must not wait on it twice. */
+    @Volatile private var downUntil = 0L
     private val fetching = java.util.concurrent.atomic.AtomicBoolean()
 
     fun start() {
         scope.launch(Dispatchers.IO) {
             kept()?.let(::use)
             if (origin != null) runCatching { fetched() }.onSuccess(::use).onFailure { Log.w(TAG, "Network pointer not read: ${it.message}") }
+            looked = true
             if (wanted || runCatching(unmetered).getOrDefault(false)) whole()
         }
     }
 
-    /** Fetches the whole network in the background, once, so legs route anywhere without a signal. */
+    /**
+     * Fetches the whole network in the background, once, so legs route anywhere without a signal. Asked
+     * before the pointer has been looked for, it waits for that: the network on the phone may be about to
+     * be replaced, and fetching it would be 18 MB for nothing.
+     */
     fun keepAll() {
         wanted = true
-        scope.launch(Dispatchers.IO) { whole() }
+        if (looked) scope.launch(Dispatchers.IO) { whole() }
     }
 
     /** The whole file, if this phone has all of it. */
@@ -139,12 +148,14 @@ class WalkNetwork(
         }
         val file = File(File(root, n.name + TILES), t.tile.toString())
         if (file.length() == t.length.toLong()) runCatching { return file.readBytes() }
+        if (System.nanoTime() < downUntil) return null
         return try {
             // Only a true partial response: a portal page or a server ignoring Range must not be kept as a tile.
             get(n.url, t.offset until t.offset + t.length, partial = true).takeIf { it.size == t.length }?.also { bytes ->
                 runCatching { file.parentFile?.mkdirs(); replace(file, bytes) }
             }
         } catch (e: IOException) {
+            downUntil = System.nanoTime() + RETRY_NANOS
             null
         }
     }
@@ -199,6 +210,7 @@ class WalkNetwork(
         private const val MAX_BLOCK = 16 shl 20
         /** Rounds of "these tiles first" one question may take; a leg across the country needs a few dozen. */
         private const val MOST_ROUNDS = 400
+        private const val RETRY_NANOS = 20_000_000_000L
 
         /** The network's address and file name from the pointer: only a file directly under /topo/ on Bushline's own origin. */
         internal fun address(pointer: String): Address? = URL.find(pointer)?.let {

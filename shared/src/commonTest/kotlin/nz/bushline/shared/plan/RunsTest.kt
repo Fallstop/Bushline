@@ -84,4 +84,15 @@ class RunsTest {
         assertEquals(doc.length + leg.length * (leg.runs[0].metres + leg.runs[2].metres) / legTotal, m.getValue(Ground.TRACK), 1e-6)
         assertTrue(m.getValue(Ground.OFF) > straight.length, "the hut's stretch is off the network too")
     }
+
+    @Test fun runsThatDoNotFitThePointsAreDrawnAsOneLine() {
+        val pts = listOf(Pt(-39.30, 175.50), Pt(-39.30, 175.51), Pt(-39.31, 175.51))
+        fun leg(vararg starts: Int, points: List<Pt> = pts) = Leg(LegMode.FOLLOWS_LINE, points, runs = starts.map { LegRun(it, RunKind.FOOT_TRACK.code, 100.0) })
+        // Out of order, past the end, before the start, and runs with nothing to run over.
+        for (bad in listOf(leg(1, 0), leg(0, 2), leg(-1, 1), leg(0, 5), leg(0, points = emptyList()), leg(0, points = pts.take(1)))) {
+            assertEquals(listOf(null to bad.points), bad.runLines())
+            assertEquals(listOf(LegStroke(false, false, bad.points)), bad.strokes())
+        }
+        assertEquals(2, leg(0, 1).runLines().size)
+    }
 }

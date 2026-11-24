@@ -75,7 +75,8 @@ pub struct TileEntry {
 #[derive(Clone, Debug)]
 pub struct Header {
     pub grid: Grid,
-    /// When the network was built, RFC 3339.
+    /// What the data is as of: a date, or empty. Never the time of the build,
+    /// so the same data makes the same file.
     pub built: String,
     /// One attribution line per source.
     pub sources: Vec<String>,

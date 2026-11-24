@@ -72,9 +72,16 @@ object NetworkLeg {
     }
 }
 
+/**
+ * Whether the runs' starts are in order and inside the points, as [NetworkLeg.of] writes them. A leg
+ * from a damaged file whose runs are not is drawn and measured as one line, like a leg without runs.
+ */
+private val Leg.runsFit: Boolean get() = runs.isNotEmpty() && runs.first().start >= 0 && runs.last().start < points.lastIndex &&
+    runs.zipWithNext().all { (a, b) -> a.start < b.start }
+
 /** The points of each of a leg's runs, in order; one run of no known kind for a leg that has none. */
 fun Leg.runLines(): List<Pair<LegRun?, List<Pt>>> =
-    if (runs.isEmpty()) listOf(null to points)
+    if (!runsFit) listOf(null to points)
     else runs.mapIndexed { i, r -> r to points.subList(r.start.coerceIn(0, points.lastIndex), ((runs.getOrNull(i + 1)?.start ?: points.lastIndex) + 1).coerceIn(1, points.size)) }
 
 /** Metres of a leg that lie on the network rather than between a point and it. */
@@ -107,7 +114,7 @@ data class LegStroke(val straight: Boolean, val closed: Boolean, val points: Lis
  * other that draw alike are one stroke, so a leg of many short edges is not many lines.
  */
 fun Leg.strokes(): List<LegStroke> {
-    if (runs.isEmpty()) return listOf(LegStroke(mode == LegMode.STRAIGHT, false, points))
+    if (!runsFit) return listOf(LegStroke(mode == LegMode.STRAIGHT, false, points))
     val out = mutableListOf<LegStroke>()
     var from = runs.first().start
     runs.forEachIndexed { i, r ->

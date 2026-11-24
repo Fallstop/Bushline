@@ -199,6 +199,9 @@ enum Cmd {
         /// Shape points this close to the simplified line are dropped, metres.
         #[arg(long, default_value_t = 1.0)]
         simplify: f64,
+        /// What the header says the data is as of. Default: the DOC snapshot's date, from its directory.
+        #[arg(long)]
+        stamp: Option<String>,
         #[arg(short, long)]
         out: PathBuf,
     },
@@ -319,10 +322,18 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     // The network commands need no style, fonts or rasters.
     match &cli.cmd {
-        Cmd::Network { doc, tile_size, quantum, simplify, out } => {
+        Cmd::Network { doc, tile_size, quantum, simplify, stamp, out } => {
             let home = std::env::var("HOME").unwrap_or_default();
             let data = cli.env.data.clone().unwrap_or_else(|| PathBuf::from(home).join(".local/share/bushline/sources").join(cli.env.product.defaults()[1]));
-            return netcmd::build(&netcmd::Build { data, doc: doc.clone(), tile: *tile_size, quantum: *quantum, simplify: *simplify, out: out.clone() });
+            return netcmd::build(&netcmd::Build {
+                data,
+                doc: doc.clone(),
+                tile: *tile_size,
+                quantum: *quantum,
+                simplify: *simplify,
+                stamp: stamp.clone(),
+                out: out.clone(),
+            });
         }
         Cmd::NetInfo { net } => return netcmd::info(net),
         Cmd::Route { net, from, to, closed, geojson } => return netcmd::route(net, from, to, *closed, geojson.as_deref()),

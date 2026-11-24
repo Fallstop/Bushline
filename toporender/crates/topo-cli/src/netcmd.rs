@@ -17,6 +17,8 @@ pub(crate) struct Build {
     pub tile: f64,
     pub quantum: f64,
     pub simplify: f64,
+    /// What the header says the data is as of; default: the DOC snapshot's date.
+    pub stamp: Option<String>,
     pub out: PathBuf,
 }
 
@@ -43,33 +45,20 @@ pub(crate) fn build(b: &Build) -> Result<()> {
     for (class, km) in &s.km {
         eprintln!("  {:16} {:>9.0} km", class.name(), km);
     }
+    // Nothing in the file comes from the clock or the file system's times:
+    // the same data builds the same bytes, and so keeps the same name.
+    let snapshot =
+        b.doc.as_ref().and_then(|p| p.parent()?.file_name()?.to_str()).filter(|d| d.len() == 10 && d.bytes().all(|c| c.is_ascii_digit() || c == b'-'));
+    let built = b.stamp.clone().or(snapshot.map(str::to_string)).unwrap_or_default();
     let mut sources = vec!["Roads and tracks: LINZ NZ Topo50, CC BY 4.0".to_string()];
     if !tracks.is_empty() {
-        sources.push("Track names, categories and closures: Department of Conservation, CC BY 4.0".to_string());
+        let as_at = snapshot.map(|d| format!(", as at {d}")).unwrap_or_default();
+        sources.push(format!("Track names, categories and closures: Department of Conservation, CC BY 4.0{as_at}"));
     }
-    // The newest input's time, not now: the same data builds the same file, byte for byte.
-    let inputs = [Some(b.data.join("topographic-data/topographic-data.gpkg")), b.doc.clone()];
-    let newest = inputs.iter().flatten().filter_map(|p| std::fs::metadata(p).ok()?.modified().ok()).max();
-    let built = rfc3339(newest.unwrap_or_else(std::time::SystemTime::now));
     let bytes = topo_netbuild::write(&net, &opts, &built, &sources)?;
     std::fs::write(&b.out, &bytes).with_context(|| format!("writing {}", b.out.display()))?;
     eprintln!("{}: {:.2} MB ({:.1} s)", b.out.display(), bytes.len() as f64 / 1e6, start.elapsed().as_secs_f64());
     Ok(())
-}
-
-/// Seconds since the epoch as a UTC timestamp, without a date library.
-fn rfc3339(t: std::time::SystemTime) -> String {
-    let secs = t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil-from-days (Howard Hinnant).
-    let z = days + 719_468;
-    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
 /// A network file read the way a device reads it: the header, then tiles by byte range.
@@ -112,7 +101,12 @@ impl NetFile {
 pub(crate) fn info(path: &Path) -> Result<()> {
     let mut net = NetFile::open(path)?;
     let h = net.graph.header.clone();
-    println!("built {}; lattice {} m; tiles {} km", h.built, h.grid.quantum, f64::from(h.grid.tile) * h.grid.quantum / 1000.0);
+    println!(
+        "data as of {}; lattice {} m; tiles {} km",
+        if h.built.is_empty() { "an unstated date" } else { &h.built },
+        h.grid.quantum,
+        f64::from(h.grid.tile) * h.grid.quantum / 1000.0
+    );
     h.sources.iter().for_each(|s| println!("  {s}"));
     let start = Instant::now();
     let (mut nodes, mut edges, mut pts, mut names) = (0, 0, 0, 0);

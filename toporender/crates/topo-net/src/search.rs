@@ -51,10 +51,12 @@ enum Finish {
         start: u32,
         goal: u32,
     },
-    /// Through the network to a junction of the goal's edge.
+    /// Through the network to a junction of the goal's edge: its far end or
+    /// its near one, which on a loop are the same junction.
     Via {
         node: NodeId,
         goal: u32,
+        far: bool,
     },
 }
 
@@ -160,7 +162,7 @@ impl Search {
                 for &(i, far) in ends {
                     let total = cost + self.tail(g, &goals[i as usize], far);
                     if total < self.best {
-                        (self.best, self.finish) = (total, Finish::Via { node, goal: i });
+                        (self.best, self.finish) = (total, Finish::Via { node, goal: i, far });
                     }
                 }
             }
@@ -261,7 +263,7 @@ impl Search {
                 piece(&mut out, s, s.along, there);
                 out.off(t.at, self.to);
             }
-            Finish::Via { node, goal } => {
+            Finish::Via { node, goal, far: goal_far } => {
                 let mut steps = Vec::new();
                 let mut at = node;
                 let (snap, far) = loop {
@@ -286,9 +288,7 @@ impl Search {
                     out.edge(attr, t.name(attr), pts);
                 }
                 let t = &goals[goal as usize];
-                let tile = g.tile(t.tile).expect("snapped tiles are loaded");
-                let far = NodeId { tile: t.tile, node: tile.edges[t.edge as usize].a } != node;
-                piece(&mut out, t, if far { len(t) } else { 0.0 }, t.along);
+                piece(&mut out, t, if goal_far { len(t) } else { 0.0 }, t.along);
                 out.off(t.at, self.to);
             }
         }

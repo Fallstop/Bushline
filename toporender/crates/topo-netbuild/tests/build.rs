@@ -119,12 +119,30 @@ fn doc_names_the_line_it_follows_and_adds_what_linz_lacks() {
 }
 
 #[test]
-fn a_closed_doc_track_says_it_is_closed() {
+fn a_closed_doc_track_says_it_is_closed_unless_it_is_a_road() {
     let track = |closed| Track { name: "Slip Track".into(), category: 2, closed, parts: vec![vec![Pt::new(0.0, 3.0), Pt::new(1000.0, 3.0)]] };
-    let lines = || vec![line(Class::FootTrack, &[(0.0, 0.0), (1000.0, 0.0)])];
-    let closed = |t| route(&make(lines(), &[], &[track(t)]).1, (0.0, 0.0), (1000.0, 0.0)).runs[0].flags & flag::CLOSED != 0;
-    assert!(!closed(false));
-    assert!(closed(true));
+    let closed = |class, t| {
+        route(&make(vec![line(class, &[(0.0, 0.0), (1000.0, 0.0)])], &[], &[track(t)]).1, (0.0, 0.0), (1000.0, 0.0)).runs[0].flags & flag::CLOSED != 0
+    };
+    assert!(!closed(Class::FootTrack, false));
+    assert!(closed(Class::FootTrack, true));
+    assert!(closed(Class::VehicleTrack, true));
+    assert!(!closed(Class::RoadMetalled, true));
+}
+
+#[test]
+fn where_a_dual_carriageway_motorway_ends_the_highway_beyond_stays_a_highway() {
+    let (net, _) = make(
+        vec![
+            // Two carriageways arriving side by side at the motorway's end.
+            line(Class::Motorway, &[(0.0, 10.0), (900.0, 10.0), (1000.0, 0.0)]),
+            line(Class::Motorway, &[(0.0, -10.0), (900.0, -10.0), (1000.0, 0.0)]),
+            line(Class::Highway, &[(1000.0, 0.0), (1500.0, 0.0)]),
+        ],
+        &[],
+        &[],
+    );
+    assert_eq!(net.stats.ramps, 0);
 }
 
 #[test]

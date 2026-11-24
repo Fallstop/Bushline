@@ -230,3 +230,28 @@ fn looks_wider_when_the_nearest_line_leads_nowhere() {
     let (r, _) = route(&file, (0.0, 0.0), (3000.0, 600.0));
     assert_eq!(classes(&r), vec![(Class::FootTrack, 3000), (Class::Off, 600)]);
 }
+
+#[test]
+fn a_goal_on_a_loop_is_reached_the_short_way_round() {
+    // An access track to a loop walk; the goal is 50 m short of where the loop comes back to its junction.
+    let nodes = [(0.0, 0.0), (300.0, 0.0)];
+    let file = network(&nodes, &[(0, 1, Class::FootTrack, &[]), (1, 1, Class::FootTrack, &[(800.0, 0.0), (800.0, 500.0), (300.0, 500.0)])]);
+    let (r, _) = route(&file, (0.0, 0.0), (300.0, 50.0));
+    assert_eq!(classes(&r), vec![(Class::FootTrack, 350)]);
+    // And started from there, back out.
+    let (r, _) = route(&file, (300.0, 50.0), (0.0, 0.0));
+    assert_eq!(classes(&r), vec![(Class::FootTrack, 350)]);
+}
+
+#[test]
+fn a_track_clipping_a_tiles_far_corner_is_written_in_that_tile() {
+    // One straight stretch from a tile's right side to its top: both ends belong to neighbouring tiles.
+    let file = network(&[(1300.0, 100.0), (100.0, 1300.0)], &[(0, 1, Class::FootTrack, &[])]);
+    let mut g = Graph::new(read_header(&file).unwrap());
+    let corner = g.header.tile_at((0, 0)).expect("the tile the stretch crosses is in the file");
+    let e = g.header.tiles[corner as usize];
+    g.insert(corner, &file[e.offset as usize..(e.offset + e.len) as usize]).unwrap();
+    assert!(!g.tile(corner).unwrap().edges.is_empty());
+    let (r, _) = route(&file, (640.0, 760.0), (700.0, 700.0));
+    assert_eq!(classes(&r), vec![(Class::FootTrack, 85)]);
+}

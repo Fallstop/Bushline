@@ -116,11 +116,15 @@ pub fn conflate(input: &mut Input, index: &SegIndex, tracks: &[Track], stats: &m
                 matched += hits.iter().flatten().count() as f64 * step;
                 matches.extend(hits.iter().flatten().map(|&(line, along, _)| Match { line, along: along as f32, track: ti as u32 }));
                 // Two LINZ lines DOC passes straight between, with a gap LINZ left: bridge it.
-                for w in hits.windows(2) {
+                // Only along DOC's own direction: across it, the two lines are the legs of a
+                // zigzag, and a bridge would cut the corner.
+                for (i, w) in hits.windows(2).enumerate() {
                     if let [Some(a), Some(b)] = w
                         && a.0 != b.0
                         && !touch(&lines[a.0 as usize].pts, &lines[b.0 as usize].pts)
                         && a.2.dist(b.2) > 0.0
+                        && point_at(part, (i as f64 + 0.5) * step)
+                            .is_some_and(|(_, dir)| ((b.2.x - a.2.x) * dir.x + (b.2.y - a.2.y) * dir.y).abs() / a.2.dist(b.2) >= SAME_WAY)
                     {
                         alone.push((ti as u32, vec![a.2, b.2]));
                     }
@@ -230,8 +234,8 @@ pub fn attribute(raw: &mut [Raw], matches: &[Match], tracks: &[Track], base: usi
         }
         let t = &tracks[track as usize];
         let is_track = matches!(r.class, Class::FootTrack | Class::Route | Class::CycleTrack);
-        // DOC's closure is about the track; a public road it follows stays open.
-        r.flags |= doc_flags(t) & if is_track { 0xff } else { !flag::CLOSED };
+        // DOC's closure is about the track, vehicle tracks included; a public road it follows stays open.
+        r.flags |= doc_flags(t) & if is_track || r.class == Class::VehicleTrack { 0xff } else { !flag::CLOSED };
         // Tracks are known by DOC's name; a road keeps its own if it has one.
         if !t.name.is_empty() && (is_track || r.name == u32::MAX) {
             if names[track as usize] == u32::MAX - 1 {

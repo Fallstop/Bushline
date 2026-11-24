@@ -34,6 +34,14 @@ object PlanLegs {
     private val cache = object : LinkedHashMap<Key, Leg>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Leg>?) = size > 512
     }
+    /**
+     * Legs the network could not answer (a tile out of reach), as the DOC lines alone route them, and when.
+     * They are drawn meanwhile and asked of the network again after [RETRY_MS], not on every tap.
+     */
+    private val stopgap = object : LinkedHashMap<Key, Pair<Leg, Long>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Pair<Leg, Long>>?) = size > 128
+    }
+    private const val RETRY_MS = 20_000L
 
     private var released = java.lang.ref.WeakReference<LineGraph>(null)
 
@@ -44,6 +52,7 @@ object PlanLegs {
         if (graph != null && graph === released.get()) return false
         graphOf = graph
         cache.clear()
+        stopgap.clear()
         boxes = graph?.lines?.map { BoundingBox.around(it.points) }.orEmpty()
         return true
     }
@@ -65,21 +74,20 @@ object PlanLegs {
 
     /** Every leg, routing the ones not yet known. Saved legs are reused as drawn while their ends and follow choice hold. */
     fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
-        kept(plan, a, b) ?: Key(a, b, plan.follow, netName).let { k -> cached(k, graph) ?: route(k, graph) }
+        kept(plan, a, b) ?: Key(a, b, plan.follow, netName).let { k -> cached(k, graph) ?: stopgap(k, graph, fresh = true) ?: route(k, graph) }
     }
 
     private fun route(k: Key, graph: LineGraph?): Leg {
         val net = network?.takeIf { k.follow && k.net != null }
         net?.leg(k.a, k.b)?.let { return it.also { leg -> store(k, graph, leg) } }
         val leg = RoutePlanner.leg(k.a, k.b, graph, k.follow) { p -> candidates(graph, p) }
-        // A network that could not answer this time (a tile out of reach) is asked again next time.
-        if (net == null) store(k, graph, leg)
+        if (net == null) store(k, graph, leg) else hold(k, graph, leg)
         return leg
     }
 
     /** What is known now, with legs still being routed drawn straight. */
     fun known(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
-        kept(plan, a, b) ?: cached(Key(a, b, plan.follow, netName), graph) ?: Leg(LegMode.STRAIGHT, listOf(Pt.of(a), Pt.of(b)))
+        kept(plan, a, b) ?: Key(a, b, plan.follow, netName).let { k -> cached(k, graph) ?: stopgap(k, graph, fresh = false) } ?: Leg(LegMode.STRAIGHT, listOf(Pt.of(a), Pt.of(b)))
     }
 
     @Composable
@@ -109,5 +117,8 @@ object PlanLegs {
         return (imported.map { it.second }.toSet() to imported.map { it.first }.toSet()).also { endsOf = kept to it }
     }
     @Synchronized private fun cached(k: Key, graph: LineGraph?): Leg? = if (on(graph)) cache[k] else null
-    @Synchronized private fun store(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) cache[k] = leg }
+    @Synchronized private fun store(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) { cache[k] = leg; stopgap.remove(k) } }
+    @Synchronized private fun hold(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) stopgap[k] = leg to System.currentTimeMillis() }
+    @Synchronized private fun stopgap(k: Key, graph: LineGraph?, fresh: Boolean): Leg? =
+        if (on(graph)) stopgap[k]?.takeIf { !fresh || System.currentTimeMillis() - it.second < RETRY_MS }?.first else null
 }

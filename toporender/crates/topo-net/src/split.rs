@@ -41,7 +41,19 @@ fn with_crossings(grid: &Grid, line: &[Q]) -> Vec<Q> {
             out.push(b);
         }
     }
-    out
+    // A stretch from a tile's right side to its top has both ends in the
+    // neighbours those sides belong to; give it a point of the tile's own.
+    let mut inside = Vec::with_capacity(out.len());
+    for w in out.windows(2) {
+        inside.push(w[0]);
+        let home = key_of(grid, w[0], w[1]);
+        let mid = (((i64::from(w[0].0) + i64::from(w[1].0)) / 2) as i32, ((i64::from(w[0].1) + i64::from(w[1].1)) / 2) as i32);
+        if grid.key(w[0]) != home && grid.key(w[1]) != home && grid.key(mid) == home {
+            inside.push(mid);
+        }
+    }
+    inside.push(out[out.len() - 1]);
+    inside
 }
 
 /// Cuts every edge into pieces that each lie in one tile and have a junction

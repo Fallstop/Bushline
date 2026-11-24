@@ -44,21 +44,25 @@ that is a decision for the owner, not a build flag.
 2. **DOC.** Each DOC part is compared with the lines every 20 m. Where a LINZ
    line runs within 30 m in the same direction, that line is the track: its
    edges take DOC's name, category and closure when DOC covers half of them
-   (12,530 km, 11,073 edges). A road DOC follows keeps its own name and stays
-   open when DOC closes the track. Stretches DOC runs alone (1,369 km) become
+   (12,530 km, 11,045 edges). DOC's closure applies to tracks, vehicle tracks included. A road DOC follows keeps its own name and stays
+   open when DOC closes the track. Stretches DOC runs alone (1,368 km) become
    edges with DOC's shape, tied to the LINZ line at the points they leave and
    rejoin it; DOC's own ends join each other within 12 m, as in the app's DOC
    graph. That includes the short ones: where LINZ drew a track in two pieces
-   and DOC's record runs through, DOC's stretch is the link. Only a short
-   stretch that leaves a line and comes straight back to it is dropped, as
-   DOC's line wandering.
+   and DOC's record runs through, DOC's stretch is the link (only along
+   DOC's own direction: across it the two pieces are the legs of a zigzag).
+   Only a short stretch that leaves a line and comes straight back to it is
+   dropped, as DOC's line wandering.
 3. **Motorways.** LINZ names a motorway's carriageways; their ramps are plain
-   state highway in the data. A highway edge under 2 km that leaves a fork made
-   only of highway and motorway edges, one of them motorway, is a ramp (373
-   edges). Where a motorway simply ends, only two edges meet and the highway
-   stays walkable.
+   state highway in the data. A highway edge under 2 km is a ramp where it
+   peels off a motorway that carries straight on: a junction of highway and
+   motorway edges only, two motorway edges running through it in opposite
+   directions, and the highway edge leaving within 75 degrees of one of them
+   (224 edges). Where a motorway ends, its carriageways arrive from one side
+   and nothing runs through, so the highway beyond stays walkable. A ramp this
+   misses is harmless: it leads only onto a motorway.
 4. **Gaps.** A foot track's dead end within 50 m of another line's dead end
-   is joined to it by a straight edge of class `Off` (102 nationally): LINZ
+   is joined to it by a straight edge of class `Off` (103 nationally): LINZ
    draws a track up to a hut and starts the next one on the far side, or stops
    at a river bank and carries on from the other. Two road ends near each
    other are left alone; they are two culs-de-sac.
@@ -68,32 +72,34 @@ that is a decision for the owner, not a build flag.
 
 ## The file
 
-`TOPONETW`, a header length, a header (lattice, build time, attribution lines,
+`TOPONETW`, a header length, a header (lattice, the data's date, attribution lines,
 tile index), then one zstd block per 16 km tile. Read the first 12 bytes for
 the header's length, then the header, then tiles by byte range: from a file or
 over HTTP.
 
 A tile holds its junctions in Z-order, every edge touching one of them, and
 each edge's shape as steps from its first junction. Edges are cut where they
-leave a tile (`split.rs`), so each lies in one tile and has a junction there:
+leave a tile (`split.rs`), so each lies in one tile and has a junction there
+(a stretch that only clips a tile's far corner gets one in the middle):
 whatever is near a point is in the tiles around that point. An edge ending in
 a neighbouring tile is in both, with the far junction's tile, index and
 position, so a search can weigh a neighbouring tile before loading it and
 never needs a tile it does not walk through. Lengths are not stored; they are
 measured from the shape when a tile is decoded.
 
-The build is repeatable: the header's time is the newest input's, so the same
-data gives the same bytes and the same file name.
+The build is repeatable. Nothing in the file comes from the clock or from
+file times: the header carries the DOC snapshot's date, so the same data gives
+the same bytes and the same file name.
 
 Measured 2026-11-24 on the workstation (Ryzen 9 5900X), release 67 data:
 
 | | |
 |---|---|
-| Network | 391,616 junctions and 457,933 edges before tiling (414,988 and 503,311 edge records in the file, with the cuts at tile boundaries); 276,000 km |
+| Network | 391,565 junctions and 457,946 edges before tiling (about 415,000 and 503,000 edge records in the file, with the cuts at tile boundaries); 276,000 km |
 | File | 17.60 MB in 1,267 tiles; header 5.7 kB; largest tile (Auckland) 125 kB |
 | Build | 10 s wall, 18 s CPU, from the GeoPackage |
 | Decode | every tile in 0.29 s on one thread |
-| Sky Tower to One Tree Hill | 9.40 km, 4 tiles and 357 kB read, 2,449 junctions settled, 8 ms |
+| Sky Tower to One Tree Hill | 9.18 km, 4 tiles and 356 kB read, 2,454 junctions settled, 9 ms |
 | Mangaturuturu Hut to Mangaehuehu Hut | 13.3 km (9.7 km track, 3.5 km Ohakune Mountain Road), 2 tiles and 23 kB, 0.5 ms |
 
 **Hut to hut.** Every DOC hut with its three nearest huts within 15 km in a
