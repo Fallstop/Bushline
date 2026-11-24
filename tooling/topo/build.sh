@@ -20,8 +20,9 @@ for abi in "$@"; do
     under=$(echo "$triple" | tr - _)
     # API 33 is the app's minSdk.
     export "CARGO_TARGET_${env}_LINKER=$bin/${triple}33-clang" "CC_${under}=$bin/${triple}33-clang" "AR_${under}=$bin/llvm-ar"
-    # 16 KiB pages, as Android 15 devices require.
-    export "CARGO_TARGET_${env}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+    # 16 KiB pages, as Android 15 devices require. The build ID lets a profile or a crash dump from the
+    # stripped library be matched to the unstripped one under toporender/target.
+    export "CARGO_TARGET_${env}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=sha1"
     cargo build --release -p topo-android --target "$triple"
     mkdir -p "$root/build/native-topo/jniLibs/$abi"
     "$bin/llvm-strip" -o "$root/build/native-topo/jniLibs/$abi/libbushline_topo.so" "target/$triple/release/libbushline_topo.so"

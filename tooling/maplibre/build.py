@@ -26,11 +26,23 @@ ABIS = {"arm64-v8a": ("aarch64", "aarch64-linux-android"), "x86_64": ("x86_64", 
 SOURCES = ("maplibre", "libavif", "dav1d", "libyuv")
 # Files of this recipe that replace MapLibre's own, by path in its tree.
 OVERLAYS = {"image.cpp": "platform/android/src/image.cpp", "version-script.in": "platform/android/version-script.in"}
-# One-line edits to MapLibre's sources: path, the upstream text, its replacement. The vector Topo
-# renderer (wgpu) shares MapLibre's Vulkan device and needs Vulkan 1.1, which Android 13 guarantees.
-EDITS = [("src/mln/vulkan/renderer_backend.cpp",
-          '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_0)',
-          '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_1)')]
+# Small edits to MapLibre's sources: path, the upstream text, its replacement. Neither text may contain
+# the other, so a tree is in exactly one state or is refused.
+EDITS = [
+    # The vector Topo renderer (wgpu) shares MapLibre's Vulkan device and needs Vulkan 1.1, which
+    # Android 13 guarantees.
+    ("src/mln/vulkan/renderer_backend.cpp",
+     '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_0)',
+     '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_1)'),
+    # 13.7.1 marks every fill and line layer's paint vertex data as changed on every frame, although
+    # setting pattern parameters writes none of it, so each such buffer was made and compared again
+    # per frame: over a third of the render thread while panning (docs/app-performance.md). Upstream
+    # removed the same line after 13.7.1 (maplibre-native #4765).
+    ("src/mln/renderer/paint_property_binder.hpp",
+     "->setPatternParameters(posA, posB, crossfade), 0)...});\n"
+     "        interleavedVertexBuffer.sharedVertexVector->updateModified(true);\n    }\n",
+     "->setPatternParameters(posA, posB, crossfade), 0)...});\n    }\n"),
+]
 RECIPE = ("pins.json", "CMakeLists.txt", "image.cpp", "version-script.in", "topo_host.cpp", "build.py")
 
 
@@ -104,10 +116,16 @@ def recipe_hash():
     return hashlib.sha256(b"".join((HERE / name).read_bytes() for name in RECIPE)).hexdigest()
 
 
+def put(source, target):
+    """Copy when the contents differ, with a new modification time: a copy that kept an older checkout's would not be rebuilt."""
+    if not target.is_file() or target.read_bytes() != source.read_bytes():
+        shutil.copyfile(source, target)
+
+
 def apply_recipe(source):
     """Put the recipe's overlays and edits into the pinned MapLibre tree; safe to repeat."""
     for name, path in OVERLAYS.items():
-        shutil.copy2(HERE / name, source / path)
+        put(HERE / name, source / path)
     for path, upstream, ours in EDITS:
         text = (source / path).read_text()
         if ours not in text:
@@ -126,9 +144,28 @@ def verify_recipe(source):
             raise RuntimeError(f"Cached MapLibre {path} lacks the build recipe edit")
 
 
+def cmake_source(root):
+    """
+    The CMake project, copied into the cache: a build directory is tied to its source directory, so
+    configuring from this checkout would stop every other worktree building in the same cache.
+    """
+    source = root / "recipe"
+    source.mkdir(parents=True, exist_ok=True)
+    for name in ("CMakeLists.txt", "topo_host.cpp"):
+        put(HERE / name, source / name)
+    return source
+
+
 def native_build(root, ndk, abi, dav1d, jobs):
     build = root / "maplibre-build" / abi
-    run("cmake", "-G", "Ninja", "-S", HERE, "-B", build,
+    source = cmake_source(root)
+    cache = build / "CMakeCache.txt"
+    # A build directory configured from a checkout (as this recipe once did) is configured again from
+    # the cache's copy; its objects are kept, since their commands do not change.
+    if cache.is_file() and f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\n" not in cache.read_text():
+        cache.unlink()
+        shutil.rmtree(build / "CMakeFiles", ignore_errors=True)
+    run("cmake", "-G", "Ninja", "-S", source, "-B", build,
         f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake",
         f"-DANDROID_ABI={abi}", "-DANDROID_PLATFORM=android-33", "-DANDROID_STL=c++_static",
         "-DCMAKE_BUILD_TYPE=Release", f"-DBUSHLINE_SOURCES={root}/src",

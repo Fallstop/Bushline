@@ -206,7 +206,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
-    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-bushline.2")
+    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-bushline.3")
     else implementation(libs.maplibre.android)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

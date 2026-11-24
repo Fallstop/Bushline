@@ -38,7 +38,7 @@ W2's merge therefore added about 60 ms to benchmark cold start.
 
 One caveat: the `speed-profile` state was compiled after the earlier runs, so its profile includes their JIT samples as well as the profiles bundled in the APK (Compose and AndroidX ship their own, and `profileinstaller` is already a transitive dependency).
 
-**Startup opportunity, not taken.** On the emulator's debug build, StrictMode attributes 185–210 ms on the main thread to loading `libmaplibre.so` inside `MapLibre.getInstance` in `Application.onCreate`. That figure is from the emulator; the load has not been measured on the phone. `TileRuntime.start()` calls `MapLibre.setConnected`, which needs that instance, so the load cannot overlap app setup without moving MapLibre's initialisation next to the first `MapView` (W2's `map/*`). Measure the load on a phone before reorganising.
+**Startup opportunity, not taken.** On the emulator's debug build, StrictMode attributes 185–210 ms on the main thread to loading `libmaplibre.so` inside `MapLibre.getInstance` in `Application.onCreate`. That figure is from the emulator. `TileRuntime.start()` calls `MapLibre.setConnected`, which needs that instance, so the load cannot overlap app setup without moving MapLibre's initialisation next to the first `MapView` (W2's `map/*`). *Measured on the OnePlus 6T on 2026-11-24: `Application.onCreate` is over before `activity.onCreate`, 71 to 84 ms after process start, so there is nothing to take; see [app-performance.md](app-performance.md).*
 
 ### Frames and memory during pan/zoom
 

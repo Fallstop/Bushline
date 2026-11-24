@@ -1,7 +1,8 @@
 # Bushline's MapLibre Android build
 
-Two changes to MapLibre Native 13.7.1, both described here: native AVIF decoding (most of this page),
-and the host for the vector Topo layer ([Vector Topo host](#vector-topo-host)).
+Three changes to MapLibre Native 13.7.1, all described here: native AVIF decoding (most of this page),
+the host for the vector Topo layer ([Vector Topo host](#vector-topo-host)) and one performance fix
+([Paint buffers](#paint-buffers)).
 
 The Android 13 OnePlus A6013 platform decoder drops AVIF alpha: both
 `BitmapFactory` and software `ImageDecoder` return an opaque bitmap for the
@@ -34,6 +35,14 @@ the Vulkan instance asks for API 1.1 instead of 1.0, which the renderer (wgpu, s
 requires and Android 13 guarantees. `build.py` refuses a tree where that line has changed, and packaging
 checks the symbol is exported. See [vector-topo.md](../../docs/vector-topo.md).
 
+## Paint buffers
+
+`build.py` removes one line of `src/mln/renderer/paint_property_binder.hpp`. MapLibre 13.7.1 marks every
+fill and line layer's paint vertex data as modified on every frame, when it sets pattern parameters,
+although that call writes no vertex data (upstream removed the line afterwards, in maplibre-native #4765). Each such buffer was then made and compared again every frame: over a
+third of the render thread while panning on a OnePlus 6T ([app-performance.md](../../docs/app-performance.md)).
+Buffers are still marked when their data is written.
+
 ## Build
 
 The build recipe currently requires a Linux x86_64 host, Python 3, uv, Git,
@@ -55,7 +64,8 @@ The build script accepts `--sdk`, `--cache`, and `--abi arm64-v8a|x86_64`.
 `--abi` helps iterate, but the local Maven package is written only when both
 ABIs match the current recipe. Run it before the first app build, after changing
 the recipe or pins, and after deleting `build/native-maven`. Cached source and
-build directories support incremental builds. The recipe does not run application
+build directories support incremental builds, from any checkout: the CMake project
+is copied into the cache (`recipe/`), because a build directory is tied to its source path. The recipe does not run application
 Gradle tasks. CI installs the same NDK and Meson version and builds both ABIs with
 two jobs before its app tasks; local builds accept one to four jobs.
 
@@ -72,7 +82,7 @@ checked out at the commits recorded by the pinned renderer tree. The fork
 retains the upstream AAR's classes, resources, manifest, consumer rules and
 transitive Maven dependencies; it replaces its JNI libraries with the two
 new builds. The local module is
-`nz.bushline.native:maplibre-android:13.7.1-bushline.2`, under the ignored
+`nz.bushline.native:maplibre-android:13.7.1-bushline.3`, under the ignored
 `build/native-maven` directory. Sixteen-KiB ELF page alignment is explicit.
 The native build retains the upstream artifact's Vulkan renderer. Packaging
 checks the Java renderer strategy and both libraries' backend symbols together;
