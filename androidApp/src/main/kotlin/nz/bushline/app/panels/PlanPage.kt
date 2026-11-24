@@ -3,9 +3,11 @@ package nz.bushline.app.panels
 import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -75,11 +77,13 @@ fun ColumnScope.PlanPage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
                 Eyebrow(when { plan.measuring -> "Measuring"; existing != null -> "Editing ${existing.name}"; else -> "Plan a route" })
                 if (plan.points.size < 2) Text(if (plan.points.isEmpty()) "Tap the map to start" else "Tap the next point",
                     style = Type.title.copy(color = Alidade.Ink2))
-                else Row(verticalAlignment = Alignment.Bottom) {
+                // The facts sit beside the distance while they fit and drop whole to their own line when they don't,
+                // so a long ground share never wraps underneath the number.
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.Bottom) {
                     Text(Units.distance(length), style = Type.big)
                     val share = LegText.share(legs) ?: if (length > 0 && followed > 0) "${(followed / length * 100).toInt()}% on DOC tracks" else null
-                    Text("  " + listOfNotNull("${plan.points.size} points", share)
-                        .joinToString(" · "), style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
+                    Text(listOfNotNull("${plan.points.size} points", share).joinToString(" · "),
+                        style = Type.meta, modifier = Modifier.padding(bottom = 4.dp))
                 }
             }
             if (plan.points.isNotEmpty() && plan.points.lastIndex !in pinned) RoundIcon(Icons.Undo, "Undo last point", { set { d -> if (d.points.lastIndex in PlanMath.pinned(d)) d else d.copy(points = d.points.dropLast(1)) } })
