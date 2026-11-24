@@ -55,6 +55,13 @@ function probe() {
       m.once('render', () => (b.mapFirstRender = performance.now()));
       m.once('load', () => (b.mapLoad = performance.now()));
       m.once('idle', () => (b.mapIdle = performance.now()));
+      // OpenStreetMap drawn (where vector Topo does not draw): its layers showing, with their tiles in.
+      const osm = setInterval(() => {
+        const layers = m.getStyle().layers.filter((l) => l.id.startsWith('vec-') && l.layout?.visibility !== 'none').map((l) => l.id);
+        if (!layers.length || !m.isSourceLoaded('vector') || !m.queryRenderedFeatures({ layers }).length) return;
+        b.osmDrawn = performance.now();
+        clearInterval(osm);
+      }, 100);
       // DOC's overlay drawn: any track, hut or campsite on screen (the benchmark views have some).
       const doc = setInterval(() => {
         const layers = m.getStyle().layers.filter((l) => l.id.startsWith('doc-')).map((l) => l.id);
@@ -82,6 +89,7 @@ function collect() {
     mapLoad: b.mapLoad,
     mapIdle: b.mapIdle,
     docDrawn: b.docDrawn,
+    osmDrawn: b.osmDrawn,
     topoStart: mark('topo-start'),
     topoCompiled: mark('topo-compiled'),
     topoReady: mark('topo-ready'),
@@ -258,7 +266,7 @@ for (let i = 0; i < runs; i++) {
 }
 await browser.close();
 
-const KEYS = ['ttfb', 'fcp', 'mapCreated', 'mapFirstRender', 'mapLoad', 'mapIdle', 'docDrawn', 'topoCompiled', 'topoReady', 'topoFirstFrame', 'topoFirstTile', 'topoComplete', 'longTasks', 'blockingMs', 'longestTaskMs', 'requests', 'bytes'];
+const KEYS = ['ttfb', 'fcp', 'mapCreated', 'mapFirstRender', 'mapLoad', 'mapIdle', 'osmDrawn', 'docDrawn', 'topoCompiled', 'topoReady', 'topoFirstFrame', 'topoFirstTile', 'topoComplete', 'longTasks', 'blockingMs', 'longestTaskMs', 'requests', 'bytes'];
 const table = {};
 for (const k of KEYS) table[k] = { cold: round(median(out.runs.map((r) => r.cold[k]))), warm: round(median(out.runs.map((r) => r.warm[k]))) };
 out.median = table;
