@@ -71,7 +71,11 @@ export function startMpp() {
   return start ? (40075016.686 * Math.cos((start.center[1] * Math.PI) / 180)) / (512 * 2 ** start.zoom) : 1e6;
 }
 
-/** Ground metres per device pixel past which vector Topo stops, before the layer has started and can say exactly. */
+/**
+ * Ground metres per device pixel past which vector Topo stops, before the layer has started and can
+ * say exactly: Topo250's limit. (Were no Topo250 published, wider views than Topo50 draws would
+ * open on vector Topo's bare sea until the layer said so.)
+ */
 const VECTOR_WIDEST_UPP = OVERVIEW_MAX_UPP;
 
 /**

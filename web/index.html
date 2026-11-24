@@ -27,7 +27,7 @@ try {
   const upp = at && (40075016.686 * Math.cos((at.lat * Math.PI) / 180)) / (512 * 2 ** at.zoom) / (devicePixelRatio || 1);
   if (wasm && basemap === 'topo' && upp && upp <= 640) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: wasm }));
 } catch {}
-window.__topo = Object.fromEntries(['current', 'topo250'].map((n) => [n, fetch(`/topo/${n}.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null), () => null)]));
+window.__topo = Object.fromEntries(['current', 'topo250'].map((n) => [n, fetch(`/topo/${n}.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)]));
 </script>
 </head>
 <body>

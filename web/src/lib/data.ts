@@ -41,9 +41,17 @@ export function loadData(records: { doc?: Record; places?: Record }, on: Listene
   worker.postMessage({ type: 'load', ...records });
 }
 
+let held: (() => void) | undefined;
+/** Whoever is holding the load back gives `go`, which lets it start: called the moment anything (a search) asks for the data. */
+export function whenWanted(go: () => void) {
+  held = go;
+}
+
 let placesWanted = false;
 /** Let the place names download (after DOC); until then they wait. */
 export function wantPlaces() {
+  held?.();
+  held = undefined;
   if (placesWanted) return;
   placesWanted = true;
   worker.postMessage({ type: 'places' });

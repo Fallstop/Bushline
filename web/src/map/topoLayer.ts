@@ -72,6 +72,8 @@ interface Diagnostics {
 const OVERVIEW_WORKERS = 2;
 /** The overview pack loads this long after the layer starts, whatever the main pack's first view is doing. */
 const OVERVIEW_WAIT_MS = 6000;
+/** How long a view that needs the overview pack waits for it before the page is told the view is too wide. */
+const OVERVIEW_PATIENCE_MS = 8000;
 
 /**
  * MapLibre's camera as an affine map from Web Mercator world units to
@@ -164,30 +166,46 @@ export async function createTopoLayer(
     map.triggerRepaint();
   });
   let overviewLoading: Promise<void> | undefined;
+  /**
+   * Whether the overview pack may yet attach: until it has, has failed, or has taken too long, a
+   * view only it can draw is still loading, not too wide.
+   */
+  let overviewDue = true;
+  /** Set once the camera test below exists: tells the page again what this view is. */
+  let retest = () => {};
+  const overviewOverdue = () => {
+    overviewDue = false;
+    retest();
+  };
   /** Bring in the overview pack, once. */
-  const loadOverview = () =>
-    (overviewLoading ??= boot.overview().then((o) => {
-      // With both pointers known, the ranges kept of packs since replaced can go.
-      void keepOnlyPacks(o ? [pointer.url, o.pointer.url] : [pointer.url]);
-      if (!o) return;
-      const own = Array.from({ length: OVERVIEW_WORKERS }, () => {
-        const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-        w.addEventListener('error', (e) => console.error('vector Topo250 worker:', e.message || e));
-        w.postMessage({ type: 'init', module: compiled, head: o.head });
-        return w;
-      });
-      try {
-        topo.add_overview(o.head, o.pointer.url, own);
-        // The pack says how far out its style is designed for, less the levels still being fixed.
-        topo.set_max_upp(Math.min(o.pointer.maxUpp ?? Infinity, OVERVIEW_MAX_UPP));
-        overview = o.pointer;
-        choosePack();
-        map.triggerRepaint();
-      } catch (e) {
-        console.warn('vector Topo250 unavailable:', e);
-        own.forEach((w) => w.terminate());
-      }
-    }, (e) => console.warn('vector Topo250 unavailable:', e)));
+  const loadOverview = () => {
+    if (!overviewLoading) setTimeout(overviewOverdue, OVERVIEW_PATIENCE_MS);
+    return (overviewLoading ??= boot
+      .overview()
+      .then((o) => {
+        // With both pointers known, the ranges kept of packs since replaced can go.
+        void keepOnlyPacks(o ? [pointer.url, o.pointer.url] : [pointer.url]);
+        if (!o) return;
+        const own = Array.from({ length: OVERVIEW_WORKERS }, () => {
+          const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+          w.addEventListener('error', (e) => console.error('vector Topo250 worker:', e.message || e));
+          w.postMessage({ type: 'init', module: compiled, head: o.head });
+          return w;
+        });
+        try {
+          topo.add_overview(o.head, o.pointer.url, own);
+          // The pack says how far out its style is designed for, less the levels still being fixed.
+          topo.set_max_upp(Math.min(o.pointer.maxUpp ?? Infinity, OVERVIEW_MAX_UPP));
+          overview = o.pointer;
+          choosePack();
+          map.triggerRepaint();
+        } catch (e) {
+          console.warn('vector Topo250 unavailable:', e);
+          own.forEach((w) => w.terminate());
+        }
+      }, (e) => console.warn('vector Topo250 unavailable:', e))
+      .then(overviewOverdue));
+  };
   let overviewAsked = false;
   /**
    * The overview pack is a guess at what comes next unless the view is on it: it loads once the
@@ -201,7 +219,8 @@ export async function createTopoLayer(
   };
   // A view that opens on the overview pack waits for it: the main pack alone would call the view
   // too wide, and the page would show (and fetch) OpenStreetMap for the moment in between.
-  if (map.getZoom() < OVERVIEW_BELOW) await loadOverview();
+  // (Not for ever: it is optional, and without it the page falls back as it would have.)
+  if (map.getZoom() < OVERVIEW_BELOW) await Promise.race([loadOverview(), new Promise((r) => setTimeout(r, OVERVIEW_PATIENCE_MS))]);
   else setTimeout(wantOverview, OVERVIEW_WAIT_MS);
   performance.mark('topo-ready');
   const backend = topo.backend();
@@ -228,7 +247,10 @@ export async function createTopoLayer(
     const c = map.getCanvas();
     const [code, upp, widestUpp] = topo.view_state(c.width, c.height, cameraAffine(map, c.width / c.clientWidth));
     if (code === 0) return null;
-    return { state: code === 1 ? 'too-wide' : 'outside', reason: fallback, backend, tiles, upp, widestUpp };
+    // Too wide for the main pack alone, but not for the overview pack on its way.
+    const coming = code === 1 && !overview && overviewDue && map.getZoom() < OVERVIEW_BELOW && upp <= OVERVIEW_MAX_UPP;
+    if (coming) void loadOverview();
+    return { state: coming ? 'loading' : code === 1 ? 'too-wide' : 'outside', reason: fallback, backend, tiles, upp, widestUpp };
   };
   let lastLook = -Infinity, tooWide = false;
   /** Whether a camera test is due now: always once the map stops, a few times a second while it moves. */
@@ -250,6 +272,7 @@ export async function createTopoLayer(
     // say it would load once it is back.
     else report({ state: drawn ? 'loading' : 'starting', reason: fallback, backend, tiles });
   };
+  retest = onMove;
   map.on('move', onMove);
   map.on('moveend', onMove);
   map.on('resize', onMove);

@@ -1,7 +1,7 @@
 // When the DOC layers and the place names download, relative to the basemap.
 
 import type * as api from '../lib/api';
-import { loadData, wantPlaces } from '../lib/data';
+import { loadData, wantPlaces, whenWanted } from '../lib/data';
 import { linkIsSlow } from '../lib/link';
 import type { DocKind } from '../lib/types';
 import { useApp } from '../state/store';
@@ -16,32 +16,41 @@ export function startData(release: api.Release, layer: (kind: DocKind, data: Blo
   let background: Promise<void> = Promise.resolve();
   const doc = release.datasets?.find((d) => d.id === 'doc');
   const places = release.datasets?.find((d) => d.id === 'places');
-  const load = () =>
+  let loading = false;
+  const load = () => {
+    if (loading) return;
+    loading = true;
     loadData(
-      { doc, places },
-      {
-        layer,
-        dataset: (info) => {
-          useMap.setState((s) => ({ datasets: [...s.datasets.filter((d) => d.id !== info.id), info] }));
-          if (info.id === 'doc') docSettled();
+        { doc, places },
+        {
+          layer,
+          dataset: (info) => {
+            useMap.setState((s) => ({ datasets: [...s.datasets.filter((d) => d.id !== info.id), info] }));
+            if (info.id === 'doc') docSettled();
+          },
+          error: (message) => {
+            console.error('data', message);
+            useMap.setState({ dataDone: true });
+            docSettled();
+          },
+          loaded: () => {
+            console.info('DOC data and place names loaded');
+            useMap.setState({ dataDone: true });
+          },
         },
-        error: (message) => {
-          console.error('data', message);
-          useMap.setState({ dataDone: true });
-          docSettled();
-        },
-        loaded: () => {
-          console.info('DOC data and place names loaded');
-          useMap.setState({ dataDone: true });
-        },
-      },
     );
+  };
   // On a slow link DOC's megabyte and a half would share it with the basemap (vector Topo's
   // renderer and first tiles, or OpenStreetMap's tiles, type and relief), so it follows the
   // basemap's first view, unless the visit is for a DOC page (a shared ?doc= link).
-  const basemapFirst = linkIsSlow() && !new URLSearchParams(location.search).has('doc');
+  const slow = linkIsSlow();
+  // For the benchmark, and anyone reading a trace.
+  performance.mark(slow ? 'link-slow' : 'link-fast');
+  const basemapFirst = slow && !new URLSearchParams(location.search).has('doc');
   if (basemapFirst) {
     afterBasemap(load, 15000);
+    // A search cannot wait for the basemap.
+    whenWanted(load);
     // And vector Topo's guesses at what comes next follow DOC.
     background = new Promise((resolve) => {
       const stop = useMap.subscribe((s) => (s.dataDone || s.datasets.some((d) => d.id === 'doc')) && done());
