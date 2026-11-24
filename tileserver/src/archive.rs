@@ -1,15 +1,25 @@
-use crate::directory::{self, Entry};
+use crate::{
+    directory::{self, Entry},
+    would_block,
+};
 use anyhow::{Result, ensure};
 use lru::LruCache;
 use std::{
     fs::File,
     num::NonZeroUsize,
-    os::unix::fs::FileExt,
+    os::{
+        fd::AsRawFd,
+        unix::fs::{FileExt, MetadataExt},
+    },
     path::Path,
     sync::{Arc, Mutex},
 };
 
 pub const MAX_TILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Larger tiles are read and hashed on the blocking pool even when cached.
+const MAX_INLINE_BYTES: u64 = 1024 * 1024;
+/// An aerial cell's whole directory (22 leaves in the national store) stays decoded.
+const LEAVES: usize = 24;
 
 type LeafCache = Mutex<LruCache<(u64, u64), Arc<Vec<Entry>>>>;
 
@@ -26,6 +36,35 @@ pub fn field(h: &[u8; 127], at: usize) -> u64 {
 pub fn read(file: &File, offset: u64, length: u64) -> Result<Vec<u8>> {
     let mut bytes = vec![0; usize::try_from(length)?];
     file.read_exact_at(&mut bytes, offset)?;
+    Ok(bytes)
+}
+/// Reads only what the page cache already holds, so it is safe on an async worker.
+fn read_cached(file: &File, offset: u64, length: u64) -> Result<Vec<u8>> {
+    if length > MAX_INLINE_BYTES {
+        return would_block();
+    }
+    let length = length as usize;
+    let mut bytes = Vec::<u8>::with_capacity(length);
+    let part = libc::iovec {
+        iov_base: bytes.as_mut_ptr().cast(),
+        iov_len: length,
+    };
+    // SAFETY: the kernel writes at most `length` bytes into the `length` bytes of capacity, and
+    // the length is only set once it reports having written all of them.
+    let n = unsafe {
+        libc::preadv2(
+            file.as_raw_fd(),
+            &part,
+            1,
+            libc::off_t::try_from(offset)?,
+            libc::RWF_NOWAIT,
+        )
+    };
+    // A short count, EAGAIN or a filesystem without RWF_NOWAIT all mean the same: read it properly.
+    if n < 0 || n as usize != length {
+        return would_block();
+    }
+    unsafe { bytes.set_len(length) };
     Ok(bytes)
 }
 impl Archive {
@@ -61,14 +100,22 @@ impl Archive {
             header,
             size,
             root,
-            leaves: Mutex::new(LruCache::new(NonZeroUsize::new(8).unwrap())),
+            leaves: Mutex::new(LruCache::new(NonZeroUsize::new(LEAVES).unwrap())),
         })
     }
-    fn leaf(&self, e: &Entry) -> Result<Arc<Vec<Entry>>> {
+    /// Whether the open file is still the published object: not unlinked or replaced, same size.
+    pub fn intact(&self, size: u64) -> bool {
+        self.file
+            .metadata()
+            .is_ok_and(|m| m.nlink() > 0 && m.len() == size)
+    }
+    fn leaf(&self, e: &Entry, block: bool) -> Result<Arc<Vec<Entry>>> {
         ensure!(e.length <= directory::LIMIT, "leaf exceeds limit");
-        let mut cache = self.leaves.lock().unwrap();
-        if let Some(v) = cache.get(&(e.offset, e.length)) {
+        if let Some(v) = self.leaves.lock().unwrap().get(&(e.offset, e.length)) {
             return Ok(v.clone());
+        }
+        if !block {
+            return would_block();
         }
         ensure!(
             e.offset
@@ -81,11 +128,15 @@ impl Archive {
             self.header[97],
         )?);
         if v.len() * std::mem::size_of::<Entry>() <= 256 * 1024 {
-            cache.put((e.offset, e.length), v.clone());
+            self.leaves
+                .lock()
+                .unwrap()
+                .put((e.offset, e.length), v.clone());
         }
         Ok(v)
     }
-    pub fn location(&self, id: u64) -> Result<Option<(u64, u64)>> {
+    /// With `block` false, fails with [`crate::WouldBlock`] rather than read from disk.
+    pub fn location(&self, id: u64, block: bool) -> Result<Option<(u64, u64)>> {
         let mut dir = self.root.clone();
         for _ in 0..4 {
             let i = dir.partition_point(|e| e.id <= id);
@@ -94,7 +145,7 @@ impl Archive {
             }
             let e = &dir[i - 1];
             if e.run == 0 {
-                dir = self.leaf(e)?;
+                dir = self.leaf(e, block)?;
                 continue;
             }
             if id - e.id >= e.run {
@@ -113,8 +164,17 @@ impl Archive {
         anyhow::bail!("directory nesting exceeds limit")
     }
     pub fn tile(&self, id: u64) -> Result<Option<Vec<u8>>> {
-        self.location(id)?
-            .map(|(o, n)| read(&self.file, o, n))
+        self.tile_if(id, true)
+    }
+    pub fn tile_if(&self, id: u64, block: bool) -> Result<Option<Vec<u8>>> {
+        self.location(id, block)?
+            .map(|(o, n)| {
+                if block {
+                    read(&self.file, o, n)
+                } else {
+                    read_cached(&self.file, o, n)
+                }
+            })
             .transpose()
     }
     pub fn entries(&self) -> Result<Vec<Entry>> {
@@ -122,7 +182,7 @@ impl Archive {
             ensure!(depth < 4, "directory nesting exceeds limit");
             for e in dir {
                 if e.run == 0 {
-                    walk(a, &a.leaf(e)?, out, depth + 1)?;
+                    walk(a, &a.leaf(e, true)?, out, depth + 1)?;
                 } else {
                     out.push(e.clone());
                 }

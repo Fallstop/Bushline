@@ -2,6 +2,7 @@ pub use crate::snapshot::{Layer, Metadata, Snapshot, bounded};
 use crate::{
     archive::Archive,
     snapshot::{Stamp, stamped},
+    would_block,
 };
 use anyhow::{Result, ensure};
 use lru::LruCache;
@@ -15,6 +16,12 @@ use std::{
 
 /// How long a snapshot is served before its metadata files are checked again.
 pub const RECHECK: Duration = Duration::from_secs(1);
+/// Open archives kept with their decoded directories, across `SHARDS` independent locks.
+const ARCHIVES: usize = 512;
+const SHARDS: usize = 16;
+
+/// Locked on its own while an archive is opened, so one cold archive does not stall the rest.
+type Slot = Arc<Mutex<Option<Arc<Archive>>>>;
 
 struct Current {
     stamp: Stamp,
@@ -27,7 +34,7 @@ pub struct Store {
     recheck: Duration,
     current: RwLock<Option<Current>>,
     reload: Mutex<()>,
-    archives: Mutex<LruCache<String, Arc<Archive>>>,
+    archives: Vec<Mutex<LruCache<String, Slot>>>,
     files: Mutex<LruCache<String, Arc<File>>>,
 }
 impl Store {
@@ -45,7 +52,9 @@ impl Store {
             current: RwLock::new(None),
             reload: Mutex::new(()),
             files: Mutex::new(LruCache::new(NonZeroUsize::new(64).unwrap())),
-            archives: Mutex::new(LruCache::new(NonZeroUsize::new(32).unwrap())),
+            archives: (0..SHARDS)
+                .map(|_| Mutex::new(LruCache::new(NonZeroUsize::new(ARCHIVES / SHARDS).unwrap())))
+                .collect(),
         }
     }
     fn fresh(&self, seen: Stamp) -> Option<Arc<Snapshot>> {
@@ -54,10 +63,17 @@ impl Store {
         (c.stamp == seen && c.checked.elapsed() < self.recheck).then(|| c.snapshot.clone())
     }
     pub fn snapshot(&self) -> Result<Arc<Snapshot>> {
+        self.current(true)
+    }
+    /// With `block` false, fails with [`crate::WouldBlock`] when the snapshot is due a recheck.
+    pub fn current(&self, block: bool) -> Result<Arc<Snapshot>> {
         // One stat per request; the per-file checks below used to run on every request under
         // one lock and were most of a warm request's time.
         if let Some(s) = self.fresh(Stamp::of(&fs::metadata(&self.pointer)?)) {
             return Ok(s);
+        }
+        if !block {
+            return would_block();
         }
         let _reload = self.reload.lock().unwrap();
         let (bytes, seen) = stamped(&self.pointer, 256 * 1024)?;
@@ -106,15 +122,39 @@ impl Store {
         files.put(key, f.clone());
         Ok(f)
     }
-    pub fn archive(&self, h: &str, size: u64) -> Result<Arc<Archive>> {
-        let path = self.object_path(h);
-        ensure!(fs::metadata(&path)?.len() == size, "object size mismatch");
-        let mut cache = self.archives.lock().unwrap();
-        if let Some(a) = cache.get(h) {
+    /// With `block` false, fails with [`crate::WouldBlock`] unless the archive is already open.
+    pub fn archive(&self, h: &str, size: u64, block: bool) -> Result<Arc<Archive>> {
+        let shard = h.bytes().take(4).fold(0, |n, b| n * 31 + usize::from(b)) % SHARDS;
+        let slot = {
+            let mut shard = self.archives[shard].lock().unwrap();
+            match shard.get(h) {
+                Some(slot) => slot.clone(),
+                None => {
+                    let slot = Slot::default();
+                    shard.put(h.to_owned(), slot.clone());
+                    slot
+                }
+            }
+        };
+        let mut held = if block {
+            slot.lock().unwrap()
+        } else {
+            match slot.try_lock() {
+                Ok(held) => held,
+                Err(_) => return would_block(),
+            }
+        };
+        if let Some(a) = held.as_ref().filter(|a| a.intact(size)) {
             return Ok(a.clone());
         }
+        if !block {
+            return would_block();
+        }
+        *held = None;
+        let path = self.object_path(h);
+        ensure!(fs::metadata(&path)?.len() == size, "object size mismatch");
         let a = Arc::new(Archive::open(&path)?);
-        cache.put(h.to_owned(), a.clone());
+        *held = Some(a.clone());
         Ok(a)
     }
 }

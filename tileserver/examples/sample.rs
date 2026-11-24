@@ -165,7 +165,11 @@ fn main() -> Result<()> {
                 .nth(rng.below(l.cells.len().max(1) as u64) as usize)
         };
         let Some(o) = source else { continue };
-        let archive = store.archive(o["sha256"].as_str().unwrap(), o["bytes"].as_u64().unwrap())?;
+        let archive = store.archive(
+            o["sha256"].as_str().unwrap(),
+            o["bytes"].as_u64().unwrap(),
+            true,
+        )?;
         let entries = archive.entries()?;
         let base = |z: u8| ((1u64 << (2 * z)) - 1) / 3;
         let from = entries.partition_point(|e| e.id < base(z));

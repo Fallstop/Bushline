@@ -1,5 +1,5 @@
 use crate::{
-    archive::read,
+    WouldBlock,
     coords::tile_id,
     hash,
     http::{self, IMMUTABLE},
@@ -42,11 +42,19 @@ async fn handle(State(store): State<Arc<Store>>, request: Request<Body>) -> Resp
     } else if request.uri().query().is_some() || path.contains('%') {
         http::error(404)
     } else {
-        let s = store.clone();
-        let p = path.clone();
-        let m = method.clone();
-        let h = headers.clone();
-        match tokio::task::spawn_blocking(move || resolve(&s, &p, &m, &h)).await {
+        // Answered here when memory and the page cache hold everything; the blocking pool,
+        // a thread hop each way, is for requests that have to wait for disk.
+        let resolved = match resolve(&store, &path, &method, &headers, false) {
+            Some(r) => Ok(r),
+            None => {
+                let s = store.clone();
+                let p = path.clone();
+                let m = method.clone();
+                let h = headers.clone();
+                tokio::task::spawn_blocking(move || resolve(&s, &p, &m, &h, true).unwrap()).await
+            }
+        };
+        match resolved {
             Ok(Resolved::Response(r)) => r,
             Ok(Resolved::Object(file, size, hash, mime)) => {
                 http::object(&method, &headers, file, size, &hash, mime).await
@@ -61,17 +69,20 @@ enum Resolved {
     Response(Response<Body>),
     Object(Arc<std::fs::File>, u64, String, &'static str),
 }
+/// `None` only when `block` is false and the answer needs disk.
 fn resolve(
     store: &Store,
     path: &str,
     method: &Method,
     headers: &axum::http::HeaderMap,
-) -> Resolved {
-    match inner(store, path, method, headers) {
-        Ok(r) => r,
+    block: bool,
+) -> Option<Resolved> {
+    match inner(store, path, method, headers, block) {
+        Ok(r) => Some(r),
+        Err(e) if !block && e.is::<WouldBlock>() => None,
         Err(e) => {
             tracing::warn!(error=%e,"store failure");
-            Resolved::Response(http::error(503))
+            Some(Resolved::Response(http::error(503)))
         }
     }
 }
@@ -80,6 +91,7 @@ fn inner(
     path: &str,
     method: &Method,
     headers: &axum::http::HeaderMap,
+    block: bool,
 ) -> anyhow::Result<Resolved> {
     let err = |n| Ok(Resolved::Response(http::error(n)));
     let parts: Vec<_> = path.split('/').collect();
@@ -112,7 +124,7 @@ fn inner(
     } else {
         None
     };
-    let snap = store.snapshot()?;
+    let snap = store.current(block)?;
     if path == "/healthz" {
         return Ok(Resolved::Response(http::data(
             method,
@@ -140,6 +152,9 @@ fn inner(
             let Some(&size) = snap.dataset_objects.get(h) else {
                 return err(404);
             };
+            if !block {
+                return crate::would_block();
+            }
             if !store.dataset_path(h).exists() {
                 return err(404);
             }
@@ -150,6 +165,9 @@ fn inner(
         let Some(&size) = snap.objects.get(h) else {
             return err(404);
         };
+        if !block {
+            return crate::would_block();
+        }
         if !store.object_path(h).exists() {
             return err(404);
         }
@@ -200,11 +218,9 @@ fn inner(
                 None
             } else {
                 let h = o["sha256"].as_str().unwrap();
-                let archive = store.archive(h, o["bytes"].as_u64().unwrap())?;
-                archive
-                    .location(tile_id(z, x, y))?
-                    .map(|(a, n)| read(&archive.file, a, n))
-                    .transpose()?
+                store
+                    .archive(h, o["bytes"].as_u64().unwrap(), block)?
+                    .tile_if(tile_id(z, x, y), block)?
             }
         } else {
             None

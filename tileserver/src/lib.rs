@@ -12,6 +12,19 @@ pub mod snapshot;
 pub mod store;
 pub mod writer;
 
+/// Returned instead of waiting for disk when a request is being answered on an async worker;
+/// the caller repeats the work on the blocking pool.
+#[derive(Debug)]
+pub struct WouldBlock;
+impl std::fmt::Display for WouldBlock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("would wait for disk")
+    }
+}
+impl std::error::Error for WouldBlock {}
+pub fn would_block<T>() -> anyhow::Result<T> {
+    Err(WouldBlock.into())
+}
 pub fn hash(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     format!("{:x}", Sha256::digest(bytes))
