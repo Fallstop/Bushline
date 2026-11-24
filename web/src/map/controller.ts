@@ -4,8 +4,8 @@
 import * as maplibregl from 'maplibre-gl';
 import { type Map as MlMap, type LngLatBoundsLike, type PaddingOptions } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-// Bundled by Vite with its imports; MapLibre's own lookup assumes its dist folder layout.
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+// MapLibre's worker with Bushline's additions, bundled by Vite (MapLibre's own lookup assumes its dist folder layout).
+import workerUrl from './maplibre.worker.ts?worker&url';
 import wasmUrl from '../topo/pkg/topo_web_bg.wasm?url';
 import { create } from 'zustand';
 import * as api from '../lib/api';
@@ -13,6 +13,7 @@ import { loadData, wantPlaces } from '../lib/data';
 import type { LngLat } from '../lib/geo';
 import type { DatasetInfo, DocKind } from '../lib/types';
 import { useApp, type Basemap, type Overlays } from '../state/store';
+import { docUrl } from './docScheme';
 import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
 import { addTent, registerDemFill } from './symbols';
 import type { TopoInfo, TopoStatus } from './topoLayer';
@@ -179,9 +180,9 @@ async function ensureTopo() {
 }
 let topoLayer: maplibregl.CustomLayerInterface | null = null;
 
-/** MapLibre's worker fetches and parses the layer itself. The URL stays live in case it fetches again. */
+/** MapLibre's worker fetches and parses the layer itself (maplibre.worker.ts). The URL stays live in case it fetches again. */
 function setDoc(kind: DocKind, data: Blob) {
-  pendingDoc.set(kind, URL.createObjectURL(data));
+  pendingDoc.set(kind, docUrl(URL.createObjectURL(data)));
   flushDoc();
 }
 
