@@ -63,6 +63,8 @@ pub struct TopoLayer {
     load_ahead: bool,
     /// The last frame's ground metres per pixel, and when it was drawn.
     zoomed: Option<(f64, web_time::Instant)>,
+    /// Octaves of scale covered since the zoom was last slow or still.
+    zoom_run: f64,
     extent: [f64; 4],
     backend: String,
     decoded: DecodeStats,
@@ -103,10 +105,12 @@ fn watch(device: &wgpu::Device, errors: &Errors) {
     });
 }
 
-/// Zooming faster than this, in octaves of scale per second, the layer asks
-/// for no tiles. A pack level spans one or two octaves, and a tile takes a
-/// quarter of a second at best to fetch, decode and upload.
+/// A zoom faster than `FAST_ZOOM` octaves of scale a second that has covered
+/// more than `FAST_RUN` octaves asks for no tiles until it slows. A pack level
+/// spans one or two octaves, and a tile takes a quarter of a second at best
+/// to fetch, decode and upload.
 const FAST_ZOOM: f64 = 1.5;
+const FAST_RUN: f64 = 1.1;
 
 /// `view_state` codes.
 const VIEW_OK: f64 = 0.0;
@@ -206,6 +210,7 @@ impl TopoLayer {
             max_upp: f64::INFINITY,
             load_ahead: true,
             zoomed: None,
+            zoom_run: 0.0,
             extent,
             backend,
             decoded,
@@ -352,16 +357,21 @@ impl TopoLayer {
         // Reduced plates mean the map is moving; a still map takes tiles in faster.
         let moving = scale < 1.0;
         let upload_time = if moving { topo_view::UPLOAD_TIME_MOVING } else { topo_view::UPLOAD_TIME_STILL };
-        // A fast zoom passes through pack levels (and from one pack to the other)
-        // sooner than their tiles could arrive, so it asks for none: the map does
-        // the same with its own tiles.
+        // A long fast zoom passes through pack levels (and from one pack to the
+        // other) sooner than their tiles could arrive, so past its first octave
+        // it asks for none. One step of a zoom (a double tap, a button) is an
+        // octave, and loads as it goes.
         let now = web_time::Instant::now();
-        let zoom_rate = match self.zoomed {
-            Some((was, at)) if moving => (upp / was).log2().abs() / (now - at).as_secs_f64().max(0.004),
-            _ => 0.0,
+        let (octaves, rate) = match self.zoomed {
+            Some((was, at)) if moving => {
+                let octaves = (upp / was).log2().abs();
+                (octaves, octaves / (now - at).as_secs_f64().max(0.004))
+            }
+            _ => (0.0, 0.0),
         };
         self.zoomed = Some((upp, now));
-        let hold = zoom_rate > FAST_ZOOM;
+        self.zoom_run = if rate > FAST_ZOOM { self.zoom_run + octaves } else { 0.0 };
+        let hold = self.zoom_run > FAST_RUN;
         for m in std::iter::once(&mut **map).chain(other.as_deref_mut().map(|m| &mut **m)) {
             m.set_samples(samples);
             m.upload_time = upload_time;
@@ -416,7 +426,9 @@ impl TopoLayer {
                 loading
             }
         };
-        if map.uploading() || map.patterns_pending() || map.ahead_pending() {
+        // (A hold is let go by the next frame, so there must be one: a pinch
+        // can stop with the fingers still down, and the map then draws nothing.)
+        if map.uploading() || map.patterns_pending() || map.ahead_pending() || hold {
             // Tiles go up a slice per frame, patterns bake the frame after the
             // pipelines are built, and tiles ahead are asked for once the visible
             // ones are in: ask for the frame that continues.
