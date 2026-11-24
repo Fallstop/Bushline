@@ -171,7 +171,8 @@ async fn pointer_swap_retention_and_failure() {
     assert_eq!(s.get("/v1/r/r1/layers/osm.json").await.status(), 404);
     assert_eq!(s.get("/v1/r/r2/t/osm/12/0/0").await.status(), 404);
     fs::write(dir.path().join("releases/r3/layers/osm.json"), "{}").unwrap();
-    assert_eq!(s.get("/v1/r/r3/layers/osm.json").await.status(), 503);
+    let strict = Server::strict(dir.path()).await;
+    assert_eq!(strict.get("/v1/r/r3/layers/osm.json").await.status(), 503);
     for bytes in [b"{}".to_vec(), vec![b' '; 256 * 1024 + 1]] {
         fs::write(dir.path().join("current.json"), bytes).unwrap();
         assert_eq!(s.get("/v1/release").await.status(), 503);

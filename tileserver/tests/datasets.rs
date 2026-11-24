@@ -263,7 +263,7 @@ async fn tampered_or_missing_dataset_data_fails_closed() {
     let dir = tempfile::tempdir().unwrap();
     let inputs = tempfile::tempdir().unwrap();
     publish(dir.path(), "r1", &[config(inputs.path(), TRACKS)], &[]).unwrap();
-    let s = Server::start(dir.path()).await;
+    let s = Server::strict(dir.path()).await;
     let d = json_file(&dir.path().join("releases/r1/datasets/doc.json"));
     let object = dir.path().join("dataset-objects").join(format!(
         "{}.geojson.gz",

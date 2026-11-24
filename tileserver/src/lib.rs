@@ -8,6 +8,7 @@ pub mod directory;
 pub mod gc;
 pub mod http;
 pub mod routes;
+pub mod snapshot;
 pub mod store;
 pub mod writer;
 

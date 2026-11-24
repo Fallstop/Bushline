@@ -30,6 +30,10 @@ struct Args {
     /// one HTTP/1.1 connection per worker.
     #[arg(long)]
     h2: bool,
+    /// Server process on this machine; adds its CPU time per request and its resident memory,
+    /// which stay comparable when the machine is too busy for latency to be.
+    #[arg(long)]
+    server_pid: Option<u32>,
     #[arg(long)]
     out: Option<PathBuf>,
     /// Free-text description copied into the result (build, cache state, machine load).
@@ -51,6 +55,19 @@ fn class(path: &str) -> String {
         ["", "v1", "r", _, "layers", _, "cells.json"] => "cells".into(),
         _ => "metadata".into(),
     }
+}
+/// User plus system CPU seconds so far; Linux reports them in 10 ms ticks.
+fn cpu_seconds(pid: u32) -> Option<f64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    let user: f64 = fields.nth(11)?.parse().ok()?;
+    let system: f64 = fields.next()?.parse().ok()?;
+    Some((user + system) / 100.0)
+}
+fn resident_kib(pid: u32, key: &str) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let line = status.lines().find(|l| l.starts_with(key))?;
+    line.split_whitespace().nth(1)?.parse().ok()
 }
 fn summary(v: &mut [f64]) -> serde_json::Value {
     v.sort_by(f64::total_cmp);
@@ -127,6 +144,7 @@ async fn main() -> Result<()> {
             }
         }));
     }
+    let cpu_before = args.server_pid.and_then(cpu_seconds);
     let start = Instant::now();
     barrier.wait().await;
     let mut samples = Vec::new();
@@ -138,6 +156,15 @@ async fn main() -> Result<()> {
     }
     let seconds = start.elapsed().as_secs_f64();
     ensure!(!samples.is_empty(), "every request failed");
+    let server = args.server_pid.and_then(|pid| {
+        let cpu = cpu_seconds(pid)? - cpu_before?;
+        Some(serde_json::json!({
+            "cpuSeconds": cpu,
+            "cpuMicrosecondsPerRequest": cpu * 1e6 / (samples.len() + errors) as f64,
+            "residentKiB": resident_kib(pid, "VmRSS:"),
+            "peakResidentKiB": resident_kib(pid, "VmHWM:"),
+        }))
+    });
     let bytes: usize = samples.iter().map(|s| s.bytes).sum();
     let mut statuses = BTreeMap::new();
     for s in &samples {
@@ -175,6 +202,7 @@ async fn main() -> Result<()> {
         "megabytesPerSecond": bytes as f64 / 1e6 / seconds,
         "responseBytes": bytes,
         "statuses": statuses,
+        "server": server,
         "milliseconds": summary(&mut all),
         "classes": classes,
     });

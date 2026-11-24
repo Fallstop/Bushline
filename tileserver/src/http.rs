@@ -1,7 +1,9 @@
+pub use crate::snapshot::etag;
 use axum::{
     body::Body,
     http::{HeaderMap, Method, Response, StatusCode},
 };
+use bytes::Bytes;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 pub const IMMUTABLE: &str = "public, max-age=31536000, immutable, no-transform";
@@ -49,14 +51,13 @@ pub fn precondition(headers: &HeaderMap, etag: &str, cache: &str) -> Option<Resp
 pub fn data(
     method: &Method,
     headers: &HeaderMap,
-    bytes: Vec<u8>,
-    hash: &str,
+    bytes: Bytes,
+    etag: &str,
     mime: &str,
     cache: &str,
     encoding: bool,
 ) -> Response<Body> {
-    let etag = format!("\"sha256-{hash}\"");
-    if let Some(r) = precondition(headers, &etag, cache) {
+    if let Some(r) = precondition(headers, etag, cache) {
         return r;
     }
     let mut r = Response::builder()
@@ -118,7 +119,7 @@ pub async fn object(
     hash: &str,
     mime: &str,
 ) -> Response<Body> {
-    let etag = format!("\"sha256-{hash}\"");
+    let etag = etag(hash);
     if let Some(r) = precondition(headers, &etag, IMMUTABLE) {
         return r;
     }

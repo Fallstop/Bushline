@@ -12,24 +12,22 @@ use axum::{
     extract::State,
     http::{Method, Request, Response},
 };
+use bytes::Bytes;
 use std::sync::Arc;
 
 pub fn router(store: Arc<Store>) -> Router {
     Router::new().fallback(handle).with_state(store)
 }
 fn metadata(m: &Metadata, method: &Method, headers: &axum::http::HeaderMap) -> Response<Body> {
-    match std::fs::read(&m.path) {
-        Ok(b) if hash(&b) == m.hash => http::data(
-            method,
-            headers,
-            b,
-            &m.hash,
-            "application/json",
-            IMMUTABLE,
-            false,
-        ),
-        _ => http::error(503),
-    }
+    http::data(
+        method,
+        headers,
+        m.bytes.clone(),
+        &m.etag,
+        "application/json",
+        IMMUTABLE,
+        false,
+    )
 }
 async fn handle(State(store): State<Arc<Store>>, request: Request<Body>) -> Response<Body> {
     let started = std::time::Instant::now();
@@ -119,8 +117,8 @@ fn inner(
         return Ok(Resolved::Response(http::data(
             method,
             headers,
-            b"{}".to_vec(),
-            &hash(b"{}"),
+            Bytes::from_static(b"{}"),
+            &http::etag(&hash(b"{}")),
             "application/json",
             "no-store",
             false,
@@ -131,7 +129,7 @@ fn inner(
             method,
             headers,
             snap.pointer.clone(),
-            &hash(&snap.pointer),
+            &snap.etag,
             "application/json",
             "no-cache",
             false,
@@ -219,11 +217,12 @@ fn inner(
         };
         let empty = response.is_none();
         let bytes = response.take().unwrap_or_default();
+        let etag = http::etag(&hash(&bytes));
         let mut r = http::data(
             method,
             headers,
-            bytes.clone(),
-            &hash(&bytes),
+            Bytes::from(bytes),
+            &etag,
             mime,
             IMMUTABLE,
             !empty && b["tileCompression"] == "gzip",

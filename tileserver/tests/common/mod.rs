@@ -6,7 +6,7 @@ use bushline_tiles::{
     store::Store,
 };
 use serde_json::json;
-use std::{fs, path::Path, sync::Arc};
+use std::{fs, path::Path, sync::Arc, time::Duration};
 pub fn source(path: &Path, gzip: bool) {
     use bushline_tiles::coords::tile_id;
     use std::io::Write;
@@ -92,9 +92,17 @@ pub struct Server {
 }
 impl Server {
     pub async fn start(dir: &Path) -> Self {
+        Self::serve(Store::new(dir.to_owned())).await
+    }
+    /// Verifies metadata on every request, for tests that edit published files in place and
+    /// cannot wait out the production recheck interval.
+    pub async fn strict(dir: &Path) -> Self {
+        Self::serve(Store::with_recheck(dir.to_owned(), Duration::ZERO)).await
+    }
+    async fn serve(store: Store) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let router = routes::router(Arc::new(Store::new(dir.to_owned())));
+        let router = routes::router(Arc::new(store));
         let task = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });

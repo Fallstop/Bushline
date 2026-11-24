@@ -49,7 +49,7 @@ async fn inconsistent_metadata_fails_closed() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         build(dir.path(), "r1", &[]);
-        let s = Server::start(dir.path()).await;
+        let s = Server::strict(dir.path()).await;
         assert_eq!(s.get("/v1/release").await.status(), 200);
         match corrupt {
             "missing-index" => {
@@ -82,4 +82,30 @@ async fn inconsistent_metadata_fails_closed() {
             assert!(r.bytes().await.unwrap().is_empty());
         }
     }
+}
+#[tokio::test]
+async fn edited_metadata_is_noticed_within_the_recheck_interval() {
+    let dir = tempfile::tempdir().unwrap();
+    build(dir.path(), "r1", &[]);
+    let s = Server::start(dir.path()).await;
+    let path = dir.path().join("releases/r1/layers/osm.json");
+    let verified = fs::read(&path).unwrap();
+    assert_eq!(s.get("/v1/r/r1/layers/osm.json").await.status(), 200);
+    fs::write(&path, "{}").unwrap();
+    // Inside the interval the verified copy may still be served, never the edited bytes.
+    let r = s.get("/v1/r/r1/layers/osm.json").await;
+    if r.status() == 200 {
+        assert_eq!(r.bytes().await.unwrap(), verified);
+    } else {
+        assert_eq!(r.status(), 503);
+    }
+    tokio::time::sleep(bushline_tiles::store::RECHECK + std::time::Duration::from_millis(100))
+        .await;
+    for path in ["/v1/r/r1/layers/osm.json", "/v1/release", "/healthz"] {
+        assert_eq!(s.get(path).await.status(), 503, "{path}");
+    }
+    // Still failing on later requests, not only on the one that rechecked.
+    assert_eq!(s.get("/v1/r/r1/t/osm/12/0/0").await.status(), 503);
+    fs::write(&path, &verified).unwrap();
+    assert_eq!(s.get("/v1/r/r1/layers/osm.json").await.status(), 200);
 }
