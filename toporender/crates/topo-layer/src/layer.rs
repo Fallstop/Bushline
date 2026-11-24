@@ -5,11 +5,10 @@ use crate::affine::{self, Affine};
 use crate::cells::{Sealer, Textures};
 use crate::generation::{ALIGNED, Active, Generation, Side, Slot, cell_range, heads_for, signature, travel, view_box};
 use crate::types::{Camera, Frame, Options, Pack, State};
-use std::collections::HashMap;
 use topo_core::geom::Pt;
 use topo_gpu::Gpu;
 use topo_view::mercator::{Fit, Mercator};
-use web_time::{Duration, Instant};
+use web_time::Duration;
 
 /// The overview pack serves below the first zoom, the main pack above the
 /// second; between them the pack on show stays, so a pinch across the
@@ -37,6 +36,8 @@ const HIDDEN_FRAMES: u64 = 600;
 const SLICE: u64 = 400_000;
 /// A cell blank on screen gets this many times the usual share of a frame: a longer frame shows less than a hole.
 const URGENT: u64 = 8;
+/// Cells whose ground a generation remembers before it starts again: far more than one view and its ring.
+const GROUND_KEPT: usize = 512;
 /// Cells are at most about this large; a screen is cut into equal ones.
 const CELL_MAX: [f64; 2] = [1200.0, 640.0];
 
@@ -152,7 +153,7 @@ impl Layer {
                 Self::retire(textures, frame, gens.remove(worse));
             }
             *generations += 1;
-            gens.push(Generation { id: *generations, g, overview: overview_on, cell, cells: HashMap::new(), born: Instant::now(), level: None });
+            gens.push(Generation::new(*generations, g, overview_on, cell));
         }
         let has_older = gens.len() > 1;
         let target = gens.last_mut().expect("just ensured");
@@ -173,12 +174,15 @@ impl Layer {
         let grow = |v: f64| if still { 0 } else { v.signum() as i64 * (v.abs() > 1e-4) as i64 };
         let (gx, gy) = if widening { (0, 0) } else { (grow(heading[0]), grow(heading[1])) };
         let pad = widening as i64;
-        let wanted = gen_merc.ground_bounds([
-            (range[0] + gx.min(0) - pad) as f64 * cw,
-            (range[1] + gy.min(0) - pad) as f64 * ch,
-            (range[2] + 1 + gx.max(0) + pad) as f64 * cw,
-            (range[3] + 1 + gy.max(0) + pad) as f64 * ch,
-        ]);
+        let reach = [range[0] + gx.min(0) - pad, range[1] + gy.min(0) - pad, range[2] + 1 + gx.max(0) + pad, range[3] + 1 + gy.max(0) + pad];
+        let wanted = match target.wanted {
+            Some((cells, ground)) if cells == reach => ground,
+            _ => {
+                let ground = gen_merc.ground_bounds([reach[0] as f64 * cw, reach[1] as f64 * ch, reach[2] as f64 * cw, reach[3] as f64 * ch]);
+                target.wanted = Some((reach, ground));
+                ground
+            }
+        };
         let upp_gen = upp * affine::scale(&t);
         let samples = if upp_gen <= opts.single_sample_upp { 1 } else { topo_gpu::renderer::SAMPLES };
         side.map.set_samples(samples);
@@ -259,7 +263,11 @@ impl Layer {
                 a
             };
             let cell_merc = Mercator { a: cell_cam };
-            let (keys, complete) = side.map.region(&cell_merc.ground_bounds([0.0, 0.0, cw, ch]));
+            if target.ground.len() > GROUND_KEPT {
+                target.ground.clear();
+            }
+            let ground = *target.ground.entry(*key).or_insert_with(|| cell_merc.ground_bounds([0.0, 0.0, cw, ch]));
+            let (keys, complete) = side.map.region(&ground);
             let sig = signature(&keys);
             let current = match target.cells.get(key) {
                 Some(Slot::Empty) => keys.is_empty(),

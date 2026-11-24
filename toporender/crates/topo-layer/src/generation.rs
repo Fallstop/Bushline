@@ -7,6 +7,7 @@ use crate::types::{Options, Pack, Quad};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
+use topo_core::geom::BBox;
 use topo_pack::Header;
 use topo_view::mercator::Fit;
 use topo_view::{CellJob, Key, MapView};
@@ -49,6 +50,11 @@ pub(crate) struct Generation {
     pub(crate) born: Instant,
     /// The pack level its cells are drawn from, chosen with its first frame.
     pub(crate) level: Option<u8>,
+    /// The ground under each cell, which never changes while the generation lives, and under the
+    /// cells last wanted, kept for that range of cells only. Projecting them afresh in every frame
+    /// was over half of a moving frame's time in the layer.
+    pub(crate) ground: HashMap<(i32, i32), BBox>,
+    pub(crate) wanted: Option<([i64; 4], BBox)>,
 }
 
 pub(crate) struct Side {
@@ -114,6 +120,10 @@ pub(crate) fn heads_for(k: &(i32, i32), range: [i64; 4], heading: [f64; 2]) -> b
 }
 
 impl Generation {
+    pub(crate) fn new(id: u64, g: Affine, overview: bool, cell: [u32; 2]) -> Generation {
+        Generation { id, g, overview, cell, cells: HashMap::new(), born: Instant::now(), level: None, ground: HashMap::new(), wanted: None }
+    }
+
     /// Put a drawn cell on show; true if it replaced one already drawn, which is retired.
     pub(crate) fn put(&mut self, textures: &mut Textures, frame: u64, key: (i32, i32), tex: Tex, sig: u64, complete: bool) -> bool {
         match self.cells.insert(key, Slot::Drawn { tex, sig, complete }) {

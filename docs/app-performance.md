@@ -142,3 +142,63 @@ The frame that readies the second pack went from 171 to 200 ms (four launches re
 (six). The launch itself gains only about 50 ms: once the first cell no longer waits for the compiler,
 the map waits for its tiles and for MapLibre's own shaders instead (see what is left). `TotalTime` is
 unaffected; the two columns differ by less than their spread.
+
+## The ground under every cell was projected again on every frame
+
+With MapLibre's buffers fixed, the Topo layer was 28% of the render thread in a pan, and over half of
+that was `Mercator::ground_bounds`: to find which tiles a cell needs, the ground under its four edges is
+projected from Web Mercator to NZTM (37 points, and 13 back for the scale there), and that was done in
+every frame for every cell on screen and for the cells of the ring round it that are drawn ahead (all of
+them at rest): 50 projections a cell, about 1,200 a frame with two dozen cells. A cell's ground does not
+change while its generation lives, so a generation now remembers it, and remembers the ground of the
+cells last wanted while that range of cells stays the same (`topo-layer`).
+
+| Pan session, alternating builds, two runs each | Before | After |
+| --- | --- | --- |
+| Mean time in the layer per frame (`prepare mean`) | 1.25, 1.23 ms | 0.78, 0.68 ms |
+| CPU, MapLibre's render thread | 9.8, 9.9 s | 9.0, 9.0 s |
+| Frames while moving, late | 1 and 0 of about 1,200 | 2 and 0 of about 1,200 |
+
+The late frames in both columns came in the first session after an install and launch, were 67 to
+100 ms long and were not in the layer (its longest frame in those seconds was under 6 ms); see
+"Measured and left".
+
+## Measured and left
+
+- **MapLibre's shader compiler at launch: tried and removed.** The first shader MapLibre compiles also
+  builds glslang's tables of built-ins, about 90 ms of the render thread's first frames
+  (`SetupBuiltinSymbolTable`). Building them on a thread of the app's own as it starts brought the Topo
+  layer's first frame forward by about 155 ms, but the launch got slower, not faster: over ten launches
+  each on one tree, first frame 468 ms (429 to 495) without it and 494 ms (456 to 552) with it, and
+  `map.fullyRendered` 1,010 ms (997 to 1,055) against 1,076 ms (1,045 to 1,095). The extra thread competes
+  with the launch, and the cover no longer waits for Topo anyway (next point). Not merged.
+- **What a launch waits for now.** Topo's cells are all drawn about 870 ms after process start, and
+  MapLibre reports the map fully rendered about 200 ms later: that event also waits for the DOC GeoJSON
+  to be tiled and for labels to finish fading in, and the launch cover lifts on it. Lifting the cover
+  once the basemap is drawn would show the map about 200 ms sooner with labels still fading in. That is
+  a visible change, so it is the design lane's to decide.
+- **MapLibre's own pipelines** are compiled by the driver at each launch too (about 105 ms of the render
+  thread, `ShaderProgram::getPipeline`). Keeping them needs a pipeline cache inside the fork's C++, with
+  its own lifetime to manage, for time that is no longer on the path to the map showing. Left.
+- **`release.decode`**, about 420 ms off the main thread at launch and most of the 125 MB one collection
+  still frees: the stored release is one JSON tree holding each layer's descriptor and cell index as
+  strings, parsed again inside. Tile requests wait for it, but the style and Topo do not. Left; a byte
+  reader like DOC's would take it.
+- **Aerial** holds 60 frames a second on this phone too: three pan sessions at zoom 15 presented 2,117
+  to 2,222 frames with p99 16.7 ms and two or three gaps over 25 ms each, PSS 316 to 366 MB. Its render
+  thread costs more than Topo's now does (12.2 to 12.8 s a session against 9.0 s), spread across
+  MapLibre's per-frame work on every layer and source (render tree 26%, tweakers 12%, drawing 16%), with
+  no one cost to take. The fork's second upstream change (fill layers rebuilding vertex attributes each
+  frame, about 5% of the thread) comes with the next MapLibre release.
+- **A still map** draws no frames. Fifteen seconds at rest cost about 0.1 s of CPU, nearly all of it the
+  compass.
+- **Late frames in a first session.** Three 38 s pan sessions run straight after an install and launch
+  (one on the build before the ground was remembered, two after) had one or two frames 67 to 100 ms late.
+  They were not in the layer, whose own longest frame in those seconds was under 6 ms, and a profile of
+  another first session showed no pipeline being compiled. Compared directly, ten first sessions each of
+  twelve drags, eight seconds after a launch: the build this pass started from had no late frame in
+  2,972 moving frames, and the current one had one, 36 ms, in 2,985. The longer gaps did not come back
+  and are not explained; the input comes from a host at load 25.
+- **The main thread in a pan** (5 to 6 s a session): a third is touch dispatch, half of that Compose
+  handing the touch to the map view; 8% is the screen recomposing when a drag ends. Nothing there is a
+  performance fix without restructuring the screen.
