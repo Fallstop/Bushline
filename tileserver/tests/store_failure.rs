@@ -34,6 +34,10 @@ async fn dropped_objects_and_missing_tile_storage() {
     let hash = snap.layers[&("r3".into(), "osm".into())].cells[&(1, 0)]["sha256"]
         .as_str()
         .unwrap();
+    // Served twice first, so the archive is open and cached when its file goes away.
+    for _ in 0..2 {
+        assert_eq!(s.get("/v1/r/r3/t/osm/12/1/0").await.status(), 200);
+    }
     fs::remove_file(dir.path().join("objects").join(format!("{hash}.pmtiles"))).unwrap();
     assert_eq!(s.get("/v1/r/r3/t/osm/12/1/0").await.status(), 503);
     assert_eq!(s.get(&format!("/v1/o/{hash}.pmtiles")).await.status(), 404);

@@ -81,6 +81,17 @@ fn leaf_directories_and_concurrent_positional_reads() {
         w.join().unwrap();
     }
     assert_eq!(output.entries().unwrap().len(), entries.len());
+    // Told not to block, a lookup never reads a leaf from disk: it declines, or answers
+    // from memory with the same bytes.
+    let cold = Archive::open(&dir.path().join("objects").join(format!("{h}.pmtiles"))).unwrap();
+    let last = count - 1;
+    let declined = cold.tile_if(last, false).unwrap_err();
+    assert!(declined.is::<bushline_tiles::WouldBlock>());
+    assert_eq!(cold.tile(last).unwrap().unwrap(), [(last % 251) as u8]);
+    match cold.tile_if(last, false) {
+        Ok(bytes) => assert_eq!(bytes.unwrap(), [(last % 251) as u8]),
+        Err(e) => assert!(e.is::<bushline_tiles::WouldBlock>()),
+    }
 }
 
 #[test]
