@@ -74,6 +74,16 @@ A download used to be read 4 KiB at a time, each chunk a round trip to the block
 
 **Restarts and size.** Timed with `date` around `docker stop`: 10.3 s on the old image, because PID 1 ignored SIGTERM until Docker killed it, and 0.3 s now with no request in flight (requests in flight get up to 8 s). Deploying round 1, which had to stop the old image, took 2.9 s from `docker compose up -t 1` to the first healthy response. From exec to the first `200` on `/v1/release`, polling every 0.5 ms: 60 ms (median of 7 starts; the baseline measured 63–72 ms over three such sets), because the snapshot starts loading before the first request arrives. `docker images` reports 10 MB for the image instead of 122 MB.
 
+## Through the tunnel, and rollout
+
+The development server is reached through a Cloudflare tunnel, which speaks HTTP/1.1 to it. Measured from the server's own desk with `curl`, so both directions share one uplink:
+
+- 119 topo50 z13 tiles (mean 88 KB) one after another on one HTTP/2 connection: p50 36 ms, p90 57 ms, p99 234 ms. The same requests on loopback: p50 0.21 ms; the handler's own logged time for them, 0.1 ms. Server time is under 1% of what a client waits for.
+- A 48 MB archive: 7.1 and 8.1 MB/s, with the tunnel process using 0.73–0.84 s of CPU per download, about 13% of one core. The uplink is the limit, not the proxy or the server.
+- The aerial cell index (1,183,317 bytes) took 0.19–0.21 s before round 2 whatever the client asked for. After it, 0.07 s for a gzip client (320,053 bytes on the wire), and the same for an identity client, because the edge now asks the origin for gzip and decodes it. The 12 metadata files of the release are 2,231,936 → 528,084 bytes for a gzip client.
+
+Each rollout ran the new image beside the live one on a spare port first (`compare`: 12,899 responses, none different beyond the `Vary` header and negotiated gzip of round 2), then recorded status, headers and body hash for 676 local and 260 public requests before the swap and again after it. Bodies and statuses were identical both times. After round 2, JSON fetched through the tunnel with `Accept-Encoding: identity`, as released app builds do, has no `Content-Encoding`, matches the release's SHA-256 and length, and differs in two headers: no `Content-Length`, and a weak ETag of the gzip representation. Revalidating `/v1/release` with the ETag received returns `304`. Restarts took 2.9 s and 3.1 s.
+
 ## What changed
 
 1. **One stat per request for the release pointer.** A published pointer is renamed into place, so its inode changes; a request now stats `current.json`, compares inode, size and times with the snapshot's, and shares the snapshot through a read lock. The per-file comparison of all metadata still runs, at most once a second. Metadata routes serve the bytes verified when the snapshot was built instead of re-reading and re-hashing the file on every request (the 1.2 MB aerial cell index was hashed on each fetch). Tile bodies are no longer copied before being handed to the HTTP layer.
