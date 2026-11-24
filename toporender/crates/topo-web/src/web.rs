@@ -61,6 +61,8 @@ pub struct TopoLayer {
     max_upp: f64,
     /// See `set_load_ahead`.
     load_ahead: bool,
+    /// The last frame's ground metres per pixel, and when it was drawn.
+    zoomed: Option<(f64, web_time::Instant)>,
     extent: [f64; 4],
     backend: String,
     decoded: DecodeStats,
@@ -100,6 +102,11 @@ fn watch(device: &wgpu::Device, errors: &Errors) {
         e.lock().unwrap().get_or_insert_with(|| format!("GPU device lost ({reason:?}): {message}"));
     });
 }
+
+/// Zooming faster than this, in octaves of scale per second, the layer asks
+/// for no tiles. A pack level spans one or two octaves, and a tile takes a
+/// quarter of a second at best to fetch, decode and upload.
+const FAST_ZOOM: f64 = 1.5;
 
 /// `view_state` codes.
 const VIEW_OK: f64 = 0.0;
@@ -198,6 +205,7 @@ impl TopoLayer {
             drew_overview: false,
             max_upp: f64::INFINITY,
             load_ahead: true,
+            zoomed: None,
             extent,
             backend,
             decoded,
@@ -342,10 +350,22 @@ impl TopoLayer {
         let place = |at: Pt| merc.apply(fits.borrow_mut().entry([at.x.to_bits(), at.y.to_bits()]).or_insert_with(|| Fit::at(at)));
         let samples = if upp <= self.single_sample_upp { 1 } else { topo_gpu::renderer::SAMPLES };
         // Reduced plates mean the map is moving; a still map takes tiles in faster.
-        let upload_time = if scale < 1.0 { topo_view::UPLOAD_TIME_MOVING } else { topo_view::UPLOAD_TIME_STILL };
+        let moving = scale < 1.0;
+        let upload_time = if moving { topo_view::UPLOAD_TIME_MOVING } else { topo_view::UPLOAD_TIME_STILL };
+        // A fast zoom passes through pack levels (and from one pack to the other)
+        // sooner than their tiles could arrive, so it asks for none: the map does
+        // the same with its own tiles.
+        let now = web_time::Instant::now();
+        let zoom_rate = match self.zoomed {
+            Some((was, at)) if moving => (upp / was).log2().abs() / (now - at).as_secs_f64().max(0.004),
+            _ => 0.0,
+        };
+        self.zoomed = Some((upp, now));
+        let hold = zoom_rate > FAST_ZOOM;
         for m in std::iter::once(&mut **map).chain(other.as_deref_mut().map(|m| &mut **m)) {
             m.set_samples(samples);
             m.upload_time = upload_time;
+            m.hold_requests = hold;
         }
         let loading = match &mut self.output {
             Output::Shared(shared) => {

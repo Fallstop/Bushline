@@ -139,6 +139,10 @@ pub struct MapView {
     /// Whether to load tiles ahead of need (see `ahead`). A host turns it off
     /// while something more wanted than a guess has the link.
     pub load_ahead: bool,
+    /// Ask for no tiles at all, on screen or ahead; those already asked for
+    /// still arrive. A host sets it while its view zooms too fast for a tile
+    /// to arrive before the view has moved on to another level.
+    pub hold_requests: bool,
     /// Ground position at the centre of the view.
     pub center: Pt,
     /// Ground metres per output pixel.
@@ -187,6 +191,7 @@ impl MapView {
             upload_time: UPLOAD_TIME_MOVING,
             cache_bytes: CACHE_BYTES,
             load_ahead: true,
+            hold_requests: false,
             center,
             units_per_px: 4.0,
         }
@@ -439,7 +444,10 @@ impl MapView {
         // Held back this frame: the host must come back to ask for them.
         let held_back = ahead_now.is_empty() && ahead.iter().any(|k| !fetched(k));
         self.held_back = held_back;
-        let requests = wanted.iter().chain(ahead_now).filter(|k| !fetched(k)).map(|k| (*k, self.entries[k])).collect();
+        let requests = match self.hold_requests {
+            true => Vec::new(),
+            false => wanted.iter().chain(ahead_now).filter(|k| !fetched(k)).map(|k| (*k, self.entries[k])).collect(),
+        };
         for (key, result) in self.loader.load(requests) {
             let needed = wanted.contains(&key);
             let Ok(prepared) = result else {
