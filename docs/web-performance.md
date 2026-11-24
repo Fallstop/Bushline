@@ -1,0 +1,225 @@
+# Web performance
+
+How fast the web app (`web/`) loads and moves, how that is measured, and what each change bought.
+Started 2026-11-24. Earlier renderer work (2026-11-16/17) is in the git history of `web/` and
+`toporender/crates`.
+
+## Measuring
+
+```sh
+cd web
+pnpm build && pnpm exec vite preview --port 4173        # or any deployed build
+node scripts/bench.mjs --url http://localhost:4173 --view topo50 --runs 3 --move
+node scripts/bench.mjs --url … --device phone --cpu 4 --net fast4g
+```
+
+`scripts/bench.mjs` drives headless Chrome (`google-chrome-stable`, ANGLE on Vulkan) with
+playwright-core. Each run is a new browser profile: a **cold** load, then a **warm** load in the same
+profile after the service worker has registered. It reports, in ms since navigation start:
+
+| Milestone | Meaning |
+| --- | --- |
+| `fcp` | First contentful paint (the app's shell). |
+| `mapFirstRender` | MapLibre's first frame. |
+| `topoReady` | The vector Topo renderer is compiled, has its pack header and can draw. |
+| `topoFirstTile` | The first frame that holds a vector tile. |
+| `topoComplete` | Every tile of the view is drawn (the layer's `drawing` state). The headline figure. |
+| `docDrawn` | A DOC track, hut or campsite is on screen. |
+| `blockingMs` | Total blocking time: what each main-thread task spends past 50 ms. |
+
+It also sums bytes over the wire by kind and, with `--move`, replays a scripted pan and zoom (linear
+easing, 0.9 s per step) and reports gaps between animation frames and the layer's own time per frame.
+
+Views: `topo50` is zoom 13 in the Marlborough Sounds (the densest Topo50 scale), `topo250` zoom 9.5,
+`country` the first visit's whole-country view (OpenStreetMap; too wide for vector Topo).
+`--device phone` is a 412 x 915 viewport at 2.625 device pixels per pixel. `--cpu 4` slows the page's
+main thread four times (workers are not slowed, so worker-bound steps look better than on a real
+phone). `--net fast4g` is Chrome DevTools' preset: 9 Mbit/s down, 165 ms latency; it does reach
+requests made by workers (checked: a 3.4 MB fetch took 3.2 s on the page and in a worker).
+
+**Noise.** All of this round ran on a workstation with another job holding its load average between
+12 and 39 on 24 cores, so absolute times are inflated and vary run to run. Comparisons are A/B: two
+builds served side by side, measured in alternation, medians over all runs with the range given.
+Bytes, request counts and long-task counts do not depend on the load. Nothing here was measured on a
+real phone, and the GPU is a desktop one: frame-time figures say what the main thread costs, not
+what a phone's GPU does.
+
+## Where it stood (live site, before this round)
+
+Main at `ea74462`, 2026-11-24, three runs each, medians.
+
+| View and conditions | `fcp` | `topoReady` | `topoComplete` | `blockingMs` | Bytes, cold | Bytes, warm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| topo50, desktop | 260 | 391 | 686 | 185 | 8.1 MB | 3.4 MB |
+| topo50, phone, CPU x4, fast 4G | 1,276 | 3,835 | 5,449 | 1,186 | 7.2 MB | 1.4 kB |
+| topo250, desktop | 248 | 423 | 1,104 | 169 | 10.8 MB | 1.0 MB |
+| country, desktop (map idle 1,355) | 288 | - | - | 116 | 5.8 MB | 2.5 kB |
+
+A cold topo50 load was 1.12 MB of renderer (wasm, compressed), 0.42 MB of script, 0.19 MB of fonts,
+2.7 MB of DOC data and place names, and 2.8 to 4.1 MB of pack ranges (two 256 kB header requests,
+then tiles). Panning and zooming held 60 frames a second on this machine in every run (frame gap p95
+16.7 ms, the layer's own time p95 1.9 ms on the desktop, 5.9 ms on the slowed phone profile), so
+this round went after loading.
+
+## What changed
+
+In the order they landed. "Local" is the A/B described above; the deployed site's figures are under "Live" below.
+
+### DOC layers load in MapLibre's worker
+
+The DOC tracks, huts and campsites reach MapLibre as `blob:` URLs so that its worker would fetch and
+parse them. MapLibre's worker treats any URL with `://` that is not http(s) as a protocol only the
+page knows, so it asked the page to fetch each one: the page parsed the collection and cloned it to
+the worker (465,000 values in all), and MapLibre 6 then cloned what it had loaded back to the page.
+The worker now fetches the blob through a protocol of its own (`maplibre.worker.ts`) and keeps it.
+
+### Vector tiles are kept from the first visit
+
+The service worker kept pack ranges, but it only takes control after the first visit has fetched its
+tiles, so the second visit downloaded them again (3.4 MB above) and could not start offline; its
+clean-up also kept one pack at a time, so Topo50 and Topo250 emptied each other's cache. The page and
+its tile workers now use the Cache API themselves (`packCache.ts`).
+
+Both together, topo50 on the phone profile with CPU x4 and an unthrottled network, nine runs a side
+in three alternating rounds (load average 18 to 33), median and range:
+
+| | `topoReady` | `topoComplete` | Long tasks | `blockingMs` | Longest task |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold, before | 1,737 (1,458-3,087) | 2,788 (2,320-4,501) | 14 | 1,343 (864-2,543) | 503 |
+| Cold, after | 1,189 (1,109-1,780) | 1,955 (1,644-3,003) | 10 | 743 (452-1,468) | 378 |
+| Warm, before | 1,632 (1,330-2,494) | 2,650 (2,106-4,081) | 13 | 1,209 (826-2,380) | 499 |
+| Warm, after | 930 (858-1,116) | 1,648 (1,479-1,956) | 9 | 609 (519-863) | 325 |
+
+On the desktop profile, three runs: the second visit's transfer fell from 3.2 MB to 5 kB and its
+`topoComplete` from 848 to 517 ms.
+
+### Vector Topo starts with the page, and first on a slow link
+
+The renderer, the pack pointers and the pack header were asked for only once the map and its style
+existed. Now the pointers and (opening on a view vector Topo draws) the renderer are requested from
+`index.html`, and the header as soon as the app's code runs (`topoBoot.ts`). In the request log of a
+cold phone-profile load on fast 4G the renderer's download began at 219 ms instead of 896 ms.
+
+What the first view does not need no longer shares the link with it. Topo250's header (256 kB)
+waits for Topo50's first view unless the map opens on Topo250. On a link that was slow to deliver
+the app's own code (`lib/link.ts`: under about 12 Mbit/s, judged from Resource Timing), DOC's
+1.5 MB follows the basemap's first view, and tiles ahead (one of them 1.3 MB) and Topo250 follow
+DOC. On a fast link DOC still loads alongside, as before.
+
+Phone profile, CPU x4, six runs a side in two alternating rounds, medians:
+
+| | `topoReady` | `topoComplete` | `docDrawn` |
+| --- | ---: | ---: | ---: |
+| Unthrottled, cold, before | 937 and 940 | 1,419 and 1,423 | 1,313 and 1,473 |
+| Unthrottled, cold, after | 631 and 650 | 1,243 and 1,436 | 1,229 and 1,452 |
+| Fast 4G, cold, before | 6,472 and 6,451 | 7,084 and 6,863 | 2,650 and 2,578 |
+| Fast 4G, cold, after | 4,804 and 4,772 | 5,910 and 5,880 | 6,866 and 6,847 |
+
+The 4G rows are from the local preview server, which sends the renderer uncompressed (3.4 MB, three
+times what the deployed site sends), so they overstate both the times and the gain; and they were
+taken before the renderer's request moved into `index.html`. The trade is visible in the last
+column: on a slow link the tracks and huts now arrive a second after the basemap instead of four
+seconds before it, drawn over an empty sea.
+
+Two faults went with it. A map opening zoomed out on Topo250 was called "too wide" for a moment by
+Topo50 alone, which showed (and fetched) OpenStreetMap until Topo250 attached; the layer now waits
+for Topo250 there. And between 640 and 2,560 m per pixel the page guessed vector Topo would draw
+when it would not, leaving a blank map until the renderer arrived to say so (map idle 1,498 ms to
+721 ms on the desktop profile at zoom 6.5, two runs).
+
+### A fast zoom asks for no tiles until it slows
+
+Every pack level a zoom passed through was downloaded, decoded and uploaded, and usually gone before
+it could show. A zoom faster than 1.5 octaves of scale a second that has already covered more than an
+octave now asks for nothing new until it slows (`MapView::hold_requests`). One step (a double tap,
+the zoom buttons) is an octave and loads as it goes, as before. Pack bytes requested during one
+animated zoom, desktop profile, against what the view it ends on needs:
+
+| Zoom | Before | After | Opening there directly |
+| --- | ---: | ---: | ---: |
+| 13 to 10 in 0.8 s | 7.02 MB | 5.19 MB | 3.26 MB |
+| 13 to 8 in 1.5 s | 12.38 MB | 5.88 MB | 3.95 MB |
+| 9 to 13.5 in 1.5 s | 5.44 MB | 3.28 MB | 2.26 MB |
+| 13 to 8 in 4 s (eased; fast only in the middle) | 15.67 MB | 12.91 MB | 3.95 MB |
+| 13 to 12 in 0.3 s (one step) | 2.62 MB | 2.62 MB | - |
+
+Holding from the first fast frame instead reached the "directly" column in the first three rows,
+but delayed the tiles of a single step until its animation ended; that was not taken.
+
+### A first visit shows its map before fetching vector Topo's renderer
+
+A first visit opens on the whole country, which vector Topo does not draw. Two things made that slow.
+The page guessed, from the zoom alone and against a stale limit (2,560 m per pixel where the layer's
+is 640), that vector Topo would draw, so it hid OpenStreetMap until the renderer had downloaded,
+compiled and said otherwise: a phone on 4G looked at bare sea for the length of a megabyte download.
+And once the guess was right, the renderer and both pack headers were still fetched at once, beside
+the tiles, type and relief on screen. Now the renderer starts at once only where vector Topo draws,
+and otherwise after DOC; on a slow link DOC in turn follows the map's own first view. Figures under
+"Live" (`osmDrawn`).
+
+### Smaller things
+
+- **Brotli made at build time.** Cloudflare compresses as it sends, at a low setting. The deploy now
+  leaves a Brotli 11 copy beside each script, stylesheet and the renderer, and the Worker serves it:
+  renderer 1,123 kB to 867 kB, MapLibre 289 to 234 kB, its worker 146 to 122 kB, React 69 to 59 kB.
+- **The ruler** redrew its canvas on every frame of any pan with north or south in it: 3.5 to 3.9% of
+  the page thread's work in two profiles of a scripted pan (CPU x4), 0.1% after.
+- **Elevation workers** (two) start on first use; vector Topo draws no relief.
+- **Pack pointers carry `headBytes`** from the next publish, so the first request asks for the
+  header exactly (121 kB and 182 kB) instead of 256 kB each.
+
+## Live
+
+The deployed site, phone profile, CPU x4, fast 4G, three runs each, medians; measured within the
+same hour on a quiet machine (load average 1 to 10). "Before" is main at `a4bb039`; the three pushes
+are `e694a0f` (DOC in the worker, the pack cache, the early start and slow-link order, the first zoom
+hold), `e3fc100` (first-visit order, the ruler, review fixes) and `a671081` (Brotli).
+
+| Cold load | Before | `e694a0f` | `e3fc100` | `a671081` |
+| --- | ---: | ---: | ---: | ---: |
+| topo50 `topoReady` | 3,850 | 2,406 | 2,445 | 2,046 |
+| topo50 `topoComplete` | 5,254 | 3,502 | 3,643 | 3,139 |
+| topo50 `docDrawn` | 2,408 | 4,388 | 4,561 | 3,998 |
+| topo50 `blockingMs` | 657 | 287 | 418 | 285 |
+| topo50 bytes until 3 s after complete | 7.21 MB | 4.82 MB | 4.82 MB | 4.48 MB |
+| country `osmDrawn` (first visit) | 5,296 | 2,531 | 2,120 | 2,037 |
+
+| Warm load | Before | `e694a0f` | `e3fc100` | `a671081` |
+| --- | ---: | ---: | ---: | ---: |
+| topo50 `topoComplete` | 1,889 | 1,291 | 2,586 (load 10) | 1,409 |
+| topo50 `blockingMs` | 590 | 246 | 978 (load 10) | 281 |
+| country `osmDrawn` | 1,758 | 1,066 | 1,239 | 1,028 |
+
+So on a phone-class device on 4G a shared link to a Topo view is complete in 3.1 s where it took
+5.3 s, and a first visit has a map in 2.0 s where it took 5.3 s. The price is the one described
+above: on such a link the DOC overlay now follows the basemap (4.0 s) instead of preceding it (2.4 s).
+
+Desktop profile, unthrottled, three runs: topo50 `topoComplete` 580 to 552 ms cold (428 and 494 in
+between; within noise of each other) and 550 to 420 ms warm; a second visit transfers 4.6 kB where it
+transferred 3.45 MB. topo250, against the morning's baseline: 1,104 to 554 ms cold, 906 to 452 ms
+warm, and 1.0 MB to 4.6 kB on the second visit. The scripted pan and zoom still held every frame
+(gap p95 16.7 ms, the layer's own time p95 under 1 ms).
+
+Other checks on the deployed site: a second visit with the network off now draws vector Topo (it
+failed before, having no header or tiles kept); Chrome is sent the Brotli copies (renderer
+868,382 bytes, was 1,123 kB; scripts 336 kB in all, was 415 kB) and a client that takes only gzip or
+nothing gets the edge's own encoding as before; time to first byte through the Worker is the same
+30 ms as the static path once warm.
+
+## Left alone, and why
+
+- **The renderer's size.** naga (shader translation) is 28% of the module and wgpu-core 21%.
+  `wasm-opt` -O3 and -Oz shrink the raw module 6 and 10% but not its compressed size (Brotli 1,023
+  and 1,025 kB against 1,011 kB at quality 5). wgpu 30's GL backend cannot be handed GLSL made at
+  build time (the passthrough exists in wgpu-hal but is not exposed, and skips the binding
+  reflection the backend needs), so naga stays. Building everything for size instead of speed gives
+  760 kB (`opt-level = "s"`) or 714 kB (`"z"`) against 867 kB; not taken without measuring what it
+  costs tile decoding and frame time on a phone.
+- **Shader compilation at start** (about 270 ms of a 4x-slowed first frame, 70 ms unslowed): wgpu
+  links each program and waits for it. It already overlaps the first tiles' download and decoding.
+- **Topo250's tiles are large**: one zoom 9.5 view is 4 to 9 MB (single tiles of 1.0 and 1.6 MB).
+  That is the pack's levels and tile size, which belong to the pack's publisher.
+- **`headBytes`** is written by `toporender/tools/national-pack.sh` from the next publish; until a
+  pack is published with it the first request still asks for 256 kB.
+- **Real devices.** Nothing above was run on a phone. The GPU's share of a frame, and decode time on
+  phone cores (the benchmark does not slow workers), are unmeasured here.
