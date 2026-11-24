@@ -7,6 +7,7 @@
 
 pub mod doc;
 mod edges;
+mod links;
 pub mod linz;
 mod motorway;
 mod node;
@@ -87,6 +88,8 @@ pub struct Stats {
     pub doc_added_km: f64,
     pub doc_edges: usize,
     pub ramps: usize,
+    /// Straight links made between line ends that stop short of each other.
+    pub links: usize,
     pub km: BTreeMap<Class, f64>,
 }
 
@@ -113,6 +116,7 @@ pub fn build(mut input: Input, tracks: &[doc::Track], opts: &Options) -> Network
     drop(index);
     let (at, mut raw) = edges::split(&input.lines, sites, opts);
     stats.doc_edges = doc::attribute(&mut raw, &matches, tracks, base, &mut input);
+    stats.links = links::dead_ends(&at, &mut raw);
     stats.ramps = motorway::mark(at.len(), &mut raw);
     let raw = edges::contract(at.len(), raw);
     let (nodes, edges) = edges::finish(&at, raw, opts, &mut stats);

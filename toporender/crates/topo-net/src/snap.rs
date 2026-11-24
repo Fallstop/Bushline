@@ -55,8 +55,12 @@ pub(crate) fn nearest_on(line: &[Q], p: (f64, f64)) -> (f64, (f64, f64), f64) {
 
 /// Usable edges near `p` (lattice steps), nearest first: all within the
 /// profile's reach, or failing that the single nearest within its far reach.
-/// `Err` lists tiles that must be loaded first.
-pub(crate) fn snaps(g: &Graph, profile: &Profile, p: (f64, f64)) -> Result<Vec<Snap>, Vec<u32>> {
+/// `wide` takes the nearest edges within the far reach whatever is close, for
+/// when the first choice led nowhere. `Err` lists tiles that must be loaded first.
+pub(crate) fn snaps(g: &Graph, profile: &Profile, p: (f64, f64), wide: bool) -> Result<Vec<Snap>, Vec<u32>> {
+    if wide {
+        return within(g, profile, p, profile.far_reach);
+    }
     let near = within(g, profile, p, profile.reach)?;
     if !near.is_empty() {
         return Ok(near);

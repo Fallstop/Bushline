@@ -93,6 +93,8 @@ pub struct Search {
     profile: Profile,
     floor: f64,
     ends: Option<(Vec<Snap>, Vec<Snap>)>,
+    /// The second try: every edge within the far reach is a place to join.
+    wide: bool,
     open: BinaryHeap<Open>,
     seen: Map<Seen>,
     /// Junctions of the goal snaps' edges: which snap, and whether it is the far end.
@@ -115,6 +117,7 @@ impl Search {
             floor: f64::from(floor),
             profile,
             ends: None,
+            wide: false,
             open: BinaryHeap::new(),
             seen: Map::default(),
             goals: Map::default(),
@@ -127,7 +130,7 @@ impl Search {
     /// Runs until the way is known or a tile is missing.
     pub fn run(&mut self, g: &Graph) -> Outcome {
         if self.ends.is_none() {
-            let (a, b) = (snaps(g, &self.profile, self.from), snaps(g, &self.profile, self.to));
+            let (a, b) = (snaps(g, &self.profile, self.from, self.wide), snaps(g, &self.profile, self.to, self.wide));
             let (starts, goals) = match (a, b) {
                 (Ok(a), Ok(b)) => (a, b),
                 (a, b) => {
@@ -171,6 +174,17 @@ impl Search {
                 let (other, at) = if at_far { (NodeId { tile: node.tile, node: edge.a }, line[0]) } else { (tile.far(node.tile, edge), line[line.len() - 1]) };
                 self.reach(other, at, cost + f64::from(edge.len) * rate, Prev::Edge { from: node, edge: e, rev: at_far });
             }
+        }
+        // The nearest line may be a stray piece that joins nothing (a spur cut
+        // off by a hut, a fragment across a river). Before settling for the
+        // straight line, try again from every line within the far reach.
+        if matches!(self.finish, Finish::Straight) && !self.wide && self.settled < self.profile.most_settled {
+            self.wide = true;
+            self.ends = None;
+            self.open.clear();
+            self.seen.clear();
+            self.goals.clear();
+            return self.run(g);
         }
         Outcome::Done(self.assemble(g))
     }

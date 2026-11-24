@@ -57,7 +57,12 @@ that is a decision for the owner, not a build flag.
    only of highway and motorway edges, one of them motorway, is a ramp (373
    edges). Where a motorway simply ends, only two edges meet and the highway
    stays walkable.
-4. **Edges.** Lines are cut at junctions, joined again through junctions where
+4. **Gaps.** A foot track's dead end within 50 m of another line's dead end
+   is joined to it by a straight edge of class `Off` (102 nationally): LINZ
+   draws a track up to a hut and starts the next one on the far side, or stops
+   at a river bank and carries on from the other. Two road ends near each
+   other are left alone; they are two culs-de-sac.
+5. **Edges.** Lines are cut at junctions, joined again through junctions where
    exactly two edges of the same kind meet, simplified to within 1 m and moved
    onto a 0.5 m lattice, the same step as the map pack.
 
@@ -93,11 +98,11 @@ Measured 2026-11-24 on the workstation (Ryzen 9 5900X), release 67 data:
 
 **Hut to hut.** Every DOC hut with its three nearest huts within 15 km in a
 straight line: 1,618 pairs, median 5.8 km apart. The app's DOC graph joins 24%
-of them. This network follows a line for 62%: 80% where both huts are within
-150 m of a line, 58% where one is 0.5 to 2 km off (the last stretch comes back
+of them. This network follows a line for 66%: 85% where both huts are within
+150 m of a line, 64% where one is 0.5 to 2 km off (the last stretch comes back
 as `Class::Off`), and none of the 326 pairs with a hut more than 2 km from any
-line. Searches took 0.3 ms at the median and 14 ms at worst, reading 2 tiles
-at the median and 20 at worst.
+line. Searches took 0.4 ms at the median and 36 ms at worst (the machine was
+busy), reading 2 tiles at the median and 20 at worst.
 
 Choices, by measurement (before edges were cut at tile boundaries): 8 km tiles
 made the file 20.0 MB and the Auckland route 138 kB; 32 km tiles 17.0 MB and
@@ -125,7 +130,9 @@ is not loaded it returns `Outcome::Need(tiles)`, the host loads them with
   between the point and the line costs five times a track and comes back as
   its own run (`Class::Off`), for the app to draw as a straight line. Trying
   several edges is what stops a leg starting on a stray fragment that happens
-  to be nearest.
+  to be nearest. If the search still ends with the straight line, it runs
+  once more from every edge within 2 km of each end, since the nearest line
+  may be a spur that joins nothing.
 - **Straight.** The straight line between the two points costs eight times a
   track and is always a candidate: with following on, a track round the range
   is wanted rather than a line over it, until the track is eight times as

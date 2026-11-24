@@ -20,7 +20,9 @@ pub enum Class {
     /// A motorway or one of its ramps: never walked.
     Motorway = 8,
     Ferry = 9,
-    /// Not in the file: the straight stretch between a point and the network.
+    /// Not on any mapped line: the straight stretch between a point and the
+    /// network, or between two line ends that stop short of each other (a hut
+    /// in the gap, a ford). The second kind is in the file.
     Off = 10,
 }
 
@@ -29,7 +31,7 @@ pub const CLASSES: usize = 11;
 impl Class {
     pub fn from_u8(v: u8) -> Option<Class> {
         use Class::*;
-        [FootTrack, Route, CycleTrack, VehicleTrack, RoadUnmetalled, RoadMetalled, RoadSealed, Highway, Motorway, Ferry].get(usize::from(v)).copied()
+        [FootTrack, Route, CycleTrack, VehicleTrack, RoadUnmetalled, RoadMetalled, RoadSealed, Highway, Motorway, Ferry, Off].get(usize::from(v)).copied()
     }
     pub fn name(self) -> &'static str {
         use Class::*;

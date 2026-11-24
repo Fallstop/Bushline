@@ -220,3 +220,13 @@ fn a_track_is_found_from_a_tile_it_only_passes_through() {
     assert_eq!(r.runs.len(), 1);
     assert!((r.metres - whole).abs() < 2.0, "{} vs {whole}", r.metres);
 }
+
+#[test]
+fn looks_wider_when_the_nearest_line_leads_nowhere() {
+    // The goal is 400 m from a stray piece of track and 600 m from the track the start is on;
+    // neither is within the near reach, so the first try joins only the stray piece.
+    let nodes = [(0.0, 0.0), (3000.0, 0.0), (2800.0, 1000.0), (3200.0, 1000.0)];
+    let file = network(&nodes, &[(0, 1, Class::FootTrack, &[]), (2, 3, Class::FootTrack, &[])]);
+    let (r, _) = route(&file, (0.0, 0.0), (3000.0, 600.0));
+    assert_eq!(classes(&r), vec![(Class::FootTrack, 3000), (Class::Off, 600)]);
+}

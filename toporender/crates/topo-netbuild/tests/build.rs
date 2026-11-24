@@ -51,8 +51,10 @@ fn lines_that_cross_join_unless_a_bridge_is_there() {
 
     let (net, file) = make(cross(), &[&[(480.0, 0.0), (520.0, 0.0)]], &[]);
     assert_eq!((net.stats.crossings, net.stats.separated, net.stats.edges), (0, 1, 2));
-    // With no way between them the leg is straight, not along either line.
-    assert!(!route(&file, (0.0, 0.0), (500.0, 500.0)).followed);
+    // With no way between them the leg takes one line and a straight stretch; it never turns from one onto the other.
+    let r = route(&file, (0.0, 0.0), (500.0, 500.0));
+    assert!(!r.runs.iter().any(|r| r.class == Class::RoadSealed) || !r.runs.iter().any(|r| r.class == Class::FootTrack), "{:?}", runs(&r));
+    assert!(r.runs.iter().any(|r| r.class == Class::Off && r.metres > 400.0), "{:?}", runs(&r));
 }
 
 #[test]
@@ -134,4 +136,16 @@ fn doc_bridges_a_gap_linz_left_between_two_tracks() {
     let r = route(&make(lines(), &[], &[track]).1, (0.0, 0.0), (1000.0, 0.0));
     assert!(r.followed && r.runs.iter().all(|r| r.class == Class::FootTrack), "{:?}", runs(&r));
     assert!((r.metres - 1000.0).abs() < 2.0, "{}", r.metres);
+}
+
+#[test]
+fn track_ends_that_stop_either_side_of_a_hut_are_linked_by_a_straight_stretch() {
+    // 36 m between the two ends, as either side of Blyth Hut.
+    let lines = vec![line(Class::FootTrack, &[(0.0, 0.0), (800.0, 0.0)]), line(Class::FootTrack, &[(836.0, 0.0), (1500.0, 0.0)])];
+    let (net, file) = make(lines, &[], &[]);
+    assert_eq!(net.stats.links, 1);
+    assert_eq!(runs(&route(&file, (0.0, 0.0), (1500.0, 0.0))), vec![(Class::FootTrack, 800), (Class::Off, 36), (Class::FootTrack, 664)]);
+    // Two road ends the same distance apart are two culs-de-sac.
+    let roads = vec![line(Class::RoadSealed, &[(0.0, 0.0), (800.0, 0.0)]), line(Class::RoadSealed, &[(836.0, 0.0), (1500.0, 0.0)])];
+    assert_eq!(make(roads, &[], &[]).0.stats.links, 0);
 }

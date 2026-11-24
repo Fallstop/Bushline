@@ -33,7 +33,10 @@ pub(crate) fn build(b: &Build) -> Result<()> {
     let net = topo_netbuild::build(input, &tracks, &opts);
     let s = &net.stats;
     eprintln!("graph: {} junctions, {} edges, {} shape points ({:.1} s)", s.junctions, s.edges, s.points, start.elapsed().as_secs_f64());
-    eprintln!("crossings joined {}, kept apart by a bridge or tunnel {}, motorway ramps {}", s.crossings, s.separated, s.ramps);
+    eprintln!(
+        "crossings joined {}, kept apart by a bridge or tunnel {}, motorway ramps {}, gaps between line ends linked {}",
+        s.crossings, s.separated, s.ramps, s.links
+    );
     if !tracks.is_empty() {
         eprintln!("DOC: {} tracks, {:.0} km on LINZ lines ({} edges named), {:.0} km added", tracks.len(), s.doc_matched_km, s.doc_edges, s.doc_added_km);
     }

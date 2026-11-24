@@ -73,6 +73,8 @@ class WalkNetwork(
                 }
             }
             if (temp.length() != n.at.bytes || digest.digest().joinToString("") { "%02x".format(it) } != n.at.sha256) throw IOException("the file is not what the pointer names")
+            // The first builds kept their tiles in a directory of this name.
+            File(root, n.name).takeIf { it.isDirectory }?.deleteRecursively()
             if (!temp.renameTo(File(root, n.name))) throw IOException("could not keep ${n.name}")
             // Every tile is in the file now.
             File(root, n.name + TILES).deleteRecursively()
