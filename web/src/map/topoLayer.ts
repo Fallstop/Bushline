@@ -9,7 +9,7 @@ import { type CustomLayerInterface, type Map as MlMap } from 'maplibre-gl';
 import init, { TopoLayer } from '../topo/pkg/topo_web.js';
 import { keepOnlyPacks } from './packCache';
 import { program } from './topoBlit';
-import { bootTopo, MAIN_ABOVE, OVERVIEW_BELOW, OVERVIEW_MAX_UPP, type TopoPointer } from './topoBoot';
+import { bootTopo, MAIN_ABOVE, OVERVIEW_BELOW, OVERVIEW_MAX_UPP, stopTopoWorkers, type TopoPointer } from './topoBoot';
 import { statusReporter, type TopoStatus } from './topoStatus';
 
 export type { TopoPointer, TopoStatus };
@@ -114,7 +114,7 @@ export async function createTopoLayer(
   let compiled: WebAssembly.Module;
   // Usually started already, by the page (controller.ts), while the map was still being made.
   const boot = bootTopo(map.getZoom() < OVERVIEW_BELOW);
-  const workers = boot.workers;
+  const workers = boot.workers();
   try {
     const [module, main] = await Promise.all([boot.module, boot.main]);
     const head = main.head;
@@ -136,7 +136,7 @@ export async function createTopoLayer(
       topo = await create(canvas, false);
     }
   } catch (e) {
-    for (const w of workers) w.terminate();
+    stopTopoWorkers();
     report({ state: 'failed', reason: String((e as Error)?.message ?? e), tiles });
     throw e;
   }

@@ -39,9 +39,10 @@ export interface TopoBoot {
   /**
    * Topo50's tile workers, told to set themselves up as soon as the module and the header are in:
    * started only when the layer was made, they were still starting when its first frame asked
-   * for tiles, and the page then waited on them with nothing to do.
+   * for tiles, and the page then waited on them with nothing to do. The same ones on every call,
+   * until `stopTopoWorkers`.
    */
-  workers: Worker[];
+  workers: () => Worker[];
   /**
    * Topo250, or null when none is published (it is optional: the main pack's own overview levels
    * then serve); rejects when it could not be fetched.
@@ -74,6 +75,16 @@ async function pointerOf(name: 'current' | 'topo250'): Promise<TopoPointer | nul
 }
 
 let boot: TopoBoot | undefined;
+let tileWorkers: Worker[] | undefined;
+
+/**
+ * Stop the tile workers: the layer failed, or the page left vector Topo before making it (each
+ * idle worker holds an instance of the renderer). A layer made later starts new ones.
+ */
+export function stopTopoWorkers() {
+  tileWorkers?.forEach((w) => w.terminate());
+  tileWorkers = undefined;
+}
 
 /** Start (once) everything the layer waits for. `overviewFirst`: the view opens on Topo250. */
 export function bootTopo(overviewFirst = false): TopoBoot {
@@ -89,17 +100,22 @@ export function bootTopo(overviewFirst = false): TopoBoot {
   const overview = () => (overviewStart ??= overviewPointer.then(async (pointer) => (pointer ? { pointer, head: await packHead(pointer) } : null)));
   for (const p of [module, main, overviewPointer]) p.catch(() => {});
   if (overviewFirst) overview().catch(() => {});
-  const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
-  const workers = Array.from({ length: count }, () => {
-    const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-    w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
-    w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
-    return w;
-  });
-  // Without a module or a header there is no layer, and nothing for them to do.
-  Promise.all([module, main]).then(
-    ([m, { head }]) => workers.forEach((w) => w.postMessage({ type: 'init', module: m, head })),
-    () => workers.forEach((w) => w.terminate()),
-  );
+  const workers = () =>
+    (tileWorkers ??= (() => {
+      const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+      const made = Array.from({ length: count }, () => {
+        const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+        w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
+        w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
+        return w;
+      });
+      // Without a module or a header there is no layer, and nothing for them to do.
+      Promise.all([module, main]).then(
+        ([m, { head }]) => made.forEach((w) => w.postMessage({ type: 'init', module: m, head })),
+        () => tileWorkers === made && stopTopoWorkers(),
+      );
+      return made;
+    })());
+  workers();
   return (boot = { module, main, workers, overview });
 }

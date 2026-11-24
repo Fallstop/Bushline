@@ -15,7 +15,7 @@ import { startData } from './mapData';
 import { CAMERA_KEY, opensOnVector, savedCamera, startCamera, startMpp, useMap, vectorDraws } from './mapState';
 import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
 import { addTent, registerDemFill, registerDocJson } from './symbols';
-import { bootTopo, OVERVIEW_BELOW } from './topoBoot';
+import { bootTopo, OVERVIEW_BELOW, stopTopoWorkers } from './topoBoot';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -91,6 +91,8 @@ function applyVisibility() {
     // renderer waits for what is on screen: `topoWhenIdle` starts it once DOC is in.
     if (topoSoon || vector) void ensureTopo();
   } else if (map.getLayer(TOPO_LAYER)) map.removeLayer(TOPO_LAYER);
+  // Workers started for a layer that was then never asked for.
+  else if (!topoLayer && !topoAdding) stopTopoWorkers();
   map.getCanvas().style.background = basemap === 'aerial' ? '#061a2c' : '';
 }
 
