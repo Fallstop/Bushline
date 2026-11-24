@@ -21,6 +21,11 @@ class FakeRelease(
     val rawMvt = byteArrayOf(26, 0)
     val gzipMvt = java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(rawMvt) } }.toByteArray()
     var corruptPath: String? = null
+    /** Answer JSON metadata gzipped when the request allows it, as the server does; [gzipped] counts those answers. */
+    var gzipJson = false
+    val gzipped = java.util.concurrent.atomic.AtomicInteger()
+    /** Cut the end off each gzipped answer: a whole response whose gzip is not. */
+    var brokenGzip = false
     private val requested = java.util.concurrent.ConcurrentLinkedQueue<String>()
     fun requestedPaths(): List<String> = requested.toList()
     init {
@@ -65,6 +70,12 @@ class FakeRelease(
                 if (start >= bytes.size) return MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */${bytes.size}")
                 val sent = bytes.copyOfRange(start, bytes.size)
                 if (path == corruptPath) sent[sent.lastIndex] = (sent.last() + 1).toByte()
+                if (gzipJson && request.getHeader("Accept-Encoding") == "gzip" && (path == "/v1/release" || path.endsWith(".json"))) {
+                    val whole = java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(sent) } }.toByteArray()
+                    val packed = if (brokenGzip) whole.copyOf(whole.size - 4) else whole
+                    gzipped.incrementAndGet()
+                    return MockResponse().setHeader("Content-Encoding", "gzip").setHeader("Vary", "Accept-Encoding").setBody(Buffer().write(packed))
+                }
                 return MockResponse().setResponseCode(if (start == 0) 200 else 206)
                     .setHeader("ETag", tag).setHeader("Cache-Control", "public, max-age=31536000, immutable, no-transform")
                     .apply { if (start > 0) setHeader("Content-Range", "bytes $start-${bytes.size - 1}/${bytes.size}")

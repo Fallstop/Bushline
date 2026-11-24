@@ -40,6 +40,24 @@ class TileClientTest {
         assertThrows(IllegalArgumentException::class.java) { CellIndex.parse(index.replace("\"x\":0", "\"x\":2").toByteArray(), layer) }
         Unit
     }
+    @Test fun gzippedMetadataIsVerifiedDecodedAndPlainAnswersStillRead() = FakeRelease().use { fake ->
+        val plain = client(fake, dir()).refresh()
+        assertEquals(0, fake.gzipped.get())
+        fake.gzipJson = true
+        val packed = client(fake, dir()).refresh()
+        // The pointer, then a descriptor and a cell index for each of the three layers.
+        assertEquals(7, fake.gzipped.get())
+        assertArrayEquals(plain.snapshot, packed.snapshot)
+        assertEquals(3, packed.indices.size)
+        // The hash is of the JSON, so a gzip of the wrong bytes is refused like the wrong bytes.
+        fake.corruptPath = "/v1/r/r1/layers/aerial.json"
+        assertThrows(IllegalArgumentException::class.java) { client(fake, dir()).refresh() }
+        // A whole answer that is not a whole gzip is a bad body too, not a failing network.
+        fake.corruptPath = null
+        fake.brokenGzip = true
+        assertThrows(IllegalArgumentException::class.java) { client(fake, dir()).refresh() }
+        Unit
+    }
     @Test fun polygonPlanDedupeDiffAndAreaDurability() = FakeRelease().use { fake ->
         val root = dir(); val metadata = client(fake, File(root, "metadata")); val r = metadata.refresh()
         val polygon = AreaPlanner.bounds(Bounds(-170.0, 5.0, -10.0, 70.0))

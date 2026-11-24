@@ -115,21 +115,36 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
         return VerifiedRelease(release, indices, bytes, datasets, pointer)
     }
 
-    private fun fetch(path: String, cap: Int): ByteArray = transport.get(path, emptyMap()).use { r ->
+    /**
+     * Metadata is asked for gzipped (a quarter of the bytes for a whole release) and is checked decoded: every
+     * hash and length in the API describes the JSON itself. A server or proxy that answers plain is read plain.
+     */
+    private fun fetch(path: String, cap: Int): ByteArray = transport.get(path, mapOf("Accept-Encoding" to "gzip")).use { r ->
         // An HTTP failure is the server's, unlike a malformed or tampered body, so it surfaces as I/O.
         if (r.status != 200) throw java.io.IOException("Metadata HTTP ${r.status}")
-        require(r.header("Content-Encoding") == null)
+        val coding = r.header("Content-Encoding")
+        val gzip = coding != null && (coding.equals("gzip", ignoreCase = true) || coding.equals("x-gzip", ignoreCase = true))
+        require(coding == null || gzip)
         val length = r.header("Content-Length")?.toLongOrNull()
         require(length == null || length in 1..cap.toLong())
-        val out = java.io.ByteArrayOutputStream()
-        r.body.use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val n = input.read(buffer); if (n < 0) break
-                require(out.size().toLong() + n <= cap); out.write(buffer, 0, n)
-            }
+        val sent = r.body.use { it.bounded(cap) }
+        require(length == null || sent.size.toLong() == length)
+        // Read whole before decoding, so a gzip that is whole but wrong is a bad body like any other, not the network failing.
+        if (!gzip) sent else try {
+            java.util.zip.GZIPInputStream(sent.inputStream()).use { it.bounded(cap) }
+        } catch (e: java.io.IOException) {
+            throw IllegalArgumentException("Malformed gzip metadata", e)
         }
-        out.toByteArray().also { require(length == null || it.size.toLong() == length) }
+    }
+
+    private fun java.io.InputStream.bounded(cap: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val n = read(buffer); if (n < 0) break
+            require(out.size().toLong() + n <= cap); out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
     }
 }
 internal fun verify(bytes: ByteArray, blob: Blob) {

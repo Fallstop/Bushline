@@ -121,6 +121,17 @@ Alloc`): 677 ms of every launch on the main thread. Three things made nearly all
 and 2.23 MB less is downloaded per launch. `release.areas` is now the wait for `release.decode`, the
 one large parse left at launch (about 420 ms off the main thread, and most of the 125 MB still freed).
 
+## A changed release is fetched gzipped
+
+When the pointer has changed, the whole release is still fetched. The tile server now answers a request
+that allows it with gzipped JSON (docs/tile-api.md, "JSON content coding"), and `MetadataClient` asks for
+it and verifies each file decoded, as every hash and length describes the JSON itself. Through the dev
+origin the metadata of release `2026.11-nz15` is 2,233,134 bytes plain and 528,646 gzipped (`curl`, summing
+the pointer, five layer descriptors, five cell indices and two dataset descriptors). A proxy that decodes
+on the way is read as before. A whole release fetched this way from the live server verified, from the
+JVM (`DocRepositoryTest.nationalSnapshotFromALiveServer`, which does not record the coding it was sent);
+nothing was timed on the phone.
+
 ## The GPU driver compiled every Topo pipeline at every launch
 
 With the garbage gone, a launch profile put the renderer's first frames in the Adreno driver, compiling
