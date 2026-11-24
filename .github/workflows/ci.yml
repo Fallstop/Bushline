@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# On main a run in progress finishes and the newest push waits behind it; cancelling there meant
+# that with several pushes inside one run's length, no commit on main was ever fully checked.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   android:
