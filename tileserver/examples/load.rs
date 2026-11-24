@@ -1,55 +1,186 @@
+//! Replays a request list (see the `sample` example) and reports latency and throughput.
 use anyhow::{Result, ensure};
-use std::{sync::Arc, time::Instant};
+use clap::Parser;
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Instant,
+};
+
+#[derive(Parser)]
+struct Args {
+    /// Bare origin, for example http://127.0.0.1:8098. It is not written to the result.
+    origin: String,
+    /// Request list: one root-relative path per line, replayed in order by all workers.
+    #[arg(long)]
+    urls: PathBuf,
+    #[arg(long, default_value_t = 16)]
+    concurrency: usize,
+    /// Measured requests; defaults to one pass over the list.
+    #[arg(long)]
+    requests: Option<usize>,
+    /// Unmeasured requests from the start of the list before the run; 0 keeps a cold run cold.
+    #[arg(long, default_value_t = 0)]
+    warmup: usize,
+    /// All requests as streams of one prior-knowledge HTTP/2 connection instead of
+    /// one HTTP/1.1 connection per worker.
+    #[arg(long)]
+    h2: bool,
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Free-text description copied into the result (build, cache state, machine load).
+    #[arg(long, default_value = "")]
+    label: String,
+}
+struct Sample {
+    class: usize,
+    status: u16,
+    bytes: usize,
+    millis: f64,
+}
+/// Groups paths the way the server's work differs: tiles per layer, archives, metadata.
+fn class(path: &str) -> String {
+    let parts: Vec<_> = path.split('/').collect();
+    match parts.as_slice() {
+        ["", "v1", "r", _, "t", layer, ..] => format!("tile:{layer}"),
+        ["", "v1", "o", ..] => "object".into(),
+        ["", "v1", "r", _, "layers", _, "cells.json"] => "cells".into(),
+        _ => "metadata".into(),
+    }
+}
+fn summary(v: &mut [f64]) -> serde_json::Value {
+    v.sort_by(f64::total_cmp);
+    let at = |q: f64| v[((v.len() - 1) as f64 * q) as usize];
+    serde_json::json!({"p50": at(0.5), "p90": at(0.9), "p99": at(0.99), "p999": at(0.999), "max": at(1.0)})
+}
 #[tokio::main]
 async fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args().collect();
+    let args = Args::parse();
+    let list = std::fs::read_to_string(&args.urls)?;
+    let paths: Vec<&str> = list.lines().filter(|l| l.starts_with('/')).collect();
     ensure!(
-        args.len() == 5,
-        "usage: load URL concurrency requests-per-worker output.json"
+        !paths.is_empty() && args.concurrency > 0,
+        "empty request list"
     );
-    let concurrency: usize = args[2].parse()?;
-    let count: usize = args[3].parse()?;
-    ensure!(concurrency > 0 && count > 0, "positive counts required");
-    let client = reqwest::Client::new();
-    let url = Arc::new(args[1].clone());
-    for _ in 0..100 {
-        let r = client.get(url.as_str()).send().await?;
-        ensure!(r.status() == 200, "warmup failed");
-        r.bytes().await?;
+    let mut names: Vec<String> = paths.iter().map(|p| class(p)).collect();
+    names.sort();
+    names.dedup();
+    let targets: Arc<Vec<(String, usize)>> = Arc::new(
+        paths
+            .iter()
+            .map(|p| {
+                (
+                    format!("{}{p}", args.origin),
+                    names.binary_search(&class(p)).unwrap(),
+                )
+            })
+            .collect(),
+    );
+    let mut builder = reqwest::Client::builder().pool_max_idle_per_host(args.concurrency);
+    if args.h2 {
+        builder = builder.http2_prior_knowledge();
     }
-    let barrier = Arc::new(tokio::sync::Barrier::new(concurrency + 1));
+    let client = builder.build()?;
+    for (url, _) in targets.iter().cycle().take(args.warmup) {
+        client.get(url).send().await?.bytes().await?;
+    }
+    let total = args.requests.unwrap_or(targets.len());
+    let next = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(tokio::sync::Barrier::new(args.concurrency + 1));
     let mut tasks = Vec::new();
-    for _ in 0..concurrency {
-        let client = client.clone();
-        let url = url.clone();
-        let barrier = barrier.clone();
+    for _ in 0..args.concurrency {
+        let (client, targets, next, barrier) = (
+            client.clone(),
+            targets.clone(),
+            next.clone(),
+            barrier.clone(),
+        );
         tasks.push(tokio::spawn(async move {
             barrier.wait().await;
-            let mut latencies = Vec::with_capacity(count);
-            let mut bytes = 0;
-            for _ in 0..count {
+            let mut samples = Vec::new();
+            let mut errors = 0usize;
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= total {
+                    return (samples, errors);
+                }
+                let (url, class) = &targets[i % targets.len()];
                 let start = Instant::now();
-                let r = client.get(url.as_str()).send().await?;
-                ensure!(r.status() == 200, "load request failed");
-                bytes += r.bytes().await?.len();
-                latencies.push(start.elapsed().as_secs_f64() * 1000.0);
+                let done = async {
+                    let r = client.get(url).send().await?;
+                    let status = r.status().as_u16();
+                    Ok::<_, reqwest::Error>((status, r.bytes().await?.len()))
+                };
+                match done.await {
+                    Ok((status, bytes)) => samples.push(Sample {
+                        class: *class,
+                        status,
+                        bytes,
+                        millis: start.elapsed().as_secs_f64() * 1000.0,
+                    }),
+                    Err(_) => errors += 1,
+                }
             }
-            Ok::<_, anyhow::Error>((latencies, bytes))
         }));
     }
     let start = Instant::now();
     barrier.wait().await;
-    let mut latencies = Vec::new();
-    let mut bytes = 0;
+    let mut samples = Vec::new();
+    let mut errors = 0;
     for task in tasks {
-        let (v, n) = task.await??;
-        latencies.extend(v);
-        bytes += n;
+        let (s, e) = task.await?;
+        samples.extend(s);
+        errors += e;
     }
     let seconds = start.elapsed().as_secs_f64();
-    latencies.sort_by(f64::total_cmp);
-    let result = serde_json::json!({"requests":latencies.len(),"concurrency":concurrency,"warmupRequests":100,"elapsedSeconds":seconds,"requestsPerSecond":latencies.len() as f64/seconds,"p50Milliseconds":latencies[(latencies.len()-1)/2],"p99Milliseconds":latencies[(latencies.len()-1)*99/100],"responseBytes":bytes,"errors":0});
-    std::fs::write(&args[4], serde_json::to_vec_pretty(&result)?)?;
+    ensure!(!samples.is_empty(), "every request failed");
+    let bytes: usize = samples.iter().map(|s| s.bytes).sum();
+    let mut statuses = BTreeMap::new();
+    for s in &samples {
+        *statuses.entry(s.status.to_string()).or_insert(0usize) += 1;
+    }
+    let mut classes = serde_json::Map::new();
+    for (i, name) in names.iter().enumerate() {
+        let mut v: Vec<f64> = samples
+            .iter()
+            .filter(|s| s.class == i)
+            .map(|s| s.millis)
+            .collect();
+        let n: usize = samples
+            .iter()
+            .filter(|s| s.class == i)
+            .map(|s| s.bytes)
+            .sum();
+        if !v.is_empty() {
+            classes.insert(
+                name.clone(),
+                serde_json::json!({"requests": v.len(), "meanBytes": n / v.len(), "milliseconds": summary(&mut v)}),
+            );
+        }
+    }
+    let mut all: Vec<f64> = samples.iter().map(|s| s.millis).collect();
+    let result = serde_json::json!({
+        "label": args.label,
+        "protocol": if args.h2 { "h2c, one connection" } else { "HTTP/1.1, one connection per worker" },
+        "concurrency": args.concurrency,
+        "warmupRequests": args.warmup,
+        "requests": samples.len(),
+        "errors": errors,
+        "elapsedSeconds": seconds,
+        "requestsPerSecond": samples.len() as f64 / seconds,
+        "megabytesPerSecond": bytes as f64 / 1e6 / seconds,
+        "responseBytes": bytes,
+        "statuses": statuses,
+        "milliseconds": summary(&mut all),
+        "classes": classes,
+    });
+    if let Some(out) = &args.out {
+        std::fs::write(out, serde_json::to_vec_pretty(&result)?)?;
+    }
     println!("{result}");
     Ok(())
 }
