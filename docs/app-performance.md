@@ -28,6 +28,9 @@ were noisy here: runs of the same build differed by up to 80 mA, more than any c
 
 ## Where it started (main `56aa9f8`)
 
+The build measured here and as "before" in the next section turned out to carry a Topo library older
+than its source; see the closing comparison, which repeats the measurement against the right one.
+
 | Pan session, vector Topo | Three runs |
 | --- | --- |
 | Frames while moving, late | 1,211 to 1,225, none late; worst gap 22 ms |
@@ -188,6 +191,47 @@ without one (64 lowercase hex digits, as before).
 | `map.fullyRendered` | 1,024 ms, 1,031 ms | 1,004 ms, 1,004 ms |
 | First frame (`TotalTime`) | 470 ms, 476 ms | 452 ms, 465 ms |
 
+## Closing comparison
+
+Two things about the tables above came out at the end, and this section is the comparison free of both.
+
+- **The view drifted.** Each loop of drags ends a little off where it began, and over the evening the
+  camera moved out to open sea, where MapLibre has far less to draw. Runs within one table were always
+  taken back to back on the same view, but figures in different tables are not comparable (a session over
+  the sea costs the render thread about 9 s on either build, not 15). Here the camera was put back on the
+  documented view before each build's runs.
+- **The first "before" build carried an older Topo library.** It was main `56aa9f8` built with the
+  `libbushline_topo.so` found in the main checkout's build directory, which was a build from before that
+  commit. Its cold starts and the MapLibre comparison stand as differences between two builds, but the
+  true start is `56aa9f8` with the library built from its own source, which is what is used here.
+
+| Pan session at the documented view, alternating | `56aa9f8` | main `6c887a1` |
+| --- | --- | --- |
+| CPU, MapLibre's render thread | 17.0, 15.5, 15.4, 15.6 s | 10.3, 10.3 s |
+| CPU, whole process | 26.1, 23.4, 23.3, 23.4 s | 19.8, 19.2 s |
+| Mean time in the Topo layer per frame | 1.32, 1.31, 1.24, 1.30 ms | 0.82, 0.89 ms |
+| Frames while moving, late | 0 of about 1,210 in each | 0 of about 1,200 in each |
+| Battery current, mean | -129, -136, -147, -154 mA | -192, -191 mA |
+| PSS after the second session (native / graphics) | 385, 394 MB (191, 203 / 88) | 377 MB (201 / 87) |
+
+A third less render-thread CPU for the same frames, and about 50 mA more of the charger's current
+reaching the battery while panning: the first battery difference of the pass larger than its spread
+(six sessions against the older-library build gave -125 to -152 mA before and -175 to -194 mA after).
+
+| Cold start, ten launches each | Start | main `6c887a1` | With the patterns compiled once (`b94fe9b`) |
+| --- | --- | --- | --- |
+| First frame (`TotalTime`) | 614 ms (586 to 742) | 470 ms (431 to 491) | 452 ms (423 to 505) |
+| `map.ready` | 630 ms (564 to 701) | 430 ms (397 to 441) | 412 ms (390 to 450) |
+| `map.fullyRendered` | 1,718 ms (1,473 to 1,948) | 1,024 ms (1,001 to 1,040) | 1,004 ms (965 to 1,023) |
+| Main thread stopped for the collector | 633 ms (555 to 942) | 0 | 0 |
+| Large objects freed by the collector | 666 MB (656 to 732) | 126 MB | 126 MB |
+| `doc.parse` | 1,340 ms (1,222 to 1,521) | 369 ms (332 to 418) | 394 ms (339 to 447) |
+| `release.decode` | 889 ms (635 to 1,011) | 441 ms (399 to 528) | 265 ms (223 to 350) |
+| Longest Topo frame of the launch | 248 ms (227 to 295) | 50 ms (48 to 66) | 54 ms (51 to 58) |
+
+The cold-start "start" column is the older-library build; the library does not bear on the launch
+costs that changed (garbage, parsing and the driver's compiler).
+
 ## Measured and left
 
 - **MapLibre's shader compiler at launch: tried and removed.** The first shader MapLibre compiles also
@@ -215,6 +259,13 @@ without one (64 lowercase hex digits, as before).
   MapLibre's per-frame work on every layer and source (render tree 26%, tweakers 12%, drawing 16%), with
   no one cost to take. The fork's second upstream change (fill layers rebuilding vertex attributes each
   frame, about 5% of the thread) comes with the next MapLibre release.
+- **Native memory after zooming in and back out: found, not fixed, and not from this pass.** Going to
+  zoom 15 and back to zoom 12 and then panning leaves the native heap holding 150 to 185 MB allocated
+  (`dumpsys meminfo`, Heap Alloc; PSS 190 to 210 MB) on main's Topo source since `56aa9f8`, with or
+  without tonight's changes, against 91 MB with the older library, whose build predates that commit. A
+  launch straight at zoom 12 followed by the same panning holds 99 MB on both. The layer reports the
+  same tile and cell budgets either way, so what stays is on the CPU side. It needs a heap profile of
+  the layer (`topo-view`'s tiles after a change of level are the first place to look).
 - **A still map** draws no frames. Fifteen seconds at rest cost about 0.1 s of CPU, nearly all of it the
   compass.
 - **Late frames in a first session.** Three 38 s pan sessions run straight after an install and launch
