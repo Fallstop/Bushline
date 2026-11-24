@@ -75,9 +75,11 @@ import json, os, sys
 s = json.load(open(sys.argv[1]))
 if s["bytes"] != os.path.getsize(sys.argv[5]):
     sys.exit("the build summary does not describe this pack; rebuild it")
-print(json.dumps({"schemaVersion": 1, "url": "/topo/" + sys.argv[2], "bytes": s["bytes"], "sha256": sys.argv[3],
-                  "built": sys.argv[4], "sheets": s["sheets"], "extentNztm": s["extentNztm"], "levels": s["levels"],
-                  **json.loads(sys.argv[6])}, separators=(",", ":")))
+# The header's length (the pack's bytes 8 to 12), so a client's first request asks for exactly the header.
+head = int.from_bytes(open(sys.argv[5], "rb").read(12)[8:], "little")
+print(json.dumps({"schemaVersion": 1, "url": "/topo/" + sys.argv[2], "bytes": s["bytes"], "headBytes": head,
+                  "sha256": sys.argv[3], "built": sys.argv[4], "sheets": s["sheets"], "extentNztm": s["extentNztm"],
+                  "levels": s["levels"], **json.loads(sys.argv[6])}, separators=(",", ":")))
 EOF
 # The packs carry glyph outlines, and the Open Font License asks that its
 # text and copyright line go with them.
