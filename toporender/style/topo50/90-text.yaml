@@ -1,14 +1,14 @@
 # Printed labels. LINZ's product data already holds every label's baseline, so
 # nothing here places text; it only draws it.
 fonts:
-  Regular: NimbusSansLINZ-Regular.otf
-  Italic: NimbusSansLINZ-Italic.otf
-  Bold: NimbusSansLINZ-Bold.otf
-  Bold Italic: NimbusSansLINZ-BoldItalic.otf
-  Narrow: NimbusSansLINZ-Narrow.otf
-  Narrow Italic: NimbusSansLINZ-NarrowItalic.otf
-  Narrow Bold: NimbusSansLINZ-NarrowBold.otf
-  Narrow Bold Italic: NimbusSansLINZ-NarrowBoldItalic.otf
+  Regular: NimbusSans-Regular.otf
+  Italic: NimbusSans-Oblique.otf
+  Bold: NimbusSans-Bold.otf
+  Bold Italic: NimbusSans-BoldOblique.otf
+  Narrow: NimbusSansNarrow-Regular.otf
+  Narrow Italic: NimbusSansNarrow-Oblique.otf
+  Narrow Bold: NimbusSansNarrow-Bold.otf
+  Narrow Bold Italic: NimbusSansNarrow-BdOblique.otf
 palette:
   text_red: "#e76400"            # warm red of warning notes, on white paper
 # Size. `text_height` is the capital height (size type 0) or the em (type 2):

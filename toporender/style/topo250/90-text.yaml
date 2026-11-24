@@ -4,12 +4,12 @@
 # 4.1, is 9.1 mm wide; "Taumarunui", 6.1, is 15.4 mm). Labels run up to about
 # 25 mm from their point, so text layers fetch points that far out (`reach`).
 fonts:
-  Regular: NimbusSansLINZ-Regular.otf
-  Italic: NimbusSansLINZ-Italic.otf
-  Bold: NimbusSansLINZ-Bold.otf
-  Narrow: NimbusSansLINZ-Narrow.otf
-  Narrow Italic: NimbusSansLINZ-NarrowItalic.otf
-  Narrow Bold: NimbusSansLINZ-NarrowBold.otf
+  Regular: NimbusSans-Regular.otf
+  Italic: NimbusSans-Oblique.otf
+  Bold: NimbusSans-Bold.otf
+  Narrow: NimbusSansNarrow-Regular.otf
+  Narrow Italic: NimbusSansNarrow-Oblique.otf
+  Narrow Bold: NimbusSansNarrow-Bold.otf
 symbols:
   text_town:
     parts:

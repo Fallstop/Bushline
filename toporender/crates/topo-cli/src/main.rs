@@ -225,7 +225,7 @@ impl Session {
         let [_, data_dir, raster_dir, relief_dir] = env.product.defaults();
         let style = Style::load_dir(&env.style_dir())?;
         let data = env.data.clone().unwrap_or_else(|| sources.join(data_dir));
-        let font_dir = env.fonts.clone().unwrap_or_else(|| sources.join("topo-vector/qgis/topographic-qgis/fonts"));
+        let font_dir = env.fonts.clone().unwrap_or_else(|| sources.join("topo-fonts/urw-core35-2.00"));
         let mut fonts = BTreeMap::new();
         for (key, file) in &style.fonts {
             let path = font_dir.join(file);

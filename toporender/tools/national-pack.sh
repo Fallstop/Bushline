@@ -50,6 +50,7 @@ flock -n 9 || { echo "another national build is running" >&2; exit 1; }
 
 if [[ $fresh == 1 ]]; then rm -rf "$work"; fi
 cd "$here"
+fonts=${TOPO_FONTS:-$(tools/fetch-fonts.sh)}
 cargo build --release -p topo-cli
 if [[ $build_pack == 1 ]]; then
   # A cgroup memory limit stops this build, not the rest of the machine, if
@@ -78,6 +79,9 @@ print(json.dumps({"schemaVersion": 1, "url": "/topo/" + sys.argv[2], "bytes": s[
                   "built": sys.argv[4], "sheets": s["sheets"], "extentNztm": s["extentNztm"], "levels": s["levels"],
                   **json.loads(sys.argv[6])}, separators=(",", ":")))
 EOF
+# The packs carry glyph outlines, and the Open Font License asks that its
+# text and copyright line go with them.
+install -m 644 "$fonts/LICENSE.OFL" "$packs/NIMBUS-SANS-OFL.txt"
 mv "$packs/.$pointer.tmp" "$packs/$pointer"
 rm "$pack"
 echo "published /topo/$name in /topo/$pointer"

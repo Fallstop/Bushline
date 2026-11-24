@@ -88,7 +88,8 @@ their tile's edge so tiles meet without a seam. Measured 2026-11-17:
 - Relief registration is unmeasured (it may be half a 50 m pixel out).
 - Patterns (exotic forest, swamp, shingle) match in density, not mark for
   mark, as on Topo50.
-- The packs carry Nimbus Sans LINZ glyph outlines (AGPL-3.0), as Topo50's do.
+- The packs carry Nimbus Sans glyph outlines under the Open Font License, as
+  Topo50's do (`README.md`, "Type licence").
 
 ## Refreshing
 

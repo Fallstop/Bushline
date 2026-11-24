@@ -33,13 +33,14 @@ Everything lives under `~/.local/share/bushline/sources/`:
 | Directory | Contents | Licence |
 |---|---|---|
 | `topo-vector/work/*/*.gpkg` | LINZ Kart repos as GeoPackage: `topographic-data`, `-contour-data`, `-product-data` (placed labels and symbols, sheet index, grid), `-source-data` (legacy tables, sea polygons). See `topo-vector/PROVENANCE.md`. | CC BY 4.0 |
-| `topo-vector/qgis/topographic-qgis` | LINZ's QGIS project, SVG symbols and the Nimbus Sans LINZ fonts. | MIT; fonts AGPL-3.0 |
+| `topo-vector/qgis/topographic-qgis` | LINZ's QGIS project and SVG symbols. Its `fonts/` are not used (see "Type licence"). | MIT; fonts AGPL-3.0 |
+| `topo-fonts/urw-core35-2.00` | Nimbus Sans and Nimbus Sans Narrow, eight faces, fetched and checked by `tools/fetch-fonts.sh`. | OFL 1.1 |
 | `topo50/*.tif` | The 445 published raster sheets, 300 dpi, 4.2333 m per pixel. | CC BY 4.0 |
 | `topo-relief/*_reliefshade.tiff` | LINZ's original per-sheet relief shade, 10 m, from `https://d1jzh93b1t1cv.cloudfront.net/data/nztopo50_relief_shade/latest/`. | CC BY 4.0 |
 | `topo-tdd/reprspecs/*.gif` | Dimensioned drawing spec for each feature class, from the Topo Data Dictionary (`https://docs.topo.linz.govt.nz/data-dictionary/`). `classes/*.html` are the class pages. | LINZ documentation |
 
-Override the locations with `--data`, `--rasters`, `--relief`, `--symbols` or
-the matching `TOPO_*` environment variables.
+Override the locations with `--data`, `--rasters`, `--relief`, `--symbols`,
+`--fonts` or the matching `TOPO_*` environment variables.
 
 ## Running
 
@@ -365,10 +366,43 @@ publishes Topo50 releases to its public Kart repositories on GitHub
    with new sheet editions; refresh them when LINZ republishes sheets.
 4. Run `tools/national-pack.sh --fresh`.
 
-The Nimbus Sans LINZ fonts are AGPL-3.0 and the pack carries outlines of the
-glyphs it uses (see Known gaps). The Topo50 data is CC BY 4.0;
+The pack carries outlines of the Nimbus Sans glyphs it uses, under the Open
+Font License (see "Type licence"). The Topo50 data is CC BY 4.0;
 `PROVENANCE.md` asks that LINZ confirm redistribution of builds from the
 GitHub copies before anything leaves Bushline's own servers.
+
+## Type licence
+
+A pack carries the outlines of the glyphs its labels use, so the type's
+licence travels with every pack. LINZ's QGIS project ships Nimbus Sans as
+"Nimbus Sans LINZ", copied from Artifex's `urw-base35-fonts`: AGPL-3.0, with
+an exception that covers embedding in PostScript and PDF files only. A pack
+is neither, so those files are not used.
+
+The same typeface is the URW++ Core 35 fonts, Version 2.00 (June 2016). In
+September 2017 URW++'s own repository (`URWPP/Core_35`, since closed) added
+the LaTeX Project Public License and the SIL Open Font License 1.1, with no
+reserved font names, as alternatives to AGPL, for "the original Version 2.0
+fonts, as released by URW++". Its history survives in
+`twardoch/urw-core35-fonts`, whose maintainer made those commits with
+URW++'s permission; the permission itself is his account of unpublished
+correspondence. `tools/fetch-fonts.sh` fetches the files at the last commit
+of that URW++ branch and checks each by hash; packs are built from them
+under the OFL.
+
+- **Do not move to a later revision.** The corrections Artifex published in
+  2017 and 2020 (which LINZ's copy has) are offered under AGPL only at their
+  source. Against the 2016 files they draw the digits of Regular and Italic
+  2% taller (723 against 709 units) and redraw the curves of the two italic
+  faces without moving them (no letter's area changes by 0.1%). Bold and
+  the four Narrow faces are identical, and so is the advance width of every
+  character the maps print. The 30-window score is unchanged by the swap
+  (3.48, 3.39%, 1.09%; two windows moved by 0.01).
+- **Notices.** The OFL asks that its text and the copyright line ("Copyright
+  (c) 2014,2015 by (URW)++ Design & Development") go with the fonts. The
+  app's notices page and the web map's About page carry both, and
+  `tools/national-pack.sh` puts the licence beside the packs it publishes
+  (`/topo/NIMBUS-SANS-OFL.txt`). The pack format has no field for it.
 
 ## Known gaps
 
@@ -381,9 +415,6 @@ GitHub copies before anything leaves Bushline's own servers.
 - GPU pattern fills are softer than the reference at 300 dpi (mip filtering).
 - Packs are NZTM. Web Mercator maps draw them through projected placements
   (see "Projected views"), so no reprojection step is needed when tiles are built.
-- Packs carry outlines of the Nimbus Sans LINZ glyphs they use (not the font
-  files). The fonts are AGPL-3.0: resolve the licence, or switch to a
-  metric-compatible family such as TeX Gyre Heros, before shipping a pack.
 - Relief is a third to a half of a pack (stored at its full 10 m); on dense
   sheets the linework is the larger part.
 - Stipples and area patterns (mud, scrub, orchard) have the right density and

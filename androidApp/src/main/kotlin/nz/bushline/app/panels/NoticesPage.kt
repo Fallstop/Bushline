@@ -79,6 +79,10 @@ fun ColumnScope.OpenSourceNotices() {
     }
     Section("Fonts")
     Expandable("Noto Sans · SIL Open Font License 1.1") { "Map labels are set in Noto Sans.\n\n" + context.asset("glyphs/OFL.txt") }
+    Expandable("Nimbus Sans · SIL Open Font License 1.1") {
+        "The names on the Topo map are set in Nimbus Sans, from the URW++ Core 35 fonts, Version 2.00.\n\n" +
+            context.asset("notices/nimbus-sans-ofl.txt")
+    }
 }
 
 private fun Context.asset(path: String) = assets.open(path).bufferedReader().use { it.readText() }

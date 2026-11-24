@@ -124,8 +124,8 @@ full Topo50 detail.
 ## Limits
 
 - The Chatham Islands are in Topo250 only, as in the packs.
-- The glyph outlines in the packs come from the Nimbus Sans LINZ fonts (AGPL-3.0); that licence question
-  is open (see `toporender/README.md`) and must be settled before a public release.
+- The glyph outlines in the packs are Nimbus Sans, used under the SIL Open Font License 1.1; the notices
+  page carries its copyright line and licence (see "Type licence" in `toporender/README.md`).
 - Packs are served beside the tile API, not as a release layer, so a pack and a release are not versioned
   together.
 - The Layers page cannot preview the Topo basemap from the current view: MapLibre's snapshotter does not

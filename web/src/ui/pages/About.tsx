@@ -45,6 +45,10 @@ export function About() {
         <p className="t-small">
           Map rendering by MapLibre GL JS (BSD-3-Clause). Map type is Noto Sans (SIL Open Font License), the interface Roboto (Apache 2.0). Vector Topo rendering uses wgpu, lyon and ruzstd (MIT/Apache-2.0).
         </p>
+        <p className="t-small">
+          The names on the Topo map are set in Nimbus Sans, © 2014, 2015 (URW)++ Design & Development, used under the{' '}
+          <a href="/licences/nimbus-sans-ofl.txt">SIL Open Font License 1.1</a>.
+        </p>
       </Section>
     </div>
   );

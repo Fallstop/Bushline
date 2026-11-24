@@ -66,4 +66,4 @@ Pushes to `main` that touch the site, the renderer crates or the glyphs deploy a
 
 ## Licences
 
-Map data is credited on the map and in About. The vector Topo packs carry glyph outlines of LINZ's Nimbus Sans fonts (AGPL-3.0). Their licence for public serving is an open question; see `toporender/README.md`.
+Map data is credited on the map and in About. The vector Topo packs carry glyph outlines of Nimbus Sans (URW++ Core 35, Version 2.00), used under the SIL Open Font License 1.1: About names it and links the licence (`public/licences/nimbus-sans-ofl.txt`). See "Type licence" in `toporender/README.md`.
