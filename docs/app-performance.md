@@ -198,8 +198,8 @@ Two things about the tables above came out at the end, and this section is the c
 - **The view drifted.** Each loop of drags ends a little off where it began, and over the evening the
   camera moved out to open sea, where MapLibre has far less to draw. Runs within one table were always
   taken back to back on the same view, but figures in different tables are not comparable (a session over
-  the sea costs the render thread about 9 s on either build, not 15). Here the camera was put back on the
-  documented view before each build's runs.
+  the sea cost the render thread 9.1 to 9.8 s on the first build and 8.1 to 8.4 s on main, not 15 and
+  10). Here the camera was put back on the documented view before each build's runs.
 - **The first "before" build carried an older Topo library.** It was main `56aa9f8` built with the
   `libbushline_topo.so` found in the main checkout's build directory, which was a build from before that
   commit. Its cold starts and the MapLibre comparison stand as differences between two builds, but the
@@ -263,7 +263,7 @@ costs that changed (garbage, parsing and the driver's compiler).
   zoom 15 and back to zoom 12 and then panning leaves the native heap holding 150 to 185 MB allocated
   (`dumpsys meminfo`, Heap Alloc; PSS 190 to 210 MB) on main's Topo source since `56aa9f8`, with or
   without tonight's changes, against 91 MB with the older library, whose build predates that commit. A
-  launch straight at zoom 12 followed by the same panning holds 99 MB on both. The layer reports the
+  launch straight at zoom 12 followed by one loop of twelve drags holds 99 MB on both. The layer reports the
   same tile and cell budgets either way, so what stays is on the CPU side. It needs a heap profile of
   the layer (`topo-view`'s tiles after a change of level are the first place to look).
 - **A still map** draws no frames. Fifteen seconds at rest cost about 0.1 s of CPU, nearly all of it the
