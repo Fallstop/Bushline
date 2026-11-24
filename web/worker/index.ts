@@ -46,7 +46,8 @@ const TYPES: { [ext: string]: string } = { js: 'text/javascript; charset=utf-8',
  * than the edge's own on-the-fly compression. Anything else is served as the asset itself.
  */
 async function precompressed(request: Request, url: URL, env: Env): Promise<Response> {
-  const accepts = /\bbr\b/.test(request.headers.get('accept-encoding') ?? '');
+  // Listed, and not as `br;q=0`, which refuses it.
+  const accepts = /(^|,)\s*br\s*(;\s*q=(?!0(\.0*)?\s*(,|$))[^,]*)?(,|$)/i.test(request.headers.get('accept-encoding') ?? '');
   if (!accepts || request.headers.has('range') || (request.method !== 'GET' && request.method !== 'HEAD')) return env.ASSETS.fetch(request);
   const br = await env.ASSETS.fetch(new Request(`${url.origin}${url.pathname}.br`, { method: request.method, headers: request.headers }));
   // A path with no copy comes back as the app's page (the single-page fallback), not as a 404.

@@ -9,7 +9,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/v1/*", "/topo/*", "/assets/*"]
+    "run_worker_first": ["/v1/*", "/topo/*", "/assets/*.js", "/assets/*.css", "/assets/*.wasm"]
   },
   "observability": { "enabled": true }
 }
