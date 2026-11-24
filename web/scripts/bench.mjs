@@ -87,11 +87,12 @@ function collect() {
     topoReady: mark('topo-ready'),
     topoFirstFrame: stats.find((f) => f.flags & 1)?.t,
     topoFirstTile: firstTile && firstTile.t + firstTile.render,
-    topoComplete: b.status.find((s) => s.state === 'drawing' && s.shown > 0)?.t,
+    // The last time it became complete: a view can be complete on one pack and then load the other.
+    topoComplete: b.status.findLast((s, i) => s.state === 'drawing' && s.shown > 0 && b.status[i - 1]?.state !== 'drawing')?.t,
     topoState: b.status.at(-1)?.state,
     topoNet: b.status.at(-1)?.net,
     longTasks: b.longTasks.length,
-    // Total blocking time: what each long task spends past 50 ms.
+    // What each long task spends past 50 ms, over the whole load (not only up to interactive).
     blockingMs: b.longTasks.reduce((s, e) => s + Math.max(0, e.ms - 50), 0),
     longestTaskMs: Math.max(0, ...b.longTasks.map((e) => e.ms)),
   };
@@ -144,10 +145,13 @@ async function move() {
 const pct = (xs, p) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
+  return s[Math.max(0, Math.ceil((p / 100) * s.length) - 1)];
 };
 const round = (x, d = 0) => (x == null ? null : Math.round(x * 10 ** d) / 10 ** d);
-const median = (xs) => pct(xs.filter((x) => x != null), 50);
+const median = (all) => {
+  const s = all.filter((x) => x != null).sort((a, b) => a - b);
+  return s.length ? (s[Math.floor((s.length - 1) / 2)] + s[Math.ceil((s.length - 1) / 2)]) / 2 : null;
+};
 
 const KINDS = [
   ['wasm', /\.wasm$/],
@@ -200,7 +204,7 @@ async function load(context, label) {
   await page.waitForTimeout(3000);
   const m = await page.evaluate(collect);
   await Promise.all(pending);
-  const result = { label, ...m, requests, bytes, sizes, errors };
+  const result = { label, ...m, requests, bytes, sizes: structuredClone(sizes), errors: [...errors] };
   if (has('shot')) await page.screenshot({ path: `${arg('shot')}-${label}.png` });
   return { page, result };
 }
@@ -211,9 +215,9 @@ const browser = await chromium.launch({
   args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu'],
 });
 
-const out = { url: base.replace(/\/\/[^/]+/, '//…'), view: viewName, device, cpu, net, runs: [], loadavg: loadavg()[0], when: new Date().toISOString() };
+const out = { view: viewName, device, cpu, net, runs: [], loadavg: loadavg()[0], when: new Date().toISOString() };
 for (let i = 0; i < runs; i++) {
-  const context = await browser.newContext({ ...DEVICES[device], serviceWorkers: 'allow' });
+  const context = await browser.newContext({ ...DEVICES[device], serviceWorkers: has('no-sw') ? 'block' : 'allow' });
   const cold = await load(context, 'cold');
   let moved = null;
   if (has('move') && i === 0) {
@@ -265,6 +269,8 @@ console.table(out.runs[0].cold.sizes);
 console.log('warm transfer by kind (first run):');
 console.table(out.runs[0].warm.sizes);
 if (out.runs[0].move) console.table(out.runs[0].move);
+// The site's hostname stays out of anything written or printed: results get committed and pasted.
+const redact = (text) => text.replaceAll(new URL(base).host, '…');
 const errors = out.runs.flatMap((r) => [...r.cold.errors, ...r.warm.errors]);
-if (errors.length) console.log('errors:', [...new Set(errors)].slice(0, 10));
-if (arg('out')) writeFileSync(String(arg('out')), JSON.stringify(out, null, 2));
+if (errors.length) console.log('errors:', [...new Set(errors)].slice(0, 10).map(redact));
+if (arg('out')) writeFileSync(String(arg('out')), redact(JSON.stringify(out, null, 2)));
