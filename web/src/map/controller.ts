@@ -6,68 +6,27 @@ import { type Map as MlMap, type LngLatBoundsLike, type PaddingOptions } from 'm
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre's worker with Bushline's additions, bundled by Vite (MapLibre's own lookup assumes its dist folder layout).
 import workerUrl from './maplibre.worker.ts?worker&url';
-import { create } from 'zustand';
 import * as api from '../lib/api';
-import { loadData, wantPlaces } from '../lib/data';
-import { linkIsSlow } from '../lib/link';
 import type { LngLat } from '../lib/geo';
-import type { DatasetInfo, DocKind } from '../lib/types';
+import type { DocKind } from '../lib/types';
 import { useApp, type Basemap, type Overlays } from '../state/store';
 import { docUrl } from './docScheme';
+import { startData } from './mapData';
+import { CAMERA_KEY, opensOnVector, savedCamera, startCamera, startMpp, useMap, vectorDraws } from './mapState';
 import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
 import { addTent, registerDemFill, registerDocJson } from './symbols';
-import { bootTopo, OVERVIEW_BELOW, OVERVIEW_MAX_UPP } from './topoBoot';
-import type { TopoInfo, TopoStatus } from './topoLayer';
+import { bootTopo, OVERVIEW_BELOW } from './topoBoot';
 
 maplibregl.setWorkerUrl(workerUrl);
+
+export { useMap, vectorDraws };
 
 const MAINLAND: LngLatBoundsLike = [166.4, -47.3, 178.6, -34.4];
 const LIMITS: LngLatBoundsLike = [[163, -49], [182, -32]];
 const TOPO_LAYER = 'topo-vector';
-const CAMERA_KEY = 'bushline-camera';
 /** Vector Topo draws from about z8 on a 3x phone (z10 on a desktop), so below this its start can wait. */
 // Topo250 reaches the whole country, so vector Topo is wanted at any zoom.
 const TOPO_EAGER_ZOOM = 0;
-
-/** What the UI shows about the map and its data. */
-interface MapState {
-  ready: boolean;
-  error: string | null;
-  release: api.Release | null;
-  layers: Map<string, api.LayerJson>;
-  datasets: DatasetInfo[];
-  /** Every dataset has loaded, or one failed. */
-  dataDone: boolean;
-  topo: TopoInfo | null;
-  topoError: string | null;
-  /** What vector Topo is doing (see `TopoStatus`); null until it starts. */
-  topoStatus: TopoStatus | null;
-  zoom: number;
-  bearing: number;
-  centre: LngLat;
-  /** Metres per CSS pixel at the centre. */
-  mpp: number;
-  position: { at: LngLat; accuracy: number } | null;
-  locating: boolean;
-}
-
-export const useMap = create<MapState>(() => ({
-  ready: false,
-  error: null,
-  release: null,
-  layers: new Map(),
-  datasets: [],
-  dataDone: false,
-  topo: null,
-  topoError: null,
-  topoStatus: null,
-  zoom: 5,
-  bearing: 0,
-  centre: [172.5, -41],
-  mpp: 1000,
-  position: null,
-  locating: false,
-}));
 
 let map: MlMap | null = null;
 let wired: Wired | null = null;
@@ -96,15 +55,6 @@ const padding = (extra = 48): PaddingOptions => ({
   right: cover.right + extra,
 });
 
-function savedCamera(): { center: LngLat; zoom: number; bearing: number } | null {
-  try {
-    const c = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null');
-    return c && Array.isArray(c.center) ? c : null;
-  } catch {
-    return null;
-  }
-}
-
 function report() {
   if (!map) return;
   const c = map.getCenter();
@@ -113,20 +63,6 @@ function report() {
   useMap.setState({ zoom, bearing: map.getBearing(), centre: [c.lng, c.lat], mpp });
 }
 
-/** Ground metres per device pixel past which vector Topo stops, before the layer has started and can say exactly. */
-const VECTOR_WIDEST_UPP = OVERVIEW_MAX_UPP;
-
-/**
- * Whether vector Topo is what the map shows. There is no raster under it: where it cannot draw
- * (zoomed out past its coarsest level, off the pack, or failed) the map is OSM, and says so.
- */
-export function vectorDraws(mpp = useMap.getState().mpp): boolean {
-  const { topoStatus: s, topoError } = useMap.getState();
-  if (topoError) return false;
-  if (s && s.state !== 'starting') return s.state !== 'too-wide' && s.state !== 'outside' && s.state !== 'failed';
-  // Before the layer has started: the same camera test, from the zoom.
-  return mpp / (window.devicePixelRatio || 1) <= (s?.widestUpp ?? VECTOR_WIDEST_UPP);
-}
 let lastVectorDraws: boolean | null = null;
 /** The sea as vector Topo prints it (style colour land_sea), and the template's own background. */
 const VECTOR_SEA = new URLSearchParams(location.search).get('bg') ? `#${new URLSearchParams(location.search).get('bg')}` : '#d1e7f5';
@@ -211,74 +147,6 @@ function topoWhenIdle() {
   else setTimeout(go, 500);
 }
 
-/** DOC and place names load in a worker while the map starts. */
-function startData(release: api.Release) {
-  const doc = release.datasets?.find((d) => d.id === 'doc');
-  const places = release.datasets?.find((d) => d.id === 'places');
-  const load = () =>
-    loadData(
-      { doc, places },
-      {
-        layer: setDoc,
-        dataset: (info) => {
-          useMap.setState((s) => ({ datasets: [...s.datasets.filter((d) => d.id !== info.id), info] }));
-          if (info.id === 'doc') topoWhenIdle();
-        },
-        error: (message) => {
-          console.error('data', message);
-          useMap.setState({ dataDone: true });
-          topoWhenIdle();
-        },
-        loaded: () => {
-          console.info('DOC data and place names loaded');
-          useMap.setState({ dataDone: true });
-        },
-      },
-    );
-  // On a slow link DOC's megabyte and a half would share it with vector Topo's renderer and first
-  // tiles, so it follows them, unless the visit is for a DOC page (a shared ?doc= link).
-  const basemapFirst = opensOnVector() && linkIsSlow() && !new URLSearchParams(location.search).has('doc');
-  if (basemapFirst) {
-    afterBasemap(load, 15000);
-    // And vector Topo's guesses at what comes next follow DOC.
-    background = new Promise((resolve) => {
-      const stop = useMap.subscribe((s) => (s.dataDone || s.datasets.some((d) => d.id === 'doc')) && done());
-      const t = setTimeout(done, 30000);
-      function done() {
-        clearTimeout(t);
-        stop();
-        resolve();
-      }
-    });
-  } else load();
-  if (!doc) topoWhenIdle();
-  // Place names (a megabyte, only for search) wait for the basemap on any link; search asks for them at once.
-  if (opensOnVector()) afterBasemap(wantPlaces, 20000);
-  else wantPlaces();
-}
-
-/** Whether the map opens on a view vector Topo draws. */
-const opensOnVector = () => useApp.getState().basemap === 'topo' && vectorDraws(startMpp());
-
-/** Run `go` once vector Topo has its first view in (or cannot draw one, or is no longer the basemap), or after `timeout` ms. */
-function afterBasemap(go: () => void, timeout: number) {
-  const settled = () => {
-    const { topoStatus: s, topoError } = useMap.getState();
-    return !!topoError || (s != null && s.state !== 'starting' && s.state !== 'loading') || useApp.getState().basemap !== 'topo';
-  };
-  if (settled()) return go();
-  let ran = false;
-  const done = () => {
-    if (ran) return;
-    ran = true;
-    clearTimeout(t);
-    stop.forEach((f) => f());
-    go();
-  };
-  const stop = [useMap.subscribe(() => settled() && done()), useApp.subscribe(() => settled() && done())];
-  const t = setTimeout(done, timeout);
-}
-
 function applySelection() {
   if (!map) return;
   const id = useApp.getState().selectedTrack ?? '';
@@ -286,18 +154,6 @@ function applySelection() {
 }
 
 let starting: Promise<void> | null = null;
-
-/** The camera the map opens at: from the link, else the saved one, else none (the whole country). */
-function startCamera() {
-  const hash = location.hash.match(/map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/);
-  return hash ? { zoom: +hash[1], center: [+hash[3], +hash[2]] as LngLat } : savedCamera();
-}
-
-/** Metres per CSS pixel the map opens at. */
-function startMpp() {
-  const start = startCamera();
-  return start ? (40075016.686 * Math.cos((start.center[1] * Math.PI) / 180)) / (512 * 2 ** start.zoom) : 1e6;
-}
 
 /**
  * Opening where vector Topo draws, what it needs (its renderer is the largest download) starts
@@ -310,7 +166,7 @@ if (opensOnVector()) {
 
 /** Started on import, before React first renders: the data worker needs only the release. */
 const releasing = api.release();
-releasing.then(startData, () => {});
+releasing.then((release) => (background = startData(release, setDoc, topoWhenIdle)), () => {});
 const metadata = releasing.then((release) => Promise.all(release.layers.map(async (r) => [r.id, await api.layer(r)] as const)));
 metadata.catch(() => {});
 
