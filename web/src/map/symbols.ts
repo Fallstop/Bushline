@@ -38,18 +38,24 @@ let registered = false;
 export function registerDemFill() {
   if (registered) return;
   registered = true;
-  const workers = [0, 1].map(() => new Worker(new URL('./dem.worker.ts', import.meta.url), { type: 'module' }));
+  // Made on first use: the vector Topo basemap draws no relief, so most visits never need them.
+  let workers: Worker[] | undefined;
   const waiting = new Map<number, { resolve: (b: ImageBitmap) => void; reject: (e: Error) => void }>();
   let next = 0;
-  for (const w of workers)
-    w.onmessage = (e: MessageEvent<{ id: number; data?: ImageBitmap; error?: string }>) => {
-      const p = waiting.get(e.data.id);
-      waiting.delete(e.data.id);
-      if (e.data.data) p?.resolve(e.data.data);
-      else p?.reject(new Error(e.data.error));
-    };
+  const start = () =>
+    [0, 1].map(() => {
+      const w = new Worker(new URL('./dem.worker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e: MessageEvent<{ id: number; data?: ImageBitmap; error?: string }>) => {
+        const p = waiting.get(e.data.id);
+        waiting.delete(e.data.id);
+        if (e.data.data) p?.resolve(e.data.data);
+        else p?.reject(new Error(e.data.error));
+      };
+      return w;
+    });
   maplibregl.addProtocol('demfill', (params, abort) => {
     const id = ++next;
+    workers ??= start();
     const w = workers[id % workers.length];
     return new Promise<{ data: ImageBitmap }>((resolve, reject) => {
       waiting.set(id, { resolve: (data) => resolve({ data }), reject });
