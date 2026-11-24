@@ -213,13 +213,18 @@ nothing gets the edge's own encoding as before; time to first byte through the W
   and 1,025 kB against 1,011 kB at quality 5). wgpu 30's GL backend cannot be handed GLSL made at
   build time (the passthrough exists in wgpu-hal but is not exposed, and skips the binding
   reflection the backend needs), so naga stays. Building everything for size instead of speed gives
-  760 kB (`opt-level = "s"`) or 714 kB (`"z"`) against 867 kB; not taken without measuring what it
-  costs tile decoding and frame time on a phone.
+  761 kB (`opt-level = "s"`) or 714 kB (`"z"`) against 867 kB, and was measured and not taken: over
+  41 tiles of three views, decoding took 1,910 ms against 1,610 ms (`"s"`, 18% more) and 2,590 ms
+  (`"z"`, 60% more), with the layer's time per frame of a pan up 10% and 50% (two quiet rounds each;
+  a third, noisy one agreed in direction). A tenth of a second saved once on a slow link's first
+  visit does not buy slower tiles on every view after it.
 - **Shader compilation at start** (about 270 ms of a 4x-slowed first frame, 70 ms unslowed): wgpu
   links each program and waits for it. It already overlaps the first tiles' download and decoding.
 - **Topo250's tiles are large**: one zoom 9.5 view is 4 to 9 MB (single tiles of 1.0 and 1.6 MB).
   That is the pack's levels and tile size, which belong to the pack's publisher.
 - **`headBytes`** is written by `toporender/tools/national-pack.sh` from the next publish; until a
-  pack is published with it the first request still asks for 256 kB.
+  pack is published with it the first request still asks for 256 kB. On the live 4G trace above the
+  header (requested once the app's code runs) finishes just after the renderer, so its extra 136 kB
+  is on the path to the first tile.
 - **Real devices.** Nothing above was run on a phone. The GPU's share of a frame, and decode time on
   phone cores (the benchmark does not slow workers), are unmeasured here.
