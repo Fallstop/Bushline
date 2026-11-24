@@ -32,8 +32,15 @@ data class Pt(
 @Serializable
 enum class LegMode { STRAIGHT, FOLLOWS_LINE, IMPORTED }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Leg(val mode: LegMode, val points: List<Pt>, val lineIds: List<String> = emptyList()) {
+data class Leg(
+    val mode: LegMode,
+    val points: List<Pt>,
+    val lineIds: List<String> = emptyList(),
+    /** What the leg runs over, stretch by stretch, when the walking network routed it; empty otherwise. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val runs: List<LegRun> = emptyList(),
+) {
     val length: Double get() = Polyline.length(points.map { it.latLon })
 }
 

@@ -81,20 +81,29 @@ pub struct Attr {
 pub struct Profile {
     /// Infinite for a class that is never used.
     pub factor: [f32; CLASSES],
-    /// Whether closed edges may be used.
-    pub closed: bool,
+    /// What a closed edge costs on top of its class; infinite to never use one.
+    pub closed: f32,
+    /// What a metre of the straight line between the two points costs. The
+    /// network is followed while its way costs less than this.
+    pub straight: f32,
     /// Every edge this close to a point is a place the leg may join the network.
     pub reach: f64,
     /// With nothing inside `reach`, the single nearest edge this close is used.
     pub far_reach: f64,
     /// Most edges considered at each end.
     pub candidates: usize,
+    /// Junctions a search may settle before it gives up and goes straight.
+    pub most_settled: usize,
 }
 
 impl Profile {
-    /// On foot. A track beats a road going the same way; a road is still used
-    /// when it is the only link; leaving the lines costs five times a track,
-    /// so a short straight hop wins only where the network makes a real detour.
+    /// On foot. A track beats a road going the same way, and a road is still
+    /// used when it is the only link. The stretch between a point and the
+    /// network costs five times a track, so a leg joins the nearest line that
+    /// leads somewhere rather than simply the nearest. The straight line wins
+    /// only where the network's way is eight times as long: with following on,
+    /// a track round the range is wanted, not a line over it. A closed track
+    /// is used when the open way is three times as long, and says it is closed.
     pub fn foot() -> Profile {
         let mut factor = [1.0f32; CLASSES];
         factor[Class::Route as usize] = 1.15;
@@ -106,16 +115,13 @@ impl Profile {
         factor[Class::Motorway as usize] = f32::INFINITY;
         factor[Class::Ferry as usize] = f32::INFINITY;
         factor[Class::Off as usize] = 5.0;
-        Profile { factor, closed: false, reach: 250.0, far_reach: 2000.0, candidates: 8 }
+        Profile { factor, closed: 3.0, straight: 8.0, reach: 250.0, far_reach: 2000.0, candidates: 8, most_settled: 150_000 }
     }
     pub fn off(&self) -> f64 {
         f64::from(self.factor[Class::Off as usize])
     }
     /// Cost per metre of an edge with these attributes; infinite if unusable.
     pub fn cost(&self, a: &Attr) -> f64 {
-        if a.flags & flag::CLOSED != 0 && !self.closed {
-            return f64::INFINITY;
-        }
-        f64::from(self.factor[a.class as usize])
+        f64::from(self.factor[a.class as usize]) * if a.flags & flag::CLOSED != 0 { f64::from(self.closed) } else { 1.0 }
     }
 }

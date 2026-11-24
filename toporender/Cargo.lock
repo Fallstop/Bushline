@@ -2453,6 +2453,7 @@ dependencies = [
  "topo-core",
  "topo-gpu",
  "topo-layer",
+ "topo-net",
  "topo-pack",
  "topo-view",
  "wgpu",

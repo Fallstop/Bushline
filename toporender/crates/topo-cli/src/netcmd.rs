@@ -44,7 +44,10 @@ pub(crate) fn build(b: &Build) -> Result<()> {
     if !tracks.is_empty() {
         sources.push("Track names, categories and closures: Department of Conservation, CC BY 4.0".to_string());
     }
-    let built = rfc3339(std::time::SystemTime::now());
+    // The newest input's time, not now: the same data builds the same file, byte for byte.
+    let inputs = [Some(b.data.join("topographic-data/topographic-data.gpkg")), b.doc.clone()];
+    let newest = inputs.iter().flatten().filter_map(|p| std::fs::metadata(p).ok()?.modified().ok()).max();
+    let built = rfc3339(newest.unwrap_or_else(std::time::SystemTime::now));
     let bytes = topo_netbuild::write(&net, &opts, &built, &sources)?;
     std::fs::write(&b.out, &bytes).with_context(|| format!("writing {}", b.out.display()))?;
     eprintln!("{}: {:.2} MB ({:.1} s)", b.out.display(), bytes.len() as f64 / 1e6, start.elapsed().as_secs_f64());
@@ -137,11 +140,11 @@ fn point(s: &str) -> Result<Pt> {
     }
 }
 
-pub(crate) fn route(path: &Path, from: &str, to: &str, geojson: Option<&Path>) -> Result<()> {
+pub(crate) fn route(path: &Path, from: &str, to: &str, closed: bool, geojson: Option<&Path>) -> Result<()> {
     let mut net = NetFile::open(path)?;
     let (a, b) = (point(from)?, point(to)?);
     let start = Instant::now();
-    let (route, settled) = net.route(a, b, Profile::foot())?;
+    let (route, settled) = net.route(a, b, Profile { closed: if closed { 1.0 } else { Profile::foot().closed }, ..Profile::foot() })?;
     let took = start.elapsed();
     println!(
         "{:.2} km{}, {:.2} km in a straight line",
@@ -150,7 +153,8 @@ pub(crate) fn route(path: &Path, from: &str, to: &str, geojson: Option<&Path>) -
         a.dist(b) / 1000.0
     );
     for r in &route.runs {
-        println!("  {:>7.0} m  {}{}", r.metres, r.class.name(), r.name.as_deref().map(|n| format!(", {n}")).unwrap_or_default());
+        let closed = if r.flags & topo_net::flag::CLOSED != 0 { " (closed)" } else { "" };
+        println!("  {:>7.0} m  {}{}{closed}", r.metres, r.class.name(), r.name.as_deref().map(|n| format!(", {n}")).unwrap_or_default());
     }
     println!("{} tiles and {:.0} kB read, {settled} junctions settled, {:.1} ms", net.graph.loaded(), net.bytes_read as f64 / 1e3, took.as_secs_f64() * 1e3);
     if let Some(out) = geojson {

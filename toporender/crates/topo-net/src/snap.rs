@@ -66,6 +66,12 @@ pub(crate) fn snaps(g: &Graph, profile: &Profile, p: (f64, f64)) -> Result<Vec<S
     Ok(far)
 }
 
+/// The nearest usable place on the network within `reach` metres of `p`
+/// (lattice steps), for moving a tapped point onto the line beside it.
+pub fn nearest(g: &Graph, profile: &Profile, p: (f64, f64), reach: f64) -> Result<Option<Snap>, Vec<u32>> {
+    Ok(within(g, profile, p, reach)?.into_iter().next())
+}
+
 fn within(g: &Graph, profile: &Profile, p: (f64, f64), reach: f64) -> Result<Vec<Snap>, Vec<u32>> {
     let quantum = g.header.grid.quantum;
     let r = reach / quantum;

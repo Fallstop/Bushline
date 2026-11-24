@@ -115,6 +115,16 @@ pub fn conflate(input: &mut Input, index: &SegIndex, tracks: &[Track], stats: &m
                     .collect();
                 matched += hits.iter().flatten().count() as f64 * step;
                 matches.extend(hits.iter().flatten().map(|&(line, along, _)| Match { line, along: along as f32, track: ti as u32 }));
+                // Two LINZ lines DOC passes straight between, with a gap LINZ left: bridge it.
+                for w in hits.windows(2) {
+                    if let [Some(a), Some(b)] = w
+                        && a.0 != b.0
+                        && !touch(&lines[a.0 as usize].pts, &lines[b.0 as usize].pts)
+                        && a.2.dist(b.2) > 0.0
+                    {
+                        alone.push((ti as u32, vec![a.2, b.2]));
+                    }
+                }
                 let mut i = 0;
                 while i <= n {
                     if hits[i].is_some() {
@@ -129,7 +139,19 @@ pub fn conflate(input: &mut Input, index: &SegIndex, tracks: &[Track], stats: &m
                     let (before, after) = (start.checked_sub(1).and_then(|j| hits[j]), hits.get(i).copied().flatten());
                     let (from, to) = (before.map_or(0.0, |_| (start - 1) as f64 * step), after.map_or(len, |_| i as f64 * step));
                     let at_end = start == 0 || i > n;
-                    if to - from < if at_end { MIN_SPUR } else { MIN_ALONE } {
+                    // A short stretch that leaves a line and comes straight back to it is
+                    // DOC's line wandering, not a different way; one that lands on another
+                    // line, or elsewhere on the same one, is a link LINZ lacks.
+                    let wander = matches!((before, after), (Some(a), Some(b)) if a.0 == b.0 && (a.1 - b.1).abs() <= 2.0 * (to - from) + NEAR);
+                    if to - from
+                        < if at_end {
+                            MIN_SPUR
+                        } else if wander {
+                            MIN_ALONE
+                        } else {
+                            0.0
+                        }
+                    {
                         continue;
                     }
                     let mut pts = cut(part, from, to);
@@ -175,6 +197,12 @@ pub fn conflate(input: &mut Input, index: &SegIndex, tracks: &[Track], stats: &m
     }
     matches.sort_by(|a, b| (a.line, a.along).partial_cmp(&(b.line, b.along)).expect("finite"));
     matches
+}
+
+/// Whether two lines meet: an end of one within a metre of the other.
+fn touch(a: &[Pt], b: &[Pt]) -> bool {
+    let near = |p: Pt, line: &[Pt]| line.windows(2).any(|w| crate::segs::on_segment(p, w[0], w[1]).1 <= 1.0);
+    near(a[0], b) || near(a[a.len() - 1], b) || near(b[0], a) || near(b[b.len() - 1], a)
 }
 
 fn doc_flags(t: &Track) -> u8 {

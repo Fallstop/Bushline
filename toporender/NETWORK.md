@@ -11,11 +11,13 @@ them.
 
 ```sh
 cargo build --release
-# The whole country: about 8 s and 18 MB.
+# The whole country: about 10 s and 18 MB.
 ./target/release/topo network --doc ../data/doc-national/out/2026-11-03/doc-tracks.geojson -o out/nz.tnk
 ./target/release/topo net-info out/nz.tnk
 # "lat,lon" or NZTM "east,north". Sky Tower to the summit of Maungakiekie / One Tree Hill:
 ./target/release/topo route --net out/nz.tnk --from=-36.8485,174.7622 --to=-36.9000,174.7830 --geojson out/way.geojson
+# Build, check and publish for the apps (see "Publishing").
+tools/network.sh
 ```
 
 ## Sources
@@ -35,18 +37,21 @@ that is a decision for the owner, not a build flag.
 1. **Junctions.** A line's end joins every other line it touches (LINZ's ends
    meet to the centimetre; half a metre is allowed). Two lines that cross
    without either ending there also join, unless a bridge or tunnel lies within
-   15 m: nationally 10,171 such crossings join and 1,899 stay apart. That rule
+   15 m: nationally 10,232 such crossings join and 1,901 stay apart. That rule
    came from the data: of LINZ's un-noded road-on-road crossings, 6,474 have no
    bridge within 10 m and 103 do, so they are ordinary intersections drawn
    through, not overpasses.
 2. **DOC.** Each DOC part is compared with the lines every 20 m. Where a LINZ
    line runs within 30 m in the same direction, that line is the track: its
    edges take DOC's name, category and closure when DOC covers half of them
-   (12,530 km, 10,365 edges). A road DOC follows keeps its own name and stays
-   open when DOC closes the track. Stretches DOC runs alone (1,347 km) become
+   (12,530 km, 11,073 edges). A road DOC follows keeps its own name and stays
+   open when DOC closes the track. Stretches DOC runs alone (1,369 km) become
    edges with DOC's shape, tied to the LINZ line at the points they leave and
    rejoin it; DOC's own ends join each other within 12 m, as in the app's DOC
-   graph.
+   graph. That includes the short ones: where LINZ drew a track in two pieces
+   and DOC's record runs through, DOC's stretch is the link. Only a short
+   stretch that leaves a line and comes straight back to it is dropped, as
+   DOC's line wandering.
 3. **Motorways.** LINZ names a motorway's carriageways; their ramps are plain
    state highway in the data. A highway edge under 2 km that leaves a fork made
    only of highway and motorway edges, one of them motorway, is a ramp (373
@@ -64,25 +69,39 @@ the header's length, then the header, then tiles by byte range: from a file or
 over HTTP.
 
 A tile holds its junctions in Z-order, every edge touching one of them, and
-each edge's shape as steps from its first junction. An edge between two tiles
-is in both, with the far junction's tile, index and position, so a search can
-weigh a neighbouring tile before loading it and never needs a tile it does not
-walk through. Lengths are not stored; they are measured from the shape when a
-tile is decoded.
+each edge's shape as steps from its first junction. Edges are cut where they
+leave a tile (`split.rs`), so each lies in one tile and has a junction there:
+whatever is near a point is in the tiles around that point. An edge ending in
+a neighbouring tile is in both, with the far junction's tile, index and
+position, so a search can weigh a neighbouring tile before loading it and
+never needs a tile it does not walk through. Lengths are not stored; they are
+measured from the shape when a tile is decoded.
+
+The build is repeatable: the header's time is the newest input's, so the same
+data gives the same bytes and the same file name.
 
 Measured 2026-11-24 on the workstation (Ryzen 9 5900X), release 67 data:
 
 | | |
 |---|---|
-| Network | 390,869 junctions, 456,309 edges, 5.84 million shape points; 276,000 km |
-| File | 18.11 MB in 1,257 tiles; header 5.7 kB; largest tile (Auckland) 125 kB |
-| Build | 8.2 s wall, 16.6 s CPU, from the GeoPackage |
-| Decode | every tile in 0.28 s on one thread |
-| Sky Tower to One Tree Hill | 9.40 km, 3 tiles and 343 kB read, 2,381 junctions settled, 8 ms |
-| Mangaturuturu Hut to Mangaehuehu Hut | 13.3 km (9.7 km track, 3.5 km Ohakune Mountain Road), 1 tile and 17 kB, 0.2 ms |
+| Network | 391,616 junctions and 457,933 edges before tiling (414,988 and 503,311 edge records in the file, with the cuts at tile boundaries); 276,000 km |
+| File | 17.60 MB in 1,267 tiles; header 5.7 kB; largest tile (Auckland) 125 kB |
+| Build | 10 s wall, 18 s CPU, from the GeoPackage |
+| Decode | every tile in 0.29 s on one thread |
+| Sky Tower to One Tree Hill | 9.40 km, 4 tiles and 357 kB read, 2,449 junctions settled, 8 ms |
+| Mangaturuturu Hut to Mangaehuehu Hut | 13.3 km (9.7 km track, 3.5 km Ohakune Mountain Road), 2 tiles and 23 kB, 0.5 ms |
 
-Choices, by measurement: 8 km tiles make the file 20.0 MB and the Auckland
-route 138 kB; 32 km tiles 17.0 MB and 661 kB. A 1 m lattice saves 13%;
+**Hut to hut.** Every DOC hut with its three nearest huts within 15 km in a
+straight line: 1,618 pairs, median 5.8 km apart. The app's DOC graph joins 24%
+of them. This network follows a line for 62%: 80% where both huts are within
+150 m of a line, 58% where one is 0.5 to 2 km off (the last stretch comes back
+as `Class::Off`), and none of the 326 pairs with a hut more than 2 km from any
+line. Searches took 0.3 ms at the median and 14 ms at worst, reading 2 tiles
+at the median and 20 at worst.
+
+Choices, by measurement (before edges were cut at tile boundaries): 8 km tiles
+made the file 20.0 MB and the Auckland route 138 kB; 32 km tiles 17.0 MB and
+661 kB. A 1 m lattice saves 13%;
 simplifying to 2 m saves 16%; neither was taken, to keep the leg on the drawn
 line. No phone or browser numbers yet.
 
@@ -94,19 +113,42 @@ is not loaded it returns `Outcome::Need(tiles)`, the host loads them with
 
 - **Cost** is metres times a factor for the kind of line (`Profile::foot`):
   foot and cycle track 1, vehicle track 1.1, route and unmetalled road 1.15,
-  metalled road 1.2, sealed road 1.3, state highway 2.5. Motorways, ferries
-  and closed edges are never used. A track therefore beats a road going the
-  same way, and a road is still walked when it is the only link.
+  metalled road 1.2, sealed road 1.3, state highway 2.5. Motorways and
+  ferries are never used. A track therefore beats a road going the same way,
+  and a road is still walked when it is the only link.
+- **Closed** lines (DOC's closures, LINZ's `closed`, a road under
+  construction) cost three times as much, so an open way up to three times as
+  long is preferred; a closed line that is used keeps its `CLOSED` flag for
+  the app to say so. DOC's closures are as of the snapshot's date.
 - **Ends.** Each end may join the network at any of the eight nearest edges
   within 250 m, or failing that the single nearest within 2 km. The stretch
   between the point and the line costs five times a track and comes back as
-  its own run (`Class::Off`), for the app to draw dotted. Trying several edges
-  is what stops a leg starting on a stray fragment that happens to be nearest.
-- **Straight.** The straight line, at the same five-times cost, is always a
-  candidate. If nothing along the network beats it the route says so
-  (`followed: false`), and the search never explores further than that cost.
+  its own run (`Class::Off`), for the app to draw as a straight line. Trying
+  several edges is what stops a leg starting on a stray fragment that happens
+  to be nearest.
+- **Straight.** The straight line between the two points costs eight times a
+  track and is always a candidate: with following on, a track round the range
+  is wanted rather than a line over it, until the track is eight times as
+  far. If nothing along the network beats it the route says so
+  (`followed: false`). The search never explores past that cost, nor past
+  150,000 junctions.
 - **Result.** Runs of one kind of line each, with name and flags (LINZ, DOC,
   DOC's category), in NZTM metres.
+
+## Publishing
+
+`tools/network.sh` builds the network, decodes every tile, checks that Sky
+Tower to One Tree Hill still follows streets and tracks and no motorway, then
+copies the file into the directory the dev server serves at `/topo/`
+(`TOPO_PACKS`) as `nz-network-<YYYYMMDD>-<first 12 hex of its sha256>.tnk` and
+replaces `network.json` (`{"schemaVersion":1,"url":"/topo/<file>","bytes":N,"sha256":"<hex>"}`)
+by a rename. Unchanged bytes keep the name they were first published under.
+The previous file is deleted after 24 hours, like a pack.
+
+The Android app reads the pointer, the header and then tiles by range request
+(`androidApp/.../topo/WalkNetwork.kt`), and keeps every tile it has read.
+`Session` (`session.rs`) is what a host that is not Rust drives: points in
+degrees, tiles in, bytes out.
 
 ## Known gaps
 

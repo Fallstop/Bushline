@@ -14,6 +14,7 @@ mod compositor;
 mod debug;
 mod host;
 mod jni_api;
+mod net_api;
 mod render;
 mod source;
 

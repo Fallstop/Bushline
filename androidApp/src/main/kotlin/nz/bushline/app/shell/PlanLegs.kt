@@ -2,6 +2,7 @@ package nz.bushline.app.shell
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,11 +17,17 @@ import nz.bushline.shared.plan.Snappable
 import kotlin.math.cos
 
 /**
- * Legs of a draft over national DOC data: worked out off the main thread, a leg at a time, and
- * shared by the map and the Plan page through one cache, so adding a point only routes the new leg.
+ * Legs of a draft: worked out off the main thread, a leg at a time, and shared by the map and the Plan
+ * page through one cache, so adding a point only routes the new leg. A followed leg goes over the walking
+ * network (every road and track); the national DOC lines alone are what is left when the network cannot
+ * answer, as on a phone that has never fetched it.
  */
 object PlanLegs {
-    private data class Key(val a: LatLon, val b: LatLon, val follow: Boolean)
+    private data class Key(val a: LatLon, val b: LatLon, val follow: Boolean, val net: String?)
+
+    /** Set once at start-up; null in a build with no map server. */
+    @Volatile var network: nz.bushline.app.topo.WalkNetwork? = null
+    private val netName: String? get() = network?.name?.value
 
     private var graphOf: LineGraph? = null
     private var boxes: List<BoundingBox?> = emptyList()
@@ -58,21 +65,31 @@ object PlanLegs {
 
     /** Every leg, routing the ones not yet known. Saved legs are reused as drawn while their ends and follow choice hold. */
     fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
-        kept(plan, a, b) ?: Key(a, b, plan.follow).let { k ->
-            cached(k, graph) ?: RoutePlanner.leg(a, b, graph, plan.follow) { p -> candidates(graph, p) }.also { store(k, graph, it) }
-        }
+        kept(plan, a, b) ?: Key(a, b, plan.follow, netName).let { k -> cached(k, graph) ?: route(k, graph) }
+    }
+
+    private fun route(k: Key, graph: LineGraph?): Leg {
+        val net = network?.takeIf { k.follow && k.net != null }
+        net?.leg(k.a, k.b)?.let { return it.also { leg -> store(k, graph, leg) } }
+        val leg = RoutePlanner.leg(k.a, k.b, graph, k.follow) { p -> candidates(graph, p) }
+        // A network that could not answer this time (a tile out of reach) is asked again next time.
+        if (net == null) store(k, graph, leg)
+        return leg
     }
 
     /** What is known now, with legs still being routed drawn straight. */
     fun known(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
-        kept(plan, a, b) ?: cached(Key(a, b, plan.follow), graph) ?: Leg(LegMode.STRAIGHT, listOf(Pt.of(a), Pt.of(b)))
+        kept(plan, a, b) ?: cached(Key(a, b, plan.follow, netName), graph) ?: Leg(LegMode.STRAIGHT, listOf(Pt.of(a), Pt.of(b)))
     }
 
     @Composable
-    fun remember(plan: PlanDraft?, graph: LineGraph?): State<List<Leg>> =
-        produceState(plan?.let { known(it, graph) }.orEmpty(), plan?.points, plan?.follow, plan?.kept, graph) {
+    fun remember(plan: PlanDraft?, graph: LineGraph?): State<List<Leg>> {
+        // The network arriving, or a newer one replacing it, routes the legs again.
+        val net = network?.name?.collectAsState()?.value
+        return produceState(plan?.let { known(it, graph) }.orEmpty(), plan?.points, plan?.follow, plan?.kept, graph, net) {
             value = plan?.let { p -> withContext(Dispatchers.Default) { nz.bushline.app.Perf.span("plan.legs") { legs(p, graph) } } }.orEmpty()
         }
+    }
 
     /**
      * Imported legs are someone else's line, and the straight gap between two of them is a break in

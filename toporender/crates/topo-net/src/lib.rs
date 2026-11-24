@@ -16,7 +16,10 @@ mod file;
 mod graph;
 mod route;
 mod search;
+mod session;
 mod snap;
+#[cfg(feature = "encode")]
+mod split;
 mod tile;
 pub mod wire;
 
@@ -25,7 +28,8 @@ pub use file::{Grid, Header, PREFIX, TileEntry, header_len, read_header};
 pub use graph::{Graph, NodeId};
 pub use route::{Route, Run};
 pub use search::{Outcome, Search};
-pub use snap::Snap;
+pub use session::{Session, encode_route};
+pub use snap::{Snap, nearest};
 pub use tile::{Edge, FOREIGN, Tile};
 
 /// A point on the national lattice, in quanta.

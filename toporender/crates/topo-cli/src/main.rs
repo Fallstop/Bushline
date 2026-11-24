@@ -212,6 +212,9 @@ enum Cmd {
         from: String,
         #[arg(long, allow_hyphen_values = true)]
         to: String,
+        /// Walk lines their source marks closed at no extra cost.
+        #[arg(long)]
+        closed: bool,
         /// Write the way here as GeoJSON, one feature per kind of line.
         #[arg(long)]
         geojson: Option<PathBuf>,
@@ -322,7 +325,7 @@ fn main() -> Result<()> {
             return netcmd::build(&netcmd::Build { data, doc: doc.clone(), tile: *tile_size, quantum: *quantum, simplify: *simplify, out: out.clone() });
         }
         Cmd::NetInfo { net } => return netcmd::info(net),
-        Cmd::Route { net, from, to, geojson } => return netcmd::route(net, from, to, geojson.as_deref()),
+        Cmd::Route { net, from, to, closed, geojson } => return netcmd::route(net, from, to, *closed, geojson.as_deref()),
         _ => {}
     }
     let mut ses = Session::new(&cli.env)?;

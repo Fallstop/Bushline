@@ -54,7 +54,7 @@ fn follows_a_track_across_tiles() {
     let file = network(&[(100.0, 100.0), (1500.0, 100.0), (1500.0, 2500.0)], &[(0, 1, Class::FootTrack, &[(800.0, 300.0)]), (1, 2, Class::FootTrack, &[])]);
     let (r, loaded) = route(&file, (100.0, 100.0), (1500.0, 2500.0));
     assert!(r.followed);
-    assert_eq!(loaded, 3);
+    assert_eq!(loaded, 4);
     let want = (700.0f64.hypot(200.0) * 2.0 + 2400.0).round() as i64;
     assert_eq!(classes(&r), vec![(Class::FootTrack, want)]);
     assert_eq!(r.runs[0].name.as_deref(), Some("Ridge Track"));
@@ -124,4 +124,99 @@ fn picks_the_connected_line_over_a_nearer_stray_one() {
     let file = network(&nodes, &[(0, 1, Class::FootTrack, &[]), (2, 3, Class::FootTrack, &[])]);
     let (r, _) = route(&file, (50.0, 0.0), (1900.0, -60.0));
     assert_eq!(classes(&r), vec![(Class::Off, 60), (Class::FootTrack, 1850)]);
+}
+
+#[test]
+fn a_session_speaks_degrees_and_bytes() {
+    use topo_core::proj::{from_nztm, to_nztm};
+    // Somewhere real, so the projection is exercised: near Aoraki / Mount Cook village.
+    let (x, y) = (1_366_000.0, 5_157_000.0);
+    let file = network(&[(x, y), (x + 1500.0, y)], &[(0, 1, Class::FootTrack, &[])]);
+    let mut s = topo_net::Session::open(&file).unwrap();
+    assert!(s.step().is_none());
+    let deg = |dx: f64| from_nztm(Pt::new(x + dx, y));
+    s.begin(deg(0.0), deg(1500.0));
+    let need = s.step().unwrap();
+    assert_eq!(need[0], 0);
+    let count = u32::from_le_bytes(need[1..5].try_into().unwrap()) as usize;
+    assert!(count >= 1 && need.len() == 5 + 16 * count);
+    for rec in need[5..].chunks(16) {
+        let tile = u32::from_le_bytes(rec[0..4].try_into().unwrap());
+        let offset = u64::from_le_bytes(rec[4..12].try_into().unwrap()) as usize;
+        let len = u32::from_le_bytes(rec[12..16].try_into().unwrap()) as usize;
+        s.insert(tile, &file[offset..offset + len]).unwrap();
+    }
+    let done = s.step().unwrap();
+    assert_eq!(&done[..2], &[1, 1]);
+    assert!((f64::from_le_bytes(done[2..10].try_into().unwrap()) - 1500.0).abs() < 0.01);
+    assert_eq!(u32::from_le_bytes(done[10..14].try_into().unwrap()), 1);
+    assert_eq!(done[14], Class::FootTrack as u8);
+    let name_len = u16::from_le_bytes(done[24..26].try_into().unwrap()) as usize;
+    assert_eq!(&done[26..26 + name_len], b"Ridge Track");
+    let at = 26 + name_len;
+    // Both ends, and the point where the track was cut at a tile boundary.
+    assert_eq!(u32::from_le_bytes(done[at..at + 4].try_into().unwrap()), 3);
+    let (lat, lon) = (f64::from_le_bytes(done[at + 4..at + 12].try_into().unwrap()), f64::from_le_bytes(done[at + 12..at + 20].try_into().unwrap()));
+    assert!(to_nztm(lon, lat).dist(Pt::new(x, y)) < 0.01);
+    assert!(s.step().is_none());
+    // A tap 20 m off the track moves onto it; one 80 m off, asked for 35 m, stays.
+    let snapped = s.snap(from_nztm(Pt::new(x + 700.0, y + 20.0)), 35.0);
+    assert_eq!(&snapped[..2], &[2, 1]);
+    let (lat, lon) = (f64::from_le_bytes(snapped[2..10].try_into().unwrap()), f64::from_le_bytes(snapped[10..18].try_into().unwrap()));
+    assert!(to_nztm(lon, lat).dist(Pt::new(x + 700.0, y)) < 0.01);
+    assert_eq!(&s.snap(from_nztm(Pt::new(x + 700.0, y + 80.0)), 35.0)[..2], &[2, 0]);
+}
+
+#[test]
+fn a_closed_track_is_walked_only_when_the_open_way_is_far_longer() {
+    use topo_net::encode::EdgeIn;
+    let q = |x: f64, y: f64| GRID.q(Pt::new(x, y));
+    // A closed track straight across, and an open road round by a corner: 1.4 times as far, or 6 times.
+    let net = |corner: f64| {
+        let nodes = vec![q(0.0, 0.0), q(900.0, 0.0), q(450.0, corner)];
+        let edge = |a, b, class, flags| EdgeIn { a, b, class, flags, name: u32::MAX, mid: Vec::new() };
+        let edges = vec![
+            edge(0, 1, Class::FootTrack, flag::LINZ | flag::CLOSED),
+            edge(0, 2, Class::RoadMetalled, flag::LINZ),
+            edge(2, 1, Class::RoadMetalled, flag::LINZ),
+        ];
+        write_file(&GRID, "t", &[], pack(&GRID, &nodes, &edges, &[], 3).unwrap()).unwrap()
+    };
+    let (r, _) = route(&net(450.0), (0.0, 0.0), (900.0, 0.0));
+    assert_eq!(r.runs.iter().map(|r| r.class).collect::<Vec<_>>(), vec![Class::RoadMetalled]);
+    let (r, _) = route(&net(2700.0), (0.0, 0.0), (900.0, 0.0));
+    assert_eq!(classes(&r), vec![(Class::FootTrack, 900)]);
+    assert!(r.runs[0].flags & flag::CLOSED != 0);
+}
+
+#[test]
+fn follows_a_long_way_round_rather_than_cutting_straight_across() {
+    // The track is six times the straight line; with following on it is still the way.
+    let nodes = [(0.0, 0.0), (0.0, 1500.0), (600.0, 1500.0), (600.0, 0.0)];
+    let file = network(&nodes, &[(0, 1, Class::FootTrack, &[]), (1, 2, Class::FootTrack, &[]), (2, 3, Class::FootTrack, &[])]);
+    let (r, _) = route(&file, (0.0, 0.0), (600.0, 0.0));
+    assert_eq!(classes(&r), vec![(Class::FootTrack, 3600)]);
+}
+
+#[test]
+fn a_track_is_found_from_a_tile_it_only_passes_through() {
+    // Both junctions are in the bottom row of tiles; the track loops up through the row above,
+    // clipping a corner of one tile on the way.
+    let file = network(&[(100.0, 100.0), (2900.0, 100.0)], &[(0, 1, Class::FootTrack, &[(900.0, 1900.0), (1100.0, 1950.0), (2100.0, 1900.0)])]);
+    for from in [(950.0, 1890.0), (1500.0, 1940.0), (1010.0, 1930.0)] {
+        let (r, _) = route(&file, from, (2900.0, 100.0));
+        assert!(
+            r.followed && r.runs.iter().any(|r| r.class == Class::FootTrack) && r.by_class().iter().all(|c| c.0 != Class::Off || c.1 < 30.0),
+            "{from:?}: {:?}",
+            classes(&r)
+        );
+    }
+    // Cutting the track at tile boundaries does not change its length or its name.
+    let whole: f64 = [(100.0f64, 100.0f64), (900.0, 1900.0), (1100.0, 1950.0), (2100.0, 1900.0), (2900.0, 100.0)]
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    let (r, _) = route(&file, (100.0, 100.0), (2900.0, 100.0));
+    assert_eq!(r.runs.len(), 1);
+    assert!((r.metres - whole).abs() < 2.0, "{} vs {whole}", r.metres);
 }

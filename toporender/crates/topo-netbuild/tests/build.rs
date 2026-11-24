@@ -117,9 +117,21 @@ fn doc_names_the_line_it_follows_and_adds_what_linz_lacks() {
 }
 
 #[test]
-fn a_closed_doc_track_is_not_walked() {
+fn a_closed_doc_track_says_it_is_closed() {
     let track = |closed| Track { name: "Slip Track".into(), category: 2, closed, parts: vec![vec![Pt::new(0.0, 3.0), Pt::new(1000.0, 3.0)]] };
     let lines = || vec![line(Class::FootTrack, &[(0.0, 0.0), (1000.0, 0.0)])];
-    assert!(route(&make(lines(), &[], &[track(false)]).1, (0.0, 0.0), (1000.0, 0.0)).followed);
-    assert!(!route(&make(lines(), &[], &[track(true)]).1, (0.0, 0.0), (1000.0, 0.0)).followed);
+    let closed = |t| route(&make(lines(), &[], &[track(t)]).1, (0.0, 0.0), (1000.0, 0.0)).runs[0].flags & flag::CLOSED != 0;
+    assert!(!closed(false));
+    assert!(closed(true));
+}
+
+#[test]
+fn doc_bridges_a_gap_linz_left_between_two_tracks() {
+    // LINZ drew the track in two pieces 45 m apart; DOC's record runs through.
+    let lines = || vec![line(Class::FootTrack, &[(0.0, 0.0), (500.0, 0.0)]), line(Class::FootTrack, &[(545.0, 0.0), (1000.0, 0.0)])];
+    assert!(!route(&make(lines(), &[], &[]).1, (0.0, 0.0), (1000.0, 0.0)).runs.iter().all(|r| r.class == Class::FootTrack));
+    let track = Track { name: "Through Track".into(), category: 2, closed: false, parts: vec![vec![Pt::new(0.0, 5.0), Pt::new(1000.0, 5.0)]] };
+    let r = route(&make(lines(), &[], &[track]).1, (0.0, 0.0), (1000.0, 0.0));
+    assert!(r.followed && r.runs.iter().all(|r| r.class == Class::FootTrack), "{:?}", runs(&r));
+    assert!((r.metres - 1000.0).abs() < 2.0, "{}", r.metres);
 }

@@ -41,6 +41,10 @@ class AppGraph(context: Context) {
     /** The vector Topo packs the map draws its Topo basemap from. */
     val topo = nz.bushline.app.topo.TopoPacks(File(privateRoot, "topo"), File(app.cacheDir, "topo"), tiles.origin, { tiles.http }, appScope, pins = topoPins)
 
+    /** Every road and track as one graph, which plan legs follow. */
+    val network = nz.bushline.app.topo.WalkNetwork(File(privateRoot, "network"), tiles.origin, { tiles.http }, appScope)
+        .also { nz.bushline.app.shell.PlanLegs.network = it }
+
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
     private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release, tiles.datasets)
     val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
@@ -64,6 +68,7 @@ class AppGraph(context: Context) {
     fun start() {
         tiles.start()
         topo.start()
+        network.start()
         docs.start()
         offline.start()
         appScope.launch(Dispatchers.IO) { RetiredPack.clean(app) }

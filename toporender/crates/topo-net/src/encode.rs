@@ -148,9 +148,13 @@ pub struct EdgeIn {
 }
 
 /// Cuts a network into tiles and encodes each one. Junction numbers are the
-/// builder's own; they are renumbered per tile here.
+/// builder's own; they are renumbered per tile here, and edges are cut where
+/// they leave a tile, so each lies in one tile and is written in it.
 pub fn pack(grid: &Grid, nodes: &[Q], edges: &[EdgeIn], names: &[String], level: i32) -> Result<Vec<Block>> {
     use std::collections::{BTreeMap, HashMap};
+    let mut nodes = nodes.to_vec();
+    let edges = &crate::split::by_tile(grid, &mut nodes, edges);
+    let nodes = &nodes[..];
     let mut tiles: BTreeMap<(i32, i32), Vec<u32>> = BTreeMap::new();
     for (i, &q) in nodes.iter().enumerate() {
         tiles.entry(grid.key(q)).or_default().push(i as u32);

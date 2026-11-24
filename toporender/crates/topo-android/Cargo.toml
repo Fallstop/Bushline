@@ -20,6 +20,7 @@ libc = "0.2"
 topo-core = { version = "0.1.0", path = "../topo-core" }
 topo-gpu = { version = "0.1.0", path = "../topo-gpu" }
 topo-layer = { version = "0.1.0", path = "../topo-layer" }
+topo-net = { version = "0.1.0", path = "../topo-net", default-features = false }
 topo-pack = { version = "0.1.0", path = "../topo-pack", default-features = false }
 topo-view = { version = "0.1.0", path = "../topo-view" }
 wgpu = "30.0.1"

@@ -141,7 +141,7 @@ impl Search {
             self.ends = Some((starts, goals));
         }
         while let Some(top) = self.open.peek() {
-            if top.f >= self.best {
+            if top.f >= self.best || self.settled >= self.profile.most_settled {
                 break;
             }
             let Open { g: cost, node, .. } = *top;
@@ -177,7 +177,11 @@ impl Search {
 
     fn begin(&mut self, g: &Graph, starts: &[Snap], goals: &[Snap]) {
         let off = self.profile.off();
-        self.best = off * (self.from.0 - self.to.0).hypot(self.from.1 - self.to.1) * self.quantum;
+        self.best = f64::from(self.profile.straight) * (self.from.0 - self.to.0).hypot(self.from.1 - self.to.1) * self.quantum;
+        if goals.is_empty() {
+            // Nothing to reach: do not wander the network looking for it.
+            return;
+        }
         for (j, goal) in goals.iter().enumerate() {
             let tile = g.tile(goal.tile).expect("snapped tiles are loaded");
             let e = &tile.edges[goal.edge as usize];
