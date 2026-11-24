@@ -90,6 +90,8 @@ function collect() {
     mapIdle: b.mapIdle,
     docDrawn: b.docDrawn,
     osmDrawn: b.osmDrawn,
+    // What the page took the link for (src/lib/link.ts), which decides the order things load in.
+    link: mark('link-slow') != null ? 'slow' : mark('link-fast') != null ? 'fast' : null,
     topoStart: mark('topo-start'),
     topoCompiled: mark('topo-compiled'),
     topoReady: mark('topo-ready'),
@@ -272,6 +274,7 @@ for (const k of KEYS) table[k] = { cold: round(median(out.runs.map((r) => r.cold
 out.median = table;
 console.log(`\n${viewName} on ${device}, cpu x${cpu}, net ${net ?? 'unthrottled'}, ${runs} runs (medians, ms), load average ${out.loadavg.toFixed(1)}`);
 console.table(table);
+console.log(`link judged: cold ${out.runs.map((r) => r.cold.link).join(', ')}; warm ${out.runs.map((r) => r.warm.link).join(', ')}`);
 console.log('cold transfer by kind (first run):');
 console.table(out.runs[0].cold.sizes);
 console.log('warm transfer by kind (first run):');
