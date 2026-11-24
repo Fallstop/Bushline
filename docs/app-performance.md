@@ -266,8 +266,9 @@ costs that changed (garbage, parsing and the driver's compiler).
   launch straight at zoom 12 followed by one loop of twelve drags holds 99 MB on both. The layer reports the
   same tile and cell budgets either way, so what stays is on the CPU side. It arrives on the way back
   out (101 to 123 MB allocated at zoom 15, 155 to 165 MB on return to zoom 12) and is the same with
-  drawing ahead turned off (`noahead`), so it is not the cells drawn ahead. It needs a heap profile of
-  the layer (`topo-view`'s tiles after a change of level are the first place to look).
+  drawing ahead turned off (`noahead`), so it is not the cells drawn ahead. A test build that dropped
+  prepared tiles no longer wanted from `topo-view`'s upload queue held the same 151 MB, so it is not
+  those either. It needs a heap profile of the layer.
 - **A still map** draws no frames. Fifteen seconds at rest cost about 0.1 s of CPU, nearly all of it the
   compass.
 - **Late frames in a first session.** Three 38 s pan sessions run straight after an install and launch
