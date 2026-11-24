@@ -114,22 +114,13 @@ export async function createTopoLayer(
   let compiled: WebAssembly.Module;
   // Usually started already, by the page (controller.ts), while the map was still being made.
   const boot = bootTopo(map.getZoom() < OVERVIEW_BELOW);
-  // Workers start now, so their scripts load while the page is still free.
-  const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
-  const workers = Array.from({ length: count }, () => {
-    const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-    w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
-    w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
-    return w;
-  });
+  const workers = boot.workers;
   try {
     const [module, main] = await Promise.all([boot.module, boot.main]);
     const head = main.head;
     pointer = main.pointer;
     compiled = module;
     performance.mark('topo-compiled');
-    // Workers set up their own instances meanwhile.
-    for (const w of workers) w.postMessage({ type: 'init', module, head });
     await init({ module_or_path: module });
     const create = async (c: HTMLCanvasElement, gpu: boolean) =>
       (await TopoLayer.create(c, head, pointer.url, workers, () => map.triggerRepaint(), gpu)) as unknown as TopoLayer & Diagnostics;

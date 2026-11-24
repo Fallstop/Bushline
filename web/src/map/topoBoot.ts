@@ -37,6 +37,12 @@ export interface TopoBoot {
   /** Topo50. */
   main: Promise<PackStart>;
   /**
+   * Topo50's tile workers, told to set themselves up as soon as the module and the header are in:
+   * started only when the layer was made, they were still starting when its first frame asked
+   * for tiles, and the page then waited on them with nothing to do.
+   */
+  workers: Worker[];
+  /**
    * Topo250, or null when none is published (it is optional: the main pack's own overview levels
    * then serve); rejects when it could not be fetched.
    * Its header downloads on the first call: at once for a view that opens on it, else once the
@@ -83,5 +89,17 @@ export function bootTopo(overviewFirst = false): TopoBoot {
   const overview = () => (overviewStart ??= overviewPointer.then(async (pointer) => (pointer ? { pointer, head: await packHead(pointer) } : null)));
   for (const p of [module, main, overviewPointer]) p.catch(() => {});
   if (overviewFirst) overview().catch(() => {});
-  return (boot = { module, main, overview });
+  const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+  const workers = Array.from({ length: count }, () => {
+    const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+    w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
+    w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
+    return w;
+  });
+  // Without a module or a header there is no layer, and nothing for them to do.
+  Promise.all([module, main]).then(
+    ([m, { head }]) => workers.forEach((w) => w.postMessage({ type: 'init', module: m, head })),
+    () => workers.forEach((w) => w.terminate()),
+  );
+  return (boot = { module, main, workers, overview });
 }
