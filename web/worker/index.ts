@@ -19,7 +19,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const proxied = url.pathname.startsWith('/v1/') || url.pathname.startsWith('/topo/');
-    if (!proxied) return env.ASSETS.fetch(request);
+    if (!proxied) return COMPRESSED.test(url.pathname) ? precompressed(request, url, env) : env.ASSETS.fetch(request);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
     if (!env.ORIGIN) return new Response(null, { status: 503 });
     const headers = new Headers();
@@ -36,6 +36,29 @@ export default {
     return withNosniff(res);
   },
 } satisfies ExportedHandler<Env>;
+
+/** Build output that scripts/precompress.mjs has left a Brotli copy of, and the type each is served as. */
+const COMPRESSED = /^\/assets\/[^/]+\.(js|css|wasm)$/;
+const TYPES: { [ext: string]: string } = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm' };
+
+/**
+ * A hashed asset, as its Brotli copy when the browser takes Brotli and the copy exists: smaller
+ * than the edge's own on-the-fly compression. Anything else is served as the asset itself.
+ */
+async function precompressed(request: Request, url: URL, env: Env): Promise<Response> {
+  const accepts = /\bbr\b/.test(request.headers.get('accept-encoding') ?? '');
+  if (!accepts || request.headers.has('range') || (request.method !== 'GET' && request.method !== 'HEAD')) return env.ASSETS.fetch(request);
+  const br = await env.ASSETS.fetch(new Request(`${url.origin}${url.pathname}.br`, { method: request.method, headers: request.headers }));
+  // A path with no copy comes back as the app's page (the single-page fallback), not as a 404.
+  const missing = (br.status !== 200 && br.status !== 304) || (br.headers.get('content-type') ?? '').startsWith('text/html');
+  if (missing) return env.ASSETS.fetch(request);
+  const headers = new Headers(br.headers);
+  headers.set('Content-Type', TYPES[url.pathname.slice(url.pathname.lastIndexOf('.') + 1)]);
+  headers.set('Content-Encoding', 'br');
+  headers.append('Vary', 'Accept-Encoding');
+  // `manual`: the body is already encoded, and must not be encoded again.
+  return new Response(br.body, { status: br.status, headers, encodeBody: 'manual' });
+}
 
 function withNosniff(res: Response) {
   const out = new Response(res.body, res);

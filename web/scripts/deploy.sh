@@ -22,6 +22,7 @@ account="$(get BUSHLINE_CF_ACCOUNT_ID)"
 cd "$here"
 [ -f src/topo/pkg/topo_web_bg.wasm ] || sh scripts/build-topo.sh
 pnpm build
+node scripts/precompress.mjs
 # The deploy config adds the domain to the committed one; it stays out of git.
 node -e '
 const fs = require("fs");
