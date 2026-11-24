@@ -59,6 +59,8 @@ pub struct TopoLayer {
     drew_overview: bool,
     /// The widest view drawn, ground metres per pixel, whatever the packs reach.
     max_upp: f64,
+    /// See `set_load_ahead`.
+    load_ahead: bool,
     extent: [f64; 4],
     backend: String,
     decoded: DecodeStats,
@@ -195,6 +197,7 @@ impl TopoLayer {
             want_overview: false,
             drew_overview: false,
             max_upp: f64::INFINITY,
+            load_ahead: true,
             extent,
             backend,
             decoded,
@@ -233,7 +236,8 @@ impl TopoLayer {
         let source = WorkerSource::new(workers, url, self.on_tile.clone());
         let (net, inflight) = (source.net.clone(), source.inflight.clone());
         let keys = header.tiles.iter().map(|e| (e.level, e.tx, e.ty)).collect();
-        let map = new_map(self.format, header.clone(), source);
+        let mut map = new_map(self.format, header.clone(), source);
+        map.load_ahead = self.load_ahead;
         self.overview = Some(Overview { header, keys, map, net, inflight });
         Ok(())
     }
@@ -242,6 +246,18 @@ impl TopoLayer {
     /// The pack on screen stays until every visible tile of the other is in.
     pub fn set_overview(&mut self, on: bool) {
         self.want_overview = on;
+    }
+
+    /// Whether to fetch tiles ahead of need (on by default). The page turns it
+    /// off while something it wants more is downloading on a slow link.
+    pub fn set_load_ahead(&mut self, on: bool) {
+        self.load_ahead = on;
+        if let State::Ready { map, .. } = &mut self.state {
+            map.load_ahead = on;
+        }
+        if let Some(o) = &mut self.overview {
+            o.map.load_ahead = on;
+        }
     }
 
     /// Draw nothing wider than `upp` ground metres per pixel (infinite by default).
@@ -293,7 +309,8 @@ impl TopoLayer {
             match Shared::device(&adapter) {
                 Ok(gpu) => {
                     watch(&gpu.device, &self.error);
-                    let map = new_map(wgpu::TextureFormat::Rgba8Unorm, header, source);
+                    let mut map = new_map(wgpu::TextureFormat::Rgba8Unorm, header, source);
+                    map.load_ahead = self.load_ahead;
                     self.state = State::Ready { gpu, map };
                 }
                 Err(e) => {

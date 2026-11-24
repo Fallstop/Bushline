@@ -7,20 +7,12 @@
 import * as maplibregl from 'maplibre-gl';
 import { type CustomLayerInterface, type Map as MlMap } from 'maplibre-gl';
 import init, { TopoLayer } from '../topo/pkg/topo_web.js';
-import wasmUrl from '../topo/pkg/topo_web_bg.wasm?url';
-import { keepOnlyPacks, packRange } from './packCache';
+import { keepOnlyPacks } from './packCache';
+import { program } from './topoBlit';
+import { bootTopo, MAIN_ABOVE, OVERVIEW_BELOW, OVERVIEW_MAX_UPP, type TopoPointer } from './topoBoot';
+import { statusReporter, type TopoStatus } from './topoStatus';
 
-export interface TopoPointer {
-  url: string;
-  bytes: number;
-  /** Length of the pack's header, when its publisher says: the first request then asks for exactly that. */
-  headBytes?: number;
-  sheets?: number;
-  built?: string;
-  note?: string;
-  minUpp?: number;
-  maxUpp?: number;
-}
+export type { TopoPointer, TopoStatus };
 
 export interface TopoInfo {
   pointer: TopoPointer;
@@ -73,64 +65,13 @@ interface Diagnostics {
   set_overview(on: boolean): void;
   drew_overview(): boolean;
   set_max_upp(upp: number): void;
+  set_load_ahead(on: boolean): void;
 }
 
-/**
- * Topo250 serves the zoomed-out scales and Topo50 the rest, switched by the
- * map's zoom (so the switch falls at the same place on every screen), with a
- * little hysteresis so a pinch at the boundary does not flip back and forth.
- */
-const OVERVIEW_BELOW = 11.1, MAIN_ABOVE = 11.4;
-/**
- * The widest view vector Topo draws, ground metres per device pixel (Topo250
- * level 4). Levels 5 and 6 print a band of sea tint across Canterbury along a
- * tile edge; wider views show OpenStreetMap until the pack is fixed.
- */
-const OVERVIEW_MAX_UPP = 640;
 /** Workers of the overview pack's own: its tiles are few and large. */
 const OVERVIEW_WORKERS = 2;
-
-/** Bytes asked for in a pack's first request when its pointer does not say how long its header is: more than a national pack's. */
-const HEAD_GUESS = 256 << 10;
-
-/** The pack's header, read with one range request, or two if the pointer gave no length and the guess was short. */
-async function packHead(pointer: TopoPointer): Promise<Uint8Array> {
-  const first = (await packRange(pointer.url, 0, pointer.headBytes ?? HEAD_GUESS)).bytes;
-  if (first.length < 12 || new TextDecoder().decode(first.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
-  const headLen = new DataView(first.buffer, first.byteOffset).getUint32(8, true);
-  return headLen <= first.length ? first.slice(0, headLen) : (await packRange(pointer.url, 0, headLen)).bytes;
-}
-
-/** Vertex shader for one full-screen triangle; the texture is the toporender canvas. */
-const VS = `#version 300 es
-out vec2 uv;
-void main() {
-  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  uv = vec2(p.x, 1.0 - p.y);
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`;
-const FS = `#version 300 es
-precision mediump float;
-in vec2 uv;
-uniform sampler2D tex;
-out vec4 colour;
-void main() { colour = texture(tex, uv); }`;
-
-function program(gl: WebGL2RenderingContext) {
-  const shader = (type: number, src: string) => {
-    const s = gl.createShader(type)!;
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader');
-    return s;
-  };
-  const p = gl.createProgram()!;
-  gl.attachShader(p, shader(gl.VERTEX_SHADER, VS));
-  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, FS));
-  gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'program');
-  return p;
-}
+/** The overview pack loads this long after the layer starts, whatever the main pack's first view is doing. */
+const OVERVIEW_WAIT_MS = 6000;
 
 /**
  * MapLibre's camera as an affine map from Web Mercator world units to
@@ -146,85 +87,18 @@ function cameraAffine(map: MlMap, scale: number): Float64Array {
   return new Float64Array([a0, a1, p0.x * scale - a0 * c.x - a1 * c.y, a3, a4, p0.y * scale - a3 * c.x - a4 * c.y]);
 }
 
-/** What the vector layer is doing, for the page to show. */
-export interface TopoStatus {
-  /**
-   * `starting` until the first frame; `drawing` with every visible tile in;
-   * `loading` while some are missing; `too-wide` zoomed out past the coarsest
-   * level (a camera test, known before any tile loads); `outside` no tile of
-   * the pack in view; `failed` the layer cannot draw (see `reason`).
-   */
-  state: 'starting' | 'drawing' | 'loading' | 'too-wide' | 'outside' | 'failed';
-  /** Why it failed, or what it fell back from. */
-  reason?: string;
-  backend?: string;
-  tiles: { shown: number; loading: number; failed: number };
-  /** Main-thread milliseconds of the last frame, the part spent uploading tiles, and frames per second over the last second. */
-  frame?: { cpuMs: number; uploadMs: number; fps: number };
-  /** Ground metres per device pixel now, and the most the layer draws at: zoom in past `widestUpp` to see it. */
-  upp?: number;
-  widestUpp?: number;
-  /** Tile downloads this session. */
-  net?: {
-    /** Tile ranges fetched (completed). */
-    tiles: number;
-    /** Compressed bytes received for them. */
-    bytes: number;
-    /** Size of the most recent tile fetched. */
-    lastBytes: number;
-    /** Ranges in flight now. */
-    inflight: number;
-    /** Of `tiles`, those a cache (service worker or HTTP) served, judged by nothing crossing the network. */
-    cachedTiles?: number;
-  };
-  /** The pack drawn: Topo250 zoomed out, Topo50 closer in. */
-  pack?: 'Topo50' | 'Topo250';
-  /** What is loaded and drawn. */
-  area?: {
-    /** Pack level being drawn, and its tile edge in km. */
-    level: number;
-    tileKm: number;
-    /** Area of the tiles drawn this frame, and of every tile held on the GPU (all levels), km². */
-    shownKm2: number;
-    loadedKm2: number;
-    /** GPU memory those tiles hold, MB (10⁶ bytes). */
-    gpuMB: number;
-    /** Ground area of the view itself, km². */
-    viewKm2: number;
-  };
-}
-
-/** Reports a new state at once and the same state at most this often while frames draw. */
-const STATUS_MS = 250;
 /** While the layer cannot draw (off the map, or zoomed out too far), its camera test runs at most this often during a move. */
 const IDLE_LOOK_MS = 200;
 /** Frames after start whose GL errors are checked, then one frame in this many. */
 const GL_CHECK_FIRST = 3, GL_CHECK_EVERY = 600;
-
-/** The page-facing status, sent through `onStatus` on change and while drawing. */
-function statusReporter(onStatus: (s: TopoStatus) => void) {
-  let last: TopoStatus | null = null, sent = 0;
-  return (status: TopoStatus) => {
-    const next = { ...status, tiles: { ...status.tiles } };
-    const now = performance.now();
-    const changed = !last || last.state !== next.state || last.reason !== next.reason || last.backend !== next.backend;
-    last = next;
-    if (!changed && now - sent < STATUS_MS) return;
-    sent = now;
-    try {
-      onStatus(next);
-      (globalThis as { __topoStatus?: TopoStatus[] }).__topoStatus?.push(next);
-    } catch (e) {
-      console.error('vector Topo status callback:', e);
-    }
-  };
-}
 
 export async function createTopoLayer(
   map: MlMap,
   id: string,
   onInfo: (info: TopoInfo) => void,
   onStatus: (status: TopoStatus) => void = () => {},
+  /** Resolves once guesses at what comes next (the overview pack, tiles ahead) may use the link. */
+  background: Promise<void> = Promise.resolve(),
 ): Promise<CustomLayerInterface> {
   const report = statusReporter(onStatus);
   const tiles = { shown: 0, loading: 0, failed: 0 };
@@ -235,8 +109,9 @@ export async function createTopoLayer(
   let webgpu = new URLSearchParams(location.search).get('gpu') === 'webgpu';
   let fallback: string | undefined;
   let topo: TopoLayer & Diagnostics, canvas: HTMLCanvasElement, pointer: TopoPointer;
-  let overviewHead: Promise<{ pointer: TopoPointer; head: Uint8Array } | null> = Promise.resolve(null);
-  let compiled: WebAssembly.Module | undefined;
+  let compiled: WebAssembly.Module;
+  // Usually started already, by the page (controller.ts), while the map was still being made.
+  const boot = bootTopo(map.getZoom() < OVERVIEW_BELOW);
   // Workers start now, so their scripts load while the page is still free.
   const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
   const workers = Array.from({ length: count }, () => {
@@ -246,22 +121,9 @@ export async function createTopoLayer(
     return w;
   });
   try {
-    // The module compiles while the pointer and the pack's header download.
-    const compiling = WebAssembly.compileStreaming(fetch(wasmUrl));
-    compiling.catch(() => {});
-    // The overview pack is optional: without it the main pack's own overview levels serve.
-    overviewHead = fetch('/topo/topo250.json', { cache: 'no-cache' })
-      .then((r) => (r.ok ? (r.json() as Promise<TopoPointer>) : null))
-      .then(async (p) => (p ? { pointer: p, head: await packHead(p) } : null))
-      .catch((e) => {
-        console.warn('vector Topo250 unavailable:', e);
-        return null;
-      });
-    pointer = await fetch('/topo/current.json', { cache: 'no-cache' }).then((r) => {
-      if (!r.ok) throw new Error(`vector Topo pointer: HTTP ${r.status}`);
-      return r.json();
-    });
-    const [module, head] = await Promise.all([compiling, packHead(pointer)]);
+    const [module, main] = await Promise.all([boot.module, boot.main]);
+    const head = main.head;
+    pointer = main.pointer;
     compiled = module;
     performance.mark('topo-compiled');
     // Workers set up their own instances meanwhile.
@@ -295,28 +157,52 @@ export async function createTopoLayer(
     overviewOn = overviewOn ? z < MAIN_ABOVE : z < OVERVIEW_BELOW;
     topo.set_overview(overviewOn);
   };
-  void overviewHead.then((o) => {
-    // With both pointers known, the ranges kept of packs since replaced can go.
-    if (o) void keepOnlyPacks([pointer.url, o.pointer.url]);
-    if (!o || !compiled) return;
-    const own = Array.from({ length: OVERVIEW_WORKERS }, () => {
-      const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-      w.addEventListener('error', (e) => console.error('vector Topo250 worker:', e.message || e));
-      w.postMessage({ type: 'init', module: compiled, head: o.head });
-      return w;
-    });
-    try {
-      topo.add_overview(o.head, o.pointer.url, own);
-      // The pack says how far out its style is designed for, less the levels still being fixed.
-      topo.set_max_upp(Math.min(o.pointer.maxUpp ?? Infinity, OVERVIEW_MAX_UPP));
-      overview = o.pointer;
-      choosePack();
-      map.triggerRepaint();
-    } catch (e) {
-      console.warn('vector Topo250 unavailable:', e);
-      own.forEach((w) => w.terminate());
-    }
+  // Until then the layer fetches only what is on screen.
+  topo.set_load_ahead(false);
+  void background.then(() => {
+    topo.set_load_ahead(true);
+    map.triggerRepaint();
   });
+  let overviewLoading: Promise<void> | undefined;
+  /** Bring in the overview pack, once. */
+  const loadOverview = () =>
+    (overviewLoading ??= boot.overview().then((o) => {
+      if (!o) return;
+      // With both pointers known, the ranges kept of packs since replaced can go.
+      void keepOnlyPacks([pointer.url, o.pointer.url]);
+      const own = Array.from({ length: OVERVIEW_WORKERS }, () => {
+        const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+        w.addEventListener('error', (e) => console.error('vector Topo250 worker:', e.message || e));
+        w.postMessage({ type: 'init', module: compiled, head: o.head });
+        return w;
+      });
+      try {
+        topo.add_overview(o.head, o.pointer.url, own);
+        // The pack says how far out its style is designed for, less the levels still being fixed.
+        topo.set_max_upp(Math.min(o.pointer.maxUpp ?? Infinity, OVERVIEW_MAX_UPP));
+        overview = o.pointer;
+        choosePack();
+        map.triggerRepaint();
+      } catch (e) {
+        console.warn('vector Topo250 unavailable:', e);
+        own.forEach((w) => w.terminate());
+      }
+    }));
+  let overviewAsked = false;
+  /**
+   * The overview pack is a guess at what comes next unless the view is on it: it loads once the
+   * main pack's first view is in (or cannot be, or a few seconds have passed) and `background`
+   * allows, and at once when the map reaches the zooms it serves.
+   */
+  const wantOverview = () => {
+    if (overviewAsked) return;
+    overviewAsked = true;
+    void background.then(loadOverview);
+  };
+  // A view that opens on the overview pack waits for it: the main pack alone would call the view
+  // too wide, and the page would show (and fetch) OpenStreetMap for the moment in between.
+  if (map.getZoom() < OVERVIEW_BELOW) await loadOverview();
+  else setTimeout(wantOverview, OVERVIEW_WAIT_MS);
   performance.mark('topo-ready');
   const backend = topo.backend();
   onInfo({ pointer, backend, extent: Array.from(topo.extent()) as TopoInfo['extent'] });
@@ -433,6 +319,8 @@ export async function createTopoLayer(
       const area = { level, tileKm, shownKm2, loadedKm2, gpuMB, viewKm2 };
       tooWide = !!(flags & RENDER_TOO_WIDE);
       const view = tooWide && lookDue(map.isMoving()) ? look() : null;
+      if (!overviewLoading && map.getZoom() < OVERVIEW_BELOW) void loadOverview();
+      else if (!overviewAsked && (tooWide || (flags & RENDER_DREW && missing === 0))) wantOverview();
       if (view) report({ ...view, net, area });
       else if (flags & RENDER_DREW) {
         drawn = true;

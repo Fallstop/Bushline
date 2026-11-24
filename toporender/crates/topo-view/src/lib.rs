@@ -136,6 +136,9 @@ pub struct MapView {
     pub upload_time: std::time::Duration,
     /// GPU memory all uploaded tiles may hold together; a phone lowers it.
     pub cache_bytes: usize,
+    /// Whether to load tiles ahead of need (see `ahead`). A host turns it off
+    /// while something more wanted than a guess has the link.
+    pub load_ahead: bool,
     /// Ground position at the centre of the view.
     pub center: Pt,
     /// Ground metres per output pixel.
@@ -183,6 +186,7 @@ impl MapView {
             stats: FrameStats::default(),
             upload_time: UPLOAD_TIME_MOVING,
             cache_bytes: CACHE_BYTES,
+            load_ahead: true,
             center,
             units_per_px: 4.0,
         }
@@ -413,7 +417,7 @@ impl MapView {
         let usable = |k: &Key| self.entries.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k);
         wanted.retain(usable);
         wanted.truncate(MAX_VISIBLE);
-        let mut ahead = self.ahead(level, &area);
+        let mut ahead = if self.load_ahead { self.ahead(level, &area) } else { Vec::new() };
         ahead.retain(|k| usable(k) && !wanted.contains(k));
         ahead.truncate(AHEAD);
         // Most wanted first: on screen, then ahead.

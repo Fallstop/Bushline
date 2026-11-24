@@ -1,6 +1,18 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+
+/** Gives index.html's boot script the renderer's hashed URL to preload (nothing in development, where there is no bundle). */
+const topoWasm = (): Plugin => ({
+  name: 'bushline-topo-wasm',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, ctx) {
+      const file = Object.keys(ctx.bundle ?? {}).find((f) => /topo_web_bg.*\.wasm$/.test(f));
+      return html.replace('__TOPO_WASM__', file ? `/${file}` : '');
+    },
+  },
+});
 
 // In development the tile API and packs are proxied to the server named by
 // BUSHLINE_API_ORIGIN in the repository's ignored .env, as the deployed
@@ -10,7 +22,7 @@ export default defineConfig(({ mode }) => {
   const target = env.BUSHLINE_API_ORIGIN;
   const proxy = target ? { '/v1': { target, changeOrigin: true }, '/topo': { target, changeOrigin: true } } : undefined;
   return {
-    plugins: [react()],
+    plugins: [react(), topoWasm()],
     server: { port: 8090, proxy, fs: { allow: ['..'] } },
     preview: { proxy },
     worker: { format: 'es' },
