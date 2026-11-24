@@ -84,7 +84,7 @@ The two ends compared directly (`3e7749f` against `56aa9f8`), alternating, while
 | Warm, 1 connection, three passes | 4,390 → 6,813 | 0.172 → 0.103 ms | 1.33 → 0.82 ms | 2.17 → 1.48 ms | 171 → 87 µs | 39 → 44 MiB |
 | Cold, 16 connections, five passes | 14,743 → 22,674 | 0.862 → 0.485 ms | 3.93 → 2.99 ms | 5.81 → 5.45 ms | 336 → 235 µs | 67 → 56 MiB |
 
-The warm row is slower in absolute terms than the cold one only because the machine was busier when it ran. On the quietest run of round 1 the same warm comparison was 20,158 → 44,020 req/s and p50 0.746 → 0.271 ms.
+The warm row is slower in absolute terms than the cold one only because the machine was busier when it ran. On the quietest run, which compared the baseline with round 1 only, the warm figures were 20,158 → 44,020 req/s and p50 0.746 → 0.271 ms.
 
 ## Through the tunnel, and rollout
 
