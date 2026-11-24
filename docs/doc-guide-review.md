@@ -5,7 +5,7 @@ Section-boundary review of branch `t3/doc-guide` (the DOC guide pipeline and til
 | # | Severity | Finding | Resolution |
 | --- | --- | --- | --- |
 | 1 | medium | A 200 response carrying an error document (ArcGIS reports overload that way) was recorded before it was checked, so every rerun stopped on it. | Fixed. `Harvest.get(check=…)` retries such a response and never records it; `json()` passes `api_error`. Tested. |
-| 2 | medium | Photos are resized and re-encoded, but CC BY and BY-SA require saying a work was changed. | Fixed. Each photo carries `changes`, and the attribution says so. Tested. |
+| 2 | medium | Photos are resized and re-encoded, but CC BY and BY-SA require saying a work was changed. | Fixed. The dataset attribution says so, and the credit sheet behind each photo shows it (`doc-guide.md`, Showing credits). A first fix repeated the notice on every photo; it was the same for all of them, so it moved to the dataset. |
 | 3 | low | National ports (`by/3.0/nz/`) lost their jurisdiction: recorded as unported CC BY 3.0 with the wrong licence URL. 28 such labels in the harvest. | Fixed. Recorded as `CC-BY-3.0-NZ` with the port's URL; a 4.0 deed in another language is not taken for a port. Parser version 4. Tested. |
 | 4 | low | A build without encoded photos went through quietly with no photos. | Fixed. `build` refuses unless `--no-photos` is given. |
 | 5 | low | Dataset `x`'s media index and dataset `x.media`'s descriptor share a path. | Fixed. `assemble` refuses IDs ending in `.media`. Tested. |

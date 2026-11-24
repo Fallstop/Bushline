@@ -41,7 +41,7 @@ DOC prints a credit and licence on every gallery photo (`Title Image: Credit | L
 
 Non-commercial (NC), no-derivatives (ND), © and unlabelled photos are counted in the lock and left out. Re-encoding is an adaptation, so ND is out even for non-commercial use, and NC would bind every downstream use of the dataset. DOC's small uncredited thumbnails are not used: at least one is a crop of a CC BY-NC photo, so a thumbnail's licence cannot be assumed.
 
-Each published photo keeps its title, alt text, credit (and credit link), licence, licence URL and source page, says that Bushline changed it (`changes`, which CC BY and BY-SA require), and lists its variants:
+Each published photo keeps its title, alt text, credit (and credit link), licence, licence URL and source page, a ready-made one-line `attribution` (below), and its variants:
 
 | Variant | Widest edge | AVIF quality | Sample (1,200 px, 145 KB JPEG) |
 | --- | --- | --- | --- |
@@ -50,6 +50,18 @@ Each published photo keeps its title, alt text, credit (and credit link), licenc
 
 Encoder: Pillow 12 with libavif 1.3 (aom), speed 4, 4:2:0, full range. Quality was chosen by eye from a 25 to 65 sweep: 40 keeps deck boards and rock texture at full size in about a fifth of the JPEG's bytes. Nothing is upsampled, EXIF orientation is applied, and EXIF and GPS metadata are dropped.
 
+## Showing credits
+
+The licences ask for attribution "in any reasonable manner based on the medium" (CC BY 4.0 §3(a)(2)), and a link to a page that holds the details counts. So the notices can stay out of the way:
+
+- **On a photo:** at most one short line in small type over its corner, from `attribution`: "Jo Bloggs / DOC · CC BY 4.0". It can fade in with the photo or hide behind an ⓘ; it never needs a banner, a dialog or a caption block.
+- **Behind a tap** on that line: the full credit (title, author with `creditUrl`, licence linked to `licenceUrl`, "From doc.govt.nz" linked to `source`).
+- **Thumbnails** in lists and carousels need no line of their own; the credit is one tap away on the full photo.
+- **Once, on a sources or about screen:** the dataset's `attribution`, which covers DOC's text and says the photos were resized and re-encoded (the change notice CC BY and BY-SA ask for), plus the snapshot date.
+- **Text:** no per-paragraph credit. A hut's sheet should end with a link to its DOC page (`url`) anyway, for bookings and the latest news, and that link names the source.
+
+This is our reading of the licences, not legal advice. It keeps every required element one tap from where the work is shown.
+
 ## Schema
 
 Every file is a GeoJSON `FeatureCollection`, sorted by feature ID, written canonically (sorted keys, no whitespace). Empty values are omitted.
@@ -57,7 +69,7 @@ Every file is a GeoJSON `FeatureCollection`, sorted by feature ID, written canon
 - **`huts`, `campsites`**: `kind`, `assetId`, `name`, `place`, `region`, `status`, `category`, `bookable`, `bunks` (huts), `poweredSites`/`unpoweredSites` (campsites), `roadEnd`, `facilities`, `access`, `landscape`, `activities`, `dogs`, `intro`, `url`, `details` (`[{label, lines}]`), `sections` (`[{title, blocks, volatile?}]`), `photos`, `body`.
 - **`walks`**: `kind`, `name`, `difficulty`, `time`, `intro`, `url`, `details`, `sections`, `photos`, `body`. Geometry is the ArcGIS walk line.
 - **`alerts`**: one feature per hut or campsite with current alerts, same ID, `geometry: null`, `properties {kind, name, alerts: [{date, heading, blocks}]}`. Alerts change daily, so they are a separate file a client can refresh without the rest.
-- **`photos[]`**: `title`, `alt`, `credit`, `creditUrl`, `licensor`, `licence`, `licenceUrl`, `source`, `changes`, `variants: [{name, w, h, bytes, url}]`, where `url` is `/v1/o/<sha256>.avif` on the tile server (see "Dataset media" in `tile-api.md`).
+- **`photos[]`**: `title`, `alt`, `credit`, `creditUrl`, `licensor`, `licence`, `licenceUrl`, `attribution`, `source`, `variants: [{name, w, h, bytes, url}]`, where `url` is `/v1/o/<sha256>.avif` on the tile server (see "Dataset media" in `tile-api.md`).
 
 ## Measurements
 

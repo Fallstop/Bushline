@@ -192,7 +192,10 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(len(a["photos"]), 1, "only the DOC-labelled photo is published")
         photo = a["photos"][0]
         self.assertEqual((photo["credit"], photo["licence"], photo["licensor"]), ("Jo Bloggs", "CC-BY-4.0", dg.LICENSOR))
-        self.assertEqual(photo["changes"], dg.CHANGES)
+        self.assertEqual(photo["attribution"], "Jo Bloggs / DOC · CC BY 4.0")
+        self.assertEqual([dg.credit_line(*args) for args in (
+            (None, "CC-BY-4.0", True), ("Sam", "CC-BY-SA-3.0-NZ", False), (None, "CC0-1.0", False))],
+            ["DOC · CC BY 4.0", "Sam · CC BY-SA 3.0 NZ", "CC0"])
         self.assertEqual([(v["name"], v["w"], v["h"]) for v in photo["variants"]], [("thumb", 320, 213), ("full", 600, 400)])
         lon, lat = b["geometry"]["coordinates"]
         self.assertTrue(abs(lon - 170.0653) < 0.01 and abs(lat + 43.7213) < 0.01, "NZTM position reprojected")

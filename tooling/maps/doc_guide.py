@@ -25,8 +25,6 @@ NATIONAL = Path(os.environ.get("BUSHLINE_DOC_NATIONAL_DIR") or ROOT / "data/doc-
 LOCKS = Path(__file__).resolve().parent / "lock"
 LICENSOR = "Department of Conservation Te Papa Atawhai"
 CC_BY = {"id": "CC-BY-4.0", "url": "https://creativecommons.org/licenses/by/4.0/"}
-# CC BY and BY-SA require saying that a work was changed; every published photo was.
-CHANGES = "Resized and re-encoded as AVIF by Bushline"
 COPYRIGHT_PAGE = "https://www.doc.govt.nz/footer-links/copyright/"
 # Photos Bushline may re-encode and redistribute, by the label DOC prints on each: its own images
 # (CC BY 4.0 per its copyright page) and Creative Commons licences, or their national ports, that allow
@@ -97,6 +95,20 @@ def wgs84(x, y):
     return [round(lon[0], 6), round(lat[0], 6)]
 
 
+def short_licence(licence):
+    """`CC-BY-SA-3.0-NZ` -> `CC BY-SA 3.0 NZ`, as a one-line credit prints it."""
+    if licence in ("CC0-1.0", "PDM-1.0"):
+        return {"CC0-1.0": "CC0", "PDM-1.0": "Public domain"}[licence]
+    m = re.fullmatch(r"CC-([A-Z-]+)-(\d\.\d)(?:-([A-Z]{2}))?", licence)
+    return " ".join(x for x in ("CC", m[1], m[2], m[3]) if x)
+
+
+def credit_line(credit, licence, doc_image):
+    """The one short line a photo shows, e.g. "Jo Bloggs / DOC · CC BY 4.0"; the rest sits behind a tap."""
+    who = "DOC" if doc_image and credit in (None, "DOC") else f"{credit} / DOC" if doc_image else credit
+    return " · ".join(x for x in (who, short_licence(licence)) if x)
+
+
 def plain(markup):
     return pages.clean(pages.text_of(pages.tree(markup or "")))
 
@@ -118,13 +130,14 @@ def page_fields(page, url, kind, media, stats):
         if not REUSABLE.match(p["licence"] or "") or not encoded:
             continue
         doc_image = p["licence"] == "DOC"
+        licence = CC_BY["id"] if doc_image else p["licence"]
         photos.append(compact({
             "title": p["title"], "alt": p["alt"], "credit": p["credit"], "creditUrl": p["creditUrl"],
             # DOC's label means its own image, which its copyright page licenses under CC BY 4.0.
             "licensor": LICENSOR if doc_image else None,
-            "licence": CC_BY["id"] if doc_image else p["licence"],
+            "licence": licence, "attribution": credit_line(p["credit"], licence, doc_image),
             "licenceUrl": CC_BY["url"] if doc_image else p["licenceUrl"],
-            "source": url, "changes": CHANGES,
+            "source": url,
             "variants": [{"name": v["name"], "w": v["w"], "h": v["h"], "bytes": v["bytes"],
                           "url": f"/v1/o/{v['sha256']}.avif"} for v in encoded["variants"]]}))
     return compact({"details": details, "sections": sections, "photos": photos, "body": page["body"]})
