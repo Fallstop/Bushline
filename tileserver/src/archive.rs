@@ -12,7 +12,10 @@ use std::{
         unix::fs::{FileExt, MetadataExt},
     },
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 pub const MAX_TILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -20,6 +23,14 @@ pub const MAX_TILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_INLINE_BYTES: u64 = 1024 * 1024;
 /// An aerial cell's whole directory (22 leaves in the national store) stays decoded.
 const LEAVES: usize = 24;
+/// Decoded leaves kept across all open archives. Past it leaves are decoded per lookup and
+/// not kept, so pathological directories cost time, not memory. The national store's largest
+/// archives decode to 175 KiB each.
+pub const LEAF_BUDGET: usize = 256 * 1024 * 1024;
+static LEAF_BYTES: AtomicUsize = AtomicUsize::new(0);
+fn weight(leaf: &[Entry]) -> usize {
+    std::mem::size_of_val(leaf)
+}
 
 type LeafCache = Mutex<LruCache<(u64, u64), Arc<Vec<Entry>>>>;
 
@@ -66,6 +77,13 @@ fn read_cached(file: &File, offset: u64, length: u64) -> Result<Vec<u8>> {
     }
     unsafe { bytes.set_len(length) };
     Ok(bytes)
+}
+impl Drop for Archive {
+    fn drop(&mut self) {
+        let leaves = self.leaves.get_mut().unwrap_or_else(|e| e.into_inner());
+        let kept: usize = leaves.iter().map(|(_, leaf)| weight(leaf)).sum();
+        LEAF_BYTES.fetch_sub(kept, Ordering::Relaxed);
+    }
 }
 impl Archive {
     pub fn open(path: &Path) -> Result<Self> {
@@ -127,11 +145,19 @@ impl Archive {
             &read(&self.file, field(&self.header, 40) + e.offset, e.length)?,
             self.header[97],
         )?);
-        if v.len() * std::mem::size_of::<Entry>() <= 256 * 1024 {
-            self.leaves
+        if weight(&v) <= 256 * 1024
+            && LEAF_BYTES.fetch_add(weight(&v), Ordering::Relaxed) + weight(&v) <= LEAF_BUDGET
+        {
+            let evicted = self
+                .leaves
                 .lock()
                 .unwrap()
-                .put((e.offset, e.length), v.clone());
+                .push((e.offset, e.length), v.clone());
+            if let Some((_, old)) = evicted {
+                LEAF_BYTES.fetch_sub(weight(&old), Ordering::Relaxed);
+            }
+        } else if weight(&v) <= 256 * 1024 {
+            LEAF_BYTES.fetch_sub(weight(&v), Ordering::Relaxed);
         }
         Ok(v)
     }

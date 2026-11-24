@@ -16,8 +16,9 @@ port="${BENCH_PORT:-18100}"
 read -r -a load_args <<<"${BENCH_LOAD_ARGS:---concurrency 16}"
 mkdir -p "$out"
 cargo build --locked --release --manifest-path "$here/Cargo.toml" --example sample --example load >&2
-sample="$here/target/release/examples/sample"
-load="$here/target/release/examples/load"
+target="${CARGO_TARGET_DIR:-$here/target}"
+sample="$target/release/examples/sample"
+load="$target/release/examples/load"
 "$sample" "$BUSHLINE_DATA_DIR" --viewports "${BENCH_VIEWPORTS:-3000}" --seed "${BENCH_SEED:-1}" \
   --out "$out/requests.txt" --objects "$out/objects.txt" >&2
 

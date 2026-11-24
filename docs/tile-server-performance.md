@@ -8,7 +8,7 @@ Everything here reads the store and never writes to it. A benchmarked binary run
 
 - `cargo run --release --example sample -- <store> --out requests.txt --objects objects.txt` writes a request list by sampling map viewports: a layer and zoom drawn from the mix the development server logged between 2026-11-03 and 2026-11-24 (59,809 tile requests out of 79,623), a random cell of that layer, a random tile in it, and the 4 × 3 block of tiles from there. About every second viewport is preceded by the metadata an app start fetches (release pointer, layer JSON, cell indexes, dataset descriptors), in the logged proportions. Cells are drawn uniformly, so the list is scattered over the country: harder on the archive cache than one person panning.
 - `cargo run --release --example load -- <origin> --urls requests.txt --concurrency 16 --server-pid <pid>` replays the list in order across its workers, reads every body in full, and reports latency percentiles overall and per request class, plus the server's CPU time per request and resident memory from `/proc`. CPU per request stays comparable when the machine is too busy for latency to be.
-- `tileserver/scripts/bench.sh old=<binary> new=<binary>` starts each binary, warms it with one pass, then alternates measured passes between them. `BENCH_MODE=cold` restarts the server and drops the sampled archives from the page cache (`scripts/evict-page-cache.py`, `posix_fadvise`, no root needed) before each pass, so every archive is opened and read for the first time.
+- `tileserver/scripts/bench.sh old=<binary> new=<binary>` starts each binary, warms it with one pass, then alternates measured passes between them and keeps each pass's JSON under `BENCH_OUT`. `BENCH_MODE=cold` restarts the server and drops the sampled archives from the page cache (`scripts/evict-page-cache.py`, `posix_fadvise`, no root needed) before each pass, so every archive is opened and read for the first time.
 - `cargo run --release --example compare -- <deployed origin> <new origin> --urls requests.txt` replays a list against two servers and fails on any difference in status, headers (other than `Date`) or body. A spread of the requests is repeated as `HEAD`, as matching and stale `If-None-Match`, with `Accept-Encoding: gzip`, and with four `Range` forms.
 
 Machine: AMD Ryzen 9 5900X (12 cores / 24 threads), 62 GiB RAM, NVMe with btrfs, Linux 7.2.9, Rust 1.98.1 release builds. Server and load generator share the machine over loopback, with no proxy or TLS, and the server writes its info-level request log to a file. The store is release `2026.11-nz15` with one retained release: 5 layers, 9,066 archives, 304 GiB. The 46,263-request list averages 82 KiB per response (41,903 `200`, 4,360 `204`) over 3,192 archives.
@@ -23,33 +23,35 @@ With that gone, the same timing showed a warm request spending 240–430 µs of 
 
 ## Results
 
-Warm, 16 HTTP/1.1 connections, three alternating passes at load average 6–8. Median of the three passes:
+Raw `load` output for every pass below is in `tileserver/benchmarks/2026-11-24-*.json`. Each figure is the median of that column over the passes. All three builds ran in one `bench.sh` invocation, alternating, at a load average of 20–25.
 
-| Build | Requests/s | p50 | p99 | p99.9 | Server CPU per request |
-| --- | --- | --- | --- | --- | --- |
-| Baseline `56aa9f8` | 20,158 | 0.746 ms | 2.07 ms | 2.90 ms | 203 µs |
-| Pointer checked with one stat | 41,260 | 0.297 ms | 1.45 ms | 2.14 ms | 163 µs |
-| + warm requests answered inline | 44,020 | 0.271 ms | 1.46 ms | 2.19 ms | 146 µs |
+Warm, 16 HTTP/1.1 connections, three passes each (`2026-11-24-warm-16.json`):
 
-Same builds, other conditions (baseline → both changes):
+| Build | Requests/s | p50 | p99 | p99.9 | Server CPU per request | RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| Baseline `56aa9f8` | 13,967 | 0.914 ms | 4.99 ms | 11.00 ms | 266 µs | 86 MiB |
+| Pointer checked with one stat | 13,922 | 0.751 ms | 5.90 ms | 12.58 ms | 183 µs | 58 MiB |
+| + warm requests answered inline | 30,057 | 0.388 ms | 2.30 ms | 4.25 ms | 155 µs | 58 MiB |
+
+Same builds, other conditions (baseline → pointer → inline):
 
 | Condition | Requests/s | p50 | p99 | Server CPU per request |
 | --- | --- | --- | --- | --- |
-| Warm, 1 connection, load 7 | 4,874 → 8,722 | 0.159 → 0.083 ms | 1.10 → 0.40 ms | 155 → 70 µs |
-| Warm, 64 connections, load 6–8 | 19,894 → 41,743 | 3.16 → 1.31 ms | 9.01 → 4.76 ms | 215 → 216 µs |
-| Cold, 16 connections, load 19–20 | 14,641 → 24,599 | 0.879 → 0.457 ms | 3.92 → 2.84 ms | 334 → 224 µs |
-| Warm, 32 streams on one h2c connection, load 9–10 | 15,953 → 17,435 | 1.81 → 1.65 ms | 4.61 → 4.88 ms | 232 → 154 µs |
+| Warm, 1 connection, two passes (`…-warm-1.json`) | 4,368 → 6,957 → 8,016 | 0.176 → 0.105 → 0.089 ms | 1.25 → 0.55 → 0.52 ms | 170 → 94 → 75 µs |
+| Cold, 16 connections, three passes (`…-cold-16.json`) | 15,699 → 21,577 → 24,354 | 0.831 → 0.528 → 0.444 ms | 3.53 → 3.18 → 2.84 ms | 311 → 223 → 227 µs |
 
-One h2c connection is limited by a single connection's framing on both ends, not by the handler; the released app and the website reach the server through a proxy that speaks HTTP/1.1 to it. The 64-connection CPU figure did not improve because more of the work now runs concurrently on a machine already short of cores; throughput doubled.
+Cold p99.9 did not improve (5.19 → 4.61 → 7.17 ms): a first touch is still an open, a directory read and a tile read from disk, and at this load the tail is the machine's.
 
-Resident memory after the warm passes fell from 71 MiB to 60 MiB: metadata is held once instead of being re-read into a new buffer per request.
+An earlier run of the same three builds, at a load average of 6–8, is kept here because it is the quietest the machine got; only the tool's printed summaries were kept, not its JSON. Warm, 16 connections, the middle pass of three by requests/s: baseline 20,158 req/s, p50 0.746 ms, p99 2.07 ms, 203 µs CPU; pointer 41,260 req/s, 0.297 ms, 1.45 ms, 163 µs; inline 44,020 req/s, 0.271 ms, 1.46 ms, 146 µs. With 64 connections: 19,894 → 41,743 req/s, p50 3.16 → 1.31 ms. With 32 streams on one h2c connection: 15,953 → 17,435 req/s, which is one connection's framing on both ends rather than the handler; the released app and the website reach the server through a proxy that speaks HTTP/1.1 to it.
+
+Resident memory fell because metadata is held once instead of being re-read into a new buffer on every request. These lists touch a few directory leaves per archive; the caches' upper bound is in [tile-server.md](tile-server.md).
 
 `compare` found no difference between the deployed baseline and the new build over 12,899 responses (6,019 paths including four 48 MB archives, the dataset objects, unknown and out-of-range paths).
 
 ## What changed
 
 1. **One stat per request for the release pointer.** A published pointer is renamed into place, so its inode changes; a request now stats `current.json`, compares inode, size and times with the snapshot's, and shares the snapshot through a read lock. The per-file comparison of all metadata still runs, at most once a second. Metadata routes serve the bytes verified when the snapshot was built instead of re-reading and re-hashing the file on every request (the 1.2 MB aerial cell index was hashed on each fetch). Tile bodies are no longer copied before being handed to the HTTP layer.
-2. **Warm requests answered on the async worker.** When the snapshot is current, the archive is open, its directory is decoded and the tile's pages are in the page cache (`preadv2` with `RWF_NOWAIT`), the request never leaves the thread that read it. Anything that would touch disk falls back to the blocking pool as before. The archive cache grew from 32 entries behind one mutex to 512 in 16 shards, with a per-archive lock taken only while that archive is opened, and validates a cached handle with `fstat` rather than a path lookup.
+2. **Warm requests answered on the async worker.** When the snapshot is current, the archive is open, its directory is decoded and the tile's pages are in the page cache (`preadv2` with `RWF_NOWAIT`), the request never leaves the thread that read it. Anything that would touch disk falls back to the blocking pool as before. The archive cache grew from 32 entries behind one mutex to 512 in 16 shards, with a per-archive lock taken only while that archive is opened, and validates a cached handle with `fstat` rather than a path lookup. The process raises its own open-file limit at start, and decoded directory leaves share one 256 MiB budget.
 
 ## Not changed, and why
 

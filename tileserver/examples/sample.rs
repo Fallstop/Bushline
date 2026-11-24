@@ -172,13 +172,16 @@ fn main() -> Result<()> {
         )?;
         let entries = archive.entries()?;
         let base = |z: u8| ((1u64 << (2 * z)) - 1) / 3;
-        let from = entries.partition_point(|e| e.id < base(z));
+        let from = entries.partition_point(|e| e.id + e.run <= base(z));
         let to = entries.partition_point(|e| e.id < base(z + 1));
         if from == to {
             continue;
         }
+        // A run may start below this zoom or end above it; the pick stays inside the zoom.
         let e = &entries[from + rng.below((to - from) as u64) as usize];
-        let (_, x, y) = zxy(e.id + rng.below(e.run));
+        let first = e.id.max(base(z));
+        let end = (e.id + e.run).min(base(z + 1));
+        let (_, x, y) = zxy(first + rng.below(end - first));
         if rng.chance(STARTUP.0) {
             writeln!(out, "/v1/release")?;
             for (r, id) in snap.layers.keys().filter(|k| k.0 == release) {

@@ -10,7 +10,7 @@ use std::{
     fs::{self, File},
     num::NonZeroUsize,
     path::PathBuf,
-    sync::{Arc, Mutex, RwLock},
+    sync::{Arc, Mutex, PoisonError, RwLock, TryLockError},
     time::{Duration, Instant},
 };
 
@@ -76,10 +76,11 @@ impl Store {
             return would_block();
         }
         let _reload = self.reload.lock().unwrap();
-        let (bytes, seen) = stamped(&self.pointer, 256 * 1024)?;
-        if let Some(s) = self.fresh(seen) {
+        // Requests that queued here behind one recheck find its result with the same stat.
+        if let Some(s) = self.fresh(Stamp::of(&fs::metadata(&self.pointer)?)) {
             return Ok(s);
         }
+        let (bytes, seen) = stamped(&self.pointer, 256 * 1024)?;
         let held = self
             .current
             .read()
@@ -90,11 +91,14 @@ impl Store {
             Some(s) => s,
             None => Arc::new(Snapshot::load(&self.dir, bytes)?),
         };
-        *self.current.write().unwrap() = Some(Current {
+        let next = Some(Current {
             stamp: seen,
             checked: Instant::now(),
             snapshot: snapshot.clone(),
         });
+        // Freeing a replaced snapshot takes a while; not under the lock every request reads.
+        let replaced = std::mem::replace(&mut *self.current.write().unwrap(), next);
+        drop(replaced);
         Ok(snapshot)
     }
     pub fn object_path(&self, h: &str) -> PathBuf {
@@ -124,7 +128,9 @@ impl Store {
     }
     /// With `block` false, fails with [`crate::WouldBlock`] unless the archive is already open.
     pub fn archive(&self, h: &str, size: u64, block: bool) -> Result<Arc<Archive>> {
-        let shard = h.bytes().take(4).fold(0, |n, b| n * 31 + usize::from(b)) % SHARDS;
+        // Object names are hex hashes, so the first digit spreads them evenly.
+        let digit = h.chars().next().and_then(|c| c.to_digit(16)).unwrap_or(0);
+        let shard = digit as usize % SHARDS;
         let slot = {
             let mut shard = self.archives[shard].lock().unwrap();
             match shard.get(h) {
@@ -136,12 +142,14 @@ impl Store {
                 }
             }
         };
+        // A slot is only ever a whole `Option`, so one poisoned by a panicking open is usable.
         let mut held = if block {
-            slot.lock().unwrap()
+            slot.lock().unwrap_or_else(PoisonError::into_inner)
         } else {
             match slot.try_lock() {
                 Ok(held) => held,
-                Err(_) => return would_block(),
+                Err(TryLockError::Poisoned(e)) => e.into_inner(),
+                Err(TryLockError::WouldBlock) => return would_block(),
             }
         };
         if let Some(a) = held.as_ref().filter(|a| a.intact(size)) {

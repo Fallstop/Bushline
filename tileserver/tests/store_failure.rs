@@ -34,6 +34,22 @@ async fn dropped_objects_and_missing_tile_storage() {
     let hash = snap.layers[&("r3".into(), "osm".into())].cells[&(1, 0)]["sha256"]
         .as_str()
         .unwrap();
+    // An archive cut short in place while its handle is cached no longer matches its record.
+    let other = snap.layers[&("r3".into(), "osm".into())].cells[&(0, 0)]["sha256"]
+        .as_str()
+        .unwrap();
+    let other = dir.path().join("objects").join(format!("{other}.pmtiles"));
+    for _ in 0..2 {
+        assert_eq!(s.get("/v1/r/r3/t/osm/12/0/0").await.status(), 200);
+    }
+    let cut = fs::metadata(&other).unwrap().len() - 1;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&other)
+        .unwrap()
+        .set_len(cut)
+        .unwrap();
+    assert_eq!(s.get("/v1/r/r3/t/osm/12/0/0").await.status(), 503);
     // Served twice first, so the archive is open and cached when its file goes away.
     for _ in 0..2 {
         assert_eq!(s.get("/v1/r/r3/t/osm/12/1/0").await.status(), 200);

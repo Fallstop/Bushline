@@ -49,6 +49,22 @@ fn read_all<T: serde::de::DeserializeOwned>(paths: &[PathBuf]) -> Result<Vec<T>>
         })
         .collect()
 }
+/// The caches hold up to 576 files open (512 archives, 64 downloads) besides the connections;
+/// containers commonly start with a soft limit of 1024 under a much higher hard limit.
+fn raise_open_files() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both calls only read or write the struct passed to them.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max
+        {
+            limit.rlim_cur = limit.rlim_max.min(65536).max(limit.rlim_cur);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
+}
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -64,6 +80,7 @@ async fn main() -> Result<()> {
     });
     match cli.command {
         Command::Serve { listen } => {
+            raise_open_files();
             let listener = tokio::net::TcpListener::bind(&listen).await?;
             axum::serve(listener, routes::router(Arc::new(Store::new(dir))))
                 .with_graceful_shutdown(async {

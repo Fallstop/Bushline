@@ -6,7 +6,8 @@ use bushline_tiles::{
 use std::{fs, io::Write};
 #[test]
 fn leaf_directories_and_concurrent_positional_reads() {
-    let dir = tempfile::tempdir().unwrap();
+    // Under the build directory rather than /tmp, which is often tmpfs: see the end of the test.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let count = 20000u64;
     let entries: Vec<_> = (0..count)
         .map(|id| Entry {
@@ -88,10 +89,20 @@ fn leaf_directories_and_concurrent_positional_reads() {
     let declined = cold.tile_if(last, false).unwrap_err();
     assert!(declined.is::<bushline_tiles::WouldBlock>());
     assert_eq!(cold.tile(last).unwrap().unwrap(), [(last % 251) as u8]);
+    // With the leaf decoded and the page cached, the answer must come from memory, or warm
+    // requests silently lose their fast path. tmpfs has no RWF_NOWAIT and always declines.
     match cold.tile_if(last, false) {
         Ok(bytes) => assert_eq!(bytes.unwrap(), [(last % 251) as u8]),
-        Err(e) => assert!(e.is::<bushline_tiles::WouldBlock>()),
+        Err(e) => assert!(e.is::<bushline_tiles::WouldBlock>() && on_tmpfs(dir.path())),
     }
+}
+fn on_tmpfs(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: a NUL-terminated path and a buffer for the kernel to fill.
+    let filled = unsafe { libc::statfs(path.as_ptr(), stat.as_mut_ptr()) } == 0;
+    filled && unsafe { stat.assume_init() }.f_type == libc::TMPFS_MAGIC
 }
 
 #[test]
