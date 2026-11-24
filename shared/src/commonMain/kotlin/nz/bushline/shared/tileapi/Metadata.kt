@@ -4,8 +4,14 @@ import kotlinx.serialization.json.*
 
 const val JSON_LIMIT = 256 * 1024
 const val INDEX_LIMIT = 8 * 1024 * 1024
-fun identity(s: String): String = s.also { require(Regex("[a-z0-9][a-z0-9._-]{0,63}").matches(it)) }
-fun hash(s: String): String = s.also { require(Regex("[0-9a-f]{64}").matches(it)) }
+// Compiled once: a release names thousands of archives, and compiling a pattern for each hash and date was
+// two fifths of decoding the stored release at launch.
+private val IDENTITY = Regex("[a-z0-9][a-z0-9._-]{0,63}")
+private val TIMESTAMP = Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z")
+private val DATE = Regex("\\d{4}-\\d{2}-\\d{2}")
+
+fun identity(s: String): String = s.also { require(IDENTITY.matches(it)) }
+fun hash(s: String): String = s.also { require(it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' }) }
 data class Blob(val sha256: String, val bytes: Long) {
     init { hash(sha256); require(bytes > 0) }
     val url get() = "/v1/o/$sha256.pmtiles"
@@ -22,7 +28,7 @@ data class Release(
             require(o.n("schemaVersion") == 1L)
             val id = identity(o.s("release"))
             val published = o.s("published")
-            require(Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z").matches(published))
+            require(TIMESTAMP.matches(published))
             require(validDate(published.take(10)) && published.substring(11, 13).toInt() in 0..23 && published.substring(14, 16).toInt() in 0..59 && published.substring(17, 19).toInt() in 0..59)
             val retained = o.a("retained").map { identity(it.jsonPrimitive.content) }
             require(retained.distinct().size == retained.size && id !in retained)
@@ -150,7 +156,7 @@ private fun ref(o: JsonObject, url: String, limit: Int): JsonRef {
 }
 
 internal fun validDate(s: String): Boolean {
-    if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(s)) return false
+    if (!DATE.matches(s)) return false
     val year = s.take(4).toInt(); val month = s.substring(5, 7).toInt(); val day = s.takeLast(2).toInt()
     if (month !in 1..12) return false
     val leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)

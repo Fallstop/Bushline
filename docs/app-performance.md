@@ -174,6 +174,20 @@ The late frames in both columns came in the first session after an install and l
 100 ms long and were not in the layer (its longest frame in those seconds was under 6 ms); see
 "Measured and left".
 
+## A pattern was compiled for every archive in the release
+
+A profile of what was left of `release.decode` showed two fifths of it compiling regular expressions:
+each of a release's 9,000 archive hashes, and each source's date, was checked with a pattern built for
+that one check (`shared/.../tileapi/Metadata.kt`). The patterns are now built once, and a hash is checked
+without one (64 lowercase hex digits, as before).
+
+| Ten launches each, alternating, two sets | Before | After |
+| --- | --- | --- |
+| `release.decode` | 441 ms (399 to 528), 452 ms (407 to 499) | 265 ms (223 to 350), 251 ms (233 to 328) |
+| `release.areasReady` (tile requests wait for it) | 493 ms, 503 ms | 317 ms, 302 ms |
+| `map.fullyRendered` | 1,024 ms, 1,031 ms | 1,004 ms, 1,004 ms |
+| First frame (`TotalTime`) | 470 ms, 476 ms | 452 ms, 465 ms |
+
 ## Measured and left
 
 - **MapLibre's shader compiler at launch: tried and removed.** The first shader MapLibre compiles also
@@ -191,10 +205,10 @@ The late frames in both columns came in the first session after an install and l
 - **MapLibre's own pipelines** are compiled by the driver at each launch too (about 105 ms of the render
   thread, `ShaderProgram::getPipeline`). Keeping them needs a pipeline cache inside the fork's C++, with
   its own lifetime to manage, for time that is no longer on the path to the map showing. Left.
-- **`release.decode`**, about 420 ms off the main thread at launch and most of the 125 MB one collection
+- **`release.decode`**, now about 260 ms off the main thread at launch, and the 125 MB one collection
   still frees: the stored release is one JSON tree holding each layer's descriptor and cell index as
-  strings, parsed again inside. Tile requests wait for it, but the style and Topo do not. Left; a byte
-  reader like DOC's would take it.
+  strings, parsed again inside, and each offline area's manifest carries a copy of it as one more string.
+  Tile requests wait for it, but the style and Topo do not. Left; a byte reader like DOC's would take it.
 - **Aerial** holds 60 frames a second on this phone too: three pan sessions at zoom 15 presented 2,117
   to 2,222 frames with p99 16.7 ms and two or three gaps over 25 ms each, PSS 316 to 366 MB. Its render
   thread costs more than Topo's now does (12.2 to 12.8 s a session against 9.0 s), spread across

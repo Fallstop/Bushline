@@ -12,6 +12,14 @@ class TileApiTest {
         assertFails { Release.parse(byteArrayOf(0xff.toByte())) }
         assertFails { Release.parse(release().decodeToString().replace(h, h.uppercase().replace('A','G')).encodeToByteArray()) }
     }
+    @Test fun aHashIsSixtyFourLowercaseHexDigitsAndNothingElse() {
+        val good = "0123456789abcdef".repeat(4)
+        assertEquals(good, hash(good))
+        for (bad in listOf("", good.dropLast(1), good + "0", good.uppercase(), good.replaceRange(10, 11, "g"), good.replaceRange(0, 1, "٣"),
+            good.replaceRange(63, 64, "\n"), " $good")) {
+            assertFailsWith<IllegalArgumentException>(bad) { hash(bad) }
+        }
+    }
     @Test fun coordinatesAndBounds() {
         assertNull(Tile(0, 0, 0).cell(12))
         assertEquals(4017 to 2559, Tile(18, 257088, 163817).cell(12))
