@@ -195,6 +195,10 @@ hold), `e3fc100` (first-visit order, the ruler, review fixes) and `a671081` (Bro
 | topo50 `blockingMs` | 590 | 246 | 978 (load 10) | 281 |
 | country `osmDrawn` | 1,758 | 1,066 | 1,239 | 1,028 |
 
+After the last push of the round (`e545be2`: early tile workers and review fixes) the same three
+runs gave 3,161 ms cold and 1,342 ms warm for topo50 `topoComplete`, and 2,018 ms for the first
+visit's `osmDrawn`.
+
 So on a phone-class device on 4G a shared link to a Topo view is complete in 3.1 s where it took
 5.3 s, and a first visit has a map in 2.0 s where it took 5.3 s. The price is the one described
 above: on such a link the DOC overlay now follows the basemap (4.0 s) instead of preceding it (2.4 s).
