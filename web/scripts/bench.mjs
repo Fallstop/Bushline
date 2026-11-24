@@ -55,6 +55,13 @@ function probe() {
       m.once('render', () => (b.mapFirstRender = performance.now()));
       m.once('load', () => (b.mapLoad = performance.now()));
       m.once('idle', () => (b.mapIdle = performance.now()));
+      // DOC's overlay drawn: any track, hut or campsite on screen (the benchmark views have some).
+      const doc = setInterval(() => {
+        const layers = m.getStyle().layers.filter((l) => l.id.startsWith('doc-')).map((l) => l.id);
+        if (!layers.length || !m.queryRenderedFeatures({ layers }).length) return;
+        b.docDrawn = performance.now();
+        clearInterval(doc);
+      }, 100);
     },
   });
 }
@@ -74,6 +81,7 @@ function collect() {
     mapFirstRender: b.mapFirstRender,
     mapLoad: b.mapLoad,
     mapIdle: b.mapIdle,
+    docDrawn: b.docDrawn,
     topoStart: mark('topo-start'),
     topoCompiled: mark('topo-compiled'),
     topoReady: mark('topo-ready'),
@@ -246,7 +254,7 @@ for (let i = 0; i < runs; i++) {
 }
 await browser.close();
 
-const KEYS = ['ttfb', 'fcp', 'mapCreated', 'mapFirstRender', 'mapLoad', 'mapIdle', 'topoCompiled', 'topoReady', 'topoFirstFrame', 'topoFirstTile', 'topoComplete', 'longTasks', 'blockingMs', 'longestTaskMs', 'requests', 'bytes'];
+const KEYS = ['ttfb', 'fcp', 'mapCreated', 'mapFirstRender', 'mapLoad', 'mapIdle', 'docDrawn', 'topoCompiled', 'topoReady', 'topoFirstFrame', 'topoFirstTile', 'topoComplete', 'longTasks', 'blockingMs', 'longestTaskMs', 'requests', 'bytes'];
 const table = {};
 for (const k of KEYS) table[k] = { cold: round(median(out.runs.map((r) => r.cold[k]))), warm: round(median(out.runs.map((r) => r.warm[k]))) };
 out.median = table;
