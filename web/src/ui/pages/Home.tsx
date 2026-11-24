@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { search, wantPlaces } from '../../lib/data';
+import { search, wantData } from '../../lib/data';
 import { formatLatLon, parseCoordinates, type LngLat } from '../../lib/geo';
 import type { SearchHit } from '../../lib/types';
 import { flyTo, frame, useMap } from '../../map/controller';
@@ -43,7 +43,7 @@ export function Home() {
   const coords = parseCoordinates(q);
 
   useEffect(() => {
-    if (q.trim()) wantPlaces();
+    if (q.trim()) wantData();
     if (q.trim().length < 2) return setHits(null);
     let live = true;
     const t = setTimeout(() => search(q, useMap.getState().centre).then((r) => live && setHits(r)), 120);

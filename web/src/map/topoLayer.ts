@@ -176,6 +176,8 @@ export async function createTopoLayer(
   const overviewOverdue = () => {
     overviewDue = false;
     retest();
+    // On the map it is the layer's own frame that reports, and nothing else may be asking for one.
+    map.triggerRepaint();
   };
   /** Bring in the overview pack, once. */
   const loadOverview = () => {

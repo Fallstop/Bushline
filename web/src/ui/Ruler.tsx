@@ -73,6 +73,10 @@ export function Ruler() {
     redraw();
     const resized = new ResizeObserver(redraw);
     resized.observe(c);
+    // Its type may arrive after the first draw, and a window can move to a screen of another density.
+    void document.fonts?.load('10px "Roboto Mono"').then(redraw, () => {});
+    const density = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    density.addEventListener('change', redraw);
     // Panning north or south changes the scale by a hair every frame; a change that would move
     // no tick a tenth of a pixel draws the same ruler, so it is not drawn again.
     const stop = useMap.subscribe((s) => {
@@ -81,6 +85,7 @@ export function Ruler() {
     return () => {
       stop();
       resized.disconnect();
+      density.removeEventListener('change', redraw);
     };
   }, []);
   return <canvas ref={ref} className="ruler" aria-label={`Scale: ${tick} per tick`} role="img" />;

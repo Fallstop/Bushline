@@ -50,7 +50,8 @@ const HEAD_GUESS = 256 << 10;
 
 /** The pack's header, read with one range request, or two if the pointer gave no length and the guess was short. */
 async function packHead(pointer: TopoPointer): Promise<Uint8Array> {
-  const first = (await packRange(pointer.url, 0, pointer.headBytes ?? HEAD_GUESS)).bytes;
+  const said = pointer.headBytes ?? 0;
+  const first = (await packRange(pointer.url, 0, said >= 12 ? said : HEAD_GUESS)).bytes;
   if (first.length < 12 || new TextDecoder().decode(first.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
   const headLen = new DataView(first.buffer, first.byteOffset).getUint32(8, true);
   return headLen <= first.length ? first.slice(0, headLen) : (await packRange(pointer.url, 0, headLen)).bytes;
