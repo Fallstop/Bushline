@@ -24,10 +24,6 @@ export { useMap, vectorDraws };
 const MAINLAND: LngLatBoundsLike = [166.4, -47.3, 178.6, -34.4];
 const LIMITS: LngLatBoundsLike = [[163, -49], [182, -32]];
 const TOPO_LAYER = 'topo-vector';
-/** Vector Topo draws from about z8 on a 3x phone (z10 on a desktop), so below this its start can wait. */
-// Topo250 reaches the whole country, so vector Topo is wanted at any zoom.
-const TOPO_EAGER_ZOOM = 0;
-
 let map: MlMap | null = null;
 let wired: Wired | null = null;
 let under = false;
@@ -91,7 +87,9 @@ function applyVisibility() {
   // packs, the map is the packs' own sea tint.
   if (map.getLayer('background')) map.setPaintProperty('background', 'background-color', basemap === 'topo' && vector ? VECTOR_SEA : TEMPLATE_SEA);
   if (basemap === 'topo') {
-    if (topoSoon || z >= TOPO_EAGER_ZOOM) void ensureTopo();
+    // Where vector Topo cannot draw (the whole country, as a first visit opens), its megabyte of
+    // renderer waits for what is on screen: `topoWhenIdle` starts it once DOC is in.
+    if (topoSoon || vector) void ensureTopo();
   } else if (map.getLayer(TOPO_LAYER)) map.removeLayer(TOPO_LAYER);
   map.getCanvas().style.background = basemap === 'aerial' ? '#061a2c' : '';
 }

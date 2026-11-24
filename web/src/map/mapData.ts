@@ -36,9 +36,10 @@ export function startData(release: api.Release, layer: (kind: DocKind, data: Blo
         },
       },
     );
-  // On a slow link DOC's megabyte and a half would share it with vector Topo's renderer and first
-  // tiles, so it follows them, unless the visit is for a DOC page (a shared ?doc= link).
-  const basemapFirst = opensOnVector() && linkIsSlow() && !new URLSearchParams(location.search).has('doc');
+  // On a slow link DOC's megabyte and a half would share it with the basemap (vector Topo's
+  // renderer and first tiles, or OpenStreetMap's tiles, type and relief), so it follows the
+  // basemap's first view, unless the visit is for a DOC page (a shared ?doc= link).
+  const basemapFirst = linkIsSlow() && !new URLSearchParams(location.search).has('doc');
   if (basemapFirst) {
     afterBasemap(load, 15000);
     // And vector Topo's guesses at what comes next follow DOC.
@@ -59,10 +60,16 @@ export function startData(release: api.Release, layer: (kind: DocKind, data: Blo
   return background;
 }
 
-/** Run `go` once vector Topo has its first view in (or cannot draw one, or is no longer the basemap), or after `timeout` ms. */
+/**
+ * Run `go` once the basemap has its first view in, or after `timeout` ms. Opening on vector Topo
+ * that is its first complete view (or that it cannot draw one, or is no longer the basemap);
+ * opening on anything else, the map's own tiles having loaded.
+ */
 function afterBasemap(go: () => void, timeout: number) {
+  const vector = opensOnVector();
   const settled = () => {
-    const { topoStatus: s, topoError } = useMap.getState();
+    const { topoStatus: s, topoError, ready } = useMap.getState();
+    if (!vector) return ready;
     return !!topoError || (s != null && s.state !== 'starting' && s.state !== 'loading') || useApp.getState().basemap !== 'topo';
   };
   if (settled()) return go();
