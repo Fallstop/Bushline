@@ -2,6 +2,7 @@
 
 mod find;
 mod image;
+mod netcmd;
 mod packarea;
 mod packbuild;
 mod packcmd;
@@ -184,6 +185,37 @@ enum Cmd {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// Build the walking network from LINZ roads and tracks and DOC's track records.
+    Network {
+        /// Bushline's doc-tracks.geojson. Without it the network is LINZ's lines alone.
+        #[arg(long)]
+        doc: Option<PathBuf>,
+        /// Tile edge in metres.
+        #[arg(long, default_value_t = 16000.0)]
+        tile_size: f64,
+        /// Lattice step in metres.
+        #[arg(long, default_value_t = 0.5)]
+        quantum: f64,
+        /// Shape points this close to the simplified line are dropped, metres.
+        #[arg(long, default_value_t = 1.0)]
+        simplify: f64,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Describe a network file, decoding every tile.
+    NetInfo { net: PathBuf },
+    /// The walking way between two points: "lat,lon" or NZTM "east,north".
+    Route {
+        #[arg(long)]
+        net: PathBuf,
+        #[arg(long, allow_hyphen_values = true)]
+        from: String,
+        #[arg(long, allow_hyphen_values = true)]
+        to: String,
+        /// Write the way here as GeoJSON, one feature per kind of line.
+        #[arg(long)]
+        geojson: Option<PathBuf>,
+    },
     /// Render a window and compare it with the LINZ raster.
     Compare {
         #[command(flatten)]
@@ -282,6 +314,17 @@ pub(crate) fn view_for(s: &sheet::Sheet, win: [u32; 4], zoom: f64, mpm: f64) -> 
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    // The network commands need no style, fonts or rasters.
+    match &cli.cmd {
+        Cmd::Network { doc, tile_size, quantum, simplify, out } => {
+            let home = std::env::var("HOME").unwrap_or_default();
+            let data = cli.env.data.clone().unwrap_or_else(|| PathBuf::from(home).join(".local/share/bushline/sources").join(cli.env.product.defaults()[1]));
+            return netcmd::build(&netcmd::Build { data, doc: doc.clone(), tile: *tile_size, quantum: *quantum, simplify: *simplify, out: out.clone() });
+        }
+        Cmd::NetInfo { net } => return netcmd::info(net),
+        Cmd::Route { net, from, to, geojson } => return netcmd::route(net, from, to, geojson.as_deref()),
+        _ => {}
+    }
     let mut ses = Session::new(&cli.env)?;
     let mpm = ses.style.metres_per_mm();
     match &cli.cmd {
@@ -295,6 +338,7 @@ fn main() -> Result<()> {
             image::write_png(out, view.width, view.height, &image::rgba_to_rgb(&rgba), 3)?;
             eprintln!("{} items; scene {:.2?}, raster {:.2?} -> {}", scene.items.len(), built, t.elapsed() - built, out.display());
         }
+        Cmd::Network { .. } | Cmd::NetInfo { .. } | Cmd::Route { .. } => unreachable!("handled above"),
         Cmd::Gpu { target, zoom, pack, out } => packcmd::gpu(&mut ses, target, *zoom, pack.as_deref(), out)?,
         Cmd::PackInfo { pack, detail } => packcmd::info(pack, *detail)?,
         Cmd::Pack { target, tile_size, levels, out, work, jobs, summary, whole_top_tiles } => {

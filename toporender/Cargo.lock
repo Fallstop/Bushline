@@ -2491,6 +2491,8 @@ dependencies = [
  "topo-core",
  "topo-gpkg",
  "topo-gpu",
+ "topo-net",
+ "topo-netbuild",
  "topo-pack",
  "topo-raster",
  "wgpu",
@@ -2541,6 +2543,28 @@ dependencies = [
  "topo-view",
  "web-time",
  "wgpu",
+]
+
+[[package]]
+name = "topo-net"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ruzstd",
+ "topo-core",
+ "zstd 0.14.3",
+]
+
+[[package]]
+name = "topo-netbuild"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rayon",
+ "serde_json",
+ "topo-core",
+ "topo-gpkg",
+ "topo-net",
 ]
 
 [[package]]

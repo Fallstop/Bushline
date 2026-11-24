@@ -2,7 +2,8 @@
 
 Renders LINZ's vector Topo50 data so that it matches the published NZ Topo50
 raster maps, at any resolution. `TOPO250.md` covers the vector Topo250 built
-the same way for the zoomed-out map. Phase 1 (this directory today) is a CPU
+the same way for the zoomed-out map. `NETWORK.md` covers the walking network
+built from the same data. Phase 1 (this directory today) is a CPU
 reference renderer and a harness that scores it against the LINZ rasters.
 Phase 2 is a compact tile format and a GPU core for phones and browsers.
 
@@ -20,7 +21,9 @@ Phase 2 is a compact tile format and a GPU core for phones and browsers.
 | `crates/topo-web` | The vector Topo layer of Bushline's web app (`../web`): draws a pack under a MapLibre map, placing each NZTM tile into Web Mercator by a second-order fit, with tiles streamed by range request and prepared in Web Workers. |
 | `crates/topo-layer` | A pack as a layer of another map: drawn into cached cells that the host places with its own camera, so a moving map redraws almost nothing. No platform code. |
 | `crates/topo-android` | The Topo basemap of Bushline's Android app: `topo-layer` on MapLibre Native's own Vulkan device, as a custom layer. See `../docs/vector-topo.md`. |
-| `crates/topo-cli` | `topo compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`. |
+| `crates/topo-net` | The walking network: every road and track as one routable graph in tiles, and the router over it. Pure Rust, no I/O. See `NETWORK.md`. |
+| `crates/topo-netbuild` | Builds the network from LINZ roads and tracks and DOC's track records. |
+| `crates/topo-cli` | `topo compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`, `network`, `net-info`, `route`. |
 | `style/topo50/*.yaml` | The style, merged in file-name order. Sizes are paper mm at 1:50,000. See `style/README.md`. |
 | `web/` | Browser demo page and build script. |
 | `android/` | Minimal Android host (NativeActivity) for the viewer, with a pack bundled as an asset. Not part of the Bushline app build. |
