@@ -36,17 +36,43 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # Building the MapLibre fork takes about 40 minutes on a runner, and what it makes depends only
+      # on its recipe (the files build.py hashes, which pin every source and the NDK). So the built
+      # artifact is kept between runs and made again only when the recipe changes.
+      - name: Built MapLibre from an earlier run
+        id: maplibre
+        uses: actions/cache/restore@v6
+        with:
+          path: build/native-maven
+          key: maplibre-${{ runner.os }}-${{ hashFiles('tooling/maplibre/pins.json', 'tooling/maplibre/CMakeLists.txt', 'tooling/maplibre/image.cpp', 'tooling/maplibre/version-script.in', 'tooling/maplibre/topo_host.cpp', 'tooling/maplibre/build.py') }}
+
       - name: Native build host tools
+        if: steps.maplibre.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends cmake ninja-build nasm
 
       - name: Pinned MapLibre AVIF renderer (arm64 and x86_64)
+        if: steps.maplibre.outputs.cache-hit != 'true'
         run: uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --sdk "$ANDROID_HOME" --jobs 2
+
+      # Saved as soon as it is built, so a failing test further down does not cost the next run the build.
+      - name: Keep the built MapLibre
+        if: steps.maplibre.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: build/native-maven
+          key: ${{ steps.maplibre.outputs.cache-primary-key }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: toporender
+          shared-key: topo-android
+          cache-on-failure: true
 
       - name: Vector Topo renderer (arm64 and x86_64)
         run: tooling/topo/build.sh
@@ -84,6 +110,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tileserver
+          cache-on-failure: true
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -101,6 +131,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: toporender
+          shared-key: network
+          cache-on-failure: true
       - run: cargo fmt --check -p topo-net -p topo-netbuild
       - run: cargo clippy --locked -p topo-net -p topo-netbuild --all-targets -- -D warnings
       - run: cargo test --locked -p topo-net -p topo-netbuild
