@@ -18,10 +18,11 @@ import doc_guide_fetch as fetch
 
 SITE = "https://www.doc.govt.nz"
 # name, widest edge in pixels, AVIF quality. DOC's gallery images are 1200 px wide; nothing is upsampled.
-# Quality was chosen by eye on 2026-11-24 from a 25-65 sweep: 40 keeps deck boards and rock texture at
-# 1200 px in about a fifth of the JPEG's bytes; the thumbnail is small enough that 45 costs little.
-VARIANTS = (("thumb", 320, 45), ("full", 1200, 40))
-OPTIONS = dict(speed=4, subsampling="4:2:0", codec="aom", range="full", max_threads=1)
+# Chosen by eye on 2026-11-25 at 1:1 on 40 harvested photos spread across their size range: aom's still-image
+# tuning at quality 30 looks like plain quality 40 (water, railings, bush) at 60% of its bytes; 25 smooths
+# water. The thumbnail is small enough that 45 costs little.
+VARIANTS = (("thumb", 320, 45), ("full", 1200, 30))
+OPTIONS = dict(speed=4, subsampling="4:2:0", codec="aom", range="full", max_threads=1, advanced={"tune": "iq"})
 
 
 def sha(data):

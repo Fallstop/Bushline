@@ -1,0 +1,130 @@
+{
+ "name": "doc-guide-2026-11-24",
+ "snapshot": "2026-11-24",
+ "docLock": "doc-2026-11-03",
+ "fetchStarted": "2026-11-24T08:03:16Z",
+ "fetchFinished": "2026-11-24T11:24:00Z",
+ "harvest": {
+  "responses": {
+   "api": {
+    "200": 1235,
+    "400": 14,
+    "404": 18
+   },
+   "arcgis": {
+    "200": 5
+   },
+   "images": {
+    "200": 910,
+    "404": 2
+   },
+   "pages": {
+    "200": 2578,
+    "404": 2
+   }
+  },
+  "manifestSha256": "c2fb8aa9396fd9532b41fb5143269838b640349a9c4a8adb28bc586dacebc93f"
+ },
+ "licence": {
+  "id": "CC-BY-4.0",
+  "url": "https://creativecommons.org/licenses/by/4.0/"
+ },
+ "attribution": "DOC hut, campsite and walk descriptions: © Crown copyright, Department of Conservation Te Papa Atawhai, licensed for reuse under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Taken from doc.govt.nz and DOC's API on 2026-11-24 and may now be out of date; reformatted by Bushline. Photos are credited individually and were resized and re-encoded by Bushline.",
+ "photoPolicy": "^(DOC|CC-BY(-SA)?-\\d\\.\\d(-[A-Z]{2})?|CC0-1\\.0|PDM-1\\.0)$",
+ "normaliser": "tooling/maps/doc_guide.py",
+ "encoder": {
+  "codecs": "dav1d [dec]:1.5.1-0-g42b2b24, aom [enc]:v3.12.1",
+  "libavif": "1.3.0",
+  "options": {
+   "advanced": {
+    "tune": "iq"
+   },
+   "codec": "aom",
+   "max_threads": 1,
+   "range": "full",
+   "speed": 4,
+   "subsampling": "4:2:0"
+  },
+  "pillow": "12.0.0",
+  "variants": [
+   [
+    "thumb",
+    320,
+    45
+   ],
+   [
+    "full",
+    1200,
+    30
+   ]
+  ]
+ },
+ "outputs": {
+  "huts": {
+   "file": "guide-huts.geojson",
+   "bytes": 2320262,
+   "sha256": "4c0935e98a2a6cc6123f1a6ea0df992a95f75cfa94707d9257531edda8dff50f",
+   "features": 923,
+   "listed": 943,
+   "detail": 923,
+   "joined": 923,
+   "page": 923
+  },
+  "campsites": {
+   "file": "guide-campsites.geojson",
+   "bytes": 1009368,
+   "sha256": "8bc999a4fc2d97d483dece508a6468115f94461f1e445b6a222845571d6fcce2",
+   "features": 308,
+   "listed": 320,
+   "detail": 308,
+   "joined": 308,
+   "page": 308
+  },
+  "walks": {
+   "file": "guide-walks.geojson",
+   "bytes": 4894746,
+   "sha256": "1b722e451830e9d67264edbebb31d674ecd8fa2be3968d1588c0818dbab0c6e9",
+   "features": 1349,
+   "listed": 1349,
+   "page": 1347,
+   "duplicates": 0,
+   "unlinked": 0
+  },
+  "alerts": {
+   "file": "guide-alerts.geojson",
+   "bytes": 208683,
+   "sha256": "9887772c2c88e8daaedd3f30ad234d2fe938ebaea43d3a8da3aaa2371853bbd1",
+   "features": 287
+  }
+ },
+ "photos": {
+  "seenByLabel": {
+   "CC-BY-2.0": 63,
+   "CC-BY-3.0-NZ": 12,
+   "CC-BY-4.0": 47,
+   "CC-BY-NC-2.0": 22,
+   "CC-BY-NC-4.0": 214,
+   "CC-BY-NC-ND-2.0": 54,
+   "CC-BY-NC-ND-4.0": 1,
+   "CC-BY-NC-SA-2.0": 41,
+   "CC-BY-NC-SA-4.0": 41,
+   "CC-BY-ND-2.0": 1,
+   "CC-BY-ND-3.0": 3,
+   "CC-BY-ND-3.0-NZ": 2,
+   "CC-BY-ND-4.0": 1,
+   "CC-BY-SA-2.0": 16,
+   "CC-BY-SA-3.0-NZ": 1,
+   "CC-BY-SA-4.0": 12,
+   "CC0-1.0": 1,
+   "DOC": 768,
+   "all-rights-reserved": 580,
+   "unlabelled": 32
+  },
+  "published": 918
+ },
+ "media": {
+  "objects": 1808,
+  "bytes": 47143468,
+  "sha256": "23afa9233dd4df2a0d4be5a13d7ff7615b72fdcc2349347d0b1079bb5665b4f7"
+ }
+}

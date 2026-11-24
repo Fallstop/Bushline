@@ -43,12 +43,12 @@ Non-commercial (NC), no-derivatives (ND), © and unlabelled photos are counted i
 
 Each published photo keeps its title, alt text, credit (and credit link), licence, licence URL and source page, a ready-made one-line `attribution` (below), and its variants:
 
-| Variant | Widest edge | AVIF quality | Sample (1,200 px, 145 KB JPEG) |
-| --- | --- | --- | --- |
-| `thumb` | 320 px | 45 | 5.6 KB |
-| `full` | 1,200 px | 40 | 30 KB |
+| Variant | Widest edge | AVIF quality | Median | Largest | All 910 photos |
+| --- | --- | --- | --- | --- | --- |
+| `thumb` | 320 px | 45 | 8 KB | 18 KB | 7.5 MB |
+| `full` | 1,200 px | 30 | 40 KB | 118 KB | 40.1 MB |
 
-Encoder: Pillow 12 with libavif 1.3 (aom), speed 4, 4:2:0, full range. Quality was chosen by eye from a 25 to 65 sweep: 40 keeps deck boards and rock texture at full size in about a fifth of the JPEG's bytes. Nothing is upsampled, EXIF orientation is applied, and EXIF and GPS metadata are dropped.
+The 910 source JPEGs (nearly all 1,200 px) total 176 MB; both variants together are 47.6 MB, 27% of that. Encoder: Pillow 12 with libavif 1.3 and aom 3.12, speed 4, 4:2:0, full range, aom's still-image tuning (`tune=iq`). Settings were chosen by eye at 1:1 on 40 harvested photos spread across the size range. Still-image tuning at quality 30 looks like plain quality 40 on water, railings and bush at 60% of the bytes; quality 25 starts to smooth water. A first pass at plain quality 40, tuned on a single hut photo, came to 77 MB. Nothing is upsampled, EXIF orientation is applied, and EXIF and GPS metadata are dropped.
 
 ## Showing credits
 
@@ -73,18 +73,20 @@ Every file is a GeoJSON `FeatureCollection`, sorted by feature ID, written canon
 
 ## Measurements
 
-From a build of the 2026-11-24 harvest before hut and campsite pages and photos had landed:
+`tooling/maps/lock/doc-guide-2026-11-24.json` pins the harvest of 2026-11-24 (08:03Z to 11:24Z): 1,235 API detail records (14 answered 400 "invalid hut id", 18 answered 404), 2,578 pages (2 dead links), 5 ArcGIS responses and 910 photos (2 gone upstream). `doc_guide.py check` rebuilds the outputs byte for byte.
 
-| File | Features | Bytes |
-| --- | --- | --- |
-| huts | 923 | 534 KB |
-| campsites | 308 | 262 KB |
-| walks | 1,349 (952 with pages) | 3.3 MB |
-| alerts | 287 | 209 KB |
+| File | Features | With photos | GeoJSON | Gzipped (as served) |
+| --- | --- | --- | --- | --- |
+| huts | 923 of 943 listed | 142 | 2.3 MB | 332 KB |
+| campsites | 308 of 320 listed | 36 | 1.0 MB | 163 KB |
+| walks | 1,349 | 192 | 4.9 MB | 1.4 MB |
+| alerts | 287 | | 209 KB | 28 KB |
 
-Photo labels on those 952 walk pages: 783 photos, 340 reusable (DOC 249, CC BY 73, CC BY-SA 17, CC0 1), 217 NC or ND, 205 ©, 15 unlabelled.
+Every hut and campsite with an API record joined to the national snapshot and has its page. Media: 1,808 AVIF objects, 47.1 MB (identical photos on two pages are stored once).
 
-The harvest's API pass returned 1,235 detail records, 14 400s ("invalid hut id") and 18 404s. Walk pages: 1,347 fetched, 2 dead links. The lock for the full harvest records final counts and sizes.
+Photo labels across all pages: 1,912 photos, 920 reusable (DOC 768, CC BY 122, CC BY-SA 29, CC0 1), 381 NC or ND, 580 ©, 32 unlabelled. 918 are published (two reusable photos had gone upstream).
+
+**Proof on a scratch store** (loopback, the live server and store untouched): `fixture.sh` assembled `2026.11-guide1` with both `doc` and `doc-guide` in 15 s. Over HTTP the descriptor listed 1,808 media objects; a hut photo returned `200 image/avif` with a strong ETag and immutable caching, a range request `206`, an unknown hash `404`, and all 1,808 objects came back with matching SHA-256s.
 
 ## Publish recipe
 
@@ -111,4 +113,4 @@ Current apps fetch every dataset descriptor but install only `doc`, so publishin
 - **Thumbnails and © photos.** Asking DOC whether its uncredited thumbnails, or its © photos, may be reused would roughly double the photo count.
 - **Refresh cadence.** Alerts go stale within days. Nothing schedules a re-harvest; the API steps alone (about 1,300 requests, 25 minutes) would refresh alerts and status.
 - **Server handle cache.** Photos share the tile server's 64-entry file-handle cache (`store::FILES`) with dataset objects. If photo traffic churns it, raising the limit is safe.
-- **Device cost.** Walks are 3 MB of GeoJSON before photos. Whether clients download the guide whole, per region or per feature is a UI decision.
+- **Device cost.** Walks are 4.9 MB of GeoJSON (1.4 MB gzipped) before photos. Whether clients download the guide whole, per region or per feature is a UI decision.
