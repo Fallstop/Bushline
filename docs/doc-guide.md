@@ -1,6 +1,6 @@
 # DOC guide dataset
 
-What DOC says about each hut, campsite and walk, joined to Bushline's DOC snapshot (`doc-national.md`): DOC's descriptions, key details, current alerts and the gallery photos whose licence allows reuse, re-encoded as small AVIF files served by the tile server. It ships as a separate dataset, `doc-guide`, so the national tracks and huts stay small and unchanged. Its alerts are a file of their own that a daily job refreshes (see Refresh).
+What DOC says about each hut, campsite and walk, joined to Bushline's DOC snapshot (`doc-national.md`): DOC's descriptions, key details, current alerts and the gallery photos whose licence allows reuse, re-encoded as small AVIF files served by the tile server. It ships as a separate dataset, `doc-guide`, so the national tracks and huts stay small and unchanged. Its alerts are a file of their own in each release, and between releases a daily job keeps a live copy current outside releases (see Refresh).
 
 ## Sources
 
@@ -25,7 +25,7 @@ All three steps run from the repository root with `uv run --project tooling/maps
 2. **Photos**, `tooling/maps/doc_guide_photos.py --date D`. Fetches every reusable gallery photo (same pacing and manifest) and writes two AVIF variants of each to `work/avif/<sha256>.avif`, listed in `work/D/photos.json` with the encoder versions. A photo whose source bytes another date's `photos.json` already encoded with the identical encoder is reused, not encoded again.
 3. **Build**, `tooling/maps/doc_guide.py build --date D --doc-lock tooling/maps/lock/doc-<date>.json`. Parses the pages (cached by page hash and parser version), joins them to the national snapshot, writes `out/D/guide-{huts,campsites,walks,alerts}.geojson`, copies exactly the linked AVIF objects to `out/D/media/`, writes `out/D/dataset.json` for `assemble --dataset`, and pins it all in `tooling/maps/lock/doc-guide-D.json`. Walks are joined in `doc_guide_tracks.py` and alerts built in `doc_guide_alerts.py`, which also runs the daily refresh. It refuses to run without encoded photos unless given `--no-photos`. `doc_guide.py check LOCK` verifies the harvest on disk against the lock and rebuilds the outputs byte for byte.
 
-Tests: `uv run --project tooling/maps --locked python -m unittest discover -s tooling/maps -p "test_doc_guide.py"`.
+Tests: `uv run --project tooling/maps --locked python -m unittest discover -s tooling/maps -p "test_doc_guide*.py"`.
 
 ## Joining
 
@@ -35,13 +35,13 @@ Walks are keyed by their page GUID, `doc-walk:<guid>`; ArcGIS rows that share a 
 
 - **Geometry**: the API's `line`, reprojected from NZTM2000 to WGS84 the way unjoined huts are (6 decimals, about 0.1 m; repeated points and one-point parts dropped), as a `MultiLineString`. The detail record's line is used, else the list's. Only a walk with no API line keeps a `Point`: the ArcGIS pin, or the API's `x`/`y`.
 - **Facts**: distance, walking time and its category, track category, dogs, wheelchair access, mountain biking, kayaking, place, regions and activities from the API. `difficulty` and `time` come from the API when it has them and from ArcGIS otherwise. Detail fields were seen as Python reprs while probing the API (`"['Easiest']"`, `"None"`); none were in the 2026-11-26 records, but such strings are read as the values they spell, and `"None"` or `"[]"` as no value. `wheelchairsAndBuggies` is a boolean; only `true` is kept.
-- **Page details**: a page line that says exactly what an API fact says is dropped: the walking time, DOC's phrase for the track category (`Easy to intermediate walking track` for `Easy`, the mapping below; several categories print as one line, and an Easiest track open to wheelchairs prints `Wheelchair accessible short walk`), the dog line, a mountain biking time and `Grade N` lines that match the API's mountain biking category (DOC grades 1 to 6 are Easiest, Easy, Intermediate, Advanced, Expert, Extreme). Lines that differ stay, such as `3.8 km loop` beside the API's `3.8 km`.
+- **Page details** stay whole, since clients built before the API facts read them. A newer client prefers the facts and skips a page line that says exactly what one says (the lock counts 4,674 such lines): the walking time, DOC's phrase for the track category (`Easy to intermediate walking track` for `Easy`, the mapping below; several categories print as one line, and an Easiest track open to wheelchairs prints `Wheelchair accessible short walk`), the dog line, a mountain biking time and `Grade N` lines that match the API's mountain biking category (DOC grades 1 to 6 are Easiest, Easy, Intermediate, Advanced, Expert, Extreme). A line that differs, such as `3.8 km loop` beside the API's `3.8 km`, says more and is worth showing.
 
 API tracks with no ArcGIS row are walks too when they have a detail record and a name; their pages are harvested like the others. ArcGIS walks with no API track keep their ArcGIS point and facts.
 
 ## Text
 
-Text is DOC's own wording, restructured but never rewritten: rich text becomes `[kind, text]` blocks (`h`, `p`, `li`; table rows join their cells with ` · `). Link-only lines such as "Open in Google Maps" and photo captions inside paragraphs are dropped. Page details that repeat API data (category, facilities, access, landscape, dogs) are dropped for huts and campsites, and for walks the lines that repeat an API fact word for word (see Joining). Sections about fees, bookings or prices are flagged `volatile: true`; a client should send people to the page for anything it acts on.
+Text is DOC's own wording, restructured but never rewritten: rich text becomes `[kind, text]` blocks (`h`, `p`, `li`; table rows join their cells with ` · `). Link-only lines such as "Open in Google Maps" and photo captions inside paragraphs are dropped. Page details that repeat API data (category, facilities, access, landscape, dogs) are dropped for huts and campsites; walks keep theirs (see Joining). Sections about fees, bookings or prices are flagged `volatile: true`; a client should send people to the page for anything it acts on.
 
 ## Photos
 
@@ -79,7 +79,7 @@ Every file is a GeoJSON `FeatureCollection`, sorted by feature ID, written canon
 
 - **`huts`, `campsites`**: `kind`, `assetId`, `name`, `place`, `region`, `status`, `category`, `bookable`, `bunks` (huts), `poweredSites`/`unpoweredSites` (campsites), `roadEnd`, `facilities`, `access`, `landscape`, `activities`, `dogs`, `intro`, `url`, `details` (`[{label, lines}]`), `sections` (`[{title, blocks, volatile?}]`), `photos`, `body`.
 - **`walks`**: `kind`, `assetId`, `name`, `regions`, `place`, `difficulty`, `time`, `distance`, `durationCategory`, `activities`, `dogs`, `wheelchairs`, `mtb`, `kayakingTime`, `marker`, `intro`, `url`, `details`, `sections`, `photos`, `body`. Added on 2026-11-26 (below); the 2026-11-24 file had the first and last five of these plus `difficulty` and `time`.
-- **`alerts`**: one feature per hut, campsite or walk with current alerts, same ID as in its own file, `geometry: null`, `properties {kind, name, fetchedAt, alerts: [{date, heading, blocks}]}`. Alerts change daily, so they are a separate file a client can refresh without the rest, and the daily refresh changes only this file's hash.
+- **`alerts`**: one feature per hut, campsite or walk with current alerts, same ID as in its own file, `geometry: null`, `properties {kind, name, alerts: [{date, heading, blocks, links?}]}`. `links` (added 2026-11-26) are the `https` links in DOC's alert text that point at doc.govt.nz or ArcGIS, as `[{text, url}]` (distribution maps, PDFs, pesticide summaries); the link text also stays in `blocks`. This file is the offline baseline; the live copy (see Refresh) replaces it wholesale when it is newer.
 
 Walk fields added on 2026-11-26 (all optional, omitted when DOC gives nothing):
 
@@ -100,7 +100,7 @@ Walk fields added on 2026-11-26 (all optional, omitted when DOC gives nothing):
 | `kayakingTime` | string | | |
 | `marker` | `[lon, lat]` | `[172.40, -42.39]` | Where DOC pins the walk (the ArcGIS point, else the API's `x`/`y`), for a label or a pin at low zoom. Present on every walk. |
 
-`fetchedAt` on an alert feature is when DOC's alert list for that kind was fetched (UTC, `YYYY-MM-DDTHH:MM:SSZ`). The descriptor's `doc-alerts` source carries the newest of them as `acquiredAt`. How a client should read it is under Refresh.
+The descriptor's `doc-alerts` source carries `acquiredAt`, when the release's alert lists were fetched (UTC). Features carry no time of their own: a hut without alerts has nothing to carry it on.
 - **`photos[]`**: `title`, `alt`, `credit`, `creditUrl`, `licensor`, `licence`, `licenceUrl`, `attribution`, `source`, `variants: [{name, w, h, bytes, url}]`, where `url` is `/v1/o/<sha256>.avif` on the tile server (see "Dataset media" in `tile-api.md`).
 
 ## Measurements
@@ -111,60 +111,69 @@ Walk fields added on 2026-11-26 (all optional, omitted when DOC gives nothing):
 | --- | --- | --- | --- | --- |
 | huts | 923 of 943 listed | 142 | 2.3 MB | 332 KB |
 | campsites | 308 of 320 listed | 36 | 1.0 MB | 163 KB |
-| walks | 1,466 | 214 | 8.4 MB | 2.6 MB |
-| alerts | 584 (216 huts, 69 campsites, 299 walks) | | 466 KB | 74 KB |
+| walks | 1,466 | 214 | 8.6 MB | 2.6 MB |
+| alerts | 584 (216 huts, 69 campsites, 299 walks) | | 519 KB | 80 KB |
 
-Gzipped sizes are `gzip -9`, the level `assemble` uses. Walks: 1,323 ArcGIS walks joined a track, 117 tracks have no ArcGIS row and became walks, 26 ArcGIS walks have no track and keep their point. All 1,440 tracks have a line (121,217 points; 506 have more than one part), which is most of the growth from 4.9 MB. 4,674 page detail lines repeated an API fact and were dropped; 927 that differ were kept, mostly distances with words added (`3.8 km loop`). No detail record carried a Python-repr string this time; `wheelchairsAndBuggies` is `true` on 56 tracks and `null` on the rest.
+Gzipped sizes are `gzip -9`, the level `assemble` uses. Walks: 1,323 ArcGIS walks joined a track, 117 tracks have no ArcGIS row and became walks, 26 ArcGIS walks have no track and keep their point. All 1,440 tracks have a line (121,217 points; 506 have more than one part), which is most of the growth from 4.9 MB. Of the joined walks' page detail lines, 4,674 say what an API fact says and 1,299 do not (mostly distances with words added, `3.8 km loop`, and seasonal restrictions); all are kept. Three walks have DOC's pin more than 2 km from their line (South Ohau Hut via Waiopehu and Dora Ridge, Te Rereatukahia Hut Track, Silverpeaks Circuit Track); the lock lists them, and they look like DOC's data. No detail record carried a Python-repr string this time; `wheelchairsAndBuggies` is `true` on 56 tracks and `null` on the rest.
 
-Alerts: DOC listed 220 huts, 72 campsites and 306 tracks with alerts; 4 huts, 3 campsites and 7 tracks are not in the guide (no detail record or no track) and are left out.
+Alerts: DOC listed 220 huts, 72 campsites and 306 tracks with alerts; 4 huts, 3 campsites and 7 tracks are not in the guide (no detail record or no track) and are left out. 256 of the 691 alerts carry `links`.
 
 Photo labels across all pages: 2,028 photos, 968 reusable (DOC 799, CC BY 133, CC BY-SA 35, CC0 1), 408 NC or ND, 619 ©, 33 unlabelled. 965 are published. Media: 1,898 AVIF objects, 50.0 MB.
 
 The 2026-11-24 snapshot (`doc-guide-2026-11-24.json`) had 1,349 walks as ArcGIS points (4.9 MB, 1.4 MB gzipped), 287 alert features for huts and campsites only, and 1,808 media objects.
 
-**Proof of the refresh on a scratch store** (2026-11-26, loopback port, the live server and store untouched; `fixture.sh` standing in for `run.sh publish` through `BUSHLINE_PUBLISH_CMD`): `fixture.sh` assembled `2026.11-nz16` with `doc`, `places` and the 2026-11-26 `doc-guide`, and a `bushline-tiles serve` on loopback served it. Then `doc-guide-refresh.sh`:
+**Proof of live alerts on a scratch store** (2026-11-26; loopback ports, the live server and store untouched). `fixture.sh` assembled `2026.11-nz16` with `doc`, `places` and the 2026-11-26 `doc-guide`, and this branch's `bushline-tiles serve` served it:
 
-1. Plain run: `unchanged`, exit 0, nothing published (the build's alerts were 10 minutes old).
-2. `--force` with a check origin that refuses connections: assembled `2026.11-nz17`, the HTTP check failed, `nz16` was put back as current, exit 1.
-3. `--force` with the right origin: published `2026.11-nz18` retaining `nz16`, the check passed and `published` moved. Over HTTP the `doc` and `places` descriptors were byte-identical to `nz16`'s; in `doc-guide` only the alerts object changed (huts, campsites and walks kept their hashes), the `doc-alerts` source carried the new `acquiredAt`, and a walk photo returned `200 image/avif`.
-4. Plain run against `nz18`: `unchanged`, exit 0.
-
-Each refresh run took about 8 seconds before the publish.
+1. Before any refresh, `/v1/live/doc-alerts.json` answered `404` with `no-store`.
+2. `doc-guide-refresh.sh` against DOC (3 requests, 8 s) wrote 584 features, 520 KB, mode 0644. The route answered `200` with `no-cache`, `Vary: accept-encoding` and an ETag equal to the SHA-256 of the body; `If-None-Match` gave `304`; with `Accept-Encoding: gzip` it sent 80 KB with its own ETag, which also gave `304`, and the gzip decoded to the same bytes.
+3. A second run: `unchanged`. The file was replaced by rename (new inode) and differed from the first only in `checkedAt`.
+4. A run against a stub DOC on loopback whose track list was `[]`: refused ("DOC's tracks alert list is empty, but 299 walks had alerts"; "285 features with alerts, down from 584"), exit 1, the file's bytes unchanged and still served.
+5. A file that is not JSON, one naming another dataset and one of 4 MiB + 1 byte each answered `503`; putting the good file back answered `200`.
+6. The script ran as a transient systemd user unit with the shipped sandboxing (`ProtectSystem=strict`, `ProtectHome=read-only`, `ReadWritePaths`, `NoNewPrivileges`, `UMask=0077`, the key as a `LoadCredential`): `unchanged`, exit 0, the file still 0644. `PrivateTmp` was left out of that trial only because the scratch directories were under `/tmp`.
 
 **Proof of dataset media on a scratch store** (2026-11-24, loopback, the live server and store untouched): `fixture.sh` assembled `2026.11-guide1` with both `doc` and `doc-guide` in 15 s. Over HTTP the descriptor listed 1,808 media objects; a hut photo returned `200 image/avif` with a strong ETag and immutable caching, a range request `206`, an unknown hash `404`, and all 1,808 objects came back with matching SHA-256s.
 
 ## Refresh
 
-`tooling/maps/doc-guide-refresh.sh`, run daily by a systemd user timer, keeps alerts current without a new harvest:
+DOC's alerts change most days, and a release is the wrong unit for them: each would change every tile URL and empty every client's tile cache. So releases carry alerts as of their build, and a daily job keeps a live copy outside releases, which the tile server serves at `/v1/live/doc-alerts.json` ([tile-api.md](tile-api.md#live-data)). The job never publishes a release, runs no cargo and touches no raster.
 
-1. `doc_guide_alerts.py refresh` reads the live release from the store (`current.json`, the `doc-guide` descriptor and its alerts object, each checked against its hash). The descriptor's `snapshotDate` names the full build it was made from, `out/<date>/`. It refuses to go on if that build's huts, campsites or walks, or the `doc` and `places` dataset configs the publish will pass, differ from what the live release serves, so a refresh never republishes older data than is live.
-2. It fetches only the three alert lists (3 API requests, no pages, no photos) into `refresh/<stamp>/raw/`, joins them to the build's features, and compares the result with the live alerts with every `fetchedAt` left out.
-3. **Unchanged**: it writes `refresh/<stamp>/lock.json` (outcome `unchanged`) and `refresh/last-check.json`, prints `unchanged <release>`, and the script exits 0 without publishing.
-4. **Changed**: it writes `refresh/<stamp>/guide-alerts.geojson`, a `dataset.json` that is the build's with only the alerts file and the `doc-alerts` source replaced, and the lock. The script then publishes `<YYYY.MM>-nz<N+1>` (the month is the current NZ month) with `tooling/coverage/run.sh publish … --retain <live> --dataset doc --dataset places --dataset doc-guide`, checks over HTTP that the new release is current, that its `doc-guide` descriptor matches its pointer record and names exactly this refresh's files, and that the served alerts object's gzip and content hashes are right. Then it points `published` at the refresh directory.
-5. **Failure**: anything that fails before the publish leaves the store untouched. If the publish or the HTTP check fails after `current.json` changed, the saved previous pointer is put back (under the store's writer lock, and only while the new release is still current). The script logs to the journal and exits non-zero; the unit's `OnFailure=` starts `bushline-notify@`, which logs at error priority and shows a desktop notification when `notify-send` exists.
+`tooling/maps/doc-guide-refresh.sh` runs `doc_guide_alerts.py refresh`, which:
 
-**Telling age without a daily publish.** `fetchedAt` is the time of the fetch that produced the published alerts. On a day with nothing new nothing is published, so the served `fetchedAt` stays at the last change and understates freshness rather than overstating it. To keep that bounded, an unchanged refresh republishes anyway (outcome `stale`) when the live `doc-alerts` `acquiredAt` is older than 7 days (`--max-age-days`). The contract for clients is therefore: while the pipeline runs, published alerts are at most a day behind DOC and `fetchedAt` is at most about 8 days old; an older `fetchedAt` means the refresh has stopped, and a client should say the alerts may be out of date and link to DOC. The last check itself (`refresh/last-check.json`, `lock.json` per run) stays on the server's disk for operators; the store has no mutable file to put it in, and adding one would be server work.
+1. Reads the store's current release and its `doc-guide` descriptor (checked against the pointer record). The descriptor's `snapshotDate` names the build it came from, `out/<date>/`; that build's huts, campsites and walks must be the files the release serves (content hashes), so every alert joins to an ID clients hold.
+2. Fetches only DOC's three alert lists (3 API requests) into `refresh/<stamp>/raw/` and checks each is a list of `{assetId, alerts: [...]}` with the right kind of asset ID.
+3. Refuses, unless given `--force`, when a list is empty while the alerts clients hold (the live file, else the release's) had any of that kind, or when the joined features would fall below 60% of theirs. A transient empty or partial answer from DOC would otherwise tell people a closed track has no alerts.
+4. Writes `<store>/live/doc-alerts.json`: `schemaVersion`, `dataset`, `checkedAt` (when this check finished), `fetchedAt` (per list, kept from the check that first saw these features), `base` (the build's date), `attribution` and the features, exactly the release `alerts` shape. It writes a temporary file, fsyncs, renames it over the old one and fsyncs the directory; the file is 0644 and `live/` 0755 whatever the umask, since the server container runs as another user. A run that finds nothing new still rewrites the file, changing only `checkedAt`.
+5. Records `refresh/<stamp>/lock.json` (outcome `changed`, `unchanged` or `forced`, hashes, counts, any refusal reasons) and `refresh/last-check.json`, and deletes run directories older than 45 days.
 
-`--force` (via `BUSHLINE_REFRESH_ARGS=--force`) publishes even when nothing changed. Each run's directory is a few hundred KB; old ones can be deleted by hand, except the target of `published`.
+Any failure (DOC unreachable, a refused list, a build that does not match the release, `SIGTERM` from systemd) leaves the live file as it was; the script logs and exits non-zero, and the unit's `OnFailure=` starts `bushline-notify@`, which logs at error priority and shows a desktop notification when a session is there to show it. **Freshness for clients is `checkedAt`** (tile-api.md gives the 3-day and 14-day rules); a client with no live copy falls back to the release's alerts and the descriptor's `doc-alerts` `acquiredAt`.
+
+Tests: `test_doc_guide_refresh.py` covers the refresh in Python and runs the shell script against a stub DOC on loopback (changed, unchanged, an empty list refused, an atomic replace with no temp file left, `SIGTERM` mid-fetch exits 143 with the file untouched, and a key in the unit's environment refused).
+
+### The pinned checkout
+
+The unit runs from a checkout used for nothing else and pinned to `main`, never the shared main checkout, which other sessions switch and stage in. It runs `uv run --offline --no-sync`, so the checkout's environment is synced once when it is created or moved:
+
+```sh
+git -C <main checkout> fetch origin
+git -C <main checkout> worktree add --detach ~/.local/share/bushline/deploy/main origin/main
+uv sync --locked --project ~/.local/share/bushline/deploy/main/tooling/maps
+# to move it to a newer main later:
+git -C ~/.local/share/bushline/deploy/main fetch origin && git -C ~/.local/share/bushline/deploy/main checkout --detach origin/main
+uv sync --locked --project ~/.local/share/bushline/deploy/main/tooling/maps
+```
 
 ### Install (systemd user units)
 
-The repo copies are `tooling/maps/systemd/`: `bushline-doc-guide-refresh.service` (`@REPO@` is the checkout to run from), `.timer` (05:00 Pacific/Auckland, up to 45 min random delay, `Persistent=true`) and `bushline-notify@.service`. The service reads `~/.config/bushline/doc-guide-refresh.env`:
+The repo copies are `tooling/maps/systemd/`: `bushline-doc-guide-refresh.service` (`@REPO@` is the pinned checkout), `.timer` (05:00 Pacific/Auckland, up to 45 min random delay, `Persistent=true`) and `bushline-notify@.service`. The service sets `BUSHLINE_UNIT=1`, takes the key only as a credential (`LoadCredential=doc-api-key:~/.config/bushline/doc-api-key`; the script refuses to run if `DOC_API_KEY` is in its environment), and runs with `NoNewPrivileges`, `UMask=0077`, `PrivateTmp`, `ProtectSystem=strict` and `ProtectHome=read-only`, able to write only `<store>/live` and the guide directory (`ReadWritePaths`, which assume the default paths; both must exist before the unit starts). It reads `~/.config/bushline/doc-guide-refresh.env`:
 
 ```sh
-BUSHLINE_DOC_GUIDE_DIR=…/sources/doc-guide       # harvest, builds and refresh runs
-BUSHLINE_DATA_DIR=…/tiles                       # the live store
-BUSHLINE_VERIFY_ORIGIN=http://127.0.0.1:8088    # the server that serves that store
-BUSHLINE_DOC_DATASET=…/data/doc-national/out/<date>/dataset.json
-BUSHLINE_PLACES_DATASET=…/data/gazetteer/out/<date>/dataset.json
-DOC_API_KEY_FILE=…                              # a file holding only the key, mode 600
+BUSHLINE_DOC_GUIDE_DIR=…/sources/doc-guide   # harvest, builds and refresh runs
+BUSHLINE_DATA_DIR=…/tiles                   # the store whose live/ the server reads
 ```
 
-Every publish passes all three datasets or one drops out of the release, so a manual publish should also take doc-guide from `$BUSHLINE_DOC_GUIDE_DIR/published/dataset.json`, which is always what was last published.
+### A new full build
 
-### Weekly national snapshot (not built)
-
-A weekly `doc` refresh would run `doc_national.py` into a new dated directory, rebuild, and change `BUSHLINE_DOC_DATASET` only once the build passes its checks. It can reuse this script's publish, check and restore steps unchanged: a `doc` refresh is a run where the `doc` config differs from live on purpose, so it would pass the new config to the publish and skip the `--expect` comparison for `doc` only. A new full doc-guide build slots in the same way: publish it once by hand (below) and the daily refresh follows it, since it reads the base build from the live descriptor.
+Publish it as a release (below). The next refresh reads the new release's `snapshotDate` and joins to that build; until then the live file still names the old `base`, and IDs that are new in the build simply have no live alerts for a day. A weekly `doc` national snapshot would slot in the same way, as a release publish by hand or by its own job; the alerts refresh needs nothing from it.
 
 ## Publish recipe
 
@@ -179,10 +188,7 @@ For the data steward, the single writer of the live store, from a checkout of `m
      --dataset "$PWD/data/doc-national/out/2026-11-03/dataset.json" \
      --dataset "$PWD/data/gazetteer/out/2026-11-04/dataset.json" \
      --dataset "$BUSHLINE_DOC_GUIDE_DIR/out/<date>/dataset.json"
-   ln -sfn "$BUSHLINE_DOC_GUIDE_DIR/out/<date>" "$BUSHLINE_DOC_GUIDE_DIR/published"
    ```
-
-   After a new full build, point `published` at it as shown; afterwards the daily refresh moves it, and later manual publishes pass `$BUSHLINE_DOC_GUIDE_DIR/published/dataset.json` instead.
 
 4. **Verify** over HTTP: the descriptor at `/v1/r/<release>/datasets/doc-guide.json` names `media.objects`, and a photo URL from `guide-huts.geojson` returns `200 image/avif` with the strong ETag.
 
@@ -193,6 +199,5 @@ Current apps fetch every dataset descriptor but install only `doc`, so publishin
 - **DOC API terms.** The developer portal's terms of use need a login and were not read, for the huts and campsites API nor for the tracks and alerts APIs the key was subscribed to on 2026-11-26. Everything taken from the API is also on DOC's CC BY 4.0 website or open data, but the terms should be read before a public release, and before a daily job calls the API.
 - **Thumbnails and © photos.** Asking DOC whether its uncredited thumbnails, or its © photos, may be reused would roughly double the photo count.
 - **Status and the rest.** The daily refresh covers alerts only. Hut status, track details and pages change too; a weekly or monthly full harvest (seeded, so only changed parts cost much) is not scheduled yet.
-- **Whole-release publishes.** An alerts change re-assembles every raster layer, because a release is the unit of publishing. That is about 15 minutes of disk work per changed day.
 - **Server handle cache.** Photos share the tile server's 64-entry file-handle cache (`store::FILES`) with dataset objects. If photo traffic churns it, raising the limit is safe.
-- **Device cost.** Walks are 8.4 MB of GeoJSON (2.6 MB gzipped) before photos, most of it track lines at 6 decimals; 5 decimals (about 1 m) would save some if it matters. Whether clients download the guide whole, per region or per feature is a UI decision.
+- **Device cost.** Walks are 8.6 MB of GeoJSON (2.6 MB gzipped) before photos, most of it track lines at 6 decimals; 5 decimals (about 1 m) would save some if it matters. Whether clients download the guide whole, per region or per feature is a UI decision.

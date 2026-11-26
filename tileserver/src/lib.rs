@@ -7,6 +7,7 @@ pub mod datasets;
 pub mod directory;
 pub mod gc;
 pub mod http;
+pub mod live;
 pub mod media;
 pub mod routes;
 pub mod snapshot;

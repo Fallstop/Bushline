@@ -56,7 +56,10 @@ releases/<release>/datasets/<dataset>.json
 releases/<release>/datasets/<dataset>.media.json
 dataset-objects/<lowercase-sha256>.geojson.gz
 media-objects/<lowercase-sha256>.avif
+live/doc-alerts.json
 ```
+
+`live/` holds data that changes without a release ([tile-api.md](tile-api.md#live-data)). The DOC alerts refresh (`tooling/maps/doc-guide-refresh.sh`) is its only writer and replaces the file by rename; `assemble` and `gc` never touch it, and the serving process still needs only read access. A missing file is a `404`, an invalid or oversized one a `503`, and each version is read once and kept by its inode, size and times.
 
 Dataset objects and media objects have their own directories so a `gc` built before them, which only scans `objects/`, can never delete them. A `.media.json` file is the server-side index of a dataset's photos ([tile-api.md](tile-api.md#dataset-media)); it is pinned by the descriptor and never served.
 

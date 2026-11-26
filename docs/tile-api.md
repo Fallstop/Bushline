@@ -23,12 +23,13 @@ All paths are under one origin. Only `GET` and `HEAD`; anything else returns `40
 | `/v1/o/{sha256}.pmtiles` | One overview or cell archive | immutable |
 | `/v1/r/{release}/datasets/{dataset}.json` | Dataset descriptor | immutable |
 | `/v1/o/{sha256}.geojson.gz` | One dataset file | immutable |
+| `/v1/live/doc-alerts.json` | DOC's current alerts, outside releases ([Live data](#live-data)) | `no-cache`, strong ETag; `304` on `If-None-Match` |
 
 Immutable means `Cache-Control: public, max-age=31536000, immutable, no-transform` and a strong ETag. Release and layer IDs match `[a-z0-9][a-z0-9._-]{0,63}`. Releases that are neither current nor retained return `404`.
 
 ### JSON content coding
 
-Added 2026-11-24. The JSON routes (`/v1/release`, layer JSON, cell index, dataset descriptor) answer a request whose `Accept-Encoding` lists `gzip` (or `x-gzip`) with a non-zero weight with `Content-Encoding: gzip`. Any other request, including one with no `Accept-Encoding` or with `identity`, gets the stored bytes exactly as before, so clients built before this are unaffected. Both forms carry `Vary: Accept-Encoding`. Each has its own strong ETag, the SHA-256 of the bytes sent, and `Content-Length` is the length sent. Every `sha256` and `bytes` in the API describes the decoded JSON: a client that asks for gzip decodes first, then verifies. Tiles, archives and dataset objects are never negotiated: tile `Content-Encoding` follows the layer's `tileCompression` alone.
+Added 2026-11-24. The JSON routes (`/v1/release`, layer JSON, cell index, dataset descriptor, and since 2026-11-26 live data) answer a request whose `Accept-Encoding` lists `gzip` (or `x-gzip`) with a non-zero weight with `Content-Encoding: gzip`. Any other request, including one with no `Accept-Encoding` or with `identity`, gets the stored bytes exactly as before, so clients built before this are unaffected. Both forms carry `Vary: Accept-Encoding`. Each has its own strong ETag, the SHA-256 of the bytes sent, and `Content-Length` is the length sent. Every `sha256` and `bytes` in the API describes the decoded JSON: a client that asks for gzip decodes first, then verifies. Tiles, archives and dataset objects are never negotiated: tile `Content-Encoding` follows the layer's `tileCompression` alone.
 
 This describes the origin. A proxy in front of it may ask the origin for gzip whatever its own client sent and decode for that client, as Cloudflare does; the client then sees the decoded JSON, possibly without `Content-Length` and with a weakened or absent ETag. The `sha256` and `bytes` checks hold either way.
 
@@ -189,6 +190,39 @@ Added 2026-11-24. A dataset may carry media: small immutable images that its fea
 - `index` is the hash and size of `datasets/{id}.media.json` in the release directory: a JSON array of `[sha256, bytes]` pairs in hash order. It tells the server which objects are live and is not served. A server whose index does not match the descriptor serves nothing (`503`), like any other tampered metadata. Because of this file, `assemble` refuses dataset IDs ending in `.media`.
 - `assemble` takes the objects from the config's `"media": {"dir": "…"}`, a directory of `<sha256>.avif` files. It refuses a file whose name is not the hash of its bytes or that is not AVIF, a link to an object the directory lacks, and an object that no dataset file links.
 - Only objects in the index of a dataset of the current or a retained release are served; `gc` removes the rest from `media-objects/`.
+
+## Live data
+
+Added 2026-11-26. A few small files change more often than releases should: today only DOC's alerts. They sit outside releases, so a change to them mints no release and leaves every tile URL and cache alone. The extension is additive: clients built before it never ask for these routes.
+
+`GET`/`HEAD /v1/live/doc-alerts.json`
+
+- `Cache-Control: no-cache`, a strong ETag (`"sha256-<hex>"` of the bytes sent), `304` on `If-None-Match`, `Vary: Accept-Encoding` and gzip negotiation as for the other JSON routes ([JSON content coding](#json-content-coding)).
+- `404` when there is no live file (for instance before the first refresh); clients then use the release's `doc-guide` alerts.
+- `503` when the file is larger than 4 MiB, is not JSON, or its top level is not an object with `schemaVersion: 1` and `dataset: "doc-guide"`. The server checks only that shape; the features are the refresh job's. Live data does not depend on a current release and is served without one.
+- The server reads `<store>/live/doc-alerts.json` and keeps the bytes for that file version (inode, size and times). The refresh job replaces it by writing a temporary file, fsyncing it and renaming it over the old one, so the next request sees the new file and never a partial one.
+
+Body:
+
+```json
+{
+  "schemaVersion": 1,
+  "dataset": "doc-guide",
+  "checkedAt": "2026-11-27T16:05:12Z",
+  "fetchedAt": { "huts": "2026-11-27T16:05:03Z", "campsites": "2026-11-27T16:05:07Z", "tracks": "2026-11-27T16:05:11Z" },
+  "base": "2026-11-26",
+  "attribution": "DOC alerts: © Crown copyright, Department of Conservation Te Papa Atawhai, licensed for reuse under CC BY 4.0 …",
+  "features": [{ "type": "Feature", "id": "doc-walk:<guid>", "geometry": null,
+                 "properties": { "kind": "walk", "name": "…", "alerts": [
+                   { "date": "11 November 2026", "heading": "…", "blocks": [["p", "…"]],
+                     "links": [{ "text": "Pesticide summaries", "url": "https://…" }] }] } }]
+}
+```
+
+- `checkedAt` is the last successful check of DOC, updated by every run even when nothing changed. It is the freshness signal: older than 3 days, a client says the alerts may be out of date; older than 14 days, it shows only headings and sends people to doc.govt.nz.
+- `fetchedAt` is when each of DOC's three alert lists was fetched, by the check that first saw these features; a check that finds nothing new keeps it and moves only `checkedAt`. `base` is the `snapshotDate` of the `doc-guide` build the features were joined to.
+- `features` has exactly the shape of the release's `alerts` file ([doc-guide.md](doc-guide.md#schema)) and replaces it wholesale: an ID absent here has no current alert. Each alert's optional `links` are the `https` links in DOC's text that point at doc.govt.nz or ArcGIS.
+- Clients keep the last good body for offline use, ask again with `If-None-Match` on start, on returning to the foreground and on regaining the network (at most every 15 minutes), and never clear what they show because a request failed. Between the live copy and the release's alerts they use the newer, comparing `checkedAt` with the descriptor's `doc-alerts` source `acquiredAt` (or its `snapshotDate`).
 
 ## Errors
 

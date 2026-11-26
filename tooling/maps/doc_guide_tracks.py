@@ -6,6 +6,7 @@ layer gives the pin DOC shows and the walks the API lacks.
 """
 import ast
 import json
+import math
 
 import doc_guide_fetch as fetch
 import doc_guide_parse as pages
@@ -120,16 +121,22 @@ def _agrees(label, line, f):
     return label == "Distance" and line == f.get("distance")
 
 
-def without_agreeing(details, f, stats):
-    """Page details minus the lines the API's facts repeat word for word; lines that differ are kept."""
-    out = []
+def count_repeats(details, f, stats):
+    """Counts the page detail lines that say what an API fact says. They are kept: clients built before the
+    API facts read them, and newer clients skip them in favour of the facts."""
     for d in details or []:
-        lines = [line for line in d["lines"] if not _agrees(d["label"], line, f)]
-        stats["dropped"] += len(d["lines"]) - len(lines)
-        stats["kept"] += sum(1 for line in lines if d["label"] in ("Distance", "Walking and tramping", "Dog access"))
-        if lines:
-            out.append({**d, "lines": lines})
-    return out
+        same = sum(1 for line in d["lines"] if _agrees(d["label"], line, f))
+        stats["repeatApi"] += same
+        stats["other"] += len(d["lines"]) - same
+
+
+def far(point, parts, metres=2000):
+    """Whether a walk's pin is further than `metres` from every vertex of its line (equirectangular, which is
+    close enough at these distances)."""
+    lon0, lat0 = point
+    k = math.cos(math.radians(lat0))
+    near = min(((lon - lon0) * k) ** 2 + (lat - lat0) ** 2 for part in parts for lon, lat in part)
+    return math.sqrt(near) * 111_320 > metres
 
 
 def tracks(h):
@@ -157,8 +164,8 @@ def walk_features(h, parsed, page_fields, wgs84, compact):
     rows, api = arcgis_rows(h), tracks(h)
     counts = {"listed": len(rows), "page": 0, "duplicates": 0, "unlinked": 0, "tracks": len(api), "joined": 0,
               "apiOnly": 0, "apiLine": 0, "noDetail": sum(1 for _, d in api.values() if not d), "noGeometry": 0,
-              "otherPage": 0}
-    dedupe = {"dropped": 0, "kept": 0}
+              "otherPage": 0, "markerOver2kmFromLine": []}
+    repeats = {"repeatApi": 0, "other": 0}
     layer = {}
     for f in rows:
         guid = fetch.page_guid(f["properties"].get("walkingAndTrampingWebPage"))
@@ -183,6 +190,8 @@ def walk_features(h, parsed, page_fields, wgs84, compact):
         xy = [(detail or {}).get("x"), (detail or {}).get("y")]
         api_point = wgs84(*xy) if all(isinstance(c, (int, float)) for c in xy) else None
         marker = layer[guid]["geometry"]["coordinates"] if guid in layer else api_point
+        if parts and marker and far(marker, parts):
+            counts["markerOver2kmFromLine"].append(guid)
         if parts:
             counts["apiLine"] += 1
             geometry = {"type": "MultiLineString", "coordinates": parts}
@@ -193,7 +202,7 @@ def walk_features(h, parsed, page_fields, wgs84, compact):
             continue
         fields = page_fields(page, url)
         if f:
-            fields["details"] = without_agreeing(fields.get("details"), f, dedupe)
+            count_repeats(fields.get("details"), f, repeats)
         layer_difficulty = words(raw.get("difficulty"))
         props = compact({
             "kind": "walk", "assetId": f.get("assetId"),
@@ -209,5 +218,5 @@ def walk_features(h, parsed, page_fields, wgs84, compact):
             counts["noName"] = counts.get("noName", 0) + 1
             continue
         features.append({"type": "Feature", "id": f"doc-walk:{guid}", "geometry": geometry, "properties": props})
-    counts["detailsRepeatingApi"] = dedupe
+    counts["detailLines"] = repeats
     return features, counts

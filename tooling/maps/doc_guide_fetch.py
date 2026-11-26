@@ -29,8 +29,10 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(os.environ.get("BUSHLINE_DOC_GUIDE_DIR") or ROOT / "data/doc-guide")
-API = "https://api.doc.govt.nz/v2"
-API_V1 = "https://api.doc.govt.nz/v1"  # tracks are served under v1 only; v2/tracks is a 404
+# Overridden only by the refresh script's test, which serves stub lists on loopback.
+API_ORIGIN = os.environ.get("BUSHLINE_DOC_API_ORIGIN") or "https://api.doc.govt.nz"
+API = f"{API_ORIGIN}/v2"
+API_V1 = f"{API_ORIGIN}/v1"  # tracks are served under v1 only; v2/tracks is a 404
 # Each kind's alert list: [{assetId, name, alerts: [{displayDate, heading, detail (HTML)}]}].
 ALERT_LISTS = {"huts": f"{API}/huts/alerts", "campsites": f"{API}/campsites/alerts", "tracks": f"{API_V1}/tracks/alerts"}
 WALKS = "https://services1.arcgis.com/3JjYDyG3oajxU6HO/arcgis/rest/services/DOC_Walking_Experiences/FeatureServer"

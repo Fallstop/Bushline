@@ -249,7 +249,8 @@ def build(date, doc_lock):
 def sources(lock):
     common = {"licensors": [LICENSOR], "producers": [], "licence": CC_BY["id"], "licenceUrl": CC_BY["url"],
               "copyright": "Crown", "acquiredAt": lock["fetchFinished"], "lock": lock["name"]}
-    return [{"id": "doc-api", "title": "DOC API: huts, campsites and tracks", "url": fetch.API, **common},
+    return [{"id": "doc-api", "title": "DOC API: huts and campsites", "url": fetch.API, **common},
+            {"id": "doc-tracks-api", "title": "DOC API: tracks", "url": fetch.API_V1 + "/tracks", **common},
             *([alerts_.alerts_source(lock["alertsFetchedAt"], lock["name"])] if lock.get("alertsFetchedAt") else []),
             {"id": "doc-web", "title": "DOC website pages", "url": COPYRIGHT_PAGE, **common},
             {"id": "doc-walks", "title": "DOC Walking Experiences", "url": fetch.WALKS + "/0",

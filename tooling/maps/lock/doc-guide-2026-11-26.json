@@ -83,8 +83,8 @@
   },
   "walks": {
    "file": "guide-walks.geojson",
-   "bytes": 8379064,
-   "sha256": "31fac61b24a708de92400101d3f5c4582b9fcb86d54d2da17bd12f035a1691bd",
+   "bytes": 8612299,
+   "sha256": "5003cab1c16fa64de90dc31104d4f9549d9e95a574d882f192c09cfd2d89ece2",
    "features": 1466,
    "listed": 1349,
    "page": 1464,
@@ -97,15 +97,20 @@
    "noDetail": 0,
    "noGeometry": 0,
    "otherPage": 0,
-   "detailsRepeatingApi": {
-    "dropped": 4674,
-    "kept": 927
+   "markerOver2kmFromLine": [
+    "1b5d5f17d0da46f5ba2741194096eacd",
+    "b0e4ebc240cc4155afcc459ba51aacc0",
+    "f949d39486a844569cfcffae56dcd607"
+   ],
+   "detailLines": {
+    "repeatApi": 4674,
+    "other": 1299
    }
   },
   "alerts": {
    "file": "guide-alerts.geojson",
-   "bytes": 465636,
-   "sha256": "2a5e5f8e46eca948014e009fe932b388341cf665dfb5571d2ffd8978eeae4447",
+   "bytes": 519149,
+   "sha256": "19985af61a6b4d1587c16f6efaf5e6266790b4540210bf7d2b2ca3f49c0d6ca6",
    "features": 584,
    "huts": {
     "listed": 220,

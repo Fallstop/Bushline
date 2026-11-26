@@ -1,6 +1,8 @@
-# Install: sed "s|@REPO@|$PWD|g" into ~/.config/systemd/user/ (docs/doc-guide.md, "Refresh").
+# Install: sed "s|@REPO@|<pinned worktree>|g" into ~/.config/systemd/user/ (docs/doc-guide.md, "Refresh").
+# @REPO@ is a checkout used for nothing else, pinned to main; the paths below assume the default store
+# and data directories (change ReadWritePaths with them).
 [Unit]
-Description=Bushline DOC alerts refresh and publish (see docs/doc-guide.md)
+Description=Bushline DOC alerts refresh (see docs/doc-guide.md)
 Wants=network-online.target
 After=network-online.target
 OnFailure=bushline-notify@%n.service
@@ -8,8 +10,15 @@ OnFailure=bushline-notify@%n.service
 [Service]
 Type=oneshot
 EnvironmentFile=%h/.config/bushline/doc-guide-refresh.env
+LoadCredential=doc-api-key:%h/.config/bushline/doc-api-key
+Environment=BUSHLINE_UNIT=1
 ExecStart=@REPO@/tooling/maps/doc-guide-refresh.sh
 Nice=10
 IOSchedulingClass=idle
-# A publish re-assembles every raster layer; it took about 15 minutes in November 2026.
-TimeoutStartSec=3h
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/bushline/tiles/live %h/.local/share/bushline/sources/doc-guide

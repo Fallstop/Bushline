@@ -14,3 +14,28 @@ Section-boundary review of branch `t3/doc-guide` (the DOC guide pipeline and til
 | 8 | low | urllib carries the API key onto a redirect to another host; `assetId` went into a path unchecked. | Fixed. A redirect handler drops the key off-host; only integer asset IDs are listed. |
 | 9 | low | `tile-server.md` did not mention media in the config, store layout or gc. | Fixed. |
 | 10 | perf | Photos share the 64-entry handle cache. | Noted under Open questions in `doc-guide.md`. |
+
+## Tracks, walk alerts and the alerts refresh (2026-11-26)
+
+Section-boundary review of branch `slop/doc-guide-tracks-alerts-harvest` at `bd336cf`, 2026-11-26. Reviewer: Opus 5.5 at high effort, read-only. It confirmed the reprojection (991 sampled vertices 0 m from the national DOC tracks), the GUID join, the Python-repr fallback, that every word of the alerts survives, and the key's handling. The first design published a release for every alerts change; the user then moved alerts out of releases (`tile-api.md`, Live data), which removed most findings.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | blocking | The refresh's "is live still the previous release" check ran outside the publish lock and compared release names, so it could restore or replace a manual publish. | Gone: the refresh no longer publishes or touches `current.json`. |
+| 2 | high | A refresh publish rebuilt every raster layer from the coverage queue's state at that moment. | Gone: no publish, no rasters. |
+| 3 | high | The unit ran code, `cargo` and `osm.json` from whatever the shared checkout held. | Fixed. `@REPO@` is a worktree pinned to `main` used for nothing else (`doc-guide.md`, The pinned checkout); `uv run --offline --no-sync`; no cargo. |
+| 4 | high | An empty or partial alert list from DOC would publish "no alerts". | Fixed. Each list must be a list of `{assetId, alerts: [...]}`; a kind emptied while clients hold alerts of it, or joined features falling below 60%, is refused without `--force`, and the live file is left as it was. Tested in Python and through the script. |
+| 5 | high | Daily releases would change every tile URL and empty client tile caches. | Gone: alerts are served at `/v1/live/doc-alerts.json`, outside releases. |
+| 6 | blocking (for the 11-26 release) | Walk geometry changes from Point to MultiLineString, which deployed clients did not read. | Kept by decision: the clients read lines and the new properties and ship before the 2026-11-26 build is published. `marker` keeps the pin. |
+| 7 | medium | Page detail lines that repeat API facts were dropped, but clients read Distance and Dogs from `details`. | Fixed. Details stay whole; the lock counts the repeating lines (`detailLines`), and clients skip them. |
+| 8 | medium | A future fourth dataset would be dropped by the daily publish. | Gone: no publish. |
+| 9 | medium | `--retain` replaced the retained list, retiring releases within days. | Gone: no publish. |
+| 10 | low | Alert links lost their targets. | Fixed. `links: [{text, url}]` per alert for https doc.govt.nz and ArcGIS links; 256 of 691 alerts carry them. Tested. |
+| 11 | medium | Per-feature `fetchedAt` gave no freshness for assets without alerts. | Fixed. Per-feature `fetchedAt` is gone; the live file's `checkedAt` is the signal, and the release's is the descriptor's `doc-alerts` `acquiredAt`. |
+| 12 | medium | DOC's API terms are unread while a daily unattended client is added. | Open, for the user: read the portal terms before enabling the timer (`doc-guide.md`, Open questions). |
+| 13 | low | On `SIGTERM` bash ran the EXIT trap with status 0. | Fixed. `TERM`/`INT` traps exit 143/130; nothing is restored any more, and a stop mid-run leaves the live file untouched. Tested by killing the script's process group mid-fetch. |
+| 14 | medium | The shell script was untested. | Fixed. `test_doc_guide_refresh.py` runs it against a stub DOC on loopback: changed, unchanged (only `checkedAt` moves), an empty list refused, atomic replace (new inode, no temp file), `SIGTERM`, and a key in the unit's environment refused. |
+| 15 | low | No unit hardening; the key could come from the environment. | Fixed. `NoNewPrivileges`, `UMask=0077`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome=read-only`, `ReadWritePaths` for `<store>/live` and the guide directory, `LoadCredential` for the key, and the script refuses `DOC_API_KEY` under the unit. Tried as a transient unit with the same settings. |
+| 16 | low | Daily release directories would pile up. | Gone: no releases. Refresh run directories older than 45 days are deleted. |
+| 17 | nit | Sources cited only the v2 API. | Fixed. A `doc-tracks-api` source cites v1 `/tracks`; `doc-alerts` lists all three alert URLs. |
+| 18 | nit | Three walks' pins are more than 2 km from their lines. | Recorded in the lock (`markerOver2kmFromLine`); they look like DOC's data. |
