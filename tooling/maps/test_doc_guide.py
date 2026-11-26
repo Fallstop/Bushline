@@ -1,18 +1,27 @@
+import datetime as dt
+import gzip
 import hashlib
 import io
 import json
 import urllib.error
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 import doc_guide as dg
+import doc_guide_alerts as alerts
 import doc_guide_fetch as fetch
 import doc_guide_parse as pages
 import doc_guide_photos as photos
+import doc_guide_tracks as tracks
 
 HUT_LINK = "https://www.doc.govt.nz/link/" + "a" * 32 + ".aspx"
 WALK_LINK = "https://www.doc.govt.nz/link/" + "b" * 32 + ".aspx"
+TRACK_B, TRACK_C = (f"{c * 8}-{c * 4}-{c * 4}-{c * 4}-{c * 12}" for c in "bc")
+WALK_DETAILS = """<doc-single-category header="Walking and tramping"><template #description><p>1 hr</p>
+<p>Easy to intermediate walking track</p><p>Steep near the top</p></template></doc-single-category>
+<doc-single-category icon="distance"><template #description><p>12 km</p></template></doc-single-category>"""
 DOC_LABEL = '&lt;a href=&quot; /footer-links/copyright/&quot;&gt;DOC&lt;/a&gt;'
 NC_LABEL = '&lt;a href=&quot;https://creativecommons.org/licenses/by-nc/4.0/&quot;&gt;Creative Commons&lt;/a&gt;'
 PAGE = f"""<html><head><title>Hut A: Somewhere</title></head><body><main>
@@ -73,6 +82,37 @@ class ParseTests(unittest.TestCase):
             ["li", "Track A: Duration: 2 hr"]]})
 
 
+class TrackTests(unittest.TestCase):
+    def test_python_reprs_and_blanks(self):
+        self.assertEqual([tracks.literal(x) for x in ("['Easiest']", "None", "[]", "('a', 'b')", "[unclosed", 3, "True")],
+                         [["Easiest"], None, None, ["a", "b"], "[unclosed", 3, True])
+        self.assertEqual([tracks.facts({"assetId": "x", "wheelchairsAndBuggies": v})["wheelchairs"]
+                          for v in (True, "True", None, "None", False)], [True, True, None, None, None])
+        self.assertEqual([tracks.word_list(x) for x in ("['Easy', ' ', 'Advanced']", "Easy", "None", [None, "A "])],
+                         [["Easy", "Advanced"], ["Easy"], None, ["A"]])
+        self.assertIsNone(tracks.words("None"))
+
+    def test_nztm_lines_become_wgs84(self):
+        parts = tracks.wgs84_parts([[[1363552.4, 5154914.4], [1363552.4, 5154914.4], "x", [1364552.4, 5154914.4]],
+                                    [[1363552.4, 5154914.4]], "junk"])
+        self.assertEqual(len(parts), 1)
+        (lon, lat), end = parts[0]
+        self.assertTrue(abs(lon - 170.0653) < 0.001 and abs(lat + 43.7213) < 0.001)
+        self.assertTrue(end[0] > lon, "a kilometre east")
+        self.assertEqual(tracks.line_parts("None", [], [[[1, 2], [3, 4]]]), [[[1, 2], [3, 4]]])
+
+    def test_page_lines_the_api_repeats(self):
+        f = {"mtb": {"difficulty": "Easy, Intermediate, Advanced", "time": "2 hr"}, "difficulty": "Advanced, Expert",
+             "distance": "4 km"}
+        agrees = [tracks._agrees(label, line, f) for label, line in (
+            ("Mountain biking", "Grade 2 Grade 3 Grade 4"), ("Mountain biking", "2 hr"), ("Mountain biking", "Grade 5"),
+            ("Walking and tramping", "Advanced tramping track Expert route"), ("Walking and tramping", "Expert route"),
+            ("Distance", "4 km"), ("Distance", "4 km loop"), ("Seasonal restrictions", "4 km"))]
+        self.assertEqual(agrees, [True, True, False, True, False, True, False, False])
+        self.assertTrue(tracks._agrees("Walking and tramping", "Wheelchair accessible short walk",
+                                       {"difficulty": "Easiest", "wheelchairs": True}))
+
+
 class Site:
     """Answers the harvest's URLs from a dict; anything else is a 404."""
 
@@ -129,6 +169,17 @@ class HarvestTests(unittest.TestCase):
         self.assertIsNone(fetch.page_guid(None))
 
 
+TRACK_C_LINK = "https://www.doc.govt.nz/link/" + "c" * 32 + ".aspx"
+
+
+def track(asset, link, line):
+    return {"assetId": asset, "name": f"Track {asset[0].upper()}", "introduction": "API intro", "region": ["Otago"],
+            "distance": "11 km", "walkDuration": "1 hr", "walkDurationCategory": "['Under 1 hour']",
+            "walkTrackCategory": "['Easy']", "wheelchairsAndBuggies": "None", "mtbTrackCategory": [],
+            "dogsAllowed": "No dogs.", "locationArray": ["Catlins"], "staticLink": link, "x": 1363552.4,
+            "y": 5154914.4, "line": line}
+
+
 class BuildTests(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
@@ -167,7 +218,18 @@ class BuildTests(unittest.TestCase):
             f"{api}/huts/100000001/detail": detail(100000001, HUT_LINK),
             f"{api}/huts/100000002/detail": detail(100000002, None),
             f"{api}/campsites": [], f"{api}/campsites/alerts": [],
-            HUT_LINK: PAGE.encode(), WALK_LINK: PAGE.replace("A six-bunk hut.", "Page intro").encode(),
+            f"{fetch.API_V1}/tracks": [{"assetId": TRACK_B, "name": "Walk B", "line": [[[0, 0], [1, 1]]]},
+                                       {"assetId": TRACK_C, "name": "Track C", "line": "None"},
+                                       {"assetId": "../huts", "name": "Not a GUID"}],
+            f"{fetch.API_V1}/tracks/{TRACK_B}/detail": track(TRACK_B, WALK_LINK, [
+                [[1363552.4, 5154914.4], [1363552.4, 5154914.4], [1363652.4, 5154914.4]], [[1363552.4, 5154914.4]]]),
+            f"{fetch.API_V1}/tracks/{TRACK_C}/detail": track(TRACK_C, TRACK_C_LINK, "None"),
+            fetch.ALERT_LISTS["tracks"]: [{"assetId": TRACK_B.upper(), "name": "Walk B", "alerts": [
+                {"displayDate": "2 November 2026", "heading": "Slip", "detail": "<p>Track <strong>closed</strong>.</p>"
+                 " First published on 1 May 2026."}]}, {"assetId": "d" * 8 + TRACK_C[8:], "name": "Elsewhere",
+                                                        "alerts": [{"heading": "Not ours"}]}],
+            HUT_LINK: PAGE.encode(), TRACK_C_LINK: PAGE.replace("A six-bunk hut.", "Track C page").encode(),
+            WALK_LINK: PAGE.replace("A six-bunk hut.", "Page intro").replace("<doc-accordion>", WALK_DETAILS).encode(),
             "https://example.org/walks": walks, photos.SITE + "/globalassets/a-1200.jpg": jpeg()})
         h = fetch.Harvest(fetch.DATA / "raw/2026-11-24", self.site, lambda s: None, lambda *_: None)
         fetch.fetch_api(h, "key")
@@ -180,6 +242,17 @@ class BuildTests(unittest.TestCase):
         fetch.Harvest = lambda raw: real_harvest(raw, self.site, lambda s: None, lambda *_: None)
         self.addCleanup(setattr, fetch, "Harvest", real_harvest)
         photos.main(["--date", "2026-11-24", "--workers", "1"])
+        encoded = (dg.DATA / "work/2026-11-24/photos.json").read_bytes()
+        (dg.DATA / "work/avif").rename(dg.DATA / "work/avif-moved")
+        (dg.DATA / "work/avif").mkdir()
+        photos.main(["--date", "2026-11-24", "--workers", "1"])  # nothing to reuse: encodes again
+        self.assertEqual((dg.DATA / "work/2026-11-24/photos.json").read_bytes(), encoded, "encoding is repeatable")
+        calls = len(self.site.calls)
+        real_encode = photos.encode_one
+        photos.encode_one = None  # a reused photo is never encoded
+        self.addCleanup(setattr, photos, "encode_one", real_encode)
+        photos.main(["--date", "2026-11-24", "--workers", "1"])
+        self.assertEqual(((dg.DATA / "work/2026-11-24/photos.json").read_bytes(), len(self.site.calls)), (encoded, calls))
         first = dg.build("2026-11-24", self.doc_lock)
         out = dg.DATA / "out/2026-11-24"
         huts = {f["id"]: f for f in json.loads((out / "guide-huts.geojson").read_bytes())["features"]}
@@ -201,15 +274,111 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(abs(lon - 170.0653) < 0.01 and abs(lat + 43.7213) < 0.01, "NZTM position reprojected")
         self.assertNotIn("sections", b["properties"])
         walks = json.loads((out / "guide-walks.geojson").read_bytes())["features"]
-        self.assertEqual([(w["id"], w["properties"]["intro"]) for w in walks], [("doc-walk:" + "b" * 32, "Page intro")])
-        alerts = json.loads((out / "guide-alerts.geojson").read_bytes())["features"]
-        self.assertEqual(alerts[0]["properties"]["alerts"],
+        self.assertEqual([(w["id"], w["properties"]["intro"]) for w in walks],
+                         [("doc-walk:" + "b" * 32, "Page intro"), ("doc-walk:" + "c" * 32, "Track C page")])
+        walk, api_only = (w["properties"] for w in walks)
+        self.assertEqual(walks[0]["geometry"]["type"], "MultiLineString", "the API line replaces the layer's point")
+        self.assertEqual(len(walks[0]["geometry"]["coordinates"]), 1, "repeated points and one-point parts go")
+        self.assertEqual(walk["marker"], [169.0, -44.6], "the layer's pin is kept beside the line")
+        self.assertEqual({k: walk[k] for k in ("assetId", "name", "difficulty", "time", "distance", "dogs", "place",
+                                               "regions", "durationCategory")},
+                         {"assetId": TRACK_B, "name": "Walk B", "difficulty": "Easy", "time": "1 hr", "distance": "11 km",
+                          "dogs": "No dogs.", "place": "Catlins", "regions": ["Otago"],
+                          "durationCategory": ["Under 1 hour"]})
+        self.assertNotIn("wheelchairs", walk, "'None' is no answer")
+        details = {d["label"]: d["lines"] for d in walk["details"]}
+        self.assertEqual((details["Walking and tramping"], details["Distance"]), (["Steep near the top"], ["12 km"]),
+                         "page lines the API repeats are dropped; ones that differ stay")
+        self.assertEqual((walks[1]["geometry"]["type"], api_only["name"], api_only["url"]),
+                         ("Point", "Track C", TRACK_C_LINK), "an API track without a layer row is a walk too")
+        alerts = {f["id"]: f["properties"] for f in json.loads((out / "guide-alerts.geojson").read_bytes())["features"]}
+        self.assertEqual(alerts["doc:HUT-A"]["alerts"],
                          [{"date": "1 November 2026", "heading": "Bridge out", "blocks": [["p", "Use the ford."]]}])
+        self.assertEqual(alerts["doc-walk:" + "b" * 32]["alerts"], [{"date": "2 November 2026", "heading": "Slip",
+                         "blocks": [["p", "Track closed."], ["p", "First published on 1 May 2026."]]}])
+        self.assertTrue(all(a["fetchedAt"].endswith("Z") for a in alerts.values()))
+        self.assertEqual(first["outputs"]["alerts"]["tracks"], {"listed": 2, "joined": 1, "alerts": 1})
         linked = {v["url"].split("/")[-1] for v in photo["variants"]}
         self.assertEqual({p.name for p in (out / "media").iterdir()}, linked)
-        self.assertEqual(first["photos"]["seenByLabel"], {"CC-BY-NC-4.0": 2, "DOC": 2, "all-rights-reserved": 2})
-        self.assertEqual((first["photos"]["published"], first["media"]["objects"]), (2, 2))
+        self.assertEqual(first["photos"]["seenByLabel"], {"CC-BY-NC-4.0": 3, "DOC": 3, "all-rights-reserved": 3})
+        self.assertEqual((first["photos"]["published"], first["media"]["objects"]), (3, 2))
         self.assertEqual(dg.build("2026-11-24", self.doc_lock), first)
+
+    def publish(self, store, release, configs):
+        """The parts of `assemble` doc_guide_alerts reads: pointer, descriptors and gzip objects."""
+        records = []
+        for path in configs:
+            config, files = json.loads(Path(path).read_text()), []
+            for f in config["files"]:
+                content = Path(f["path"]).read_bytes()
+                packed = gzip.compress(content, mtime=0)
+                digest = hashlib.sha256(packed).hexdigest()
+                (store / "dataset-objects").mkdir(parents=True, exist_ok=True)
+                (store / "dataset-objects" / f"{digest}.geojson.gz").write_bytes(packed)
+                files.append({"id": f["id"], "url": f"/v1/o/{digest}.geojson.gz", "sha256": digest,
+                              "content": {"sha256": hashlib.sha256(content).hexdigest()}})
+            data = json.dumps({**{k: config[k] for k in ("id", "snapshotDate", "sources")}, "files": files}).encode()
+            (store / "releases" / release / "datasets").mkdir(parents=True, exist_ok=True)
+            (store / "releases" / release / "datasets" / f"{config['id']}.json").write_bytes(data)
+            records.append({"id": config["id"], "url": f"/v1/r/{release}/datasets/{config['id']}.json",
+                            "sha256": hashlib.sha256(data).hexdigest()})
+        (store / "current.json").write_text(json.dumps({"release": release, "datasets": records}))
+
+    def test_alerts_refresh_skips_unchanged_and_publishes_changes(self):
+        root = Path(self.tmp.name)
+        saved_locks, dg.LOCKS = dg.LOCKS, root / "locks"
+        self.addCleanup(setattr, dg, "LOCKS", saved_locks)
+        dg.LOCKS.mkdir()
+        (root / "doc.json").write_text(json.dumps(self.doc_lock))
+        dg.main(["build", "--date", "2026-11-24", "--doc-lock", str(root / "doc.json"), "--no-photos"])
+        base, store = dg.DATA / "out/2026-11-24", root / "store"
+        self.publish(store, "2026.11-nz16", [base / "dataset.json"])
+        args = SimpleNamespace(store=store, expect=[], force=False, max_age_days=7)
+        now = dt.datetime.now(dt.timezone.utc)
+
+        def run(minutes):
+            h = fetch.Harvest(root / f"raw-{minutes}", self.site, lambda s: None, lambda *_: None)
+            fetch.fetch_alerts(h, "key")
+            return alerts.refresh(args, h, now + dt.timedelta(minutes=minutes)).split()
+
+        self.assertEqual(run(1), ["unchanged", "2026.11-nz16"], "only fetchedAt differs")
+        self.assertEqual(run(8 * 24 * 60)[0], "stale", "unchanged for longer than --max-age-days")
+        self.site.bodies[fetch.ALERT_LISTS["tracks"]][0]["alerts"][0]["heading"] = "Slip cleared"
+        outcome, out, live, release = run(2)
+        self.assertEqual((outcome, live, release), ("changed", "2026.11-nz16", now.astimezone(fetch.NZ).strftime("%Y.%m-nz17")))
+        config, lock = (json.loads((Path(out) / name).read_text()) for name in ("dataset.json", "lock.json"))
+        self.assertEqual({f["id"]: f["path"] for f in config["files"]},
+                         {f["id"]: f["path"] for f in json.loads((base / "dataset.json").read_text())["files"]} |
+                         {"alerts": str(Path(out) / "guide-alerts.geojson")}, "only the alerts file is new")
+        self.assertEqual([s["acquiredAt"] for s in config["sources"] if s["id"] == "doc-alerts"],
+                         [max(lock["fetchedAt"].values())])
+        self.assertNotEqual(lock["alerts"]["contentSha256"], lock["alerts"]["liveContentSha256"])
+        with self.assertRaises(SystemExit):
+            alerts.verify("http://x", "2026.11-nz17", Path(out), 0, self.served(store), lambda s: None)
+        before = (store / "current.json").read_bytes()
+        (root / "saved.json").write_bytes(before)
+        self.publish(store, "2026.11-nz17", [Path(out) / "dataset.json"])
+        self.assertIn("serves doc-guide", alerts.verify("http://x", "2026.11-nz17", Path(out), 0, self.served(store)))
+        self.assertEqual(json.loads((Path(out) / "published.json").read_text())["release"], "2026.11-nz17")
+        with self.assertRaises(SystemExit):
+            alerts.restore(store, root / "saved.json", "2026.11-nz99")
+        alerts.restore(store, root / "saved.json", "2026.11-nz17")
+        self.assertEqual((store / "current.json").read_bytes(), before)
+        (root / "other.json").write_text(json.dumps({**config, "id": "doc-guide", "files": config["files"][:1]}))
+        args.expect = [root / "other.json"]
+        with self.assertRaises(SystemExit):
+            run(3)
+
+    @staticmethod
+    def served(store):
+        def get(url):
+            path = url.removeprefix("http://x")
+            if path == "/v1/release":
+                return (store / "current.json").read_bytes()
+            if path.startswith("/v1/o/"):
+                return (store / "dataset-objects" / path.removeprefix("/v1/o/")).read_bytes()
+            return (store / "releases" / path.removeprefix("/v1/r/")).read_bytes()
+        return get
 
 
 if __name__ == "__main__":

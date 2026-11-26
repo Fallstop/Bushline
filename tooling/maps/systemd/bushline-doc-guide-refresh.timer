@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily DOC alerts refresh, early morning NZ time
+
+[Timer]
+OnCalendar=*-*-* 05:00 Pacific/Auckland
+RandomizedDelaySec=45min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
