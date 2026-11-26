@@ -24,9 +24,13 @@ function WalkLine({ lines }: { lines: LngLat[][] }) {
   return null;
 }
 
+/** "Tracks here" shows this many, then a row that shows the rest. */
+const TRACKS_SHOWN = 4;
+
 /** A DOC walk from the guide: where it is, what DOC says, and the tracks and huts there. */
 export function Walk({ id }: { id: string }) {
   const [d, setD] = useState<WalkDetail | null | undefined>(undefined);
+  const [allTracks, setAllTracks] = useState(false);
   const position = useMap((s) => s.position);
   const datasets = useMap((s) => s.datasets);
   const guideInfo = datasets.find((x) => x.id === 'doc-guide');
@@ -80,9 +84,10 @@ export function Walk({ id }: { id: string }) {
       <DocLink url={w.url} />
       {d.tracks.length > 0 && (
         <Section title="Tracks here">
-          {d.tracks.map((t) => (
+          {(allTracks || d.tracks.length <= TRACKS_SHOWN ? d.tracks : d.tracks.slice(0, TRACKS_SHOWN)).map((t) => (
             <Row key={t.id} mark="track" title={t.name} sub="DOC track" onClick={() => openHit(t)} />
           ))}
+          {!allTracks && d.tracks.length > TRACKS_SHOWN && <Row title={`All ${d.tracks.length} tracks`} onClick={() => setAllTracks(true)} />}
         </Section>
       )}
       {d.nearby.length > 0 && (

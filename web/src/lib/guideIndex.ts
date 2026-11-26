@@ -7,7 +7,7 @@ import { distance, fold, fromHere, type LngLat } from './geo';
 import { difficulty, type Alerts, type GuideAlert, type GuidePlace, type GuideWalk } from './guide';
 import { choose, LIVE_ALERTS_URL, LiveAlerts, type AlertSet } from './liveAlerts';
 import type { DatasetInfo, SearchHit } from './types';
-import { boundsOf, nearBox, segmentIndex, sharesStretch, toLines, walkLines, walkPoint, type Bounds } from './walkGeometry';
+import { boundsOf, nearBox, pieceOfWalk, sharesStretch, toLines, walkIndex, walkLines, walkPoint, type Bounds, type WalkIndex } from './walkGeometry';
 
 export interface Walk {
   id: string;
@@ -17,8 +17,8 @@ export interface Walk {
   lines: LngLat[][] | null;
   bounds: Bounds | null;
   folded: string;
-  /** Built on first use: the line's segments in a grid. */
-  near?: (p: LngLat) => number;
+  /** Built on first use (see walkIndex). */
+  index?: WalkIndex;
 }
 
 export const places = new Map<string, GuidePlace>();
@@ -98,7 +98,8 @@ export async function refreshLive(): Promise<boolean> {
   return live.refresh();
 }
 
-const nearWalk = (w: Walk) => (w.near ??= segmentIndex(w.lines ?? []));
+const indexOf = (w: Walk) => (w.index ??= walkIndex(w.lines ?? [], w.walk.marker));
+const nearWalk = (w: Walk) => indexOf(w).near;
 
 export const walkHit = (w: Walk, from: LngLat): SearchHit => ({
   kind: 'walk',
@@ -134,22 +135,23 @@ export function walksOn(lines: LngLat[][], bounds: Bounds): SearchHit[] {
 }
 
 /**
- * DOC tracks for a walk page, given every track's lines and bounds: those the walk's line runs
- * along (most shared first), or for a walk with only a point, those within 300 m of it.
+ * DOC tracks for a walk page, given every track's lines and bounds: the pieces of the walk's
+ * line in order along it (tiny spurs left out), or for a walk with only a point, the tracks
+ * within 300 m of it, nearest first.
  */
 export function tracksOf<T extends { lines: LngLat[][]; bounds: Bounds }>(w: Walk, tracks: Iterable<T>): T[] {
   const found: { t: T; rank: number }[] = [];
   for (const t of tracks) {
     if (w.lines && w.bounds) {
       if (!nearBox(t.bounds, w.bounds, 30)) continue;
-      const shared = sharesStretch(t.lines, w.lines, nearWalk(w));
-      if (shared) found.push({ t, rank: -shared });
+      const piece = pieceOfWalk(t.lines, indexOf(w));
+      if (piece) found.push({ t, rank: piece.along });
     } else if (nearBox(w.at, t.bounds, 300)) {
       const d = toLines(w.at, t.lines);
       if (d < 300) found.push({ t, rank: d });
     }
   }
-  return found.sort((a, b) => a.rank - b.rank).slice(0, 8).map((x) => x.t);
+  return found.sort((a, b) => a.rank - b.rank).map((x) => x.t);
 }
 
 export function searchWalks(term: string, from: LngLat) {
