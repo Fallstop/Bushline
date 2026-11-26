@@ -109,8 +109,8 @@
   },
   "alerts": {
    "file": "guide-alerts.geojson",
-   "bytes": 519149,
-   "sha256": "19985af61a6b4d1587c16f6efaf5e6266790b4540210bf7d2b2ca3f49c0d6ca6",
+   "bytes": 520269,
+   "sha256": "8dbb267ca3e1fc706bb04e3cba758469f46eecc028e63a4cffb1414f4208bc88",
    "features": 584,
    "huts": {
     "listed": 220,

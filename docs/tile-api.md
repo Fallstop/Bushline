@@ -195,10 +195,10 @@ Added 2026-11-24. A dataset may carry media: small immutable images that its fea
 
 Added 2026-11-26. A few small files change more often than releases should: today only DOC's alerts. They sit outside releases, so a change to them mints no release and leaves every tile URL and cache alone. The extension is additive: clients built before it never ask for these routes.
 
-`GET`/`HEAD /v1/live/doc-alerts.json`
+`GET`/`HEAD /v1/live/doc-alerts.json`, with no query string: as everywhere in this API a query string is a `404`, so a client revalidates with `If-None-Match` and never adds a cache-buster.
 
 - `Cache-Control: no-cache`, a strong ETag (`"sha256-<hex>"` of the bytes sent), `304` on `If-None-Match`, `Vary: Accept-Encoding` and gzip negotiation as for the other JSON routes ([JSON content coding](#json-content-coding)).
-- `404` when there is no live file (for instance before the first refresh); clients then use the release's `doc-guide` alerts.
+- `404` when there is no live file (for instance before the first refresh); clients then use the release's `doc-guide` alerts. A symlink or anything else that is not a regular file is a `503`.
 - `503` when the file is larger than 4 MiB, is not JSON, or its top level is not an object with `schemaVersion: 1` and `dataset: "doc-guide"`. The server checks only that shape; the features are the refresh job's. Live data does not depend on a current release and is served without one.
 - The server reads `<store>/live/doc-alerts.json` and keeps the bytes for that file version (inode, size and times). The refresh job replaces it by writing a temporary file, fsyncing it and renaming it over the old one, so the next request sees the new file and never a partial one.
 
@@ -221,7 +221,7 @@ Body:
 
 - `checkedAt` is the last successful check of DOC, updated by every run even when nothing changed. It is the freshness signal: older than 3 days, a client says the alerts may be out of date; older than 14 days, it shows only headings and sends people to doc.govt.nz.
 - `fetchedAt` is when each of DOC's three alert lists was fetched, by the check that first saw these features; a check that finds nothing new keeps it and moves only `checkedAt`. `base` is the `snapshotDate` of the `doc-guide` build the features were joined to.
-- `features` has exactly the shape of the release's `alerts` file ([doc-guide.md](doc-guide.md#schema)) and replaces it wholesale: an ID absent here has no current alert. Each alert's optional `links` are the `https` links in DOC's text that point at doc.govt.nz or ArcGIS.
+- `features` has exactly the shape of the release's `alerts` file ([doc-guide.md](doc-guide.md#schema)) and replaces it wholesale: an ID absent here has no current alert. Each alert's optional `links` are the links in DOC's text to `*.govt.nz` sites or ArcGIS, always `https`.
 - Clients keep the last good body for offline use, ask again with `If-None-Match` on start, on returning to the foreground and on regaining the network (at most every 15 minutes), and never clear what they show because a request failed. Between the live copy and the release's alerts they use the newer, comparing `checkedAt` with the descriptor's `doc-alerts` source `acquiredAt` (or its `snapshotDate`).
 
 ## Errors

@@ -1,4 +1,5 @@
 import datetime as dt
+import fcntl
 import gzip
 import hashlib
 import http.server
@@ -77,11 +78,19 @@ class RefreshTests(Fixture, unittest.TestCase):
         saved = list(tracks)
         tracks.clear()
         before = self.live.read_bytes()
-        with self.assertRaisesRegex(SystemExit, "tracks alert list is empty"):
-            self.refresh(120)
-        self.assertEqual(self.live.read_bytes(), before, "a refused refresh leaves the file alone")
-        self.assertEqual(self.refresh(180, force=True), "forced")
+        saved_floor, alerts.FLOOR = alerts.FLOOR, 1  # the fixture's one walk stands for a kind of many
+        try:
+            with self.assertRaisesRegex(SystemExit, r"0 walks with alerts, down from 1 \(DOC's list"):
+                self.refresh(120)
+            self.assertEqual(self.live.read_bytes(), before, "a refused refresh leaves the file alone")
+            self.assertEqual(self.refresh(180, force=True), "forced")
+        finally:
+            alerts.FLOOR = saved_floor
         self.assertEqual([f["id"] for f in json.loads(self.live.read_bytes())["features"]], ["doc:HUT-A"])
+        tracks[:] = saved
+        self.assertEqual(self.refresh(200), "changed")
+        tracks.clear()
+        self.assertEqual(self.refresh(220), "changed", "under FLOOR alerts a kind may empty: DOC lifted them")
 
         tracks[:] = saved + [{"assetId": None, "alerts": []}]
         with self.assertRaisesRegex(SystemExit, "row 2 is not"):
@@ -94,6 +103,26 @@ class RefreshTests(Fixture, unittest.TestCase):
         lock = json.loads((dg.DATA / "refresh/20261127T210500Z/lock.json").read_text())
         self.assertEqual((lock["outcome"], lock["live"]["features"], lock["live"]["previousFeatures"]),
                          ("changed", 2, 1))
+
+    def test_drops_per_kind_and_in_all(self):
+        feats = lambda **n: [{"properties": {"kind": k}} for k, c in n.items() for _ in range(c)]
+        self.assertEqual(alerts.drops(feats(hut=200, walk=20), feats(hut=200, walk=5)),
+                         ["5 walks with alerts, down from 20"], "one kind's partial outage")
+        self.assertEqual(alerts.drops(feats(hut=200, campsite=3), feats(hut=200)), [], "a small kind may empty")
+        self.assertEqual(alerts.drops(feats(hut=9, campsite=9), feats(hut=3, campsite=3)),
+                         ["6 features with alerts in all, down from 18"], "only the total trips")
+        self.assertEqual(alerts.drops(feats(walk=30), feats())[0],
+                         "0 walks with alerts, down from 30 (DOC's list had none we could join)")
+        self.assertEqual(alerts.drops(feats(hut=100), feats(hut=60)), [], "60% is kept")
+
+    def test_links_items_and_origin(self):
+        self.assertEqual(alerts.items([{"heading": " ", "detail": "<p> </p>"}, {"heading": "Slip"}]),
+                         [{"heading": "Slip"}], "an alert with nothing to say is skipped")
+        for origin in ("https://api.example.org", "http://127.0.0.1:8080", "http://localhost:1"):
+            self.assertEqual(fetch.api_origin(origin + "/"), origin)
+        for origin in ("http://api.doc.govt.nz", "ftp://127.0.0.1"):
+            with self.assertRaises(SystemExit):
+                fetch.api_origin(origin)
 
     def test_live_release_must_be_the_build_on_disk(self):
         walks = dg.DATA / "out/2026-11-24/guide-walks.geojson"
@@ -157,14 +186,30 @@ class ScriptTests(RefreshTests):
                          {k: v for k, v in first.items() if k != "checkedAt"})
         self.assertEqual([p.name for p in self.live.parent.iterdir()], ["doc-alerts.json"], "no temp files left")
 
-        Stub.lists["/v1/tracks/alerts"] = []
+        Stub.lists["/v1/tracks/alerts"] = {"tracks": []}
         before = self.live.read_bytes()
         time.sleep(1.1)
         r = self.run_script()
         self.assertEqual(r.returncode, 1)
-        self.assertIn("tracks alert list is empty", r.stderr)
+        self.assertIn("tracks alerts: expected a list", r.stderr)
         self.assertIn("the live alerts were not changed", r.stderr)
         self.assertEqual(self.live.read_bytes(), before)
+
+        with open(dg.DATA / "refresh/.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            r = self.run_script()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another refresh is running", r.stderr)
+        self.assertIn("the live alerts were not changed", r.stderr, "the other run's marker is not ours")
+
+        Stub.lists["/v1/tracks/alerts"] = self.site.bodies[fetch.ALERT_LISTS["tracks"]]
+        (dg.DATA / "refresh/last-check.json").unlink()
+        (dg.DATA / "refresh/last-check.json").mkdir()  # fails the bookkeeping after the rename
+        time.sleep(1.1)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("after replacing the live alerts", r.stderr)
+        (dg.DATA / "refresh/last-check.json").rmdir()
 
         r = self.run_script(BUSHLINE_UNIT="1")
         self.assertEqual(r.returncode, 1)
@@ -184,8 +229,8 @@ class ScriptTests(RefreshTests):
         self.assertIn("failed (143)", err)
         self.assertEqual(self.live.read_bytes(), before)
 
-    test_live_release_must_be_the_build_on_disk = None
-    test_old_runs_are_pruned = None
+    test_live_release_must_be_the_build_on_disk = test_old_runs_are_pruned = None
+    test_drops_per_kind_and_in_all = test_links_items_and_origin = None
 
 
 if __name__ == "__main__":

@@ -121,6 +121,18 @@ async fn invalid_or_oversized_live_files_fail_closed() {
     fs::remove_file(dir.path().join("live/doc-alerts.json")).unwrap();
     fs::create_dir(dir.path().join("live/doc-alerts.json")).unwrap();
     assert_eq!(s.get(PATH).await.status(), 503);
+    fs::remove_dir(dir.path().join("live/doc-alerts.json")).unwrap();
+    fs::write(
+        dir.path().join("elsewhere.json"),
+        body("2026-11-27T16:05:12Z"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        dir.path().join("elsewhere.json"),
+        dir.path().join("live/doc-alerts.json"),
+    )
+    .unwrap();
+    assert_eq!(s.get(PATH).await.status(), 503, "links are not followed");
 }
 
 #[tokio::test]

@@ -225,7 +225,8 @@ class Fixture:
             fetch.ALERT_LISTS["tracks"]: [{"assetId": TRACK_B.upper(), "name": "Walk B", "alerts": [
                 {"displayDate": "2 November 2026", "heading": "Slip", "detail": "<p>Track <strong>closed</strong>.</p>"
                  '<p><a href="/maps/x.pdf">Map (PDF)</a></p><p><a href="http://www.doc.govt.nz/y">Old</a> '
-                 '<a href="https://example.org/x">Elsewhere</a></p> First published on 1 May 2026.'}]}, {"assetId": "d" * 8 + TRACK_C[8:], "name": "Elsewhere",
+                 '<a href="https://example.org/x">Elsewhere</a> <a href="#top">Top</a> '
+                 '<a href="https://www.nzta.govt.nz/z">NZTA</a></p> First published on 1 May 2026.'}]}, {"assetId": "d" * 8 + TRACK_C[8:], "name": "Elsewhere",
                                                         "alerts": [{"heading": "Not ours"}]}],
             HUT_LINK: PAGE.encode(), TRACK_C_LINK: PAGE.replace("A six-bunk hut.", "Track C page").encode(),
             WALK_LINK: PAGE.replace("A six-bunk hut.", "Page intro").replace("<doc-accordion>", WALK_DETAILS).encode(),
@@ -300,9 +301,11 @@ class BuildTests(Fixture, unittest.TestCase):
         self.assertEqual(alerts["doc:HUT-A"]["alerts"],
                          [{"date": "1 November 2026", "heading": "Bridge out", "blocks": [["p", "Use the ford."]]}])
         self.assertEqual(alerts["doc-walk:" + "b" * 32]["alerts"], [{"date": "2 November 2026", "heading": "Slip",
-                         "blocks": [["p", "Track closed."], ["p", "Map (PDF)"], ["p", "Old Elsewhere"],
+                         "blocks": [["p", "Track closed."], ["p", "Map (PDF)"], ["p", "Old Elsewhere Top NZTA"],
                                     ["p", "First published on 1 May 2026."]],
-                         "links": [{"text": "Map (PDF)", "url": "https://www.doc.govt.nz/maps/x.pdf"}]}])
+                         "links": [{"text": "Map (PDF)", "url": "https://www.doc.govt.nz/maps/x.pdf"},
+                                   {"text": "Old", "url": "https://www.doc.govt.nz/y"},
+                                   {"text": "NZTA", "url": "https://www.nzta.govt.nz/z"}]}])
         self.assertTrue(all("fetchedAt" not in a for a in alerts.values()), "freshness is the descriptor's")
         self.assertEqual(first["outputs"]["alerts"]["tracks"], {"listed": 2, "joined": 1, "alerts": 1})
         linked = {v["url"].split("/")[-1] for v in photo["variants"]}

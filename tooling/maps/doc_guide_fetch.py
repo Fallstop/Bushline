@@ -23,14 +23,25 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(os.environ.get("BUSHLINE_DOC_GUIDE_DIR") or ROOT / "data/doc-guide")
-# Overridden only by the refresh script's test, which serves stub lists on loopback.
-API_ORIGIN = os.environ.get("BUSHLINE_DOC_API_ORIGIN") or "https://api.doc.govt.nz"
+def api_origin(value):
+    """DOC's API, or for the refresh script's test a stub: https, or plain http only on loopback, so a stray
+    setting can never send the key in clear text."""
+    if not value:
+        return "https://api.doc.govt.nz"
+    u = urllib.parse.urlsplit(value)
+    if u.scheme == "https" or (u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost", "::1")):
+        return value.rstrip("/")
+    raise SystemExit(f"BUSHLINE_DOC_API_ORIGIN must be https, or http on loopback: {value}")
+
+
+API_ORIGIN = api_origin(os.environ.get("BUSHLINE_DOC_API_ORIGIN"))
 API = f"{API_ORIGIN}/v2"
 API_V1 = f"{API_ORIGIN}/v1"  # tracks are served under v1 only; v2/tracks is a 404
 # Each kind's alert list: [{assetId, name, alerts: [{displayDate, heading, detail (HTML)}]}].

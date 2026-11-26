@@ -36,13 +36,23 @@ pub struct Live(Mutex<HashMap<&'static str, Read>>);
 impl Live {
     /// With `block` false, fails with [`crate::WouldBlock`] when the file has to be read.
     pub fn get(&self, store: &Path, name: &str, block: bool) -> Result<Found> {
+        self.get_with(store, name, block, |p| stamped(p, LIMIT))
+    }
+    fn get_with(
+        &self,
+        store: &Path,
+        name: &str,
+        block: bool,
+        read: impl Fn(&Path) -> Result<(Vec<u8>, Stamp)>,
+    ) -> Result<Found> {
         let Some(&(name, dataset)) = FILES.iter().find(|(n, _)| *n == name) else {
             return Ok(None);
         };
         let path = store.join(DIR).join(name);
-        let seen = match std::fs::metadata(&path) {
+        // Not followed: the job renames a regular file here, and nothing else belongs.
+        let seen = match std::fs::symlink_metadata(&path) {
             Ok(m) if m.is_file() => Stamp::of(&m),
-            Ok(_) => anyhow::bail!("{name} is not a file"),
+            Ok(_) => anyhow::bail!("{name} is not a regular file"),
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 self.lock().remove(name);
                 return Ok(None);
@@ -59,15 +69,15 @@ impl Live {
         }
         // The stamp comes from the descriptor read, so a file renamed over this one meanwhile
         // is cached under its own stamp, never under the one stat saw.
-        let (stamp, body) = match stamped(&path, LIMIT) {
+        let (stamp, body) = match read(&path) {
             Ok((bytes, stamp)) => (stamp, check(&bytes, dataset).map(|()| bytes)),
-            Err(e)
-                if e.downcast_ref::<std::io::Error>().map(|e| e.kind())
-                    == Some(ErrorKind::NotFound) =>
-            {
-                return Ok(None);
-            }
-            Err(e) => (seen, Err(e)),
+            Err(e) => match e.downcast_ref::<std::io::Error>() {
+                Some(io) if io.kind() == ErrorKind::NotFound => return Ok(None),
+                // A failure to read (too many open files, EIO) is not the file's fault: it is
+                // not kept, so the next request reads again.
+                Some(_) => return Err(e),
+                None => (seen, Err(e)),
+            },
         };
         let body = body
             .map(|bytes| {
@@ -99,4 +109,56 @@ fn check(bytes: &[u8], dataset: &str) -> Result<()> {
     ensure!(v["schemaVersion"] == 1, "schemaVersion is not 1");
     ensure!(v["dataset"] == dataset, "dataset is not {dataset}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn store() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(DIR)).unwrap();
+        let body = br#"{"schemaVersion":1,"dataset":"doc-guide","features":[]}"#;
+        std::fs::write(dir.path().join(DIR).join("doc-alerts.json"), body).unwrap();
+        dir
+    }
+    /// Fails the first read with `first`, then reads the file.
+    fn flaky(first: fn() -> anyhow::Error) -> impl Fn(&Path) -> Result<(Vec<u8>, Stamp)> {
+        let calls = Cell::new(0);
+        move |p| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                Err(first())
+            } else {
+                stamped(p, LIMIT)
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_read_is_retried_by_the_next_request() {
+        let dir = store();
+        let live = Live::default();
+        let read = flaky(|| std::io::Error::from_raw_os_error(24).into());
+        assert!(
+            live.get_with(dir.path(), "doc-alerts.json", true, &read)
+                .is_err()
+        );
+        let again = live.get_with(dir.path(), "doc-alerts.json", true, &read);
+        assert!(again.unwrap().is_some(), "same file version, read again");
+    }
+
+    #[test]
+    fn a_bad_file_is_kept_until_it_is_replaced() {
+        let dir = store();
+        let live = Live::default();
+        let read = flaky(|| anyhow::anyhow!("metadata oversized"));
+        assert!(
+            live.get_with(dir.path(), "doc-alerts.json", true, &read)
+                .is_err()
+        );
+        let again = live.get_with(dir.path(), "doc-alerts.json", true, &read);
+        assert!(again.is_err(), "the same version is not read again");
+    }
 }

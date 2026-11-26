@@ -31,7 +31,11 @@ KINDS = {"huts": "hut", "campsites": "campsite", "tracks": "walk"}
 SOURCE_ID = "doc-alerts"
 # A refresh that would keep fewer than this share of the joined features needs --force.
 KEEP = 0.6
-LINK_HOSTS = re.compile(r"(^|\.)(doc\.govt\.nz|arcgis\.com)$")
+# ...checked only for a kind (or the total) that had at least this many: a few alerts may all lift at once.
+FLOOR = 10
+# DOC's own pages, other government agencies (NZTA, MPI, councils) and the ArcGIS maps DOC links to.
+LINK_HOSTS = re.compile(r"(^|\.)(govt\.nz|arcgis\.com)$")
+WROTE = ".wrote"  # under <data>/refresh: written right after the live file is replaced, for the script's log
 KEEP_RUNS_DAYS = 45
 
 
@@ -44,15 +48,19 @@ def canonical(value):
 
 
 def links(markup):
-    """The https links in an alert's HTML that point at DOC's site or ArcGIS, as [{text, url}], once each.
-    DOC's own relative links are made absolute."""
+    """The links in an alert's HTML to government sites or ArcGIS, as https [{text, url}], once each. DOC's
+    relative links are made absolute and its older http links upgraded; links within the page are dropped."""
     out = []
     for a in pages.tree(markup or "").find_all("a"):
-        url = urllib.parse.urljoin("https://www.doc.govt.nz/", (a.attrs.get("href") or "").strip())
-        parts = urllib.parse.urlsplit(url)
+        href = (a.attrs.get("href") or "").strip()
+        if not href or href.startswith("#"):
+            continue
+        parts = urllib.parse.urlsplit(urllib.parse.urljoin("https://www.doc.govt.nz/", href))
+        if parts.scheme not in ("http", "https") or not LINK_HOSTS.search(parts.hostname or ""):
+            continue
+        url = urllib.parse.urlunsplit(("https", *parts[1:]))
         text = pages.clean(pages.text_of(a))
-        if parts.scheme == "https" and LINK_HOSTS.search(parts.hostname or "") and text and \
-                all(x["url"] != url for x in out):
+        if text and all(x["url"] != url for x in out):
             out.append({"text": text, "url": url})
     return out
 
@@ -63,7 +71,8 @@ def items(alerts):
     for a in alerts or []:
         item = {"date": pages.clean(a.get("displayDate") or ""), "heading": pages.clean(a.get("heading") or ""),
                 "blocks": pages.blocks(pages.tree(a.get("detail") or "")), "links": links(a.get("detail"))}
-        out.append({k: v for k, v in item.items() if v})
+        if item["heading"] or item["blocks"]:
+            out.append({k: v for k, v in item.items() if v})
     return out
 
 
@@ -192,16 +201,16 @@ def previous(store, live):
     return json.loads(live.content("alerts"))["features"], None
 
 
-def drops(before, after, lists):
-    """Why a refresh looks like DOC answered wrongly rather than that the alerts changed."""
-    problems, had = [], {}
-    for f in before:
-        had[f["properties"]["kind"]] = had.get(f["properties"]["kind"], 0) + 1
-    for kind, rows in lists.items():
-        if had.get(KINDS[kind]) and not any(row["alerts"] for row in rows):
-            problems.append(f"DOC's {kind} alert list is empty, but {had[KINDS[kind]]} {KINDS[kind]}s had alerts")
-    if before and len(after) < KEEP * len(before):
-        problems.append(f"{len(after)} features with alerts, down from {len(before)}")
+def drops(before, after):
+    """Why a refresh looks like DOC answered wrongly rather than that the alerts changed: a kind, or all of
+    them, keeping fewer than KEEP of the features with alerts clients hold. An emptied list is the extreme."""
+    count = lambda features: {k: sum(1 for f in features if f["properties"]["kind"] == k) for k in KINDS.values()}
+    had, has = count(before), count(after)
+    problems = [f"{has[k]} {k}s with alerts, down from {had[k]}" + (" (DOC's list had none we could join)"
+                                                                     if not has[k] else "")
+                for k in KINDS.values() if had[k] >= FLOOR and has[k] < KEEP * had[k]]
+    if len(before) >= FLOOR and len(after) < KEEP * len(before):
+        problems.append(f"{len(after)} features with alerts in all, down from {len(before)}")
     return problems
 
 
@@ -258,7 +267,7 @@ def refresh(store, force=False, harvest=None, now=None):
         raise SystemExit(f"alert lists missing: {sorted(set(KINDS) - set(lists))}")
     features, counts = alert_features(lists, index)
     before, body = previous(store, live)
-    problems = drops(before, features, lists)
+    problems = drops(before, features)
     if problems and not force:
         raise SystemExit("not replacing the live alerts (rerun with --force if DOC means it):\n  " +
                          "\n  ".join(problems))
@@ -268,7 +277,6 @@ def refresh(store, force=False, harvest=None, now=None):
            "fetchedAt": body["fetchedAt"] if unchanged else fetched_at(h),
            "base": live.guide["snapshotDate"], "attribution": attribution(), "features": features}
     data = canonical(new)
-    write_atomic(store / LIVE, data)
     outcome = "unchanged" if unchanged else "forced" if problems else "changed"
     lock = {"name": f"doc-guide-alerts-{stamp}", "outcome": outcome, "checkedAt": checked,
             "fetchedAt": new["fetchedAt"], "base": new["base"], "release": live.release, "problems": problems,
@@ -277,6 +285,8 @@ def refresh(store, force=False, harvest=None, now=None):
                      "featuresSha256": sha(canonical(features)), "previousFeatures": len(before), **counts}}
     out.mkdir(parents=True, exist_ok=True)
     (out / "lock.json").write_text(json.dumps(lock, ensure_ascii=False, indent=1) + "\n")
+    write_atomic(store / LIVE, data)
+    (fetch.DATA / "refresh" / WROTE).write_text(f"{stamp} {sha(data)}\n")
     (fetch.DATA / "refresh" / "last-check.json").write_text(json.dumps(
         {k: lock[k] for k in ("checkedAt", "outcome", "release")} | {"run": stamp}, indent=1) + "\n")
     prune(started)

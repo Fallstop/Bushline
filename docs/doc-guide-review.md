@@ -39,3 +39,23 @@ Section-boundary review of branch `slop/doc-guide-tracks-alerts-harvest` at `bd3
 | 16 | low | Daily release directories would pile up. | Gone: no releases. Refresh run directories older than 45 days are deleted. |
 | 17 | nit | Sources cited only the v2 API. | Fixed. A `doc-tracks-api` source cites v1 `/tracks`; `doc-alerts` lists all three alert URLs. |
 | 18 | nit | Three walks' pins are more than 2 km from their lines. | Recorded in the lock (`markerOver2kmFromLine`); they look like DOC's data. |
+
+### Second round: live alerts route and refresh (2026-11-26)
+
+Review of `32f9f34` (Opus 5.5 high, read-only). It confirmed the route's validators, 304 and HEAD handling, rename safety and the job's atomic write, permissions, lock and key handling.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | high | Any read error (`EMFILE`, `EIO`) was cached against the file version, so a passing error made the route answer 503 until the next refresh. | Fixed. Only content failures (oversized, not JSON, wrong shape) are kept; an I/O error is returned uncached and the next request reads again. Unit tests in `live.rs` with an injected reader cover both. |
+| 2 | medium | The 60% floor applied only to the total, so one kind's partial outage could publish; a small kind that DOC really emptied was refused daily. | Fixed. Joined features per kind must keep 60% of that kind's previous count, checked only when it had at least 10; the total rule has the same floor; an emptied list is the extreme of the same rule. Tests: one kind's partial outage, a small kind emptying, a total-only drop, an emptied kind refused then forced. |
+| 3 | low | `http://` doc.govt.nz links were dropped; fragment-only links resolved to DOC's home page. | Fixed. Allowed hosts' `http` links become `https`; `#…` links are dropped. 263 alerts now carry 525 links. |
+| 4 | low | Links to other agencies were lost. | Fixed. `*.govt.nz` hosts are kept (MPI, councils). |
+| 5 | low | The failure log always said the live file was unchanged, even after the rename. | Fixed. The lock is written before the rename, `refresh/.wrote` right after it, and the exit trap reports which happened (only for a run that held the lock). Tested by failing the bookkeeping after the rename. |
+| 6 | low | Missing tests for concurrent runs, the per-kind rule and transient read errors. | Fixed with 1, 2 and 5, plus a run while another holds the lock. |
+| 7 | nit | `network-online.target` does nothing in a user unit. | Removed, with a comment: the fetch's retries cover the network after a resume. |
+| 8 | nit | `ReadWritePaths` covered all of the guide directory. | Narrowed to `refresh/` (and the store's `live/`); install creates both. |
+| 9 | nit | `BUSHLINE_DOC_API_ORIGIN` could send the key over plain http. | Fixed. Only `https`, or `http` on loopback for the tests. Tested. |
+| 10 | nit | A symlink at the live path was followed. | Fixed. `symlink_metadata`; anything but a regular file is a 503. Tested. |
+| 11 | nit | An alert with no heading or text became `{}`. | Fixed. Skipped. Tested. |
+| 12 | nit | Query strings are a 404, which clients might trip with a cache-buster. | Documented in `tile-api.md`, Live data. |
+| 13 | open | DOC's API terms are unread. | Still open for the user before the timer is enabled. |

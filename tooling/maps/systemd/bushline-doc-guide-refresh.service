@@ -3,8 +3,8 @@
 # and data directories (change ReadWritePaths with them).
 [Unit]
 Description=Bushline DOC alerts refresh (see docs/doc-guide.md)
-Wants=network-online.target
-After=network-online.target
+# No network-online.target: a user manager cannot order against it. After a resume the fetch's
+# retries (5, 10, 20 and 40 s) cover the network coming up.
 OnFailure=bushline-notify@%n.service
 
 [Service]
@@ -21,4 +21,5 @@ UMask=0077
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/.local/share/bushline/tiles/live %h/.local/share/bushline/sources/doc-guide
+# Both must exist before the unit starts (docs/doc-guide.md, Install); the harvests and builds stay read-only.
+ReadWritePaths=%h/.local/share/bushline/tiles/live %h/.local/share/bushline/sources/doc-guide/refresh
