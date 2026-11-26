@@ -41,3 +41,31 @@ test('a fetch time a little in the future (clock skew) counts as fresh', () => {
   assert.equal(a.days, 0);
   assert.equal(a.freshness, 'fresh');
 });
+
+import { alertSince, formatSince, parseDocDate, showChecked } from '../src/lib/alertAge.ts';
+
+const alert = (text: string, date?: string) => ({ date, blocks: [['p', 'Track closed.'] as [string, string], ['p', text] as [string, string]] });
+
+test('an alert dates from when DOC first published it, else its review date', () => {
+  assert.equal(alertSince(alert('First published on 3 February 2026. Last reviewed on 11 November 2026.', '11 November 2026'))?.toISOString(), '2026-02-03T00:00:00.000Z');
+  assert.equal(alertSince(alert('Reviewed regularly.', '11 November 2026'))?.toISOString(), '2026-11-11T00:00:00.000Z');
+  assert.equal(alertSince(alert('Reviewed regularly.')), null);
+  assert.equal(parseDocDate('31 Smarch 2026'), null);
+});
+
+test('a few days old, the check date shows only beside a recent alert', () => {
+  const aging = alertAge('2026-11-25T00:00:00Z', undefined, now);
+  assert.equal(showChecked(aging, [new Date('2019-03-01T00:00:00Z')]), false);
+  assert.equal(showChecked(aging, [new Date('2019-03-01T00:00:00Z'), new Date('2026-11-10T00:00:00Z')]), true);
+  assert.equal(showChecked(aging, [null]), true);
+  assert.equal(showChecked(alertAge('2026-11-30T00:00:00Z', undefined, now), [new Date('2026-11-29T00:00:00Z')]), false);
+});
+
+test('past 14 days the check date always shows', () => {
+  assert.equal(showChecked(alertAge('2026-11-01T00:00:00Z', undefined, now), [new Date('2019-03-01T00:00:00Z')]), true);
+});
+
+test('since: the day for recent alerts, the month and year for old ones', () => {
+  assert.equal(formatSince(new Date('2026-11-24T00:00:00Z'), now), 'since 24 Nov');
+  assert.equal(formatSince(new Date('2019-03-01T00:00:00Z'), now), 'since Mar 2019');
+});

@@ -1,14 +1,14 @@
-// DOC's current alerts for a hut, campsite or walk, and how old they are (docs/tile-api.md
-// "Live data"): past 3 days they may be out of date; past 14 the refresh has stopped, so DOC's
-// text is held back and the page sends people to DOC instead.
+// DOC's current alerts for a hut, campsite or walk (docs/tile-api.md "Live data"). Each heading
+// says how long DOC has had it up. When the copy is a few days old the check date shows closed only
+// if an alert is recent enough to have changed; past 14 days it always shows. Kept quiet: one small line.
 
-import { alertAge, formatDay } from '../lib/alertAge';
+import { alertAge, alertSince, formatDay, formatSince, showChecked } from '../lib/alertAge';
 import type { Alerts } from '../lib/guide';
 import { useMap } from '../map/controller';
 import { Blocks } from './guide';
 import { Icon } from './icons';
 
-const DocSite = ({ url }: { url?: string }) => (url ? <a href={url} target="_blank" rel="noopener">check doc.govt.nz</a> : <>check doc.govt.nz</>);
+const DocSite = ({ url }: { url?: string }) => (url ? <a href={url} target="_blank" rel="noopener">doc.govt.nz</a> : <>doc.govt.nz</>);
 
 /** Nothing until the guide has loaded; then the alerts, or, once alert data is stale, one quiet line. */
 export function GuideAlerts({ alerts, url, now = new Date() }: { alerts?: Alerts; url?: string; now?: Date }) {
@@ -20,35 +20,24 @@ export function GuideAlerts({ alerts, url, now = new Date() }: { alerts?: Alerts
     if (age?.freshness !== 'stale') return null;
     return (
       <p className="g-quiet g-alerts-unchecked">
-        Alerts not checked since {formatDay(age.at)} — <DocSite url={url} />
+        No DOC alerts as of {formatDay(age.at)} · <DocSite url={url} />
       </p>
     );
   }
   const age = alertAge(alerts?.fetchedAt, guide.snapshotDate, now);
-  const headings = list.map((a, i) => (
-    <span key={i} className="g-alert-heading">
-      {a.heading}
-    </span>
-  ));
-  if (age?.freshness === 'stale')
-    return (
-      <div className="g-alerts g-alerts-stale">
-        <div className="g-alerts-row">
-          <Icon name="alert" size={16} />
-          <span className="g-alert-headings">{headings}</span>
-        </div>
-        <p className="g-alert-asof">
-          DOC alerts as of {formatDay(age.at)}, so they may have changed — <DocSite url={url} />
-        </p>
-      </div>
-    );
+  const since = list.map(alertSince);
   return (
     <details className="g-alerts">
       <summary>
         <Icon name="alert" size={16} />
         <span className="g-alert-headings">
-          {headings}
-          {age?.freshness === 'aging' && <span className="g-alert-aging">As of {formatDay(age.at)}, may be out of date</span>}
+          {list.map((a, i) => (
+            <span key={i} className="g-alert-heading">
+              {a.heading}
+              {since[i] && <span className="g-alert-since"> · {formatSince(since[i]!, now)}</span>}
+            </span>
+          ))}
+          {age && showChecked(age, since) && <span className="g-alert-aging">Checked with DOC on {formatDay(age.at)}</span>}
         </span>
         <span className="g-alerts-title">{list.length > 1 ? 'DOC alerts' : 'DOC alert'}</span>
         <Icon name="chevron" size={16} className="g-chevron" />
@@ -76,9 +65,9 @@ export function GuideAlerts({ alerts, url, now = new Date() }: { alerts?: Alerts
         {age && (
           <p className="g-alert-asof">
             DOC alerts as of {formatDay(age.at)}
-            {age.freshness === 'aging' && (
+            {age.freshness !== 'fresh' && (
               <>
-                {' '}— may be out of date, <DocSite url={url} />
+                {' '}· latest on <DocSite url={url} />
               </>
             )}
           </p>
