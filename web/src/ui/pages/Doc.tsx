@@ -36,7 +36,8 @@ export function Doc({ id }: { id: string }) {
   const position = useMap((s) => s.position);
   const datasets = useMap((s) => s.datasets);
   const docDate = datasets.find((x) => x.id === 'doc')?.snapshotDate;
-  const guideDate = snapshot(datasets.find((x) => x.id === 'doc-guide')?.snapshotDate);
+  const guideInfo = datasets.find((x) => x.id === 'doc-guide');
+  const guideDate = snapshot(guideInfo?.snapshotDate);
   const selectTrack = useApp((s) => s.selectTrack);
 
   useEffect(() => wantGuide(), []);
@@ -46,7 +47,8 @@ export function Doc({ id }: { id: string }) {
     return () => {
       live = false;
     };
-  }, [id, datasets.length]);
+    // The guide's info changes when it loads and when newer live alerts arrive.
+  }, [id, datasets.length, guideInfo]);
 
   useEffect(() => {
     if (d?.feature.properties.kind === 'tracks') selectTrack(d.feature.properties.assetId);

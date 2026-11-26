@@ -5,6 +5,7 @@
 import { dataset, datasetFile, type Record } from './api';
 import { distance, fold, fromHere, type LngLat } from './geo';
 import { difficulty, type Alerts, type GuideAlert, type GuidePlace, type GuideWalk } from './guide';
+import { choose, LIVE_ALERTS_URL, LiveAlerts, type AlertSet } from './liveAlerts';
 import type { DatasetInfo, SearchHit } from './types';
 import { boundsOf, nearBox, segmentIndex, sharesStretch, toLines, walkLines, walkPoint, type Bounds } from './walkGeometry';
 
@@ -21,7 +22,9 @@ export interface Walk {
 }
 
 export const places = new Map<string, GuidePlace>();
-export const alerts = new Map<string, Alerts>();
+/** The release's alerts: the baseline whenever no newer live copy is in hand. */
+let releaseAlerts: AlertSet = { byId: new Map<string, Alerts>() };
+let info: DatasetInfo | null = null;
 export const walks = new Map<string, Walk>();
 
 type Fc<P> = { features: { id: string; geometry: { type: string; coordinates: unknown } | null; properties: P }[] };
@@ -40,9 +43,10 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
   ]);
   for (const f of [...huts.features, ...campsites.features]) places.set(f.id, f.properties);
   let newest: string | undefined;
+  const byId = new Map<string, Alerts>();
   for (const f of alertFc.features) {
     const { alerts: list, fetchedAt } = f.properties;
-    alerts.set(f.id, { alerts: list, fetchedAt });
+    byId.set(f.id, { alerts: list, fetchedAt });
     if (fetchedAt && (!newest || fetchedAt > newest)) newest = fetchedAt;
   }
   for (const f of walkFc.features) {
@@ -51,9 +55,47 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
     const lines = walkLines(f.geometry);
     walks.set(f.id, { id: f.id, walk: f.properties, at, lines, bounds: lines && boundsOf(lines), folded: fold(f.properties.name ?? '') });
   }
-  // The descriptor's `doc-alerts` source names the newest fetch; the features say it too.
+  // The descriptor's `doc-alerts` source names the newest fetch; the features say it too; a
+  // guide from before either (2026-11-24) has only its snapshot date.
   const source = (d.sources as { id: string; acquiredAt?: string }[]).find((s) => s.id === 'doc-alerts');
-  return { id: d.id, name: d.name, snapshotDate: d.snapshotDate, attribution: d.attribution, alertsAt: source?.acquiredAt ?? newest };
+  releaseAlerts = { checkedAt: source?.acquiredAt ?? newest ?? `${d.snapshotDate}T00:00:00Z`, byId };
+  info = { id: d.id, name: d.name, snapshotDate: d.snapshotDate, attribution: d.attribution };
+  await restoreLive();
+  return guideInfo()!;
+}
+
+// ---- live alerts (the live-alerts contract) ----
+
+const KEPT = 'bushline-live-alerts';
+const live = new LiveAlerts(fetch.bind(globalThis), Date.now, (text, etag) => {
+  void caches
+    ?.open(KEPT)
+    .then((c) => c.put(LIVE_ALERTS_URL, new Response(text, { headers: { 'Content-Type': 'application/json', 'X-ETag': etag ?? '' } })))
+    .catch(() => {});
+});
+
+/** The copy kept by an earlier visit, so a cold start offline still has the last live alerts. */
+async function restoreLive() {
+  try {
+    const kept = await caches?.open(KEPT).then((c) => c.match(LIVE_ALERTS_URL));
+    if (kept) live.restore(await kept.json(), kept.headers.get('X-ETag') || null);
+  } catch {
+    // Nothing kept, or no Cache Storage here: the release's alerts stand.
+  }
+}
+
+const shown = () => choose(releaseAlerts, live.copy);
+
+/** A hut, campsite or walk's current alerts, from whichever copy was checked last. */
+export const alertsFor = (id: string) => shown().byId.get(id);
+
+/** The guide's dataset info, its `alertsAt` saying when the alerts shown were checked. */
+export const guideInfo = (): DatasetInfo | null => info && { ...info, alertsAt: shown().checkedAt };
+
+/** Ask for live alerts (rate-limited); true when what is shown changed. Before the guide has loaded, nothing to do. */
+export async function refreshLive(): Promise<boolean> {
+  if (!info) return false;
+  return live.refresh();
 }
 
 const nearWalk = (w: Walk) => (w.near ??= segmentIndex(w.lines ?? []));

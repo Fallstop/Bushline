@@ -72,6 +72,18 @@ export function wantData() {
   wantGuide();
 }
 
+/**
+ * Live DOC alerts: asked for once the guide is in (by the worker), then whenever the page comes
+ * back into view, the network returns, or every 15 minutes while it is in view; the worker keeps
+ * to at most one answered request per 15 minutes.
+ */
+export function watchLiveAlerts() {
+  const ask = () => document.visibilityState === 'visible' && worker.postMessage({ type: 'live' });
+  document.addEventListener('visibilitychange', ask);
+  window.addEventListener('online', ask);
+  setInterval(ask, 15 * 60 * 1000);
+}
+
 export const search = (q: string, from: LngLat) => ask<{ doc: SearchHit[]; places: SearchHit[] }>({ type: 'search', q, from });
 export const docDetail = (featureId: string) => ask<DocDetail | null>({ type: 'detail', featureId });
 export const walkDetail = (walkId: string) => ask<WalkDetail | null>({ type: 'walk', walkId });

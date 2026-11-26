@@ -28,7 +28,13 @@ export interface GuidePhoto {
   variants: PhotoVariant[];
 }
 
-export interface GuideAlert { date?: string; heading: string; blocks: Block[] }
+export interface GuideAlert {
+  date?: string;
+  heading: string;
+  blocks: Block[];
+  /** Links in DOC's alert (live alerts only; https). */
+  links?: { text: string; url: string }[];
+}
 
 interface GuideText {
   name: string;

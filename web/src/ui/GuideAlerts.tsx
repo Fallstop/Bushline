@@ -55,6 +55,18 @@ export function GuideAlerts({ alerts, url, now = new Date() }: { alerts?: Alerts
           <div key={i}>
             <h3 className="g-h">{a.heading}</h3>
             <Blocks blocks={a.blocks} />
+            {a.links && (
+              <p className="g-p g-alert-links">
+                {a.links.map((l, j) => (
+                  <span key={j}>
+                    {j > 0 && ' · '}
+                    <a href={l.url} target="_blank" rel="noopener">
+                      {l.text}
+                    </a>
+                  </span>
+                ))}
+              </p>
+            )}
             {a.date && !a.blocks.some(([, t]) => t.includes(a.date!)) && <p className="g-p">{a.date}</p>}
           </div>
         ))}

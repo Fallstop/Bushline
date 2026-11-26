@@ -9,6 +9,8 @@
 const CACHE = 'bushline-pointers-v1';
 const POINTERS = new Set(['/v1/release', '/topo/current.json', '/topo/topo250.json']);
 const PACKS = 'bushline-pack-';
+/** The data worker's copy of the live DOC alerts (src/lib/guideIndex.ts). */
+const LIVE = 'bushline-live-alerts';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -23,7 +25,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     Promise.all([
       self.registration.navigationPreload?.enable(),
-      caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && !k.startsWith(PACKS)).map((k) => caches.delete(k)))),
+      caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== LIVE && !k.startsWith(PACKS)).map((k) => caches.delete(k)))),
     ]).then(() => self.clients.claim()),
   );
 });

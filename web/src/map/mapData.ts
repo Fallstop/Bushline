@@ -1,7 +1,7 @@
 // When the DOC layers and the place names download, relative to the basemap.
 
 import type * as api from '../lib/api';
-import { loadData, wantGuide, wantPlaces, whenWanted } from '../lib/data';
+import { loadData, wantGuide, wantPlaces, watchLiveAlerts, whenWanted } from '../lib/data';
 import { linkIsSlow } from '../lib/link';
 import type { DocKind } from '../lib/types';
 import { useApp } from '../state/store';
@@ -17,6 +17,7 @@ export function startData(release: api.Release, layer: (kind: DocKind, data: Blo
   const doc = release.datasets?.find((d) => d.id === 'doc');
   const places = release.datasets?.find((d) => d.id === 'places');
   const guide = release.datasets?.find((d) => d.id === 'doc-guide');
+  if (guide) watchLiveAlerts();
   let loading = false;
   const load = () => {
     if (loading) return;

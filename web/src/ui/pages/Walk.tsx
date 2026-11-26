@@ -29,7 +29,8 @@ export function Walk({ id }: { id: string }) {
   const [d, setD] = useState<WalkDetail | null | undefined>(undefined);
   const position = useMap((s) => s.position);
   const datasets = useMap((s) => s.datasets);
-  const guideDate = datasets.find((x) => x.id === 'doc-guide')?.snapshotDate;
+  const guideInfo = datasets.find((x) => x.id === 'doc-guide');
+  const guideDate = guideInfo?.snapshotDate;
 
   useEffect(() => wantGuide(), []);
   useEffect(() => {
@@ -38,7 +39,7 @@ export function Walk({ id }: { id: string }) {
     return () => {
       live = false;
     };
-  }, [id, guideDate]);
+  }, [id, guideInfo]);
 
   if (d === undefined || (d === null && !guideDate)) return <PageHeader title="Loading" meta={<span className="loading-dots">DOC guide</span>} />;
   if (d === null) return <PageHeader title="Not found" meta="This walk is not in the current DOC guide." />;
