@@ -10,6 +10,7 @@ What it does:
   - Vector Topo falls back to the scanned sheets where its pack has no tiles, and when the map is zoomed out past the pack's coarsest overview level.
   - Hill shading is drawn as in the app.
 - **DOC tracks, huts and campsites**, with their pages: facilities, details, nearby places, coordinates and notes.
+  - The DOC guide (`docs/doc-guide.md`) adds DOC's own descriptions, photos and current alerts to hut and campsite pages, DOC walks to search and track pages, and a page for each walk. It downloads after DOC, off the main thread; photos load on demand.
 - **Search** over DOC names, NZ Gazetteer place names (macrons folded) and pasted coordinates (lat/lon or NZTM).
 - **The app's shell:**
   - the bezel (map bearing) with compass and layers islands
@@ -25,7 +26,7 @@ Not here yet: route planning, the Library, offline areas, recording, GPX, elevat
 | --- | --- | --- |
 | Map | `src/map/controller.ts`, `style.ts` | One MapLibre GL JS map. The style is the Android app's template (`androidApp/src/main/assets/style/alidade.json`), wired to the current tile release as `AlidadeStyle`/`LayerSources`/`ReliefStyle` do there. |
 | Vector Topo | `src/map/topoLayer.ts`, `topo.worker.ts` | A MapLibre custom layer. `toporender/crates/topo-web` (WebAssembly, wgpu on WebGL2) draws the pack into its own canvas with MapLibre's camera in the same frame. Each NZTM tile is placed into Web Mercator by a second-order fit, under 0.05 px off. The layer composites that canvas between the scanned sheets and the overlays. Tiles stream by HTTP range request and are decoded and meshed in Web Workers. `topoBoot.ts` starts the renderer and pack headers downloading before the map exists; `packCache.ts` keeps every range fetched in the Cache API, so a return visit downloads none of them and can start offline. |
-| Data | `src/lib/data.worker.ts` | Downloads, verifies (SHA-256, as `docs/tile-api.md` requires), inflates and indexes the `doc` and `places` datasets off the main thread. Hands the map slim copies; answers searches and detail lookups. |
+| Data | `src/lib/data.worker.ts` | Downloads, verifies (SHA-256, as `docs/tile-api.md` requires), inflates and indexes the `doc`, `doc-guide` (`src/lib/guideIndex.ts`) and `places` datasets off the main thread. Hands the map slim copies; answers searches and detail lookups. |
 | Elevation | `src/map/symbols.ts` | `demfill://` rewrites no-data pixels to 0 m before MapLibre's hillshade sees them (tile API, "Elevation"). |
 | UI | `src/ui/` | React, styled from the app's design tokens (`androidApp/.../theme/Theme.kt`): colours, type scale, radii, icons. |
 | Edge | `worker/index.ts`, `wrangler.jsonc` | Cloudflare Worker with static assets. It proxies `/v1/*` (tile API) and `/topo/*` (vector packs) to the tile server, so the site uses one origin and the server needs no CORS. Immutable tile routes, and each byte range of a pack, are cached at the edge. |

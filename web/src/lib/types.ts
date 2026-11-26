@@ -1,4 +1,5 @@
 import type { LngLat } from './geo';
+import type { GuideAlert, GuidePlace } from './guide';
 
 export type DocKind = 'tracks' | 'huts' | 'campsites';
 
@@ -28,7 +29,7 @@ export interface Place {
 }
 
 export interface SearchHit {
-  kind: 'track' | 'hut' | 'campsite' | 'place';
+  kind: 'track' | 'hut' | 'campsite' | 'walk' | 'place';
   id: string;
   name: string;
   detail: string;
@@ -41,6 +42,11 @@ export interface DocDetail {
   bounds: [number, number, number, number];
   lengthMetres?: number;
   nearby: SearchHit[];
+  /** What the DOC guide says about a hut or campsite, once the guide has loaded. */
+  guide?: GuidePlace;
+  alerts?: GuideAlert[];
+  /** DOC walks starting on a track. */
+  walks?: SearchHit[];
 }
 
 export interface DatasetInfo {

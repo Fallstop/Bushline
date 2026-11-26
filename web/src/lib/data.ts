@@ -2,6 +2,7 @@
 
 import type { Record } from './api';
 import type { LngLat } from './geo';
+import type { WalkDetail } from './guide';
 import type { DatasetInfo, DocDetail, DocKind, SearchHit } from './types';
 
 type Listener = {
@@ -36,7 +37,7 @@ function ask<T>(msg: object): Promise<T> {
   });
 }
 
-export function loadData(records: { doc?: Record; places?: Record }, on: Listener) {
+export function loadData(records: { doc?: Record; places?: Record; guide?: Record }, on: Listener) {
   listener = on;
   worker.postMessage({ type: 'load', ...records });
 }
@@ -55,13 +56,23 @@ export function wantPlaces() {
   worker.postMessage({ type: 'places' });
 }
 
-/** Something (a search) needs the data now: a load being held back starts, place names included. */
+let guideWanted = false;
+/** Let the DOC guide download (after DOC); until then it waits. */
+export function wantGuide() {
+  if (guideWanted) return;
+  guideWanted = true;
+  worker.postMessage({ type: 'guide' });
+}
+
+/** Something (a search) needs the data now: a load being held back starts, place names and the guide included. */
 export function wantData() {
   held?.();
   held = undefined;
   wantPlaces();
+  wantGuide();
 }
 
 export const search = (q: string, from: LngLat) => ask<{ doc: SearchHit[]; places: SearchHit[] }>({ type: 'search', q, from });
 export const docDetail = (featureId: string) => ask<DocDetail | null>({ type: 'detail', featureId });
+export const walkDetail = (walkId: string) => ask<WalkDetail | null>({ type: 'walk', walkId });
 export const nearby = (at: LngLat, radius = 5000, limit = 6) => ask<SearchHit[]>({ type: 'near', at, radius, limit });

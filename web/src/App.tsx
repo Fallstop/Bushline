@@ -11,6 +11,7 @@ import { Doc } from './ui/pages/Doc';
 import { Home } from './ui/pages/Home';
 import { Layers } from './ui/pages/Layers';
 import { Place } from './ui/pages/Place';
+import { Walk } from './ui/pages/Walk';
 
 function Page() {
   const page = useApp(currentPage);
@@ -20,7 +21,7 @@ function Page() {
     case 'about':
       return <About />;
     case 'doc':
-      return <Doc id={page.id} />;
+      return page.id.startsWith('doc-walk:') ? <Walk id={page.id} /> : <Doc id={page.id} />;
     case 'place':
       return <Place hit={page.hit} />;
     default:
