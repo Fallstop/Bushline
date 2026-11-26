@@ -38,6 +38,8 @@ pub struct Store {
     reload: Mutex<()>,
     archives: Vec<Mutex<LruCache<String, Slot>>>,
     files: Mutex<LruCache<String, Arc<File>>>,
+    /// Files under `live/`, which change without a release.
+    pub live: crate::live::Live,
 }
 impl Store {
     pub fn new(dir: PathBuf) -> Self {
@@ -53,6 +55,7 @@ impl Store {
             recheck,
             current: RwLock::new(None),
             reload: Mutex::new(()),
+            live: Default::default(),
             files: Mutex::new(LruCache::new(NonZeroUsize::new(FILES).unwrap())),
             archives: (0..SHARDS)
                 .map(|_| Mutex::new(LruCache::new(NonZeroUsize::new(ARCHIVES / SHARDS).unwrap())))

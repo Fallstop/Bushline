@@ -1,0 +1,162 @@
+{
+ "name": "doc-guide-2026-11-26",
+ "snapshot": "2026-11-26",
+ "docLock": "doc-2026-11-03",
+ "fetchStarted": "2026-11-24T08:03:16Z",
+ "fetchFinished": "2026-11-26T07:05:04Z",
+ "alertsFetchedAt": "2026-11-26T06:56:13Z",
+ "harvest": {
+  "responses": {
+   "api": {
+    "200": 2677,
+    "400": 14,
+    "404": 18
+   },
+   "arcgis": {
+    "200": 5
+   },
+   "images": {
+    "200": 956,
+    "404": 2
+   },
+   "pages": {
+    "200": 2695,
+    "404": 2
+   }
+  },
+  "manifestSha256": "b3a7e96a4f329ba7444254fac839116abfac781cda6abed45cf6ce3aad5a2720"
+ },
+ "licence": {
+  "id": "CC-BY-4.0",
+  "url": "https://creativecommons.org/licenses/by/4.0/"
+ },
+ "attribution": "DOC hut, campsite and walk descriptions: © Crown copyright, Department of Conservation Te Papa Atawhai, licensed for reuse under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Taken from doc.govt.nz and DOC's API between 2026-11-24 and 2026-11-26 and may now be out of date; reformatted by Bushline. Photos are credited individually and were resized and re-encoded by Bushline.",
+ "photoPolicy": "^(DOC|CC-BY(-SA)?-\\d\\.\\d(-[A-Z]{2})?|CC0-1\\.0|PDM-1\\.0)$",
+ "normaliser": "tooling/maps/doc_guide.py",
+ "encoder": {
+  "codecs": "dav1d [dec]:1.5.1-0-g42b2b24, aom [enc]:v3.12.1",
+  "libavif": "1.3.0",
+  "options": {
+   "advanced": {
+    "tune": "iq"
+   },
+   "codec": "aom",
+   "max_threads": 1,
+   "range": "full",
+   "speed": 4,
+   "subsampling": "4:2:0"
+  },
+  "pillow": "12.0.0",
+  "variants": [
+   [
+    "thumb",
+    320,
+    45
+   ],
+   [
+    "full",
+    1200,
+    30
+   ]
+  ]
+ },
+ "outputs": {
+  "huts": {
+   "file": "guide-huts.geojson",
+   "bytes": 2320262,
+   "sha256": "4c0935e98a2a6cc6123f1a6ea0df992a95f75cfa94707d9257531edda8dff50f",
+   "features": 923,
+   "listed": 943,
+   "detail": 923,
+   "joined": 923,
+   "page": 923
+  },
+  "campsites": {
+   "file": "guide-campsites.geojson",
+   "bytes": 1009368,
+   "sha256": "8bc999a4fc2d97d483dece508a6468115f94461f1e445b6a222845571d6fcce2",
+   "features": 308,
+   "listed": 320,
+   "detail": 308,
+   "joined": 308,
+   "page": 308
+  },
+  "walks": {
+   "file": "guide-walks.geojson",
+   "bytes": 8612299,
+   "sha256": "5003cab1c16fa64de90dc31104d4f9549d9e95a574d882f192c09cfd2d89ece2",
+   "features": 1466,
+   "listed": 1349,
+   "page": 1464,
+   "duplicates": 0,
+   "unlinked": 0,
+   "tracks": 1440,
+   "joined": 1323,
+   "apiOnly": 117,
+   "apiLine": 1440,
+   "noDetail": 0,
+   "noGeometry": 0,
+   "otherPage": 0,
+   "markerOver2kmFromLine": [
+    "1b5d5f17d0da46f5ba2741194096eacd",
+    "b0e4ebc240cc4155afcc459ba51aacc0",
+    "f949d39486a844569cfcffae56dcd607"
+   ],
+   "detailLines": {
+    "repeatApi": 4674,
+    "other": 1299
+   }
+  },
+  "alerts": {
+   "file": "guide-alerts.geojson",
+   "bytes": 520269,
+   "sha256": "8dbb267ca3e1fc706bb04e3cba758469f46eecc028e63a4cffb1414f4208bc88",
+   "features": 584,
+   "huts": {
+    "listed": 220,
+    "joined": 216,
+    "alerts": 255
+   },
+   "campsites": {
+    "listed": 72,
+    "joined": 69,
+    "alerts": 76
+   },
+   "tracks": {
+    "listed": 306,
+    "joined": 299,
+    "alerts": 360
+   }
+  }
+ },
+ "photos": {
+  "seenByLabel": {
+   "CC-BY-2.0": 72,
+   "CC-BY-3.0-NZ": 12,
+   "CC-BY-4.0": 49,
+   "CC-BY-NC-2.0": 28,
+   "CC-BY-NC-4.0": 233,
+   "CC-BY-NC-ND-2.0": 55,
+   "CC-BY-NC-ND-4.0": 1,
+   "CC-BY-NC-SA-2.0": 41,
+   "CC-BY-NC-SA-4.0": 41,
+   "CC-BY-ND-2.0": 3,
+   "CC-BY-ND-3.0": 3,
+   "CC-BY-ND-3.0-NZ": 2,
+   "CC-BY-ND-4.0": 1,
+   "CC-BY-SA-2.0": 16,
+   "CC-BY-SA-3.0-NZ": 1,
+   "CC-BY-SA-4.0": 18,
+   "CC0-1.0": 1,
+   "DOC": 799,
+   "all-rights-reserved": 619,
+   "unlabelled": 33
+  },
+  "published": 965
+ },
+ "media": {
+  "objects": 1898,
+  "bytes": 49960944,
+  "sha256": "9078f6099dfe2c38193db9062e0391977aa16d6da1b5078b3171ef2768b3eb99"
+ }
+}

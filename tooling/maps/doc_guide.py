@@ -8,6 +8,7 @@ Outputs go to <data>/out/D/: one GeoJSON file per kind, media/ holding exactly t
 dataset.json for `assemble --dataset`. Text is DOC's own wording, restructured but never rewritten.
 """
 import argparse
+import datetime as dt
 import hashlib
 import json
 import os
@@ -16,8 +17,10 @@ import shutil
 import sys
 from pathlib import Path
 
+import doc_guide_alerts as alerts_
 import doc_guide_fetch as fetch
 import doc_guide_parse as pages
+import doc_guide_tracks as tracks
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = fetch.DATA
@@ -50,9 +53,15 @@ def compact(d):
     return {k: v for k, v in d.items() if v not in (None, "", [], {})}
 
 
-def attribution(date):
+def nz_date(utc):
+    return dt.datetime.fromisoformat(utc.replace("Z", "+00:00")).astimezone(fetch.NZ).date().isoformat()
+
+
+def attribution(first, last=None):
+    """`first`/`last` are the harvest's first and last fetch dates; a harvest seeded from an earlier one spans both."""
+    when = f"on {first}" if not last or last == first else f"between {first} and {last}"
     return (f"DOC hut, campsite and walk descriptions: © Crown copyright, {LICENSOR}, licensed for reuse under "
-            f"CC BY 4.0 ({CC_BY['url']}). Taken from doc.govt.nz and DOC's API on {date} and may now be out of "
+            f"CC BY 4.0 ({CC_BY['url']}). Taken from doc.govt.nz and DOC's API {when} and may now be out of "
             "date; reformatted by Bushline. Photos are credited individually and were resized and re-encoded by "
             "Bushline.")
 
@@ -145,8 +154,7 @@ def page_fields(page, url, kind, media, stats):
 
 def place_features(h, kind_key, doc_lock, parsed, media, stats):
     kind, joined = KINDS[kind_key], national(doc_lock, kind_key)
-    alerts = {a["assetId"]: a["alerts"] for a in json.loads(h.read(f"api/{kind_key}-alerts"))}
-    features, alert_features, counts = [], [], {"listed": 0, "detail": 0, "joined": 0, "page": 0}
+    features, counts = [], {"listed": 0, "detail": 0, "joined": 0, "page": 0}
     for row in fetch.listed(h, kind_key):
         counts["listed"] += 1
         asset = row["assetId"]
@@ -176,39 +184,12 @@ def place_features(h, kind_key, doc_lock, parsed, media, stats):
                 props[key] = value
         geometry = base["geometry"] if base else {"type": "Point", "coordinates": wgs84(d["x"], d["y"])}
         features.append({"type": "Feature", "id": fid, "geometry": geometry, "properties": props})
-        if alerts.get(asset):
-            alert_features.append({"type": "Feature", "id": fid, "geometry": None, "properties": {
-                "kind": kind, "name": props["name"], "alerts": [
-                    compact({"date": a.get("displayDate"), "heading": pages.clean(a.get("heading") or ""),
-                             "blocks": pages.blocks(pages.tree(a.get("detail") or ""))}) for a in alerts[asset]]}})
-    return features, alert_features, counts
+    return features, counts
 
 
 def walk_features(h, parsed, media, stats):
-    rows = []
-    for name in sorted((n for n in h.done if n.startswith("arcgis/walks-page-")), key=lambda n: (len(n), n)):
-        rows += json.loads(h.read(name))["features"]
-    features, seen, counts = [], set(), {"listed": len(rows), "page": 0, "duplicates": 0, "unlinked": 0}
-    for f in sorted(rows, key=lambda f: f["properties"]["OBJECTID"]):
-        raw = f["properties"]
-        guid = fetch.page_guid(raw.get("walkingAndTrampingWebPage"))
-        if not guid or not f.get("geometry"):
-            counts["unlinked"] += 1
-            continue
-        if guid in seen:
-            counts["duplicates"] += 1
-            continue
-        seen.add(guid)
-        page, url = parsed.get(raw["walkingAndTrampingWebPage"])
-        counts["page"] += bool(page)
-        props = compact({
-            "kind": "walk", "name": pages.clean(raw.get("name") or ""), "difficulty": raw.get("difficulty"),
-            "time": raw.get("completionTime"),
-            "intro": (page or {}).get("intro") or pages.clean(raw.get("introduction") or ""),
-            "url": url or raw["walkingAndTrampingWebPage"].strip(),
-            **page_fields(page, url, "walk", media, stats)})
-        features.append({"type": "Feature", "id": f"doc-walk:{guid}", "geometry": f["geometry"], "properties": props})
-    return sorted(features, key=lambda f: f["id"]), counts
+    return tracks.walk_features(h, parsed, lambda page, url: page_fields(page, url, "walk", media, stats), wgs84,
+                                compact)
 
 
 def load_media(date, part="photos"):
@@ -235,12 +216,12 @@ def build(date, doc_lock):
     parsed, media, stats = Pages(h, DATA / "work/parsed"), load_media(date), {}
     out_dir = DATA / "out" / date
     out_dir.mkdir(parents=True, exist_ok=True)
-    files, counts, alerts = {}, {}, []
+    files, counts = {}, {}
     for key in KINDS:
-        files[key], found, counts[key] = place_features(h, key, doc_lock, parsed, media, stats)
-        alerts += found
+        files[key], counts[key] = place_features(h, key, doc_lock, parsed, media, stats)
     files["walks"], counts["walks"] = walk_features(h, parsed, media, stats)
-    files["alerts"] = sorted(alerts, key=lambda f: f["id"])
+    everything = [f for key in files for f in files[key]]
+    files["alerts"], counts["alerts"] = alerts_.alert_features(alerts_.read_lists(h), alerts_.asset_index(everything))
     for key in KINDS:
         files[key].sort(key=lambda f: f["id"])
     outputs, linked = {}, set()
@@ -268,7 +249,9 @@ def build(date, doc_lock):
 def sources(lock):
     common = {"licensors": [LICENSOR], "producers": [], "licence": CC_BY["id"], "licenceUrl": CC_BY["url"],
               "copyright": "Crown", "acquiredAt": lock["fetchFinished"], "lock": lock["name"]}
-    return [{"id": "doc-api", "title": "DOC API: huts, campsites and alerts", "url": fetch.API, **common},
+    return [{"id": "doc-api", "title": "DOC API: huts and campsites", "url": fetch.API, **common},
+            {"id": "doc-tracks-api", "title": "DOC API: tracks", "url": fetch.API_V1 + "/tracks", **common},
+            *([alerts_.alerts_source(lock["alertsFetchedAt"], lock["name"])] if lock.get("alertsFetchedAt") else []),
             {"id": "doc-web", "title": "DOC website pages", "url": COPYRIGHT_PAGE, **common},
             {"id": "doc-walks", "title": "DOC Walking Experiences", "url": fetch.WALKS + "/0",
              "itemUrl": f"https://www.arcgis.com/home/item.html?id={fetch.WALKS_ITEM}", **common},
@@ -294,7 +277,9 @@ def harvest_summary(date):
         group[str(r["status"])] = group.get(str(r["status"]), 0) + 1
     listing = "".join(f"{r['name']} {r['status']} {r['sha256']}\n" for r in records)
     times = sorted(r["fetchedAt"] for r in records)
-    return {"responses": by, "manifestSha256": sha(listing.encode()), "fetchStarted": times[0], "fetchFinished": times[-1]}
+    alerts = [r["fetchedAt"] for r in records if r["name"].endswith("-alerts")]
+    return {"responses": by, "manifestSha256": sha(listing.encode()), "fetchStarted": times[0],
+            "fetchFinished": times[-1], "alertsFetchedAt": max(alerts) if alerts else None}
 
 
 def main(argv=None):
@@ -311,9 +296,10 @@ def main(argv=None):
             raise SystemExit(f"no photos encoded for {args.date}: run doc_guide_photos.py, or pass --no-photos")
         doc_lock = json.loads(Path(args.doc_lock).read_text())
         harvest = harvest_summary(args.date)
+        started, finished = harvest.pop("fetchStarted"), harvest.pop("fetchFinished")
         lock = {"name": f"doc-guide-{args.date}", "snapshot": args.date, "docLock": doc_lock["name"],
-                "fetchStarted": harvest.pop("fetchStarted"), "fetchFinished": harvest.pop("fetchFinished"),
-                "harvest": harvest, "licence": CC_BY, "attribution": attribution(args.date),
+                "fetchStarted": started, "fetchFinished": finished, "alertsFetchedAt": harvest.pop("alertsFetchedAt"),
+                "harvest": harvest, "licence": CC_BY, "attribution": attribution(nz_date(started), nz_date(finished)),
                 "photoPolicy": REUSABLE.pattern, "normaliser": "tooling/maps/doc_guide.py",
                 "encoder": load_media(args.date, "encoder"), **build(args.date, doc_lock)}
         (LOCKS / f"{lock['name']}.json").write_text(json.dumps(lock, ensure_ascii=False, indent=1) + "\n")

@@ -1,0 +1,7 @@
+# OnFailure hook: logs at error priority and, on a desktop session, shows a notification.
+[Unit]
+Description=Report that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'msg="%i failed; journalctl --user -u %i"; logger -p user.err -t bushline "$$msg"; command -v notify-send >/dev/null && notify-send -u critical Bushline "$$msg"; true'

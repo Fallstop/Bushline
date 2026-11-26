@@ -1,0 +1,25 @@
+# Install: sed "s|@REPO@|<pinned worktree>|g" into ~/.config/systemd/user/ (docs/doc-guide.md, "Refresh").
+# @REPO@ is a checkout used for nothing else, pinned to main; the paths below assume the default store
+# and data directories (change ReadWritePaths with them).
+[Unit]
+Description=Bushline DOC alerts refresh (see docs/doc-guide.md)
+# No network-online.target: a user manager cannot order against it. After a resume the fetch's
+# retries (5, 10, 20 and 40 s) cover the network coming up.
+OnFailure=bushline-notify@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/bushline/doc-guide-refresh.env
+LoadCredential=doc-api-key:%h/.config/bushline/doc-api-key
+Environment=BUSHLINE_UNIT=1
+ExecStart=@REPO@/tooling/maps/doc-guide-refresh.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+# Both must exist before the unit starts (docs/doc-guide.md, Install); the harvests and builds stay read-only.
+ReadWritePaths=%h/.local/share/bushline/tiles/live %h/.local/share/bushline/sources/doc-guide/refresh

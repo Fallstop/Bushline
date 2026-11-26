@@ -72,6 +72,20 @@ def encoder_versions():
             "codecs": _avif.codec_versions(), "pillow": features.version("pil")}
 
 
+def earlier_encodes(avif_dir, encoder):
+    """{source sha256: record} from every photos.json made with this exact encoder whose AVIF files are all on
+    disk, so a new harvest date re-encodes only photos it has not seen."""
+    out = {}
+    for path in sorted(fetch.DATA.glob("work/*/photos.json")):
+        recorded = json.loads(path.read_text())
+        if recorded.get("encoder") != encoder:
+            continue
+        for record in recorded["photos"].values():
+            if all((avif_dir / f"{v['sha256']}.avif").is_file() for v in record["variants"]):
+                out[record["source"]["sha256"]] = record
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", required=True)
@@ -91,6 +105,14 @@ def main(argv=None):
             print(f"photos fetched {n}/{len(wanted)}", flush=True)
     (fetch.DATA / "work/avif").mkdir(parents=True, exist_ok=True)
     photos, failed = {}, 0
+    # Encoder versions round-trip through JSON (tuples become lists) before they are compared.
+    known = earlier_encodes(fetch.DATA / "work/avif", json.loads(json.dumps(encoder_versions())))
+    for job in list(jobs):
+        source = h.done[f"images/{sha(job[0].encode())[:32]}"]["sha256"]
+        if source in known:
+            photos[job[0]] = known[source]
+            jobs.remove(job)
+    print(f"{len(photos)} photos reused from earlier encodes, {len(jobs)} to encode", flush=True)
     with ProcessPoolExecutor(args.workers) as pool:
         for src, record in pool.map(encode_one, jobs, chunksize=4):
             if "error" in record:

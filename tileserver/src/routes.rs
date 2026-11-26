@@ -150,6 +150,7 @@ fn inner(
     let parts: Vec<_> = path.split('/').collect();
     let recognized = path == "/healthz"
         || path == "/v1/release"
+        || matches!(parts.as_slice(), ["", "v1", "live", _])
         || matches!(parts.as_slice(),["","v1","o",name] if kind(name).is_some())
         || matches!(parts.as_slice(),["","v1","r",r,"datasets",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
         || matches!(parts.as_slice(),["","v1","r",r,"layers",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
@@ -176,6 +177,19 @@ fn inner(
     } else {
         None
     };
+    if let ["", "v1", "live", name] = parts.as_slice() {
+        // Not part of any release, so served while the store has no current release too.
+        return match store.live.get(&store.dir, name, block)? {
+            Some(b) => json(
+                &b.bytes,
+                &b.etag,
+                &b.gzip,
+                "no-cache",
+                (method, headers, block),
+            ),
+            None => err(404),
+        };
+    }
     let snap = store.current(block)?;
     if path == "/healthz" {
         return Ok(Resolved::Response(http::data(
