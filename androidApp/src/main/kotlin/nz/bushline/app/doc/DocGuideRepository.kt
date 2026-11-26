@@ -1,0 +1,62 @@
+package nz.bushline.app.doc
+
+import android.util.Log
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
+import nz.bushline.app.tileapi.DatasetStore
+import nz.bushline.app.tileapi.VerifiedDataset
+import nz.bushline.app.tileapi.VerifiedRelease
+
+/**
+ * Publishes the `doc-guide` dataset like [DocRepository] does the DOC snapshot: the current release's
+ * once verified, else the last one installed. It waits for [after] (DOC's own load), so the map's DOC
+ * data and first paint never wait for it, and nothing it does can change what DOC shows.
+ */
+class DocGuideRepository(
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher,
+    private val releases: Flow<VerifiedRelease?>,
+    private val store: DatasetStore,
+    private val after: Flow<Boolean>,
+) {
+    private val current = MutableStateFlow<DocGuide?>(null)
+    val guide: StateFlow<DocGuide?> = current.asStateFlow()
+
+    fun start() {
+        scope.launch(io) {
+            after.first { it }
+            load("stored") { store.installed(DATASET)?.let(::guide) }
+            releases.mapNotNull { r -> r?.datasets?.firstOrNull { it.dataset.id == DATASET } }
+                .collect { if (it.dataset.revision != current.value?.revision) install(it) }
+        }
+    }
+
+    private fun install(v: VerifiedDataset) = load("release") { store.install(v, ::guide) }
+
+    private fun load(what: String, read: () -> DocGuide?) {
+        try {
+            read()?.let { current.value = it }
+        } catch (e: Exception) {
+            Log.w(TAG, "Loading the $what DOC guide failed", e)
+        }
+    }
+
+    companion object {
+        const val DATASET = "doc-guide"
+        private const val TAG = "DocGuideRepository"
+
+        fun guide(installed: DatasetStore.Installed): DocGuide {
+            val files = installed.files
+            require(files.keys.any { it in DocGuide.POINT_FILES }) { "DOC guide has no huts, campsites or walks" }
+            val d = installed.dataset
+            return DocGuide.read(files, files["alerts"], d.revision, d.snapshotDate, d.attribution)
+        }
+    }
+}

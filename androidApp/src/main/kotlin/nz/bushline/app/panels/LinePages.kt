@@ -116,7 +116,7 @@ fun ColumnScope.TrackPage(id: String, doc: DocSnapshot?, actions: ShellActions, 
         if (t.isDefaultGeometry) Note("This line is approximate in places. Follow the track and its markers on the ground.")
         if (t.clipped) Note("The map's DOC data stops part-way along this track.")
     }
-    ElevationSection(t.parts, SourceKind.DOC_OUT_SR_4326, below = { TrackStops(t, doc, actions) }) {
+    ElevationSection(t.parts, SourceKind.DOC_OUT_SR_4326, below = { TrackStops(t, doc, actions); WalksOnTrack(t, live.guide, actions) }) {
         if (t.parts.size > 1) Fact("Pieces", "DOC maps this track in ${t.parts.size} pieces that may not join")
         t.qualityNote?.let { Fact("Line drawn", it) }
         t.first("PUBLIC_USE")?.let { Fact("Public use", it) }

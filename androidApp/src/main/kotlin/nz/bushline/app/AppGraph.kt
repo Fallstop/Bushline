@@ -53,6 +53,15 @@ class AppGraph(context: Context) {
     val docChecked: StateFlow<Boolean> = docs.checked
     val docStored: StateFlow<nz.bushline.app.doc.DocFilesRef?> = docs.stored
 
+    /** What DOC says about its huts, campsites and walks; loaded after DOC itself, and never in its way. */
+    private val guides = nz.bushline.app.doc.DocGuideRepository(appScope, Dispatchers.IO,
+        tiles.release.combine(tiles.checks) { release, _ -> release }, tiles.datasets, docs.checked)
+    val guide: StateFlow<nz.bushline.app.doc.DocGuide?> = guides.guide
+
+    /** Guide photos through the tile client's origin rules; their own cache, so they never evict map tiles. */
+    val photos = nz.bushline.app.doc.GuidePhotos(nz.bushline.app.doc.PhotoCache(File(app.cacheDir, "doc-photos"), tiles.origin,
+        lazy { tiles.http.newBuilder().cache(null).build() }::value))
+
     /** Terrain profiles from the release's elevation layer, read through the same tile client as the map. */
     val profiles = nz.bushline.app.elevation.ProfileService(app, tiles)
 
@@ -72,6 +81,7 @@ class AppGraph(context: Context) {
         topo.start()
         network.start()
         docs.start()
+        guides.start()
         offline.start()
         // Someone who keeps maps for where there is no signal wants legs to route there too.
         appScope.launch { offline.state.map { it.areas.isNotEmpty() }.distinctUntilChanged().collect { if (it) network.keepAll() } }

@@ -134,8 +134,11 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
     val mine = withBearings(all.filter { it.title.contains(q, true) }, centre)
     val from = centre ?: MapCamera.MAINLAND.center
     // National DOC has about 140,000 track vertices: too much to measure on the main thread per keystroke.
-    val result by produceState<Pair<String, List<DocNear>>?>(null, q, doc, from) {
-        value = q to withContext(Dispatchers.Default) { doc?.near(from, Double.MAX_VALUE, 30) { it.contains(q, true) }.orEmpty() }
+    val result by produceState<Pair<String, List<DocNear>>?>(null, q, doc, live.guide, from) {
+        value = q to withContext(Dispatchers.Default) {
+            val walks = live.guide?.let { nz.bushline.app.shell.walksNamed(it.walks, q, from, 30) }.orEmpty()
+            (doc?.near(from, Double.MAX_VALUE, 30) { it.contains(q, true) }.orEmpty() + walks).sortedBy { it.distance }.take(30)
+        }
     }
     // Results of an earlier query, or none yet, are not shown as "nothing called" this one.
     val searched = result?.first == q || doc == null
@@ -151,11 +154,14 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
         mine.forEachIndexed { i, it -> ItemRow(it, i == mine.lastIndex) { done(); actions.update { s -> s.open(it.route) }; it.frame(actions) } }
     }
     if (found.isNotEmpty()) {
-        Section("DOC tracks, huts and campsites")
+        Section("From DOC")
         found.forEachIndexed { i, n ->
-            ListRow(n.name, n.kind.label, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}", onClick = {
+            val kind = if (n.kind == DocKind.Walk) live.guide?.ref(n.id)?.difficulty?.let { "Walk · $it" } ?: "Walk" else n.kind.label
+            ListRow(n.name, kind, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}", onClick = {
                 done()
-                actions.update { if (n.kind == DocKind.Track) it.selectTrack(n.id) else it.selectHut(n.id) }
+                actions.update {
+                    when (n.kind) { DocKind.Track -> it.selectTrack(n.id); DocKind.Walk -> it.open(Route.DocWalk(n.id)); else -> it.selectHut(n.id) }
+                }
                 if (n.kind != DocKind.Track) actions.command(MapCommand.CenterOn(n.at.lat, n.at.lon))
                 else doc?.track(n.id)?.bounds?.let(actions.frame)
             }, leading = { KindMark(n.kind) }, divider = i != found.lastIndex)

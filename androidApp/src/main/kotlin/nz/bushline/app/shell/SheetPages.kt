@@ -7,6 +7,7 @@ import nz.bushline.app.panels.AlignPage
 import nz.bushline.app.panels.AboutPage
 import nz.bushline.app.panels.FollowPanel
 import nz.bushline.app.panels.HomePage
+import nz.bushline.app.panels.DocWalkPage
 import nz.bushline.app.panels.HutPage
 import nz.bushline.app.panels.ImportPage
 import nz.bushline.app.panels.LayersPage
@@ -53,6 +54,7 @@ fun ColumnScope.SheetPages(route: Route, state: ShellState, actions: ShellAction
         Route.About -> AboutPage(state, live, nav)
         is Route.Hut -> HutPage(route.id, doc, actions, live, nav)
         is Route.Track -> TrackPage(route.id, doc, actions, live, nav)
+        is Route.DocWalk -> DocWalkPage(route.id, doc, actions, live, nav)
         is Route.Follow -> FollowPage(route.trackId, state, doc, actions, live, nav)
         is Route.Pin -> PinPage(route.at, doc, actions, live, nav)
         is Route.Place -> PlacePage(route.id, state, doc, actions, live, nav)

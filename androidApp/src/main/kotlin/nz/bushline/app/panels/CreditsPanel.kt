@@ -42,6 +42,11 @@ fun ColumnScope.MapSources(state: ShellState, live: LiveUi) {
         Text(doc.attribution, style = Type.body.copy(color = Alidade.Ink))
         DocSource(doc)
     }
+    live.guide?.let { g ->
+        Section("DOC guide: descriptions, alerts and photos")
+        Text(g.attribution, style = Type.body.copy(color = Alidade.Ink))
+        GuideAsOf(g)
+    }
 }
 
 @Composable

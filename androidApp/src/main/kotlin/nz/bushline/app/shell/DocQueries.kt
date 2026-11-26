@@ -7,7 +7,8 @@ import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Polyline
 
-enum class DocKind(val label: String) { Track("Track"), Hut("Hut"), Campsite("Campsite") }
+/** [Walk] is a walk from DOC's guide, found by search; [near] lists only the snapshot's own kinds. */
+enum class DocKind(val label: String) { Track("Track"), Hut("Hut"), Campsite("Campsite"), Walk("Walk") }
 
 /** A DOC thing near somewhere; the bearing points at a track's nearest vertex. */
 data class DocNear(val id: String, val name: String, val kind: DocKind, val distance: Double, val bearing: Double, val at: LatLon)

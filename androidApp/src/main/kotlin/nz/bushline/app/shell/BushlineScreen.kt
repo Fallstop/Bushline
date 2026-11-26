@@ -70,27 +70,31 @@ fun BushlineScreen(vm: ShellViewModel) {
     val importing = nz.bushline.app.panels.importPreview(state.route)
     val scope = rememberCoroutineScope()
     val planTaps = remember(vm) { PlanTaps(scope, vm::update) }
-    BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
-        val doc = live.doc
-        // Only planning snaps to tracks, so the graph is not built until a plan starts.
-        val graph by PlanMath.rememberGraph(doc.takeIf { state.plan != null })
-        val legs by PlanLegs.remember(state.plan, graph)
-        MapHost(
-            release = map.release, releaseKnown = map.known, doc = doc, basemap = state.basemap, overlays = state.overlays,
-            selectedTrackAssetId = state.selectedTrackId?.let { doc?.track(it)?.assetId },
-            insets = insets, commands = vm.commands, onCamera = vm::onCamera,
-            onTap = { (tap, at) ->
-                val near = { p: LatLon, within: Double -> PlanLegs.candidates(graph, p, within) }
-                if (!planTap(vm.state.value, tap, at, doc, planTaps, near)) vm.update { s -> onMapTap(s, tap, at, doc, near) }
-            },
-            onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
-            modifier = Modifier.fillMaxSize(),
-            live = overlayData(state, live, doc, legs, outlines).let { d -> importing?.let { d.copy(plan = it) } ?: d },
-            userLayers = live.yours.layers,
-            initialCamera = vm.savedCamera,
-            pointTaps = state.planning && state.plan != null && state.route == Route.Plan,
-        )
-        if (map.known && map.release == null && state.route != Route.Welcome) NoMapNotice(live.hasServer, live.net, insets, actions)
+    // Process-wide, so decoded photos outlive a rotation.
+    val photos = (androidx.compose.ui.platform.LocalContext.current.applicationContext as nz.bushline.app.BushlineApplication).graph.photos
+    androidx.compose.runtime.CompositionLocalProvider(nz.bushline.app.panels.LocalPhotos provides photos) {
+        BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
+            val doc = live.doc
+            // Only planning snaps to tracks, so the graph is not built until a plan starts.
+            val graph by PlanMath.rememberGraph(doc.takeIf { state.plan != null })
+            val legs by PlanLegs.remember(state.plan, graph)
+            MapHost(
+                release = map.release, releaseKnown = map.known, doc = doc, basemap = state.basemap, overlays = state.overlays,
+                selectedTrackAssetId = state.selectedTrackId?.let { doc?.track(it)?.assetId },
+                insets = insets, commands = vm.commands, onCamera = vm::onCamera,
+                onTap = { (tap, at) ->
+                    val near = { p: LatLon, within: Double -> PlanLegs.candidates(graph, p, within) }
+                    if (!planTap(vm.state.value, tap, at, doc, planTaps, near)) vm.update { s -> onMapTap(s, tap, at, doc, near) }
+                },
+                onLongPress = { p -> vm.update { if (it.planning || it.route is Route.Align) it else it.open(Route.Pin(p)) } },
+                modifier = Modifier.fillMaxSize(),
+                live = overlayData(state, live, doc, legs, outlines).let { d -> importing?.let { d.copy(plan = it) } ?: d },
+                userLayers = live.yours.layers,
+                initialCamera = vm.savedCamera,
+                pointTaps = state.planning && state.plan != null && state.route == Route.Plan,
+            )
+            if (map.known && map.release == null && state.route != Route.Welcome) NoMapNotice(live.hasServer, live.net, insets, actions)
+        }
     }
 }
 
