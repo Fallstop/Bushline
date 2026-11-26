@@ -70,13 +70,18 @@ export function PhotoViewer({ photos, start, onClose }: { photos: GuidePhoto[]; 
     const d = drag.current;
     if (!d || !card.current) return;
     const dy = e.clientY - d.y;
-    if (dy > 0 && dy > Math.abs(e.clientX - d.x)) card.current.style.transform = `translateY(${dy}px)`;
+    if (dy > 0 && dy > Math.abs(e.clientX - d.x)) {
+      // No easing while the finger holds it, so the card stays under the finger.
+      card.current.style.transition = 'none';
+      card.current.style.transform = `translateY(${dy}px)`;
+    }
   };
   const up = (e: PointerEvent) => {
     const d = drag.current;
     drag.current = null;
     if (!d || !card.current) return;
     const dy = e.clientY - d.y;
+    card.current.style.transition = '';
     if (dy > 90 && dy > 2 * Math.abs(e.clientX - d.x)) onClose();
     else card.current.style.transform = '';
   };
