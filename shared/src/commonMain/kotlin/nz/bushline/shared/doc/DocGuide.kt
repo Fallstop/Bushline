@@ -63,6 +63,8 @@ data class GuideEntry(
 data class GuideRef(
     val id: String, val kind: String?, val name: String, val at: LatLon?,
     val difficulty: String?, val time: String?, val start: Int, val end: Int,
+    /** A hut's bunks as DOC's guide gives them; newer than the national snapshot's count. */
+    val bunks: Int? = null,
 )
 
 /**
@@ -132,6 +134,7 @@ object DocGuideFiles {
         var id: String? = null
         var at: LatLon? = null
         var kind: String? = null; var name: String? = null; var difficulty: String? = null; var time: String? = null
+        var bunks: Int? = null
         r.obj { key ->
             when (key) {
                 "id" -> id = r.textOrSkip()
@@ -142,13 +145,14 @@ object DocGuideFiles {
                         "name" -> name = r.textOrSkip()
                         "difficulty" -> difficulty = r.textOrSkip()
                         "time" -> time = r.textOrSkip()
+                        "bunks" -> bunks = r.textOrSkip()?.toIntOrNull()?.takeIf { it > 0 }
                         else -> r.skip()
                     }
                 }
                 else -> r.skip()
             }
         }
-        return id?.let { GuideRef(it, kind, name ?: "Unnamed", at, difficulty, time, 0, 0) }
+        return id?.let { GuideRef(it, kind, name ?: "Unnamed", at, difficulty, time, 0, 0, bunks) }
     }
 
     /** A Point's position; walks are Points at their start. Other geometry reads as no position. */

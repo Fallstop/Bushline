@@ -41,7 +41,8 @@ private val LABELS = mapOf(
 fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val p = doc?.point(id) ?: return Header("Not in this map's DOC data", null, nav)
     val campsite = doc.isCampsite(p)
-    val size = if (campsite) siteLabel(p) else bunkLabel(p.bunks)
+    // The guide's count is newer than the national snapshot's (Awaroa: 26, not 30).
+    val size = if (campsite) siteLabel(p) else live.guide?.ref(p.id)?.bunks?.let { "$it bunks" } ?: bunkLabel(p.bunks)
     val status = p.userStatus?.lowercase()?.replaceFirstChar(Char::uppercase)
     PeekArea {
         Header(p.name, listOfNotNull(size, status, fromYou(live, p.position)).joinToString(" · ").ifEmpty { null }, nav,

@@ -44,6 +44,8 @@ class DocGuideTest {
         // Each range holds exactly one feature object.
         index.forEach { assertEquals('{', bytes[it.start].toInt().toChar()); assertEquals('}', bytes[it.end - 1].toInt().toChar()) }
         assertEquals("Second Hut", DocGuideFiles.entry(bytes, index[1]).name)
+        assertEquals(26, index[0].bunks)
+        assertNull(index[1].bunks)
     }
 
     @Test fun readsAHutAsDocWroteIt() {
