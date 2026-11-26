@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,11 +39,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,18 +82,17 @@ fun PhotoViewer(photos: List<GuidePhoto>, start: Int, onClose: () -> Unit) {
         val scope = rememberCoroutineScope()
         val closeAt = with(LocalDensity.current) { 120.dp.toPx() }
         val fade = (1f - drop.value / (closeAt * 3)).coerceIn(0f, 1f)
-        BoxWithConstraints(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * fade))
-                .clickable(remember { MutableInteractionSource() }, null, onClick = onClose).systemBarsPadding(),
-            contentAlignment = Alignment.Center,
-        ) {
+        // The tint: a tap on it closes the card. TalkBack skips it, as the Close button and Back do the same.
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * fade)).clearAndSetSemantics {}
+            .clickable(remember { MutableInteractionSource() }, null, onClick = onClose))
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
             val inner = maxWidth - (MARGIN + INSET) * 2
             val most = maxHeight * 0.6f
             Column(
                 Modifier.padding(horizontal = MARGIN).fillMaxWidth().offset { IntOffset(0, drop.value.roundToInt()) }
                     .shadow(12.dp, CARD).background(Alidade.Sheet, CARD)
-                    // Taps on the card stay on it; only the tint around it closes the viewer.
-                    .clickable(remember { MutableInteractionSource() }, null) {}
+                    // Taps on the card stay on it, without making the whole card one silent button for TalkBack.
+                    .pointerInput(Unit) { detectTapGestures {} }
                     .draggable(rememberDraggableState { d -> scope.launch { drop.snapTo((drop.value + d).coerceAtLeast(0f)) } },
                         Orientation.Vertical, onDragStopped = { v -> if (drop.value > closeAt || v > 2_000f) onClose() else drop.animateTo(0f) })
                     .padding(start = INSET, end = INSET, top = 4.dp, bottom = 6.dp),

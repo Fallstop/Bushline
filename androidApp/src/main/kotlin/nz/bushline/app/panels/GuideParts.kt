@@ -34,7 +34,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -42,7 +41,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +50,6 @@ import nz.bushline.app.doc.GuidePhotos
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
-import nz.bushline.shared.doc.GuideAlert
 import nz.bushline.shared.doc.GuideBlock
 import nz.bushline.shared.doc.GuideEntry
 import nz.bushline.shared.doc.GuideImage
@@ -62,10 +59,25 @@ import nz.bushline.shared.doc.GuideSection
 /** The app's guide photo loader; null in previews and tests, where photos simply do not show. */
 val LocalPhotos = staticCompositionLocalOf<GuidePhotos?> { null }
 
-/** [id]'s full guide record, read off the main thread; null while reading or when there is none. */
+/** Reading a place's guide record: the guide has none, it is being read, it could not be read, or here it is. */
+sealed interface GuideRead {
+    data object None : GuideRead
+    data object Loading : GuideRead
+    data object Failed : GuideRead
+    data class Ready(val entry: GuideEntry) : GuideRead
+}
+
+val GuideRead.entry: GuideEntry? get() = (this as? GuideRead.Ready)?.entry
+
+/** [id]'s full guide record, read off the main thread. */
 @Composable
-fun rememberGuideEntry(guide: DocGuide?, id: String): State<GuideEntry?> = produceState<GuideEntry?>(null, guide, id) {
-    value = guide?.takeIf { it.has(id) }?.let { g -> withContext(Dispatchers.IO) { runCatching { g.entry(id) }.getOrNull() } }
+fun rememberGuideEntry(guide: DocGuide?, id: String): State<GuideRead> {
+    val has = guide?.has(id) == true
+    return produceState(if (has) GuideRead.Loading else GuideRead.None, guide, id) {
+        if (guide == null || !has) { value = GuideRead.None; return@produceState }
+        value = GuideRead.Loading
+        value = withContext(Dispatchers.IO) { runCatching { guide.entry(id) }.getOrNull() }?.let { GuideRead.Ready(it) } ?: GuideRead.Failed
+    }
 }
 
 /** [image] decoded for [width]; null until it arrives, and for good if it cannot. */
@@ -74,38 +86,6 @@ fun rememberPhoto(image: GuideImage?, width: Dp): State<Bitmap?> {
     val photos = LocalPhotos.current
     val px = with(LocalDensity.current) { width.roundToPx() }
     return produceState<Bitmap?>(null, image, px, photos) { value = image?.let { photos?.load(it, px) } }
-}
-
-/**
- * DOC's current alerts, closed to their headings: the one thing on a guide page tinted as a warning.
- * Opened, each shows DOC's words and when DOC reviewed it, and says how old this copy is.
- */
-@Composable
-fun AlertNote(alerts: List<GuideAlert>, asOf: String?) {
-    if (alerts.isEmpty()) return
-    var open by rememberSaveable(alerts.first().heading) { mutableStateOf(false) }
-    Column(
-        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Alidade.Warn)
-            .clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(Icons.Alert, null, tint = Alidade.MarkerInk, modifier = Modifier.padding(top = 1.dp).size(17.dp))
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                alerts.forEachIndexed { i, a ->
-                    Text(a.heading, style = Type.body.copy(color = Alidade.MarkerInk, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                        modifier = Modifier.padding(top = if (i == 0) 0.dp else if (open) 14.dp else 4.dp))
-                    if (open) Blocks(a.blocks, ink = Alidade.Ink2)
-                    // DOC usually ends an alert with when it was last reviewed; the date is added only when it does not.
-                    val date = a.date
-                    if (open && date != null && a.blocks.none { date in it.text }) Text(date, style = Type.small, modifier = Modifier.padding(top = 6.dp))
-                }
-            }
-            Icon(Icons.Chevron, null, tint = Alidade.MarkerInk, modifier = Modifier.padding(top = 1.dp).size(16.dp).rotate(if (open) 0f else 180f))
-        }
-        if (open) Text("DOC alerts as of ${asOf ?: "the guide's date"}. Check doc.govt.nz for the latest.", style = Type.small,
-            modifier = Modifier.padding(start = 27.dp, top = 10.dp))
-    }
 }
 
 /** A row of thumbnails, no captions; tapping one opens the full-screen viewer there. A photo that fails is left out. */
@@ -204,8 +184,8 @@ fun guideFacts(e: GuideEntry): List<Pair<String, String>> = listOfNotNull(
 
 /** A guide page's body below its header: alert, photos, words, facilities, facts and DOC's sections. */
 @Composable
-fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, alerts: List<GuideAlert>, facts: List<Pair<String, String>>, facilities: List<String>) {
-    AlertNote(alerts, guideDate(guide))
+fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, facts: List<Pair<String, String>>, facilities: List<String>) {
+    GuideAlertsFor(guide, e.id, e.url)
     PhotoStrip(e.photos)
     Intro(e.intro)
     Facilities(facilities)

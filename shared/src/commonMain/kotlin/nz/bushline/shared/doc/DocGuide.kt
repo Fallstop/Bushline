@@ -1,5 +1,6 @@
 package nz.bushline.shared.doc
 
+import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.LatLon
 
 /** One piece of DOC's text, in DOC's words: a small heading, a paragraph or a list item. */
@@ -28,8 +29,14 @@ data class GuidePhoto(
     val thumb: GuideImage?, val full: GuideImage?,
 )
 
-/** A current DOC alert for a hut or campsite. [date] is as DOC prints it ("2 November 2026"). */
-data class GuideAlert(val date: String?, val heading: String, val blocks: List<GuideBlock>)
+/** A current DOC alert for a hut, campsite or walk. [date] is as DOC prints it ("2 November 2026"). */
+data class GuideAlert(val date: String?, val heading: String, val blocks: List<GuideBlock>, val links: List<GuideLink> = emptyList())
+
+/** A link DOC gives in an alert, such as an operation map; https only. */
+data class GuideLink(val text: String, val url: String)
+
+/** One place's alerts and when DOC's list was fetched (UTC ISO); guides before 2026-11-26 have no [fetchedAt]. */
+data class GuideAlerts(val fetchedAt: String?, val alerts: List<GuideAlert>)
 
 /** What DOC says about one hut, campsite or walk. Fields DOC left empty are null or empty. */
 data class GuideEntry(
@@ -52,6 +59,12 @@ data class GuideEntry(
     /** Text from a page with no sections, shown in place of them. */
     val body: List<GuideBlock>,
     val photos: List<GuidePhoto>,
+    /** Walks only, from DOC's tracks API (2026-11-26 guide on): its words, e.g. "800 m". */
+    val distance: String? = null,
+    /** True only when DOC marks the walk suitable for wheelchairs and buggies. */
+    val wheelchairs: Boolean = false,
+    val mtbTime: String? = null,
+    val mtbDifficulty: String? = null,
 ) {
     fun detail(label: String): List<String> = details.firstOrNull { it.label.equals(label, true) }?.lines.orEmpty()
 }
@@ -61,10 +74,14 @@ data class GuideEntry(
  * full entry is [DocGuideFiles.entry] on bytes [start] until [end].
  */
 data class GuideRef(
-    val id: String, val kind: String?, val name: String, val at: LatLon?,
+    val id: String, val kind: String?, val name: String,
+    /** Where the walk starts or DOC pins it: `marker`, else the Point, else the line's first vertex. */
+    val at: LatLon?,
     val difficulty: String?, val time: String?, val start: Int, val end: Int,
     /** A hut's bunks as DOC's guide gives them; newer than the national snapshot's count. */
     val bunks: Int? = null,
+    /** The box around a walk's line, when the guide has its line; read it with [DocGuideFiles.line]. */
+    val bounds: BoundingBox? = null,
 )
 
 /**
@@ -108,37 +125,24 @@ object DocGuideFiles {
 
     fun entry(file: ByteArray, ref: GuideRef): GuideEntry = entry(file.copyOfRange(ref.start, ref.end))
 
-    /** Current alerts by hut or campsite id. */
-    fun alerts(bytes: ByteArray): Map<String, List<GuideAlert>> {
-        val r = JsonBytes(bytes)
-        val out = LinkedHashMap<String, List<GuideAlert>>()
-        r.obj { key ->
-            if (key != "features") return@obj r.skip()
-            r.array {
-                var id: String? = null
-                var alerts: List<GuideAlert> = emptyList()
-                r.obj { k ->
-                    when (k) {
-                        "id" -> id = r.textOrSkip()
-                        "properties" -> r.obj { p -> if (p == "alerts") alerts = list(r) { alert(r) }.filterNotNull() else r.skip() }
-                        else -> r.skip()
-                    }
-                }
-                id?.takeIf { alerts.isNotEmpty() }?.let { out[it] = alerts }
-            }
-        }
-        return out
+    /** One feature's line, each piece its own list (a piece can be a single vertex); empty for a Point or no geometry. */
+    fun line(feature: ByteArray): List<List<LatLon>> {
+        val r = JsonBytes(feature)
+        val lines = ArrayList<MutableList<LatLon>>()
+        r.obj { key -> if (key == "geometry") r.geometry(lines) else r.skip() }
+        return lines.filter { it.isNotEmpty() }
     }
 
     private fun summary(r: JsonBytes): GuideRef? {
         var id: String? = null
-        var at: LatLon? = null
+        var geometry: GeometrySummary? = null
+        var marker: LatLon? = null
         var kind: String? = null; var name: String? = null; var difficulty: String? = null; var time: String? = null
         var bunks: Int? = null
         r.obj { key ->
             when (key) {
                 "id" -> id = r.textOrSkip()
-                "geometry" -> at = point(r)
+                "geometry" -> geometry = r.geometry()
                 "properties" -> r.obj { k ->
                     when (k) {
                         "kind" -> kind = r.textOrSkip()
@@ -146,38 +150,15 @@ object DocGuideFiles {
                         "difficulty" -> difficulty = r.textOrSkip()
                         "time" -> time = r.textOrSkip()
                         "bunks" -> bunks = r.textOrSkip()?.toIntOrNull()?.takeIf { it > 0 }
+                        "marker" -> marker = if (r.peek() == '['.code && r.startsWithNumber()) r.position() else { r.skip(); null }
                         else -> r.skip()
                     }
                 }
                 else -> r.skip()
             }
         }
-        return id?.let { GuideRef(it, kind, name ?: "Unnamed", at, difficulty, time, 0, 0, bunks) }
-    }
-
-    /** A Point's position; walks are Points at their start. Other geometry reads as no position. */
-    private fun point(r: JsonBytes): LatLon? {
-        if (r.peek() != '{'.code) { r.skip(); return null }
-        var type: String? = null
-        var coords: List<Double>? = null
-        r.obj { k ->
-            when (k) {
-                "type" -> type = r.textOrSkip()
-                "coordinates" -> if (r.peek() == '['.code && peekNumberArray(r)) coords = list(r) { r.number() } else r.skip()
-                else -> r.skip()
-            }
-        }
-        val c = coords?.takeIf { type == "Point" && it.size >= 2 } ?: return null
-        return LatLon(lat = c[1], lon = c[0])
-    }
-
-    /** True when the array here starts with a number, i.e. it is one position rather than a line. */
-    private fun peekNumberArray(r: JsonBytes): Boolean {
-        val back = r.i
-        r.expect('[')
-        val c = r.peek()
-        r.i = back
-        return c == '-'.code || c in '0'.code..'9'.code
+        val at = marker ?: geometry?.first
+        return id?.let { GuideRef(it, kind, name ?: "Unnamed", at, difficulty, time, 0, 0, bunks, geometry?.bounds) }
     }
 
     private fun properties(r: JsonBytes): GuideEntry {
@@ -186,12 +167,13 @@ object DocGuideFiles {
         var difficulty: String? = null; var time: String? = null
         var facilities = emptyList<String>(); var details = emptyList<GuideDetail>(); var sections = emptyList<GuideSection>()
         var body = emptyList<GuideBlock>(); var photos = emptyList<GuidePhoto>()
+        var distance: String? = null; var wheelchairs = false; var mtb: Map<String, String?> = emptyMap()
         r.obj { k ->
             when (k) {
                 "kind" -> kind = r.textOrSkip()
                 "name" -> name = r.textOrSkip()
                 "intro" -> intro = r.textOrSkip()
-                "url" -> url = r.textOrSkip()
+                "url" -> url = https(r.textOrSkip())
                 "category" -> category = r.textOrSkip()
                 "bookable" -> bookable = r.textOrSkip()?.toBooleanStrictOrNull()
                 "roadEnd" -> roadEnd = r.textOrSkip()
@@ -203,11 +185,14 @@ object DocGuideFiles {
                 "sections" -> sections = list(r) { section(r) }.filterNotNull()
                 "body" -> body = blocks(r)
                 "photos" -> photos = list(r) { photo(r) }.filterNotNull()
+                "distance" -> distance = r.textOrSkip()
+                "wheelchairs" -> wheelchairs = r.textOrSkip() == "true"
+                "mtb" -> mtb = if (r.peek() == '{'.code) HashMap<String, String?>().also { m -> r.obj { key -> m[key] = r.textOrSkip() } } else { r.skip(); emptyMap() }
                 else -> r.skip()
             }
         }
         return GuideEntry("", kind, name ?: "Unnamed", intro?.ifBlank { null }, url, category, bookable, roadEnd, facilities, dogs,
-            difficulty, time, details, sections, body, photos)
+            difficulty, time, details, sections, body, photos, distance?.ifBlank { null }, wheelchairs, mtb["time"], mtb["difficulty"])
     }
 
     private fun detail(r: JsonBytes): GuideDetail? {
@@ -229,21 +214,8 @@ object DocGuideFiles {
         return title?.takeIf { blocks.isNotEmpty() }?.let { GuideSection(it, blocks, volatile) }
     }
 
-    private fun alert(r: JsonBytes): GuideAlert? {
-        var date: String? = null; var heading: String? = null; var blocks = emptyList<GuideBlock>()
-        r.obj { k ->
-            when (k) {
-                "date" -> date = r.textOrSkip()
-                "heading" -> heading = r.textOrSkip()
-                "blocks" -> blocks = blocks(r)
-                else -> r.skip()
-            }
-        }
-        return heading?.let { GuideAlert(date, it, blocks) }
-    }
-
     /** `[kind, text]` pairs; a kind this reader does not know reads as a paragraph rather than losing DOC's text. */
-    private fun blocks(r: JsonBytes): List<GuideBlock> = list(r) {
+    internal fun blocks(r: JsonBytes): List<GuideBlock> = list(r) {
         if (r.peek() != '['.code) { r.skip(); return@list null }
         val parts = strings(r)
         val text = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@list null
@@ -273,14 +245,18 @@ object DocGuideFiles {
             }
         }
         if (thumb == null && full == null) return null
-        return GuidePhoto(f["title"], f["alt"], f["credit"], f["creditUrl"], f["licensor"], f["licence"], f["licenceUrl"], f["attribution"], f["source"],
+        return GuidePhoto(f["title"], f["alt"], f["credit"], https(f["creditUrl"]), f["licensor"], f["licence"], https(f["licenceUrl"]),
+            f["attribution"], https(f["source"]),
             thumb ?: full, full ?: thumb)
     }
+
+    /** A link a reader may open: https only, with no whitespace, so DOC's data can never launch anything else. */
+    internal fun https(url: String?): String? = url?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) }
 
     private fun strings(r: JsonBytes): List<String> = list(r) { r.textOrSkip() }.filterNotNull()
 
     /** An array's elements, or nothing when the value here is not an array. */
-    private inline fun <T> list(r: JsonBytes, crossinline element: () -> T): List<T> {
+    internal inline fun <T> list(r: JsonBytes, crossinline element: () -> T): List<T> {
         if (r.peek() != '['.code) { r.skip(); return emptyList() }
         val out = ArrayList<T>()
         r.array { out += element() }

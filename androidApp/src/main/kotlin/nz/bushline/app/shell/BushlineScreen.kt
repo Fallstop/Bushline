@@ -153,11 +153,30 @@ private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs
         state.plan?.takeIf { state.planning }?.let { UserOverlays.planGeoJson(legs, it.points) } ?: savedRoute(state, live)
     }
     val walking = live.recording?.takeIf { !it.following }?.trail
-    val shown = remember(saved, state.planning, live.walks, walking) { shownLine(state, live) }
+    val docWalk = docWalkLine(state, live)
+    val shown = remember(saved, state.planning, live.walks, walking, docWalk) { docWalk ?: shownLine(state, live) }
     val places = remember(live.yours.places) { UserOverlays.placesGeoJson(live.yours.places.map { it.id to it.at.latLon }) }
     return remember(section, position, pin, plan, shown, places, outlines) {
         MapOverlayData(section = section, position = position, pin = pin, plan = plan, shown = shown, places = places, available = outlines)
     }
+}
+
+/**
+ * The line of the DOC walk whose page is open, drawn as a selected DOC track is, or null when there is
+ * none to draw: no walk open, or the guide has only the walk's point. Read from storage off the main thread.
+ */
+@Composable
+private fun docWalkLine(state: ShellState, live: LiveUi): String? {
+    val id = (state.stack.lastOrNull { it.isThing } as? Route.DocWalk)?.id?.takeIf { !state.planning }
+    val guide = live.guide
+    val line by androidx.compose.runtime.produceState<String?>(null, id, guide) {
+        // The last walk's line must not stay on the map while the next one's is read.
+        value = null
+        value = if (id == null || guide == null) null
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { guide.line(id) }.takeIf { it.isNotEmpty() }
+            ?.let { UserOverlays.docGeoJson(it) }
+    }
+    return line?.takeIf { id != null }
 }
 
 /** A saved route keeps its waypoints and dashed straight legs, drawn the way it was planned. */
