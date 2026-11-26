@@ -137,7 +137,7 @@ function detail(id: string): DocDetail | null {
     lengthMetres: isTrack ? lengthOf(f) : undefined,
     nearby,
     guide: guide.places.get(id),
-    alerts: guide.alerts.get(id),
+    alerts: guide.alertsFor(id),
     walks: isTrack ? guide.walksOn(lines(f), b) : undefined,
   };
 }
@@ -153,18 +153,16 @@ function hutsNear(at: LngLat, except?: string): SearchHit[] {
     .map(({ o }) => hit(o, at));
 }
 
-/** A DOC walk, the DOC tracks within 300 m of its point, and the huts near it. */
+/** A DOC walk, the DOC tracks it runs along (or near its point), its alerts, and the huts near it. */
 function walkDetail(id: string): WalkDetail | null {
   const w = guide.walks.get(id);
   if (!w) return null;
-  const tracks = [...docs.values()]
-    .filter((f) => f.properties.kind === 'tracks' && guide.nearBox(w.at, f.bounds, 300))
-    .map((f) => ({ f, d: guide.toLines(w.at, lines(f)) }))
-    .filter((x) => x.d < 300)
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 5)
-    .map(({ f }) => hit(f, w.at));
-  return { id, walk: w.walk, at: w.at, tracks, nearby: hutsNear(w.at) };
+  const tracks = guide
+    .tracksOf(w, (function* () {
+      for (const f of docs.values()) if (f.properties.kind === 'tracks') yield { f, lines: lines(f), bounds: f.bounds };
+    })())
+    .map(({ f }) => ({ ...hit(f, w.at), detail: 'DOC track' }));
+  return { id, walk: w.walk, at: w.at, lines: w.lines ?? undefined, bounds: w.bounds ?? undefined, tracks, nearby: hutsNear(w.at), alerts: guide.alertsFor(id) };
 }
 
 /** DOC huts, campsites and tracks within `radius` metres of a point, nearest first. */
@@ -194,6 +192,11 @@ const placesGo = new Promise<void>((resolve) => (placesWanted = resolve));
 let guideWanted: () => void;
 const guideGo = new Promise<void>((resolve) => (guideWanted = resolve));
 
+/** Fetch live alerts if due; when what is shown changes, the guide's info goes out again and pages reload theirs. */
+async function liveAlerts() {
+  if (await guide.refreshLive()) self.postMessage({ type: 'dataset', info: guide.guideInfo() });
+}
+
 self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
   try {
@@ -212,13 +215,22 @@ self.onmessage = async (e: MessageEvent) => {
       await run(m.doc, loadDoc);
       await Promise.all([
         run(m.places, (r) => placesGo.then(() => loadPlaces(r))),
-        run(m.guide, (r) => guideGo.then(() => guide.loadGuide(r)).then((info) => void self.postMessage({ type: 'dataset', info }))),
+        run(m.guide, (r) =>
+          guideGo
+            .then(() => guide.loadGuide(r))
+            .then((info) => {
+              self.postMessage({ type: 'dataset', info });
+              void liveAlerts();
+            }),
+        ),
       ]);
       if (ok) self.postMessage({ type: 'loaded' });
     } else if (m.type === 'places') {
       placesWanted();
     } else if (m.type === 'guide') {
       guideWanted();
+    } else if (m.type === 'live') {
+      void liveAlerts();
     } else if (m.type === 'walk') {
       self.postMessage({ type: 'reply', id: m.id, value: walkDetail(m.walkId) });
     } else if (m.type === 'search') {

@@ -25,6 +25,8 @@ export function PhotoViewer({ photos, start, onClose }: { photos: GuidePhoto[]; 
   const strip = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const full = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(start);
   const [credit, setCredit] = useState(false);
   const p = photos[at];
@@ -34,12 +36,36 @@ export function PhotoViewer({ photos, start, onClose }: { photos: GuidePhoto[]; 
     if (el && i >= 0 && i < photos.length) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' });
   };
 
+  // While open, the app underneath is inert (no focus, no screen reader); on close, focus goes
+  // back to what opened the photos.
+  // Read while rendering: by the time effects run, autoFocus has moved focus to Close.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    const root = document.getElementById('root');
+    root?.setAttribute('inert', '');
+    return () => {
+      root?.removeAttribute('inert');
+      opener?.focus?.();
+    };
+  }, [opener]);
+
+  useEffect(() => {
+    if (credit) full.current?.focus();
+  }, [credit]);
+
   useEffect(() => {
     const el = strip.current;
     if (el) el.scrollLeft = start * el.clientWidth;
     // Capture: Escape here closes the photos, not the page under them.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      else if (e.key === 'Tab') {
+        // Focus stays among the photos' own controls.
+        const els = [...(box.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex="0"]') ?? [])].filter((x) => x.offsetParent);
+        if (!els.length) return;
+        const i = els.indexOf(document.activeElement as HTMLElement);
+        els[(i + (e.shiftKey ? -1 : 1) + els.length) % els.length].focus();
+      }
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         const el = strip.current;
         const i = el ? Math.round(el.scrollLeft / el.clientWidth) : 0;
@@ -88,6 +114,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: GuidePhoto[]; 
 
   return createPortal(
     <div
+      ref={box}
       className="lightbox"
       role="dialog"
       aria-modal="true"
@@ -121,7 +148,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: GuidePhoto[]; 
         </div>
         <figcaption className="lb-caption">
           {credit ? (
-            <div className="lb-credit-full">
+            <div className="lb-credit-full" ref={full} tabIndex={-1}>
               {p.title && <p className="lb-title">{p.title}</p>}
               <p>
                 Photo: {link(p.creditUrl, author(p))} · {link(p.licenceUrl, licenceName(p))}

@@ -1,77 +1,164 @@
 // The DOC guide inside the data worker: loaded after DOC, joined to DOC's huts and
-// campsites by feature ID, and its walks indexed for search and for track pages.
+// campsites by feature ID, and its walks indexed for search, walk pages and track pages.
+// Walks may be Points (the 2026-11-24 guide) or DOC's lines with a marker (2026-11-26).
 
 import { dataset, datasetFile, type Record } from './api';
 import { distance, fold, fromHere, type LngLat } from './geo';
-import { difficulty, type GuideAlert, type GuidePlace, type GuideWalk } from './guide';
+import { difficulty, type Alerts, type GuideAlert, type GuidePlace, type GuideWalk } from './guide';
+import { choose, cleanAlerts, LIVE_ALERTS_URL, LiveAlerts, type AlertSet } from './liveAlerts';
 import type { DatasetInfo, SearchHit } from './types';
+import { boundsOf, nearBox, pieceOfWalk, sharesStretch, toLines, walkIndex, walkLines, walkPoint, type Bounds, type WalkIndex } from './walkGeometry';
 
-export interface Walk { id: string; walk: GuideWalk; at: LngLat; folded: string }
+export interface Walk {
+  id: string;
+  walk: GuideWalk;
+  /** DOC's pin, else the Point, else the line's first vertex. */
+  at: LngLat;
+  lines: LngLat[][] | null;
+  bounds: Bounds | null;
+  folded: string;
+  /** Built on first use (see walkIndex). */
+  index?: WalkIndex;
+}
 
 export const places = new Map<string, GuidePlace>();
-export const alerts = new Map<string, GuideAlert[]>();
+/** The release's alerts: the baseline whenever no newer live copy is in hand. */
+let releaseAlerts: AlertSet = { byId: new Map<string, Alerts>() };
+let info: DatasetInfo | null = null;
 export const walks = new Map<string, Walk>();
 
 type Fc<P> = { features: { id: string; geometry: { type: string; coordinates: unknown } | null; properties: P }[] };
 
 export async function loadGuide(r: Record): Promise<DatasetInfo> {
   const d = await dataset(r);
-  const file = (id: string) => d.files.find((f) => f.id === id);
   const read = <P,>(id: string) => {
-    const f = file(id);
+    const f = d.files.find((x) => x.id === id);
     return f ? datasetFile<Fc<P>>(f) : Promise.resolve({ features: [] } as Fc<P>);
   };
   const [huts, campsites, alertFc, walkFc] = await Promise.all([
     read<GuidePlace>('huts'),
     read<GuidePlace>('campsites'),
-    read<{ alerts: GuideAlert[] }>('alerts'),
+    read<{ alerts: GuideAlert[]; fetchedAt?: string }>('alerts'),
     read<GuideWalk>('walks'),
   ]);
   for (const f of [...huts.features, ...campsites.features]) places.set(f.id, f.properties);
-  for (const f of alertFc.features) alerts.set(f.id, f.properties.alerts);
-  for (const f of walkFc.features) {
-    const g = f.geometry;
-    // DOC's layer gives a point; a line would be placed at its first vertex.
-    const at = (g?.type === 'Point' ? g.coordinates : g?.type === 'LineString' ? (g.coordinates as LngLat[])[0] : null) as LngLat | null;
-    if (at) walks.set(f.id, { id: f.id, walk: f.properties, at, folded: fold(f.properties.name ?? '') });
+  let newest: string | undefined;
+  const byId = new Map<string, Alerts>();
+  for (const f of alertFc.features) {
+    const { alerts: list, fetchedAt } = f.properties;
+    const clean = cleanAlerts(list);
+    if (clean.length) byId.set(f.id, { alerts: clean, fetchedAt });
+    if (fetchedAt && (!newest || fetchedAt > newest)) newest = fetchedAt;
   }
-  return { id: d.id, name: d.name, snapshotDate: d.snapshotDate, attribution: d.attribution };
+  for (const f of walkFc.features) {
+    const at = walkPoint(f.properties.marker, f.geometry);
+    if (!at) continue;
+    const lines = walkLines(f.geometry);
+    walks.set(f.id, { id: f.id, walk: f.properties, at, lines, bounds: lines && boundsOf(lines), folded: fold(f.properties.name ?? '') });
+  }
+  // The descriptor's `doc-alerts` source names the newest fetch; the features say it too; a
+  // guide from before either (2026-11-24) has only its snapshot date.
+  const source = (d.sources as { id: string; acquiredAt?: string }[]).find((s) => s.id === 'doc-alerts');
+  const checkedAt = source?.acquiredAt ?? newest ?? `${d.snapshotDate}T00:00:00Z`;
+  // A page's alerts are as old as the set's check unless the feature says otherwise, so pages
+  // with and without alerts agree.
+  for (const a of byId.values()) a.fetchedAt ??= checkedAt;
+  releaseAlerts = { checkedAt, byId };
+  info = { id: d.id, name: d.name, snapshotDate: d.snapshotDate, attribution: d.attribution };
+  await restoreLive();
+  return guideInfo()!;
 }
 
-export const walkHit = (w: Walk, from: LngLat): SearchHit => ({ kind: 'walk', id: w.id, name: w.walk.name, detail: fromHere(from, w.at), at: w.at });
+// ---- live alerts (the live-alerts contract) ----
 
-/** Metres from a point to the nearest point of some lines (flat-earth: fine within a few kilometres). */
-export function toLines(p: LngLat, lines: LngLat[][]): number {
-  const kx = 111320 * Math.cos((p[1] * Math.PI) / 180), ky = 110574;
-  let best = Infinity;
-  const at = (q: LngLat) => [(q[0] - p[0]) * kx, (q[1] - p[1]) * ky];
-  for (const line of lines) {
-    if (line.length === 1) best = Math.min(best, Math.hypot(...(at(line[0]) as [number, number])));
-    for (let i = 1; i < line.length; i++) {
-      const [ax, ay] = at(line[i - 1]), [bx, by] = at(line[i]);
-      const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
-      const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
-      best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+const KEPT = 'bushline-live-alerts';
+const live = new LiveAlerts(fetch.bind(globalThis), Date.now, (text, etag) => {
+  if (typeof caches === 'undefined') return; // not on an insecure origin
+  void caches
+    .open(KEPT)
+    .then((c) => c.put(LIVE_ALERTS_URL, new Response(text, { headers: { 'Content-Type': 'application/json', 'X-ETag': etag ?? '' } })))
+    .catch(() => {});
+});
+
+/** The copy kept by an earlier visit, so a cold start offline still has the last live alerts. */
+async function restoreLive() {
+  try {
+    if (typeof caches === 'undefined') return;
+    const kept = await caches.open(KEPT).then((c) => c.match(LIVE_ALERTS_URL));
+    if (kept) live.restore(await kept.json(), kept.headers.get('X-ETag') || null);
+  } catch {
+    // Nothing kept, or no Cache Storage here: the release's alerts stand.
+  }
+}
+
+const shown = () => choose(releaseAlerts, live.copy);
+
+/** A hut, campsite or walk's current alerts, from whichever copy was checked last. */
+export const alertsFor = (id: string) => shown().byId.get(id);
+
+/** The guide's dataset info, its `alertsAt` saying when the alerts shown were checked. */
+export const guideInfo = (): DatasetInfo | null => info && { ...info, alertsAt: shown().checkedAt, alertsAttribution: shown().attribution };
+
+/** Ask for live alerts (rate-limited); true when what is shown changed. Before the guide has loaded, nothing to do. */
+export async function refreshLive(): Promise<boolean> {
+  if (!info) return false;
+  return live.refresh();
+}
+
+const indexOf = (w: Walk) => (w.index ??= walkIndex(w.lines ?? [], w.walk.marker));
+const nearWalk = (w: Walk) => indexOf(w).near;
+
+export const walkHit = (w: Walk, from: LngLat): SearchHit => ({
+  kind: 'walk',
+  id: w.id,
+  name: w.walk.name,
+  detail: fromHere(from, w.at),
+  at: w.at,
+  bounds: w.bounds ?? undefined,
+});
+
+const gradeAndTime = (w: Walk) => [difficulty(w.walk), w.walk.time].filter(Boolean).join(' · ');
+
+/**
+ * Walks on a track: those whose line shares a good stretch of it, most shared first, then
+ * walks with only a point that lies within 150 m of it, nearest first.
+ */
+export function walksOn(lines: LngLat[][], bounds: Bounds): SearchHit[] {
+  const byLine: { w: Walk; shared: number }[] = [];
+  const byPoint: { w: Walk; d: number }[] = [];
+  for (const w of walks.values()) {
+    if (w.lines && w.bounds) {
+      if (!nearBox(w.bounds, bounds, 30)) continue;
+      const shared = sharesStretch(lines, w.lines, nearWalk(w));
+      if (shared) byLine.push({ w, shared });
+    } else if (nearBox(w.at, bounds, 150)) {
+      const d = toLines(w.at, lines);
+      if (d < 150) byPoint.push({ w, d });
     }
   }
-  return best;
-}
-
-/** Whether a point lies within `m` metres of a bounding box (a cheap test before `toLines`). */
-export function nearBox(p: LngLat, b: [number, number, number, number], m: number) {
-  const dy = m / 110574, dx = m / (111320 * Math.cos((p[1] * Math.PI) / 180));
-  return p[0] >= b[0] - dx && p[0] <= b[2] + dx && p[1] >= b[1] - dy && p[1] <= b[3] + dy;
-}
-
-/** Walks whose point lies within `m` metres of a track's lines, nearest first. */
-export function walksOn(lines: LngLat[][], bounds: [number, number, number, number], m = 150): SearchHit[] {
-  return [...walks.values()]
-    .filter((w) => nearBox(w.at, bounds, m))
-    .map((w) => ({ w, d: toLines(w.at, lines) }))
-    .filter((x) => x.d < m)
-    .sort((a, b) => a.d - b.d)
+  return [...byLine.sort((a, b) => b.shared - a.shared), ...byPoint.sort((a, b) => a.d - b.d)]
     .slice(0, 8)
-    .map(({ w }) => ({ ...walkHit(w, w.at), detail: [difficulty(w.walk), w.walk.time].filter(Boolean).join(' · ') }));
+    .map(({ w }) => ({ ...walkHit(w, w.at), detail: gradeAndTime(w) }));
+}
+
+/**
+ * DOC tracks for a walk page, given every track's lines and bounds: the pieces of the walk's
+ * line in order along it (tiny spurs left out), or for a walk with only a point, the tracks
+ * within 300 m of it, nearest first.
+ */
+export function tracksOf<T extends { lines: LngLat[][]; bounds: Bounds }>(w: Walk, tracks: Iterable<T>): T[] {
+  const found: { t: T; rank: number }[] = [];
+  for (const t of tracks) {
+    if (w.lines && w.bounds) {
+      if (!nearBox(t.bounds, w.bounds, 30)) continue;
+      const piece = pieceOfWalk(t.lines, indexOf(w));
+      if (piece) found.push({ t, rank: piece.along });
+    } else if (nearBox(w.at, t.bounds, 300)) {
+      const d = toLines(w.at, t.lines);
+      if (d < 300) found.push({ t, rank: d });
+    }
+  }
+  return found.sort((a, b) => a.rank - b.rank).map((x) => x.t);
 }
 
 export function searchWalks(term: string, from: LngLat) {

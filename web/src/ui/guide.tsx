@@ -1,8 +1,8 @@
-// Page parts for the DOC guide: DOC's alerts, photos, introduction and sections,
+// Page parts for the DOC guide: DOC's photos, introduction and sections,
 // shown in DOC's own words, with the link back to DOC's page.
 
 import { useState, type ReactNode } from 'react';
-import type { Block, GuideAlert, GuidePhoto, GuideSection } from '../lib/guide';
+import type { Block, GuidePhoto, GuideSection } from '../lib/guide';
 import { variant } from '../lib/guide';
 import { More } from './common';
 import { Icon } from './icons';
@@ -29,36 +29,6 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
     else out.push(<p key={i} className="g-p">{text}</p>);
   }
   return <>{out}</>;
-}
-
-/** Current alerts as one compact warning that lists their headings and opens to DOC's text. */
-export function Alerts({ alerts, asOf }: { alerts: GuideAlert[]; asOf: string }) {
-  return (
-    <details className="g-alerts">
-      <summary>
-        <Icon name="alert" size={16} />
-        <span className="g-alert-headings">
-          {alerts.map((a, i) => (
-            <span key={i} className="g-alert-heading">
-              {a.heading}
-            </span>
-          ))}
-        </span>
-        <span className="g-alerts-title">{alerts.length > 1 ? 'DOC alerts' : 'DOC alert'}</span>
-        <Icon name="chevron" size={16} className="g-chevron" />
-      </summary>
-      <div className="g-alert-body">
-        {alerts.map((a, i) => (
-          <div key={i}>
-            <h3 className="g-h">{a.heading}</h3>
-            <Blocks blocks={a.blocks} />
-            {a.date && !a.blocks.some(([, t]) => t.includes(a.date!)) && <p className="g-p">{a.date}</p>}
-          </div>
-        ))}
-        <p className="g-alert-asof">As of the DOC guide of {asOf}</p>
-      </div>
-    </details>
-  );
 }
 
 /** One row of thumbnails; a photo that fails to load drops out. Tapping one opens the viewer. */

@@ -9,6 +9,7 @@
     "dev": "node scripts/sync-assets.mjs && vite",
     "build": "node scripts/sync-assets.mjs && tsc --noEmit -p . && vite build",
     "check": "tsc --noEmit -p .",
+    "test": "node --test test/*.test.ts",
     "preview": "wrangler dev",
     "deploy": "sh scripts/deploy.sh"
   },

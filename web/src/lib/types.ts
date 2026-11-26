@@ -1,5 +1,5 @@
 import type { LngLat } from './geo';
-import type { GuideAlert, GuidePlace } from './guide';
+import type { Alerts, GuidePlace } from './guide';
 
 export type DocKind = 'tracks' | 'huts' | 'campsites';
 
@@ -44,7 +44,7 @@ export interface DocDetail {
   nearby: SearchHit[];
   /** What the DOC guide says about a hut or campsite, once the guide has loaded. */
   guide?: GuidePlace;
-  alerts?: GuideAlert[];
+  alerts?: Alerts;
   /** DOC walks starting on a track. */
   walks?: SearchHit[];
 }
@@ -54,4 +54,8 @@ export interface DatasetInfo {
   name: string;
   snapshotDate: string;
   attribution: string;
+  /** The guide's: when DOC's alerts were last fetched, if the guide says. */
+  alertsAt?: string;
+  /** The live alerts' own credit line, while live alerts are shown. */
+  alertsAttribution?: string;
 }

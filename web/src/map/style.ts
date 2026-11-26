@@ -62,6 +62,7 @@ export function buildStyle(layers: Map<string, LayerJson>): Wired {
     .filter((l) => !('source' in l) || (l.source as string) in sources)
     .map((l) => (l.id === 'imagery-fallback-raster' && fallbackMin != null ? { ...l, minzoom: fallbackMin } : l));
   if (dem) out = splitRelief(sources, out, dem);
+  out = withWalkLine(sources, out);
   // The vector Topo layer goes over the scanned sheets and their relief, under everything else.
   const lastRelief = out.reduce((at, l, i) => (l.id.startsWith('relief-raster') || l.id === 'topo-raster' ? i : at), -1);
   const topoBefore = out[lastRelief + 1]?.id;
@@ -74,6 +75,22 @@ export function buildStyle(layers: Map<string, LayerJson>): Wired {
     rasterFrom: { topo: from('topo'), aerial: from('satellite') ?? from('imagery') },
     topoBefore,
   };
+}
+
+/** The id of the source a walk page puts DOC's line for the walk in. */
+export const WALK_SOURCE = 'walk-selected';
+
+/**
+ * A DOC walk's line, drawn like a selected DOC track (the guide's walks are not in the DOC
+ * dataset's track source). Always shown, at every zoom: a walk page frames the whole line.
+ */
+function withWalkLine(sources: { [id: string]: SourceSpecification }, layers: LayerSpecification[]) {
+  sources[WALK_SOURCE] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+  return layers.flatMap((l) => {
+    if (l.id !== 'doc-track-selected-casing' && l.id !== 'doc-track-selected') return [l];
+    const { filter: _f, minzoom: _m, ...rest } = l as LayerSpecification & { filter?: unknown; minzoom?: number };
+    return [l, { ...rest, id: l.id.replace('doc-track', 'walk'), source: WALK_SOURCE } as LayerSpecification];
+  });
 }
 
 /** Elevation cells from cellZoom, the overview archive below it (ReliefStyle.split). */
