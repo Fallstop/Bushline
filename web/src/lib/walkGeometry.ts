@@ -169,6 +169,7 @@ export function mainLine(lines: LngLat[][], marker?: LngLat | null): LngLat[] {
   };
   for (let n = 0; n < ends.length; n++) walk(n, new Set(), 0, []);
   const line = best.path.flatMap(({ l, reversed }, k) => (reversed ? [...l].reverse() : l).slice(k ? 1 : 0));
+  if (!line.length) return parts[0]; // every part of zero length
   return marker && metres(line[line.length - 1], marker) < metres(line[0], marker) ? line.reverse() : line;
 }
 

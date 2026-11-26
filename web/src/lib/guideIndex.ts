@@ -5,7 +5,7 @@
 import { dataset, datasetFile, type Record } from './api';
 import { distance, fold, fromHere, type LngLat } from './geo';
 import { difficulty, type Alerts, type GuideAlert, type GuidePlace, type GuideWalk } from './guide';
-import { choose, LIVE_ALERTS_URL, LiveAlerts, type AlertSet } from './liveAlerts';
+import { choose, cleanAlerts, LIVE_ALERTS_URL, LiveAlerts, type AlertSet } from './liveAlerts';
 import type { DatasetInfo, SearchHit } from './types';
 import { boundsOf, nearBox, pieceOfWalk, sharesStretch, toLines, walkIndex, walkLines, walkPoint, type Bounds, type WalkIndex } from './walkGeometry';
 
@@ -46,7 +46,8 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
   const byId = new Map<string, Alerts>();
   for (const f of alertFc.features) {
     const { alerts: list, fetchedAt } = f.properties;
-    byId.set(f.id, { alerts: list, fetchedAt });
+    const clean = cleanAlerts(list);
+    if (clean.length) byId.set(f.id, { alerts: clean, fetchedAt });
     if (fetchedAt && (!newest || fetchedAt > newest)) newest = fetchedAt;
   }
   for (const f of walkFc.features) {
@@ -58,7 +59,11 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
   // The descriptor's `doc-alerts` source names the newest fetch; the features say it too; a
   // guide from before either (2026-11-24) has only its snapshot date.
   const source = (d.sources as { id: string; acquiredAt?: string }[]).find((s) => s.id === 'doc-alerts');
-  releaseAlerts = { checkedAt: source?.acquiredAt ?? newest ?? `${d.snapshotDate}T00:00:00Z`, byId };
+  const checkedAt = source?.acquiredAt ?? newest ?? `${d.snapshotDate}T00:00:00Z`;
+  // A page's alerts are as old as the set's check unless the feature says otherwise, so pages
+  // with and without alerts agree.
+  for (const a of byId.values()) a.fetchedAt ??= checkedAt;
+  releaseAlerts = { checkedAt, byId };
   info = { id: d.id, name: d.name, snapshotDate: d.snapshotDate, attribution: d.attribution };
   await restoreLive();
   return guideInfo()!;
@@ -68,8 +73,9 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
 
 const KEPT = 'bushline-live-alerts';
 const live = new LiveAlerts(fetch.bind(globalThis), Date.now, (text, etag) => {
+  if (typeof caches === 'undefined') return; // not on an insecure origin
   void caches
-    ?.open(KEPT)
+    .open(KEPT)
     .then((c) => c.put(LIVE_ALERTS_URL, new Response(text, { headers: { 'Content-Type': 'application/json', 'X-ETag': etag ?? '' } })))
     .catch(() => {});
 });
@@ -77,7 +83,8 @@ const live = new LiveAlerts(fetch.bind(globalThis), Date.now, (text, etag) => {
 /** The copy kept by an earlier visit, so a cold start offline still has the last live alerts. */
 async function restoreLive() {
   try {
-    const kept = await caches?.open(KEPT).then((c) => c.match(LIVE_ALERTS_URL));
+    if (typeof caches === 'undefined') return;
+    const kept = await caches.open(KEPT).then((c) => c.match(LIVE_ALERTS_URL));
     if (kept) live.restore(await kept.json(), kept.headers.get('X-ETag') || null);
   } catch {
     // Nothing kept, or no Cache Storage here: the release's alerts stand.
@@ -90,7 +97,7 @@ const shown = () => choose(releaseAlerts, live.copy);
 export const alertsFor = (id: string) => shown().byId.get(id);
 
 /** The guide's dataset info, its `alertsAt` saying when the alerts shown were checked. */
-export const guideInfo = (): DatasetInfo | null => info && { ...info, alertsAt: shown().checkedAt };
+export const guideInfo = (): DatasetInfo | null => info && { ...info, alertsAt: shown().checkedAt, alertsAttribution: shown().attribution };
 
 /** Ask for live alerts (rate-limited); true when what is shown changed. Before the guide has loaded, nothing to do. */
 export async function refreshLive(): Promise<boolean> {

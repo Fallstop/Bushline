@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { choose, LIVE_MIN_INTERVAL_MS, LiveAlerts, parseLive, type AlertSet } from '../src/lib/liveAlerts.ts';
+import { choose, cleanAlerts, LIVE_MIN_INTERVAL_MS, LiveAlerts, parseLive, type AlertSet } from '../src/lib/liveAlerts.ts';
 
 const alert = (heading: string, extra = {}) => ({ date: '1 December 2026', heading, blocks: [['p', 'text']], ...extra });
 const body = (checkedAt: string, features: unknown[] = [{ id: 'doc:HUT', geometry: null, properties: { kind: 'hut', name: 'Hut', alerts: [alert('Live')] } }]) => ({
@@ -105,4 +105,42 @@ test('restore: a kept copy is used until a newer one arrives, never over a newer
   assert.equal(live.copy?.checkedAt, '2026-12-01T00:00:00Z');
   live.restore({ junk: true }, null);
   assert.equal(live.copy?.checkedAt, '2026-12-01T00:00:00Z');
+});
+
+test('bad alert records are dropped, not shown: one cannot break a page', () => {
+  const set = parseLive(
+    body('2026-12-01T00:00:00Z', [
+      { id: 'doc:HUT', geometry: null, properties: { alerts: [
+        alert('Good'),
+        { heading: 'No blocks' },
+        { heading: 42, blocks: [] },
+        null,
+        { heading: 'Mixed blocks', blocks: [['p', 'kept'], ['p', 7], 'x', ['p'], null], date: 3 },
+      ] } },
+      { id: 'doc:EMPTY', geometry: null, properties: { alerts: [{ nonsense: true }] } },
+      { id: 'doc:NOTLIST', geometry: null, properties: { alerts: 'x' } },
+    ]),
+  )!;
+  const hut = set.byId.get('doc:HUT')!.alerts;
+  assert.deepEqual(hut.map((a) => a.heading), ['Good', 'Mixed blocks']);
+  assert.deepEqual(hut[1].blocks, [['p', 'kept']]);
+  assert.equal(hut[1].date, undefined);
+  assert.equal(set.byId.has('doc:EMPTY'), false);
+  assert.equal(set.byId.has('doc:NOTLIST'), false);
+});
+
+test('release alerts go through the same cleaning, links included', () => {
+  const clean = cleanAlerts([alert('A', { links: [{ text: 'x', url: 'javascript:alert(1)' }, { text: 'Map', url: 'https://doc.govt.nz/m' }] }), { heading: 'B' }]);
+  assert.deepEqual(clean.map((a) => a.heading), ['A']);
+  assert.deepEqual(clean[0].links, [{ text: 'Map', url: 'https://doc.govt.nz/m' }]);
+  assert.deepEqual(cleanAlerts('nope'), []);
+});
+
+test("the live body's attribution is kept with its copy", () => {
+  assert.equal(parseLive(body('2026-12-01T00:00:00Z'))!.attribution, 'DOC');
+  assert.equal(parseLive({ ...body('2026-12-01T00:00:00Z'), attribution: 5 })!.attribution, undefined);
+});
+
+test('a 15-minute timer is never skipped by the gate', () => {
+  assert.ok(LIVE_MIN_INTERVAL_MS < 15 * 60 * 1000);
 });

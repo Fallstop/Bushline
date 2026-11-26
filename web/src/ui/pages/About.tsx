@@ -40,6 +40,8 @@ export function About() {
         {datasets.map((d) => (
           <Fact key={d.id} k={d.name} v={d.attribution} />
         ))}
+        {/* Live alerts come with their own credit line; it applies only while they are shown. */}
+        {datasets.map((d) => d.alertsAttribution && <Fact key={`${d.id}-alerts`} k="DOC alerts" v={d.alertsAttribution} />)}
       </Section>
       <Section title="Open source">
         <p className="t-small">

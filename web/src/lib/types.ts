@@ -56,4 +56,6 @@ export interface DatasetInfo {
   attribution: string;
   /** The guide's: when DOC's alerts were last fetched, if the guide says. */
   alertsAt?: string;
+  /** The live alerts' own credit line, while live alerts are shown. */
+  alertsAttribution?: string;
 }

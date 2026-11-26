@@ -7,35 +7,59 @@ import type { Alerts, GuideAlert } from './guide';
 
 export const LIVE_ALERTS_URL = '/v1/live/doc-alerts.json';
 /** The least time between two requests that got an answer. */
-export const LIVE_MIN_INTERVAL_MS = 15 * 60 * 1000;
+// 14, not 15: the page's 15-minute timer would otherwise land just inside the gate and skip.
+export const LIVE_MIN_INTERVAL_MS = 14 * 60 * 1000;
 
 /** One copy of the alerts: when DOC was last checked for them, and each page's list. */
 export interface AlertSet {
   /** ISO time; for the release, its `doc-alerts` source's acquiredAt (else the newest fetchedAt, else the snapshot date). */
   checkedAt?: string;
   byId: Map<string, Alerts>;
+  /** The live body's credit line, when this copy is the live one. */
+  attribution?: string;
 }
 
 /** A live body, or null when it is not one this client understands. */
 export function parseLive(body: unknown): AlertSet | null {
-  const b = body as { schemaVersion?: unknown; dataset?: unknown; checkedAt?: unknown; features?: unknown };
+  const b = body as { schemaVersion?: unknown; dataset?: unknown; checkedAt?: unknown; features?: unknown; attribution?: unknown };
   if (!b || typeof b !== 'object' || b.schemaVersion !== 1 || b.dataset !== 'doc-guide') return null;
   if (typeof b.checkedAt !== 'string' || Number.isNaN(Date.parse(b.checkedAt)) || !Array.isArray(b.features)) return null;
   const byId = new Map<string, Alerts>();
   for (const f of b.features as { id?: unknown; properties?: { alerts?: unknown } }[]) {
     const list = f?.properties?.alerts;
     if (typeof f?.id !== 'string' || !Array.isArray(list)) continue;
+    const alerts = cleanAlerts(list);
     // Every alert in this copy is as fresh as the check that produced it.
-    byId.set(f.id, { alerts: (list as GuideAlert[]).map(cleanLinks), fetchedAt: b.checkedAt });
+    if (alerts.length) byId.set(f.id, { alerts, fetchedAt: b.checkedAt });
   }
-  return { checkedAt: b.checkedAt, byId };
+  return { checkedAt: b.checkedAt, byId, attribution: typeof b.attribution === 'string' ? b.attribution : undefined };
 }
 
-/** Links are shown as they come, so only well-formed https ones are kept. */
-function cleanLinks(a: GuideAlert): GuideAlert {
-  if (!a.links) return a;
-  const links = a.links.filter((l) => typeof l?.text === 'string' && typeof l?.url === 'string' && /^https:\/\/[^\s]+$/.test(l.url));
-  return { ...a, links: links.length ? links : undefined };
+const isBlock = (x: unknown): x is GuideAlert['blocks'][number] => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && typeof x[1] === 'string';
+
+/**
+ * Only alerts the page can show: a string heading and blocks of [kind, text] strings (other
+ * blocks dropped), an optional string date, and well-formed https links. Anything else is left
+ * out, so one bad record cannot break a page.
+ */
+export function cleanAlerts(list: unknown): GuideAlert[] {
+  if (!Array.isArray(list)) return [];
+  const out: GuideAlert[] = [];
+  for (const a of list as Partial<Record<keyof GuideAlert, unknown>>[]) {
+    if (!a || typeof a.heading !== 'string' || !Array.isArray(a.blocks)) continue;
+    const links = Array.isArray(a.links)
+      ? (a.links as { text?: unknown; url?: unknown }[]).filter(
+          (l): l is { text: string; url: string } => typeof l?.text === 'string' && typeof l?.url === 'string' && /^https:\/\/[^\s]+$/.test(l.url),
+        )
+      : [];
+    out.push({
+      heading: a.heading,
+      blocks: a.blocks.filter(isBlock),
+      ...(typeof a.date === 'string' ? { date: a.date } : {}),
+      ...(links.length ? { links } : {}),
+    });
+  }
+  return out;
 }
 
 const time = (iso?: string) => (iso ? Date.parse(iso) : NaN);

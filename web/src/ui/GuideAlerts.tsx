@@ -1,5 +1,5 @@
-// DOC's current alerts for a hut, campsite or walk, and how old they are (docs/doc-guide.md
-// "Refresh"): past 3 days they may be out of date; past 14 the refresh has stopped, so DOC's
+// DOC's current alerts for a hut, campsite or walk, and how old they are (docs/tile-api.md
+// "Live data"): past 3 days they may be out of date; past 14 the refresh has stopped, so DOC's
 // text is held back and the page sends people to DOC instead.
 
 import { alertAge, formatDay } from '../lib/alertAge';
@@ -46,7 +46,10 @@ export function GuideAlerts({ alerts, url, now = new Date() }: { alerts?: Alerts
     <details className="g-alerts">
       <summary>
         <Icon name="alert" size={16} />
-        <span className="g-alert-headings">{headings}</span>
+        <span className="g-alert-headings">
+          {headings}
+          {age?.freshness === 'aging' && <span className="g-alert-aging">As of {formatDay(age.at)}, may be out of date</span>}
+        </span>
         <span className="g-alerts-title">{list.length > 1 ? 'DOC alerts' : 'DOC alert'}</span>
         <Icon name="chevron" size={16} className="g-chevron" />
       </summary>

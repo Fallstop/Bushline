@@ -131,3 +131,9 @@ test('a short piece on a side trip, not the main line, is left out; a long side 
   const trip = pieceOfWalk([[[173 + east(3000), LAT + north(600)], [173 + east(3000), LAT + north(2000)]]], walk)!;
   assert.ok(trip.along > 3000); // after the main line's first 3 km, where the trip leaves it
 });
+
+test('main line: a walk whose parts all have zero length does not throw', () => {
+  const dot: LngLat[] = [[170, -43], [170, -43]];
+  assert.deepEqual(mainLine([dot], [170.1, -43]), dot);
+  assert.ok(walkIndex([dot], [170.1, -43]));
+});

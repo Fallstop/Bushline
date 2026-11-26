@@ -1,6 +1,6 @@
-// How old DOC's alerts are, and what a page may say about them (docs/doc-guide.md "Refresh").
-// A daily job refreshes them and republishes at least weekly, so past 3 days they may have
-// changed, and past 14 the refresh has stopped. Self-contained, for `node --test`.
+// How old DOC's alerts are, and what a page may say about them (docs/tile-api.md "Live data":
+// the live-alerts contract). Past 3 days they may have changed; past 14 nothing has checked DOC
+// for two weeks. Self-contained, for `node --test`.
 
 export type AlertFreshness = 'fresh' | 'aging' | 'stale';
 

@@ -12,6 +12,7 @@ import { Home } from './ui/pages/Home';
 import { Layers } from './ui/pages/Layers';
 import { Place } from './ui/pages/Place';
 import { Walk } from './ui/pages/Walk';
+import { PageBoundary } from './ui/PageBoundary';
 
 function Page() {
   const page = useApp(currentPage);
@@ -21,7 +22,8 @@ function Page() {
     case 'about':
       return <About />;
     case 'doc':
-      return page.id.startsWith('doc-walk:') ? <Walk id={page.id} /> : <Doc id={page.id} />;
+      // Keyed: another hut or walk is a new page, not this one's state carried over.
+      return page.id.startsWith('doc-walk:') ? <Walk key={page.id} id={page.id} /> : <Doc key={page.id} id={page.id} />;
     case 'place':
       return <Place hit={page.hit} />;
     default:
@@ -102,7 +104,9 @@ export function App() {
       </div>
       <Sheet edge={<Edge />} pageKey={key}>
         <div key={key} className={`page${back ? ' back' : ''}`}>
-          <Page />
+          <PageBoundary>
+            <Page />
+          </PageBoundary>
         </div>
       </Sheet>
     </div>
