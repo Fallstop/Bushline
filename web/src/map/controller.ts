@@ -13,7 +13,7 @@ import { useApp, type Basemap, type Overlays } from '../state/store';
 import { docUrl } from './docScheme';
 import { startData } from './mapData';
 import { CAMERA_KEY, opensOnVector, savedCamera, startCamera, startMpp, useMap, vectorDraws } from './mapState';
-import { buildStyle, isVisible, MAX_ZOOM, type Wired } from './style';
+import { buildStyle, isVisible, MAX_ZOOM, WALK_SOURCE, type Wired } from './style';
 import { addTent, registerDemFill, registerDocJson } from './symbols';
 import { bootTopo, OVERVIEW_BELOW, stopTopoWorkers } from './topoBoot';
 
@@ -153,6 +153,17 @@ function applySelection() {
   for (const l of ['doc-track-selected-casing', 'doc-track-selected']) if (map.getLayer(l)) map.setFilter(l, ['==', ['get', 'assetId'], id]);
 }
 
+let walkLine: LngLat[][] | null = null;
+/** Draw a DOC walk's line as the selected line (null clears it). */
+export function showWalkLine(lines: LngLat[][] | null) {
+  walkLine = lines;
+  applyWalkLine();
+}
+function applyWalkLine() {
+  const src = map?.getSource(WALK_SOURCE) as maplibregl.GeoJSONSource | undefined;
+  src?.setData({ type: 'FeatureCollection', features: walkLine ? [{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: walkLine } }] : [] });
+}
+
 let starting: Promise<void> | null = null;
 
 /**
@@ -224,6 +235,7 @@ async function build(container: HTMLElement) {
       styled = true;
       applyVisibility();
       applySelection();
+      applyWalkLine();
     });
     m.on('load', () => {
       applyVisibility();

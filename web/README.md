@@ -46,6 +46,7 @@ pnpm install
 pnpm topo        # build the vector Topo renderer to src/topo/pkg (ignored)
 pnpm dev         # http://127.0.0.1:8090, proxying /v1 and /topo to BUSHLINE_API_ORIGIN
 pnpm check       # TypeScript
+pnpm test        # unit tests (node --test): walk geometry, alert age
 node scripts/bench.mjs --url http://localhost:4173   # load and frame timings; see ../docs/web-performance.md
 ```
 

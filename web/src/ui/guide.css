@@ -36,6 +36,11 @@
 .g-alerts[open] .g-alert-headings { display: none; }
 .g-alerts-title { display: none; flex: 1; font: 600 13px/18px var(--sans); }
 .g-alerts[open] .g-alerts-title { display: block; }
+.g-alerts-row { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px 4px; }
+.g-alerts-row > svg { flex: none; margin-top: 1px; }
+.g-alerts-stale .g-alert-asof { margin: 0; padding: 0 12px 10px 36px; }
+.g-alert-asof a, .g-alerts-unchecked a { color: inherit; text-underline-offset: 2px; }
+.g-alerts-unchecked { margin: 10px 0; }
 .g-alert-body { padding: 0 12px 10px 36px; }
 .g-alert-body .g-h { font-size: 13px; line-height: 18px; color: var(--marker-ink); margin: 12px 0 3px; }
 .g-alert-body .g-h:first-child { margin-top: 0; }

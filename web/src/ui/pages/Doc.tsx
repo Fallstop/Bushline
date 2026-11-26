@@ -6,7 +6,8 @@ import type { DocDetail, DocFeature } from '../../lib/types';
 import { frame, flyTo, useMap } from '../../map/controller';
 import { useApp } from '../../state/store';
 import { Action, Fact, More, PageHeader, Row, Section, sentence, shareLink, snapshot } from '../common';
-import { Alerts, DocLink, GuideDate, Intro, Photos, Sections } from '../guide';
+import { DocLink, GuideDate, Intro, Photos, Sections } from '../guide';
+import { GuideAlerts } from '../GuideAlerts';
 import { openHit } from './Home';
 
 const char = (f: DocFeature, key: string) => f.properties.characteristics?.[key]?.filter((v): v is string => v != null) ?? [];
@@ -137,7 +138,7 @@ export function Doc({ id }: { id: string }) {
         </Action>
       </div>
       {status && status !== 'OPEN' && <p className="note warn">DOC lists this {camp ? 'campsite' : 'hut'} as {sentence(status).toLowerCase()}.</p>}
-      {d.alerts && d.alerts.length > 0 && <Alerts alerts={d.alerts} asOf={guideDate} />}
+      <GuideAlerts alerts={d.alerts} url={g?.url} />
       {g?.photos && <Photos photos={g.photos} />}
       {g && <Intro intro={g.intro} body={g.body} />}
       {facilities.length > 0 && (

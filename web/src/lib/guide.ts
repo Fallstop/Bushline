@@ -55,15 +55,30 @@ export interface GuideWalk extends GuideText {
   kind: 'walk';
   difficulty?: string;
   time?: string;
+  /** The fields below arrived with the 2026-11-26 guide; older guides lack them. */
+  distance?: string;
+  dogs?: string;
+  /** DOC lists a walk as suitable for wheelchairs and buggies only by setting this. */
+  wheelchairs?: boolean | string;
+  mtb?: { time?: string; difficulty?: string; durationCategory?: string[] };
+  /** Where DOC pins the walk. */
+  marker?: LngLat;
 }
+
+/** A page's current alerts and when DOC's list was fetched (absent before the 2026-11-26 guide). */
+export interface Alerts { alerts: GuideAlert[]; fetchedAt?: string }
 
 export interface WalkDetail {
   id: string;
   walk: GuideWalk;
-  /** The walk's point in DOC's layer: often its start, not always (the Tongariro Alpine Crossing's is at Soda Springs). */
+  /** DOC's pin for the walk (else its point, else the line's first vertex): often not its start. */
   at: LngLat;
-  /** DOC tracks near that point. */
+  /** DOC's line for the walk, when the guide has one. */
+  lines?: LngLat[][];
+  bounds?: [number, number, number, number];
+  /** DOC tracks the line runs along, or, for a walk with only a point, near the point. */
   tracks: SearchHit[];
+  alerts?: Alerts;
   /** Huts and campsites near it. */
   nearby: SearchHit[];
 }

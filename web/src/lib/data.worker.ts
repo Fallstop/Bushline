@@ -153,18 +153,16 @@ function hutsNear(at: LngLat, except?: string): SearchHit[] {
     .map(({ o }) => hit(o, at));
 }
 
-/** A DOC walk, the DOC tracks within 300 m of its point, and the huts near it. */
+/** A DOC walk, the DOC tracks it runs along (or near its point), its alerts, and the huts near it. */
 function walkDetail(id: string): WalkDetail | null {
   const w = guide.walks.get(id);
   if (!w) return null;
-  const tracks = [...docs.values()]
-    .filter((f) => f.properties.kind === 'tracks' && guide.nearBox(w.at, f.bounds, 300))
-    .map((f) => ({ f, d: guide.toLines(w.at, lines(f)) }))
-    .filter((x) => x.d < 300)
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 5)
-    .map(({ f }) => hit(f, w.at));
-  return { id, walk: w.walk, at: w.at, tracks, nearby: hutsNear(w.at) };
+  const tracks = guide
+    .tracksOf(w, (function* () {
+      for (const f of docs.values()) if (f.properties.kind === 'tracks') yield { f, lines: lines(f), bounds: f.bounds };
+    })())
+    .map(({ f }) => ({ ...hit(f, w.at), detail: 'DOC track' }));
+  return { id, walk: w.walk, at: w.at, lines: w.lines ?? undefined, bounds: w.bounds ?? undefined, tracks, nearby: hutsNear(w.at), alerts: guide.alerts.get(id) };
 }
 
 /** DOC huts, campsites and tracks within `radius` metres of a point, nearest first. */

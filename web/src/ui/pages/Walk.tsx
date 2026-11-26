@@ -2,14 +2,25 @@ import { useEffect, useState } from 'react';
 import { walkDetail, wantGuide } from '../../lib/data';
 import { fromHere } from '../../lib/geo';
 import { detailLines, difficulty, type WalkDetail } from '../../lib/guide';
-import { flyTo, useMap } from '../../map/controller';
+import type { LngLat } from '../../lib/geo';
+import { flyTo, frame, showWalkLine, useMap } from '../../map/controller';
 import { Action, Fact, PageHeader, Row, Section, sentence, shareLink, snapshot } from '../common';
 import { DocLink, GuideDate, Intro, Photos, Sections } from '../guide';
+import { GuideAlerts } from '../GuideAlerts';
 import { openHit } from './Home';
 import { usePin } from './Place';
 
-function WalkPin({ at }: { at: [number, number] }) {
+function WalkPin({ at }: { at: LngLat }) {
   usePin(at);
+  return null;
+}
+
+/** DOC's line for the walk, drawn as the selected line while the page is open. */
+function WalkLine({ lines }: { lines: LngLat[][] }) {
+  useEffect(() => {
+    showWalkLine(lines);
+    return () => showWalkLine(null);
+  }, [lines]);
   return null;
 }
 
@@ -35,24 +46,28 @@ export function Walk({ id }: { id: string }) {
   const w = d.walk;
   const grade = difficulty(w);
   const link = `${location.origin}/?doc=${encodeURIComponent(id)}${location.hash}`;
+  // The header has the grade and time; these are the rest worth a glance.
   const facts: [string, string | undefined][] = [
-    ['Distance', detailLines(w, 'Distance')?.join(', ')],
-    ['Dogs', detailLines(w, 'Dog access')?.join(' ')],
+    ['Distance', w.distance ?? detailLines(w, 'Distance')?.join(', ')],
+    ['Dogs', w.dogs ?? detailLines(w, 'Dog access')?.join(' ')],
+    ['Wheelchairs and buggies', w.wheelchairs === true ? 'Suitable' : undefined],
+    ['Mountain biking', w.mtb ? [w.mtb.time, w.mtb.difficulty].filter(Boolean).join(' · ') || 'Yes' : undefined],
   ];
   return (
     <div>
-      <WalkPin at={d.at} />
+      {d.lines ? <WalkLine lines={d.lines} /> : <WalkPin at={d.at} />}
       <div data-peek>
         <PageHeader eyebrow={['DOC walk', grade].filter(Boolean).join(' · ')} title={w.name} meta={[w.time, position && fromHere(position.at, d.at)].filter(Boolean).join(' · ')} />
       </div>
       <div className="actions">
-        <Action icon="pin" primary onClick={() => flyTo(d.at, 14)}>
+        <Action icon={d.bounds ? 'frame' : 'pin'} primary onClick={() => (d.bounds ? frame(d.bounds, 15) : flyTo(d.at, 14))}>
           Show on map
         </Action>
         <Action icon="share" onClick={() => shareLink(w.name, link)}>
           Share
         </Action>
       </div>
+      <GuideAlerts alerts={d.alerts} url={w.url} />
       {w.photos && <Photos photos={w.photos} />}
       <Intro intro={w.intro} body={w.body} />
       {facts.some(([, v]) => v) && (
