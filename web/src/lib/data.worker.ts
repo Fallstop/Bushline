@@ -1,10 +1,12 @@
 /// <reference lib="webworker" />
-// Loads the DOC and place-name datasets off the main thread: verifies and
-// parses them, hands the map slim copies to draw, and answers searches and
-// detail lookups from the full records.
+// Loads the DOC, DOC guide and place-name datasets off the main thread:
+// verifies and parses them, hands the map slim copies to draw, and answers
+// searches and detail lookups from the full records.
 
 import { dataset, datasetFile, type Record } from './api';
 import { distance, fold, fromHere, type LngLat } from './geo';
+import type { WalkDetail } from './guide';
+import * as guide from './guideIndex';
 import type { DatasetInfo, DocDetail, DocFeature, DocKind, Place, SearchHit } from './types';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -100,10 +102,11 @@ function search(q: string, from: LngLat): { doc: SearchHit[]; places: SearchHit[
   if (term.length < 2) return { doc: [], places: [] };
   const doc = [...docs.values()]
     .filter((f) => f.folded.includes(term))
-    .map((f) => ({ f, d: distance(from, f.at) }))
+    .map((f) => ({ hit: hit(f, from), d: distance(from, f.at) }))
+    .concat(guide.searchWalks(term, from))
     .sort((a, b) => a.d - b.d)
     .slice(0, 30)
-    .map(({ f }) => hit(f, from));
+    .map((x) => x.hit);
   // Names that start with the term first, official names before others, then nearest.
   const found = places
     .map((p) => ({ p, rank: p.folded.startsWith(term) ? 0 : p.folded.includes(` ${term}`) ? 1 : p.folded.includes(term) ? 2 : -1 }))
@@ -126,17 +129,42 @@ function detail(id: string): DocDetail | null {
     nearby = [...docs.values()]
       .filter((o) => o.properties.kind !== 'tracks' && ends.some((e) => distance(e, o.at) < 400))
       .map((o) => hit(o, f.at));
-  } else {
-    nearby = [...docs.values()]
-      .filter((o) => o.id !== id && o.properties.kind !== 'tracks')
-      .map((o) => ({ o, d: distance(f.at, o.at) }))
-      .filter((x) => x.d < 5000)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 3)
-      .map(({ o }) => hit(o, f.at));
-  }
+  } else nearby = hutsNear(f.at, id);
   const { at: _at, bounds: b, folded: _folded, ...feature } = f;
-  return { feature: feature as DocFeature, bounds: b, lengthMetres: isTrack ? lengthOf(f) : undefined, nearby };
+  return {
+    feature: feature as DocFeature,
+    bounds: b,
+    lengthMetres: isTrack ? lengthOf(f) : undefined,
+    nearby,
+    guide: guide.places.get(id),
+    alerts: guide.alerts.get(id),
+    walks: isTrack ? guide.walksOn(lines(f), b) : undefined,
+  };
+}
+
+/** The three huts or campsites nearest a point, within 5 km. */
+function hutsNear(at: LngLat, except?: string): SearchHit[] {
+  return [...docs.values()]
+    .filter((o) => o.id !== except && o.properties.kind !== 'tracks')
+    .map((o) => ({ o, d: distance(at, o.at) }))
+    .filter((x) => x.d < 5000)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 3)
+    .map(({ o }) => hit(o, at));
+}
+
+/** A DOC walk, the DOC tracks within 300 m of its point, and the huts near it. */
+function walkDetail(id: string): WalkDetail | null {
+  const w = guide.walks.get(id);
+  if (!w) return null;
+  const tracks = [...docs.values()]
+    .filter((f) => f.properties.kind === 'tracks' && guide.nearBox(w.at, f.bounds, 300))
+    .map((f) => ({ f, d: guide.toLines(w.at, lines(f)) }))
+    .filter((x) => x.d < 300)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 5)
+    .map(({ f }) => hit(f, w.at));
+  return { id, walk: w.walk, at: w.at, tracks, nearby: hutsNear(w.at) };
 }
 
 /** DOC huts, campsites and tracks within `radius` metres of a point, nearest first. */
@@ -162,26 +190,37 @@ function nearestOnLines(f: DocFeature & { at: LngLat }, at: LngLat): LngLat {
 /** Place names wait for the page to ask (`wantPlaces`), so they stay off a slow link while the basemap loads. */
 let placesWanted: () => void;
 const placesGo = new Promise<void>((resolve) => (placesWanted = resolve));
+/** The guide (two megabytes, only for pages and search) waits the same way, for `wantGuide`. */
+let guideWanted: () => void;
+const guideGo = new Promise<void>((resolve) => (guideWanted = resolve));
 
 self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
   try {
     if (m.type === 'load') {
-      // DOC first: it is what the map draws, and on a slow link the gazetteer would halve its bandwidth.
-      const jobs: [Record | undefined, (r: Record) => Promise<void>][] = [[m.doc, loadDoc], [m.places, (r) => placesGo.then(() => loadPlaces(r))]];
       let ok = true;
-      for (const [r, load] of jobs) {
-        if (!r) continue;
+      const run = async (r: Record | undefined, load: (r: Record) => Promise<void>) => {
+        if (!r) return;
         try {
           await load(r);
         } catch (err) {
           ok = false;
           self.postMessage({ type: 'error', error: String(err) });
         }
-      }
+      };
+      // DOC first: it is what the map draws, and on a slow link the gazetteer would halve its bandwidth.
+      await run(m.doc, loadDoc);
+      await Promise.all([
+        run(m.places, (r) => placesGo.then(() => loadPlaces(r))),
+        run(m.guide, (r) => guideGo.then(() => guide.loadGuide(r)).then((info) => void self.postMessage({ type: 'dataset', info }))),
+      ]);
       if (ok) self.postMessage({ type: 'loaded' });
     } else if (m.type === 'places') {
       placesWanted();
+    } else if (m.type === 'guide') {
+      guideWanted();
+    } else if (m.type === 'walk') {
+      self.postMessage({ type: 'reply', id: m.id, value: walkDetail(m.walkId) });
     } else if (m.type === 'search') {
       self.postMessage({ type: 'reply', id: m.id, value: search(m.q, m.from) });
     } else if (m.type === 'near') {

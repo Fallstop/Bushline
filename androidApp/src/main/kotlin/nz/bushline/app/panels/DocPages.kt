@@ -1,11 +1,9 @@
 package nz.bushline.app.panels
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.testTag
 import nz.bushline.app.theme.Alidade
@@ -39,12 +37,12 @@ private val LABELS = mapOf(
 )
 
 /** A hut or a campsite: the same named DOC point, with what a tramper weighs first, then DOC's own record. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val p = doc?.point(id) ?: return Header("Not in this map's DOC data", null, nav)
     val campsite = doc.isCampsite(p)
-    val size = if (campsite) siteLabel(p) else bunkLabel(p.bunks)
+    // The guide's count is newer than the national snapshot's (Awaroa: 26, not 30).
+    val size = if (campsite) siteLabel(p) else live.guide?.ref(p.id)?.bunks?.let { "$it bunks" } ?: bunkLabel(p.bunks)
     val status = p.userStatus?.lowercase()?.replaceFirstChar(Char::uppercase)
     PeekArea {
         Header(p.name, listOfNotNull(size, status, fromYou(live, p.position)).joinToString(" · ").ifEmpty { null }, nav,
@@ -54,21 +52,30 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
     if (status != null && status != "Open") Text("DOC lists this ${if (campsite) "campsite" else "hut"} as ${status.lowercase()}.",
         style = Type.label.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 12.dp))
     val facilities = (p.characteristics["WEB_FACILITIES_HUT"].orEmpty() + p.characteristics["WEB_FACILITIES_CAMP"].orEmpty()).filterNotNull()
-    if (facilities.isNotEmpty()) {
-        Section("Facilities")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { facilities.forEach { Flag(it) } }
+    val guide = live.guide
+    val entry by rememberGuideEntry(guide, p.id)
+    val e = entry
+    when {
+        guide != null && e != null -> GuideBody(e, guide, guide.alerts(p.id), guideFacts(e), e.facilities.ifEmpty { facilities })
+        // Read in a moment from the phone's storage; DOC's older record would only flash up first.
+        guide?.has(p.id) == true -> AlertNote(guide.alerts(p.id), guideDate(guide))
+        else -> {
+            guide?.let { AlertNote(it.alerts(p.id), guideDate(it)) }
+            Facilities(facilities)
+            val record = recordFacts(p)
+            if (record.isNotEmpty()) {
+                Section("Details")
+                record.forEach { (k, v) -> Fact(k, v) }
+            }
+            Note("Check DOC for bookings, fees and alerts before you go.")
+        }
     }
-    val record = recordFacts(p)
-    if (record.isNotEmpty()) {
-        Section("Details")
-        record.forEach { (k, v) -> Fact(k, v) }
-    }
-    Note("Check DOC for bookings, fees and alerts before you go.")
     NearbyList(p.position, doc, actions, skip = p.id)
     Coordinates(p.position) {
         Fact("DOC asset", p.assetId)
         DocSource(doc)
     }
+    if (e != null && guide != null) GuideAsOf(guide)
 }
 
 /** Grid reference and lat/lon, closed until wanted; Copy and Share above send the same point. */
@@ -107,10 +114,13 @@ fun docDate(doc: DocSnapshot): String? = doc.snapshotDate?.let { d ->
 }
 
 @Composable
-fun ColumnScope.NearbyList(at: LatLon, doc: DocSnapshot?, actions: ShellActions, skip: String? = null) {
-    val near = remember(at, doc, skip) { doc?.near(at, 5_000.0, 4).orEmpty().filter { it.id != skip }.take(3) }
+fun ColumnScope.NearbyList(at: LatLon, doc: DocSnapshot?, actions: ShellActions, skip: String? = null,
+                           points: Boolean = false, title: String = "Nearby") {
+    val near = remember(at, doc, skip, points) {
+        doc?.near(at, 5_000.0, if (points) 12 else 4).orEmpty().filter { it.id != skip && (!points || it.kind != DocKind.Track) }.take(3)
+    }
     if (near.isEmpty()) return
-    Section("Nearby")
+    Section(title)
     near.forEachIndexed { i, n ->
         ListRow(n.name, null, "${Units.distance(n.distance)} ${Geo.compassWord(n.bearing)}",
             onClick = { actions.update { if (n.kind == DocKind.Track) it.selectTrack(n.id) else it.selectHut(n.id) } },

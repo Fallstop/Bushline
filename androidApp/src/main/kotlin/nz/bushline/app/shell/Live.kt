@@ -32,6 +32,8 @@ data class LiveUi(
     val topo: List<nz.bushline.app.map.TopoEdition> = emptyList(),
     /** DOC tracks, huts and campsites, or null until loaded. */
     val doc: DocSnapshot? = null,
+    /** What DOC says about its huts, campsites and walks, or null until loaded or when the phone has none. */
+    val guide: nz.bushline.app.doc.DocGuide? = null,
     /** The user's own places, routes and layers, plus finished walks read from their journals. */
     val yours: LibraryFile = LibraryFile(),
     val walks: List<RecordingSummary> = emptyList(),

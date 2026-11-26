@@ -94,9 +94,9 @@ fun Section(title: String) {
  * on the page. Closed by default, and remembered while the page stays open.
  */
 @Composable
-fun Disclosure(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Disclosure(title: String, modifier: Modifier = Modifier, gap: androidx.compose.ui.unit.Dp = 14.dp, content: @Composable () -> Unit) {
     var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(false) }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(gap))
     HorizontalDivider(color = Alidade.Line2)
     Row(
         modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
@@ -261,7 +261,10 @@ fun NavRow(icon: ImageVector, title: String, detail: String?, onClick: () -> Uni
 fun KindMark(kind: nz.bushline.app.shell.DocKind) {
     val track = kind == nz.bushline.app.shell.DocKind.Track
     Box(Modifier.size(32.dp).background(if (track) Alidade.Track.copy(alpha = 0.14f) else Alidade.Tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        val icon = when (kind) { nz.bushline.app.shell.DocKind.Track -> Icons.Route; nz.bushline.app.shell.DocKind.Hut -> Icons.Hut; else -> Icons.Tent }
+        val icon = when (kind) {
+            nz.bushline.app.shell.DocKind.Track -> Icons.Route; nz.bushline.app.shell.DocKind.Hut -> Icons.Hut
+            nz.bushline.app.shell.DocKind.Walk -> Icons.Walk; else -> Icons.Tent
+        }
         Icon(icon, null, tint = if (track) Alidade.Track else Alidade.Ink, modifier = Modifier.size(18.dp))
     }
 }

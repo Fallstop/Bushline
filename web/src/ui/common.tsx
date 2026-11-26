@@ -39,8 +39,8 @@ export const Fact = ({ k, v }: { k: string; v: ReactNode }) => (
   </div>
 );
 
-export type Mark = 'track' | 'hut' | 'campsite' | 'place' | 'coords';
-const MARK_ICON: { [m in Mark]: IconName } = { track: 'route', hut: 'hut', campsite: 'tent', place: 'pin', coords: 'pin' };
+export type Mark = 'track' | 'hut' | 'campsite' | 'walk' | 'place' | 'coords';
+const MARK_ICON: { [m in Mark]: IconName } = { track: 'route', hut: 'hut', campsite: 'tent', walk: 'walk', place: 'pin', coords: 'pin' };
 
 export const KindMark = ({ kind }: { kind: Mark }) => (
   <span className={`kind-mark ${kind}`}>
@@ -96,6 +96,9 @@ export function More({ title, children }: { title: string; children: ReactNode }
     </details>
   );
 }
+
+/** "2026-11-24" → "24 Nov 2026". */
+export const snapshot = (date?: string) => (date ? new Date(`${date}T00:00:00`).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
 /** "OPEN" → "Open", "Great walk/easy tramping track" unchanged. */
 export const sentence = (s: string) => (s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s.charAt(0).toUpperCase() + s.slice(1));
