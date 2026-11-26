@@ -115,7 +115,7 @@ export function Home() {
             </Section>
           )}
           {hits && hits.doc.length > 0 && (
-            <Section title="DOC tracks, huts and campsites">
+            <Section title="DOC tracks, walks, huts and campsites">
               {hits.doc.map((h) => (
                 <Row key={h.id} mark={h.kind as 'track'} title={h.name} sub={h.kind.charAt(0).toUpperCase() + h.kind.slice(1)} trail={h.detail} onClick={() => openHit(h)} />
               ))}

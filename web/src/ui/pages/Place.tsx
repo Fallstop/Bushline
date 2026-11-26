@@ -1,25 +1,30 @@
 import * as maplibregl from 'maplibre-gl';
 import { useEffect, useState } from 'react';
 import { nearby } from '../../lib/data';
-import { formatLatLon, formatNztm, fromHere, toNztm } from '../../lib/geo';
+import { formatLatLon, formatNztm, fromHere, toNztm, type LngLat } from '../../lib/geo';
 import type { SearchHit } from '../../lib/types';
 import { flyTo, getMap, useMap } from '../../map/controller';
 import { Action, Fact, PageHeader, Row, Section, shareLink } from '../common';
 import { openHit } from './Home';
+
+/** A red pin on the map at `at` while the page is open. */
+export function usePin(at: LngLat) {
+  useEffect(() => {
+    const map = getMap();
+    if (!map) return;
+    const el = document.createElement('div');
+    el.innerHTML = '<svg width="30" height="38" viewBox="0 0 24 30"><path d="M12 28s-9-8.6-9-15.2a9 9 0 0 1 18 0C21 19.4 12 28 12 28Z" fill="#b5432a" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12.6" r="3.2" fill="#fff"/></svg>';
+    const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(at).addTo(map);
+    return () => void marker.remove();
+  }, [at[0], at[1]]);
+}
 
 /** A gazetteer place or a dropped pin: where it is, and what DOC has nearby. */
 export function Place({ hit }: { hit: SearchHit }) {
   const position = useMap((s) => s.position);
   const [near, setNear] = useState<SearchHit[]>([]);
 
-  useEffect(() => {
-    const map = getMap();
-    if (!map) return;
-    const el = document.createElement('div');
-    el.innerHTML = '<svg width="30" height="38" viewBox="0 0 24 30"><path d="M12 28s-9-8.6-9-15.2a9 9 0 0 1 18 0C21 19.4 12 28 12 28Z" fill="#b5432a" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12.6" r="3.2" fill="#fff"/></svg>';
-    const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(hit.at).addTo(map);
-    return () => void marker.remove();
-  }, [hit]);
+  usePin(hit.at);
 
   useEffect(() => {
     let live = true;

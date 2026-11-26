@@ -1,0 +1,83 @@
+import { useEffect, useState } from 'react';
+import { walkDetail, wantGuide } from '../../lib/data';
+import { fromHere } from '../../lib/geo';
+import { detailLines, difficulty, type WalkDetail } from '../../lib/guide';
+import { flyTo, useMap } from '../../map/controller';
+import { Action, Fact, PageHeader, Row, Section, sentence, shareLink, snapshot } from '../common';
+import { DocLink, GuideDate, Intro, Photos, Sections } from '../guide';
+import { openHit } from './Home';
+import { usePin } from './Place';
+
+function WalkPin({ at }: { at: [number, number] }) {
+  usePin(at);
+  return null;
+}
+
+/** A DOC walk from the guide: where it is, what DOC says, and the tracks and huts there. */
+export function Walk({ id }: { id: string }) {
+  const [d, setD] = useState<WalkDetail | null | undefined>(undefined);
+  const position = useMap((s) => s.position);
+  const datasets = useMap((s) => s.datasets);
+  const guideDate = datasets.find((x) => x.id === 'doc-guide')?.snapshotDate;
+
+  useEffect(() => wantGuide(), []);
+  useEffect(() => {
+    let live = true;
+    walkDetail(id).then((r) => live && setD(r), () => live && setD(null));
+    return () => {
+      live = false;
+    };
+  }, [id, guideDate]);
+
+  if (d === undefined || (d === null && !guideDate)) return <PageHeader title="Loading" meta={<span className="loading-dots">DOC guide</span>} />;
+  if (d === null) return <PageHeader title="Not found" meta="This walk is not in the current DOC guide." />;
+
+  const w = d.walk;
+  const grade = difficulty(w);
+  const link = `${location.origin}/?doc=${encodeURIComponent(id)}${location.hash}`;
+  const facts: [string, string | undefined][] = [
+    ['Distance', detailLines(w, 'Distance')?.join(', ')],
+    ['Time', w.time],
+    ['Dogs', detailLines(w, 'Dog access')?.join(' ')],
+  ];
+  return (
+    <div>
+      <WalkPin at={d.at} />
+      <div data-peek>
+        <PageHeader eyebrow={['DOC walk', grade].filter(Boolean).join(' · ')} title={w.name} meta={[w.time, position && fromHere(position.at, d.at)].filter(Boolean).join(' · ')} />
+      </div>
+      <div className="actions">
+        <Action icon="pin" primary onClick={() => flyTo(d.at, 14)}>
+          Show on map
+        </Action>
+        <Action icon="share" onClick={() => shareLink(w.name, link)}>
+          Share
+        </Action>
+      </div>
+      {w.photos && <Photos photos={w.photos} />}
+      <Intro intro={w.intro} body={w.body} />
+      {facts.some(([, v]) => v) && (
+        <Section title="Details">
+          {facts.map(([k, v]) => v && <Fact key={k} k={k} v={v} />)}
+        </Section>
+      )}
+      <Sections sections={w.sections} />
+      <DocLink url={w.url} />
+      {d.tracks.length > 0 && (
+        <Section title="Tracks here">
+          {d.tracks.map((t) => (
+            <Row key={t.id} mark="track" title={t.name} sub="DOC track" onClick={() => openHit(t)} />
+          ))}
+        </Section>
+      )}
+      {d.nearby.length > 0 && (
+        <Section title="Nearby">
+          {d.nearby.map((h) => (
+            <Row key={h.id} mark={h.kind as 'hut'} title={h.name} sub={sentence(h.kind)} trail={h.detail} onClick={() => openHit(h)} />
+          ))}
+        </Section>
+      )}
+      <GuideDate date={snapshot(guideDate)} />
+    </div>
+  );
+}

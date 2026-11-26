@@ -1,7 +1,7 @@
 // When the DOC layers and the place names download, relative to the basemap.
 
 import type * as api from '../lib/api';
-import { loadData, wantPlaces, whenWanted } from '../lib/data';
+import { loadData, wantGuide, wantPlaces, whenWanted } from '../lib/data';
 import { linkIsSlow } from '../lib/link';
 import type { DocKind } from '../lib/types';
 import { useApp } from '../state/store';
@@ -16,12 +16,13 @@ export function startData(release: api.Release, layer: (kind: DocKind, data: Blo
   let background: Promise<void> = Promise.resolve();
   const doc = release.datasets?.find((d) => d.id === 'doc');
   const places = release.datasets?.find((d) => d.id === 'places');
+  const guide = release.datasets?.find((d) => d.id === 'doc-guide');
   let loading = false;
   const load = () => {
     if (loading) return;
     loading = true;
     loadData(
-        { doc, places },
+        { doc, places, guide },
         {
           layer,
           dataset: (info) => {
@@ -34,7 +35,7 @@ export function startData(release: api.Release, layer: (kind: DocKind, data: Blo
             docSettled();
           },
           loaded: () => {
-            console.info('DOC data and place names loaded');
+            console.info('DOC data, guide and place names loaded');
             useMap.setState({ dataDone: true });
           },
         },
@@ -63,9 +64,15 @@ export function startData(release: api.Release, layer: (kind: DocKind, data: Blo
     });
   } else load();
   if (!doc) docSettled();
-  // Place names (a megabyte, only for search) wait for the basemap on any link; search asks for them at once.
-  if (opensOnVector()) afterBasemap(wantPlaces, 20000);
-  else wantPlaces();
+  // Place names (a megabyte, only for search) and the DOC guide (two, for pages and search) wait for
+  // the basemap on any link; search and a DOC page ask for them at once.
+  if (opensOnVector()) {
+    afterBasemap(wantPlaces, 20000);
+    afterBasemap(wantGuide, 20000);
+  } else {
+    wantPlaces();
+    wantGuide();
+  }
   return background;
 }
 
