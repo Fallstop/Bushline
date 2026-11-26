@@ -23,7 +23,8 @@ class LiveAlertsSource(
     private val dir: File,
     private val origin: String?,
     private val http: () -> OkHttpClient,
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Time since boot, so a phone clock set back never stalls the refresh. */
+    private val clock: () -> Long = android.os.SystemClock::elapsedRealtime,
     private val disk: DurableFiles = DurableFiles(),
 ) {
     enum class Outcome { Updated, Unchanged, Absent, Failed, Skipped }
@@ -33,7 +34,7 @@ class LiveAlertsSource(
     private val body get() = File(dir, "doc-alerts.json")
     private val tag get() = File(dir, "doc-alerts.etag")
     private var etag: String? = null
-    /** When the server last answered (200, 304 or 404); failures leave it, so a network return tries again. */
+    /** When the server last answered, with any status; a network failure leaves it, so a network return tries again. */
     private var answered = Long.MIN_VALUE
 
     /** Reads the kept copy, if any and still readable; a copy fetched meanwhile is never replaced by it. */
@@ -56,9 +57,11 @@ class LiveAlertsSource(
             val request = Request.Builder().url(base + PATH)
                 .apply { etag?.takeIf { state.value != null }?.let { header("If-None-Match", it) } }.build()
             http().newCall(request).execute().use { r ->
+                // Any answer counts, a 503 or a body that will not parse included: asking again at once would not change it.
+                answered = now
                 when (r.code) {
-                    304 -> { answered = now; Outcome.Unchanged }
-                    404 -> { answered = now; Outcome.Absent }
+                    304 -> Outcome.Unchanged
+                    404 -> Outcome.Absent
                     200 -> {
                         val bytes = r.body?.byteStream()?.use { it.readNBytes(LIMIT + 1) } ?: return Outcome.Failed
                         require(bytes.size <= LIMIT) { "Live alerts larger than $LIMIT bytes" }
@@ -69,7 +72,6 @@ class LiveAlertsSource(
                         if (newTag != null) disk.write(tag, newTag.toByteArray()) else disk.delete(tag)
                         etag = newTag
                         state.value = parsed
-                        answered = now
                         Outcome.Updated
                     }
                     else -> Outcome.Failed

@@ -29,8 +29,6 @@ class DocGuide(
      * `doc-alerts` source `acquiredAt`, else its newest `fetchedAt`, else the snapshot date (YYYY-MM-DD).
      */
     alertsAsOf: String? = null,
-    /** True when [alerts] come from the live copy served outside releases. */
-    val liveAlerts: Boolean = false,
 ) {
     fun has(id: String): Boolean = id in refs
 
@@ -42,7 +40,7 @@ class DocGuide(
 
     /** This guide with [live] alerts in place of the release's, wholesale (live-alerts contract). */
     fun withLive(live: LiveAlerts): DocGuide =
-        DocGuide(refs, walks, live.byId, revision, snapshotDate, attribution, live.checkedAt, liveAlerts = true).also { it.lines = lines }
+        DocGuide(refs, walks, live.byId, revision, snapshotDate, attribution, live.checkedAt).also { it.lines = lines }
 
     /** The full record for [id], or null without one. Reads the phone's storage: call off the main thread. */
     fun entry(id: String): GuideEntry? = bytes(id)?.let(DocGuideFiles::entry)

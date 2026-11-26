@@ -53,12 +53,13 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
         style = Type.label.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 12.dp))
     val facilities = (p.characteristics["WEB_FACILITIES_HUT"].orEmpty() + p.characteristics["WEB_FACILITIES_CAMP"].orEmpty()).filterNotNull()
     val guide = live.guide
-    val entry by rememberGuideEntry(guide, p.id)
-    val e = entry
+    val read by rememberGuideEntry(guide, p.id)
+    val e = read.entry
     when {
         guide != null && e != null -> GuideBody(e, guide, guideFacts(e), e.facilities.ifEmpty { facilities })
         // Read in a moment from the phone's storage; DOC's older record would only flash up first.
-        guide?.has(p.id) == true -> GuideAlertsFor(guide, p.id, null)
+        guide != null && read == GuideRead.Loading -> GuideAlertsFor(guide, p.id, null)
+        // No guide record, or one that could not be read: DOC's own record, as before the guide.
         else -> {
             guide?.let { GuideAlertsFor(it, p.id, null) }
             Facilities(facilities)

@@ -35,15 +35,25 @@ class DatasetStore(private val transport: DownloadTransport, private val root: F
         })
     }
 
+    /** Files an install is downloading or reading; [prune] leaves them, since no record names them yet. */
+    private val busy = HashMap<String, Int>()
+
     /**
      * Downloads and verifies every missing file, then records [v] as the installed version only if
      * [accept] succeeds on it, so data the app cannot use never replaces the last working version.
+     * Only recording takes the store's lock: one dataset's slow download or parse never holds up another's.
      */
-    @Synchronized fun <T> install(v: VerifiedDataset, accept: (Installed) -> T): T {
-        val out = v.dataset.files.associate { f -> f.id to (verified(f) ?: download(f)) }
-        val result = accept(Installed(v.dataset, out))
-        disk.write(File(installed, "${v.dataset.id}.json"), v.descriptor)
-        return result
+    fun <T> install(v: VerifiedDataset, accept: (Installed) -> T): T {
+        val names = v.dataset.files.map { target(it).name }
+        synchronized(this) { names.forEach { busy[it] = (busy[it] ?: 0) + 1 } }
+        try {
+            val out = v.dataset.files.associate { f -> f.id to (verified(f) ?: download(f)) }
+            val result = accept(Installed(v.dataset, out))
+            synchronized(this) { disk.write(File(installed, "${v.dataset.id}.json"), v.descriptor) }
+            return result
+        } finally {
+            synchronized(this) { names.forEach { n -> val left = busy.getValue(n) - 1; if (left > 0) busy[n] = left else busy.remove(n) } }
+        }
     }
 
     fun install(v: VerifiedDataset): Installed = install(v) { it }
@@ -54,7 +64,8 @@ class DatasetStore(private val transport: DownloadTransport, private val root: F
             val bytes = record.boundedBytes(JSON_LIMIT)
             Dataset.parse(bytes, record.name.removeSuffix(".json"), sha256(bytes)).files.map { target(it).name }
         }.toSet()
-        files.listFiles().orEmpty().filter { it.name !in live }.forEach(disk::delete)
+        // A partial download is its target's name and "~part"; it is the install's own until that ends.
+        files.listFiles().orEmpty().filter { it.name !in live && it.name.substringBefore("~") !in busy }.forEach(disk::delete)
     }
 
     private fun target(f: DatasetFile) = File(files, "${f.content.sha256}.geojson")
@@ -69,7 +80,8 @@ class DatasetStore(private val transport: DownloadTransport, private val root: F
             r.body.use { it.bounded(f.blob.bytes) }
         }
         require(packed.size.toLong() == f.blob.bytes && sha256(packed) == f.blob.sha256) { "Dataset object ${f.id} integrity mismatch" }
-        val temp = File(files, target(f).name + "~part")
+        // Named for this download alone: two installs fetching the same object never share a partial file.
+        val temp = File.createTempFile(target(f).name + "~", "~part", files)
         GZIPInputStream(packed.inputStream()).use { input ->
             FileOutputStream(temp).use { out ->
                 val buffer = ByteArray(64 * 1024)

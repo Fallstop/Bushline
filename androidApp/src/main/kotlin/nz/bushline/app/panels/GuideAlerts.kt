@@ -49,8 +49,8 @@ fun GuideAlertsFor(guide: DocGuide, id: String, url: String?) {
 
 /**
  * DOC's current alerts, closed to their headings: the one thing on a guide page tinted as a warning.
- * Opened, each shows DOC's words and how old this copy is. Once the copy is older than two weeks the
- * words are left out and only the headings stay, with the way to DOC's page.
+ * Opened, each shows DOC's words and how old this copy is. Past three days the age shows closed too;
+ * past two weeks the words are left out and only the headings stay, with the way to DOC's page.
  */
 @Composable
 fun AlertNote(alerts: List<GuideAlert>, asOf: AlertsAsOf?, url: String?) {
@@ -82,8 +82,9 @@ fun AlertNote(alerts: List<GuideAlert>, asOf: AlertsAsOf?, url: String?) {
         val line = when {
             asOf == null -> if (opened) "Check doc.govt.nz for the latest." else null
             stale -> "DOC alerts as of ${asOf.date} — check doc.govt.nz for the latest"
-            !opened -> null
+            // Said with the headings, opened or not: an old "Track closed" must not read as today's.
             asOf.freshness == AlertFreshness.Aging -> "DOC alerts as of ${asOf.date}; may be out of date — check doc.govt.nz"
+            !opened -> null
             else -> "DOC alerts as of ${asOf.date}."
         }
         line?.let { DocNote(it, url.takeIf { stale || asOf?.freshness == AlertFreshness.Aging }, Modifier.padding(start = 27.dp, top = 10.dp)) }

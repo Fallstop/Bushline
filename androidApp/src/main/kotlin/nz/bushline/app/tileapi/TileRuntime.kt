@@ -102,17 +102,17 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
                 val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 val returned = now && validated != network
                 validated = if (now) network else validated.takeIf { it != network }
-                _net.update { it.copy(online = online()) }
+                _net.update { it.copy(online = online(), unmetered = unmetered()) }
                 if (returned) reloadIfMissed()
                 // A first launch offline has no map at all; it should arrive by itself once the network does.
                 if (returned) { returnedDuringFirst = !firstRefresh.value; retryIfWanted() }
             }
             override fun onLost(network: Network) {
                 if (validated == network) validated = null
-                _net.update { it.copy(online = online()) }
+                _net.update { it.copy(online = online(), unmetered = unmetered()) }
             }
         })
-        _net.update { it.copy(online = online()) }
+        _net.update { it.copy(online = online(), unmetered = unmetered()) }
         // Recovery verifies installed objects independently of release discovery. Tile requests still
         // wait for it, but its disk work can overlap metadata fetches and the first style construction.
         scope.launch(Dispatchers.IO) {
@@ -153,6 +153,9 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     private fun retryIfWanted() {
         if (origin != null && firstRefresh.value && (_net.value.serverDown || state.value == null)) refresh()
     }
+
+    private fun unmetered() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
 
     /** Validated, so a captive portal or a link with no throughput reads as offline, not as a server fault. */
     private fun online() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
@@ -195,4 +198,6 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
  * [serverDown]: the last release check could not reach the server on a working network. [unreadable]: it
  * reached it, but the release could not be stored or read (a full phone, or a release this build cannot parse).
  */
-data class NetStatus(val online: Boolean = true, val serverDown: Boolean = false, val checking: Boolean = false, val unreadable: Boolean = false)
+data class NetStatus(val online: Boolean = true, val serverDown: Boolean = false, val checking: Boolean = false, val unreadable: Boolean = false,
+                     /** Wi-Fi or another network that does not charge by the byte: optional downloads wait for one. */
+                     val unmetered: Boolean = false)

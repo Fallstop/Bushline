@@ -37,7 +37,8 @@ fun ColumnScope.DocWalkPage(id: String, doc: DocSnapshot?, actions: ShellActions
     val guide = live.guide
     val ref = guide?.ref(id) ?: return Header("Not in this phone's DOC guide", null, nav)
     val at = ref.at ?: return Header(ref.name, null, nav, kicker = "DOC walk")
-    val entry by rememberGuideEntry(guide, id)
+    val read by rememberGuideEntry(guide, id)
+    val entry = read.entry
     val context = LocalContext.current
     PeekArea {
         Header(ref.name, listOfNotNull(ref.time, fromYou(live, at)).joinToString(" · ").ifEmpty { null }, nav,
@@ -50,8 +51,9 @@ fun ColumnScope.DocWalkPage(id: String, doc: DocSnapshot?, actions: ShellActions
             })
         }
     }
-    val e = entry ?: return
-    GuideBody(e, guide, walkFacts(e), emptyList())
+    if (read == GuideRead.Loading) return
+    // A record that could not be read still leaves the walk's alerts, its tracks and what is near it.
+    if (entry != null) GuideBody(entry, guide, walkFacts(entry), emptyList()) else GuideAlertsFor(guide, id, null)
     TracksHere(ref, guide, doc, actions)
     NearbyList(at, doc, actions, points = true, title = "Nearby huts and campsites")
     GuideAsOf(guide)

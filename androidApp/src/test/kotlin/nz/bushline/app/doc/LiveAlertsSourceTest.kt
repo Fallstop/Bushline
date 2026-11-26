@@ -60,8 +60,11 @@ class LiveAlertsSourceTest {
         val kept = File(dir, "doc-alerts.json").readBytes()
         now += LiveAlertsSource.EVERY_MILLIS
         assertEquals(Outcome.Failed, s.refresh())
+        assertEquals("a bad body is an answer: not asked again at once", Outcome.Skipped, s.refresh())
+        now += LiveAlertsSource.EVERY_MILLIS
         assertEquals(Outcome.Failed, s.refresh())
-        assertTrue("failures do not count as answers, so the next return tries again", s.refresh() != Outcome.Skipped || server.requestCount == 3)
+        assertEquals("a 503 is an answer too", Outcome.Skipped, s.refresh())
+        assertEquals(3, server.requestCount)
         assertEquals("2026-11-27T16:05:12Z", s.alerts.value!!.checkedAt)
         assertTrue(kept.contentEquals(File(dir, "doc-alerts.json").readBytes()))
     }
@@ -74,6 +77,7 @@ class LiveAlertsSourceTest {
         restarted.loadKept()
         assertEquals("2026-11-27T16:05:12Z", restarted.alerts.value!!.checkedAt)
         assertEquals("offline", Outcome.Failed, restarted.refresh())
+        assertEquals("a network failure is no answer, so the network's return asks again", Outcome.Failed, restarted.refresh())
         assertEquals("2026-11-27T16:05:12Z", restarted.alerts.value!!.checkedAt)
     }
 
@@ -93,7 +97,6 @@ class LiveAlertsSourceTest {
     @Test fun theMoreRecentlyCheckedAlertsWin() {
         val live = DocAlertFiles.live(body("2026-11-27T16:05:12Z", heading = "Live").encodeToByteArray())
         val newer = LiveAlertsSource.preferred(guide("2026-11-26T06:14:47Z"), live)
-        assertTrue(newer.liveAlerts)
         assertEquals("Live", newer.alerts("doc:H1")!!.alerts.single().heading)
         assertEquals("2026-11-27T16:05:12Z", newer.alertsAsOf)
 
@@ -102,6 +105,6 @@ class LiveAlertsSourceTest {
         val noLive = guide(null)
         assertSame(noLive, LiveAlertsSource.preferred(noLive, null))
         assertEquals("without acquiredAt or fetchedAt the release is as of its snapshot", "2026-11-24", noLive.alertsAsOf)
-        assertTrue("a snapshot date is older than a live check", LiveAlertsSource.preferred(noLive, live).liveAlerts)
+        assertEquals("a snapshot date is older than a live check", "2026-11-27T16:05:12Z", LiveAlertsSource.preferred(noLive, live).alertsAsOf)
     }
 }

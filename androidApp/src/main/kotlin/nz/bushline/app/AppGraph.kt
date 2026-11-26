@@ -59,7 +59,9 @@ class AppGraph(context: Context) {
 
     /** What DOC says about its huts, campsites and walks; loaded after DOC itself, and never in its way. */
     private val guides = nz.bushline.app.doc.DocGuideRepository(appScope, Dispatchers.IO,
-        tiles.release.combine(tiles.checks) { release, _ -> release }, tiles.datasets, docs.checked)
+        // Joining Wi-Fi is a chance to fetch a newer guide that was left for an unmetered network.
+        kotlinx.coroutines.flow.combine(tiles.release, tiles.checks, tiles.net.map { it.unmetered }.distinctUntilChanged()) { r, _, _ -> r },
+        tiles.datasets, docs.checked, unmetered = { tiles.net.value.unmetered })
 
     /** DOC's alerts served live outside releases, with the last copy kept for offline. */
     private val liveAlerts = nz.bushline.app.doc.LiveAlertsSource(File(privateRoot, "tile-api/live"), tiles.origin, { plainHttp })

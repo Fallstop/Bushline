@@ -8,8 +8,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * How far DOC's alerts can be trusted from their age. The server refreshes them daily and republishes at
- * least weekly (docs/doc-guide.md "Refresh"), so alerts much older than a week mean the refresh stopped.
+ * How far DOC's alerts can be trusted from their age: when they were last checked against DOC (the live
+ * copy's `checkedAt`, refreshed daily outside releases; else the release's own time). Old alerts mean the
+ * phone has been offline, or the server's refresh has stopped.
  */
 enum class AlertFreshness {
     /** Up to [AlertAge.AGING_DAYS] old: shown as they are, with their date. */

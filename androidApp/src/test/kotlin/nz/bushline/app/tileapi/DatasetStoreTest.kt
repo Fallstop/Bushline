@@ -80,6 +80,20 @@ class DatasetStoreTest {
         assertTrue(live.all { it.exists() })
     }
 
+    @Test fun anInstallHoldsNoLockWhileItReadsAndPruneLeavesItsFiles() = FakeRelease(doc = FakeDatasets.all).use { fake ->
+        val v = doc(fake); val root = dir()
+        val store = DatasetStore(transport(fake), root)
+        val other = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val kept = store.install(v) { installed ->
+            // Another thread can use the store meanwhile: one dataset's slow parse never holds up another's.
+            other.submit { store.prune() }.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            installed.files.values.all { it.exists() }
+        }
+        other.shutdown()
+        assertTrue("files of an install still in progress are not pruned", kept)
+        assertEquals(3, DatasetStore(offline, root).installed("doc")!!.files.size)
+    }
+
     /** Opt-in end-to-end: BUSHLINE_TEST_ORIGIN serving a release with the national DOC dataset. */
     @Test fun nationalDatasetFromALiveServer() {
         val origin = System.getenv("BUSHLINE_TEST_ORIGIN") ?: return

@@ -83,7 +83,7 @@ object DocAlertFiles {
         if (r.peek() != '{'.code) { r.skip(); return null }
         var text: String? = null; var url: String? = null
         r.obj { k -> when (k) { "text" -> text = r.textOrSkip(); "url" -> url = r.textOrSkip(); else -> r.skip() } }
-        val u = url?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) } ?: return null
+        val u = DocGuideFiles.https(url) ?: return null
         return GuideLink(text?.ifBlank { null } ?: u, u)
     }
 }

@@ -28,6 +28,8 @@ class DocGuideRepository(
     private val releases: Flow<VerifiedRelease?>,
     private val store: DatasetStore,
     private val after: Flow<Boolean>,
+    /** A newer guide replaces an installed one only on such a network; with none installed, any network will do. */
+    private val unmetered: () -> Boolean = { true },
 ) {
     private val current = MutableStateFlow<DocGuide?>(null)
     val guide: StateFlow<DocGuide?> = current.asStateFlow()
@@ -37,7 +39,7 @@ class DocGuideRepository(
             after.first { it }
             load("stored") { store.installed(DATASET)?.let(::guide) }
             releases.mapNotNull { r -> r?.datasets?.firstOrNull { it.dataset.id == DATASET } }
-                .collect { if (it.dataset.revision != current.value?.revision) install(it) }
+                .collect { if (it.dataset.revision != current.value?.revision && (current.value == null || unmetered())) install(it) }
         }
     }
 

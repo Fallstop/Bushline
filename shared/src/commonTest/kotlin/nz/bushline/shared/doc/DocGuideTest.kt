@@ -117,6 +117,18 @@ class DocGuideTest {
         assertEquals(sha, GuideImage(1, 1, 1, "/v1/o/$sha.avif").sha256)
     }
 
+    @Test fun onlyHttpsLinksAreKept() {
+        val feature = """{"id":"doc:X","properties":{"name":"X","url":"http://www.doc.govt.nz/x","photos":[{"attribution":"a",""" +
+            """"creditUrl":"javascript:alert(1)","licenceUrl":"https://creativecommons.org/licenses/by/4.0/","source":"intent://x",""" +
+            """"variants":[{"name":"thumb","w":1,"h":1,"url":"/v1/o/$sha.avif"}]}]}}"""
+        val e = DocGuideFiles.entry(feature.encodeToByteArray())
+        assertNull(e.url)
+        val p = e.photos.single()
+        assertNull(p.creditUrl)
+        assertNull(p.source)
+        assertEquals("https://creativecommons.org/licenses/by/4.0/", p.licenceUrl)
+    }
+
     @Test fun brokenJsonFails() {
         assertFailsWith<IllegalArgumentException> { DocGuideFiles.index("""{"features":[{"id":"x"""".encodeToByteArray()) }
     }

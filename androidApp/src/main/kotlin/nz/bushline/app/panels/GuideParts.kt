@@ -59,10 +59,25 @@ import nz.bushline.shared.doc.GuideSection
 /** The app's guide photo loader; null in previews and tests, where photos simply do not show. */
 val LocalPhotos = staticCompositionLocalOf<GuidePhotos?> { null }
 
-/** [id]'s full guide record, read off the main thread; null while reading or when there is none. */
+/** Reading a place's guide record: the guide has none, it is being read, it could not be read, or here it is. */
+sealed interface GuideRead {
+    data object None : GuideRead
+    data object Loading : GuideRead
+    data object Failed : GuideRead
+    data class Ready(val entry: GuideEntry) : GuideRead
+}
+
+val GuideRead.entry: GuideEntry? get() = (this as? GuideRead.Ready)?.entry
+
+/** [id]'s full guide record, read off the main thread. */
 @Composable
-fun rememberGuideEntry(guide: DocGuide?, id: String): State<GuideEntry?> = produceState<GuideEntry?>(null, guide, id) {
-    value = guide?.takeIf { it.has(id) }?.let { g -> withContext(Dispatchers.IO) { runCatching { g.entry(id) }.getOrNull() } }
+fun rememberGuideEntry(guide: DocGuide?, id: String): State<GuideRead> {
+    val has = guide?.has(id) == true
+    return produceState(if (has) GuideRead.Loading else GuideRead.None, guide, id) {
+        if (guide == null || !has) { value = GuideRead.None; return@produceState }
+        value = GuideRead.Loading
+        value = withContext(Dispatchers.IO) { runCatching { guide.entry(id) }.getOrNull() }?.let { GuideRead.Ready(it) } ?: GuideRead.Failed
+    }
 }
 
 /** [image] decoded for [width]; null until it arrives, and for good if it cannot. */

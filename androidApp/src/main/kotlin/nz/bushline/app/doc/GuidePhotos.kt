@@ -42,7 +42,8 @@ class PhotoCache(private val dir: File, private val origin: String?, private val
             body.byteStream().use { input -> input.readNBytes(LIMIT + 1) }
         }
         if (fetched.size > LIMIT || sha256(fetched) != sha) throw IOException("Photo ${image.url} does not match its hash")
-        val part = File(dir, "$sha.avif~part")
+        // Named for this download alone: two loads of one photo at once never write the same partial file.
+        val part = File.createTempFile("$sha.avif~", "~part", dir)
         part.writeBytes(fetched)
         if (!part.renameTo(file)) part.delete()
         trim()
@@ -50,6 +51,9 @@ class PhotoCache(private val dir: File, private val origin: String?, private val
     }
 
     @Synchronized private fun trim() {
+        // A partial file older than any download could take was left by one that never finished.
+        val stale = System.currentTimeMillis() - 10 * 60 * 1000L
+        dir.listFiles { f -> f.name.endsWith("~part") && f.lastModified() < stale }.orEmpty().forEach { it.delete() }
         val files = dir.listFiles { f -> f.name.endsWith(".avif") }.orEmpty().sortedByDescending { it.lastModified() }
         var total = 0L
         files.forEach { f -> total += f.length(); if (total > diskBudget) f.delete() }

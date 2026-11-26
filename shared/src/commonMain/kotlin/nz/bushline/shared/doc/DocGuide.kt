@@ -173,7 +173,7 @@ object DocGuideFiles {
                 "kind" -> kind = r.textOrSkip()
                 "name" -> name = r.textOrSkip()
                 "intro" -> intro = r.textOrSkip()
-                "url" -> url = r.textOrSkip()
+                "url" -> url = https(r.textOrSkip())
                 "category" -> category = r.textOrSkip()
                 "bookable" -> bookable = r.textOrSkip()?.toBooleanStrictOrNull()
                 "roadEnd" -> roadEnd = r.textOrSkip()
@@ -245,9 +245,13 @@ object DocGuideFiles {
             }
         }
         if (thumb == null && full == null) return null
-        return GuidePhoto(f["title"], f["alt"], f["credit"], f["creditUrl"], f["licensor"], f["licence"], f["licenceUrl"], f["attribution"], f["source"],
+        return GuidePhoto(f["title"], f["alt"], f["credit"], https(f["creditUrl"]), f["licensor"], f["licence"], https(f["licenceUrl"]),
+            f["attribution"], https(f["source"]),
             thumb ?: full, full ?: thumb)
     }
+
+    /** A link a reader may open: https only, with no whitespace, so DOC's data can never launch anything else. */
+    internal fun https(url: String?): String? = url?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) }
 
     private fun strings(r: JsonBytes): List<String> = list(r) { r.textOrSkip() }.filterNotNull()
 

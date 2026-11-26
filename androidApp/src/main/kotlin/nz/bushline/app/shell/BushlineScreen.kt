@@ -170,6 +170,8 @@ private fun docWalkLine(state: ShellState, live: LiveUi): String? {
     val id = (state.stack.lastOrNull { it.isThing } as? Route.DocWalk)?.id?.takeIf { !state.planning }
     val guide = live.guide
     val line by androidx.compose.runtime.produceState<String?>(null, id, guide) {
+        // The last walk's line must not stay on the map while the next one's is read.
+        value = null
         value = if (id == null || guide == null) null
         else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { guide.line(id) }.takeIf { it.isNotEmpty() }
             ?.let { UserOverlays.docGeoJson(it) }
