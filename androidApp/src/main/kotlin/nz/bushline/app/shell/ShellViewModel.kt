@@ -109,9 +109,9 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     val live: StateFlow<LiveUi> = combine(
         combine(graph.location.live, pageCompass, graph.sessions.state, ::Triple),
         combine(graph.library.state, graph.library.walks, graph.topo.packs, ::Triple),
-        combine(graph.tiles.release, graph.doc, graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
-    ) { (loc, compass, rec), (yours, walks, topo), (release, doc, net), (now, blockedNow, notify) ->
-        LiveUi(loc, compass, rec, now, blockedNow, notify, release, nz.bushline.app.map.TopoCredit.editions(topo), doc, yours, walks, net, hasServer)
+        combine(graph.tiles.release, combine(graph.doc, graph.guide, ::Pair), graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
+    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify) ->
+        LiveUi(loc, compass, rec, now, blockedNow, notify, release, nz.bushline.app.map.TopoCredit.editions(topo), docs.first, docs.second, yours, walks, net, hasServer)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(

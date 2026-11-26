@@ -78,6 +78,8 @@ sealed interface Route {
     data class Align(val uri: String) : Route
     data class Hut(val id: String) : Route
     data class Track(val id: String) : Route
+    /** A walk from DOC's guide (`doc-walk:<guid>`): DOC's description of it, from its start. */
+    data class DocWalk(val id: String) : Route
     /** Getting ready to follow a DOC track: which way, and optionally which piece or stretch; the choice is [ShellState.draft]. */
     data class Follow(val trackId: String) : Route
     data class Pin(val at: LatLon) : Route
@@ -88,7 +90,7 @@ sealed interface Route {
     data class ImportGpx(val id: String) : Route
 
     /** Something on the map; opening another one replaces it rather than piling up. */
-    val isThing get() = this is Hut || this is Track || this is Pin || this is Place || this is SavedRoute || this is Recording
+    val isThing get() = this is Hut || this is Track || this is DocWalk || this is Pin || this is Place || this is SavedRoute || this is Recording
 }
 
 data class ShellState(
