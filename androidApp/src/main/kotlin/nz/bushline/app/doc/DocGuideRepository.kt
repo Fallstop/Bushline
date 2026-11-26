@@ -13,6 +13,9 @@ import kotlinx.coroutines.launch
 import nz.bushline.app.tileapi.DatasetStore
 import nz.bushline.app.tileapi.VerifiedDataset
 import nz.bushline.app.tileapi.VerifiedRelease
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Publishes the `doc-guide` dataset like [DocRepository] does the DOC snapshot: the current release's
@@ -50,13 +53,19 @@ class DocGuideRepository(
 
     companion object {
         const val DATASET = "doc-guide"
+
+        /** The descriptor's `doc-alerts` source `acquiredAt`: when the release's alerts were last fetched. */
+        fun alertsAcquiredAt(d: nz.bushline.shared.tileapi.Dataset): String? = runCatching {
+            d.original["sources"]?.jsonArray?.firstOrNull { it.jsonObject["id"]?.jsonPrimitive?.content == "doc-alerts" }
+                ?.jsonObject?.get("acquiredAt")?.jsonPrimitive?.content
+        }.getOrNull()
         private const val TAG = "DocGuideRepository"
 
         fun guide(installed: DatasetStore.Installed): DocGuide {
             val files = installed.files
             require(files.keys.any { it in DocGuide.POINT_FILES }) { "DOC guide has no huts, campsites or walks" }
             val d = installed.dataset
-            return DocGuide.read(files, files["alerts"], d.revision, d.snapshotDate, d.attribution)
+            return DocGuide.read(files, files["alerts"], d.revision, d.snapshotDate, d.attribution, alertsAcquiredAt(d))
         }
     }
 }

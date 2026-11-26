@@ -102,7 +102,7 @@ class DocGuideTest {
     }
 
     @Test fun alertsByIdSkipFeaturesWithNone() {
-        val a = DocGuideFiles.alerts(alerts.encodeToByteArray())
+        val a = DocAlertFiles.release(alerts.encodeToByteArray())
         assertEquals(setOf("doc:ABTASCOT-HS03-HT03"), a.keys)
         assertNull(a.getValue("doc:ABTASCOT-HS03-HT03").fetchedAt, "guides before 2026-11-26 carry no fetch time")
         val list = a.getValue("doc:ABTASCOT-HS03-HT03").alerts

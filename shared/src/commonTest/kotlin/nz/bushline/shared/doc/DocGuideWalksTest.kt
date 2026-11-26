@@ -73,7 +73,7 @@ class DocGuideWalksTest {
     @Test fun walkAlertsCarryWhenTheyWereFetched() {
         val alerts = """{"features":[{"geometry":null,"id":"doc-walk:multi","properties":{"alerts":[{"blocks":[["p","Closed."]],""" +
             """"date":"1 November 2026","heading":"Track closed"}],"fetchedAt":"2026-11-26T06:14:47Z","kind":"walk","name":"Multi"},"type":"Feature"}]}"""
-        val a = DocGuideFiles.alerts(alerts.encodeToByteArray()).getValue("doc-walk:multi")
+        val a = DocAlertFiles.release(alerts.encodeToByteArray()).getValue("doc-walk:multi")
         assertEquals("2026-11-26T06:14:47Z", a.fetchedAt)
         assertEquals("Track closed", a.alerts.single().heading)
     }

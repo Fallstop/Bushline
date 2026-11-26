@@ -2,7 +2,7 @@ package nz.bushline.app.doc
 
 import nz.bushline.app.download.sha256
 import nz.bushline.app.shell.DocKind
-import nz.bushline.app.shell.tracksAt
+import nz.bushline.app.shell.tracksOf
 import nz.bushline.app.shell.walksNamed
 import nz.bushline.app.shell.walksOn
 import nz.bushline.shared.doc.DocHut
@@ -64,8 +64,8 @@ class DocGuideJoinTest {
 
     @Test fun aWalkListsTracksNearItsStartButNotHuts() {
         val doc = DocSnapshot(listOf(track), listOf(hut), emptyList(), File("t"), File("h"), null, "r", null, "DOC")
-        assertEquals(listOf("doc:T1"), doc.tracksAt(LatLon(-41.002, 173.01)).map { it.id })
-        assertTrue("400 m away is not 'here'", doc.tracksAt(LatLon(-41.0036, 173.01)).isEmpty())
+        assertEquals(listOf("doc:T1"), doc.tracksOf(walk("p", "Point walk", -41.002, 173.01), emptyList()).map { it.id })
+        assertTrue("400 m away is not 'here'", doc.tracksOf(walk("p", "Point walk", -41.0036, 173.01), emptyList()).isEmpty())
     }
 
     @Test fun walksAreSearchedByNameNearestFirst() {

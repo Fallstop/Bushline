@@ -41,7 +41,7 @@ import nz.bushline.shared.doc.GuideAlert
  */
 @Composable
 fun GuideAlertsFor(guide: DocGuide, id: String, url: String?) {
-    val asOf = AlertAge.of(guide, id)
+    val asOf = AlertAge.of(guide)
     val alerts = guide.alerts(id)?.alerts.orEmpty()
     if (alerts.isNotEmpty()) return AlertNote(alerts, asOf, url)
     if (asOf?.freshness == AlertFreshness.Stale) DocNote("Alerts not checked since ${asOf.date} — check doc.govt.nz", url, Modifier.padding(top = 12.dp))
@@ -71,6 +71,7 @@ fun AlertNote(alerts: List<GuideAlert>, asOf: AlertsAsOf?, url: String?) {
                     Text(a.heading, style = Type.body.copy(color = Alidade.MarkerInk, fontWeight = FontWeight.Medium),
                         modifier = Modifier.padding(top = if (i == 0) 0.dp else if (opened) 14.dp else 4.dp))
                     if (opened) Blocks(a.blocks, ink = Alidade.Ink2)
+                    if (opened) a.links.forEach { DocNote(it.text, it.url, Modifier.padding(top = 6.dp)) }
                     // DOC usually ends an alert with when it was last reviewed; the date is added only when it does not.
                     val date = a.date
                     if (opened && date != null && a.blocks.none { date in it.text }) Text(date, style = Type.small, modifier = Modifier.padding(top = 6.dp))

@@ -30,7 +30,10 @@ data class GuidePhoto(
 )
 
 /** A current DOC alert for a hut, campsite or walk. [date] is as DOC prints it ("2 November 2026"). */
-data class GuideAlert(val date: String?, val heading: String, val blocks: List<GuideBlock>)
+data class GuideAlert(val date: String?, val heading: String, val blocks: List<GuideBlock>, val links: List<GuideLink> = emptyList())
+
+/** A link DOC gives in an alert, such as an operation map; https only. */
+data class GuideLink(val text: String, val url: String)
 
 /** One place's alerts and when DOC's list was fetched (UTC ISO); guides before 2026-11-26 have no [fetchedAt]. */
 data class GuideAlerts(val fetchedAt: String?, val alerts: List<GuideAlert>)
@@ -122,41 +125,12 @@ object DocGuideFiles {
 
     fun entry(file: ByteArray, ref: GuideRef): GuideEntry = entry(file.copyOfRange(ref.start, ref.end))
 
-    /** One feature's line, each piece its own list; empty for a Point or no geometry. */
+    /** One feature's line, each piece its own list (a piece can be a single vertex); empty for a Point or no geometry. */
     fun line(feature: ByteArray): List<List<LatLon>> {
         val r = JsonBytes(feature)
         val lines = ArrayList<MutableList<LatLon>>()
         r.obj { key -> if (key == "geometry") r.geometry(lines) else r.skip() }
-        return lines.filter { it.size >= 2 }
-    }
-
-    /** Current alerts by hut, campsite or walk id. */
-    fun alerts(bytes: ByteArray): Map<String, GuideAlerts> {
-        val r = JsonBytes(bytes)
-        val out = LinkedHashMap<String, GuideAlerts>()
-        r.obj { key ->
-            if (key != "features") return@obj r.skip()
-            r.array {
-                var id: String? = null
-                var fetchedAt: String? = null
-                var alerts: List<GuideAlert> = emptyList()
-                r.obj { k ->
-                    when (k) {
-                        "id" -> id = r.textOrSkip()
-                        "properties" -> r.obj { p ->
-                            when (p) {
-                                "alerts" -> alerts = list(r) { alert(r) }.filterNotNull()
-                                "fetchedAt" -> fetchedAt = r.textOrSkip()
-                                else -> r.skip()
-                            }
-                        }
-                        else -> r.skip()
-                    }
-                }
-                id?.takeIf { alerts.isNotEmpty() }?.let { out[it] = GuideAlerts(fetchedAt, alerts) }
-            }
-        }
-        return out
+        return lines.filter { it.isNotEmpty() }
     }
 
     private fun summary(r: JsonBytes): GuideRef? {
@@ -240,21 +214,8 @@ object DocGuideFiles {
         return title?.takeIf { blocks.isNotEmpty() }?.let { GuideSection(it, blocks, volatile) }
     }
 
-    private fun alert(r: JsonBytes): GuideAlert? {
-        var date: String? = null; var heading: String? = null; var blocks = emptyList<GuideBlock>()
-        r.obj { k ->
-            when (k) {
-                "date" -> date = r.textOrSkip()
-                "heading" -> heading = r.textOrSkip()
-                "blocks" -> blocks = blocks(r)
-                else -> r.skip()
-            }
-        }
-        return heading?.let { GuideAlert(date, it, blocks) }
-    }
-
     /** `[kind, text]` pairs; a kind this reader does not know reads as a paragraph rather than losing DOC's text. */
-    private fun blocks(r: JsonBytes): List<GuideBlock> = list(r) {
+    internal fun blocks(r: JsonBytes): List<GuideBlock> = list(r) {
         if (r.peek() != '['.code) { r.skip(); return@list null }
         val parts = strings(r)
         val text = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@list null
@@ -291,7 +252,7 @@ object DocGuideFiles {
     private fun strings(r: JsonBytes): List<String> = list(r) { r.textOrSkip() }.filterNotNull()
 
     /** An array's elements, or nothing when the value here is not an array. */
-    private inline fun <T> list(r: JsonBytes, crossinline element: () -> T): List<T> {
+    internal inline fun <T> list(r: JsonBytes, crossinline element: () -> T): List<T> {
         if (r.peek() != '['.code) { r.skip(); return emptyList() }
         val out = ArrayList<T>()
         r.array { out += element() }

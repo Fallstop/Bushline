@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import nz.bushline.app.doc.DocRepository
 import nz.bushline.app.library.LibraryStore
@@ -53,14 +54,23 @@ class AppGraph(context: Context) {
     val docChecked: StateFlow<Boolean> = docs.checked
     val docStored: StateFlow<nz.bushline.app.doc.DocFilesRef?> = docs.stored
 
+    /** The tile client's origin rules without its HTTP cache: photos and live alerts keep their own copies. */
+    private val plainHttp by lazy { tiles.http.newBuilder().cache(null).build() }
+
     /** What DOC says about its huts, campsites and walks; loaded after DOC itself, and never in its way. */
     private val guides = nz.bushline.app.doc.DocGuideRepository(appScope, Dispatchers.IO,
         tiles.release.combine(tiles.checks) { release, _ -> release }, tiles.datasets, docs.checked)
-    val guide: StateFlow<nz.bushline.app.doc.DocGuide?> = guides.guide
+
+    /** DOC's alerts served live outside releases, with the last copy kept for offline. */
+    private val liveAlerts = nz.bushline.app.doc.LiveAlertsSource(File(privateRoot, "tile-api/live"), tiles.origin, { plainHttp })
+
+    /** The guide with whichever alerts were checked more recently: the live copy or the release's. */
+    val guide: StateFlow<nz.bushline.app.doc.DocGuide?> = guides.guide.combine(liveAlerts.alerts) { g, live ->
+        g?.let { nz.bushline.app.doc.LiveAlertsSource.preferred(it, live) }
+    }.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
 
     /** Guide photos through the tile client's origin rules; their own cache, so they never evict map tiles. */
-    val photos = nz.bushline.app.doc.GuidePhotos(nz.bushline.app.doc.PhotoCache(File(app.cacheDir, "doc-photos"), tiles.origin,
-        lazy { tiles.http.newBuilder().cache(null).build() }::value))
+    val photos = nz.bushline.app.doc.GuidePhotos(nz.bushline.app.doc.PhotoCache(File(app.cacheDir, "doc-photos"), tiles.origin, { plainHttp }))
 
     /** Terrain profiles from the release's elevation layer, read through the same tile client as the map. */
     val profiles = nz.bushline.app.elevation.ProfileService(app, tiles)
@@ -76,12 +86,30 @@ class AppGraph(context: Context) {
     val library = LibraryStore(File(privateRoot, "library"), File(privateRoot, "recordings"), appScope, serial("bushline-library"),
         active = sessions::activeJournal)
 
+    /**
+     * Live alerts are asked for whenever the app comes to the foreground (which includes starting) and when
+     * the network returns; [LiveAlertsSource.refresh] keeps that to once every 15 minutes.
+     */
+    private fun startLiveAlerts() {
+        val refresh = { appScope.launch(Dispatchers.IO) { liveAlerts.refresh() } }
+        appScope.launch(Dispatchers.IO) {
+            liveAlerts.loadKept()
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                    override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { refresh() }
+                })
+            }
+            tiles.net.map { it.online }.distinctUntilChanged().collect { if (it) refresh() }
+        }
+    }
+
     fun start() {
         tiles.start()
         topo.start()
         network.start()
         docs.start()
         guides.start()
+        startLiveAlerts()
         offline.start()
         // Someone who keeps maps for where there is no signal wants legs to route there too.
         appScope.launch { offline.state.map { it.areas.isNotEmpty() }.distinctUntilChanged().collect { if (it) network.keepAll() } }

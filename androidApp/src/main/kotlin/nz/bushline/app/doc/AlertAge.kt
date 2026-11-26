@@ -30,13 +30,11 @@ object AlertAge {
     private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
     /**
-     * From the alert list's [fetchedAt] (UTC ISO), else the guide's [snapshotDate] (YYYY-MM-DD, taken as the
-     * start of that day in New Zealand), which guides from before 2026-11-26 are limited to. Null with neither.
+     * From [asOf]: a UTC ISO time, or a date (YYYY-MM-DD, taken as the start of that day in New Zealand),
+     * which guides from before 2026-11-26 are limited to. Null when it is neither.
      */
-    fun of(fetchedAt: String?, snapshotDate: String?, now: Instant): AlertsAsOf? {
-        val at = fetchedAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            ?: snapshotDate?.let { runCatching { LocalDate.parse(it).atStartOfDay(NZ).toInstant() }.getOrNull() }
-            ?: return null
+    fun of(asOf: String?, now: Instant): AlertsAsOf? {
+        val at = instant(asOf) ?: return null
         val age = Duration.between(at, now)
         val freshness = when {
             age > Duration.ofDays(STALE_DAYS) -> AlertFreshness.Stale
@@ -46,7 +44,10 @@ object AlertAge {
         return AlertsAsOf(DAY.format(at.atZone(NZ)), freshness)
     }
 
-    /** A place's alerts: its own fetch time, else the guide's newest, else the guide's snapshot date. */
-    fun of(guide: DocGuide, id: String, now: Instant = Instant.now()): AlertsAsOf? =
-        of(guide.alerts(id)?.fetchedAt ?: guide.alertsFetchedAt, guide.snapshotDate, now)
+    /** The guide's alerts, live or from its release, as of when they were last checked. */
+    fun of(guide: DocGuide, now: Instant = Instant.now()): AlertsAsOf? = of(guide.alertsAsOf, now)
+
+    fun instant(asOf: String?): Instant? = asOf?.let { s ->
+        runCatching { Instant.parse(s) }.getOrNull() ?: runCatching { LocalDate.parse(s).atStartOfDay(NZ).toInstant() }.getOrNull()
+    }
 }

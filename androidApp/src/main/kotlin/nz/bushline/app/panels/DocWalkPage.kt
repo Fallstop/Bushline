@@ -3,7 +3,10 @@ package nz.bushline.app.panels
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
@@ -17,10 +20,10 @@ import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
-import nz.bushline.app.shell.tracksAlong
-import nz.bushline.app.shell.tracksAt
+import nz.bushline.app.shell.tracksOf
 import nz.bushline.app.shell.walkLine
 import nz.bushline.app.shell.walksOn
+import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.shared.doc.DocTrack
 import nz.bushline.shared.doc.GuideEntry
@@ -68,23 +71,28 @@ fun walkFacts(e: GuideEntry): List<Pair<String, String>> = listOfNotNull(
     listOfNotNull(e.mtbTime, e.mtbDifficulty).joinToString(" · ").ifEmpty { null }?.let { "Mountain biking" to it },
 )
 
-/** DOC tracks along the walk's line, or near its start when the guide has only a point; each opens its own page. */
+/** DOC tracks the walk follows, in walking order, or near its start when the guide has only a point; each opens its own page. */
 @Composable
 private fun ColumnScope.TracksHere(ref: GuideRef, guide: DocGuide, doc: DocSnapshot?, actions: ShellActions) {
     val tracks by produceState<List<DocTrack>>(emptyList(), ref, guide, doc) {
-        value = withContext(Dispatchers.Default) {
-            if (doc == null) emptyList()
-            else if (ref.bounds != null) doc.tracksAlong(withContext(Dispatchers.IO) { guide.line(ref.id) }, ref.at)
-            else ref.at?.let { at -> doc.tracksAt(at).mapNotNull { n -> doc.tracks.firstOrNull { it.id == n.id } } }.orEmpty()
+        value = if (doc == null) emptyList() else withContext(Dispatchers.Default) {
+            doc.tracksOf(ref, if (ref.bounds != null) withContext(Dispatchers.IO) { guide.line(ref.id) } else emptyList())
         }
     }
     if (tracks.isEmpty()) return
+    var all by rememberSaveable(ref.id) { mutableStateOf(false) }
+    // A long walk is made of many DOC track pieces; the first few say enough until more are asked for.
+    val shown = if (all || tracks.size <= TRACKS_SHOWN) tracks else tracks.take(TRACKS_SHOWN)
     Section("Tracks here")
-    tracks.forEachIndexed { i, t ->
+    shown.forEachIndexed { i, t ->
         ListRow(t.name, Units.distance(t.lengthMeters), null, onClick = { actions.update { it.selectTrack(t.id) } },
-            leading = { KindMark(DocKind.Track) }, divider = i != tracks.lastIndex)
+            leading = { KindMark(DocKind.Track) }, divider = i != shown.lastIndex || shown.size < tracks.size)
     }
+    if (shown.size < tracks.size) ListRow("All ${tracks.size} tracks", null, null, onClick = { all = true },
+        leading = { Mark(Icons.More, Alidade.Tint, Alidade.Ink) }, divider = false)
 }
+
+private const val TRACKS_SHOWN = 4
 
 /** The track page's DOC walks: walks along this track, each opening DOC's description of it. */
 @Composable
