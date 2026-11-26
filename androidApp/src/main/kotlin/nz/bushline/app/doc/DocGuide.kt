@@ -1,9 +1,10 @@
 package nz.bushline.app.doc
 
 import nz.bushline.shared.doc.DocGuideFiles
-import nz.bushline.shared.doc.GuideAlert
+import nz.bushline.shared.doc.GuideAlerts
 import nz.bushline.shared.doc.GuideEntry
 import nz.bushline.shared.doc.GuideRef
+import nz.bushline.shared.geo.LatLon
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -14,9 +15,9 @@ import java.io.RandomAccessFile
 class DocGuide(
     /** Where each feature's full record is: its file and its byte range there. */
     private val refs: Map<String, Pair<File, GuideRef>>,
-    /** DOC walks, each a point at its start. */
+    /** DOC walks with a start point; most also have a line ([GuideRef.bounds], [line]). */
     val walks: List<GuideRef>,
-    private val alertsById: Map<String, List<GuideAlert>>,
+    private val alertsById: Map<String, GuideAlerts>,
     val revision: String,
     /** The day the guide was taken from DOC (YYYY-MM-DD), if known. */
     val snapshotDate: String?,
@@ -26,14 +27,32 @@ class DocGuide(
 
     fun ref(id: String): GuideRef? = refs[id]?.second
 
-    fun alerts(id: String): List<GuideAlert> = alertsById[id].orEmpty()
+    fun alerts(id: String): GuideAlerts? = alertsById[id]
+
+    /** When the newest alert list was fetched (UTC ISO), or null for a guide from before alerts carried it. */
+    val alertsFetchedAt: String? = alertsById.values.mapNotNull { it.fetchedAt }.maxOrNull()
 
     /** The full record for [id], or null without one. Reads the phone's storage: call off the main thread. */
-    fun entry(id: String): GuideEntry? {
+    fun entry(id: String): GuideEntry? = bytes(id)?.let(DocGuideFiles::entry)
+
+    private val lines = object : LinkedHashMap<String, List<List<LatLon>>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<List<LatLon>>>) = size > 24
+    }
+
+    /** A walk's line, empty when the guide has only its point. Reads the phone's storage: call off the main thread. */
+    fun line(id: String): List<List<LatLon>> {
+        if (refs[id]?.second?.bounds == null) return emptyList()
+        synchronized(lines) { lines[id]?.let { return it } }
+        val line = bytes(id)?.let(DocGuideFiles::line).orEmpty()
+        synchronized(lines) { lines[id] = line }
+        return line
+    }
+
+    private fun bytes(id: String): ByteArray? {
         val (file, ref) = refs[id] ?: return null
         val bytes = ByteArray(ref.end - ref.start)
         RandomAccessFile(file, "r").use { it.seek(ref.start.toLong()); it.readFully(bytes) }
-        return DocGuideFiles.entry(bytes)
+        return bytes
     }
 
     companion object {

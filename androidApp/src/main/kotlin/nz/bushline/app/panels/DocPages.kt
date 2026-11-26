@@ -56,11 +56,11 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
     val entry by rememberGuideEntry(guide, p.id)
     val e = entry
     when {
-        guide != null && e != null -> GuideBody(e, guide, guide.alerts(p.id), guideFacts(e), e.facilities.ifEmpty { facilities })
+        guide != null && e != null -> GuideBody(e, guide, guideFacts(e), e.facilities.ifEmpty { facilities })
         // Read in a moment from the phone's storage; DOC's older record would only flash up first.
-        guide?.has(p.id) == true -> AlertNote(guide.alerts(p.id), guideDate(guide))
+        guide?.has(p.id) == true -> GuideAlertsFor(guide, p.id, null)
         else -> {
-            guide?.let { AlertNote(it.alerts(p.id), guideDate(it)) }
+            guide?.let { GuideAlertsFor(it, p.id, null) }
             Facilities(facilities)
             val record = recordFacts(p)
             if (record.isNotEmpty()) {

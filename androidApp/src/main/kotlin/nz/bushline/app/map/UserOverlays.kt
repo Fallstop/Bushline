@@ -54,7 +54,9 @@ object UserOverlays {
             Expression.stop(11, a), Expression.stop(16, b))) }
         val walk = Expression.eq(Expression.get("kind"), Expression.literal("walk"))
         line("$SHOWN-casing", SHOWN, PropertyFactory.lineColor("#ffffff"), width(6f, 11f))
-        line("$SHOWN-line", SHOWN, PropertyFactory.lineColor(Expression.switchCase(walk, Expression.literal("#1f63c6"), Expression.literal(INK))), width(3f, 5f))
+        val doc = Expression.eq(Expression.get("kind"), Expression.literal("doc"))
+        line("$SHOWN-line", SHOWN, PropertyFactory.lineColor(Expression.switchCase(walk, Expression.literal("#1f63c6"),
+            doc, Expression.literal(hex(nz.bushline.app.theme.Alidade.Track)), Expression.literal(INK))), width(3f, 5f))
         line("$PLAN-casing", PLAN, PropertyFactory.lineColor("#ffffff"), width(6f, 10f))
         line("$PLAN-follow", PLAN, PropertyFactory.lineColor(INK), width(3f, 5f), PropertyFactory.lineOpacity(
             Expression.switchCase(Expression.has("closed"), Expression.literal(CLOSED_OPACITY), Expression.literal(1f)),
@@ -107,8 +109,13 @@ object UserOverlays {
     }
 
     /** A saved route ([walk] false) or a recording's runs, each run its own line. */
-    fun shownGeoJson(lines: List<List<LatLon>>, walk: Boolean): String =
-        collection(lines.filter { it.size >= 2 }.map { feature("""{"kind":"${if (walk) "walk" else "route"}"}""", line(it)) })
+    fun shownGeoJson(lines: List<List<LatLon>>, walk: Boolean): String = lines(lines, if (walk) "walk" else "route")
+
+    /** A DOC walk's line, drawn in the selected DOC track's colour. */
+    fun docGeoJson(lines: List<List<LatLon>>): String = lines(lines, "doc")
+
+    private fun lines(lines: List<List<LatLon>>, kind: String): String =
+        collection(lines.filter { it.size >= 2 }.map { feature("""{"kind":"$kind"}""", line(it)) })
 
     fun placesGeoJson(places: List<Pair<String, LatLon>>): String =
         collection(places.map { (id, p) -> feature("""{"id":${jsonString(id)}}""", point(p)) })

@@ -45,7 +45,7 @@ class DocGuideJoinTest {
         val g = DocGuide.read(mapOf("huts" to huts, "walks" to walks), alerts, "rev", "2026-11-24", "DOC")
         assertTrue(g.has(hut.id))
         assertEquals("By the bay.", g.entry(hut.id)!!.intro)
-        assertEquals(listOf("Closed"), g.alerts(hut.id).map { it.heading })
+        assertEquals(listOf("Closed"), g.alerts(hut.id)!!.alerts.map { it.heading })
         assertNull("a hut DOC's guide does not describe keeps today's page", g.entry("doc:OTHER"))
         assertEquals(listOf("Bay walk"), g.walks.map { it.name })
         assertEquals("walk", g.entry("doc-walk:w1")!!.kind)
@@ -58,8 +58,8 @@ class DocGuideJoinTest {
             walk("off", "Too far", -41.003, 173.01), // about 330 m off
             walk("far", "Elsewhere", -43.0, 171.0),
         )
-        assertEquals(listOf("On the line", "Past the end"), walksOn(walks, track).map { it.name })
-        assertTrue(walksOn(walks, track.copy(parts = emptyList())).isEmpty())
+        assertEquals(listOf("On the line", "Past the end"), walksOn(walks, track) { emptyList() }.map { it.name })
+        assertTrue(walksOn(walks, track.copy(parts = emptyList())) { emptyList() }.isEmpty())
     }
 
     @Test fun aWalkListsTracksNearItsStartButNotHuts() {

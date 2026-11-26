@@ -162,8 +162,11 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
                 actions.update {
                     when (n.kind) { DocKind.Track -> it.selectTrack(n.id); DocKind.Walk -> it.open(Route.DocWalk(n.id)); else -> it.selectHut(n.id) }
                 }
-                if (n.kind != DocKind.Track) actions.command(MapCommand.CenterOn(n.at.lat, n.at.lon))
-                else doc?.track(n.id)?.bounds?.let(actions.frame)
+                when (n.kind) {
+                    DocKind.Track -> doc?.track(n.id)?.bounds?.let(actions.frame)
+                    DocKind.Walk -> live.guide?.ref(n.id)?.let { showWalk(it, actions) }
+                    else -> actions.command(MapCommand.CenterOn(n.at.lat, n.at.lon))
+                }
             }, leading = { KindMark(n.kind) }, divider = i != found.lastIndex)
         }
     }

@@ -85,7 +85,7 @@ class DocGuideTest {
         assertEquals(783, p.full!!.h)
     }
 
-    @Test fun walksArePointsAtTheirStart() {
+    @Test fun walksOfTheFirstGuideArePointsAtTheirStart() {
         val bytes = walks.encodeToByteArray()
         val index = DocGuideFiles.index(bytes)
         assertEquals(2, index.size)
@@ -94,7 +94,7 @@ class DocGuideTest {
         assertEquals("Easy", w.difficulty)
         assertEquals("30 min one way", w.time)
         assertEquals(-43.627183, w.at!!.lat)
-        assertNull(index[1].at, "a line is not read as a start point")
+        assertEquals(-43.0, index[1].at!!.lat, "a line with no pin starts at its first vertex")
         val e = DocGuideFiles.entry(bytes, w)
         assertEquals("walk", e.kind)
         assertEquals(listOf("1 km"), e.detail("Distance"))
@@ -104,7 +104,8 @@ class DocGuideTest {
     @Test fun alertsByIdSkipFeaturesWithNone() {
         val a = DocGuideFiles.alerts(alerts.encodeToByteArray())
         assertEquals(setOf("doc:ABTASCOT-HS03-HT03"), a.keys)
-        val list = a.getValue("doc:ABTASCOT-HS03-HT03")
+        assertNull(a.getValue("doc:ABTASCOT-HS03-HT03").fetchedAt, "guides before 2026-11-26 carry no fetch time")
+        val list = a.getValue("doc:ABTASCOT-HS03-HT03").alerts
         assertEquals(listOf("Track maintenance", "Bark Bay Hut no heating"), list.map { it.heading })
         assertEquals("2 November 2026", list[0].date)
         assertEquals("Track maintenance is underway.", list[0].blocks.single().text)
