@@ -45,6 +45,7 @@ export interface GuidePlace extends GuideText {
   status?: string;
   category?: string;
   bookable?: boolean;
+  bunks?: number;
   roadEnd?: string;
   facilities?: string[];
   dogs?: string;

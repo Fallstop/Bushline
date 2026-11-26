@@ -109,7 +109,9 @@ export function Doc({ id }: { id: string }) {
 
   const camp = p.kind === 'campsites';
   const sites = [Number(one(f, 'WEB_NUM_SITES_NON_POWER') ?? 0), Number(one(f, 'WEB_NUM_SITES_POWER') ?? 0)];
-  const bunks = one(f, 'WEB_HUT_BUNKS');
+  const g = d.guide;
+  // The guide is newer than the national snapshot.
+  const bunks = g?.bunks != null ? String(g.bunks) : one(f, 'WEB_HUT_BUNKS');
   const eyebrow = camp ? ['DOC campsite', one(f, 'WEB_CATEGORY_CAMP')].filter(Boolean).join(' · ') : String(raw.SubObjectType ?? 'DOC hut');
   const meta = [
     bunks && `${bunks.replace(/ each$/, '')} bunks`,
@@ -119,7 +121,6 @@ export function Doc({ id }: { id: string }) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const g = d.guide;
   const facilities = g?.facilities?.length ? g.facilities : [...char(f, 'WEB_FACILITIES_HUT'), ...char(f, 'WEB_FACILITIES_CAMP')];
   const nztm = toNztm(at);
   return (
@@ -157,7 +158,6 @@ export function Doc({ id }: { id: string }) {
               ['Bookings', detailLines(g, 'Bookings')?.join(' ')],
               ['Category', g.category && !letters(eyebrow).includes(letters(g.category)) ? g.category : undefined],
               ['From the road', detailLines(g, 'Walking time from nearest road')?.join(' ') ?? g.roadEnd],
-              ['Dogs', g.dogs ?? one(f, 'WEB_DOGS_ALLOWED')],
             ] as [string, string | undefined][]).map(([k, v]) => v && <Fact key={k} k={k} v={v} />)}
           </Section>
           <Sections sections={g.sections} />

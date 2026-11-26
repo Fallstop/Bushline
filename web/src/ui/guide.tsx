@@ -31,25 +31,33 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
   return <>{out}</>;
 }
 
-/** Current alerts as one compact warning; each heading opens DOC's text. */
+/** Current alerts as one compact warning that lists their headings and opens to DOC's text. */
 export function Alerts({ alerts, asOf }: { alerts: GuideAlert[]; asOf: string }) {
   return (
-    <div className="g-alerts">
-      {alerts.map((a, i) => (
-        <details key={i} className="g-alert">
-          <summary>
-            <Icon name="alert" size={16} />
-            <span className="g-alert-heading">{a.heading}</span>
-            <Icon name="chevron" size={16} className="g-chevron" />
-          </summary>
-          <div className="g-alert-body">
+    <details className="g-alerts">
+      <summary>
+        <Icon name="alert" size={16} />
+        <span className="g-alert-headings">
+          {alerts.map((a, i) => (
+            <span key={i} className="g-alert-heading">
+              {a.heading}
+            </span>
+          ))}
+        </span>
+        <span className="g-alerts-title">{alerts.length > 1 ? 'DOC alerts' : 'DOC alert'}</span>
+        <Icon name="chevron" size={16} className="g-chevron" />
+      </summary>
+      <div className="g-alert-body">
+        {alerts.map((a, i) => (
+          <div key={i}>
+            <h3 className="g-h">{a.heading}</h3>
             <Blocks blocks={a.blocks} />
-            {!a.blocks.some(([, t]) => a.date && t.includes(a.date)) && a.date && <p className="g-p">{a.date}</p>}
+            {a.date && !a.blocks.some(([, t]) => t.includes(a.date!)) && <p className="g-p">{a.date}</p>}
           </div>
-        </details>
-      ))}
-      <p className="g-alert-asof">DOC alerts as of {asOf}</p>
-    </div>
+        ))}
+        <p className="g-alert-asof">As of the DOC guide of {asOf}</p>
+      </div>
+    </details>
   );
 }
 

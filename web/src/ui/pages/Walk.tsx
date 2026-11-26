@@ -37,7 +37,6 @@ export function Walk({ id }: { id: string }) {
   const link = `${location.origin}/?doc=${encodeURIComponent(id)}${location.hash}`;
   const facts: [string, string | undefined][] = [
     ['Distance', detailLines(w, 'Distance')?.join(', ')],
-    ['Time', w.time],
     ['Dogs', detailLines(w, 'Dog access')?.join(' ')],
   ];
   return (
