@@ -52,23 +52,20 @@ import nz.bushline.shared.geo.LatLon
  * can scrub to find a point on the map, then the page's [below] content. How the heights were made,
  * with the page's [about] facts, sits in one closed "About this data" row at the end. A line's own
  * [fileHeights] (an imported GPX) are a labelled alternative, never mixed in. While following,
- * [youFraction] places you along it and the section stays compact.
+ * [youFraction] places you along it and the section stays compact. A page that leads with climb and
+ * descent passes its [profile] and turns [stats] off; the chart's scale already gives the highest and lowest.
  */
 @Composable
 fun ElevationSection(
     parts: List<List<LatLon>>, source: SourceKind, title: String = "Elevation",
     fileHeights: List<List<LatLon>>? = null, youFraction: Double? = null, youTrusted: Boolean = true, compact: Boolean = false,
+    profile: ProfileHandle? = null,
+    stats: Boolean = true,
     below: @Composable () -> Unit = {},
     about: (@Composable () -> Unit)? = null,
 ) {
-    val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
-    val release by graph.tiles.release.collectAsStateWithLifecycle()
-    val loaded by graph.tiles.loaded.collectAsStateWithLifecycle()
-    val offline by graph.offline.state.collectAsStateWithLifecycle()
-    var retry by remember { mutableIntStateOf(0) }
-    val state by produceState<ProfileState>(ProfileState.Loading, parts, source, loaded, release?.release?.id, offline.installedHashes, retry) {
-        value = graph.profiles.profile(parts, source)
-    }
+    val handle = profile ?: rememberProfile(parts, source)
+    val state by handle.state
     val file = remember(fileHeights) { fileHeights?.let { FileProfile.of(it) } }
     var useFile by rememberSaveable(parts) { mutableStateOf(false) }
     // Read only by the readout and the chart's drawing, so scrubbing does not recompose the section.
@@ -99,14 +96,14 @@ fun ElevationSection(
     val you = youFraction?.let { it.coerceIn(0.0, 1.0) * p.length }
     if (!p.hasHeights) {
         Text(text!!.noHeights(), style = Type.meta)
-        if (text.offlineMetres > 0) RetryRow { retry++ }
+        if (text.offlineMetres > 0) RetryRow(handle.retry)
         return aboutRow()
     }
     if (compact && you != null) {
         val (up, down) = p.climb(you, p.length)
         Stats(listOf((if (youTrusted) "Height here" else "At last match") to (p.elevationAt(you)?.let { "${Units.number(it)} m" } ?: "—"),
             "Climb left" to "${Units.number(up)} m", "Descent left" to "${Units.number(down)} m"))
-    } else Stats(listOf("Climb" to "${Units.number(p.ascentMetres)} m", "Descent" to "${Units.number(p.descentMetres)} m",
+    } else if (stats) Stats(listOf("Climb" to "${Units.number(p.ascentMetres)} m", "Descent" to "${Units.number(p.descentMetres)} m",
         "Highest" to "${Units.number(p.maxMetres!!)} m", "Lowest" to "${Units.number(p.minMetres!!)} m"))
     val series = remember(p) { ProfileSeries.of(p) }
     ProfileChart(series, height = if (compact) 96.dp else 132.dp, cursor = { cursor.value }, you = you, youTrusted = youTrusted,
@@ -114,8 +111,36 @@ fun ElevationSection(
         onScrub = { d -> cursor.value = d; ProfileMarker.at.value = p.positionAt(d) })
     if (!compact) Readout(cursor, p::elevationAt)
     text.notes().forEach { Note(it) }
-    if (text.offlineMetres > 0 || p.degraded) RetryRow { retry++ }
+    if (text.offlineMetres > 0 || p.degraded) RetryRow(handle.retry)
     aboutRow()
+}
+
+/** A line's terrain profile, and a way to ask for it again after tiles failed. */
+class ProfileHandle(val state: State<ProfileState>, val retry: () -> Unit)
+
+/** The profile of [parts], read off the main thread and again whenever the map's heights may have changed. */
+@Composable
+fun rememberProfile(parts: List<List<LatLon>>, source: SourceKind): ProfileHandle {
+    val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
+    val release by graph.tiles.release.collectAsStateWithLifecycle()
+    val loaded by graph.tiles.loaded.collectAsStateWithLifecycle()
+    val offline by graph.offline.state.collectAsStateWithLifecycle()
+    var retry by remember { mutableIntStateOf(0) }
+    val state = produceState<ProfileState>(ProfileState.Loading, parts, source, loaded, release?.release?.id, offline.installedHashes, retry) {
+        value = graph.profiles.profile(parts, source)
+    }
+    return remember(state) { ProfileHandle(state) { retry++ } }
+}
+
+/**
+ * The map's terrain height at [at], or null while it is read or where there is none. Sampled as the start of
+ * a two-metre line, so it goes through the same tiles, datum checks and cache as every profile.
+ */
+@Composable
+fun rememberPointHeight(at: LatLon, source: SourceKind): Double? {
+    val parts = remember(at) { listOf(listOf(at, LatLon(at.lat, at.lon + 2.0 / (111_320.0 * kotlin.math.cos(Math.toRadians(at.lat)))))) }
+    val state by rememberProfile(parts, source).state
+    return (state as? ProfileState.Ready)?.profile?.takeIf { it.hasHeights }?.elevationAt(0.0)
 }
 
 /** How these heights were made: what they are measured from, how finely, and from whose survey. */
@@ -176,8 +201,8 @@ private fun readout(d: Double, heightAt: (Double) -> Double?) = "${Units.distanc
 @Composable
 private fun Readout(cursor: State<Double?>, heightAt: (Double) -> Double?) {
     val value = cursor.value?.let { readout(it, heightAt) }
-    Text(value ?: "Drag along the profile to find that point on the map", modifier = Modifier.padding(top = 4.dp),
-        style = if (value != null) Type.small.copy(color = Alidade.MarkerInk, fontFeatureSettings = "tnum") else Type.small)
+    // Blank until the chart is touched, holding its line so the page does not jump.
+    Text(value ?: "", modifier = Modifier.padding(top = 4.dp), style = Type.small.copy(color = Alidade.MarkerInk, fontFeatureSettings = "tnum"))
 }
 
 @Composable

@@ -79,4 +79,21 @@ class LegTextTest {
         // A DOC route over a LINZ foot track is unformed too.
         assertEquals(listOf(LegText.ROUTE), LegText.notes(listOf(leg(Triple(RunKind.FOOT_TRACK, 100.0, null), flags = 0b0110_0011)), false))
     }
+
+    @Test fun offTrackCountsStraightLegsAndStraightStretchesOnly() {
+        val straight = Leg(LegMode.STRAIGHT, listOf(Pt.of(at(0)), Pt.of(at(1))))
+        val doc = Leg(LegMode.FOLLOWS_LINE, listOf(Pt.of(at(1)), Pt.of(at(2))), listOf("doc:T#0"))
+        val half = leg(Triple(RunKind.FOOT_TRACK, 100.0, null), Triple(RunKind.OFF, 100.0, null))
+        assertEquals(straight.length + half.length / 2, LegText.offTrackMetres(listOf(straight, doc, half)), 1e-6)
+        assertEquals(0.0, LegText.offTrackMetres(listOf(doc)), 1e-9)
+        assertNull(LegText.offTrack(listOf(doc)))
+        assertEquals("${nz.bushline.shared.format.Units.distance(straight.length)} off track", LegText.offTrack(listOf(straight)))
+    }
+
+    @Test fun aPageThatSaysHowFarOffTrackLeavesOutTheDashedNote() {
+        val straight = Leg(LegMode.STRAIGHT, listOf(Pt.of(at(0)), Pt.of(at(1))))
+        assertEquals(emptyList<String>(), LegText.notes(listOf(straight), straightLegs = true, dashed = false))
+        val route = leg(Triple(RunKind.ROUTE, 900.0, null), Triple(RunKind.OFF, 100.0, null))
+        assertEquals(listOf(LegText.ROUTE), LegText.notes(listOf(route), straightLegs = false, dashed = false))
+    }
 }

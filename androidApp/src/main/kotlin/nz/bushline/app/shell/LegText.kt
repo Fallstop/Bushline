@@ -10,6 +10,7 @@ import nz.bushline.shared.plan.RunKind
 import nz.bushline.shared.plan.ground
 import nz.bushline.shared.plan.groundMetres
 import nz.bushline.shared.plan.groundShares
+import nz.bushline.shared.plan.followedMetres
 import kotlin.math.roundToInt
 
 /**
@@ -78,11 +79,12 @@ object LegText {
      * One line for each thing in [legs] that changes what a tramper does, only when it applies. [straightLegs]
      * is whether a straight leg (not a gap in a file) is drawn. The dashed note comes first, as it always has.
      */
-    fun notes(legs: List<Leg>, straightLegs: Boolean): List<String> {
+    fun notes(legs: List<Leg>, straightLegs: Boolean, dashed: Boolean = true): List<String> {
         val runs = legs.flatMap { it.runs }.filter { it.metres >= 1.0 }
         val off = runs.any { it.kind == RunKind.OFF.code }
         return listOfNotNull(
             when {
+                !dashed -> null
                 off -> "Dashed stretches are straight lines, not tracks. Check the ground before you go."
                 straightLegs -> DASHED_LEGS
                 else -> null
@@ -96,6 +98,17 @@ object LegText {
     const val ROUTE = "Routes are unformed: poles or cairns at most, and backcountry skills needed."
     const val VEHICLE = "Vehicle tracks are mostly farm and forestry tracks; the map can't say whether you may use them."
     const val CLOSED = "Closed stretches were closed in DOC's data; they are used only where an open way is far longer. Check with DOC before you go."
+
+    /**
+     * Metres of [legs] on no track or road: straight legs and the straight stretches inside routed ones.
+     * A gap between a file's lines and a file's own lines are not counted.
+     */
+    fun offTrackMetres(legs: List<Leg>): Double = legs.indices
+        .filter { legs[it].mode != LegMode.IMPORTED && !RoutePlanner.isGap(legs, it) }
+        .sumOf { (legs[it].length - legs[it].followedMetres).coerceAtLeast(0.0) }
+
+    /** "1.30 km off track", or null when the route keeps to lines all the way, to within a few metres. */
+    fun offTrack(legs: List<Leg>): String? = offTrackMetres(legs).takeIf { it >= 10.0 }?.let { "${Units.distance(it)} off track" }
 
     /** Whether [legs] has a straight leg that is a leg, not a gap between two lines from a file. */
     fun straightLegs(legs: List<Leg>): Boolean = legs.indices.any { legs[it].mode == LegMode.STRAIGHT && !RoutePlanner.isGap(legs, it) }
