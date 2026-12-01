@@ -91,7 +91,7 @@ private fun ColumnScope.TracksHere(ref: GuideRef, guide: DocGuide, doc: DocSnaps
             leading = { KindMark(DocKind.Track) }, divider = i != shown.lastIndex || shown.size < tracks.size)
     }
     if (shown.size < tracks.size) ListRow("All ${tracks.size} tracks", null, null, onClick = { all = true },
-        leading = { Mark(Icons.More, Alidade.Tint, Alidade.Ink) }, divider = false)
+        leading = { Mark(Icons.More, Alidade.Ink) }, divider = false)
 }
 
 private const val TRACKS_SHOWN = 4

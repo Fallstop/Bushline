@@ -22,7 +22,6 @@ import nz.bushline.shared.plan.SavedRoute
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** One row of the user's own things, whatever kind it is. */
@@ -72,7 +71,7 @@ fun yourItems(live: LiveUi, kinds: Collection<YourKind> = YourKind.entries): Lis
 }
 
 fun routeItem(r: SavedRoute) = YourItem(
-    Route.SavedRoute(r.id), YourKind.Routes, r.id, r.name, routeFacts(r), Units.distance(r.length), Icons.Route, Alidade.Tint, Alidade.Ink,
+    Route.SavedRoute(r.id), YourKind.Routes, r.id, r.name, "", Units.distance(r.length), Icons.Route, Alidade.Tint, Alidade.Ink,
     r.updatedMillis, r.bounds, null, lines(r), r.length,
 )
 
@@ -126,17 +125,6 @@ fun quickYours(items: List<YourItem>, near: Map<String, Double>, limit: Int = 5,
     val close = recent.filter { (near[it.id] ?: Double.MAX_VALUE) <= nearMetres }.sortedBy { near[it.id] }
     return (close + recent.filterNot { it in close }).take(limit)
 }
-
-fun routeFacts(r: SavedRoute): String = listOfNotNull(
-    if (r.imported != null) "from GPX" else "${r.waypoints.size} points",
-    when {
-        r.legs.isEmpty() || r.legs.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } -> null
-        r.followedShare <= 0.005 -> "cross-country"
-        // Routes the walking network did not route followed DOC's tracks alone.
-        else -> nz.bushline.app.shell.LegText.share(r.legs)
-            ?: if (r.followedShare >= 0.995) "all on tracks" else "${(r.followedShare * 100).roundToInt()}% on tracks"
-    },
-).joinToString(" · ")
 
 fun grid(p: LatLon): String = Nztm.forward(p).let { "E ${it.easting.roundToLong()}  N ${it.northing.roundToLong()}" }
 

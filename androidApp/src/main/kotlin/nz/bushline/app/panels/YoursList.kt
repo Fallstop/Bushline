@@ -64,13 +64,12 @@ fun ColumnScope.YoursListPage(kind: YourKind, state: ShellState, actions: ShellA
     val mine = remember(live.yours, live.walks, kind) { yourItems(live, listOf(kind)) }
     val near = remember(mine, centre) { distances(mine, centre) }
     val all = remember(mine, centre) { withBearings(mine, centre) }.filterNot { it.id in undo.gone }
-    val kept = all.filterNot { it.id == undo.pending?.id }
     val shown = remember(all, state.list.query, state.list.sort, near) { arrange(all, state.list.query, state.list.sort, near) }
     // Sorted by distance, every row says how far it is; otherwise only places do, as their figure.
     val nearby = state.list.sort == ListSort.Nearby
     val import = gpxPicker()
     PeekArea {
-        Header(kind.label, listMeta(kind, kept), nav)
+        Header(kind.label, null, nav)
         // Large text gives the search field its own line rather than squeezing it beside the sort switch.
         if (all.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically, maxItemsInEachRow = if (largeText()) 1 else 2) {
@@ -114,23 +113,11 @@ private fun ManagedRow(item: YourItem, away: String?, divider: Boolean, open: ()
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min = 56.dp).clickable(role = Role.Button, onClickLabel = "Open and show on the map", onClick = open)
             .padding(vertical = 8.dp).testTag("item-${item.id}"), verticalAlignment = Alignment.CenterVertically) {
-            Mark(item.icon, item.tint, item.ink)
-            RowText(item.title, listOfNotNull(item.detail, away).joinToString(" · "), item.figure, Modifier.weight(1f).padding(start = 12.dp))
+            RowText(item.title, listOfNotNull(item.detail.ifBlank { null }, away).joinToString(" · "), item.figure, Modifier.weight(1f))
         }
         MoreMenu(item.title, choices)
     }
-    if (divider) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = 44.dp))
-}
-
-private fun listMeta(kind: YourKind, items: List<YourItem>): String {
-    val n = items.size
-    if (n == 0) return "None yet"
-    val count = "$n ${if (n == 1) kind.one else kind.label.lowercase()}"
-    return when (kind) {
-        YourKind.Routes -> "$count · ${Units.distance(items.sumOf { it.metres })} planned"
-        YourKind.Walks -> "$count · ${Units.distance(items.sumOf { it.metres })} walked"
-        YourKind.Places -> count
-    }
+    if (divider) HorizontalDivider(color = Alidade.Line2)
 }
 
 /** What to do to make the first one, since an empty list is where people look for it. */
@@ -138,8 +125,7 @@ private fun listMeta(kind: YourKind, items: List<YourItem>): String {
 private fun ColumnScope.Teach(kind: YourKind) {
     val (title, how) = when (kind) {
         YourKind.Routes -> "Plan your first route" to
-            "Tap Plan a route, then tap the map to add points. Legs follow DOC tracks where both ends are on one, and are drawn dashed where they go cross-country. " +
-            "Routes from other apps come in with Import GPX."
+            "Tap Plan a route, then tap the map to add points. Routes from other apps come in with Import GPX."
         YourKind.Places -> "Keep a place" to
             "Long-press anywhere on the map to drop a pin, then tap Save. To keep where you are, tap your blue dot and Save. Huts and campsites have Save too."
         YourKind.Walks -> "Record your first walk" to

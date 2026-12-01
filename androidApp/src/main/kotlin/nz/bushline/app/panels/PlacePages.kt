@@ -1,6 +1,7 @@
 package nz.bushline.app.panels
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,9 +54,6 @@ import java.util.UUID
 fun ColumnScope.Header(title: String, meta: String?, nav: PageNav, kicker: String? = null) =
     if (nav.nested) PageHeader(title, meta, onBack = nav.back, kicker = kicker)
     else PageHeader(title, meta, onClose = nav.back, closeLabel = "Close $title", kicker = kicker)
-
-/** DOC records bunks as text such as "34 each"; show the count when there is one. */
-fun bunkLabel(raw: String?): String? = raw?.let { r -> Regex("^\\d+").find(r.trim())?.value?.let { "$it bunks" } ?: r }
 
 fun fromYou(live: LiveUi, p: LatLon): String? = live.location.fix?.takeIf { live.isFresh(it) }?.let { f ->
     "${Units.distance(Geodesy.distance(f.point, p))} ${Geo.compassWord(Geodesy.bearing(f.point, p))} of you"
@@ -129,7 +127,8 @@ fun NameField(name: String, onRename: (String) -> Unit) {
     var text by remember(name) { mutableStateOf(name) }
     val focus = LocalFocusManager.current
     val commit = { text.trim().takeIf { it.isNotEmpty() && it != name }?.let(onRename); Unit }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Alidade.Tint, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Alidade.Paper, RoundedCornerShape(12.dp))
+        .border(1.dp, Alidade.Ink.copy(alpha = 0.16f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(text, { text = it }, singleLine = true, textStyle = Type.body.copy(color = Alidade.Ink), cursorBrush = SolidColor(Alidade.Marker),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
