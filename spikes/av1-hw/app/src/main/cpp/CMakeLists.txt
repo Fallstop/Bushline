@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+project(av1bench CXX)
+add_library(av1bench SHARED yuv.cpp)
+target_compile_options(av1bench PRIVATE -O3 -fno-exceptions -fno-rtti)
+target_link_libraries(av1bench PRIVATE jnigraphics log)

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Cleartext only reaches the dev server through `adb reverse tcp:8088 tcp:8088`. -->
+    <application android:label="AV1 bench" android:hasCode="true" android:usesCleartextTraffic="true">
+        <profileable android:shell="true" />
+        <activity android:name=".BenchActivity" android:exported="true" android:screenOrientation="portrait" />
+        <activity android:name=".MapBenchActivity" android:exported="true" android:screenOrientation="portrait" />
+    </application>
+    <!-- Driven by `am instrument`, which works while the phone is locked and needs no UI. -->
+    <instrumentation android:name=".Bench" android:targetPackage="nz.bushline.av1bench" />
+</manifest>
