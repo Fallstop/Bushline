@@ -10,7 +10,6 @@ import nz.bushline.shared.plan.RunKind
 import nz.bushline.shared.plan.ground
 import nz.bushline.shared.plan.groundMetres
 import nz.bushline.shared.plan.groundShares
-import nz.bushline.shared.plan.followedMetres
 import kotlin.math.roundToInt
 
 /**
@@ -100,15 +99,38 @@ object LegText {
     const val CLOSED = "Closed stretches were closed in DOC's data; they are used only where an open way is far longer. Check with DOC before you go."
 
     /**
-     * Metres of [legs] on no track or road: straight legs and the straight stretches inside routed ones.
-     * A gap between a file's lines and a file's own lines are not counted.
+     * The straight stretches of [legs] in walking order, in metres: straight legs, and the straight runs inside
+     * routed ones, joined where they meet. A gap between a file's lines ends a stretch; it is not walked.
      */
-    fun offTrackMetres(legs: List<Leg>): Double = legs.indices
-        .filter { legs[it].mode != LegMode.IMPORTED && !RoutePlanner.isGap(legs, it) }
-        .sumOf { (legs[it].length - legs[it].followedMetres).coerceAtLeast(0.0) }
+    fun straightStretches(legs: List<Leg>): List<Double> {
+        val out = mutableListOf<Double>()
+        var open = 0.0
+        fun close() { if (open > 0) out += open; open = 0.0 }
+        legs.forEachIndexed { i, leg ->
+            when {
+                RoutePlanner.isGap(legs, i) -> close()
+                leg.mode == LegMode.STRAIGHT -> open += leg.length
+                leg.runs.isNotEmpty() -> {
+                    val total = leg.runs.sumOf { it.metres }.takeIf { it > 0 } ?: return@forEachIndexed close()
+                    leg.runs.forEach { r -> if (r.ground == Ground.OFF) open += leg.length * r.metres / total else close() }
+                }
+                else -> close()
+            }
+        }
+        close()
+        return out
+    }
 
-    /** "1.30 km off track", or null when the route keeps to lines all the way, to within a few metres. */
-    fun offTrack(legs: List<Leg>): String? = offTrackMetres(legs).takeIf { it >= 10.0 }?.let { "${Units.distance(it)} off track" }
+    /**
+     * Metres with no track at all: only straight stretches longer than [STUB_METRES]. Shorter ones join a tapped
+     * point to the nearest line, as the router does within that distance, and the map already draws them dashed.
+     */
+    fun tracklessMetres(legs: List<Leg>): Double = straightStretches(legs).filter { it > STUB_METRES }.sum()
+
+    /** "1.10 km with no track", or null when every straight stretch is a short join onto a line. */
+    fun trackless(legs: List<Leg>): String? = tracklessMetres(legs).takeIf { it > 0 }?.let { "${Units.distance(it)} with no track" }
+
+    const val STUB_METRES = 250.0
 
     /** Whether [legs] has a straight leg that is a leg, not a gap between two lines from a file. */
     fun straightLegs(legs: List<Leg>): Boolean = legs.indices.any { legs[it].mode == LegMode.STRAIGHT && !RoutePlanner.isGap(legs, it) }

@@ -80,14 +80,39 @@ class LegTextTest {
         assertEquals(listOf(LegText.ROUTE), LegText.notes(listOf(leg(Triple(RunKind.FOOT_TRACK, 100.0, null), flags = 0b0110_0011)), false))
     }
 
-    @Test fun offTrackCountsStraightLegsAndStraightStretchesOnly() {
-        val straight = Leg(LegMode.STRAIGHT, listOf(Pt.of(at(0)), Pt.of(at(1))))
-        val doc = Leg(LegMode.FOLLOWS_LINE, listOf(Pt.of(at(1)), Pt.of(at(2))), listOf("doc:T#0"))
-        val half = leg(Triple(RunKind.FOOT_TRACK, 100.0, null), Triple(RunKind.OFF, 100.0, null))
-        assertEquals(straight.length + half.length / 2, LegText.offTrackMetres(listOf(straight, doc, half)), 1e-6)
-        assertEquals(0.0, LegText.offTrackMetres(listOf(doc)), 1e-9)
-        assertNull(LegText.offTrack(listOf(doc)))
-        assertEquals("${nz.bushline.shared.format.Units.distance(straight.length)} off track", LegText.offTrack(listOf(straight)))
+    private fun straight(from: Int, to: Int) = Leg(LegMode.STRAIGHT, listOf(Pt.of(at(from)), Pt.of(at(to))))
+
+    @Test fun shortJoinsOntoALineSayNothing() {
+        // About 86 m each: the stubs that join tapped points to a track.
+        val stub = straight(0, 1)
+        val doc = Leg(LegMode.FOLLOWS_LINE, listOf(Pt.of(at(1)), Pt.of(at(20))), listOf("doc:T#0"))
+        val routed = leg(Triple(RunKind.OFF, 100.0, null), Triple(RunKind.FOOT_TRACK, 900.0, null), Triple(RunKind.OFF, 100.0, null))
+        assertEquals(0.0, LegText.tracklessMetres(listOf(stub, doc, routed, straight(30, 31))), 1e-9)
+        assertNull(LegText.trackless(listOf(stub, doc, routed)))
+    }
+
+    @Test fun aLongStraightStretchCountsInFullAndStubsStillDoNot() {
+        val long = straight(0, 5)
+        assert(long.length > LegText.STUB_METRES)
+        val doc = Leg(LegMode.FOLLOWS_LINE, listOf(Pt.of(at(5)), Pt.of(at(20))), listOf("doc:T#0"))
+        assertEquals(long.length, LegText.tracklessMetres(listOf(long, doc, straight(20, 21))), 1e-6)
+        assertEquals("${nz.bushline.shared.format.Units.distance(long.length)} with no track", LegText.trackless(listOf(long, doc)))
+    }
+
+    @Test fun straightPiecesThatMeetAreOneStretch() {
+        // Two 2-step straight legs, about 170 m each, end to end: one stretch of about 340 m.
+        val a = straight(0, 2); val b = straight(2, 4)
+        val stretches = LegText.straightStretches(listOf(a, b))
+        assertEquals(1, stretches.size)
+        assertEquals(a.length + b.length, stretches[0], 1e-6)
+        assertEquals(a.length + b.length, LegText.tracklessMetres(listOf(a, b)), 1e-6)
+    }
+
+    @Test fun aStraightRunInsideARoutedLegCountsWhenLong() {
+        // Ten steps of about 86 m: one on a track, then nine straight, so the straight run is about 770 m.
+        val routed = leg(Triple(RunKind.FOOT_TRACK, 100.0, null), *Array(9) { Triple(RunKind.OFF, 100.0, null) })
+        // The run's share of the leg's own length: 900 of 1000 run metres.
+        assertEquals(routed.length * 0.9, LegText.tracklessMetres(listOf(routed)), 1e-6)
     }
 
     @Test fun aPageThatSaysHowFarOffTrackLeavesOutTheDashedNote() {

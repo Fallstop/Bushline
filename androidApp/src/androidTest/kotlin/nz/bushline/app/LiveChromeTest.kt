@@ -183,7 +183,7 @@ class LiveChromeTest {
         rule.onNode(hasText("Follow") and hasClickAction()).assertIsDisplayed()
         rule.onNode(hasText("Edit") and hasClickAction()).assertIsDisplayed()
         rule.onNodeWithContentDescription("Share Ridge loop as GPX").assertIsDisplayed()
-        rule.onNodeWithText("off track", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("with no track", substring = true).assertIsDisplayed()
     }
 
     @Test fun aWalkWithNoRouteShowsDistanceTimeAndFreshnessButNoRouteProgress() {
