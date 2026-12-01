@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nz.bushline.app.doc.DocGuide
@@ -208,32 +209,14 @@ fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, facts: List<Pair<Strin
 }
 
 /**
- * DOC's facilities, minus a general one a more exact one already covers ("Water supply" beside "Water from
- * tap - not treated, boil before use"), with DOC's " - " set as a dash.
+ * DOC's facilities in plain words ([PlaceWords]) as one wrapped line. The space before each dot does
+ * not break, so a line never starts with a separator.
  */
-fun facilityList(all: List<String>): List<String> {
-    val items = all.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-    fun first(s: String) = s.substringBefore(' ').lowercase()
-    // Only a general name of one or two words gives way: "Water from stream" and "Water from tap" are both kept.
-    fun general(s: String) = " - " !in s && s.split(' ').size <= 2
-    return items.filterNot { x -> general(x) && items.any { y -> y != x && y.length > x.length && y.lowercase().startsWith(first(x) + " ") } }
-        .map { it.replace(" - ", " – ") }
-}
-
-/** Facilities as words between graduations, the way the starts on Home are ruled; one that asks for care is in the accent. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Facilities(facilities: List<String>) {
-    val list = remember(facilities) { facilityList(facilities) }
+    val list = remember(facilities) { PlaceWords.facilities(facilities) }
     if (list.isEmpty()) return
     Section("Facilities")
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        list.forEach { f ->
-            val warn = f.contains("not treated", ignoreCase = true) || f.contains("boil", ignoreCase = true)
-            Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(width = 1.5.dp, height = 11.dp).background(if (warn) Alidade.Marker else Alidade.Ink3))
-                Text(f, style = Type.body.copy(color = if (warn) Alidade.MarkerInk else Alidade.Ink), modifier = Modifier.padding(start = 7.dp))
-            }
-        }
-    }
+    // Spaces inside a facility do not break either: a line breaks only between two of them.
+    Text(list.joinToString("\u00A0· ") { it.replace(' ', '\u00A0') }, style = Type.body.copy(color = Alidade.Ink, lineHeight = 22.sp))
 }
