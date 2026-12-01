@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -157,10 +158,7 @@ fun DocLink(url: String?) {
         Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { runCatching { uri.openUri(url) } },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Open on doc.govt.nz", style = Type.label)
-            Text("Bookings, fees and the latest from DOC", style = Type.small)
-        }
+        Text("Open on doc.govt.nz", style = Type.label, modifier = Modifier.weight(1f))
         Icon(Icons.External, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp))
     }
 }
@@ -173,19 +171,31 @@ fun guideDate(guide: DocGuide): String? = guide.snapshotDate?.let { d ->
     runCatching { java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH).format(java.time.LocalDate.parse(d)) }.getOrNull()
 }
 
-/** The few facts worth a row, from DOC's own record: bookings, category, how far from the road, dogs. */
+/**
+ * "Required" or "First come" when DOC says one of its two usual phrases; null when it says something
+ * else, which then stays in the details in DOC's words.
+ */
+fun bookingWord(e: GuideEntry): String? {
+    val text = e.detail("Bookings").joinToString(" ").trim()
+    return when {
+        text.isEmpty() -> e.bookable?.let { if (it) "Required" else "First come" }
+        text.equals("Bookings required", ignoreCase = true) -> "Required"
+        text.startsWith("Bookings not required", ignoreCase = true) -> "First come"
+        else -> null
+    }
+}
+
+/** The few facts worth a row that the header does not carry: bookings DOC words unusually, how far from the road, dogs. */
 fun guideFacts(e: GuideEntry): List<Pair<String, String>> = listOfNotNull(
-    (e.detail("Bookings").joinToString(" ").ifBlank { null } ?: e.bookable?.let { if (it) "Bookings required" else "No bookings" })
-        ?.let { "Bookings" to it },
-    e.category?.let { "Category" to it },
+    e.detail("Bookings").joinToString(" ").ifBlank { null }?.takeIf { bookingWord(e) == null }?.let { "Bookings" to it },
     (e.roadEnd ?: e.detail("Walking time from nearest road").joinToString(" ").ifBlank { null })?.let { "From the road" to it },
     (e.dogs ?: e.detail("Dog access").joinToString(" ").ifBlank { null })?.let { "Dogs" to it },
 )
 
 /** A guide page's body below its header: alert, photos, words, facilities, facts and DOC's sections. */
 @Composable
-fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, facts: List<Pair<String, String>>, facilities: List<String>) {
-    GuideAlertsFor(guide, e.id, e.url)
+fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, facts: List<Pair<String, String>>, facilities: List<String>, alerts: Boolean = true) {
+    if (alerts) GuideAlertsFor(guide, e.id, e.url)
     PhotoStrip(e.photos)
     Intro(e.intro)
     Facilities(facilities)
@@ -197,13 +207,33 @@ fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, facts: List<Pair<Strin
     DocLink(e.url)
 }
 
+/**
+ * DOC's facilities, minus a general one a more exact one already covers ("Water supply" beside "Water from
+ * tap - not treated, boil before use"), with DOC's " - " set as a dash.
+ */
+fun facilityList(all: List<String>): List<String> {
+    val items = all.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    fun first(s: String) = s.substringBefore(' ').lowercase()
+    // Only a general name of one or two words gives way: "Water from stream" and "Water from tap" are both kept.
+    fun general(s: String) = " - " !in s && s.split(' ').size <= 2
+    return items.filterNot { x -> general(x) && items.any { y -> y != x && y.length > x.length && y.lowercase().startsWith(first(x) + " ") } }
+        .map { it.replace(" - ", " – ") }
+}
+
+/** Facilities as words between graduations, the way the starts on Home are ruled; one that asks for care is in the accent. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Facilities(facilities: List<String>) {
-    if (facilities.isEmpty()) return
+    val list = remember(facilities) { facilityList(facilities) }
+    if (list.isEmpty()) return
     Section("Facilities")
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        facilities.forEach { Flag(it) }
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        list.forEach { f ->
+            val warn = f.contains("not treated", ignoreCase = true) || f.contains("boil", ignoreCase = true)
+            Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(width = 1.5.dp, height = 11.dp).background(if (warn) Alidade.Marker else Alidade.Ink3))
+                Text(f, style = Type.body.copy(color = if (warn) Alidade.MarkerInk else Alidade.Ink), modifier = Modifier.padding(start = 7.dp))
+            }
+        }
     }
 }
-

@@ -21,6 +21,7 @@ import nz.bushline.app.shell.isCampsite
 import nz.bushline.app.shell.near
 import nz.bushline.app.shell.point
 import nz.bushline.shared.doc.DocHut
+import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.LatLon
 
@@ -36,32 +37,34 @@ private val LABELS = mapOf(
     "WEB_DOGS_ALLOWED" to "Dogs", "WEB_LANDSCAPE" to "Landscape", "WEB_ACCEPTED_PASSES" to "Passes", "WEB_ACTIVITIES" to "Activities",
 )
 
-/** A hut or a campsite: the same named DOC point, with what a tramper weighs first, then DOC's own record. */
+/**
+ * A hut or a campsite: what decides a trip first (bunks or sites, open or not, booking, height), any DOC
+ * alert, then photos, facilities and DOC's own record. Where the data came from and when is under Coordinates.
+ */
 @Composable
 fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val p = doc?.point(id) ?: return Header("Not in this map's DOC data", null, nav)
     val campsite = doc.isCampsite(p)
-    // The guide's count is newer than the national snapshot's (Awaroa: 26, not 30).
-    val size = if (campsite) siteLabel(p) else live.guide?.ref(p.id)?.bunks?.let { "$it bunks" } ?: bunkLabel(p.bunks)
-    val status = p.userStatus?.lowercase()?.replaceFirstChar(Char::uppercase)
-    PeekArea {
-        Header(p.name, listOfNotNull(size, status, fromYou(live, p.position)).joinToString(" · ").ifEmpty { null }, nav,
-            kicker = if (campsite) listOfNotNull("DOC campsite", p.first("WEB_CATEGORY_CAMP")).joinToString(" · ") else p.kind ?: "DOC hut")
-        PointActions(p.name, p.position, actions) { newPlace(p.name, p.position) }
-    }
-    if (status != null && status != "Open") Text("DOC lists this ${if (campsite) "campsite" else "hut"} as ${status.lowercase()}.",
-        style = Type.label.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 12.dp))
-    val facilities = (p.characteristics["WEB_FACILITIES_HUT"].orEmpty() + p.characteristics["WEB_FACILITIES_CAMP"].orEmpty()).filterNotNull()
+    val status = statusWord(p.userStatus)
     val guide = live.guide
     val read by rememberGuideEntry(guide, p.id)
     val e = read.entry
+    val height = rememberPointHeight(p.position, SourceKind.DOC_OUT_SR_4326)
+    PeekArea {
+        Header(p.name, fromYou(live, p.position), nav,
+            kicker = if (campsite) listOfNotNull("DOC campsite", p.first("WEB_CATEGORY_CAMP")).joinToString(" · ") else p.kind ?: "DOC hut")
+        Readings(placeReadings(p, campsite, status, live.guide?.ref(p.id)?.bunks, e?.let(::bookingWord), height))
+        // Alerts come before anything to do here: they can close the way in.
+        if (guide != null && read != GuideRead.Loading) GuideAlertsFor(guide, p.id, e?.url)
+        PointActions(p.name, p.position, actions) { newPlace(p.name, p.position) }
+    }
+    val facilities = (p.characteristics["WEB_FACILITIES_HUT"].orEmpty() + p.characteristics["WEB_FACILITIES_CAMP"].orEmpty()).filterNotNull()
     when {
-        guide != null && e != null -> GuideBody(e, guide, guideFacts(e), e.facilities.ifEmpty { facilities })
+        guide != null && e != null -> GuideBody(e, guide, guideFacts(e), e.facilities.ifEmpty { facilities }, alerts = false)
         // Read in a moment from the phone's storage; DOC's older record would only flash up first.
-        guide != null && read == GuideRead.Loading -> GuideAlertsFor(guide, p.id, null)
+        guide != null && read == GuideRead.Loading -> Unit
         // No guide record, or one that could not be read: DOC's own record, as before the guide.
         else -> {
-            guide?.let { GuideAlertsFor(it, p.id, null) }
             Facilities(facilities)
             val record = recordFacts(p)
             if (record.isNotEmpty()) {
@@ -74,10 +77,33 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
     NearbyList(p.position, doc, actions, skip = p.id)
     Coordinates(p.position) {
         Fact("DOC asset", p.assetId)
-        DocSource(doc)
+        docDate(doc)?.let { Fact("DOC data", it) }
+        if (e != null && guide != null) guideDate(guide)?.let { Fact("DOC guide", it) }
     }
-    if (e != null && guide != null) GuideAsOf(guide)
 }
+
+/**
+ * Bunks or sites, whether it is open, whether it must be booked, and its height. The guide's bunk count is
+ * newer than the national snapshot's (Awaroa: 26, not 30). Anything unknown is left out, never guessed.
+ */
+private fun placeReadings(p: DocHut, campsite: Boolean, status: String?, guideBunks: Int?, booking: String?, height: Double?): List<Reading> =
+    listOfNotNull(
+        if (campsite) siteCount(p)?.let { (n, label) -> Reading("$n", label) }
+        else (guideBunks ?: bunkCount(p.bunks))?.let { Reading("$it", "bunks") },
+        status?.let { Reading(it, "status", "Status $it", warn = it != "Open") },
+        booking?.let { Reading(it, "booking", if (it == "Required") "Booking required" else "No booking, first come, first served") },
+        height?.let { Reading("${Units.number(Math.round(it / 10.0) * 10.0)} m", "altitude", "Altitude about ${Units.number(it)} metres") },
+    )
+
+/** DOC's status codes in words: "CLSD" is "Closed". */
+fun statusWord(raw: String?): String? = when (raw?.trim()?.uppercase()) {
+    null, "" -> null
+    "OPEN" -> "Open"
+    "CLSD", "CLOSED" -> "Closed"
+    else -> raw.trim().lowercase().replaceFirstChar(Char::uppercase)
+}
+
+private fun bunkCount(raw: String?): Int? = raw?.let { Regex("^\\d+").find(it.trim())?.value?.toIntOrNull() }
 
 /** Grid reference and lat/lon, closed until wanted; Copy and Share above send the same point. */
 @Composable
@@ -95,6 +121,13 @@ fun recordFacts(p: DocHut): List<Pair<String, String>> = p.characteristics.entri
     .map { (k, v) -> (LABELS[k] ?: k.removePrefix("WEB_").lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) to v.filterNotNull().joinToString(", ") }
 
 private fun DocHut.first(name: String) = characteristics[name]?.firstOrNull { it != null }
+
+/** 15 and "sites, 2 powered" from DOC's site counts, for the header's figure. */
+fun siteCount(p: DocHut): Pair<Int, String>? {
+    val label = siteLabel(p) ?: return null
+    val n = label.substringBefore(' ').toIntOrNull() ?: return null
+    return n to label.substringAfter(' ')
+}
 
 /** "15 sites, 2 powered" from DOC's site counts. */
 fun siteLabel(p: DocHut): String? {
