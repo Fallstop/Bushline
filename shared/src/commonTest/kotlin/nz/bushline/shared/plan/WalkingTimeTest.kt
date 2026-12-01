@@ -22,21 +22,21 @@ class WalkingTimeTest {
     @Test fun routeburnSampleIsAboutSevenAndAHalfHours() {
         val h = WalkingTime.hours(18_800.0, 1_106.0, 695.0)
         assertEquals(7.43, h, 0.01)
-        assertEquals("about 7½ h", WalkingTime.label(h))
+        assertEquals("7½ h", WalkingTime.label(h))
     }
 
     @Test fun roundsToTheNearestQuarterHour() {
-        assertEquals("about 2 h", WalkingTime.label(2.1))
-        assertEquals("about 2¼ h", WalkingTime.label(2.13))
-        assertEquals("about 2¾ h", WalkingTime.label(2.8))
-        assertEquals("about 3 h", WalkingTime.label(2.9))
-        assertEquals("about 1 h", WalkingTime.label(1.0))
+        assertEquals("2 h", WalkingTime.label(2.1))
+        assertEquals("2¼ h", WalkingTime.label(2.13))
+        assertEquals("2¾ h", WalkingTime.label(2.8))
+        assertEquals("3 h", WalkingTime.label(2.9))
+        assertEquals("1 h", WalkingTime.label(1.0))
     }
 
     @Test fun underAnHourIsSaidInMinutes() {
-        assertEquals("about 45 min", WalkingTime.label(0.8))
-        assertEquals("about 30 min", WalkingTime.label(0.5))
-        assertEquals("about 15 min", WalkingTime.label(0.01))
+        assertEquals("45 min", WalkingTime.label(0.8))
+        assertEquals("30 min", WalkingTime.label(0.5))
+        assertEquals("15 min", WalkingTime.label(0.01))
     }
 
     @Test fun negativeInputsCountAsNothing() {

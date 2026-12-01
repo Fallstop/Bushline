@@ -18,12 +18,12 @@ object WalkingTime {
     /** Whole quarter hours, never less than one: a walk always takes some time. */
     fun quarters(hours: Double): Int = (hours * 4).roundToInt().coerceAtLeast(1)
 
-    /** "about 7½ h", "about 45 min": rounded to the quarter hour and said as an estimate. */
+    /** "7½ h", "45 min": rounded to the quarter hour. It is an estimate; the page says so where it explains the rule. */
     fun label(hours: Double): String {
         val q = quarters(hours)
-        if (q < 4) return "about ${q * 15} min"
+        if (q < 4) return "${q * 15} min"
         val whole = q / 4
         val part = when (q % 4) { 1 -> "¼"; 2 -> "½"; 3 -> "¾"; else -> "" }
-        return "about $whole$part h"
+        return "$whole$part h"
     }
 }
