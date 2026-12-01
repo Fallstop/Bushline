@@ -50,6 +50,9 @@ import nz.bushline.shared.plan.Pt
 import nz.bushline.shared.plan.SavedPlace
 import java.util.UUID
 
+/** Where a header's title starts: past the back control on a nested page, else just in from the margin. */
+fun headerIndent(nav: PageNav) = if (nav.nested) 50.dp else 2.dp
+
 @Composable
 fun ColumnScope.Header(title: String, meta: String?, nav: PageNav, kicker: String? = null) =
     if (nav.nested) PageHeader(title, meta, onBack = nav.back, kicker = kicker)

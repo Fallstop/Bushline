@@ -53,6 +53,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
             name?.let { actions.live.yours.saveRoute(r.copy(name = it, updatedMillis = System.currentTimeMillis())) {} }
             renaming = false
         } else Header(r.name, null, nav)
+        // The numbers take the full width of the page, as the buttons under them do; past a back control four would not fit.
         Readings(routeReadings(r, profile.state.value))
         LegText.offTrack(r.legs)?.let { OffTrack(it) }
         ActionRow {
@@ -92,14 +93,14 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
 
 /** Distance always; walking time, climb and descent once the map's heights are read. */
 fun routeReadings(r: SavedRoute, state: ProfileState): List<Reading> {
-    val distance = Reading(Units.distance(r.length), "distance")
+    val distance = reading(Units.distance(r.length), "distance")
     val p = (state as? ProfileState.Ready)?.profile?.takeIf { it.hasHeights } ?: return listOf(distance)
     val time = WalkingTime.label(WalkingTime.hours(r.length, p.ascentMetres, p.descentMetres))
     return listOf(
         distance,
-        Reading(approx(time), "walking", "Walking time $time", weight = 1.15f),
-        Reading("${Units.number(p.ascentMetres)} m", "climb"),
-        Reading("${Units.number(p.descentMetres)} m", "descent"),
+        reading(time, "walking", "Walking time $time"),
+        reading("${Units.number(p.ascentMetres)} m", "climb"),
+        reading("${Units.number(p.descentMetres)} m", "descent"),
     )
 }
 

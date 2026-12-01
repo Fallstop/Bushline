@@ -9,6 +9,10 @@ import androidx.compose.ui.platform.testTag
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import nz.bushline.app.doc.DocSnapshot
@@ -51,9 +55,11 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
     val e = read.entry
     val height = rememberPointHeight(p.position, SourceKind.DOC_OUT_SR_4326)
     PeekArea {
-        Header(p.name, fromYou(live, p.position), nav,
-            kicker = if (campsite) listOfNotNull("DOC campsite", p.first("WEB_CATEGORY_CAMP")).joinToString(" · ") else p.kind ?: "DOC hut")
-        Readings(placeReadings(p, campsite, status, live.guide?.ref(p.id)?.bunks, e?.let(::bookingWord), height))
+        Header(p.name, null, nav)
+        val indent = Modifier.padding(start = headerIndent(nav))
+        PlaceLine(p, campsite, warning = status?.takeIf { it != "Open" }, category = e?.category, booking = e?.let(::bookingWord),
+            away = fromYou(live, p.position), modifier = indent)
+        Readings(placeReadings(p, campsite, live.guide?.ref(p.id)?.bunks, height))
         // Alerts come before anything to do here: they can close the way in.
         if (guide != null && read != GuideRead.Loading) GuideAlertsFor(guide, p.id, e?.url)
         PointActions(p.name, p.position, actions) { newPlace(p.name, p.position) }
@@ -83,17 +89,29 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
 }
 
 /**
- * Bunks or sites, whether it is open, whether it must be booked, and its height. The guide's bunk count is
- * newer than the national snapshot's (Awaroa: 26, not 30). Anything unknown is left out, never guessed.
+ * One line of words under the name: "Closed" (or any status but open) in red when DOC lists it so, what kind of place it is, whether
+ * it must be booked, and how far it is from you.
  */
-private fun placeReadings(p: DocHut, campsite: Boolean, status: String?, guideBunks: Int?, booking: String?, height: Double?): List<Reading> =
-    listOfNotNull(
-        if (campsite) siteCount(p)?.let { (n, label) -> Reading("$n", label) }
-        else (guideBunks ?: bunkCount(p.bunks))?.let { Reading("$it", "bunks") },
-        status?.let { Reading(it, "status", "Status $it", warn = it != "Open") },
-        booking?.let { Reading(it, "booking", if (it == "Required") "Booking required" else "No booking, first come, first served") },
-        height?.let { Reading("${Units.number(Math.round(it / 10.0) * 10.0)} m", "altitude", "Altitude about ${Units.number(it)} metres") },
-    )
+@Composable
+private fun PlaceLine(p: DocHut, campsite: Boolean, warning: String?, category: String?, booking: String?, away: String?, modifier: Modifier) {
+    val kind = PlaceWords.kind(category ?: if (campsite) p.first("WEB_CATEGORY_CAMP") else p.kind, campsite)
+    val powered = if (campsite) p.first("WEB_NUM_SITES_POWER")?.toIntOrNull()?.takeIf { it > 0 }?.let { "$it powered" } else null
+    val words = listOfNotNull(kind, powered, PlaceWords.booking(booking), away).joinToString(" · ")
+    Text(buildAnnotatedString {
+        warning?.let { withStyle(SpanStyle(color = Alidade.MarkerInk, fontWeight = FontWeight.SemiBold)) { append("$it · ") } }
+        append(words)
+    }, style = Type.body.copy(color = Alidade.Ink2), modifier = modifier.padding(top = 2.dp))
+}
+
+/**
+ * Numbers only: bunks or sites, and height. The guide's bunk count is newer than the national snapshot's
+ * (Awaroa: 26, not 30). Anything unknown is left out, never guessed.
+ */
+private fun placeReadings(p: DocHut, campsite: Boolean, guideBunks: Int?, height: Double?): List<Reading> = listOfNotNull(
+    if (campsite) siteTotal(p)?.let { reading("$it", if (it == 1) "site" else "sites") }
+    else (guideBunks ?: bunkCount(p.bunks))?.let { reading("$it", if (it == 1) "bunk" else "bunks") },
+    height?.let { reading("${Units.number(altitude(it))} m", "altitude", "Altitude about ${Units.number(altitude(it))} metres") },
+)
 
 /** DOC's status codes in words: "CLSD" is "Closed". */
 fun statusWord(raw: String?): String? = when (raw?.trim()?.uppercase()) {
@@ -102,6 +120,9 @@ fun statusWord(raw: String?): String? = when (raw?.trim()?.uppercase()) {
     "CLSD", "CLOSED" -> "Closed"
     else -> raw.trim().lowercase().replaceFirstChar(Char::uppercase)
 }
+
+/** To 10 m from 100 m up, as a map's spot heights are read; below that, to the metre, so a beach is not "0 m". */
+fun altitude(metres: Double): Double = if (metres >= 100) Math.round(metres / 10.0) * 10.0 else Math.round(metres).toDouble()
 
 private fun bunkCount(raw: String?): Int? = raw?.let { Regex("^\\d+").find(it.trim())?.value?.toIntOrNull() }
 
@@ -122,20 +143,11 @@ fun recordFacts(p: DocHut): List<Pair<String, String>> = p.characteristics.entri
 
 private fun DocHut.first(name: String) = characteristics[name]?.firstOrNull { it != null }
 
-/** 15 and "sites, 2 powered" from DOC's site counts, for the header's figure. */
-fun siteCount(p: DocHut): Pair<Int, String>? {
-    val label = siteLabel(p) ?: return null
-    val n = label.substringBefore(' ').toIntOrNull() ?: return null
-    return n to label.substringAfter(' ')
-}
-
-/** "15 sites, 2 powered" from DOC's site counts. */
-fun siteLabel(p: DocHut): String? {
+/** All of a campsite's sites, powered or not; null when DOC records none. */
+fun siteTotal(p: DocHut): Int? {
     val plain = p.first("WEB_NUM_SITES_NON_POWER")?.toIntOrNull()
     val powered = p.first("WEB_NUM_SITES_POWER")?.toIntOrNull()
-    val total = (plain ?: 0) + (powered ?: 0)
-    if (plain == null && powered == null || total == 0) return null
-    return "$total ${if (total == 1) "site" else "sites"}" + if ((powered ?: 0) > 0) ", $powered powered" else ""
+    return ((plain ?: 0) + (powered ?: 0)).takeIf { it > 0 }
 }
 
 /** How old the DOC data is. The full attribution is on About Bushline. */
