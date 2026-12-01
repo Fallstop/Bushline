@@ -1,6 +1,6 @@
 # Bushline
 
-An offline-first hiking map for Aotearoa New Zealand: LINZ Topo maps, aerial photos and DOC tracks and huts on a native Android app, served from Bushline's own server.
+An offline-first hiking map for Aotearoa New Zealand: LINZ Topo maps, aerial photos and DOC tracks and huts on a native Android app, served from Bushline's own server. A browser version covers the map, search and DOC pages ([web/README.md](web/README.md)).
 
 ![Bushline on OSM with hillshade, Topo50 and aerial photos](docs/screenshots/banner.webp)
 
@@ -11,13 +11,14 @@ An offline-first hiking map for Aotearoa New Zealand: LINZ Topo maps, aerial pho
 | ![The Library](docs/screenshots/05-library.webp) | ![Choosing an offline area](docs/screenshots/06-offline-area.webp) | ![A DOC hut page](docs/screenshots/07-hut.webp) | ![Map layers](docs/screenshots/08-layers.webp) |
 | The Library | Choosing an offline area | A DOC hut page | Layers, previewed from the current view |
 
-Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3 to 6 and 8, taken after national elevation arrived. Where they show Topo, it is the raster Topo50 the app drew then; it now draws vector Topo. The routes, places and offline area were made in the app by tapping, as a user would. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
+Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with a benchmark build (release code) streaming from the dev server: release `2026.11-nz9`, and `2026.11-nz10` for shots 3 to 6 and 8, taken after national elevation arrived. Where they show Topo, it is the raster Topo50 the app drew then; it now draws vector Topo. The routes, places and offline area were made in the app by tapping, as a user would; routes then followed DOC tracks only, and DOC pages had no photos or alerts. No position is shown. The heading is the emulator's fixed sensor value, and the status bar is Android's demo mode.
 
 ## What it does today
 
 - **Three basemaps:** LINZ Topo, OpenStreetMap vector, and aerial photos over a national 10 m satellite base. Topo is drawn on the phone from LINZ vector data in the style of the printed maps: NZ Topo50 zoomed in, NZ Topo250 zoomed out. The OSM and aerial previews on the Layers page are rendered from the current view; Topo's is a fixed sample, since the snapshot renderer cannot draw it. Hillshade is for OSM only: Topo prints LINZ's own relief shading, and photos have their own light and shade.
 - **DOC tracks, huts and campsites, nationally:** 3,257 tracks, 953 huts and 327 campsites from the 2026-11-03 snapshot. They are downloaded once per release and kept offline. Hut and campsite pages give facilities, NZTM and lat/lon. Track pages give length, category and a profile. Every page states the DOC snapshot date.
-- **Plan a route by tapping.** A leg follows the DOC track network when both ends are on it. Otherwise it is a straight dashed line, so it can't be mistaken for a path. Tapping the ruler on the sheet's edge measures a distance.
+- **The DOC guide:** DOC's own descriptions, key details and reusable photos for huts, campsites and 1,466 walks (2026-11-26 snapshot), each walk with its line on the map. DOC's current alerts show on the pages they apply to and are refreshed daily, outside releases; each alert shows its age ([doc-guide.md](docs/doc-guide.md)).
+- **Plan a route by tapping.** A leg follows the walking network: every road and track LINZ maps, with DOC's names, categories and closures laid over ([NETWORK.md](toporender/NETWORK.md)). Where there is nothing to follow it is a straight dashed line, so it can't be mistaken for a path. Tapping the ruler on the sheet's edge measures a distance.
 - **Elevation profiles** for routes, tracks, walks and imports. Scrubbing the chart moves a marker along the line on the map. Gaps stay gaps, and the height datum is stated, never assumed.
 - **The Library** holds what you make: Routes, Places and Walks, plus Your layers and Offline maps. Lists can be searched and sorted, and items renamed, shared or deleted with undo.
 - **Offline areas:** frame an area on the map and pick layers, each showing its exact size. Downloads run in the background and can be paused and resumed. Updates show their exact transfer size.
@@ -31,14 +32,16 @@ Screenshots taken 2026-11-04 on the Android 16 emulator (Pixel 6a profile), with
 
 Imagery is re-encoded as AVIF, and elevation as lossless WebP. Topo is drawn by Bushline from LINZ's vector data into packs ([toporender/README.md](toporender/README.md), [TOPO250.md](toporender/TOPO250.md)). Bushline keeps only its own derivatives, not the source files. Details: [nationwide-sources.md](docs/nationwide-sources.md), [coverage-progress.md](docs/coverage-progress.md).
 
-| Layer | Source | Coverage in `2026.11-nz10` | Licence |
+| Layer | Source | Coverage in `2026.11-nz17` | Licence |
 | --- | --- | --- | --- |
 | Topo | LINZ NZ Topo50 vector data (release 67) and relief shade; NZ Topo250 vector data and relief zoomed out. Drawn by Bushline; not part of the tile release | Topo50 national without the Chatham Islands; Topo250 national with them | CC BY 4.0, Toitū Te Whenua LINZ |
 | OSM | Protomaps build of OpenStreetMap | National (Chatham Islands not yet), z0–14 | ODbL, © OpenStreetMap contributors |
-| Aerial | LINZ `nz-imagery` surveys, never upsampled; finest level about 0.25 m (z18), coarser surveys stay coarse | 1,707 cells covering up to 87,600 km² (under a third of NZ), growing | CC BY 4.0; the licensor is the council or agency for each survey |
+| Aerial | LINZ `nz-imagery` surveys, never upsampled; finest level about 0.25 m (z18), coarser surveys stay coarse | 6,109 cells, 99.0% of NZ's land. The rest, mostly Fiordland and the Southern Alps, has no modern or colour survey | CC BY 4.0; the licensor is the council or agency for each survey |
 | Satellite | LINZ 10 m mosaic, Sept 2025–April 2026 | National | CC BY 4.0, Planet; contains modified Copernicus Sentinel data 2025–2026 |
 | Elevation | LINZ `nz-elevation` LiDAR over the 8 m national DEM | National, 459 cells, z5–13 | CC BY 4.0; the licensor varies by survey |
-| DOC | DOC tracks, huts and campsites open data | National | CC BY 4.0, Crown copyright, Department of Conservation |
+| DOC | DOC tracks, huts and campsites open data; the guide's text, facts and alerts from DOC's API and website | National | CC BY 4.0, Crown copyright, Department of Conservation. Photos carry their own credit and licence; only reusable ones are kept |
+| Walking network | LINZ Topo50 road, track and ferry lines, with DOC tracks laid over. One 18 MB file beside the Topo packs; not part of the tile release | National, without the subantarctic islands | CC BY 4.0, Toitū Te Whenua LINZ and Department of Conservation |
+| Place names | NZ Gazetteer: 45,646 features. Searched on the web; the app does not use it yet | National | CC BY 4.0, Toitū Te Whenua LINZ |
 
 Bushline never bulk-downloads from public OSM tile servers.
 
@@ -62,17 +65,19 @@ Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF qua
 
 Also before those merges, but after the bundled demo pack was removed, bundletool estimated a 7.3 MB download for an arm64 phone ([production-plan.md](docs/production-plan.md)). Battery use has not been measured yet.
 
+Later rounds, each with its own method and figures: [vector-topo.md](docs/vector-topo.md) (Topo drawing on a OnePlus 6T), [app-performance.md](docs/app-performance.md), [tile-server-performance.md](docs/tile-server-performance.md) and [web-performance.md](docs/web-performance.md).
+
 ## Status and limits
 
-- **Not released.** There is no Play Store release and no upload key yet. Builds point at a development tile server; there is no public server.
+- **Not released.** There is no Play Store release, and no Play upload key has been chosen. Builds and the website point at a development tile server; there is no production server.
 - **Not field-tested.** Following, recording and the compass have not been tested on a real walk. GNSS accuracy, compass calibration, screen-off recording and battery use are still to be measured on phones. Don't rely on Bushline as your only means of navigation.
-- **Routes don't know about tides, closures or DOC alerts.** Check DOC before you go.
-- **Aerial coverage is partial** (under a third of NZ) and grows as the coverage builder runs. Elsewhere you see the 10 m satellite base.
+- **Routes don't know about tides, river levels or weather.** A leg avoids tracks DOC had closed when its data was taken, and says so when it uses one. Alerts show on DOC pages, not on a route. Check DOC before you go.
+- **Aerial photos cover 99.0% of the land.** Elsewhere you see the 10 m satellite base.
 - **National elevation is new.** Its device re-check (coasts, cell joins and the datum split) is still pending.
-- **Routes follow DOC tracks only.** Snapping to OSM paths and roads needs a routing graph from the server.
-- **Search** covers DOC names, your own things and pasted coordinates. There is no place-name gazetteer yet.
+- **The walking network has gaps.** LINZ maps no town footpaths under 100 m, steps or most park paths, so city legs follow streets. Nothing says whether a farm or forestry track is open to the public, and unbridged river crossings are not marked.
+- **Search** in the app covers DOC names, your own things and pasted coordinates. Place names from the NZ Gazetteer are searched on the web only.
 - **Offline areas are rectangles.** There is no Wi-Fi-only option yet.
-- **Android only.**
+- **Android first.** The web version has no route planning, Library, offline areas, recording, GPX or profiles. There is no iOS app.
 
 ## Build and run
 
@@ -103,7 +108,9 @@ For signed release and benchmark builds, see [release.md](docs/release.md).
 - [production-plan.md](docs/production-plan.md): workstreams and the progress log
 - [nationwide-sources.md](docs/nationwide-sources.md) and [coverage-progress.md](docs/coverage-progress.md): data sources, licences and coverage
 - [tile-api.md](docs/tile-api.md), [tile-server.md](docs/tile-server.md) and [coverage-pipeline.md](docs/coverage-pipeline.md): the server and the pipelines
-- [offline-areas.md](docs/offline-areas.md), [elevation-profiles.md](docs/elevation-profiles.md), [gpx-import.md](docs/gpx-import.md) and [library-ia.md](docs/library-ia.md): the features
+- [offline-areas.md](docs/offline-areas.md), [elevation-profiles.md](docs/elevation-profiles.md), [gpx-import.md](docs/gpx-import.md), [library-ia.md](docs/library-ia.md) and [doc-guide.md](docs/doc-guide.md): the features
+- [vector-topo.md](docs/vector-topo.md), [toporender/README.md](toporender/README.md) and [toporender/NETWORK.md](toporender/NETWORK.md): the Topo renderer, its packs and the walking network
+- [av1-hardware-decoding.md](docs/av1-hardware-decoding.md): the AV1 hardware decoding study and its spike (not built into the app)
 - [performance.md](docs/performance.md) and [release.md](docs/release.md): measurements and release builds
 - [older-phone-performance.md](docs/older-phone-performance.md): Android 13 optimization and controlled OnePlus measurements; [native AVIF recipe](tooling/maplibre/README.md)
 - [imagery-explorer.md](docs/imagery-explorer.md): the temporary comparison of 94 AVIF/WebP encoding modes behind the imagery settings

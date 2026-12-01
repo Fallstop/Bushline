@@ -17,3 +17,4 @@ playwright-report/
 
 # Release signing (docs/release.md)
 release-signing.properties
+__pycache__/

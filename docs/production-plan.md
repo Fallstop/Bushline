@@ -131,6 +131,18 @@ Next, in priority order:
 5. Snapping to OSM paths through a server routing graph.
 6. Production hosting and a Play release. These need the user's decisions on host, domain, signing and store listing.
 
+## Update (2026-12-01)
+
+The list above is superseded. Since the handoff:
+- Topo is drawn from vector packs in the app and on the web ([vector-topo.md](vector-topo.md)), so item 1 now concerns aerial and satellite tiles only. W6's report and spike are merged ([av1-hardware-decoding.md](av1-hardware-decoding.md), with a note on what it predates); the app-owned MediaCodec decoder is not built.
+- Item 5 was done another way: legs follow a walking network built from LINZ roads and tracks with DOC laid over ([NETWORK.md](../toporender/NETWORK.md)), not OSM.
+- The DOC guide (descriptions, photos, walks, live alerts) and the website ([web/README.md](../web/README.md)) were added.
+- Aerial reaches 99.0% of land. The live release is `2026.11-nz17`.
+
+Still open from the list: place-name search in the app (item 2; the web has it), phone confirmation of W9's numbers and the TalkBack pass (item 3), smaller elevation cells (item 4), production hosting and a Play release (item 6).
+
+The user's verdict on 2026-12-01 is that the app is not close to polished. They like the ruler and the bearing tape, and named three faults: the options at the bottom of the home sheet are ugly and not useful, information is badly presented and prioritised, and pages carry a lot of text nobody needs. A design pass on that comes before any release work.
+
 ## Rules carried from AGENTS.md
 
 

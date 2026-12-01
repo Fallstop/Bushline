@@ -7,6 +7,12 @@ Workstream W6, 2026-11-03. The user asked for "a deep dive into how we can use A
 - Review ledger: [av1-hardware-decoding-review.md](av1-hardware-decoding-review.md).
 - Every web source was accessed on 2026-11-03.
 
+**Read this as history (note added 2026-12-01).** Two things changed after the report, before it was merged:
+- The app no longer decodes through `BitmapFactory`. Since 2026-11-07 MapLibre decodes AVIF itself with libavif, dav1d and libyuv ([older-phone-performance.md](older-phone-performance.md)), so "today's decode path" below is the old one and its 155 ms per tile is not the current figure.
+- Topo is drawn from vector packs ([vector-topo.md](vector-topo.md)), so only aerial and satellite tiles are AVIF.
+
+The hardware MediaCodec route (sections 2 to 5) has not been built or re-measured against the libavif path.
+
 ## Summary
 
 1. **Today the hardware decoder is never used, and the decoder is not the bottleneck.**
