@@ -193,7 +193,7 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
         itemVerticalAlignment = Alignment.CenterVertically) { content() }
 
 @Composable
-fun Fact(label: String, value: String) {
+fun Fact(label: String, value: String, divider: Boolean = true) {
     // Large text stacks the label over its value, since a fixed label column would wrap word by word.
     // One swipe reads "NZTM, E 1604091 N 5470556".
     if (largeText()) Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}) {
@@ -203,7 +203,7 @@ fun Fact(label: String, value: String) {
         Text(label, style = Type.meta, modifier = Modifier.width(112.dp))
         Text(value, style = Type.body.copy(color = Alidade.Ink), modifier = Modifier.weight(1f))
     }
-    HorizontalDivider(color = Alidade.Line2)
+    if (divider) HorizontalDivider(color = Alidade.Line2)
 }
 
 @Composable

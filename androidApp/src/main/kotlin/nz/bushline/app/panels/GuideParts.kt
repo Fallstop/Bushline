@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -173,6 +174,17 @@ fun guideDate(guide: DocGuide): String? = guide.snapshotDate?.let { d ->
 }
 
 /**
+ * DOC's other facts as rows. One fact needs no heading of its own; the last row has no rule under it, since
+ * DOC's sections below open with their own.
+ */
+@Composable
+fun DetailRows(facts: List<Pair<String, String>>) {
+    if (facts.isEmpty()) return
+    if (facts.size > 1) Section("Details") else Spacer(Modifier.height(10.dp))
+    facts.forEachIndexed { i, (k, v) -> Fact(k, v, divider = i != facts.lastIndex) }
+}
+
+/**
  * "Required" or "First come" when DOC says one of its two usual phrases; null when it says something
  * else, which then stays in the details in DOC's words.
  */
@@ -200,23 +212,44 @@ fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, facts: List<Pair<Strin
     PhotoStrip(e.photos)
     Intro(e.intro)
     Facilities(facilities)
-    if (facts.isNotEmpty()) {
-        Section("Details")
-        facts.forEach { (k, v) -> Fact(k, v) }
-    }
+    DetailRows(facts)
     GuideSections(e)
     DocLink(e.url)
 }
 
 /**
- * DOC's facilities in plain words ([PlaceWords]) as one wrapped line. The space before each dot does
- * not break, so a line never starts with a separator.
+ * DOC's facilities in plain words ([PlaceWords]), wrapped like a line of text, with a dot between two that
+ * share a line and never at a line's start or end.
  */
 @Composable
 fun Facilities(facilities: List<String>) {
     val list = remember(facilities) { PlaceWords.facilities(facilities) }
     if (list.isEmpty()) return
     Section("Facilities")
-    // Spaces inside a facility do not break either: a line breaks only between two of them.
-    Text(list.joinToString("\u00A0· ") { it.replace(' ', '\u00A0') }, style = Type.body.copy(color = Alidade.Ink, lineHeight = 22.sp))
+    val style = Type.body.copy(color = Alidade.Ink, lineHeight = 22.sp)
+    androidx.compose.ui.layout.Layout(
+        content = {
+            list.forEach { Text(it, style = style) }
+            repeat(list.size - 1) {
+                Text("·", style = style.copy(color = Alidade.Ink3), modifier = Modifier.padding(horizontal = 5.dp).clearAndSetSemantics {})
+            }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val items = measurables.take(list.size).map { it.measure(loose) }
+        val dots = measurables.drop(list.size).map { it.measure(loose) }
+        val placed = ArrayList<Pair<androidx.compose.ui.layout.Placeable, androidx.compose.ui.unit.IntOffset>>()
+        val lead = 3.dp.roundToPx()
+        var x = 0; var y = 0; var line = 0
+        items.forEachIndexed { i, item ->
+            val dot = dots.getOrNull(i - 1)
+            if (dot != null && x + dot.width + item.width <= width) {
+                placed += dot to androidx.compose.ui.unit.IntOffset(x, y); x += dot.width
+            } else if (i > 0) { y += line + lead; x = 0; line = 0 }
+            placed += item to androidx.compose.ui.unit.IntOffset(x, y)
+            x += item.width; line = maxOf(line, item.height)
+        }
+        layout(width, y + line) { placed.forEach { (p, at) -> p.place(at) } }
+    }
 }

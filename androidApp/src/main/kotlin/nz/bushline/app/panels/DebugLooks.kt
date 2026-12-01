@@ -13,7 +13,4 @@ object DebugLooks {
 
     /** `debug.bushline.home`: `b` (default) paper islands, `a` the ruled strip. */
     val homeIslands: Boolean by lazy { prop("debug.bushline.home") != "a" }
-
-    /** `debug.bushline.readings`: `a` (default) type only, `b` a gauge, `c` a readout panel. */
-    val readings: Char by lazy { prop("debug.bushline.readings").firstOrNull()?.takeIf { it in "abc" } ?: 'a' }
 }

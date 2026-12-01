@@ -59,7 +59,7 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
         val indent = Modifier.padding(start = headerIndent(nav))
         PlaceLine(p, campsite, warning = status?.takeIf { it != "Open" }, category = e?.category, booking = e?.let(::bookingWord),
             away = fromYou(live, p.position), modifier = indent)
-        Readings(placeReadings(p, campsite, live.guide?.ref(p.id)?.bunks, height))
+        Readings(placeReadings(p, campsite, live.guide?.ref(p.id)?.bunks, height), ReadingsKind.Place)
         // Alerts come before anything to do here: they can close the way in.
         if (guide != null && read != GuideRead.Loading) GuideAlertsFor(guide, p.id, e?.url)
         PointActions(p.name, p.position, actions) { newPlace(p.name, p.position) }
@@ -72,11 +72,7 @@ fun ColumnScope.HutPage(id: String, doc: DocSnapshot?, actions: ShellActions, li
         // No guide record, or one that could not be read: DOC's own record, as before the guide.
         else -> {
             Facilities(facilities)
-            val record = recordFacts(p)
-            if (record.isNotEmpty()) {
-                Section("Details")
-                record.forEach { (k, v) -> Fact(k, v) }
-            }
+            DetailRows(recordFacts(p))
             Note("Check DOC for bookings, fees and alerts before you go.")
         }
     }

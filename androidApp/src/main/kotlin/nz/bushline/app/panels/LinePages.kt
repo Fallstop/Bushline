@@ -54,8 +54,8 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
             renaming = false
         } else Header(r.name, null, nav)
         // The numbers take the full width of the page, as the buttons under them do; past a back control four would not fit.
-        Readings(routeReadings(r, profile.state.value))
-        LegText.offTrack(r.legs)?.let { OffTrack(it) }
+        Readings(routeReadings(r, profile.state.value), ReadingsKind.Line)
+        LegText.trackless(r.legs)?.let { Trackless(it) }
         ActionRow {
             ActionButton("Follow", Icons.Play, primary = true, onClick = {
                 if (!busy) PlanMath.section(r, live.location.fix?.point)?.let { actions.live.startFollowing(it, r.name) }
@@ -86,7 +86,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
                 LegMode.STRAIGHT -> if (RoutePlanner.isGap(r.legs, i)) " gap, not counted" else " straight across country"
             }))
         }
-        if (routeReadings(r, profile.state.value).size > 1) Fact("Walking time", "4 km an hour, 300 m an hour up and 500 m down, combined by the DIN 33466 hiking rule")
+        if (routeReadings(r, profile.state.value).size > 1) Fact("Walking time", "An estimate: 4 km an hour, 300 m an hour up and 500 m down, combined by the DIN 33466 hiking rule")
         ImportedFacts(r)
     }
 }
@@ -98,7 +98,7 @@ fun routeReadings(r: SavedRoute, state: ProfileState): List<Reading> {
     val time = WalkingTime.label(WalkingTime.hours(r.length, p.ascentMetres, p.descentMetres))
     return listOf(
         distance,
-        reading(time, "walking", "Walking time $time"),
+        reading(time, "walking", "Walking time, estimated, $time"),
         reading("${Units.number(p.ascentMetres)} m", "climb"),
         reading("${Units.number(p.descentMetres)} m", "descent"),
     )
