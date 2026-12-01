@@ -71,17 +71,17 @@ object AreaQuotes {
         }
     }
 
-    /** "0.25 m" or "0.075–0.3 m": the true ground resolution of the surveys, never the zoom. */
+    /** "0.25 m" or "0.075 to 0.3 m": the true ground resolution of the surveys, never the zoom. */
     fun resolution(sources: List<SourceInfo>): String? {
         val r = sources.mapNotNull { it.resolutionMetres }.distinct().sorted()
         if (r.isEmpty()) return null
         fun f(v: Double) = if (v >= 1) v.roundToInt().toString() else v.toString().trimEnd('0').trimEnd('.')
-        return if (r.size == 1) "${f(r[0])} m" else "${f(r.first())}–${f(r.last())} m"
+        return if (r.size == 1) "${f(r[0])} m" else "${f(r.first())} to ${f(r.last())} m"
     }
 
-    /** "2024–2025" from capture dates, so an old survey reads as old. */
+    /** "2024 to 2025" from capture dates, so an old survey reads as old. */
     fun years(sources: List<SourceInfo>): String? {
         val y = sources.flatMap { listOfNotNull(it.captureStart, it.captureEnd) }.map { it.take(4) }.distinct().sorted()
-        return when { y.isEmpty() -> null; y.size == 1 -> y[0]; else -> "${y.first()}–${y.last()}" }
+        return when { y.isEmpty() -> null; y.size == 1 -> y[0]; else -> "${y.first()} to ${y.last()}" }
     }
 }

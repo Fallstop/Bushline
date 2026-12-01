@@ -41,8 +41,8 @@ class AreaTest {
         assertEquals(3000 + 100 + 3000 + 4000 + 5000, q.plan!!.totalBytes)
         assertEquals(q.plan!!.totalBytes - 3000, q.plan!!.downloadBytes)
         assertNull(AreaQuotes.quote(listOf(aerial), box, emptySet()).plan)
-        assertEquals("0.075–0.25 m", AreaQuotes.resolution(a.sources))
-        assertEquals("2024–2025", AreaQuotes.years(a.sources))
+        assertEquals("0.075 to 0.25 m", AreaQuotes.resolution(a.sources))
+        assertEquals("2024 to 2025", AreaQuotes.years(a.sources))
         assertEquals("10 m", AreaQuotes.resolution(listOf(SourceInfo("x", "", 10.0, null, null))))
     }
 
