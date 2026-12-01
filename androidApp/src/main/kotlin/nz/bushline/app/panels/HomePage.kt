@@ -98,6 +98,7 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             plan = { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } },
             record = { focus.clearFocus(); actions.live.recordWalk() },
             library = { focus.clearFocus(); actions.update { it.open(Route.Library) } },
+            download = runningFraction(),
         )
     }
     val centre = state.camera?.target

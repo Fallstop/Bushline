@@ -101,8 +101,9 @@ class LiveChromeTest {
         rule.waitUntil(10_000) { !graph.offline.state.value.opening }
         if (graph.offline.state.value.configured) rule.onNode(hasText("Download an area") and hasClickAction()).assertIsDisplayed()
         else rule.onNodeWithText("This build has no map server", substring = true).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("DOC tracks, huts and campsites").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("free on this phone", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Storage").performScrollTo().assertIsDisplayed()
+        // The storage rule speaks as one node: what Bushline keeps, then the free space.
+        rule.onNodeWithContentDescription("free.", substring = true).performScrollTo().assertIsDisplayed()
         rule.assertTouchTargets()
     }
 

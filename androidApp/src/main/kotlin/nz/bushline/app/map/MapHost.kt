@@ -66,7 +66,9 @@ import kotlin.coroutines.resume
 data class MapOverlayData(
     val section: String = AlidadeStyle.EMPTY,
     val position: String = AlidadeStyle.EMPTY,
-    val available: String = AlidadeStyle.EMPTY,
+    /** Offline areas and a download's pieces ([AreaFeatures]); [areaFlash] names an area that just finished, once. */
+    val areas: String = AlidadeStyle.EMPTY,
+    val areaFlash: String? = null,
     val pin: String = AlidadeStyle.EMPTY,
     val plan: String = AlidadeStyle.EMPTY,
     val shown: String = AlidadeStyle.EMPTY,
@@ -231,7 +233,7 @@ fun MapHost(
                 // The old Style throws once a new one starts loading, so nothing may touch it meanwhile.
                 style = null
             }
-            UserOverlays.install(loaded); DocSymbols.install(loaded, density)
+            UserOverlays.install(loaded); AreaOverlay.install(loaded); DocSymbols.install(loaded, density)
             if (style !== loaded) Perf.mark("style.loaded")
             style = loaded
             rasterFrom = wanted.rasterFrom
@@ -277,7 +279,8 @@ fun MapHost(
     LaunchedEffect(style, docFiles) { style.ready()?.let { applyAndCheckDoc(it) } }
     LaunchedEffect(style, live.section) { style.ready()?.getSourceAs<GeoJsonSource>("section")?.setGeoJson(live.section) }
     LaunchedEffect(style, live.position) { style.ready()?.getSourceAs<GeoJsonSource>("position")?.setGeoJson(live.position) }
-    LaunchedEffect(style, live.available) { style.ready()?.getSourceAs<GeoJsonSource>("available")?.setGeoJson(live.available) }
+    LaunchedEffect(style, live.areas) { style.ready()?.let { s -> Perf.span("areas.overlay") { AreaOverlay.set(s, live.areas) } } }
+    LaunchedEffect(style, live.areaFlash) { val id = live.areaFlash?.substringBefore('@') ?: return@LaunchedEffect; style.ready()?.let { AreaOverlay.flash(it, id) } }
     LaunchedEffect(style, live.pin) { style.ready()?.let { UserOverlays.set(it, UserOverlays.PIN, live.pin) } }
     LaunchedEffect(style, live.plan) { style.ready()?.let { Perf.span("plan.overlay") { UserOverlays.set(it, UserOverlays.PLAN, live.plan) }; Perf.sinceTap("plan.overlay") } }
     LaunchedEffect(ready, pointTaps) {

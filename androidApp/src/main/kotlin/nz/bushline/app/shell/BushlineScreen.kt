@@ -66,7 +66,7 @@ fun BushlineScreen(vm: ShellViewModel) {
     val camera = vm.liveCamera.collectAsStateWithLifecycle()
     val compass = vm.compass.collectAsStateWithLifecycle()
     val map by vm.mapRelease.collectAsStateWithLifecycle()
-    val outlines = nz.bushline.app.panels.areaOutlines(state.route)
+    val outlines = nz.bushline.app.panels.areaOverlay(state.route)
     val importing = nz.bushline.app.panels.importPreview(state.route)
     val scope = rememberCoroutineScope()
     val planTaps = remember(vm) { PlanTaps(scope, vm::update) }
@@ -126,6 +126,11 @@ private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, doc: DocSnapshot?, 
         is MapTap.Track -> doc?.trackByAsset(tap.assetId)?.let { s.selectTrack(it.id) } ?: s
         is MapTap.Hut -> doc?.pointByAsset(tap.assetId)?.let { s.selectHut(it.id) } ?: s
         is MapTap.Place -> s.open(Route.Place(tap.id))
+        is MapTap.Area -> when (s.route) {
+            Route.NewArea, Route.Area(tap.id) -> s
+            is Route.Area -> s.back().open(Route.Area(tap.id))
+            else -> s.open(Route.Area(tap.id))
+        }
         MapTap.You -> s.open(Route.Position)
         MapTap.Nothing -> when {
             s.route.isThing || s.route == Route.Layers -> s.back()
@@ -136,7 +141,7 @@ private fun onMapTap(s: ShellState, tap: MapTap, at: LatLon, doc: DocSnapshot?, 
 }
 
 @Composable
-private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs: List<nz.bushline.shared.plan.Leg>, outlines: String): MapOverlayData {
+private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs: List<nz.bushline.shared.plan.Leg>, outlines: nz.bushline.app.panels.AreaMapData): MapOverlayData {
     // Camera settles, sheet changes and search keystrokes must not serialize every saved feature again.
     val sectionDef = remember(live.recording, state.draft, doc) {
         live.recording?.takeIf { it.problem == null }?.section ?: state.draft?.let { d ->
@@ -157,7 +162,7 @@ private fun overlayData(state: ShellState, live: LiveUi, doc: DocSnapshot?, legs
     val shown = remember(saved, state.planning, live.walks, walking, docWalk) { docWalk ?: shownLine(state, live) }
     val places = remember(live.yours.places) { UserOverlays.placesGeoJson(live.yours.places.map { it.id to it.at.latLon }) }
     return remember(section, position, pin, plan, shown, places, outlines) {
-        MapOverlayData(section = section, position = position, pin = pin, plan = plan, shown = shown, places = places, available = outlines)
+        MapOverlayData(section = section, position = position, pin = pin, plan = plan, shown = shown, places = places, areas = outlines.json, areaFlash = outlines.flash)
     }
 }
 

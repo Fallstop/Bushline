@@ -18,6 +18,8 @@ sealed interface MapTap {
     /** A hut or a campsite: both are named DOC points. */
     data class Hut(val assetId: String) : MapTap
     data class Place(val id: String) : MapTap
+    /** An offline area's ring, drawn only while Offline maps is open. */
+    data class Area(val id: String) : MapTap
     data object You : MapTap
     data object Nothing : MapTap
 }
@@ -88,6 +90,7 @@ object MapCamera {
         val box = RectF(s.x - r, s.y - r, s.x + r, s.y + r)
         if (m.queryRenderedFeatures(box, "position-dot").isNotEmpty()) return MapTap.You
         m.queryRenderedFeatures(box, *UserOverlays.TAPPABLE).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Place(it) }
+        m.queryRenderedFeatures(s, AreaOverlay.HIT).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Area(it) }
         m.queryRenderedFeatures(box, *AlidadeStyle.POINT_LAYERS).firstOrNull { it.geometry() is Point && it.hasProperty("assetId") }
             ?.let { return MapTap.Hut(it.getStringProperty("assetId")) }
         m.queryRenderedFeatures(box, *AlidadeStyle.TRACK_LAYERS).firstOrNull { it.hasProperty("assetId") }

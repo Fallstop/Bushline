@@ -79,8 +79,14 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
         val problem = q?.problem
         if (problem != null) Text(problem, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
         else if (plan != null) ActionRow {
-            ActionButton("Download ${Units.bytes(downloadBytes)}", Icons.Download, primary = true, onClick = start)
-            q?.freeBytes?.let { Text("of ${Units.bytes(it)} free", style = Type.small, modifier = Modifier.padding(start = 8.dp)) }
+            // Everything here may already be on the phone from other areas: then there is nothing to download, only an area to keep.
+            if (downloadBytes == 0L) {
+                ActionButton("Keep this area", Icons.Check, primary = true, onClick = start)
+                Text("Already on this phone", style = Type.small, modifier = Modifier.padding(start = 8.dp))
+            } else {
+                ActionButton("Download ${Units.bytes(downloadBytes)}", Icons.Download, primary = true, onClick = start)
+                q?.freeBytes?.let { Text("of ${Units.bytes(it)} free", style = Type.small, modifier = Modifier.padding(start = 8.dp)) }
+            }
         }
         // Android slows and starts refusing writes as storage fills; say so before the download, not after.
         val left = q?.freeBytes?.let { f -> plan?.let { f - downloadBytes } }
@@ -94,7 +100,7 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
         val shared = p.totalBytes - p.downloadBytes
         if (shared > 0) Note("${Units.bytes(shared)} of this is already on this phone and won't download again.")
     }
-    Note("Downloads carry on in the background and pick up where they stopped if the signal drops. They use mobile data when Wi-Fi is off.")
+    Note("Uses mobile data when Wi-Fi is off.")
     if (quote != null) Disclosure("What's in this area", Modifier.testTag("area-contents")) {
         LAYER_ORDER.mapNotNull { quote.layer(it) }.forEach { Fact(layerLabel(it.id), layerFacts(it)) }
     }
@@ -139,19 +145,20 @@ fun layerFacts(l: LayerQuote): String {
     val res = AreaQuotes.resolution(l.sources)
     val years = AreaQuotes.years(l.sources)
     return when (l.id) {
-        "topo" -> if (l.cells == 0) "No Topo here" else "LINZ Topo50 and Topo250 maps, 1:50,000 and 1:250,000"
+        "topo" -> if (l.cells == 0) "No Topo here" else "1:50,000 and 1:250,000"
         "aerial" -> if (l.cells == 0) "No aerial imagery here yet; satellite fills in" else
             listOfNotNull(coverage(l.coverage), res, years).joinToString(" · ")
         "satellite" -> listOfNotNull(res, years, "fills gaps in aerial").joinToString(" · ")
-        "elevation" -> if (l.cells == 0) "No heights here" else listOfNotNull("Hill shading and climb profiles", res?.let { "$it detail" }, years).joinToString(" · ")
-        "osm" -> "Roads, paths and place names · always included"
+        "elevation" -> if (l.cells == 0) "No heights here" else listOfNotNull("Hill shading and climbs", res?.let { "$it detail" }, years).joinToString(" · ")
+        "osm" -> "Roads, paths and place names"
         else -> l.name
     }
 }
 
-private fun coverage(f: Double): String {
+private fun coverage(f: Double): String? {
     val pct = (f * 100).roundToInt()
-    return when { pct >= 100 -> "covers up to all of the area"; pct < 1 -> "covers under 1% of the area"; else -> "covers up to $pct% of the area" }
+    // Coverage is an upper bound (a cell may be partly surveyed), so only a shortfall is worth saying.
+    return when { pct >= 100 -> null; pct < 1 -> "under 1% of the area"; else -> "up to $pct% of the area" }
 }
 
 private const val NEARLY_FULL = 1_000_000_000L

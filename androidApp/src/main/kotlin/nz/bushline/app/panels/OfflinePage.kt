@@ -1,25 +1,18 @@
 package nz.bushline.app.panels
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nz.bushline.app.BushlineApplication
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.download.StorageUsage
 import nz.bushline.app.offline.AreaDraft
+import nz.bushline.app.offline.AreaUi
 import nz.bushline.app.offline.JobPhase
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
@@ -31,43 +24,74 @@ import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.format.Units
 
-/** Offline maps: the areas on this phone, their downloads, what is always kept, and the space it all takes. */
+/**
+ * Offline maps: the areas on this phone, framed on the map with their names, and the space they take.
+ * A download in progress gets one line at the top; its layers come in below it.
+ */
 @Composable
 fun ColumnScope.OfflinePage(state: ShellState, actions: ShellActions, nav: PageNav) {
     val offline = offlineAreas()
     val ui by offline.state.collectAsStateWithLifecycle()
+    val fills by offline.fills.collectAsStateWithLifecycle()
     val graph = (LocalContext.current.applicationContext as BushlineApplication).graph
     val doc by graph.doc.collectAsStateWithLifecycle()
-    // The national DOC files are counted with the areas: they are offline map data too.
+    // The national DOC files are offline map data too, so they are on the storage rule.
     val docBytes by produceState(0L, doc) {
         value = withContext(Dispatchers.IO) { doc?.let { d -> listOfNotNull(d.tracksFile, d.hutsFile, d.campsitesFile).sumOf { it.length() } } ?: 0L }
     }
     if (state.route == Route.Offline) LaunchedEffect(Unit) { offline.draft.value = null }
+    LaunchedEffect(ui.opening) {
+        if (ui.opening || OfflineFraming.framed) return@LaunchedEffect
+        OfflineFraming.framed = true
+        bounds(ui.areas.map { it.record.ring })?.let { actions.frame(it) }
+    }
     val installed = ui.installed
-    val active = ui.areas.firstOrNull { it.job?.phase == JobPhase.Running }
+    val shown = ui.areas.firstOrNull { it.job?.phase == JobPhase.Running } ?: ui.areas.firstOrNull { it.job != null }
+    val finished = justFinished(ui.areas)
     PeekArea {
         Header("Offline maps", when {
-            installed.isEmpty() -> "Maps for places without signal"
-            else -> "${installed.size} area${if (installed.size == 1) "" else "s"} · ${Units.bytes(ui.installedBytes)} · they work without signal"
+            ui.opening -> null
+            installed.isEmpty() -> "Nothing downloaded yet"
+            else -> "${installed.size} area${if (installed.size == 1) "" else "s"} · ${Units.bytes(ui.installedBytes)}"
         }, nav)
-        active?.let { JobLine(it, offline, compact = true) }
+        when {
+            shown != null -> DownloadLine(shown, offline)
+            finished != null -> FinishedLine(finished)
+        }
         if (ui.configured) ActionRow {
             ActionButton("Download an area", Icons.Download, primary = true, onClick = {
                 offline.draft.value = AreaDraft()
                 actions.update { it.open(Route.NewArea) }
             })
-        } else Note("This build has no map server, so new areas can't be downloaded. Areas already on this phone keep working.")
+        } else Note("This build has no map server, so new areas can't be downloaded.")
     }
-    Section("Areas on this phone")
-    when {
-        ui.opening -> Text("Checking…", style = Type.meta)
-        ui.areas.isEmpty() -> Text("None yet. Download the part of the map you'll be walking in, and it works with no signal at all.", style = Type.body)
+    if (shown != null) fills[shown.id]?.takeIf { it.pieces.isNotEmpty() }?.let { f ->
+        Section("Arriving")
+        LayerLines(f, shown.job?.phase == JobPhase.Running)
     }
-    ui.areas.forEach { a -> AreaRow(a, offline, controls = a !== active) { actions.update { it.open(Route.Area(a.id)) } } }
-    Section("Always on this phone")
-    DocRow(doc, docBytes)
+    if (ui.areas.isNotEmpty()) {
+        Section("Areas")
+        val pictures = DebugLooks.areaPictures
+        val rings = ui.areas.map { it.record.ring }
+        ui.areas.forEach { a -> AreaRow(a, pictures, rings) { actions.update { it.open(Route.Area(a.id)) } } }
+    }
     Section("Storage")
-    Storage(ui.usage, docBytes + ui.topoDiskBytes)
+    Storage(ui.usage, ui.areas, ui.installedBytes, docBytes, ui.topoDiskBytes, doc)
+}
+
+/** The area whose download finished in the last few seconds, for its moment in the sheet. */
+@Composable
+private fun justFinished(areas: List<AreaUi>): AreaUi? {
+    val downloading = remember { HashSet<String>() }
+    var done by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(areas) {
+        areas.forEach { a ->
+            if (a.job != null) downloading += a.id
+            else if (downloading.remove(a.id) && a.installed != null) done = a.id
+        }
+    }
+    LaunchedEffect(done) { if (done != null) { delay(5000); done = null } }
+    return areas.firstOrNull { it.id == done && it.job == null }
 }
 
 /** Why DOC data is missing, or null while it loads or once it is here; shared by search and Layers. */
@@ -88,36 +112,25 @@ fun docMissing(doc: DocSnapshot?): String? {
     }
 }
 
+/**
+ * The storage rule: areas in list order (what only that area keeps), then what areas share, the DOC tracks and
+ * huts every phone keeps, and finally whatever unfinished downloads hold so far.
+ */
 @Composable
-private fun DocRow(doc: DocSnapshot?, bytes: Long) = KeptRow(Icons.Hut, "DOC tracks, huts and campsites", when {
-    doc == null -> "Not on this phone yet"
-    else -> listOfNotNull("All of New Zealand", bytes.takeIf { it > 0 }?.let { Units.bytes(it) },
-        docDate(doc)?.let { "DOC data of $it" }).joinToString(" · ")
-})
-
-@Composable
-private fun KeptRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).background(Alidade.Tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Alidade.Ink, modifier = Modifier.size(18.dp))
-        }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, style = Type.label)
-            Text(detail, style = Type.small)
-        }
-    }
-}
-
-@Composable
-/** [otherBytes]: DOC data and kept Topo blocks, which live outside the area store. */
-private fun ColumnScope.Storage(u: StorageUsage?, otherBytes: Long) {
+private fun Storage(u: StorageUsage?, areas: List<AreaUi>, installedBytes: Long, docBytes: Long, topoDisk: Long, doc: DocSnapshot?) {
     if (u == null) return Text("Checking…", style = Type.meta)
-    val used = u.uniqueObjectBytes + u.partialBytes + u.metadataBytes + otherBytes
-    Text("Bushline uses ${Units.bytes(used)} · ${Units.bytes(u.usableBytes)} free on this phone", style = Type.label, modifier = Modifier.padding(bottom = 6.dp))
-    Bar(used.toDouble() / (used + u.usableBytes).coerceAtLeast(1), Alidade.Ink)
-    val extra = listOfNotNull(
-        u.partialBytes.takeIf { it > 0 }?.let { "${Units.bytes(it)} in unfinished downloads" },
-        u.reclaimableObjectBytes.takeIf { it > 0 }?.let { "${Units.bytes(it)} being cleared" },
+    val own = areas.mapNotNull { it.installed?.ownBytes }
+    // What unfinished downloads have made durable so far; everything else stored belongs to areas (map metadata too).
+    val unfinished = areas.sumOf { it.job?.doneBytes ?: 0 }
+    val kept = (u.uniqueObjectBytes + u.partialBytes + u.metadataBytes + topoDisk - unfinished).coerceAtLeast(installedBytes)
+    val shared = (kept - own.sum()).coerceAtLeast(0)
+    val pending = Alidade.Fix.copy(alpha = 0.55f)
+    val parts = own.map { Stored(it, Alidade.Ink) } + Stored(shared, Alidade.Ink) + Stored(docBytes, Alidade.Ink3) + Stored(unfinished, pending)
+    val legend = listOfNotNull(
+        (Alidade.Ink to "Areas ${Units.bytes(installedBytes)}").takeIf { installedBytes > 0 },
+        (Alidade.Ink3 to "DOC tracks and huts ${Units.bytes(docBytes)}").takeIf { docBytes > 0 },
+        (pending to "Unfinished ${Units.bytes(unfinished)}").takeIf { unfinished > 0 },
     )
-    if (extra.isNotEmpty()) Note(extra.joinToString(" · "))
+    StorageRule(parts, u.usableBytes, legend)
+    if (doc == null) docMissing(null)?.let { Note(it) }
 }

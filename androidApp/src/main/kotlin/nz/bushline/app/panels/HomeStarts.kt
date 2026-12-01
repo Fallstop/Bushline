@@ -35,10 +35,21 @@ import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
-/** The two things you do from Home, then the Library, quieter. */
+/**
+ * The two things you do from Home, then the Library, quieter. While an area downloads, the Library start
+ * carries a thin blue rule of its progress ([download], 0 to 1), the one sign of it outside Offline maps.
+ */
 @Composable
-fun HomeStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit) =
-    if (DebugLooks.homeIslands) IslandStarts(plan, record, library) else RuledStarts(plan, record, library)
+fun HomeStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit, download: Float? = null) =
+    if (DebugLooks.homeIslands) IslandStarts(plan, record, library, download) else RuledStarts(plan, record, library, download)
+
+private fun Modifier.progress(download: Float?, inset: androidx.compose.ui.unit.Dp) = if (download == null) this else drawBehind {
+    val h = 2.5.dp.toPx(); val x0 = inset.toPx(); val w = size.width - 2 * x0; val y = size.height - h - 5.dp.toPx()
+    drawLine(Alidade.Line2, Offset(x0, y), Offset(x0 + w, y), h)
+    drawLine(Alidade.Fix, Offset(x0, y), Offset(x0 + w * download.coerceIn(0f, 1f), y), h)
+}
+
+private fun libraryLabel(download: Float?) = if (download == null) "Library" else "Library, an area is downloading, ${(download * 100).toInt()}%"
 
 private val StartWord = Type.title.copy(fontSize = 17.sp, lineHeight = 20.sp)
 
@@ -47,7 +58,7 @@ private val StartWord = Type.title.copy(fontSize = 17.sp, lineHeight = 20.sp)
  * no boxes. Recording is marked by the ochre dot every recorder uses.
  */
 @Composable
-private fun RuledStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit) {
+private fun RuledStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit, download: Float?) {
     val large = largeText()
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp).drawBehind {
@@ -60,7 +71,8 @@ private fun RuledStarts(plan: () -> Unit, record: () -> Unit, library: () -> Uni
         RuledStart("Record a walk", Modifier.weight(1f).testTag("record"), record) {
             Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(9.dp).background(Alidade.Marker, CircleShape)) }
         }
-        RuledStart("Library", Modifier.weight(if (large) 1f else 0.72f).testTag("library"), library, quiet = true)
+        RuledStart("Library", Modifier.weight(if (large) 1f else 0.72f).testTag("library").progress(download, 10.dp)
+            .semantics { contentDescription = libraryLabel(download) }, library, quiet = true)
     }
 }
 
@@ -85,7 +97,7 @@ private fun RuledStart(label: String, modifier: Modifier, onClick: () -> Unit, q
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IslandStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit) {
+private fun IslandStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit, download: Float?) {
     FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Island("Plan a route", Modifier.testTag("plan"), plan) { Icon(Icons.Route, null, tint = Alidade.Ink, modifier = Modifier.size(19.dp)) }
@@ -94,7 +106,7 @@ private fun IslandStarts(plan: () -> Unit, record: () -> Unit, library: () -> Un
         }
         Spacer(Modifier.weight(1f))
         // An icon alone, like the layers island: the books mark is what a library looks like everywhere.
-        Island(null, Modifier.testTag("library").semantics { contentDescription = "Library" }, library) {
+        Island(null, Modifier.testTag("library").progress(download, 11.dp).semantics { contentDescription = libraryLabel(download) }, library) {
             Icon(Icons.Library, null, tint = Alidade.Ink, modifier = Modifier.size(20.dp))
         }
     }
