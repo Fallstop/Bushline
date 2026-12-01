@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -32,28 +31,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import nz.bushline.app.BuildConfig
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
-/**
- * Which look Home's starts have while the owner compares them: `a`, a ruled strip, or `b`, paper
- * islands. Set with `adb shell setprop debug.bushline.home b`; read once, and only in debug builds.
- * The losing variant goes, and this with it.
- */
-object HomeVariant {
-    val islands: Boolean by lazy {
-        BuildConfig.DEBUG && runCatching {
-            ProcessBuilder("getprop", "debug.bushline.home").start().inputStream.bufferedReader().use { it.readText().trim() } == "b"
-        }.getOrDefault(false)
-    }
-}
-
 /** The two things you do from Home, then the Library, quieter. */
 @Composable
 fun HomeStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit) =
-    if (HomeVariant.islands) IslandStarts(plan, record, library) else RuledStarts(plan, record, library)
+    if (DebugLooks.homeIslands) IslandStarts(plan, record, library) else RuledStarts(plan, record, library)
 
 private val StartWord = Type.title.copy(fontSize = 17.sp, lineHeight = 20.sp)
 
@@ -94,7 +79,10 @@ private fun RuledStart(label: String, modifier: Modifier, onClick: () -> Unit, q
     }
 }
 
-/** Variant b. Small paper islands like the compass and layers buttons over the map, each an icon and a word. */
+/**
+ * Variant b. Small islands like the compass and layers buttons, but flat: on the sheet they are paper on paper,
+ * so a white face and a hairline edge set them off, as on the search field above, where a shadow would float them.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IslandStarts(plan: () -> Unit, record: () -> Unit, library: () -> Unit) {
@@ -112,13 +100,13 @@ private fun IslandStarts(plan: () -> Unit, record: () -> Unit, library: () -> Un
     }
 }
 
-private val IslandShape = RoundedCornerShape(14.dp)
+private val IslandShape = RoundedCornerShape(12.dp)
 
 @Composable
 private fun Island(label: String?, modifier: Modifier, onClick: () -> Unit, glyph: @Composable () -> Unit) {
     Row(
-        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).shadow(5.dp, IslandShape, ambientColor = Alidade.Ink.copy(alpha = 0.25f))
-            .background(Alidade.Sheet, IslandShape).border(1.dp, Alidade.Ink.copy(alpha = 0.12f), IslandShape).clip(IslandShape)
+        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+            .background(Alidade.Paper, IslandShape).border(1.dp, Alidade.Ink.copy(alpha = 0.16f), IslandShape).clip(IslandShape)
             .clickable(role = Role.Button, onClick = onClick).then(modifier)
             .padding(start = if (label == null) 0.dp else 12.dp, end = if (label == null) 0.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
