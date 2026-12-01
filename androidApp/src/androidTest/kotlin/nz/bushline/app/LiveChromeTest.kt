@@ -179,11 +179,11 @@ class LiveChromeTest {
         val pts = listOf(LatLon(-40.96, 173.05), LatLon(-40.96, 173.06))
         val r = SavedRoute("r1", "Ridge loop", pts.map(Pt::of), RoutePlanner.legs(pts, null), 1, 1)
         rule.launchChrome(full.open(Route.SavedRoute("r1")).copy(detent = Detent.Full), LiveUi(yours = LibraryFile(routes = listOf(r))))
-        rule.onNodeWithText("Your route").assertIsDisplayed()
+        rule.onNodeWithText("Ridge loop").assertIsDisplayed()
         rule.onNode(hasText("Follow") and hasClickAction()).assertIsDisplayed()
         rule.onNode(hasText("Edit") and hasClickAction()).assertIsDisplayed()
         rule.onNodeWithContentDescription("Share Ridge loop as GPX").assertIsDisplayed()
-        rule.onNodeWithText("cross-country", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("with no track", substring = true).assertIsDisplayed()
     }
 
     @Test fun aWalkWithNoRouteShowsDistanceTimeAndFreshnessButNoRouteProgress() {

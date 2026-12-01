@@ -100,7 +100,7 @@ private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellStat
 private fun UserLayerRow(l: UserLayer, actions: ShellActions) {
     val put = actions.live.yours.putLayer
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Tint, Alidade.Ink)
+        Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(l.name, style = Type.label, maxLines = 1)
             Text(if (l.kind == UserLayer.Kind.IMAGE) "Picture on this phone" else "Online map · needs signal", style = Type.small)

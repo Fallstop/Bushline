@@ -64,7 +64,7 @@ fun ColumnScope.LocationAskPage(why: LocationWhy, actions: ShellActions, live: L
 @Composable
 private fun Reason(icon: ImageVector, title: String, detail: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
-        Mark(icon, Alidade.Tint, Alidade.Ink)
+        Mark(icon, Alidade.Ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = Type.label)
             Text(detail, style = Type.small.copy(color = Alidade.Ink2))

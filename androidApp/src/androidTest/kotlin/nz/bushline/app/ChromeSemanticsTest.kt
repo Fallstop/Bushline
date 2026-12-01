@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
@@ -60,9 +61,8 @@ class ChromeSemanticsTest {
         rule.onNode(hasText("Record a walk") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertEquals(1, c.recordWalks)
-        rule.onNodeWithTag("offline").performClick()
-        rule.waitForIdle()
-        assertEquals(Route.Offline, c.state!!.route)
+        // Offline maps live in the Library now, not on Home.
+        rule.onNodeWithTag("offline").assertDoesNotExist()
     }
 
     @Test fun searchFindsDocTracksAndPastedCoordinates() {

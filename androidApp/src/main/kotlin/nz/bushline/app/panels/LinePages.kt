@@ -2,6 +2,14 @@ package nz.bushline.app.panels
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import nz.bushline.app.elevation.ProfileState
+import nz.bushline.shared.plan.SavedRoute
+import nz.bushline.shared.route.WalkingTime
 import androidx.compose.ui.platform.LocalContext
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.shell.Confirm
@@ -27,13 +35,27 @@ import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.tracking.SessionState
 
+/**
+ * A route of yours: how far, how long and how much up and down first, then what to do with it. Renaming
+ * and deleting are rare, so they wait in the "⋯" menu.
+ */
 @Composable
 fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?, actions: ShellActions, live: LiveUi, nav: PageNav) {
     val r = live.yours.routes.firstOrNull { it.id == id } ?: return Header("Route removed", null, nav)
     val context = LocalContext.current
     val busy = live.recording?.let { it.state != SessionState.STOPPED } == true
+    val parts = remember(r.legs) { routeParts(r) }
+    val profile = rememberProfile(parts, routeSource(r))
+    var renaming by rememberSaveable(id) { mutableStateOf(false) }
+    val confirming = state.confirm == Confirm.Delete(Route.SavedRoute(id))
     PeekArea {
-        Header(r.name, "${Units.distance(r.length)} · ${routeFacts(r)}", nav, kicker = "Your route")
+        if (renaming) RenameField(r.name) { name ->
+            name?.let { actions.live.yours.saveRoute(r.copy(name = it, updatedMillis = System.currentTimeMillis())) {} }
+            renaming = false
+        } else Header(r.name, null, nav)
+        // The numbers take the full width of the page, as the buttons under them do; past a back control four would not fit.
+        Readings(routeReadings(r, profile.state.value), ReadingsKind.Line)
+        LegText.trackless(r.legs)?.let { Trackless(it) }
         ActionRow {
             ActionButton("Follow", Icons.Play, primary = true, onClick = {
                 if (!busy) PlanMath.section(r, live.location.fix?.point)?.let { actions.live.startFollowing(it, r.name) }
@@ -44,12 +66,19 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
             })
             RoundIcon(Icons.Share, "Share ${r.name} as GPX", { Sharing.gpx(context, r.name, Exchange.routeGpx(r)) })
             RoundIcon(Icons.Frame, "Show the whole route", { BoundingBox.around(r.line)?.let(actions.frame) })
+            MoreMenu(r.name, listOf(
+                MenuChoice("Rename", Icons.Edit) { renaming = true },
+                MenuChoice("Delete", Icons.Trash) { actions.update { it.copy(confirm = Confirm.Delete(Route.SavedRoute(id))) } },
+            ), plain = false)
         }
+        if (confirming) DeleteRow("route", true, ask = {},
+            cancel = { actions.update { it.copy(confirm = null) } },
+            delete = { actions.live.yours.deleteRoute(id); actions.update { it.copy(confirm = null).back() } })
         if (busy) Note("End the walk you're recording to follow this.")
-        else if (RoutePlanner.parts(r.legs).size > 1) Note("This route has gaps. Follow guides you along the piece you're on, one at a time.")
+        else if (parts.size > 1) Note("This route has gaps. Follow guides you along the piece you're on, one at a time.")
     }
-    LegText.notes(r.legs, LegText.straightLegs(r.legs)).forEach { Note(it) }
-    RouteElevation(r) {
+    LegText.notes(r.legs, LegText.straightLegs(r.legs), dashed = false).forEach { Note(it) }
+    RouteElevation(r, parts, profile) {
         r.legs.forEachIndexed { i, leg ->
             Fact("Leg ${i + 1}", LegText.leg(leg) ?: (Units.distance(leg.length) + when (leg.mode) {
                 LegMode.FOLLOWS_LINE -> " along ${PlanMath.along(leg.lineIds, doc)}"
@@ -57,14 +86,22 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
                 LegMode.STRAIGHT -> if (RoutePlanner.isGap(r.legs, i)) " gap, not counted" else " straight across country"
             }))
         }
+        if (routeReadings(r, profile.state.value).size > 1) Fact("Walking time", "An estimate: 4 km an hour, 300 m an hour up and 500 m down, combined by the DIN 33466 hiking rule")
         ImportedFacts(r)
     }
-    Section("Name")
-    NameField(r.name) { actions.live.yours.saveRoute(r.copy(name = it, updatedMillis = System.currentTimeMillis())) {} }
-    DeleteRow("route", state.confirm == Confirm.Delete(Route.SavedRoute(id)),
-        ask = { actions.update { it.copy(confirm = Confirm.Delete(Route.SavedRoute(id))) } },
-        cancel = { actions.update { it.copy(confirm = null) } },
-        delete = { actions.live.yours.deleteRoute(id); actions.update { it.copy(confirm = null).back() } })
+}
+
+/** Distance always; walking time, climb and descent once the map's heights are read. */
+fun routeReadings(r: SavedRoute, state: ProfileState): List<Reading> {
+    val distance = reading(Units.distance(r.length), "distance")
+    val p = (state as? ProfileState.Ready)?.profile?.takeIf { it.hasHeights } ?: return listOf(distance)
+    val time = WalkingTime.label(WalkingTime.hours(r.length, p.ascentMetres, p.descentMetres))
+    return listOf(
+        distance,
+        reading(time, "walking", "Walking time, estimated, $time"),
+        reading("${Units.number(p.ascentMetres)} m", "climb"),
+        reading("${Units.number(p.descentMetres)} m", "descent"),
+    )
 }
 
 @Composable

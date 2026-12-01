@@ -94,12 +94,11 @@ fun ColumnScope.HomePage(state: ShellState, doc: DocSnapshot?, actions: ShellAct
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp), focus = search,
         )
         // Results take the room while they are read; at a glance the starts stay, even with a search kept.
-        if (state.query.isEmpty() || state.detent != Detent.Full) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Start(Icons.Route, "Plan a route", Modifier.weight(1f).testTag("plan")) { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } }
-            Start(Icons.Walk, "Record a walk", Modifier.weight(1f).testTag("record")) { focus.clearFocus(); actions.live.recordWalk() }
-            Start(Icons.Download, "Offline maps", Modifier.weight(1f).testTag("offline")) { focus.clearFocus(); actions.update { it.open(Route.Offline) } }
-            Start(Icons.Library, "Library", Modifier.weight(1f).testTag("library")) { focus.clearFocus(); actions.update { it.open(Route.Library) } }
-        }
+        if (state.query.isEmpty() || state.detent != Detent.Full) HomeStarts(
+            plan = { focus.clearFocus(); actions.update { it.startPlan(PlanDraft()) } },
+            record = { focus.clearFocus(); actions.live.recordWalk() },
+            library = { focus.clearFocus(); actions.update { it.open(Route.Library) } },
+        )
     }
     val centre = state.camera?.target
     if (state.query.isNotBlank()) return Results(state.query.trim(), centre, doc, actions, live) { focus.clearFocus() }
@@ -112,19 +111,16 @@ private fun ColumnScope.Yours(centre: LatLon?, actions: ShellActions, live: Live
     val all = remember(live.yours, live.walks) { yourItems(live) }
     val near = remember(all, centre) { distances(all, centre) }
     val items = remember(all, near, centre) { withBearings(quickYours(all, near), centre) }
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Yours", style = Type.section, modifier = Modifier.weight(1f).semantics { heading() })
-        if (all.isNotEmpty()) Text(if (all.size > items.size) "All ${all.size} in Library" else "Library",
-            style = Type.label.copy(color = Alidade.Ink2),
-            modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { actions.update { it.open(Route.Library) } }
-                .wrapContentHeight().padding(horizontal = 8.dp).testTag("all-yours"))
-    }
+    Section("Yours")
     if (items.isEmpty()) {
         Text("Nothing saved yet. Plan a route, record a walk, or long-press the map to drop a pin.",
             style = Type.meta, modifier = Modifier.padding(vertical = 14.dp))
         return
     }
-    items.forEachIndexed { i, it -> ItemRow(it, last = i == items.lastIndex) { actions.update { s -> s.open(it.route) }; it.frame(actions) } }
+    items.forEachIndexed { i, it -> ItemRow(it, last = i == items.lastIndex && all.size <= items.size) { actions.update { s -> s.open(it.route) }; it.frame(actions) } }
+    if (all.size > items.size) Text("All ${all.size} in Library", style = Type.label.copy(color = Alidade.Ink2),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { actions.update { it.open(Route.Library) } }
+            .wrapContentHeight().testTag("all-yours"))
 }
 
 @Composable
@@ -147,7 +143,7 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
         Section("Coordinates")
         ListRow("Go to ${Exchange.coordinates(coordinate)}", "Drops a pin there", null, onClick = {
             done(); actions.update { it.open(Route.Pin(coordinate)) }; actions.command(MapCommand.CenterOn(coordinate.lat, coordinate.lon))
-        }, leading = { Mark(Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk) }, divider = false)
+        }, leading = { Mark(Icons.Pin, Alidade.MarkerInk) }, divider = false)
     }
     if (mine.isNotEmpty()) {
         Section("Yours")
@@ -182,37 +178,20 @@ private fun ColumnScope.Results(q: String, centre: LatLon?, doc: DocSnapshot?, a
 
 @Composable
 private fun ItemRow(item: YourItem, last: Boolean, onClick: () -> Unit) =
-    ListRow(item.title, item.detail, item.figure, onClick, leading = { Mark(item.icon, item.tint, item.ink) }, divider = !last)
-
-/** One of the things Home starts: an icon over a word, so nothing on Home is an unlabelled symbol. All share the tallest one's height. */
-@Composable
-private fun Start(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Column(
-        modifier.fillMaxHeight().heightIn(min = 64.dp).clip(shape).background(Alidade.Tint, shape).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, null, tint = Alidade.Ink, modifier = Modifier.size(20.dp))
-        Text(label, style = Type.label.copy(fontSize = 13.sp), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-    }
-}
-
-@Composable
-fun Mark(icon: ImageVector, tint: Color, ink: Color) {
-    Box(Modifier.size(32.dp).background(tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = ink, modifier = Modifier.size(18.dp))
-    }
-}
+    ListRow(item.title, item.detail, item.figure, onClick, leading = { Mark(item.icon, item.ink) }, divider = !last)
 
 @Composable
 fun SearchField(query: String, onQuery: (String) -> Unit, onFocus: () -> Unit, onDone: () -> Unit, modifier: Modifier,
                 hint: String = "Search or paste coordinates", tag: String = "search", focus: FocusRequester? = null) {
-    // Drawn inset so the pill matches the 44 dp buttons beside it while the field keeps a 48 dp target.
+    // A paper window in a hairline, drawn inset so it matches the 44 dp buttons beside it while the field keeps a 48 dp target.
     Row(modifier.heightIn(min = 48.dp).drawBehind {
         val inset = 2.dp.toPx()
-        drawRoundRect(Alidade.Tint, topLeft = androidx.compose.ui.geometry.Offset(0f, inset),
-            size = size.copy(height = size.height - 2 * inset), cornerRadius = androidx.compose.ui.geometry.CornerRadius((size.height - 2 * inset) / 2))
+        val r = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())
+        val top = androidx.compose.ui.geometry.Offset(0f, inset)
+        val box = size.copy(height = size.height - 2 * inset)
+        drawRoundRect(Alidade.Paper, topLeft = top, size = box, cornerRadius = r)
+        drawRoundRect(Alidade.Ink.copy(alpha = 0.16f), topLeft = top, size = box, cornerRadius = r,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
     }.padding(start = 14.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Search, null, tint = Alidade.Ink3, modifier = Modifier.size(19.dp))
