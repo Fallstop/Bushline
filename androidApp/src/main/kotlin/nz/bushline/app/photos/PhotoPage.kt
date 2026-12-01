@@ -100,7 +100,7 @@ internal fun rememberPhotoZoom(): ZoomableState = rememberZoomableState(zoomSpec
  */
 @Composable
 internal fun PhotoPage(
-    photo: GuidePhoto, look: PhotoLook, zoom: ZoomableState, label: String, actions: List<CustomAccessibilityAction>, onTap: () -> Unit,
+    photo: GuidePhoto, zoom: ZoomableState, label: String, actions: List<CustomAccessibilityAction>, onTap: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     val photos = LocalPhotos.current
     var attempt by remember { mutableIntStateOf(0) }
@@ -135,12 +135,12 @@ internal fun PhotoPage(
             .drawBehind {
                 val at = PhotoMaths.fit(shape, Rect(Offset.Zero, size))
                 val r = reveal.value
-                if (thumbImage == null && (fullImage == null || r < 1f)) drawRect(look.empty, at.topLeft, at.size)
+                if (thumbImage == null && (fullImage == null || r < 1f)) drawRect(PhotoLook.empty, at.topLeft, at.size)
                 if (thumbImage != null && (fullImage == null || r < 1f)) photo(thumbImage, at)
                 if (fullImage != null) photo(fullImage, at, r)
             },
     )
-    if (full == Full.Failed) Unavailable(look, thumb != null) { attempt++ }
+    if (full == Full.Failed) Unavailable(thumb != null) { attempt++ }
 }
 
 /** [image] stretched into [at], which already has its shape. */
@@ -154,20 +154,20 @@ internal fun DrawScope.photo(image: ImageBitmap, at: Rect, alpha: Float = 1f) = 
  * there is nothing to look at, else low on the screen, clear of the credit, over the small copy.
  */
 @Composable
-private fun BoxScope.Unavailable(look: PhotoLook, hasThumb: Boolean, retry: () -> Unit) {
+private fun BoxScope.Unavailable(hasThumb: Boolean, retry: () -> Unit) {
     val context = LocalContext.current
     val offline = remember { !online(context) }
     val text = if (offline) "No signal" else "Photo didn't load"
     Row(
         Modifier.align(if (hasThumb) Alignment.BottomCenter else Alignment.Center)
             .then(if (hasThumb) Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 64.dp) else Modifier)
-            .clip(RoundedCornerShape(20.dp)).background(look.button).clickable(role = Role.Button, onClickLabel = "Try again", onClick = retry)
+            .clip(RoundedCornerShape(20.dp)).background(PhotoLook.button).clickable(role = Role.Button, onClickLabel = "Try again", onClick = retry)
             .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = Type.body.copy(color = look.ink))
-        Text(" · ", style = Type.body.copy(color = look.ink2))
-        Text("Try again", style = Type.label.copy(color = look.ink))
+        Text(text, style = Type.body.copy(color = PhotoLook.ink))
+        Text(" · ", style = Type.body.copy(color = PhotoLook.ink2))
+        Text("Try again", style = Type.label.copy(color = PhotoLook.ink))
     }
 }
 

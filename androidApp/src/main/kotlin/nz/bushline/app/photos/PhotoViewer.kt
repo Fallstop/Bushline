@@ -87,7 +87,6 @@ internal val THUMB_CORNER = 10.dp
 @Composable
 internal fun PhotoViewer(state: PhotoViewerState, showing: PhotoViewerState.Showing) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val photos = showing.photos
-    val look = remember { PhotoLook.current }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val loader = LocalPhotos.current
@@ -155,11 +154,11 @@ internal fun PhotoViewer(state: PhotoViewerState, showing: PhotoViewerState.Show
         }
     }
     BackHandler(enabled = credit) { credit = false }
-    SystemBars(look, shown = phase != Phase.Open || chrome || reader, restore = phase == Phase.Closing)
+    SystemBars(shown = phase != Phase.Open || chrome || reader, restore = phase == Phase.Closing)
 
     Spacer(Modifier.fillMaxSize().graphicsLayer {
         alpha = when (phase) { Phase.Opening -> flight.value; Phase.Closing -> fromAlpha * flight.value; Phase.Open -> backdropNow() }
-    }.background(look.backdrop))
+    }.background(PhotoLook.backdrop))
 
     val canDrag = { phase == Phase.Open && !credit && !pager.isScrollInProgress && (zooms[pager.currentPage]?.zoomFraction ?: 0f) <= 0.01f }
     HorizontalPager(
@@ -183,7 +182,7 @@ internal fun PhotoViewer(state: PhotoViewerState, showing: PhotoViewerState.Show
             if (page > 0) CustomAccessibilityAction("Previous photo") { scope.launch { pager.animateScrollToPage(page - 1) }; true } else null,
             if (page < photos.lastIndex) CustomAccessibilityAction("Next photo") { scope.launch { pager.animateScrollToPage(page + 1) }; true } else null,
         )
-        PhotoPage(p, look, zoom, p.alt ?: p.title ?: "Photo ${page + 1}", actions) { credit = false; if (!reader) chrome = !chrome }
+        PhotoPage(p, zoom, p.alt ?: p.title ?: "Photo ${page + 1}", actions) { credit = false; if (!reader) chrome = !chrome }
     }
 
     // The photo on its way between thumbnail and screen: drawn, not laid out, so each frame only redraws.
@@ -203,17 +202,17 @@ internal fun PhotoViewer(state: PhotoViewerState, showing: PhotoViewerState.Show
         if (clip.isEmpty) return@drawBehind
         val bitmap = loader.best(p)?.asImageBitmap()
         clipPath(Path().apply { addRoundRect(RoundRect(clip, CornerRadius(radius))) }) {
-            if (bitmap != null) photo(bitmap, image, alpha) else drawRect(look.empty, image.topLeft, image.size, alpha = alpha)
+            if (bitmap != null) photo(bitmap, image, alpha) else drawRect(PhotoLook.empty, image.topLeft, image.size, alpha = alpha)
         }
     })
 
     PhotoChrome(
-        look, visible = phase == Phase.Open && (chrome || reader) && !credit,
+        visible = phase == Phase.Open && (chrome || reader) && !credit,
         fade = { if (phase != Phase.Open) 0f else (1f - 6f * PhotoMaths.dragFraction(drag.value, viewport.height) - 5f * back).coerceIn(0f, 1f) },
         index = pager.currentPage, count = photos.size, credit = photos[pager.currentPage].attribution,
         onCredit = { credit = true }, onClose = closeNow,
     )
-    FullCredit(look, phase == Phase.Open && credit, photos[pager.currentPage])
+    FullCredit(phase == Phase.Open && credit, photos[pager.currentPage])
 }
 
 private data class Frame(val image: Rect, val clip: Rect, val radius: Float, val alpha: Float)
@@ -244,11 +243,11 @@ private fun Modifier.dismissDrag(allowed: () -> Boolean, onDrag: (Offset) -> Uni
 }
 
 /**
- * The system bars over the viewer: light or dark to suit [look], hidden with the chrome (a swipe from the
+ * The system bars over the viewer: dark icons on the paper backdrop, hidden with the chrome (a swipe from the
  * edge shows them for a moment), and as they were once the viewer starts to close.
  */
 @Composable
-private fun SystemBars(look: PhotoLook, shown: Boolean, restore: Boolean) {
+private fun SystemBars(shown: Boolean, restore: Boolean) {
     val window = LocalActivity.current?.window ?: return
     val view = LocalView.current
     val bars = remember(window) { WindowCompat.getInsetsController(window, view) }
@@ -261,8 +260,8 @@ private fun SystemBars(look: PhotoLook, shown: Boolean, restore: Boolean) {
         }
     }
     LaunchedEffect(shown, restore) {
-        bars.isAppearanceLightStatusBars = if (restore) before.first else look.lightBars
-        bars.isAppearanceLightNavigationBars = if (restore) before.second else look.lightBars
+        bars.isAppearanceLightStatusBars = !restore || before.first
+        bars.isAppearanceLightNavigationBars = !restore || before.second
         if (shown) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
     }
 }
