@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
@@ -227,10 +228,8 @@ class LibraryChromeTest {
     @Test fun homeShowsAShortListThatLeadsToTheLibrary() {
         launch(ShellState(camera = camera, detent = Detent.Full))
         rule.onNodeWithText("Swim stop").assertIsDisplayed()
-        rule.onNodeWithTag("all-yours").performClick()
-        rule.waitForIdle()
-        assertEquals(Route.Library, state!!.route)
-        rule.onNodeWithContentDescription("Close Library").performClick()
+        // Everything fits in the short list, so there is no "All N in Library" below it; the start leads there.
+        rule.onNodeWithTag("all-yours").assertDoesNotExist()
         rule.onNodeWithTag("library").performClick()
         rule.waitForIdle()
         assertEquals(Route.Library, state!!.route)

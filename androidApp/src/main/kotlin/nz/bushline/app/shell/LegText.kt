@@ -78,11 +78,12 @@ object LegText {
      * One line for each thing in [legs] that changes what a tramper does, only when it applies. [straightLegs]
      * is whether a straight leg (not a gap in a file) is drawn. The dashed note comes first, as it always has.
      */
-    fun notes(legs: List<Leg>, straightLegs: Boolean): List<String> {
+    fun notes(legs: List<Leg>, straightLegs: Boolean, dashed: Boolean = true): List<String> {
         val runs = legs.flatMap { it.runs }.filter { it.metres >= 1.0 }
         val off = runs.any { it.kind == RunKind.OFF.code }
         return listOfNotNull(
             when {
+                !dashed -> null
                 off -> "Dashed stretches are straight lines, not tracks. Check the ground before you go."
                 straightLegs -> DASHED_LEGS
                 else -> null
@@ -96,6 +97,40 @@ object LegText {
     const val ROUTE = "Routes are unformed: poles or cairns at most, and backcountry skills needed."
     const val VEHICLE = "Vehicle tracks are mostly farm and forestry tracks; the map can't say whether you may use them."
     const val CLOSED = "Closed stretches were closed in DOC's data; they are used only where an open way is far longer. Check with DOC before you go."
+
+    /**
+     * The straight stretches of [legs] in walking order, in metres: straight legs, and the straight runs inside
+     * routed ones, joined where they meet. A gap between a file's lines ends a stretch; it is not walked.
+     */
+    fun straightStretches(legs: List<Leg>): List<Double> {
+        val out = mutableListOf<Double>()
+        var open = 0.0
+        fun close() { if (open > 0) out += open; open = 0.0 }
+        legs.forEachIndexed { i, leg ->
+            when {
+                RoutePlanner.isGap(legs, i) -> close()
+                leg.mode == LegMode.STRAIGHT -> open += leg.length
+                leg.runs.isNotEmpty() -> {
+                    val total = leg.runs.sumOf { it.metres }.takeIf { it > 0 } ?: return@forEachIndexed close()
+                    leg.runs.forEach { r -> if (r.ground == Ground.OFF) open += leg.length * r.metres / total else close() }
+                }
+                else -> close()
+            }
+        }
+        close()
+        return out
+    }
+
+    /**
+     * Metres with no track at all: only straight stretches longer than [STUB_METRES]. Shorter ones join a tapped
+     * point to the nearest line, as the router does within that distance, and the map already draws them dashed.
+     */
+    fun tracklessMetres(legs: List<Leg>): Double = straightStretches(legs).filter { it > STUB_METRES }.sum()
+
+    /** "1.10 km with no track", or null when every straight stretch is a short join onto a line. */
+    fun trackless(legs: List<Leg>): String? = tracklessMetres(legs).takeIf { it > 0 }?.let { "${Units.distance(it)} with no track" }
+
+    const val STUB_METRES = 250.0
 
     /** Whether [legs] has a straight leg that is a leg, not a gap between two lines from a file. */
     fun straightLegs(legs: List<Leg>): Boolean = legs.indices.any { legs[it].mode == LegMode.STRAIGHT && !RoutePlanner.isGap(legs, it) }

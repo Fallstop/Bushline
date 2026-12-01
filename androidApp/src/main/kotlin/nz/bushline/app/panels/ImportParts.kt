@@ -83,7 +83,7 @@ fun PickRow(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).triStateToggleable(state, role = Role.Checkbox, onClick = onToggle).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.alpha(if (on) 1f else 0.45f)) { Mark(icon, tint, ink) }
+        Box(Modifier.alpha(if (on) 1f else 0.45f)) { Mark(icon, ink) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(title, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink3), maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -158,16 +158,22 @@ fun previewGeoJson(d: ImportDraft, c: ImportDraft.Choice): String = buildString 
     append("]}")
 }
 
+/** A route's lines between its gaps, as its profile measures them. */
+fun routeParts(r: SavedRoute): List<List<nz.bushline.shared.geo.LatLon>> = RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) }
+
+fun routeSource(r: SavedRoute): SourceKind =
+    if (r.legs.any { it.mode == LegMode.IMPORTED }) SourceKind.DOCUMENTED_GEOMETRY else SourceKind.MAP_SELECTION
+
 /**
  * Terrain from the map's elevation data, part by part. Heights an imported file carried are offered
- * beside it as a labelled alternative, never mixed in.
+ * beside it as a labelled alternative, never mixed in. [profile] is the route's own, read once for the page.
  */
 @Composable
-fun RouteElevation(r: SavedRoute, about: @Composable () -> Unit) {
-    val parts = remember(r.legs) { RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) } }
+fun RouteElevation(r: SavedRoute, parts: List<List<nz.bushline.shared.geo.LatLon>>, profile: ProfileHandle, about: @Composable () -> Unit) {
     val imported = r.legs.any { it.mode == LegMode.IMPORTED }
-    ElevationSection(parts, if (imported) SourceKind.DOCUMENTED_GEOMETRY else SourceKind.MAP_SELECTION,
-        fileHeights = parts.takeIf { imported && it.any { part -> part.any { p -> p.ele != null } } }, about = about)
+    ElevationSection(parts, routeSource(r),
+        fileHeights = parts.takeIf { imported && it.any { part -> part.any { p -> p.ele != null } } }, about = about,
+        profile = profile, stats = false)
 }
 
 @Composable
