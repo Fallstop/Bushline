@@ -135,7 +135,23 @@ Sorted by `x`, then `y`; unique. Absent cells have no data. `sourceIds` lists so
 
 ### Archives
 
-`/v1/o/{sha256}.pmtiles` follows the full-object and single-range contract in [backend.md](backend.md) (HTTP contract section): strong ETag `"sha256-<hash>"`, `Accept-Ranges: bytes`, `206`/`416` semantics, `If-Range`, `If-Match`/`If-None-Match`, no `Content-Encoding`, `Content-Type: application/vnd.pmtiles`. Only objects referenced by the current or a retained release are served; others return `404`.
+`/v1/o/{sha256}.pmtiles` serves the whole object or a single range: strong ETag `"sha256-<hash>"`, `Accept-Ranges: bytes`, `206`/`416` semantics, `If-Range`, `If-Match`/`If-None-Match`, no `Content-Encoding`, `Content-Type: application/vnd.pmtiles`. Only objects referenced by the current or a retained release are served; others return `404`.
+
+| Request | Result |
+| --- | --- |
+| GET without Range | `200`, full bytes, no Content-Range. |
+| `Range: bytes=start-end` | `206`, inclusive endpoints; end is clamped to EOF. |
+| `Range: bytes=start-` | `206`, from start through EOF. |
+| `Range: bytes=-length` | `206`, last length bytes, clamped to full length. |
+| Start at or beyond EOF, suffix zero, or any range on an empty file | `416`, `Content-Range: bytes */total`, `Content-Length: 0`, empty body, no-store. |
+| Malformed, inverted, multiple, unsupported-unit, or over-128-character Range | Range ignored: `200` full body. No multipart/byteranges support. |
+| HEAD with or without Range | `200`, full-object headers and length, no body. Range and If-Range ignored. |
+
+A `206` also has `Content-Range: bytes start-end/total` and `Content-Length: end-start+1`. `If-Range` applies only with Range on GET. An exact strong ETag match permits the range. A different ETag, weak ETag, date validator or malformed value causes a full `200`, even if the range would otherwise be unsatisfiable. Date validators are not supported because the API advertises no Last-Modified.
+
+`If-Match` uses strong comparison (including `*`); failure returns `412`. It is evaluated before `If-None-Match`. `If-None-Match` accepts `*` or a comma-separated tag list, uses weak comparison for GET and HEAD, and returns a bodyless `304` on a match. Preconditions precede ranges. `304` retains ETag and cache policy and omits Content-Length. `412` and all other errors are bodyless and `no-store`. If-Modified-Since and If-Unmodified-Since are ignored.
+
+A client resuming a download sends `Range: bytes=<offset>-` with `If-Range: "sha256-<hash>"`, appends only on a `206` whose Content-Range starts at its offset, restarts on a `200`, and checks the finished length and SHA-256 before using the file.
 
 ## Datasets
 

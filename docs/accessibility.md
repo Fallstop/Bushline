@@ -1,6 +1,6 @@
 # Accessibility audit (W11)
 
-Workstream W11 of [production-plan.md](production-plan.md), branch `t3/first-run`, 2026-11-04. The first run and the empty and edge states are described in [alidade-design.md](alidade-design.md#first-run-and-edge-states). Review ledger: [first-run-review.md](first-run-review.md).
+Workstream W11 of [production-plan.md](production-plan.md), branch `t3/first-run`, 2026-11-04. The first run and the empty and edge states are described in [alidade-design.md](alidade-design.md#first-run-and-edge-states).
 
 ## Method
 

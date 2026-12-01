@@ -4,7 +4,6 @@ Workstream W6, 2026-11-03. The user asked for "a deep dive into how we can use A
 
 - Spike: `spikes/av1-hw/` is a standalone app, `nz.bushline.av1bench`. Production rendering is unchanged.
 - Measurements: `spikes/av1-hw/measurements/`.
-- Review ledger: [av1-hardware-decoding-review.md](av1-hardware-decoding-review.md).
 - Every web source was accessed on 2026-11-03.
 
 **Read this as history (note added 2026-12-01).** Two things changed after the report, before it was merged:

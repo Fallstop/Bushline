@@ -1,7 +1,0 @@
-node_modules/
-dist/
-.fixtures/
-.shots/
-.pytest_cache/
-__pycache__/
-.wrangler/

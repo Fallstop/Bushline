@@ -1,6 +1,6 @@
 # Offline tiles, idle and recovery
 
-Section started 2026-11-03 from W3's finding: on a device that had stored a release and the national DOC dataset, `OfflineMapSmokeTest` failed with "map never became idle", offline and online alike. Review ledger: [offline-idle-review.md](offline-idle-review.md).
+Section started 2026-11-03 from W3's finding: on a device that had stored a release and the national DOC dataset, `OfflineMapSmokeTest` failed with "map never became idle", offline and online alike.
 
 ## How MapLibre 13.7.1 handles a failed tile
 

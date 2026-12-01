@@ -6,7 +6,7 @@ Two workstreams share this contract: the offline benchmark writes data and image
 
 - Benchmark code: `tooling/imagery-lab/`; artifact root: `data/imagery-lab/`; report: `docs/imagery-lab.md`.
 - Public benchmark bundle: `data/imagery-lab/public/benchmark.json` and `assets/` beneath that directory. Only this sanitized bundle is copied into the viewer build. Raw source files, receipts and private/local paths are never published.
-- Viewer code, tests and static build: `experiments/imagery-explorer/`; handoff: `docs/imagery-explorer.md`.
+- Viewer: removed on 2026-12-01 once the encoding settings were chosen; it is in git history under `experiments/imagery-explorer/`.
 - Parent handles final integration review and temporary Cloudflare publication. Existing Android integration, backend, DNS and R2 configuration are outside this work.
 
 ## Measurement scope

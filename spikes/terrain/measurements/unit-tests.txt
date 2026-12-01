@@ -1,7 +1,0 @@
-# testDebugUnitTest (JVM), 2026-11-01
-<testsuite name="nz.bushline.spike.terrain.ElevationConventionTest" tests="6" skipped="0" failures="0" errors="0"
-<testsuite name="nz.bushline.spike.terrain.CoordinateRoundTripTest" tests="3" skipped="0" failures="0" errors="0"
-<testsuite name="nz.bushline.spike.terrain.DrapeRasterizerTest" tests="2" skipped="0" failures="0" errors="0"
-<testsuite name="nz.bushline.spike.terrain.TerrainPickingMathTest" tests="7" skipped="0" failures="0" errors="0"
-<testsuite name="nz.bushline.spike.terrain.HeightGridTest" tests="5" skipped="0" failures="0" errors="0"
-  <system-out><![CDATA[round-trip worst horizontal=0.003053 m vertical=0.000000 m

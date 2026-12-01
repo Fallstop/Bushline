@@ -1,6 +1,6 @@
 # Release-backed map (W2)
 
-Workstream W2 of [production-plan.md](production-plan.md), 2026-11-03. The map, shell and pages now draw only from the verified tile release (`graph.tiles.release`) and the DOC snapshot (`graph.doc`). The shell no longer threads `PackState` through the sheet, and the bundled `ImageryRepository` imagery is no longer drawn or described. The only remaining pack readers are W3's Offline maps page and W1's demo bridge in `AppGraph`. Review ledger: [release-map-review.md](release-map-review.md).
+Workstream W2 of [production-plan.md](production-plan.md), 2026-11-03. The map, shell and pages now draw only from the verified tile release (`graph.tiles.release`) and the DOC snapshot (`graph.doc`). The shell no longer threads `PackState` through the sheet, and the bundled `ImageryRepository` imagery is no longer drawn or described. The only remaining pack readers are W3's Offline maps page and W1's demo bridge in `AppGraph`.
 
 ## What the map is built from
 

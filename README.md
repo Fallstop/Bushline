@@ -113,4 +113,4 @@ For signed release and benchmark builds, see [release.md](docs/release.md).
 - [av1-hardware-decoding.md](docs/av1-hardware-decoding.md): the AV1 hardware decoding study and its spike (not built into the app)
 - [performance.md](docs/performance.md) and [release.md](docs/release.md): measurements and release builds
 - [older-phone-performance.md](docs/older-phone-performance.md): Android 13 optimization and controlled OnePlus measurements; [native AVIF recipe](tooling/maplibre/README.md)
-- [imagery-explorer.md](docs/imagery-explorer.md): the temporary comparison of 94 AVIF/WebP encoding modes behind the imagery settings
+- [imagery-lab.md](docs/imagery-lab.md): the benchmark of 94 AVIF/WebP encoding modes behind the imagery settings

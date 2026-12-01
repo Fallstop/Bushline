@@ -1,6 +1,6 @@
 # GPX import (W5)
 
-People bring their own hikes in from Files, a browser download, email, Strava, Garmin, Gaia, AllTrails and so on. They preview the file, then save it into Yours. Branch `t3/gpx-import`. Review ledger: [gpx-import-review.md](gpx-import-review.md).
+People bring their own hikes in from Files, a browser download, email, Strava, Garmin, Gaia, AllTrails and so on. They preview the file, then save it into Yours. Branch `t3/gpx-import`.
 
 ## What an import becomes
 

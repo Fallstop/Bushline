@@ -50,7 +50,7 @@ statement into a 2026 sub-metre guarantee. [2016 technical note][S7]
 ## Existing contracts that must survive integration
 
 Read alongside [terrain-fixture.md](terrain-fixture.md),
-[elevation-core.md](elevation-core.md), [terrain-spike.md](terrain-spike.md) and
+[elevation-core.md](elevation-core.md) and
 [tracking-core.md](tracking-core.md). Repository observations on the research date:
 
 | Boundary | Present meaning and required treatment |

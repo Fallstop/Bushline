@@ -292,4 +292,4 @@ still owns sloop, actual browser/interaction verification and publication.
 
 The corrected runner was remeasured after sloop found an interrupted-run timing defect. The initial run (163.05 s) remains archived with its original code and evidence. Every image hash, byte count, source section and RGB error is identical between runs; timings and their scaled estimates differ under shared-machine load. The public bundle uses the corrected run.
 
-Sloop is complete: fresh round-two review returned LGTM after checking all eleven tests, current and archived identities, every tile checkpoint, batch timing aggregates, CSV/estimate/report consistency, and public hashes/totals. See [review ledger](imagery-lab-review.md). Viewer interaction review and publication remain separate.
+Sloop is complete: fresh round-two review returned LGTM after checking all eleven tests, current and archived identities, every tile checkpoint, batch timing aggregates, CSV/estimate/report consistency, and public hashes/totals. Viewer interaction review and publication remain separate.

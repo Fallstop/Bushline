@@ -97,8 +97,7 @@ ordinary network-constrained resumable jobs; Android 14+ keeps user-initiated jo
 
 ## Build, review and validation
 
-See the [native build recipe](../tooling/maplibre/README.md) and
-[review ledger](reviews/older-phone-performance.md). Source revisions, dirty trees,
+See the [native build recipe](../tooling/maplibre/README.md). Source revisions, dirty trees,
 decoder-overlay identity and Java/native renderer agreement are checked before
 packaging. Alternate cached libyuv sources are rejected. Exact codec/converter
 notices are exposed in About. CI prepares both ABIs before app builds; CI itself

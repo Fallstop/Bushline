@@ -235,7 +235,7 @@ The lead asked whether smaller `elevation` cells would cut the cost of an offlin
 
 ## `2026.11-nz12` (2026-11-03 19:08:48Z, 08:08 NZDT on 4 November)
 
-- **`places` rebuilt** after the Gazetteer review (findings #30–#46 in coverage-review.md).
+- **`places` rebuilt** after the Gazetteer review.
   - Undersea and offshore features are decided per feature, with a 5 km distance-to-land test. Features LINZ describes as undersea count as seafloor; harbour banks, coastal reefs and fiord basins are kept; sea and marine-area labels are always kept.
   - Primary names rank official, recorded, collected, then original Māori or Moriori. Replaced names appear only in `alt`. Features with no name in use are dropped.
   - Totals: 45,646 features (18,666 official, 534 offshore features dropped). The GeoJSON is 11,922,066 bytes, and a rebuild from the lock is byte-identical.

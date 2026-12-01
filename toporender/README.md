@@ -274,7 +274,7 @@ worker threads, with at most two outstanding requests and two GPU uploads
 per frame. Results no longer wanted are discarded; uploaded tiles retain
 the 512 MB cache budget. The browser has no worker threads yet and prepares
 one tile per frame synchronously. Pattern setup still runs on the render
-thread. `REVIEW.md` has the history.
+thread.
 
 ## National pack
 

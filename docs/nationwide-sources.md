@@ -7,7 +7,7 @@ The user replaced the earlier free-tier design (direct streaming from LINZ Basem
 - **One self-hosted Docker server** with multi-terabyte storage serves every Bushline layer. The same tiles back live map browsing and offline downloads.
 - **AVIF everywhere for raster layers.** Bushline keeps its own AVIF derivatives, not the source originals. This saves server disk, transfer time and phone storage. Imagery is AVIF graded by zoom: q35 at the finest 0.25 m level (`docs/abel-tasman-avif.md`), higher quality zoomed out (see Encoding rules). Topo is not a raster layer: it is drawn from vector packs (see Encoding rules).
 - **One schema per layer**, built from bulk open-data sources. No third-party tile API, API key or per-provider style is part of the app.
-- The Cloudflare backend is retired; see `docs/backend.md`. Server hostnames, addresses and credentials stay out of this repository.
+- The earlier Cloudflare Worker and R2 backend was retired before it was deployed. Server hostnames, addresses and credentials stay out of this repository.
 
 This architecture is in use: a development server serves national OSM, satellite and elevation layers, the national vector Topo packs, aerial imagery for part of NZ (growing), and the national DOC dataset; see [coverage-progress.md](coverage-progress.md). No production deployment exists yet.
 
@@ -31,7 +31,7 @@ Serving our own tiles gives identical online and offline rendering, one codec an
 | Elevation | Public `s3://nz-elevation` 1 m bare-earth DEM COGs ([registry](https://registry.opendata.aws/nz-elevation/)). NZVD2016 heights; gaps remain gaps. | CC BY 4.0, per-survey licensor. |
 | DOC tracks, huts and campsites | Public ArcGIS FeatureServers `DOC_Tracks_Open_Data`, `DOC_Huts_Open_Data` and `DOC_Campsites_Open_Data`, paginated into dated snapshots pinned in `tooling/maps/lock/doc-*.json` and published as a release dataset ([doc-national.md](doc-national.md)). | CC BY 4.0: the licence text names and links 4.0, and the old 3.0 badge beside it is treated as stale (gate resolved 2026-11-03). Credit the Crown copyright and DOC in writing (no emblem), with the snapshot date and an out-of-date note. |
 
-Measured sizes (`docs/nas-hosting-assessment.md`): the configured LINZ imagery source stack is at least 16.35 TB, including overlapping surveys; the 2025–2026 nationwide 10 m satellite layer is 6.80 GB; the NZ OSM PBF is 405.6 MB. The Abel Tasman test reduced 7.31 GB of covering source COGs to 120 MB of AVIF q35 tiles plus index for the 235.6 km² park. National AVIF size is **not measured**; build representative regions before committing to a national run.
+Measured sizes (2026-11-01): the configured LINZ imagery source stack is at least 16.35 TB, including overlapping surveys; the 2025–2026 nationwide 10 m satellite layer is 6.80 GB; the NZ OSM PBF is 405.6 MB. The Abel Tasman test reduced 7.31 GB of covering source COGs to 120 MB of AVIF q35 tiles plus index for the 235.6 km² park. National AVIF size is **not measured**; build representative regions before committing to a national run.
 
 ## Encoding rules
 
@@ -45,7 +45,7 @@ Measured sizes (`docs/nas-hosting-assessment.md`): the configured LINZ imagery s
   - 4:2:0 AVIF is the same decode path as the device-validated aerial imagery.
 - Elevation stays lossless numeric data (a grid for profiles, optionally lossless RGB-DEM tiles for hillshade), never lossy AVIF.
 - Vector tiles stay MVT.
-- The app targets Android 16+ (`minSdk` 36), where the platform decodes AVIF. The pinned MapLibre renderer's AVIF path, exact alpha and decode cost still need the device tests in `docs/native-section3-plan.md`.
+- The app targets Android 13+ (`minSdk` 33) and decodes AVIF itself with libavif and dav1d inside its MapLibre build, because Android 13's own decoders dropped alpha on the tested phone ([older-phone-performance.md](older-phone-performance.md)).
 
 ## Integration checks
 

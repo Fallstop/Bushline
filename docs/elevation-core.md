@@ -194,8 +194,7 @@ Review correction: the near-grid-line support regression failed on the previous
 midpoint implementation. Envelope checks now cover both coordinate axes and route
 directions; a separate test preserves constant-axis snapping along a valid grid
 line. All 48 shared JVM tests pass after the correction. The earlier full-fixture
-point-query parity remains applicable; point sampling is unchanged. See
-[review ledger](elevation-core-review.md).
+point-query parity remains applicable; point sampling is unchanged.
 
 - Establish an explicit, reviewed WGS84 realisation/epoch → NZGD2000 policy or
   accept a documented bounded display approximation. The existing WGS84 route

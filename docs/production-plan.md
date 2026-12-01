@@ -142,12 +142,3 @@ The list above is superseded. Since the handoff:
 Still open from the list: place-name search in the app (item 2; the web has it), phone confirmation of W9's numbers and the TalkBack pass (item 3), smaller elevation cells (item 4), production hosting and a Play release (item 6).
 
 The user's verdict on 2026-12-01 is that the app is not close to polished. They like the ruler and the bearing tape, and named three faults: the options at the bottom of the home sheet are ugly and not useful, information is badly presented and prioritised, and pages carry a lot of text nobody needs. A design pass on that comes before any release work.
-
-## Rules carried from AGENTS.md
-
-
-- All design and UI work: Opus 5.5 at High effort.
-- Each finished section gets a review loop with Opus 5.5 High (user decision 2026-11-03, replacing GPT-6.1 Sol). Reviewers never edit, and findings go in a ledger.
-- Files stay under 400 lines. Comments state only reasons that are not obvious.
-- No hostnames, origins or credentials in the repository.
-- Only measured performance claims.

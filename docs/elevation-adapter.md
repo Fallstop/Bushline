@@ -211,4 +211,4 @@ Review correction: malformed UTF-8 now maps to `MANIFEST` at the validation
 boundary rather than falling through to storage `IO`. Regression assertions
 distinguish malformed text, oversized encoded input and actual stream failures.
 All 11 affected elevation host tests pass after the correction; unaffected
-suites were not repeated. See [review ledger](elevation-adapter-review.md).
+suites were not repeated.

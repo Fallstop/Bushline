@@ -1,6 +1,6 @@
 # Offline areas
 
-Workstream W3, branch `t3/offline-areas`, started 2026-11-03. Replaces the pack catalogue on the Offline maps page with areas on the unified tile API. Review ledger: [offline-areas-review.md](offline-areas-review.md).
+Workstream W3, branch `t3/offline-areas`, started 2026-11-03. Replaces the pack catalogue on the Offline maps page with areas on the unified tile API.
 
 ## What the user sees
 
