@@ -90,23 +90,25 @@ class DownloadStore(
         progress: (TransferProgress) -> Unit = {},
     ): StoredPack = withContext(Dispatchers.IO) {
         val context = coroutineContext
-        installBlocking(manifest, { context.ensureActive(); control.check() }, progress)
+        installBlocking(manifest, { context.ensureActive(); control.check() }, progress = progress)
     }
 
     @Synchronized
     fun installBlocking(
         manifest: HostedManifest,
         check: () -> Unit = {},
+        /** The order objects are fetched in, by hash; the manifest's own order otherwise. Nothing else depends on it. */
+        order: Comparator<String>? = null,
         progress: (TransferProgress) -> Unit = {},
     ): StoredPack {
         open()
         check(!installing) { "Reentrant install" }
         installing = true
-        return try { performInstall(manifest, check, progress) } finally { installing = false }
+        return try { performInstall(manifest, check, progress, order) } finally { installing = false }
     }
 
     private fun performInstall(
-        manifest: HostedManifest, check: () -> Unit, progress: (TransferProgress) -> Unit,
+        manifest: HostedManifest, check: () -> Unit, progress: (TransferProgress) -> Unit, order: Comparator<String>?,
     ): StoredPack {
         val id = manifest.packId
         val hash = remember(manifest)
@@ -123,7 +125,8 @@ class DownloadStore(
                 }
             }
             requireSpace(remaining)
-            manifest.components.distinctBy { it.objectRef.sha256 }.forEach { transfer.fetch(it.objectRef, check, progress) }
+            manifest.components.distinctBy { it.objectRef.sha256 }.let { c -> if (order == null) c else c.sortedWith(compareBy(order) { it.objectRef.sha256 }) }
+                .forEach { transfer.fetch(it.objectRef, check, progress) }
             check()
             val pack = materialize(manifest, check)
             check()
@@ -188,6 +191,12 @@ class DownloadStore(
             else transfer.readState(ref.sha256)?.takeIf { it.ref.bytes == ref.bytes }?.offset ?: 0L
         }
     }
+
+    /**
+     * Where a partly fetched object's bytes are kept. Read-only use while a transfer runs: the store's monitor is
+     * held then, so this is not synchronized, and only bytes [durableBytes] reports are to be trusted.
+     */
+    fun partialFile(sha256: String): File = File(staging, "$sha256.part")
 
     @Synchronized fun jobs(): List<StoredJob> { open(); return jobs.listFiles().orEmpty().map { readJob(it.name)!! } }
     @Synchronized fun installedIds(): List<String> { open(); return active.listFiles().orEmpty().map { it.name }.sorted() }

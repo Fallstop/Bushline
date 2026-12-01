@@ -69,7 +69,8 @@ class TopoPins(private val dir: File, private val reserveBytes: Long = 16L shl 2
      * Downloads area [id]'s planned blocks that are not on disk, adjacent ones in one range request, then makes
      * them the area's. [get] reads a byte range of a pack's URL; [check] throws to stop; [progress] gets bytes kept.
      */
-    fun fetch(id: String, get: (String, LongRange) -> ByteArray, check: () -> Unit, progress: (Long) -> Unit) {
+    fun fetch(id: String, get: (String, LongRange) -> ByteArray, check: () -> Unit,
+              kept: (pack: String, tiles: LongArray, batch: List<Int>) -> Unit = { _, _, _ -> }, progress: (Long) -> Unit) {
         val set = synchronized(this) { read(next(id)) } ?: return
         for ((name, tiles) in set.packs) {
             val url = pointer(name).url
@@ -81,6 +82,7 @@ class TopoPins(private val dir: File, private val reserveBytes: Long = 16L shl 2
                 if (bytes.size.toLong() != end - start) throw IOException("Topo blocks came back short")
                 synchronized(this) { for (i in batch) write(name, tiles, i, bytes, (tiles[i * 5 + 3] - start).toInt()) }
                 progress(bytes.size.toLong())
+                kept(name, tiles, batch)
             }
         }
         synchronized(this) {
@@ -90,6 +92,27 @@ class TopoPins(private val dir: File, private val reserveBytes: Long = 16L shl 2
             collect()
         }
         onChange()
+    }
+
+    /**
+     * One pack of an unfinished download: its header, the planned tiles, which of them are on disk, and which
+     * another area already keeps (so this download never fetched them).
+     */
+    class Planned(val pack: String, val head: ByteArray?, val tiles: LongArray, val kept: BooleanArray, val held: BooleanArray)
+
+    /**
+     * Area [id]'s unfinished download, pack by pack, or null when it has none; with [finished], the blocks it
+     * already has when nothing is pending (its Topo is in while the rest of the area is still coming). Read-only.
+     */
+    @Synchronized fun planned(id: String, finished: Boolean = false): List<Planned>? {
+        val set = read(next(id)) ?: (if (finished) read(have(id)) else null) ?: return null
+        val others = HashSet<String>()
+        (ids() - id).mapNotNull { read(have(it)) }.forEach { s -> s.packs.forEach { (n, t) -> forEach(t) { i -> others += key(n, t, i) } } }
+        return set.packs.map { (name, t) ->
+            val missing = missing(name, t).toHashSet()
+            Planned(name, runCatching { File(packs, "$name/head").readBytes() }.getOrNull(), t,
+                BooleanArray(t.size / 5) { it !in missing }, BooleanArray(t.size / 5) { key(name, t, it) in others })
+        }
     }
 
     /** Drops area [id]'s unfinished download; what it has stays. */

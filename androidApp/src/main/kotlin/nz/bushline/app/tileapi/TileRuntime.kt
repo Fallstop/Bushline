@@ -19,7 +19,7 @@ import java.io.File
 class TileRuntime(context: Context, private val scope: CoroutineScope) {
     val origin = BuildConfig.API_ORIGIN.takeIf { it.isNotEmpty() }?.let { ApiOrigin.validate(it, BuildConfig.DEBUG) }
     val renderOrigin = origin ?: "https://bushline.invalid"
-    private val transport = origin?.let { OriginHttpTransport(it, BuildConfig.DEBUG) }
+    private val transport = origin?.let { nz.bushline.app.download.DebugThrottle.wrap(OriginHttpTransport(it, BuildConfig.DEBUG)) }
         ?: DownloadTransport { _, _ -> throw java.io.IOException("No API origin configured") }
     private val root = File(context.noBackupFilesDir, "tile-api").apply { mkdirs() }
     val metadata = MetadataClient(transport, File(root, "metadata"))

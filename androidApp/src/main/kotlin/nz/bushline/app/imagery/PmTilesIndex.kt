@@ -12,6 +12,7 @@ class PmTilesIndex private constructor(private val file: File, val header: Heade
     data class Header(
         val rootOffset: Long, val rootLength: Long, val leafOffset: Long, val tileDataOffset: Long,
         val internalCompression: Int, val tileCompression: Int, val tileType: Int, val minZoom: Int, val maxZoom: Int,
+        val leafLength: Long = 0,
     )
 
     data class Entry(val tileId: Long, val offset: Long, val length: Int, val runLength: Long)
@@ -37,6 +38,9 @@ class PmTilesIndex private constructor(private val file: File, val header: Heade
         }
         error("malformed PMTiles directory depth")
     }
+
+    /** Every directory entry that points at tile data, leaf directories read as needed. */
+    fun ranges(): Sequence<Entry> = allEntries(entries, 0)
 
     fun forEachBody(block: (ByteArray) -> Unit) {
         val seen = HashSet<Long>()
@@ -82,7 +86,7 @@ class PmTilesIndex private constructor(private val file: File, val header: Heade
             val h = Header(
                 rootOffset = b.getLong(8), rootLength = b.getLong(16), leafOffset = b.getLong(40), tileDataOffset = b.getLong(56),
                 internalCompression = raw[97].toInt(), tileCompression = raw[98].toInt(), tileType = raw[99].toInt(),
-                minZoom = raw[100].toInt() and 0xff, maxZoom = raw[101].toInt() and 0xff,
+                minZoom = raw[100].toInt() and 0xff, maxZoom = raw[101].toInt() and 0xff, leafLength = b.getLong(48),
             )
             require(h.internalCompression in setOf(COMPRESSION_NONE, COMPRESSION_GZIP)) { "unsupported directory compression" }
             val root = ByteArray(checkedLength(h.rootLength)).also { f.seek(h.rootOffset); f.readFully(it) }
@@ -114,6 +118,28 @@ class PmTilesIndex private constructor(private val file: File, val header: Heade
                 }
             }
             return acc
+        }
+
+        /** The tile with Hilbert id [id]: the inverse of [tileId]. */
+        fun tileOf(id: Long): Triple<Int, Long, Long> {
+            var acc = 0L
+            for (z in 0..26) {
+                val count = 1L shl (2 * z)
+                if (id < acc + count) {
+                    var t = id - acc; var x = 0L; var y = 0L; var s = 1L
+                    while (s < (1L shl z)) {
+                        val rx = 1L and (t / 2); val ry = 1L and (t xor rx)
+                        if (ry == 0L) {
+                            if (rx == 1L) { x = s - 1 - x; y = s - 1 - y }
+                            val tmp = x; x = y; y = tmp
+                        }
+                        x += s * rx; y += s * ry; t /= 4; s *= 2
+                    }
+                    return Triple(z, x, y)
+                }
+                acc += count
+            }
+            error("tile id out of range")
         }
 
         private fun gunzip(b: ByteArray) = GZIPInputStream(ByteArrayInputStream(b)).use { it.readBytes() }

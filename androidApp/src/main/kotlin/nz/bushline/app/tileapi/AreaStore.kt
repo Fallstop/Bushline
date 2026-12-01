@@ -23,7 +23,7 @@ class AreaStore(val store: DownloadStore, private val metadataClient: MetadataCl
         val verified = metadataClient.decode(metadata.snapshot)
         val allowed = verified.indices.flatMap { i -> listOfNotNull(i.layer.overview?.blob) + i.cells.map { it.archive.blob } }.toSet()
         require(plan.objects.all { it in allowed }) { "Area objects are not in the verified release" }
-        return store.installBlocking(HostedManifest.area(id, revision, plan.objects, metadata.snapshot.decodeToString()), check, progress)
+        return store.installBlocking(HostedManifest.area(id, revision, plan.objects, metadata.snapshot.decodeToString()), check, progress = progress)
             .also { refresh() }
     }
     override fun resolve(release: String, layer: String, tile: nz.bushline.shared.tileapi.Tile): InstalledTile? {

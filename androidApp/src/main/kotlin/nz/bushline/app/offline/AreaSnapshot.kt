@@ -48,13 +48,19 @@ internal data class StoreSnap(
  */
 internal class Running(
     val id: String, val host: TransferHost, val control: nz.bushline.app.download.DownloadControl,
-    durable: Map<String, Long>, val base: Long, val total: Long, @Volatile var name: String,
+    durable: Map<String, Long>, val base: Long, val total: Long, @Volatile var name: String, val ring: List<nz.bushline.shared.tileapi.Point>,
     private val topoTotal: Long = 0, topoDone: Long = 0,
 ) {
     private val bytes = java.util.concurrent.ConcurrentHashMap(durable)
     private val topo = java.util.concurrent.atomic.AtomicLong(topoDone)
+    private val blocks = java.util.concurrent.ConcurrentHashMap<String, Long>()
     fun progress(sha: String, durable: Long) { bytes[sha] = durable }
     fun topoProgress(kept: Long) { topo.addAndGet(kept) }
+    fun topoKept(pack: String, tiles: LongArray, batch: List<Int>) = batch.forEach { i ->
+        blocks[nz.bushline.shared.offline.AreaPieces.topoKey(pack, tiles[i * 5], tiles[i * 5 + 1], tiles[i * 5 + 2])] = tiles[i * 5 + 4]
+    }
+    /** Writes what this transfer has made durable, piece by piece, over [done]. */
+    fun overlay(done: MutableMap<String, Long>) { done.putAll(bytes); done.putAll(blocks) }
     val done: Long get() = (bytes.values.sum() - base).coerceAtLeast(0) + topo.get().coerceAtMost(topoTotal)
     /** What this download fetches in all. */
     val size: Long get() = total - base + topoTotal

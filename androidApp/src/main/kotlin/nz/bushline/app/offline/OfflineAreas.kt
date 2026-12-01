@@ -49,6 +49,7 @@ class OfflineAreas(
     private val records = AreaRecords(File(app.noBackupFilesDir, "tile-api/area-info"))
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val scheduler = AreaJobs(app)
+    private val pieces = AreaFills(topoAreas.pins) { sha -> if (::areas.isInitialized) areas.store.partialFile(sha) else null }
 
     private lateinit var areas: AreaStore
     private var recs = mutableMapOf<String, AreaRecord>()
@@ -71,6 +72,8 @@ class OfflineAreas(
     private val _state = MutableStateFlow(OfflineUi(configured = tiles.origin != null))
     val state: StateFlow<OfflineUi> = _state.asStateFlow()
     val draft = MutableStateFlow<AreaDraft?>(null)
+    /** Each unfinished download as ground pieces and their durable bytes, for the map. */
+    val fills get() = pieces.fills
 
     val quote: StateFlow<QuoteUi?> = combine(draft, tiles.release,
         state.map { Triple(it.installedHashes, it.areas.map { a -> a.name }, it.topoDiskBytes) }.distinctUntilChanged(), doc, topo.latest,
@@ -214,6 +217,7 @@ class OfflineAreas(
                 }.getOrNull()
             }
         }
+        pieces.refresh(recs, snap.jobs.mapValues { it.value.manifest }, snap.durable, ::decode, running, snap.hashes, snap.installed.keys)
     }
 
     private fun pump() {
@@ -291,7 +295,7 @@ class OfflineAreas(
         val unique = work.manifest?.components.orEmpty().map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }
         val pending = snap.topoPending(rec.id)
-        val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name,
+        val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name, rec.ring,
             pending?.fetch ?: 0, pending?.done ?: 0)
         val startDone = r.done
         running = r
@@ -303,15 +307,17 @@ class OfflineAreas(
             if (now - last >= 500_000_000L) {
                 last = now
                 h.progress(r.name, r.done, r.size)
+                pieces.live(r)
                 _state.update { s -> s.copy(areas = s.areas.map { a -> if (a.id == rec.id) a.copy(job = a.job?.copy(doneBytes = r.done)) else a }) }
             }
         }
+        val order = work.manifest?.let { pieces.order(decode(rec.id, it).indices) }
         transfer = scope.launch(transferThread) {
             val result = runCatching {
                 // Topo first: while the store job is unfinished the area reads as downloading, and it finishes last.
-                if (work.topo) topoAreas.pins.fetch(rec.id, topo::range, { r.control.check() }) { r.topoProgress(it); report() }
+                if (work.topo) topoAreas.pins.fetch(rec.id, topo::range, { r.control.check() }, r::topoKept) { r.topoProgress(it); report() }
                 work.manifest?.let { m ->
-                    areas.store.installBlocking(m, { r.control.check() }) { p -> r.progress(p.sha256, p.durableBytes); report() }
+                    areas.store.installBlocking(m, { r.control.check() }, order) { p -> r.progress(p.sha256, p.durableBytes); report() }
                     areas.refresh()
                 }
             }
