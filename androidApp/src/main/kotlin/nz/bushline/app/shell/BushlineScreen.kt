@@ -72,7 +72,7 @@ fun BushlineScreen(vm: ShellViewModel) {
     val planTaps = remember(vm) { PlanTaps(scope, vm::update) }
     // Process-wide, so decoded photos outlive a rotation.
     val photos = (androidx.compose.ui.platform.LocalContext.current.applicationContext as nz.bushline.app.BushlineApplication).graph.photos
-    androidx.compose.runtime.CompositionLocalProvider(nz.bushline.app.panels.LocalPhotos provides photos) {
+    androidx.compose.runtime.CompositionLocalProvider(nz.bushline.app.panels.LocalPhotos provides photos) { nz.bushline.app.photos.PhotoViewerHost {
         BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
             val doc = live.doc
             // Only planning snaps to tracks, so the graph is not built until a plan starts.
@@ -95,7 +95,7 @@ fun BushlineScreen(vm: ShellViewModel) {
             )
             if (map.known && map.release == null && state.route != Route.Welcome) NoMapNotice(live.hasServer, live.net, insets, actions)
         }
-    }
+    } }
 }
 
 /**

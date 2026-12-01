@@ -13,4 +13,7 @@ object DebugLooks {
 
     /** `debug.bushline.home`: `b` (default) paper islands, `a` the ruled strip. */
     val homeIslands: Boolean by lazy { prop("debug.bushline.home") != "a" }
+
+    /** `debug.bushline.photos`: `a` (default) the photo viewer on ink black, `b` on the app's paper. */
+    val photoPaper: Boolean by lazy { prop("debug.bushline.photos") == "b" }
 }

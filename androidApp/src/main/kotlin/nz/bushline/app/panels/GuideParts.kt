@@ -1,49 +1,28 @@
 package nz.bushline.app.panels
 
-import android.graphics.Bitmap
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -55,8 +34,6 @@ import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.doc.GuideBlock
 import nz.bushline.shared.doc.GuideEntry
-import nz.bushline.shared.doc.GuideImage
-import nz.bushline.shared.doc.GuidePhoto
 import nz.bushline.shared.doc.GuideSection
 
 /** The app's guide photo loader; null in previews and tests, where photos simply do not show. */
@@ -81,36 +58,6 @@ fun rememberGuideEntry(guide: DocGuide?, id: String): State<GuideRead> {
         value = GuideRead.Loading
         value = withContext(Dispatchers.IO) { runCatching { guide.entry(id) }.getOrNull() }?.let { GuideRead.Ready(it) } ?: GuideRead.Failed
     }
-}
-
-/** [image] decoded for [width]; null until it arrives, and for good if it cannot. */
-@Composable
-fun rememberPhoto(image: GuideImage?, width: Dp): State<Bitmap?> {
-    val photos = LocalPhotos.current
-    val px = with(LocalDensity.current) { width.roundToPx() }
-    return produceState<Bitmap?>(null, image, px, photos) { value = image?.let { photos?.load(it, px) } }
-}
-
-/** A row of thumbnails, no captions; tapping one opens the full-screen viewer there. A photo that fails is left out. */
-@Composable
-fun PhotoStrip(photos: List<GuidePhoto>) {
-    if (photos.isEmpty()) return
-    var viewing by rememberSaveable { mutableStateOf<Int?>(null) }
-    val height = 112.dp
-    LazyRow(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        itemsIndexed(photos) { i, p ->
-            val thumb = p.thumb ?: return@itemsIndexed
-            val width = height * (thumb.w.toFloat() / thumb.h).coerceIn(0.6f, 1.8f)
-            val bitmap by rememberPhoto(thumb, width)
-            Box(
-                Modifier.size(width, height).clip(RoundedCornerShape(10.dp)).background(Alidade.Tint)
-                    .clickable(role = Role.Image) { viewing = i }.semantics { contentDescription = p.alt ?: p.title ?: "Photo ${i + 1}" },
-            ) {
-                bitmap?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            }
-        }
-    }
-    viewing?.let { PhotoViewer(photos, it) { viewing = null } }
 }
 
 /** DOC's introduction, as a plain paragraph. */
@@ -209,7 +156,7 @@ fun guideFacts(e: GuideEntry): List<Pair<String, String>> = listOfNotNull(
 @Composable
 fun ColumnScope.GuideBody(e: GuideEntry, guide: DocGuide, facts: List<Pair<String, String>>, facilities: List<String>, alerts: Boolean = true) {
     if (alerts) GuideAlertsFor(guide, e.id, e.url)
-    PhotoStrip(e.photos)
+    nz.bushline.app.photos.PhotoStrip(e.photos)
     Intro(e.intro)
     Facilities(facilities)
     DetailRows(facts)
