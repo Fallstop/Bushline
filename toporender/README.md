@@ -146,6 +146,13 @@ shader entry point to GLSL ES 3.00 as wgpu's WebGL2 backend does and rejects
 what strict ES compilers do (local arrays), compiling with
 `glslangValidator` when it is installed.
 
+**Preparing and uploading tiles.** Workers keep strokes as paths until the
+tile grid is known, reuse glyph geometry and rebase triangle indices into
+16-bit ranges where possible. Cached cells can skip runs outside the view
+without changing draw order. [Renderer performance](PERFORMANCE.md) has
+measurements on both national packs and commands to repeat the timings,
+check worker transfers and compare rendered pixels.
+
 **Projected views.** `Renderer::render_placed` draws each tile through a
 `Placement`: an affine map from ground to output pixels plus second-order
 terms, evaluated at the tile's centre. A flat NZTM view is the exact affine
@@ -176,7 +183,8 @@ edge tiles stop dominating); the whole sheet at 21 m per pixel is 4 tiles and
 346,000 line segments (692,000 at full detail), at 42 m per pixel 2 tiles and
 59,000.
 
-Measured on this workstation (RTX 3090), sheet BP25:
+These BP25 measurements on an RTX 3090 predate the
+[renderer optimisations](PERFORMANCE.md).
 
 | | |
 |---|---|
@@ -269,12 +277,13 @@ never as font files; and the mesh builder enforces hard limits where geometry
 is made (per shape, per tile, and a byte budget across cached tiles). The
 time limit (5 s for a tile, and 5 s for all pattern cells together) is read
 inside tessellation, so it holds whatever a shape is doing. A tile that
-breaks a limit is left blank. Native viewers decode and mesh tiles on two
-worker threads, with at most two outstanding requests and two GPU uploads
-per frame. Results no longer wanted are discarded; uploaded tiles retain
-the 512 MB cache budget. The browser has no worker threads yet and prepares
-one tile per frame synchronously. Pattern setup still runs on the render
-thread.
+breaks a limit is left blank. The desktop viewer prepares tiles on two
+workers with at most two outstanding requests. It and the CLI read the
+header and requested tile ranges from an open file. The view stages GPU
+uploads in slices under a time budget. Its default cache budget is 512 MiB,
+including partial uploads. Bushline's web layer prepares streamed blocks
+in Web Workers. The standalone browser demo prepares one tile per frame
+synchronously from its in-memory pack. Pattern setup runs on the render thread.
 
 ## National pack
 

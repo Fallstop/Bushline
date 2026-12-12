@@ -137,9 +137,10 @@ fn loading_revisits_eviction_failures_and_crowding_settle() {
 #[test]
 #[ignore = "requires a local pack: TOPO_TEST_PACK=/absolute/path/bp25.tpk"]
 fn real_pack_two_flights_have_no_missing_tiles() {
-    let bytes = std::fs::read(std::env::var("TOPO_TEST_PACK").expect("TOPO_TEST_PACK")).unwrap();
+    let path = std::path::PathBuf::from(std::env::var("TOPO_TEST_PACK").expect("TOPO_TEST_PACK"));
+    let (_, file) = topo_pack::PackFile::open(&path).unwrap();
     let gpu = Gpu::headless().unwrap();
-    let mut map = MapView::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, bytes.clone()).unwrap();
+    let mut map = MapView::from_file(&gpu, wgpu::TextureFormat::Rgba8Unorm, std::fs::File::open(&path).unwrap()).unwrap();
     let output = texture(&gpu);
     let target = output.create_view(&Default::default());
     let home = map.center;
@@ -167,7 +168,7 @@ fn real_pack_two_flights_have_no_missing_tiles() {
         .iter()
         .filter_map(|k| map.entries.get(k))
         .map(|entry| {
-            let scene = map.header.tile(map.header.slice(&bytes, entry).unwrap()).unwrap();
+            let scene = map.header.tile(&file.block(entry).unwrap()).unwrap();
             let bbox = map.header.grid.at(entry.level).bbox(entry.tx, entry.ty);
             let mesh = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(bbox)).unwrap();
             renderer.upload(&gpu, &mesh, &scene)
@@ -196,7 +197,7 @@ fn prepared_tiles_preserve_paper_scale() {
             let tile = result.unwrap();
             assert_eq!(tile.scene.metres_per_mm, 50.0);
             assert!(tile.scene.items.is_empty());
-            assert!(!tile.mesh.indices.is_empty());
+            assert!(tile.bulk.as_ref().unwrap().len(1) > 0);
             assert!(!loader.pending());
             break;
         }
@@ -314,4 +315,173 @@ fn single_sampled_plates_differ_only_on_triangle_edges() {
     // Its pixel centres are inside the fill: solid without multisampling, partial with it.
     assert_eq!(&single[20 * 4..20 * 4 + 3], &[0, 0, 0]);
     assert!(msaa[20 * 4] > 0 && msaa[20 * 4] < 255);
+}
+
+/// Two visible triangles over 65,535 vertices apart, with a long offscreen
+/// run between. Includes an odd triangle count, a line and a tint raster.
+fn large_tile() -> Prepared {
+    use topo_gpu::mesh::{Cmd, CmdKind, LineInst, TileMesh, TriVertex};
+    let mut verts = vec![TriVertex { pos: [200, 200], ink: 255 }; 70_003];
+    for (i, p) in [[4, 4], [24, 4], [4, 24]].into_iter().enumerate() {
+        verts[i].pos = p;
+        verts[70_000 + i].pos = p.map(|x| x + 32);
+    }
+    verts[4].pos = [250, 200];
+    verts[5].pos = [200, 250];
+    let mut indices = vec![0, 1, 2];
+    indices.extend([3, 4, 5].repeat(24_001));
+    indices.extend([70_000, 70_001, 70_002]);
+    let cmds = vec![
+        Cmd { kind: CmdKind::Tris, mode: 0, start: 0, count: indices.len() as u32 },
+        Cmd { kind: CmdKind::Lines, mode: 0, start: 0, count: 1 },
+        Cmd { kind: CmdKind::Raster(0), mode: 0, start: 0, count: 1 },
+    ];
+    let lines = vec![LineInst { p0: [2, 32], p1: [62, 32], dist0: 1.0, width: 0.05, style: 255 | (1 << 18) }];
+    let mesh = TileMesh { verts, indices, cmds, lines, quant: [1.0, 0.0, 0.0], clip: [0.0, 0.0, 256.0, 256.0], dashes: vec![[0.1; 4]], ..Default::default() };
+    let rasters = vec![topo_core::scene::RasterLayer { origin: Pt::new(0.0, 64.0), pixel: 8.0, width: 2, height: 1, data: vec![7, 9], plate: 0 }];
+    Prepared { mesh, scene: Scene { metres_per_mm: 50.0, rasters, ..Default::default() }, bulk: None }
+}
+
+#[test]
+fn compact_worker_wire_round_trips_and_rejects_corrupt_ranges() {
+    let tile = large_tile();
+    let raw = tile.encode();
+    let expected = tile.mesh.indices.len().next_multiple_of(2) * 2;
+    let packed = tile.into_upload().into_upload();
+    let encoded = packed.encode();
+    let head = Prepared::head_len(encoded[..4].try_into().unwrap()) + 4;
+    let (metadata, sizes, windows) = Prepared::decode_upload_head(&encoded[4..head]).unwrap();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(sizes[1], expected);
+    assert_eq!(sizes.iter().sum::<usize>(), packed.bytes());
+    assert!(metadata.mesh.verts.is_empty() && metadata.scene.rasters[0].data.is_empty());
+    assert_eq!(Prepared::decode(&encoded).unwrap().encode(), raw);
+    assert!(Prepared::decode(&encoded[..encoded.len() - 1]).is_err());
+    assert!(Prepared::decode_upload_head(&encoded[4..head - 1]).is_err());
+
+    let mut corrupt = encoded.clone();
+    corrupt[head + sizes[0]..][..2].copy_from_slice(&u16::MAX.to_le_bytes());
+    assert!(Prepared::decode(&corrupt).is_err());
+
+    let mut bad = large_tile();
+    bad.mesh.cmds[0].count = u32::MAX;
+    assert!(Prepared::decode(&bad.into_upload().encode()).is_err());
+    let mut bad = large_tile();
+    // An isolated wide triangle forces the u32 fallback.
+    bad.mesh.indices[1] = 70_000;
+    let raw = bad.encode();
+    let fallback = bad.into_upload();
+    assert!(fallback.bulk.as_ref().unwrap().index_windows().is_empty());
+    assert_eq!(raw, fallback.encode());
+}
+
+#[test]
+fn sliced_rebased_and_culled_upload_matches_u32_draw() {
+    // Emulate a legacy source holding the arrays outside the logical mesh.
+    struct Raw(Vec<Vec<u8>>);
+    impl topo_gpu::TileBytes for Raw {
+        fn len(&self, part: usize) -> usize {
+            self.0[part].len()
+        }
+        fn copy(&self, part: usize, offset: usize, mut dst: wgpu::WriteOnly<'_, [u8]>) {
+            let end = offset + dst.len();
+            dst.copy_from_slice(&self.0[part][offset..end]);
+        }
+    }
+
+    let gpu = Gpu::headless().unwrap();
+    let header = topo_pack::read_header(&pack()).unwrap();
+    let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, &header.style.inks);
+    let tile = large_tile();
+    let raw = Raw(tile.encode_parts().into_iter().skip(1).map(|part| part.into_owned()).collect());
+    let mut old = renderer.begin_upload_from(&gpu, &tile.mesh, &tile.scene, Box::new(raw));
+    old.advance(&gpu, usize::MAX);
+    let wide = old.finish();
+    let tile = tile.into_upload();
+    let bytes = tile.bytes();
+    let mut pending = renderer.begin_upload_from(&gpu, &tile.mesh, &tile.scene, tile.bulk.unwrap());
+    let mut written = 0;
+    while !pending.is_done() {
+        written += pending.advance(&gpu, 77_777);
+    }
+    let compact = pending.finish();
+    assert_eq!(written, bytes);
+    assert_eq!(compact.bytes, bytes);
+    assert!(wide.bytes > compact.bytes);
+    let view = View { origin: Pt::new(0.0, 64.0), units_per_px: 1.0, width: 64, height: 64, scale: 1.0 };
+    let output = texture(&gpu);
+    for samples in [4, 1] {
+        renderer.prepare_samples(&gpu, samples);
+        renderer.samples = samples;
+        let reference = topo_gpu::render_rgba(&gpu, &mut renderer, &view, &[&wide]).unwrap();
+        for (x, y) in [(8, 8), (40, 40)] {
+            assert_eq!(reference[4 * ((63 - y) * 64 + x)], 0, "missing triangle at {x}, {y}");
+        }
+        let mut job = renderer.begin_slices(&gpu, [64, 64], &|at| view.placement(at), &[&compact]);
+        assert!(job.total < 5000, "offscreen blocks submitted: {}", job.total);
+        while !renderer.advance_slices(&gpu, &mut job, &[&compact], 1) {}
+        assert_eq!(job.done, job.total);
+        renderer.finish_slices(&gpu, job, &output.create_view(&Default::default()));
+        assert_eq!(pixels(&gpu, &output), reference);
+    }
+}
+
+#[test]
+fn file_workers_load_by_range_and_a_short_read_fails_cleanly() {
+    use std::io::Seek;
+    let path = std::env::temp_dir().join(format!("topo-view-{}-ranges.tpk", std::process::id()));
+    let bytes = pack();
+    std::fs::write(&path, &bytes).unwrap();
+    let (header, file) = topo_pack::PackFile::open(&path).unwrap();
+    let e = *header.entry(0, 3, 0).unwrap();
+    assert_eq!(file.block(&e).unwrap(), header.slice(&bytes, &e).unwrap());
+    assert!(file.block(&Entry { offset: u64::MAX, ..e }).is_err());
+
+    let gpu = Gpu::headless().unwrap();
+    let mut handle = std::fs::File::open(&path).unwrap();
+    handle.seek(std::io::SeekFrom::Start(e.offset)).unwrap();
+    let mut map = MapView::from_file(&gpu, wgpu::TextureFormat::Rgba8Unorm, handle).unwrap();
+    let target = target(&gpu);
+    map.units_per_px = 1.0;
+    map.center = Pt::new(3500.0, 500.0);
+    settle(&mut map, &gpu, &target);
+    assert!(map.tiles.contains_key(&(0, 3, 0)));
+    std::fs::write(&path, &bytes[..topo_pack::PREFIX]).unwrap();
+    assert!(file.block(&e).is_err());
+    assert!(topo_pack::PackFile::open(&path).is_err());
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn a_visible_upload_can_evict_an_unwanted_partial_upload() {
+    // A source is allowed to return the logical mesh. Its u32 CPU indices
+    // would put even one tile over this GPU budget.
+    struct Immediate(Arc<Header>, Vec<u8>);
+    impl TileSource for Immediate {
+        fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<(Key, Result<Prepared>)> {
+            requests.into_iter().map(|(k, e)| (k, prepare(&self.0, self.0.slice(&self.1, &e).unwrap(), e))).collect()
+        }
+        fn pending(&self) -> bool {
+            false
+        }
+    }
+    let bytes = pack();
+    let header = Arc::new(topo_pack::read_header(&bytes).unwrap());
+    let old = *header.entry(0, 19, 0).unwrap();
+    let stale = prepare(&header, header.slice(&bytes, &old).unwrap(), old).unwrap();
+    let wide = stale.bytes();
+    let gpu = Gpu::headless().unwrap();
+    let mut map = MapView::with_source(wgpu::TextureFormat::Rgba8Unorm, header.clone(), Box::new(Immediate(header, bytes)));
+    map.load_ahead = false;
+    map.center = Pt::new(500.0, 500.0);
+    map.units_per_px = 1.0;
+    while map.warm(&gpu) {}
+    let pending = map.renderer.as_ref().unwrap().begin_upload(&gpu, stale.mesh, stale.scene);
+    map.cache_bytes = pending.bytes();
+    assert!(map.cache_bytes < wide);
+    map.uploading.push(((0, 19, 0), pending, 0));
+    settle(&mut map, &gpu, &target(&gpu));
+    assert!(map.tiles.contains_key(&(0, 0, 0)));
+    assert!(map.failed.is_empty() && map.crowded.is_empty());
+    assert!(map.uploading.is_empty());
 }

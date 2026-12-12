@@ -17,7 +17,17 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// Bytes of GPU memory the tile will take.
+    /// Move the arrays into their upload layout on the worker. Keep
+    /// `prepare` available for callers that need the logical mesh.
+    pub fn into_upload(mut self) -> Self {
+        if self.bulk.is_none() {
+            self.bulk = Some(self.mesh.take_buffers(&mut self.scene.rasters));
+        }
+        self
+    }
+
+    /// Bytes of the bulk arrays, including rasters. In upload layout this
+    /// is the amount to charge to the GPU cache.
     pub fn bytes(&self) -> usize {
         match &self.bulk {
             Some(b) => (0..3 + self.scene.rasters.len()).map(|p| b.len(p)).sum(),
@@ -57,18 +67,26 @@ mod native {
 
     impl Loader {
         pub fn new(header: Arc<Header>, pack: Vec<u8>) -> Result<Self> {
-            let pack = Arc::new(pack);
+            Self::spawn(move |entry| prepare(&header, header.slice(&pack, &entry)?, entry))
+        }
+
+        pub fn from_file(header: Arc<Header>, file: topo_pack::PackFile) -> Result<Self> {
+            Self::spawn(move |entry| prepare(&header, &file.block(&entry)?, entry))
+        }
+
+        fn spawn(load: impl Fn(Entry) -> Result<Prepared> + Send + Sync + 'static) -> Result<Self> {
+            let load = Arc::new(load);
             let (requests, rx) = mpsc::channel::<(Key, Entry)>();
             let rx = Arc::new(Mutex::new(rx));
             let (tx, results) = mpsc::channel();
             for i in 0..WORKERS {
-                let (header, pack, rx, tx) = (header.clone(), pack.clone(), rx.clone(), tx.clone());
+                let (load, rx, tx) = (load.clone(), rx.clone(), tx.clone());
                 thread::Builder::new().name(format!("topo-tile-{i}")).spawn(move || {
                     loop {
                         let request = rx.lock().unwrap().recv();
                         let Ok((key, entry)) = request else { break };
                         // A pan can make this result obsolete; the view discards it.
-                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prepare(&header, header.slice(&pack, &entry)?, entry)))
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load(entry).map(Prepared::into_upload)))
                             .unwrap_or_else(|_| Err(anyhow::anyhow!("tile worker panicked")));
                         if tx.send((key, result)).is_err() {
                             break;
@@ -129,7 +147,11 @@ impl Loader {
 impl crate::TileSource for Loader {
     fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<Completed> {
         let header = &self.header;
-        requests.into_iter().take(1).map(|(key, entry)| (key, header.slice(&self.pack, &entry).and_then(|b| prepare(header, b, entry)))).collect()
+        requests
+            .into_iter()
+            .take(1)
+            .map(|(key, entry)| (key, header.slice(&self.pack, &entry).and_then(|b| prepare(header, b, entry)).map(Prepared::into_upload)))
+            .collect()
     }
 
     fn pending(&self) -> bool {

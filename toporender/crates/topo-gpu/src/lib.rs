@@ -12,6 +12,9 @@
 //! its own ink. Strokes also always have round joins here.
 
 mod buffers;
+mod cull;
+mod indices;
+mod lines;
 pub mod mesh;
 mod offscreen;
 mod patterns;
@@ -23,6 +26,8 @@ mod sink;
 mod slices;
 mod upload;
 
+pub use cull::DrawBounds;
+pub use indices::IndexWindow;
 pub use mesh::TileMesh;
 pub use offscreen::{render_rgba, time_frames};
 pub use renderer::{Gpu, GpuTile, Placement, Renderer, View};

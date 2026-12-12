@@ -10,6 +10,10 @@
 pub mod build;
 mod check;
 pub mod codec;
+#[cfg(not(target_arch = "wasm32"))]
+mod file;
+#[cfg(not(target_arch = "wasm32"))]
+pub use file::PackFile;
 #[cfg(feature = "encode")]
 pub mod overview;
 mod predict;
@@ -98,8 +102,12 @@ pub struct Header {
 }
 
 fn unzstd(bytes: &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
     let dec = ruzstd::decoding::StreamingDecoder::new(bytes).map_err(|e| anyhow::anyhow!("zstd: {e}"))?;
+    // A pack made by the writer includes the decompressed size. Treat it
+    // only as a bounded hint. A missing or inaccurate hint is harmless, and
+    // the extra byte lets read_to_end check EOF without growing the buffer.
+    let hint = (dec.decoder.content_size().min(MAX_BLOCK) as usize).min(bytes.len().saturating_mul(16));
+    let mut out = Vec::with_capacity(hint + 1);
     dec.take(MAX_BLOCK + 1).read_to_end(&mut out).context("zstd stream")?;
     if out.len() as u64 > MAX_BLOCK {
         bail!("block decompresses to more than {} MB", MAX_BLOCK >> 20);

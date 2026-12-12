@@ -86,3 +86,64 @@ fn consecutive_label_halos_share_one_erase() {
     let between = labels(vec![label(0.0), fill(vec![square], Blend::Multiply), label(500.0)]);
     assert_eq!(kinds(&between), vec![(CmdKind::Tris, 2), (CmdKind::Tris, 0), (CmdKind::Tris, 2), (CmdKind::Tris, 0)]);
 }
+
+fn stroke(lines: Vec<Vec<Pt>>, closed: bool, blend: Blend, dash: Vec<f64>) -> Item {
+    let stroke = StrokeStyle { color: BLACK, width: 0.3, cap: Cap::Butt, join: Join::Round, dash, dash_offset: 0.25 };
+    Item { z: 0, class: 0, blend, bbox: BBox::EMPTY, prim: Prim::Stroke { lines, closed, stroke } }
+}
+
+#[test]
+fn solid_paths_keep_caps_closed_edges_and_command_order() {
+    let p = |x| Pt::new(x, 0.0);
+    let lines = vec![vec![], vec![p(-1e9)], vec![p(0.0), p(1.0), p(1.0)], vec![p(2.0), p(3.0)]];
+    let s = scene(vec![
+        stroke(lines, false, Blend::Multiply, vec![]),
+        stroke(vec![vec![p(4.0), p(5.0)]], false, Blend::Multiply, vec![]),
+        stroke(vec![vec![], vec![p(0.0)], vec![p(6.0), p(7.0)]], true, Blend::Normal, vec![]),
+        stroke(vec![vec![p(8.0), p(9.0)]], false, Blend::Erase, vec![]),
+    ]);
+    let mesh = build(&s, p(0.0), None).unwrap();
+    assert!(mesh.quant[0] < 0.001, "a singleton of an open path must not widen the grid");
+    let cmds: Vec<_> = mesh.cmds.iter().map(|c| (c.mode, c.start, c.count)).collect();
+    assert_eq!(cmds, [(0, 0, 4), (1, 4, 3), (2, 7, 1)]);
+    let caps: Vec<_> = mesh.lines.iter().map(|s| s.style >> 16).collect();
+    assert_eq!(caps, [1, 2, 3, 3, 0, 0, 0, 3]);
+    assert!(mesh.lines.iter().all(|s| s.dist0 == 0.0 && s.width == 0.3));
+    assert_eq!(mesh.lines[0].p1, mesh.lines[1].p0);
+    assert_eq!(mesh.lines[5].p0, mesh.lines[6].p1);
+    assert_eq!(mesh.lines[5].p1, mesh.lines[6].p0);
+}
+
+#[test]
+fn clipping_counts_only_visible_segments_but_dashes_include_the_hidden_length() {
+    // Reach extends this tile by 50 m on each side. At 50 m/mm the dash
+    // starts three mm further on, across one hidden edge and part of another.
+    let p = |x| Pt::new(x, 20.0);
+    let paths = vec![vec![p(-200.0), p(-100.0), p(50.0), p(600.0)], vec![p(50.0), p(60.0)]];
+    let s = scene(vec![stroke(paths, false, Blend::Normal, vec![2.0, 1.0])]);
+    let mesh = build(&s, Pt::new(0.0, 0.0), Some(BBox::new(0.0, 0.0, 400.0, 400.0))).unwrap();
+    assert_eq!(mesh.cmds[0].count, 3);
+    assert_eq!(mesh.dashes, [[2.0, 1.0, 2.0, 1.0]]);
+    let lines: Vec<_> = mesh.lines.iter().map(|l| (l.style >> 16, l.dist0)).collect();
+    assert_eq!(lines, [(4, 3.25), (4, 5.25), (7, 0.25)]);
+    let x = |q: [u16; 2]| f32::from(q[0]) * mesh.quant[0] + mesh.quant[1];
+    assert_eq!((x(mesh.lines[0].p0), x(mesh.lines[1].p1)), (-50.0, 450.0));
+}
+
+#[test]
+fn a_label_prints_with_the_same_fill_vertices_as_its_erase() {
+    let s = labels(vec![label(0.0)]);
+    let m = build(&s, Pt::new(0.0, 0.0), None).unwrap();
+    let fill = &m.cmds[1];
+    let (start, n) = (fill.start as usize, fill.count as usize);
+    assert_eq!(n, 6);
+    assert_eq!(m.indices[start - n..start], m.indices[start..start + n]);
+    let mut white = label(100.0);
+    white.blend = Blend::Normal;
+    if let Prim::Glyphs { color, .. } = &mut white.prim {
+        *color = Rgba([255; 4]);
+    }
+    let m = build(&labels(vec![white]), Pt::new(0.0, 0.0), None).unwrap();
+    assert_eq!(m.cmds.len(), 1);
+    assert_eq!((m.cmds[0].mode, m.cmds[0].count), (1, 6));
+}

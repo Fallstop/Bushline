@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use topo_gpu::TileBytes;
+use topo_gpu::{IndexWindow, TileBytes};
 use topo_pack::Entry;
 use topo_view::{Key, Prepared, TileSource};
 use wasm_bindgen::JsCast;
@@ -37,12 +37,17 @@ struct JsBulk {
     bytes: js_sys::Uint8Array,
     starts: Vec<u32>,
     lens: Vec<usize>,
+    windows: Vec<IndexWindow>,
 }
 
 // SAFETY: wasm32 without atomics has a single thread; nothing is ever sent.
 unsafe impl Send for JsBulk {}
 
 impl TileBytes for JsBulk {
+    fn index_windows(&self) -> &[IndexWindow] {
+        &self.windows
+    }
+
     fn len(&self, part: usize) -> usize {
         self.lens[part]
     }
@@ -61,12 +66,12 @@ fn decode(bytes: &js_sys::Uint8Array) -> anyhow::Result<Prepared> {
     anyhow::ensure!(len >= 4, "prepared tile is truncated");
     let mut start = [0; 4];
     bytes.subarray(0, 4).copy_to(&mut start);
-    let head_end = 4 + Prepared::head_len(start);
+    let head_end = Prepared::head_len(start).checked_add(4).ok_or_else(|| anyhow::anyhow!("prepared tile is truncated"))?;
     anyhow::ensure!(len >= head_end, "prepared tile is truncated");
-    let (mut prepared, lens) = Prepared::decode_head(&bytes.subarray(4, head_end as u32).to_vec())?;
-    anyhow::ensure!(lens.iter().sum::<usize>() == len - head_end, "prepared tile has the wrong length");
+    let (mut prepared, lens, windows) = Prepared::decode_upload_head(&bytes.subarray(4, head_end as u32).to_vec())?;
+    anyhow::ensure!(lens.iter().try_fold(head_end, |total, &n| total.checked_add(n)) == Some(len), "prepared tile has the wrong length");
     let starts = lens.iter().scan(head_end as u32, |at, n| Some(std::mem::replace(at, *at + *n as u32))).collect();
-    prepared.bulk = Some(Box::new(JsBulk { bytes: bytes.clone(), starts, lens }));
+    prepared.bulk = Some(Box::new(JsBulk { bytes: bytes.clone(), starts, lens, windows }));
     Ok(prepared)
 }
 

@@ -3,18 +3,19 @@
 //! it draws (cached cells) spreads the pass over several frames instead, so
 //! no frame of its own waits on it.
 
+use crate::cull::Clip;
 use crate::mesh::CmdKind;
 use crate::renderer::{Draw, Gpu, GpuTile, Placement, Renderer, SAMPLES};
 use topo_core::geom::Pt;
 
 /// Roughly the vertices a draw makes the GPU shade.
 fn cost(tile: &GpuTile, draw: &Draw) -> u64 {
-    let Some(i) = draw.1 else { return 6 };
+    let Some(i) = draw.cmd else { return 6 };
     let cmd = &tile.cmds[i];
     match cmd.kind {
-        CmdKind::Tris | CmdKind::Patterns => cmd.count as u64,
+        CmdKind::Tris | CmdKind::Patterns => draw.count as u64,
         // Four vertices a segment, and the costlier shader.
-        CmdKind::Lines => cmd.count as u64 * 6,
+        CmdKind::Lines => draw.count as u64 * 6,
         CmdKind::Raster(_) => 6,
     }
 }
@@ -37,9 +38,23 @@ impl Renderer {
     /// Start drawing `tiles` into a `size` pixel frame, each placed by `place`.
     pub fn begin_slices(&mut self, gpu: &Gpu, size: [u32; 2], place: &dyn Fn(Pt) -> Placement, tiles: &[&GpuTile]) -> Slices {
         let samples = if self.set(self.samples).is_some() { self.samples } else { SAMPLES };
-        self.aim(gpu, tiles, place, size, size);
-        let draws = self.plan(tiles);
-        let total = draws.iter().map(|d| cost(tiles[d.0], d)).sum();
+        let clips: Vec<_> = tiles
+            .iter()
+            .map(|tile| {
+                let view = self.aim(gpu, tile, place, size, size);
+                tile.bounds.as_ref().map(|bounds| (bounds, Clip::new(&view, bounds.width)))
+            })
+            .collect();
+        let plan = self.plan(tiles);
+        let mut draws = Vec::with_capacity(plan.len());
+        for draw in plan {
+            if let (Some(cmd), Some((bounds, clip))) = (draw.cmd, &clips[draw.tile]) {
+                bounds.visible(clip, draw, tiles[draw.tile].cmds[cmd].kind, &mut draws);
+            } else {
+                draws.push(draw);
+            }
+        }
+        let total = draws.iter().map(|d| cost(tiles[d.tile], d)).sum();
         Slices { size, samples, draws, next: 0, started: false, total, done: 0 }
     }
 
@@ -48,9 +63,16 @@ impl Renderer {
     pub fn advance_slices(&mut self, gpu: &Gpu, job: &mut Slices, tiles: &[&GpuTile], budget: u64) -> bool {
         let i = self.targets(gpu, job.size[0], job.size[1], job.samples);
         let (start, mut spent) = (job.next, 0);
-        while job.next < job.draws.len() && (spent < budget || job.next == start) {
-            let draw = &job.draws[job.next];
-            spent += cost(tiles[draw.0], draw);
+        while let Some(draw) = job.draws.get(job.next) {
+            // Fragments of one command stay in the same submission. Splitting
+            // it to skip work must not add frames to a cell.
+            if spent >= budget && job.next != start {
+                let prev = &job.draws[job.next - 1];
+                if (prev.tile, prev.cmd) != (draw.tile, draw.cmd) {
+                    break;
+                }
+            }
+            spent += cost(tiles[draw.tile], draw);
             job.next += 1;
         }
         let last = job.next == job.draws.len();

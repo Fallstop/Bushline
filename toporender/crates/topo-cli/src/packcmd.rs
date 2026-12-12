@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use std::path::Path;
 use std::time::Instant;
 use topo_core::geom::{BBox, Pt};
-use topo_pack::tile;
+use topo_pack::{PackFile, tile};
 use topo_raster::Mode;
 
 /// Overlap between neighbouring tiles, in metres: wider than any stroke.
@@ -26,8 +26,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
     // Tiles from a pack, or the whole window as one tile straight from the scene.
     let (meshes, scenes): (Vec<topo_gpu::TileMesh>, Vec<topo_core::scene::Scene>) = match pack {
         Some(path) => {
-            let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-            let header = topo_pack::read_header(&bytes)?;
+            let (header, file) = PackFile::open(path)?;
             let level = header.level_for(mpm / view.px_per_mm);
             let grid = header.grid.at(level);
             let wanted: Vec<_> = grid
@@ -39,8 +38,10 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
             let decoded: Vec<Result<_>> = wanted
                 .par_iter()
                 .map(|(e, bbox): &(topo_pack::Entry, BBox)| {
-                    let scene = header.tile(header.slice(&bytes, e)?)?;
-                    Ok((topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(*bbox))?, scene))
+                    let scene = header.tile(&file.block(e)?)?;
+                    let mesh = topo_gpu::mesh::build(&scene, Pt::new(bbox.min_x, bbox.min_y), Some(*bbox))?;
+                    let scene = topo_core::scene::Scene { rasters: scene.rasters, metres_per_mm: scene.metres_per_mm, ..Default::default() };
+                    Ok((mesh, scene))
                 })
                 .collect();
             decoded.into_iter().collect::<Result<Vec<_>>>()?.into_iter().unzip()
@@ -54,6 +55,11 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
     };
     let loaded = t0.elapsed();
     let tiles: Vec<topo_gpu::GpuTile> = meshes.iter().zip(&scenes).map(|(m, sc)| renderer.upload(&gpu, m, sc)).collect();
+    let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
+    let segs: usize = meshes.iter().map(|m| m.lines.len()).sum();
+    let draws: usize = meshes.iter().map(|m| m.cmds.len()).sum();
+    let bytes: usize = tiles.iter().map(|tile| tile.bytes).sum();
+    drop((meshes, scenes));
     let refs: Vec<&topo_gpu::GpuTile> = tiles.iter().collect();
     let gview = topo_gpu::View { origin: view.origin, units_per_px: mpm / view.px_per_mm, width: view.width, height: view.height, scale: 1.0 };
     let rgba = topo_gpu::render_rgba(&gpu, &mut renderer, &gview, &refs)?;
@@ -66,13 +72,9 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
     image::write_png(&out.join("cpu.png"), view.width, view.height, &cpu, 3)?;
     let (m, mis) = image::metrics(&ours, &cpu, w, h, None, &[]);
     image::write_png(&out.join("gpu-vs-cpu.png"), view.width, view.height, &image::heat(&cpu, &mis), 3)?;
-    let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
-    let segs: usize = meshes.iter().map(|m| m.lines.len()).sum();
-    let draws: usize = meshes.iter().map(|m| m.cmds.len()).sum();
-    let bytes: usize = meshes.iter().map(|m| m.bytes()).sum();
     println!(
-        "{} tile(s): {} triangles, {} line segments, {} draw calls, {:.1} MB of buffers; decoded and meshed in {:.1?}",
-        meshes.len(),
+        "{} tile(s): {} triangles, {} line segments, {} draw commands, {:.1} MB of buffers and rasters; decoded and meshed in {:.1?}",
+        tiles.len(),
         tris,
         segs,
         draws,
@@ -93,8 +95,7 @@ pub fn gpu(ses: &mut Session, target: &Target, zoom: f64, pack: Option<&Path>, o
 /// Print what a pack holds: per tile, its size and its marks by kind.
 pub fn info(path: &Path, detail: bool) -> Result<()> {
     use topo_core::scene::Prim;
-    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    let header = topo_pack::read_header(&bytes)?;
+    let (header, file) = PackFile::open(path)?;
     println!(
         "{} tiles of {:.0} m; {} symbols, {} patterns, {} fonts, plates {:?}",
         header.tiles.len(),
@@ -106,7 +107,7 @@ pub fn info(path: &Path, detail: bool) -> Result<()> {
     );
     let mut failed = 0;
     for e in &header.tiles {
-        let scene = match header.tile(header.slice(&bytes, e)?) {
+        let scene = match header.tile(&file.block(e)?) {
             Ok(scene) => scene,
             Err(err) => {
                 failed += 1;

@@ -1,7 +1,7 @@
 //! The plates pass: every tile's marks printed onto the ink plates, whole or
 //! a part at a time.
 
-use crate::mesh::CmdKind;
+use crate::mesh::{CmdKind, TriVertex};
 use crate::renderer::{Draw, GpuTile, Pipe, PipeKind, PlateTargets, Renderer, SKIP, interleave, pipe};
 
 impl Renderer {
@@ -10,23 +10,24 @@ impl Renderer {
     /// by pipeline across tiles, less what profiling asks to skip.
     pub(crate) fn plan(&self, tiles: &[&GpuTile]) -> Vec<Draw> {
         let skip = SKIP.load(std::sync::atomic::Ordering::Relaxed);
-        let cmds: Vec<Vec<Option<usize>>> = tiles
-            .iter()
-            .map(|tile| {
-                let paper = self.transparent.then_some(None);
-                let kept = (0..tile.cmds.len()).filter(|i| {
-                    let bit = match tile.cmds[*i].kind {
-                        CmdKind::Lines => 1,
-                        CmdKind::Tris | CmdKind::Patterns => 2,
-                        CmdKind::Raster(_) => 4,
-                    };
-                    skip & bit == 0
-                });
-                paper.into_iter().chain(kept.map(Some)).collect()
-            })
-            .collect();
-        let keys: Vec<Vec<Pipe>> = cmds.iter().zip(tiles).map(|(c, tile)| c.iter().map(|cmd| pipe(cmd.map(|i| &tile.cmds[i]))).collect()).collect();
-        interleave(&keys).into_iter().map(|(t, i)| (t, cmds[t][i])).collect()
+        let for_tile = |(t, tile): (usize, &&GpuTile)| {
+            let paper = self.transparent.then_some(Draw { tile: t, cmd: None, start: 0, count: 6 });
+            let kept = tile.cmds.iter().enumerate().filter_map(|(i, cmd)| {
+                let bit = match cmd.kind {
+                    CmdKind::Lines => 1,
+                    CmdKind::Tris | CmdKind::Patterns => 2,
+                    CmdKind::Raster(_) => 4,
+                };
+                (skip & bit == 0).then_some(Draw { tile: t, cmd: Some(i), start: cmd.start, count: cmd.count })
+            });
+            paper.into_iter().chain(kept).collect::<Vec<_>>()
+        };
+        if let [tile] = tiles {
+            return for_tile((0, tile));
+        }
+        let draws: Vec<_> = tiles.iter().enumerate().map(for_tile).collect();
+        let keys: Vec<Vec<Pipe>> = draws.iter().zip(tiles).map(|(c, tile)| c.iter().map(|d| pipe(d.cmd.map(|i| &tile.cmds[i]))).collect()).collect();
+        interleave(&keys).into_iter().map(|(t, i)| draws[t][i]).collect()
     }
 
     /// The plates pass: print every tile's marks onto the ink plates, with
@@ -72,7 +73,8 @@ impl Renderer {
             enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("plates"), color_attachments: &[attach(0), attach(1)], ..Default::default() });
         // What is bound: pipeline, tile (bind group 0) and that tile's vertex buffer.
         let (mut pipeline, mut bound, mut buffer) = (None, usize::MAX, None);
-        for &(t, index) in draws {
+        let mut base = 0;
+        for &Draw { tile: t, cmd: index, start, count } in draws {
             let tile = tiles[t];
             let cmd = index.map(|i| &tile.cmds[i]);
             let key = pipe(cmd);
@@ -103,18 +105,24 @@ impl Renderer {
             match cmd.kind {
                 CmdKind::Tris | CmdKind::Patterns => {
                     if buffer != Some(CmdKind::Tris) {
-                        pass.set_vertex_buffer(0, tile.verts.slice(..));
-                        pass.set_index_buffer(tile.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        buffer = Some(CmdKind::Tris);
+                        let format = if tile.windows.is_empty() { wgpu::IndexFormat::Uint32 } else { wgpu::IndexFormat::Uint16 };
+                        pass.set_index_buffer(tile.indices.slice(..), format);
                     }
-                    pass.draw_indexed(cmd.start..cmd.start + cmd.count, 0, 0..1);
+                    crate::indices::ranges(&tile.windows, start..start + count, |next, range| {
+                        if buffer != Some(CmdKind::Tris) || base != next {
+                            base = next;
+                            pass.set_vertex_buffer(0, tile.verts.slice((base as u64 * size_of::<TriVertex>() as u64)..));
+                            buffer = Some(CmdKind::Tris);
+                        }
+                        pass.draw_indexed(range, 0, 0..1);
+                    });
                 }
                 CmdKind::Lines => {
                     if buffer != Some(CmdKind::Lines) {
                         pass.set_vertex_buffer(0, tile.lines.slice(..));
                         buffer = Some(CmdKind::Lines);
                     }
-                    pass.draw(0..4, cmd.start..cmd.start + cmd.count);
+                    pass.draw(0..4, start..start + count);
                 }
                 CmdKind::Raster(r) => {
                     let Some(Some(tint)) = tile.tints.get(r as usize) else { continue };

@@ -20,7 +20,7 @@ pub struct LineInst {
     /// Ends, in steps of the tile's grid.
     pub p0: [u16; 2],
     pub p1: [u16; 2],
-    /// Distance along the line at `p0`, paper mm (drives dashes).
+    /// Distance along the line at `p0`, paper mm, for dashes. Zero for a solid stroke.
     pub dist0: f32,
     /// Stroke width, paper mm.
     pub width: f32,
@@ -76,7 +76,7 @@ pub struct TileMesh {
 }
 
 impl TileMesh {
-    /// Bytes of GPU buffers this mesh uploads to.
+    /// Uncompressed array bytes, before the upload may rebase indices.
     pub fn bytes(&self) -> usize {
         std::mem::size_of_val(&self.verts[..]) + std::mem::size_of_val(&self.indices[..]) + std::mem::size_of_val(&self.lines[..])
     }

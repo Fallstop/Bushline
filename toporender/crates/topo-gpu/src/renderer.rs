@@ -55,13 +55,13 @@ impl View {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct ViewUniform {
-    row0: [f32; 4],
-    row1: [f32; 4],
-    px: [f32; 4],
+    pub(crate) row0: [f32; 4],
+    pub(crate) row1: [f32; 4],
+    pub(crate) px: [f32; 4],
     clip: [f32; 4],
-    quad_x: [f32; 4],
-    quad_y: [f32; 4],
-    quant: [f32; 4],
+    pub(crate) quad_x: [f32; 4],
+    pub(crate) quad_y: [f32; 4],
+    pub(crate) quant: [f32; 4],
     patterns: [[f32; 4]; MAX_PATTERNS],
     dashes: [[f32; 4]; 32],
 }
@@ -84,6 +84,8 @@ pub struct GpuTile {
     pub(crate) uniform: wgpu::Buffer,
     pub(crate) bind: wgpu::BindGroup,
     pub(crate) cmds: Vec<crate::mesh::Cmd>,
+    pub(crate) windows: Vec<crate::IndexWindow>,
+    pub(crate) bounds: Option<crate::DrawBounds>,
     pub(crate) dashes: Vec<[f32; 4]>,
     pub(crate) tints: Vec<Option<Tint>>,
     pub(crate) clip: [f32; 4],
@@ -108,7 +110,13 @@ pub(crate) enum PipeKind {
 pub(crate) type Pipe = (PipeKind, u8);
 /// One draw of a plates pass: a tile (by position in the pass's list) and
 /// one of its commands, or `None` for its paper.
-pub(crate) type Draw = (usize, Option<usize>);
+#[derive(Clone, Copy)]
+pub(crate) struct Draw {
+    pub tile: usize,
+    pub cmd: Option<usize>,
+    pub start: u32,
+    pub count: u32,
+}
 
 /// The pipeline for a command, or for a tile's paper (`None`).
 pub(crate) fn pipe(cmd: Option<&crate::mesh::Cmd>) -> Pipe {
@@ -130,10 +138,12 @@ pub(crate) fn pipe(cmd: Option<&crate::mesh::Cmd>) -> Pipe {
 /// style's order, so their sequences mostly line up.
 pub(crate) fn interleave(keys: &[Vec<Pipe>]) -> Vec<(usize, usize)> {
     let mut next = vec![0usize; keys.len()];
-    let mut out = Vec::with_capacity(keys.iter().map(Vec::len).sum());
-    while out.len() < out.capacity() {
+    let total = keys.iter().map(Vec::len).sum();
+    let mut out = Vec::with_capacity(total);
+    let mut wanted: Vec<(Pipe, usize)> = Vec::with_capacity(keys.len());
+    while out.len() < total {
         // The pipeline most tiles want next; ties go to the first tile's.
-        let mut wanted: Vec<(Pipe, usize)> = Vec::new();
+        wanted.clear();
         for head in keys.iter().zip(&next).filter_map(|(k, &n)| k.get(n)) {
             match wanted.iter_mut().find(|w| w.0 == *head) {
                 Some(w) => w.1 += 1,
@@ -237,37 +247,36 @@ impl Renderer {
         self.targets.len() - 1
     }
 
-    /// Point each tile's uniforms at the output (`size` pixels), drawn onto
+    /// Point one tile's uniforms at the output (`size` pixels), drawn onto
     /// plates of `plates` pixels.
-    pub(crate) fn aim(&self, gpu: &Gpu, tiles: &[&GpuTile], place: &dyn Fn(Pt) -> Placement, size: [u32; 2], plates: [u32; 2]) {
+    pub(crate) fn aim(&self, gpu: &Gpu, tile: &GpuTile, place: &dyn Fn(Pt) -> Placement, size: [u32; 2], plates: [u32; 2]) -> ViewUniform {
         let (w, h) = (size[0] as f64, size[1] as f64);
-        for tile in tiles {
-            // Placed at the tile's centre, where an approximate mapping is best.
-            let c = Pt::new(tile.origin.x + (tile.clip[0] + tile.clip[2]) as f64 / 2.0, tile.origin.y + (tile.clip[1] + tile.clip[3]) as f64 / 2.0);
-            let Placement { m, px, q } = place(c);
-            let o = [
-                px[0] + m[0][0] * (tile.origin.x - c.x) + m[0][1] * (tile.origin.y - c.y),
-                px[1] + m[1][0] * (tile.origin.x - c.x) + m[1][1] * (tile.origin.y - c.y),
-            ];
-            // Output pixels per ground metre along x; a conformal mapping has no other.
-            let k = m[0][0].hypot(m[1][0]);
-            // Tile-local metres -> clip space, in f64 before narrowing.
-            let mut u = ViewUniform {
-                row0: [(2.0 * m[0][0] / w) as f32, (2.0 * m[0][1] / w) as f32, (2.0 * o[0] / w - 1.0) as f32, 0.0],
-                row1: [(-2.0 * m[1][0] / h) as f32, (-2.0 * m[1][1] / h) as f32, (1.0 - 2.0 * o[1] / h) as f32, 0.0],
-                px: [plates[0] as f32, plates[1] as f32, (tile.metres_per_mm * k * plates[0] as f64 / w) as f32, 0.0],
-                clip: tile.clip,
-                quad_x: [(2.0 * q[0][0] / w) as f32, (2.0 * q[0][1] / w) as f32, (2.0 * q[0][2] / w) as f32, (c.x - tile.origin.x) as f32],
-                quad_y: [(-2.0 * q[1][0] / h) as f32, (-2.0 * q[1][1] / h) as f32, (-2.0 * q[1][2] / h) as f32, (c.y - tile.origin.y) as f32],
-                quant: [tile.quant[0], tile.quant[1], tile.quant[2], 0.0],
-                patterns: tile.patterns,
-                dashes: [[0.0; 4]; 32],
-            };
-            for (slot, dash) in u.dashes.iter_mut().zip(&tile.dashes) {
-                *slot = *dash;
-            }
-            gpu.queue.write_buffer(&tile.uniform, 0, bytemuck::bytes_of(&u));
+        // Placed at the tile's centre, where an approximate mapping is best.
+        let c = Pt::new(tile.origin.x + (tile.clip[0] + tile.clip[2]) as f64 / 2.0, tile.origin.y + (tile.clip[1] + tile.clip[3]) as f64 / 2.0);
+        let Placement { m, px, q } = place(c);
+        let o = [
+            px[0] + m[0][0] * (tile.origin.x - c.x) + m[0][1] * (tile.origin.y - c.y),
+            px[1] + m[1][0] * (tile.origin.x - c.x) + m[1][1] * (tile.origin.y - c.y),
+        ];
+        // Output pixels per ground metre along x; a conformal mapping has no other.
+        let k = m[0][0].hypot(m[1][0]);
+        // Tile-local metres -> clip space, in f64 before narrowing.
+        let mut u = ViewUniform {
+            row0: [(2.0 * m[0][0] / w) as f32, (2.0 * m[0][1] / w) as f32, (2.0 * o[0] / w - 1.0) as f32, 0.0],
+            row1: [(-2.0 * m[1][0] / h) as f32, (-2.0 * m[1][1] / h) as f32, (1.0 - 2.0 * o[1] / h) as f32, 0.0],
+            px: [plates[0] as f32, plates[1] as f32, (tile.metres_per_mm * k * plates[0] as f64 / w) as f32, 0.0],
+            clip: tile.clip,
+            quad_x: [(2.0 * q[0][0] / w) as f32, (2.0 * q[0][1] / w) as f32, (2.0 * q[0][2] / w) as f32, (c.x - tile.origin.x) as f32],
+            quad_y: [(-2.0 * q[1][0] / h) as f32, (-2.0 * q[1][1] / h) as f32, (-2.0 * q[1][2] / h) as f32, (c.y - tile.origin.y) as f32],
+            quant: [tile.quant[0], tile.quant[1], tile.quant[2], 0.0],
+            patterns: tile.patterns,
+            dashes: [[0.0; 4]; 32],
+        };
+        for (slot, dash) in u.dashes.iter_mut().zip(&tile.dashes) {
+            *slot = *dash;
         }
+        gpu.queue.write_buffer(&tile.uniform, 0, bytemuck::bytes_of(&u));
+        u
     }
 
     /// The set of plates pipelines for `samples` per pixel, if built.
@@ -323,7 +332,9 @@ impl Renderer {
         let samples = if self.set(self.samples).is_some() { self.samples } else { SAMPLES };
         let i = self.targets(gpu, pw, ph, samples);
         // The plates cover the same ground with fewer, larger pixels.
-        self.aim(gpu, tiles, place, size, [pw, ph]);
+        for tile in tiles {
+            self.aim(gpu, tile, place, size, [pw, ph]);
+        }
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         self.plates_pass(&mut enc, tiles, &self.targets[i].plates, self.set(samples).expect("the default set is always built"));
         self.compose_pass(&mut enc, i, target);
