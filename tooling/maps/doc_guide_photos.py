@@ -1,4 +1,4 @@
-"""Photos for the DOC guide: fetch the reusable gallery images and re-encode them as small AVIF files.
+"""Photos for the DOC guide: fetch the reusable hero and gallery images and re-encode them as small AVIF files.
 
   doc_guide_photos.py --date D [--workers N]
 
@@ -17,7 +17,7 @@ import doc_guide
 import doc_guide_fetch as fetch
 
 SITE = "https://www.doc.govt.nz"
-# name, widest edge in pixels, AVIF quality. DOC's gallery images are 1200 px wide; nothing is upsampled.
+# name, widest edge in pixels, AVIF quality. DOC's gallery images are 1200 px wide and hero banners 1920 px; nothing is upsampled.
 # Chosen by eye on 2026-11-25 at 1:1 on 40 harvested photos spread across their size range: aom's still-image
 # tuning at quality 30 looks like plain quality 40 (water, railings, bush) at 60% of its bytes; 25 smooths
 # water. The thumbnail is small enough that 45 costs little.

@@ -1,8 +1,8 @@
 """Reads one DOC web page (hut, campsite or walk) into plain structured content.
 
-`parse(html)` is a pure function of the page bytes: the introduction, DOC's key details, the gallery photos
-with the credit and licence label DOC prints on each, and the accordion sections as headings, paragraphs
-and list items. Nothing here decides what may be republished; that is the builder's licence gate.
+`parse(html)` is a pure function of the page bytes: the introduction, DOC's key details, the hero banner and
+gallery photos with the credit and licence label DOC prints on each, and the accordion sections as headings,
+paragraphs and list items. Nothing here decides what may be republished; that is the builder's licence gate.
 """
 import html
 import json
@@ -10,7 +10,7 @@ import re
 from html.parser import HTMLParser
 
 # Bump when `parse` output changes, so cached parses of unchanged pages are redone.
-VERSION = 4
+VERSION = 5
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 SKIP = {"script", "style", "svg", "iframe", "noscript", "doc-standard-button", "doc-save-to-list",
         "doc-resizable-container", "doc-video-iframe-container", "doc-alert", "doc-image", "figure"}
@@ -153,8 +153,40 @@ def caption(raw):
             "licence": lic, "licenceUrl": url}
 
 
-def photos(main):
+def inner_html(node):
+    parts = []
+    for c in node.children:
+        if isinstance(c, str):
+            parts.append(html.escape(c, quote=False))
+        else:
+            attrs = "".join(f' {k}="{html.escape(v or "", quote=True)}"' for k, v in c.attrs.items())
+            parts.append(f"<{c.tag}{attrs}>" if c.tag in VOID else f"<{c.tag}{attrs}>{inner_html(c)}</{c.tag}>")
+    return "".join(parts)
+
+
+def hero_photo(root):
+    """The hero banner sits outside <main> as an <img class="hero__image"> beside a <doc-image-caption>."""
+    hero = next((s for s in root.find_all("section") if "doc-main-layout__hero" in (s.attrs.get("class") or "").split()), None)
+    if not hero:
+        return None
+    img = next((i for i in hero.find_all("img") if "hero__image" in (i.attrs.get("class") or "").split()), None)
+    src = (img.attrs.get("src") or "").strip() if img else ""
+    if not src.startswith("/"):
+        return None
+    cap = hero.find("doc-image-caption")
+    meta = caption(inner_html(cap)) if cap else caption("")
+    title = clean(cap.attrs.get("caption") or "") if cap else ""
+    if title:
+        meta["title"] = title
+    return {"src": src, "alt": clean(img.attrs.get("alt") or "").rstrip(". ") or None, **meta}
+
+
+def photos(root, main):
     out, seen = [], set()
+    hero = hero_photo(root)
+    if hero:
+        seen.add(hero["src"])
+        out.append(hero)
     for f in main.find_all("doc-fancy-image"):
         src = (f.attrs.get("src") or "").strip()
         if not src.startswith("/") or src in seen:
@@ -208,7 +240,7 @@ def parse(markup):
         "intro": clean(text_of(intro)) if intro else None,
         "body": blocks(body) if body else [],
         "details": details(main),
-        "photos": photos(main),
+        "photos": photos(root, main),
         "sections": sections(main),
         # DOC's own map lookup for the page, e.g. "Huts:100040842" or "Walking and Tramping:<page guid>".
         "mapSearch": (doc_map.attrs.get("search-data") or None) if doc_map else None,

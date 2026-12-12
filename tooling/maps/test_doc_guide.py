@@ -77,6 +77,53 @@ class ParseTests(unittest.TestCase):
             ["h", "History"], ["p", "Built in 1962."], ["li", "Open fire"], ["li", "Adult · $15"],
             ["li", "Track A: Duration: 2 hr"]]})
 
+    def test_hero_banner_photos(self):
+        doc_hero = """<html><body>
+        <section class="doc-main-layout__hero"><div class="hero">
+          <doc-image-caption caption="Lake view (Image: sunset)">
+            <div class="hide-content"><span><b>Image: </b></span>
+              <a href="https://example.org/p">Jane Doe</a>
+              <span> | <a href="/footer-links/copyright/">DOC</a></span>
+            </div>
+          </doc-image-caption>
+          <picture><img class="hero__image" alt="Lake and hills." src="/thumbs/hero/lake-1920.jpg"/></picture>
+        </div></section>
+        <main>
+          <doc-fancy-image src="/thumbs/hero/lake-1920.jpg" caption="Dup Image: X | DOC"></doc-fancy-image>
+          <doc-fancy-image src="/globalassets/a-1200.jpg" caption="Hut Image: Jo | &lt;a href=&quot;/footer-links/copyright/&quot;&gt;DOC&lt;/a&gt;"></doc-fancy-image>
+        </main></body></html>"""
+        p = pages.parse(doc_hero)
+        self.assertEqual(len(p["photos"]), 2)
+        self.assertEqual(p["photos"][0], {
+            "src": "/thumbs/hero/lake-1920.jpg", "alt": "Lake and hills",
+            "title": "Lake view (Image: sunset)", "credit": "Jane Doe",
+            "creditUrl": "https://example.org/p", "licence": "DOC",
+            "licenceUrl": "https://www.doc.govt.nz/footer-links/copyright/",
+        })
+        self.assertEqual(p["photos"][1]["src"], "/globalassets/a-1200.jpg")
+
+        copyright_hero = """<html><body>
+        <section class="doc-main-layout__hero">
+          <doc-image-caption caption="Freeman Burn Hut">
+            <div class="hide-content"><span><b>Image: </b></span>Rob Brown<span> | &copy;</span></div>
+          </doc-image-caption>
+          <img class="hero__image" alt="Red DOC hut." src="/thumbs/hero/freeman-burn-1920.jpg"/>
+        </section><main></main></body></html>"""
+        got = pages.parse(copyright_hero)["photos"]
+        self.assertEqual(got, [{
+            "src": "/thumbs/hero/freeman-burn-1920.jpg", "alt": "Red DOC hut",
+            "title": "Freeman Burn Hut", "credit": "Rob Brown",
+            "creditUrl": None, "licence": "all-rights-reserved", "licenceUrl": None,
+        }])
+        self.assertIsNone(dg.REUSABLE.match(got[0]["licence"]))
+
+        unlabelled_hero = """<html><body>
+        <section class="doc-main-layout__hero">
+          <img class="hero__image" alt="Mystery." src="/thumbs/hero/none.jpg"/>
+        </section><main></main></body></html>"""
+        got_u = pages.parse(unlabelled_hero)["photos"]
+        self.assertEqual((got_u[0]["src"], got_u[0]["licence"], got_u[0]["title"]), ("/thumbs/hero/none.jpg", None, ""))
+
 
 class TrackTests(unittest.TestCase):
     def test_python_reprs_and_blanks(self):
