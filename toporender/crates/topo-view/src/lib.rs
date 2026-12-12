@@ -154,10 +154,23 @@ impl MapView {
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat, pack: Vec<u8>) -> Result<MapView> {
         let header = Arc::new(topo_pack::read_header(&pack)?);
         let loader = loader::Loader::new(header.clone(), pack)?;
+        Ok(Self::with_loader(gpu, output, header, loader))
+    }
+
+    /// Desktop viewer: keep the file open and fetch blocks on workers.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_file(gpu: &Gpu, output: wgpu::TextureFormat, file: std::fs::File) -> Result<MapView> {
+        let (header, file) = topo_pack::PackFile::from_file(file)?;
+        let header = Arc::new(header);
+        let loader = loader::Loader::from_file(header.clone(), file)?;
+        Ok(Self::with_loader(gpu, output, header, loader))
+    }
+
+    fn with_loader(gpu: &Gpu, output: wgpu::TextureFormat, header: Arc<Header>, loader: loader::Loader) -> MapView {
         let mut map = Self::with_source(output, header, Box::new(loader));
         Self::renderer(&mut map.renderer, gpu, &map.header, output, false);
         map.bake(gpu);
-        Ok(map)
+        map
     }
 
     /// A view over a pack whose tiles come from `source`. The renderer is
@@ -456,14 +469,20 @@ impl MapView {
             };
             // Counts bound how many tiles are held; this bounds how much they hold.
             // Spare tiles go first: only what is on screen can crowd out a new tile.
+            let prepared = prepared.into_upload();
             let bytes = prepared.bytes();
-            let uploading = self.uploading.iter().map(|u| u.1.bytes()).sum::<usize>();
-            let held = |tiles: &HashMap<Key, (GpuTile, u64)>| tiles.values().map(|t| t.0.bytes).sum::<usize>() + uploading;
+            let held = |tiles: &HashMap<Key, (GpuTile, u64)>, uploads: &[(Key, PendingTile, u64)]| {
+                tiles.values().map(|t| t.0.bytes).sum::<usize>() + uploads.iter().map(|u| u.1.bytes()).sum::<usize>()
+            };
             // A tile loaded ahead never evicts anything to make room for itself.
-            if needed && held(&self.tiles) + bytes > self.cache_bytes {
+            if needed && held(&self.tiles, &self.uploading) + bytes > self.cache_bytes {
                 self.tiles.retain(|k, _| wanted.contains(k) || self.shown.contains(k));
+                // A pan can leave most of the budget in part-written buffers.
+                if held(&self.tiles, &self.uploading) + bytes > self.cache_bytes {
+                    self.uploading.retain(|(k, _, _)| wanted.contains(k));
+                }
             }
-            if held(&self.tiles) + bytes > self.cache_bytes {
+            if held(&self.tiles, &self.uploading) + bytes > self.cache_bytes {
                 // Too big ever to fit, or only too big beside what is on screen now.
                 if bytes > self.cache_bytes {
                     self.failed.insert(key)
@@ -478,10 +497,8 @@ impl MapView {
                 self.bake(gpu);
             }
             let renderer = self.renderer.as_mut().expect("just built");
-            let pending = match prepared.bulk {
-                Some(bulk) => renderer.begin_upload_from(gpu, &prepared.mesh, &prepared.scene, bulk),
-                None => renderer.begin_upload(gpu, prepared.mesh, prepared.scene),
-            };
+            let source = prepared.bulk.expect("into_upload provides the arrays");
+            let pending = renderer.begin_upload_from(gpu, &prepared.mesh, &prepared.scene, source);
             // A tile that arrives unwanted waits too, in case the view comes back.
             let at = if rank(&key).is_some() { self.frame } else { 0 };
             self.uploading.push((key, pending, at));

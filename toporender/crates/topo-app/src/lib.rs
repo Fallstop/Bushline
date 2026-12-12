@@ -55,7 +55,13 @@ fn bench_requested() -> bool {
     setting("bench") == 1
 }
 
-async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
+enum Input {
+    Bytes(Vec<u8>),
+    #[cfg(not(target_arch = "wasm32"))]
+    File(std::fs::File),
+}
+
+async fn init(window: Arc<Window>, pack: Input) -> Result<State> {
     // In a browser this falls back to WebGL2 when WebGPU has no adapter.
     let instance = wgpu::util::new_instance_with_webgpu_detection(wgpu::InstanceDescriptor::new_without_display_handle()).await;
     let surface = instance.create_surface(window.clone()).context("creating surface")?;
@@ -90,7 +96,12 @@ async fn init(window: Arc<Window>, pack: Vec<u8>) -> Result<State> {
     surface.configure(&device, &config);
     log(&format!("rendering with {:?} on {}", adapter.get_info().backend, adapter.get_info().name));
     let gpu = Gpu { device, queue, pipeline_cache: None };
-    let map = MapView::new(&gpu, format.remove_srgb_suffix(), pack)?;
+    let output = format.remove_srgb_suffix();
+    let map = match pack {
+        Input::Bytes(pack) => MapView::new(&gpu, output, pack)?,
+        #[cfg(not(target_arch = "wasm32"))]
+        Input::File(file) => MapView::from_file(&gpu, output, file)?,
+    };
     let now = web_time::Instant::now();
     let bench = bench_requested().then(|| Bench { home: map.center, started: now, last: now, gaps: Vec::new(), cpu: 0.0, fixed: setting("upp") });
     if bench.is_some() {
@@ -278,13 +289,13 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
         Ok(el) => el,
         Err(e) => return log(&format!("event loop: {e}")),
     };
-    if let Err(e) = run_on(el, pack) {
+    if let Err(e) = run_on(el, Input::Bytes(pack)) {
         log(&format!("{e:#}"));
     }
 }
 
 struct App {
-    pack: Option<Vec<u8>>,
+    pack: Option<Input>,
     proxy: EventLoopProxy<State>,
     state: Option<State>,
 }
@@ -352,10 +363,16 @@ impl ApplicationHandler<State> for App {
 
 /// Open a window (or bind the page's `#map` canvas) showing `pack`.
 pub fn run(pack: Vec<u8>) -> Result<()> {
-    run_on(EventLoop::<State>::with_user_event().build()?, pack)
+    run_on(EventLoop::<State>::with_user_event().build()?, Input::Bytes(pack))
 }
 
-fn run_on(el: EventLoop<State>, pack: Vec<u8>) -> Result<()> {
+/// Open a pack on disk without retaining it in memory.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_file(file: std::fs::File) -> Result<()> {
+    run_on(EventLoop::<State>::with_user_event().build()?, Input::File(file))
+}
+
+fn run_on(el: EventLoop<State>, pack: Input) -> Result<()> {
     let app = App { pack: Some(pack), proxy: el.create_proxy(), state: None };
     #[cfg(target_arch = "wasm32")]
     {

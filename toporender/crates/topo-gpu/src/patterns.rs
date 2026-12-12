@@ -115,7 +115,7 @@ impl Renderer {
                 // One repeat fills the texture exactly, so texels need not be square.
                 let upp = [repeat[0] * mpm / size as f64, repeat[1] * mpm / size as f64];
                 let place = |at: Pt| Placement { m: [[1.0 / upp[0], 0.0], [0.0, -1.0 / upp[1]]], px: [at.x / upp[0], -at.y / upp[1]], q: [[0.0; 3]; 2] };
-                self.aim(gpu, &[tile], &place, [size, size], [size, size]);
+                self.aim(gpu, tile, &place, [size, size], [size, size]);
                 let targets = PlateTargets { msaa: Some(msaa.clone()), resolved: [layer(0), layer(1)] };
                 // Pattern marks are triangles, which only multisampling smooths.
                 self.plates_pass(&mut enc, &[tile], &targets, self.set(SAMPLES).expect("the default set is always built"));

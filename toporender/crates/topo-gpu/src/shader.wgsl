@@ -142,7 +142,8 @@ fn line_vs(@builtin(vertex_index) vi: u32, @location(0) seg: vec4u, @location(1)
     let p1 = dequant(seg.y);
     let params = vec2f(bitcast<f32>(seg.z), bitcast<f32>(seg.w));
     let half_vp = view.px.xy * 0.5;
-    let s0 = to_clip(p0) * half_vp;
+    let clip0 = to_clip(p0);
+    let s0 = clip0 * half_vp;
     let s1 = to_clip(p1) * half_vp;
     let d = s1 - s0;
     let len = length(d);
@@ -159,7 +160,7 @@ fn line_vs(@builtin(vertex_index) vi: u32, @location(0) seg: vec4u, @location(1)
     out.pos = vec4f(p / half_vp, 0.0, 1.0);
     // Back to tile-local coordinates, from p0 through the inverse of the
     // linear part: the curvature is negligible across a stroke's width.
-    let q = out.pos.xy - to_clip(p0);
+    let q = out.pos.xy - clip0;
     let det = view.row0.x * view.row1.y - view.row0.y * view.row1.x;
     out.local = p0 + vec2f(view.row1.y * q.x - view.row0.y * q.y, view.row0.x * q.y - view.row1.x * q.x) / det;
     out.along = along;

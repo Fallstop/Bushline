@@ -1,0 +1,316 @@
+# Vector Topo renderer performance
+
+This comparison uses revision `e89c405f3649dc62ab2b5d62190c3a74e81f881c`
+as the baseline and the same two production packs on both builds.
+The pack format stays at version 4. These changes reduce the cost of using
+a tile after it arrives. Download sizes and on-disk pack sizes are unchanged.
+
+## Where the time went
+
+The original sampling profile put about two thirds of native preparation
+time in mesh construction. Quantising the final arrays, growing buffers
+and measuring every segment for dashes were expensive. A follow-up
+profile with the checked-in benchmark shows where CPU time goes now.
+Each column is a separate run. Shares include callees and can overlap.
+
+| CPU samples | Detail, baseline | Detail, current | Overview, baseline | Overview, current |
+|---|---:|---:|---:|---:|
+| Total | 5,162 | 4,015 | 6,562 | 4,341 |
+| Building the mesh | 64.7% | 46.5% | 66.7% | 52.9% |
+| `hypotf64` | 5.2% | 0.3% | 5.5% | 0.3% |
+| Converting to upload layout | — | 11.1% | — | 7.7% |
+
+These profiles used gperftools at 1,000 Hz on CPU 8 with `tile_bench PACK
+sizes`, repeating the detail key list 26 times or the overview list nine
+times in one process. The elapsed-time measurements below ran without
+the profiler.
+
+- The pack reader reserves lists after checking the decode budget, handles
+  pairs of short coordinate deltas together and uses a bounded size hint
+  for decompression. The previous decode limits still apply.
+- Strokes stay as references into the scene until the grid is known.
+  Contours share quantised endpoints and skip dash calculations. Dashes
+  still accumulate phase along the original path, including clipped parts.
+  Polygon tessellation reuses scratch storage. A label's erase and print
+  passes now share fill vertices, preserving the order and ink of each draw.
+- Workers rebase triangle runs onto vertex buffer slices. The two-byte
+  indices reserve `0xffff` for WebGL2 and use four-byte upload alignment.
+  A triangle spanning too many vertices, or a mesh needing more than 128
+  windows, falls back to four-byte indices. The public mesh still has
+  `u32` indices. The cache charges the actual upload arrays and rasters.
+- Native workers also compute an eight-byte box per 256 triangles or
+  128 segments on large tiles. The cached-cell pass skips runs entirely
+  outside the projected view, allowing for curvature, line width, caps and
+  rounding. Short gaps stay in the draw to limit extra submissions. Paper,
+  relief and the order of ink, erasure and knock-out commands are preserved.
+  Drawing a whole frame directly avoids these visibility tests.
+- The web worker writes the header and arrays into a standalone transferable
+  `Uint8Array` without assembling a second tile in WASM memory. The page
+  reads the header and stages slices from that buffer. Old four-byte
+  worker messages remain readable. Ship the worker and page from the same
+  build because an old reader cannot interpret the new optional index table.
+
+## Workloads
+
+Measured on Linux x86-64, Ryzen 9 5900X, RTX 3090 Vulkan (620.70.06),
+Rust 1.98.1, wgpu 30.0.1 and Node 24.13.1. The web build used
+wasm-bindgen 0.2.130 and the app's fat LTO settings without wasm-opt.
+The benchmark fixes 29 keys in [bench-render.py](tools/bench-render.py).
+It deliberately includes expensive tiles. It does not estimate the
+frequency of different views in the app.
+
+| Set | Tiles | Coverage |
+|---|---:|---|
+| Detail | 12 | Topo50 level 0, including Marlborough Sounds, Auckland, Wellington, Aoraki and Fiordland |
+| Overview | 8 | Topo50 levels 2 and 3, including dense urban and alpine linework |
+| Wide | 9 | Topo250 levels 0, 2, 3, 4, 5 and 6 |
+
+Each key gets a warm-up and nine timed repetitions. Take the median per
+key in each run, then the median across nine paired runs with build order
+alternating. Times and work counts below are means of those per-key values.
+Array and transfer sizes are totals. Memory figures are peaks. Measurements
+were taken on a shared machine. Small changes in frame time are noisy.
+
+## Tile preparation
+
+Milliseconds per tile, baseline → current. Native preparation covers
+decompression, decoding, meshing, dropping the scene and building the
+upload layout including native visibility bounds. The separate decode and
+mesh timings use independent runs, so they need not sum to preparation.
+The WASM timing includes the production `worker_prepare` call and creation
+of its JS result. It excludes the subsequent transfer, HTTP, page and GPU.
+All of these tests exclude pack I/O, header parsing and GPU initialisation.
+
+| Set | Decode | Mesh | Native preparation | WASM worker |
+|---|---:|---:|---:|---:|
+| Detail | 5.08 → 4.68 | 10.80 → 5.01 | 16.53 → 11.33 (−31.5%) | 21.87 → 14.97 (−31.6%) |
+| Overview | 24.90 → 22.30 | 58.24 → 31.08 | 83.88 → 59.16 (−29.5%) | 119.21 → 78.43 (−34.2%) |
+| Wide | 8.86 → 8.01 | 21.47 → 13.61 | 30.93 → 23.39 (−24.4%) | 45.77 → 33.69 (−26.4%) |
+
+Both Topo50 sets prepared faster in all nine paired trials for both native
+and WASM. The largest change was mesh time, down 53.6% on detail and
+46.6% on overviews.
+
+## Memory and transfer
+
+GPU payload means vertices, aligned indices, segment instances and relief
+samples, the bytes charged to the tile cache. Driver allocations, uniform
+buffers and CPU metadata are excluded. The worker message also includes
+its header. WASM memory is the maximum observed `memory.buffer.byteLength`
+for a fresh worker running the group in order. This measures linear memory
+capacity, which can grow and stay allocated. It excludes JS buffers and
+does not measure the live heap. MB here and below means 1,000,000 bytes.
+
+| Set | GPU payload, MB | Worker messages, MB | WASM memory, MB |
+|---|---:|---:|---:|
+| Detail | 62.15 → 48.11 | 62.16 → 48.11 | 50.59 → 27.33 (−46.0%) |
+| Overview | 137.39 → 113.83 | 137.40 → 113.83 | 140.12 → 89.72 (−36.0%) |
+| Wide | 42.81 → 36.90 | 42.82 → 36.90 | 67.44 → 32.44 (−51.9%) |
+
+Summing the payload once for every tile in each national pack measures
+cumulative upload volume. The app only holds a bounded subset at once.
+No individual tile grew.
+
+| Pack | Tiles | Baseline bytes | Current bytes | Change | Largest tile, MB |
+|---|---:|---:|---:|---:|---:|
+| Topo50 | 6,870 | 22,652,922,091 | 18,612,928,575 | −17.8% | 25.80 → 20.39 |
+| Topo50 level 0 only | 6,252 | 17,458,560,604 | 14,233,523,004 | −18.5% | 10.47 → 7.32 |
+| Topo250 | 17,748 | 1,061,081,252 | 956,368,488 | −9.9% | 11.78 → 10.99 |
+
+A fresh native process reading the header and preparing just the Auckland
+overview tile `2/54/185` peaked at 87.51 → 53.64 MB of glibc heap. Realloc
+calls fell from 87,898 to 2,295. Wellington `0/218/678` peaked at
+32.18 → 16.19 MB and Marlborough Sounds `0/210/679` at 15.60 → 11.28 MB.
+
+## Rendering
+
+The direct test draws one tile at 768 × 768 pixels. The cached-cell test
+draws into 1088 × 576 at a 15° bearing with the app's Mercator placement
+and a 400,000 work budget per slice. Full and close span one tile width
+and a quarter of a tile width, respectively. Each repetition draws 40
+direct frames or 24 cells and waits for GPU completion after each one.
+Times include CPU encoding. Readback and upload are outside the timer.
+Compare each column within itself, since these paths have different
+submission patterns.
+
+| Set | Direct full, ms | Direct close, ms | Cell full, ms | Cell close, ms |
+|---|---:|---:|---:|---:|
+| Detail | 0.418 → 0.406 | 0.272 → 0.258 | 0.356 → 0.366 | 0.255 → 0.248 |
+| Overview | 0.979 → 0.916 | 0.494 → 0.502 | 0.716 → 0.737 | 0.497 → 0.338 |
+| Wide | 0.402 → 0.394 | 0.261 → 0.254 | 0.343 → 0.346 | 0.251 → 0.205 |
+
+The clearest time saving was the close overview cell, down 31.9% and
+faster in every paired trial. Full-width cells cost 0.9–3.0% more on this
+GPU. Testing boxes and binding extra vertex ranges can cost more than
+they save when most of the geometry is visible. Individual sub-millisecond
+timings varied substantially with system load. These are desktop results,
+with no estimate of phone frame rate.
+
+The renderer charges one unit per triangle index, six per line segment
+and six per raster or paper quad. This measures the work the app schedules.
+A slice here is a plates pass, excluding the final composition pass.
+
+| Set | Close cell work | Close cell slices | Full cell work | Full cell slices |
+|---|---:|---:|---:|---:|
+| Detail | −28.2% | 2.17 → 1.75 | −4.1% | 2.17 → 2.17 |
+| Overview | −66.9% | 4.13 → 2.50 | −13.3% | 4.13 → 3.88 |
+| Wide | −61.2% | 1.78 → 1.33 | −5.9% | 1.78 → 1.67 |
+
+## Local packs and build cost
+
+The CLI and desktop viewer now keep the file open and read just the header
+and selected ranges. The two viewer workers share a lock for seek and read
+and can decode concurrently. The in-memory viewer entry point is unchanged.
+Replacing the file by rename keeps outstanding reads on the same pack.
+
+On BP25, four tiles from the 1,520,495,803-byte national pack, median
+process peak RSS for `topo gpu` was 1,727,808 → 371,284 KiB across three
+pairs. The CLI's initial read, decode and mesh stage took 2.6–3.8 s →
+20.8–36.1 ms in those runs. This includes the cost of the old full-file
+read and varies with the filesystem cache and machine load. The CLI also
+creates a GPU device and computes a CPU reference. This comparison only
+applies to local file users. The app already fetched compressed ranges.
+
+The new code adds a small amount to each build. The production JS API and
+all 15 JNI exports matched. The Android builds used NDK 28.2.13676358,
+API 33, with 16 KiB load alignment for both ABIs.
+
+| Artifact | Baseline bytes | Current bytes |
+|---|---:|---:|
+| WASM | 3,369,737 | 3,376,986 |
+| WASM, gzip level 9 | 1,188,438 | 1,192,059 |
+| Android arm64-v8a, stripped | 5,918,624 | 5,934,480 |
+| Android x86_64, stripped | 6,504,128 | 6,524,760 |
+
+## Fidelity checks
+
+- For all 24,618 tiles, the benchmark encodes the worker output, decodes
+  it and hashes the ordered triangle vertices with their ink, commands,
+  quantisation grid, clipping, linework, dashes, scale and raster samples.
+  It expands indices to allow shared vertices and normalises only the
+  unused distance field on solid strokes. All hashes matched. The hashes
+  use Rust's `DefaultHasher` for same-toolchain comparisons.
+- The production WASM workers returned independent transferable buffers.
+  The new reader decoded both builds' messages for all 29 keys. The
+  per-key rendering inputs matched across worker versions.
+- The timing harness compared the first run's 116 raw RGBA outputs byte
+  for byte. All matched. A separate stress test drew four adjacent tiles
+  at a time into 512 × 320 cells, with four camera centres, seven widths
+  from 0.03 to 2.7 tile edges, five bearings, 1× and 4× samples, and
+  alternating budgets of 400,000 and 3,200,000. All 1,120 frames matched
+  direct rendering pixel for pixel within each build and had matching
+  hashes between builds. Total scheduled work fell from 6,128,881,920
+  to 2,000,104,332 units and plates passes from 6,440 to 2,916. This set
+  deliberately includes many partial views and seams.
+- The GPU images, CPU references and difference images for five 900 × 700
+  windows were byte-identical to the baseline. Their sheet origins in
+  pixels were BP25 (2600, 3300), BW17 (2300, 1950), BQ31 (2600, 3000),
+  BA31 (2650, 3250) and BM35 (2900, 2400). BP25's GPU mean absolute
+  error stayed at 1.86 against the CPU reference and 7.03 against LINZ.
+- All 89 workspace tests passed with the real-pack flights enabled on
+  NVIDIA Vulkan and GLSL ES 3.00 compilation required. A separate Mesa
+  llvmpipe run reproduced the same failure on both builds in
+  `topo-layer::tests::a_map_at_rest_matches_a_direct_render`. After an
+  integer pan, three of 630,000 pixels exceeded the existing tolerance
+  against a direct draw. The baseline and current images were identical
+  to one another. No tolerances changed. Neither a mobile device nor a
+  browser UI was exercised.
+
+## Reproduce
+
+Start in `toporender/`. Use the same Rust toolchain and locked dependencies
+for both revisions, a headless wgpu adapter, Python 3, a recent Node with
+`structuredClone`, the `wasm32-unknown-unknown` target and a wasm-bindgen
+CLI matching Cargo.lock. Use the default Cargo target directories. The
+comparison stores raw CSVs and about 540 MiB of RGBA readbacks under
+`out/paired/`. The full timing run takes several minutes.
+
+```sh
+packs="$HOME/.local/share/bushline/topo-packs"
+P50="$packs/nz-topo50-20261124-d11095ba34c3.tpk"
+P250="$packs/nz-topo250-20261124-6fe5c3ace70b.tpk"
+sha256sum "$P50" "$P250"
+
+base=e89c405f3649dc62ab2b5d62190c3a74e81f881c
+mkdir -p out/baseline
+git -C .. archive "$base" toporender web/package.json web/scripts/build-topo.sh |
+  tar -x -C out/baseline
+example=crates/topo-view/examples/tile_bench.rs
+mkdir -p out/baseline/toporender/crates/topo-view/examples
+# The original worker hands the logical mesh directly to the upload queue.
+sed 's/\.into_upload()//g' "$example" > "out/baseline/toporender/$example"
+(
+  cd out/baseline/toporender &&
+  cargo build --release --locked -p topo-view --example tile_bench &&
+  sh ../web/scripts/build-topo.sh
+)
+cargo build --release --locked -p topo-view --example tile_bench
+sh ../web/scripts/build-topo.sh
+
+python3 tools/bench-render.py out/baseline "$P50" "$P250" out/paired --verify
+python3 tools/bench-render.py out/baseline "$P50" "$P250" out/paired --runs 9 --rounds 9 --cpu 8
+```
+
+The pack SHA-256 digests, in order, were
+`d11095ba34c3bd03ca2eb67512e1ce51f03ef22c9634585dce1d16e51a17c273` and
+`6fe5c3ace70b4019de42e2132dfbc9eded089633f874f0489d19225d93f49305`.
+Omit `--cpu 8` without Linux taskset or choose two available adjacent CPU
+numbers. The first is used for native timing and both for Node. For a
+smoke test use `--runs 1 --rounds 1`. Use `--report-only` with the original
+round count to recheck the saved images and summarise existing CSVs.
+
+For a single tile or a different pack, use the example directly. Keys are
+level, column and row. Omitting keys for `sizes` or `verify` traverses the
+entire pack. A `stress` key must have neighbours to the east, north and
+northeast. `memusage` is the glibc heap profiler on this host.
+
+```sh
+for bench in out/baseline/toporender/target/release/examples/tile_bench target/release/examples/tile_bench
+do
+  memusage --no-timer "$bench" "$P50" sizes 2/54/185
+  "$bench" "$P50" 9 0/210/679 2/54/185
+done
+```
+
+The real-pack flight test needs a local BP25 pack with overviews. Build
+one with `target/release/topo pack --sheet BP25 -o out/bp25-lod.tpk`
+if necessary.
+The CLI comparison also requires the [reference data](README.md#data-not-in-the-repo).
+Run the native library build from this directory with the Android NDK and
+both Rust Android targets installed.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --release --locked --workspace --all-targets -- -D warnings
+cargo clippy --release --locked -p topo-web -p topo-app --lib --target wasm32-unknown-unknown -- -D warnings
+TOPO_TEST_PACK="$PWD/out/bp25-lod.tpk" TOPO_REQUIRE_GLSLANG=1 \
+  cargo test --release --locked --workspace -- --include-ignored
+cargo build --release --locked -p topo-cli
+RAYON_NUM_THREADS=4 target/release/topo gpu --sheet BP25 --window 2600,3300,900,700 \
+  --pack "$P50" --out out/paired/BP25
+sh ../tooling/topo/build.sh
+```
+
+To reproduce the local-file RSS check on Linux, build `topo-cli` in
+`out/baseline/toporender` too. Run each executable as a fresh process,
+alternating order over three pairs. The CLI prints the load stage itself.
+This Python wrapper prints the process peak in KiB.
+
+```sh
+(cd out/baseline/toporender && cargo build --release --locked -p topo-cli)
+RAYON_NUM_THREADS=4 python3 - "$P50" <<'PY'
+import os, subprocess, sys
+bins = ["out/baseline/toporender/target/release/topo", "target/release/topo"]
+for trial in range(3):
+    for exe in bins:
+        proc = subprocess.Popen([exe, "gpu", "--sheet", "BP25", "--window",
+                                 "2600,3300,900,700", "--pack", sys.argv[1],
+                                 "--out", "out/paired/BP25"])
+        _, status, usage = os.wait4(proc.pid, 0)
+        proc.returncode = os.waitstatus_to_exitcode(status)
+        if proc.returncode:
+            raise SystemExit(proc.returncode)
+        print(exe, usage.ru_maxrss, "KiB")
+    bins.reverse()
+PY
+```

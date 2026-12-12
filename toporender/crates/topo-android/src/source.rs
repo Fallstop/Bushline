@@ -91,7 +91,7 @@ impl JniSource {
                     }
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         let block = sink.block(&mut env, slot, key, &entry)?;
-                        topo_view::prepare(&header, &block, entry)
+                        topo_view::prepare(&header, &block, entry).map(Prepared::into_upload)
                     }))
                     .unwrap_or_else(|_| Err(anyhow::anyhow!("tile worker panicked")));
                     if tx.send((key, result)).is_err() {

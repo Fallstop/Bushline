@@ -29,7 +29,10 @@ fn ramp(plate: i32, cov: f32) -> vec4f {
 
 @fragment
 fn fs(in: Out) -> @location(0) vec4f {
-    return vec4f(colour(in.uv), 1.0);
+    // The plates may be smaller than the output while the map moves.
+    let a = textureSampleLevel(plates_a, ramp_smp, in.uv, 0.0).rgb;
+    let b = textureSampleLevel(plates_b, ramp_smp, in.uv, 0.0).rgb;
+    return vec4f(colour(a, b), 1.0);
 }
 
 // Premultiplied, transparent where no tile is drawn: for layering under other maps.
@@ -43,14 +46,13 @@ fn fs_alpha(in: Out) -> @location(0) vec4f {
     // any ink, from two levels up, which keeps edges smooth.
     let ink = max(max(max(pa.r, pa.g), pa.b), max(max(pb.r, pb.g), pb.b));
     let a = pa.a * clamp(max(ink * 127.5, pb.a), 0.0, 1.0);
-    return vec4f(colour(in.uv) * a, a);
+    if a == 0.0 {
+        return vec4f(0.0);
+    }
+    return vec4f(colour(pa.rgb, pb.rgb) * a, a);
 }
 
-fn colour(uv: vec2f) -> vec3f {
-    // The plates may be smaller than the output (reduced resolution while the
-    // map is moving); filtering is exact when they are the same size.
-    let a = textureSampleLevel(plates_a, ramp_smp, uv, 0.0).rgb;
-    let b = textureSampleLevel(plates_b, ramp_smp, uv, 0.0).rgb;
+fn colour(a: vec3f, b: vec3f) -> vec3f {
     // No local arrays: strict GLSL ES compilers reject the precision-less
     // float[6] naga writes for one.
     var product = vec3f(1.0);

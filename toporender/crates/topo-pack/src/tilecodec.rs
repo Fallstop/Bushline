@@ -23,7 +23,7 @@ fn lines(w: &mut Writer, q: &Quant, lines: &[Vec<Pt>]) {
     }
 }
 fn read_lines(r: &mut Reader, q: &Quant) -> Result<Vec<Vec<Pt>>> {
-    (0..r.count::<Vec<Pt>>()?).map(|_| (0..r.count::<Pt>()?).map(|_| Ok(q.p(r.pt()?))).collect()).collect()
+    r.list(|r| r.list(|r| Ok(q.p(r.pt()?))))
 }
 
 /// Encode the marks of `scene`. `origin` anchors the coordinate quantisation.
@@ -120,7 +120,9 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
         scene.rasters.push(RasterLayer { origin, pixel, width, height, plate, data: r.bytes()?.to_vec() });
     }
     let radius: Vec<f64> = style.symbols.iter().map(Symbol::radius).collect();
-    for _ in 0..r.count::<Item>()? {
+    let items = r.count::<Item>()?;
+    scene.items.reserve_exact(items);
+    for _ in 0..items {
         let z = r.int()? as i32;
         let flags = r.u8()?;
         let blend = if flags & 1 != 0 {
@@ -134,7 +136,7 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
         let (bbox, prim) = match flags >> 1 & 7 {
             kind @ (0 | 1) => {
                 let paint = if kind == 0 { Paint::Solid(read_rgba(&mut r)?) } else { Paint::Pattern(r.uint()? as u32) };
-                let polys: Vec<Vec<Vec<Pt>>> = (0..r.count::<Vec<Vec<Pt>>>()?).map(|_| read_lines(&mut r, &q)).collect::<Result<_>>()?;
+                let polys = r.list(|r| read_lines(r, &q))?;
                 (polys.iter().fold(BBox::EMPTY, |b, p| b.union(ring_box(p))), Prim::Fill { polys, paint })
             }
             2 => {
@@ -144,9 +146,7 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
             }
             3 => {
                 let symbol = r.uint()? as u32;
-                let instances: Vec<Instance> = (0..r.count::<Instance>()?)
-                    .map(|_| Ok(Instance { at: q.p(r.pt()?), angle: r.int()? as f32 / ANGLE, scale: r.f32()? }))
-                    .collect::<Result<_>>()?;
+                let instances = r.list(|r| Ok(Instance { at: q.p(r.pt()?), angle: r.int()? as f32 / ANGLE, scale: r.f32()? }))?;
                 let scale = instances.iter().map(|i| i.scale as f64).fold(0.0, f64::max);
                 let reach = (radius.get(symbol as usize).copied().unwrap_or(0.0) * scale + 0.2) * mpm;
                 (BBox::of(instances.iter().map(|i| i.at)).grow(reach), Prim::Markers { symbol, instances })
@@ -158,9 +158,8 @@ pub fn decode_tile(style: &StyleBlock, bytes: &[u8]) -> Result<Scene> {
             }
             5 => {
                 let (font, color, halo) = (r.uint()? as u32, read_rgba(&mut r)?, r.f32()?);
-                let mut glyphs: Vec<Glyph> = (0..r.count::<Glyph>()?)
-                    .map(|_| Ok(Glyph { id: r.uint()? as u16, at: q.p(r.pt()?), angle: r.int()? as f32 / ANGLE, size: r.f32()?, stretch: r.f32()? }))
-                    .collect::<Result<_>>()?;
+                let mut glyphs =
+                    r.list(|r| Ok(Glyph { id: r.uint()? as u16, at: q.p(r.pt()?), angle: r.int()? as f32 / ANGLE, size: r.f32()?, stretch: r.f32()? }))?;
                 // Type too small to see is dropped, not an error: real data has a few such labels.
                 glyphs.retain(|g| g.size.is_nan() || g.size >= crate::check::MIN_GLYPH);
                 let em = glyphs.iter().map(|g| g.size as f64).fold(0.0, f64::max);

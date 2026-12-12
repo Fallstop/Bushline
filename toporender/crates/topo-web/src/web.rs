@@ -562,12 +562,23 @@ pub fn worker_init(head: Vec<u8>) -> Result<(), JsValue> {
 /// Worker side: decode and mesh one tile's compressed block, returning the
 /// prepared tile as bytes for the page.
 #[wasm_bindgen]
-pub fn worker_prepare(level: u8, tx: i32, ty: i32, block: Vec<u8>) -> Result<Vec<u8>, JsValue> {
+pub fn worker_prepare(level: u8, tx: i32, ty: i32, block: Vec<u8>) -> Result<js_sys::Uint8Array, JsValue> {
     WORKER_HEADER.with(|h| {
         let h = h.borrow();
         let header = h.as_ref().ok_or_else(|| js_err("worker_init has not run"))?;
         let entry = Entry { level, tx, ty, offset: 0, len: block.len() as u32 };
         let tile = topo_view::prepare(header, &block, entry).map_err(|e| js_err(format!("{e:#}")))?;
-        Ok(tile.encode())
+        // wasm-bindgen copies a returned Vec into JS. Fill the transferable
+        // buffer directly instead of first assembling a full copy in WASM.
+        let tile = tile.into_upload();
+        let parts = tile.encode_parts();
+        let out = js_sys::Uint8Array::new_with_length(parts.iter().map(|p| p.len() as u32).sum());
+        let mut at = 0;
+        for part in parts {
+            let end = at + part.len() as u32;
+            out.subarray(at, end).copy_from(&part);
+            at = end;
+        }
+        Ok(out)
     })
 }
