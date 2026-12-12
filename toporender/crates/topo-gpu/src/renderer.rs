@@ -332,11 +332,9 @@ impl Renderer {
         let samples = if self.set(self.samples).is_some() { self.samples } else { SAMPLES };
         let i = self.targets(gpu, pw, ph, samples);
         // The plates cover the same ground with fewer, larger pixels.
-        for tile in tiles {
-            self.aim(gpu, tile, place, size, [pw, ph]);
-        }
+        let draws = self.view_plan(gpu, size, [pw, ph], place, tiles);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        self.plates_pass(&mut enc, tiles, &self.targets[i].plates, self.set(samples).expect("the default set is always built"));
+        self.draw_plates(&mut enc, tiles, &self.targets[i].plates, self.set(samples).expect("the default set is always built"), &draws, true, true);
         self.compose_pass(&mut enc, i, target);
         gpu.queue.submit([enc.finish()]);
     }

@@ -1,5 +1,10 @@
 package nz.bushline.app.download
 
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import nz.bushline.shared.download.ObjectRef
 import java.io.*
 import java.util.concurrent.atomic.AtomicReference
@@ -20,6 +25,7 @@ internal class ObjectTransfer(
     private val objects: File,
     private val transport: DownloadTransport,
     private val disk: DurableFiles,
+    private val pages: TilePages? = null,
     private val requireSpace: (Long) -> Unit,
 ) {
     fun readState(hash: String): PartialState? {
@@ -70,6 +76,105 @@ internal class ObjectTransfer(
         }
     }
 
+    /**
+     * Tile GETs do not support HTTP Range. Fetch their small, independently
+     * verified bodies ahead of the writer. Keep callbacks, space checks, and
+     * durable writes on the owner thread, in the same order as the area map.
+     * One large tile may use its own full slot (at most 4 MiB).
+     */
+    fun fetchAll(refs: List<ObjectRef>, check: () -> Unit, progress: (TransferProgress) -> Unit) {
+        if (refs.none { it.tileLayer != null }) {
+            refs.forEach { fetch(it, check, progress) }
+            return
+        }
+        runBlocking {
+            val jobs = tileBatches(refs) { !File(objects, it.sha256).exists() && readState(it.sha256) == null }
+            val pending = ArrayDeque<Pair<TileBatch, Deferred<List<ByteArray>>>>()
+            var reserved = 0L
+            suspend fun commit() {
+                check()
+                val (batch, task) = pending.removeFirst()
+                val bytes = task.await()
+                check()
+                requireSpace(batch.bytes)
+                if (pages != null && batch.refs.size > 1) pages.write(batch.refs, bytes)
+                else for ((i, ref) in batch.refs.withIndex()) {
+                    check()
+                    disk.write(File(objects, ref.sha256), bytes[i])
+                }
+                for (ref in batch.refs) progress(TransferProgress(ref.sha256, ref.bytes, ref.bytes))
+                reserved -= batch.bytes
+            }
+            for (batch in jobs) {
+                check()
+                val ref = batch.first
+                // Resume old partials in their original journal. Keep complete
+                // objects on the normal verification path.
+                if (ref.tileLayer == null || File(objects, ref.sha256).exists() || readState(ref.sha256) != null) {
+                    while (pending.isNotEmpty()) commit()
+                    fetch(ref, check, progress)
+                    continue
+                }
+                while (pending.isNotEmpty() && (pending.size >= 4 || reserved + batch.bytes > 1024 * 1024)) commit()
+                reserved += batch.bytes
+                pending.addLast(batch to async(Dispatchers.IO) {
+                    if (ref.slice == null) listOf(tile(ref) { ensureActive() })
+                    else range(batch) { ensureActive() }
+                })
+            }
+            while (pending.isNotEmpty()) commit()
+        }
+    }
+
+    private fun range(batch: TileBatch, check: () -> Unit): List<ByteArray> {
+        val (archive, start) = requireNotNull(batch.first.slice)
+        val last = start + batch.bytes - 1
+        val tag = "\"sha256-${archive.sha256}\""
+        val headers = mapOf("Range" to "bytes=$start-$last", "If-Match" to tag, "Accept-Encoding" to "identity")
+        return transport.get(archive.url, headers).use { response ->
+            require(response.status == 206) { "Object HTTP ${response.status}" }
+            require(response.header("Content-Encoding") == null && response.header("ETag") == tag)
+            require(response.header("Content-Range") == "bytes $start-$last/${archive.bytes}")
+            require(response.header("Content-Length")?.toLongOrNull() == batch.bytes)
+            response.body.use { input ->
+                // Verify every published digest before making even the first
+                // tile of this response visible to the durable writer.
+                val parts = batch.refs.map { readTile(input, it, check) }
+                require(input.read() == -1) { "Unexpected data after tile range" }
+                parts
+            }
+        }
+    }
+
+    private fun readTile(input: InputStream, ref: ObjectRef, check: () -> Unit): ByteArray {
+        val bytes = ByteArray(ref.bytes.toInt())
+        var offset = 0
+        while (offset < bytes.size) {
+            check()
+            val n = input.read(bytes, offset, minOf(64 * 1024, bytes.size - offset))
+            if (n <= 0) throw EOFException("Incomplete tile")
+            offset += n
+        }
+        require(sha256(bytes) == ref.sha256) { "Tile integrity mismatch" }
+        return bytes
+    }
+
+    private fun tile(ref: ObjectRef, check: () -> Unit): ByteArray {
+        val layer = requireNotNull(ref.tileLayer)
+        val encoding = layer.compression.takeUnless { it == "none" }
+        val headers = if (encoding == null) emptyMap() else mapOf("Accept-Encoding" to encoding)
+        return transport.get(ref.url, headers).use { response ->
+            require(response.status == 200) { "Tile HTTP ${response.status}" }
+            require(response.header("Content-Encoding") == encoding && response.header("Content-Range") == null)
+            require(response.header("Content-Length")?.toLongOrNull() == ref.bytes && response.header("ETag") == ref.etag)
+            response.body.use { input ->
+                val bytes = readTile(input, ref, check)
+                require(input.read() == -1) { "Tile exceeds declared length" }
+                bytes
+            }
+        }
+    }
+
     fun fetch(ref: ObjectRef, check: () -> Unit, progress: (TransferProgress) -> Unit): File {
         val target = File(objects, ref.sha256)
         if (target.exists()) {
@@ -102,10 +207,19 @@ internal class ObjectTransfer(
                 while (true) {
                     check()
                     requireSpace(ref.bytes - offset)
-                    val headers = if (offset > 0) mapOf("Range" to "bytes=$offset-", "If-Range" to ref.etag) else emptyMap()
+                    // The MVT tile's published hash is over the compressed bytes.
+                    // Explicitly request that representation and keep it on disk.
+                    val encoding = ref.tileLayer?.compression?.takeUnless { it == "none" }
+                    val headers = buildMap {
+                        if (offset > 0) {
+                            put("Range", "bytes=$offset-")
+                            put("If-Range", ref.etag)
+                        }
+                        if (encoding != null) put("Accept-Encoding", encoding)
+                    }
                     val restart = transport.get(ref.url, headers).use { response ->
                         check()
-                        require(response.header("Content-Encoding") == null) { "Encoded object" }
+                        require(response.header("Content-Encoding") == encoding) { "Wrong object encoding" }
                         if (response.status == 416) {
                             require(response.header("Content-Range") == "bytes */${ref.bytes}")
                             require(response.header("Content-Length") == "0")

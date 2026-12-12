@@ -32,6 +32,18 @@ class YourItemsTest {
         walks = listOf(RecordingSummary("w", "Morning walk", 50, 60, listOf(listOf(RecordedPoint(wellington, 50, 5.0))), true)),
     )
 
+    @Test fun savedSearchKeepsAnOldExactMatchAheadOfNewNotesAndSortsByDistance() {
+        val base = yourItems(live).first { it.id == "p-far" }
+        val notes = List(100) { base.copy(id = "n$it", note = "kōwhai by the bridge") }
+        val rows = notes + listOf(base.copy(id = "fragment", title = "Tiny Kōwhai"),
+            base.copy(id = "prefix", title = "Kōwhai hut"), base.copy(id = "far", title = "Kowhai"),
+            base.copy(id = "near", title = "Kōwhai", point = abelTasman))
+        assertEquals(listOf("near", "far", "prefix", "fragment", "n0"),
+            matchingItems(rows, "Kowhai", abelTasman).map { it.id })
+        assertEquals(emptyList<String>(), matchingItems(rows, "!!!", abelTasman).map { it.id })
+        assertEquals(listOf("near"), matchingItems(rows, "", abelTasman, limit = 1).map { it.id })
+    }
+
     @Test fun listsOneKindNewestFirst() {
         val places = yourItems(live, listOf(YourKind.Places))
         assertEquals(listOf("p-far", "p-near"), arrange(places, "", ListSort.Recent, distances(places, abelTasman)).map { it.id })

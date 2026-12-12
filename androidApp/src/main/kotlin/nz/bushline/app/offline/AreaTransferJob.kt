@@ -29,11 +29,13 @@ class AreaJobs(private val context: Context) {
      * job still waiting out a failure backoff for one that can start now; only call it when the job
      * is not running in this process, since scheduling the same ID stops a running one.
      */
-    fun ensure(estimatedBytes: Long, replace: Boolean = false): Boolean {
-        if (!replace && scheduler.getPendingJob(JOB_ID) != null) return true
+    fun ensure(estimatedBytes: Long, replace: Boolean, unmetered: Boolean): Boolean {
+        val pending = scheduler.getPendingJob(JOB_ID)
+        if (!replace && pending != null && unmetered == (pending.requiredNetwork
+                ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true)) return true
         val info = JobInfo.Builder(JOB_ID, ComponentName(context, AreaTransferJob::class.java))
             .apply { if (Build.VERSION.SDK_INT >= 34) setUserInitiated(true) }
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiredNetworkType(if (unmetered) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
             .setEstimatedNetworkBytes(estimatedBytes.coerceAtLeast(0), 0)
             // ObjectTransfer checkpoints every MiB; a large area need not fit one ordinary job window.
             .apply { if (Build.VERSION.SDK_INT == 33 && estimatedBytes > 0) setMinimumNetworkChunkBytes(minOf(estimatedBytes, 1024L * 1024)) }
@@ -42,6 +44,10 @@ class AreaJobs(private val context: Context) {
             Log.w("AreaJobs", "User-initiated job refused", e)
             false
         }
+    }
+
+    fun cancelWaiting() {
+        if (scheduler.getPendingJob(JOB_ID) != null) scheduler.cancel(JOB_ID)
     }
 
     companion object { const val JOB_ID = 4201 }

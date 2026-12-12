@@ -1,27 +1,17 @@
-# Elevation: hillshade and profiles (W8)
+# Elevation profiles and hillshade
 
-Branch `t3/elevation`, started 2026-11-03 from `main` at `a9410eb`. The `elevation` release layer drives two things: relief shading on the map, and terrain profiles for routes, DOC tracks, walks and imported routes. The layer contract is in [tile-api.md](tile-api.md#elevation-bushlinedem). It is Mapbox Terrain-RGB as lossless WebP, z5–13, with alpha-0 no-data and a vertical datum per source.
-
-Everything below was developed against `2026.11-nz9`, whose only elevation data is four sample z10 cells: Aoraki, the Ashburton plains, Doubtful Sound and the Kaikōura coast.
+The [elevation layer](tile-api.md#elevation-bushlinedem) is a lossless WebP pyramid in Mapbox Terrain-RGB, with an opacity mask and a vertical datum per source. The current national checks use `2026.11-nz17`. The earlier emulator measurements below use `nz9` and its four sample cells.
 
 ## Hillshade
 
-**Proof on device.** MapLibre Native 13.7.1 decodes the lossless WebP tiles as `raster-dem` with `"encoding": "mapbox"`. Aoraki's relief draws correctly on `Bushline_Test` (Android 16 emulator).
+The same raw tile has two uses. The chart keeps a gap at every missing height. Shading needs an opaque sea-level pixel instead. Decoding a transparent pixel as premultiplied RGB zero would produce a −10,000 m cliff. For Mapbox Terrain-RGB, 0 m is RGB (1, 134, 160).
 
-A second, independent check: profiles decoded on the device match a Python decode of the same tiles (see [Measurements](#measurements-emulator)).
+- In Bushline's [MapLibre Android build](../tooling/maplibre/README.md#terrain-shading), DEMData substitutes that colour in the existing row copy, before backfilling the one-pixel border. The HTTP cache and profile decoder keep the original mask.
+- The stock SDK uses `DemFillInterceptor`. Its cache key uses `#fill`, distinct from `#mask` on the native path. The application strips both fragments before looking up the original tile.
+- The browser's relief worker makes the same substitution. Its independent profile worker leaves gaps. Each worker reuses a scratch canvas with the copy operation, so water fully erases the preceding tile.
+- Android's `ReliefStyle` separates the z5–9 overview from detailed cells at z10 and above. An unavailable cell cannot cause the renderer to stretch a parent overview across a survey edge.
 
-**The alpha-0 cliff, and the fix.** MapLibre ignores alpha in DEM tiles, so no-data reads as 0 m.
-- A cell tile (z10–13) lies wholly inside or outside a cell, so it never mixes heights and no-data across a cell edge.
-- An overview tile (z5–9) can mix them.
-- Where a cell tile is empty (204), MapLibre falls back to the parent overview tile. That tile drew a false cliff from about 2,000 m down to 0 m: a dark band along the sample cell's edges, seen on the device.
-- `ReliefStyle` splits the layer into two sources:
-  - `dem` holds the cells, from the cell zoom (10) up;
-  - `dem-overview` holds the overview, below the cell zoom.
-- Each hillshade layer is duplicated, one per source, with matching min and max zooms. The band disappeared on the device.
-- Coasts: every alpha-0 pixel in the `nz9` tiles stores the RGB of 0 m, (1, 134, 160). On the device, the Kaikōura coast shows no dark band, so MapLibre does not premultiply the colour away (which would read as −10,000 m). The small real step to sea level stays.
-- Nationally, any gap between surveys inside a cell would still read as 0 m in MapLibre's shading. The steward's composite fills land from the 8 m base, so none is expected; re-check on `nz10`.
-
-**Style, in the Kōkōwai identity.**
+**Map style**
 - Shadow is bark-brown ink `#2a211b`, highlight is the paper, and light comes from the north-west (315°, anchored to the viewport) as on a printed map.
 - Exaggeration eases off with zoom.
 - Relief sits over the basemap and under every line and label: streams, roads, tracks, routes, walks and the profile marker.
@@ -29,12 +19,12 @@ A second, independent check: profiles decoded on the device match a Python decod
 | Basemap | Relief | Why |
 | --- | --- | --- |
 | OSM | On by default. Shadow 0.5, highlight 0.32, exaggeration 0.55→0.3 | Alpine OSM is nearly blank without it. The first tuning (highlight 0.55) bleached sunlit forest into rock-like patches, so it was toned down. |
-| Topo50 | On by default, lighter. Shadow 0.34, highlight 0.12, exaggeration 0.35→0.18 | Topo50 has contours but no shading. A little valley-side shade separates ridges where contours crowd on a phone, without dulling the sheet's own colours. |
+| Vector Topo | No extra hillshade | LINZ already provides the cartography. |
 | Aerial | Never drawn | The photos carry real sun shadows (from the north). Drawn relief doubled and contradicted them, greyed snow and left a seam where DEM coverage ended. |
 
 **Layers page.** "Hillshade" sits under "On the map", with a line that says what it is ("Relief from the map's elevation data · N map cells"), or that aerial is left alone. The choice persists. Basemap previews follow it. The credit line under the map names the elevation licensors while relief is drawn.
 
-**Offline areas.** Elevation is an optional chip in the area chooser, selected by default, with its exact size from the release index. For example, Aoraki's cell is 19.4 MB, which is 19.07 MB of cell archive plus the 295 KB overview. Installed elevation draws relief and serves profiles in airplane mode; this was checked on the device.
+**Offline areas** include optional elevation. Small selections keep individual tiles with a one-pixel margin for interpolation. Larger selections use the published archives. The 33,587,936-byte overview is unnecessary for the detailed profiles.
 
 ## Profiles
 
@@ -64,7 +54,9 @@ A second, independent check: profiles decoded on the device match a Python decod
 - The DEM is bare earth: a bridge reads as the gorge under it (see the Hooker Valley swing bridges).
 
 **Speed and memory.** Profiles build on `Dispatchers.IO`, one at a time.
-- Tiles on the route are prefetched six at a time (cancellable coroutines) into a 16-tile LRU of decoded heights, about 16 MiB.
+- Android prefetches up to 16 distinct tiles in route order, six in flight at once. It skips uncovered cells and never follows a break to the next part. A separate 64-entry cache keeps authoritative empty replies. Failed reads remain retryable.
+- A 512² tile uses 512 KiB in the decoded cache. The unsigned 16-bit code stores the exact RGB integer less 80,000, with 65,535 reserved for missing. At the published interval that spans −2,000 m to 4,553.4 m. An outlier switches the tile to a full float grid without clipping. A 32-row scratch strip replaces the extra full ARGB copy. A standard 16-tile cache uses 8 MiB for samples.
+- Across saved editions the reader chooses the index with most locally available tiles in the initial cacheful, favouring the active edition on ties. Only identical archive hashes permit numerical reuse across releases. A plain map tile may still fall back to an older area. The Android data disclosure names the terrain edition.
 - Finished profiles are cached, up to 8 MB, by release, layer index hash, policy, coordinate source and geometry; a hit is compared against the exact geometry.
 - A profile with unreadable stretches, or one that is degraded, is not cached, so it fills in once connected or downloaded; it also offers "Try again".
 - Both caches are dropped when Android asks the app to trim memory.
@@ -80,7 +72,7 @@ A second, independent check: profiles decoded on the device match a Python decod
 
 **Display.**
 - Totals: distance, climb, descent, highest and lowest.
-- Touching or dragging the chart moves an ochre mark on the map and shows the distance and height under the finger.
+- Scrubbing moves a dot and updates the distance and height. After a 180 ms pause an obscured dot comes back into view at the same zoom and bearing. The compact live-follow chart never moves the camera. A new map gesture or camera command cancels a pending move.
 - Following shows your matched distance as a fix-blue mark on the section's profile (grey when not trusted), with "Terrain here" ("At last match" when the match is not trusted), "Climb left" and "Descent left", flagged "Terrain at approximate position".
 - With TalkBack the chart acts as a slider: adjusting it moves the mark.
 
@@ -105,6 +97,39 @@ A second, independent check: profiles decoded on the device match a Python decod
   - The Anchorage fixture's 34 m no-data erosion is not applied. It was a margin for that fixture's own reprojected 501² grid. The national tiles are the steward's published grid, with no-data marked per pixel. Profiles keep the positive-weight rule exactly and claim nothing about a corridor around the line: a height at the edge of a hole is a valid sample of that grid, not a guarantee that the ground beside it is surveyed.
   - Every profile carries a `DemAlignment` record (operation `IDENTITY_DISPLAY_ASSUMPTION`, policy id and version, release and index hash). The page says "Approximate: map positions are taken as NZGD2000 with no datum shift".
 - **GNSS heights are never relabelled.** Following still shows "GNSS height … above the WGS84 ellipsoid, not sea level" separately from "Terrain here".
+
+## National terrain checks
+
+On 12 December 2026 UTC, release `2026.11-nz17` contained 459 z10 cells. Of those, 234 listed only NZVD2016 sources. The other 225 carried at least one unverified source. The checks below sample nine z13 tiles, totalling 1,277,330 bytes of WebP. These are representative local tests. They do not verify the accuracy of the underlying survey.
+
+- Pillow independently decoded the alpha and RGB of 2,359,296 pixels. The Android profile float grid and legacy sea-level mask matched their SHA-256 hashes on a OnePlus 6T and a 64-bit Android 16 emulator. All 2,531 fractional samples matched the expected statuses and heights within 0.1 mm. They include shorelines near Abel Tasman, Wellington and Rakiura, Aoraki, Doubtful Sound and two mixed-datum cell joins. Each join has 14 verified and 19 unverified probes. The composite profile retained three gaps, 12,156.63 m covered and 7,671.45 m verified.
+- Every Vulkan image in six 384 × 384 views matched the legacy lossless fill on its own device. An opaque black sea in the Abel Tasman control changed the image. Across four Java/native/native/Java passes on the OnePlus, the sum of six per-view median snapshot times was **1,577 → 1,137 ms**. This includes snapshot setup and GPU work. Tracked Java allocations fell from 15.16 MB to 3.60 MB. These figures do not measure frame rate or total GPU memory.
+- Chromium with SwiftShader and ANGLE Vulkan matched all 2,359,296 shaded-input pixels. The production web worker reproduced the 2,531 sample statuses, with worst float32 error 0.1221 mm. Cache Storage replay requested zero additional tiles. The browser uses the finest grid, reports unverified coverage explicitly, and keeps missing posts as gaps.
+- The physical phone ran Android 13, R8, ART speed compilation, thermal status 0 before and after each process. Each build had six process runs, one warm-up per stage and nine measured iterations per run. The two implementations saw identical local bytes and produced identical checksums. ART allocation counters exclude native bitmap storage. The baseline used full float grids and a full ARGB copy.
+
+| Operation | Median before | Median after | Java bytes before | Java bytes after |
+| --- | ---: | ---: | ---: | ---: |
+| Decode nine tiles | 86.595 ms | 73.324 ms | 21,053,440 | 7,487,488 |
+| Sample 25,310 positions | 45.761 ms | 21.781 ms | 12,255,232 | 1,097,728 |
+| Build a 2,642-point profile | 6.418 ms | 3.380 ms | 1,671,168 | 491,520 |
+
+To repeat, supply the tile store with `current.json`, release metadata and the original objects. The fixture belongs only in the test APK. Build the native dependencies as in the [root instructions](../README.md#build-and-run).
+
+```sh
+tooling/maps/.venv/bin/python tooling/maps/dem_fixture.py "$HOME/.local/share/bushline/tiles" build/terrain-fixture
+./gradlew -Pbushline.testAssets=build/terrain-fixture -Pbushline.testBuildType=benchmark \
+  :androidApp:assembleBenchmark :androidApp:assembleBenchmarkAndroidTest
+adb install -r androidApp/build/outputs/apk/benchmark/androidApp-benchmark.apk
+adb install -r androidApp/build/outputs/apk/androidTest/benchmark/androidApp-benchmark-androidTest.apk
+for app in nz.bushline.app.bench nz.bushline.app.bench.test; do adb shell cmd package compile -m speed -f "$app"; done
+adb shell am instrument -w -e bushlineTerrainPerformance true -e bushlineReliefPerformance true \
+  -e class nz.bushline.app.TerrainPerformanceTest,nz.bushline.app.ReliefPerformanceTest \
+  nz.bushline.app.bench.test/nz.bushline.app.BushlineTestRunner
+adb logcat -d -s BushlineDEM:I BushlineRelief:I
+(cd web && pnpm build && pnpm test:terrain)
+```
+
+Set `ANDROID_SERIAL` when several devices are attached. The browser check accepts `CHROME_BIN` and `BUSHLINE_VULKAN=1`.
 
 ## Measurements (emulator)
 
@@ -160,14 +185,8 @@ All small and additive:
 - `panels/ProfileChart.kt`: the old signature is kept as an adapter.
 - `AppGraph.kt`: `profiles`.
 
-## Open issues
+## Remaining checks
 
-- **National re-verification** waits for `2026.11-nz10`. To check:
-  - the overview's size, since every area downloads it;
-  - coasts beyond Kaikōura;
-  - relief across cell joins;
-  - the datum split where LiDAR cells meet the base.
-- **Elevation tiles re-download online** although the server marks them `immutable` for a year. The HTTP cache held only 696 KB after several profiles. This lives in the shared interceptor and cache (W2/W3).
-- **Planning taps lag on the emulator.** After the first point, taps took seconds to land, and quick taps were lost, probably main-thread work in plan legs (W2). Unrelated to elevation, but it made test routes slow to draw.
-- **Profile marker framing.** The scrub marker can sit off-screen when the map is panned away. W5's padded `MapCommand.Frame` is available if we want the map to follow it.
-- **MapLibre's DEM border backfill** can show a faint seam at a tile edge while a neighbouring tile is still loading. It was seen once offline and cleared when the tile loaded.
+- Resource use during a long recording with repeated profile reads still needs a field trial.
+- MapLibre can briefly show a seam during progressive border backfill. The pixel tests compare settled renders.
+- Elevations above the ellipsoid and the terrain's height datum remain distinct. A device check cannot validate survey accuracy.

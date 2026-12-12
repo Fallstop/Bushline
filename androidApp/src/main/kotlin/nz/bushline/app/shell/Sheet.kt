@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -34,7 +35,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -65,6 +71,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -101,6 +109,37 @@ fun ColumnScope.PeekArea(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().onSizeChanged { report(it.height) }, content = content)
 }
 
+/** Long pages own the single vertical scroller. The header can leave the viewport on a small
+ * screen, but always comes back when the ruler is dragged to the summary or an edit returns to it. */
+@Composable
+fun SheetList(
+    detent: Detent?,
+    loading: Boolean = false,
+    heading: @Composable ColumnScope.() -> Unit,
+    rows: LazyListScope.() -> Unit,
+) {
+    val state = rememberLazyListState()
+    // The first layout may only have a header while a worker sorts the rows. LazyColumn
+    // clamps its saved index to that header, so reapply the restored position once, on arrival.
+    var pending by remember(state) {
+        mutableStateOf(if (loading) state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset else null)
+    }
+    LaunchedEffect(detent, loading) {
+        if (detent == null) return@LaunchedEffect
+        if (detent == Detent.Peek) {
+            pending = null
+            state.scrollToItem(0)
+        } else if (!loading) {
+            pending?.let { (row, offset) -> if (row != 0 || offset != 0) state.scrollToItem(row, offset) }
+            pending = null
+        }
+    }
+    LazyColumn(Modifier.fillMaxWidth().testTag("sheet"), state = state) {
+        item(contentType = "heading") { Column(Modifier.fillMaxWidth(), content = heading) }
+        rows()
+    }
+}
+
 /** Names what the handle will do next; short pages have no Full detent, so Half may collapse. */
 fun grabLabel(current: Detent, next: Detent) = when {
     next.ordinal < current.ordinal -> "Collapse panel"
@@ -129,6 +168,7 @@ fun MapSheet(
     onInset: (Int) -> Unit,
     topLimitPx: Int,
     modifier: Modifier = Modifier,
+    side: Boolean = false,
     metersPerPixel: () -> Double? = { null },
     onMeasure: () -> Unit = {},
     content: @Composable ColumnScope.(Route) -> Unit,
@@ -146,8 +186,15 @@ fun MapSheet(
         val chrome = with(density) { (HANDLE + 6.dp).roundToPx() } + navPx
         val slop = with(density) { 24.dp.toPx() }
         val peekH = min(peekRaw + chrome, h - topLimitPx)
-        val fitH = min(contentRaw + chrome, h - topLimitPx)
-        val halfVisible = (h * 0.5f).roundToInt()
+        // Keep a stable results viewport while typing. With a short list the old content-sized
+        // sheet put the only result behind the keyboard and jumped on every letter.
+        val ime = WindowInsets.ime
+        val typing by remember(ime, density, navPx) { derivedStateOf { ime.getBottom(density) > navPx } }
+        val searching = stack.last() == Route.Home || stack.last() == Route.FindPoint || stack.last() is Route.PlanTo || stack.last() is Route.Lookup || stack.last() is Route.EditPlace || stack.last() is Route.Yours
+        val fitH = if (typing && searching) h - topLimitPx else min(contentRaw + chrome, h - topLimitPx)
+        // The side panel has its own column. On a short landscape phone a
+        // half-screen stop can fit just the title, with every row out of reach.
+        val halfVisible = if (side) maxOf(h / 2, with(density) { 420.dp.roundToPx() }) else (h * 0.5f).roundToInt()
         val heights = buildMap {
             put(Detent.Peek, peekH)
             val half = min(halfVisible, fitH)
@@ -200,16 +247,26 @@ fun MapSheet(
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val fling: suspend (Float) -> Unit = { v -> drag.animateTo(target(drag, v, with(density) { 600.dp.toPx() }), SnapSpring) }
         val connection = remember(drag) { sheetScrollConnection(drag, fling) }
+        val lists = rememberSaveableStateHolder()
         val route = stack.last()
         val current by rememberUpdatedState(route)
 
         Column(
             Modifier.align(Alignment.TopStart).fillMaxWidth().height(with(density) { (h - topLimitPx).toDp() })
-                .offset { IntOffset(0, controller.top.roundToInt()) }
+                .offset {
+                    // Lift short forms as the keyboard slides in. Leave the actual
+                    // anchors and map insets alone so naming an image or offline
+                    // area cannot change the geography about to be saved.
+                    val top = controller.top.roundToInt()
+                    val cover = ime.getBottom(density) - navPx
+                    val clear = (h - contentRaw - chrome - cover).coerceAtLeast(topLimitPx)
+                    IntOffset(0, if (cover > 0 && !searching) min(top, clear) else top)
+                }
                 .shadow(18.dp, SheetShape, ambientColor = Alidade.Ink.copy(alpha = 0.25f), spotColor = Alidade.Ink.copy(alpha = 0.25f))
                 .background(Alidade.Sheet, SheetShape)
                 .nestedScroll(connection)
                 .anchoredDraggable(drag, Orientation.Vertical, flingBehavior = AnchoredDraggableDefaults.flingBehavior(drag, animationSpec = SnapSpring))
+                .semantics { isTraversalGroup = true; traversalIndex = -1f }
                 .testTag("plate"),
         ) {
             // The ruler is the handle: drag it to move the sheet, tap it to start measuring.
@@ -220,6 +277,8 @@ fun MapSheet(
                     // A finger's tap measures, but TalkBack's double-tap does what the handle says: move the sheet.
                     .semantics {
                         val label = grabLabel(wanted, next(wanted, anchors))
+                        // Enter the open page first, then its handle, then the map tools.
+                        traversalIndex = 1f
                         contentDescription = "Panel handle"
                         stateDescription = when (wanted) { Detent.Peek -> "Summary"; Detent.Half -> "Details"; Detent.Full -> "Full height" }
                         onClick(label) { scope.launch { drag.animateTo(next(wanted, anchors), SnapSpring) }; true }
@@ -241,13 +300,24 @@ fun MapSheet(
                 modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
                 label = "page",
             ) { (r, _) ->
-                val scroll = rememberScrollState()
+                val bottom = with(density) { navPx.toDp() } + 14.dp
+                val page = Modifier.fillMaxWidth()
+                    .onSizeChanged { if (r == current) { contentRaw = it.height; measured = r } }
+                    .padding(horizontal = 16.dp)
                 CompositionLocalProvider(LocalPeek provides { px -> if (r == current) peekRaw = px }) {
-                    Column(Modifier.fillMaxSize().verticalScroll(scroll).imePadding().testTag("sheet")) {
-                        Column(Modifier.fillMaxWidth().onSizeChanged { if (r == current) { contentRaw = it.height; measured = r } }.padding(horizontal = 16.dp)) {
-                            content(r)
+                    if (r is Route.Yours || r == Route.Plan) {
+                        // LazyColumn must see finite constraints. Keep a Library list's scroll
+                        // position when a detail page covers it and the user navigates back.
+                        Column(Modifier.fillMaxSize().imePadding().padding(bottom = bottom)) {
+                            if (r is Route.Yours) lists.SaveableStateProvider(r.kind.name) {
+                                Column(page) { content(r) }
+                            } else Column(page) { content(r) }
                         }
-                        Spacer(Modifier.height(with(density) { navPx.toDp() } + 14.dp))
+                    } else {
+                        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).testTag("sheet")) {
+                            Column(page) { content(r) }
+                            Spacer(Modifier.height(bottom))
+                        }
                     }
                 }
             }

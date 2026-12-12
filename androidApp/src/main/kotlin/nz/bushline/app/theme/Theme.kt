@@ -34,6 +34,8 @@ object Alidade {
     val MarkerInk = Color(0xFF8E3320)
     val MarkerTint = Color(0xFFF6E6E0)
     val Warn = Color(0xFFFBEEEA)
+    // A private route needs its own ink against black Topo roads, red DOC tracks and the blue GPS trail.
+    val RouteInk = Color(0xFF70299C)
     val Fix = Color(0xFF1F63C6)
     val FixTint = Color(0xFFE6EEFA)
     val Water = Color(0xFF3D86B8)

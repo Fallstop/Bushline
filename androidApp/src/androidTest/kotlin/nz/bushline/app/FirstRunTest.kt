@@ -14,11 +14,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -56,6 +58,7 @@ class FirstRunTest {
     private val release = VerifiedRelease(Release("r1", "2026-11-02T18:35:20Z", emptyList(), emptyList()), emptyList(), ByteArray(0))
     private var state: ShellState? = null
     private var asked = 0
+    private var mapTop = 0
 
     private fun launch(initial: ShellState, live: LiveUi, fontScale: Float? = null) {
         rule.setContent {
@@ -65,7 +68,10 @@ class FirstRunTest {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale ?: d.fontScale)) {
                 AlidadeTheme {
-                    BushlineLayout(s, actions, live.copy(doc = TEST_DOC)) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+                    BushlineLayout(s, actions, live.copy(doc = TEST_DOC)) { insets ->
+                        mapTop = insets.top
+                        Box(Modifier.fillMaxSize().background(Color.LightGray))
+                    }
                 }
             }
         }
@@ -73,9 +79,11 @@ class FirstRunTest {
 
     @Test fun welcomeLeadsToTheStartsAndAwayForGood() {
         launch(ShellState(camera = camera).open(Route.Welcome), LiveUi(release = release))
-        rule.onNodeWithText("Maps for your own hikes").assertIsDisplayed()
-        rule.onNodeWithText("Areas you download").assertIsDisplayed()
-        rule.onNodeWithText("Download an area for a trip").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Kia ora, welcome to Bushline").assertIsDisplayed()
+        rule.onNodeWithText("Download an area for a trip").assertIsDisplayed()
+        rule.onNodeWithText("Explore the map").assertIsDisplayed()
+        rule.onNodeWithTag("grab").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithText("Areas you download").performScrollTo().assertIsDisplayed()
         rule.assertTouchTargets()
         rule.onNodeWithText("Find a place").performScrollTo().performClick()
         rule.waitForIdle()
@@ -119,7 +127,10 @@ class FirstRunTest {
 
     @Test fun offlineSlipOpensOfflineMaps() {
         launch(ShellState(camera = camera), LiveUi(release = release, net = NetStatus(online = false)))
-        rule.onNodeWithTag("map-status").assertIsDisplayed().performClick()
+        val status = rule.onNodeWithTag("map-status").assertIsDisplayed()
+        val bottom = status.fetchSemanticsNode().boundsInRoot.bottom
+        rule.runOnIdle { assertTrue("Map fit starts at $mapTop, under the notice at $bottom", mapTop + 1 >= bottom) }
+        status.performClick()
         rule.waitForIdle()
         assertEquals(Route.Offline, state!!.route)
     }

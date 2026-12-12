@@ -97,11 +97,18 @@ android {
     // Only an explicitly instrumented benchmark may fetch the loopback fixture server.
     if (testBuildType == "benchmark") {
         sourceSets.getByName("benchmark").res.srcDir("src/benchmarkFixture/res")
-        buildTypes.getByName("benchmark").proguardFiles(layout.buildDirectory.file("generated/benchmarkTestHost/keep.pro"))
+        buildTypes.getByName("benchmark").proguardFiles(
+            layout.buildDirectory.file("generated/benchmarkTestHost/keep.pro"),
+            "benchmark-test-host.pro",
+        )
     }
 
     // The vector Topo renderer, built by tooling/topo/build.sh; like the MapLibre fork it stays out of git.
     sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("build/native-topo/jniLibs"))
+    // Optional national replay in the *test* APK. Production never embeds the guide.
+    providers.gradleProperty("bushline.testAssets").orNull?.let {
+        sourceSets.getByName("androidTest").assets.srcDir(rootProject.file(it))
+    }
 
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -118,8 +125,18 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+// A locally installed benchmark APK can omit the other device's renderer and decoder.
+// Keep both architectures in the release bundle. Play splits that bundle per device.
+providers.gradleProperty("bushline.benchmarkAbi").orNull?.let { abi ->
+    val supportedAbis = android.defaultConfig.ndk.abiFilters
+    require(abi in supportedAbis) { "Choose a benchmark ABI from $supportedAbis" }
+    androidComponents.onVariants(androidComponents.selector().withBuildType("benchmark")) { variant ->
+        for (other in supportedAbis - abi) variant.packaging.jniLibs.excludes.add("lib/$other/*.so")
+    }
+}
+
 // Instrumentation is a separate R8 graph. Preserve just the host ABI its bytecode references.
-// Compose rule suites use debug: their external subclasses are outside the host optimization graph.
+// The test-only host rules also cover overrides in subclasses absent from this graph.
 if (android.testBuildType == "benchmark") {
     fun runtimeClasses(name: String) = provider {
         configurations.getByName(name).incoming.artifactView {
@@ -162,8 +179,16 @@ if (android.testBuildType == "benchmark") {
             })
         }
         doLast {
-            keepRules.get().asFile.writeText(rawRules.get().asFile.readText()
-                .replace("-keep,allowobfuscation ", "-keep,allowobfuscation,allowoptimization "))
+            // Keep optimizing and renaming classes, including package-private
+            // superclass chains. R8 can synthesize forwarding methods whose
+            // names do not survive applying the mapping to a separate APK.
+            // Keep member names only at the traced boundary between the APKs.
+            val rules = rawRules.get().asFile.readText()
+            val keep = "-keep,allowobfuscation "
+            keepRules.get().asFile.writeText(
+                rules.replace(keep, "-keep,allowobfuscation,allowoptimization ") + "\n" +
+                    rules.replace(keep, "-keepclassmembers,allowoptimization ")
+            )
         }
     }
     tasks.matching {
@@ -207,12 +232,17 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
-    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-bushline.3")
+    if (nativeAvif) implementation("nz.bushline.native:maplibre-android:13.7.1-bushline.5")
     else implementation(libs.maplibre.android)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.telephoto.zoomable)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
+    if (android.testBuildType == "benchmark") {
+        // Compose rules launch ComponentActivity in the target package.
+        add("benchmarkImplementation", libs.compose.ui.test.manifest)
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

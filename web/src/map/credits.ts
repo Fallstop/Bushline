@@ -1,16 +1,23 @@
+import { usePersonal } from '../custom/catalog';
+import { provider } from '../custom/model';
 // The credit line (shell/Credit.kt): the licensors of the sources drawn in
 // view, basemap first, then DOC, then elevation; "© A, B, C and N more".
 
 import { useEffect, useState } from 'react';
 import * as api from '../lib/api';
 import { useApp } from '../state/store';
+import { offlineCredits } from './localTiles';
 import { useMap, vectorDraws, visibleBounds } from './controller';
 
 const cellIndex = new Map<string, Promise<{ cellZoom: number; cells: api.Cell[] } | null>>();
 
-function cellsOf(id: string, l: api.LayerJson) {
-  if (!cellIndex.has(id)) cellIndex.set(id, (api.cells(l) ?? Promise.resolve(null)).catch(() => null));
-  return cellIndex.get(id)!;
+export function cellsOf(id: string, l: api.LayerJson) {
+  const key = id + '/' + (l.bushline.cells?.sha256 ?? '');
+  if (!cellIndex.has(key)) cellIndex.set(key, (api.cells(l) ?? Promise.resolve(null)).catch(() => {
+    cellIndex.delete(key);
+    return null;
+  }));
+  return cellIndex.get(key)!;
 }
 
 const tileLon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
@@ -25,7 +32,11 @@ function shorten(name: string) {
 async function licensors(id: string, l: api.LayerJson, zoom: number): Promise<string[]> {
   if (l.bushline.kind === 'raster' && Math.round(zoom) < l.minzoom) return [];
   const b = visibleBounds();
-  const index = await cellsOf(id, l);
+  const index = navigator.onLine ? await cellsOf(id, l) : undefined;
+  if (!index && b) {
+    const saved = offlineCredits(id,b);
+    if (saved.length) return saved.map(shorten);
+  }
   let sources = l.bushline.sources;
   // Cells name their sources at every zoom; the overview below cellZoom is made from them.
   if (index && b) {
@@ -45,6 +56,7 @@ export function useCredits(): string {
   const overlays = useApp((s) => s.overlays);
   const layers = useMap((s) => s.layers);
   const datasets = useMap((s) => s.datasets);
+  const personal = usePersonal(s => s.rows);
   const [text, setText] = useState('Map data');
   useEffect(() => {
     let live = true;
@@ -59,7 +71,7 @@ export function useCredits(): string {
       const run = ++latest;
       const { zoom } = useMap.getState();
       const vector = basemap === 'topo' && vectorDraws();
-      const base = basemap === 'osm' || (basemap === 'topo' && !vector) ? ['osm'] : basemap === 'aerial' ? ['aerial', 'satellite', 'osm'] : basemap === 'scan' ? ['topo50', 'osm'] : [];
+      const base = basemap === 'osm' || (basemap === 'topo' && (!vector || useMap.getState().topoStatus?.tiles.unavailable)) ? ['osm'] : basemap === 'aerial' ? ['aerial', 'satellite', 'osm'] : basemap === 'scan' ? ['topo50', 'osm'] : [];
       // Vector Topo is drawn from LINZ's Topo50 vector data.
       const names: string[] = vector ? ['LINZ'] : [];
       for (const id of base) {
@@ -67,6 +79,8 @@ export function useCredits(): string {
         if (l) names.push(...(await licensors(id, l, zoom)));
       }
       if (datasets.some((d) => d.id === 'doc') && (overlays.tracks || overlays.huts || overlays.campsites)) names.push('DOC');
+      for (const layer of personal) if (layer.visible && layer.kind === 'tiles')
+        names.push(layer.credit || provider(layer.url) || layer.name);
       const dem = layers.get('elevation');
       if (dem && overlays.hillshade && basemap !== 'aerial' && !vector) names.push(...(await licensors('elevation', dem, zoom)));
       const unique = [...new Set(names)];
@@ -75,13 +89,13 @@ export function useCredits(): string {
     };
     schedule();
     const unsubscribe = useMap.subscribe((s, prev) => {
-      if (s.zoom !== prev.zoom || s.centre !== prev.centre || s.topoStatus?.state !== prev.topoStatus?.state) schedule();
+      if (s.zoom !== prev.zoom || s.centre !== prev.centre || s.topoStatus?.state !== prev.topoStatus?.state || !!s.topoStatus?.tiles.unavailable !== !!prev.topoStatus?.tiles.unavailable) schedule();
     });
     return () => {
       live = false;
       clearTimeout(t);
       unsubscribe();
     };
-  }, [basemap, overlays, layers, datasets]);
+  }, [basemap, overlays, layers, datasets, personal]);
   return text;
 }

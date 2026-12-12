@@ -8,7 +8,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import nz.bushline.shared.geo.LatLon
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update as changeCount
 
 /**
  * Points tapped while planning, added in the order they were tapped. Snapping onto the walking network
@@ -22,10 +24,11 @@ class PlanTaps(
     private val timeoutMs: Long = 700,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private class Tap(val session: Long, val at: LatLon, val snap: (() -> LatLon)?)
+    private class Tap(val session: Long, val at: LatLon, val label: String?, val edit: PointEdit?, val snap: (() -> LatLon)?)
 
     private val taps = Channel<Tap>(Channel.UNLIMITED)
-    private val waiting = AtomicInteger()
+    private val waiting = MutableStateFlow(0)
+    val pending = waiting.asStateFlow()
 
     init {
         scope.launch {
@@ -35,26 +38,26 @@ class PlanTaps(
                     val found = scope.async(io) { runCatching(snap).getOrNull() }
                     withTimeoutOrNull(timeoutMs) { found.await() } ?: t.at.also { found.cancel() }
                 } ?: t.at
-                update { s -> add(s, t.session, placed) }
-                waiting.decrementAndGet()
+                update { s ->
+                    val plan = s.plan
+                    if (plan?.session != t.session || !s.planning || (t.edit != null && plan.editing != t.edit)) s
+                    else s.copy(plan = plan.put(placed, t.label))
+                }
+                waiting.changeCount { it - 1 }
             }
         }
     }
 
     /** No tap is waiting, so a point that needs no snap can be added straight away. */
-    val idle: Boolean get() = waiting.get() == 0
+    val idle: Boolean get() = waiting.value == 0
 
     /** Adds [at] to plan [session] once [snap], if any, has moved it, and after every tap before it. */
     fun tap(session: Long, at: LatLon, snap: (() -> LatLon)?) {
-        waiting.incrementAndGet()
-        taps.trySend(Tap(session, at, snap))
+        enqueue(session, at, null, null, snap)
     }
 
-    companion object {
-        /** The plan with [p] added, if it is still plan [session] and still being drawn. */
-        fun add(s: ShellState, session: Long, p: LatLon): ShellState {
-            val plan = s.plan?.takeIf { it.session == session && s.planning } ?: return s
-            return s.copy(plan = plan.copy(points = plan.points + p), confirm = null)
-        }
+    fun enqueue(session: Long, at: LatLon, label: String?, edit: PointEdit?, snap: (() -> LatLon)?) {
+        waiting.changeCount { it + 1 }
+        taps.trySend(Tap(session, at, label, edit, snap))
     }
 }

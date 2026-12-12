@@ -1,6 +1,7 @@
 package nz.bushline.app.tileapi
 
 import kotlinx.serialization.json.*
+import nz.bushline.app.BuildConfig
 import nz.bushline.app.map.ReliefStyle
 import nz.bushline.shared.elevation.DemEncoding
 import nz.bushline.shared.tileapi.Layer
@@ -22,6 +23,7 @@ object LayerSources {
     fun wireStyle(style: String, release: VerifiedRelease?, origin: String, generation: Int = 0): String {
         val root = Json.parseToJsonElement(style).jsonObject
         val sources = (root.getValue("sources") as JsonObject).toMutableMap<String, JsonElement>()
+        if (release == null) sources["vector"] = CountryOverview.source()
         var dem: Layer? = null
         release?.indices?.forEach { index ->
             val layer = index.layer
@@ -40,10 +42,27 @@ object LayerSources {
         }
         val layers = (root.getValue("layers") as JsonArray).filter { l ->
             val source = (l.jsonObject["source"] as? JsonPrimitive)?.content
-            source == null || source in sources
+            if (source == "vector" && release == null) {
+                (l.jsonObject["minzoom"]?.jsonPrimitive?.double ?: 0.0) < CountryOverview.HIDE_AT
+            } else source == null || source in sources
         }.map { layer ->
             val o = layer.jsonObject
-            if (o["source"]?.jsonPrimitive?.content != "imagery-fallback" || aerialMax == null) layer
+            val source = o["source"]?.jsonPrimitive?.content
+            if (release == null && o["type"]?.jsonPrimitive?.content == "background") {
+                // Above the last overview layer, paper means unknown. Blue would imply open water.
+                val paint = o.getValue("paint").jsonObject
+                val color = buildJsonArray {
+                    add("step")
+                    addJsonArray { add("zoom") }
+                    add(paint.getValue("background-color"))
+                    add(CountryOverview.HIDE_AT)
+                    add("#e8e5e1")
+                }
+                JsonObject(o + ("paint" to JsonObject(paint + ("background-color" to color))))
+            } else if (release == null && source == "vector") {
+                val max = minOf(o["maxzoom"]?.jsonPrimitive?.double ?: 24.0, CountryOverview.HIDE_AT.toDouble())
+                JsonObject(o + ("maxzoom" to JsonPrimitive(max)))
+            } else if (source != "imagery-fallback" || aerialMax == null) layer
             else {
                 // Raster cover rounds zoom + log2(512/tileSize). Before the finest level the two
                 // pyramids decode identical tiles; keep the source's lower minzoom for its z17 underlay.
@@ -66,13 +85,14 @@ object LayerSources {
      * [generation] > 0 adds a URL fragment, so MapLibre sees new tiles: re-setting an identical source would
      * keep its loaded tiles, including the empty ones answered while offline. TileInterceptor strips the
      * fragment, so the route and OkHttp's cache key are unchanged. The split DEM sources copy these tiles.
-     * DEM URLs also say `fill`: MapLibre's own cache keys on the full URL, so tiles it cached before
-     * DemFillInterceptor existed, with their false cliffs, are never drawn again.
+     * MapLibre caches the full URL. Separate native masks from the Java compatibility
+     * fill so a raw tile cached by this build cannot draw a cliff in the stock SDK.
      */
     private fun sourceJson(layer: Layer, origin: String, dem: Boolean, generation: Int) = buildJsonObject {
         put("type", JsonPrimitive(if (dem) "raster-dem" else layer.kind))
         if (dem) put("encoding", JsonPrimitive("mapbox"))
-        val fragment = listOfNotNull("fill".takeIf { dem }, generation.takeIf { it > 0 }?.toString()).joinToString("-")
+        val mask = if (BuildConfig.NATIVE_AVIF) "mask" else "fill"
+        val fragment = listOfNotNull(mask.takeIf { dem }, generation.takeIf { it > 0 }?.toString()).joinToString("-")
         put("tiles", JsonArray(layer.tiles.map { JsonPrimitive(origin + it + if (fragment.isEmpty()) "" else "#$fragment") }))
         put("minzoom", JsonPrimitive(layer.minZoom))
         put("maxzoom", JsonPrimitive(layer.maxZoom))

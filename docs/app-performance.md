@@ -1,5 +1,7 @@
 # App performance pass, 2026-11-24
 
+The November runs below predate the current planner, local storage and renderer. See the [December measurements](field-performance.md) for the current phone and emulator checks.
+
 Measured on the older-phone target, a OnePlus 6T (ONEPLUS A6013, Snapdragon 845 / Adreno 630, Android 13,
 1080 x 2340 at 60 Hz), over USB, charging from a 500 mA port, thermal status 0. Every number here is from
 that phone and the `benchmark` build (`nz.bushline.app.bench`, release code, compiled `speed-profile`)

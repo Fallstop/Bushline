@@ -1,8 +1,9 @@
 # Bushline's MapLibre Android build
 
-Three changes to MapLibre Native 13.7.1, all described here: native AVIF decoding (most of this page),
-the host for the vector Topo layer ([Vector Topo host](#vector-topo-host)) and one performance fix
-([Paint buffers](#paint-buffers)).
+This build makes five changes to MapLibre Native 13.7.1. They cover native AVIF decoding,
+the host for the vector Topo layer ([Vector Topo host](#vector-topo-host)), a performance fix
+([paint buffers](#paint-buffers)), cache invalidation for [local vector sources](#local-vector-sources)
+and [terrain shading](#terrain-shading).
 
 The Android 13 OnePlus A6013 platform decoder drops AVIF alpha: both
 `BitmapFactory` and software `ImageDecoder` return an opaque bitmap for the
@@ -43,6 +44,34 @@ although that call writes no vertex data (upstream removed the line afterwards, 
 third of the render thread while panning on a OnePlus 6T ([app-performance.md](../../docs/app-performance.md)).
 Buffers are still marked when their data is written.
 
+## Local vector sources
+
+Each DOC data release supplies new custom vector sources for tracks, huts and campsites.
+In 13.7.1 the renderer compared only the zoom range and whether each source had a loader.
+When a replacement arrived within a frame, old tiles could remain visible and requests
+could still go to the old provider. The recipe treats a different immutable source
+implementation as a change. This clears the affected tile pyramid exactly when a new
+provider is installed. Camera movement and visibility changes reuse the same implementation.
+
+`DocOfflineRenderTest` repeatedly removes and restores a track with no network or
+published basemap. The optional upstream comparison build keeps the file-backed DOC
+path because it lacks this fix.
+
+## Terrain shading
+
+Mapbox Terrain-RGB uses the opaque colour (1, 134, 160) for 0 m. Android can
+premultiply an alpha-zero mask down to RGB zero, a height of −10,000 m.
+The patch in `src/mln/geometry/dem_data.cpp` substitutes that sea-level colour
+for non-opaque pixels in the existing row copy, before the one-pixel border
+is made. Opaque pixels and the Terrarium path are unchanged. This avoids a
+second WebP decode, a full ARGB copy and a PNG compression pass in the
+OkHttp client. It applies to hillshade only. The profile reader sees the original
+WebP with its gaps. The stock SDK path retains `DemFillInterceptor`.
+
+`ReliefPerformanceTest` compares the final Vulkan output to the earlier fill,
+including two cell joins and a negative control with a deliberately wrong coast.
+See [national terrain checks](../../docs/elevation-profiles.md#national-terrain-checks).
+
 ## Build
 
 The build recipe currently requires a Linux x86_64 host, Python 3, uv, Git,
@@ -82,7 +111,7 @@ checked out at the commits recorded by the pinned renderer tree. The fork
 retains the upstream AAR's classes, resources, manifest, consumer rules and
 transitive Maven dependencies; it replaces its JNI libraries with the two
 new builds. The local module is
-`nz.bushline.native:maplibre-android:13.7.1-bushline.3`, under the ignored
+`nz.bushline.native:maplibre-android:13.7.1-bushline.5`, under the ignored
 `build/native-maven` directory. Sixteen-KiB ELF page alignment is explicit.
 The native build retains the upstream artifact's Vulkan renderer. Packaging
 checks the Java renderer strategy and both libraries' backend symbols together;

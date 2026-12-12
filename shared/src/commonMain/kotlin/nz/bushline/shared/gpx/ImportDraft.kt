@@ -2,11 +2,11 @@ package nz.bushline.shared.gpx
 
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.Geodesy
-import nz.bushline.shared.geo.Polyline
+import nz.bushline.shared.search.searchKey
 import nz.bushline.shared.plan.Exchange
 import nz.bushline.shared.plan.ImportedFrom
-import nz.bushline.shared.plan.Leg
-import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.segmentKey
+import nz.bushline.shared.plan.importedKeys
 import nz.bushline.shared.plan.LibraryFile
 import nz.bushline.shared.plan.Pt
 import nz.bushline.shared.plan.SavedPlace
@@ -21,22 +21,44 @@ data class ReceivedGpx(val name: String?, val bytes: Long, val result: GpxResult
  */
 class ImportDraft(val files: List<ReceivedGpx>) {
     class LineItem(val index: Int, val file: Int, val line: GpxLine, val name: String) {
-        val length: Double = line.segments.sumOf { s -> Polyline.length(s.map { it.latLon }) }
-        val heights: Heights? = Heights.of(line.segments.flatten())
+        internal val keys = line.segments.mapIndexed { i, s -> segmentKey(s, line.runs[i].orEmpty()) }
+        internal val key = searchKey(name)
+        val length: Double = line.segments.sumOf { s ->
+            var distance = 0.0
+            var previous = s.first().latLon
+            for (i in 1 until s.size) {
+                val next = s[i].latLon
+                distance += Geodesy.distance(previous, next)
+                previous = next
+            }
+            distance
+        }
+        val heights: Heights? = Heights.of(line.segments.asSequence().flatten().asIterable())
         val start: Long? = line.segments.firstNotNullOfOrNull { s -> s.firstNotNullOfOrNull { it.t } }
         val end: Long? = line.segments.asReversed().firstNotNullOfOrNull { s -> s.asReversed().firstNotNullOfOrNull { it.t } }
     }
 
     class PlaceItem(val index: Int, val file: Int, val point: GpxWaypoint, val name: String) {
-        /** A numbered point of a route Bushline exported; it belongs to that route, not to your places. */
+        internal val key = searchKey(name)
+        /** A numbered point exported with a route belongs to that route. */
         val routePoint: Boolean = point.type.equals(Exchange.ROUTE_POINT, ignoreCase = true)
     }
 
     data class Heights(val min: Double, val max: Double, val known: Int, val of: Int) {
         companion object {
-            fun of(points: List<Pt>): Heights? {
-                val e = points.mapNotNull { it.ele }.ifEmpty { return null }
-                return Heights(e.min(), e.max(), e.size, points.size)
+            fun of(points: Iterable<Pt>): Heights? {
+                var min = Double.POSITIVE_INFINITY
+                var max = Double.NEGATIVE_INFINITY
+                var known = 0
+                var total = 0
+                for (p in points) {
+                    total++
+                    val e = p.ele ?: continue
+                    min = minOf(min, e)
+                    max = maxOf(max, e)
+                    known++
+                }
+                return if (known == 0) null else Heights(min, max, known, total)
             }
         }
     }
@@ -92,10 +114,10 @@ class ImportDraft(val files: List<ReceivedGpx>) {
 
     /** Lines whose every segment is an imported leg in Yours, and places of the same name within 1 m. */
     fun alreadySaved(existing: LibraryFile): Choice {
-        val known = existing.routes.flatMap { r -> r.legs.filter { it.mode == LegMode.IMPORTED }.map { signature(it.points) } }.toSet()
+        val known = existing.routes.flatMapTo(mutableSetOf()) { r -> r.archive?.importedKeys ?: r.legs.importedKeys() }
         val byName = existing.places.groupBy { it.name }
         return Choice(
-            lines = lines.filter { item -> item.line.segments.all { signature(it) in known } }.map { it.index }.toSet(),
+            lines = lines.filter { item -> item.keys.all { it in known } }.map { it.index }.toSet(),
             places = places.filter { p -> byName[p.name].orEmpty().any { Geodesy.distance(it.at.latLon, p.point.at.latLon) < 1.0 } }.map { it.index }.toSet(),
         )
     }
@@ -107,13 +129,15 @@ class ImportDraft(val files: List<ReceivedGpx>) {
 
     fun summary(c: Choice): Summary {
         val kept = lines.filter { it.index in c.lines }
-        val pts = kept.flatMap { it.line.segments.flatten() }
+        val heights = kept.mapNotNull { it.heights }
         return Summary(
             tracks = kept.count { it.line.kind == GpxLine.Kind.TRACK },
             routes = kept.count { it.line.kind == GpxLine.Kind.ROUTE },
             places = c.places.size,
             length = kept.sumOf { it.length },
-            heights = Heights.of(pts),
+            heights = if (heights.isEmpty()) null else Heights(
+                heights.minOf { it.min }, heights.maxOf { it.max }, heights.sumOf { it.known }, kept.sumOf { it.line.pointCount },
+            ),
             start = kept.mapNotNull { it.start }.minOrNull(),
             end = kept.mapNotNull { it.end }.maxOrNull(),
         )
@@ -122,15 +146,37 @@ class ImportDraft(val files: List<ReceivedGpx>) {
     /** One saved route when there is a single kept line or [Choice.join]; otherwise one per line. */
     fun savesOneRoute(c: Choice): Boolean = c.lines.size == 1 || (c.join && c.lines.size > 1)
 
-    fun bounds(): BoundingBox? = BoundingBox.around(lines.flatMap { l -> l.line.segments.flatten().map { it.latLon } } + places.map { it.point.at.latLon })
+    private val box = BoundingBox.around((lines.asSequence().flatMap { it.line.segments }.flatten().map { it.latLon } +
+        places.asSequence().map { it.point.at.latLon }).asIterable())
+
+    fun bounds(): BoundingBox? = box
+
+    /** Indices stay in source order so changing the filter never changes a selection. */
+    fun filter(places: Boolean, query: String): List<Int> {
+        val key = searchKey(query)
+        return if (places) this.places.indices.filter { key in this.places[it].key }
+        else lines.indices.filter { key in lines[it].key }
+    }
 
     fun build(c: Choice, now: Long, newId: () -> String): Saved {
         val kept = lines.filter { it.index in c.lines }
         val name = name(c)
+        fun save(title: String, items: List<LineItem>): SavedRoute {
+            val parts = ImportedLegs()
+            for (item in items) {
+                val file = read.first { it.first == item.file }.second
+                val controls = if (file.creator == "Bushline" && file.lines.size == 1)
+                    file.waypoints.filter { it.type == Exchange.ROUTE_POINT }
+                else emptyList()
+                parts.append(item.line.segments, item.line.runs, controls)
+            }
+            return SavedRoute(newId(), title, parts.ends, parts.legs, now, now,
+                imported = origin(items.map { it.file }, now), pointNames = parts.names)
+        }
         val routes = when {
             kept.isEmpty() -> emptyList()
-            savesOneRoute(c) -> listOf(route(newId(), name, kept.flatMap { it.line.segments }, origin(kept.map { it.file }, now), now))
-            else -> kept.map { route(newId(), it.name, it.line.segments, origin(listOf(it.file), now), now) }
+            savesOneRoute(c) -> listOf(save(name, kept))
+            else -> kept.map { save(it.name, listOf(it)) }
         }
         val keptPlaces = places.filter { it.index in c.places }
         return Saved(routes, keptPlaces.map { SavedPlace(newId(), it.name, it.point.at, it.point.desc.orEmpty(), now) })
@@ -145,26 +191,14 @@ class ImportDraft(val files: List<ReceivedGpx>) {
     companion object {
         /**
          * Legs for [segments] as given: each is one imported leg, and where one segment doesn't start
-         * where the last ended, a straight leg (drawn dashed) spans the gap. Waypoints are the leg ends.
+         * where the last ended, a straight spacer records the gap. It is never drawn or measured. Waypoints are the leg ends.
          */
         fun route(id: String, name: String, segments: List<List<Pt>>, from: ImportedFrom, now: Long): SavedRoute {
-            val legs = mutableListOf<Leg>()
-            val ends = mutableListOf<Pt>()
-            for (seg in segments) {
-                val last = legs.lastOrNull()?.points?.last()
-                if (last == null) ends += flat(seg.first())
-                else if (last.lat != seg.first().lat || last.lon != seg.first().lon) {
-                    legs += Leg(LegMode.STRAIGHT, listOf(last, seg.first()))
-                    ends += flat(seg.first())
-                }
-                legs += Leg(LegMode.IMPORTED, seg)
-                ends += flat(seg.last())
-            }
-            return SavedRoute(id, name, ends, legs, now, now, imported = from)
+            val parts = ImportedLegs()
+            parts.append(segments, emptyMap(), emptyList())
+            return SavedRoute(id, name, parts.ends, parts.legs, now, now, imported = from)
         }
 
-        private fun flat(p: Pt) = Pt(p.lat, p.lon)
-        private fun signature(s: List<Pt>) = listOf(s.size.toDouble(), s.first().lat, s.first().lon, s.last().lat, s.last().lon)
         private fun stem(file: String?) = file?.substringAfterLast('/')?.let { n -> if (n.lowercase().endsWith(".gpx")) n.dropLast(4) else n }?.trim()?.ifEmpty { null }
     }
 }

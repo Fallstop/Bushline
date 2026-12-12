@@ -1,7 +1,7 @@
 // The DOC guide dataset (docs/doc-guide.md "Schema"): DOC's own words, photos and alerts.
 
 import type { LngLat } from './geo';
-import type { SearchHit } from './types';
+import type { RouteStop, SearchHit } from './types';
 
 /** DOC's rich text as `[kind, text]`: a small heading, a paragraph or a bullet. */
 export type Block = ['h' | 'p' | 'li', string];
@@ -74,6 +74,13 @@ export interface GuideWalk extends GuideText {
 /** A page's current alerts and when DOC's list was fetched (absent before the 2026-11-26 guide). */
 export interface Alerts { alerts: GuideAlert[]; fetchedAt?: string }
 
+export interface WalkReference {
+  hit: SearchHit;
+  time?: string;
+  alerts?: Alerts;
+  url?: string;
+}
+
 export interface WalkDetail {
   id: string;
   walk: GuideWalk;
@@ -85,7 +92,8 @@ export interface WalkDetail {
   /** DOC tracks the line runs along, or, for a walk with only a point, near the point. */
   tracks: SearchHit[];
   alerts?: Alerts;
-  /** Huts and campsites near it. */
+  stops?: RouteStop[];
+  /** Places near the walk pin when no stops are mapped along a piece. */
   nearby: SearchHit[];
 }
 

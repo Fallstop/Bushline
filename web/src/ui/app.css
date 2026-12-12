@@ -20,7 +20,8 @@
   padding: calc(var(--safe-top) + 6px) 8px 6px; display: flex; gap: 8px; pointer-events: none;
 }
 .topbar > * { pointer-events: auto; }
-.wide .topbar { left: 416px; }
+.wide { --panel-width: clamp(288px, 42vw, 400px); }
+.wide .topbar { left: calc(var(--panel-width) + 8px); }
 
 /* The bezel: a heading tape for the map's bearing. */
 .bezel {
@@ -47,10 +48,11 @@
   position: fixed; left: 0; right: 0; top: 0; height: 100dvh; z-index: 30;
   background: var(--sheet); border-radius: 24px 24px 0 0; box-shadow: var(--sheet-shadow);
   display: flex; flex-direction: column; will-change: transform; touch-action: none;
+  container: panel / inline-size;
 }
 .sheet.settling { transition: transform 340ms cubic-bezier(0.2, 0.9, 0.25, 1); }
 .wide .sheet {
-  left: 8px; right: auto; top: calc(var(--safe-top) + 8px); bottom: 8px; height: auto; width: 400px;
+  left: 8px; right: auto; top: calc(var(--safe-top) + 8px); bottom: 8px; height: auto; width: var(--panel-width);
   border-radius: 24px; transform: none !important; touch-action: auto;
 }
 .sheet-grab { flex: none; cursor: grab; touch-action: none; }
@@ -60,6 +62,8 @@
   padding: 0 16px calc(24px + var(--safe-bottom));
   mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
 }
+.sheet-body.collapsed { overflow-anchor: none; mask-image: none; scrollbar-width: none; }
+.sheet-body.collapsed::-webkit-scrollbar { display: none; }
 .sheet-edge {
   position: absolute; left: 8px; right: 8px; bottom: calc(100% + 8px);
   display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; pointer-events: none;
@@ -104,6 +108,11 @@
   display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; margin: 4px 0 8px;
   background: var(--tint); border-radius: 24px; color: var(--ink3);
 }
+.search-anchor {
+  position: sticky; top: 0; z-index: 2;
+  display: flow-root; background: var(--sheet);
+}
+.search-anchor ~ section button.row { scroll-margin-top: 80px; }
 .search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); caret-color: var(--marker); font: 400 15px/20px var(--sans); }
 .search input::placeholder { color: var(--ink3); }
 .search:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink3); }
@@ -120,7 +129,11 @@ button.row:hover .row-title { text-decoration: underline; text-decoration-color:
 .row-sub { font: 13px/17px var(--sans); color: var(--ink3); }
 .row-trail { font: 13px/17px var(--sans); color: var(--ink3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-.kind-mark { width: 32px; height: 32px; border-radius: 10px; flex: none; display: grid; place-items: center; background: var(--tint); color: var(--ink); }
+.kind-mark .site-alert {
+  position: absolute; top: -5px; right: -6px; display: grid; place-items: center;
+  width: 18px; height: 18px; border-radius: 50%; background: var(--sheet); color: var(--marker-ink);
+}
+.kind-mark { position: relative; width: 32px; height: 32px; border-radius: 10px; flex: none; display: grid; place-items: center; background: var(--tint); color: var(--ink); }
 .kind-mark.track { background: rgb(216 53 42 / 0.14); color: var(--track); }
 .kind-mark.place { background: var(--fix-tint); color: var(--fix); }
 .kind-mark.coords { background: var(--marker-tint); color: var(--marker-ink); }
@@ -138,6 +151,8 @@ button.row:hover .row-title { text-decoration: underline; text-decoration-color:
   display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 20px;
   background: var(--tint); color: var(--ink); font: 600 14px/18px var(--sans);
 }
+.share-manual { width: 100%; display: flex; gap: 4px; }
+.share-manual input { flex: 1; min-width: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); padding: 0 10px; }
 .action:hover { background: var(--line2); }
 .action.primary { background: var(--ink); color: var(--paper); }
 .action.primary:hover { background: var(--ink2); }
@@ -159,6 +174,7 @@ button.row:hover .row-title { text-decoration: underline; text-decoration-color:
   height: 72px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--line2) center / cover no-repeat;
   position: relative;
 }
+.basemap .preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .basemap[aria-pressed="true"] { color: var(--ink); }
 .basemap[aria-pressed="true"] .preview { border: 2.5px solid var(--ink); }
 .basemap .badge {
@@ -178,7 +194,7 @@ button.row:hover .row-title { text-decoration: underline; text-decoration-color:
   display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
 }
 .slips > * { pointer-events: auto; }
-.wide .slips { left: 416px; }
+.wide .slips { left: calc(var(--panel-width) + 16px); }
 .status-slip {
   max-width: min(460px, 100%); display: flex; gap: 8px; align-items: center;
   background: var(--warn); color: var(--marker-ink); border-radius: 12px; padding: 8px 12px; box-shadow: var(--island-shadow);
@@ -201,3 +217,10 @@ details.more summary svg { transform: rotate(90deg); transition: transform 150ms
   white-space: pre; text-align: left; font: 10.5px/14px var(--mono); color: #e8f0e0;
   background: rgb(20 18 16 / 0.82); border-radius: 8px; padding: 6px 8px; pointer-events: auto; overflow: hidden;
 }
+
+.country-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.country-heading button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; min-height: 44px;
+  flex: none; color: var(--ink2); font: 500 14px/16px var(--condensed);
+}
+.country-heading button:hover { color: var(--marker-ink); }

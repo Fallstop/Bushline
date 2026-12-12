@@ -4,6 +4,7 @@
 import type { StyleSpecification, LayerSpecification, SourceSpecification } from 'maplibre-gl';
 import template from '../../../androidApp/src/main/assets/style/alidade.json';
 import type { LayerJson } from '../lib/api';
+import { DOC_KINDS, docUrl } from './docScheme';
 import type { Basemap, Overlays } from '../state/store';
 
 const SOURCE_FOR_LAYER: { [layer: string]: string } = { osm: 'vector', topo50: 'topo', aerial: 'imagery', satellite: 'satellite', elevation: 'dem' };
@@ -20,10 +21,7 @@ export interface Wired {
   topoBefore?: string;
 }
 
-/**
- * The app's offline areas and route sections, which the web does not have yet. Their sources
- * would stay empty, yet MapLibre's worker would still cut a tile of each for every tile in view.
- */
+// Trip overlays have their own sources in tripLayers.ts.
 const NOT_ON_WEB = new Set(['available', 'section']);
 
 export function buildStyle(layers: Map<string, LayerJson>): Wired {
@@ -63,6 +61,14 @@ export function buildStyle(layers: Map<string, LayerJson>): Wired {
     .map((l) => (l.id === 'imagery-fallback-raster' && fallbackMin != null ? { ...l, minzoom: fallbackMin } : l));
   if (dem) out = splitRelief(sources, out, dem);
   out = withWalkLine(sources, out);
+  // Only DOC's three national overlays are tiled. A selected guide walk is local GeoJSON.
+  for (const kind of DOC_KINDS) {
+    const source = 'doc-' + kind;
+    sources[source] = { type: 'vector', tiles:[docUrl(kind)], minzoom:8, maxzoom:14 };
+    for (const layer of out) if ('source' in layer && layer.source === source) {
+      Object.assign(layer, { 'source-layer': source });
+    }
+  }
   // The vector Topo layer goes over the scanned sheets and their relief, under everything else.
   const lastRelief = out.reduce((at, l, i) => (l.id.startsWith('relief-raster') || l.id === 'topo-raster' ? i : at), -1);
   const topoBefore = out[lastRelief + 1]?.id;
@@ -119,14 +125,17 @@ const UNDER_RASTER = new Set(['vec-wood', 'vec-scrub', 'vec-rock', 'vec-sand', '
  * overlays above it, and where it cannot (`vectorDraws` false: zoomed out past its coarsest level,
  * or failed) the map is the OSM basemap, which the UI says.
  */
-export function isVisible(id: string, basemap: Basemap, o: Overlays, under: boolean, vectorDraws = true): boolean {
+export function isVisible(id: string, basemap: Basemap, o: Overlays, under: boolean, vectorDraws = true, gaps = false): boolean {
   if (id === TOPO_VECTOR_LAYER) return basemap === 'topo';
   if (basemap === 'topo') {
     if (!vectorDraws) return isVisible(id, 'osm', o, false);
-    // Only the sea colour outside the pack, and the overlays.
+    // OSM labels sit above Topo. Keep them off intact tiles when filling a gap.
+    if (gaps && id.startsWith('vec-') && !id.endsWith('-label')) return true;
     if (id === 'background') return true;
     if (/^(topo-|vec-|relief-|imagery-)/.test(id)) return false;
-    return isVisible(id, 'scan', o, under);
+    // Like the scanned sheet, Topo already carries LINZ hut names. Show
+    // the DOC name when the backing map has to fill holes in the sheet.
+    return isVisible(id, 'scan', o, !gaps);
   }
   const topo = basemap === 'scan';
   if (UNDER_RASTER.has(id)) return basemap === 'osm' || !under;
@@ -137,6 +146,7 @@ export function isVisible(id: string, basemap: Basemap, o: Overlays, under: bool
   if (id.startsWith('relief-raster')) return o.hillshade && topo;
   if (id === 'doc-track-halo') return o.tracks && basemap === 'aerial';
   if (id.startsWith('doc-track')) return o.tracks;
+  if (id === 'doc-hut-label') return o.huts && (!topo || !under);
   if (id.startsWith('doc-hut')) return o.huts;
   if (id.startsWith('doc-campsite')) return o.campsites;
   return true;

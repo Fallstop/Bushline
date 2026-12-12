@@ -9,8 +9,15 @@ import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 
 internal fun sha256(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
-private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
-internal fun sha256(file: File, check: () -> Unit = {}): String {
+internal fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+    val digits = "0123456789abcdef"
+    for (byte in bytes) {
+        val value = byte.toInt() and 255
+        append(digits[value ushr 4])
+        append(digits[value and 15])
+    }
+}
+internal fun sha256(file: File, check: () -> Unit = {}, progress: ((Long) -> Unit)? = null): String {
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
         val buffer = ByteArray(64 * 1024)
@@ -19,13 +26,14 @@ internal fun sha256(file: File, check: () -> Unit = {}): String {
             val n = input.read(buffer)
             if (n < 0) break
             digest.update(buffer, 0, n)
+            progress?.invoke(n.toLong())
         }
     }
     return hex(digest.digest())
 }
 
 /** Hook permits deterministic crash tests; production must keep the fsync implementation. */
-open class DurableFiles {
+open class DurableFiles(internal val packBatches: Boolean = true) {
     open fun syncDirectory(dir: File) {
         FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
     }
@@ -34,9 +42,13 @@ open class DurableFiles {
         syncDirectory(target.parentFile!!)
         if (source.parentFile != target.parentFile) syncDirectory(source.parentFile!!)
     }
-    fun write(target: File, bytes: ByteArray) {
+    fun write(target: File, bytes: ByteArray, parts: List<ByteArray> = emptyList()) {
         val temp = File(target.parentFile, target.name + "~tmp")
-        FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
+        FileOutputStream(temp).use { out ->
+            out.write(bytes)
+            for (part in parts) out.write(part)
+            out.fd.sync()
+        }
         move(temp, target)
     }
     fun delete(file: File) {
@@ -45,16 +57,13 @@ open class DurableFiles {
 }
 
 internal fun File.boundedBytes(limit: Int): ByteArray {
-    require(length() <= limit)
-    inputStream().use { input ->
-        val result = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            require(result.size() + n <= limit)
-            result.write(buffer, 0, n)
-        }
-        return result.toByteArray()
+    // Size and bytes come from one open file even if a newer revision is renamed over its path.
+    return inputStream().use { input ->
+        val length = input.channel.size()
+        require(length in 0..limit.toLong())
+        val bytes = ByteArray(length.toInt())
+        java.io.DataInputStream(input).readFully(bytes)
+        require(input.read() == -1)
+        bytes
     }
 }

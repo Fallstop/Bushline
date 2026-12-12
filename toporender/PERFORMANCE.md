@@ -1,5 +1,7 @@
 # Vector Topo renderer performance
 
+This log covers the core changes merged in `5cf4886`. Additional [Android and browser measurements](../docs/field-performance.md#vector-topo) cover the phone, later viewport culling and connectivity recovery.
+
 This comparison uses revision `e89c405f3649dc62ab2b5d62190c3a74e81f881c`
 as the baseline and the same two production packs on both builds.
 The pack format stays at version 4. These changes reduce the cost of using

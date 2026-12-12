@@ -1,4 +1,4 @@
-//! Skip runs of geometry completely outside a cached cell. The worker
+//! Skip runs of geometry completely outside the viewport. The worker
 //! records one box per contiguous block, never sorting by position:
 //! knock-outs, erases and pattern fills must keep their exact order.
 
@@ -11,7 +11,8 @@ const SEGMENTS: usize = INDICES / 6;
 // A few invisible blocks cost less than an extra draw and backend validation.
 const GAP: usize = 10;
 
-#[derive(Clone, Copy)]
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Bounds {
     lo: [u16; 2],
     hi: [u16; 2],
@@ -39,9 +40,8 @@ pub struct DrawBounds {
 
 impl DrawBounds {
     pub(crate) fn new(mesh: &TileMesh) -> Option<Self> {
-        // Small tiles are cheap. Web workers send just the GPU arrays,
-        // and the web renderer draws whole frames rather than cells.
-        if cfg!(target_arch = "wasm32") || mesh.indices.len() + 6 * mesh.lines.len() < 64 * 1024 {
+        // Small tiles are cheap.
+        if mesh.indices.len() + 6 * mesh.lines.len() < 64 * 1024 {
             return None;
         }
         let triangles = mesh.indices.chunks(INDICES).map(|c| Bounds::of(c.iter().map(|&i| mesh.verts[i as usize].pos))).collect();
@@ -57,6 +57,30 @@ impl DrawBounds {
             })
             .collect();
         Some(Self { triangles, lines, width })
+    }
+
+    /// Native-endian like the vertex data. Worker and reader are from one build.
+    pub fn parts(&self) -> (f32, &[u8], &[u8]) {
+        (self.width, bytemuck::cast_slice(&self.triangles), bytemuck::cast_slice(&self.lines))
+    }
+
+    /// Derive block counts from the mesh. An incomplete table could skip visible geometry.
+    pub fn from_parts(width: f32, triangles: &[u8], lines: &[u8], indices: usize, segments: usize) -> Option<Self> {
+        fn read(bytes: &[u8], n: usize) -> Option<Vec<Bounds>> {
+            if bytes.len() != n.checked_mul(size_of::<Bounds>())? {
+                return None;
+            }
+            // Header fields have no alignment guarantee.
+            let mut boxes = vec![bytemuck::Zeroable::zeroed(); n];
+            bytemuck::cast_slice_mut(&mut boxes).copy_from_slice(bytes);
+            Some(boxes)
+        }
+        if !width.is_finite() || width < 0.0 {
+            return None;
+        }
+        let triangles = read(triangles, indices.div_ceil(INDICES))?;
+        let lines = read(lines, segments.div_ceil(SEGMENTS))?;
+        Some(Self { width, triangles, lines })
     }
 
     pub(crate) fn visible(&self, clip: &Clip, draw: Draw, kind: CmdKind, out: &mut Vec<Draw>) {

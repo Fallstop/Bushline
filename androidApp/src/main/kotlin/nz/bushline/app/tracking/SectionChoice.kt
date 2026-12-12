@@ -4,7 +4,9 @@ import nz.bushline.shared.doc.DocTrack
 import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Polyline
+import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.tracking.SectionDefinition
+import nz.bushline.shared.tracking.SectionMark
 import nz.bushline.shared.tracking.TrackVertex
 import nz.bushline.shared.tracking.TravelDirection
 
@@ -16,7 +18,16 @@ data class SectionDraft(
     val startMetres: Double = 0.0,
     /** Null means the end of the part. */
     val endMetres: Double? = null,
-)
+    /** Present when the choice came from a saved route or a previous walk. */
+    val saved: SavedLine.Selection? = null,
+) {
+    fun applyTo(whole: SectionDefinition): SectionDefinition {
+        require(trackId == whole.routeId)
+        val start = startMetres.coerceIn(0.0, whole.endMetres)
+        val end = (endMetres ?: whole.endMetres).coerceIn(start, whole.endMetres)
+        return whole.copy(startMetres = start, endMetres = end, direction = direction)
+    }
+}
 
 /**
  * Builds tracking sections from DOC track records. Each section is exactly one source part:
@@ -30,17 +41,16 @@ object SectionChoice {
         require(draft.trackId == track.id)
         val part = track.parts[draft.partIndex]
         val length = Polyline.length(part)
-        val start = draft.startMetres.coerceIn(0.0, length)
-        val end = (draft.endMetres ?: length).coerceIn(start, length)
-        return SectionDefinition(
+        return draft.applyTo(SectionDefinition(
             routeId = track.id,
             revision = packRevision,
             partId = partId(draft.partIndex),
             vertices = part.map { TrackVertex(it.lat, it.lon, elevation = null) },
-            startMetres = start,
-            endMetres = end,
-            direction = draft.direction,
-        )
+            startMetres = 0.0,
+            endMetres = length,
+            marks = if (length > 0 && track.userStatus?.trim()?.uppercase() in setOf("CLSD", "CLOSED"))
+                listOf(SectionMark(0.0, length, straight = false, closed = true)) else emptyList(),
+        ))
     }
 
     fun partId(index: Int) = "part-${index + 1}"
@@ -50,14 +60,96 @@ object SectionChoice {
         val pts = def.vertices.map { it.point }
         if (pts.size < 2) return pts
         val d = Polyline.cumulative(pts)
+        if (def.startMetres == 0.0 && def.endMetres >= d.last()) {
+            return if (def.direction == TravelDirection.FORWARD) pts else pts.asReversed()
+        }
         val out = mutableListOf(at(pts, d, def.startMetres))
         for (i in pts.indices) if (d[i] > def.startMetres && d[i] < def.endMetres) out += pts[i]
         out += at(pts, d, def.endMetres)
-        return if (def.direction == TravelDirection.FORWARD) out else out.reversed()
+        return if (def.direction == TravelDirection.FORWARD) out else out.asReversed()
     }
 
+    class Stroke(val points: List<LatLon>, val straight: Boolean = false, val closed: Boolean = false)
+
+    /** Reuse the same distance index and display vertices while dragging either thumb. */
+    class Drawing(whole: SectionDefinition) {
+        private val vertices = whole.vertices
+        private val distances: DoubleArray
+        private val indices: IntArray?
+
+        init {
+            val points = vertices.map { it.point }
+            distances = Polyline.cumulative(points)
+            indices = RoutePlanner.displayIndices(points)
+        }
+
+        private fun at(metres: Double): LatLon {
+            if (metres <= 0) return vertices.first().point
+            val found = distances.binarySearch(metres)
+            if (found >= 0) return vertices[found].point
+            val i = -found - 1
+            if (i >= vertices.size) return vertices.last().point
+            return Geodesy.interpolate(vertices[i - 1].point, vertices[i].point,
+                (metres - distances[i - 1]) / (distances[i] - distances[i - 1]))
+        }
+
+        fun startPoint(def: SectionDefinition): LatLon {
+            require(vertices === def.vertices)
+            return at(if (def.direction == TravelDirection.REVERSE) def.endMetres else def.startMetres)
+        }
+
+        private fun index(i: Int) = indices?.get(i) ?: i
+
+        /** Clip against exact distances. Insert each marking boundary even on a straight line. */
+        fun strokes(def: SectionDefinition): List<Stroke> {
+            require(vertices === def.vertices)
+            if (def.endMetres <= def.startMetres) return emptyList()
+            val reversed = def.direction == TravelDirection.REVERSE
+            val out = mutableListOf<Stroke>()
+            var from = def.startMetres
+            var start = at(from)
+            val size = indices?.size ?: vertices.size
+            val first = distances.binarySearch(from).let { if (it >= 0) it else -it - 1 }
+            var cursor = indices?.binarySearch(first)?.let { if (it >= 0) it else -it - 1 } ?: first
+            fun draw(until: Double, mark: SectionMark? = null) {
+                val to = minOf(until, def.endMetres)
+                if (to <= from) return
+                val part = mutableListOf(start)
+                while (cursor < size && distances[index(cursor)] <= from) cursor++
+                while (cursor < size && distances[index(cursor)] < to) part.add(vertices[index(cursor++)].point)
+                start = at(to)
+                part.add(start)
+                out += Stroke(if (reversed) part.asReversed() else part, mark?.straight == true, mark?.closed == true)
+                from = to
+            }
+            for (mark in def.marks) {
+                if (mark.start >= def.endMetres) break
+                if (mark.end <= from) continue
+                draw(mark.start)
+                draw(mark.end, mark)
+            }
+            draw(def.endMetres)
+            return if (reversed) out.asReversed() else out
+        }
+    }
+
+    fun strokes(def: SectionDefinition): List<Stroke> = Drawing(def).strokes(def)
+
     /** Where the walk begins, given the direction. */
-    fun startPoint(def: SectionDefinition): LatLon = line(def).first()
+    fun startPoint(def: SectionDefinition): LatLon {
+        val at = if (def.direction == TravelDirection.REVERSE) def.endMetres else def.startMetres
+        if (at <= 0) return def.vertices.first().point
+        var a = def.vertices.first().point
+        var distance = 0.0
+        for (i in 1 until def.vertices.size) {
+            val b = def.vertices[i].point
+            val step = Geodesy.distance(a, b)
+            if (step > 0 && distance + step >= at) return Geodesy.interpolate(a, b, (at - distance) / step)
+            distance += step
+            a = b
+        }
+        return a
+    }
 
     /** "north-west end" style wording for which end of the part a direction starts from. */
     fun endName(track: DocTrack, partIndex: Int, direction: TravelDirection): String {
@@ -76,6 +168,6 @@ object SectionChoice {
         val t = if (span <= 0) 0.0 else (metres - d[i - 1]) / span
         val a = pts[i - 1]
         val b = pts[i]
-        return LatLon(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon))
+        return Geodesy.interpolate(a, b, t)
     }
 }

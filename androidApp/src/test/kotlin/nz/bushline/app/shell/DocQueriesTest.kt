@@ -27,7 +27,7 @@ class DocQueriesTest {
         assertEquals("On Ridge Track", placeName(LatLon(-41.0005, 173.02), doc))
     }
 
-    @Test fun nearestFirstWithBearingsToTheNearestVertex() {
+    @Test fun nearestFirstWithBearingsToTheNearestStretch() {
         val near = doc.near(LatLon(-41.001, 173.05), 1_000.0, 5)
         assertEquals(listOf(DocKind.Track, DocKind.Hut), near.map { it.kind })
         assertEquals("Ridge Track", near.first().name)
@@ -40,14 +40,14 @@ class DocQueriesTest {
     }
 
     @Test fun snapCandidatesAreTheLinesNearThePointAndLegsAreCached() {
-        val graph = PlanMath.graph(doc)!!
-        assertEquals(1, PlanLegs.candidates(graph, LatLon(-41.0002, 173.05)).size)
-        assertTrue(PlanLegs.candidates(graph, LatLon(-41.01, 173.05)).isEmpty())
+        val router = PlanLegs(doc)
+        assertEquals(1, router.candidates(LatLon(-41.0002, 173.05)).size)
+        assertTrue(router.candidates(LatLon(-41.01, 173.05)).isEmpty())
         val plan = PlanDraft(points = listOf(LatLon(-41.0, 173.01), LatLon(-41.0, 173.09)))
-        assertEquals(nz.bushline.shared.plan.LegMode.STRAIGHT, PlanLegs.known(plan, graph).single().mode)
-        val legs = PlanLegs.legs(plan, graph)
+        assertEquals(nz.bushline.shared.plan.LegMode.STRAIGHT, router.known(plan).legs.single().mode)
+        val legs = router.legs(plan)
         assertEquals(nz.bushline.shared.plan.LegMode.FOLLOWS_LINE, legs.single().mode)
-        assertTrue(PlanLegs.known(plan, graph).single() === legs.single())
+        assertTrue(router.known(plan).legs.single() === legs.single())
     }
 
     @Test fun slimCopiesAreTrustedOnlyOnceMarkedComplete() {

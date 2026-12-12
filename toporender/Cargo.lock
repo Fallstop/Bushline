@@ -2557,6 +2557,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "topo-net-web"
+version = "0.1.0"
+dependencies = [
+ "topo-net",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "topo-netbuild"
 version = "0.1.0"
 dependencies = [

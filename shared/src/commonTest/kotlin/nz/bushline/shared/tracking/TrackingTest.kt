@@ -20,6 +20,76 @@ class TrackingTest {
         TrackSection(SectionDefinition("route", "rev", "part", vertices, 0.0,
             Polyline.length(vertices.map { it.point }), direction))
 
+    @Test fun recordingJumpBudgetIncludesTimeAndBothAccuracyRadii() {
+        val first = fix(0.0, seconds = 1, accuracy = 4.0)
+        val policy = FixPolicy()
+        assertFalse(policy.jump(first, fix(69.9, seconds = 5, accuracy = 6.0)))
+        assertTrue(policy.jump(first, fix(70.1, seconds = 5, accuracy = 6.0)))
+        assertFalse(policy.jump(first, fix(70.1, seconds = 6, accuracy = 6.0)))
+    }
+
+    @Test fun denseLineHasOneNearestPointEvenAcrossBlocksAndDuplicateRuns() {
+        val line = buildList {
+            for (i in 0..270) {
+                add(vertex(i * 5.0))
+                if (i == 64 || i == 192) repeat(99) { add(last()) }
+            }
+        }
+        for (boundary in listOf(320.0, 640.0, 960.0)) {
+            for (offset in listOf(-2.5, 0.0, 2.5)) {
+                val input = fix(boundary + offset, 3.0, accuracy = 25.0)
+                val result = SectionProgress(section(line)).update(input, input.time)
+                assertEquals(ProjectionStatus.MATCHED, result.status)
+                assertEquals(boundary + offset, result.candidates.single().originalDistanceMetres, 0.01)
+            }
+        }
+    }
+
+    @Test fun neighbouringSwitchbackBlocksAreBothConsideredUntilOneIsClippedOut() {
+        val out = (0..200).map { vertex(it * 5.0) }
+        val back = (200 downTo 0).map { vertex(it * 5.0, 8.0) }
+        val both = section(out + back, TravelDirection.REVERSE)
+        val f = fix(373.0, 4.0, accuracy = 6.0)
+        val ambiguous = SectionProgress(both).update(f, f.time)
+        assertEquals(ProjectionStatus.AMBIGUOUS, ambiguous.status)
+        assertEquals(2, ambiguous.candidates.size)
+        val clipped = TrackSection(both.definition.copy(startMetres = 252.5, endMetres = 877.5))
+        val accepted = assertNotNull(SectionProgress(clipped).update(f, f.time).accepted)
+        assertEquals(504.5, accepted.sectionTravelledMetres, 0.01)
+        assertEquals(120.5, accepted.remainingMetres, 0.01)
+    }
+
+    @Test fun offRouteSearchRefinesTheClosestBoxToTheClosestSegment() {
+        // The first box contains the fix, though the U-shaped line in it stays 300 m away.
+        val line = buildList {
+            for (i in 0..16) add(vertex(-300.0, 300.0 - i * 37.5))
+            for (i in 1..32) add(vertex(-300.0 + i * 18.75, -300.0))
+            for (i in 1..16) add(vertex(300.0, -300.0 + i * 37.5))
+            add(vertex(300.0, 80.0))
+            add(vertex(-300.0, 80.0))
+        }
+        val f = fix(0.0)
+        val result = SectionProgress(section(line)).update(f, f.time)
+        assertEquals(ProjectionStatus.OFF_ROUTE, result.status)
+        assertEquals(65, result.candidates.single().segmentIndex)
+        assertEquals(80.0, result.candidates.single().crossTrackMetres, 0.01)
+    }
+
+    @Test fun searchIncludesASectionOnTheOtherSideOfTheDateLine() {
+        val projection = LocalProjection(LatLon(-43.0, 179.9999))
+        val line = (-180..180).map {
+            val p = projection.unproject(LocalPoint(it * 3.0, 0.0))
+            TrackVertex(p.lat, p.lon)
+        }
+        for (east in listOf(-110.5, 6.0, 9.0, 388.0)) {
+            val p = projection.unproject(LocalPoint(east, 1.0))
+            val f = fix(0.0).copy(latitude = p.lat, longitude = p.lon)
+            val result = SectionProgress(section(line)).update(f, f.time)
+            assertEquals(ProjectionStatus.MATCHED, result.status)
+            assertEquals(east + 540.0, result.candidates.single().originalDistanceMetres, 0.01)
+        }
+    }
+
     @Test fun localProjectionRoundTripAcrossAntimeridian() {
         val projection = LocalProjection(LatLon(-41.0, 179.999))
         val p = LatLon(-40.999, -179.999)

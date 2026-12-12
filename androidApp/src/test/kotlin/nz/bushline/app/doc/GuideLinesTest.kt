@@ -143,7 +143,10 @@ class GuideLinesTest {
         val national = System.getenv("BUSHLINE_DOC_NATIONAL_OUT")?.let(::File)
         org.junit.Assume.assumeTrue(guideDir?.isDirectory == true && national?.isDirectory == true)
         val guide = DocGuide.read(mapOf("walks" to File(guideDir, "guide-walks.geojson")), null, "r", null, "DOC")
-        val tracks = nz.bushline.shared.doc.DocFeatures.parseTracks(File(national, "doc-tracks.geojson").readBytes())
+        // The source builder prefixes DOC files. The published replay shares
+        // tracks.geojson with the vector tile test so it only needs one copy.
+        val source = File(national, "doc-tracks.geojson").takeIf(File::isFile) ?: File(national, "tracks.geojson")
+        val tracks = nz.bushline.shared.doc.DocFeatures.parseTracks(source.readBytes())
         val doc = DocSnapshot(tracks, emptyList(), emptyList(), File("t"), File("h"), null, "r", null, "DOC")
         val coast = guide.walks.first { it.name == "Abel Tasman Coast Track" }
         var started = System.nanoTime()

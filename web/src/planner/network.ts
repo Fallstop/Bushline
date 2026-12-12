@@ -1,0 +1,94 @@
+import type { PackBlock } from '../map/packCache.ts';
+import type { LngLat } from '../lib/geo.ts';
+import { direct, onMainland, same, valid, type Leg, type Run, type RunKind, type Waypoint } from './model.ts';
+
+export interface Engine {
+  snap(lon: number, lat: number, radius: number): Uint8Array;
+  begin(fromLon: number, fromLat: number, toLon: number, toLat: number): void;
+  insert(tile: number, block: Uint8Array): void;
+  step(): Uint8Array | undefined;
+}
+
+type RangeRead = (offset: number, length: number) => Promise<Uint8Array | PackBlock>;
+const kinds: RunKind[] = ['track', 'route', 'cycle', 'vehicle', 'road', 'road', 'road', 'road', 'road', 'ferry', 'straight'];
+const utf8 = new TextDecoder();
+
+/** The same little-endian wire format as NetWire on Android (topo-net/src/session.rs). */
+class Bytes {
+  view: DataView;
+  p = 0;
+  constructor(bytes: Uint8Array) { this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); }
+  byte() { return this.view.getUint8(this.p++); }
+  short() { this.p += 2; return this.view.getUint16(this.p - 2, true); }
+  word() { this.p += 4; return this.view.getUint32(this.p - 4, true); }
+  value() { this.p += 8; return this.view.getFloat64(this.p - 8, true); }
+  point(): LngLat {
+    const lat = this.value(), lon = this.value();
+    if (!valid([lon, lat])) throw new Error('Invalid route coordinate');
+    return [lon, lat];
+  }
+  text() {
+    const n = this.short();
+    const s = utf8.decode(new Uint8Array(this.view.buffer, this.view.byteOffset + this.p, n));
+    this.p += n;
+    return s || undefined;
+  }
+  end() { if (this.p !== this.view.byteLength) throw new Error('Unexpected network response length'); }
+}
+
+/** Bound concurrency, exactly one search per session. A missing tile invalidates the entire answer. */
+async function drive(engine: Engine, read: RangeRead, next: () => Uint8Array | undefined, expected: number) {
+  for (let round = 0; round < 400; round++) {
+    const bytes = next();
+    if (!bytes) throw new Error('Missing network response');
+    const view = new Bytes(bytes);
+    const tag = view.byte();
+    if (tag === expected) return view;
+    if (tag !== 0) throw new Error('Unexpected network response');
+    const count = view.word();
+    if (!count || count > 8192 || bytes.length !== 5 + count * 16) throw new Error('Invalid tile list');
+    for (let i = 0; i < count; i += 4) {
+      const blocks = [];
+      for (let j = i; j < Math.min(count, i + 4); j++) {
+        const id = view.word(), offset = view.word(), high = view.word(), size = view.word();
+        if (high || !size || size > 16 << 20) throw new Error('Invalid network offset');
+        blocks.push(read(offset, size).then((block) => ({ id, block })));
+      }
+      for (const { id, block } of await Promise.all(blocks)) {
+        if (block instanceof Uint8Array) engine.insert(id, block);
+        else block.decode(bytes => engine.insert(id,bytes));
+      }
+    }
+  }
+  throw new Error('Route too long');
+}
+
+export async function snap(engine: Engine, read: RangeRead, point: Waypoint) {
+  if (!onMainland(point.at)) return point.at;
+  const r = await drive(engine, read, () => engine.snap(...point.at, point.site ? 75 : 35), 2);
+  const found = r.byte() === 1;
+  const at = r.point();
+  r.end();
+  return found ? at : point.at;
+}
+
+export async function follow(engine: Engine, read: RangeRead, a: LngLat, b: LngLat): Promise<Leg> {
+  if (same(a, b) || !onMainland(a) || !onMainland(b)) return direct(a, b);
+  engine.begin(...a, ...b);
+  const r = await drive(engine, read, () => engine.step(), 1);
+  const followed = r.byte() === 1;
+  r.value(); // metres, including off-network links
+  const count = r.word();
+  const runs: Run[] = [];
+  let remaining = 2_000_000;
+  for (let i = 0; i < count; i++) {
+    const kind = kinds[r.byte()], flags = r.byte(), metres = r.value(), name = r.text(), n = r.word();
+    remaining -= n;
+    if (!kind || !Number.isFinite(metres) || metres < 0 || remaining < 0) throw new Error('Invalid run');
+    const line: LngLat[] = [];
+    for (let j = 0; j < n; j++) line.push(r.point());
+    if (n >= 2) runs.push({ kind, metres, line, name, closed: !!(flags & 4) });
+  }
+  r.end();
+  return followed && runs.length ? { runs } : direct(a, b);
+}

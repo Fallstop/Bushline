@@ -1,3 +1,4 @@
+import type { Stop } from './lineStops';
 import type { LngLat } from './geo';
 import type { Alerts, GuidePlace } from './guide';
 
@@ -29,6 +30,8 @@ export interface Place {
 }
 
 export interface SearchHit {
+  /** Count for this exact DOC entry in the current guide snapshot. */
+  alertCount?: number;
   kind: 'track' | 'hut' | 'campsite' | 'walk' | 'place';
   id: string;
   name: string;
@@ -37,11 +40,14 @@ export interface SearchHit {
   bounds?: [number, number, number, number];
 }
 
+export type RouteStop = Stop<SearchHit>;
+
 export interface DocDetail {
   feature: DocFeature;
   bounds: [number, number, number, number];
   lengthMetres?: number;
   nearby: SearchHit[];
+  stops?: RouteStop[];
   /** What the DOC guide says about a hut or campsite, once the guide has loaded. */
   guide?: GuidePlace;
   alerts?: Alerts;

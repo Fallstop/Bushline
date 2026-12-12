@@ -11,6 +11,7 @@ export interface Source {
   producers: string[];
   licence: string;
   licenceUrl: string;
+  verticalDatum?: string;
   captureStart?: string;
   captureEnd?: string;
 }
@@ -28,7 +29,7 @@ export interface LayerJson {
     format: string;
     tileSize: number;
     cellZoom: number;
-    overview?: { minzoom: number; maxzoom: number };
+    overview?: { minzoom: number; maxzoom: number; sha256?: string; bytes?: number };
     schema?: { name: string; version: string };
     dem?: { encoding: string; baseShift: number; interval: number; nodata: string };
     sources: Source[];
@@ -36,12 +37,12 @@ export interface LayerJson {
   };
 }
 
-export interface Cell { x: number; y: number; minzoom: number; maxzoom: number; sourceIds: string[] }
+export interface Cell { x: number; y: number; sha256?: string; bytes?: number; minzoom: number; maxzoom: number; sourceIds: string[] }
 
 export interface DatasetFile { id: string; url: string; sha256: string; bytes: number; content: { sha256: string; bytes: number }; features: number }
 export interface Dataset { id: string; name: string; snapshotDate: string; attribution: string; files: DatasetFile[]; sources: Source[] }
 
-async function sha256(bytes: ArrayBuffer): Promise<string> {
+export async function sha256(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -71,9 +72,12 @@ export async function verified(url: string, sha: string, bytes: number, init?: R
 
 const json = <T>(buf: ArrayBuffer): T => JSON.parse(new TextDecoder().decode(buf)) as T;
 
+let triedBoot = false;
+
 export async function release(): Promise<Release> {
-  // An early fetch that failed is simply made again here.
-  const b = await boot;
+  // Discard the early result on retry, even if it was JSON with an invalid schema.
+  const b = triedBoot ? null : await boot;
+  triedBoot = true;
   if (b) return b.release;
   const res = await fetch('/v1/release', { cache: 'no-cache' });
   if (!res.ok) throw new Error(`release: HTTP ${res.status}`);
@@ -81,14 +85,18 @@ export async function release(): Promise<Release> {
 }
 
 export const layer = (r: Record) => verified(r.url, r.sha256, r.bytes).then(json<LayerJson>);
-export const dataset = (r: Record) => verified(r.url, r.sha256, r.bytes).then(json<Dataset>);
+export const dataset = (r: Record) => verified(r.url, r.sha256, r.bytes, { signal: AbortSignal.timeout(20000) }).then(json<Dataset>);
 export const cells = (l: LayerJson) =>
-  l.bushline.cells ? verified(l.bushline.cells.url, l.bushline.cells.sha256, l.bushline.cells.bytes).then((b) => json<{ cellZoom: number; cells: Cell[] }>(b)) : null;
+  l.bushline.cells ? verified(l.bushline.cells.url, l.bushline.cells.sha256, l.bushline.cells.bytes, { signal: AbortSignal.timeout(12000) }).then((b) => json<{ cellZoom: number; cells: Cell[] }>(b)) : null;
 
-/** A dataset file: verified as stored, gunzipped, verified again, parsed. */
-export async function datasetFile<T>(f: DatasetFile): Promise<T> {
-  const gz = await verified(f.url, f.sha256, f.bytes);
+/** Verify the stored file, then check the decompressed body before reading any features. */
+export async function datasetBody(f: DatasetFile): Promise<ArrayBuffer> {
+  const gz = await verified(f.url, f.sha256, f.bytes, { signal: AbortSignal.timeout(60000) });
   const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   if (plain.byteLength !== f.content.bytes || (await sha256(plain)) !== f.content.sha256) throw new Error(`${f.id}: content does not match`);
-  return json<T>(plain);
+  return plain;
+}
+
+export function datasetFile<T>(f: DatasetFile): Promise<T> {
+  return datasetBody(f).then(json<T>);
 }

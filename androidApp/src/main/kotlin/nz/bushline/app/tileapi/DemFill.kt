@@ -12,8 +12,9 @@ import java.io.ByteArrayOutputStream
 /**
  * MapLibre Native 13.7.1 decodes raster-dem tiles with BitmapFactory's premultiplied default, so an alpha-0
  * no-data pixel reaches the hillshade as RGB 0, which the `mapbox` encoding reads as −10,000 m. Every coast
- * and survey edge then drew a false cliff (review finding #29, seen on Android 16). MapLibre's client gets
- * DEM tiles with no-data as opaque sea level instead; profiles keep the plain client, so their gaps stay gaps.
+ * and survey edge then drew a false cliff (review finding #29, seen on Android 16). The stock SDK uses
+ * this compatibility interceptor. Bushline's build handles the mask directly in native DEMData.
+ * Profiles always use the plain client so their gaps stay gaps.
  */
 class DemFillInterceptor(
     /** The 0 m colour of a release layer MapLibre draws as relief, or null for any other layer. */

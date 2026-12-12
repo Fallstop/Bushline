@@ -43,9 +43,10 @@ class ReliefTest {
         assertTrue("vector Topo prints its own relief", ids(s).none { it.startsWith("relief-raster") })
     }
 
-    @Test fun bothDemSourcesAskForFilledTilesAndCarryTheReloadGeneration() {
+    @Test fun eachDemDecoderHasItsOwnCacheKeyAndReloadGeneration() {
         val release = TestRelease.of(*(TestRelease.NZ.indices + DemFixture.index()).toTypedArray())
-        for ((generation, fragment) in listOf(0 to "#fill", 3 to "#fill-3")) {
+        val key = if (nz.bushline.app.BuildConfig.NATIVE_AVIF) "#mask" else "#fill"
+        for ((generation, fragment) in listOf(0 to key, 3 to "$key-3")) {
             val sources = Json.parseToJsonElement(AlidadeStyle.build(template, release, origin, generation = generation)).jsonObject.getValue("sources").jsonObject
             for (id in listOf("dem", "dem-overview")) {
                 val tiles = sources.getValue(id).jsonObject.getValue("tiles").jsonArray.map { it.jsonPrimitive.content }
@@ -53,7 +54,7 @@ class ReliefTest {
             }
             val other = sources.values.map { it.jsonObject }.filter { it["type"]?.jsonPrimitive?.content != "raster-dem" && "tiles" in it }
                 .flatMap { it.getValue("tiles").jsonArray.map { t -> t.jsonPrimitive.content } }
-            assertTrue(other.isNotEmpty() && other.none { "fill" in it })
+            assertTrue(other.isNotEmpty() && other.none { "#fill" in it || "#mask" in it })
         }
     }
 

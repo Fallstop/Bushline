@@ -44,4 +44,26 @@ class WalkTrailTest {
         assertEquals(1, before.single().size)
         assertEquals(2, trail.runs().single().size)
     }
+
+    @Test fun prefixViewsSurviveGapsAndRepeatedArrayGrowth() {
+        val trail = WalkTrail()
+        val views = mutableListOf<List<List<nz.bushline.shared.geo.LatLon>>>()
+        repeat(200) { n ->
+            repeat(7) { k ->
+                trail.take(record(RecordKind.FIX, 1L + n * 7 + k, 173 + n / 1000.0 + k / 100_000.0))
+                if (k == 1) views += trail.positions()
+            }
+            trail.take(record(RecordKind.PAUSE, 8L + n * 7))
+        }
+        for ((n, view) in views.withIndex()) {
+            assertEquals(n + 1, view.size)
+            assertEquals(2, view.last().size)
+            assertEquals(173 + n / 1000.0, view.last().first().lon)
+            if (n > 0) assertEquals(7, view[n - 1].size)
+            assertFailsWith<IndexOutOfBoundsException> { view[n + 1] }
+            assertFailsWith<IndexOutOfBoundsException> { view[n][2] }
+            assertFailsWith<IndexOutOfBoundsException> { view[n][-1] }
+        }
+        assertEquals(trail.runs().map { run -> run.map { it.at } }, trail.positions())
+    }
 }

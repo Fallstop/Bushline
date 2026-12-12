@@ -17,6 +17,10 @@ data class NztmPoint(val easting: Double, val northing: Double)
  * to n^6 (Karney 2011), which is sub-millimetre within New Zealand.
  */
 object Nztm {
+    /** The mainland map region where Bushline displays NZTM grid references. The outlying
+     * islands have different grids. Keep their coordinates in decimal degrees. */
+    val mapRegion = BoundingBox(165.9, -48.0, 180.0, -33.0)
+
     private const val A = 6_378_137.0
     private const val F = 1 / 298.257222101
     private const val K0 = 0.9996

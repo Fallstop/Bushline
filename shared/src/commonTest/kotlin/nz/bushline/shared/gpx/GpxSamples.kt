@@ -124,10 +124,10 @@ object GpxSamples {
     val MESSY = """<gpx version="1.1" creator="Some Watch">
   <trk><name>Day 1</name>
     <trkseg></trkseg>
-    <trkseg><trkpt lat="-44.70" lon="168.20"/><trkpt lat="0" lon="0"/><trkpt lat="-44.71" lon="168.21"/></trkseg>
+    <trkseg><trkpt lat="-44.70" lon="168.20"/><trkpt lat="-44.71" lon="168.21"/><trkpt lat="0" lon="0"/><trkpt lat="-45.70" lon="168.25"/><trkpt lat="-45.71" lon="168.26"/></trkseg>
     <trkseg><trkpt lat="-44.72" lon="168.22"/></trkseg>
   </trk>
-  <trk><trkseg><trkpt lat="-44.71" lon="168.21"/><trkpt lat="north" lon="168.3"/><trkpt lat="-44.73" lon="168.25"/></trkseg></trk>
+  <trk><trkseg><trkpt lat="-44.71" lon="168.21"/><trkpt lat="-44.72" lon="168.22"/><trkpt lat="north" lon="168.3"/><trkpt lat="-44.73" lon="168.25"/><trkpt lat="-44.74" lon="168.26"/></trkseg></trk>
   <trk><name>Nothing here</name><trkseg/></trk>
 </gpx>
 """

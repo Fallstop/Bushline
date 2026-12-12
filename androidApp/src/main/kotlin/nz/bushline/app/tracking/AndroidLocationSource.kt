@@ -7,6 +7,7 @@ import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +18,8 @@ import nz.bushline.shared.tracking.*
  * provider answers too, so the map can show where you are indoors within a second or two.
  */
 data class LocationRequestIntent(val intervalMillis: Long = 5_000, val minDistanceMetres: Float = 3f,
-                                 val diagnostics: Boolean = false, val gnssOnly: Boolean = true) {
+                                 val diagnostics: Boolean = false, val gnssOnly: Boolean = true,
+                                 val preciseMap: Boolean = false) {
     init { require(intervalMillis > 0 && minDistanceMetres.isFinite() && minDistanceMetres >= 0) }
 }
 enum class LocationSourceState { STOPPED, REQUESTING, PERMISSION_REQUIRED, HARDWARE_UNAVAILABLE, PROVIDER_DISABLED, ERROR }
@@ -70,7 +72,11 @@ class AndroidLocationSource(
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
             }
             listener = callbacks
-            manager.requestLocationUpdates(provider, intent.intervalMillis, intent.minDistanceMetres, callbacks, handler.looper)
+            val quality = if (provider == LocationManager.GPS_PROVIDER || intent.preciseMap)
+                LocationRequest.QUALITY_HIGH_ACCURACY else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
+            val request = LocationRequest.Builder(intent.intervalMillis).setQuality(quality)
+                .setMinUpdateDistanceMeters(intent.minDistanceMetres).build()
+            manager.requestLocationUpdates(provider, request, { command -> handler.post(command) }, callbacks)
             // A recent position is shown at once; the display policy drops it if it is too old.
             if (provider == LocationManager.FUSED_PROVIDER) manager.getLastKnownLocation(provider)?.let { last ->
                 handler.post { guarded(token) { LocationMapping.map(last, clock.now().bootId)?.let(onFix) } }

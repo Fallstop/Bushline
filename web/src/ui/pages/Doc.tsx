@@ -1,14 +1,21 @@
+import { docLink } from '../../lib/mapLinks';
+import { Share } from '../Share';
+import { MissingData, ReferenceStatus } from '../ReferenceStatus';
+import { LineStops } from '../LineStops';
+import { DocTrip } from '../DocTrip';
+import { TripActions, collapse } from '../TripTools';
 import { useEffect, useState } from 'react';
 import { docDetail, wantGuide } from '../../lib/data';
 import { formatDistance, formatLatLon, formatNztm, fromHere, toNztm, type LngLat } from '../../lib/geo';
 import { detailLines } from '../../lib/guide';
 import type { DocDetail, DocFeature } from '../../lib/types';
-import { frame, flyTo, useMap } from '../../map/controller';
+import { frameLinkedDoc, frame, flyTo, useMap } from '../../map/controller';
 import { useApp } from '../../state/store';
-import { Action, Fact, More, PageHeader, Row, Section, sentence, shareLink, snapshot } from '../common';
+import { Action, Fact, More, PageHeader, Row, Section, sentence, snapshot } from '../common';
 import { DocLink, GuideDate, Intro, Photos, Sections } from '../guide';
 import { GuideAlerts } from '../GuideAlerts';
 import { openHit } from './Home';
+import { usePin } from './Place';
 
 const char = (f: DocFeature, key: string) => f.properties.characteristics?.[key]?.filter((v): v is string => v != null) ?? [];
 const one = (f: DocFeature, key: string) => char(f, key)[0];
@@ -35,11 +42,13 @@ export function Doc({ id }: { id: string }) {
   const [d, setD] = useState<DocDetail | null | undefined>(undefined);
   const position = useMap((s) => s.position);
   const datasets = useMap((s) => s.datasets);
+  const docState = useMap(s => s.availability.doc);
   const docDate = datasets.find((x) => x.id === 'doc')?.snapshotDate;
   const guideInfo = datasets.find((x) => x.id === 'doc-guide');
   const guideDate = snapshot(guideInfo?.snapshotDate);
   const selectTrack = useApp((s) => s.selectTrack);
 
+  usePin(d?.feature.geometry.type === 'Point' ? d.feature.geometry.coordinates : undefined);
   useEffect(() => wantGuide(), []);
   useEffect(() => {
     let live = true;
@@ -48,20 +57,23 @@ export function Doc({ id }: { id: string }) {
       live = false;
     };
     // The guide's info changes when it loads and when newer live alerts arrive.
-  }, [id, datasets.length, guideInfo]);
+  }, [id, docState, guideInfo]);
 
   useEffect(() => {
-    if (d?.feature.properties.kind === 'tracks') selectTrack(d.feature.properties.assetId);
-  }, [d, selectTrack]);
+    if (!d) return;
+    const geometry = d.feature.geometry;
+    if (geometry.type === 'Point') frameLinkedDoc(id, geometry.coordinates);
+    else frameLinkedDoc(id, undefined, d.bounds);
+    if (d.feature.properties.kind === 'tracks') selectTrack(d.feature.properties.assetId);
+  }, [d, id, selectTrack]);
 
-  if (d === undefined) return <PageHeader title="Loading" meta={<span className="loading-dots">DOC data</span>} />;
+  if (d === undefined || (!d && !docDate)) return <ReferenceStatus id="doc" />;
   if (d === null) return <PageHeader title="Not found" meta="This DOC item is not in the current data." />;
 
   const f = d.feature;
   const p = f.properties;
   const raw = (p.rawProperties ?? {}) as { [k: string]: unknown };
   const status = one(f, 'USER_STATUS');
-  const link = `${location.origin}/?doc=${encodeURIComponent(f.id)}${location.hash}`;
   const at: LngLat = f.geometry.type === 'Point' ? f.geometry.coordinates : [(d.bounds[0] + d.bounds[2]) / 2, (d.bounds[1] + d.bounds[3]) / 2];
 
   if (p.kind === 'tracks') {
@@ -74,13 +86,14 @@ export function Doc({ id }: { id: string }) {
           <PageHeader eyebrow="DOC track" title={p.name} meta={meta} />
         </div>
         <div className="actions">
-          <Action icon="frame" primary onClick={() => frame(d.bounds, 15)}>
+          <Action icon="frame" onClick={() => { collapse(); frame(d.bounds, 15); }}>
             Show all of it
           </Action>
-          <Action icon="share" onClick={() => shareLink(p.name, link)}>
-            Share
-          </Action>
+          <Share title={p.name} hash={docLink(f.id, at, true)} />
         </div>
+        {f.geometry.type !== 'Point' && <DocTrip name={p.name}
+          lines={f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates}
+          closed={status === 'CLSD' || status === 'CLOSED'} unformed={one(f,'WEB_CATEGORY_TRACK') === 'Route'} />}
         {status === 'CLSD' && <p className="note warn">DOC lists this track as closed. Check DOC for alerts before you go.</p>}
         {accuracy.includes('default geometry') && <p className="note">This line is approximate in places. Follow the track and its markers on the ground.</p>}
         {p.clipped && <p className="note">The map’s DOC data stops part-way along this track.</p>}
@@ -88,17 +101,11 @@ export function Doc({ id }: { id: string }) {
         {d.walks && d.walks.length > 0 && (
           <Section title="DOC walks">
             {d.walks.map((w) => (
-              <Row key={w.id} mark="walk" title={w.name} sub={w.detail} onClick={() => openHit(w)} />
+              <Row key={w.id} mark="walk" alerts={w.alertCount} title={w.name} sub={w.detail} onClick={() => openHit(w)} />
             ))}
           </Section>
         )}
-        {d.nearby.length > 0 && (
-          <Section title="Huts and campsites">
-            {d.nearby.map((h) => (
-              <Row key={h.id} mark={h.kind as 'hut'} title={h.name} sub={sentence(h.kind)} onClick={() => openHit(h)} />
-            ))}
-          </Section>
-        )}
+        <LineStops stops={d.stops} pieces={pieces} />
         <More title="About this data">
           {pieces > 1 && <Fact k="Pieces" v={pieces} />}
           {accuracy && <Fact k="Line drawn" v={accuracy} />}
@@ -131,15 +138,15 @@ export function Doc({ id }: { id: string }) {
       <div data-peek>
         <PageHeader eyebrow={eyebrow} title={p.name} meta={meta} />
       </div>
+      <TripActions point={{ at, name: p.name, site: true }} />
       <div className="actions">
-        <Action icon="frame" primary onClick={() => flyTo(at, 14)}>
+        <Action icon="frame" onClick={() => { collapse(); flyTo(at, 14); }}>
           Show on map
         </Action>
-        <Action icon="share" onClick={() => shareLink(p.name, link)}>
-          Share
-        </Action>
+        <Share title={p.name} hash={docLink(f.id, at, false)} />
       </div>
       {status && status !== 'OPEN' && <p className="note warn">DOC lists this {camp ? 'campsite' : 'hut'} as {sentence(status).toLowerCase()}.</p>}
+      <MissingData guideOnly />
       <GuideAlerts alerts={d.alerts} url={g?.url} />
       {g?.photos && <Photos photos={g.photos} />}
       {g && <Intro intro={g.intro} body={g.body} />}
@@ -175,7 +182,7 @@ export function Doc({ id }: { id: string }) {
       {d.nearby.length > 0 && (
         <Section title="Nearby">
           {d.nearby.map((h) => (
-            <Row key={h.id} mark={h.kind as 'hut'} title={h.name} sub={sentence(h.kind)} trail={h.detail} onClick={() => openHit(h)} />
+            <Row key={h.id} mark={h.kind as 'hut'} alerts={h.alertCount} title={h.name} sub={sentence(h.kind)} trail={h.detail} onClick={() => openHit(h)} />
           ))}
         </Section>
       )}

@@ -8,11 +8,11 @@ import nz.bushline.app.topo.TopoPins
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.offline.AreaQuote
-import nz.bushline.shared.offline.AreaQuotes
 import nz.bushline.shared.tileapi.AreaPlanner
 
-internal data class Receipt(val manifest: HostedManifest, val metadata: VerifiedRelease) {
-    val hashes get() = manifest.components.map { it.objectRef.sha256 }.toSet()
+internal data class Receipt(val manifest: HostedManifest, val metadata: VerifiedRelease, val missing: Set<String> = emptySet()) {
+    val hashes = manifest.components.map { it.objectRef.sha256 }.toSet() - missing
+    val missingBytes = manifest.components.sumOf { if (it.objectRef.sha256 in missing) it.objectRef.bytes else 0L }
 }
 
 /** The store's view, read only while no transfer holds its monitor. */
@@ -30,11 +30,28 @@ internal data class StoreSnap(
     /** A Topo download not finished yet. */
     fun topoPending(id: String) = topo.areas[id]?.pending
 
+    /** A prepared job can finish without a network or a JobScheduler host.
+     * A partial file never counts, even if its last chunk has arrived. */
+    fun readyHere(rec: AreaRecord): Boolean {
+        if (rec.updateRequested) return false
+        val job = jobs[rec.id]
+        val pending = topoPending(rec.id)
+        if (job == null && pending == null) return false
+        if (TOPO_LAYER in rec.layers && pending == null && topo.areas[rec.id]?.installed == null) return false
+        if (job == null && rec.id !in installed) return false
+        return (pending == null || pending.missing == 0L) &&
+            job?.manifest?.components.orEmpty().all { it.objectRef.sha256 in hashes }
+    }
+
     companion object {
         /** Receipts are immutable per area revision, so their decoded metadata is cached across reads. */
         fun read(areas: AreaStore, decode: (String, HostedManifest) -> VerifiedRelease, pins: TopoPins? = null): StoreSnap {
             val s = areas.store
-            val installed = s.installedIds().associateWith { id -> s.installedManifest(id)!!.let { Receipt(it, decode(id, it)) } }
+            val unavailable = s.missingObjects()
+            val installed = s.installedIds().associateWith { id -> s.installedManifest(id)!!.let { m ->
+                val missing = if (unavailable.isEmpty()) emptySet() else m.components.mapNotNullTo(HashSet()) { it.objectRef.sha256.takeIf(unavailable::contains) }
+                Receipt(m, decode(id, m), missing)
+            } }
             val jobs = s.jobs().associateBy { it.manifest.packId }
             return StoreSnap(installed, jobs, jobs.mapValues { decode(it.key, it.value.manifest).release.id },
                 jobs.mapValues { s.durableBytes(it.value.manifest) }, s.usage(), pins?.status() ?: TopoPins.Status())
@@ -47,14 +64,20 @@ internal data class StoreSnap(
  * from [base] (already on the phone) to [total]; the Topo blocks from [topoDone] to [topoTotal].
  */
 internal class Running(
-    val id: String, val host: TransferHost, val control: nz.bushline.app.download.DownloadControl,
-    durable: Map<String, Long>, val base: Long, val total: Long, @Volatile var name: String,
+    val id: String, val host: TransferHost?, val control: nz.bushline.app.download.DownloadControl,
+    durable: Map<String, Long>, val base: Long, val total: Long, @Volatile var name: String, val ring: List<nz.bushline.shared.tileapi.Point>,
     private val topoTotal: Long = 0, topoDone: Long = 0,
 ) {
     private val bytes = java.util.concurrent.ConcurrentHashMap(durable)
     private val topo = java.util.concurrent.atomic.AtomicLong(topoDone)
+    private val blocks = java.util.concurrent.ConcurrentHashMap<String, Long>()
     fun progress(sha: String, durable: Long) { bytes[sha] = durable }
     fun topoProgress(kept: Long) { topo.addAndGet(kept) }
+    fun topoKept(pack: String, tiles: LongArray, batch: List<Int>) = batch.forEach { i ->
+        blocks[nz.bushline.shared.offline.AreaPieces.topoKey(pack, tiles[i * 5], tiles[i * 5 + 1], tiles[i * 5 + 2])] = tiles[i * 5 + 4]
+    }
+    /** Writes what this transfer has made durable, piece by piece, over [done]. */
+    fun overlay(done: MutableMap<String, Long>) { done.putAll(bytes); done.putAll(blocks) }
     val done: Long get() = (bytes.values.sum() - base).coerceAtLeast(0) + topo.get().coerceAtMost(topoTotal)
     /** What this download fetches in all. */
     val size: Long get() = total - base + topoTotal
@@ -78,10 +101,13 @@ internal object AreaUiBuilder {
         val release = current ?: return emptyMap()
         return snap.installed.mapNotNull { (id, receipt) ->
             val rec = recs[id] ?: return@mapNotNull null
-            if (receipt.metadata.release.id == release.release.id) return@mapNotNull null
+            if (receipt.metadata.release.id == release.release.id) {
+                return@mapNotNull if (receipt.missing.isEmpty()) null
+                else id to UpdateUi(release.release.id, receipt.missingBytes, receipt.missing.size)
+            }
             val indices = release.indices.filter { it.layer.id in rec.layers && it.layer.id !in RETIRED_LAYERS }
             if (indices.isEmpty()) return@mapNotNull null
-            val plan = runCatching { AreaPlanner.plan(indices, rec.ring, AreaQuotes.ALL_ZOOMS, snap.hashes, receipt.hashes) }.getOrNull()
+            val plan = runCatching { rec.plan(indices, snap.hashes, receipt.hashes, rec.tilesFor(indices, receipt.manifest.tiles)) }.getOrNull()
                 ?: return@mapNotNull null
             // Same archives under a new release name render identically: nothing to offer.
             if (plan.objects.map { it.sha256 }.toSet() == receipt.hashes) return@mapNotNull null
@@ -96,11 +122,19 @@ internal object AreaUiBuilder {
             val meta = snap.installed[id]?.metadata ?: return@mapNotNull null
             val hashes = m.components.map { it.objectRef.sha256 }.toSet()
             val cells = meta.indices.flatMap { i -> i.cells.filter { it.archive.blob.sha256 in hashes }.map { i.layer to it } }
-            if (cells.isEmpty()) return@mapNotNull null
-            val bounds = cells.map { (l, c) -> nz.bushline.shared.tileapi.Tile(l.cellZoom, c.x, c.y) }.map(::tileBounds)
+            // A small area may consist exclusively of individual tiles. Use
+            // its finest level to avoid framing the whole country at z0.
+            val parts = m.tiles.flatMap { it.parts.keys }
+            val finest = parts.maxOfOrNull { it.z }
+            val ground = cells.map { (l, c) -> nz.bushline.shared.tileapi.Tile(l.cellZoom, c.x, c.y) } +
+                parts.filter { it.z == finest }
+            if (ground.isEmpty()) return@mapNotNull null
+            val bounds = ground.map(::tileBounds)
             val ring = AreaPlanner.bounds(nz.bushline.shared.tileapi.Bounds(bounds.minOf { it[0] }, bounds.minOf { it[1] }, bounds.maxOf { it[2] }, bounds.maxOf { it[3] }))
             // Its old revision counter is unknown; starting high keeps new revisions clear of used ones.
-            AreaRecord(id, "Offline area", ring, cells.map { AreaRecords.migrateLayer(it.first.id) }.toSet(), 0, wanted = false, next = 1000)
+            val layers = cells.mapTo(mutableSetOf()) { AreaRecords.migrateLayer(it.first.id) }
+            m.tiles.mapTo(layers) { it.layer.id }
+            AreaRecord(id, "Offline area", ring, layers, 0, wanted = false, next = 1000)
         }
 
     private fun tileBounds(t: nz.bushline.shared.tileapi.Tile): DoubleArray {
@@ -111,7 +145,7 @@ internal object AreaUiBuilder {
 
     fun build(
         recs: Map<String, AreaRecord>, snap: StoreSnap, running: Running?, failures: Map<String, String>, notes: Map<String, String>,
-        offers: Map<String, UpdateUi>, networkUp: Boolean, configured: Boolean, release: String?,
+        offers: Map<String, UpdateUi>, waiting: JobPhase, configured: Boolean, release: String?,
         quoteOf: (AreaRecord, Receipt) -> AreaQuote?,
     ): OfflineUi {
         val areas = recs.values.sortedBy { it.created }.map { rec ->
@@ -121,25 +155,28 @@ internal object AreaUiBuilder {
                 snap.jobs.filterKeys { it != rec.id }.values.flatMap { j -> j.manifest.components.map { it.objectRef.sha256 } }
             val topo = snap.topo.areas[rec.id]
             val installed = receipt?.let { r ->
-                val unique = r.manifest.components.distinctBy { it.objectRef.sha256 }
-                InstalledUi(r.metadata.release.id, r.metadata.release.published, unique.sumOf { it.objectRef.bytes } + (topo?.installed?.bytes ?: 0),
-                    unique.filter { it.objectRef.sha256 !in others }.sumOf { it.objectRef.bytes } + (topo?.ownBytes ?: 0), quoteOf(rec, r))
+                val unique = r.manifest.components.filterNot { it.objectRef.sha256 in r.missing }.distinctBy { it.objectRef.sha256 }
+                InstalledUi(r.metadata.release.id, r.metadata.release.published, unique.sumOf { it.objectRef.bytes } + (topo?.installed?.let { it.bytes - it.missing } ?: 0),
+                    unique.filter { it.objectRef.sha256 !in others }.sumOf { it.objectRef.bytes } + (topo?.ownBytes ?: 0), quoteOf(rec, r),
+                    r.missingBytes + (topo?.installed?.missing ?: 0),
+                    TOPO_LAYER in rec.layers && (topo?.installed == null || topo.installed.missingIndex))
             }
-            AreaUi(rec, installed, job(rec, snap, running, failures[rec.id], notes[rec.id], networkUp),
+            AreaUi(rec, installed, job(rec, snap, running, failures[rec.id], notes[rec.id], waiting),
                 offers[rec.id].takeIf { snap.jobs[rec.id] == null && snap.topoPending(rec.id) == null && !rec.updateRequested })
         }
-        val installedBytes = snap.installed.values.flatMap { it.manifest.components.map { c -> c.objectRef } }.distinctBy { it.sha256 }.sumOf { it.bytes }
+        val installedBytes = snap.installed.values.flatMap { r -> r.manifest.components.map { it.objectRef } }
+            .distinctBy { it.sha256 }.sumOf { if (it.sha256 in snap.hashes) it.bytes else 0L }
         return OfflineUi(false, configured, release, areas, snap.usage, snap.hashes, installedBytes = installedBytes + snap.topo.keptBytes,
             topoDiskBytes = snap.topo.diskBytes)
     }
 
-    private fun job(rec: AreaRecord, snap: StoreSnap, running: Running?, failure: String?, note: String?, networkUp: Boolean): AreaJobUi? {
+    private fun job(rec: AreaRecord, snap: StoreSnap, running: Running?, failure: String?, note: String?, waiting: JobPhase): AreaJobUi? {
         val stored = snap.jobs[rec.id]
         val update = snap.installed[rec.id] != null
         val topo = snap.topoPending(rec.id)
         if (running?.id == rec.id) return AreaJobUi(JobPhase.Running, running.done, running.size, null, update)
         if (stored == null && topo == null) {
-            if (rec.wanted) return AreaJobUi(if (running != null) JobPhase.Queued else waiting(networkUp), 0, 0, note, update)
+            if (rec.wanted) return AreaJobUi(if (running != null) JobPhase.Queued else waiting, 0, 0, note, update)
             if (failure != null) return AreaJobUi(JobPhase.Failed, 0, 0, failure, update)
             // Queued, then paused before its turn: still an area to resume, not a dead record.
             return if (update) null else AreaJobUi(JobPhase.Paused, 0, 0, null, false)
@@ -150,7 +187,7 @@ internal object AreaUiBuilder {
         val total = unique.sumOf { it.bytes } - base + (topo?.fetch ?: 0)
         // The store records an interrupted transfer as FAILED too; only a reason kept this run means Retry.
         val phase = when {
-            rec.wanted -> if (running != null) JobPhase.Queued else waiting(networkUp)
+            rec.wanted -> if (running != null) JobPhase.Queued else waiting
             failure != null -> JobPhase.Failed
             stored?.state == DownloadState.CANCELLED -> JobPhase.Cancelled
             else -> JobPhase.Paused
@@ -158,5 +195,4 @@ internal object AreaUiBuilder {
         return AreaJobUi(phase, done, total, if (rec.wanted) note else failure, update)
     }
 
-    private fun waiting(networkUp: Boolean) = if (networkUp) JobPhase.Starting else JobPhase.WaitingForNetwork
 }

@@ -11,6 +11,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FormatAndRulerTest {
+    @Test fun smallAreasAreNotRoundedUpToASquareKilometre() {
+        assertEquals("1,250 m²", Units.area(0.00125))
+        assertEquals("1.0 ha", Units.area(0.01))
+        assertEquals("14.8 ha", Units.area(0.148))
+        assertEquals("1.0 km²", Units.area(1.0))
+        assertEquals("2.2 km²", Units.area(2.22))
+        assertEquals("1,266 km²", Units.area(1266.15))
+    }
+
     @Test fun distancesSwitchUnitsAndPrecision() {
         assertEquals("480 m", Units.distance(480.4))
         assertEquals("1.24 km", Units.distance(1238.0))

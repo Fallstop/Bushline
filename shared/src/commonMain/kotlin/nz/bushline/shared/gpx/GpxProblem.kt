@@ -4,6 +4,7 @@ import nz.bushline.shared.format.Units
 
 /** Why a file could not be imported, in words for the person holding the phone. */
 sealed class GpxProblem(val message: String) {
+    class TooManyChanges(limit: Int) : GpxProblem("This file has more than ${Units.number(limit.toDouble())} changes of path type. Split the track into shorter files.")
     class TooLarge(val bytes: Long, val limit: Long) :
         GpxProblem("This file is ${Units.bytes(bytes)}. Bushline imports GPX files up to ${Units.bytes(limit)}.")
 

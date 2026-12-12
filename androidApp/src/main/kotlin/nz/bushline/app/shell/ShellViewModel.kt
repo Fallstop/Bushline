@@ -13,6 +13,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,21 +28,22 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import nz.bushline.app.BushlineApplication
 import nz.bushline.app.library.ImagePin
 import nz.bushline.app.tracking.FollowStatusRules
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
-import nz.bushline.app.tracking.RecordingUi
 import nz.bushline.app.tracking.TrackingService
 import nz.bushline.shared.geo.BoundingBox
-import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.tracking.ClockReading
 import nz.bushline.shared.tracking.SectionDefinition
@@ -50,7 +53,7 @@ import nz.bushline.shared.tracking.SessionState
 sealed interface LocationAction {
     data object Locate : LocationAction
     data object Satellites : LocationAction
-    data class Follow(val section: SectionDefinition, val title: String) : LocationAction
+    data class Follow(val section: SectionDefinition, val title: String, val start: LatLon) : LocationAction
     data object Record : LocationAction
     data object Resume : LocationAction
 }
@@ -63,6 +66,27 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = (app as BushlineApplication).graph
     private val _state = MutableStateFlow(ShellState())
     val state: StateFlow<ShellState> = _state.asStateFlow()
+    val planTaps = PlanTaps(viewModelScope, ::update)
+    val network get() = graph.network
+    val drawingBoundary = graph.offline.draft.map { it?.editing == true }.distinctUntilChanged()
+
+    fun boundaryPoint(at: LatLon) {
+        graph.offline.draft.update { area -> area?.edit { it.add(nz.bushline.shared.tileapi.Point(at.lon, at.lat)) } }
+    }
+
+    fun addPoint(router: PlanLegs?, at: LatLon, label: String?, hut: Boolean) {
+        val plan = state.value.plan ?: return
+        val snapToPaths = plan.snapForEdit()
+        if (!snapToPaths && planTaps.idle) {
+            update { s -> if (s.plan?.session == plan.session) s.copy(plan = s.plan.put(at, label)) else s }
+            return
+        }
+        val snap: (() -> LatLon)? = if (!snapToPaths) null else ({
+            val engine = router ?: PlanLegs(graph.doc.value, network.takeIf { it.name.value != null })
+            engine.place(at, plan, hut)
+        })
+        planTaps.enqueue(plan.session, at, label, plan.editing, snap)
+    }
 
     /** The release the map draws, or null with known = false until the persisted release has been read. */
     val mapRelease: StateFlow<MapRelease> = combine(graph.tiles.loaded, graph.tiles.release) { known, r -> MapRelease(known || r != null, r) }
@@ -84,10 +108,6 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private var sentToSettings = false
-    private var centreOnNextFix = false
-    /** Like [centreOnNextFix], for a walk just started; dropped once the store shows anything but that walk running. */
-    private var centreOnWalk = false
-    private var walkBefore: RecordingUi? = null
     private var notificationsAskedThisLaunch = false
 
     // Freshness ticks only while the app is visible and something live is on screen.
@@ -106,12 +126,48 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val pageCompass = _state.map { Route.Position in it.stack }.distinctUntilChanged().flatMapLatest { shown ->
         if (shown) graph.compass.live.sample(500).onStart { emit(graph.compass.live.value) } else flowOf(nz.bushline.app.tracking.LiveCompass())
     }
+    /** Keep the full geometry only while its route (or an editor/tool over it) is open. */
+    private val openRoute = combine(graph.library.state, _state.map { s ->
+        (s.stack.lastOrNull { it is Route.SavedRoute } as? Route.SavedRoute)?.id
+    }.distinctUntilChanged()) { library, id ->
+        id?.let { library.routes.firstOrNull { it.id == id && it.archive != null } }
+    }.distinctUntilChanged().mapLatest { entry ->
+        if (entry == null) null else withContext(Dispatchers.IO) {
+            val full = runCatching { graph.library.open(entry).also { it.parts } }
+                .onFailure { android.util.Log.w("Bushline", "Could not open saved route", it) }.getOrNull()
+            OpenRoute(entry, full)
+        }
+    }
+
+    private val openWalk = combine(graph.library.walks, _state.map { s ->
+        (s.stack.lastOrNull { it is Route.Recording } as? Route.Recording)?.id
+    }.distinctUntilChanged()) { walks, id ->
+        id?.let { walks.firstOrNull { it.id == id && it.index != null } }
+    }.distinctUntilChanged().mapLatest { entry ->
+        if (entry == null) null else withContext(Dispatchers.IO) {
+            val context = currentCoroutineContext()
+            val full = try {
+                graph.library.open(entry) { context.ensureActive() }
+            } catch (e: Exception) {
+                context.ensureActive()
+                android.util.Log.w("Bushline", "Could not open recorded walk", e)
+                null
+            }
+            OpenWalk(entry, full)
+        }
+    }
+
     val live: StateFlow<LiveUi> = combine(
         combine(graph.location.live, pageCompass, graph.sessions.state, ::Triple),
-        combine(graph.library.state, graph.library.walks, graph.topo.packs, ::Triple),
-        combine(graph.tiles.release, combine(graph.doc, graph.guide, ::Pair), graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
-    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify) ->
-        LiveUi(loc, compass, rec, now, blockedNow, notify, release, nz.bushline.app.map.TopoCredit.editions(topo), docs.first, docs.second, yours, walks, net, hasServer)
+        combine(
+            combine(graph.library.state, openRoute, graph.library.problem, ::Triple),
+            combine(graph.library.walks, openWalk, ::Pair), graph.topo.packs, ::Triple,
+        ),
+        combine(mapRelease, combine(graph.doc, graph.guide, ::Pair), graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
+        combine(graph.places.catalog, graph.places.busy, ::Pair),
+    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify), (places, loading) ->
+        LiveUi(loc, compass, rec, now, blockedNow, notify, release.release, nz.bushline.app.map.TopoCredit.editions(topo), docs.first, docs.second,
+            yours.first, walks.first, net, hasServer, places, loading, yours.second, walks.second, yours.third, overviewOnly = release.known && release.release == null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(
@@ -121,28 +177,39 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         requestPosition = { request(LocationAction.Locate) },
         openInternetSettings = { settings(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) },
         showSatellites = { request(LocationAction.Satellites) },
-        startFollowing = { def, title -> request(LocationAction.Follow(def, title)) },
+        startFollowing = { def, title, start -> request(LocationAction.Follow(def, title, start)) },
         recordWalk = { request(LocationAction.Record) },
         pauseFollowing = { TrackingService.send(app, TrackingService.ACTION_PAUSE) },
+        reanchor = { graph.sessions.reanchor(it) },
         resumeFollowing = { request(LocationAction.Resume) },
         endFollowing = { update { it.copy(confirm = null) }; TrackingService.send(app, TrackingService.ACTION_STOP) },
-        dismissFollowing = { graph.sessions.dismiss() },
+        dismissFollowing = {
+            graph.sessions.dismiss()
+            update { if (it.planning) it else it.resumeInterrupted() }
+        },
         openLocationSettings = { settings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
         openAppSettings = { sentToSettings = true; settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))) },
-        refreshMap = { graph.tiles.refresh() },
+        refreshMap = { graph.tiles.refresh(); graph.topo.recheck(); graph.topo.retryTiles() },
         yours = YoursActions(
             savePlace = { p, done -> graph.library.update(done) { f -> f.copy(places = f.places.filterNot { it.id == p.id } + p) } },
             deletePlace = { id -> graph.library.update { f -> f.copy(places = f.places.filterNot { it.id == id }) } },
-            saveRoute = { r, done -> graph.library.update(done) { f -> f.copy(routes = f.routes.filterNot { it.id == r.id } + r) } },
+            saveRoute = { route, revision, done ->
+                graph.appScope.launch { done(graph.library.saveRoute(route, revision)) }
+            },
             deleteRoute = { id -> graph.library.update { f -> f.copy(routes = f.routes.filterNot { it.id == id }) } },
             deleteWalk = { id -> graph.library.deleteWalk(id) },
             renameWalk = { id, title -> graph.library.renameWalk(id, title) },
             putLayer = { l -> graph.library.update { f -> f.copy(layers = f.layers.map { if (it.id == l.id) l else it }.let { if (it.any { x -> x.id == l.id }) it else it + l }) } },
+            alignImage = { layer, corners, done ->
+                viewModelScope.launch { done(graph.library.alignImage(layer, corners)) }
+            },
             removeLayer = { id ->
-                graph.library.state.value.layers.firstOrNull { it.id == id }?.file?.let { name ->
-                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), name).delete() }
-                }
-                graph.library.update { f -> f.copy(layers = f.layers.filterNot { it.id == id }) }
+                val name = graph.library.state.value.layers.firstOrNull { it.id == id }?.file
+                graph.library.update({ saved ->
+                    if (saved && name != null && graph.library.state.value.layers.none { it.file == name }) {
+                        graph.appScope.launch(Dispatchers.IO) { java.io.File(nz.bushline.app.map.LayerFiles.dir(app), name).delete() }
+                    }
+                }) { f -> f.copy(layers = f.layers.filterNot { it.id == id }) }
             },
             pinImage = { uri, name, corners, done ->
                 viewModelScope.launch {
@@ -159,33 +226,68 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     init {
         headingUp()
         viewModelScope.launch {
-            combine(foreground, _state) { fg, s -> Triple(fg && s.locate, fg && s.route == Route.Position, fg) }
+            _state.first { s -> when (s.route) {
+                Route.Home -> s.detent != Detent.Peek || s.query.isNotEmpty() || s.focusSearch
+                Route.About, Route.Offline, Route.FindPoint, is Route.PlanTo, is Route.Lookup -> true
+                else -> false
+            } }
+            graph.places.request()
+        }
+        viewModelScope.launch {
+            combine(foreground, _state) { fg, s -> Triple((fg && s.locate) to s.keepCentred, fg && s.route == Route.Position, fg) }
                 .distinctUntilChanged()
                 .collect { (map, sky, compass) ->
-                    graph.location.setDemand(LocationDemand.MAP, map)
+                    graph.location.setMapDemand(map.first, map.second)
                     graph.location.setDemand(LocationDemand.SKY, sky)
                     graph.compass.setActive(compass)
                 }
         }
         viewModelScope.launch {
-            graph.location.live.collect { loc ->
-                val fix = loc.fix ?: return@collect
-                // A position kept from earlier would send the map somewhere you no longer are.
-                val walking = centreOnWalk && graph.sessions.state.value?.state == SessionState.ACTIVE
-                if ((centreOnNextFix || walking) && FollowStatusRules.isFresh(fix, graph.location.now())) {
-                    centreOnNextFix = false; centreOnWalk = false; command(MapCommand.CenterOn(fix.latitude, fix.longitude))
+            var acquired = false
+            combine(foreground, _state.map { it.keepCentred }.distinctUntilChanged(),
+                graph.location.live.map { if (it.rejection == null) it.fix else null }.distinctUntilChanged()
+            ) { visible, locked, fix -> if (visible && locked) fix else null }
+                .distinctUntilChanged().collect { fix ->
+                    val state = _state.value
+                    if (fix == null || !state.keepCentred) {
+                        acquired = false
+                    } else if (FollowStatusRules.isFresh(fix, graph.location.now())) {
+                        positionTarget(state.camera, fix.point, acquired)?.let { commandChannel.trySend(it) }
+                        acquired = true
+                    }
                 }
-            }
         }
-        // The summary of an earlier walk may still be showing when Record is pressed; only a later state counts.
+        // The service owns its own GPS demand. A camera lock requested during a walk
+        // must never leave a location request running after the walk.
         viewModelScope.launch {
-            graph.sessions.state.collect { s -> if (s !== walkBefore && s?.state != SessionState.ACTIVE) centreOnWalk = false }
+            graph.sessions.state.map { it?.state }.distinctUntilChanged().collect { state ->
+                if (state != SessionState.ACTIVE && !_state.value.locate) releaseCamera()
+            }
         }
     }
 
     fun update(transform: (ShellState) -> ShellState) = _state.update(transform)
 
-    fun command(c: MapCommand) { commandChannel.trySend(c) }
+    fun open(link: GeoLink) {
+        releaseCamera()
+        when (link) {
+            is GeoLink.Pin -> {
+                update { it.open(Route.Pin(link.at, label = link.label)) }
+                command(MapCommand.CenterOn(link.at.lat, link.at.lon))
+            }
+            is GeoLink.Search -> update { it.open(Route.Lookup(link.text)) }
+            is GeoLink.Doc -> update { it.open(Route.SharedDoc(link)) }
+        }
+    }
+
+    fun releaseCamera() {
+        if (_state.value.keepCentred) update { it.copy(keepCentred = false) }
+    }
+
+    fun command(c: MapCommand) {
+        if (c is MapCommand.Frame || c is MapCommand.CenterOn || c is MapCommand.ZoomBy) releaseCamera()
+        commandChannel.trySend(c)
+    }
 
     fun frame(b: BoundingBox, padDegrees: Double = 0.0) {
         val e = if (padDegrees > 0) b.expandedBy(padDegrees) else b
@@ -202,15 +304,49 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val cameraPrefs = app.getSharedPreferences("map", android.content.Context.MODE_PRIVATE)
 
     /** Where the map was last at rest, so the app reopens there. */
-    val savedCamera: CameraReadout? = cameraPrefs.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
+    var savedCamera: CameraReadout? = cameraPrefs.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
         ?.takeIf { it.size == 4 }?.let { (lat, lon, zoom, bearing) -> CameraReadout(LatLon(lat, lon), zoom, bearing, 0.0) }
+        private set
 
     init {
         // The basemap is a standing choice, like the camera, so it survives a restart.
+        viewModelScope.launch {
+            _state.map { Route.NewArea in it.stack }.distinctUntilChanged().collect { choosing ->
+                if (!choosing) graph.offline.draft.value = null
+            }
+        }
+        viewModelScope.launch {
+            graph.library.loaded.first { it }
+            if (graph.library.readOnly) return@launch
+            val recovered = withContext(Dispatchers.IO) {
+                val stored = runCatching { graph.drafts.load(graph.library.state.value.routes, graph.library::open) }
+                    .onFailure { android.util.Log.w("Bushline", "Cannot reopen route draft", it) }.getOrNull()
+                val source = stored?.sourceTrack
+                if (source == null) stored else {
+                    graph.docChecked.first { it }
+                    val original = graph.doc.value?.track(source)?.let(PlanMath::trackDraft)
+                    stored.copy(kept = original?.kept, keptFollow = true)
+                }
+            }
+            if (recovered != null) {
+                _state.first { s -> Route.Welcome !in s.stack &&
+                    (s.route != Route.Home || (s.query.isEmpty() && s.detent == Detent.Peek)) }
+                update { s -> s.recoverPlan(recovered, graph.sessions.state.value != null) }
+            }
+            _state.map { it.checkpoint }
+                .distinctUntilChanged(::sameDraft).collect { graph.checkpoint(it) }
+        }
         cameraPrefs.getString("basemap", null)?.let { b -> Basemap.entries.firstOrNull { it.name == b } }?.let { b -> _state.update { it.copy(basemap = b) } }
         viewModelScope.launch { _state.map { it.basemap }.distinctUntilChanged().collect { b -> cameraPrefs.edit { putString("basemap", b.name) } } }
         if (!cameraPrefs.getBoolean("hillshade", true)) _state.update { it.copy(overlays = it.overlays.copy(hillshade = false)) }
         viewModelScope.launch { _state.map { it.overlays.hillshade }.distinctUntilChanged().collect { h -> cameraPrefs.edit { putBoolean("hillshade", h) } } }
+        _state.update { state -> state.copy(overlays = state.overlays.copy(
+            huts = cameraPrefs.getBoolean("huts", true), campsites = cameraPrefs.getBoolean("campsites", true))) }
+        viewModelScope.launch {
+            _state.map { it.overlays.huts to it.overlays.campsites }.distinctUntilChanged().drop(1).collect { (huts, camps) ->
+                cameraPrefs.edit { putBoolean("huts", huts); putBoolean("campsites", camps) }
+            }
+        }
         if (cameraPrefs.contains("docTracks")) _state.update { it.copy(overlays = it.overlays.copy(docTracks = cameraPrefs.getBoolean("docTracks", true))) }
         viewModelScope.launch { _state.map { it.overlays.docTracks }.distinctUntilChanged().collect { d -> if (d != null) cameraPrefs.edit { putBoolean("docTracks", d) } } }
         // With nothing saved the map opens on the whole country, or on you when that is already allowed.
@@ -240,7 +376,12 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         if (idle || shown == null || c.bearing != shown.bearing ||
             kotlin.math.abs(kotlin.math.ln(c.metersPerPixel / shown.metersPerPixel)) > 0.001) _liveCamera.value = c
         if (idle || _state.value.camera == null) _state.update { it.copy(camera = c) }
-        if (idle) cameraPrefs.edit { putString("camera", "${c.target.lat},${c.target.lon},${c.zoom},${if (_state.value.headingUp) 0.0 else c.bearing}") }
+        if (idle) {
+            val centre = c.screenCentre
+            val bearing = if (_state.value.headingUp) 0.0 else c.bearing
+            savedCamera = CameraReadout(centre, c.zoom, bearing, 0.0)
+            cameraPrefs.edit { putString("camera", "${centre.lat},${centre.lon},${c.zoom},$bearing") }
+        }
     }
 
     /** Full-rate compass for the heading tape only. */
@@ -323,15 +464,15 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private fun run(action: LocationAction) {
         val app = getApplication<Application>()
         when (action) {
-            LocationAction.Locate -> { update { it.copy(locate = true) }; centreOnNextFix = true }
+            LocationAction.Locate -> update { it.copy(locate = true, keepCentred = true) }
             LocationAction.Satellites -> update { it.open(Route.Position) }
             is LocationAction.Follow -> {
-                centreOnWalk = false
                 graph.sessions.prepare(action.section, action.title)
                 TrackingService.startForeground(app, TrackingService.ACTION_START)
-                update { it.home() }
-                val start = nz.bushline.app.tracking.SectionChoice.startPoint(action.section)
-                command(MapCommand.CenterOn(start.lat, start.lon))
+                // Show the start while waiting for GPS. This is part of following the walk,
+                // so it must not release the camera like a deliberate pan or search would.
+                if (!_state.value.keepCentred) commandChannel.trySend(MapCommand.CenterOn(action.start.lat, action.start.lon))
+                update { it.recordingHome().copy(keepCentred = true) }
             }
             LocationAction.Record -> {
                 // Named from where you are now, else from the first position recorded; an older one may be a drive away.
@@ -342,11 +483,12 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
                 graph.sessions.prepareWalk(named ?: WalkNames.dated(System.currentTimeMillis()),
                     if (named == null) { p -> WalkNames.at(p, doc.value) } else null)
                 TrackingService.startForeground(app, TrackingService.ACTION_START)
-                update { it.home() }
-                if (fresh != null) command(MapCommand.CenterOn(fresh.latitude, fresh.longitude))
-                else { walkBefore = graph.sessions.state.value; centreOnWalk = true }
+                update { it.recordingHome().copy(keepCentred = true) }
             }
-            LocationAction.Resume -> TrackingService.startForeground(app, TrackingService.ACTION_RESUME)
+            LocationAction.Resume -> {
+                TrackingService.startForeground(app, TrackingService.ACTION_RESUME)
+                update { it.copy(keepCentred = true) }
+            }
         }
     }
 
@@ -366,19 +508,17 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun locate() {
         val s = _state.value
-        val fix = graph.location.live.value.fix
         when {
-            !s.locate -> request(LocationAction.Locate)
-            fix == null -> update { it.copy(locate = false) }
-            isCentred(s, fix.point) -> update { it.copy(locate = false) }
-            else -> command(MapCommand.CenterOn(fix.latitude, fix.longitude))
+            s.keepCentred -> update { it.copy(locate = false, keepCentred = false) }
+            s.locate || graph.sessions.state.value?.state == SessionState.ACTIVE -> update { it.copy(keepCentred = true) }
+            else -> request(LocationAction.Locate)
         }
     }
 
     private fun settings(intent: Intent) = getApplication<Application>().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     override fun onCleared() {
-        graph.location.setDemand(LocationDemand.MAP, false)
+        graph.location.setMapDemand(false, false)
         graph.location.setDemand(LocationDemand.SKY, false)
         graph.compass.setActive(false)
     }
@@ -390,10 +530,5 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         private const val DENIED_ONCE = "locationDeniedOnce"
         private const val QUIET_REFUSALS = "locationQuietRefusals"
 
-        /** Within 64 physical pixels (about a fingertip) of the camera target counts as already centred. */
-        fun isCentred(s: ShellState, p: LatLon): Boolean {
-            val c = s.camera ?: return false
-            return Geodesy.distance(c.target, p) <= c.metersPerPixel * 64
-        }
     }
 }

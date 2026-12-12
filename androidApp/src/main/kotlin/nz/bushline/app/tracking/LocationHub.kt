@@ -51,6 +51,7 @@ class LocationHub(
     private val _live = MutableStateFlow(LiveLocation())
     val live: StateFlow<LiveLocation> = _live.asStateFlow()
     private val demands = mutableSetOf<LocationDemand>()
+    private var preciseMap = false
     private var source: AndroidLocationSource? = null
     private var running: LocationRequestIntent? = null
     private var clock: TrackingClock? = null
@@ -62,6 +63,15 @@ class LocationHub(
 
     fun setDemand(d: LocationDemand, on: Boolean) {
         if (if (on) demands.add(d) else demands.remove(d)) apply()
+    }
+
+    /** A moving map needs outdoor accuracy. Once the user pans, keep the dot on balanced power. */
+    fun setMapDemand(on: Boolean, centred: Boolean) {
+        val changed = if (on) demands.add(LocationDemand.MAP) else demands.remove(LocationDemand.MAP)
+        val precise = on && centred
+        if (!changed && preciseMap == precise) return
+        preciseMap = precise
+        apply()
     }
 
     /** Raw fixes go to the recorder, which applies its own reviewed policy and callback token. */
@@ -84,8 +94,9 @@ class LocationHub(
         val wanted = demands.isNotEmpty() && access == LocationAccess.PRECISE
         listenForProviders(demands.isNotEmpty())
         if (!wanted) { stopSource(); return }
+        val gnss = LocationDemand.RECORDING in demands || LocationDemand.SKY in demands
         val intent = LocationRequestIntent(diagnostics = LocationDemand.SKY in demands,
-            gnssOnly = LocationDemand.RECORDING in demands || LocationDemand.SKY in demands)
+            gnssOnly = gnss, preciseMap = preciseMap && !gnss)
         val src = source ?: create() ?: return
         if (force || running != intent || src.state != LocationSourceState.REQUESTING) {
             running = intent

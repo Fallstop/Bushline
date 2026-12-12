@@ -7,7 +7,7 @@ People bring their own hikes in from Files, a browser download, email, Strava, G
 | In the file | In Bushline | Why |
 | --- | --- | --- |
 | `trk` (each `trkseg`) | A **Route**. Each segment is one leg of the new kind `IMPORTED`, the polyline exactly as given. | A Route is "a line you keep and can follow". Imported legs are drawn solid like a path, because they are someone's real line, and they are never re-routed. Toggling "Follow tracks" while editing leaves them alone. |
-| Gap between segments | A `STRAIGHT` leg between them, drawn dashed | This is the app's existing honest mark for "not a path". On export it becomes a segment break again, not a line. |
+| Gap between segments | A spacer between the imported legs | Stays blank on the map and becomes a segment break on export. The leg contributes no distance. |
 | `rte` / `rtept` | A Route with one `IMPORTED` leg | Planners write dense routes as `rte`. Treating every `rtept` as a numbered waypoint would put thousands of circles on the map. |
 | `wpt` | A **Place** (`desc`, else `cmt`, becomes its note) | Places are "points you kept". |
 | `ele`, `time` | Kept on each point (`Pt.ele`, `Pt.t`) | Heights give a profile on the route page; times give "Recorded" and go back out on export. Neither is filled in where the file had none. |
@@ -42,30 +42,33 @@ Exported route points carry `<type>Route point</type>`. Importing a Bushline exp
 - **Robustness.**
   - Extensions and unknown elements are skipped.
   - UTF-8, UTF-16 with a BOM, and Latin-1/Windows-1252 are read.
-  - Points without usable coordinates, `0,0` fixes, and empty or one-point segments are dropped and counted ("Left out").
+  - An unusable coordinate or `0,0` fix ends a continuous piece. No leg spans it. Empty and one-point segments are counted under “Left out”, except that a lone timed fix from a Bushline recording becomes a place.
 - **Errors** name what the file is when it isn't GPX: FIT, zip/KMZ, gzip, KML, TCX, a web page, JSON.
 - Numbers and times are parsed without regexes. Kotlin's `toDoubleOrNull` screens strings with a regex, and on Android's regex engine that dominated a big parse.
 
+## Moving a collection
+
+See [Move trips to another device](field-guide.md#move-trips-to-another-device) for the GPX ZIP workflow. Both writers use a flat archive of independently readable GPX files with numbered names. Android writes to the chosen document using a buffered ZIP stream. The browser compresses each entry in a worker with the platform gzip encoder and uses its DEFLATE data and CRC32 in a standard ZIP. Neither client needs a copy of every decoded track at once. Extract the ZIP before import.
+
+The web file picker and drop target accept up to 20 files and 50 MiB together. Each file’s own parser starts fresh. The combined preview also caps the total at 200,000 positions and 10,000 items. If a file fails, the browser identifies it before saving any part of that batch.
+
 ## Library compatibility
 
-`LegMode.IMPORTED` and the optional `ele`, `t` and `imported` fields are additive. Existing `library.json` files read unchanged, and absent fields are never written. A build from before this change cannot decode a library that holds an imported route: it reports the library as unreadable and never overwrites it. Downgrades aren't supported, so `schemaVersion` stays 1; bumping it would give the same refusal.
+Android accepts the original schema 1 JSON. Routes with more than 512 vertices can use separate BRG1 geometry, with the leg metadata and a short preview in the Library. The index becomes schema 2 when it points to archives. A rename needs only the index. Avoid downgrading after saving. See the [storage measurements](field-performance.md#routes-and-recordings).
 
 ## Editing an imported route
 
-Edit keeps imported legs as they are. Points that end an imported leg can't be removed, and Undo stops at them: either would replace the imported line with a straight one. The dashed gap between two imported legs stays a gap whatever "Follow tracks" says. New points added before or after still route as usual.
+Imported legs keep their geometry, run types and segment breaks when you extend a route. The editor protects the imported endpoints. Added sections use the chosen routing mode. Undo and redo operate on edits to the plan.
 
 ## Following an imported route
 
-Follow guides one part at a time: the part the walker is on or nearest to, else the first. Within 50 m of a part's end (and not also of its start, as on a loop), the next part is taken. A gap between parts is never followed, and the route page says so. The elevation profile is drawn part after part, with nothing counted between them. A followed part carries at most 20,000 vertices, because the recording journal stores the section in one record (4 MiB, about 66 bytes per vertex). Longer parts are simplified with Douglas–Peucker, the tolerance doubling from 0.5 m until they fit. On the emulator, following the 90,000-point import wrote a 64 KB journal start. Fix-processing cost per vertex has not been measured on a phone.
+Follow uses one continuous part. Where possible it selects a nearby part, taking direction and proximity to the ends into account. Review the part, trim it or reverse it before starting. Gaps contribute no distance to the profile or progress. Android stores up to 112,000 vertices in a followed section, allowing a full 100,000-point import and room to subdivide long spans. Very long selections may need simplification. The journal stores larger sections in a BSC1 record. The original saved geometry is retained.
 
-## Open issues
+## Exchange between builds
 
-- Editing a route that joins two imported lines with identical end points can swap one line for the other: the plan keys kept legs by their ends.
-- A large route's map overlay is built on the main thread: in full once per route, then only for legs that change while editing. Not measured on a phone.
-- The Home list and the places overlay redraw every saved place; many thousands of imported places will cost frame time. Not measured.
-- Imported geometry lives in `library.json`, capped at 300,000 points held (about 20 MB, extrapolated from 6 MB per 90,000 points). Reading and writing a library that size is not measured on a phone. Per-route files would remove the cap.
-- Importing Bushline's own export of a planned route turns its dashed straight legs into solid imported lines. The geometry is exact, but the "not a path" mark is lost.
-- Release-build parse timing comes from the R8 `benchmark` variant on the emulator only.
+Android and the browser write GPX track segments with point types at changes in the line. Bushline recognises these on import so straight connectors stay dashed. A third-party editor can strip these hints. The file remains usable as a normal GPX track. Importing a track does not recalculate a route over the walking network.
+
+GPX has a per-file input limit. The earlier 300,000-point cap across the Android Library has been removed. The [performance notes](field-performance.md) distinguish measurements of GPX parsing, opening a saved line and matching a position.
 
 ## Preview page
 
@@ -76,11 +79,11 @@ Follow guides one part at a time: the part the walker is on or nearest to, else 
 - **Name** (editable) when the result is one route.
 - **Tracks/Routes** rows: kind, parts, height range, day, length, and a tick. **Join into one route** appears when two or more lines are kept.
 - **Places** rows with an "All n places" tri-state tick.
-- **From the file:** file and size, creator, heights, recorded span, and what was left out. Notes explain that lines aren't snapped, that gaps are dashed, and why it isn't a Walk.
-- **On the map:** kept lines in route ink (gaps dashed) and places as open rings until saved, built off the main thread.
+- **From the file:** file and size, creator, heights, recorded span, and what was left out. Notes explain that lines aren't snapped, that gaps stay empty, and why it isn't a Walk.
+- **On the map:** kept lines in route ink with gaps between pieces and places as open rings until saved, built off the main thread.
 - A file that can't be read gets a page that says why for each file, with Choose another file and Close.
 
-Saving writes everything in one library update. Save is refused, with the reason, if Yours would then hold more than 300,000 imported points: they all live in `library.json`, which is read at every start and rewritten on every change. One route or one place then opens its page; several things open the Library list for their kind (Routes, or Places when only places were saved), newest first.
+The Android importer commits the selected items together. One route or place opens its page. Multiple items open the relevant Library list, newest first.
 
 ## Round trip
 

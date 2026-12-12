@@ -1,8 +1,10 @@
 //! The plates pass: every tile's marks printed onto the ink plates, whole or
 //! a part at a time.
 
+use crate::cull::Clip;
 use crate::mesh::{CmdKind, TriVertex};
-use crate::renderer::{Draw, GpuTile, Pipe, PipeKind, PlateTargets, Renderer, SKIP, interleave, pipe};
+use crate::renderer::{Draw, Gpu, GpuTile, Pipe, PipeKind, Placement, PlateTargets, Renderer, SKIP, interleave, pipe};
+use topo_core::geom::Pt;
 
 impl Renderer {
     /// The draws of a plates pass over `tiles`, in the order they are made:
@@ -28,6 +30,34 @@ impl Renderer {
         let draws: Vec<_> = tiles.iter().enumerate().map(for_tile).collect();
         let keys: Vec<Vec<Pipe>> = draws.iter().zip(tiles).map(|(c, tile)| c.iter().map(|d| pipe(d.cmd.map(|i| &tile.cmds[i]))).collect()).collect();
         interleave(&keys).into_iter().map(|(t, i)| draws[t][i]).collect()
+    }
+
+    /// Aim and cull in identical shader coordinates for cached cells and
+    /// whole frames, including when the plates use a reduced resolution.
+    pub(crate) fn view_plan(&self, gpu: &Gpu, size: [u32; 2], plates: [u32; 2], place: &dyn Fn(Pt) -> Placement, tiles: &[&GpuTile]) -> Vec<Draw> {
+        if tiles.iter().all(|t| t.bounds.is_none()) {
+            for tile in tiles {
+                self.aim(gpu, tile, place, size, plates);
+            }
+            return self.plan(tiles);
+        }
+        let clips: Vec<_> = tiles
+            .iter()
+            .map(|tile| {
+                let view = self.aim(gpu, tile, place, size, plates);
+                tile.bounds.as_ref().map(|bounds| (bounds, Clip::new(&view, bounds.width)))
+            })
+            .collect();
+        let plan = self.plan(tiles);
+        let mut draws = Vec::with_capacity(plan.len());
+        for draw in plan {
+            if let (Some(cmd), Some((bounds, clip))) = (draw.cmd, &clips[draw.tile]) {
+                bounds.visible(clip, draw, tiles[draw.tile].cmds[cmd].kind, &mut draws);
+            } else {
+                draws.push(draw);
+            }
+        }
+        draws
     }
 
     /// The plates pass: print every tile's marks onto the ink plates, with

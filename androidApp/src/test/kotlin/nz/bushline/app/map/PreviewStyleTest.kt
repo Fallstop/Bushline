@@ -6,6 +6,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import nz.bushline.app.elevation.DemFixture
 import nz.bushline.app.shell.Basemap
+import nz.bushline.app.shell.CameraReadout
+import nz.bushline.shared.geo.LatLon
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -13,6 +15,21 @@ import java.io.File
 class PreviewStyleTest {
     private val template = File("src/main/assets/${AlidadeStyle.TEMPLATE_ASSET}").readText()
     private val style = AlidadeStyle.build(template, TestRelease.of(*(TestRelease.NZ.indices + DemFixture.index()).toTypedArray()), "https://tiles.example", basemap = Basemap.Topo)
+
+    @Test fun openingTheSheetKeepsTheSamePreviewAndOnlyMeaningfulChangesInvalidateIt() {
+        val camera = CameraReadout(LatLon(-41.290, 174.780), 13.0, 22.0, 4.5)
+        val opened = camera.copy(target = LatLon(-41.287, 174.782))
+        fun key(c: CameraReadout, relief: Boolean = true, b: Basemap = Basemap.Vector) =
+            previewRequest(style, b, relief, c, 112, 72, 3f, 1080)
+        assertEquals(key(camera), key(opened))
+        assertEquals(key(opened), key(opened.copy(zoom = 12.999999)))
+        assertEquals(key(opened, true, Basemap.Aerial), key(opened, false, Basemap.Aerial))
+        assertNotEquals(key(opened), key(opened, false))
+        assertNotEquals(key(opened), key(opened.copy(screenCentre = opened.target)))
+        assertNotEquals(key(opened), key(opened.copy(zoom = 13.1)))
+        assertEquals(camera.screenCentre.lat, key(opened).latitude / 1e6, .00002)
+        assertEquals(camera.screenCentre.lon, key(opened).longitude / 1e6, .00002)
+    }
 
     @Test fun eachPreviewContainsOnlyItsVisibleLayersAndReferencedSources() {
         for (basemap in Basemap.entries) {

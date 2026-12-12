@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nz.bushline.app.map.MapBridge
+import nz.bushline.app.map.PreviewBitmaps
 import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.Route
@@ -56,7 +57,7 @@ class MapInteractionPerformanceTest {
                     "Release declares DOC but its descriptor was not verified"
                 }.dataset.revision
                 await("current DOC snapshot", 120_000) { graph.doc.value?.revision == revision }
-                awaitDocSources(activity, map, graph)
+                awaitDocSources(map)
             }
             lateinit var vm: ShellViewModel
             ImageryProbe.onMain { vm = ViewModelProvider(activity)[ShellViewModel::class.java] }
@@ -124,24 +125,14 @@ class MapInteractionPerformanceTest {
         }
     }
 
-    private fun awaitDocSources(activity: MainActivity, map: org.maplibre.android.maps.MapLibreMap, graph: AppGraph) {
-        val doc = checkNotNull(graph.doc.value)
-        val ref = nz.bushline.app.doc.DocFilesRef(doc.revision, doc.tracksFile)
-        val end = SystemClock.elapsedRealtime() + 120_000
-        while (SystemClock.elapsedRealtime() < end) {
-            // File verification takes the writer's lock: never block the UI thread on it.
-            val files = nz.bushline.app.map.DocMapFiles.existing(ref, java.io.File(activity.cacheDir, "doc-map"))
-            var applied = false
-            if (files != null) ImageryProbe.onMain {
-                val style = map.style
-                applied = !MapBridge.restyling.value && style?.isFullyLoaded == true && files.all { (id, file) ->
-                    style.getSourceAs<org.maplibre.android.style.sources.GeoJsonSource>(id)?.uri == "file://${file.absolutePath}"
-                }
+    private fun awaitDocSources(map: org.maplibre.android.maps.MapLibreMap) {
+        val sources = listOf("doc-tracks", "doc-huts", "doc-campsites")
+        await("local DOC vector sources", 120_000) {
+            val style = map.style
+            !MapBridge.restyling.value && style?.isFullyLoaded == true && sources.all { id ->
+                style.getSource(id) is org.maplibre.android.style.sources.CustomVectorSource
             }
-            if (applied) return
-            SystemClock.sleep(100)
         }
-        error("Current DOC files were not applied to the map style")
     }
 
     private fun measure(label: String, sampler: FrameSampler, graph: AppGraph, work: () -> Unit) {
@@ -152,9 +143,18 @@ class MapInteractionPerformanceTest {
         val start = SystemClock.elapsedRealtime()
         work()
         val elapsed = SystemClock.elapsedRealtime() - start
-        Log.i(TAG, sampler.end().put("kind", "phase").put("phase", label).put("elapsedMs", elapsed)
+        val stats = sampler.end().put("kind", "phase").put("phase", label).put("elapsedMs", elapsed)
             .put("httpNetwork", (cache?.networkCount() ?: 0) - beforeNetwork)
-            .put("httpCacheHits", (cache?.hitCount() ?: 0) - beforeHits).toString())
+            .put("httpCacheHits", (cache?.hitCount() ?: 0) - beforeHits)
+        if (label.startsWith("layers-")) {
+            val images = PreviewBitmaps.snapshot()
+            stats.put("previewHits", PreviewBitmaps.hitCount()).put("previewMisses", PreviewBitmaps.missCount())
+                .put("previewWrites", PreviewBitmaps.putCount()).put("previewBytes", PreviewBitmaps.size())
+                .put("previewCentres", images.keys.distinctBy { it.latitude to it.longitude }.size)
+                .put("previewZooms", images.keys.distinctBy { it.zoom }.size)
+                .put("previewStyles", images.keys.distinctBy { it.style }.size)
+        }
+        Log.i(TAG, stats.toString())
     }
 
     private fun moveToIdle(view: MapView, map: org.maplibre.android.maps.MapLibreMap,

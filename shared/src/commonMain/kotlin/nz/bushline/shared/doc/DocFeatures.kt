@@ -16,7 +16,7 @@ data class DocTrack(
     val clipped: Boolean,
 ) {
     val lengthMeters: Double by lazy { Polyline.partsLength(parts) }
-    val bounds: BoundingBox? by lazy { BoundingBox.around(parts.flatten()) }
+    val bounds: BoundingBox? by lazy { BoundingBox.around(parts.asSequence().flatten().asIterable()) }
     val category: String? get() = first("WEB_CATEGORY_TRACK")
     val userStatus: String? get() = first("USER_STATUS")
 

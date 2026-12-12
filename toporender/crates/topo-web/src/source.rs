@@ -1,11 +1,10 @@
 //! Tiles fetched by range request and prepared in Web Workers.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
-use topo_gpu::{IndexWindow, TileBytes};
+use topo_gpu::{DrawBounds, IndexWindow, TileBytes};
 use topo_pack::Entry;
-use topo_view::{Key, Prepared, TileSource};
+use topo_view::{Key, PendingTiles, Prepared, TileSource};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -25,6 +24,8 @@ pub(crate) struct NetStats {
     pub last_bytes: f64,
     /// Of `tiles`, those a cache served.
     pub cached: u32,
+    /// Worker requests that have not yet delivered a tile or an error.
+    pub inflight: u32,
 }
 
 fn set(obj: &js_sys::Object, key: &str, value: impl Into<JsValue>) {
@@ -38,6 +39,7 @@ struct JsBulk {
     starts: Vec<u32>,
     lens: Vec<usize>,
     windows: Vec<IndexWindow>,
+    bounds: Option<DrawBounds>,
 }
 
 // SAFETY: wasm32 without atomics has a single thread; nothing is ever sent.
@@ -46,6 +48,14 @@ unsafe impl Send for JsBulk {}
 impl TileBytes for JsBulk {
     fn index_windows(&self) -> &[IndexWindow] {
         &self.windows
+    }
+
+    fn bounds(&self) -> Option<&DrawBounds> {
+        self.bounds.as_ref()
+    }
+
+    fn take_bounds(&mut self) -> Option<DrawBounds> {
+        self.bounds.take()
     }
 
     fn len(&self, part: usize) -> usize {
@@ -68,10 +78,11 @@ fn decode(bytes: &js_sys::Uint8Array) -> anyhow::Result<Prepared> {
     bytes.subarray(0, 4).copy_to(&mut start);
     let head_end = Prepared::head_len(start).checked_add(4).ok_or_else(|| anyhow::anyhow!("prepared tile is truncated"))?;
     anyhow::ensure!(len >= head_end, "prepared tile is truncated");
-    let (mut prepared, lens, windows) = Prepared::decode_upload_head(&bytes.subarray(4, head_end as u32).to_vec())?;
+    let (mut prepared, topo_view::TransferLayout { sizes: lens, windows, bounds }) =
+        Prepared::decode_worker_head(&bytes.subarray(4, head_end as u32).to_vec())?;
     anyhow::ensure!(lens.iter().try_fold(head_end, |total, &n| total.checked_add(n)) == Some(len), "prepared tile has the wrong length");
     let starts = lens.iter().scan(head_end as u32, |at, n| Some(std::mem::replace(at, *at + *n as u32))).collect();
-    prepared.bulk = Some(Box::new(JsBulk { bytes: bytes.clone(), starts, lens, windows }));
+    prepared.bulk = Some(Box::new(JsBulk { bytes: bytes.clone(), starts, lens, windows, bounds }));
     Ok(prepared)
 }
 
@@ -83,11 +94,9 @@ pub(crate) struct WorkerSource {
     in_flight: Vec<usize>,
     url: String,
     inbox: Inbox,
-    pending: HashMap<Key, usize>,
+    pending: PendingTiles,
     pub decoded: DecodeStats,
     pub net: Rc<std::cell::Cell<NetStats>>,
-    /// Requests the workers hold now.
-    pub inflight: Rc<std::cell::Cell<u32>>,
     _handlers: Vec<Closure<dyn FnMut(web_sys::MessageEvent)>>,
 }
 
@@ -106,13 +115,16 @@ impl WorkerSource {
                     let key = js_sys::Array::from(&get("key"));
                     let n = |j: u32| key.get(j).as_f64().unwrap_or(0.0);
                     let key: Key = (n(0) as u8, n(1) as i32, n(2) as i32);
+                    // The pack may no longer be drawn when this arrives. Retire the
+                    // request now, even if the next load() is on the other pack.
+                    let mut n = net.get();
+                    n.inflight = n.inflight.saturating_sub(1);
                     let download = get("net");
                     if let Some(bytes) = js_sys::Reflect::get(&download, &"bytes".into()).ok().and_then(|b| b.as_f64()) {
                         let cached = js_sys::Reflect::get(&download, &"cached".into()).is_ok_and(|c| c.is_truthy());
-                        let mut n = net.get();
                         (n.tiles, n.bytes, n.last_bytes, n.cached) = (n.tiles + 1, n.bytes + bytes, bytes, n.cached + cached as u32);
-                        net.set(n);
                     }
+                    net.set(n);
                     let result = get("data").dyn_into::<js_sys::Uint8Array>().map_err(|_| get("error").as_string().unwrap_or_default());
                     inbox.borrow_mut().push((key, i, result));
                     let _ = on_tile.call0(&JsValue::NULL);
@@ -122,17 +134,7 @@ impl WorkerSource {
             })
             .collect();
         let n = workers.len();
-        WorkerSource {
-            workers,
-            in_flight: vec![0; n],
-            url,
-            inbox,
-            pending: HashMap::new(),
-            decoded: DecodeStats::default(),
-            net,
-            inflight: Rc::default(),
-            _handlers: handlers,
-        }
+        WorkerSource { workers, in_flight: vec![0; n], url, inbox, pending: PendingTiles::default(), decoded: DecodeStats::default(), net, _handlers: handlers }
     }
 }
 
@@ -141,13 +143,15 @@ impl TileSource for WorkerSource {
         let done: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
         let mut completed = Vec::with_capacity(done.len());
         for (key, worker, result) in done {
-            self.pending.remove(&key);
             self.in_flight[worker] = self.in_flight[worker].saturating_sub(1);
             let t0 = web_time::Instant::now();
             let result = match result {
                 Ok(data) => decode(&data),
                 Err(e) => Err(anyhow::anyhow!("tile {key:?}: {e}")),
             };
+            if !self.pending.finish(&key, result.is_ok()) {
+                continue;
+            }
             let (n, ms) = self.decoded.get();
             self.decoded.set((n + 1, ms + t0.elapsed().as_secs_f64() * 1e3));
             if let Err(e) = &result {
@@ -156,7 +160,7 @@ impl TileSource for WorkerSource {
             completed.push((key, result));
         }
         for (key, entry) in requests {
-            if self.pending.contains_key(&key) || completed.iter().any(|(k, _)| *k == key) {
+            if self.pending.contains(&key) || completed.iter().any(|(k, _)| *k == key) {
                 continue;
             }
             let Some((worker, load)) = self.in_flight.iter().copied().enumerate().min_by_key(|(_, n)| *n) else { break };
@@ -170,14 +174,20 @@ impl TileSource for WorkerSource {
             set(&msg, "len", entry.len);
             if self.workers[worker].post_message(&msg).is_ok() {
                 self.in_flight[worker] += 1;
-                self.pending.insert(key, worker);
+                self.pending.start(key);
             }
         }
-        self.inflight.set(self.pending.len() as u32);
+        // All earlier replies were drained above. Keep pending keys for deduplication
+        // until their replies are consumed, independently of the network counters.
+        self.net.set(NetStats { inflight: self.pending.len() as u32, ..self.net.get() });
         completed
     }
 
     fn pending(&self) -> bool {
         !self.pending.is_empty()
+    }
+
+    fn retry_pending(&mut self) {
+        self.pending.retry_pending();
     }
 }

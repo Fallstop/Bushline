@@ -31,7 +31,9 @@ object Credit {
             val sources = if (view != null) ReleaseSources.inView(index, view.bounds, view.zoom) else ReleaseSources.of(index.layer)
             sources.orEmpty().flatMap { it.licensors }.map { SHORT[it] ?: it }
         }
-        return (topoBy + of(drawn - "elevation") + listOfNotNull("DOC".takeIf { doc }) + of(drawn.filter { it == "elevation" })).distinct()
+        val country = if (release == null && (view == null || view.zoom < nz.bushline.app.tileapi.CountryOverview.HIDE_AT))
+            listOf("OpenStreetMap") else emptyList()
+        return (topoBy + country + of(drawn - "elevation") + listOfNotNull("DOC".takeIf { doc }) + of(drawn.filter { it == "elevation" })).distinct()
     }
 
     /** "© LINZ, OpenStreetMap, DOC and 2 more". */

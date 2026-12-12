@@ -35,7 +35,8 @@ function Tape() {
 export function TopBar() {
   const bearing = useMap((s) => s.bearing);
   const app = useApp();
-  const layersOpen = currentPage(app).page === 'layers';
+  const page = currentPage(app).page;
+  const layersOpen = page === 'layers' || page === 'key';
   const heading = ((Math.round(bearing) % 360) + 360) % 360;
   return (
     <div className="topbar">

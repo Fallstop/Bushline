@@ -2,8 +2,11 @@
 // campsites by feature ID, and its walks indexed for search, walk pages and track pages.
 // Walks may be Points (the 2026-11-24 guide) or DOC's lines with a marker (2026-11-26).
 
-import { dataset, datasetFile, type Record } from './api';
-import { distance, fold, fromHere, type LngLat } from './geo';
+import type { Listed } from './docIndex';
+import { expandLines, storeLines, type LineBuffer } from './lineBuffer';
+import { readFeatures } from './features';
+import { dataset, datasetBody, datasetFile, type Record } from './api';
+import { fold, fromHere, type LngLat } from './geo';
 import { difficulty, type Alerts, type GuideAlert, type GuidePlace, type GuideWalk } from './guide';
 import { choose, cleanAlerts, LIVE_ALERTS_URL, LiveAlerts, type AlertSet } from './liveAlerts';
 import type { DatasetInfo, SearchHit } from './types';
@@ -14,7 +17,7 @@ export interface Walk {
   walk: GuideWalk;
   /** DOC's pin, else the Point, else the line's first vertex. */
   at: LngLat;
-  lines: LngLat[][] | null;
+  line: LineBuffer | null;
   bounds: Bounds | null;
   folded: string;
   /** Built on first use (see walkIndex). */
@@ -35,11 +38,22 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
     const f = d.files.find((x) => x.id === id);
     return f ? datasetFile<Fc<P>>(f) : Promise.resolve({ features: [] } as Fc<P>);
   };
-  const [huts, campsites, alertFc, walkFc] = await Promise.all([
+  const readWalks = async () => {
+    const file = d.files.find(f => f.id === 'walks');
+    if (!file) return [];
+    return readFeatures<Fc<GuideWalk>['features'][number], Walk | null>(await datasetBody(file),file.features,f => {
+      const at = walkPoint(f.properties.marker,f.geometry);
+      if (!at) return null;
+      const lines = walkLines(f.geometry);
+      return { id:f.id, walk:f.properties, at, line:lines && storeLines(lines),
+        bounds:lines && boundsOf(lines), folded:fold(f.properties.name ?? '') };
+    });
+  };
+  const [huts, campsites, alertFc, indexed] = await Promise.all([
     read<GuidePlace>('huts'),
     read<GuidePlace>('campsites'),
     read<{ alerts: GuideAlert[]; fetchedAt?: string }>('alerts'),
-    read<GuideWalk>('walks'),
+    readWalks(),
   ]);
   for (const f of [...huts.features, ...campsites.features]) places.set(f.id, f.properties);
   let newest: string | undefined;
@@ -50,12 +64,7 @@ export async function loadGuide(r: Record): Promise<DatasetInfo> {
     if (clean.length) byId.set(f.id, { alerts: clean, fetchedAt });
     if (fetchedAt && (!newest || fetchedAt > newest)) newest = fetchedAt;
   }
-  for (const f of walkFc.features) {
-    const at = walkPoint(f.properties.marker, f.geometry);
-    if (!at) continue;
-    const lines = walkLines(f.geometry);
-    walks.set(f.id, { id: f.id, walk: f.properties, at, lines, bounds: lines && boundsOf(lines), folded: fold(f.properties.name ?? '') });
-  }
+  for (const walk of indexed) if (walk) walks.set(walk.id, walk);
   // The descriptor's `doc-alerts` source names the newest fetch; the features say it too; a
   // guide from before either (2026-11-24) has only its snapshot date.
   const source = (d.sources as { id: string; acquiredAt?: string }[]).find((s) => s.id === 'doc-alerts');
@@ -105,11 +114,11 @@ export async function refreshLive(): Promise<boolean> {
   return live.refresh();
 }
 
-const indexOf = (w: Walk) => (w.index ??= walkIndex(w.lines ?? [], w.walk.marker));
-const nearWalk = (w: Walk) => indexOf(w).near;
+const indexOf = (w: Walk, lines?: LngLat[][]) => (w.index ??= walkIndex(lines ?? (w.line ? expandLines(w.line) : []), w.walk.marker));
 
 export const walkHit = (w: Walk, from: LngLat): SearchHit => ({
   kind: 'walk',
+  alertCount: alertsFor(w.id)?.alerts.length,
   id: w.id,
   name: w.walk.name,
   detail: fromHere(from, w.at),
@@ -127,9 +136,10 @@ export function walksOn(lines: LngLat[][], bounds: Bounds): SearchHit[] {
   const byLine: { w: Walk; shared: number }[] = [];
   const byPoint: { w: Walk; d: number }[] = [];
   for (const w of walks.values()) {
-    if (w.lines && w.bounds) {
+    if (w.line && w.bounds) {
       if (!nearBox(w.bounds, bounds, 30)) continue;
-      const shared = sharesStretch(lines, w.lines, nearWalk(w));
+      const parts = expandLines(w.line);
+      const shared = sharesStretch(lines, parts, indexOf(w,parts).near);
       if (shared) byLine.push({ w, shared });
     } else if (nearBox(w.at, bounds, 150)) {
       const d = toLines(w.at, lines);
@@ -146,21 +156,18 @@ export function walksOn(lines: LngLat[][], bounds: Bounds): SearchHit[] {
  * line in order along it (tiny spurs left out), or for a walk with only a point, the tracks
  * within 300 m of it, nearest first.
  */
-export function tracksOf<T extends { lines: LngLat[][]; bounds: Bounds }>(w: Walk, tracks: Iterable<T>): T[] {
-  const found: { t: T; rank: number }[] = [];
+export function tracksOf(w: Walk, tracks: Iterable<Listed>): Listed[] {
+  const found: { t: Listed; rank: number }[] = [];
   for (const t of tracks) {
-    if (w.lines && w.bounds) {
+    if (!t.line) continue;
+    if (w.line && w.bounds) {
       if (!nearBox(t.bounds, w.bounds, 30)) continue;
-      const piece = pieceOfWalk(t.lines, indexOf(w));
+      const piece = pieceOfWalk(expandLines(t.line), indexOf(w));
       if (piece) found.push({ t, rank: piece.along });
     } else if (nearBox(w.at, t.bounds, 300)) {
-      const d = toLines(w.at, t.lines);
+      const d = toLines(w.at, expandLines(t.line));
       if (d < 300) found.push({ t, rank: d });
     }
   }
   return found.sort((a, b) => a.rank - b.rank).map((x) => x.t);
-}
-
-export function searchWalks(term: string, from: LngLat) {
-  return [...walks.values()].filter((w) => w.folded.includes(term)).map((w) => ({ hit: walkHit(w, from), d: distance(from, w.at) }));
 }

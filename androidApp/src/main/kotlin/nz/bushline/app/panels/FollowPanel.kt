@@ -19,6 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import nz.bushline.shared.geo.LatLon
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import nz.bushline.shared.geo.BoundingBox
+import nz.bushline.shared.tracking.ProjectionStatus
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +46,8 @@ import nz.bushline.app.shell.track
 import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.LiveText
 import nz.bushline.app.shell.LiveUi
-import nz.bushline.app.shell.MapCommand
+import nz.bushline.app.shell.locateLabel
+import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.ShellState
@@ -63,10 +71,11 @@ import kotlin.math.roundToInt
 @Composable
 fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, actions: ShellActions) {
     val ui = live.recording ?: return
-    if (ui.state == SessionState.STOPPED) return EndedCard(ui, actions)
+    if (ui.state == SessionState.STOPPED) return EndedCard(ui, live, actions)
     val section = ui.section ?: return WalkPanel(state, live, actions)
     val track = doc?.track(section.routeId)
     val status = FollowStatusRules.of(ui, live.now)
+    val line = sectionLine(section)
     PeekArea {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(
@@ -76,7 +85,7 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
                 // The summary above says all of this as one sentence; the pieces are not read again after it.
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { hideFromAccessibility() }) {
                     StatusPill(status)
-                    Text(ui.title, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+                    Text(status.away?.let { "${Units.distance(it)} from line" } ?: ui.title, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
                 }
                 val p = ui.lastAccepted
                 Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 2.dp).semantics { hideFromAccessibility() }) {
@@ -92,12 +101,25 @@ fun ColumnScope.FollowPanel(state: ShellState, live: LiveUi, doc: DocSnapshot?, 
             PlayPause(ui.state == SessionState.ACTIVE, actions)
         }
         SectionBar(ui, status.trusted)
+        if (status.trusted) ui.lastAccepted?.let { NextStop(section, doc, actions, live.guide, it.sectionTravelledMetres, line) }
+        remember(section) { nz.bushline.app.shell.LegText.warning(section) }?.let { Trackless(it) }
         if (ui.recovered) Note("Bushline was closed while recording. Resuming carries on, with the time it was closed left as a gap.")
     }
+    if (ui.status == ProjectionStatus.DISCONTINUITY && ui.state == SessionState.ACTIVE &&
+        ui.lastGap == null && ui.rejection == null && ui.lastFix?.let(live::isFresh) == true) {
+        Note("Your position jumped along the line. Check the map before starting a new match here.")
+        ActionButton("Match here", Icons.Locate, onClick = { actions.live.reanchor(ui.sessionId) })
+    } else if (ui.status == ProjectionStatus.AMBIGUOUS && ui.state == SessionState.ACTIVE && ui.lastFix?.let(live::isFresh) == true) {
+        Note("More than one part of the route is close. Progress will update when the paths separate.")
+    }
     EndControls(state, live, actions)
+    if (ui.fixCount > 0) {
+        val elapsed = FollowText.elapsedMillis(ui, live.now, System.currentTimeMillis())?.let(Formats::duration)
+        Fact("Recorded", listOfNotNull(Units.distance(ui.walkedMetres), elapsed).joinToString(" · "))
+    }
     if (track?.isDefaultGeometry == true) Note("This line is approximate in places. Follow the track and its markers on the ground.")
     if (track?.clipped == true) Note("The map's DOC data stops part-way along this track, so the line may end early.")
-    Profile(ui, section, status.trusted, live)
+    if (line != null) Profile(ui, section, status.trusted, live, line)
     Freshness(ui, live)
 }
 
@@ -112,7 +134,19 @@ internal fun ColumnScope.EndControls(state: ShellState, live: LiveUi, actions: S
         }
     } else ActionRow(Modifier.padding(top = 4.dp)) {
         ActionButton("End walk", Icons.Stop, onClick = { actions.update { it.copy(confirm = Confirm.EndRecording) } })
-        live.location.fix?.let { f -> RoundIcon(Icons.Locate, "Centre on my position", { actions.command(MapCommand.CenterOn(f.latitude, f.longitude)) }) }
+        val scope = rememberCoroutineScope()
+        live.recording?.let { ui ->
+            if (ui.section != null || ui.fixCount >= 2) RoundIcon(Icons.Frame,
+                if (ui.section != null) "Show the followed section" else "Show the recorded walk", {
+                    scope.launch {
+                        withContext(Dispatchers.Default) {
+                            val line = ui.section?.let { SectionChoice.line(it) } ?: ui.trail.asSequence().flatten().asIterable()
+                            BoundingBox.around(line)
+                        }?.let(actions.frame)
+                    }
+                })
+        }
+        if (live.location.fix != null) RoundIcon(Icons.Locate, locateLabel(state, live), actions.live.locate, primary = state.keepCentred)
     }
 }
 
@@ -128,7 +162,8 @@ internal fun ColumnScope.Freshness(ui: RecordingUi, live: LiveUi) {
 
 private fun summary(ui: RecordingUi, s: FollowStatus): String {
     val where = FollowText.remaining(ui, s)?.let { "$it of ${Units.distance(ui.lengthMetres)}" } ?: "Not matched to the section yet"
-    return "Following ${ui.title}. ${s.label}. $where."
+    val away = s.away?.let { " ${Units.distance(it)} from line." }.orEmpty()
+    return "Following ${ui.title}. ${s.label}.$away $where."
 }
 
 private fun gapNote(g: GapReason?) = when (g) {
@@ -181,13 +216,13 @@ private fun SectionBar(ui: RecordingUi, trusted: Boolean) {
 
 /** Terrain along the section from the map's elevation data, with you placed on it by your matched distance. */
 @Composable
-private fun Profile(ui: RecordingUi, section: SectionDefinition, trusted: Boolean, live: LiveUi) {
-    val line = remember(section) { listOf(SectionChoice.line(section)) }
+private fun Profile(ui: RecordingUi, section: SectionDefinition, trusted: Boolean, live: LiveUi, line: List<List<LatLon>>) {
     // The same coordinate claims as the route and track pages make for the same geometry.
     val route = live.yours.routes.firstOrNull { "route:${it.id}" == section.routeId }
     val source = when {
+        section.routeId.startsWith("walk:") -> SourceKind.GNSS
         !section.routeId.startsWith("route:") -> SourceKind.DOC_OUT_SR_4326
-        route?.legs?.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } == true -> SourceKind.DOCUMENTED_GEOMETRY
+        route?.imported != null || route?.legs?.any { it.mode == nz.bushline.shared.plan.LegMode.IMPORTED } == true -> SourceKind.DOCUMENTED_GEOMETRY
         else -> SourceKind.MAP_SELECTION
     }
     val you = ui.lastAccepted?.let { if (ui.lengthMetres > 0) it.sectionTravelledMetres / ui.lengthMetres else 0.0 }
@@ -195,9 +230,26 @@ private fun Profile(ui: RecordingUi, section: SectionDefinition, trusted: Boolea
 }
 
 @Composable
-private fun ColumnScope.EndedCard(ui: RecordingUi, actions: ShellActions) {
+private fun ColumnScope.EndedCard(ui: RecordingUi, live: LiveUi, actions: ShellActions) {
+    val walk = live.walks.firstOrNull { it.id == ui.sessionId }
+    val summary = when {
+        ui.problem != null -> ui.problem
+        ui.fixCount == 0 -> "No positions were recorded."
+        else -> listOfNotNull(
+            Units.distance(ui.walkedMetres),
+            walk?.let { Formats.duration(it.endedMillis - it.startedMillis) },
+            if (walk == null) "Saving to Walks…" else "Saved to Walks",
+        ).joinToString(" · ")
+    }
     PeekArea {
-        PageHeader(ui.title, ui.problem ?: "Saved to Walks in your Library", kicker = if (ui.problem != null) "Recording stopped" else "Walk ended")
-        ActionRow { ActionButton("Done", Icons.Check, onClick = actions.live.dismissFollowing, primary = true) }
+        PageHeader(ui.title, summary, kicker = if (ui.problem != null) "Recording stopped" else "Walk ended")
+        ActionRow {
+            ActionButton("Done", Icons.Check, onClick = actions.live.dismissFollowing, primary = true)
+            if (walk != null && ui.fixCount > 0) ActionButton("View walk", Icons.Walk, onClick = {
+                actions.live.dismissFollowing()
+                actions.update { it.open(Route.Recording(walk.id)) }
+                walk.bounds?.let(actions.frame)
+            })
+        }
     }
 }

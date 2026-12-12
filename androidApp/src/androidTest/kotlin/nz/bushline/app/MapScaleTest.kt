@@ -44,8 +44,9 @@ class MapScaleTest {
         // Retry until the camera readout and the renderer describe the same settled camera.
         rule.waitUntil(10_000) {
             val step = rulerStepMetres() ?: return@waitUntil false
-            result = onMain { measure(map, vm, step) }
-            kotlin.math.abs(result!!.mpp - onMain { map.projection.getMetersPerPixelAtLatitude(map.cameraPosition.target!!.latitude) / mapView.pixelRatio }) < 1e-9
+            val current = onMain { measure(map, vm, step) }
+            result = current
+            kotlin.math.abs(current.mpp - onMain { map.projection.getMetersPerPixelAtLatitude(map.cameraPosition.target!!.latitude) / mapView.pixelRatio }) < 1e-9
         }
         val r = result!!
         Log.i("MapScale", "pixelRatio ${mapView.pixelRatio}, mpp ${r.mpp}, step ${r.step} m over ${r.offsetPx} px, ground ${r.groundMetres} m")

@@ -10,6 +10,10 @@ import type { TopoInfo, TopoStatus } from './topoLayer';
 
 export const CAMERA_KEY = 'bushline-camera';
 
+export const references = ['doc', 'places', 'doc-guide'] as const;
+export type Reference = typeof references[number];
+export type Availability = 'loading' | 'ready' | 'failed' | 'absent';
+
 /** What the UI shows about the map and its data. */
 interface MapState {
   ready: boolean;
@@ -17,8 +21,7 @@ interface MapState {
   release: api.Release | null;
   layers: Map<string, api.LayerJson>;
   datasets: DatasetInfo[];
-  /** Every dataset has loaded, or one failed. */
-  dataDone: boolean;
+  availability: Record<Reference, Availability>;
   topo: TopoInfo | null;
   topoError: string | null;
   /** What vector Topo is doing (see `TopoStatus`); null until it starts. */
@@ -28,8 +31,10 @@ interface MapState {
   centre: LngLat;
   /** Metres per CSS pixel at the centre. */
   mpp: number;
-  position: { at: LngLat; accuracy: number } | null;
+  position: { at: LngLat; accuracy: number; time: number } | null;
   locating: boolean;
+  following: boolean;
+  locationError: string | null;
 }
 
 export const useMap = create<MapState>(() => ({
@@ -38,7 +43,7 @@ export const useMap = create<MapState>(() => ({
   release: null,
   layers: new Map(),
   datasets: [],
-  dataDone: false,
+  availability: { doc: 'loading', places: 'loading', 'doc-guide': 'loading' },
   topo: null,
   topoError: null,
   topoStatus: null,
@@ -48,12 +53,15 @@ export const useMap = create<MapState>(() => ({
   mpp: 1000,
   position: null,
   locating: false,
+  following: false,
+  locationError: null,
 }));
 
 export function savedCamera(): { center: LngLat; zoom: number; bearing: number } | null {
   try {
     const c = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null');
-    return c && Array.isArray(c.center) ? c : null;
+    return c && Array.isArray(c.center) && c.center.length === 2 && c.center.every(Number.isFinite) &&
+      Math.abs(c.center[0]) <= 180 && Math.abs(c.center[1]) <= 85.06 && Number.isFinite(c.zoom) && Number.isFinite(c.bearing) ? c : null;
   } catch {
     return null;
   }
@@ -62,7 +70,7 @@ export function savedCamera(): { center: LngLat; zoom: number; bearing: number }
 /** The camera the map opens at: from the link, else the saved one, else none (the whole country). */
 export function startCamera() {
   const hash = location.hash.match(/map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/);
-  return hash ? { zoom: +hash[1], center: [+hash[3], +hash[2]] as LngLat } : savedCamera();
+  return hash && Number.isFinite(+hash[1]) && Math.abs(+hash[2]) <= 85.06 && Math.abs(+hash[3]) <= 180 ? { zoom: +hash[1], center: [+hash[3], +hash[2]] as LngLat } : savedCamera();
 }
 
 /** Metres per CSS pixel the map opens at. */
@@ -84,7 +92,7 @@ const VECTOR_WIDEST_UPP = OVERVIEW_MAX_UPP;
  */
 export function vectorDraws(mpp = useMap.getState().mpp): boolean {
   const { topoStatus: s, topoError } = useMap.getState();
-  if (topoError) return false;
+  if (topoError || (s?.tiles.unavailable && !s.tiles.shown)) return false;
   if (s && s.state !== 'starting') return s.state !== 'too-wide' && s.state !== 'outside' && s.state !== 'failed';
   // Before the layer has started: the same camera test, from the zoom.
   return mpp / (window.devicePixelRatio || 1) <= (s?.widestUpp ?? VECTOR_WIDEST_UPP);

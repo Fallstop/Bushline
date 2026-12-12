@@ -57,10 +57,18 @@ class AlidadeStyleTest {
         assertThrows(IllegalStateException::class.java) { AlidadeStyle.build(sprite, TestRelease.NZ, origin) }
     }
 
-    @Test fun noReleaseMeansNoBasemapLayersButDocAndOverlaysStay() {
+    @Test fun withoutAReleaseOnlyTheBundledOverviewDrawsUnderDocAndOverlays() {
         val empty = AlidadeStyle.build(template, null, origin, files)
         val layers = ids(empty)
-        assertTrue(layers.none { it.startsWith("vec-") || it.startsWith("imagery-") && it != "imagery-background" })
+        val style = Json.parseToJsonElement(empty).jsonObject
+        val overview = style.getValue("sources").jsonObject.getValue("vector").jsonObject
+        assertEquals("asset://overview/{z}/{x}/{y}.pbf", overview.getValue("tiles").jsonArray.single().jsonPrimitive.content)
+        assertTrue(style.getValue("layers").jsonArray.map { it.jsonObject }
+            .filter { it["source"]?.jsonPrimitive?.content == "vector" }
+            .all { it.getValue("maxzoom").jsonPrimitive.content.toDouble() <= 7.0 })
+        assertTrue("vec-earth" in layers)
+        assertFalse(layers.any { it.endsWith("-raster") })
+        assertFalse(empty.contains(origin))
         assertTrue(layers.containsAll(listOf("background", "doc-track", "doc-hut", "doc-campsite", "position-dot")))
         assertTrue(AlidadeStyle.networkReferences(empty, origin, urls).isEmpty())
     }
@@ -116,6 +124,18 @@ class AlidadeStyleTest {
         assertEquals(17.5, AlidadeStyle.maxZoom(Basemap.Aerial), 0.0)
         assertEquals("vector Topo stays sharp", 17.5, AlidadeStyle.maxZoom(Basemap.Topo), 0.0)
         assertEquals(16.5, AlidadeStyle.maxZoom(Basemap.Vector), 0.0)
+    }
+
+    @Test fun detailedTopoKeepsTappableHutsWithoutOverprintingTheirNames() {
+        val on = Overlays(huts = true)
+        for (basemap in Basemap.entries) for (covered in listOf(false, true)) {
+            assertTrue(AlidadeStyle.isVisible("doc-hut", basemap, on, covered))
+            assertEquals(
+                basemap != Basemap.Topo || !covered,
+                AlidadeStyle.isVisible("doc-hut-label", basemap, on, covered),
+            )
+            assertFalse(AlidadeStyle.isVisible("doc-hut-label", basemap, on.copy(huts = false), covered))
+        }
     }
 
     @Test fun mapCopiesOfDocKeepOnlyGeometryIdNameAndClass() {

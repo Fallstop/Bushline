@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -60,57 +63,99 @@ fun BushlineLayout(
         val density = LocalDensity.current
         val sheet = remember { SheetController() }
         var sheetInset by remember { mutableIntStateOf(0) }
+        var lastVisibleInset by remember { mutableIntStateOf(0) }
         val statusPx = WindowInsets.statusBars.getTop(density)
         val navPx = WindowInsets.navigationBars.getBottom(density)
         val topPx = statusPx + with(density) { 64.dp.roundToPx() }
-        // Wide, short windows (landscape) give the sheet a fixed column so the map keeps its width.
-        val side = maxWidth > maxHeight && maxWidth >= 600.dp
-        val sheetWidth = if (side) SIDE_SHEET_WIDTH else maxWidth
-        val insets = if (side) MapInsets(left = with(density) { sheetWidth.roundToPx() }, top = topPx) else MapInsets(top = topPx, bottom = sheetInset)
+        val quiet = state.route == Route.NewArea || state.route is Route.Align || state.route == Route.Welcome || state.route is Route.LocationAsk
+        var noticeHeight by remember { mutableIntStateOf(0) }
+        // Network and location notices can wrap as text scales. Fit a result
+        // between their actual lower edge and the sheet, even in a short window.
+        val maxTop = with(density) { (maxHeight - 80.dp).roundToPx().coerceAtLeast(0) }
+        val mapTop = minOf(maxTop, topPx + if (quiet) 0 else noticeHeight)
+        // Keep the previous framing when a long page leaves only a sliver
+        // of map. Re-fitting a saved area into that gap can zoom out several
+        // levels and request tiles well outside the area being inspected.
+        val fitHeight = with(density) { (maxHeight * 0.23f).coerceIn(100.dp, 192.dp).roundToPx() }
+        // Leave at least half of a short landscape screen for the map.
+        val side = maxWidth > maxHeight && maxWidth >= 540.dp
+        val sheetWidth = if (side) (maxWidth * 0.42f).coerceIn(300.dp, 400.dp).coerceAtMost(maxWidth / 2) else maxWidth
+        val insets = if (side) MapInsets(left = with(density) { sheetWidth.roundToPx() }, top = mapTop) else {
+            // Reading a full-page guide or typing a search shouldn't re-fit
+            // the trip into the status bar and start fetching a whole region.
+            val visible = if (state.route is Route.Align) sheetInset else lastVisibleInset
+            MapInsets(top = mapTop, bottom = visible.coerceAtMost(maxTop - mapTop))
+        }
 
         map(insets)
-        (state.route as? Route.Align)?.let { a ->
-            AlignOverlay(a.uri, with(density) { topPx.toDp() }, with(density) { sheetInset.toDp() })
+        // A small fade keeps the clock and system indicators legible on dense Topo ink and photographs.
+        if (statusPx > 0) {
+            val shade = if (state.basemap == Basemap.Aerial) Color.Black else Alidade.Sheet
+            val gradient = remember(shade) {
+                Brush.verticalGradient(0f to shade.copy(alpha = 0.91f), 0.64f to shade.copy(alpha = 0.76f), 1f to shade.copy(alpha = 0f))
+            }
+            Box(Modifier.fillMaxWidth().height(with(density) { statusPx.toDp() } + 12.dp).background(gradient))
         }
-        if (state.route == Route.NewArea) nz.bushline.app.panels.AreaFrame(with(density) { topPx.toDp() }, with(density) { sheetInset.toDp() }, state.camera,
-            follow = state.detent == Detent.Peek)
+        (state.route as? Route.Align.New)?.let { a ->
+            AlignOverlay(a, with(density) { topPx.toDp() },
+                with(density) { (if (side) navPx else sheetInset).toDp() }, if (side) sheetWidth else 0.dp)
+        }
+        (state.route as? Route.Align.Edit)?.let { ImageHandles(it.fit) }
+        if (state.route == Route.NewArea) {
+            // Use the measured summary size even when large text makes it
+            // taller than the usual half-height stop. Raising the sheet to
+            // read the details must not reduce the selected area.
+            val summary = if (side) navPx else sheet.anchor(Detent.Peek)?.let { sheet.containerPx - it.roundToInt() } ?: sheetInset
+            nz.bushline.app.panels.AreaFrame(with(density) { topPx.toDp() }, with(density) { summary.toDp() }, state.camera,
+                follow = state.detent == Detent.Peek, left = if (side) sheetWidth else 0.dp)
+        }
 
         val at = live.location.fix?.point ?: state.camera?.target
         val coarse = at?.let { LatLon((it.lat * 10).roundToInt() / 10.0, (it.lon * 10).roundToInt() / 10.0) }
         var topRowBottom by remember { mutableFloatStateOf(0f) }
         // The instrument row drops into place on launch while the sheet rises to meet it.
         val entered = remember { MutableTransitionState(false).apply { targetState = true } }
-        AnimatedVisibility(entered, enter = slideInVertically(tween(420, delayMillis = 80)) { -it * 2 } + fadeIn(tween(300, delayMillis = 80))) {
-        val recording = live.recording?.state?.takeIf { it != SessionState.STOPPED }
-        Row(Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp).onPlaced { topRowBottom = it.boundsInParent().bottom },
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompassButton(
-                bearing = { camera()?.bearing ?: 0.0 },
-                headingUp = state.headingUp,
-                recording = recording,
-                onClick = {
-                    val rotated = camera()?.bearing?.let { b -> val d = ((b % 360) + 360) % 360; d > 0.5 && d < 359.5 } == true
-                    // Heading up turns off back to north; a hand-rotated map returns to north first.
-                    when {
-                        state.headingUp -> { actions.update { it.toggleHeadingUp() }; actions.command(MapCommand.ResetNorth) }
-                        rotated -> actions.command(MapCommand.ResetNorth)
-                        else -> actions.update { it.toggleHeadingUp() }
-                    }
-                },
-            )
-            Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.weight(1f))
-            Island(Icons.Layers, "Map layers", { actions.update { it.toggle(Route.Layers) } }, Modifier.testTag("layers-button"),
-                active = Route.Layers in state.stack, activeFill = Alidade.Line2)
+        val roomForInstruments by remember(side, topPx) {
+            derivedStateOf { side || sheet.containerPx == 0 || sheet.top >= topPx }
         }
+        if (roomForInstruments) {
+            AnimatedVisibility(entered, enter = slideInVertically(tween(420, delayMillis = 80)) { -it * 2 } + fadeIn(tween(300, delayMillis = 80))) {
+                val recording = live.recording?.state?.takeIf { it != SessionState.STOPPED }
+                Row(Modifier.padding(start = if (side) sheetWidth else 0.dp)
+                        .statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp).onPlaced { topRowBottom = it.boundsInParent().bottom },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompassButton(
+                        bearing = { camera()?.bearing ?: 0.0 },
+                        headingUp = state.headingUp,
+                        recording = recording,
+                        onClick = {
+                            val rotated = camera()?.bearing?.let { b -> val d = ((b % 360) + 360) % 360; d > 0.5 && d < 359.5 } == true
+                            // Heading up turns off back to north; a hand-rotated map returns to north first.
+                            when {
+                                state.headingUp -> { actions.update { it.toggleHeadingUp() }; actions.command(MapCommand.ResetNorth) }
+                                rotated -> actions.command(MapCommand.ResetNorth)
+                                else -> actions.update { it.toggleHeadingUp() }
+                            }
+                        },
+                    )
+                    Bezel(bearing = { camera()?.bearing ?: 0.0 }, heading = { TrueNorth.of(compass().reading, coarse) }, modifier = Modifier.weight(1f))
+                    Island(Icons.Layers, "Map layers", { actions.update { it.toggle(Route.Layers) } }, Modifier.testTag("layers-button"),
+                        active = Route.Layers in state.stack, activeFill = Alidade.Line2)
+                }
+            }
         }
 
-        val quiet = state.route == Route.NewArea || state.route is Route.Align || state.route == Route.Welcome || state.route is Route.LocationAsk
-        if (!quiet) MapStatusSlip(state, live, actions,
-            Modifier.padding(top = with(density) { topPx.toDp() }, start = if (side) sheetWidth + 8.dp else 8.dp, end = 8.dp))
+        val gap = with(density) { 8.dp.toPx() }
+        val roomForNotice by remember(side, topPx, gap) {
+            derivedStateOf { side || sheet.top >= topPx + noticeHeight + gap }
+        }
+        if (!quiet && roomForNotice) Box(Modifier
+            .padding(top = with(density) { topPx.toDp() }, start = if (side) sheetWidth + 8.dp else 8.dp, end = 8.dp)
+            .onSizeChanged { noticeHeight = it.height }
+        ) { MapStatusSlip(state, live, actions) }
 
         // Credit and locate ride on the sheet's top edge and fade out as it rises past half.
         var rowPx by remember { mutableIntStateOf(0) }
-        val gap = with(density) { 8.dp.toPx() }
         val fadeSpan = with(density) { 96.dp.toPx() }
         // In a short window the sheet edge can sit under the top row; then they step aside rather than cover it.
         val room = { sheet.top - rowPx - gap >= topRowBottom }
@@ -133,8 +178,8 @@ fun BushlineLayout(
                     AttributionChip(credit, onClick = { actions.update { it.open(Route.About) } })
                 }
                 Island(Icons.Locate, locateLabel(state, live), actions.live.locate, Modifier.testTag("locate"),
-                    tint = if (state.locate) Alidade.Fix else Alidade.Ink,
-                    active = state.locate && live.location.fix?.let { ShellViewModel.isCentred(state, it.point) } == true)
+                    tint = if (state.locate || state.keepCentred) Alidade.Fix else Alidade.Ink,
+                    active = state.keepCentred && live.location.fix?.let(live::isFresh) == true)
             }
         }
 
@@ -142,12 +187,18 @@ fun BushlineLayout(
             controller = sheet,
             stack = state.stack,
             detent = state.detent,
-            onDetent = { d -> actions.update { it.copy(detent = d) } },
-            onInset = { sheetInset = it },
+            onDetent = { d -> actions.update { it.copy(detent = d,
+                searchCentre = it.searchCentre.takeUnless { _ -> it.route == Route.Home && d != Detent.Full }) } },
+            onInset = { height ->
+                sheetInset = height
+                val limit = if (state.route == Route.NewArea) maxTop else sheet.containerPx - fitHeight
+                if (height <= limit - mapTop) lastVisibleInset = height
+            },
             topLimitPx = statusPx + with(density) { 8.dp.roundToPx() },
             modifier = Modifier.width(sheetWidth),
+            side = side,
             metersPerPixel = { camera()?.metersPerPixel },
-            onMeasure = { actions.update { s -> if (s.planning) s else s.startPlan(PlanDraft(measuring = true)) } },
+            onMeasure = { actions.update { s -> if (s.planning) s else s.startPlan(PlanDraft(measuring = true, follow = false)) } },
         ) { route -> SheetPages(route, state, actions, live) }
 
         BackHandler(enabled = state.stack.size > 1 || state.detent != Detent.Peek || state.confirm != null || state.query.isNotEmpty()) {
@@ -156,7 +207,6 @@ fun BushlineLayout(
     }
 }
 
-private val SIDE_SHEET_WIDTH = 400.dp
 
 /** 1 while the sheet sits at or below half height, fading to 0 over [span] as it rises. */
 private fun controlsAlpha(sheet: SheetController, span: Float): Float {
@@ -165,12 +215,13 @@ private fun controlsAlpha(sheet: SheetController, span: Float): Float {
     return ((sheet.top - (half - span)) / span).coerceIn(0f, 1f)
 }
 
-private fun locateLabel(state: ShellState, live: LiveUi): String {
-    val fix = live.location.fix
+internal fun locateLabel(state: ShellState, live: LiveUi): String {
+    val recording = live.recording?.state == SessionState.ACTIVE
     return when {
-        !state.locate -> "Show my position"
-        fix == null -> "Stop looking for my position"
-        ShellViewModel.isCentred(state, fix.point) -> "Stop showing my position"
-        else -> "Centre on my position"
+        state.keepCentred && recording -> "Stop keeping the map centred"
+        state.keepCentred && live.location.fix == null -> "Stop looking for my position"
+        state.keepCentred -> "Stop showing my position"
+        state.locate || recording -> "Keep my position centred"
+        else -> "Show my position"
     }
 }

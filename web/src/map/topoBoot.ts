@@ -3,7 +3,9 @@
 // will draw vector Topo (before the map exists); the layer awaits the same promises.
 
 import wasmUrl from '../topo/pkg/topo_web_bg.wasm?url';
+import { readArea } from '../offline/catalog';
 import { packRange } from './packCache';
+import { discardIndex, firstRequest, indexBytes, indexSize, MAX_HEADER } from './packIndex';
 
 /**
  * Topo250 serves the zoomed-out scales and Topo50 the rest, switched by the
@@ -22,6 +24,7 @@ export interface TopoPointer {
   bytes: number;
   /** Length of the pack's header, when its publisher says: the first request then asks for exactly that. */
   headBytes?: number;
+  headSha256?: string;
   sheets?: number;
   built?: string;
   note?: string;
@@ -52,20 +55,40 @@ export interface TopoBoot {
   overview: () => Promise<PackStart | null>;
 }
 
-/** Bytes asked for in a pack's first request when its pointer does not say how long its header is: more than a national pack's. */
-const HEAD_GUESS = 256 << 10;
-
-/** The pack's header, read with one range request, or two if the pointer gave no length and the guess was short. */
-async function packHead(pointer: TopoPointer): Promise<Uint8Array> {
-  const said = pointer.headBytes ?? 0;
-  const first = (await packRange(pointer.url, 0, said >= 12 ? said : HEAD_GUESS)).bytes;
-  if (first.length < 12 || new TextDecoder().decode(first.subarray(0, 8)) !== 'TOPOPACK') throw new Error('not a topo pack');
-  const headLen = new DataView(first.buffer, first.byteOffset).getUint32(8, true);
-  return headLen <= first.length ? first.slice(0, headLen) : (await packRange(pointer.url, 0, headLen)).bytes;
+/** Fetch once for current packs, twice if the first range of a legacy pack was too short. */
+export async function packHead(pointer: TopoPointer): Promise<Uint8Array<ArrayBuffer>> {
+  const size = firstRequest(pointer);
+  if (!/^\/topo\/[\w.-]+\.tpk$/.test(pointer.url) || !Number.isSafeInteger(pointer.bytes) ||
+      !Number.isSafeInteger(size) || size > MAX_HEADER || size < 12) throw new Error('Invalid Topo pack pointer');
+  const request = (n: number) => packRange(pointer.url,0,n,AbortSignal.timeout(20000));
+  const first = await request(size);
+  let n: number;
+  try { n = indexSize(pointer,first.bytes); }
+  catch (err) {
+    if (first.cached) await discardIndex(pointer,first.bytes);
+    throw err;
+  }
+  const full = n <= size ? first : await request(n);
+  let head: Uint8Array<ArrayBuffer>;
+  try {
+    head = await indexBytes(pointer,full.bytes);
+    if (head.length !== n) throw Error('Inconsistent Topo header');
+  } catch (err) {
+    if (full.cached) await discardIndex(pointer,full.bytes);
+    throw err;
+  }
+  // Finish writing before a failed WASM decode could discard the response.
+  await Promise.all([full.keep(),full !== first && first.keep()]).catch(() => {});
+  return head;
 }
 
 /** A pointer: from the request index.html made while the app's code was still downloading, else fetched now. */
-async function pointerOf(name: 'current' | 'topo250'): Promise<TopoPointer | null> {
+export async function pointerOf(name: 'current' | 'topo250', useSelection = true): Promise<TopoPointer | null> {
+  const selected = new URLSearchParams(location.search).get('area');
+  if (useSelection && selected) {
+    const area = await readArea(selected).catch(() => undefined);
+    if (area?.complete) return area.packs.find((p) => p.slot === name)?.pointer ?? null;
+  }
   const early = await (globalThis as { __topo?: { [name: string]: Promise<TopoPointer | null> | undefined } }).__topo?.[name];
   if (early) return early;
   const res = await fetch(`/topo/${name}.json`, { cache: 'no-cache' });
@@ -76,6 +99,32 @@ async function pointerOf(name: 'current' | 'topo250'): Promise<TopoPointer | nul
 
 let boot: TopoBoot | undefined;
 let tileWorkers: Worker[] | undefined;
+const stopped = new WeakSet<Worker>();
+
+/** A worker may fail before the layer attaches, e.g. during a slow module load. */
+export function tileWorker() {
+  const worker = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
+  const failed = (e: Event) => {
+    e.preventDefault();
+    stopped.add(worker);
+  };
+  worker.addEventListener('error',failed);
+  worker.addEventListener('messageerror',failed);
+  return worker;
+}
+
+export function watchWorker(w: Worker, fail: () => void, signal: AbortSignal) {
+  if (stopped.has(w)) return fail();
+  w.addEventListener('error', fail, {signal});
+  w.addEventListener('messageerror', fail, {signal});
+}
+
+/** A failed early pointer, header or compile must not poison the next attempt. */
+export function resetTopoBoot() {
+  stopTopoWorkers();
+  boot = undefined;
+  delete (globalThis as {__topo?: unknown}).__topo;
+}
 
 /**
  * Stop the tile workers: the layer failed, or the page left vector Topo before making it (each
@@ -103,12 +152,7 @@ export function bootTopo(overviewFirst = false): TopoBoot {
   const workers = () =>
     (tileWorkers ??= (() => {
       const count = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
-      const made = Array.from({ length: count }, () => {
-        const w = new Worker(new URL('./topo.worker.ts', import.meta.url), { type: 'module' });
-        w.addEventListener('error', (e) => console.error('vector Topo worker:', e.message || e));
-        w.addEventListener('messageerror', (e) => console.error('vector Topo worker message:', e));
-        return w;
-      });
+      const made = Array.from({ length: count }, tileWorker);
       // Without a module or a header there is no layer, and nothing for them to do.
       Promise.all([module, main]).then(
         ([m, { head }]) => made.forEach((w) => w.postMessage({ type: 'init', module: m, head })),

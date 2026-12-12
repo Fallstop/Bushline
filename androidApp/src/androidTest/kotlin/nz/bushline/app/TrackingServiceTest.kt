@@ -21,6 +21,7 @@ import nz.bushline.app.tracking.AndroidTrackingClock
 import nz.bushline.app.tracking.LocationDemand
 import nz.bushline.app.tracking.RecordingNotification
 import nz.bushline.app.tracking.RouteSessionRecorder
+import nz.bushline.app.tracking.SessionJournal
 import nz.bushline.app.tracking.SessionStore
 import nz.bushline.app.tracking.TrackingService
 import nz.bushline.shared.tracking.GapReason
@@ -31,6 +32,7 @@ import nz.bushline.shared.tracking.SessionState
 import nz.bushline.shared.tracking.SectionDefinition
 import nz.bushline.shared.tracking.TrackVertex
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -79,7 +81,8 @@ class TrackingServiceTest {
             // A closed backing file makes the next real journal write fail.
             val recorder = SessionStore::class.java.getDeclaredField("recorder").apply { isAccessible = true }.get(graph.sessions)!!
             val journal = RouteSessionRecorder::class.java.getDeclaredField("journal").apply { isAccessible = true }.get(recorder)!!
-            val file = journal.javaClass.getDeclaredField("io").apply { isAccessible = true }.get(journal) as java.io.RandomAccessFile
+            // A class literal lets R8 resolve the field when it rewrites the test APK.
+            val file = SessionJournal::class.java.getDeclaredField("io").apply { isAccessible = true }.get(journal) as java.io.RandomAccessFile
             file.close()
             runBlocking { graph.sessions.markGap(GapReason.LOST_FIX).join() }
             waitFor(what = "failed recording stopped") {
@@ -112,8 +115,14 @@ class TrackingServiceTest {
                 LocationDemand.RECORDING in graph.location.live.value.demands
         }
         try {
-            // Test-only: keep emulator GPS out so time is the only thing that changes after this fix.
-            rule.runOnUiThread { graph.location.setRecordingSink(null) }
+            // Starting the service directly bypasses the normal Follow action. Show its strip
+            // even when there was a plan to restore, keeping the interrupted draft available.
+            val vm = androidx.lifecycle.ViewModelProvider(rule.activity)[nz.bushline.app.shell.ShellViewModel::class.java]
+            rule.runOnUiThread {
+                vm.update { it.recordingHome() }
+                // Keep emulator GPS out so time is the only thing that changes after this fix.
+                graph.location.setRecordingSink(null)
+            }
             val recorder = SessionStore::class.java.getDeclaredField("recorder").apply { isAccessible = true }.get(graph.sessions)
                 as RouteSessionRecorder
             val now = AndroidTrackingClock.from(app).now()
@@ -125,7 +134,9 @@ class TrackingServiceTest {
             }
             val currentLabel = if (offRoute) "Off route" else "On the track"
             waitFor(what = "fresh classification") { text()?.startsWith("$currentLabel · ") == true }
-            rule.onNodeWithText(if (offRoute) "Off route" else "On the track").assertExists()
+            // The notification can be posted before the activity has collected and drawn the fix.
+            rule.waitUntil(4_000) { rule.onAllNodesWithText(currentLabel).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(currentLabel).assertExists()
             waitFor(15_000, "stale by time alone") { text()?.startsWith("No recent position · last matched ") == true }
             rule.waitUntil(5_000) { rule.onAllNodesWithText("No recent position").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("last matched ·", substring = true).assertExists()
@@ -147,14 +158,17 @@ class TrackingServiceTest {
 
         waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
         assertNull("no route to follow", graph.sessions.state.value!!.section)
+        assertTrue("a free recording follows movement", vm.state.value.keepCentred)
         waitFor(what = "foreground notification") { title()?.startsWith("Walk") == true }
         assertTrue(LocationDemand.RECORDING in graph.location.live.value.demands)
         rule.onNodeWithTag("walk-summary").assertExists()
 
         rule.onNodeWithContentDescription("Pause recording").performClick()
         waitFor(what = "paused notification") { title()?.startsWith("Recording paused · Walk") == true }
+        if (!vm.state.value.locate) waitFor(what = "paused camera released") { !vm.state.value.keepCentred }
         rule.onNodeWithContentDescription("Resume recording").performClick()
         waitFor(what = "resumed") { graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands }
+        assertTrue("resuming in the app follows movement", vm.state.value.keepCentred)
 
         rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
         rule.onNode(hasText("End walk") and hasClickAction()).performScrollTo().performClick()
@@ -204,6 +218,10 @@ class TrackingServiceTest {
 
         waitFor(what = "active session") { graph.sessions.state.value?.state == SessionState.ACTIVE }
         waitFor(what = "foreground notification") { title()?.startsWith("Following ${track.name}") == true }
+        assertTrue("follow centres on the walker", vm.state.value.keepCentred)
+        rule.runOnUiThread { vm.releaseCamera() }
+        assertFalse("browsing releases the camera", vm.state.value.keepCentred)
+        assertEquals("browsing keeps recording", SessionState.ACTIVE, graph.sessions.state.value?.state)
         assertTrue(LocationDemand.RECORDING in graph.location.live.value.demands)
         assertEquals(listOf("Pause", "End"), notification()!!.actions.map { it.title.toString() })
 
@@ -215,6 +233,7 @@ class TrackingServiceTest {
 
         rule.onNodeWithContentDescription("Resume recording").performClick()
         waitFor(what = "resumed") { graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands }
+        assertTrue("resuming in the app follows movement", vm.state.value.keepCentred)
 
         rule.runOnUiThread { vm.update { it.copy(detent = nz.bushline.app.shell.Detent.Full) } }
         rule.onNode(hasText("End walk") and hasClickAction()).performScrollTo().performClick()

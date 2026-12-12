@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
 
 /** Every sentence a terrain profile says about itself: datum, gaps and how it was sampled. */
 class ProfileText(private val p: DemProfile, private val index: CellIndex) {
+    val edition = index.layer.release
     val offlineMetres = p.gaps.filter { it.why == DemGap.NOT_ON_PHONE }.sumOf { it.to - it.from }
     val noDataMetres = p.gaps.filter { it.why == DemGap.NO_DATA }.sumOf { it.to - it.from }
     val datumWarn = p.datum != DatumSummary.NZVD2016
@@ -29,13 +30,13 @@ class ProfileText(private val p: DemProfile, private val index: CellIndex) {
 
     fun notes(): List<String> = listOfNotNull(
         if (noDataMetres > 0) "No heights for ${Units.distance(noDataMetres)} (sea, or beyond the map), left as a gap." else null,
-        if (offlineMetres > 0) "No heights for ${Units.distance(offlineMetres)}: they aren't on this phone and there's no signal. Download this area, or try again with signal." else null,
+        if (offlineMetres > 0) "Heights unavailable for ${Units.distance(offlineMetres)}. Download this area or try again with signal." else null,
         if (p.degraded) "Some heights are less detailed, because the finer ones couldn't be read." else null,
         if (!p.complete && p.hasHeights) "Climb and descent count only the ${Units.distance(p.coveredMetres)} with heights." else null,
     )
 
     fun noHeights(): String =
-        if (offlineMetres > 0) "Heights for this line aren't on this phone and there's no signal. Download this area, or try again with signal."
+        if (offlineMetres > 0) "Heights unavailable for this line. Download this area or try again with signal."
         else "The map has no heights along this line."
 
     fun sampling(): String {

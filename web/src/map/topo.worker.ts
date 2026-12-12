@@ -13,6 +13,7 @@ self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
   if (m.type === 'init') {
     ready = init({ module_or_path: m.module }).then(() => worker_init(m.head));
+    ready.catch(() => {});
     return;
   }
   // What the download cost, for the page's network counters: bytes received
@@ -20,13 +21,14 @@ self.onmessage = async (e: MessageEvent) => {
   let net: { bytes: number; cached: boolean } | undefined;
   try {
     // The download need not wait for the module.
-    const download = packRange(m.url, m.offset, m.offset + m.len);
+    const download = packRange(m.url, m.offset, m.offset + m.len, AbortSignal.timeout(30000));
     download.catch(() => {});
     await ready;
-    const { bytes: block, cached } = await download;
-    net = { bytes: block.length, cached };
+    const range = await download;
+    const block = range.bytes;
+    net = { bytes: block.length, cached:range.cached };
     const t0 = performance.now();
-    const out = worker_prepare(m.key[0], m.key[1], m.key[2], block);
+    const out = range.decode(bytes => worker_prepare(m.key[0], m.key[1], m.key[2], bytes));
     console.debug(`tile ${m.key}: ${block.length} B -> ${out.length} B in ${(performance.now() - t0).toFixed(0)} ms`);
     self.postMessage({ key: m.key, data: out, net }, [out.buffer]);
   } catch (err) {

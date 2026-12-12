@@ -44,6 +44,7 @@ class SectionProgress(
     private val fixPolicy: FixPolicy = FixPolicy(),
     private val policy: ProgressPolicy = ProgressPolicy(),
 ) {
+    private val search = SectionSearch(section)
     private var anchor: Pair<PositionFix, ProgressCandidate>? = null
     private var lastFix: PositionFix? = null
     fun resetContinuity() { anchor = null; lastFix = null }
@@ -54,7 +55,7 @@ class SectionProgress(
         }
         lastFix = fix
         val accuracy = fix.horizontalAccuracyMetres!!
-        val candidates = project(fix).sortedBy { it.crossTrackMetres }
+        val candidates = search.minima(fix, policy.corridorMetres + accuracy, ::candidate).sortedBy { it.crossTrackMetres }
         val nearby = candidates.filter { it.crossTrackMetres <= policy.corridorMetres + accuracy }
         if (nearby.isEmpty()) return ProgressResult(ProjectionStatus.OFF_ROUTE, candidates = candidates.take(1))
         val previous = anchor
@@ -78,55 +79,6 @@ class SectionProgress(
         anchor = fix to best
         return ProgressResult(ProjectionStatus.MATCHED, best, alternatives)
     }
-
-    private fun project(fix: PositionFix): List<ProgressCandidate> {
-        val out = mutableListOf<SegmentProjection>()
-        val vertices = section.vertices
-        if (vertices.size == 1) return listOf(candidate(fix, 0, 0.0, 0.0))
-        for (i in 0 until vertices.lastIndex) {
-            val start = section.distances[i]
-            val end = section.distances[i + 1]
-            if (end < section.startMetres || start > section.endMetres) continue
-            if (end == start) {
-                if (section.lengthMetres == 0.0) return listOf(candidate(fix, i, 0.0, start))
-                continue
-            }
-            val low = ((section.startMetres - start) / (end - start)).coerceIn(0.0, 1.0)
-            val high = ((section.endMetres - start) / (end - start)).coerceIn(0.0, 1.0)
-            if (low == high) {
-                if (section.lengthMetres == 0.0) return listOf(candidate(fix, i, low, section.startMetres))
-                continue
-            }
-            val projection = LocalProjection(vertices[i].point)
-            val b = projection.project(vertices[i + 1].point)
-            val p = projection.project(fix.point)
-            val t = ((p.east * b.east + p.north * b.north) /
-                (b.east * b.east + b.north * b.north)).coerceIn(low, high)
-            out += SegmentProjection(maxOf(start, section.startMetres), minOf(end, section.endMetres),
-                candidate(fix, i, t, start + t * (end - start)))
-        }
-        val minima = mutableListOf<ProgressCandidate>()
-        out.forEachIndexed { index, segment ->
-            val current = segment.nearest
-            val distance = current.originalDistanceMetres
-            val before = out.getOrNull(index - 1)?.nearest
-            val after = out.getOrNull(index + 1)?.nearest
-            // A clamped endpoint is not a branch if the adjoining segment gets closer elsewhere.
-            if (distance <= segment.start + CHAINAGE_EPSILON && before != null &&
-                before.originalDistanceMetres < distance - CHAINAGE_EPSILON) return@forEachIndexed
-            if (distance >= segment.end - CHAINAGE_EPSILON && after != null &&
-                after.originalDistanceMetres > distance + CHAINAGE_EPSILON) return@forEachIndexed
-            val last = minima.lastOrNull()
-            if (last != null && abs(last.originalDistanceMetres - distance) <= CHAINAGE_EPSILON) {
-                if (current.crossTrackMetres < last.crossTrackMetres) minima[minima.lastIndex] = current
-            } else minima += current
-        }
-        return minima
-    }
-
-    private data class SegmentProjection(val start: Double, val end: Double, val nearest: ProgressCandidate)
-
-    private companion object { const val CHAINAGE_EPSILON = 1e-6 }
 
     private fun candidate(fix: PositionFix, i: Int, t: Double, distance: Double): ProgressCandidate {
         val a = section.vertices[i]

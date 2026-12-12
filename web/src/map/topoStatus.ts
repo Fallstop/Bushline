@@ -12,7 +12,7 @@ export interface TopoStatus {
   /** Why it failed, or what it fell back from. */
   reason?: string;
   backend?: string;
-  tiles: { shown: number; loading: number; failed: number };
+  tiles: { shown: number; loading: number; failed: number; unavailable: number; reduced: boolean };
   /** Main-thread milliseconds of the last frame, the part spent uploading tiles, and frames per second over the last second. */
   frame?: { cpuMs: number; uploadMs: number; fps: number };
   /** Ground metres per device pixel now, and the most the layer draws at: zoom in past `widestUpp` to see it. */
@@ -54,11 +54,17 @@ const STATUS_MS = 250;
 export function statusReporter(onStatus: (s: TopoStatus) => void) {
   let last: TopoStatus | null = null, sent = 0;
   return (status: TopoStatus) => {
-    const next = { ...status, tiles: { ...status.tiles } };
     const now = performance.now();
-    const changed = !last || last.state !== next.state || last.reason !== next.reason || last.backend !== next.backend;
-    last = next;
+    // A last frame that reaches idle may never be followed by another one.
+    // Always report changes in usable coverage, pack, and completion. Only
+    // sample the frame-rate counters on the slower interval.
+    const changed = !last || last.state !== status.state || last.reason !== status.reason || last.backend !== status.backend ||
+      last.pack !== status.pack || last.area?.level !== status.area?.level ||
+      last.tiles.unavailable !== status.tiles.unavailable || last.tiles.reduced !== status.tiles.reduced ||
+      !!last.tiles.shown !== !!status.tiles.shown || (!!last.net?.inflight && !status.net?.inflight);
     if (!changed && now - sent < STATUS_MS) return;
+    const next = { ...status, tiles: { ...status.tiles } };
+    last = next;
     sent = now;
     try {
       onStatus(next);

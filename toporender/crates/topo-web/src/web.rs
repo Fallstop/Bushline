@@ -43,7 +43,6 @@ struct Overview {
     keys: HashSet<Key>,
     map: Box<MapView>,
     net: std::rc::Rc<std::cell::Cell<NetStats>>,
-    inflight: std::rc::Rc<std::cell::Cell<u32>>,
 }
 
 /// The vector Topo layer, drawn from a MapLibre custom layer.
@@ -56,6 +55,7 @@ pub struct TopoLayer {
     overview: Option<Overview>,
     /// Whether the page wants the overview pack now, and which pack the last frame drew.
     want_overview: bool,
+    local_levels: bool,
     drew_overview: bool,
     /// The widest view drawn, ground metres per pixel, whatever the packs reach.
     max_upp: f64,
@@ -69,7 +69,6 @@ pub struct TopoLayer {
     backend: String,
     decoded: DecodeStats,
     net: std::rc::Rc<std::cell::Cell<NetStats>>,
-    inflight: std::rc::Rc<std::cell::Cell<u32>>,
     /// The last frame's ground metres per pixel and size, for `hud`.
     view: (f64, [u32; 2]),
     /// Asks the page for another frame.
@@ -192,13 +191,13 @@ impl TopoLayer {
         webgpu: bool,
     ) -> Result<TopoLayer, JsValue> {
         console_error_panic_hook::set_once();
-        let header = Arc::new(topo_pack::read_header(&head).map_err(js_err)?);
+        let header = Arc::new(topo_view::map_header(&head).map_err(js_err)?);
         let bounds = header.tiles.iter().fold(BBox::EMPTY, |b, e| b.union(header.grid.at(e.level).bbox(e.tx, e.ty)));
         let extent = Mercator::lnglat_bounds(&bounds);
         let workers = workers.iter().filter_map(|w| w.dyn_into::<web_sys::Worker>().ok()).collect();
         let source = WorkerSource::new(workers, url, on_tile.clone());
         let decoded = source.decoded.clone();
-        let (net, inflight) = (source.net.clone(), source.inflight.clone());
+        let net = source.net.clone();
         let keys = header.tiles.iter().map(|e| (e.level, e.tx, e.ty)).collect();
         let layer = |output, state, format, backend: String, header: Arc<Header>, error: Errors| TopoLayer {
             output,
@@ -206,6 +205,7 @@ impl TopoLayer {
             format,
             overview: None,
             want_overview: false,
+            local_levels: false,
             drew_overview: false,
             max_upp: f64::INFINITY,
             load_ahead: true,
@@ -215,7 +215,6 @@ impl TopoLayer {
             backend,
             decoded,
             net,
-            inflight,
             view: (0.0, [0, 0]),
             on_tile,
             last: None,
@@ -244,14 +243,14 @@ impl TopoLayer {
     /// `set_overview`): `head` its header, `url` where it is, `workers` of
     /// its own, initialised with the module and `head`.
     pub fn add_overview(&mut self, head: Vec<u8>, url: String, workers: js_sys::Array) -> Result<(), JsValue> {
-        let header = Arc::new(topo_pack::read_header(&head).map_err(js_err)?);
+        let header = Arc::new(topo_view::map_header(&head).map_err(js_err)?);
         let workers = workers.iter().filter_map(|w| w.dyn_into::<web_sys::Worker>().ok()).collect();
         let source = WorkerSource::new(workers, url, self.on_tile.clone());
-        let (net, inflight) = (source.net.clone(), source.inflight.clone());
+        let net = source.net.clone();
         let keys = header.tiles.iter().map(|e| (e.level, e.tx, e.ty)).collect();
         let mut map = new_map(self.format, header.clone(), source);
         map.load_ahead = self.load_ahead;
-        self.overview = Some(Overview { header, keys, map, net, inflight });
+        self.overview = Some(Overview { header, keys, map, net });
         Ok(())
     }
 
@@ -259,6 +258,12 @@ impl TopoLayer {
     /// The pack on screen stays until every visible tile of the other is in.
     pub fn set_overview(&mut self, on: bool) {
         self.want_overview = on;
+    }
+
+    /// In local-only mode look for cached levels of this sheet before
+    /// reporting a gap. Level probes must never trigger network downloads.
+    pub fn set_local_levels(&mut self, on: bool) {
+        self.local_levels = on;
     }
 
     /// Whether to fetch tiles ahead of need (on by default). The page turns it
@@ -376,16 +381,20 @@ impl TopoLayer {
             m.set_samples(samples);
             m.upload_time = upload_time;
             m.hold_requests = hold;
+            m.local_levels = self.local_levels;
         }
         let loading = match &mut self.output {
             Output::Shared(shared) => {
                 let t0 = web_time::Instant::now();
                 let loading = map.update(gpu, area, upp);
                 let t1 = web_time::Instant::now();
-                // Switching packs, the one on screen stays until the other has every visible tile.
+                // Keep the previous sheet during a transition only. A settled
+                // failure must not leave a magnified or unrelated map on screen.
                 let (shown, missing) = map.shown_and_missing();
-                let keep_other =
-                    want_overview != self.drew_overview && (missing > 0 || shown == 0) && other.as_ref().is_some_and(|o| o.shown_and_missing().0 > 0);
+                let keep_other = want_overview != self.drew_overview
+                    && (loading || hold)
+                    && (missing > 0 || shown == 0)
+                    && other.as_ref().is_some_and(|o| o.shown_and_missing().0 > 0);
                 let (draw, drew_overview): (&mut MapView, bool) = match other {
                     Some(o) if keep_other => (&mut **o, !want_overview),
                     _ => (&mut **map, want_overview),
@@ -428,7 +437,7 @@ impl TopoLayer {
         };
         // (A hold is let go by the next frame, so there must be one: a pinch
         // can stop with the fingers still down, and the map then draws nothing.)
-        if map.uploading() || map.patterns_pending() || map.ahead_pending() || hold {
+        if map.uploading() || map.patterns_pending() || map.ahead_pending() || map.reselect || hold {
             // Tiles go up a slice per frame, patterns bake the frame after the
             // pipelines are built, and tiles ahead are asked for once the visible
             // ones are in: ask for the frame that continues.
@@ -480,14 +489,13 @@ impl TopoLayer {
     pub fn hud(&self) -> Vec<f64> {
         // Downloads count both packs; what is held is the pack on screen.
         let mut n = self.net.get();
-        let mut inflight = self.inflight.get();
         if let Some(o) = &self.overview {
             let m = o.net.get();
             (n.tiles, n.bytes, n.cached) = (n.tiles + m.tiles, n.bytes + m.bytes, n.cached + m.cached);
             if self.drew_overview {
                 n.last_bytes = m.last_bytes;
             }
-            inflight += o.inflight.get();
+            n.inflight += m.inflight;
         }
         let held = self.drawn().map(|m| m.holding()).unwrap_or_default();
         let (upp, [w, h]) = self.view;
@@ -496,7 +504,7 @@ impl TopoLayer {
             n.tiles as f64,
             n.bytes,
             n.last_bytes,
-            inflight as f64,
+            n.inflight as f64,
             n.cached as f64,
             held.level as f64,
             km,
@@ -507,12 +515,25 @@ impl TopoLayer {
         ]
     }
 
-    /// Tiles uploaded, tiles given up on, tiles drawn in the last frame, and
-    /// tiles that view still lacks.
+    /// Tiles uploaded, given up on, drawn and still loading in the displayed
+    /// pack, followed by the visible failures and detail of the requested
+    /// pack. These may differ when crossing a sheet boundary.
     pub fn tile_counts(&self) -> Vec<u32> {
-        let Some(map) = self.drawn() else { return vec![0; 4] };
+        let State::Ready { map: main, .. } = &self.state else { return vec![0; 6] };
+        let Some(map) = self.drawn() else { return vec![0; 6] };
+        let requested = self.overview.as_ref().filter(|_| self.want_overview).map_or(main, |o| &o.map);
         let ((a, b), (c, d)) = (map.tile_counts(), map.shown_and_missing());
-        vec![a as u32, b as u32, c as u32, d as u32]
+        vec![a as u32, b as u32, c as u32, d as u32, requested.visible_failures() as u32, requested.detail as u32]
+    }
+
+    /// Retry transient fetch failures without throwing away any good tiles.
+    pub fn retry_failed(&mut self) {
+        if let State::Ready { map, .. } = &mut self.state {
+            map.forget_failed();
+        }
+        if let Some(overview) = &mut self.overview {
+            overview.map.forget_failed();
+        }
     }
 
     /// Whether a `width` x `height` view with this `camera` (as for `render`)
@@ -550,13 +571,51 @@ thread_local! {
     static WORKER_HEADER: RefCell<Option<Header>> = const { RefCell::new(None) };
 }
 
+/// Offset and length pairs for offline storage. Use the same outline and tile
+/// intersections as Android. JS numbers address packs beyond the WASM heap.
+#[wasm_bindgen]
+pub fn tiles_in(head: &[u8], west: f64, south: f64, east: f64, north: f64) -> Result<Vec<f64>, JsValue> {
+    let header = topo_view::map_header(head).map_err(js_err)?;
+    Ok(header.tiles_in([west, south, east, north]).flat_map(|e| [e.offset as f64, e.len as f64]).collect())
+}
+
+#[wasm_bindgen]
+pub fn trip_outline(xy: &[f64]) -> Vec<f64> {
+    topo_pack::coverage::trip_outline(xy)
+}
+
+#[wasm_bindgen]
+pub fn tiles_under(head: &[u8], xy: &[f64]) -> Result<Vec<f64>, JsValue> {
+    let outline = topo_pack::coverage::Outline::new(xy).ok_or_else(|| JsValue::from_str("Invalid map boundary"))?;
+    let header = topo_view::map_header(head).map_err(js_err)?;
+    Ok(header.tiles_under(&outline).flat_map(|e| [e.offset as f64, e.len as f64]).collect())
+}
+
+/// On a failed layer creation, distinguish a damaged cached index from a
+/// graphics failure. Successful starts need no additional parsing.
+#[wasm_bindgen]
+pub fn valid_index(head: &[u8]) -> bool {
+    topo_view::map_header(head).is_ok()
+}
+
 /// Worker side: parse the pack header once.
 #[wasm_bindgen]
 pub fn worker_init(head: Vec<u8>) -> Result<(), JsValue> {
     console_error_panic_hook::set_once();
-    let header = topo_pack::read_header(&head).map_err(js_err)?;
+    let header = topo_view::map_header(&head).map_err(js_err)?;
     WORKER_HEADER.with(|h| *h.borrow_mut() = Some(header));
     Ok(())
+}
+
+/// Pre-trip check. Validate the same bytes as an ordinary tile worker,
+/// without building meshes or taking a GPU context.
+#[wasm_bindgen]
+pub fn worker_check(block: &[u8]) -> Result<bool, JsValue> {
+    WORKER_HEADER.with(|h| {
+        let h = h.borrow();
+        let header = h.as_ref().ok_or_else(|| js_err("worker_init has not run"))?;
+        Ok(header.tile(block).is_ok())
+    })
 }
 
 /// Worker side: decode and mesh one tile's compressed block, returning the
@@ -571,7 +630,7 @@ pub fn worker_prepare(level: u8, tx: i32, ty: i32, block: Vec<u8>) -> Result<js_
         // wasm-bindgen copies a returned Vec into JS. Fill the transferable
         // buffer directly instead of first assembling a full copy in WASM.
         let tile = tile.into_upload();
-        let parts = tile.encode_parts();
+        let parts = tile.worker_parts();
         let out = js_sys::Uint8Array::new_with_length(parts.iter().map(|p| p.len() as u32).sum());
         let mut at = 0;
         for part in parts {

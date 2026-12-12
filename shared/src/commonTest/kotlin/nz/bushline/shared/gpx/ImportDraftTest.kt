@@ -3,6 +3,10 @@ package nz.bushline.shared.gpx
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.Exchange
 import nz.bushline.shared.plan.LegMode
+import nz.bushline.shared.plan.Leg
+import nz.bushline.shared.plan.LegRun
+import nz.bushline.shared.plan.RunKind
+import nz.bushline.shared.plan.strokes
 import nz.bushline.shared.plan.LibraryCodec
 import nz.bushline.shared.plan.LibraryFile
 import nz.bushline.shared.plan.Pt
@@ -50,6 +54,19 @@ class ImportDraftTest {
         val again = draft("t.gpx" to exported)
         assertTrue(again.places.all { it.routePoint })
         assertTrue(again.initial(LibraryFile()).places.isEmpty())
+    }
+
+    @Test fun savedPlaceWithNotesSurvivesGpx() {
+        val d = draft("huts.gpx" to GpxSamples.WAYPOINTS_ONLY)
+        val hut = d.build(d.initial(LibraryFile()), 5L, id).places.first().let { p ->
+            p.copy(note = "Track on the left & up.\nTe Tūī <camp>", at = p.at.copy(t = 1_790_000_000_012L))
+        }
+        val copy = draft("hut.gpx" to Exchange.placeGpx(hut))
+        val found = copy.build(copy.initial(LibraryFile()), 5L, id).places.single()
+        assertEquals(hut.name, found.name)
+        assertEquals(hut.at, found.at)
+        assertEquals(hut.note, found.note)
+        assertFalse(Exchange.placeText(hut.name, hut.at.latLon).contains(hut.note))
     }
 
     @Test fun severalLinesSaveSeparatelyOrJoinedInFileOrder() {
@@ -139,6 +156,44 @@ class ImportDraftTest {
         assertEquals(planned.line.size, imported.line.size)
         planned.line.zip(imported.line).forEach { (a, b) -> assertTrue(abs(a.lat - b.lat) < 1e-7 && abs(a.lon - b.lon) < 1e-7) }
         assertEquals(listOf(LegMode.IMPORTED), imported.legs.map { it.mode })
+        assertTrue(imported.legs.single().strokes().single().straight)
+        assertEquals(0.0, imported.followedShare)
+    }
+
+    @Test fun namedStopsAndWarningsReturnWithoutAddingSegmentsOrDrawingAcrossGaps() {
+        val p = (0..5).map { Pt(-40.0, 170.0 + it * .125, 17.5 + it, 1700000000100L + it) }
+        val r = SavedRoute("a", "Stream", listOf(p[0],p[2],p[5]), listOf(
+            Leg(LegMode.FOLLOWS_LINE,p.take(3),runs=listOf(
+                LegRun(0,RunKind.ROAD_METALLED.code,2.0), LegRun(1,RunKind.OFF.code,3.0))),
+            Leg(LegMode.FOLLOWS_LINE,p.drop(2),runs=listOf(
+                LegRun(0,RunKind.OFF.code,3.0), LegRun(1,RunKind.ROUTE.code,2.0,closed=true),
+                LegRun(2,RunKind.FERRY.code,4.0))),
+        ),1,1,pointNames=mapOf(0 to "Tūī",1 to "Bridge",2 to "Camp"))
+        val xml = Exchange.routeGpx(r)
+        assertEquals(1, Regex("Bushline straight").findAll(xml).count())
+        val saved = import(xml)
+        assertEquals(1, Exchange.segments(saved.legs).size)
+        assertEquals(p,Exchange.segments(saved.legs).single())
+        assertEquals(r.pointNames,saved.pointNames)
+        assertEquals(listOf(false,true,true,false,false),saved.legs.flatMap { it.strokes() }.map { it.straight })
+        assertEquals(RunKind.ROUTE.code,saved.legs[1].runs[1].kind)
+        assertTrue(saved.legs[1].runs[1].closed)
+        assertEquals(RunKind.FERRY.code,saved.legs[1].runs.last().kind)
+        assertEquals(saved.length,saved.legs.sumOf { leg -> leg.runs.sumOf { it.metres } },0.01)
+        assertEquals(xml,Exchange.routeGpx(saved))
+        assertTrue(draft("x.gpx" to xml).initial(LibraryFile(routes=listOf(saved))).lines.isEmpty())
+        assertTrue(import(xml.replace("creator=\"Bushline\"","creator=\"Other\"")).legs.single().runs.isEmpty())
+        assertTrue(GpxReader.read(xml.encodeToByteArray(), GpxLimits(maxChanges=1)) is GpxResult.Failed)
+    }
+
+    @Test fun sameLengthAndEndpointsDoNotHideADifferentTrackOrANewerWalk() {
+        fun xml(lon: String, sec: Int) = """<gpx><trk><trkseg>
+            <trkpt lat="-40" lon="170"/><trkpt lat="-40.5" lon="$lon"><time>2020-10-10T11:11:${sec}Z</time></trkpt>
+            <trkpt lat="-41" lon="172"/></trkseg></trk></gpx>"""
+        val old = LibraryFile(routes=listOf(import(xml("171",15))))
+        assertTrue(draft("a" to xml("171",15)).initial(old).lines.isEmpty())
+        assertEquals(setOf(0), draft("b" to xml("171",16)).initial(old).lines)
+        assertEquals(setOf(0), draft("c" to xml("170",15)).initial(old).lines)
     }
 
     private fun assertIsRead(s: String) = (GpxReader.read(s.encodeToByteArray()) as GpxResult.Read).file

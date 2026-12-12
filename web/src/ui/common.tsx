@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import { useApp } from '../state/store';
+import { useApp, visit } from '../state/store';
 import { Icon, type IconName } from './icons';
 
-export function PageHeader({ eyebrow, title, meta, back = true, close = true }: { eyebrow?: string; title: string; meta?: ReactNode; back?: boolean; close?: boolean }) {
+export function PageHeader({ eyebrow, title, meta, action, back = true, close = true }: { action?: ReactNode; eyebrow?: string; title: string; meta?: ReactNode; back?: boolean; close?: boolean }) {
   const app = useApp();
   return (
     <header className="page-header" data-grab>
-      {back && app.stack.length > 2 && (
+      {back && (app.stack.length > 2 || (app.stack.length === 2 && visit(app.stack[0]).query)) && (
         <button className="round-icon" onClick={app.back} aria-label="Back">
           <Icon name="back" size={19} />
         </button>
@@ -16,6 +16,7 @@ export function PageHeader({ eyebrow, title, meta, back = true, close = true }: 
         <h1 className="t-title">{title}</h1>
         {meta && <div className="t-meta">{meta}</div>}
       </div>
+      {action}
       {close && (
         <button className="round-icon" onClick={app.home} aria-label="Close">
           <Icon name="close" size={19} />
@@ -39,19 +40,22 @@ export const Fact = ({ k, v }: { k: string; v: ReactNode }) => (
   </div>
 );
 
-export type Mark = 'track' | 'hut' | 'campsite' | 'walk' | 'place' | 'coords';
-const MARK_ICON: { [m in Mark]: IconName } = { track: 'route', hut: 'hut', campsite: 'tent', walk: 'walk', place: 'pin', coords: 'pin' };
+export type Mark = 'map' | 'route' | 'track' | 'hut' | 'campsite' | 'walk' | 'place' | 'coords';
+const MARK_ICON: { [m in Mark]: IconName } = { map: 'map', route: 'route', track: 'route', hut: 'hut', campsite: 'tent', walk: 'walk', place: 'pin', coords: 'pin' };
 
-export const KindMark = ({ kind }: { kind: Mark }) => (
+export const KindMark = ({ kind, alerts }: { kind: Mark; alerts?: number }) => (
   <span className={`kind-mark ${kind}`}>
     <Icon name={MARK_ICON[kind]} size={18} />
+    {!!alerts && <span className="site-alert" role="img" aria-label={alerts === 1 ? 'DOC alert' : alerts + ' DOC alerts'}>
+      <Icon name="alert" size={15} />
+    </span>}
   </span>
 );
 
-export function Row({ mark, title, sub, trail, onClick }: { mark?: Mark; title: string; sub?: string; trail?: string; onClick?: () => void }) {
+export function Row({ mark, alerts, title, sub, trail, onClick }: { mark?: Mark; alerts?: number; title: string; sub?: string; trail?: string; onClick?: () => void }) {
   const body = (
     <>
-      {mark && <KindMark kind={mark} />}
+      {mark && <KindMark kind={mark} alerts={alerts} />}
       <span className="row-text">
         <span className="row-title">{title}</span>
         {sub && <span className="row-sub" style={{ display: 'block' }}>{sub}</span>}
@@ -68,15 +72,19 @@ export function Row({ mark, title, sub, trail, onClick }: { mark?: Mark; title: 
   );
 }
 
-export const Action = ({ icon, children, primary, onClick }: { icon?: IconName; children: ReactNode; primary?: boolean; onClick: () => void }) => (
-  <button className={`action${primary ? ' primary' : ''}`} onClick={onClick}>
+export function Tool({ title, name, disabled, run }: { title: string; name: IconName; disabled?: boolean; run: () => void }) {
+  return <button className="tool" title={title} aria-label={title} disabled={disabled} onClick={run}><Icon name={name} size={20} /></button>;
+}
+
+export const Action = ({ icon, children, primary, onClick, disabled }: { icon?: IconName; children: ReactNode; primary?: boolean; onClick: () => void; disabled?: boolean }) => (
+  <button disabled={disabled} className={`action${primary ? ' primary' : ''}`} onClick={onClick}>
     {icon && <Icon name={icon} size={18} />}
     {children}
   </button>
 );
 
-export const Switch = ({ label, detail, on, onChange }: { label: string; detail?: string; on: boolean; onChange: () => void }) => (
-  <button className="switch-row" role="switch" aria-checked={on} onClick={onChange}>
+export const Switch = ({ label, detail, on, onChange, disabled }: { disabled?: boolean; label: string; detail?: string; on: boolean; onChange: () => void }) => (
+  <button className="switch-row" role="switch" disabled={disabled} aria-checked={on} onClick={onChange}>
     <span className="row-text">
       <span className="t-label">{label}</span>
       {detail && <span className="t-small" style={{ display: 'block' }}>{detail}</span>}
@@ -102,8 +110,3 @@ export const snapshot = (date?: string) => (date ? new Date(`${date}T00:00:00`).
 
 /** "OPEN" → "Open", "Great walk/easy tramping track" unchanged. */
 export const sentence = (s: string) => (s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s.charAt(0).toUpperCase() + s.slice(1));
-
-export function shareLink(title: string, url: string) {
-  if (navigator.share) void navigator.share({ title, url }).catch(() => undefined);
-  else void navigator.clipboard?.writeText(url);
-}

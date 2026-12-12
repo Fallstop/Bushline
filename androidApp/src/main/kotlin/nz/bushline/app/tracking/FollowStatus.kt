@@ -17,7 +17,7 @@ enum class FollowTone { GOOD, NEUTRAL, WARN }
  * else may show the last matched distance only labelled as such. On a walk with no route there is
  * nothing to match, so [trusted] means only that the position is fresh.
  */
-data class FollowStatus(val label: String, val trusted: Boolean, val tone: FollowTone)
+data class FollowStatus(val label: String, val trusted: Boolean, val tone: FollowTone, val away: Double? = null)
 
 /** The one trust rule for following, shared by the in-app strip and the recording notification. */
 object FollowStatusRules {
@@ -43,12 +43,36 @@ object FollowStatusRules {
             ui.rejection != null -> FollowStatus(rejected(ui.rejection), false, FollowTone.WARN)
             !isFresh(fix, now) -> FollowStatus("No recent position", false, FollowTone.WARN)
             !ui.following -> FollowStatus("Recording", true, FollowTone.GOOD)
-            ui.status == ProjectionStatus.MATCHED -> FollowStatus("On the track", true, FollowTone.GOOD)
+            ui.status == ProjectionStatus.MATCHED -> matched(ui)
             ui.status == ProjectionStatus.AMBIGUOUS -> FollowStatus("Position ambiguous", false, FollowTone.WARN)
-            ui.status == ProjectionStatus.OFF_ROUTE -> FollowStatus("Off route", false, FollowTone.WARN)
+            ui.status == ProjectionStatus.OFF_ROUTE -> FollowStatus("Off route", false, FollowTone.WARN, ui.offRouteMetres)
             ui.status == ProjectionStatus.DISCONTINUITY -> FollowStatus("Finding the track again", false, FollowTone.WARN)
             else -> FollowStatus("Position ignored", false, FollowTone.WARN)
         }
+    }
+
+    private fun matched(ui: RecordingUi): FollowStatus {
+        val point = ui.lastAccepted
+        val route = requireNotNull(ui.section)
+        if (point != null) {
+            val at = point.originalDistanceMetres
+            val marked = route.marks.binarySearch { when {
+                it.end < at -> -1
+                it.start > at -> 1
+                else -> 0
+            } }
+            val mark = route.marks.getOrNull(marked)
+            if (mark?.closed == true) return FollowStatus("Marked closed", true, FollowTone.WARN)
+            if (mark?.straight == true) return FollowStatus("Straight line", true, FollowTone.WARN)
+            if (point.remainingMetres < 12 && point.crossTrackMetres < 12 && (ui.lastFix?.horizontalAccuracyMetres ?: 99.0) <= 15)
+                return FollowStatus("Near finish", true, FollowTone.GOOD)
+        }
+        val label = when {
+            route.routeId.startsWith("route:") -> "On route"
+            route.routeId.startsWith("walk:") -> "On saved line"
+            else -> "On the track"
+        }
+        return FollowStatus(label, true, FollowTone.GOOD)
     }
 
     /**
@@ -87,7 +111,7 @@ object FollowText {
         }
         val status = FollowStatusRules.of(ui, now)
         val distance = if (ui.following) remaining(ui, status, ::coarse) else walked(ui, ::coarse)
-        return title to listOfNotNull(status.label, distance).joinToString(" · ")
+        return title to listOfNotNull(status.label, status.away?.let { "${coarse(it)} from line" }, distance).joinToString(" · ")
     }
 
     /** Time since the walk started, pauses included, as the saved walk's duration counts it; null before it has started. */

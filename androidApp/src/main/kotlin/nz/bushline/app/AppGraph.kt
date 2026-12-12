@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -33,29 +34,40 @@ class AppGraph(context: Context) {
         .asCoroutineDispatcher()
 
     /** Location data and boot identities must not travel through backups. */
-    private val privateRoot = app.noBackupFilesDir
+    internal val privateRoot = app.noBackupFilesDir
+    internal val cacheRoot = app.cacheDir
+
+    internal fun referenceSize() = nz.bushline.app.offline.ReferenceSize.read(privateRoot)
 
     val tiles = nz.bushline.app.tileapi.TileRuntime(app, appScope)
 
     /** Topo blocks offline areas keep; never evicted. */
-    private val topoPins = nz.bushline.app.topo.TopoPins(File(privateRoot, "topo-pins"))
+    private val topoPins = nz.bushline.app.topo.TopoPins(File(privateRoot, "topo-pins"), recent = File(cacheRoot, "topo"))
 
     /** The vector Topo packs the map draws its Topo basemap from. */
-    val topo = nz.bushline.app.topo.TopoPacks(File(privateRoot, "topo"), File(app.cacheDir, "topo"), tiles.origin, { tiles.http }, appScope, pins = topoPins)
+    val topo = nz.bushline.app.topo.TopoPacks(File(privateRoot, "topo"), File(cacheRoot, "topo"), tiles.origin,
+        { tiles.http }, appScope, pins = topoPins, connected = tiles::online)
 
     /** Every road and track as one graph, which plan legs follow. */
-    val network = nz.bushline.app.topo.WalkNetwork(File(privateRoot, "network"), tiles.origin, { tiles.http }, appScope) {
-        app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
-    }.also { nz.bushline.app.shell.PlanLegs.network = it }
+    val network = nz.bushline.app.topo.WalkNetwork(
+        File(privateRoot, "network"), tiles.origin, { plainHttp }, appScope, wholeHttp = tiles::downloadClient,
+        canContinue = { !tiles.downloads.unmeteredOnly.value || tiles.net.value.unmetered },
+        connected = tiles::online,
+    ) {
+        tiles.net.value.let { it.online && it.unmetered }
+    }
 
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
     private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release.combine(tiles.checks) { release, _ -> release }, tiles.datasets)
     val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
     val docChecked: StateFlow<Boolean> = docs.checked
-    val docStored: StateFlow<nz.bushline.app.doc.DocFilesRef?> = docs.stored
+
+    val places = nz.bushline.app.search.PlaceRepository(appScope, Dispatchers.IO,
+        tiles.release.combine(tiles.checks) { release, _ -> release }, tiles.datasets, docs.checked,
+        File(privateRoot, "place-names.gz"))
 
     /** The tile client's origin rules without its HTTP cache: photos and live alerts keep their own copies. */
-    private val plainHttp by lazy { tiles.http.newBuilder().cache(null).build() }
+    private val plainHttp get() = tiles.uncached
 
     /** What DOC says about its huts, campsites and walks; loaded after DOC itself, and never in its way. */
     private val guides = nz.bushline.app.doc.DocGuideRepository(appScope, Dispatchers.IO,
@@ -72,7 +84,7 @@ class AppGraph(context: Context) {
     }.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
 
     /** Guide photos through the tile client's origin rules; their own cache, so they never evict map tiles. */
-    val photos = nz.bushline.app.doc.GuidePhotos(nz.bushline.app.doc.PhotoCache(File(app.cacheDir, "doc-photos"), tiles.origin, { plainHttp }))
+    val photos = nz.bushline.app.doc.GuidePhotos(nz.bushline.app.doc.PhotoCache(File(cacheRoot, "doc-photos"), tiles.origin, { plainHttp }))
 
     /** Terrain profiles from the release's elevation layer, read through the same tile client as the map. */
     val profiles = nz.bushline.app.elevation.ProfileService(app, tiles)
@@ -87,13 +99,17 @@ class AppGraph(context: Context) {
     val sessions = SessionStore(File(privateRoot, "recordings").apply { mkdirs() }, clock, appScope, serial("bushline-recording"))
     val library = LibraryStore(File(privateRoot, "library"), File(privateRoot, "recordings"), appScope, serial("bushline-library"),
         active = sessions::activeJournal)
+    val drafts = nz.bushline.app.shell.DraftStore(File(privateRoot, "route-draft.gz"))
+    private val checkpoints = kotlinx.coroutines.channels.Channel<nz.bushline.app.shell.PlanDraft?>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    fun checkpoint(draft: nz.bushline.app.shell.PlanDraft?) { checkpoints.trySend(draft) }
 
     /**
      * Live alerts are asked for whenever the app comes to the foreground (which includes starting) and when
      * the network returns; [LiveAlertsSource.refresh] keeps that to once every 15 minutes.
      */
     private fun startLiveAlerts() {
-        val refresh = { appScope.launch(Dispatchers.IO) { liveAlerts.refresh() } }
+        val refresh = { appScope.launch(Dispatchers.IO) { if (tiles.online()) liveAlerts.refresh() } }
         appScope.launch(Dispatchers.IO) {
             liveAlerts.loadKept()
             kotlinx.coroutines.withContext(Dispatchers.Main) {
@@ -106,18 +122,50 @@ class AppGraph(context: Context) {
     }
 
     fun start() {
+        // Start loading the renderer while the first Activity and MapView are being built.
+        appScope.launch(Dispatchers.IO) { nz.bushline.app.topo.TopoNative.available }
+        if (BuildConfig.DEBUG) appScope.launch(Dispatchers.IO) {
+            nz.bushline.app.panels.DebugLooks.prefetch()
+        }
         tiles.start()
         topo.start()
         network.start()
         docs.start()
+        // Old builds cached a second national geometry file. Local vector tiles use the
+        // verified snapshot directly. This directory contains only reproducible map copies.
+        appScope.launch(Dispatchers.IO) {
+            val old = File(cacheRoot, "doc-map")
+            if (old.isDirectory) old.deleteRecursively()
+        }
         guides.start()
+        places.start()
         startLiveAlerts()
         offline.start()
         // Someone who keeps maps for where there is no signal wants legs to route there too.
+        appScope.launch(Dispatchers.IO) { tiles.downloads.unmeteredOnly.drop(1).collect { if (!it) network.reconnected() } }
         appScope.launch { offline.state.map { it.areas.isNotEmpty() }.distinctUntilChanged().collect { if (it) network.keepAll() } }
+        // A switch to Wi-Fi with a cached release does not necessarily trigger a release check.
+        appScope.launch {
+            tiles.net.map { it.online to it.unmetered }.distinctUntilChanged().drop(1).collect { (online, _) ->
+                if (online) network.reconnected()
+            }
+        }
+        // A release check also runs when connectivity comes back. The first one runs in parallel
+        // with network.start(), so it needs no second pointer request.
+        appScope.launch { tiles.checks.collect { if (it > 1 && tiles.net.value.online) network.refresh() } }
         appScope.launch(Dispatchers.IO) { RetiredPack.clean(app) }
-        sessions.recover()
-        library.start()
+        // The active pointer must settle before listing walks and deciding whether to reopen
+        // a route draft. Otherwise a recovered recording can be hidden behind the route editor.
+        appScope.launch {
+            sessions.recover().join()
+            library.start()
+        }
+        appScope.launch(Dispatchers.IO) {
+            for (draft in checkpoints) {
+                try { drafts.save(draft) }
+                catch (e: Exception) { android.util.Log.w("Bushline", "Cannot checkpoint route draft", e) }
+            }
+        }
         appScope.launch {
             library.state.map { f -> f.layers.mapNotNull { l -> l.url?.let { runCatching { java.net.URI(it.replace(Regex("[{}]"), "")).host }.getOrNull() } }.toSet() }
                 .distinctUntilChanged().collect { tiles.userHosts = it }

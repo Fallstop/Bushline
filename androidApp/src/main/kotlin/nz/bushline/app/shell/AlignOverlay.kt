@@ -1,7 +1,6 @@
 package nz.bushline.app.shell
 
 import androidx.core.net.toUri
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -27,31 +26,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import nz.bushline.app.map.MapBridge
+import nz.bushline.app.library.ImagePin
 import nz.bushline.app.theme.Alidade
 
 /** The picked picture, held still and see-through over the visible map while it is lined up. */
 @Composable
-fun AlignOverlay(uri: String, top: Dp, bottom: Dp) {
+fun AlignOverlay(route: Route.Align.New, top: Dp, bottom: Dp, left: Dp) {
     val context = LocalContext.current
-    var image by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(uri) {
-        image = withContext(Dispatchers.IO) {
-            runCatching {
-                val u = uri.toUri()
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                var sample = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
-                context.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-                    ?.asImageBitmap()
-            }.getOrNull()
-        }
+    var image by remember(route) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(route) {
+        route.failed.value = false
+        image = withContext(Dispatchers.IO) { ImagePin.preview(context, route.uri.toUri())?.asImageBitmap() }
+        route.failed.value = image == null
     }
-    DisposableEffect(uri) { onDispose { MapBridge.alignRect = null } }
+    DisposableEffect(route) { onDispose { route.preview.value = null } }
     val img = image ?: return
-    Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = top + 8.dp, bottom = bottom + 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(start = left + 16.dp, end = 16.dp, top = top + 8.dp, bottom = bottom + 8.dp), contentAlignment = Alignment.Center) {
         Image(img, null, Modifier.aspectRatio(img.width.toFloat() / img.height).alpha(0.6f).border(1.5.dp, Alidade.Marker)
-            .onGloballyPositioned { MapBridge.alignRect = it.boundsInRoot() })
+            .onGloballyPositioned { route.preview.value = it.boundsInRoot().takeUnless { rect -> rect.isEmpty } })
     }
 }

@@ -1,5 +1,7 @@
 # Accessibility audit (W11)
 
+**December 2026 update.** TalkBack 16 on the emulator reached the main actions, bearing tape and ruler. The run covered accessibility focus and actions without spoken output. A listening pass and outdoor phone use are still open. The November audit below records the earlier layout. For the current controls see the [field guide](field-guide.md).
+
 Workstream W11 of [production-plan.md](production-plan.md), branch `t3/first-run`, 2026-11-04. The first run and the empty and edge states are described in [alidade-design.md](alidade-design.md#first-run-and-edge-states).
 
 ## Method

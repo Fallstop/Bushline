@@ -21,6 +21,16 @@ class FollowStatusTest {
         assertEquals("1.23 km left", FollowText.remaining(onSection, st))
     }
 
+    @Test fun neverDescribeAStraightOrClosedStretchAsBeingOnTheTrack() {
+        val section = def.copy(marks = listOf(SectionMark(300.0, 600.0, straight = true, closed = false),
+            SectionMark(900.0, 1100.0, straight = false, closed = true)))
+        fun status(at: Double) = FollowStatusRules.of(onSection.copy(section = section,
+            lastAccepted = matched.copy(originalDistanceMetres = at, remainingMetres = 1600.0 - at)), at(110))
+        assertEquals(FollowStatus("Straight line", true, FollowTone.WARN), status(400.0))
+        assertEquals(FollowStatus("Marked closed", true, FollowTone.WARN), status(940.0))
+        assertEquals(FollowStatus("Near finish", true, FollowTone.GOOD), status(1599.0))
+    }
+
     @Test fun silenceAloneMakesTheMatchStaleAtTheThirtySecondPolicyAge() {
         val edge = ClockReading("b", 100 * s + FollowStatusRules.MAX_FIX_AGE_NANOS, 1)
         assertTrue(FollowStatusRules.of(onSection, edge).trusted)

@@ -61,12 +61,16 @@ private fun LayerRow(l: UserLayer, renaming: Boolean, undo: UndoState, actions: 
     val y = actions.live.yours
     if (renaming) RenameField(l.name) { name -> name?.let { y.putLayer(l.copy(name = it)) }; rename(null) }
     else Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Tint, Alidade.Ink)
+        Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(l.name, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (l.kind == UserLayer.Kind.IMAGE) "Picture on this phone" else "Online map · needs signal", style = Type.small, maxLines = 1)
         }
-        MoreMenu(l.name, listOf(
+        MoreMenu(l.name, listOfNotNull(
+            if (l.kind == UserLayer.Kind.IMAGE && l.corners.size == 4) MenuChoice("Adjust corners", Icons.Frame) {
+                val edit = Route.Align.Edit(nz.bushline.app.shell.ImageAdjustment(l))
+                actions.update { it.open(edit) }
+            } else null,
             MenuChoice("Rename", Icons.Edit) { rename(l.id) },
             // Switched off at once so the map shows the deletion; the picture file goes only once the undo passes.
             MenuChoice("Delete", Icons.Trash) {

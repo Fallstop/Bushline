@@ -26,11 +26,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import nz.bushline.app.BushlineApplication
 import kotlinx.coroutines.flow.update
 import nz.bushline.app.offline.REQUIRED_LAYERS
+import nz.bushline.app.offline.rectangleMode
+import nz.bushline.app.shell.Detent
+import nz.bushline.app.shell.CameraReadout
+import nz.bushline.shared.offline.DrawnBoundary
+import nz.bushline.shared.tileapi.Point
+import nz.bushline.app.offline.OfflineAreas
+import nz.bushline.app.shell.MapCommand
+import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.ShellActions
@@ -46,82 +54,221 @@ import kotlin.math.roundToInt
 /** Choosing an area: the frame on the map is the area; this page picks layers and shows the exact size. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav) {
+fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav, camera: CameraReadout? = null) {
     val offline = offlineAreas()
     val q by offline.quote.collectAsStateWithLifecycle()
     val draft by offline.draft.collectAsStateWithLifecycle()
+    val drawing = draft?.drawing
+    if (drawing != null && draft?.editing == true) {
+        BoundaryActions(drawing, offline, nav, camera)
+        return
+    }
+    val ui by offline.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val graph = (context.applicationContext as BushlineApplication).graph
+    val network by graph.network.coverage.collectAsStateWithLifecycle()
+    val unmeteredOnly by offline.unmeteredOnly.collectAsStateWithLifecycle()
+    val connection by graph.tiles.net.collectAsStateWithLifecycle()
+    val queue = unmeteredOnly && !connection.unmetered
+    val routingBytes = if (network.ready || network.downloading) 0 else network.total
+    val trip = draft?.trip
+    val current = q?.matches(draft) == true
     val quote = q?.quote
+    val selected = draft?.layers ?: q?.selected.orEmpty()
+    val checking = !current && quote != null
+    val streets = quote?.layer("osm")
     val name = draft?.name ?: q?.suggestedName.orEmpty()
-    val plan = quote?.plan
+    val plan = quote?.plan?.takeIf { current }
+    val same = if (current) ui.areas.firstOrNull {
+        it.record.ring == draft?.ring && it.record.layers == q?.selected && (it.installed != null || it.job != null)
+    } else null
     val downloadBytes = q?.downloadBytes ?: 0
     val confirm = {
         val quoted = q
-        val ring = quoted?.ring
-        if (plan != null && ring != null && quoted.problem == null && offline.confirm(name, quoted.selected, ring)) nav.back()
+        if (plan != null && quoted != null && offline.confirm(name, quoted)) {
+            actions.update { it.back().open(Route.Offline) }
+        }
     }
     // The download keeps its progress in a notification; asking is optional and never blocks it.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { confirm() }
     val start = {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        if (granted) confirm() else ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (granted || downloadBytes == 0L) confirm() else ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     PeekArea {
-        val facts = listOfNotNull(name.ifBlank { null }, quote?.size?.let { AreaGeometry.label(it) })
-        Header("Download an area", facts.joinToString(" · ").ifEmpty { "Move the map or drag the corners to frame it" }, nav)
-        if (quote != null) FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LAYER_ORDER.mapNotNull { quote.layer(it) }.forEach { l ->
-                LayerChip(l, l.id in q!!.selected, locked = l.id in REQUIRED_LAYERS) {
-                    offline.draft.update { d -> d?.copy(layers = q!!.selected.let { s -> if (l.id in s) s - l.id else s + l.id }) }
+        val dimensions = remember(draft?.ring) { draft?.ring?.let { AreaGeometry.label(AreaGeometry.size(it)) } }
+        val facts = listOfNotNull(name.ifBlank { null }, dimensions)
+        val title = if (trip != null) "Download map" else "Download an area"
+        val meta = facts.joinToString(" · ").ifEmpty {
+            if (drawing == null) "Move the map or drag the corners to frame it" else "${drawing.points.size} corners"
+        }
+        if (trip != null) Header(title, meta, nav)
+        else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Header(title, meta, nav) }
+            ActionButton(if (drawing == null) "Draw" else "Edit", Icons.Edit, onClick = {
+                offline.draft.update { it?.draw() }
+                actions.update { it.copy(detent = Detent.Peek) }
+            }, modifier = Modifier.testTag("draw-area"))
+        }
+        if (trip != null && draft?.outline != null) {
+            InlineChoices(listOf(false, true), draft?.ring != draft?.outline,
+                { if (it) "Rectangle" else "Around route" }, Modifier.testTag("trip-shape")) { rectangle ->
+                offline.draft.update { it?.rectangleMode(rectangle) }
+            }
+        }
+        if (quote != null) {
+            val options = LAYER_ORDER.filterNot { it in REQUIRED_LAYERS }.mapNotNull { quote.layer(it) }
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Fixed columns keep a changing byte count from moving the
+                // frame and starting a second quote for a different area.
+                for (pair in options.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    pair.forEach { l ->
+                        LayerChip(l, l.id in selected, checking = checking, modifier = Modifier.weight(1f)) {
+                            offline.draft.update { d -> d?.copy(layers = (d.layers ?: selected).let { s -> if (l.id in s) s - l.id else s + l.id }) }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        val problem = q?.problem
-        if (problem != null) Text(problem, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
+        val problem = q?.problem?.takeIf { current || quote == null } ?: q?.freeBytes?.takeIf {
+            plan != null && downloadBytes + routingBytes > it
+        }?.let { "Not enough space for the map and offline routing. Choose fewer layers or a smaller area." }
+        if (ui.problem != null) {
+            Note(ui.problem!!)
+            ActionRow { ActionButton("Try again", null, onClick = offline::retryOpening) }
+        } else if (ui.opening) Text("Checking offline maps…", style = Type.meta,
+            modifier = Modifier.heightIn(min = 56.dp).padding(top = 16.dp))
+        else if (same != null) ActionRow {
+            ActionButton("Open area", Icons.Map, primary = true, onClick = {
+                actions.update { it.back().open(Route.Offline).open(Route.Area(same.id)) }
+            })
+            Text("Already saved as ${same.name}", style = Type.small, modifier = Modifier.padding(start = 8.dp))
+        }
+        else if (problem != null) Text(problem, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
+        else if (checking) ActionRow {
+            ActionButton("Checking size…", Icons.Download, enabled = false, onClick = {})
+            Column(Modifier.padding(start = 8.dp)) {
+                if (streets != null) Text("Includes OSM", style = Type.small)
+                q?.freeBytes?.let { Text("${Units.bytes(it)} free", style = Type.small) }
+            }
+        }
         else if (plan != null) ActionRow {
-            ActionButton("Download ${Units.bytes(downloadBytes)}", Icons.Download, primary = true, onClick = start)
-            q?.freeBytes?.let { Text("of ${Units.bytes(it)} free", style = Type.small, modifier = Modifier.padding(start = 8.dp)) }
+            // Everything here may already be on the phone from other areas: then there is nothing to download, only an area to keep.
+            if (downloadBytes == 0L) {
+                ActionButton("Keep this area", Icons.Check, primary = true, onClick = start)
+                Text("Already on this phone", style = Type.small, modifier = Modifier.padding(start = 8.dp))
+            } else {
+                ActionButton("${if (queue) "Queue" else "Download"} ${Units.bytes(downloadBytes)}", Icons.Download, primary = true, onClick = start)
+                Column(Modifier.padding(start = 8.dp)) {
+                    if (streets != null) Text(if (streets.downloadBytes > 0L) "Includes OSM · ${Units.bytes(streets.downloadBytes)}" else "OSM on phone", style = Type.small)
+                    q?.freeBytes?.let { Text("${Units.bytes(it)} free", style = Type.small) }
+                }
+            }
+        }
+        if (plan != null && same == null && problem == null) {
+            q?.let { mapReuseText(it.totalBytes, it.downloadBytes) }?.let { Note(it) }
+        }
+        if (queue && downloadBytes > 0 && plan != null && same == null) Note("Starts on an unmetered connection.")
+        if (plan != null && same == null && !network.ready && !network.downloading) {
+            Note(if (routingBytes > 0) "Plus ${Units.bytes(routingBytes)} once for offline routing across New Zealand."
+                else "Roads and tracks for offline routing download separately when available.")
         }
         // Android slows and starts refusing writes as storage fills; say so before the download, not after.
-        val left = q?.freeBytes?.let { f -> plan?.let { f - downloadBytes } }
+        val left = q?.freeBytes?.let { f -> plan?.let { f - downloadBytes - routingBytes } }
         if (problem == null && left != null && left < NEARLY_FULL) Text("This leaves only ${Units.bytes(left)} free on the phone. Photos, updates and other apps need room too.",
             style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp).testTag("nearly-full"))
-        else if (q?.quote == null && q?.problem == null) Text("Measuring the area…", style = Type.meta, modifier = Modifier.padding(top = 8.dp))
+        else if (!ui.opening && ui.problem == null && problem == null && quote == null)
+            Text("Measuring the area…", style = Type.meta, modifier = Modifier.heightIn(min = 56.dp).padding(top = 16.dp))
+        if (trip != null) ActionRow {
+            ActionButton("Adjust area", Icons.Frame, onClick = {
+                offline.draft.update { it?.copy(trip = null, ring = null, outline = null) }
+                actions.update { it.copy(detent = Detent.Peek) }
+            })
+            RoundIcon(Icons.Map, "Show download boundary", {
+                actions.update { it.copy(detent = Detent.Peek) }
+                actions.command(MapCommand.Frame(trip.west, trip.south, trip.east, trip.north, download = true))
+            })
+        }
     }
     Section("Name")
     DraftNameField(name) { v -> offline.draft.update { it?.copy(name = v) } }
-    q?.takeIf { plan != null }?.let { p ->
-        val shared = p.totalBytes - p.downloadBytes
-        if (shared > 0) Note("${Units.bytes(shared)} of this is already on this phone and won't download again.")
-    }
-    Note("Downloads carry on in the background and pick up where they stopped if the signal drops. They use mobile data when Wi-Fi is off.")
+    OfflineNetworks()
     if (quote != null) Disclosure("What's in this area", Modifier.testTag("area-contents")) {
-        LAYER_ORDER.mapNotNull { quote.layer(it) }.forEach { Fact(layerLabel(it.id), layerFacts(it)) }
+        LAYER_ORDER.mapNotNull { quote.layer(it) }.forEach {
+            Fact(layerLabel(it.id), layerFacts(it))
+        }
+        if (current && !q?.tiles.isNullOrEmpty()) Note("Keeps the detail inside your boundary at every available zoom.")
     }
 }
 
 @Composable
-private fun LayerChip(l: LayerQuote, selected: Boolean, locked: Boolean, onToggle: () -> Unit) {
-    // A layer with no cells here would bring only its coarse national overview.
-    val empty = l.cells == 0
-    val size = when { empty -> "none here"; l.downloadBytes == 0L -> "on phone"; else -> Units.bytes(l.downloadBytes) }
-    val shape = RoundedCornerShape(50)
-    val on = selected && !empty
-    Box(
-        Modifier.heightIn(min = 48.dp).clip(shape)
-            .toggleable(on, enabled = !locked && !empty, role = Role.Checkbox) { onToggle() }
-            .clearAndSetSemantics { contentDescription = "${layerLabel(l.id)}, $size" + if (locked) ", always included" else "" },
-        contentAlignment = Alignment.Center,
-    ) {
-        // Outlined, not filled: a filled pill on this page is the Download button.
-        Row(Modifier.heightIn(min = 36.dp).background(if (on) Alidade.Tint else Alidade.Sheet, shape)
-            .border(if (on) 1.5.dp else 1.dp, if (on) Alidade.Ink else Alidade.Line, shape).padding(start = 10.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            val ink = if (on) Alidade.Ink else Alidade.Ink3
-            if (!empty) Icon(if (on) Icons.Check else Icons.Plus, null, tint = ink, modifier = Modifier.size(15.dp))
-            Text(layerLabel(l.id), style = Type.label.copy(color = ink, fontSize = 13.sp), modifier = Modifier.padding(start = 5.dp))
-            Text(size, style = Type.number.copy(color = Alidade.Ink3, fontSize = 13.sp), modifier = Modifier.padding(start = 6.dp))
+private fun ColumnScope.BoundaryActions(shape: DrawnBoundary, offline: OfflineAreas, nav: PageNav, camera: CameraReadout?) {
+    val count = shape.points.size
+    val hint = when (shape.problem) {
+        DrawnBoundary.Problem.TOO_FEW -> when (count) {
+            0 -> "Tap the map to add corners"
+            1 -> "Add at least two more corners"
+            else -> "Add at least one more corner"
         }
+        DrawnBoundary.Problem.TOO_SMALL -> "Move a corner to make a larger area"
+        DrawnBoundary.Problem.CROSSED -> "Edges cross. Drag a corner or undo."
+        DrawnBoundary.Problem.DATELINE -> "Choose an area on one side of the date line"
+        null -> "$count corners · ${AreaGeometry.label(AreaGeometry.size(shape.points))}"
+    }
+    PeekArea {
+        Header("Draw an area", hint, nav)
+        ActionRow {
+            RoundIcon(Icons.Undo, "Undo corner change", {
+                offline.draft.update { d -> d?.edit { it.undo() } }
+            }, enabled = shape.canUndo)
+            RoundIcon(Icons.Redo, "Redo corner change", {
+                offline.draft.update { d -> d?.edit { it.redo() } }
+            }, enabled = shape.canRedo)
+            RoundIcon(Icons.Plus, "Add corner at map centre", {
+                camera?.target?.let { p -> offline.draft.update { d -> d?.edit { it.add(Point(p.lon, p.lat)) } } }
+            }, enabled = camera != null && !shape.full)
+            ActionButton("Use area", Icons.Check, primary = true, enabled = shape.problem == null, onClick = {
+                offline.draft.update { it?.finish() }
+            })
+        }
+        Note(when {
+            count == 0 -> "Add at least three corners. + places one at the map centre."
+            shape.full -> "At the ${DrawnBoundary.LIMIT}-corner limit. Tap a corner to remove it."
+            else -> "Drag a corner to move it. Tap it to remove it."
+        })
+    }
+    ActionRow {
+        ActionButton("Use rectangle", Icons.Frame, onClick = { offline.draft.update { it?.copy(drawing = null, ring = null) } })
+    }
+}
+
+@Composable
+private fun LayerChip(l: LayerQuote, selected: Boolean, checking: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    val empty = l.cells == 0
+    val on = selected && !empty
+    val size = when {
+        empty -> "None here"
+        checking && selected && l.id != "topo" -> "Checking…"
+        l.downloadBytes == 0L -> "On phone"
+        l.id != "topo" && !selected -> "≤ ${Units.bytes(l.downloadBytes)}"
+        else -> Units.bytes(l.downloadBytes)
+    }
+    val shape = RoundedCornerShape(15.dp)
+    val ink = if (empty) Alidade.Ink3 else Alidade.Ink
+    Row(modifier.heightIn(min = 54.dp).clip(shape)
+        .background(if (on) Alidade.Tint else Alidade.Sheet)
+        .border(if (on) 1.5.dp else 1.dp, if (on) Alidade.Ink else Alidade.Line, shape)
+        .toggleable(on, enabled = !empty, role = Role.Checkbox) { onToggle() }
+        .clearAndSetSemantics { contentDescription = "${layerLabel(l.id)}, ${size.replace("≤", "up to")}" }
+        .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(layerLabel(l.id), style = Type.label.copy(color = ink))
+            Text(size, style = Type.small)
+        }
+        if (!empty) Icon(if (on) Icons.Check else Icons.Plus, null, tint = if (on) ink else Alidade.Ink3, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -139,19 +286,20 @@ fun layerFacts(l: LayerQuote): String {
     val res = AreaQuotes.resolution(l.sources)
     val years = AreaQuotes.years(l.sources)
     return when (l.id) {
-        "topo" -> if (l.cells == 0) "No Topo here" else "LINZ Topo50 and Topo250 maps, 1:50,000 and 1:250,000"
+        "topo" -> if (l.cells == 0) "No Topo here" else "1:50,000 and 1:250,000"
         "aerial" -> if (l.cells == 0) "No aerial imagery here yet; satellite fills in" else
             listOfNotNull(coverage(l.coverage), res, years).joinToString(" · ")
         "satellite" -> listOfNotNull(res, years, "fills gaps in aerial").joinToString(" · ")
-        "elevation" -> if (l.cells == 0) "No heights here" else listOfNotNull("Hill shading and climb profiles", res?.let { "$it detail" }, years).joinToString(" · ")
-        "osm" -> "Roads, paths and place names · always included"
+        "elevation" -> if (l.cells == 0) "No heights here" else listOfNotNull("Hill shading and climbs", res?.let { "$it detail" }, years).joinToString(" · ")
+        "osm" -> "Roads, paths and place names"
         else -> l.name
     }
 }
 
-private fun coverage(f: Double): String {
+private fun coverage(f: Double): String? {
     val pct = (f * 100).roundToInt()
-    return when { pct >= 100 -> "covers up to all of the area"; pct < 1 -> "covers under 1% of the area"; else -> "covers up to $pct% of the area" }
+    // Coverage is an upper bound (a cell may be partly surveyed), so only a shortfall is worth saying.
+    return when { pct >= 100 -> null; pct < 1 -> "under 1% of the area"; else -> "up to $pct% of the area" }
 }
 
 private const val NEARLY_FULL = 1_000_000_000L

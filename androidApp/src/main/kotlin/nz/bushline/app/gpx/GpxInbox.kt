@@ -39,20 +39,6 @@ object GpxInbox {
     const val MAX_FILES = 20
     /** Types the system picker offers; apps label .gpx inconsistently, so XML and binary are included. */
     val PICK_TYPES = arrayOf("application/gpx+xml", "application/x-gpx+xml", "application/xml", "text/xml", "application/octet-stream")
-    /**
-     * Imported points kept in Yours in total. They all live in library.json, which is read at every
-     * start and rewritten on every change; a 90,000-point import made it 6 MB.
-     */
-    const val MAX_HELD_POINTS = 300_000
-
-    private fun tooMany(held: Int, adding: Int): String? = if (held + adding <= MAX_HELD_POINTS) null else
-        "Yours already holds ${Units.number(held.toDouble())} imported points, and this adds ${Units.number(adding.toDouble())}. " +
-            "Bushline keeps them under ${Units.number(MAX_HELD_POINTS.toDouble())}, because they all sit in one file it reads at every start " +
-            "and rewrites on every change. Delete an imported route first, or keep fewer lines."
-
-    private fun importedPoints(routes: List<nz.bushline.shared.plan.SavedRoute>) =
-        routes.sumOf { r -> r.legs.sumOf { if (it.mode == nz.bushline.shared.plan.LegMode.IMPORTED) it.points.size else 0 } }
-
     /** Bytes held at once for one import, across all its files. */
     const val MAX_TOTAL_BYTES = 50L * 1024 * 1024
     private const val KEEP_SESSIONS = 4
@@ -153,23 +139,22 @@ object GpxInbox {
         val draft = s.draft ?: return
         val choice = s.choice ?: return
         if (s.saving) return
-        val saved = draft.build(choice, System.currentTimeMillis()) { UUID.randomUUID().toString() }
         val library = (context.applicationContext as BushlineApplication).graph.library
         if (library.readOnly) return set(id) { it.copy(problem = "Your saved places and routes couldn't be read, so nothing can be added to them. Nothing was changed.") }
-        val adding = importedPoints(saved.routes)
-        tooMany(importedPoints(library.state.value.routes), adding)?.let { why -> return set(id) { it.copy(problem = why) } }
         set(id) { it.copy(saving = true, problem = null) }
-        val started = System.nanoTime()
-        // Checked again inside the write, which sees any other import saved meanwhile.
-        var refused: String? = null
-        library.update({ ok ->
-            Log.i(TAG, "saved ${saved.routes.size} route(s), ${saved.places.size} place(s): ok=$ok refused=${refused != null} in ${(System.nanoTime() - started) / 1_000_000} ms")
-            val problem = refused ?: "Couldn't save: this device's storage refused the write. Nothing was changed.".takeUnless { ok }
-            if (problem == null) discard(id) else set(id) { it.copy(saving = false, problem = problem) }
-            done(saved.takeIf { problem == null })
-        }) { f ->
-            refused = tooMany(importedPoints(f.routes), adding)
-            if (refused != null) f else f.copy(routes = f.routes + saved.routes, places = f.places + saved.places)
+        scope.launch {
+            val started = System.nanoTime()
+            val saved = runCatching { draft.build(choice, System.currentTimeMillis()) { UUID.randomUUID().toString() } }
+                .getOrElse {
+                    set(id) { s -> s.copy(saving = false, problem = "Couldn't prepare this GPX. Nothing was changed.") }
+                    withContext(Dispatchers.Main) { done(null) }
+                    return@launch
+                }
+            library.update({ ok ->
+                Log.i(TAG, "saved ${saved.routes.size} route(s), ${saved.places.size} place(s): ok=$ok in ${(System.nanoTime() - started) / 1_000_000} ms")
+                if (ok) discard(id) else set(id) { it.copy(saving = false, problem = "Couldn't save to this device. Check free space and try again.") }
+                done(saved.takeIf { ok })
+            }) { f -> f.copy(routes = f.routes + saved.routes, places = f.places + saved.places) }
         }
     }
 

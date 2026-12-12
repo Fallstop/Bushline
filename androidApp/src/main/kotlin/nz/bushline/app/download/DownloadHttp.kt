@@ -21,6 +21,7 @@ class OriginHttpTransport(
     allowLoopbackHttpForTests: Boolean = false,
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 15_000,
+    private val open: (java.net.URL) -> java.net.URLConnection = { it.openConnection() },
 ) : DownloadTransport {
     private val origin = URI(origin)
     init {
@@ -36,7 +37,7 @@ class OriginHttpTransport(
             !path.contains('\\') && !path.contains('?') && !path.contains('#'))
         val uri = origin.resolve(path)
         require(uri.scheme == origin.scheme && uri.rawAuthority == origin.rawAuthority && uri.normalize() == uri)
-        val connection = uri.toURL().openConnection() as HttpURLConnection
+        val connection = open(uri.toURL()) as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.connectTimeout = connectTimeoutMs
         connection.readTimeout = readTimeoutMs

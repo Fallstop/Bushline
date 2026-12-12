@@ -94,6 +94,60 @@ class DatasetStoreTest {
         assertEquals(3, DatasetStore(offline, root).installed("doc")!!.files.size)
     }
 
+    @Test fun packedInstallsReopenHealAndRespectExistingRawCopies() {
+        val tracks = FakeDatasets.tracks + " ".repeat(90_000)
+        FakeRelease(doc = FakeDatasets.all + ("tracks" to tracks)).use { fake ->
+            val v = doc(fake)
+            val root = dir()
+            val store = DatasetStore(transport(fake), root)
+            val path = store.install(v) { pending ->
+                store.prune()
+                assertArrayEquals(tracks.encodeToByteArray(), pending.read("tracks"))
+                pending.files.getValue("tracks")
+            }
+            assertTrue(path.length() < 4096)
+            val stale = File(path.parentFile, "old.bsz").apply { writeBytes(path.readBytes()) }
+            store.prune()
+            assertFalse(stale.exists())
+            assertArrayEquals(tracks.encodeToByteArray(), DatasetStore(offline, root).installed("doc")!!.read("tracks"))
+            path.writeBytes(path.readBytes().copyOf(256))
+            assertThrows(IllegalArgumentException::class.java) { DatasetStore(offline, root).installed("doc") }
+            val prior = fake.requestedPaths().size
+            assertArrayEquals(tracks.encodeToByteArray(), store.install(v).read("tracks"))
+            assertEquals(prior + 1, fake.requestedPaths().size)
+            val legacy = File(root, "files/${v.dataset.file("tracks")!!.content.sha256}.geojson")
+            legacy.writeText(tracks)
+            assertTrue(path.delete())
+            val older = DatasetStore(offline, root)
+            assertEquals(legacy, older.installed("doc")!!.files["tracks"])
+            assertEquals(legacy, older.install(v).files["tracks"])
+            assertEquals(tracks, legacy.readText())
+        }
+    }
+
+    @Test fun wholeFilesKeepTheOriginalObjectAndReverifyBeforeReuse() {
+        val tracks = FakeDatasets.tracks + " ".repeat(90_000)
+        FakeRelease(doc = FakeDatasets.all + ("tracks" to tracks)).use { fake ->
+            val v = doc(fake)
+            val f = v.dataset.file("tracks")!!
+            val root = dir()
+            val store = DatasetStore(transport(fake), root)
+            val whole = store.install(v, wholeFiles = true) { it }
+            val path = whole.files.getValue("tracks")
+            store.prune()
+            assertArrayEquals(fake.paths[f.url], path.readBytes())
+            val reopened = DatasetStore(offline, root).installed("doc")!!
+            assertEquals(tracks, reopened.read("tracks").decodeToString())
+            path.writeBytes(path.readBytes().apply { this[10] = (this[10] + 1).toByte() })
+            assertThrows(IllegalArgumentException::class.java) { store.installed("doc") }
+            assertEquals(tracks, store.install(v, wholeFiles = true) { it.read("tracks").decodeToString() })
+            val invalid = f.copy(content = f.content.copy(sha256 = "f".repeat(64)))
+            val wrong = VerifiedDataset(v.dataset.copy(files = listOf(invalid)), v.descriptor)
+            assertThrows(IllegalArgumentException::class.java) { store.install(wrong, wholeFiles = true) { fail("unverified input") } }
+            assertEquals(tracks, store.installed("doc")!!.read("tracks").decodeToString())
+        }
+    }
+
     /** Opt-in end-to-end: BUSHLINE_TEST_ORIGIN serving a release with the national DOC dataset. */
     @Test fun nationalDatasetFromALiveServer() {
         val origin = System.getenv("BUSHLINE_TEST_ORIGIN") ?: return
@@ -102,7 +156,7 @@ class DatasetStoreTest {
         val start = System.nanoTime()
         val installed = DatasetStore(http, dir()).install(v)
         val ms = (System.nanoTime() - start) / 1e6
-        v.dataset.files.forEach { f -> assertEquals(f.content.bytes, installed.files.getValue(f.id).length()) }
+        v.dataset.files.forEach { f -> assertEquals(f.content.bytes, installed.read(f.id).size.toLong()) }
         println("installed ${v.dataset.id} ${v.dataset.revision.take(12)} (${v.dataset.snapshotDate}): " +
             v.dataset.files.joinToString { "${it.id} ${it.features} features, ${it.blob.bytes} B gzip, ${it.content.bytes} B" } +
             "; download, verify and unpack ${"%.0f".format(ms)} ms")

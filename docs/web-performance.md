@@ -1,5 +1,7 @@
 # Web performance
 
+The original loading and rendering experiments follow. For the later local-first search, reference tiles, offline basemaps, recovery and GPU measurements see [field performance](field-performance.md).
+
 How fast the web app (`web/`) loads and moves, how that is measured, and what each change bought.
 Started 2026-11-24. Earlier renderer work (2026-11-16/17) is in the git history of `web/` and
 `toporender/crates`.

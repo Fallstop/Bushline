@@ -16,6 +16,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShellStateTest {
+    @Test fun incomingLocationAndGpxKeepTheirPageAndLeaveTheDraftReadyToUse() {
+        val p = LatLon(-41.0, 173.0)
+        val draft = PlanDraft(points = listOf(p, LatLon(-41.1, 173.01)), legModes = mapOf(0 to false))
+        for (link in listOf(Route.Lookup("Kōwhai"), Route.Pin(p), Route.ImportGpx("inbox"))) {
+            val s = ShellState().open(link).recoverPlan(draft, recording = false)
+            assertEquals(link, s.route)
+            assertEquals(Route.Plan, s.back().route)
+            assertSame(draft, s.checkpoint)
+            assertSame(draft, s.back().plan)
+            assertSame(draft, s.startPlan(PlanDraft()).plan)
+        }
+        assertEquals(Route.Plan, ShellState().recoverPlan(draft, recording = false).route)
+    }
+
+    @Test fun aRecordingOrEarlyMeasurementKeepsTheEarlierCheckpoint() {
+        val draft = PlanDraft(points = listOf(LatLon(-40.9, 173.4), LatLon(-41.2, 173.5)))
+        val s = ShellState().startPlan(draft)
+        val recording = s.recordingHome()
+        assertEquals(Route.Home, recording.route)
+        assertEquals(draft, recording.checkpoint)
+        assertEquals(draft, recording.resumeInterrupted().plan)
+        val restarted = ShellState().recoverPlan(draft, recording = true)
+        assertEquals(recording, restarted)
+        val early = ShellState().startPlan(PlanDraft(measuring = true)).recoverPlan(draft, recording = false)
+        assertEquals(draft, early.checkpoint)
+        assertEquals(draft, early.back().plan)
+        val other = draft.copy(name = "New hike", session = PlanDraft.nextSession())
+        val race = ShellState().startPlan(other).recoverPlan(draft, recording = false)
+        assertEquals(draft, race.checkpoint)
+        assertEquals(other, race.copy(interrupted = null).checkpoint)
+        assertEquals(draft, race.resumeInterrupted().plan)
+    }
+
     @Test fun opensOnTheMapAtPeek() {
         val s = ShellState()
         assertEquals(listOf(Route.Home), s.stack)
@@ -138,10 +171,10 @@ class ShellStateTest {
         val r = nz.bushline.shared.plan.SavedRoute("r", "R", listOf(a, b, c).map(nz.bushline.shared.plan.Pt::of), listOf(curvy, straight), 1, 1)
         val draft = nz.bushline.app.shell.PlanMath.editDraft(r)
         // No tracks loaded at all: the saved following leg is still drawn as saved.
-        assertEquals(listOf(curvy, straight), nz.bushline.app.shell.PlanMath.legs(draft, null))
+        assertEquals(listOf(curvy, straight), nz.bushline.app.shell.PlanLegs().legs(draft))
         val moved = draft.copy(points = listOf(a, b, LatLon(-41.02, 173.01)))
-        assertEquals(curvy, nz.bushline.app.shell.PlanMath.legs(moved, null).first())
-        assertEquals(nz.bushline.shared.plan.LegMode.STRAIGHT, nz.bushline.app.shell.PlanMath.legs(draft.copy(follow = false), null).first().mode)
+        assertEquals(curvy, nz.bushline.app.shell.PlanLegs().legs(moved).first())
+        assertEquals(nz.bushline.shared.plan.LegMode.STRAIGHT, nz.bushline.app.shell.PlanLegs().legs(draft.copy(follow = false)).first().mode)
     }
 
     @Test fun eachDrawingSessionKeepsItsOwnIdentityThroughEdits() {

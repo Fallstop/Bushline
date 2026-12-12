@@ -3,7 +3,6 @@
 //! it draws (cached cells) spreads the pass over several frames instead, so
 //! no frame of its own waits on it.
 
-use crate::cull::Clip;
 use crate::mesh::CmdKind;
 use crate::renderer::{Draw, Gpu, GpuTile, Placement, Renderer, SAMPLES};
 use topo_core::geom::Pt;
@@ -38,22 +37,7 @@ impl Renderer {
     /// Start drawing `tiles` into a `size` pixel frame, each placed by `place`.
     pub fn begin_slices(&mut self, gpu: &Gpu, size: [u32; 2], place: &dyn Fn(Pt) -> Placement, tiles: &[&GpuTile]) -> Slices {
         let samples = if self.set(self.samples).is_some() { self.samples } else { SAMPLES };
-        let clips: Vec<_> = tiles
-            .iter()
-            .map(|tile| {
-                let view = self.aim(gpu, tile, place, size, size);
-                tile.bounds.as_ref().map(|bounds| (bounds, Clip::new(&view, bounds.width)))
-            })
-            .collect();
-        let plan = self.plan(tiles);
-        let mut draws = Vec::with_capacity(plan.len());
-        for draw in plan {
-            if let (Some(cmd), Some((bounds, clip))) = (draw.cmd, &clips[draw.tile]) {
-                bounds.visible(clip, draw, tiles[draw.tile].cmds[cmd].kind, &mut draws);
-            } else {
-                draws.push(draw);
-            }
-        }
+        let draws = self.view_plan(gpu, size, size, place, tiles);
         let total = draws.iter().map(|d| cost(tiles[d.tile], d)).sum();
         Slices { size, samples, draws, next: 0, started: false, total, done: 0 }
     }

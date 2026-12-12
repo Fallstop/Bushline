@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 @Serializable
 enum class SessionState { ACTIVE, PAUSED, STOPPED }
 @Serializable
-enum class GapReason { PAUSED, PROCESS_RESTART, REBOOT, LOST_FIX, REJECTED_FIX, PROVIDER_DISABLED, PERMISSION_LOST, USER_REANCHOR }
+enum class GapReason { PAUSED, PROCESS_RESTART, REBOOT, LOST_FIX, REJECTED_FIX, PROVIDER_DISABLED, PERMISSION_LOST, USER_REANCHOR, POSITION_JUMP }
 @Serializable
 enum class RecordKind { START, FIX, GAP, PAUSE, RESUME, STOP }
 

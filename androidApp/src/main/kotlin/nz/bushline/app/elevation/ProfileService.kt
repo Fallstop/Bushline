@@ -27,6 +27,7 @@ import nz.bushline.shared.elevationpolicy.PolicyDate
 import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.tileapi.CellIndex
+import nz.bushline.shared.tileapi.Tile
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.PI
@@ -69,10 +70,17 @@ class ProfileService(context: Context, private val tiles: TileRuntime) {
 
     private fun drop() { results.evictAll(); store?.clear() }
 
+    private fun today() = LocalDate.now(ZoneId.of("Pacific/Auckland")).let { PolicyDate(it.year, it.monthValue, it.dayOfMonth) }
+
     suspend fun profile(parts: List<List<LatLon>>, source: SourceKind): ProfileState = withContext(Dispatchers.IO) {
         if (!tiles.loaded.value) return@withContext ProfileState.Loading
         val release = tiles.release.value ?: return@withContext ProfileState.NoRelease
-        val index = release.indices.firstOrNull { it.layer.id == LAYER } ?: return@withContext ProfileState.NoElevation
+        val live = release.indices.firstOrNull { it.layer.id == LAYER } ?: return@withContext ProfileState.NoElevation
+        DemProfiles.refusal(parts, source, today())?.let { return@withContext ProfileState.Refused(it) }
+        var first: List<Tile>? = null
+        val index = tiles.openedAreas()?.profileIndex(live) {
+            prefetchTiles(parts, live, DemTileStore.PREFETCH).also { first = it }
+        } ?: live
         val encoding = DemEncoding.of(index.layer) ?: return@withContext ProfileState.Unsupported
         val key = listOf(index.layer.release, index.layer.index.blob.sha256, NationalDemPolicy.ID, NationalDemPolicy.VERSION, source,
             parts.size, parts.hashCode()).joinToString("/")
@@ -80,12 +88,12 @@ class ProfileService(context: Context, private val tiles: TileRuntime) {
         cached()?.let { return@withContext it }
         lock.withLock {
             cached()?.let { return@withLock it }
-            val today = LocalDate.now(ZoneId.of("Pacific/Auckland")).let { PolicyDate(it.year, it.monthValue, it.dayOfMonth) }
-            DemProfiles.refusal(parts, source, today)?.let { return@withLock ProfileState.Refused(it) }
-            val s = store?.takeIf { it.layer == index.layer } ?: DemTileStore(tiles.http, tiles.renderOrigin, index.layer, encoding).also { store = it }
+            val today = today()
+            val s = store?.takeIf { it.layer == index.layer } ?: DemTileStore(tiles.http, tiles.renderOrigin, index, encoding).also { store = it }
             val started = SystemClock.elapsedRealtimeNanos()
             coroutineScope {
-                tilesAlong(parts, index).take(s.capacity).map { (z, x, y) -> async(fetching) { s.fetch(z, x, y) } }.awaitAll()
+                val warm = if (index === live) first else null
+                (warm?.take(s.capacity) ?: prefetchTiles(parts, index, s.capacity)).map { (z, x, y) -> async(fetching) { s.fetch(z, x, y) } }.awaitAll()
             }
             val fetched = SystemClock.elapsedRealtimeNanos()
             val built = DemProfiles.build(parts, DemSampler(index, s), DemAlignment(source, index.layer.release, index.layer.index.blob.sha256), today,
@@ -103,28 +111,44 @@ class ProfileService(context: Context, private val tiles: TileRuntime) {
         }
     }
 
-    /** Finest-zoom tiles under the line, in order, stepping a quarter tile at a time. */
-    private fun tilesAlong(parts: List<List<LatLon>>, index: CellIndex): List<Triple<Int, Int, Int>> {
-        val z = index.layer.maxZoom
-        val n = (1 shl z).toDouble()
-        val out = LinkedHashSet<Triple<Int, Int, Int>>()
-        fun add(p: LatLon) {
-            val x = (p.lon + 180) / 360 * n
-            val y = (1 - ln(tan(PI / 4 + p.lat * PI / 360)) / PI) / 2 * n
-            out += Triple(z, floor(x).toInt(), floor(y).toInt())
-        }
-        for (part in parts) for (i in part.indices) {
-            add(part[i])
-            if (i == 0) continue
-            val a = part[i - 1]; val b = part[i]
-            val steps = (maxOf(kotlin.math.abs(b.lon - a.lon), kotlin.math.abs(b.lat - a.lat)) / (90.0 / n)).toInt()
-            for (k in 1..steps) add(LatLon(a.lat + (b.lat - a.lat) * k / (steps + 1), a.lon + (b.lon - a.lon) * k / (steps + 1)))
-        }
-        return out.toList()
-    }
-
     companion object {
         const val LAYER = "elevation"
         private const val TAG = "ProfileService"
     }
+}
+
+/** Visit the first cacheful in route order. Don't project the rest of a long
+ * recording, queue cells outside coverage or prefetch across a track break. */
+internal fun prefetchTiles(parts: List<List<LatLon>>, index: CellIndex, limit: Int): List<Tile> {
+    if (limit <= 0) return emptyList()
+    val z = index.layer.maxZoom
+    val shift = z - index.layer.cellZoom
+    val n = (1 shl z).toDouble()
+    val out = ArrayList<Tile>(limit)
+    var lastX = -1
+    var lastY = -1
+    fun add(lat: Double, lon: Double): Boolean {
+        val x = floor((lon + 180) / 360 * n).toInt()
+        val y = floor((1 - ln(tan(PI / 4 + lat * PI / 360)) / PI) / 2 * n).toInt()
+        if (lastX == x && lastY == y) return false
+        lastX = x
+        lastY = y
+        val cell = index.cellAt(x shr shift, y shr shift) ?: return false
+        if (z !in cell.archive.minZoom..cell.archive.maxZoom || out.any { it.x == x && it.y == y }) return false
+        out.add(Tile(z, x, y))
+        return out.size == limit
+    }
+    for (part in parts) for (i in part.indices) {
+        val b = part[i]
+        if (i != 0) {
+            val a = part[i - 1]
+            val steps = (maxOf(kotlin.math.abs(b.lon - a.lon), kotlin.math.abs(b.lat - a.lat)) / (90.0 / n)).toInt()
+            for (k in 1..steps) {
+                val f = k.toDouble() / (steps + 1)
+                if (add(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f)) return out
+            }
+        }
+        if (add(b.lat, b.lon)) return out
+    }
+    return out
 }

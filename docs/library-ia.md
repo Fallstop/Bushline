@@ -17,7 +17,7 @@ The lists' search and sort live in `ShellState.list`, so they survive opening an
 
 ## GPX import
 
-The Routes list's Import GPX button calls `gpxPicker()` from `panels/ImportParts.kt`; the Library page has no import row of its own. After saving, `afterImport` (`panels/ImportPage.kt`) opens one route or place directly; several things open Library → Routes (or Places when only places were saved) with a fresh search and Recent order, so they sit at the top.
+The Library header and the Routes list both open `gpxPicker()`. One saved route or place opens directly. Several open Library → Routes, or Places if only places were saved, with a fresh search and Recent order. The [GPX notes](gpx-import.md) cover geometry, timestamps and gaps.
 
 ## Launcher labels
 

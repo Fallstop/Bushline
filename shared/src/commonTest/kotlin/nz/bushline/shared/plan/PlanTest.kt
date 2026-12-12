@@ -133,6 +133,21 @@ class PlanTest {
         assertTrue("<time>1970-01-01T00:01:00Z</time>" in gpx)
     }
 
+    @Test fun streamedGpxKeepsPointNamesAndDoesNotRepeatTheSharedVertex() {
+        val points = listOf(Pt(-41.1, 173.0), Pt(-41.2, 173.0), Pt(-41.3, 173.0))
+        val route = SavedRoute("r", "Across & back", points,
+            points.zipWithNext { a, b -> Leg(LegMode.STRAIGHT, listOf(a, b)) }, 0, 1,
+            pointNames = mapOf(0 to "Tūī <Hut>", 2 to "Camp"))
+        val output = StringBuilder()
+        Exchange.writeRoute(route, output)
+        val gpx = output.toString()
+        assertEquals(Exchange.routeGpx(route), gpx)
+        assertEquals(1, Regex("<trkseg>").findAll(gpx).count())
+        assertEquals(3, Regex("<trkpt ").findAll(gpx).count())
+        assertTrue("<name>Tūī &lt;Hut&gt;</name><type>Route point</type>" in gpx)
+        assertEquals(listOf(points), Exchange.segments(route.legs))
+    }
+
     @Test fun isoTimestampsMatchKnownDates() {
         assertEquals("2026-11-01T05:45:56Z", Exchange.iso(1_793_511_956_000))
         assertEquals("2024-02-29T23:59:59Z", Exchange.iso(1_709_251_199_000))

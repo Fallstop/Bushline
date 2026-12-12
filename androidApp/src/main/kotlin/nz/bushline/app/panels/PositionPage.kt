@@ -77,13 +77,12 @@ fun ColumnScope.PositionPage(state: ShellState, actions: ShellActions, live: Liv
         ActionButton("Record a walk", Icons.Walk, onClick = actions.live.recordWalk, modifier = Modifier.testTag("position-record"))
     }
     val fix = loc.fix
-    if (fix != null && live.isFresh(fix)) PointActions("My position", fix.point, actions) {
+    if (fix != null && live.isFresh(fix)) PointActions("My position", fix.point, actions, position = true) {
         newPlace("Where I was, ${Formats.time(System.currentTimeMillis())}", fix.point)
     }
     if (fix != null) {
-        val g = Nztm.forward(fix.point)
         Section("Here")
-        Fact("NZTM grid", "E ${Units.grid(g.easting)}  N ${Units.grid(g.northing)}")
+        if (fix.point in Nztm.mapRegion) Fact("NZTM grid", grid(fix.point))
         Fact("Lat, lon", Units.latLon(fix.latitude, fix.longitude))
         Fact("GPS height", fix.altitude?.takeIf { it.datum == HeightDatum.WGS84_ELLIPSOID }?.let { h ->
             "${Units.number(h.metres)} m. GPS measures from the ellipsoid, not sea level, so this can be tens of metres out"

@@ -40,8 +40,9 @@ pub(crate) struct Settings {
     pub gpu_time: bool,
 }
 
-/// One of the two packs: its header and the widest view it draws, metres per pixel.
-type PackInfo = (Arc<Header>, f64);
+/// Header, widest metres per pixel and app-side source identity. A retired
+/// worker must never apply the offsets of its old header to a newer pack.
+type PackInfo = (Arc<Header>, f64, i32);
 
 /// Numbers for the app: see `TopoNative.stats`.
 #[derive(Clone, Copy, Default)]
@@ -57,6 +58,7 @@ pub(crate) struct Stats {
     pub overview: bool,
     pub too_wide: bool,
     pub failed: bool,
+    detail: topo_view::Detail,
 }
 
 struct Live {
@@ -100,6 +102,7 @@ pub(crate) struct Shared {
     /// Where compiled pipelines are kept between launches.
     cache_dir: Option<std::path::PathBuf>,
     pub moving: AtomicBool,
+    pub offline: AtomicBool,
     failed: AtomicBool,
     pub stats: Mutex<Stats>,
     timing: Mutex<Timing>,
@@ -143,6 +146,7 @@ impl Shared {
             settings,
             cache_dir,
             moving: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             failed: AtomicBool::new(false),
             stats: Mutex::default(),
             timing: Mutex::default(),
@@ -156,6 +160,7 @@ impl Shared {
         if !self.failed.swap(true, Ordering::Relaxed) {
             log(Priority::Error, why);
             lock(&self.stats).failed = true;
+            self.sink.detail(topo_view::Detail::Missing);
         }
     }
 
@@ -195,7 +200,7 @@ impl Shared {
     }
 
     fn build(&self, packs: &[Option<PackInfo>; 2]) -> Option<Layer> {
-        let (header, max_upp) = packs[0].clone()?;
+        let main = packs[0].clone()?;
         let s = &self.settings;
         let opts = Options {
             tile_bytes: s.tile_bytes,
@@ -214,14 +219,14 @@ impl Shared {
         };
         topo_gpu::renderer::SKIP.store(number(c"debug.bushline.topo.skip"), Ordering::Relaxed);
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let pack = |slot: usize, header: Arc<Header>, max_upp: f64| Pack {
-            source: Box::new(JniSource::new(&self.sink, slot as i32, header.clone(), WORKERS[slot])),
+        let pack = |slot: usize, (header, max_upp, source): PackInfo| Pack {
+            source: Box::new(JniSource::new(&self.sink, source, header.clone(), WORKERS[slot])),
             header,
             max_upp,
         };
-        let mut layer = Layer::new(format, pack(0, header, max_upp), opts);
-        if let Some((header, max_upp)) = packs[1].clone() {
-            layer.set_overview(format, pack(1, header, max_upp));
+        let mut layer = Layer::new(format, pack(0, main), opts);
+        if let Some(overview) = packs[1].clone() {
+            layer.set_overview(format, pack(1, overview));
         }
         Some(layer)
     }
@@ -263,6 +268,7 @@ impl Shared {
         if retry {
             layer.retry();
         }
+        layer.local_levels = self.offline.load(Ordering::Relaxed);
         let size = output_size(frame);
         let cam = Camera { mercator: camera(frame, size), size, zoom: frame.zoom, moving: self.moving.load(Ordering::Relaxed) };
         let mut out = layer.frame(&live.gpu, &cam);
@@ -301,7 +307,7 @@ impl Shared {
         live.size = size;
         live.quads = std::mem::take(&mut out.quads);
         let ms = t0.elapsed().as_secs_f64() * 1e3;
-        {
+        let changed = {
             let mut s = lock(&self.stats);
             s.frames += 1;
             s.cells += out.rendered as u64;
@@ -312,8 +318,17 @@ impl Shared {
             (s.tile_bytes, s.cell_bytes) = (tile_bytes, cell_bytes);
             s.overview = out.overview;
             s.too_wide = out.state == State::TooWide;
-        }
+            if !cam.moving && !out.more && s.detail != out.detail {
+                s.detail = out.detail;
+                true
+            } else {
+                false
+            }
+        };
         drop(guard);
+        if changed {
+            self.sink.detail(out.detail);
+        }
         if self.settings.log {
             lock(&self.timing).frame(t0, ms, self.moving.load(Ordering::Relaxed), &out, [tile_bytes, cell_bytes]);
         }

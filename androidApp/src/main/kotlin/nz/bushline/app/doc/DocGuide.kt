@@ -8,7 +8,8 @@ import nz.bushline.shared.doc.GuideEntry
 import nz.bushline.shared.doc.GuideRef
 import nz.bushline.shared.geo.LatLon
 import java.io.File
-import java.io.RandomAccessFile
+import nz.bushline.app.tileapi.DatasetBlocks
+import nz.bushline.app.tileapi.DatasetStore
 
 /**
  * What DOC says about its huts, campsites and walks (docs/doc-guide.md), joined to the DOC snapshot by
@@ -53,16 +54,20 @@ class DocGuide(
     fun line(id: String): List<List<LatLon>> {
         if (refs[id]?.second?.bounds == null) return emptyList()
         synchronized(lines) { lines[id]?.let { return it } }
-        val line = bytes(id)?.let(DocGuideFiles::line).orEmpty()
+        // A release can be replaced between opening the page and reading its shape.
+        // Never cache an I/O failure as a walk without a line.
+        val line = try {
+            bytes(id)?.let(DocGuideFiles::line).orEmpty()
+        } catch (_: java.io.IOException) {
+            return emptyList()
+        }
         synchronized(lines) { lines[id] = line }
         return line
     }
 
     private fun bytes(id: String): ByteArray? {
         val (file, ref) = refs[id] ?: return null
-        val bytes = ByteArray(ref.end - ref.start)
-        RandomAccessFile(file, "r").use { it.seek(ref.start.toLong()); it.readFully(bytes) }
-        return bytes
+        return DatasetBlocks.read(file, ref.start, ref.end)
     }
 
     companion object {
@@ -70,16 +75,19 @@ class DocGuide(
         val POINT_FILES = listOf("huts", "campsites", "walks")
 
         fun read(files: Map<String, File>, alerts: File?, revision: String, snapshotDate: String?, attribution: String,
-                 alertsAcquiredAt: String? = null): DocGuide {
+                 alertsAcquiredAt: String? = null, cache: DatasetStore.Index? = null): DocGuide {
             val refs = HashMap<String, Pair<File, GuideRef>>()
             var walks = emptyList<GuideRef>()
+            val groups = DocIndex.guide(cache, revision) {
+                files.filterKeys { it in POINT_FILES }.mapValues { DocGuideFiles.index(DatasetBlocks.read(it.value)) }
+            }
             for (name in POINT_FILES) {
                 val file = files[name] ?: continue
-                val index = DocGuideFiles.index(file.readBytes())
+                val index = groups.getValue(name)
                 index.forEach { refs[it.id] = file to it }
                 if (name == "walks") walks = index.filter { it.at != null }
             }
-            return DocGuide(refs, walks, alerts?.let { DocAlertFiles.release(it.readBytes()) }.orEmpty(), revision, snapshotDate, attribution,
+            return DocGuide(refs, walks, alerts?.let { DocAlertFiles.release(DatasetBlocks.read(it)) }.orEmpty(), revision, snapshotDate, attribution,
                 alertsAcquiredAt)
         }
     }

@@ -1,6 +1,6 @@
 # Bushline tile API v1
 
-The contract between the self-hosted tile server (`tileserver/`) and the Android client. The same tiles serve live browsing and offline areas. Changing this contract needs a matching change on both sides in one reviewed section.
+The contract between the self-hosted tile server (`tileserver/`) and the Android and web clients. The same tiles serve live browsing and offline areas. Changing this contract needs a matching change on both sides in one reviewed section.
 
 ## Model
 
@@ -21,6 +21,7 @@ All paths are under one origin. Only `GET` and `HEAD`; anything else returns `40
 | `/v1/r/{release}/layers/{layer}/cells.json` | Cell index | immutable |
 | `/v1/r/{release}/t/{layer}/{z}/{x}/{y}` | One tile | immutable |
 | `/v1/o/{sha256}.pmtiles` | One overview or cell archive | immutable |
+| `/v1/i/{sha256}/{page}` | Addresses, lengths and digests for up to 64 tiles of that archive | immutable |
 | `/v1/r/{release}/datasets/{dataset}.json` | Dataset descriptor | immutable |
 | `/v1/o/{sha256}.geojson.gz` | One dataset file | immutable |
 | `/v1/live/doc-alerts.json` | DOC's current alerts, outside releases ([Live data](#live-data)) | `no-cache`, strong ETag; `304` on `If-None-Match` |
@@ -153,6 +154,26 @@ A `206` also has `Content-Range: bytes start-end/total` and `Content-Length: end
 
 A client resuming a download sends `Range: bytes=<offset>-` with `If-Range: "sha256-<hash>"`, appends only on a `206` whose Content-Range starts at its offset, restarts on a `200`, and checks the finished length and SHA-256 before using the file.
 
+### Tile address pages
+
+`GET /v1/i/{sha256}/{page}` returns `application/vnd.bushline.tile-info`. A client can price a small offline area and verify an exact selection without fetching the entire parent archive or issuing one HEAD per tile. The URL contains the lowercase archive digest and an unsigned decimal page number in canonical form, from 0 to 2⁴⁸ − 1. It carries no selection geometry.
+
+Use PMTiles v3’s **global** Hilbert tile ID, including the offset for all lower zooms. Divide by 64 to find the page. The remainder is the bit number, starting at bit zero. A cleared bit is an absent tile. A run contains an entry for each set bit, even when several tile IDs refer to the same bytes.
+
+| Start in bytes | Type | Meaning |
+| --- | --- | --- |
+| 0 | 4 ASCII bytes | `BTI1` |
+| 4 | 64 ASCII bytes | Parent archive SHA-256 in lowercase hex |
+| 68 | u64 | Page number |
+| 76 | u64 | Occupancy mask |
+| 84 | Zero to 64 rows of 44 bytes | One per occupied position, in increasing bit order |
+
+Integers are little endian. A row consists of the absolute byte offset from the beginning of the PMTiles file (u64), stored length (u32) and SHA-256 of the exact stored bytes (32 binary bytes). The object is 84–2,900 bytes. Its strong ETag covers the entire page. HEAD and conditional requests work as for immutable metadata.
+
+Reject an unexpected digest or page number, any size other than `84 + 44 × popcount(mask)`, or a row outside the archive. When fetching adjacent rows together, request one closed byte range with `If-Match` for the parent. Require the matching 206, length and inclusive Content-Range, then verify each tile before publishing it. Keep the distinction between a verified hole and an unanswered request.
+
+Only archives in the current or retained releases qualify. Unknown archives and invalid paths return 404. A page with a tile over 4 MiB or a sum of lengths over 12 MiB returns 413. The server admits up to eight cold page builders at a time, returns 503 when saturated and keeps up to 512 pages per store. Errors do not enter the immutable cache. Android falls back to the archive estimate if the origin lacks this optional endpoint or a page cannot be verified. The browser can read PMTiles directories with range requests directly.
+
 ## Datasets
 
 Added 2026-11-03. A dataset is reference data that a client downloads whole and keeps offline, such as the national DOC tracks, huts and campsites. It is not tiled. The extension is additive: the release pointer gains an optional `datasets` array, and clients built before it ignore that key and keep verifying layers as before (`DatasetCompatibilityTest` runs the pre-extension parser on a release that carries datasets).
@@ -246,7 +267,7 @@ Error responses have no body and `Cache-Control: no-store`. A server whose store
 
 ## Client obligations
 
-- Verify layer JSON and cell index bytes against the advertised `sha256`/`bytes` before use. Verify every archive's full SHA-256 before installing it.
+- Verify layer JSON and cell index bytes against the advertised `sha256`/`bytes` before use. Verify every whole archive's SHA-256 before installing it. A partial install has a receipt for the individual stored tiles. Never mark its parent archive as installed.
 - Resolve tiles offline-first: an installed cell or overview for the same layer and tile wins over the network, preferring the requested release, then the newest installed release. Live tiles go through a bounded, evictable HTTP cache that is separate from installed offline areas.
 - MapLibre must receive decompressed MVT bytes on both the network and the installed path.
 - Persist the last verified release and layer metadata so a cold offline start can build the map.

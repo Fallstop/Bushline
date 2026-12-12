@@ -152,6 +152,7 @@ fn inner(
         || path == "/v1/release"
         || matches!(parts.as_slice(), ["", "v1", "live", _])
         || matches!(parts.as_slice(),["","v1","o",name] if kind(name).is_some())
+        || matches!(parts.as_slice(),["","v1","i",digest,page] if valid_hash(digest) && crate::tile_info::number(page).is_some())
         || matches!(parts.as_slice(),["","v1","r",r,"datasets",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
         || matches!(parts.as_slice(),["","v1","r",r,"layers",name] if valid_id(r) && name.strip_suffix(".json").is_some_and(valid_id))
         || matches!(parts.as_slice(),["","v1","r",r,"layers",l,"cells.json"] if valid_id(r) && valid_id(l))
@@ -205,6 +206,21 @@ fn inner(
     if path == "/v1/release" {
         let asked = (method, headers, block);
         return json(&snap.pointer, &snap.etag, &snap.gzip, "no-cache", asked);
+    }
+    if let ["", "v1", "i", digest, page] = parts.as_slice() {
+        let Some(&size) = snap.objects.get(*digest) else {
+            return err(404);
+        };
+        let archive = store.archive(digest, size, block)?;
+        let response = store.tile_info.response(
+            &archive,
+            digest,
+            crate::tile_info::number(page).unwrap(),
+            method,
+            headers,
+            block,
+        )?;
+        return Ok(Resolved::Response(response));
     }
     if parts[2] == "o" {
         let (kind, h) = kind(parts[3]).unwrap();

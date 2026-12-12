@@ -1,5 +1,7 @@
 # NZ Gazetteer place names (`places` dataset)
 
+The Android app and browser both search the 45,646-feature NZ dataset locally, including alternative names and queries without macrons. Android keeps the compressed release object and builds its lookup index off the UI thread. See [search and reference data](field-performance.md#search-and-reference-data).
+
 Offline place-name search data, published through the tile API's dataset extension ([tile-api.md](tile-api.md), "Datasets"). It is built by `tooling/maps/gazetteer.py` from a pinned snapshot of the New Zealand Gazetteer. Schema agreed with the lead on 2026-11-04 and written down before the first build.
 
 ## Source

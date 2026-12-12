@@ -94,29 +94,65 @@ data class Layer(
 }
 data class Cell(val x: Int, val y: Int, val archive: Archive, val sourceIds: List<String>)
 data class CellIndex(val layer: Layer, val cells: List<Cell>) {
+    /** The indexed column and row order is checked once by [parse]. */
+    fun cellAt(x: Int, y: Int): Cell? {
+        var lo = 0
+        var hi = cells.lastIndex
+        while (lo <= hi) {
+            val m = (lo + hi) ushr 1
+            val cell = cells[m]
+            when {
+                cell.x < x || cell.x == x && cell.y < y -> lo = m + 1
+                cell.x == x && cell.y == y -> return cell
+                else -> hi = m - 1
+            }
+        }
+        return null
+    }
+
     companion object {
         fun parse(bytes: ByteArray, layer: Layer): CellIndex {
-            val o = json(bytes, INDEX_LIMIT)
+            require(bytes.size in 1..INDEX_LIMIT)
+            val cells = PublishedCells(bytes).read(layer)
+                ?: general(bytes.decodeToString(throwOnInvalidSequence = true), layer)
+            require(cells.size == layer.count)
+            val limit = 1 shl layer.cellZoom
+            var previous: Cell? = null
+            for (cell in cells) {
+                require(cell.x in 0 until limit && cell.y in 0 until limit)
+                val a = cell.archive
+                require(a.minZoom in layer.cellZoom..a.maxZoom && a.maxZoom <= layer.maxZoom)
+                val prev = previous
+                require(prev == null || prev.x < cell.x || prev.x == cell.x && prev.y < cell.y)
+                val ids = cell.sourceIds
+                if (ids !== prev?.sourceIds) {
+                    require(ids.all { it in layer.sourceIds })
+                    require(ids.size < 2 || ids.toSet().size == ids.size)
+                }
+                previous = cell
+            }
+            return CellIndex(layer, cells)
+        }
+
+        private fun general(text: String, layer: Layer): List<Cell> {
+            val o = jsonText(text)
             require(o.n("schemaVersion") == 1L && o.s("release") == layer.release && o.s("layer") == layer.id)
             require(o.n("cellZoom") == layer.cellZoom.toLong())
-            val cells = o.a("cells").map {
+            return o.a("cells").map {
                 val c = it.jsonObject
-                val x = c.n("x"); val y = c.n("y"); val limit = 1L shl layer.cellZoom
-                require(x in 0 until limit && y in 0 until limit)
-                val a = archive(c); require(a.minZoom >= layer.cellZoom && a.maxZoom <= layer.maxZoom)
+                val x = c.n("x"); val y = c.n("y")
+                require(x in 0..Int.MAX_VALUE && y in 0..Int.MAX_VALUE)
                 val sources = c.a("sourceIds").map { v -> v.jsonPrimitive.also { p -> require(p.isString) }.content }
-                require(sources.distinct().size == sources.size && sources.all { s -> s in layer.sourceIds })
-                Cell(x.toInt(), y.toInt(), a, sources)
+                Cell(x.toInt(), y.toInt(), archive(c), sources)
             }
-            require(cells.size == layer.count)
-            require(cells.zipWithNext().all { (a, b) -> a.x < b.x || a.x == b.x && a.y < b.y })
-            return CellIndex(layer, cells)
         }
     }
 }
 internal fun json(bytes: ByteArray, limit: Int): JsonObject {
     require(bytes.size in 1..limit)
-    val text = bytes.decodeToString(throwOnInvalidSequence = true)
+    return jsonText(bytes.decodeToString(throwOnInvalidSequence = true))
+}
+private fun jsonText(text: String): JsonObject {
     var depth = 0; var quoted = false; var escaped = false
     text.forEach { c ->
         if (quoted) { if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') quoted = false }

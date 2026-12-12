@@ -4,7 +4,7 @@ use crate::host;
 use crate::render::{Settings, Shared};
 use crate::source::Sink;
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JClass, JObject, JString};
+use jni::objects::{JByteArray, JClass, JDoubleArray, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jdouble, jdoubleArray, jfloat, jint, jlong, jlongArray};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -58,6 +58,38 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_newHost<'l>(_env: JN
     shared(handle).map_or(0, |s| host::new_host(s) as jlong)
 }
 
+/// Explicit offline check. Parse one header per small batch, decompress
+/// and decode each tile without tessellating or retaining any geometry.
+/// Bit i means block i failed. A negative result means we could not check.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_checkBlocks<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    head: JByteArray<'l>,
+    blocks: JObjectArray<'l>,
+) -> jlong {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let count = env.get_array_length(&blocks).ok()?;
+        if !(0..=32).contains(&count) {
+            return None;
+        }
+        let header = topo_view::map_header(&env.convert_byte_array(&head).ok()?).ok()?;
+        let mut bad = 0_i64;
+        for i in 0..count {
+            let array = JByteArray::from(env.get_object_array_element(&blocks, i).ok()?);
+            let bytes = env.convert_byte_array(&array).ok()?;
+            env.delete_local_ref(array).ok()?;
+            if header.tile(&bytes).is_err() {
+                bad |= 1_i64 << i;
+            }
+        }
+        Some(bad)
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
+}
+
 /// Set pack `slot` (0 the main pack, 1 the overview) from the start of its
 /// file (at least its header), or clear it with null. `max_upp` is the
 /// widest view it draws, ground metres per pixel (0: no limit). False if the
@@ -68,6 +100,7 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_setPack<'l>(
     _class: JClass<'l>,
     handle: jlong,
     slot: jint,
+    source: jint,
     head: JByteArray<'l>,
     max_upp: jdouble,
 ) -> jboolean {
@@ -80,9 +113,9 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_setPack<'l>(
         return 1;
     }
     let Ok(bytes) = env.convert_byte_array(&head) else { return 0 };
-    match topo_pack::read_header(&bytes) {
+    match topo_view::map_header(&bytes) {
         Ok(header) => {
-            shared.set_pack(slot as usize, Some((Arc::new(header), if max_upp > 0.0 { max_upp } else { f64::INFINITY })));
+            shared.set_pack(slot as usize, Some((Arc::new(header), if max_upp > 0.0 { max_upp } else { f64::INFINITY }, source)));
             1
         }
         Err(e) => {
@@ -97,6 +130,14 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_setPack<'l>(
 pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_setMoving<'l>(_env: JNIEnv<'l>, _class: JClass<'l>, handle: jlong, moving: jboolean) {
     if let Some(shared) = shared(handle) {
         shared.moving.store(moving != 0, Ordering::Relaxed);
+    }
+}
+
+/// The host can serve local cache misses without trying the network.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_setOffline<'l>(_env: JNIEnv<'l>, _class: JClass<'l>, handle: jlong, offline: jboolean) {
+    if let Some(shared) = shared(handle) {
+        shared.offline.store(offline != 0, Ordering::Relaxed);
     }
 }
 
@@ -174,23 +215,55 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_tilesIn<'l>(
 ) -> jlongArray {
     let null = std::ptr::null_mut();
     let Ok(bytes) = env.convert_byte_array(&head) else { return null };
-    let Ok(header) = topo_pack::read_header(&bytes) else { return null };
-    // The box's outline in the pack's projection: its edges curve there, so sample along them.
-    let mut b = topo_core::geom::BBox::EMPTY;
-    for i in 0..=8 {
-        let t = i as f64 / 8.0;
-        let (lon, lat) = (west + t * (east - west), south + t * (north - south));
-        for (x, y) in [(lon, south), (lon, north), (west, lat), (east, lat)] {
-            let p = topo_core::proj::to_nztm(x, y);
-            b = b.union(topo_core::geom::BBox::new(p.x, p.y, p.x, p.y));
-        }
+    let Ok(header) = topo_view::map_header(&bytes) else { return null };
+    tile_list(&env, header.tiles_in([west, south, east, north]))
+}
+
+fn doubles(env: &JNIEnv<'_>, xy: &JDoubleArray<'_>, limit: usize) -> Option<Vec<f64>> {
+    let size = env.get_array_length(xy).ok()? as usize;
+    if size > limit || !size.is_multiple_of(2) {
+        return None;
     }
+    let mut result = vec![0.0; size];
+    env.get_double_array_region(xy, 0, &mut result).ok()?;
+    Some(result)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_tripOutline<'l>(env: JNIEnv<'l>, _class: JClass<'l>, xy: JDoubleArray<'l>) -> jdoubleArray {
+    let null = std::ptr::null_mut();
+    let Some(points) = doubles(&env, &xy, 2_400_000) else { return null };
+    let result = topo_pack::coverage::trip_outline(&points);
+    if result.is_empty() {
+        return null;
+    }
+    let Ok(array) = env.new_double_array(result.len() as i32) else { return null };
+    if env.set_double_array_region(&array, 0, &result).is_err() {
+        return null;
+    }
+    array.into_raw()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_tilesUnder<'l>(
+    env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    head: JByteArray<'l>,
+    xy: JDoubleArray<'l>,
+) -> jlongArray {
+    let null = std::ptr::null_mut();
+    let Some(points) = doubles(&env, &xy, 1024) else { return null };
+    let Some(outline) = topo_pack::coverage::Outline::new(&points) else { return null };
+    let Ok(bytes) = env.convert_byte_array(&head) else { return null };
+    let Ok(header) = topo_view::map_header(&bytes) else { return null };
+    tile_list(&env, header.tiles_under(&outline))
+}
+
+fn tile_list<'a>(env: &JNIEnv<'_>, entries: impl Iterator<Item = &'a topo_pack::Entry>) -> jlongArray {
+    let null = std::ptr::null_mut();
     let mut out: Vec<i64> = Vec::new();
-    for e in &header.tiles {
-        let t = header.grid.at(e.level).bbox(e.tx, e.ty);
-        if t.min_x < b.max_x && t.max_x > b.min_x && t.min_y < b.max_y && t.max_y > b.min_y {
-            out.extend([e.level as i64, e.tx as i64, e.ty as i64, e.offset as i64, e.len as i64]);
-        }
+    for e in entries {
+        out.extend([e.level as i64, e.tx as i64, e.ty as i64, e.offset as i64, e.len as i64]);
     }
     let Ok(array) = env.new_long_array(out.len() as i32) else { return null };
     if env.set_long_array_region(&array, 0, &out).is_err() {

@@ -33,8 +33,17 @@ data class BoundingBox(val west: Double, val south: Double, val east: Double, va
         }
 
         fun around(points: Iterable<LatLon>): BoundingBox? {
-            val list = points.toList().ifEmpty { return null }
-            return BoundingBox(list.minOf { it.lon }, list.minOf { it.lat }, list.maxOf { it.lon }, list.maxOf { it.lat })
+            var west = Double.POSITIVE_INFINITY
+            var south = Double.POSITIVE_INFINITY
+            var east = Double.NEGATIVE_INFINITY
+            var north = Double.NEGATIVE_INFINITY
+            for (p in points) {
+                if (p.lon < west) west = p.lon
+                if (p.lon > east) east = p.lon
+                if (p.lat < south) south = p.lat
+                if (p.lat > north) north = p.lat
+            }
+            return if (west <= east) BoundingBox(west, south, east, north) else null
         }
     }
 }

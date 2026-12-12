@@ -1,52 +1,101 @@
 package nz.bushline.app.panels
 
+import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.geo.Polyline
 import nz.bushline.shared.route.ElevationProfile
+import nz.bushline.shared.route.ElevationTotals
 
 /**
- * Heights an imported file carried, part by part, laid end to end. Totals and the readout use every
- * point; only the drawing is thinned, keeping each bucket's highest and lowest so a summit stays.
+ * The file already holds a height at each point. Add just one primitive distance column.
+ * Use the same two binary searches for the chart readout and the marker on the map.
  */
-class FileProfile private constructor(private val parts: List<Pair<Double, ElevationProfile?>>, val length: Double) {
-    val min: Double? = parts.mapNotNull { it.second?.minElevation }.minOrNull()
-    val max: Double? = parts.mapNotNull { it.second?.maxElevation }.maxOrNull()
-    val ascent: Double = parts.sumOf { it.second?.ascent ?: 0.0 }
-    val descent: Double = parts.sumOf { it.second?.descent ?: 0.0 }
-    val hasGaps: Boolean = parts.any { it.second == null }
-
-    fun heightAt(d: Double): Double? {
-        val (offset, p) = parts.lastOrNull { it.first <= d } ?: return null
-        val samples = (p ?: return null).samples
-        val local = d - offset
-        if (local > p.length) return null
-        // Scrubbing asks several times a frame; samples are in distance order.
-        val i = samples.binarySearchBy(local) { it.distance }.let { if (it >= 0) it else -it - 1 }.takeIf { it < samples.size } ?: return null
-        if (i == 0) return samples[0].elevation
-        val a = samples[i - 1]; val b = samples[i]
-        return if (b.distance == a.distance) b.elevation else a.elevation + (b.elevation - a.elevation) * (local - a.distance) / (b.distance - a.distance)
+class FileProfile private constructor(private val parts: List<Part>, val length: Double) {
+    private class Part(val start: Double, val line: List<LatLon>, val heights: ElevationTotals?) {
+        val metres = Polyline.cumulative(line)
+        val end get() = start + metres.last()
     }
 
-    fun series(buckets: Int = 360): ProfileSeries {
-        val width = (length / buckets).coerceAtLeast(1e-9)
-        val runs = parts.mapNotNull { (offset, p) ->
-            p ?: return@mapNotNull null
-            val keep = p.samples.indices.groupBy { ((offset + p.samples[it].distance) / width).toLong() }.values.flatMap { idx ->
-                listOf(idx.minBy { p.samples[it].elevation }, idx.maxBy { p.samples[it].elevation })
-            }.toSortedSet().also { it += 0; it += p.samples.lastIndex }
-            keep.map { offset + p.samples[it].distance to p.samples[it].elevation }
+    val min = parts.minOf { it.heights?.min ?: Double.POSITIVE_INFINITY }
+    val max = parts.maxOf { it.heights?.max ?: Double.NEGATIVE_INFINITY }
+    val ascent = parts.sumOf { it.heights?.ascent ?: 0.0 }
+    val descent = parts.sumOf { it.heights?.descent ?: 0.0 }
+    val hasGaps = parts.any { it.heights == null }
+    private val chart = ProfileSeries(
+        length, parts.filter { it.heights != null }.map(::outline),
+        parts.filter { it.heights == null }.map { it.start..it.end },
+        parts.drop(1).map { it.start },
+    )
+
+    fun series() = chart
+
+    private inline fun <T> sample(d: Double, get: (Part, Int, Double) -> T): T? {
+        if (d !in 0.0..length) return null
+        // At the join between two pieces the next piece owns the marker. Zero length
+        // pieces can share an offset, so take the last offset no greater than d.
+        var lo = 0
+        var hi = parts.size
+        while (lo + 1 < hi) {
+            val mid = (lo + hi) / 2
+            if (parts[mid].start <= d) lo = mid else hi = mid
         }
-        val gaps = parts.indices.filter { parts[it].second == null }.map { k -> parts[k].first..(parts.getOrNull(k + 1)?.first ?: length) }
-        return ProfileSeries(length, runs, gaps, parts.drop(1).map { it.first })
+        val part = parts[lo]
+        val local = (d - part.start).coerceIn(0.0, part.metres.last())
+        if (local == 0.0) return get(part, 0, 0.0)
+        val found = part.metres.binarySearch(local)
+        if (found >= 0) return get(part, found, 0.0)
+        val i = -found - 2
+        return get(part, i, (local - part.metres[i]) / (part.metres[i + 1] - part.metres[i]))
+    }
+
+    fun heightAt(d: Double): Double? = sample(d) { part, i, t ->
+        if (part.heights == null) null else {
+            val start = part.line[i].ele!!
+            if (t == 0.0) start else start + (part.line[i + 1].ele!! - start) * t
+        }
+    }
+
+    fun positionAt(d: Double): LatLon? = sample(d) { part, i, t ->
+        if (t == 0.0) part.line[i] else Geodesy.interpolate(part.line[i], part.line[i + 1], t)
+    }
+
+    /** Keep both extremes in source order in each bucket, including one-point summits. */
+    private fun outline(part: Part): List<Pair<Double, Double>> = buildList {
+        val width = (length / 360).coerceAtLeast(1e-9)
+        var previous = -1
+        fun emit(i: Int) {
+            if (i > previous) add(part.start + part.metres[i] to part.line[i].ele!!)
+            previous = i
+        }
+        emit(0)
+        var i = 0
+        while (i < part.line.size) {
+            var low = i
+            var high = i
+            val bucket = ((part.start + part.metres[i]) / width).toInt()
+            i++
+            while (i < part.line.size && ((part.start + part.metres[i]) / width).toInt() == bucket) {
+                val h = part.line[i].ele!!
+                if (h < part.line[low].ele!!) low = i
+                if (h > part.line[high].ele!!) high = i
+                i++
+            }
+            emit(minOf(low, high))
+            emit(maxOf(low, high))
+        }
+        emit(part.line.lastIndex)
     }
 
     companion object {
-        /** Null unless at least one part has a height at every point. */
+        /** Skip the distance columns entirely for routes without a complete height run. */
         fun of(parts: List<List<LatLon>>): FileProfile? {
+            val heights = parts.map { ElevationProfile.summary(it) }
+            if (heights.all { it == null }) return null
             var offset = 0.0
-            val laid = parts.filter { it.size >= 2 }.map { part ->
-                (offset to ElevationProfile.from(part)).also { offset += nz.bushline.shared.geo.Polyline.length(part) }
+            val laid = parts.mapIndexedNotNull { i, line ->
+                if (line.size < 2) null else Part(offset, line, heights[i]).also { offset = it.end }
             }
-            return FileProfile(laid, offset).takeIf { laid.any { it.second != null } }
+            return FileProfile(laid, offset)
         }
     }
 }

@@ -5,21 +5,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import nz.bushline.app.tracking.SessionJournal
-import nz.bushline.shared.plan.LibraryCodec
+import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.plan.LibraryFile
+import nz.bushline.shared.plan.Pt
+import nz.bushline.shared.plan.UserLayer
+import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.RecordingSummary
-import nz.bushline.shared.tracking.RecordKind
-import nz.bushline.shared.tracking.SessionCodec
-import nz.bushline.shared.tracking.SessionRecord
-import nz.bushline.shared.tracking.WalkTrail
-import java.io.DataInputStream
-import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
+
+enum class RouteSave { SAVED, CHANGED, FAILED }
 
 /**
  * The user's own things: places and routes in one small JSON file written atomically, and finished
@@ -33,7 +32,13 @@ class LibraryStore(
     /** Journal currently being written; never listed or deleted from here. */
     private val active: () -> String?,
 ) {
-    private val file = File(dir, "library.json")
+    private val files = RouteFiles(dir)
+    private val tracks = RecordingFiles(recordings)
+
+    /** Open only the requested shape. Must run on a worker thread. */
+    fun open(entry: SavedRoute): SavedRoute = files.open(entry)
+    fun open(entry: RecordingSummary, checkActive: () -> Unit = {}): RecordingSummary = tracks.open(entry, checkActive)
+
     private val _state = MutableStateFlow(LibraryFile())
     val state: StateFlow<LibraryFile> = _state.asStateFlow()
     private val _walks = MutableStateFlow<List<RecordingSummary>>(emptyList())
@@ -49,26 +54,49 @@ class LibraryStore(
 
     fun start() = scope.launch(io) {
         dir.mkdirs()
-        _state.value = runCatching { if (file.isFile) LibraryCodec.decode(file.readText()) else LibraryFile() }
-            .getOrElse { readOnly = true; _problem.value = "Your saved places and routes couldn't be read. Nothing was changed."; _loaded.value = true; return@launch }
+        runCatching { files.read() }
+            .onSuccess { _state.value = it }
+            .onFailure {
+                readOnly = true
+                _problem.value = "Couldn't read saved places and routes. Your data is unchanged."
+            }
         _loaded.value = true
         rescanWalks()
     }
 
     /** Applies [change] and persists it; a failed write keeps the previous file and says so. [done] runs on the main thread. */
     fun update(done: (Boolean) -> Unit = {}, change: (LibraryFile) -> LibraryFile) = scope.launch(io) {
+        loaded.first { it }
         val ok = write(change)
         withContext(Dispatchers.Main) { done(ok) }
     }
 
+    /** Compare and write on the same serial dispatcher. This protects a route being edited from
+     * overwriting a later rename, or resurrecting it if the user deleted it elsewhere. */
+    suspend fun saveRoute(route: SavedRoute, baseUpdated: Long?): RouteSave = withContext(io) {
+        loaded.first { it }
+        if (readOnly) return@withContext RouteSave.FAILED
+        val current = _state.value.routes.firstOrNull { it.id == route.id }
+        if (current?.updatedMillis != baseUpdated) return@withContext RouteSave.CHANGED
+        val saved = write { f -> f.copy(routes = f.routes.filterNot { it.id == route.id } + route) }
+        if (saved) RouteSave.SAVED else RouteSave.FAILED
+    }
+
+    /** Only the corners belong to this edit. Keep intervening renames,
+     * visibility and opacity changes, and never recreate a removed image. */
+    suspend fun alignImage(base: UserLayer, corners: List<LatLon>): Boolean = withContext(io) {
+        loaded.first { it }
+        if (readOnly || base.kind != UserLayer.Kind.IMAGE || !validImageCorners(corners)) return@withContext false
+        val layer = _state.value.layers.firstOrNull { it.id == base.id } ?: return@withContext false
+        if (layer.kind != UserLayer.Kind.IMAGE || layer.file != base.file || layer.corners != base.corners) return@withContext false
+        val updated = layer.copy(corners = corners.map(Pt::of))
+        write { f -> f.copy(layers = f.layers.map { if (it.id == layer.id) updated else it }) }
+    }
+
     private fun write(change: (LibraryFile) -> LibraryFile): Boolean {
         if (readOnly) return false
-        val next = change(_state.value)
         try {
-            val tmp = File(dir, "library.json~tmp")
-            FileOutputStream(tmp).use { it.write(LibraryCodec.encode(next).toByteArray()); it.fd.sync() }
-            check(tmp.renameTo(file))
-            _state.value = next
+            _state.value = files.write(change(_state.value))
             return true
         } catch (e: Exception) {
             _problem.value = "Couldn't save: this device's storage refused the write."
@@ -78,15 +106,28 @@ class LibraryStore(
 
     fun rescanWalks() = scope.launch(io) {
         val skip = active()
-        _walks.value = (recordings.listFiles { f -> f.extension == "btrack" } ?: emptyArray())
+        val journals = recordings.listFiles { f -> f.extension == "btrack" }
+        if (journals == null && recordings.exists()) {
+            if (!readOnly) _problem.value = "Couldn't list recorded walks. Check the phone’s storage."
+            return@launch
+        }
+        var damaged = false
+        _walks.value = journals.orEmpty().asSequence()
             .filter { it.nameWithoutExtension != skip }
-            .mapNotNull { f -> runCatching { summarise(f) }.getOrNull() }
-            .sortedByDescending { it.startedMillis }
+            .mapNotNull { file ->
+                runCatching { tracks.summary(file) }.onFailure { damaged = true }.getOrNull()
+            }.sortedByDescending { it.startedMillis }.toList()
+        if (damaged && !readOnly) _problem.value = "Some walks couldn't be read. Their files are still on your phone."
     }
 
     fun deleteWalk(id: String) = scope.launch(io) {
-        if (id == active() || id.contains('/') || id.contains("..")) return@launch
-        File(recordings, "$id.btrack").delete()
+        if (id == active() || !RecordingFiles.validId(id)) return@launch
+        val file = File(recordings, "$id.btrack")
+        if (file.exists() && (!file.isFile || !file.delete())) {
+            _problem.value = "Couldn't delete this walk. Check the phone’s storage."
+            return@launch
+        }
+        tracks.forget(id)
         File(recordings, "$id.title").delete()
         _walks.value = _walks.value.filterNot { it.id == id }
     }
@@ -95,7 +136,7 @@ class LibraryStore(
     fun renameWalk(id: String, title: String) = scope.launch(io) {
         val name = title.replace('\n', ' ').trim()
         // A rename saved as its page closes can arrive after the walk was deleted; it must not leave a stray title.
-        if (id.contains('/') || id.contains("..") || name.isEmpty() || !File(recordings, "$id.btrack").isFile) return@launch
+        if (!RecordingFiles.validId(id) || id == active() || name.isEmpty() || !File(recordings, "$id.btrack").isFile) return@launch
         val ok = runCatching {
             val tmp = File(recordings, "$id.title~tmp")
             FileOutputStream(tmp).use { it.write(name.toByteArray()); it.fd.sync() }
@@ -103,27 +144,5 @@ class LibraryStore(
         }.isSuccess
         if (ok) _walks.value = _walks.value.map { if (it.id == id) it.copy(title = name) else it }
         else _problem.value = "Couldn't save: this device's storage refused the write."
-    }
-
-    private fun summarise(f: File): RecordingSummary? {
-        val records = readJournal(f)
-        val start = records.firstOrNull { it.kind == RecordKind.START } ?: return null
-        val runs = WalkTrail.of(records).runs()
-        val title = File(f.parentFile, f.nameWithoutExtension + ".title").takeIf { it.isFile }?.readText()?.ifBlank { null } ?: "Walk"
-        return RecordingSummary(f.nameWithoutExtension, title, start.time.wallTimeMillis, records.last().time.wallTimeMillis,
-            runs, records.any { it.kind == RecordKind.STOP })
-    }
-
-    /** Read-only twin of the writer's framing: an incomplete tail ends the read, a bad checksum fails it. */
-    private fun readJournal(f: File): List<SessionRecord> = DataInputStream(f.inputStream().buffered()).use { input ->
-        buildList {
-            while (true) {
-                val size = try { input.readInt() } catch (e: EOFException) { break }
-                check(size in 1..SessionJournal.MAX_RECORD_BYTES)
-                val bytes = ByteArray(size)
-                try { input.readFully(bytes); check(input.readInt() == SessionJournal.crc(bytes)) } catch (e: EOFException) { break }
-                add(SessionCodec.decode(bytes.toString(Charsets.UTF_8)))
-            }
-        }
     }
 }

@@ -6,7 +6,8 @@ import java.util.UUID
 import nz.bushline.shared.tracking.*
 
 /** What became of one fix. [status] is null for an accepted fix on a walk with no route to match against. */
-data class FixOutcome(val status: ProjectionStatus?, val accepted: ProgressCandidate? = null, val rejection: FixRejection? = null) {
+data class FixOutcome(val status: ProjectionStatus?, val accepted: ProgressCandidate? = null, val rejection: FixRejection? = null,
+                      val offRouteMetres: Double? = null) {
     val recorded get() = status != ProjectionStatus.REJECTED_FIX
 }
 
@@ -53,8 +54,14 @@ class RouteSessionRecorder private constructor(
         lastInRun?.let {
             if (it.time.bootId != fix.time.bootId) markGap(GapReason.REBOOT)
             else if (fix.time.elapsedNanos - it.time.elapsedNanos > fixPolicy.maxAgeNanos) markGap(GapReason.LOST_FIX)
+            // Split the recorded line but keep the last trusted projection. A single jump
+            // must not silently move the walker to another branch of the followed route.
+            else if (fixPolicy.jump(it, fix)) write(RecordKind.GAP, GapReason.POSITION_JUMP)
         }
-        val result = progress?.update(fix, now)?.let { FixOutcome(it.status, it.accepted, it.rejection) } ?: FixOutcome(null)
+        val result = progress?.update(fix, now)?.let {
+            val away = if (it.status == ProjectionStatus.OFF_ROUTE) it.candidates.firstOrNull()?.crossTrackMetres else null
+            FixOutcome(it.status, it.accepted, it.rejection, away)
+        } ?: FixOutcome(null)
         append(SessionRecord(journal.nextSequence, RecordKind.FIX, now, id,
             fix = fix, progress = result.accepted, projectionStatus = result.status), durable = false)
         previous = fix

@@ -10,7 +10,7 @@ import nz.bushline.shared.tileapi.Layer
 
 /**
  * Hillshade from the release's `elevation` layer. MapLibre reads alpha-0 no-data as −10,000 m, so
- * DemFillInterceptor gives it no-data as 0 m. The overview also gets its own source, used only below
+ * our renderer supplies 0 m at the mask before filling tile borders. The overview also gets its own source, used only below
  * the cell zoom, so a missing cell tile never falls back to a stretched parent overview tile.
  */
 object ReliefStyle {

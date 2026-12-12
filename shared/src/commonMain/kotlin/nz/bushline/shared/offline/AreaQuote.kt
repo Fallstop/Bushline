@@ -31,34 +31,69 @@ object AreaQuotes {
 
     fun quote(indices: List<CellIndex>, ring: List<Point>, selected: Set<String>,
               installed: Set<String> = emptySet(), previous: Set<String> = emptySet()): AreaQuote {
-        val m = ring.map(::merc)
-        val ringArea = area(m)
-        val layers = indices.map { index ->
-            val plan = AreaPlanner.plan(listOf(index), ring, ALL_ZOOMS, installed)
-            val hit = cellsIn(index, m)
-            val sources = sources(index.layer)
-            val used = hit.flatMap { it.first.sourceIds }.toSet()
-            LayerQuote(
-                index.layer.id, index.layer.name, hit.size, plan.totalBytes, plan.downloadBytes,
-                if (ringArea > 0) (hit.sumOf { it.second } / ringArea).coerceIn(0.0, 1.0) else 0.0,
-                sources.filter { it.id in used },
-            )
-        }
-        val chosen = indices.filter { it.layer.id in selected }
-        val plan = if (chosen.isEmpty()) null else AreaPlanner.plan(chosen, ring, ALL_ZOOMS, installed, previous)
-        return AreaQuote(layers, selected, plan, AreaGeometry.size(ring))
+        return prepare(indices, ring, installed).select(selected, previous)
     }
 
-    /** Cells overlapping the ring with positive area, each with the overlap in Mercator units. */
-    private fun cellsIn(index: CellIndex, ring: List<Merc>): List<Pair<Cell, Double>> {
-        val n = (1L shl index.layer.cellZoom).toDouble()
-        val minX = floor(ring.minOf { it.x } * n); val maxX = floor(ring.maxOf { it.x } * n)
-        val minY = floor(ring.minOf { it.y } * n); val maxY = floor(ring.maxOf { it.y } * n)
-        return index.cells.filter { it.x.toDouble() in minX..maxX && it.y.toDouble() in minY..maxY }.mapNotNull { c ->
-            val part = clip(ring, c.x / n, c.y / n, (c.x + 1) / n, (c.y + 1) / n)
-            val a = if (part.size >= 3) area(part) else 0.0
-            if (a > 0) c to a else null
+    class Options internal constructor(
+        val layers: List<LayerQuote>, private val plans: Map<String, DownloadPlan>,
+        private val size: RingSize, private val installed: Set<String>,
+    ) {
+        /** Substitute exact tile bytes without changing coverage or survey provenance. */
+        fun withTiles(receipts: List<TileReceipt>): Options {
+            if (receipts.isEmpty()) return this
+            val changed = receipts.associate { set ->
+                val id = set.layer.id
+                val kept = plans.getValue(id).objects.filterNot { it.sha256 in set.archives }
+                id to AreaPlanner.combine(kept + set.blobs, installed, emptySet())
+            }
+            val revised = layers.map { layer ->
+                val plan = changed[layer.id] ?: return@map layer
+                layer.copy(bytes = plan.totalBytes, downloadBytes = plan.downloadBytes)
+            }
+            return Options(revised, plans + changed, size, installed)
         }
+
+        /** A switch changes only which objects are in the total, never their geometry. */
+        fun select(selected: Set<String>, previous: Set<String> = emptySet()): AreaQuote {
+            val chosen = plans.filterKeys { it in selected }
+            val plan = if (chosen.isEmpty()) null
+                else AreaPlanner.combine(chosen.values.flatMap { it.objects }, installed, previous)
+            return AreaQuote(layers, selected, plan, size)
+        }
+    }
+
+    fun prepare(indices: List<CellIndex>, ring: List<Point>, installed: Set<String> = emptySet()): Options {
+        val shape = Selection(ring)
+        val m = shape.projected(::Merc)
+        val ringArea = area(m)
+        val plans = mutableMapOf<String, DownloadPlan>()
+        val layers = indices.map { index ->
+            val zoom = index.layer.cellZoom
+            val n = (1L shl zoom).toDouble()
+            val used = mutableSetOf<String>()
+            var overlap = 0.0
+            var count = 0
+            val plan = AreaPlanner.collect(listOf(index), ALL_ZOOMS, installed, emptySet()) { _, cell ->
+                if (!shape.intersects(zoom, cell.x, cell.y)) false else {
+                    // Boundary-only contact includes the archive but contributes no survey area.
+                    val part = clip(m, cell.x / n, cell.y / n, (cell.x + 1) / n, (cell.y + 1) / n)
+                    val a = if (part.size >= 3) area(part) else 0.0
+                    if (a > 0) {
+                        count++
+                        overlap += a
+                        used.addAll(cell.sourceIds)
+                    }
+                    true
+                }
+            }
+            plans[index.layer.id] = plan
+            LayerQuote(
+                index.layer.id, index.layer.name, count, plan.totalBytes, plan.downloadBytes,
+                if (ringArea > 0) (overlap / ringArea).coerceIn(0.0, 1.0) else 0.0,
+                sources(index.layer).filter { it.id in used },
+            )
+        }
+        return Options(layers, plans, AreaGeometry.size(ring), installed)
     }
 
     fun sources(layer: Layer): List<SourceInfo> {
@@ -71,17 +106,17 @@ object AreaQuotes {
         }
     }
 
-    /** "0.25 m" or "0.075–0.3 m": the true ground resolution of the surveys, never the zoom. */
+    /** "0.25 m" or "0.075 to 0.3 m": the true ground resolution of the surveys, never the zoom. */
     fun resolution(sources: List<SourceInfo>): String? {
         val r = sources.mapNotNull { it.resolutionMetres }.distinct().sorted()
         if (r.isEmpty()) return null
         fun f(v: Double) = if (v >= 1) v.roundToInt().toString() else v.toString().trimEnd('0').trimEnd('.')
-        return if (r.size == 1) "${f(r[0])} m" else "${f(r.first())}–${f(r.last())} m"
+        return if (r.size == 1) "${f(r[0])} m" else "${f(r.first())} to ${f(r.last())} m"
     }
 
-    /** "2024–2025" from capture dates, so an old survey reads as old. */
+    /** "2024 to 2025" from capture dates, so an old survey reads as old. */
     fun years(sources: List<SourceInfo>): String? {
         val y = sources.flatMap { listOfNotNull(it.captureStart, it.captureEnd) }.map { it.take(4) }.distinct().sorted()
-        return when { y.isEmpty() -> null; y.size == 1 -> y[0]; else -> "${y.first()}–${y.last()}" }
+        return when { y.isEmpty() -> null; y.size == 1 -> y[0]; else -> "${y.first()} to ${y.last()}" }
     }
 }

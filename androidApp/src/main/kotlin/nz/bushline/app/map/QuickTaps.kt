@@ -35,6 +35,13 @@ internal class QuickTaps(context: Context) : View.OnTouchListener {
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float) = false
     })
 
+    // This is an observer. Calling performClick here would duplicate a
+    // gesture already handled by MapLibre. MapHost exposes the equivalent
+    // action at the map centre on the overlay's accessible Compose node.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    fun observe(view: View) = view.setOnTouchListener(this)
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouch(v: View, e: MotionEvent): Boolean { detector.onTouchEvent(e); return false }
 
     /** MapLibre's own late click for a tap already handled here, even if planning ended meanwhile. */

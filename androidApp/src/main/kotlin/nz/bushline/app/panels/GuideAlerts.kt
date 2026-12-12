@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,11 +29,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import nz.bushline.app.doc.AlertAge
 import nz.bushline.app.doc.AlertFreshness
 import nz.bushline.app.doc.AlertsAsOf
 import nz.bushline.app.doc.DocGuide
+import nz.bushline.app.shell.Detent
+import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
@@ -43,10 +47,10 @@ import nz.bushline.shared.doc.GuideAlert
  * [url] is the place's DOC page.
  */
 @Composable
-fun GuideAlertsFor(guide: DocGuide, id: String, url: String?) {
+fun GuideAlertsFor(guide: DocGuide, id: String, url: String?, compact: ShellActions? = null) {
     val asOf = AlertAge.of(guide)
     val alerts = guide.alerts(id)?.alerts.orEmpty()
-    if (alerts.isNotEmpty()) return AlertNote(alerts, asOf, url)
+    if (alerts.isNotEmpty()) return AlertNote(alerts, asOf, url, compact)
     if (asOf?.freshness == AlertFreshness.Stale) DocNote("No DOC alerts as of ${asOf.date} · doc.govt.nz", url, Modifier.padding(top = 12.dp))
 }
 
@@ -56,9 +60,28 @@ fun GuideAlertsFor(guide: DocGuide, id: String, url: String?) {
  * the check date shows only when it matters: a few days old beside a recent alert, or two weeks old.
  */
 @Composable
-fun AlertNote(alerts: List<GuideAlert>, asOf: AlertsAsOf?, url: String?) {
+fun AlertNote(alerts: List<GuideAlert>, asOf: AlertsAsOf?, url: String?, compact: ShellActions? = null) {
     if (alerts.isEmpty()) return
     var open by rememberSaveable(alerts.first().heading) { mutableStateOf(false) }
+    // A long collection of alerts must still be visible with the map at its largest.
+    if (compact != null && !open) {
+        val label = if (alerts.size == 1) "DOC alert" else "${alerts.size} DOC alerts"
+        Row(
+            Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Alidade.Warn)
+                .clickable(role = Role.Button, onClickLabel = "Read alerts") {
+                    open = true
+                    compact.update { it.copy(detent = Detent.Full) }
+                }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Alert, null, tint = Alidade.MarkerInk, modifier = Modifier.size(17.dp))
+            val old = asOf?.takeIf { it.freshness != AlertFreshness.Current }?.let { " · ${it.date}" }.orEmpty()
+            Text("$label$old · ${alerts.first().heading}", style = Type.label.copy(color = Alidade.MarkerInk),
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+            Icon(Icons.Chevron, null, tint = Alidade.MarkerInk, modifier = Modifier.size(16.dp).rotate(180f))
+        }
+        return
+    }
     val since = alerts.map(AlertAge::since)
     val faded = Alidade.MarkerInk.copy(alpha = 0.75f)
     Column(

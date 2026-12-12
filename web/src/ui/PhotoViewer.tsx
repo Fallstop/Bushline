@@ -4,6 +4,7 @@
 // (docs/doc-guide.md "Showing credits").
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { dismissBeforePage } from '../state/history';
 import { createPortal } from 'react-dom';
 import { variant, type GuidePhoto } from '../lib/guide';
 import { Icon } from './icons';
@@ -30,6 +31,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: GuidePhoto[]; 
   const [at, setAt] = useState(start);
   const [credit, setCredit] = useState(false);
   const p = photos[at];
+  useEffect(() => dismissBeforePage(onClose),[onClose]);
 
   const go = (i: number) => {
     const el = strip.current;

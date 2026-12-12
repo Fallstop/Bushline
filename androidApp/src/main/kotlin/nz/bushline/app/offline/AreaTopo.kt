@@ -17,16 +17,16 @@ val RETIRED_LAYERS = setOf("topo50")
  * bounding box, what they cost, and the plan [pins] downloads.
  */
 class AreaTopo(val pins: TopoPins, private val index: TopoIndex) {
-    private val cache = object : LinkedHashMap<String, LongArray>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LongArray>?) = size > 32
+    private data class Key(val pack: String, val ring: List<Point>)
+    private val cache = object : LinkedHashMap<Key, LongArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, LongArray>?) = size > 32
     }
 
-    /** Every tile of [pack] on every level touching [ring]'s bounding box; empty if the header cannot be read. */
-    fun tiles(pack: TopoPacks.Pack, ring: List<Point>): LongArray {
-        val w = ring.minOf { it.lon }; val s = ring.minOf { it.lat }; val e = ring.maxOf { it.lon }; val n = ring.maxOf { it.lat }
-        val key = "${pack.pointer.name} $w $s $e $n"
+    /** Zero blocks is a real answer. A decoder failure must remain retryable. */
+    private fun tiles(pack: TopoPacks.Pack, ring: List<Point>): LongArray? {
+        val key = Key(pack.pointer.name, ring)
         synchronized(cache) { cache[key]?.let { return it } }
-        val found = index.tilesIn(pack.head, w, s, e, n)?.takeIf { it.size % 5 == 0 } ?: LongArray(0)
+        val found = index.tilesUnder(pack.head, ring)?.takeIf { it.size % 5 == 0 } ?: return null
         return found.also { synchronized(cache) { cache[key] = it } }
     }
 
@@ -36,7 +36,7 @@ class AreaTopo(val pins: TopoPins, private val index: TopoIndex) {
      */
     fun quote(packs: List<TopoPacks.Pack>, ring: List<Point>): LayerQuote? {
         if (packs.isEmpty()) return null
-        val each = packs.map { it to tiles(it, ring) }
+        val each = packs.map { it to (tiles(it, ring) ?: return null) }
         val count = each.sumOf { it.second.size / 5 }
         val bytes = each.sumOf { (_, t) -> (0 until t.size / 5).sumOf { t[it * 5 + 4] } }
         val download = each.sumOf { (p, t) -> pins.missingBytes(p.pointer.name, t) }
@@ -44,7 +44,11 @@ class AreaTopo(val pins: TopoPins, private val index: TopoIndex) {
     }
 
     /** Records what area [id] downloads to have Topo from [packs]. */
-    fun plan(id: String, packs: List<TopoPacks.Pack>, ring: List<Point>) = pins.plan(id, packs.map { TopoPins.Need(it, tiles(it, ring)) })
+    fun plan(id: String, packs: List<TopoPacks.Pack>, ring: List<Point>) {
+        val needs = packs.map { TopoPins.Need(it, tiles(it, ring) ?: throw java.io.IOException("Unreadable Topo index")) }
+        if (needs.none { it.tiles.isNotEmpty() }) throw java.io.IOException("No Topo coverage for this area")
+        pins.plan(id, needs)
+    }
 
     /**
      * The download that brings [rec]'s Topo to [packs], or null when it has them or is already getting them.
@@ -52,7 +56,7 @@ class AreaTopo(val pins: TopoPins, private val index: TopoIndex) {
      */
     fun offer(rec: AreaRecord, have: TopoPins.AreaPins?, packs: List<TopoPacks.Pack>): Long? {
         if (TOPO_LAYER !in rec.layers || packs.isEmpty() || have?.pending != null) return null
-        if (have?.installed?.packs == packs.map { it.pointer.name }) return null
+        if (have?.installed?.packs == packs.map { it.pointer.name }) return have.installed.missing.takeIf { it > 0L || have.installed.missingIndex }
         return quote(packs, rec.ring)?.downloadBytes
     }
 

@@ -24,6 +24,29 @@ class AreaTest {
 
     private val box = AreaPlanner.bounds(Bounds(-90.0, -40.0, 90.0, 40.0))
 
+    @Test fun boundaryArchivesAreSharedWithoutCountingAnotherSurvey() {
+        val layers = listOf(
+            index("aerial", listOf(Triple(0, 0, 'a'), Triple(1, 0, 'b')), '9'),
+            index("elevation", listOf(Triple(0, 0, 'a'), Triple(1, 0, 'c'))),
+        )
+        val ring = AreaPlanner.bounds(Bounds(-45.0, 5.0, 0.0, 45.0))
+        val installed = setOf(hash('a'))
+        val previous = installed + hash('d')
+        val prepared = AreaQuotes.prepare(layers, ring, installed)
+        for (layer in prepared.layers) {
+            assertEquals(1, layer.cells)
+            assertEquals(listOf("s1"), layer.sources.map { it.id })
+            assertEquals(1.0, layer.coverage, 1e-10)
+        }
+        for (ids in listOf(setOf("aerial"), setOf("elevation"), setOf("aerial", "elevation"))) {
+            val direct = AreaPlanner.plan(layers.filter { it.layer.id in ids }, ring, AreaQuotes.ALL_ZOOMS, installed, previous)
+            val chosen = prepared.select(ids, previous).plan
+            assertEquals(direct, chosen)
+            assertEquals(setOf(hash('d')), assertNotNull(chosen).removedHashes)
+        }
+        assertNull(prepared.select(emptySet()).plan)
+    }
+
     @Test fun quoteCountsCoverageBytesDedupeAndSources() {
         val aerial = index("aerial", listOf(Triple(0, 0, 'a'), Triple(1, 1, 'b')))
         val topo = index("topo50", listOf(Triple(0, 0, 'c'), Triple(0, 1, 'd'), Triple(1, 0, 'e'), Triple(1, 1, 'a')), overview = '9')
@@ -41,8 +64,8 @@ class AreaTest {
         assertEquals(3000 + 100 + 3000 + 4000 + 5000, q.plan!!.totalBytes)
         assertEquals(q.plan!!.totalBytes - 3000, q.plan!!.downloadBytes)
         assertNull(AreaQuotes.quote(listOf(aerial), box, emptySet()).plan)
-        assertEquals("0.075–0.25 m", AreaQuotes.resolution(a.sources))
-        assertEquals("2024–2025", AreaQuotes.years(a.sources))
+        assertEquals("0.075 to 0.25 m", AreaQuotes.resolution(a.sources))
+        assertEquals("2024 to 2025", AreaQuotes.years(a.sources))
         assertEquals("10 m", AreaQuotes.resolution(listOf(SourceInfo("x", "", 10.0, null, null))))
     }
 

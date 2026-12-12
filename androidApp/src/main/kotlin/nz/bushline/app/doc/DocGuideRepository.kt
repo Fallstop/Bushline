@@ -37,17 +37,21 @@ class DocGuideRepository(
     fun start() {
         scope.launch(io) {
             after.first { it }
-            load("stored") { store.installed(DATASET)?.let(::guide) }
+            load("stored") {
+                nz.bushline.app.Perf.span("guide.verify") { store.installed(DATASET) }?.let {
+                    nz.bushline.app.Perf.span("guide.parse") { guide(it) }
+                }
+            }
             releases.mapNotNull { r -> r?.datasets?.firstOrNull { it.dataset.id == DATASET } }
                 .collect { if (it.dataset.revision != current.value?.revision && (current.value == null || unmetered())) install(it) }
         }
     }
 
-    private fun install(v: VerifiedDataset) = load("release") { store.install(v, ::guide) }
+    private fun install(v: VerifiedDataset) = load("release") { store.install(v, accept = ::guide) }
 
     private fun load(what: String, read: () -> DocGuide?) {
         try {
-            read()?.let { current.value = it }
+            read()?.let { current.value = it; nz.bushline.app.Perf.mark("guide.published ($what)") }
         } catch (e: Exception) {
             Log.w(TAG, "Loading the $what DOC guide failed", e)
         }
@@ -67,7 +71,7 @@ class DocGuideRepository(
             val files = installed.files
             require(files.keys.any { it in DocGuide.POINT_FILES }) { "DOC guide has no huts, campsites or walks" }
             val d = installed.dataset
-            return DocGuide.read(files, files["alerts"], d.revision, d.snapshotDate, d.attribution, alertsAcquiredAt(d))
+            return DocGuide.read(files, files["alerts"], d.revision, d.snapshotDate, d.attribution, alertsAcquiredAt(d), installed.index)
         }
     }
 }

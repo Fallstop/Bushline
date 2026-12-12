@@ -53,6 +53,7 @@ import nz.bushline.app.theme.Type
 import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.gpx.ImportDraft
 import nz.bushline.shared.plan.LegMode
+import nz.bushline.app.map.UserOverlays.appendLeg
 import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.SavedRoute
 
@@ -83,7 +84,7 @@ fun PickRow(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).triStateToggleable(state, role = Role.Checkbox, onClick = onToggle).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.alpha(if (on) 1f else 0.45f)) { Mark(icon, tint, ink) }
+        Box(Modifier.alpha(if (on) 1f else 0.45f)) { Mark(icon, ink) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(title, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink3), maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -126,7 +127,7 @@ fun NameInput(value: String, onChange: (String) -> Unit) {
 
 /**
  * The lines and places of the import page on top, for the map's plan layer: kept lines in route
- * ink (gaps dashed), places as open rings until they are saved. Built off the main thread.
+ * ink with breaks between pieces, places as open rings until they are saved. Built off the main thread.
  */
 @Composable
 fun importPreview(route: Route): String? {
@@ -145,29 +146,35 @@ fun previewGeoJson(d: ImportDraft, c: ImportDraft.Choice): String = buildString 
     append("""{"type":"FeatureCollection","features":[""")
     var first = true
     fun sep() { if (!first) append(','); first = false }
-    d.build(c, 0L) { "" }.routes.flatMap { it.legs }.forEach { leg ->
+    for (route in d.build(c.copy(places = emptySet()), 0L) { "" }.routes) for ((i, leg) in route.legs.withIndex()) {
+        if (leg.points.size < 2 || RoutePlanner.isGap(route.legs, i)) continue
         sep()
-        append("""{"type":"Feature","properties":{"mode":"${if (leg.mode == LegMode.STRAIGHT) "straight" else "follow"}"},"geometry":{"type":"LineString","coordinates":[""")
-        leg.points.forEachIndexed { i, p -> if (i > 0) append(','); append('[').append(p.lon).append(',').append(p.lat).append(']') }
-        append("]}}")
+        appendLeg(leg)
     }
-    d.places.filter { it.index in c.places }.forEach { p ->
+    for (p in d.places) if (p.index in c.places) {
         sep()
         append("""{"type":"Feature","properties":{"n":"","role":"via"},"geometry":{"type":"Point","coordinates":[${p.point.at.lon},${p.point.at.lat}]}}""")
     }
     append("]}")
 }
 
+/** A route's lines between its gaps, as its profile measures them. */
+fun routeParts(r: SavedRoute): List<List<nz.bushline.shared.geo.LatLon>> = r.parts
+
+fun routeSource(r: SavedRoute): SourceKind =
+    if (r.legs.any { it.mode == LegMode.IMPORTED }) SourceKind.DOCUMENTED_GEOMETRY else SourceKind.MAP_SELECTION
+
 /**
  * Terrain from the map's elevation data, part by part. Heights an imported file carried are offered
- * beside it as a labelled alternative, never mixed in.
+ * beside it as a labelled alternative, never mixed in. [profile] is the route's own, read once for the page.
  */
 @Composable
-fun RouteElevation(r: SavedRoute, about: @Composable () -> Unit) {
-    val parts = remember(r.legs) { RoutePlanner.parts(r.legs).map { RoutePlanner.line(it) } }
+fun RouteElevation(r: SavedRoute, parts: List<List<nz.bushline.shared.geo.LatLon>>, profile: ProfileHandle,
+                   below: @Composable () -> Unit, about: @Composable () -> Unit) {
     val imported = r.legs.any { it.mode == LegMode.IMPORTED }
-    ElevationSection(parts, if (imported) SourceKind.DOCUMENTED_GEOMETRY else SourceKind.MAP_SELECTION,
-        fileHeights = parts.takeIf { imported && it.any { part -> part.any { p -> p.ele != null } } }, about = about)
+    ElevationSection(parts, routeSource(r),
+        fileHeights = parts.takeIf { imported && it.any { part -> part.any { p -> p.ele != null } } }, about = about,
+        profile = profile, stats = false, below = below)
 }
 
 @Composable

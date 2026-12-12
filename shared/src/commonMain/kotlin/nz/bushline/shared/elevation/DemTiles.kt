@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import nz.bushline.shared.tileapi.Cell
 import nz.bushline.shared.tileapi.CellIndex
 import nz.bushline.shared.tileapi.Layer
 import kotlin.math.PI
@@ -31,26 +32,6 @@ data class DemEncoding(val baseShift: Double, val interval: Double) {
             val step = n("interval") ?: return null
             if (!shift.isFinite() || !step.isFinite() || step <= 0) return null
             return DemEncoding(shift, step)
-        }
-    }
-}
-
-/** Heights of one square tile, row-major from the north-west; NaN where the tile has no data. */
-class DemTile(val size: Int, private val heights: FloatArray) {
-    init { require(size > 0 && heights.size == size * size) }
-    fun at(column: Int, row: Int): Float = heights[row * size + column]
-
-    companion object {
-        /**
-         * [argb] as Android's `Bitmap.getPixels` returns it, unpremultiplied. Only fully opaque pixels
-         * carry a height: alpha 0 is no data, and a partial alpha would mean the colour was blended.
-         */
-        fun decode(argb: IntArray, size: Int, encoding: DemEncoding): DemTile {
-            require(argb.size == size * size)
-            return DemTile(size, FloatArray(argb.size) { i ->
-                val p = argb[i]
-                if (p ushr 24 != 0xFF) Float.NaN else encoding.height(p).toFloat()
-            })
         }
     }
 }
@@ -85,11 +66,15 @@ class DemSampler(
     private val zooms: IntProgression = index.layer.maxZoom downTo index.layer.cellZoom,
 ) {
     private val tileSize = index.layer.tileSize
-    private val cells = index.cells.associateBy { it.x to it.y }
     private val datumOf = HashMap<Pair<Int, Int>, HeightDatumStatus>()
     private val verified = verifiedSources(index.layer)
     private val memo = HashMap<Long, DemFetch>()
     private val order = ArrayDeque<Long>()
+    private var previousCell: Cell? = null
+    private var previousTile: DemFetch? = null
+    private var previousKey = -1L
+    private var contributingCell: Cell? = null
+    private var contributingVerified = false
 
     /** Ground size of one pixel at the finest zoom, at [latitude]. */
     fun pixelMetres(latitude: Double): Double =
@@ -107,10 +92,13 @@ class DemSampler(
         val mx = (lon + 180) / 360
         val my = (1 - ln(tan(PI / 4 + lat * PI / 360)) / PI) / 2
         val cz = index.layer.cellZoom
-        cells[floor(mx * (1 shl cz)).toInt() to floor(my * (1 shl cz)).toInt()] ?: return DemPoint.Missing(DemGap.NO_DATA)
+        val x = floor(mx * (1 shl cz)).toInt()
+        val y = floor(my * (1 shl cz)).toInt()
+        val cell = previousCell?.takeIf { it.x == x && it.y == y }
+            ?: index.cellAt(x, y)?.also { previousCell = it } ?: return DemPoint.Missing(DemGap.NO_DATA)
         var unavailable = false
         for (z in zooms) {
-            when (val r = bilinear(z, mx, my)) {
+            when (val r = bilinear(z, mx, my, cell)) {
                 Corners.OutOfRange -> continue
                 Corners.Unavailable -> unavailable = true
                 // A hole at a coarser zoom says nothing about the finer tile that could not be read.
@@ -136,20 +124,49 @@ class DemSampler(
      * publish sends the whole sample to a coarser zoom, so a join between cells with different top
      * zooms is never mistaken for a hole. The height is NZVD2016 only when every corner's cell is.
      */
-    private fun bilinear(z: Int, mx: Double, my: Double): Corners {
+    private fun bilinear(z: Int, mx: Double, my: Double, home: Cell): Corners {
         val world = tileSize.toLong() shl z
         // Pixel centres sit at half-pixel offsets.
         val u = mx * world - 0.5
         val v = my * world - 0.5
         val c0 = floor(u).toLong(); val r0 = floor(v).toLong()
         val fx = u - c0; val fy = v - r0
+        // Nearly every sample is wholly inside one tile. Read its metadata
+        // and pixels once. An edge still considers each positive-weight corner.
+        if (c0 >= 0 && r0 >= 0) {
+            val x = (c0 % tileSize).toInt()
+            val y = (r0 % tileSize).toInt()
+            if (x < tileSize - 1 && y < tileSize - 1) {
+                if (z !in home.archive.minZoom..home.archive.maxZoom) return Corners.OutOfRange
+                val tile = when (val f = fetch(z, (c0 / tileSize).toInt(), (r0 / tileSize).toInt())) {
+                    is DemFetch.Found -> f.tile
+                    DemFetch.Empty -> return Corners.NoData
+                    DemFetch.Unavailable -> return Corners.Unavailable
+                }
+                // Keep the summation order of the boundary path. A masked
+                // pixel with exactly zero weight cannot invalidate a sample.
+                var sum = (1 - fx) * (1 - fy) * tile.at(x, y)
+                if (fx > 0) sum += fx * (1 - fy) * tile.at(x + 1, y)
+                if (fy > 0) {
+                    sum += (1 - fx) * fy * tile.at(x, y + 1)
+                    if (fx > 0) sum += fx * fy * tile.at(x + 1, y + 1)
+                }
+                if (sum.isNaN()) return Corners.NoData
+                if (home !== contributingCell) {
+                    contributing += (home.x.toLong() shl 32) or home.y.toLong()
+                    contributingCell = home
+                    contributingVerified = datum(home) == HeightDatumStatus.NZVD2016
+                }
+                return Corners.Height(sum, contributingVerified)
+            }
+        }
         val shift = z - index.layer.cellZoom
         val corners = ArrayList<Corner>(4)
         for (dr in 0..1) for (dc in 0..1) {
             val w = (if (dc == 0) 1 - fx else fx) * (if (dr == 0) 1 - fy else fy)
             if (w <= 0) continue
             val c = (c0 + dc).coerceIn(0, world - 1); val r = (r0 + dr).coerceIn(0, world - 1)
-            val cell = cells[((c / tileSize).toInt() shr shift) to ((r / tileSize).toInt() shr shift)] ?: return Corners.NoData
+            val cell = index.cellAt((c / tileSize).toInt() shr shift, (r / tileSize).toInt() shr shift) ?: return Corners.NoData
             corners += Corner(c, r, w, cell)
         }
         if (corners.any { z < it.cell.archive.minZoom || z > it.cell.archive.maxZoom }) return Corners.OutOfRange
@@ -170,18 +187,23 @@ class DemSampler(
         return Corners.Height(sum, corners.all { datum(it.cell) == HeightDatumStatus.NZVD2016 })
     }
 
-    private class Corner(val c: Long, val r: Long, val w: Double, val cell: nz.bushline.shared.tileapi.Cell)
+    private class Corner(val c: Long, val r: Long, val w: Double, val cell: Cell)
 
-    private fun datum(cell: nz.bushline.shared.tileapi.Cell) = datumOf.getOrPut(cell.x to cell.y) {
+    private fun datum(cell: Cell) = datumOf.getOrPut(cell.x to cell.y) {
         if (cell.sourceIds.isNotEmpty() && cell.sourceIds.all { it in verified }) HeightDatumStatus.NZVD2016 else HeightDatumStatus.UNVERIFIED
     }
 
     private fun fetch(z: Int, x: Int, y: Int): DemFetch {
         val key = (z.toLong() shl 58) or (x.toLong() shl 29) or y.toLong()
-        memo[key]?.let { return it }
+        if (key == previousKey) previousTile?.let { return it }
+        memo[key]?.let {
+            previousTile = it; previousKey = key
+            return it
+        }
         val f = tiles.fetch(z, x, y)
         if (f is DemFetch.Found && f.tile.size != tileSize) return DemFetch.Unavailable
         // A small working set: the caller's tile store keeps the decoded tiles for longer.
+        previousTile = f; previousKey = key
         memo[key] = f; order.addLast(key)
         if (order.size > MEMO_TILES) memo.remove(order.removeFirst())
         return f

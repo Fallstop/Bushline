@@ -1,6 +1,7 @@
 package nz.bushline.app.panels
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -31,11 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -122,10 +119,10 @@ data class MenuChoice(val label: String, val icon: ImageVector, val onClick: () 
 
 /** The "⋯" on a row: the less common things you can do with it, out of the way of the tap that opens it. */
 @Composable
-fun MoreMenu(name: String, choices: List<MenuChoice>) {
+fun MoreMenu(name: String, choices: List<MenuChoice>, plain: Boolean = true) {
     var open by remember { mutableStateOf(false) }
     Box {
-        RoundIcon(Icons.More, "More for $name", { open = true }, plain = true)
+        RoundIcon(Icons.More, "More for $name", { open = true }, plain = plain)
         DropdownMenu(open, onDismissRequest = { open = false }, containerColor = Alidade.Sheet, shape = RoundedCornerShape(14.dp)) {
             choices.forEach { c ->
                 DropdownMenuItem(
@@ -140,7 +137,7 @@ fun MoreMenu(name: String, choices: List<MenuChoice>) {
 
 /** Renames in the row itself; Done or leaving the field keeps a changed, non-blank name. */
 @Composable
-fun RenameField(name: String, onDone: (String?) -> Unit) {
+fun RenameField(name: String, subject: String = name, onDone: (String?) -> Unit) {
     var text by remember(name) { mutableStateOf(name) }
     var focused by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
@@ -148,35 +145,43 @@ fun RenameField(name: String, onDone: (String?) -> Unit) {
     // Done, the tick and the focus loss as the field leaves can all arrive; only the first counts.
     val finish = { if (!finished) { finished = true; onDone(text.trim().takeIf { it.isNotEmpty() && it != name }) } }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp).background(Alidade.Tint, RoundedCornerShape(12.dp)).padding(start = 14.dp),
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp).background(Alidade.Paper, RoundedCornerShape(12.dp))
+        .border(1.dp, Alidade.Ink.copy(alpha = 0.16f), RoundedCornerShape(12.dp)).padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(text, { text = it }, singleLine = true, textStyle = Type.body.copy(color = Alidade.Ink), cursorBrush = SolidColor(Alidade.Marker),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { finish() }),
             decorationBox = CenteredField,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus).semantics { contentDescription = "New name for $name" }
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus).semantics { contentDescription = "New name for $subject" }
                 // Focus starts false before the request lands; only a real loss of focus ends the edit.
                 .onFocusChanged { if (it.isFocused) focused = true else if (focused) finish() })
         RoundIcon(Icons.Check, "Save name", { finish() }, plain = true)
     }
 }
 
-/** Recent or Nearby, as a two-part switch that reads as one control; each part keeps a 48 dp target. */
+/**
+ * Recent or Nearby, as two words on the sheet: the chosen one in ink over an ochre rule, like the lubber
+ * mark on the compass tape. Each keeps a 48 dp target.
+ */
 @Composable
 fun SortSwitch(sort: ListSort, onSort: (ListSort) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.selectableGroup().drawBehind { pill(Alidade.Tint, 4.dp.toPx()) }.padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        ListSort.entries.forEach { s ->
-            val on = s == sort
-            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).selectable(on, role = Role.RadioButton) { onSort(s) }
-                // A paper segment on the tint track, so a choice never looks like the page's filled primary button.
-                .drawBehind { if (on) { pill(Alidade.Line, 6.dp.toPx()); pill(Alidade.Paper, 7.dp.toPx(), inset = 1.dp.toPx()) } }
-                .padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                Text(s.label, style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink3))
+    InlineChoices(ListSort.entries, sort, ListSort::label, modifier, onSort)
+}
+
+@Composable
+internal fun <T> InlineChoices(options: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+    Row(modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+        options.forEach { s ->
+            val on = s == selected
+            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).selectable(on, role = Role.RadioButton) { onSelect(s) }
+                .drawBehind {
+                    if (on) {
+                        val y = size.height - 9.dp.toPx()
+                        drawLine(Alidade.Marker, Offset(10.dp.toPx(), y), Offset(size.width - 10.dp.toPx(), y), 2.dp.toPx())
+                    }
+                }
+                .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                Text(label(s), style = Type.label.copy(color = if (on) Alidade.Ink else Alidade.Ink3))
             }
         }
     }
-}
-
-private fun DrawScope.pill(color: Color, vertical: Float, inset: Float = 0f) {
-    val h = size.height - 2 * vertical
-    drawRoundRect(color, topLeft = Offset(inset, vertical), size = Size(size.width - 2 * inset, h), cornerRadius = CornerRadius(h / 2))
 }

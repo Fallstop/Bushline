@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import nz.bushline.app.offline.AreaDraft
+import nz.bushline.app.shell.Basemap
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.PlanDraft
@@ -40,44 +40,38 @@ import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.theme.Type
 
-/**
- * The first launch, as one page over the map rather than a slideshow: what Bushline is for, an honest
- * legend of what works without signal, and the three things people come to do. Closing it, or starting
- * any of them, ends it for good. With no map yet it says why and waits; the starts appear when it arrives.
- */
+/** Leave the map visible on first launch. The details sit below the initial actions. */
 @Composable
 fun ColumnScope.WelcomePage(actions: ShellActions, live: LiveUi, hasServer: Boolean) {
     val offline = offlineAreas()
     val done = { actions.update { it.home() } }
+    val available = live.release != null
     PeekArea {
-        PageHeader("Maps for your own hikes", null, onClose = done, closeLabel = "Skip introduction", kicker = "Kia ora")
-        // Body text, not the header's two-line facts slot, so the aerial qualifier is never cut off.
-        Text("Topo maps and DOC tracks and huts for all of Aotearoa New Zealand, with aerial photos for a growing share of it.",
-            style = Type.body, modifier = Modifier.padding(top = 2.dp))
+        PageHeader("Kia ora, welcome to Bushline", "Topo50 maps, tracks and huts across Aotearoa New Zealand.",
+            onClose = done, closeLabel = "Skip introduction")
+        if (available) {
+            ActionRow {
+                ActionButton("Find a place", Icons.Search, primary = true, onClick = {
+                    actions.update { it.home().copy(detent = Detent.Full, focusSearch = true) }
+                })
+                ActionButton("Explore the map", Icons.Map, done, modifier = Modifier.testTag("welcome-done"))
+            }
+            NavRow(Icons.Download, "Download an area for a trip", "Choose what to keep when you lose signal") {
+                offline.draft.value = downloadDraft(Basemap.Topo)
+                actions.update { it.home().open(Route.Offline).open(Route.NewArea) }
+            }
+        } else MapMissing(hasServer, live, actions)
     }
-    if (live.release == null) MapMissing(hasServer, live, actions)
+    if (available) {
+        NavRow(Icons.Route, "Plan a route", "Tap the map to follow tracks and roads") {
+            actions.update { it.home().startPlan(PlanDraft()) }
+        }
+    }
     Section("Without signal")
-    Legend({ areaSwatch() }, "Areas you download", "The layers you pick for a trip, such as Topo and aerial photos. They work anywhere.")
+    Legend({ areaSwatch() }, "Areas you download", "Keep the layers you choose, including Topo or aerial photos.")
     Legend({ docSwatch() }, "DOC tracks, huts and campsites",
-        if (live.doc != null) "All of New Zealand, kept on this phone." else "All of New Zealand, kept on this phone once Bushline is online.")
-    Legend({ blankSwatch() }, "Everywhere else", "Browsing the map needs signal, so download an area before you go.")
-    if (live.release == null) {
-        Note("Once the map arrives you can find places, plan routes and download areas from here.")
-        return
-    }
-    Section("Start here")
-    NavRow(Icons.Search, "Find a place", "A DOC hut, track or campsite, or pasted coordinates") {
-        actions.update { it.home().copy(detent = Detent.Full, focusSearch = true) }
-    }
-    NavRow(Icons.Route, "Plan a route", "Tap the map to add points; legs follow DOC tracks") {
-        actions.update { it.home().startPlan(PlanDraft()) }
-    }
-    NavRow(Icons.Frame, "Download an area for a trip", "Frame it on the map and see the size first") {
-        offline.draft.value = AreaDraft()
-        actions.update { it.home().open(Route.Offline).open(Route.NewArea) }
-    }
-    Note("Bushline asks for your location only when you show your position or record a walk.")
-    ActionRow { ActionButton("Explore the map", null, done, primary = true, modifier = Modifier.testTag("welcome-done")) }
+        if (live.doc != null) "The national guide is on this phone." else "Bushline saves the national guide when you connect.")
+    Legend({ blankSwatch() }, "Everywhere else", "Download your trip area before leaving coverage.")
 }
 
 /** The no-map explanation inline, since the floating card stays hidden while this page is open. */
@@ -94,7 +88,7 @@ private fun MapMissing(hasServer: Boolean, live: LiveUi, actions: ShellActions) 
 private val SWATCH = RoundedCornerShape(8.dp)
 
 @Composable
-private fun Legend(swatch: DrawScope.() -> Unit, title: String, detail: String) {
+internal fun Legend(swatch: DrawScope.() -> Unit, title: String, detail: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
         Box(Modifier.size(32.dp).clip(SWATCH).background(Alidade.Paper).border(1.dp, Alidade.Line, SWATCH)) { Canvas(Modifier.size(32.dp), onDraw = swatch) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {

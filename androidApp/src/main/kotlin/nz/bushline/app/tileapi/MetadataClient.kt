@@ -1,6 +1,7 @@
 package nz.bushline.app.tileapi
 
 import kotlinx.serialization.json.*
+import nz.bushline.app.Perf
 import nz.bushline.app.download.*
 import nz.bushline.shared.tileapi.*
 import java.io.File
@@ -78,8 +79,13 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
      * bytes arrive several times: the stored release, and once more for each offline area installed
      * from it. Each distinct snapshot is decoded once, and callers that overlap wait for that one result.
      */
-    fun decode(bytes: ByteArray): VerifiedRelease {
-        val key = sha256(bytes)
+    fun decode(bytes: ByteArray): VerifiedRelease = decode(bytes, sha256(bytes))
+
+    /** Shared releases are length and SHA-256 checked by the store before becoming visible. */
+    internal fun decode(receipt: nz.bushline.shared.download.HostedManifest): VerifiedRelease =
+        receipt.areaRelease?.let { decode(it.bytes, it.hash) } ?: decode(receipt.sourceManifestJson.encodeToByteArray())
+
+    private fun decode(bytes: ByteArray, key: String): VerifiedRelease {
         val entry = synchronized(decoded) {
             decoded.getOrPut(key) { lazy { parse(bytes) } }.also {
                 // The current release and one older one that offline areas may still be on.
@@ -90,25 +96,24 @@ class MetadataClient(private val transport: DownloadTransport, private val direc
     }
 
     private fun parse(bytes: ByteArray): VerifiedRelease {
-        val root = Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
-        val pointer = root.getValue("pointer").jsonPrimitive.content.toByteArray()
+        val root = Perf.span("release.envelope") { StoredCatalogue.read(bytes) }
+        val pointer = root.pointer
         val release = Release.parse(pointer)
-        val layers = root.getValue("layers").jsonArray
+        if (Perf.logging) Perf.mark("release.parse ${release.id} · ${bytes.size} B")
+        val layers = root.layers
         require(layers.size == release.layers.size)
         // One index is most of the work, so a second worker takes the rest; more would only compete with the launch.
         val indices = parallelLayers(release.layers.zip(layers), workers = 2) { (ref, item) ->
-            val o = item.jsonObject
-            val layerBytes = o.getValue("layer").jsonPrimitive.content.toByteArray().also { verify(it, ref.json.blob) }
+            val layerBytes = item.descriptor.also { verify(it, ref.json.blob) }
             val layer = Layer.parse(layerBytes, release.id, ref.id)
-            val cells = o.getValue("cells").jsonPrimitive.content.toByteArray().also { verify(it, layer.index.blob) }
-            CellIndex.parse(cells, layer)
+            val cells = Perf.span("release.verify.${ref.id}") {
+                item.cells.also { verify(it, layer.index.blob) }
+            }
+            Perf.span("release.index.${ref.id}") { CellIndex.parse(cells, layer) }
         }
         // Descriptors are absent for datasets skipped at refresh and in snapshots written before datasets existed.
-        val stored = root["datasets"]?.jsonArray?.associate { item ->
-            item.jsonObject.let { it.getValue("id").jsonPrimitive.content to it.getValue("descriptor").jsonPrimitive.content }
-        }.orEmpty()
         val datasets = release.datasets.mapNotNull { ref ->
-            stored[ref.id]?.toByteArray()?.let { b ->
+            root.datasets[ref.id]?.let { b ->
                 verify(b, ref.json.blob); VerifiedDataset(Dataset.parse(b, ref.id, ref.json.blob.sha256), b)
             }
         }

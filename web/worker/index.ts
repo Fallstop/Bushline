@@ -10,10 +10,10 @@ interface Env {
 const FORWARD = ['range', 'if-none-match', 'if-match', 'if-range', 'if-modified-since', 'accept', 'accept-encoding'];
 
 /** Immutable routes (docs/tile-api.md): cached at the edge for a year, keyed by URL. */
-const immutable = (path: string) => path.startsWith('/v1/r/') || path.startsWith('/v1/o/');
+const immutable = (path: string) => path.startsWith('/v1/r/') || path.startsWith('/v1/o/') || path.startsWith('/v1/i/');
 
 /** Packs are named by their content, so every byte range of one is immutable too. */
-const PACK = /^\/topo\/[^/]+\.tpk$/;
+const PACK = /^\/topo\/[^/]+\.(?:tpk|tnk)$/;
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -28,10 +28,17 @@ export default {
       if (v) headers.set(h, v);
     }
     const upstream = new URL(url.pathname + url.search, env.ORIGIN);
-    const range = request.method === 'GET' && PACK.test(url.pathname) && !headers.has('if-range') ? headers.get('range')?.match(/^bytes=(\d+)-(\d+)$/) : null;
+    // Conditional reads must reach the origin for validation. The range cache below only
+    // represents unconditional reads of the exact, immutable pack URL.
+    const direct = request.method === 'GET' && !url.search && PACK.test(url.pathname) &&
+      !FORWARD.some(h => h.startsWith('if-') && headers.has(h));
+    const range = direct ? headers.get('range')?.match(/^bytes=(\d+)-(\d+)$/) : null;
     if (range) return packRange(url, upstream, headers, range[1], range[2], ctx);
     // Packs are large: other ranges pass straight through rather than pulling whole files into the cache.
-    const cf: RequestInitCfProperties | undefined = immutable(url.pathname) && !headers.has('range') ? { cacheEverything: true, cacheTtl: 31536000 } : undefined;
+    // The tile address service may still be rolling out (404) or temporarily busy (503).
+    // An error must not acquire the immutable object's year-long lifetime.
+    const cf: RequestInitCfProperties | undefined = !url.search && immutable(url.pathname) && !headers.has('range')
+      ? { cacheEverything: true, cacheTtlByStatus: { '200-299': 31536000, '400-599': 0 } } : undefined;
     const res = await fetch(upstream, { method: request.method, headers, cf });
     return withNosniff(res);
   },
@@ -86,7 +93,9 @@ async function packRange(url: URL, upstream: URL, headers: Headers, start: strin
   const res = await fetch(upstream, { headers });
   const contentRange = res.headers.get('content-range');
   // Only the exact range asked for is kept; anything else (a 200 for the whole pack, an error) passes through.
-  if (res.status !== 206 || !res.body || contentRange?.match(/^bytes (\d+)-(\d+)\//)?.slice(1, 3).join('-') !== `${start}-${end}`) return withNosniff(res);
+  if (res.status !== 206 || !res.body || contentRange?.match(/^bytes (\d+)-(\d+)\/\d+$/)?.slice(1, 3).join('-') !== `${start}-${end}` ||
+      (res.headers.has('content-length') && Number(res.headers.get('content-length')) !== Number(end) - Number(start) + 1))
+    return withNosniff(res);
   const [toClient, toCache] = res.body.tee();
   const keep = new Headers(res.headers);
   keep.set('X-Content-Range', contentRange);

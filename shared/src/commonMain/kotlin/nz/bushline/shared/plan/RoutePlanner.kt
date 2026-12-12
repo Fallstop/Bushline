@@ -40,8 +40,21 @@ data class Leg(
     val lineIds: List<String> = emptyList(),
     /** What the leg runs over, stretch by stretch, when the walking network routed it; empty otherwise. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val runs: List<LegRun> = emptyList(),
+    /** Shared by consecutive imported legs when a named control divides one continuous GPX segment. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val filePart: Int? = null,
 ) {
-    val length: Double get() = Polyline.length(points.map { it.latLon })
+    // A leg is immutable. Keep its length through edits and camera changes without allocating
+    // an intermediate list of every vertex, particularly for long GPX files.
+    val length: Double by lazy {
+        var metres = 0.0
+        var previous = points.firstOrNull()?.latLon
+        for (i in 1 until points.size) {
+            val next = points[i].latLon
+            metres += Geodesy.distance(requireNotNull(previous), next)
+            previous = next
+        }
+        metres
+    }
 }
 
 /** One continuous line a leg may follow: a DOC track part now, a path from a routing graph later. */
@@ -243,7 +256,7 @@ object RoutePlanner {
     const val SNAP_METRES = 35.0
 
     fun nearest(p: LatLon, lines: List<Snappable>, within: Double = SNAP_METRES): OnLine? =
-        lines.mapNotNull { project(p, it) }.filter { it.offset <= within }.minByOrNull { it.offset }
+        lines.asSequence().mapNotNull { project(p, it) }.filter { it.offset <= within }.minByOrNull { it.offset }
 
     /** The tapped point moved onto a nearby line, or left where it was. */
     fun snap(p: LatLon, lines: List<Snappable>, within: Double = SNAP_METRES): LatLon = nearest(p, lines, within)?.point ?: p
@@ -282,69 +295,38 @@ object RoutePlanner {
         return out.filter { it.isNotEmpty() }
     }
 
-    /**
-     * At most [maxPoints] of [points], dropping those that lie closest to the line through their
-     * neighbours (Douglas–Peucker, tolerance doubled from half a metre until it fits). Ends are kept.
-     */
+    /** Retain both endpoints. Limit the display geometry without changing the source points. */
     fun simplify(points: List<LatLon>, maxPoints: Int): List<LatLon> {
+        require(maxPoints >= 2)
         if (points.size <= maxPoints) return points
-        val kx = cos(Geodesy.toRadians(points.first().lat)) * 111_320.0
-        val x = DoubleArray(points.size) { points[it].lon * kx }
-        val y = DoubleArray(points.size) { points[it].lat * 110_574.0 }
-        var tolerance = 0.5
-        while (true) {
-            val keep = BooleanArray(points.size).also { it[0] = true; it[it.lastIndex] = true }
-            val stack = ArrayDeque(listOf(0 to points.lastIndex))
-            while (stack.isNotEmpty()) {
-                val (a, b) = stack.removeLast()
-                var worst = -1
-                var far = tolerance
-                for (i in a + 1 until b) {
-                    val d = offLine(x[i], y[i], x[a], y[a], x[b], y[b])
-                    if (d > far) { far = d; worst = i }
-                }
-                if (worst > 0) { keep[worst] = true; stack.addLast(a to worst); stack.addLast(worst to b) }
-            }
-            if (keep.count { it } <= maxPoints) return points.filterIndexed { i, _ -> keep[i] }
-            tolerance *= 2
-        }
+        if (maxPoints == 2) return listOf(points.first(), points.last())
+        return LineSimplifier(points).select(maxPoints).map { points[it] }
     }
 
-    private fun offLine(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
-        val dx = bx - ax
-        val dy = by - ay
-        val len2 = dx * dx + dy * dy
-        val t = if (len2 == 0.0) 0.0 else (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0.0, 1.0)
-        val qx = ax + dx * t - px
-        val qy = ay + dy * t - py
-        return kotlin.math.sqrt(qx * qx + qy * qy)
+    /**
+     * Source indices for drawing long unbroken lines. A half-metre threshold is independent
+     * of point count. Retain even very dense bends if they matter at that scale. A null
+     * result means to draw every vertex. Call this separately for each stroke or part.
+     */
+    fun displayIndices(points: List<LatLon>): IntArray? {
+        if (points.size <= 4096) return null
+        return LineSimplifier(points).select(points.size).takeIf { it.size < points.size }
     }
 
     /** Distance along the legs, leaving out gaps in imported lines. */
-    fun length(legs: List<Leg>): Double = legs.indices.filterNot { isGap(legs, it) }.sumOf { legs[it].length }
+    fun length(legs: List<Leg>): Double = legs.indices.sumOf { if (isGap(legs, it)) 0.0 else legs[it].length }
 
     /** The route as one line, with each shared leg end written once. */
     fun line(legs: List<Leg>): List<LatLon> = buildList {
-        legs.forEachIndexed { i, l -> addAll((if (i == 0) l.points else l.points.drop(1)).map { it.latLon }) }
+        legs.forEachIndexed { i, l ->
+            for (j in (if (i == 0) 0 else 1) until l.points.size) add(l.points[j].latLon)
+        }
     }
 
     /** Nearest point on [line] in a local flat projection, which is accurate over hiking distances. */
     fun project(p: LatLon, line: Snappable): OnLine? {
-        val pts = line.points
-        if (pts.size < 2) return null
-        val kx = cos(Geodesy.toRadians(p.lat))
-        var best: OnLine? = null
-        for (i in 0 until pts.size - 1) {
-            val s = pts[i]
-            val e = pts[i + 1]
-            val dx = (e.lon - s.lon) * kx
-            val dy = e.lat - s.lat
-            val len2 = dx * dx + dy * dy
-            val t = if (len2 == 0.0) 0.0 else (((p.lon - s.lon) * kx * dx + (p.lat - s.lat) * dy) / len2).coerceIn(0.0, 1.0)
-            val q = LatLon(s.lat + dy * t, s.lon + (e.lon - s.lon) * t)
-            val d = Geodesy.distance(p, q)
-            if (best == null || d < best.offset) best = OnLine(line, q, i, d)
-        }
-        return best
+        if (line.points.size < 2) return null
+        val q = Polyline.project(p, line.points) ?: return null
+        return OnLine(line, q.at, q.segment, q.distance)
     }
 }

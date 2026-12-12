@@ -1,5 +1,7 @@
 package nz.bushline.app.panels
 
+import androidx.compose.foundation.systemGestureExclusion
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,15 +80,18 @@ fun ThinSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPoi
                 drawRoundRect(Alidade.Ink, size = size.copy(width = size.width * f), cornerRadius = r)
             }
         },
-        modifier = modifier.semantics { contentDescription = label },
+        modifier = modifier.systemGestureExclusion().semantics { contentDescription = label },
     )
 }
 
-/** A group label inside a page body. */
+/** A group label inside a page body, ruled off to the right like a heading on a printed map's margin. */
 @Composable
 fun Section(title: String) {
     Spacer(Modifier.height(22.dp))
-    Text(title, style = Type.section, modifier = Modifier.semantics { heading() }, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = Type.section, modifier = Modifier.semantics { heading() }, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(Alidade.Line2))
+    }
     Spacer(Modifier.height(4.dp))
 }
 
@@ -121,53 +127,63 @@ fun PageHeader(
     onClose: (() -> Unit)? = null,
     closeLabel: String = "Close",
     kicker: String? = null,
+    action: (@Composable () -> Unit)? = null,
 ) {
     // The pane title makes TalkBack announce each page as it slides in, as it would a new screen.
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { paneTitle = title }, verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) RoundIcon(Icons.Back, "Back", onBack, Modifier.padding(end = 2.dp))
+        if (onBack != null) RoundIcon(Icons.Back, "Back", onBack, Modifier.padding(end = 2.dp), plain = true)
         Column(Modifier.weight(1f).padding(start = if (onBack == null) 2.dp else 0.dp)) {
             kicker?.let { Eyebrow(it) }
             val lines = if (largeText()) 5 else 2
             Text(title, style = Type.title, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             meta?.let { Text(it, style = Type.meta, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp)) }
         }
-        if (onClose != null) RoundIcon(Icons.Close, closeLabel, onClose)
+        action?.invoke()
+        if (onClose != null) RoundIcon(Icons.Close, closeLabel, onClose, plain = true)
     }
 }
 
 /** Every button in a row shares this size: a 44 dp shape inside a 48 dp touch target. */
 val BUTTON = 44.dp
 
-/** 48 dp touch target with a 44 dp disc; [primary] fills it ink for the one main action in a row. */
+/** The corner of every button: the bearing readout's, not a pill. */
+val ButtonShape = RoundedCornerShape(10.dp)
+
+/** A button's face: filled ink for the one main action, otherwise a hairline outline on the sheet. */
+private fun Modifier.face(primary: Boolean, plain: Boolean = false): Modifier = when {
+    plain -> this
+    primary -> background(Alidade.Ink, ButtonShape)
+    else -> border(1.dp, Alidade.Ink.copy(alpha = 0.22f), ButtonShape)
+}
+
+/** 48 dp touch target with a 44 dp face; [primary] fills it ink for the one main action in a row, [plain] leaves the bare icon. */
 @Composable
 fun RoundIcon(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-              tint: Color = Alidade.Ink, primary: Boolean = false, plain: Boolean = false) {
+              tint: Color = Alidade.Ink, primary: Boolean = false, plain: Boolean = false, enabled: Boolean = true) {
     Box(
-        modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description },
+        modifier.size(48.dp).clip(ButtonShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        val fill = when { plain -> Color.Transparent; primary -> Alidade.Ink; else -> Alidade.Tint }
-        Box(Modifier.size(BUTTON).background(fill, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if (primary) Alidade.Paper else tint, modifier = Modifier.size(19.dp))
+        Box(Modifier.size(BUTTON).face(primary, plain), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (!enabled) tint.copy(alpha = .32f) else if (primary) Alidade.Paper else tint, modifier = Modifier.size(19.dp))
         }
     }
 }
 
 /**
  * A labelled action. Each page has at most one [primary] (filled ink): the thing it is for. Other
- * actions are tint pills with words; icon-only [RoundIcon]s come last and are kept for actions
+ * actions are outlined with words; icon-only [RoundIcon]s come last and are kept for actions
  * whose icon is universal (share, copy, show on the map, undo, close).
  */
 @Composable
-fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
-    val shape = RoundedCornerShape(50)
-    Box(modifier.heightIn(min = 48.dp).clip(shape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+fun ActionButton(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true) {
+    Box(modifier.heightIn(min = 48.dp).clip(ButtonShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.heightIn(min = BUTTON).background(if (primary) Alidade.Ink else Alidade.Tint, shape).padding(horizontal = 16.dp),
+            Modifier.heightIn(min = BUTTON).face(primary && enabled).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            val tint = if (primary) Alidade.Paper else Alidade.Ink
+            val tint = if (!enabled) Alidade.Ink.copy(alpha = .42f) else if (primary) Alidade.Paper else Alidade.Ink
             if (icon != null) { Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
             Text(label, style = Type.label.copy(color = tint), textAlign = TextAlign.Center)
         }
@@ -182,7 +198,7 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
         itemVerticalAlignment = Alignment.CenterVertically) { content() }
 
 @Composable
-fun Fact(label: String, value: String) {
+fun Fact(label: String, value: String, divider: Boolean = true) {
     // Large text stacks the label over its value, since a fixed label column would wrap word by word.
     // One swipe reads "NZTM, E 1604091 N 5470556".
     if (largeText()) Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}) {
@@ -192,19 +208,20 @@ fun Fact(label: String, value: String) {
         Text(label, style = Type.meta, modifier = Modifier.width(112.dp))
         Text(value, style = Type.body.copy(color = Alidade.Ink), modifier = Modifier.weight(1f))
     }
-    HorizontalDivider(color = Alidade.Line2)
+    if (divider) HorizontalDivider(color = Alidade.Line2)
 }
 
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier) =
     Text(text, style = Type.small, modifier = modifier.padding(top = 10.dp))
 
+/** A short status beside a figure, outlined in a hairline rather than set on a grey chip. */
 @Composable
 fun Flag(text: String, warn: Boolean = false) {
+    val ink = if (warn) Alidade.MarkerInk else Alidade.Ink2
     Text(
-        text, style = Type.small.copy(color = if (warn) Alidade.MarkerInk else Alidade.Ink2),
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (warn) Alidade.Warn else Alidade.Tint)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+        text, style = Type.small.copy(color = ink),
+        modifier = Modifier.border(1.dp, ink.copy(alpha = 0.35f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
@@ -221,7 +238,7 @@ fun ListRow(
         if (leading != null) { leading(); Spacer(Modifier.width(12.dp)) }
         RowText(title, subtitle, trailing, Modifier.weight(1f))
     }
-    if (divider) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = if (leading != null) 44.dp else 0.dp))
+    if (divider) HorizontalDivider(color = Alidade.Line2, modifier = Modifier.padding(start = if (leading != null) 36.dp else 0.dp))
 }
 
 /**
@@ -233,22 +250,20 @@ fun RowScope.RowText(title: String, subtitle: String?, trailing: String?, modifi
     val large = largeText()
     Column(modifier) {
         Text(title, style = Type.label, maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis)
-        val facts = if (large) listOfNotNull(trailing, subtitle?.ifBlank { null }).joinToString(" · ").ifEmpty { null } else subtitle
+        val facts = if (large) listOfNotNull(trailing, subtitle?.ifBlank { null }).joinToString(" · ").ifEmpty { null } else subtitle?.ifBlank { null }
         facts?.let { Text(it, style = Type.small, maxLines = if (large) 3 else 1, overflow = TextOverflow.Ellipsis) }
     }
     if (trailing != null && !large) Text(trailing, style = Type.number.copy(fontSize = 15.sp, color = Alidade.Ink2), modifier = Modifier.padding(start = 8.dp))
 }
 
-/** A row that leads to another page. */
+/** A row that leads to another page, marked by a bare glyph. */
 @Composable
 fun NavRow(icon: ImageVector, title: String, detail: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(32.dp).background(Alidade.Tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Alidade.Ink, modifier = Modifier.size(18.dp))
-        }
+        Mark(icon, Alidade.Ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = Type.label)
             detail?.let { Text(it, style = Type.small, maxLines = if (largeText()) 3 else 1, overflow = TextOverflow.Ellipsis) }
@@ -257,14 +272,50 @@ fun NavRow(icon: ImageVector, title: String, detail: String?, onClick: () -> Uni
     }
 }
 
+/** A shelf of things: a name, how many, and a chevron. [alert] is a line only for something to act on. */
 @Composable
-fun KindMark(kind: nz.bushline.app.shell.DocKind) {
-    val track = kind == nz.bushline.app.shell.DocKind.Track
-    Box(Modifier.size(32.dp).background(if (track) Alidade.Track.copy(alpha = 0.14f) else Alidade.Tint, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        val icon = when (kind) {
-            nz.bushline.app.shell.DocKind.Track -> Icons.Route; nz.bushline.app.shell.DocKind.Hut -> Icons.Hut
-            nz.bushline.app.shell.DocKind.Walk -> Icons.Walk; else -> Icons.Tent
+fun CountRow(
+    title: String, count: Int?, icon: ImageVector, modifier: Modifier = Modifier, ink: Color = Alidade.Ink2,
+    detail: String? = null, alert: String? = null, divider: Boolean = true, onClick: () -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Mark(icon, if (alert == null) ink else Alidade.MarkerInk)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.label.copy(fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+            (alert ?: detail)?.let {
+                Text(it, style = Type.small.copy(color = if (alert != null) Alidade.MarkerInk else Alidade.Ink3))
+            }
         }
-        Icon(icon, null, tint = if (track) Alidade.Track else Alidade.Ink, modifier = Modifier.size(18.dp))
+        count?.let { Text("$it", style = Type.number.copy(fontSize = 18.sp, color = if (it == 0) Alidade.Ink3 else Alidade.Ink2), modifier = Modifier.padding(horizontal = 8.dp)) }
+        Icon(Icons.Next, null, tint = Alidade.Ink3, modifier = Modifier.size(18.dp))
+    }
+    if (divider) HorizontalDivider(color = Alidade.Line2)
+}
+
+/** What kind of thing a row is, as a bare glyph in the kind's ink: no box behind it. */
+@Composable
+fun Mark(icon: ImageVector, ink: Color) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = ink, modifier = Modifier.size(19.dp))
+    }
+}
+
+@Composable
+fun KindMark(kind: nz.bushline.app.shell.DocKind, alerts: Int = 0) {
+    val icon = when (kind) {
+        nz.bushline.app.shell.DocKind.Track -> Icons.Route; nz.bushline.app.shell.DocKind.Hut -> Icons.Hut
+        nz.bushline.app.shell.DocKind.Walk -> Icons.Walk; else -> Icons.Tent
+    }
+    val ink = if (kind == nz.bushline.app.shell.DocKind.Track) Alidade.Track else Alidade.Ink
+    if (alerts <= 0) return Mark(icon, ink)
+    Box {
+        Mark(icon, ink)
+        Icon(Icons.Alert, if (alerts == 1) "DOC alert" else "$alerts DOC alerts", tint = Alidade.MarkerInk,
+            modifier = Modifier.align(Alignment.TopEnd).offset(7.dp, (-6).dp)
+                .size(17.dp).background(Alidade.Sheet, CircleShape).padding(1.dp))
     }
 }

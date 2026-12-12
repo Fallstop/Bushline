@@ -1,12 +1,21 @@
 package nz.bushline.app.topo
 
+/** Wire values follow topo_view::Detail. An absent tile outside a sheet is not a failed download. */
+enum class TopoDetail { Normal, Partial, Missing, Reduced }
+
 /** What the native layer asks of the app; called on its own threads. */
 interface TopoSink {
-    /** One tile's compressed block of pack [slot] ([length] bytes at [offset]), or null when it cannot be had now. May block. */
-    fun block(slot: Int, level: Int, tx: Int, ty: Int, offset: Long, length: Int): ByteArray?
+    /** One tile's compressed block of pack [source] ([length] bytes at [offset]), or null when it cannot be had now. May block. */
+    fun block(source: Int, level: Int, tx: Int, ty: Int, offset: Long, length: Int): ByteArray?
+
+    /** The renderer could not decode [bytes]. A later request can repair the local copy. */
+    fun reject(source: Int, level: Int, tx: Int, ty: Int, bytes: ByteArray)
 
     /** The layer has something new to draw. */
     fun repaint()
+
+    /** Only called when the settled screen's coverage changes. */
+    fun detail(value: Int)
 }
 
 /** The vector Topo renderer (toporender/crates/topo-android), which draws inside MapLibre's own frame. */
@@ -27,8 +36,13 @@ internal object TopoNative {
     /** A host for one MapLibre CustomLayer, which then owns it; 0 if this MapLibre build cannot take one. */
     external fun newHost(handle: Long): Long
 
+    /** Bits for blocks that do not decode. A negative value means the batch could not be checked. */
+    external fun checkBlocks(head: ByteArray, blocks: Array<ByteArray>): Long
+
+    external fun setOffline(handle: Long, offline: Boolean)
+
     /** Sets pack [slot] from the start of its file (at least the header), or clears it with null. [maxUpp] 0 means no limit. */
-    external fun setPack(handle: Long, slot: Int, head: ByteArray?, maxUpp: Double): Boolean
+    external fun setPack(handle: Long, slot: Int, source: Int, head: ByteArray?, maxUpp: Double): Boolean
 
     external fun setMoving(handle: Long, moving: Boolean)
 
@@ -45,6 +59,12 @@ internal object TopoNative {
      * five numbers each (level, column, row, byte offset, byte length). Null if [head] is not a pack header.
      */
     external fun tilesIn(head: ByteArray, west: Double, south: Double, east: Double, north: Double): LongArray?
+
+    /** A simple geographic boundary and the intersecting pack tiles, in the same format as tilesIn. */
+    external fun tilesUnder(head: ByteArray, coordinates: DoubleArray): LongArray?
+
+    /** Interleaved longitude, latitude. NaN pairs separate disjoint runs. Null keeps the rectangle. */
+    external fun tripOutline(coordinates: DoubleArray): DoubleArray?
 
     /** Whether the system property debug.bushline.topo.log asks for timings in logcat. */
     external fun logging(): Boolean

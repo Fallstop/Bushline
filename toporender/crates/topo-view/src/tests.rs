@@ -129,9 +129,15 @@ fn loading_revisits_eviction_failures_and_crowding_settle() {
     bad.units_per_px = 1.0;
     settle(&mut bad, &gpu, &target);
     assert_eq!(bad.tile_counts(), (0, 1));
+    assert_eq!(bad.visible_failures(), 1);
+    bad.failed.insert((0, 18, 0));
+    assert_eq!(bad.visible_failures(), 1);
     for _ in 0..10 {
         assert!(!bad.draw(&gpu, &target, 64, 64, 1.0));
     }
+    bad.forget_failed();
+    assert_eq!(bad.visible_failures(), 0);
+    assert_eq!(bad.tile_counts(), (0, 0));
 }
 
 #[test]
@@ -249,6 +255,17 @@ fn pack_of(keys: &[Key]) -> Vec<u8> {
         })
         .collect();
     topo_pack::write(grid, &codec::StyleBlock::of(&scene(BBox::new(0.0, 0.0, 1.0, 1.0)), vec![]), &tiles).unwrap()
+}
+
+#[test]
+fn app_downloads_and_prefetch_stop_at_the_same_overview_level() {
+    let pack = pack_of(&[(0, 0, 0), (2, 0, 0), (4, 0, 0), (5, 0, 0), (6, 0, 0)]);
+    assert_eq!(topo_pack::read_header(&pack).unwrap().top_level(), 6);
+    let app = map_header(&pack).unwrap();
+    assert_eq!(app.levels, [0, 2, 4]);
+    assert_eq!(app.level_for(1e4), 4);
+    assert_eq!(app.tiles.len(), 3);
+    assert!(app.tiles.iter().all(|entry| entry.level <= 4 && app.slice(&pack, entry).is_ok()));
 }
 
 #[test]
@@ -376,6 +393,37 @@ fn compact_worker_wire_round_trips_and_rejects_corrupt_ranges() {
 }
 
 #[test]
+fn worker_bounds_are_optional_checked_and_round_trip_both_index_formats() {
+    for wide in [false, true] {
+        let mut tile = large_tile();
+        if wide {
+            tile.mesh.indices[1] = 70_000;
+        }
+        let logical = tile.encode();
+        let tile = tile.into_upload();
+        let old = tile.encode();
+        let old_head = Prepared::head_len(old[..4].try_into().unwrap()) + 4;
+        let (_, layout) = Prepared::decode_worker_head(&old[4..old_head]).unwrap();
+        assert!(layout.bounds.is_none());
+        let buf = tile.worker_parts().concat();
+        let end = Prepared::head_len(buf[..4].try_into().unwrap()) + 4;
+        let (decoded, layout) = Prepared::decode_worker_head(&buf[4..end]).unwrap();
+        assert!(decoded.mesh.verts.is_empty());
+        assert_eq!(layout.windows.is_empty(), wide);
+        let b = layout.bounds.unwrap();
+        let expected = tile.bulk.as_ref().unwrap().bounds().unwrap();
+        assert_eq!(b.parts(), expected.parts());
+        assert_eq!(&old[old_head..], &buf[end..]);
+        assert_eq!(Prepared::decode(&buf).unwrap().encode(), logical);
+        assert!(Prepared::decode_worker_head(&buf[4..end - 1]).is_err());
+        let mut corrupt = buf[4..end].to_vec();
+        let width_at = old_head - 4 + usize::from(wide);
+        corrupt[width_at..width_at + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(Prepared::decode_worker_head(&corrupt).is_err());
+    }
+}
+
+#[test]
 fn sliced_rebased_and_culled_upload_matches_u32_draw() {
     // Emulate a legacy source holding the arrays outside the logical mesh.
     struct Raw(Vec<Vec<u8>>);
@@ -416,6 +464,12 @@ fn sliced_rebased_and_culled_upload_matches_u32_draw() {
         let reference = topo_gpu::render_rgba(&gpu, &mut renderer, &view, &[&wide]).unwrap();
         for (x, y) in [(8, 8), (40, 40)] {
             assert_eq!(reference[4 * ((63 - y) * 64 + x)], 0, "missing triangle at {x}, {y}");
+        }
+        for scale in [1.0, 0.7] {
+            let screen = View { scale, ..view };
+            let expected = topo_gpu::render_rgba(&gpu, &mut renderer, &screen, &[&wide]).unwrap();
+            let culled = topo_gpu::render_rgba(&gpu, &mut renderer, &screen, &[&compact]).unwrap();
+            assert_eq!(expected, culled);
         }
         let mut job = renderer.begin_slices(&gpu, [64, 64], &|at| view.placement(at), &[&compact]);
         assert!(job.total < 5000, "offscreen blocks submitted: {}", job.total);
@@ -484,4 +538,81 @@ fn a_visible_upload_can_evict_an_unwanted_partial_upload() {
     assert!(map.tiles.contains_key(&(0, 0, 0)));
     assert!(map.failed.is_empty() && map.crowded.is_empty());
     assert!(map.uploading.is_empty());
+}
+
+#[test]
+fn a_reconnect_retries_only_late_failures() {
+    let mut pending = PendingTiles::default();
+    let [old, good, new] = [(0, 0, 1), (0, 1, 2), (0, 1, 3)];
+    pending.start(old);
+    pending.start(good);
+    pending.retry_pending();
+    pending.retry_pending();
+    assert!(pending.contains(&old));
+    pending.start(new);
+    assert!(pending.finish(&new, false));
+    assert!(pending.finish(&good, true));
+    assert!(!pending.finish(&old, false));
+    assert!(pending.is_empty());
+    pending.start(old);
+    assert!(pending.finish(&old, false), "a failed retry must not start an endless loop");
+}
+
+#[test]
+fn offline_draws_a_cached_level_only_after_the_whole_view_fails_then_retries() {
+    let gpu = Gpu::headless().unwrap();
+    let target = target(&gpu);
+    let mut bytes = pack_of(&[(0, 0, 0), (0, 1, 0), (2, 0, 0), (3, 0, 0)]);
+    let header = topo_pack::read_header(&bytes).unwrap();
+    for level in [0, 2] {
+        let entry = header.entry(level, 0, 0).unwrap();
+        bytes[entry.offset as usize] ^= 0xff;
+    }
+    let mut map = MapView::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, bytes).unwrap();
+    map.pin_level(Some(0));
+    map.units_per_px = 1.0;
+    map.center = Pt::new(500.0, 500.0);
+    settle(&mut map, &gpu, &target);
+    assert_eq!(map.detail, Detail::Missing);
+    assert!(map.drawn.is_empty());
+    map.local_levels = true;
+    settle(&mut map, &gpu, &target);
+    assert_eq!(map.detail, Detail::Reduced);
+    assert_eq!(map.drawn, vec![(3, 0, 0)]);
+    // A mixture of good and missing tiles must keep the matching full detail.
+    map.center.x = 1_000.0;
+    settle(&mut map, &gpu, &target);
+    assert_eq!(map.detail, Detail::Partial);
+    assert_eq!(map.drawn, vec![(0, 1, 0)]);
+    // The previous failure in the prefetch margin must not affect the next screen.
+    map.center.x = 1_500.0;
+    settle(&mut map, &gpu, &target);
+    assert_eq!(map.detail, Detail::Normal);
+    assert_eq!(map.drawn, vec![(0, 1, 0)]);
+    map.loader = memory_source(map.header.clone(), pack_of(&[(0, 0, 0), (0, 1, 0), (2, 0, 0), (3, 0, 0)])).unwrap();
+    map.local_levels = false;
+    map.forget_failed();
+    map.center.x = 500.0;
+    settle(&mut map, &gpu, &target);
+    assert_eq!(map.detail, Detail::Normal);
+    assert_eq!(map.drawn, vec![(0, 0, 0)]);
+}
+
+#[test]
+fn offline_does_not_spin_on_all_missing_levels_or_expand_a_wide_view() {
+    let gpu = Gpu::headless().unwrap();
+    let target = target(&gpu);
+    let mut map = MapView::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, pack_of(&[(0, 0, 0), (2, 0, 0), (5, 0, 0)])).unwrap();
+    map.local_levels = true;
+    map.failed.insert((2, 0, 0));
+    let view = BBox::new(100.0, 100.0, 900.0, 900.0);
+    assert_eq!(map.local_level(2, &view, &view), 0);
+    assert_eq!(map.local_level(2, &view, &BBox::new(-9_000.0, -9_000.0, 9_000.0, 9_000.0)), 2);
+    map.failed.insert((0, 0, 0));
+    map.pin_level(Some(0));
+    map.center = Pt::new(500.0, 500.0);
+    map.units_per_px = 1.0;
+    settle(&mut map, &gpu, &target);
+    assert_eq!(map.detail, Detail::Missing);
+    assert!(map.drawn.is_empty());
 }

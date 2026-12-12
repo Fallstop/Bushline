@@ -2,6 +2,7 @@ node_modules/
 dist/
 .wrangler/
 public/glyphs/
+public/licences/bundled.txt
 src/topo/pkg/
 wrangler.deploy.jsonc
 .dev.vars

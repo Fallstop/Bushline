@@ -65,6 +65,18 @@ class FakeRelease(
                 val path = request.path!!
                 requested += path
                 val bytes = paths[path] ?: return MockResponse().setResponseCode(404).setHeader("Cache-Control", "no-store")
+                if (path.contains("/t/")) {
+                    if (bytes.isEmpty()) return MockResponse().setResponseCode(204)
+                    val mime = when {
+                        "/t/osm/" in path -> "application/vnd.mapbox-vector-tile"
+                        "/t/elevation/" in path -> "image/webp"
+                        else -> "image/avif"
+                    }
+                    if (request.method == "HEAD") return MockResponse()
+                        .apply { if ("/t/osm/" in path) setHeader("Content-Encoding", "gzip") }
+                        .setHeader("Content-Type", mime).setHeader("Content-Length", bytes.size)
+                        .setHeader("ETag", if (path == corruptPath) "unverified" else "\"sha256-${sha256(bytes)}\"")
+                }
                 val hash = sha256(bytes); val tag = "\"sha256-$hash\""
                 val start = if (request.getHeader("If-Range") == tag) request.getHeader("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0 else 0
                 if (start >= bytes.size) return MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */${bytes.size}")

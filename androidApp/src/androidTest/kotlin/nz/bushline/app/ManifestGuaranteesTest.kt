@@ -2,9 +2,11 @@ package nz.bushline.app
 
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.security.NetworkSecurityPolicy
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nz.bushline.app.tracking.TrackingService
+import nz.bushline.app.tileapi.ApiOrigin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,8 +36,17 @@ class ManifestGuaranteesTest {
         assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, info.foregroundServiceType)
     }
 
-    @Test fun productionBuildCarriesNoPackOriginByDefault() {
-        // The public backend is not deployed; a configured origin must be bare HTTPS (checked at build time).
-        assertTrue(BuildConfig.API_ORIGIN.isEmpty() || BuildConfig.API_ORIGIN.startsWith("https://"))
+    @Test fun onlyDebugCanConfigureTheLoopbackApiOrigin() {
+        val policy = NetworkSecurityPolicy.getInstance()
+        assertFalse(policy.isCleartextTrafficPermitted("tiles.example"))
+        // Both instrumented hosts serve TileApiFixture locally. The benchmark resource
+        // overlay is only present for -Pbushline.testBuildType=benchmark.
+        assertTrue(policy.isCleartextTrafficPermitted("127.0.0.1"))
+        assertFalse(policy.isCleartextTrafficPermitted("127.0.0.2"))
+        val origin = BuildConfig.API_ORIGIN
+        if (origin.isNotEmpty()) {
+            assertTrue(origin.startsWith("https://") || (BuildConfig.DEBUG && origin == "http://127.0.0.1:8088"))
+            assertEquals(origin, ApiOrigin.validate(origin, BuildConfig.DEBUG))
+        }
     }
 }

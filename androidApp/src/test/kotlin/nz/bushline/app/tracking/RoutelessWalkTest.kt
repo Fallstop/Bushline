@@ -37,6 +37,26 @@ class RoutelessWalkTest {
     private fun library() = LibraryStore(temp.newFolder(), dir, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined) { null }
         .also { runBlocking { it.rescanWalks().join() } }
 
+    @Test fun aSpikeInGoodLookingGpsPositionsIsSavedButNotWalked() {
+        val s = store()
+        s.prepareWalk("Jump")
+        val token = wait { s.startPrepared() }!!
+        // The middle fix claims to be 84 m away just one second later.
+        for (lon in listOf(173.0, 173.0001, 173.0011, 173.0001, 173.0002)) {
+            clock.seconds++
+            wait { s.accept(fix(lon), token).join() }
+        }
+        val live = s.state.value!!
+        assertEquals(5, live.fixCount)
+        assertEquals(listOf(2, 1, 2), live.trail.map { it.size })
+        assertEquals(16.8, live.walkedMetres, 0.1)
+        wait { s.stop() }
+        val saved = library().walks.value.single()
+        assertEquals(5, saved.fixCount)
+        assertEquals(live.trail, saved.lines)
+        assertEquals(live.walkedMetres, saved.distance, 1e-6)
+    }
+
     @Test fun recorderJournalsAWalkWithNoSectionOrProgress() {
         val r = RouteSessionRecorder.start(dir, null, clock)
         assertNull(r.section)
@@ -95,7 +115,7 @@ class RoutelessWalkTest {
 
         clock.seconds++
         s.accept(fix(173.000), token)
-        clock.seconds++
+        clock.seconds += 10
         s.accept(fix(173.001), token)
         val two = s.until { it.fixCount == 2 && it.title == "Walk near Test Hut" }
         assertEquals(84.0, two.walkedMetres, 1.0)
@@ -110,7 +130,7 @@ class RoutelessWalkTest {
         s.until { it.lastGap == GapReason.LOST_FIX }
         clock.seconds += 60
         s.accept(fix(173.010), token)
-        clock.seconds++
+        clock.seconds += 10
         s.accept(fix(173.011), token)
         val afterGap = s.until { it.fixCount == 4 }
         assertEquals(2, afterGap.trail.size)
@@ -142,7 +162,7 @@ class RoutelessWalkTest {
         val token = wait { first.startPrepared() }!!
         clock.seconds++
         first.accept(fix(173.000), token)
-        clock.seconds++
+        clock.seconds += 10
         first.accept(fix(173.001), token)
         first.until { it.fixCount == 2 }
         wait { first.closeForTest() }
@@ -160,7 +180,7 @@ class RoutelessWalkTest {
         val token2 = wait { second.resume() }!!
         clock.seconds++
         second.accept(fix(173.050), token2)
-        clock.seconds++
+        clock.seconds += 10
         second.accept(fix(173.051), token2)
         val after = second.until { it.fixCount == 4 }
         assertEquals("two runs, nothing walked across the closed time", 2, after.trail.size)

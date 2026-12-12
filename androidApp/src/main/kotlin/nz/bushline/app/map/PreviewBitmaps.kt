@@ -6,7 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.util.LruCache
 
-/** Only bitmap data survives closing Layers; no native renderer or Activity is retained. */
+/** This cache holds bitmap data only. The shared native renderer has its own short idle timeout. */
 internal object PreviewBitmaps : LruCache<PreviewRequest, Bitmap>(2 * 1024 * 1024), ComponentCallbacks2 {
     private var attached = false
 

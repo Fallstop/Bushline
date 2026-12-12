@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
     worker: { format: 'es' },
     build: {
       target: 'es2022',
-      sourcemap: true,
+      sourcemap: env.BUSHLINE_SOURCEMAPS === '1',
       // Libraries in chunks of their own, so a release that changes only the app leaves them cached.
       rolldownOptions: {
         output: {

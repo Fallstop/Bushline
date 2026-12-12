@@ -38,6 +38,7 @@ pub struct Store {
     reload: Mutex<()>,
     archives: Vec<Mutex<LruCache<String, Slot>>>,
     files: Mutex<LruCache<String, Arc<File>>>,
+    pub(crate) tile_info: crate::tile_info::Pages,
     /// Files under `live/`, which change without a release.
     pub live: crate::live::Live,
 }
@@ -56,6 +57,7 @@ impl Store {
             current: RwLock::new(None),
             reload: Mutex::new(()),
             live: Default::default(),
+            tile_info: Default::default(),
             files: Mutex::new(LruCache::new(NonZeroUsize::new(FILES).unwrap())),
             archives: (0..SHARDS)
                 .map(|_| Mutex::new(LruCache::new(NonZeroUsize::new(ARCHIVES / SHARDS).unwrap())))

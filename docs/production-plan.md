@@ -142,3 +142,9 @@ The list above is superseded. Since the handoff:
 Still open from the list: place-name search in the app (item 2; the web has it), phone confirmation of W9's numbers and the TalkBack pass (item 3), smaller elevation cells (item 4), production hosting and a Play release (item 6).
 
 The user's verdict on 2026-12-01 is that the app is not close to polished. They like the ruler and the bearing tape, and named three faults: the options at the bottom of the home sheet are ugly and not useful, information is badly presented and prioritised, and pages carry a lot of text nobody needs. A design pass on that comes before any release work.
+
+## December 2026 update
+
+The [field guide](field-guide.md) describes the implemented controls. Android now has offline NZ place names. Home keeps the compass, tape and scale, with labelled actions for planning, recording, measuring and the Library. Track and hut details lead with the information needed to plan a visit. GPX exchange, route editing, following, recording, terrain, personal layers and saved areas work on both platforms. Android and web each have a recovery path for interrupted downloads.
+
+The [device and browser checks](field-performance.md) cover the new storage and rendering paths. An emulator TalkBack focus check is complete. Spoken feedback, a physical walk, sustained GPS and battery testing, production hosting and a signed Play release remain open. Earlier lists record their dates and may describe superseded behaviour.

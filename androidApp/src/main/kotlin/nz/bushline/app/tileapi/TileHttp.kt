@@ -1,6 +1,7 @@
 package nz.bushline.app.tileapi
 
 import nz.bushline.app.imagery.PmTilesIndex
+import nz.bushline.app.download.boundedBytes
 import nz.bushline.shared.tileapi.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -20,7 +21,21 @@ object ApiOrigin {
         return origin
     }
 }
-data class InstalledTile(val bytes: ByteArray?, val format: String, val compression: String)
+data class InstalledTile(
+    val bytes: ByteArray?, val format: String, val compression: String,
+    /** Basemaps can borrow another edition. Numeric profiles must retain their survey provenance. */
+    val fallback: CellIndex? = null,
+) {
+    fun matches(index: CellIndex, tile: Tile): Boolean {
+        val other = fallback ?: return true
+        val shift = tile.z - index.layer.cellZoom
+        if (shift < 0 || other.layer.cellZoom != index.layer.cellZoom) return false
+        val x = tile.x shr shift
+        val y = tile.y shr shift
+        val expected = index.cellAt(x, y) ?: return false
+        return other.cellAt(x, y)?.archive?.blob == expected.archive.blob
+    }
+}
 fun interface InstalledTiles { fun resolve(release: String, layer: String, tile: Tile): InstalledTile? }
 
 /** Application interceptor runs before the evictable HTTP cache. Offline misses never reach DNS. */
@@ -44,24 +59,30 @@ class TileInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         // A reload generation's URL fragment must not reach OkHttp: its cache key includes the fragment.
         val request = chain.request().let { r -> if (r.url.fragment == null) r else r.newBuilder().url(r.url.newBuilder().fragment(null).build()).build() }
-        // Read once: a network that returns mid-request must not hide this tile's miss from the reload.
-        val up = networkUp()
         if (request.url.scheme == "https" && request.url.host != trusted.host && request.url.host in userHosts()) {
-            if (!up) return offlineMiss(request, up)
+            if (!networkUp()) return offlineMiss(request, false)
             return fetch(chain, request)
         }
         if (request.url.scheme != trusted.scheme || request.url.host != trusted.host || request.url.port != trusted.port) throw IOException("Unexpected tile origin")
-        val match = route.matchEntire(request.url.encodedPath) ?: return chain.proceed(request)
+        val match = route.matchEntire(request.url.encodedPath) ?: run {
+            // The client also serves pack ranges, photos and live reports.
+            if (!networkUp()) throw IOException("No network")
+            return chain.proceed(request)
+        }
         if (request.url.query != null) throw IOException("Unexpected tile query")
         val (release, layer, zs, xs, ys) = match.destructured
         val tile = try { Tile(zs.toInt(), xs.toInt(), ys.toInt()) } catch (e: Exception) { throw IOException("Invalid tile", e) }
         val local = installed.resolve(release, layer, tile)
-        if (local != null) {
+        val profile = request.tag(CellIndex::class.java)
+        if (local != null && (profile == null || local.matches(profile, tile))) {
             val bytes = local.bytes?.let { if (local.compression == "gzip") gunzip(it) else it }
             return Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                 .code(if (bytes == null) 204 else 200).message("Installed tile")
                 .body((bytes ?: byteArrayOf()).toResponseBody(contentType(local.format).toMediaType())).build()
         }
+        // An installed tile should never need a system network lookup. Snapshot connectivity
+        // before the cache lookup so a network change cannot swallow the reload.
+        val up = networkUp()
         // Explicit gzip header means OkHttp does not transparently decode; normalize here on every path.
         val gzip = request.newBuilder().header("Accept-Encoding", "gzip").build()
         // Offline, the HTTP cache still holds tiles seen online, whatever reload generation MapLibre asked for.
@@ -126,35 +147,86 @@ fun tileHttpClient(cacheDirectory: File, origin: String, installed: InstalledTil
         .addInterceptor(TileInterceptor(origin, installed, online, userHosts, networkUp, missed)).build()
 
 /** Callers hold archive leases throughout resolve; file readers cannot outlive the callback. */
-class ArchiveTiles(private val candidates: () -> List<InstalledLayer>) : InstalledTiles {
-    data class InstalledLayer(val index: CellIndex, val published: String, val files: Map<String, File>)
+class ArchiveTiles(candidates: () -> List<InstalledLayer>) : InstalledTiles {
+    data class InstalledLayer(
+        val index: CellIndex, val published: String, val files: Map<String, File>, val tiles: TileReceipt? = null,
+        val packed: Map<String, nz.bushline.app.download.TilePart> = emptyMap(),
+    )
+    // The leased snapshot is immutable. Group it once instead of sorting and
+    // parsing publication timestamps again for every visible tile.
+    private val layers = candidates().groupBy { it.index.layer.id }.mapValues { (_, choices) ->
+        choices.sortedByDescending { runCatching { java.time.Instant.parse(it.published) }.getOrDefault(java.time.Instant.EPOCH) }
+    }
+    /** Prefer the edition with the most terrain already on disk. Several
+     * saved areas with the same edition can jointly cover the route. Ties
+     * favour the active release, then the newest available publication. */
+    fun profileIndex(live: CellIndex, route: () -> List<Tile>): CellIndex {
+        val choices = layers[live.layer.id] ?: return live
+        if (choices.all { it.index.layer.release == live.layer.release }) return live
+        val sample = route()
+        if (sample.isEmpty()) return live
+        var winner = live
+        var best = 0
+        for ((edition, group) in choices.groupBy { it.index.layer.release }) {
+            val index = group.first().index
+            if (index.layer.maxZoom != live.layer.maxZoom || index.layer.cellZoom != live.layer.cellZoom ||
+                nz.bushline.shared.elevation.DemEncoding.of(index.layer) == null) continue
+            val shift = index.layer.maxZoom - index.layer.cellZoom
+            val score = sample.count { t ->
+                val cell = index.cellAt(t.x shr shift, t.y shr shift) ?: return@count false
+                group.any { item ->
+                    val part = item.tiles?.parts?.get(t)
+                    (part != null && (part.sha256 in item.files || part.sha256 in item.packed)) || cell.archive.blob.sha256 in item.files
+                }
+            }
+            if (score > best || score == best && edition == live.layer.release) {
+                winner = if (edition == live.layer.release) live else index
+                best = score
+            }
+        }
+        return winner
+    }
+
     private val indexes = LinkedHashMap<File, PmTilesIndex>(16, 0.75f, true)
     @Synchronized private fun index(file: File): PmTilesIndex = indexes[file] ?: PmTilesIndex.open(file).also {
         if (indexes.size >= 32) indexes.remove(indexes.keys.first())
         indexes[file] = it
     }
     override fun resolve(release: String, layer: String, tile: Tile): InstalledTile? {
-        val choices = candidates().filter { it.index.layer.id == layer }
-            .sortedWith(compareByDescending<InstalledLayer> { it.index.layer.release == release }.thenByDescending { runCatching { java.time.Instant.parse(it.published) }.getOrDefault(java.time.Instant.EPOCH) })
-        for (candidate in choices) {
+        val choices = layers[layer] ?: return null
+        for (pass in 0..1) for (candidate in choices) {
             val l = candidate.index.layer
-            if (tile.z !in l.minZoom..l.maxZoom) continue
-            // Only the requested release's index proves a tile is empty; an older one may lack newer cells.
             val authoritative = l.release == release
-            val address = tile.cell(l.cellZoom)
-            val archive = if (address == null) {
+            if (authoritative != (pass == 0) || tile.z !in l.minZoom..l.maxZoom) continue
+            val parts = candidate.tiles?.parts
+            if (parts != null && tile in parts) {
+                val blob = parts[tile]
+                if (blob == null) {
+                    if (authoritative) return InstalledTile(null, l.format, l.compression)
+                    continue
+                }
+                val data = candidate.packed[blob.sha256]?.read()
+                    ?: candidate.files[blob.sha256]?.boundedBytes(blob.bytes.toInt()) ?: continue
+                check(data.size.toLong() == blob.bytes) { "Incomplete map tile" }
+                return InstalledTile(data, l.format, l.compression, if (authoritative) null else candidate.index)
+            }
+            // A tile outside the saved window can still be covered by another area.
+            val shift = tile.z - l.cellZoom
+            val archive = if (shift < 0) {
                 l.overview ?: if (authoritative) return InstalledTile(null, l.format, l.compression) else continue
             } else {
-                val cell = candidate.index.cells.find { it.x == address.first && it.y == address.second }
+                val cell = candidate.index.cellAt(tile.x shr shift, tile.y shr shift)
                 if (cell == null || tile.z !in cell.archive.minZoom..cell.archive.maxZoom) {
                     if (authoritative) return InstalledTile(null, l.format, l.compression) else continue
                 }
                 cell.archive
             }
-            val file = archive?.let { candidate.files[it.blob.sha256] } ?: continue
+            val file = candidate.files[archive.blob.sha256] ?: continue
             val pm = index(file)
             require(pm.header.tileCompression == if (l.compression == "gzip") 2 else 1)
-            return InstalledTile(pm.tile(tile.z, tile.x.toLong(), tile.y.toLong()), l.format, l.compression)
+            val bytes = pm.tile(tile.z, tile.x.toLong(), tile.y.toLong())
+            if (bytes == null && !authoritative) continue
+            return InstalledTile(bytes, l.format, l.compression, if (authoritative) null else candidate.index)
         }
         return null
     }

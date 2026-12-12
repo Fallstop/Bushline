@@ -74,6 +74,8 @@ pub struct Frame {
     /// Cells finished this frame, and whether the overview pack is on show.
     pub rendered: u32,
     pub overview: bool,
+    /// Missing or less detailed map data on screen, excluding the prefetch ring.
+    pub detail: topo_view::Detail,
     /// Tiles the view still lacks.
     pub missing: u32,
     /// Drawing done this frame, in `topo_gpu::Slices` cost.

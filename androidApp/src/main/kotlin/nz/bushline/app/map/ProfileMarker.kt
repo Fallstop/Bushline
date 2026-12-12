@@ -2,6 +2,7 @@ package nz.bushline.app.map
 
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import nz.bushline.app.theme.Alidade
 import nz.bushline.shared.geo.LatLon
 import org.maplibre.android.maps.Style
@@ -14,7 +15,16 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * times a second while scrubbing, so it bypasses the shell state and goes straight to the style.
  */
 object ProfileMarker {
-    val at = MutableStateFlow<LatLon?>(null)
+    data class Cursor(val at: LatLon, val reveal: Boolean)
+    private val position = MutableStateFlow<Cursor?>(null)
+    val cursor = position.asStateFlow()
+
+    fun select(point: LatLon?, reveal: Boolean = true) {
+        position.value = point?.let { Cursor(it, reveal) }
+    }
+
+    fun clear() { position.value = null }
+
     private const val SOURCE = "bl-profile-cursor"
     private const val BELOW = "position-accuracy"
 

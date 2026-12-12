@@ -6,11 +6,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import nz.bushline.app.shell.Basemap
+import nz.bushline.app.tracking.SectionChoice
 import nz.bushline.app.shell.Overlays
 import nz.bushline.app.tileapi.LayerSources
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.tracking.PositionFix
+import nz.bushline.shared.tracking.SectionDefinition
 import java.io.File
 import kotlin.math.cos
 
@@ -30,7 +32,7 @@ object AlidadeStyle {
     /**
      * Tiles come only from [origin]'s release routes (the HTTP client resolves installed areas
      * first), glyphs from the APK and DOC data from local [docFiles] (source ID to file). A null
-     * [release] gives a style with no basemap at all, which the screen reports rather than hides.
+     * [release] draws the bundled overview at country scale. Detail needs a release.
      */
     fun build(
         template: String, release: VerifiedRelease?, origin: String, docFiles: Map<String, File> = emptyMap(),
@@ -57,7 +59,7 @@ object AlidadeStyle {
         val layers = (root.getValue("layers") as JsonArray).map { l ->
             val o = l.jsonObject
             val id = (o["id"] as JsonPrimitive).content
-            val layout = ((o["layout"] as? JsonObject).orEmpty()) + ("visibility" to JsonPrimitive(if (isVisible(id, basemap, overlays, under)) "visible" else "none"))
+            val layout = ((o["layout"] as? JsonObject).orEmpty()) + ("visibility" to JsonPrimitive(if (id !in SELECTED_TRACK_LAYERS && isVisible(id, basemap, overlays, under)) "visible" else "none"))
             JsonObject(o + ("layout" to JsonObject(layout)))
         }
         return JsonObject(root + ("layers" to JsonArray(layers))).toString()
@@ -145,15 +147,46 @@ object AlidadeStyle {
         layerId in SELECTED_TRACK_LAYERS -> true
         layerId == TRACK_HALO -> overlays.docTracksOn(basemap) && basemap == Basemap.Aerial
         layerId.startsWith("doc-track") -> overlays.docTracksOn(basemap)
+        // LINZ prints hut names. Keep DOC's tap target, and restore its name
+        // on the fallback map when the Topo sheet isn't covering the view.
+        layerId == "doc-hut-label" -> overlays.huts && (basemap != Basemap.Topo || !underRaster)
         layerId.startsWith("doc-hut") -> overlays.huts
         layerId.startsWith("doc-campsite") -> overlays.campsites
         else -> true
     }
 
-    fun lineGeoJson(points: List<LatLon>): String =
-        if (points.size < 2) EMPTY
-        else """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":""" +
-            points.joinToString(",", "[", "]") { "[${it.lon},${it.lat}]" } + "}}]}"
+    fun sectionGeoJson(strokes: List<SectionChoice.Stroke>, section: SectionDefinition? = null): String {
+        if (strokes.isEmpty() || strokes.first().points.size < 2) return EMPTY
+        val start = strokes.first().points.first()
+        val end = strokes.last().points.last()
+        val loop = nz.bushline.shared.geo.Geodesy.distance(start, end) < 5
+        return buildString(360 + strokes.sumOf { 90 + 36 * it.points.size }) {
+            append("""{"type":"FeatureCollection","features":[""")
+            strokes.forEachIndexed { index, stroke ->
+                if (index > 0) append(',')
+                append("""{"type":"Feature","properties":{"straight":""").append(stroke.straight)
+                append(""","closed":""").append(stroke.closed)
+                append("""},"geometry":{"type":"LineString","coordinates":[""")
+                stroke.points.forEachIndexed { i, p ->
+                    if (i > 0) append(',')
+                    append('[').append(p.lon).append(',').append(p.lat).append(']')
+                }
+                append("]}}")
+            }
+            fun marker(p: LatLon, label: String) {
+                append(""",{"type":"Feature","properties":{"end":"$label"},"geometry":{"type":"Point","coordinates":[${p.lon},${p.lat}]}}""")
+            }
+            marker(start, if (loop) "Start & finish" else "Start")
+            if (!loop) marker(end, "Finish")
+            if (section != null) for (point in section.points) {
+                if (point.metres <= section.startMetres || point.metres >= section.endMetres) continue
+                val p = section.vertices[point.vertex]
+                append(""",{"type":"Feature","properties":{"control":""").append(JsonPrimitive(point.name))
+                append("""},"geometry":{"type":"Point","coordinates":[${p.longitude},${p.latitude}]}}""")
+            }
+            append("]}")
+        }
+    }
 
     /**
      * The position dot and its 68% accuracy circle. r0 is the circle radius in style pixels at zoom 0

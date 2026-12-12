@@ -30,12 +30,6 @@ class DocRepository(
 ) {
     private val national = MutableStateFlow<DocSnapshot?>(null)
     val snapshot: StateFlow<DocSnapshot?> = national.asStateFlow()
-    private val storedFiles = MutableStateFlow<DocFilesRef?>(null)
-    /**
-     * The stored snapshot's identity once its files verify, before the slower parse: enough for the map to
-     * draw the slim copies it wrote last time. Cleared if the parse then fails.
-     */
-    val stored: StateFlow<DocFilesRef?> = storedFiles.asStateFlow()
     private val checkedFlow = MutableStateFlow(false)
     /** True once the stored snapshot has been looked for, so a null [snapshot] means absent, not loading. */
     val checked: StateFlow<Boolean> = checkedFlow.asStateFlow()
@@ -44,11 +38,9 @@ class DocRepository(
         scope.launch(io) {
             load("stored") {
                 nz.bushline.app.Perf.span("doc.verify") { store.installed(DATASET) }?.let { installed ->
-                    installed.files["tracks"]?.let { storedFiles.value = DocFilesRef(installed.dataset.revision, it) }
                     nz.bushline.app.Perf.span("doc.parse") { snapshot(installed) }
                 }
             }
-            if (national.value == null) storedFiles.value = null
             checkedFlow.value = true
             runCatching { store.prune() }.onFailure { Log.w(TAG, "Pruning DOC files failed", it) }
             // Every refresh retries a dataset that failed to download, e.g. while offline.
@@ -57,7 +49,7 @@ class DocRepository(
         }
     }
 
-    private fun install(v: VerifiedDataset) = load("release") { store.install(v, ::snapshot) }
+    private fun install(v: VerifiedDataset) = load("release") { store.install(v, wholeFiles = true, accept = ::snapshot) }
 
     private fun load(what: String, parsed: () -> DocSnapshot?) {
         try {
@@ -79,10 +71,15 @@ class DocRepository(
             val huts = requireNotNull(files["huts"]) { "DOC dataset has no huts" }
             val campsites = files["campsites"]
             val d = installed.dataset
+            val data = DocIndex.features(installed.index, d.revision) {
+                DocIndex.Features(
+                    DocFeatures.parseTracks(installed.read("tracks")),
+                    DocFeatures.parseHuts(installed.read("huts")),
+                    campsites?.let { DocFeatures.parseCampsites(installed.read("campsites")) }.orEmpty(),
+                )
+            }
             return DocSnapshot(
-                tracks = DocFeatures.parseTracks(tracks.readBytes()),
-                huts = DocFeatures.parseHuts(huts.readBytes()),
-                campsites = campsites?.let { DocFeatures.parseCampsites(it.readBytes()) }.orEmpty(),
+                tracks = data.tracks, huts = data.huts, campsites = data.campsites,
                 tracksFile = tracks, hutsFile = huts, campsitesFile = campsites,
                 revision = d.revision, snapshotDate = d.snapshotDate, attribution = d.attribution,
             )

@@ -70,6 +70,9 @@ class GuidePhotos(private val cache: PhotoCache) {
     // A strip of thumbnails should not open a dozen connections beside the map's tile requests.
     private val gate = Semaphore(4)
 
+    /** [image] at most [widthPx] wide if it is already decoded in memory; never fetches or decodes. */
+    fun peek(image: GuideImage, widthPx: Int): Bitmap? = memory.get("${image.url}@${widthPx.coerceIn(1, image.w)}")
+
     /** [image] at most [widthPx] wide, or null when it cannot be had or decoded; a missing photo just does not show. */
     suspend fun load(image: GuideImage, widthPx: Int): Bitmap? {
         val width = widthPx.coerceIn(1, image.w)

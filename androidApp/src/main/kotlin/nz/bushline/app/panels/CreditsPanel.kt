@@ -34,9 +34,16 @@ fun ColumnScope.MapSources(state: ShellState, live: LiveUi) {
     }
     val topoFirst = state.basemap == Basemap.Topo
     if (topoFirst) TopoBlock(live.topo)
-    if (release == null) Note("No map release is on this phone, so there are no " + (if (live.topo.isEmpty()) "" else "other ") + "map sources to credit yet.")
-    else MapCredits.credits(release, state.basemap, state.camera?.view(), state.overlays.hillshade).forEach { LayerBlock(it) }
+    if (release == null) {
+        Section("New Zealand overview")
+        Text("Protomaps basemap · © OpenStreetMap contributors · Natural Earth", style = Type.body)
+        Text("31 October 2026 · Country-scale tiles included with Bushline. ODbL 1.0 · openstreetmap.org/copyright", style = Type.small)
+    } else MapCredits.credits(release, state.basemap, state.camera?.view(), state.overlays.hillshade).forEach { LayerBlock(it) }
     if (!topoFirst) TopoBlock(live.topo)
+    live.places?.let { catalog ->
+        Section("NZ Gazetteer place names")
+        Text(catalog.attribution, style = Type.body.copy(color = Alidade.Ink))
+    }
     live.doc?.let { doc ->
         Section("DOC tracks, huts and campsites")
         Text(doc.attribution, style = Type.body.copy(color = Alidade.Ink))

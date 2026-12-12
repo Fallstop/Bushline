@@ -8,7 +8,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
-import nz.bushline.shared.tracking.SessionCodec
+import java.nio.ByteBuffer
+import java.nio.channels.Channels
 import nz.bushline.shared.tracking.SessionRecord
 
 /** Limits unsynced data; latency is scheduler time, not a guarantee during OS suspension. */
@@ -22,6 +23,8 @@ internal class SessionJournal(
     private val syncFile: (RandomAccessFile) -> Unit = { it.fd.sync() },
 ) : Closeable {
     private val io = RandomAccessFile(file, "rw")
+    private val frames = JournalFrames()
+    private val frame = ByteBuffer.allocate(512)
     private val lock: FileLock
     private val executor = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "bushline-session-sync").apply { isDaemon = true }
@@ -42,36 +45,34 @@ internal class SessionJournal(
     @Synchronized fun replay(consume: (SessionRecord) -> Unit): Boolean {
         check(nextSequence == 0L)
         io.seek(0)
-        var repaired = false
-        while (io.filePointer < io.length()) {
-            val start = io.filePointer
-            if (io.length() - start < 4) { truncate(start); repaired = true; break }
-            val size = io.readInt()
-            check(size in 1..MAX_RECORD_BYTES) { "Invalid journal frame size at $start" }
-            if (io.length() - io.filePointer < size + 4L) { truncate(start); repaired = true; break }
-            val bytes = ByteArray(size)
-            io.readFully(bytes)
-            check(io.readInt() == crc(bytes)) { "Journal checksum mismatch at $start" }
-            val record = SessionCodec.decode(bytes.toString(Charsets.UTF_8))
-            check(record.schemaVersion == 1) { "Unsupported session schema" }
-            check(record.sequence == nextSequence) { "Journal sequence mismatch" }
-            consume(record)
+        val length = io.length()
+        // This adapter borrows the locked channel. Closing it would also close the writer.
+        val good = frames.read(Channels.newInputStream(io.channel), length) {
+            consume(it)
             nextSequence++
         }
-        io.seek(io.length())
-        return repaired
+        if (good < length) truncate(good)
+        io.seek(good)
+        return good < length
     }
 
     @Synchronized fun append(record: SessionRecord, durable: Boolean) {
         checkHealthy()
         check(record.sequence == nextSequence)
-        val bytes = SessionCodec.encode(record).toByteArray(Charsets.UTF_8)
+        val bytes = frames.encode(record)
         require(bytes.size in 1..MAX_RECORD_BYTES)
         try {
             if (pendingRecords > 0 && pendingBytes + bytes.size + 8 > batch.maxBytes) sync()
-            io.writeInt(bytes.size)
-            io.write(bytes)
-            io.writeInt(crc(bytes))
+            if (bytes.size + 8 <= frame.capacity()) {
+                // A single write per position. Keep the large section snapshot out of this buffer.
+                frame.clear()
+                frame.putInt(bytes.size).put(bytes).putInt(crc(bytes))
+                io.write(frame.array(), 0, frame.position())
+            } else {
+                io.writeInt(bytes.size)
+                io.write(bytes)
+                io.writeInt(crc(bytes))
+            }
             nextSequence++
             pendingRecords++
             pendingBytes += bytes.size + 8

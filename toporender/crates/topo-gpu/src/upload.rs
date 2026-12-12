@@ -22,7 +22,11 @@ pub trait TileBytes: Send {
     fn index_windows(&self) -> &[IndexWindow] {
         &[]
     }
-    /// Optional worker-computed bounds for cached cells.
+    /// Mesh bounds when serialising a worker result.
+    fn bounds(&self) -> Option<&crate::DrawBounds> {
+        None
+    }
+    /// Move the worker-computed bounds into the tile cache.
     fn take_bounds(&mut self) -> Option<crate::DrawBounds> {
         None
     }
@@ -63,6 +67,9 @@ impl Buffers<'_> {
 impl TileBytes for Buffers<'_> {
     fn index_windows(&self) -> &[IndexWindow] {
         &self.short.windows
+    }
+    fn bounds(&self) -> Option<&crate::DrawBounds> {
+        self.bounds.as_ref()
     }
     fn take_bounds(&mut self) -> Option<crate::DrawBounds> {
         self.bounds.take()

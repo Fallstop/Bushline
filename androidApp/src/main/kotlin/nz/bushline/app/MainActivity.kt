@@ -10,6 +10,7 @@ import androidx.activity.viewModels
 import nz.bushline.app.gpx.GpxInbox
 import nz.bushline.app.panels.showImport
 import nz.bushline.app.shell.BushlineScreen
+import nz.bushline.app.shell.GeoLink
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellViewModel
 import nz.bushline.app.theme.AlidadeTheme
@@ -39,15 +40,23 @@ class MainActivity : ComponentActivity() {
         Perf.mark("activity.onCreate")
         setContent { AlidadeTheme { BushlineScreen(viewModel) } }
         // A recreated activity has already shown its import; the intent is only acted on once.
-        if (savedInstanceState == null) openImport(intent)
+        if (savedInstanceState == null) openLink(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openImport(intent)
+        openLink(intent)
     }
 
-    private fun openImport(intent: Intent?) {
+    private fun openLink(intent: Intent?) {
+        val text = intent?.action == Intent.ACTION_SEND && intent.type == "text/plain"
+        if (text || intent?.action == Intent.ACTION_VIEW && intent.data?.scheme in setOf("geo", "http", "https")) {
+            val link = if (text) GeoLink.receive(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
+                else GeoLink.parse(intent.dataString.orEmpty())
+            if (link != null) viewModel.open(link)
+            else android.widget.Toast.makeText(this, "Couldn’t read this map location.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         GpxInbox.idFrom(intent)?.let { id -> viewModel.update { it.open(Route.ImportGpx(id)) } }
     }
 }

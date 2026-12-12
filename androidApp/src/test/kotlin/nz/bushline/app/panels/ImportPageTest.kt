@@ -4,6 +4,7 @@ import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.PlanDraft
 import nz.bushline.app.shell.PlanLegs
 import nz.bushline.app.shell.PlanMath
+import nz.bushline.app.tracking.SavedLine
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.ListSort
@@ -79,10 +80,10 @@ class ImportPageTest {
     @Test fun editingAnImportedRouteNeverReroutesItsLines() {
         val r = draft.build(draft.initial(LibraryFile()), 1) { "r" }.routes.single()
         val plan = PlanMath.editDraft(r)
-        assertEquals(r.legs, PlanLegs.legs(plan, null))
+        assertEquals(r.legs, PlanLegs().legs(plan))
         val toggled = plan.copy(follow = !plan.follow)
-        assertEquals("the dashed gap between imported legs stays a gap", r.legs, PlanLegs.legs(toggled, null))
-        val resaved = PlanMath.save(toggled, PlanLegs.legs(toggled, null), null, existing = r)
+        assertEquals("the break between imported legs stays a gap", r.legs, PlanLegs().legs(toggled))
+        val resaved = PlanMath.save(toggled, PlanLegs().legs(toggled), null, existing = r)
         assertEquals(r.imported, resaved.imported)
         assertEquals(plan.points.indices.toSet(), PlanMath.pinned(plan))
         val extended = plan.copy(points = plan.points + LatLon(-41.05, 173.0))
@@ -91,23 +92,23 @@ class ImportPageTest {
 
     @Test fun followTakesOnePartNotTheGap() {
         val r = draft.build(draft.initial(LibraryFile()), 1) { "r" }.routes.single()
-        val first = PlanMath.section(r, LatLon(-41.0, 173.0))!!
-        val second = PlanMath.section(r, LatLon(-41.03, 173.0))!!
+        val first = SavedLine.route(r, LatLon(-41.0, 173.0))!!.saved!!.whole!!
+        val second = SavedLine.route(r, LatLon(-41.03, 173.0))!!.saved!!.whole!!
         assertEquals("part-1", first.partId)
         assertEquals("part-2", second.partId)
-        assertEquals("standing at the end of part 1 starts part 2", "part-2", PlanMath.section(r, LatLon(-41.01, 173.0))!!.partId)
-        assertEquals("part-1", PlanMath.section(r, null)!!.partId)
+        assertEquals("the next piece is over a kilometre away", "part-1", SavedLine.route(r, LatLon(-41.01, 173.0))!!.saved!!.whole!!.partId)
+        assertEquals("part-1", SavedLine.route(r, null)!!.saved!!.whole!!.partId)
         val loop = listOf(Pt(-41.0, 173.0), Pt(-41.01, 173.0), Pt(-41.01, 173.01), Pt(-41.0001, 173.0))
         val far = listOf(Pt(-42.0, 172.0), Pt(-42.01, 172.0))
         val looped = ImportDraft.route("l", "Loop", listOf(loop, far), ImportedFrom(importedMillis = 1), 1)
-        assertEquals("at a loop's start, the loop is still to walk", "part-1", PlanMath.section(looped, LatLon(-41.0, 173.0))!!.partId)
+        assertEquals("at a loop's start, the loop is still to walk", "part-1", SavedLine.route(looped, LatLon(-41.0, 173.0))!!.saved!!.whole!!.partId)
         assertEquals(-41.02, second.vertices.first().latitude, 1e-9)
     }
 
-    @Test fun previewDrawsKeptLinesSolidGapsDashedAndPlacesAsRings() {
+    @Test fun previewKeepsLinesSeparateAndPlacesAsRings() {
         val json = previewGeoJson(draft, draft.initial(LibraryFile()))
         assertEquals(2, Regex("\"mode\":\"follow\"").findAll(json).count())
-        assertEquals(1, Regex("\"mode\":\"straight\"").findAll(json).count())
+        assertEquals(0, Regex("\"mode\":\"straight\"").findAll(json).count())
         assertTrue("\"role\":\"via\"" in json)
         assertTrue("\"features\":[]" in previewGeoJson(draft, ImportDraft.Choice(emptySet(), emptySet(), name = "x")))
     }

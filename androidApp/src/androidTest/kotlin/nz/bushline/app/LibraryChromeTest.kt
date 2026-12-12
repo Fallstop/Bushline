@@ -11,15 +11,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
@@ -87,7 +92,7 @@ class LibraryChromeTest {
             val yours = YoursActions(
                 savePlace = { p, done -> lib = lib.copy(places = lib.places.filterNot { it.id == p.id } + p); done(true) },
                 deletePlace = { id -> lib = lib.copy(places = lib.places.filterNot { it.id == id }) },
-                saveRoute = { r, done -> lib = lib.copy(routes = lib.routes.filterNot { it.id == r.id } + r); done(true) },
+                saveRoute = { r, _, done -> lib = lib.copy(routes = lib.routes.filterNot { it.id == r.id } + r); done(nz.bushline.app.library.RouteSave.SAVED) },
                 deleteRoute = { id -> lib = lib.copy(routes = lib.routes.filterNot { it.id == id }) },
                 deleteWalk = { id -> deletedWalks += id },
                 putLayer = { l -> lib = lib.copy(layers = lib.layers.map { if (it.id == l.id) l else it }) },
@@ -102,8 +107,63 @@ class LibraryChromeTest {
         }
     }
 
+    @Test fun largeLibraryScrollsWithoutComposingOffScreenItemsAndRestoresTheSelectedRow() {
+        val list = LibraryFile(places = List(2_000) { i ->
+            SavedPlace("p$i", "Camp $i", Pt(-41.0 + i / 100_000.0, 173.0), createdMillis = i.toLong(),
+                note = if (i == 25) "Near the kānuka" else "")
+        })
+        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Places).copy(detent = Detent.Full), list)
+        fun waitFor(id: Int) = rule.waitUntil(7_000) { rule.onAllNodesWithTag("item-p$id").fetchSemanticsNodes().isNotEmpty() }
+        waitFor(1_999)
+        rule.onNodeWithTag("item-p499").assertDoesNotExist()
+        rule.onNodeWithTag("sheet").performScrollToIndex(1_501)
+        rule.onNodeWithTag("item-p499").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Place("p499"), state!!.route)
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitFor(499)
+        rule.onNodeWithTag("item-p499").assertIsDisplayed()
+        rule.onNodeWithTag("sheet").performScrollToIndex(0)
+        rule.onNodeWithTag("list-search").performTextInput("kanuka")
+        waitFor(25)
+        rule.onNodeWithTag("item-p25").assertIsDisplayed()
+        rule.onNodeWithTag("item-p1999").assertDoesNotExist()
+    }
+
+    @Test fun editPlaceSavesNameAndNotesTogetherAndMakesNotesSearchable() {
+        launch(ShellState(camera = camera).open(Route.Library).showYours(YourKind.Places)
+            .open(Route.Place("p1"), Detent.Full))
+        rule.onNodeWithText("Edit name and notes").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Name").performScrollTo().performTextReplacement("Tent")
+        rule.onNodeWithContentDescription("Place notes").performScrollTo().performTextInput("Below the kōwhai tree")
+        rule.onNodeWithText("Save changes").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Place("p1"), state!!.route)
+        assertEquals("Tent", library.places.single { it.id == "p1" }.name)
+        assertEquals("Below the kōwhai tree", library.places.single { it.id == "p1" }.note)
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithTag("list-search").performTextInput("kowhai")
+        rule.onNodeWithTag("item-p1").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("item-p2").assertDoesNotExist()
+    }
+
+    @Test fun exportGroupsCanBeChosenAndNoSelectionCannotCreateAnEmptyFile() {
+        launch(ShellState(camera = camera).open(Route.Library).copy(detent = Detent.Full))
+        rule.onNodeWithText("Export GPX files").performScrollTo().performClick()
+        rule.onNodeWithText("Save ZIP").performScrollTo().assertIsEnabled()
+        for (label in listOf("Routes · 1", "Walks · 1", "Places · 2")) {
+            rule.onNodeWithText(label).performScrollTo().performClick()
+        }
+        rule.onNodeWithText("Save ZIP").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Places · 2").performScrollTo().performClick()
+        rule.onNodeWithText("Includes private notes").assertExists()
+        rule.onNodeWithText("Save ZIP").performScrollTo().assertIsEnabled()
+        rule.assertTouchTargets()
+    }
+
     @Test fun libraryHoldsYourThingsFirstAndUtilitiesBelow() {
         launch(ShellState(camera = camera).open(Route.Library).copy(detent = Detent.Full))
+        rule.onNodeWithTag("library-import").assertIsDisplayed().assertHasClickAction()
         rule.onNodeWithTag("shelf-routes").assertIsDisplayed()
         rule.onNodeWithTag("shelf-places").assertIsDisplayed()
         rule.onNodeWithTag("shelf-layers").performScrollTo().assertIsDisplayed()
@@ -227,10 +287,8 @@ class LibraryChromeTest {
     @Test fun homeShowsAShortListThatLeadsToTheLibrary() {
         launch(ShellState(camera = camera, detent = Detent.Full))
         rule.onNodeWithText("Swim stop").assertIsDisplayed()
-        rule.onNodeWithTag("all-yours").performClick()
-        rule.waitForIdle()
-        assertEquals(Route.Library, state!!.route)
-        rule.onNodeWithContentDescription("Close Library").performClick()
+        // Everything fits in the short list, so there is no "All N in Library" below it; the start leads there.
+        rule.onNodeWithTag("all-yours").assertDoesNotExist()
         rule.onNodeWithTag("library").performClick()
         rule.waitForIdle()
         assertEquals(Route.Library, state!!.route)

@@ -1,0 +1,3 @@
+.key-row { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; }
+.key-row svg { flex: none; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.key-row .t-small { margin-top: 2px; color: var(--ink2); }

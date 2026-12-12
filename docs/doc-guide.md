@@ -1,5 +1,7 @@
 # DOC guide dataset
 
+The clients now use the same guide for map picks, search, track details, nearby stops and matching alerts. Media requires a cached image or a connection. See [reference data measurements](field-performance.md#search-and-reference-data) for the client storage and rendering changes.
+
 What DOC says about each hut, campsite and walk, joined to Bushline's DOC snapshot (`doc-national.md`): DOC's descriptions, key details, current alerts and the gallery photos whose licence allows reuse, re-encoded as small AVIF files served by the tile server. It ships as a separate dataset, `doc-guide`, so the national tracks and huts stay small and unchanged. Its alerts are a file of their own in each release, and between releases a daily job keeps a live copy current outside releases (see Refresh).
 
 ## Sources

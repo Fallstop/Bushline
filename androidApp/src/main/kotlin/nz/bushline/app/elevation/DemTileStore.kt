@@ -6,7 +6,7 @@ import nz.bushline.shared.elevation.DemEncoding
 import nz.bushline.shared.elevation.DemFetch
 import nz.bushline.shared.elevation.DemTile
 import nz.bushline.shared.elevation.DemTiles
-import nz.bushline.shared.tileapi.Layer
+import nz.bushline.shared.tileapi.CellIndex
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.coroutines.CancellationException
@@ -19,20 +19,28 @@ import kotlinx.coroutines.CancellationException
 class DemTileStore(
     private val http: OkHttpClient,
     private val origin: String,
-    val layer: Layer,
+    private val index: CellIndex,
     private val encoding: DemEncoding,
-    maxTiles: Int = 16,
+    maxTiles: Int = PREFETCH,
 ) : DemTiles {
-    private val decoded = object : LruCache<Long, DemTile>(maxTiles) {}
+    val layer get() = index.layer
+    private val decoded = LruCache<Long, DemFetch.Found>(
+        minOf(maxTiles, (PREFETCH * 512 * 512 / layer.tileSize / layer.tileSize).coerceAtLeast(1))
+    )
+    // Authoritative no-data replies are immutable. Keep them separately so
+    // a coastal route cannot evict useful height grids with empty tiles.
+    private val empty = LruCache<Long, Boolean>(64)
 
     override fun fetch(z: Int, x: Int, y: Int): DemFetch {
+        if (layer.tileSize !in 1..4096) return DemFetch.Unavailable
         val key = (z.toLong() shl 58) or (x.toLong() shl 29) or y.toLong()
-        decoded.get(key)?.let { return DemFetch.Found(it) }
+        decoded.get(key)?.let { return it }
+        if (empty.get(key) != null) return DemFetch.Empty
         val url = origin + layer.tiles.first().replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y")
         val bytes = try {
-            http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            http.newCall(Request.Builder().url(url).tag(CellIndex::class.java, index).build()).execute().use { r ->
                 when {
-                    r.code == 204 -> return DemFetch.Empty
+                    r.code == 204 -> { empty.put(key, true); return DemFetch.Empty }
                     !r.isSuccessful -> return DemFetch.Unavailable
                     else -> r.body?.bytes() ?: return DemFetch.Unavailable
                 }
@@ -43,18 +51,23 @@ class DemTileStore(
         }
         // 204 is how "no tile here" is said; an empty 200 is a truncated response.
         if (bytes.isEmpty()) return DemFetch.Unavailable
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return DemFetch.Unavailable
+        // Alpha is a validity mask. Avoid multiplying (and un-multiplying)
+        // every colour channel when all partial pixels are discarded.
+        val options = BitmapFactory.Options().apply { inPremultiplied = false }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return DemFetch.Unavailable
         try {
             val size = layer.tileSize
             if (bitmap.width != size || bitmap.height != size) return DemFetch.Unavailable
-            val argb = IntArray(size * size)
-            // getPixels returns unpremultiplied colours, so opaque pixels keep their exact RGB.
-            bitmap.getPixels(argb, 0, size, 0, 0, size, size)
-            return DemFetch.Found(DemTile.decode(argb, size, encoding).also { decoded.put(key, it) })
+            val tile = DemTile.decodeRows(size, encoding) { row, count, dst ->
+                bitmap.getPixels(dst, 0, size, 0, row, size, count)
+            }
+            return DemFetch.Found(tile).also { decoded.put(key, it) }
         } finally { bitmap.recycle() }
     }
 
     val capacity: Int get() = decoded.maxSize()
 
-    fun clear() = decoded.evictAll()
+    fun clear() { decoded.evictAll(); empty.evictAll() }
+
+    companion object { const val PREFETCH = 16 }
 }

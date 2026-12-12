@@ -1,10 +1,13 @@
 import { useMap } from '../../map/controller';
+import { usePersonal } from '../../custom/catalog';
+import { provider } from '../../custom/model';
 import { useApp } from '../../state/store';
 import { Fact, PageHeader, Section, Switch } from '../common';
 
 export function About() {
   const release = useMap((s) => s.release);
   const layers = useMap((s) => s.layers);
+  const personal = usePersonal(s => s.rows).filter(l => l.visible && l.kind === 'tiles');
   const datasets = useMap((s) => s.datasets);
   const topo = useMap((s) => s.topo);
   const status = useMap((s) => s.topoStatus);
@@ -16,9 +19,12 @@ export function About() {
         <PageHeader eyebrow="Bushline on the web" title="About Bushline" meta={release ? `Map release ${release.release}` : undefined} />
       </div>
       <p className="t-body">
-        A hiking map for Aotearoa New Zealand: LINZ Topo50 drawn live from its vector data, OpenStreetMap and aerial photos, with DOC tracks, huts and campsites. This is an early web version of the Android app.
+        Explore Aotearoa New Zealand on LINZ Topo50, OpenStreetMap and aerial photos, with DOC tracks, huts and campsites. Routes and saved places are stored in this browser. GPX files let you move them between devices.
       </p>
       <p className="note warn">Not field-tested. Don’t rely on Bushline as your only means of navigation, and check DOC for closures and alerts before you go.</p>
+      {!!personal.length && <Section title="Your tile providers">
+        {personal.map(l => l.kind === 'tiles' && <Fact key={l.id} k={l.name} v={l.credit || provider(l.url)} />)}
+      </Section>}
       <Section title="Vector Topo">
         {topo ? (
           <>
@@ -45,7 +51,8 @@ export function About() {
       </Section>
       <Section title="Open source">
         <p className="t-small">
-          Map rendering by MapLibre GL JS (BSD-3-Clause). Map type is Noto Sans (SIL Open Font License), the interface Roboto (Apache 2.0). Vector Topo rendering uses wgpu, lyon and ruzstd (MIT/Apache-2.0).
+          Map rendering by MapLibre GL JS (BSD-3-Clause). Map labels use Noto Sans and the interface uses the Roboto family. Both use the SIL Open Font License. See the <a href="/licences/bundled.txt">font and library notices</a>. Vector Topo rendering uses wgpu, lyon and ruzstd (MIT/Apache-2.0).
+          GPX import uses <a href="/licences/saxes.txt">saxes (ISC)</a> and <a href="/licences/xmlchars.txt">xmlchars (MIT)</a>.
         </p>
         <p className="t-small">
           The names on the Topo map are set in Nimbus Sans, © 2014, 2015 (URW)++ Design & Development, used under the{' '}

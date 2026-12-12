@@ -3,10 +3,9 @@
 
 use jni::objects::{GlobalRef, JByteArray, JValue};
 use jni::{JNIEnv, JavaVM};
-use std::collections::HashSet;
 use std::sync::{Arc, Mutex, mpsc};
 use topo_pack::{Entry, Header};
-use topo_view::{Key, Prepared, TileSource};
+use topo_view::{Key, PendingTiles, Prepared, TileSource};
 
 type Completed = (Key, anyhow::Result<Prepared>);
 
@@ -30,10 +29,31 @@ impl Sink {
         }
     }
 
+    /// Changes only on settled views. Never cross JNI just to repeat a status.
+    pub fn detail(&self, detail: topo_view::Detail) {
+        let Ok(mut env) = self.vm.attach_current_thread_as_daemon() else { return };
+        if env.call_method(&self.object, "detail", "(I)V", &[JValue::Int(detail as i32)]).is_err() {
+            let _ = env.exception_clear();
+        }
+    }
+
+    /// Only on a decode failure. Return the failed value for an exact
+    /// compare-and-remove in case a concurrent area download has repaired it.
+    fn reject(&self, env: &mut JNIEnv, source: i32, key: Key, block: &[u8]) {
+        if let Ok(bytes) = env.byte_array_from_slice(block) {
+            let args = [JValue::Int(source), JValue::Int(key.0 as i32), JValue::Int(key.1), JValue::Int(key.2), JValue::Object(bytes.as_ref())];
+            let _ = env.call_method(&self.object, "reject", "(IIII[B)V", &args);
+            let _ = env.delete_local_ref(bytes);
+        }
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+    }
+
     /// One tile's compressed block, from the app's cache or the network. Blocks.
-    fn block(&self, env: &mut JNIEnv, slot: i32, key: Key, entry: &Entry) -> anyhow::Result<Vec<u8>> {
+    fn block(&self, env: &mut JNIEnv, source: i32, key: Key, entry: &Entry) -> anyhow::Result<Vec<u8>> {
         let args = [
-            JValue::Int(slot),
+            JValue::Int(source),
             JValue::Int(key.0 as i32),
             JValue::Int(key.1),
             JValue::Int(key.2),
@@ -57,7 +77,7 @@ impl Sink {
 pub(crate) struct JniSource {
     requests: mpsc::Sender<(Key, Entry)>,
     results: mpsc::Receiver<Completed>,
-    pending: HashSet<Key>,
+    pending: PendingTiles,
     workers: usize,
     /// Cleared when the source goes, so its workers fetch nothing more for it.
     alive: Arc<std::sync::atomic::AtomicBool>,
@@ -70,15 +90,15 @@ impl Drop for JniSource {
 }
 
 impl JniSource {
-    /// `slot` names the pack to the app; `workers` threads fetch and prepare its tiles.
-    pub fn new(sink: &Sink, slot: i32, header: Arc<Header>, workers: usize) -> JniSource {
+    /// `source` names the pack to the app; `workers` threads fetch and prepare its tiles.
+    pub fn new(sink: &Sink, source: i32, header: Arc<Header>, workers: usize) -> JniSource {
         let (requests, rx) = mpsc::channel::<(Key, Entry)>();
         let rx = Arc::new(Mutex::new(rx));
         let (tx, results) = mpsc::channel();
         let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
         for i in 0..workers {
             let (sink, header, rx, tx, alive) = (sink.clone(), header.clone(), rx.clone(), tx.clone(), alive.clone());
-            let spawned = std::thread::Builder::new().name(format!("topo-tile-{slot}-{i}")).spawn(move || {
+            let spawned = std::thread::Builder::new().name(format!("topo-tile-{source}-{i}")).spawn(move || {
                 // Below the render and UI threads: a tile arriving late costs less than a dropped frame.
                 // SAFETY: adjusts only the calling thread's priority.
                 unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 10) };
@@ -90,8 +110,13 @@ impl JniSource {
                         break;
                     }
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let block = sink.block(&mut env, slot, key, &entry)?;
-                        topo_view::prepare(&header, &block, entry).map(Prepared::into_upload)
+                        let block = sink.block(&mut env, source, key, &entry)?;
+                        let prepared = topo_view::prepare(&header, &block, entry);
+                        // A mesh builder error does not imply bad stored bytes.
+                        if prepared.is_err() && header.tile(&block).is_err() {
+                            sink.reject(&mut env, source, key, &block);
+                        }
+                        prepared.map(Prepared::into_upload)
                     }))
                     .unwrap_or_else(|_| Err(anyhow::anyhow!("tile worker panicked")));
                     if tx.send((key, result)).is_err() {
@@ -104,15 +129,14 @@ impl JniSource {
                 crate::log(crate::Priority::Error, &format!("tile worker not started: {e}"));
             }
         }
-        JniSource { requests, results, pending: HashSet::new(), workers, alive }
+        JniSource { requests, results, pending: PendingTiles::default(), workers, alive }
     }
 }
 
 impl TileSource for JniSource {
     fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<Completed> {
-        let completed: Vec<Completed> = self.results.try_iter().collect();
-        for (key, result) in &completed {
-            self.pending.remove(key);
+        let completed: Vec<Completed> = self.results.try_iter().filter(|(key, result)| self.pending.finish(key, result.is_ok())).collect();
+        for (_, result) in &completed {
             if let Err(e) = result {
                 crate::log(crate::Priority::Warn, &format!("{e:#}"));
             }
@@ -126,7 +150,7 @@ impl TileSource for JniSource {
                 continue;
             }
             if self.requests.send((key, entry)).is_ok() {
-                self.pending.insert(key);
+                self.pending.start(key);
             }
         }
         completed
@@ -134,5 +158,9 @@ impl TileSource for JniSource {
 
     fn pending(&self) -> bool {
         !self.pending.is_empty()
+    }
+
+    fn retry_pending(&mut self) {
+        self.pending.retry_pending();
     }
 }

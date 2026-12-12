@@ -74,31 +74,58 @@ export const fromHere = (a: LngLat, b: LngLat) => `${formatDistance(distance(a, 
 export const formatNztm = ([x, y]: [number, number]) => `${Math.round(x)} E ${Math.round(y)} N`;
 export const formatLatLon = ([lon, lat]: LngLat) => `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(5)}° ${lon < 0 ? 'W' : 'E'}`;
 
-const inNz = ([lon, lat]: LngLat) => lat > -53 && lat < -28 && ((lon > 160 && lon <= 180) || (lon >= -180 && lon < -170));
+const latLon = (lat: number, lon: number): LngLat | null =>
+  Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon) ? [lon, lat] : null;
 
-/**
- * Coordinates as people paste them: "-41.29, 174.78", "41.29 S 174.78 E",
- * "174.78 -41.29", or an NZTM pair "1748735 5427916". Null when it is not one.
- */
+function degrees(raw: string, side?: string): number {
+  const t = raw.replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/°/g, '° ').replace(/'/g, "' ").trim();
+  const m = /^([+-]?\d{1,3}(?:\.\d+)?)(?:\s*°)?(?:\s+(\d{1,2}(?:\.\d+)?)(?:\s*')?(?:\s+(\d{1,2}(?:\.\d+)?)\s*"?)?)?$/.exec(t);
+  if (!m || (m[2] && m[1].includes('.')) || (m[3] && m[2].includes('.'))) return NaN;
+  const min = Number(m[2] || 0), sec = Number(m[3] || 0), negative = side === 'S' || side === 'W';
+  if (min >= 60 || sec >= 60 || (side && ((m[1][0] === '-' && !negative) || (m[1][0] === '+' && negative)))) return NaN;
+  return (Math.abs(+m[1]) + min/60 + sec/3600) * (negative || m[1][0] === '-' ? -1 : 1);
+}
+
+/** Same paste formats as CoordinateInput on Android. Don't guess from numbers in a place name. */
 export function parseCoordinates(text: string): LngLat | null {
-  const s = text.trim().replace(/[°,;]/g, ' ');
-  const hemi = s.match(/^(-?\d+(?:\.\d+)?)\s*([NS])\s+(-?\d+(?:\.\d+)?)\s*([EW])$/i);
-  if (hemi) {
-    const lat = parseFloat(hemi[1]) * (/s/i.test(hemi[2]) ? -1 : 1);
-    const lon = parseFloat(hemi[3]) * (/w/i.test(hemi[4]) ? -1 : 1);
-    return inNz([lon, lat]) ? [lon, lat] : null;
+  if (!text || text.length > 2048 || !/\d/.test(text)) return null;
+  const s = text.toUpperCase().trim().replace(/−/g, '-').replace(/º/g, '°').replace(/\s+/g, ' ');
+  if (/^(GEO:|HTTPS?:\/\/)/.test(s)) {
+    const url = s.replaceAll('%2C', ',').replaceAll('%20', ' ');
+    const pair = /(?:[?&](?:Q|QUERY|LL)=|\/@|#MAP=\d+(?:\.\d+)?\/|[?&]MLAT=)([+-]?\d{1,3}(?:\.\d+)?)(?:,|\/|&MLON=)\s*([+-]?\d{1,3}(?:\.\d+)?)(?=[,&#/()]|$)/.exec(url);
+    if (pair) return latLon(+pair[1], +pair[2]);
+    if (!url.startsWith('GEO:')) return null;
+    const fields = url.slice(4).split(/[?;]/)[0].split(',').map(v => v.trim());
+    return fields.length >= 2 && fields.length <= 3 && fields.every(v => /^[+-]?\d+(?:\.\d+)?$/.test(v)) ?
+      latLon(+fields[0], +fields[1]) : null;
   }
-  const nums = s.split(/\s+/).filter(Boolean);
-  if (nums.length !== 2 || nums.some((v) => !/^-?\d+(\.\d+)?$/.test(v))) return null;
-  const [a, b] = nums.map(Number);
-  if (Math.abs(a) > 100000 && Math.abs(b) > 100000) {
-    const [e, nn] = a < b ? [a, b] : [b, a];
-    const ll = fromNztm([e, nn]);
-    return inNz(ll) ? ll : null;
+  const grid = /^(?:NZTM(?:2000)?\s*)?([EN]?)\s*(\d{7}(?:\.\d+)?)\s*([EN]?)\s*[,; ]\s*([EN]?)\s*(\d{7}(?:\.\d+)?)\s*([EN]?)$/.exec(s);
+  if (grid) {
+    const first = +grid[2], second = +grid[5], eastFirst = first < second;
+    const a = grid[1]+grid[3], b = grid[4]+grid[6];
+    if ((a && a !== (eastFirst ? 'E' : 'N')) || (b && b !== (eastFirst ? 'N' : 'E'))) return null;
+    const e = Math.min(first, second), n = Math.max(first, second);
+    return e >= 1000000 && e <= 2200000 && n >= 4700000 && n <= 6300000 ? fromNztm([e, n]) : null;
   }
-  for (const ll of [[b, a], [a, b]] as LngLat[]) if (inNz(ll)) return ll;
-  return null;
+  const pair = /^([+-]?\d{1,3}(?:\.\d+)?)°?\s*[,; ]\s*([+-]?\d{1,3}(?:\.\d+)?)°?$/.exec(s);
+  if (pair) {
+    const a = +pair[1], b = +pair[2];
+    return Math.abs(a) >= 160 && b >= -55 && b <= -28 ? latLon(b, a) : latLon(a, b);
+  }
+  const labels = [...s.matchAll(/[NSEW]/g)];
+  if (!labels.length && s.includes('°') && s.split(',').length === 2) {
+    const [a, b] = s.split(',');
+    return latLon(degrees(a), degrees(b));
+  }
+  if (labels.length !== 2) return null;
+  const [first, second] = labels;
+  const a = first.index!, b = second.index!, latFirst = /[NS]/.test(first[0]);
+  if (latFirst === /[NS]/.test(second[0]) || (a !== 0 && b !== s.length - 1)) return null;
+  const x = degrees(a === 0 ? s.slice(1,b).replace(/[,; ]+$/, '') : s.slice(0,a), first[0]);
+  const y = degrees(a === 0 ? s.slice(b+1) : s.slice(a+1,b).replace(/^[,; ]+/, ''), second[0]);
+  return latFirst ? latLon(x, y) : latLon(y, x);
 }
 
 /** Fold case and macrons, so "taupo" finds "Taupō". */
-export const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const fold = (s: string) => /^[a-z\d]+(?: [a-z\d]+)*$/i.test(s) ? s.toLowerCase()
+  : s.normalize('NFD').replace(/[\p{M}'’ʻ]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

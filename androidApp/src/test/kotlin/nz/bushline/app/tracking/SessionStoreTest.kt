@@ -40,6 +40,40 @@ class SessionStoreTest {
         return wait { s.startPrepared() }!!
     }
 
+    @Test fun liveTrailKeepsOnlyRecordedRunsAndCanRecoverFromAnImplausibleProjection() {
+        val s = store()
+        val token = started(s)
+        fun record(lon: Double, lat: Double = -41.0): RecordingUi {
+            clock.seconds += 4
+            wait { s.accept(fix(lon).copy(latitude = lat), token).join() }
+            return requireNotNull(s.state.value)
+        }
+        record(173.001)
+        val away = record(173.0011, -41.002)
+        assertEquals(ProjectionStatus.OFF_ROUTE, away.status)
+        assertEquals(222.0, FollowStatusRules.of(away, clock.now()).away!!, 2.0)
+        assertNull(FollowStatusRules.of(away, clock.now().copy(elapsedNanos = clock.now().elapsedNanos + 31_000_000_000)).away)
+        val jump = record(173.006)
+        assertEquals(ProjectionStatus.DISCONTINUITY, jump.status)
+        wait { s.reanchor("other").join() }
+        assertFalse(s.state.value!!.awaitingFix)
+        wait { s.reanchor(jump.sessionId).join() }
+        assertTrue(s.state.value!!.awaitingFix)
+        assertNull(s.state.value!!.status)
+        val back = record(173.0061)
+        assertEquals(ProjectionStatus.MATCHED, back.status)
+        assertEquals(jump.walkedMetres, back.walkedMetres, 0.01)
+        assertEquals(listOf(1, 1, 1, 1), back.trail.map { it.size })
+        assertEquals(0.0, back.walkedMetres, 0.01)
+        wait { s.closeForTest() }
+        val resumed = store()
+        wait { resumed.recover().join() }
+        val ui = resumed.until { it.recovered }
+        assertEquals(back.trail, ui.trail)
+        assertEquals(back.walkedMetres, ui.walkedMetres, 0.01)
+        wait { resumed.stop() }
+    }
+
     @Test fun matchedFixesAdvanceAndOldTokensAreIgnoredAfterPause() {
         val s = store()
         val token = started(s)

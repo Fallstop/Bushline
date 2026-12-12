@@ -50,19 +50,45 @@ class ChromeSemanticsTest {
     private val camera = CameraReadout(LatLon(-40.97, 173.05), 13.2, 0.0, 9.5)
     private fun launch(s: ShellState = ShellState(camera = camera, detent = Detent.Full), window: DpSize? = null) = rule.launchChrome(s, doc = testDoc(tracks), window = window)
 
-    @Test fun homeNamesWhatYouCanDoAndSaysWhatToDoWhenNothingIsSaved() {
+    @Test fun aFullSheetLeavesTheUnderlyingMapAtItsLastUsableHeight() {
+        // About has enough material to cover the map even without an IME.
+        val c = launch(ShellState(camera = camera).open(Route.About, Detent.Peek), window = DpSize(320.dp, 580.dp))
+        rule.waitForIdle()
+        val grab = rule.onNodeWithTag("grab")
+        grab.performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        val half = c.inset
+        assertTrue(half > 0)
+        grab.performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(Detent.Full, c.state!!.detent)
+        assertEquals(half, c.inset)
+    }
+
+    @Test fun homeNamesWhatYouCanDoBeforeAnythingIsSaved() {
         val c = launch()
         rule.onNodeWithContentDescription("Search or paste coordinates").assertIsDisplayed()
-        rule.onNodeWithText("Nothing saved yet", substring = true).assertIsDisplayed()
+        rule.onNode(hasText("Drop a pin at map centre") and hasClickAction()).assertIsDisplayed()
         rule.onNode(hasText("Plan a route") and hasClickAction()).assertIsDisplayed()
         rule.onNodeWithTag("library").assertIsDisplayed()
         // Recording needs no route: one start on Home, through the location question when it is needed.
         rule.onNode(hasText("Record a walk") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertEquals(1, c.recordWalks)
-        rule.onNodeWithTag("offline").performClick()
+        // Offline maps live in the Library now, not on Home.
+        rule.onNodeWithTag("offline").assertDoesNotExist()
+    }
+
+    @Test fun theSmallHomeOffersNamedToolsAndMeasurementLeavesNormalPlanningSnapped() {
+        val c = launch(ShellState(camera = camera), window = DpSize(320.dp, 580.dp))
+        rule.onNodeWithTag("plan").assertIsDisplayed()
+        rule.onNodeWithTag("record").assertIsDisplayed()
+        rule.onNode(hasText("Library") and hasClickAction()).assertIsDisplayed()
+        rule.onNode(hasText("Measure") and hasClickAction()).assertIsDisplayed().performClick()
         rule.waitForIdle()
-        assertEquals(Route.Offline, c.state!!.route)
+        val draft = requireNotNull(c.state!!.plan)
+        assertTrue(draft.measuring && !draft.follow)
+        assertTrue(nz.bushline.app.shell.PlanDraft().follow)
     }
 
     @Test fun searchFindsDocTracksAndPastedCoordinates() {
@@ -134,8 +160,8 @@ class ChromeSemanticsTest {
         rule.onNodeWithContentDescription("Map data:", substring = true).performClick()
         rule.onNodeWithText("About Bushline").assertIsDisplayed()
         rule.onNodeWithText("Map data and licences").assertIsDisplayed()
-        // Without a verified release there is nothing to credit but DOC.
-        rule.onNodeWithText("No map release is on this phone", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("New Zealand overview").assertIsDisplayed()
+        rule.onNodeWithText("OpenStreetMap contributors", substring = true).assertIsDisplayed()
         rule.onNodeWithText("DOC open data", substring = true).performScrollTo().assertIsDisplayed()
     }
 
@@ -155,6 +181,19 @@ class ChromeSemanticsTest {
         rule.onNodeWithText("Add a layer").performScrollTo().assertIsDisplayed()
         assertTrue(rule.onAllNodesWithTextCount("Shade outside coverage") == 0)
         assertEquals(nz.bushline.app.shell.Basemap.Vector, c.state!!.basemap)
+    }
+
+    @Test fun mapKeyExplainsTheDisplacedBearingAndDirectLegAndReturnsToLayers() {
+        val c = launch(ShellState(camera = camera).open(Route.Layers).copy(detent = Detent.Full))
+        rule.onNodeWithText("Map key").performClick()
+        rule.onNodeWithText("true north", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Phone heading").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Straight section").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Huts and campsites").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(Route.Layers, c.state!!.route)
+        assertEquals(camera, c.state!!.camera)
     }
 
     @Test fun layersFitAShortWindowAndBackCloses() {

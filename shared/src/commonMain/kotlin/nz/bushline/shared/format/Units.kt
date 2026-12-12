@@ -12,6 +12,14 @@ object Units {
         else -> "${fixed(m / 1000, 1)} km"
     }
 
+    /** Keep the scale of a narrow trail corridor or a small drawn polygon visible. */
+    fun area(km2: Double): String = when {
+        km2 < 0.01 -> "${number(km2 * 1e6)} m²"
+        km2 < 1.0 -> "${fixed(km2 * 100, 1)} ha"
+        km2 < 10.0 -> "${fixed(km2, 1)} km²"
+        else -> "${number(km2)} km²"
+    }
+
     fun rulerLabel(m: Double): String = when {
         m == 0.0 -> "0"
         m >= 1000 -> "${trim(m / 1000)} km"

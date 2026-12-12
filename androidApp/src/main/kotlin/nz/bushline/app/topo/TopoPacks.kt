@@ -4,22 +4,31 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
+import nz.bushline.app.download.boundedBytes
+import nz.bushline.app.download.sha256
+import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.offline.AreaGeometry
+import nz.bushline.shared.tileapi.Point
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The vector Topo packs: one for Topo50 and one for Topo250, each a single immutable file on Bushline's
@@ -30,39 +39,87 @@ import java.util.concurrent.atomic.AtomicLong
 class TopoPacks(
     private val root: File, private val cache: File, private val origin: String?, private val http: () -> OkHttpClient,
     private val scope: CoroutineScope, private val budgetBytes: Long = 512L shl 20, private val pins: TopoPins? = null,
+    private val connected: () -> Boolean = { true },
 ) {
     /** `current.json` on the server; its other fields are for other clients. */
-    data class Pointer(val url: String, val bytes: Long, val built: String?, val maxUpp: Double?) {
+    data class Pointer(
+        val url: String, val bytes: Long, val built: String?, val maxUpp: Double?,
+        val headBytes: Int? = null, val headSha256: String? = null,
+    ) {
         /** The pack's file name, which names its content: packs are immutable. */
         val name: String get() = url.substringAfterLast('/')
+
+        internal fun matches(head: ByteArray): Boolean =
+            head.isNotEmpty() && (headBytes == null || headBytes == head.size) &&
+                (headSha256 == null || sha256(head) == headSha256)
 
         companion object {
             fun parse(text: String): Pointer {
                 val o = Json.parseToJsonElement(text).jsonObject
                 fun field(key: String) = (o[key] as? JsonPrimitive)
                 return Pointer(field("url")?.takeIf { it.isString }?.content ?: throw IOException("pointer has no url"), field("bytes")?.longOrNull ?: 0,
-                    field("built")?.takeIf { it.isString }?.content, field("maxUpp")?.doubleOrNull)
+                    field("built")?.takeIf { it.isString }?.content, field("maxUpp")?.doubleOrNull,
+                    field("headBytes")?.longOrNull?.takeIf { it in 12L..MAX_HEAD.toLong() }?.toInt(),
+                    field("headSha256")?.content)
             }
         }
     }
 
-    class Pack(val slot: Int, val pointer: Pointer, val head: ByteArray)
+    class Pack(val slot: Int, val pointer: Pointer, val head: ByteArray) {
+        // Distinguish calls made by workers still exiting after an edition change.
+        val source: Int = sources.incrementAndGet()
+        @Volatile var rejected = false
+
+        /** Keep a digest locally even with older published pointers. */
+        internal fun description() = buildJsonObject {
+            put("slot", slot); put("url", pointer.url); put("bytes", pointer.bytes)
+            pointer.built?.let { put("built", it) }
+            pointer.maxUpp?.let { put("maxUpp", it) }
+            put("headBytes", head.size)
+            put("headSha256", pointer.headSha256 ?: sha256(head))
+        }.toString().toByteArray()
+        private companion object { val sources = AtomicInteger() }
+    }
 
     private val newest = MutableStateFlow<List<Pack>>(emptyList())
     /** The newest packs known, main first: what offline areas download. */
     val latest = newest.asStateFlow()
     private val state = MutableStateFlow<List<Pack>>(emptyList())
     /**
-     * The packs to draw, main first; empty until one is known. Normally [latest]; while the server is out of
-     * reach, a slot whose newest pack no offline area keeps draws an older pack one does.
+     * The packs to draw, main first. Use [latest] online. Offline, prefer an edition
+     * saved for the place under the crosshair, even if other maps have been updated.
      */
     val packs = state.asStateFlow()
+    private val writeLocks = Array(16) { Any() }
+    private fun writeLock(file: File) = writeLocks[file.hashCode() and 15]
     private val written = AtomicLong()
     private val failures = AtomicInteger()
     @Volatile private var unreachable = false
-    private val keptPacks = ConcurrentHashMap<String, Pack>()
+    private val refreshing = AtomicBoolean()
+    @Volatile private var focus: LatLon? = null
+    @Volatile private var saved: List<Footprint> = emptyList()
 
-    init { pins?.onChange = { scope.launch(Dispatchers.IO) { publish() } } }
+    internal data class Footprint(val ring: List<Point>, val packs: List<String>)
+
+    /** Called on the area worker after an installation, removal or open. */
+    internal fun coverage(areas: List<Footprint>) {
+        if (areas == saved) return
+        saved = areas
+        if (unreachable) scope.launch(Dispatchers.IO) { publish() }
+    }
+
+    /** Called only at camera rest. No disk access or geometry on the UI thread. */
+    internal fun centre(point: LatLon) {
+        if (focus == point) return
+        focus = point
+        if (unreachable && saved.size > 1) scope.launch(Dispatchers.IO) { publish() }
+    }
+
+    private val retry = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val retries = retry.asSharedFlow()
+    fun retryTiles() { retry.tryEmit(Unit) }
+
+    init { pins?.onChange = { scope.launch(Dispatchers.IO) { publish(); retryTiles() } } }
 
     fun start() {
         scope.launch(Dispatchers.IO) {
@@ -76,18 +133,35 @@ class TopoPacks(
     }
 
     /** After the network returns: if the server was out of reach, look again, so the newest packs draw. */
-    fun recheck() { if (unreachable && origin != null) scope.launch(Dispatchers.IO) { refresh() } }
+    fun recheck() {
+        if (origin != null && connected() && (unreachable || newest.value.any { it.rejected })) {
+            scope.launch(Dispatchers.IO) { refresh() }
+        }
+    }
+
+    /** Switch to a pinned older edition immediately when the OS reports no network. */
+    fun offline() {
+        if (!unreachable) {
+            unreachable = true
+            if (pins != null) scope.launch(Dispatchers.IO) { publish() }
+        }
+    }
 
     @Synchronized private fun publish() {
         val latest = newest.value
         val drawn = if (!unreachable || pins == null) latest else {
-            val choice = offlineChoice(latest.associate { it.slot to it.pointer.name }, pins.keptPacks())
+            val kept = pins.keptPacks()
+            val point = focus
+            val local = if (point == null || kept.size == kept.distinctBy { it.slot }.size) emptySet()
+                else saved.filter { AreaGeometry.contains(it.ring, point) }.flatMapTo(HashSet()) { it.packs }
+            val choice = offlineChoice(latest.associate { it.slot to it.pointer.name }, kept, local)
             choice.toSortedMap().mapNotNull { (slot, name) ->
-                latest.firstOrNull { it.pointer.name == name } ?: keptPacks[name] ?: pins.pack(name)?.also { keptPacks[name] = it }
-                    ?: latest.firstOrNull { it.slot == slot }
+                latest.firstOrNull { it.pointer.name == name && !it.rejected }
+                    ?: state.value.firstOrNull { it.pointer.name == name && !it.rejected }
+                    ?: pins.pack(name) ?: latest.firstOrNull { it.slot == slot }
             }
         }
-        if (drawn.map { it.pointer.name } != state.value.map { it.pointer.name }) state.value = drawn
+        if (drawn != state.value) state.value = drawn
     }
 
     /** A request either reached the server or did not; a few misses in a row mean it is out of reach. */
@@ -98,11 +172,18 @@ class TopoPacks(
 
     /** Looks for newer packs; the ones on show stay until a new one's header is in. */
     fun refresh() {
+        if (!connected()) return offline()
+        // The map and the offline worker both observe the same reconnect.
+        if (!refreshing.compareAndSet(false, true)) return
+        try { fetchLatest() } finally { refreshing.set(false) }
+    }
+
+    private fun fetchLatest() {
         val fresh = SLOTS.mapIndexedNotNull { slot, file ->
             runCatching { fetched(slot, file) }.onFailure { Log.w(TAG, "Topo pointer $file not read: ${it.message}") }.getOrNull()
                 ?: newest.value.firstOrNull { it.slot == slot }
         }
-        if (fresh.map { it.pointer.name } != newest.value.map { it.pointer.name }) newest.value = fresh
+        if (fresh != newest.value) newest.value = fresh
         publish()
         // Blocks of packs no longer current are never read again.
         val live = (fresh + state.value).map { it.pointer.name }.toSet()
@@ -110,23 +191,27 @@ class TopoPacks(
     }
 
     private fun kept(slot: Int, file: String): Pack? = runCatching {
-        val pointer = Pointer.parse(File(root, file).readText()).takeIf(::valid) ?: return null
-        // A header cut short (the phone died mid-write) is fetched again rather than trusted.
-        Pack(slot, pointer, File(root, pointer.name + ".head").readBytes().also { if (it.size < checkHead(it)) return null })
+        val pointer = Pointer.parse(File(root, file).boundedBytes(MAX_POINTER).decodeToString()).takeIf(::valid) ?: return null
+        val head = File(root, pointer.name + ".head").boundedBytes(MAX_HEAD)
+        if (head.size != checkHead(head) || !pointer.matches(head) || (pointer.headSha256 == null && !legacyIndex(head))) return null
+        Pack(slot, pointer, head)
     }.getOrNull()
 
     private fun fetched(slot: Int, file: String): Pack {
         val text = get("/topo/$file", null).decodeToString()
         val pointer = Pointer.parse(text).also { if (!valid(it)) throw IOException("unexpected pack address") }
-        newest.value.firstOrNull { it.slot == slot && it.pointer.name == pointer.name }?.let { return it }
-        var head = get(pointer.url, 0L until HEAD_GUESS)
+        newest.value.firstOrNull { it.slot == slot && it.pointer.name == pointer.name && !it.rejected }?.let { return it }
+        var head = get(pointer.url, 0L until (pointer.headBytes?.toLong() ?: HEAD_GUESS))
         val length = checkHead(head)
         head = if (length <= head.size) head.copyOf(length) else get(pointer.url, 0L until length).also { if (it.size != length) throw IOException("short pack header") }
+        if (!pointer.matches(head)) throw IOException("Topo header does not match its pointer")
+        if (TopoNative.available && TopoNative.checkBlocks(head, emptyArray()) != 0L) throw IOException("unreadable Topo index")
+        val pack = Pack(slot, pointer, head)
         root.mkdirs()
         replace(File(root, pointer.name + ".head"), head)
-        replace(File(root, file), text.encodeToByteArray())
+        replace(File(root, file), pack.description())
         root.listFiles { f -> f.name.endsWith(".head") && f.name != pointer.name + ".head" && f.name.startsWith(pointer.name.substringBefore("-20")) }?.forEach { it.delete() }
-        return Pack(slot, pointer, head)
+        return pack
     }
 
     /** Only a pack file directly under /topo/ on Bushline's own origin is ever read. */
@@ -144,24 +229,22 @@ class TopoPacks(
      * A byte range of a pack, for an offline area. Its HTTP errors read like the area transfer's own, and a server
      * that ignores Range is refused rather than read whole.
      */
-    fun range(url: String, range: LongRange): ByteArray = try {
-        get(url, range, partial = true)
+    fun range(url: String, range: LongRange, client: OkHttpClient): ByteArray = try {
+        get(url, range, partial = true, client = client)
     } catch (e: HttpError) {
         error("Object HTTP ${e.code}")
     }
 
     private class HttpError(val code: Int) : IOException("HTTP $code")
 
-    private fun get(path: String, range: LongRange?, partial: Boolean = false): ByteArray {
+    private fun get(path: String, range: LongRange?, partial: Boolean = false, client: OkHttpClient = http()): ByteArray {
         val origin = origin ?: throw IOException("no API origin")
-        val request = Request.Builder().url(origin + path).apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }.build()
-        val call = try { http().newCall(request).execute() } catch (e: IOException) { reached(false); throw e }
+        val request = Request.Builder().url(origin + path).apply { range?.let { header("Range", "bytes=${it.first}-${it.last}"); header("Accept-Encoding", "identity") } }.build()
+        val call = try { client.newCall(request).execute() } catch (e: IOException) { reached(false); throw e }
         reached(true)
         call.use { response ->
             if (!response.isSuccessful || (partial && response.code != 206)) throw HttpError(response.code)
-            val bytes = response.body?.bytes() ?: throw IOException("empty response")
-            // A server that ignores Range sends the whole file from the start.
-            return if (range != null && response.code == 200) bytes.copyOfRange(range.first.toInt(), minOf(bytes.size.toLong(), range.last + 1).toInt()) else bytes
+            return response.packBytes(range, partial, MAX_POINTER)
         }
     }
 
@@ -169,12 +252,14 @@ class TopoPacks(
      * One tile's compressed block: from disk when it has been read before, else from the server. Null when it
      * cannot be had now; the layer asks again when told to retry.
      */
-    fun block(slot: Int, level: Int, tx: Int, ty: Int, offset: Long, length: Int): ByteArray? {
-        val pack = state.value.firstOrNull { it.slot == slot } ?: return null
-        if (length !in 1..MAX_BLOCK || offset < 0) return null
+    fun block(source: Int, level: Int, tx: Int, ty: Int, offset: Long, length: Int, localOnly: Boolean = false): ByteArray? {
+        val pack = state.value.firstOrNull { it.source == source } ?: return null
+        if (length !in 1..MAX_BLOCK || offset < pack.head.size || offset > Long.MAX_VALUE - length ||
+            (pack.pointer.bytes > 0L && offset > pack.pointer.bytes - length)) return null
         pins?.block(pack.pointer.name, level, tx, ty, length)?.let { return it }
         val file = File(File(cache, pack.pointer.name), "$level/${tx}_$ty")
         if (file.length() == length.toLong()) runCatching { return file.readBytes().also { touch(file) } }
+        if (localOnly || !connected()) return null
         return try {
             // Only a true partial response: a portal page or a server ignoring Range must not be kept as a tile.
             get(pack.pointer.url, offset until offset + length, partial = true).takeIf { it.size == length }?.also { bytes ->
@@ -186,13 +271,22 @@ class TopoPacks(
         }
     }
 
+    /** Only discard the bytes that actually failed decoding. A repair or a
+     * different edition may have arrived since the native worker read them. */
+    fun reject(source: Int, level: Int, tx: Int, ty: Int, bytes: ByteArray) {
+        val name = state.value.firstOrNull { it.source == source }?.pointer?.name ?: return
+        val file = File(File(cache, name), "$level/${tx}_$ty")
+        synchronized(writeLock(file)) { file.discardMatching(bytes) }
+        pins?.reject(name, level, tx, ty, bytes)
+    }
+
     /** A read marks a block as wanted, at most once an hour: the oldest go first when the cache is full. */
     private fun touch(file: File) {
         val now = System.currentTimeMillis()
         if (now - file.lastModified() > 3_600_000) file.setLastModified(now)
     }
 
-    private fun replace(file: File, bytes: ByteArray) {
+    private fun replace(file: File, bytes: ByteArray) = synchronized(writeLock(file)) {
         val temp = File(file.path + ".tmp")
         temp.writeBytes(bytes)
         if (!temp.renameTo(file)) { temp.delete(); throw IOException("could not write ${file.name}") }
@@ -215,23 +309,32 @@ class TopoPacks(
         private val SLOTS = listOf("current.json", "topo250.json")
         private val ADDRESS = Regex("/topo/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.tpk")
         /** More than a national pack's header, so one request usually reads it all. */
+        private const val MAX_POINTER = 64 shl 10
         private const val HEAD_GUESS = 256L shl 10
-        private const val MAX_HEAD = 8 shl 20
-        private const val MAX_BLOCK = 64 shl 20
+        internal const val MAX_HEAD = 8 shl 20
+        internal const val MAX_BLOCK = 64 shl 20
+
+        /** Older cache entries have no digest. Check their structure before
+         * advertising availability or allowing them to seed a repair. */
+        internal fun legacyIndex(head: ByteArray) =
+            TopoNative.available && TopoNative.checkBlocks(head, emptyArray()) == 0L
         private const val UNREACHABLE_AFTER = 3
 
-        /**
-         * Per slot, the pack to draw while the server is out of reach: the newest unless no area keeps it and an
-         * area keeps an older one (then the newest such). One pack per slot, so an area still on an older pack
-         * than another area's goes blank offline until it is updated.
-         */
-        internal fun offlineChoice(latest: Map<Int, String>, kept: List<TopoPins.Kept>): Map<Int, String> {
-            val keptNames = kept.map { it.name }.toSet()
+        /** Prefer the newest edition kept here, separately for each sheet.
+         * Outside saved areas retain the best general offline fallback. */
+        internal fun offlineChoice(latest: Map<Int, String>, kept: List<TopoPins.Kept>, local: Set<String> = emptySet()): Map<Int, String> {
             return (latest.keys + kept.map { it.slot }).associateWith { slot ->
-                latest[slot]?.takeIf { it in keptNames }
-                    ?: kept.filter { it.slot == slot }.maxWithOrNull(compareBy({ it.built.orEmpty() }, { it.name }))?.name
+                val saved = kept.filter { it.slot == slot }
+                val candidates = saved.filter { it.name in local }.ifEmpty { saved }
+                latest[slot]?.takeIf { current -> candidates.any { it.name == current } }
+                    ?: candidates.maxWithOrNull(compareBy({ it.built.orEmpty() }, { it.name }))?.name
                     ?: latest.getValue(slot)
             }
         }
     }
 }
+
+/** Caller holds the same lock used to install a replacement. */
+internal fun File.discardMatching(bytes: ByteArray): Boolean = runCatching {
+    length() == bytes.size.toLong() && readBytes().contentEquals(bytes) && delete()
+}.getOrDefault(false)

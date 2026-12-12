@@ -9,6 +9,15 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import kotlinx.coroutines.flow.update
+import nz.bushline.app.doc.DocGuide
+import nz.bushline.app.offline.AreaDraft
+import nz.bushline.shared.doc.DocHut
+import nz.bushline.shared.doc.GuideAlert
+import nz.bushline.shared.doc.GuideAlerts
+import nz.bushline.shared.tileapi.Point
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -25,6 +34,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import nz.bushline.app.shell.BushlineLayout
 import nz.bushline.app.shell.CameraReadout
 import nz.bushline.app.shell.Detent
+import nz.bushline.app.shell.GeoLink
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellActions
@@ -95,14 +105,32 @@ class LiveChromeTest {
         rule.onNodeWithContentDescription("Off route. last matched", substring = true).assertIsDisplayed()
     }
 
+    @Test fun nextControlOnlyAppearsWithARecentUnambiguousMatch() {
+        val path = section.copy(points = listOf(SectionPoint(section.vertices.lastIndex, section.endMetres, "Saddle")))
+        val matched = recording(ProjectionStatus.MATCHED, 1).copy(section = path)
+        val live = mutableStateOf(LiveUi(recording = matched, now = now))
+        rule.setContent {
+            AlidadeTheme { BushlineLayout(full, ShellActions({}, {}, {}), live.value) { Box(Modifier) } }
+        }
+        rule.onNodeWithText("Next · Saddle").assertIsDisplayed()
+        rule.onNodeWithTag("follow-next").performClick()
+        rule.assertTouchTargets()
+        for (other in listOf(matched.copy(status = ProjectionStatus.AMBIGUOUS), matched.copy(status = ProjectionStatus.OFF_ROUTE),
+            matched.copy(lastFix = fix(45)), matched.copy(state = SessionState.PAUSED))) {
+            rule.runOnUiThread { live.value = live.value.copy(recording = other) }
+            rule.onNodeWithTag("follow-next").assertDoesNotExist()
+        }
+    }
+
     @Test fun offlineMapsSayWhatTheBuildCanDownloadAndWhatIsKept() {
         val graph = (androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as BushlineApplication).graph
         rule.launchChrome(full.open(Route.Offline).copy(detent = Detent.Full))
         rule.waitUntil(10_000) { !graph.offline.state.value.opening }
         if (graph.offline.state.value.configured) rule.onNode(hasText("Download an area") and hasClickAction()).assertIsDisplayed()
         else rule.onNodeWithText("This build has no map server", substring = true).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("DOC tracks, huts and campsites").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("free on this phone", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Storage").performScrollTo().assertIsDisplayed()
+        // The storage rule speaks as one node: what Bushline keeps, then the free space.
+        rule.onNodeWithContentDescription("free.", substring = true).performScrollTo().assertIsDisplayed()
         rule.assertTouchTargets()
     }
 
@@ -114,6 +142,40 @@ class LiveChromeTest {
         }
         rule.onNodeWithText("Download an area").assertIsDisplayed()
         rule.assertTouchTargets()
+    }
+
+    @Test fun aHandDrawnAreaCannotBeAcceptedUntilItsEdgesAreValid() {
+        val drafts = (rule.activity.application as BushlineApplication).graph.offline.draft
+        val previous = drafts.value
+        try {
+            drafts.value = AreaDraft(layers = setOf("osm"), name = "Custom area")
+            rule.launchChrome(ShellState(camera = camera).open(Route.Offline).open(Route.NewArea))
+            rule.onNodeWithTag("draw-area").performClick()
+            rule.onNodeWithText("Use area").assertIsNotEnabled()
+            val a = Point(173.0, -41.0)
+            val b = Point(173.1, -41.0)
+            val c = Point(173.1, -41.1)
+            val d = Point(173.0, -41.1)
+            rule.runOnIdle { drafts.update { r -> r?.edit { it.add(a).add(b).add(d).add(c) } } }
+            rule.onNodeWithText("Edges cross", substring = true).assertIsDisplayed()
+            rule.onNodeWithText("Use area").assertIsNotEnabled()
+            val undo = rule.onNodeWithContentDescription("Undo corner change")
+            val left = undo.fetchSemanticsNode().boundsInRoot.left
+            undo.performClick()
+            rule.onNodeWithText("Use area").assertIsEnabled()
+            assertTrue(undo.fetchSemanticsNode().boundsInRoot.left == left)
+            rule.onNodeWithContentDescription("Redo corner change").performClick()
+            rule.onNodeWithText("Use area").assertIsNotEnabled()
+            undo.performClick()
+            rule.onNodeWithText("Use area").performClick()
+            rule.onNodeWithText("Edit").assertIsDisplayed()
+            assertTrue(drafts.value?.ring == listOf(a, b, d))
+            assertTrue(drafts.value?.name == "Custom area" && drafts.value?.layers == setOf("osm"))
+            rule.onNodeWithTag("draw-area").performClick()
+            rule.onNodeWithText("Use rectangle").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Area to download", substring = true).assertIsDisplayed()
+            assertTrue(drafts.value?.drawing == null)
+        } finally { drafts.value = previous }
     }
 
     @Test fun positionShowsSatellitesUsedAndConstellations() {
@@ -157,6 +219,21 @@ class LiveChromeTest {
             SemanticsMatcher("compass button") { n -> n.config.getOrNull(SemanticsActions.OnClick)?.label == "return to north up" })
     }
 
+    @Test fun nextHutSpeaksItsOwnAlertCountAndLinksBackToThePreview() {
+        val hut = DocHut("doc:H1", "H1", "Coast Hut", LatLon(-40.96, 173.055), "hut", emptyMap())
+        val doc = TEST_DOC.copy(huts = listOf(hut))
+        val alerts = listOf("First notice", "Second notice").map { GuideAlert(null, it, emptyList()) }
+        val guide = DocGuide(emptyMap(), emptyList(), mapOf(hut.id to GuideAlerts(null, alerts)), "test", null, "")
+        val c = rule.launchChrome(ShellState(camera = camera).follow("doc:M"), LiveUi(now = now, doc = doc, guide = guide))
+        rule.waitUntil(6000) { rule.onAllNodesWithText("Coast Hut").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("2 DOC alerts").assertIsDisplayed()
+        rule.onNodeWithTag("follow-next").performClick()
+        rule.waitForIdle()
+        assertTrue(c.state!!.route == Route.Hut(hut.id))
+        rule.onNodeWithText("First notice", substring = true).assertIsDisplayed()
+        assertTrue(c.state!!.back().route == Route.Follow("doc:M"))
+    }
+
     @Test fun followIsOneStartWithTheOtherWayAndPiecesSecondary() {
         val c = rule.launchChrome(ShellState(camera = camera).follow("doc:M").copy(detent = Detent.Full), LiveUi(now = now))
         rule.onNodeWithText("Follow").assertIsDisplayed()
@@ -175,15 +252,57 @@ class LiveChromeTest {
         rule.assertTouchTargets()
     }
 
+    @Test fun openANamedDocTrackFromItsLinkAndKeepAPlanUnderneath() {
+        val link = GeoLink.Doc("doc:M", LatLon(-43.0, 175.0))
+        val started = ShellState(camera = camera).startPlan(nz.bushline.app.shell.PlanDraft())
+        val captured = rule.launchChrome(started.open(Route.SharedDoc(link)), LiveUi(now = now))
+        rule.waitUntil(5_000) { captured.state?.route == Route.Track("doc:M") }
+        assertTrue(captured.state!!.back().route == Route.Plan)
+        assertTrue(captured.state!!.stack.none { it is Route.SharedDoc })
+    }
+
     @Test fun savedRouteCanBeFollowedEditedAndShared() {
         val pts = listOf(LatLon(-40.96, 173.05), LatLon(-40.96, 173.06))
-        val r = SavedRoute("r1", "Ridge loop", pts.map(Pt::of), RoutePlanner.legs(pts, null), 1, 1)
-        rule.launchChrome(full.open(Route.SavedRoute("r1")).copy(detent = Detent.Full), LiveUi(yours = LibraryFile(routes = listOf(r))))
-        rule.onNodeWithText("Your route").assertIsDisplayed()
+        val r = SavedRoute("r1", "Ridge loop", pts.map(Pt::of), RoutePlanner.legs(pts, null), 1, 1,
+            pointNames = mapOf(0 to "Camp", 1 to "South ridge"))
+        val captured = rule.launchChrome(full.open(Route.SavedRoute("r1")).copy(detent = Detent.Full), LiveUi(yours = LibraryFile(routes = listOf(r))))
+        rule.onNodeWithText("Ridge loop").assertIsDisplayed()
         rule.onNode(hasText("Follow") and hasClickAction()).assertIsDisplayed()
         rule.onNode(hasText("Edit") and hasClickAction()).assertIsDisplayed()
         rule.onNodeWithContentDescription("Share Ridge loop as GPX").assertIsDisplayed()
-        rule.onNodeWithText("cross-country", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("with no track", substring = true).assertIsDisplayed()
+        rule.onNode(hasText("Follow") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { captured.state?.draft?.saved != null }
+        assertTrue(captured.starts.isEmpty())
+        rule.onNodeWithText("with no track", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Records your walk", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Next · South ridge").assertIsDisplayed()
+        rule.onNodeWithText("Other way").performClick()
+        rule.onNodeWithText("Next · Camp").assertIsDisplayed()
+        rule.onNodeWithText("Reverse", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("start-walk").performClick()
+        val selected = captured.starts.single()
+        assertTrue(selected.routeId == "route:r1")
+        assertTrue(selected.direction == nz.bushline.shared.tracking.TravelDirection.REVERSE)
+        assertTrue(SectionChoice.startPoint(selected) == pts.last())
+    }
+
+    @Test fun followingAnEarlierWalkOffersEachRunAndStartsOnlyTheChosenOne() {
+        val runs = listOf(-40.96, -40.99).mapIndexed { index, lat ->
+            listOf(RecordedPoint(LatLon(lat, 173.05), 1_000L + index * 100_000L, 5.0),
+                RecordedPoint(LatLon(lat, 173.06), 61_000L + index * 100_000L, 5.0))
+        }
+        val captured = rule.launchChrome(full.open(Route.Recording("w1")).copy(detent = Detent.Full),
+            LiveUi(walks = listOf(RecordingSummary("w1", "Morning walk", 1_000, 161_000, runs, true))))
+        rule.onNodeWithText("Follow").performClick()
+        rule.waitUntil(5_000) { captured.state?.draft?.saved != null }
+        rule.onNodeWithText("Piece 2").performScrollTo().performClick()
+        rule.waitUntil(5_000) { captured.state?.draft?.partIndex == 1 }
+        rule.onNodeWithTag("start-walk").performScrollTo().performClick()
+        val selected = captured.starts.single()
+        assertTrue(selected.routeId == "walk:w1")
+        assertTrue(selected.partId == "part-2")
+        assertTrue(selected.vertices.map { it.point } == runs[1].map { it.at })
     }
 
     @Test fun aWalkWithNoRouteShowsDistanceTimeAndFreshnessButNoRouteProgress() {
@@ -249,7 +368,20 @@ class LiveChromeTest {
             LiveUi(walks = listOf(RecordingSummary("w1", "Morning walk", 1_000, 61_000, runs, true))))
         // The title shows twice: in the header and in the Name field below it.
         rule.onAllNodesWithText("Morning walk")[0].assertIsDisplayed()
-        rule.onNodeWithText("left as a gap", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("a gap in this walk. The distance skips it.", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNode(hasText("Share GPX") and hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test fun aFinishedRecordingLinksStraightToTheRightLibraryWalk() {
+        val run = listOf(RecordedPoint(LatLon(-40.96, 173.05), 1_000, 5.0),
+            RecordedPoint(LatLon(-40.9601, 173.05), 11_000, 5.0))
+        val walk = RecordingSummary("w2", "First steps", 1_000, 11_000, listOf(run), true)
+        val ended = RecordingUi(walk.id, walk.title, SessionState.STOPPED, null, fixCount = 2, walkedMetres = walk.distance)
+        val captured = rule.launchChrome(full, LiveUi(walks = listOf(walk), recording = ended))
+        rule.onNodeWithText("10 s · Saved to Walks", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("View walk").performClick()
+        rule.waitForIdle()
+        assertTrue(captured.state?.route == Route.Recording(walk.id))
+        rule.onNodeWithText("Share GPX").assertIsDisplayed()
     }
 }

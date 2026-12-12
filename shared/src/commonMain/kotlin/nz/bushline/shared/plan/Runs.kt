@@ -76,8 +76,8 @@ object NetworkLeg {
  * Whether the runs' starts are in order and inside the points, as [NetworkLeg.of] writes them. A leg
  * from a damaged file whose runs are not is drawn and measured as one line, like a leg without runs.
  */
-private val Leg.runsFit: Boolean get() = runs.isNotEmpty() && runs.first().start >= 0 && runs.last().start < points.lastIndex &&
-    runs.zipWithNext().all { (a, b) -> a.start < b.start }
+private val Leg.runsFit: Boolean get() = runs.isNotEmpty() && runs.first().start == 0 && runs.last().start < points.lastIndex &&
+    (1 until runs.size).all { runs[it - 1].start < runs[it].start }
 
 /** The points of each of a leg's runs, in order; one run of no known kind for a leg that has none. */
 fun Leg.runLines(): List<Pair<LegRun?, List<Pt>>> =
@@ -85,7 +85,7 @@ fun Leg.runLines(): List<Pair<LegRun?, List<Pt>>> =
     else runs.mapIndexed { i, r -> r to points.subList(r.start.coerceIn(0, points.lastIndex), ((runs.getOrNull(i + 1)?.start ?: points.lastIndex) + 1).coerceIn(1, points.size)) }
 
 /** Metres of a leg that lie on the network rather than between a point and it. */
-val Leg.onNetwork: Double get() = runs.filter { it.kind != RunKind.OFF.code }.sumOf { it.metres }
+val Leg.onNetwork: Double get() = runs.sumOf { if (it.kind < 0 || it.kind == RunKind.OFF.code) 0.0 else it.metres }
 
 /**
  * What a stretch runs over, as a tramper sorts it: every road surface is one, a cycle track is a track,

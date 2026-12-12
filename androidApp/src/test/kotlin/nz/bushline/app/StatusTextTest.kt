@@ -10,6 +10,7 @@ import nz.bushline.app.shell.StatusText
 import nz.bushline.app.shell.spokenBearing
 import nz.bushline.app.shell.Credit
 import nz.bushline.app.tileapi.NetStatus
+import nz.bushline.app.topo.TopoDetail
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.LocationAccess
 import nz.bushline.app.tracking.LocationDemand
@@ -20,7 +21,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StatusTextTest {
+    @Test fun visibleTopoGapsOfferAUsefulActionForTheCurrentConnection() {
+        fun status(detail: TopoDetail, online: Boolean = false, locate: Boolean = false) =
+            StatusText.line(locate, LiveUi(net = NetStatus(online = online)), true, false, detail)
+        for (detail in listOf(TopoDetail.Partial, TopoDetail.Missing)) {
+            assertEquals(StatusAction.Wider, status(detail)?.action)
+            assertEquals(StatusAction.Retry, status(detail, online = true)?.action)
+            assertEquals(StatusAction.AllowLocation, status(detail, locate = true)?.action)
+        }
+        assertNull(status(TopoDetail.Reduced)?.action)
+        assertEquals(StatusAction.OfflineMaps, status(TopoDetail.Normal)?.action)
+        assertNull(status(TopoDetail.Normal, online = true))
+        assertEquals(10.7, StatusText.widerZoom(15.0), 0.0)
+        assertEquals(8.3, StatusText.widerZoom(10.7), 0.0)
+        assertEquals(5.0, StatusText.widerZoom(8.3), 0.0)
+    }
+
     private val precise = LiveLocation(access = LocationAccess.PRECISE, source = LocationSourceState.REQUESTING, demands = setOf(LocationDemand.MAP))
+
+    @Test fun limitedDetailHasOneCompactActionAndNoWarningBeforeTheLocalCheck() {
+        val blank = LiveUi(net = NetStatus(online = false))
+        assertNull(StatusText.overview(blank, 4.5))
+        val country = blank.copy(overviewOnly = true)
+        assertEquals(StatusAction.InternetSettings, StatusText.overview(country, 4.5)!!.action)
+        assertEquals(StatusAction.ShowNZ, StatusText.overview(country, 10.0)!!.action)
+        assertEquals(StatusAction.Retry, StatusText.overview(country.copy(net = NetStatus(online = true, serverDown = true)), 5.0)!!.action)
+    }
 
     @Test fun noMapSaysWhyAndWhatToDo() {
         assertEquals("You're offline", StatusText.noMap(true, NetStatus(online = false)).title)
@@ -72,9 +98,9 @@ class StatusTextTest {
         assertEquals("Map data", Credit.line(emptyList()))
     }
 
-    @Test fun welcomeOpensFullAndLeavesForGood() {
+    @Test fun welcomeLeavesTheMapVisibleAndDismissesToHome() {
         val s = ShellState().open(Route.Welcome)
-        assertEquals(Detent.Full, s.detent)
+        assertEquals(Detent.Peek, s.detent)
         assertEquals(listOf(Route.Home), s.home().stack)
     }
 }

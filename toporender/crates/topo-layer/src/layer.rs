@@ -48,6 +48,8 @@ pub struct Layer {
     main: Side,
     overview: Option<Side>,
     overview_on: bool,
+    /// A local-only source may look for another stored level after a miss.
+    pub local_levels: bool,
     /// Oldest first; the last is the one being drawn into.
     gens: Vec<Generation>,
     textures: Textures,
@@ -70,6 +72,7 @@ impl Layer {
             main: Side::new(format, main, &opts),
             overview: None,
             overview_on: false,
+            local_levels: false,
             gens: Vec::new(),
             textures: Textures::default(),
             sealer: None,
@@ -104,7 +107,7 @@ impl Layer {
         let cell = [(w / (w / CELL_MAX[0]).ceil()).ceil() as u32, (h / (h / CELL_MAX[1]).ceil()).ceil() as u32];
         self.textures.settle(frame, cell);
         let merc = Mercator { a: cam.mercator };
-        let (_, upp) = merc.view(w, h);
+        let (screen, upp) = merc.view(w, h);
         self.overview_on = self.overview.is_some() && if self.overview_on { cam.zoom < MAIN_ABOVE } else { cam.zoom < OVERVIEW_BELOW };
         let overview_on = self.overview_on;
         out.overview = overview_on;
@@ -195,7 +198,10 @@ impl Layer {
             side.map.choose_level(&ringed, upp_gen)
         });
         side.map.pin_level(Some(level));
-        let loading = side.map.update(gpu, wanted, upp_gen);
+        side.map.local_levels = self.local_levels;
+        let loading = side.map.update_view(gpu, wanted, screen, upp_gen);
+        out.detail = side.map.detail;
+        out.more |= side.map.reselect;
         out.missing = side.map.shown_and_missing().1 as u32;
 
         // Cells on screen, nearest the middle first, then the ring round them: all of it at rest, the part ahead while moving.

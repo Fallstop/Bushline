@@ -57,6 +57,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: web
 
+      - run: pnpm test
+        working-directory: web
+
       - name: Deploy
         working-directory: web
         env:

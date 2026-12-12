@@ -2,7 +2,8 @@ package nz.bushline.app.offline
 
 import kotlinx.serialization.json.*
 import nz.bushline.app.download.DurableFiles
-import nz.bushline.shared.tileapi.Point
+import nz.bushline.shared.tileapi.*
+import nz.bushline.shared.offline.AreaQuotes
 import java.io.File
 
 /**
@@ -21,7 +22,20 @@ data class AreaRecord(
     val next: Int = 1,
     /** An update to the current release was asked for but has not been prepared in the store yet. */
     val updateRequested: Boolean = false,
-)
+    /** The accepted quote until the transfer has its own durable receipt. */
+    val pendingTiles: List<TileReceipt> = emptyList(),
+) {
+    fun tilesFor(indices: List<CellIndex>, previous: List<TileReceipt>): List<TileReceipt> =
+        pendingTiles.ifEmpty { previous }.mapNotNull { tiles ->
+            val index = indices.firstOrNull { it.layer.id == tiles.layer.id } ?: return@mapNotNull null
+            val overview = tiles.parts.keys.all { it.z < index.layer.cellZoom }
+            tiles.forWindow(TileWindow.find(index, ring, overviewOnly = overview, limit = maxOf(TileWindow.LIMIT, tiles.parts.size)))
+        }
+
+    fun plan(indices: List<CellIndex>, installed: Set<String>, previous: Set<String>, tiles: List<TileReceipt>): DownloadPlan =
+        if (tiles.isEmpty()) AreaPlanner.plan(indices, ring, AreaQuotes.ALL_ZOOMS, installed, previous)
+        else requireNotNull(AreaQuotes.prepare(indices, ring, installed).withTiles(tiles).select(layers, previous).plan)
+}
 
 /** One small JSON file per area, written atomically. Synchronous IO. */
 class AreaRecords(private val dir: File, private val disk: DurableFiles = DurableFiles()) {
@@ -46,6 +60,7 @@ class AreaRecords(private val dir: File, private val disk: DurableFiles = Durabl
         fun encode(r: AreaRecord): String = buildJsonObject {
             put("v", 1); put("id", r.id); put("name", r.name); put("created", r.created)
             put("wanted", r.wanted); put("next", r.next); put("updateRequested", r.updateRequested)
+            if (r.pendingTiles.isNotEmpty()) putJsonArray("tileSets") { r.pendingTiles.forEach { add(it.json()) } }
             putJsonArray("layers") { r.layers.sorted().forEach { add(it) } }
             putJsonArray("ring") { r.ring.forEach { p -> addJsonArray { add(p.lon); add(p.lat) } } }
         }.toString()
@@ -61,6 +76,8 @@ class AreaRecords(private val dir: File, private val disk: DurableFiles = Durabl
                 o.getValue("layers").jsonArray.map { migrateLayer(it.jsonPrimitive.content) }.toSet(),
                 o.getValue("created").jsonPrimitive.long, o.getValue("wanted").jsonPrimitive.boolean,
                 o.getValue("next").jsonPrimitive.int, o["updateRequested"]?.jsonPrimitive?.boolean ?: false,
+                o["tileSets"]?.let { TileReceipt.readAll(it.jsonArray) }
+                    ?: listOfNotNull(o["heights"]?.let { TileReceipt.parse(it.jsonObject, legacyTerrain = true) }),
             )
         }
     }

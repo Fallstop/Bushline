@@ -4,7 +4,8 @@
 //! Layout: the length of the head (u32, little-endian), the head (everything
 //! small, with the length of each bulk array), then the bulk arrays one after
 //! another: vertices, indices, line instances, then each raster's samples.
-//! Short indices add a table of vertex windows at the end of the head.
+//! Short indices add a table of vertex windows. Large worker transfers can
+//! append conservative draw bounds after that table (empty for u32 indices).
 //! This is private to workers and the page from the same build. Pack
 //! files are unchanged. A head without that table still uses u32 indices.
 
@@ -14,9 +15,16 @@ use bytemuck::Zeroable;
 use std::borrow::Cow;
 use topo_core::geom::Pt;
 use topo_core::scene::{RasterLayer, Scene};
-use topo_gpu::IndexWindow;
 use topo_gpu::mesh::{Cmd, CmdKind, LineInst, TileMesh, TriVertex};
+use topo_gpu::{DrawBounds, IndexWindow};
 use topo_pack::wire::{Reader, Writer};
+
+/// Layout of a worker's bulk arrays and the optional CPU-side draw index.
+pub struct TransferLayout {
+    pub sizes: Vec<usize>,
+    pub windows: Vec<IndexWindow>,
+    pub bounds: Option<DrawBounds>,
+}
 
 impl Prepared {
     pub fn encode(&self) -> Vec<u8> {
@@ -26,6 +34,16 @@ impl Prepared {
     /// Header and arrays separately so a worker can copy them straight
     /// into one transferable ArrayBuffer, without a second tile in WASM.
     pub fn encode_parts(&self) -> Vec<Cow<'_, [u8]>> {
+        self.parts(None)
+    }
+
+    /// A worker can append the small draw index to its header. Geometry still
+    /// goes straight from the transferable buffer into the GPU upload.
+    pub fn worker_parts(&self) -> Vec<Cow<'_, [u8]>> {
+        self.parts(self.bulk.as_ref().and_then(|s| s.bounds()))
+    }
+
+    fn parts(&self, bounds: Option<&DrawBounds>) -> Vec<Cow<'_, [u8]>> {
         let (m, s) = (&self.mesh, &self.scene);
         let mut parts = Vec::with_capacity(4 + s.rasters.len());
         parts.push(Cow::Borrowed(&[][..]));
@@ -75,12 +93,18 @@ impl Prepared {
             w.u8(r.plate);
             w.uint(part.len() as u64);
         }
-        if !windows.is_empty() {
+        if !windows.is_empty() || bounds.is_some() {
             w.uint(windows.len() as u64);
             for window in windows {
                 w.uint(window.first as u64);
                 w.uint(window.base as u64);
             }
+        }
+        if let Some(bounds) = bounds {
+            let (width, triangles, lines) = bounds.parts();
+            w.f32(width);
+            w.bytes(triangles);
+            w.bytes(lines);
         }
         let len = (w.buf.len() - 4) as u32;
         w.buf[..4].copy_from_slice(&len.to_le_bytes());
@@ -153,6 +177,11 @@ impl Prepared {
 
     /// As `decode_head`, including the vertex windows needed for short indices.
     pub fn decode_upload_head(head: &[u8]) -> Result<(Prepared, Vec<usize>, Vec<IndexWindow>)> {
+        let (p, layout) = Self::decode_worker_head(head)?;
+        Ok((p, layout.sizes, layout.windows))
+    }
+
+    pub fn decode_worker_head(head: &[u8]) -> Result<(Prepared, TransferLayout)> {
         let mut r = Reader::new(head, usize::MAX);
         let origin = Pt::new(r.f64()?, r.f64()?);
         let clip = [r.f32()?, r.f32()?, r.f32()?, r.f32()?];
@@ -188,7 +217,7 @@ impl Prepared {
         let mut windows: Vec<IndexWindow> = Vec::new();
         if !r.is_empty() {
             let count = r.count::<IndexWindow>()?;
-            ensure!((1..=IndexWindow::LIMIT).contains(&count) && sizes[1] % 6 <= 2, "bad index table");
+            ensure!(if count == 0 { !r.is_empty() } else { count <= IndexWindow::LIMIT && sizes[1] % 6 <= 2 }, "bad index table");
             for _ in 0..count {
                 let first = u32::try_from(r.uint()?)?;
                 let base = u32::try_from(r.uint()?)?;
@@ -197,9 +226,15 @@ impl Prepared {
                 ensure!((base as usize) < sizes[0] / size_of::<TriVertex>(), "bad vertex base");
                 windows.push(IndexWindow { first, base });
             }
-            ensure!(r.is_empty(), "unexpected bytes after index table");
         }
         let index_count = if windows.is_empty() { sizes[1] / 4 } else { sizes[1] / 6 * 3 };
+        let bounds = if r.is_empty() {
+            None
+        } else {
+            let b = DrawBounds::from_parts(r.f32()?, r.bytes()?, r.bytes()?, index_count, sizes[2] / size_of::<LineInst>()).context("bad draw bounds")?;
+            ensure!(r.is_empty(), "unexpected bytes after draw bounds");
+            Some(b)
+        };
         for c in &cmds {
             let end = c.start.checked_add(c.count).context("bad draw range")? as usize;
             let valid = match c.kind {
@@ -210,6 +245,6 @@ impl Prepared {
             ensure!(c.mode <= 2 && valid, "bad draw command");
         }
         let mesh = TileMesh { origin, verts: Vec::new(), indices: Vec::new(), lines: Vec::new(), cmds, dashes, clip, quant };
-        Ok((Prepared { mesh, scene: Scene { metres_per_mm, rasters, ..Scene::default() }, bulk: None }, sizes, windows))
+        Ok((Prepared { mesh, scene: Scene { metres_per_mm, rasters, ..Scene::default() }, bulk: None }, TransferLayout { sizes, windows, bounds }))
     }
 }

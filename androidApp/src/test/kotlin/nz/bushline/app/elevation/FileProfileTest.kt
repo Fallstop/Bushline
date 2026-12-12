@@ -14,10 +14,26 @@ class FileProfileTest {
 
     @Test fun extremesAndReadoutUseEveryPointAndDrawingKeepsTheSummit() {
         val f = FileProfile.of(listOf(part))!!
-        assertEquals(1830.0, f.max!!, 0.0)
+        assertEquals(1830.0, f.max, 0.0)
         val summitAt = nz.bushline.shared.geo.Polyline.length(part.take(1235))
         assertEquals(1830.0, f.heightAt(summitAt)!!, 1e-6)
         assertTrue(f.series().runs.flatten().any { it.second == 1830.0 })
+    }
+
+    @Test fun chartAndMapUseTheSamePieceWithoutSpanningTheGapOrGoingRoundTheWorld() {
+        val a = listOf(LatLon(-42.0, 179.8, 100.0), LatLon(-42.0, -179.8, 200.0))
+        val b = listOf(LatLon(-45.0, 171.0, 40.0), LatLon(-45.0, 171.2, 20.0))
+        val f = FileProfile.of(listOf(a, b, bare))!!
+        val boundary = nz.bushline.shared.geo.Polyline.length(a)
+        assertEquals(150.0, f.heightAt(boundary / 2)!!, 1e-9)
+        assertEquals(180.0, kotlin.math.abs(f.positionAt(boundary / 2)!!.lon), 1e-9)
+        assertEquals(b.first(), f.positionAt(boundary))
+        assertEquals(40.0, f.heightAt(boundary)!!, 1e-8)
+        assertEquals(100.0, f.ascent, 0.0)
+        assertEquals(20.0, f.descent, 0.0)
+        assertEquals(bare.last().lon, f.positionAt(f.length)!!.lon, 1e-8)
+        assertNull(f.heightAt(f.length))
+        assertNull(f.positionAt(-0.1))
     }
 
     @Test fun aPartWithoutHeightsIsAGapAndNotJoined() {

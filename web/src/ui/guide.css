@@ -107,3 +107,6 @@
   .lb-card { --w: min(calc(100vw - 456px), 680px); }
   .lb-arrows { left: calc(50% + 212px); width: min(calc(100% - 440px), 808px); }
 }
+
+.g-alerts-compact .g-alert-heading { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.g-alerts-compact summary { min-height: 44px; }

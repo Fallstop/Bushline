@@ -1,6 +1,7 @@
 package nz.bushline.shared.tracking
 
 import kotlinx.serialization.Serializable
+import nz.bushline.shared.geo.Geodesy
 import nz.bushline.shared.geo.LatLon
 
 @Serializable
@@ -52,6 +53,14 @@ data class FixPolicy(
     val allowMock: Boolean = false,
 ) {
     init { require(maxAgeNanos > 0 && maxAccuracyMetres.isFinite() && maxAccuracyMetres > 0) }
+
+    /** Two quality-accepted fixes may still be too far apart to join. Keep both without
+     * adding a spurious line to the walk. Allow 15 m/s plus both accuracy radii. */
+    fun jump(previous: PositionFix, fix: PositionFix): Boolean {
+        val seconds = (fix.time.elapsedNanos - previous.time.elapsedNanos) / 1e9
+        val limit = 15.0 * seconds + requireNotNull(previous.horizontalAccuracyMetres) + requireNotNull(fix.horizontalAccuracyMetres)
+        return Geodesy.distance(previous.point, fix.point) > limit
+    }
     fun reject(fix: PositionFix, now: ClockReading, previous: PositionFix? = null): FixRejection? = when {
         fix.time.bootId != now.bootId -> FixRejection.OTHER_BOOT
         // A delayed callback is not evidence that the current stream lost its fix.

@@ -10,6 +10,7 @@
 pub mod build;
 mod check;
 pub mod codec;
+pub mod coverage;
 #[cfg(not(target_arch = "wasm32"))]
 mod file;
 #[cfg(not(target_arch = "wasm32"))]
@@ -101,6 +102,26 @@ pub struct Header {
     pub levels: Vec<u8>,
 }
 
+impl Header {
+    /// All levels intersecting the geographic bounds of an offline map. Project the
+    /// outline, not just two corners, because constant latitude curves in NZTM.
+    pub fn tiles_in(&self, [west, south, east, north]: [f64; 4]) -> impl Iterator<Item = &Entry> {
+        let mut bounds = BBox::EMPTY;
+        for i in 0..=8 {
+            let t = i as f64 / 8.0;
+            let (lon, lat) = (west + t * (east - west), south + t * (north - south));
+            for (x, y) in [(lon, south), (lon, north), (west, lat), (east, lat)] {
+                let p = topo_core::proj::to_nztm(x, y);
+                bounds = bounds.union(BBox::new(p.x, p.y, p.x, p.y));
+            }
+        }
+        self.tiles.iter().filter(move |e| {
+            let tile = self.grid.at(e.level).bbox(e.tx, e.ty);
+            tile.min_x < bounds.max_x && tile.max_x > bounds.min_x && tile.min_y < bounds.max_y && tile.max_y > bounds.min_y
+        })
+    }
+}
+
 fn unzstd(bytes: &[u8]) -> Result<Vec<u8>> {
     let dec = ruzstd::decoding::StreamingDecoder::new(bytes).map_err(|e| anyhow::anyhow!("zstd: {e}"))?;
     // A pack made by the writer includes the decompressed size. Treat it
@@ -131,7 +152,7 @@ pub fn read_header(head: &[u8]) -> Result<Header> {
     let len = header_len(head)?;
     let Some(body) = head.get(PREFIX..len) else { bail!("pack header is truncated") };
     let mut r = wire::Reader::new(body, MAX_INDEX);
-    let version = r.uint()? as u32;
+    let version = u32::try_from(r.uint()?)?;
     if version != VERSION {
         bail!("pack version {version} is not supported (expected {VERSION})");
     }
@@ -141,8 +162,19 @@ pub fn read_header(head: &[u8]) -> Result<Header> {
     }
     let style = codec::decode_style(&unzstd(r.bytes()?)?)?;
     let mut tiles = Vec::new();
+    let mut next = len as u64;
     for _ in 0..r.count::<Entry>()? {
-        tiles.push(Entry { level: r.uint()?.min(MAX_LEVEL as u64) as u8, tx: r.int()? as i32, ty: r.int()? as i32, offset: r.uint()?, len: r.uint()? as u32 });
+        let entry = Entry { level: r.uint()?.try_into()?, tx: r.int()?.try_into()?, ty: r.int()?.try_into()?, offset: r.uint()?, len: r.uint()?.try_into()? };
+        // Version 4 stores consecutive compressed blocks directly after the index.
+        // Reject damaged offsets before they can become HTTP ranges or offline receipts.
+        if entry.level > MAX_LEVEL || entry.offset != next || entry.len == 0 {
+            bail!("invalid tile in pack index");
+        }
+        next = next.checked_add(entry.len as u64).context("pack offset overflow")?;
+        tiles.push(entry);
+    }
+    if !r.is_empty() {
+        bail!("unexpected data in pack index");
     }
     let mut levels: Vec<u8> = tiles.iter().map(|e| e.level).collect();
     levels.sort_unstable();

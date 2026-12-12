@@ -5,7 +5,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.download.sha256
 import nz.bushline.app.map.AlidadeStyle
 import nz.bushline.app.map.DocMapFiles
 import nz.bushline.shared.doc.DocFeatures
@@ -14,6 +16,8 @@ import nz.bushline.app.shell.PlanLegs
 import nz.bushline.app.shell.PlanMath
 import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.RoutePlanner
+import nz.bushline.shared.tileapi.Dataset
+import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -21,22 +25,48 @@ import org.junit.runner.RunWith
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import java.io.File
+import java.nio.file.Files
+import java.util.zip.GZIPInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Measurement only: national DOC files copied into the app's files/doc-national/ (run-as) are
- * parsed as DocRepository parses them, then drawn by MapLibre as full records and as the slim copies
- * the map uses. Results go to logcat under DocScale; skipped when the files are absent.
+ * Compare full and slim GeoJSON and replay a route over the national dataset.
+ * The test APK can carry the same release objects as ReferencePerformanceTest.
+ * Legacy debug runs can still use files/doc-national in the target application.
  */
 @RunWith(AndroidJUnit4::class)
 class DocScaleTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
+    private val scratch = lazy { Files.createTempDirectory(rule.activity.cacheDir.toPath(), "doc-replay").toFile() }
+
+    @After fun removeReplay() {
+        if (scratch.isInitialized()) scratch.value.deleteRecursively()
+    }
+
+    private fun national(vararg names: String): List<File> {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        if (assets.list("reference")?.contains("doc.json") != true) {
+            val files = names.map { File(rule.activity.filesDir, "doc-national/doc-$it.geojson") }
+            assumeTrue("no national DOC fixture", files.all { it.isFile })
+            return files
+        }
+        val bytes = assets.open("reference/doc.json").use { it.readBytes() }
+        val doc = Dataset.parse(bytes, "doc", sha256(bytes))
+        return names.map { name ->
+            val part = doc.files.single { it.id == name }
+            val file = File(scratch.value, "doc-$name.geojson")
+            GZIPInputStream(assets.open("reference/${part.blob.sha256}")).use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+            check(file.length() == part.content.bytes && sha256(file) == part.content.sha256)
+            file
+        }
+    }
+
     @Test fun measureNationalDoc() {
-        val dir = File(rule.activity.filesDir, "doc-national")
-        val tracks = File(dir, "doc-tracks.geojson"); val huts = File(dir, "doc-huts.geojson"); val camps = File(dir, "doc-campsites.geojson")
-        assumeTrue("no national DOC files pushed", tracks.isFile && huts.isFile && camps.isFile)
+        val (tracks, huts, camps) = national("tracks", "huts", "campsites")
         val map = ImageryProbe.settledMap(rule, rule.activity)
         rule.waitUntil(30_000) { var loaded = false; ImageryProbe.onMain { loaded = map.style?.isFullyLoaded == true }; loaded }
         repeat(3) { run ->
@@ -47,24 +77,23 @@ class DocScaleTest {
             val parseMs = ms(t0)
             val heapMb = (javaHeap() - heap) / 1e6
             val t1 = SystemClock.elapsedRealtimeNanos()
-            val slim = DocMapFiles.prepare(doc, File(rule.activity.cacheDir, "doc-scale-$run"))
+            val slim = DocMapFiles.prepare(doc, File(scratch.value, "doc-scale-$run"))
             Log.i(TAG, "run $run parse ${doc.tracks.size} tracks/${doc.huts.size} huts/${doc.campsites.size} campsites " +
                 "in %.0f ms, Java heap +%.1f MB retained; slim copies %.0f ms, tracks %d bytes".format(parseMs, heapMb, ms(t1), slim.getValue(DocMapFiles.TRACKS).length()))
             draw(map, "slim", slim.getValue(DocMapFiles.TRACKS))
             draw(map, "full", tracks)
-            File(rule.activity.cacheDir, "doc-scale-$run").deleteRecursively()
+            File(scratch.value, "doc-scale-$run").deleteRecursively()
         }
     }
 
     /** Ten waypoints along the longest single-part track: every leg routed in full, then a point added. */
     @Test fun measurePlanning() {
-        val dir = File(rule.activity.filesDir, "doc-national")
-        val tracks = File(dir, "doc-tracks.geojson")
-        assumeTrue("no national DOC files pushed", tracks.isFile)
+        val tracks = national("tracks").single()
         val doc = DocSnapshot(DocFeatures.parseTracks(tracks.readText()), emptyList(), emptyList(), tracks, tracks, null, "plan", null, "DOC")
         val t0 = SystemClock.elapsedRealtimeNanos()
         val graph = PlanMath.graph(doc)!!
         val graphMs = ms(t0)
+        val router = PlanLegs(graph = graph)
         val part = doc.tracks.filter { it.parts.size == 1 }.maxBy { it.parts[0].size }.parts[0]
         repeat(3) { run ->
             // Shifted each run, so every run routes legs the cache has not seen.
@@ -74,16 +103,16 @@ class DocScaleTest {
             val old = points.zipWithNext().map { (p, q) -> RoutePlanner.leg(p, q, graph) }
             val oldMs = ms(a)
             val b = SystemClock.elapsedRealtimeNanos()
-            val fresh = PlanLegs.legs(plan, graph)
+            val fresh = router.legs(plan)
             val newMs = ms(b)
             val c = SystemClock.elapsedRealtimeNanos()
-            PlanLegs.legs(plan.copy(points = points + part[part.size / 3]), graph)
+            router.legs(plan.copy(points = points + part[part.size / 3]))
             val addMs = ms(c)
             val d = SystemClock.elapsedRealtimeNanos()
             RoutePlanner.snap(points[3], graph.lines)
             val snapAll = ms(d)
             val e = SystemClock.elapsedRealtimeNanos()
-            RoutePlanner.snap(points[3], PlanLegs.candidates(graph, points[3]))
+            RoutePlanner.snap(points[3], router.candidates(points[3]))
             val snapNear = ms(e)
             check(old.map { it.mode } == fresh.map { it.mode }) { "prefiltered legs differ" }
             Log.i(TAG, "plan run $run (graph %.0f ms, ${part.size}-vertex track): 9 legs full %.0f ms, prefiltered cold %.0f ms, +1 point %.1f ms; snap all %.1f ms, near %.2f ms; ${fresh.count { it.mode == LegMode.FOLLOWS_LINE }} follow"

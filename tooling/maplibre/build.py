@@ -42,6 +42,27 @@ EDITS = [
      "->setPatternParameters(posA, posB, crossfade), 0)...});\n"
      "        interleavedVertexBuffer.sharedVertexVector->updateModified(true);\n    }\n",
      "->setPatternParameters(posA, posB, crossfade), 0)...});\n    }\n"),
+    # Mapbox Terrain-RGB uses alpha 0 for no-data. Android's premultiplied
+    # transparent black would otherwise draw a 10 km cliff at each coastline.
+    # Correct it as the renderer copies the interior, before border backfill.
+    # RGBA8 is little-endian on both supported ABIs. 0 m = 100000 = 01 86 A0.
+    ("src/mln/geometry/dem_data.cpp",
+     "        memcpy(dest, source, dim * 4);",
+     """        if (encoding == Tileset::RasterEncoding::Mapbox) {
+            static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
+            constexpr uint32_t sea = 0xffa08601u;
+            for (int32_t x = 0; x < dim; ++x) {
+                dest[x] = (source[x] >> 24) == 255 ? source[x] : sea;
+            }
+        } else {
+            memcpy(dest, source, dim * sizeof(uint32_t));
+        }"""),
+    # A new custom source owns a new immutable loader. Reusing a pyramid when
+    # only the zoom range matches leaves tiles bound to the previous provider.
+    # RenderCustomVectorSource asks only when the impl actually changes.
+    ("src/mln/style/sources/custom_vector_source_impl.cpp",
+     "return zoomRange != other.zoomRange || bool(loaderRef) != bool(other.loaderRef);",
+     "return this != &other;"),
 ]
 RECIPE = ("pins.json", "CMakeLists.txt", "image.cpp", "version-script.in", "topo_host.cpp", "build.py")
 

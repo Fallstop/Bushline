@@ -9,7 +9,8 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * The map draws slim copies of the DOC files: geometry, asset ID, name and, for tracks, the drawing class.
+ * DOC source names and line classes. Only the optional upstream comparison build uses this file writer.
+ * The production map uses DocTileGrid and does not write GeoJSON to the cache.
  * MapLibre copies every feature property into each GeoJSON tile it cuts: on the emulator the full national
  * tracks file took about 333 MB of native heap against 44 MB for its copy (docs/release-map.md). Written
  * once per revision and [FORMAT].

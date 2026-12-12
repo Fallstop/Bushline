@@ -16,6 +16,7 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class UserOverlaysTest {
+    private val drawing = UserOverlays.RouteGeometry()
     private val a = LatLon(-39.30, 175.50); private val b = LatLon(-39.30, 175.51)
     private val c = LatLon(-39.31, 175.51); private val d = LatLon(-39.31, 175.52)
 
@@ -31,14 +32,21 @@ class UserOverlaysTest {
             NetworkPiece(RunKind.ROUTE.code, 0b100, null, 900.0, listOf(c, d)),
         ))
         val straight = Leg(LegMode.STRAIGHT, listOf(Pt.of(d), Pt.of(a)))
-        val json = UserOverlays.planGeoJson(listOf(leg, straight), listOf(a, d, a))
+        val json = drawing.draw(listOf(leg, straight), listOf(a, d, a))
         assertEquals(listOf(("straight" to false) to 2, ("follow" to false) to 2, ("follow" to true) to 2, ("straight" to false) to 2), features(json))
+    }
+
+    @Test fun startAndFinishOnALoopUseOneTappableMarker() {
+        fun labels(points: List<LatLon>) = Json.parseToJsonElement(drawing.draw(emptyList(), points))
+            .jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject["n"]!!.jsonPrimitive.content }
+        assertEquals(listOf("1", "2", "3"), labels(listOf(a, b, c, a)))
+        assertEquals(listOf("1", "2", "3", "4"), labels(listOf(a, b, c, d)))
     }
 
     @Test fun legsAreWrittenOutOnceWhileTheyAreTheSameLegs() {
         val legs = listOf(Leg(LegMode.FOLLOWS_LINE, listOf(Pt.of(a), Pt.of(b), Pt.of(c))))
-        val first = UserOverlays.planGeoJson(legs, listOf(a, c))
-        assertSame(first, UserOverlays.planGeoJson(legs, listOf(a, c)))
+        val first = drawing.draw(legs, listOf(a, c))
+        assertSame(first, drawing.draw(legs, listOf(a, c)))
         assertEquals(listOf(("follow" to false) to 3), features(first))
     }
 }

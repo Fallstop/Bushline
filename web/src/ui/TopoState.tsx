@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { toNztm } from '../lib/geo';
-import { getMap, useMap, vectorDraws } from '../map/controller';
+import { getMap, retryTopo, useMap, vectorDraws, zoomVisibleTo } from '../map/controller';
 import type { TopoStatus } from '../map/topoLayer';
 import { useApp } from '../state/store';
 import { Icon } from './icons';
 
 /** Why vector Topo is not what the map shows, in words, or null when it is. */
-export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed'; text: string; zoomTo?: number } | null {
+export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed' | 'partial' | 'reduced'; text: string; zoomTo?: number } | null {
   const basemap = useApp((s) => s.basemap);
   const status = useMap((s) => s.topoStatus);
   const error = useMap((s) => s.topoError);
@@ -14,7 +14,13 @@ export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed'; text:
   const coarse = useMap((s) => Math.round(Math.log2(s.mpp) * 4));
   void coarse;
   if (basemap !== 'topo') return null;
-  if (error || status?.state === 'failed') return { kind: 'failed', text: `Vector Topo can’t draw in this browser (${status?.reason ?? error}). Showing OpenStreetMap instead.` };
+  if (error || status?.state === 'failed') return { kind:'failed', text:'Topo unavailable. Showing OpenStreetMap.' };
+  if (status?.tiles.unavailable && (status.state === 'drawing' || status.state === 'loading')) {
+    return { kind: 'partial', text: status.tiles.shown ? 'Part of this Topo map is missing.' : 'Topo tiles missing. Showing OpenStreetMap.' };
+  }
+  if (status?.tiles.reduced && (status.state === 'drawing' || status.state === 'loading')) {
+    return {kind:'reduced', text:'Reduced Topo detail'};
+  }
   if (status?.state === 'outside') return { kind: 'outside', text: 'No vector Topo here. Showing OpenStreetMap.' };
   if (!vectorDraws()) {
     const map = getMap();
@@ -22,23 +28,40 @@ export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed'; text:
     const upp = status?.upp ?? useMap.getState().mpp / dpr;
     const widest = status?.widestUpp ?? 80;
     const zoomTo = map ? map.getZoom() + Math.log2(upp / widest) + 0.1 : undefined;
-    return { kind: 'zoom', text: 'Zoom in to see vector Topo. Showing OpenStreetMap until then.', zoomTo };
+    return { kind: 'zoom', text: 'OpenStreetMap overview', zoomTo };
   }
   return null;
 }
 
 /** A slip under the top bar whenever vector Topo is chosen but something else is drawn. */
-export function TopoNotice() {
+export function TopoNotice({ offline = false }: { offline?: boolean }) {
   const problem = useVectorProblem();
+  const open = useApp((s) => s.open);
+  if (offline) {
+    const gap = problem?.kind === 'partial';
+    const wider = () => {
+      const z = getMap()?.getZoom() ?? 14;
+      zoomVisibleTo(z >= 11.1 ? 10.7 : z >= 8.8 ? 8.3 : 5);
+    };
+    const detail = gap ? ' · Topo detail missing' : problem?.kind === 'reduced' ? ' · Reduced Topo detail'
+      : problem?.kind === 'failed' ? ' · Topo unavailable' : '';
+    return <div className="status-slip quiet" role="status">
+      <Icon name="noSignal" size={16} /><span>Offline{detail}</span>
+      {gap ? <button className="slip-action" onClick={wider}>Wider map</button>
+        : <button className="slip-action" onClick={() => open({page:'offline'},'half')}>Saved maps</button>}
+    </div>;
+  }
   if (!problem) return null;
-  const zoomIn = problem.zoomTo != null ? () => getMap()?.easeTo({ zoom: problem.zoomTo, duration: 600 }) : undefined;
+  const retry = problem.kind === 'failed' || problem.kind === 'partial';
+  const zoomIn = problem.zoomTo != null ? () => zoomVisibleTo(problem.zoomTo!) : undefined;
   return (
-    <div className={`status-slip${problem.kind === 'failed' ? '' : ' quiet'}`} role="status">
-      <Icon name={problem.kind === 'failed' ? 'noSignal' : 'info'} size={16} />
+    <div className={`status-slip${retry ? '' : ' quiet'}`} role="status">
+      <Icon name={retry ? 'noSignal' : 'info'} size={16} />
       <span>{problem.text}</span>
+      {retry && <button className="slip-action" onClick={retryTopo}>Retry Topo</button>}
       {zoomIn && (
         <button className="slip-action" onClick={zoomIn}>
-          Zoom in
+          Zoom to Topo
         </button>
       )}
     </div>

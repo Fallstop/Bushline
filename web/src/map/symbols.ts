@@ -1,8 +1,10 @@
+import { heightIsSaved } from './localTiles';
 // Map images and protocols the style needs beyond the tile API.
 
 import * as maplibregl from 'maplibre-gl';
 import { type Map as MlMap } from 'maplibre-gl';
-import { DOC_SCHEME } from './docScheme';
+import { docTile } from '../lib/data';
+import { DOC_SCHEME, tileAddress } from './docScheme';
 
 /** The campsite tent, as DocSymbols.tent draws it on Android. */
 export function addTent(map: MlMap) {
@@ -30,14 +32,13 @@ export function addTent(map: MlMap) {
 
 let registered = false;
 
-/**
- * The DOC layers' protocol on the page: MapLibre's worker has its own (maplibre.worker.ts) and
- * never asks, unless a future MapLibre stops letting workers register protocols.
- */
-export function registerDocJson() {
+/** Pass just the requested vector tile from the search worker to MapLibre. */
+export function registerDocTiles() {
   maplibregl.addProtocol(DOC_SCHEME, async (params, abort) => {
-    const res = await fetch(`blob:${location.origin}/${params.url.slice(DOC_SCHEME.length + 3)}`, { signal: abort.signal });
-    return { data: await res.json() };
+    abort.signal.throwIfAborted();
+    const data = await docTile(...tileAddress(params.url));
+    abort.signal.throwIfAborted();
+    return { data };
   });
 }
 
@@ -76,7 +77,8 @@ export function registerDemFill() {
         w.postMessage({ id, abort: true });
         reject(new DOMException('Aborted', 'AbortError'));
       });
-      w.postMessage({ id, url: new URL(params.url.replace(/^demfill:\/\//, ''), location.href).href });
+      const url = new URL(params.url.replace(/^demfill:\/\//, ''), location.href).href;
+      w.postMessage({ id, url, saved: heightIsSaved(url) });
     });
   });
 }

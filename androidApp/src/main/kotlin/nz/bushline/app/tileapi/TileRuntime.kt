@@ -19,11 +19,25 @@ import java.io.File
 class TileRuntime(context: Context, private val scope: CoroutineScope) {
     val origin = BuildConfig.API_ORIGIN.takeIf { it.isNotEmpty() }?.let { ApiOrigin.validate(it, BuildConfig.DEBUG) }
     val renderOrigin = origin ?: "https://bushline.invalid"
-    private val transport = origin?.let { OriginHttpTransport(it, BuildConfig.DEBUG) }
-        ?: DownloadTransport { _, _ -> throw java.io.IOException("No API origin configured") }
+    val downloads = DownloadNetworks(context)
+    private val transport = origin?.let { host ->
+        val remote = DebugThrottle.wrap(OriginHttpTransport(host, BuildConfig.DEBUG))
+        DownloadTransport { path, headers ->
+            if (!online()) throw java.io.IOException("No network")
+            remote.get(path, headers)
+        }
+    } ?: DownloadTransport { _, _ -> throw java.io.IOException("No API origin configured") }
+    private val areaTransport = origin?.let {
+        DebugThrottle.wrap(OriginHttpTransport(it, BuildConfig.DEBUG, open = downloads::open))
+    } ?: transport
     private val root = File(context.noBackupFilesDir, "tile-api").apply { mkdirs() }
     val metadata = MetadataClient(transport, File(root, "metadata"))
-    val datasets = DatasetStore(transport, File(root, "datasets"))
+    // Serialize rebuilds. Display the parsed release immediately and let subsequent launches
+    // pick up the index once the background write has published it.
+    private val indexes = Dispatchers.Default.limitedParallelism(1)
+    val datasets = DatasetStore(transport, File(root, "datasets"), indexWrites = { job ->
+        scope.launch(indexes) { nz.bushline.app.Perf.span("dataset.indexWrite") { job.run() } }
+    })
     private val state = MutableStateFlow<VerifiedRelease?>(null)
     val release = state.asStateFlow()
     private val checked = MutableStateFlow(0)
@@ -59,14 +73,24 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
      * is not that: it stops MapLibre dispatching requests at all, so tiles never load and the map never idles.
      */
     @Volatile internal var offlineForTest = false
+    private val country = CountryOverview { name -> context.assets.open(name).use { it.readBytes() } }
     private val client = tileHttpClient(File(context.cacheDir, "live-tiles"), renderOrigin,
-        InstalledTiles { r, l, t -> openedAreas()?.resolve(r, l, t) }, { origin != null }, { userHosts }, ::networkUp,
+        InstalledTiles { r, l, t -> country.resolve(r, l, t, release.value) ?: openedAreas()?.resolve(r, l, t) }, { origin != null }, { userHosts }, ::networkUp,
         missed = { down -> missedOffline.set(true); if (down && validated != null) reloadIfMissed() })
     /** The default network last seen validated, if it still is; a reload follows a return or a new one. */
     @Volatile private var validated: Network? = null
 
-    private fun networkUp() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    // Tile requests only read a volatile flag. Querying ConnectivityManager on
+    // each request used two binder calls, including on the offline path.
+    @Volatile private var internet = false
+    private fun networkUp() = !offlineForTest && internet
+
+    private fun link(caps: NetworkCapabilities?) {
+        internet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        val online = !offlineForTest && caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val unmetered = !offlineForTest && caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        _net.update { it.copy(online = online, unmetered = unmetered) }
+    }
 
     /**
      * Reloads only when the network is back, so tiles that failed while it was up (a server not answering)
@@ -79,13 +103,33 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
      * Opening the area store re-verifies every installed object, which takes seconds for large areas, so the
      * style no longer waits for it; tile requests do, so an installed tile is never answered as missing.
      */
-    private fun openedAreas(): AreaStore? { areasOpened.await(); return areas }
+    internal fun openedAreas(): AreaStore? { areasOpened.await(); return areas }
+
+    /** Called on the offline worker only after the initial recovery has finished. Retrying an
+     * unreadable store must never create an empty replacement or delete the person's areas. */
+    internal fun retryAreas(): AreaStore? {
+        openedAreas()?.let { return it }
+        return openStore()?.also { reconnected.update { count -> count + 1 } }
+    }
+
+    private fun openStore(): AreaStore? = try {
+        nz.bushline.app.Perf.span("release.areas") {
+            AreaStore(DownloadStore(File(root, "areas"), areaTransport), metadata)
+        }.also { areas = it }
+    } catch (e: Exception) {
+        android.util.Log.w("TileRuntime", "Could not open offline storage", e)
+        null
+    }
 
     /** The map's own tile client, so elevation profiles read tiles under the same installed-first, offline rules. */
     val http: okhttp3.OkHttpClient get() = client
+    val uncached by lazy { client.newBuilder().cache(null).build() }
+    fun downloadClient() = downloads.client(uncached)
 
-    /** MapLibre's client: the same cache and rules, plus [DemFillInterceptor] so relief draws no false cliffs. */
-    private val mapClient = client.newBuilder().apply { interceptors().add(0, DemFillInterceptor(::reliefSeaLevel)) }.build()
+    /** Our renderer fixes the alpha mask as it copies the DEM. Only the
+     * stock SDK needs a decoded, re-encoded substitute on the HTTP path. */
+    private val mapClient = if (BuildConfig.NATIVE_AVIF) client else
+        client.newBuilder().apply { interceptors().add(0, DemFillInterceptor(::reliefSeaLevel)) }.build()
     private fun reliefSeaLevel(layer: String): Int? = state.value?.indices?.firstOrNull { it.layer.id == layer }
         ?.let { DemEncoding.of(it.layer) }?.takeIf { it.drawableByMapLibre }?.let(DemFill::seaLevel)
 
@@ -95,42 +139,55 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
         HttpRequestUtil.setOkHttpClient(mapClient)
         // Native reachability must allow HTTP dispatch; the interceptor enforces offline policy.
         MapLibre.setConnected(true)
+        val initialNetwork = connectivity.activeNetwork
+        link(connectivity.getNetworkCapabilities(initialNetwork))
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            // Use callback arguments. Synchronous queries during onLost can
+            // still see the old link and leave the map online in airplane mode.
+            private var current = initialNetwork
+            override fun onAvailable(network: Network) { current = network }
+
             // Validated, so a captive portal or a link with no upstream does not spend the reload.
             // A switch to another validated network (Wi-Fi to mobile) counts as a return: no onLost comes first.
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (network != current) return
                 val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 val returned = now && validated != network
                 validated = if (now) network else validated.takeIf { it != network }
-                _net.update { it.copy(online = online(), unmetered = unmetered()) }
+                link(caps)
                 if (returned) reloadIfMissed()
                 // A first launch offline has no map at all; it should arrive by itself once the network does.
                 if (returned) { returnedDuringFirst = !firstRefresh.value; retryIfWanted() }
             }
             override fun onLost(network: Network) {
                 if (validated == network) validated = null
-                _net.update { it.copy(online = online(), unmetered = unmetered()) }
+                if (network == current) {
+                    current = null
+                    link(null)
+                }
             }
         })
-        _net.update { it.copy(online = online(), unmetered = unmetered()) }
         // Recovery verifies installed objects independently of release discovery. Tile requests still
         // wait for it, but its disk work can overlap metadata fetches and the first style construction.
         scope.launch(Dispatchers.IO) {
             try {
-                areas = nz.bushline.app.Perf.span("release.areas") { AreaStore(DownloadStore(File(root, "areas"), transport), metadata) }
+                openStore()
             } finally { areasOpened.countDown(); nz.bushline.app.Perf.mark("release.areasReady") }
         }
         val initial = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             state.value = nz.bushline.app.Perf.span("release.decode") { installed() }
             known.value = true
             nz.bushline.app.Perf.mark("release.loaded")
-            if (origin != null) {
-                val self = coroutineContext[Job]
+            if (origin != null && online()) {
                 state.value = nz.bushline.app.Perf.span("release.refresh") { refreshed() }
                 checked.update { it + 1 }
-                // Free the slot before the retry below, which would otherwise find this very job still running.
-                synchronized(this@TileRuntime) { if (checkJob === self) checkJob = null }
+            } else {
+                _net.update { it.copy(checking = false) }
             }
+            // Free the slot even when startup was offline. The network can
+            // return between publishing the local release and this point.
+            val self = coroutineContext[Job]
+            synchronized(this@TileRuntime) { if (checkJob === self) checkJob = null }
             firstRefresh.value = true
             nz.bushline.app.Perf.mark("release.refreshDone")
             // The network came back while that first check was still failing on the old link; check again.
@@ -142,7 +199,7 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
 
     /** One check at a time: taps on Try again while one runs join it rather than queue more. */
     @Synchronized fun refresh() {
-        if (checkJob?.isActive == true) return
+        if (origin == null || !online() || checkJob?.isActive == true) return
         checkJob = scope.launch(Dispatchers.IO) { state.value = refreshed(); checked.update { it + 1 } }
     }
 
@@ -151,15 +208,10 @@ class TileRuntime(context: Context, private val scope: CoroutineScope) {
     private var retryJob: Job? = null
 
     private fun retryIfWanted() {
-        if (origin != null && firstRefresh.value && (_net.value.serverDown || state.value == null)) refresh()
+        if (firstRefresh.value && (checked.value == 0 || _net.value.serverDown || state.value == null)) refresh()
     }
 
-    private fun unmetered() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
-
-    /** Validated, so a captive portal or a link with no throughput reads as offline, not as a server fault. */
-    private fun online() = !offlineForTest && connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    internal fun online() = !offlineForTest && _net.value.online
 
     /** Falls back to the last verified release, but says why: a silent fallback hides server faults. */
     private fun refreshed(): VerifiedRelease? {

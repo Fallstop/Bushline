@@ -71,13 +71,19 @@ if [[ ! -e "$packs/$name" ]]; then
   mv "$packs/.$name.tmp" "$packs/$name"
 fi
 python3 -I - "$summary" "$name" "$sha" "$(date -r "$pack" --iso-8601=seconds)" "$pack" "$extra" >"$packs/.$pointer.tmp" <<'EOF'
-import json, os, sys
+import hashlib, json, os, sys
 s = json.load(open(sys.argv[1]))
 if s["bytes"] != os.path.getsize(sys.argv[5]):
     sys.exit("the build summary does not describe this pack; rebuild it")
 # The header's length (the pack's bytes 8 to 12), so a client's first request asks for exactly the header.
-head = int.from_bytes(open(sys.argv[5], "rb").read(12)[8:], "little")
-print(json.dumps({"schemaVersion": 1, "url": "/topo/" + sys.argv[2], "bytes": s["bytes"], "headBytes": head,
+with open(sys.argv[5], "rb") as pack:
+    head = int.from_bytes(pack.read(12)[8:], "little")
+    if not 12 <= head <= min(s["bytes"], 8 << 20):
+        sys.exit("invalid pack header length")
+    pack.seek(0)
+    index_sha = hashlib.sha256(pack.read(head)).hexdigest()
+print(json.dumps({"schemaVersion": 1, "url": "/topo/" + sys.argv[2], "bytes": s["bytes"],
+                  "headBytes": head, "headSha256": index_sha,
                   "sha256": sys.argv[3], "built": sys.argv[4], "sheets": s["sheets"], "extentNztm": s["extentNztm"],
                   "levels": s["levels"], **json.loads(sys.argv[6])}, separators=(",", ":")))
 EOF

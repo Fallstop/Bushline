@@ -19,6 +19,20 @@ class ReleaseStoreTest {
 
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
+    /** Quick metadata-only check. A leading space forces the general JSON path. */
+    @Test fun publishedCellIndicesAgreeWithGeneralReader() {
+        val root = File(System.getenv("BUSHLINE_RELEASE_STORE") ?: return)
+        val release = Release.parse(File(root, "current.json").readBytes())
+        for (ref in release.layers) {
+            val dir = File(root, "releases/${release.id}/layers")
+            val layer = Layer.parse(File(dir, "${ref.id}.json").readBytes(), release.id, ref.id)
+            val bytes = File(dir, "${ref.id}/cells.json").readBytes()
+            val cells = CellIndex.parse(bytes, layer)
+            assertEquals(cells, CellIndex.parse(byteArrayOf(32) + bytes, layer))
+            println("${ref.id} ${cells.cells.size} cells, compact reader ${PublishedCells(bytes).read(layer) != null}")
+        }
+    }
+
     @Test fun storeParsesWithTheClientRules() {
         val root = File(System.getenv("BUSHLINE_RELEASE_STORE") ?: return)
         val pointer = System.getenv("BUSHLINE_RELEASE")?.let { File(root, "releases/$it/release.json") } ?: File(root, "current.json")

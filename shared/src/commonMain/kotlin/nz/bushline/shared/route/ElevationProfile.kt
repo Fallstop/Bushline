@@ -37,22 +37,34 @@ data class ElevationProfile(val samples: List<ProfileSample>, val ascent: Double
             return ElevationProfile(samples, each.sumOf { it.ascent }, each.sumOf { it.descent })
         }
 
-        /** Null when any vertex lacks elevation: a partial profile would misstate climb. */
-        fun from(points: List<LatLon>): ElevationProfile? {
-            if (points.size < 2 || points.any { it.ele == null }) return null
-            val d = Polyline.cumulative(points)
-            val samples = points.mapIndexed { i, p -> ProfileSample(d[i], p.ele!!) }
-            var ref = samples.first().elevation
+        /** Null when any vertex lacks elevation. Do not count across gaps in the file. */
+        fun summary(points: List<LatLon>): ElevationTotals? {
+            if (points.size < 2) return null
+            var ref = points.first().ele ?: return null
+            var low = ref
+            var high = ref
             var up = 0.0
             var down = 0.0
-            for (s in samples.drop(1)) {
-                val diff = s.elevation - ref
+            for (i in 1 until points.size) {
+                val h = points[i].ele ?: return null
+                low = minOf(low, h)
+                high = maxOf(high, h)
+                val diff = h - ref
                 if (abs(diff) > HYSTERESIS_M) {
                     if (diff > 0) up += diff else down -= diff
-                    ref = s.elevation
+                    ref = h
                 }
             }
-            return ElevationProfile(samples, up, down)
+            return ElevationTotals(low, high, up, down)
+        }
+
+        fun from(points: List<LatLon>): ElevationProfile? {
+            val stats = summary(points) ?: return null
+            val d = Polyline.cumulative(points)
+            val samples = points.mapIndexed { i, p -> ProfileSample(d[i], p.ele!!) }
+            return ElevationProfile(samples, stats.ascent, stats.descent)
         }
     }
 }
+
+data class ElevationTotals(val min: Double, val max: Double, val ascent: Double, val descent: Double)

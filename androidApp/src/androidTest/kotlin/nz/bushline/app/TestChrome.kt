@@ -32,8 +32,10 @@ import org.junit.Assert.assertTrue
 /** What the chrome asked the app to do during a test. */
 class Captured {
     var state: ShellState? = null
+    var inset = 0
     val routes = mutableListOf<SavedRoute>()
     var recordWalks = 0
+    val starts = mutableListOf<nz.bushline.shared.tracking.SectionDefinition>()
 }
 
 /** The chrome over a plain box standing in for the map, so these run without GL or the real fixture. */
@@ -45,10 +47,14 @@ fun ComposeContentTestRule.launchChrome(
         var state by remember { mutableStateOf(initial) }
         captured.state = state
         val actions = ShellActions({ state = it(state) }, {}, {}, LiveActions(recordWalk = { captured.recordWalks++ },
-            yours = YoursActions(saveRoute = { r, done -> captured.routes += r; done(true) })))
+            startFollowing = { section, _, _ -> captured.starts += section },
+            yours = YoursActions(saveRoute = { r, _, done -> captured.routes += r; done(nz.bushline.app.library.RouteSave.SAVED) })))
         AlidadeTheme {
             Box(if (window != null) Modifier.size(window) else Modifier.fillMaxSize()) {
-                BushlineLayout(state, actions, if (live.doc == null) live.copy(doc = doc) else live) { Box(Modifier.fillMaxSize().background(Color.LightGray)) }
+                BushlineLayout(state, actions, if (live.doc == null) live.copy(doc = doc) else live) { insets ->
+                    captured.inset = insets.bottom
+                    Box(Modifier.fillMaxSize().background(Color.LightGray))
+                }
             }
         }
     }

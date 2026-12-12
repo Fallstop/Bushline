@@ -1,13 +1,16 @@
 //! A map view over a pack: a camera, a cache of uploaded tiles, and a frame
 //! function. No windowing; the host supplies the device and the target.
 
+mod availability;
 mod cells;
 mod loader;
 pub mod mercator;
 mod wire;
 
+pub use availability::{Detail, map_header};
 pub use cells::CellJob;
 pub use loader::{Prepared, prepare};
+pub use wire::TransferLayout;
 
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -86,6 +89,41 @@ pub trait TileSource {
     fn load(&mut self, requests: Vec<(Key, Entry)>) -> Vec<(Key, Result<Prepared>)>;
     /// Whether any request is still in flight.
     fn pending(&self) -> bool;
+    /// A network source should let a pre-reconnect request finish, but
+    /// discard its error so a still-wanted tile can be requested again.
+    fn retry_pending(&mut self) {}
+}
+
+/// Deduplicate requests while a worker, or its reply, is outstanding. A
+/// suspended overview may have replies waiting when connectivity returns.
+#[derive(Default)]
+pub struct PendingTiles(HashMap<Key, bool>);
+
+impl PendingTiles {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn contains(&self, key: &Key) -> bool {
+        self.0.contains_key(key)
+    }
+
+    pub fn start(&mut self, key: Key) {
+        self.0.insert(key, false);
+    }
+
+    pub fn retry_pending(&mut self) {
+        self.0.values_mut().for_each(|retry| *retry = true);
+    }
+
+    /// Retire the request. Publish successes and current failures only.
+    pub fn finish(&mut self, key: &Key, success: bool) -> bool {
+        self.0.remove(key).is_some_and(|retry| success || !retry)
+    }
 }
 
 /// A source over a whole pack held in memory, prepared on worker threads
@@ -119,6 +157,12 @@ pub struct MapView {
     /// view covered then. Retried once the view covers something else.
     crowded: HashSet<Key>,
     covered: Vec<Key>,
+    /// Only use this where lookups can be served from local storage.
+    pub local_levels: bool,
+    /// State of the requested view, excluding any margin requested for panning.
+    pub detail: Detail,
+    /// One extra frame after a local miss can select a different cached level.
+    pub reselect: bool,
     /// The level the last `update` chose.
     level: u8,
     /// See `pin_level`.
@@ -196,6 +240,9 @@ impl MapView {
             covered: Vec::new(),
             level: 0,
             pinned: None,
+            local_levels: false,
+            detail: Detail::Normal,
+            reselect: false,
             shown: Vec::new(),
             drawn: Vec::new(),
             generation: 0,
@@ -308,6 +355,16 @@ impl MapView {
     /// fails for reasons that pass.
     pub fn forget_failed(&mut self) {
         self.failed.clear();
+        self.loader.retry_pending();
+    }
+
+    /// Failed requests in this view only. A failed guess about where the user
+    /// might pan next must not report a hole in the current map.
+    pub fn visible_failures(&self) -> usize {
+        if self.failed.is_empty() {
+            return 0;
+        }
+        self.covered.iter().filter(|key| self.failed.contains(key)).count()
     }
 
     /// Tiles currently uploaded, and tiles given up on (bad data or over budget).
@@ -419,12 +476,19 @@ impl MapView {
     /// and choose what to show. A host that keeps the last frame can skip
     /// `render_shown` while the camera and `shown_generation` are unchanged.
     pub fn update(&mut self, gpu: &Gpu, area: BBox, units_per_px: f64) -> bool {
+        self.update_view(gpu, area, area, units_per_px)
+    }
+
+    /// As `update`, with a smaller viewport than the cells being prepared.
+    pub fn update_view(&mut self, gpu: &Gpu, area: BBox, view: BBox, units_per_px: f64) -> bool {
         self.frame += 1;
         self.stats = FrameStats::default();
         // Before any upload or draw, so no tile is ever drawn without its patterns.
         self.bake(gpu);
         // The zoom limit keeps this to MAX_VISIBLE tiles; truncating is a backstop.
-        let level = self.pinned.unwrap_or_else(|| self.choose_level(&area, units_per_px));
+        let preferred = self.pinned.unwrap_or_else(|| self.choose_level(&area, units_per_px));
+        let level = self.local_level(preferred, &view, &area);
+        let failures = self.failed.len();
         let tiles = self.header.grid.at(level).cover(&area).unwrap_or_default();
         self.level = level;
         let mut wanted: Vec<Key> = tiles.into_iter().map(|(x, y)| (level, x, y)).collect();
@@ -549,8 +613,14 @@ impl MapView {
         }
         self.shown = show;
         self.stats.missing = wanted.iter().filter(|k| !self.tiles.contains_key(k)).count() as u32;
+        self.detail = match self.gaps(level, &view) {
+            Detail::Normal if level > preferred => Detail::Reduced,
+            other => other,
+        };
+        self.reselect = self.local_levels && self.failed.len() != failures && self.local_level(preferred, &view, &area) != level;
         // Failed tiles were dropped from `wanted`, so this settles once the rest are in.
-        self.loader.pending()
+        self.reselect
+            || self.loader.pending()
             || self.uploading()
             || held_back
             || wanted.iter().any(|k| !self.tiles.contains_key(k) && !self.failed.contains(k) && !self.crowded.contains(k))

@@ -13,8 +13,18 @@ internal fun merc(p: Point): Merc {
     return Merc((p.lon + 180) / 360, (1 - ln(tan(lat) + 1 / cos(lat)) / PI) / 2)
 }
 
-internal fun area(ring: List<Merc>): Double =
-    abs(ring.indices.sumOf { i -> val a = ring[i]; val b = ring[(i + 1) % ring.size]; a.x * b.y - b.x * a.y }) / 2
+internal fun area(ring: List<Merc>): Double {
+    if (ring.size < 3) return 0.0
+    // Keep the terms small for slivers at the edge of a cell, including in NZTM metres.
+    val origin = ring.first()
+    var twice = 0.0
+    for (i in 2 until ring.size) {
+        val a = ring[i - 1]
+        val b = ring[i]
+        twice += (a.x - origin.x) * (b.y - origin.y) - (b.x - origin.x) * (a.y - origin.y)
+    }
+    return abs(twice) / 2
+}
 
 /** Sutherland–Hodgman: any simple ring against an axis-aligned (convex) rectangle. */
 internal fun clip(ring: List<Merc>, left: Double, top: Double, right: Double, bottom: Double): List<Merc> {
@@ -45,16 +55,36 @@ object AreaGeometry {
     fun size(ring: List<Point>): RingSize {
         val m = ring.map(::merc)
         val lat = ring.sumOf { it.lat } / ring.size
-        // Ground metres per Mercator unit at the ring's mean latitude; exact enough for a label.
-        val scale = 2 * PI * Geodesy.EARTH_RADIUS_M * cos(lat * PI / 180)
-        val w = ring.maxOf { it.lon } - ring.minOf { it.lon }
-        val h = ring.maxOf { it.lat } - ring.minOf { it.lat }
-        val mid = LatLon(lat, ring.sumOf { it.lon } / ring.size)
+        val west = ring.minOf { it.lon }
+        val east = ring.maxOf { it.lon }
+        val north = ring.maxOf { it.lat }
+        val south = ring.minOf { it.lat }
         return RingSize(
-            Geodesy.distance(LatLon(mid.lat, mid.lon - w / 2), LatLon(mid.lat, mid.lon + w / 2)) / 1000,
-            Geodesy.distance(LatLon(mid.lat - h / 2, mid.lon), LatLon(mid.lat + h / 2, mid.lon)) / 1000,
-            area(m) * scale * scale / 1e6,
+            Geodesy.distance(LatLon(lat, west), LatLon(lat, east)) / 1000,
+            Geodesy.distance(LatLon(south, west), LatLon(north, west)) / 1000,
+            surface(m) / 1e6,
         )
+    }
+
+    /**
+     * Ground area in square metres bounded by the actual straight map edges.
+     * In Mercator coordinates y, sin(latitude) = tanh(y). Integrate it along
+     * each edge in longitude. The symmetric form of the log-cosh difference
+     * keeps tiny latitude steps stable. Subtract a constant for small rings.
+     */
+    private fun surface(ring: List<Merc>): Double {
+        if (ring.size < 3) return 0.0
+        val ref = tanh((ring.first().y - 0.5) * 2 * PI)
+        var total = 0.0
+        var a = ring.last()
+        for (b in ring) {
+            val half = PI * (b.y - a.y)
+            val mid = tanh(PI * (a.y + b.y - 1))
+            val mean = if (abs(half) < 1e-8) mid else atanh(mid * tanh(half)) / half
+            total += (b.x - a.x) * (mean - ref)
+            a = b
+        }
+        return abs(total) * 2 * PI * Geodesy.EARTH_RADIUS_M * Geodesy.EARTH_RADIUS_M
     }
 
     fun centroid(ring: List<Point>): LatLon = LatLon(ring.sumOf { it.lat } / ring.size, ring.sumOf { it.lon } / ring.size)
@@ -74,6 +104,10 @@ object AreaGeometry {
     }
 
     fun label(s: RingSize): String {
+        if (s.widthKm < 0.1 || s.heightKm < 0.1) {
+            fun metres(v: Double) = if (v < .001) "<1" else (v * 1000).roundToInt().toString()
+            return "${metres(s.widthKm)} × ${metres(s.heightKm)} m"
+        }
         fun km(v: Double) = if (v < 10) ((v * 10).roundToInt() / 10.0).toString() else v.roundToInt().toString()
         return "${km(s.widthKm)} × ${km(s.heightKm)} km"
     }

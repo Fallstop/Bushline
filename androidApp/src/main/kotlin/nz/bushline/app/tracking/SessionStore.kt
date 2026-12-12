@@ -50,6 +50,8 @@ data class RecordingUi(
     val trail: List<List<LatLon>> = emptyList(),
     /** Started or resumed, and no position recorded since: an earlier [lastFix] says nothing about now. */
     val awaitingFix: Boolean = false,
+    /** Nearest distance when the current reliable position is outside the route corridor. */
+    val offRouteMetres: Double? = null,
 ) {
     val following get() = section != null
     val lengthMetres get() = section?.let { it.endMetres - it.startMetres } ?: 0.0
@@ -176,11 +178,13 @@ class SessionStore(
         val r = recorder ?: return@withContext
         lossCheck?.cancel()
         nameAt = null
-        runCatching { r.stop() }
-        runCatching { r.close() }
+        val stopped = runCatching { r.stop() }.isSuccess
+        val closed = runCatching { r.close() }.isSuccess
         recorder = null
+        walked = WalkTrail()
         pointer.delete()
-        _state.update { it?.copy(state = SessionState.STOPPED, recovered = false) }
+        _state.update { it?.copy(state = SessionState.STOPPED, recovered = false,
+            problem = if (stopped && closed) it.problem else "Couldn't finish saving. Check the last saved position in Library.") }
     }
 
     /** Clears the ended summary; the journal stays on the device. */
@@ -193,7 +197,8 @@ class SessionStore(
             ui ?: return@update null
             if (!result.recorded) ui.copy(rejection = result.rejection)
             else ui.copy(status = result.status, lastFix = fix, rejection = null, fixCount = ui.fixCount + 1,
-                lastAccepted = result.accepted ?: ui.lastAccepted, lastGap = null, awaitingFix = false).withTrail()
+                lastAccepted = result.accepted ?: ui.lastAccepted, lastGap = null, awaitingFix = false,
+                offRouteMetres = result.offRouteMetres).withTrail()
         }
         if (result.recorded) {
             scheduleLossCheck(fix)
@@ -204,16 +209,26 @@ class SessionStore(
     private fun attach(r: RouteSessionRecorder, replayed: WalkTrail) {
         recorder = r
         walked = replayed
-        if (r.section == null) r.onAppend = walked::take
+        r.onAppend = walked::take
     }
 
-    /** Only a walk with no route shows its trail; following never draws or measures it, so it isn't copied. */
-    private fun RecordingUi.withTrail() = if (following) this
-        else copy(walkedMetres = walked.metres, trail = walked.runs().map { run -> run.map { it.at } })
+    private fun RecordingUi.withTrail() = copy(walkedMetres = walked.metres, trail = walked.positions())
 
     /** A better name from where the walk began; a failed write keeps the first name rather than stopping the walk. */
     private fun retitle(r: RouteSessionRecorder, title: String) {
         if (runCatching { writePointer(r.file, title) }.isSuccess) _state.update { it?.copy(title = title) }
+    }
+
+    /** A user can recover from a jump without pausing the service or accepting a guessed branch. */
+    fun reanchor(sessionId: String) = scope.launch(io) {
+        val r = recorder ?: return@launch
+        val ui = _state.value ?: return@launch
+        if (r.id != sessionId || r.state != SessionState.ACTIVE || ui.status != ProjectionStatus.DISCONTINUITY) return@launch
+        guarded {
+            r.markGap(GapReason.USER_REANCHOR)
+            lossCheck?.cancel()
+            _state.value = ui.copy(status = null, rejection = null, lastGap = null, awaitingFix = true)
+        }
     }
 
     fun markGap(reason: GapReason) = scope.launch(io) {

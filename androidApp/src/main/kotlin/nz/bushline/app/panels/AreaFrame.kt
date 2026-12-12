@@ -43,9 +43,15 @@ import kotlin.math.roundToInt
  * the area. Only the corners take touches, so the map stays fully usable inside and around it.
  */
 @Composable
-fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean) {
+fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean, left: Dp = 0.dp) {
     val d = LocalDensity.current
     val offline = offlineAreas()
+    val draft by offline.draft.collectAsState()
+    if (draft?.editing == true) {
+        BoundaryMap(checkNotNull(draft?.drawing), offline)
+        return
+    }
+    if (draft?.trip != null || draft?.drawing != null) return
     var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     Box(Modifier.fillMaxSize().onSizeChanged { box = it }) {
         if (box.width == 0) return@Box
@@ -56,23 +62,19 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean) {
         val topLimit = with(d) { top.toPx() }
         val w = box.width.toFloat(); val h = box.height.toFloat()
         val bottomPx = with(d) { bottom.toPx() }
-        val view = Rect(margin, topLimit + margin, w - margin, maxOf(h - bottomPx - above, topLimit + margin + min))
-        val reach = Rect(0f, topLimit, w, view.bottom)
+        val leftLimit = with(d) { left.toPx() }
+        val view = Rect(leftLimit + margin, topLimit + margin, w - margin, maxOf(h - bottomPx - above, topLimit + margin + min))
+        val reach = Rect(leftLimit, topLimit, w, view.bottom)
         var rect by remember(box) { mutableStateOf(view) }
         // The drag coroutine outlives compositions; the sheet can move the reachable area meanwhile.
         val reachNow by rememberUpdatedState(reach)
         var adjusted by remember(box) { mutableStateOf(false) }
-        // The sheet arrives from a taller page, so a tall inset before it has ever been Peek-sized is
-        // the opening transition; after that, a tall inset means the user raised it.
-        var seenPeek by remember(box) { mutableStateOf(false) }
-        val peekSized = bottomPx <= h * 0.45f
-        LaunchedEffect(follow, peekSized) {
-            if (peekSized) seenPeek = true
-            if (!follow || (seenPeek && !peekSized)) adjusted = true
+        LaunchedEffect(view, follow) {
+            if (!follow) adjusted = true
+            if (!adjusted) rect = view
         }
-        LaunchedEffect(view, adjusted) { if (!adjusted && (peekSized || !seenPeek)) rect = view }
         var ring by remember { mutableStateOf<List<Point>?>(null) }
-        LaunchedEffect(rect, camera) { ringOf(rect)?.let { r -> ring = r; offline.draft.update { it?.copy(ring = r) } } }
+        LaunchedEffect(rect, camera) { ringOf(rect)?.let { r -> ring = r; offline.draft.update { if (it?.trip == null && it?.drawing == null) it?.copy(ring = r) else it } } }
 
         Canvas(Modifier.fillMaxSize().testTag("area-frame").semantics {
             contentDescription = "Area to download" + (ring?.let { ", " + AreaGeometry.label(AreaGeometry.size(it)) } ?: "") +

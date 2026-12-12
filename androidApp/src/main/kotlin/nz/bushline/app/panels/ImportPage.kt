@@ -1,6 +1,15 @@
 package nz.bushline.app.panels
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalFocusManager
+import nz.bushline.app.shell.Detent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,8 +38,7 @@ import nz.bushline.shared.format.Units
 import nz.bushline.shared.gpx.GpxLine
 import nz.bushline.shared.gpx.ImportDraft
 
-/** Places shown one by one; past this the "all places" choice covers the rest. */
-private const val PLACE_ROWS = 100
+private const val PICK_ROWS = 12
 
 /**
  * A GPX file on its way into Yours: what is in it, framed on the map in route ink, and a choice of
@@ -54,11 +62,15 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
     val mapReady = state.camera != null
     LaunchedEffect(id, mapReady) { if (mapReady) show(d, actions) }
     val sum = remember(d, c.lines, c.places) { d.summary(c) }
+    val closed = remember(d, c.lines) {
+        d.lines.any { it.index in c.lines && it.line.runs.values.any { runs -> runs.any { r -> r.closed } } }
+    }
     val saved = remember(d, live.yours) { d.alreadySaved(live.yours) }
     val one = d.savesOneRoute(c)
     PeekArea {
         Header(if (one) d.name(c) else d.suggestedName, ImportText.summary(sum), nav,
             kicker = if (d.files.size > 1) "${d.files.size} GPX files" else "GPX file")
+        if (closed) Trackless("Section marked closed in GPX")
         ActionRow {
             if (!sum.empty) ActionButton(if (s.saving) "Saving…" else "Save", Icons.Check, primary = true, onClick = {
                 GpxInbox.save(context, id) { saved -> saved?.let { done -> actions.update { it.afterImport(id, done) } } }
@@ -73,8 +85,8 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
         Section("Name")
         NameInput(if (c.named) c.name else d.name(c)) { v -> GpxInbox.choose(id) { it.copy(name = v, named = true) } }
     }
-    if (d.lines.isNotEmpty()) Lines(id, d, c, saved.lines)
-    if (d.places.isNotEmpty()) Places(id, d, c, saved.places)
+    if (d.lines.isNotEmpty()) Lines(id, d, c, saved.lines, actions)
+    if (d.places.isNotEmpty()) Places(id, d, c, saved.places, actions)
     if (d.failed.isNotEmpty()) {
         Section("Couldn't read")
         d.failed.forEach { (f, p) -> Fact(f.name ?: "File", p.message) }
@@ -87,15 +99,16 @@ fun ColumnScope.ImportPage(id: String, state: ShellState, actions: ShellActions,
     if (d.leftOut.any) Fact("Left out", ImportText.leftOut(d.leftOut))
     if (sum.lines > 0) Note("Lines are kept exactly as in the file, not moved onto tracks. Check them against the map.")
     if (d.lines.any { it.index in c.lines && it.line.segments.size > 1 } || (c.join && c.lines.size > 1))
-        Note("Gaps between pieces are drawn as straight dashed lines. They aren't tracks.")
+        Note("Gaps stay empty on the map and don’t count towards the distance.")
     if (sum.start != null) Note("The recorded times are kept with the route. Walks lists only walks recorded in Bushline.")
 }
 
 @Composable
-private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<Int>) {
+private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<Int>, actions: ShellActions) {
     val kinds = d.lines.map { it.line.kind }.toSet()
     Section(when (kinds) { setOf(GpxLine.Kind.TRACK) -> "Tracks"; setOf(GpxLine.Kind.ROUTE) -> "Routes"; else -> "Tracks and routes" })
-    d.lines.forEachIndexed { i, item ->
+    Picks(id, d, c, actions, places = false) { index, divider ->
+        val item = d.lines[index]
         val detail = listOfNotNull(
             if (item.line.kind == GpxLine.Kind.TRACK) "Track" else "Route",
             item.line.segments.size.takeIf { it > 1 }?.let { "$it parts" },
@@ -105,23 +118,17 @@ private fun Lines(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<
         ).joinToString(" · ")
         PickRow(item.name, detail, Units.distance(item.length), Icons.Route, Alidade.Tint, Alidade.Ink, tick(item.index in c.lines), onToggle = {
             GpxInbox.choose(id) { it.copy(lines = it.lines.toggle(item.index)) }
-        }, divider = i != d.lines.lastIndex || c.lines.size >= 2)
+        }, divider = divider || c.lines.size >= 2)
     }
-    if (c.lines.size >= 2) PickRow("Join into one route", "In the file's order, with straight dashed lines across the gaps", null, Icons.Swap,
+    if (c.lines.size >= 2) PickRow("Join into one route", "In file order, keeping breaks between pieces", null, Icons.Swap,
         Alidade.Tint, Alidade.Ink, tick(c.join), onToggle = { GpxInbox.choose(id) { it.copy(join = !it.join) } }, divider = false)
 }
 
 @Composable
-private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<Int>) {
+private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set<Int>, actions: ShellActions) {
     Section("Places")
-    if (d.places.size > 1) {
-        val all = when (c.places.size) { 0 -> ToggleableState.Off; d.places.size -> ToggleableState.On; else -> ToggleableState.Indeterminate }
-        PickRow("All ${d.places.size} places", "${c.places.size} chosen", null, Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk, all, onToggle = {
-            GpxInbox.choose(id) { it.copy(places = if (it.places.size == d.places.size) emptySet() else d.places.map { p -> p.index }.toSet()) }
-        })
-    }
-    val shown = d.places.take(PLACE_ROWS)
-    shown.forEachIndexed { i, p ->
+    Picks(id, d, c, actions, places = true) { index, divider ->
+        val p = d.places[index]
         val detail = listOfNotNull(
             if (p.routePoint) "Route point" else null,
             if (p.index in saved) "already saved" else null,
@@ -130,9 +137,55 @@ private fun Places(id: String, d: ImportDraft, c: ImportDraft.Choice, saved: Set
         ).joinToString(" · ")
         PickRow(p.name, detail, null, Icons.Pin, Alidade.MarkerTint, Alidade.MarkerInk, tick(p.index in c.places), onToggle = {
             GpxInbox.choose(id) { it.copy(places = it.places.toggle(p.index)) }
-        }, divider = i != shown.lastIndex)
+        }, divider = divider)
     }
-    if (d.places.size > PLACE_ROWS) Note("${Units.number((d.places.size - PLACE_ROWS).toDouble())} more aren't listed; “All places” includes them.")
+}
+
+/** A bounded number of Compose rows even for a file with thousands of waypoints. The
+ * group checkbox always acts on every match, including the pages outside the viewport. */
+@Composable
+private fun Picks(
+    id: String, draft: ImportDraft, choice: ImportDraft.Choice, actions: ShellActions, places: Boolean,
+    row: @Composable (index: Int, divider: Boolean) -> Unit,
+) {
+    val size = if (places) draft.places.size else draft.lines.size
+    val chosen = if (places) choice.places else choice.lines
+    val label = if (places) "places" else "lines"
+    var query by rememberSaveable(id, places) { mutableStateOf("") }
+    var page by rememberSaveable(id, places) { mutableIntStateOf(0) }
+    val results = remember(draft, places, query) { draft.filter(places, query) }
+    if (size > PICK_ROWS) {
+        val focus = LocalFocusManager.current
+        SearchField(query, { query = it; page = 0 },
+            onFocus = { actions.update { it.copy(detent = Detent.Full) } }, onDone = { focus.clearFocus() },
+            modifier = Modifier.fillMaxWidth(), hint = "Search $label", tag = "gpx-$label")
+    }
+    if (results.isEmpty()) {
+        Note("No matching $label.")
+        return
+    }
+    if (results.size > 1) {
+        val count = remember(results, chosen) { results.count { it in chosen } }
+        val all = when (count) { 0 -> ToggleableState.Off; results.size -> ToggleableState.On; else -> ToggleableState.Indeterminate }
+        val what = if (query.isBlank()) label else "matching $label"
+        PickRow("All ${Units.number(results.size.toDouble())} $what", "${Units.number(count.toDouble())} chosen", null,
+            if (places) Icons.Pin else Icons.Route, if (places) Alidade.MarkerTint else Alidade.Tint,
+            if (places) Alidade.MarkerInk else Alidade.Ink, all, onToggle = {
+                GpxInbox.choose(id) {
+                    val old = if (places) it.places else it.lines
+                    val next = if (all == ToggleableState.On) old - results.toSet() else old + results
+                    if (places) it.copy(places = next) else it.copy(lines = next)
+                }
+            })
+    }
+    val from = page.coerceIn(0, results.lastIndex / PICK_ROWS) * PICK_ROWS
+    val end = minOf(from + PICK_ROWS, results.size)
+    if (results.size > PICK_ROWS) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("${from + 1}–$end of ${Units.number(results.size.toDouble())}", style = Type.label, modifier = Modifier.weight(1f))
+        if (from > 0) RoundIcon(Icons.Back, "Previous $label", { page-- })
+        if (end < results.size) RoundIcon(Icons.Next, "Next $label", { page++ })
+    }
+    for (i in from until end) row(results[i], i < end - 1)
 }
 
 @Composable

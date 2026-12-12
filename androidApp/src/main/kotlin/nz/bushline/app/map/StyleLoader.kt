@@ -27,8 +27,8 @@ internal class StyleLoader(
     /** A reinstall may change the template or how it is wired, so a kept style is only used by the build that wrote it. */
     stamp: () -> String, private val template: () -> String,
 ) {
-    constructor(context: Context, origin: String) : this(
-        File(File(context.noBackupFilesDir, "tile-api"), "style.json"), origin,
+    constructor(context: Context, origin: String, privateRoot: File) : this(
+        File(File(privateRoot, "tile-api"), "style.json"), origin,
         { origin + "|" + context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime },
         { context.assets.open(AlidadeStyle.TEMPLATE_ASSET).bufferedReader().use { it.readText() } },
     )

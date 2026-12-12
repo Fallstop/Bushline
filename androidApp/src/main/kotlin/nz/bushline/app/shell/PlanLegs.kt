@@ -1,124 +1,188 @@
 package nz.bushline.app.shell
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import nz.bushline.app.Perf
+import nz.bushline.app.doc.DocSnapshot
+import nz.bushline.app.topo.WalkNetwork
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.Leg
 import nz.bushline.shared.plan.LegMode
 import nz.bushline.shared.plan.LineGraph
+import nz.bushline.shared.offline.AreaGeometry
+import nz.bushline.shared.offline.DrawnBoundary
+import nz.bushline.shared.tileapi.Point
 import nz.bushline.shared.plan.Pt
 import nz.bushline.shared.plan.RoutePlanner
 import nz.bushline.shared.plan.Snappable
 import kotlin.math.cos
 
+/** Straight placeholders are for immediate feedback only. Saving uses the finished preview. */
+data class PlanPreview(val legs: List<Leg>, val ready: Boolean, val roads: Boolean, val loop: MeasuredLoop? = null)
+
+/** Only a straight measurement follows exactly the outline made by its corners.
+ * A path route or a missing-network fallback can take a different line. */
+val PlanDraft.straightMeasure get() = measuring && !follow && legModes.values.none { it } && kept == null
+
+class MeasuredLoop(points: List<LatLon>) {
+    val ring = points.dropLast(1).map { Point(it.lon, it.lat) }
+    val problem = DrawnBoundary.validate(ring)
+    val km2 = if (problem == null) AreaGeometry.size(ring).areaKm2 else null
+    val canDownload = km2 != null && ring.size <= DrawnBoundary.LIMIT &&
+        ring.all { it.lon in 155.0..180.0 && it.lat in -56.0..-25.0 }
+}
+
 /**
- * Legs of a draft: worked out off the main thread, a leg at a time, and shared by the map and the Plan
- * page through one cache, so adding a point only routes the new leg. A followed leg goes over the walking
- * network (every road and track); the national DOC lines alone are what is left when the network cannot
- * answer, as on a phone that has never fetched it.
+ * GPX segments and their gaps lead an imported route. Edits can extend them, never split or
+ * reorder them. Two loops with identical endpoints must not collapse into the same map entry.
+ * Other saved legs can shift index on insert or removal, so match those by endpoints as needed.
  */
-object PlanLegs {
-    private data class Key(val a: LatLon, val b: LatLon, val follow: Boolean, val net: String?)
-
-    /** Set once at start-up; null in a build with no map server. */
-    @Volatile var network: nz.bushline.app.topo.WalkNetwork? = null
-    private val netName: String? get() = network?.name?.value
-
-    private var graphOf: LineGraph? = null
-    private var boxes: List<BoundingBox?> = emptyList()
-    private val cache = object : LinkedHashMap<Key, Leg>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Leg>?) = size > 512
+class OriginalLegs(
+    private val points: List<LatLon>,
+    private val legs: List<Leg>,
+    private val modes: Map<Int, Boolean> = emptyMap(),
+) {
+    init { require(points.size == legs.size + 1) }
+    val pinned = buildSet {
+        legs.forEachIndexed { i, leg -> if (leg.mode == LegMode.IMPORTED) { add(i); add(i + 1) } }
     }
-    /**
-     * Legs the network could not answer (a tile out of reach), as the DOC lines alone route them, and when.
-     * They are drawn meanwhile and asked of the network again after [RETRY_MS], not on every tap.
-     */
-    private val stopgap = object : LinkedHashMap<Key, Pair<Leg, Long>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Pair<Leg, Long>>?) = size > 128
-    }
-    private const val RETRY_MS = 20_000L
-
-    private var released = java.lang.ref.WeakReference<LineGraph>(null)
-
-    /** Resets the cache and line bounds when the graph changes (new DOC data, or built at last); false for a released graph. */
-    @Synchronized private fun on(graph: LineGraph?): Boolean {
-        if (graphOf === graph) return true
-        // A leg still routing for a plan that has closed must not bring its graph back.
-        if (graph != null && graph === released.get()) return false
-        graphOf = graph
-        cache.clear()
-        stopgap.clear()
-        boxes = graph?.lines?.map { BoundingBox.around(it.points) }.orEmpty()
-        return true
+    /** Views over the old vertices. Keep each run on its original stretch when walking back. */
+    private val reverse by lazy {
+        OriginalLegs(points.asReversed(), legs.asReversed().map { leg ->
+            val runs = leg.runs.indices.reversed().map { i ->
+                val end = leg.runs.getOrNull(i + 1)?.start ?: leg.points.lastIndex
+                leg.runs[i].copy(start = leg.points.lastIndex - end)
+            }
+            leg.copy(points = leg.points.asReversed(), lineIds = leg.lineIds.asReversed(), runs = runs)
+        }, modes.mapKeys { legs.lastIndex - it.key })
     }
 
-    /** Drops the graph's line bounds and every routed leg; the next plan starts afresh. */
-    @Synchronized fun forget() { graphOf?.let { released = java.lang.ref.WeakReference(it) }; on(null) }
+    fun oriented(backward: Boolean) = if (backward && pinned.isEmpty()) reverse else this
+    private val shifted by lazy {
+        buildMap {
+            legs.forEachIndexed { i, leg ->
+                if (leg.mode != LegMode.IMPORTED && !RoutePlanner.isGap(legs, i)) put(points[i] to points[i + 1], i)
+            }
+        }
+    }
 
-    /** Lines whose bounds come within [within] metres of [p]; only these are worth projecting onto. */
-    fun candidates(graph: LineGraph?, p: LatLon, within: Double = RoutePlanner.SNAP_METRES): List<Snappable> {
-        graph ?: return emptyList()
-        val b = synchronized(this) { if (on(graph)) boxes else null } ?: return emptyList()
+    fun get(index: Int, a: LatLon, b: LatLon, follow: Boolean, originalFollow: Boolean): Leg? {
+        val i = if (index in legs.indices && points[index] == a && points[index + 1] == b) index else shifted[a to b] ?: return null
+        val leg = legs[i]
+        return leg.takeIf { follow == (modes[i] ?: originalFollow) || it.mode == LegMode.IMPORTED || RoutePlanner.isGap(legs, i) }
+    }
+}
+
+/**
+ * One drawing session, shared by the map, editor and Save. Only a failed network lookup needs the
+ * DOC line index. Only a plausible DOC leg needs the much larger junction graph. No cache outlives
+ * the session or crosses a change of network or DOC revision.
+ */
+class PlanLegs(
+    doc: DocSnapshot? = null,
+    private val network: WalkNetwork? = null,
+    graph: LineGraph? = null,
+) {
+    private val lines by lazy { graph?.lines ?: PlanMath.lines(doc) }
+    private val boxes by lazy { lines.map { BoundingBox.around(it.points) } }
+    private val fallback = lazy { graph ?: LineGraph(lines) }
+    internal val builtGraph get() = fallback.isInitialized()
+    private val routing = Mutex()
+    private data class Key(val a: LatLon, val b: LatLon)
+    private data class Answer(val leg: Leg, val retryAt: Long)
+    private val cache = object : LinkedHashMap<Key, Answer>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Answer>?) = size > 512
+    }
+
+    /** Bounds reject distant lines before any expensive segment projections. Worker threads only. */
+    fun candidates(p: LatLon, within: Double = RoutePlanner.SNAP_METRES): List<Snappable> {
+        val bounds = boxes
         val dLat = within / 111_000.0
         val dLon = dLat / cos(Math.toRadians(p.lat)).coerceAtLeast(0.2)
-        return graph.lines.filterIndexed { i, _ ->
-            val box = b[i] ?: return@filterIndexed false
+        return lines.filterIndexed { i, _ ->
+            val box = bounds[i] ?: return@filterIndexed false
             p.lat in box.south - dLat..box.north + dLat && p.lon in box.west - dLon..box.east + dLon
         }
     }
 
-    /** Every leg, routing the ones not yet known. Saved legs are reused as drawn while their ends and follow choice hold. */
-    fun legs(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
-        kept(plan, a, b) ?: Key(a, b, plan.follow, netName).let { k -> cached(k, graph) ?: stopgap(k, graph, fresh = true) ?: route(k, graph) }
+    fun place(at: LatLon, plan: PlanDraft, hut: Boolean): LatLon {
+        if (!plan.snapForEdit()) return at
+        val site = at.takeIf { hut }
+        return if (network != null) PlanMath.placeOnNetwork(at, site, network::snap)
+        else PlanMath.place(at, plan, ::candidates, site)
     }
 
-    private fun route(k: Key, graph: LineGraph?): Leg {
-        val net = network?.takeIf { k.follow && k.net != null }
-        net?.leg(k.a, k.b)?.let { return it.also { leg -> store(k, graph, leg) } }
-        val leg = RoutePlanner.leg(k.a, k.b, graph, k.follow) { p -> candidates(graph, p) }
-        if (net == null) store(k, graph, leg) else hold(k, graph, leg)
+    private fun straight(k: Key) = Leg(LegMode.STRAIGHT, listOf(Pt.of(k.a), Pt.of(k.b)))
+
+    /** Never hold the cache lock over I/O, graph construction or pathfinding. */
+    private fun route(k: Key): Leg {
+        val native = network?.leg(k.a, k.b)
+        val leg = native ?: run {
+            val from = candidates(k.a)
+            val to = candidates(k.b)
+            if (from.isEmpty() || to.isEmpty()) straight(k)
+            else RoutePlanner.leg(k.a, k.b, fallback.value) { if (it == k.a) from else to }
+        }
+        // A missing tile may be reachable on the next edit. Avoid retrying on every tap.
+        val until = if (native == null && network != null) System.nanoTime() + 20_000_000_000L else Long.MAX_VALUE
+        synchronized(cache) { cache[k] = Answer(leg, until) }
         return leg
     }
 
-    /** What is known now, with legs still being routed drawn straight. */
-    fun known(plan: PlanDraft, graph: LineGraph?): List<Leg> = plan.points.zipWithNext().map { (a, b) ->
-        kept(plan, a, b) ?: Key(a, b, plan.follow, netName).let { k -> cached(k, graph) ?: stopgap(k, graph, fresh = false) } ?: Leg(LegMode.STRAIGHT, listOf(Pt.of(a), Pt.of(b)))
+    private fun preview(plan: PlanDraft, resolve: Boolean, check: () -> Unit = {}): PlanPreview {
+        var ready = true
+        val now = System.nanoTime()
+        val original = plan.kept?.oriented(plan.reversed)
+        val legs = List((plan.points.size - 1).coerceAtLeast(0)) { i ->
+            check()
+            val k = Key(plan.points[i], plan.points[i + 1])
+            val follow = plan.follows(i)
+            original?.get(i, k.a, k.b, follow, plan.keptFollow)?.let { return@List it }
+            if (!follow) return@List straight(k)
+            val answer = synchronized(cache) { cache[k] }
+            when {
+                answer != null && now < answer.retryAt -> answer.leg
+                resolve -> route(k)
+                else -> { ready = false; answer?.leg ?: straight(k) }
+            }
+        }
+        val loop = if (plan.straightMeasure && plan.points.size >= 4 && plan.points.first() == plan.points.last()) {
+            // Larger rings can cost more than a frame to check for intersections.
+            if (!resolve && plan.points.size > DrawnBoundary.LIMIT + 1) {
+                ready = false
+                null
+            } else MeasuredLoop(plan.points)
+        } else null
+        return PlanPreview(legs, ready, roads = network != null, loop = loop)
     }
 
-    @Composable
-    fun remember(plan: PlanDraft?, graph: LineGraph?): State<List<Leg>> {
-        // The network arriving, or a newer one replacing it, routes the legs again.
-        val net = network?.name?.collectAsState()?.value
-        return produceState(plan?.let { known(it, graph) }.orEmpty(), plan?.points, plan?.follow, plan?.kept, graph, net) {
-            value = plan?.let { p -> withContext(Dispatchers.Default) { nz.bushline.app.Perf.span("plan.legs") { legs(p, graph) } } }.orEmpty()
+    fun known(plan: PlanDraft) = preview(plan, resolve = false)
+    fun legs(plan: PlanDraft) = preview(plan, resolve = true).legs
+
+    /** Cancel obsolete legs between calls. A new job can reuse any result the old one just finished. */
+    suspend fun resolve(plan: PlanDraft): PlanPreview = routing.withLock {
+        withContext(Dispatchers.IO) {
+            Perf.span("plan.legs") { preview(plan, resolve = true) { ensureActive() } }
         }
     }
+}
 
-    /**
-     * Imported legs are someone else's line, and the straight gap between two of them is a break in
-     * that file: switching following on or off never re-routes either.
-     */
-    private fun kept(plan: PlanDraft, a: LatLon, b: LatLon) = plan.kept[a to b]?.takeIf { leg ->
-        leg.mode == LegMode.IMPORTED || plan.follow == plan.keptFollow ||
-            (leg.mode == LegMode.STRAIGHT && importedEnds(plan.kept).let { (ends, starts) -> a in ends && b in starts })
+@Composable
+fun rememberPreview(plan: PlanDraft, router: PlanLegs): PlanPreview {
+    // Reset synchronously on a change of points. A previous preview must never be saved with new endpoints.
+    var preview by remember(router, plan.points, plan.follow, plan.legModes, plan.kept, plan.reversed, plan.measuring) { mutableStateOf(router.known(plan)) }
+    LaunchedEffect(router, plan.points, plan.follow, plan.legModes, plan.kept, plan.reversed, plan.measuring) {
+        if (!preview.ready) preview = router.resolve(plan)
     }
-
-    private var endsOf: Pair<Map<Pair<LatLon, LatLon>, Leg>, Pair<Set<LatLon>, Set<LatLon>>>? = null
-
-    /** Where imported legs end and start, worked out once per kept map rather than per leg. */
-    @Synchronized private fun importedEnds(kept: Map<Pair<LatLon, LatLon>, Leg>): Pair<Set<LatLon>, Set<LatLon>> {
-        endsOf?.takeIf { it.first === kept }?.let { return it.second }
-        val imported = kept.filterValues { it.mode == LegMode.IMPORTED }.keys
-        return (imported.map { it.second }.toSet() to imported.map { it.first }.toSet()).also { endsOf = kept to it }
-    }
-    @Synchronized private fun cached(k: Key, graph: LineGraph?): Leg? = if (on(graph)) cache[k] else null
-    @Synchronized private fun store(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) { cache[k] = leg; stopgap.remove(k) } }
-    @Synchronized private fun hold(k: Key, graph: LineGraph?, leg: Leg) { if (graphOf === graph) stopgap[k] = leg to System.currentTimeMillis() }
-    @Synchronized private fun stopgap(k: Key, graph: LineGraph?, fresh: Boolean): Leg? =
-        if (on(graph)) stopgap[k]?.takeIf { !fresh || System.currentTimeMillis() - it.second < RETRY_MS }?.first else null
+    return preview
 }

@@ -6,9 +6,13 @@ set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here/../toporender"
 # Whole-program optimisation: a module 11% smaller, which downloads and compiles sooner.
-CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 cargo build --release -p topo-web --lib --target wasm32-unknown-unknown
-wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$here/src/topo/pkg" target/wasm32-unknown-unknown/release/topo_web.wasm
-if command -v wasm-opt >/dev/null; then
-  wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int -o "$here/src/topo/pkg/topo_web_bg.wasm" "$here/src/topo/pkg/topo_web_bg.wasm"
-fi
+CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+  cargo build --locked --release -p topo-web -p topo-net-web --lib --target wasm32-unknown-unknown
+for name in topo_web topo_net_web; do
+  wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$here/src/topo/pkg" "target/wasm32-unknown-unknown/release/$name.wasm"
+  if command -v wasm-opt >/dev/null; then
+    out="$here/src/topo/pkg/${name}_bg.wasm"
+    wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int -o "$out" "$out"
+  fi
+done
 ls -l "$here/src/topo/pkg"

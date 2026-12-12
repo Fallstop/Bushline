@@ -1,10 +1,16 @@
+import { docLink } from '../../lib/mapLinks';
+import { Share } from '../Share';
+import { ReferenceStatus } from '../ReferenceStatus';
+import { LineStops } from '../LineStops';
+import { DocTrip } from '../DocTrip';
+import { collapse, TripActions } from '../TripTools';
 import { useEffect, useState } from 'react';
 import { walkDetail, wantGuide } from '../../lib/data';
 import { fromHere } from '../../lib/geo';
 import { detailLines, difficulty, type WalkDetail } from '../../lib/guide';
 import type { LngLat } from '../../lib/geo';
-import { flyTo, frame, showWalkLine, useMap } from '../../map/controller';
-import { Action, Fact, PageHeader, Row, Section, sentence, shareLink, snapshot } from '../common';
+import { frameLinkedDoc, flyTo, frame, showWalkLine, useMap } from '../../map/controller';
+import { Action, Fact, PageHeader, Row, Section, sentence, snapshot } from '../common';
 import { DocLink, GuideDate, Intro, Photos, Sections } from '../guide';
 import { GuideAlerts } from '../GuideAlerts';
 import { openHit } from './Home';
@@ -33,6 +39,7 @@ export function Walk({ id }: { id: string }) {
   const [allTracks, setAllTracks] = useState(false);
   const position = useMap((s) => s.position);
   const datasets = useMap((s) => s.datasets);
+  const reference = datasets.find((x) => x.id === 'doc');
   const guideInfo = datasets.find((x) => x.id === 'doc-guide');
   const guideDate = guideInfo?.snapshotDate;
 
@@ -43,14 +50,15 @@ export function Walk({ id }: { id: string }) {
     return () => {
       live = false;
     };
-  }, [id, guideInfo]);
+  }, [id, guideInfo, reference]);
 
-  if (d === undefined || (d === null && !guideDate)) return <PageHeader title="Loading" meta={<span className="loading-dots">DOC guide</span>} />;
+  useEffect(() => { if (d) frameLinkedDoc(id, d.at, d.bounds); }, [d, id]);
+
+  if (d === undefined || (!d && !guideInfo)) return <ReferenceStatus id="doc-guide" />;
   if (d === null) return <PageHeader title="Not found" meta="This walk is not in the current DOC guide." />;
 
   const w = d.walk;
   const grade = difficulty(w);
-  const link = `${location.origin}/?doc=${encodeURIComponent(id)}${location.hash}`;
   // The header has the grade and time; these are the rest worth a glance.
   const facts: [string, string | undefined][] = [
     ['Distance', w.distance ?? detailLines(w, 'Distance')?.join(', ')],
@@ -65,14 +73,13 @@ export function Walk({ id }: { id: string }) {
         <PageHeader eyebrow={['DOC walk', grade].filter(Boolean).join(' · ')} title={w.name} meta={[w.time, position && fromHere(position.at, d.at)].filter(Boolean).join(' · ')} />
       </div>
       <div className="actions">
-        <Action icon={d.bounds ? 'frame' : 'pin'} primary onClick={() => (d.bounds ? frame(d.bounds, 15) : flyTo(d.at, 14))}>
+        <Action icon={d.bounds ? 'frame' : 'pin'} onClick={() => { collapse(); if (d.bounds) frame(d.bounds, 15); else flyTo(d.at, 14); }}>
           Show on map
         </Action>
-        <Action icon="share" onClick={() => shareLink(w.name, link)}>
-          Share
-        </Action>
+        <Share title={w.name} hash={docLink(id, d.at, !!d.bounds)} />
       </div>
-      <GuideAlerts alerts={d.alerts} url={w.url} />
+      <GuideAlerts compact alerts={d.alerts} url={w.url} />
+      {d.lines ? <DocTrip guideId={id} lines={d.lines} name={w.name} start={d.at} /> : <TripActions point={{ at: d.at, name: w.name }} />}
       {w.photos && <Photos photos={w.photos} />}
       <Intro intro={w.intro} body={w.body} />
       {facts.some(([, v]) => v) && (
@@ -80,6 +87,7 @@ export function Walk({ id }: { id: string }) {
           {facts.map(([k, v]) => v && <Fact key={k} k={k} v={v} />)}
         </Section>
       )}
+      <LineStops stops={d.stops} pieces={d.lines?.length ?? 0} />
       <Sections sections={w.sections} />
       <DocLink url={w.url} />
       {d.tracks.length > 0 && (
@@ -91,7 +99,7 @@ export function Walk({ id }: { id: string }) {
         </Section>
       )}
       {d.nearby.length > 0 && (
-        <Section title="Nearby">
+        <Section title="Near the walk pin">
           {d.nearby.map((h) => (
             <Row key={h.id} mark={h.kind as 'hut'} title={h.name} sub={sentence(h.kind)} trail={h.detail} onClick={() => openHit(h)} />
           ))}

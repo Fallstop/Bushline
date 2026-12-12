@@ -73,9 +73,33 @@ class GpxReaderTest {
     @Test fun messyTracksDropOnlyWhatCannotBeDrawnAndCountIt() {
         val f = ok(GpxSamples.MESSY)
         assertEquals(2, f.lines.size)
-        assertEquals(listOf(2), f.lines[0].segments.map { it.size })
+        for (line in f.lines) assertEquals(listOf(2, 2), line.segments.map { it.size })
         assertNull(f.lines[1].name)
         assertEquals(LeftOut(badCoordinates = 1, zeroZero = 1, shortSegments = 3, emptyLines = 1), f.leftOut)
+    }
+
+    @Test fun brokenPointsSplitRoutesAndCannotMakeLinesOfIsolatedPositions() {
+        val a = """<rtept lat="-41" lon="174"/>"""
+        val b = """<rtept lat="-41" lon="174.001"/>"""
+        val gap = """<rtept lat="north" lon="171"/>"""
+        val route = """<gpx><rte>$a$b$gap$b$a</rte></gpx>"""
+        val line = ok(route).lines.single()
+        assertEquals(listOf(2, 2), line.segments.map { it.size })
+        fails<GpxProblem.TooManySegments>(route, GpxLimits(maxSegments = 1))
+        fails<GpxProblem.NoUsablePoints>("<gpx><rte>$a$gap$b</rte></gpx>")
+        fails<GpxProblem.NoUsablePoints>("<gpx><trk><trkseg>$a$gap$b</trkseg></trk></gpx>".replace("rtept", "trkpt"))
+    }
+
+    @Test fun timedFixesBetweenGapsReopenAsPlacesWithoutJoiningThem() {
+        val file = """<gpx creator="Bushline"><trk><name>Morning</name>
+            <trkseg><trkpt lat="-41" lon="174"><time>1970-01-01T00:00:05Z</time></trkpt></trkseg>
+            <trkseg><trkpt lat="-41" lon="175"><time>1970-01-01T00:01:00Z</time></trkpt></trkseg>
+            </trk></gpx>"""
+        val saved = ok(file)
+        assertTrue(saved.lines.isEmpty() && !saved.leftOut.any)
+        assertEquals(listOf(5000L, 60000L), saved.waypoints.map { it.at.t })
+        assertEquals("Morning · Fix 2", saved.waypoints.last().name)
+        fails<GpxProblem.TooManyWaypoints>(file, GpxLimits(maxWaypoints = 1))
     }
 
     @Test fun malformedAndTruncatedFilesSayWhereAndWhy() {

@@ -3,6 +3,11 @@ package nz.bushline.shared.download
 import kotlinx.serialization.json.*
 import nz.bushline.shared.pack.ManifestValidator
 import nz.bushline.shared.pack.PackManifest
+import nz.bushline.shared.tileapi.TileLayer
+import nz.bushline.shared.tileapi.TileWindow
+import nz.bushline.shared.tileapi.TileSlice
+import nz.bushline.shared.tileapi.TileReceipt
+import nz.bushline.shared.tileapi.Tile
 
 const val METADATA_LIMIT = 256 * 1024
 const val OBJECT_LIMIT = 64L * 1024 * 1024 * 1024
@@ -15,16 +20,34 @@ fun requireIdentity(value: String) {
 }
 fun requireHash(value: String) { require(hashPattern.matches(value)) { "Invalid SHA-256" } }
 
-data class ObjectRef(val url: String, val sha256: String, val bytes: Long) {
+private val tilePath = Regex("/v1/r/([a-z0-9][a-z0-9._-]{0,63})/t/([a-z]{1,12})/([0-9]{1,2})/([0-9]{1,6})/([0-9]{1,6})")
+private fun tileLayer(url: String): TileLayer? {
+    val (release, id, z, x, y) = tilePath.matchEntire(url)?.destructured ?: return null
+    val layer = TileLayer.entries.find { it.id == id } ?: return null
+    return layer.takeIf { url == it.path(release, Tile(z.toInt(), x.toInt(), y.toInt())) }
+}
+
+data class ObjectRef(val url: String, val sha256: String, val bytes: Long, val slice: TileSlice? = null) {
+    val tileLayer = tileLayer(url)
     init {
         requireHash(sha256)
-        require(bytes in 1..OBJECT_LIMIT) { "Invalid object size" }
-        require((extensions.any { url == "/objects/$sha256.$it" } || url == "/v1/o/$sha256.pmtiles")) { "Invalid object URL" }
+        if (slice != null) require(tileLayer != null && slice.archive.bytes <= OBJECT_LIMIT && slice.fits(bytes))
+        require(bytes in 1..OBJECT_LIMIT && (tileLayer == null || bytes <= TileWindow.MAX_BYTES)) { "Invalid object size" }
+        require(extensions.any { url == "/objects/$sha256.$it" } || url == "/v1/o/$sha256.pmtiles" || tileLayer != null) { "Invalid object URL" }
     }
     val etag: String get() = "\"sha256-$sha256\""
 }
 
 data class HostedComponent(val id: String, val format: String, val objectRef: ObjectRef)
+
+/** The unmodified verified release envelope shared by local area receipts. Never a remote URL. */
+class AreaRelease(val hash: String, val bytes: ByteArray) {
+    init {
+        requireHash(hash)
+        require(bytes.size in 1..MAX_BYTES)
+    }
+    companion object { const val MAX_BYTES = 64 * 1024 * 1024 }
+}
 
 /** Parsing never discards provenance, coverage, dependency or future metadata fields. */
 class HostedManifest private constructor(
@@ -32,11 +55,16 @@ class HostedManifest private constructor(
     val revision: String,
     val components: List<HostedComponent>,
     val originalJson: String,
-    val sourceManifestJson: String,
+    private val inlineSource: String?,
     val fixtureManifestSha256: String,
     val publisherIntegrationReady: Boolean,
     val dependenciesComplete: Boolean,
+    val areaRelease: AreaRelease? = null,
+    val tiles: List<TileReceipt> = emptyList(),
+    /** Local map receipts can serve individual verified components independently. */
+    val isArea: Boolean = false,
 ) {
+    val sourceManifestJson: String get() = inlineSource ?: requireNotNull(areaRelease).bytes.decodeToString(throwOnInvalidSequence = true)
     val totalUniqueBytes: Long get() = components.distinctBy { it.objectRef.sha256 }.sumOf { it.objectRef.bytes }
     // Storage validation cannot prove renderer, codec, style, glyph or sprite compatibility.
     val nativeRenderReady: Boolean get() = false
@@ -44,30 +72,79 @@ class HostedManifest private constructor(
     fun fixtureProjection(): PackManifest = PackManifest.parse(sourceManifestJson)
 
     companion object {
-        fun area(id: String, revision: String, objects: List<nz.bushline.shared.tileapi.Blob>, metadata: String = ""): HostedManifest {
+        fun area(id: String, revision: String, objects: List<nz.bushline.shared.tileapi.Blob>, metadata: String = "",
+                 release: AreaRelease? = null, tiles: List<TileReceipt> = emptyList()): HostedManifest {
             requireIdentity(id); requireIdentity(revision)
-            return parse(buildJsonObject {
-                put("metadata", metadata)
-                put("areaVersion", 1); put("packId", id); put("revision", revision)
-                putJsonArray("objects") { objects.sortedBy { it.sha256 }.forEach { b -> add(buildJsonObject {
+            require(release == null || metadata.isEmpty())
+            val individual = tiles.flatMap { it.blobs }.toSet()
+            require(tiles.isEmpty() || release != null && objects.toSet().containsAll(individual))
+            val receipt = buildJsonObject {
+                if (release == null) {
+                    put("metadata", metadata)
+                    put("areaVersion", 1)
+                } else {
+                    put("areaVersion", when {
+                        tiles.isEmpty() -> 2
+                        tiles.any { it.slices.isNotEmpty() } -> 5
+                        else -> 4
+                    })
+                    if (tiles.isNotEmpty()) putJsonArray("tileSets") { tiles.forEach { add(it.json()) } }
+                    put("snapshot", release.hash)
+                    put("snapshotBytes", release.bytes.size)
+                }
+                put("packId", id); put("revision", revision)
+                putJsonArray("objects") { objects.filterNot { it in individual }.sortedBy { it.sha256 }.forEach { b -> add(buildJsonObject {
                     put("sha256", b.sha256); put("bytes", b.bytes)
                 }) } }
-            }.toString().encodeToByteArray())
+            }
+            return parseArea(receipt.toString(), receipt, release)
         }
-        private fun parseArea(text: String, root: JsonObject): HostedManifest {
-            require(root.number("areaVersion") == 1L)
+        private fun parseArea(text: String, root: JsonObject, release: AreaRelease?): HostedManifest {
+            val version = root.number("areaVersion")
+            require(if (release == null) version == 1L else version in 2L..5L)
+            val sets = when (version) {
+                4L, 5L -> TileReceipt.readAll(root.getValue("tileSets").jsonArray).also { layers ->
+                    require((version == 5L) == layers.any { it.slices.isNotEmpty() })
+                }
+                3L -> listOf(TileReceipt.parse(root.getValue("elevation").jsonObject, legacyTerrain = true))
+                else -> emptyList()
+            }
             val id = root.string("packId").also(::requireIdentity)
             val revision = root.string("revision").also(::requireIdentity)
             val components = root.array("objects").map {
                 val o = it.jsonObject; val hash = o.string("sha256")
                 HostedComponent(hash, "pmtiles", ObjectRef("/v1/o/$hash.pmtiles", hash, o.number("bytes")))
             }
-            require(components.map { it.id }.distinct().size == components.size)
-            return HostedManifest(id, revision, components, text, root.string("metadata"), "", false, false)
+            val seen = mutableMapOf<String, Long>()
+            val tiles = sets.flatMap { set ->
+                set.parts.mapNotNull { (tile, blob) ->
+                    if (blob == null) return@mapNotNull null
+                    // Identical tiles (e.g. blank imagery) share a file across layers.
+                    val prior = seen.put(blob.sha256, blob.bytes)
+                    require(prior == null || prior == blob.bytes)
+                    if (prior != null) null else HostedComponent(blob.sha256, set.layer.format,
+                        ObjectRef(set.layer.path(set.release, tile), blob.sha256, blob.bytes, set.slices[tile]))
+                }
+            }
+            val all = components + tiles
+            require(all.map { it.id }.distinct().size == all.size)
+            val inline = if (release == null) root.string("metadata") else null
+            return HostedManifest(id, revision, all, text, inline, "", false, false, release, sets, isArea = true)
         }
-        fun parse(bytes: ByteArray): HostedManifest {
+        fun parse(bytes: ByteArray): HostedManifest = parseStored(bytes) { _, _ -> error("Missing local area release") }
+
+        /** Only the local store can resolve a shared snapshot. A hosted file cannot request one. */
+        fun parseStored(bytes: ByteArray, load: (String, Int) -> AreaRelease): HostedManifest {
             val (text, root) = metadata(bytes, 64 * 1024 * 1024)
-            if (root["areaVersion"] != null) return parseArea(text, root)
+            if (root["areaVersion"] != null) {
+                val release = if (root.number("areaVersion") in 2L..5L) {
+                    require("metadata" !in root)
+                    val hash = root.string("snapshot").also(::requireHash)
+                    val count = root.number("snapshotBytes").also { require(it in 1L..AreaRelease.MAX_BYTES.toLong()) }.toInt()
+                    load(hash, count).also { require(it.hash == hash && it.bytes.size == count) }
+                } else null
+                return parseArea(text, root, release)
+            }
             require(bytes.size <= METADATA_LIMIT)
             require(root.number("schemaVersion") == 1L) { "Unsupported hosted schema" }
             val id = root.string("packId").also(::requireIdentity)

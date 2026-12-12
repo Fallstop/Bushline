@@ -13,4 +13,4 @@
 # The vector Topo renderer finds these by name over JNI.
 -keepclasseswithmembernames class nz.bushline.app.topo.TopoNative { native <methods>; }
 -keep interface nz.bushline.app.topo.TopoSink { *; }
--keepclassmembers class * implements nz.bushline.app.topo.TopoSink { byte[] block(int, int, int, int, long, int); void repaint(); }
+-keepclassmembers class * implements nz.bushline.app.topo.TopoSink { byte[] block(int, int, int, int, long, int); void reject(int, int, int, int, byte[]); void repaint(); void detail(int); }

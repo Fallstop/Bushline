@@ -46,7 +46,7 @@ class SampleLibraryReceiver : BroadcastReceiver() {
                     val doc = withTimeoutOrNull(20_000) { graph.doc.filterNotNull().first() }
                     val lines = PlanMath.graph(doc)
                     val now = System.currentTimeMillis()
-                    val routes = SampleLibrary.routes(lines, now) { at, within -> PlanLegs.candidates(lines, at, within) }
+                    val routes = SampleLibrary.routes(lines, now, PlanLegs(graph = lines)::candidates)
                     val board = runCatching { signBoard(File(images, SampleLibrary.PREFIX + "board.png")) }.getOrNull()
                     graph.library.update { SampleLibrary.merge(it, routes, SampleLibrary.places(now), SampleLibrary.layers(board)) }.join()
                     SampleLibrary.writeWalks(recordings, routes, now)

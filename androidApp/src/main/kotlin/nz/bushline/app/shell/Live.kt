@@ -6,6 +6,7 @@ import nz.bushline.app.tracking.LiveCompass
 import nz.bushline.app.tracking.LiveLocation
 import nz.bushline.app.tracking.FollowStatusRules
 import nz.bushline.app.tracking.RecordingUi
+import nz.bushline.app.library.RouteSave
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.LibraryFile
 import nz.bushline.shared.plan.RecordingSummary
@@ -15,6 +16,10 @@ import nz.bushline.shared.plan.UserLayer
 import nz.bushline.shared.tracking.ClockReading
 import nz.bushline.shared.tracking.PositionFix
 import nz.bushline.shared.tracking.SectionDefinition
+
+/** A failed load is distinct from a route that has not been opened yet. */
+class OpenRoute(val entry: SavedRoute, val full: SavedRoute?)
+class OpenWalk(val entry: RecordingSummary, val full: RecordingSummary?)
 
 /** Sensor, recording and library state the chrome reads. Defaults describe an idle, offline app. */
 data class LiveUi(
@@ -40,7 +45,20 @@ data class LiveUi(
     val net: nz.bushline.app.tileapi.NetStatus = nz.bushline.app.tileapi.NetStatus(),
     /** False in builds with no map server, where only maps already on the phone can draw. */
     val hasServer: Boolean = true,
+    val places: nz.bushline.app.search.PlaceCatalog? = null,
+    val loadingPlaces: Boolean = false,
+    val opened: OpenRoute? = null,
+    val openedWalk: OpenWalk? = null,
+    val libraryProblem: String? = null,
+    /** The persisted release check finished with only the built-in country map. */
+    val overviewOnly: Boolean = false,
 ) {
+    fun fullWalk(entry: RecordingSummary): RecordingSummary? =
+        if (entry.index == null) entry else openedWalk?.takeIf { it.entry == entry }?.full
+
+    fun fullRoute(entry: SavedRoute): SavedRoute? =
+        if (entry.archive == null) entry else opened?.takeIf { it.entry == entry }?.full
+
     fun ageSeconds(fix: PositionFix): Long? = now?.takeIf { it.bootId == fix.time.bootId }
         ?.let { ((it.elapsedNanos - fix.time.elapsedNanos) / 1_000_000_000L).coerceAtLeast(0) }
 
@@ -58,9 +76,10 @@ data class LiveActions(
     val requestPosition: () -> Unit = {},
     val openInternetSettings: () -> Unit = {},
     val showSatellites: () -> Unit = {},
-    val startFollowing: (SectionDefinition, String) -> Unit = { _, _ -> },
+    val startFollowing: (SectionDefinition, String, LatLon) -> Unit = { _, _, _ -> },
     /** Records a walk with no route, after the location question if it is needed. */
     val recordWalk: () -> Unit = {},
+    val reanchor: (String) -> Unit = {},
     val pauseFollowing: () -> Unit = {},
     val resumeFollowing: () -> Unit = {},
     val endFollowing: () -> Unit = {},
@@ -76,11 +95,12 @@ data class YoursActions(
     val savePlace: (SavedPlace, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },
     val deletePlace: (String) -> Unit = {},
     /** [done] reports whether the route reached storage, so a draft is only dropped once it is safe. */
-    val saveRoute: (SavedRoute, done: (Boolean) -> Unit) -> Unit = { _, done -> done(true) },
+    val saveRoute: (SavedRoute, Long?, done: (RouteSave) -> Unit) -> Unit = { _, _, done -> done(RouteSave.SAVED) },
     val deleteRoute: (String) -> Unit = {},
     val deleteWalk: (String) -> Unit = {},
     val renameWalk: (String, String) -> Unit = { _, _ -> },
     val putLayer: (UserLayer) -> Unit = {},
+    val alignImage: (UserLayer, List<LatLon>, done: (Boolean) -> Unit) -> Unit = { _, _, done -> done(true) },
     val removeLayer: (String) -> Unit = {},
     /** Copies a picked image into app storage and pins it over [corners]; reports a problem as text. */
     val pinImage: (android.net.Uri, String, List<LatLon>, done: (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(true) },

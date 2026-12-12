@@ -42,6 +42,7 @@ import nz.bushline.app.map.TopoEdition
 import nz.bushline.app.tileapi.VerifiedRelease
 import nz.bushline.app.map.view
 import nz.bushline.app.shell.Basemap
+import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.Overlays
 import nz.bushline.app.shell.PageNav
@@ -62,7 +63,11 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
     val note = remember(live.release, live.topo, state.basemap, view) { basemapNote(live.release, state.basemap, view, live.topo) }
     Column(Modifier.semantics { paneTitle = "Map layers" }.testTag("layers")) {
         PeekArea {
-            Header("Map layers", null, nav)
+            Header("Map layers", null, nav, action = {
+                val key = { actions.update { it.open(Route.MapKey, if (it.detent == Detent.Full) Detent.Full else Detent.Half) } }
+                if (largeText()) RoundIcon(Icons.Map, "Map key", key)
+                else ActionButton("Map key", Icons.Map, key)
+            })
             Row(Modifier.fillMaxWidth().padding(top = 4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Basemap.entries.forEach { b ->
                     BaseTile(b, b == state.basemap, true, state, previews, Modifier.weight(1f)) { actions.update { it.copy(basemap = b) } }
@@ -71,6 +76,7 @@ fun ColumnScope.LayersPage(state: ShellState, actions: ShellActions, live: LiveU
             Text(note, style = Type.small.copy(color = Alidade.Ink2), maxLines = if (largeText()) 4 else 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp).testTag("layer-facts"))
         }
+        NavRow(Icons.Download, "Offline maps", "Download areas and check routing") { actions.update { it.open(Route.Offline) } }
         Section("On the map")
         docMissing(live.doc)?.let { Note(it) }
         Toggle("DOC tracks", state.overlays.docTracksOn(state.basemap), detail = docTracksDetail(state.overlays, state.basemap)) { v ->
@@ -100,7 +106,7 @@ private fun BaseTile(b: Basemap, on: Boolean, enabled: Boolean, state: ShellStat
 private fun UserLayerRow(l: UserLayer, actions: ShellActions) {
     val put = actions.live.yours.putLayer
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Tint, Alidade.Ink)
+        Mark(if (l.kind == UserLayer.Kind.IMAGE) Icons.Image else Icons.Layers, Alidade.Ink)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(l.name, style = Type.label, maxLines = 1)
             Text(if (l.kind == UserLayer.Kind.IMAGE) "Picture on this phone" else "Online map · needs signal", style = Type.small)
@@ -113,7 +119,7 @@ private fun UserLayerRow(l: UserLayer, actions: ShellActions) {
 }
 
 @Composable
-private fun Toggle(title: String, on: Boolean, last: Boolean = false, detail: String? = null, onChange: (Boolean) -> Unit) {
+internal fun Toggle(title: String, on: Boolean, last: Boolean = false, detail: String? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = if (detail != null) 6.dp else 0.dp)) {
             Text(title, style = Type.label)

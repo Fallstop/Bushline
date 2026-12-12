@@ -27,6 +27,24 @@ class AreaTopoTest {
     private val topo = AreaTopo(pins, index)
     private val packs = listOf(main.pack, overview.pack)
 
+    @Test fun anUnreadablePackIsRetriedAndCannotPublishAnEmptyOrPartialPlan() {
+        var broken = true
+        val flaky = AreaTopo(pins) { head, _, _, _, _ ->
+            if (head.contentEquals(main.pack.head)) main.tiles(0 to 10)
+            else if (broken) null else overview.tiles(30 to 20)
+        }
+        assertNull(flaky.quote(packs, ring))
+        assertThrows(java.io.IOException::class.java) { flaky.plan("a1", packs, ring) }
+        assertTrue(pins.status().areas.isEmpty())
+        broken = false
+        assertEquals(30L, flaky.quote(packs, ring)!!.bytes)
+        flaky.plan("a1", packs, ring)
+        assertEquals(2, pins.status().areas.getValue("a1").pending!!.tiles)
+        val empty = AreaTopo(pins) { _, _, _, _, _ -> LongArray(0) }
+        assertEquals(0, empty.quote(packs, ring)!!.cells)
+        assertThrows(java.io.IOException::class.java) { empty.plan("a2", packs, ring) }
+    }
+
     @Test fun quoteIsBothPacksTilesInTheBoxLessWhatOtherAreasKeep() {
         val q = topo.quote(packs, ring)!!
         assertEquals(TOPO_LAYER, q.id)
@@ -66,6 +84,9 @@ class AreaTopoTest {
         assertEquals(mapOf(0 to "old50.tpk", 1 to "new250.tpk"), TopoPacks.offlineChoice(latest, kept))
         assertEquals("the newest wins when an area keeps it", latest, TopoPacks.offlineChoice(latest, kept + TopoPins.Kept("new50.tpk", 0, "2026-11-01")))
         assertEquals(mapOf(0 to "old50.tpk"), TopoPacks.offlineChoice(emptyMap(), kept.take(1)))
+        val all = kept + TopoPins.Kept("new50.tpk", 0, "2026-11-01")
+        assertEquals(mapOf(0 to "older50.tpk", 1 to "new250.tpk"), TopoPacks.offlineChoice(latest, all, setOf("older50.tpk")))
+        assertEquals(latest, TopoPacks.offlineChoice(latest, all, setOf("old50.tpk", "new50.tpk")))
     }
 
     @Test fun chooserOffersTopoInsteadOfTheRasterTopo50() = FakeRelease().use { fake ->

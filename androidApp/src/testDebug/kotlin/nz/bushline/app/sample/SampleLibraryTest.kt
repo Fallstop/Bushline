@@ -37,7 +37,8 @@ class SampleLibraryTest {
         val walks = store.walks.value
         assertEquals(2, walks.size)
         assertTrue(walks.all { it.title.endsWith("(sample)") && it.finished && it.distance > 1_000 })
-        assertEquals(listOf(1, 2), walks.sortedByDescending { it.startedMillis }.map { it.runs.size })
+        assertEquals(listOf(1, 2), walks.sortedByDescending { it.startedMillis }.map { it.runCount })
+        assertEquals(listOf(1, 2), walks.sortedByDescending { it.startedMillis }.map { store.open(it).runs.size })
         SampleLibrary.clearWalks(recordings)
         assertEquals(0, recordings.listFiles()!!.size)
     }

@@ -86,7 +86,12 @@ object SampleLibrary {
     }
 
     fun clearWalks(dir: File) {
-        dir.listFiles { f -> f.name.startsWith(PREFIX) }?.forEach { it.delete() }
+        val files = nz.bushline.app.library.RecordingFiles(dir)
+        dir.listFiles { f -> f.name.startsWith(PREFIX) }?.forEach {
+            if (it.extension == "btrack") files.forget(it.nameWithoutExtension)
+            it.delete()
+        }
+        File(dir, "index").delete() // Only succeeds when no personal indexes remain.
     }
 
     private fun writeWalk(file: File, id: String, line: List<LatLon>, start: Long, gap: Boolean) {

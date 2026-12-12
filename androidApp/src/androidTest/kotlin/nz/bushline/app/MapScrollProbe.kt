@@ -255,7 +255,13 @@ private class Sampler(private val view: MapView) {
         // Request to parsed, per source: what a fast pan waits for before a tile can be drawn.
         val tiles = JSONObject()
         tileMs.forEach { (source, ms) -> tiles.put(source, summary(ms.toList())) }
-        val pending = requested.keys.groupingBy { it.substringBefore('/') }.eachCount()
+        // Count on the test side. R8 can specialise the host's Kotlin Grouping implementation
+        // for callers in the host APK, which does not include this separately installed probe.
+        val pending = mutableMapOf<String, Int>()
+        for (key in requested.keys) {
+            val source = key.substringBefore('/')
+            pending[source] = (pending[source] ?: 0) + 1
+        }
         return JSONObject().put("cpuMsByThread", cpu).put("tileRequestToParsedMs", tiles)
             .put("tilesNeverFinished", JSONObject(pending)).put("tileErrors", JSONObject(failed.toMap()))
             .put("textureUploadKbPerFrame", summary(uploads)).put("mapFrameIntervalMs", summary(intervals)).put("mapEncodeMs", summary(encode))

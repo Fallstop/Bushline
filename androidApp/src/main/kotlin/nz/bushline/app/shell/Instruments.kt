@@ -193,7 +193,9 @@ private fun Readout(face: () -> ReadoutFace) {
 }
 
 private fun DrawScope.drawTape(measurer: TextMeasurer, heading: Float, mark: TrueHeading?) {
-    val ppd = PX_PER_DEGREE * density
+    // On narrow maps leave room for labels on both sides of the heading.
+    // Ticks and the phone marker always share the same scale.
+    val ppd = minOf(PX_PER_DEGREE * density, size.width / 80f).coerceAtLeast(density)
     val cx = size.width / 2
     val span = (size.width / 2 / ppd).toInt() + 10
     val start = floor((heading - span) / 5f).toInt() * 5
@@ -206,10 +208,13 @@ private fun DrawScope.drawTape(measurer: TextMeasurer, heading: Float, mark: Tru
         val h = (if (major) 10 else 5) * density
         drawLine(if (major) Alidade.Ink else Alidade.Ink3, Offset(x, size.height), Offset(x, size.height - h), (if (major) 1.5f else 1f) * density)
         val text = when (n) { 0 -> "N"; 90 -> "E"; 180 -> "S"; 270 -> "W"; else -> if (n % 30 == 0) "$n" else null }
-        if (text != null && abs(x - cx) > 40 * density) {
+        if (text != null && x in 0f..size.width && abs(x - cx) > 40 * density) {
             val style = if (text.length == 1) label.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Alidade.Ink) else label
             val layout = measurer.measure(text, style)
-            drawText(layout, topLeft = Offset(x - layout.size.width / 2, size.height - 12 * density - layout.size.height))
+            val half = layout.size.width / 2f
+            if (x - half >= 2 * density && x + half <= size.width - 2 * density) {
+                drawText(layout, topLeft = Offset(x - half, size.height - 12 * density - layout.size.height))
+            }
         }
         d += 5
     }

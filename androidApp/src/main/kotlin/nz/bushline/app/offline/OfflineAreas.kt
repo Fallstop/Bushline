@@ -21,7 +21,7 @@ import nz.bushline.app.topo.TopoPacks
 import nz.bushline.shared.download.HostedManifest
 import nz.bushline.shared.offline.AreaQuote
 import nz.bushline.shared.offline.AreaQuotes
-import nz.bushline.shared.tileapi.AreaPlanner
+import nz.bushline.shared.tileapi.TileReceipt
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -46,11 +46,14 @@ class OfflineAreas(
     private val worker = thread("bushline-areas")
     private val transferThread = thread("bushline-area-transfer")
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    internal val verification = AreaCheck()
     private val records = AreaRecords(File(app.noBackupFilesDir, "tile-api/area-info"))
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val scheduler = AreaJobs(app)
+    private val pieces = AreaFills(topoAreas.pins) { sha -> if (::areas.isInitialized) areas.store.partialFile(sha) else null }
 
     private lateinit var areas: AreaStore
+    private var storeReady = false
     private var recs = mutableMapOf<String, AreaRecord>()
     private var snap = StoreSnap()
     private var offers = emptyMap<String, UpdateUi>()
@@ -68,41 +71,69 @@ class OfflineAreas(
     /** The user just asked for downloads (Resume, app opened): a pending job waiting out a backoff is replaced. */
     private var nudge = false
 
-    private val _state = MutableStateFlow(OfflineUi(configured = tiles.origin != null))
+    val unmeteredOnly get() = tiles.downloads.unmeteredOnly
+
+    fun setUnmeteredOnly(on: Boolean) {
+        tiles.downloads.setUnmeteredOnly(on)
+        post {
+            nudge = true
+            if (tiles.downloads.waiting) {
+                running?.takeIf { it.host != null }?.control?.pause()
+                host?.let { host = null; it.finish(false) }
+            }
+        }
+    }
+
+    private val probe = TileProbe(tiles.origin, tiles::online)
+    val configured = tiles.origin != null
+    private val _state = MutableStateFlow(OfflineUi(configured = configured))
     val state: StateFlow<OfflineUi> = _state.asStateFlow()
     val draft = MutableStateFlow<AreaDraft?>(null)
+    /** Each unfinished download as ground pieces and their durable bytes, for the map. */
+    val fills get() = pieces.fills
 
-    val quote: StateFlow<QuoteUi?> = combine(draft, tiles.release,
+    val quote: StateFlow<QuoteUi?> = combine(draft.map { it?.takeUnless(AreaDraft::editing)?.copy(name = null, drawing = null) }.distinctUntilChanged(), tiles.release,
         state.map { Triple(it.installedHashes, it.areas.map { a -> a.name }, it.topoDiskBytes) }.distinctUntilChanged(), doc, topo.latest,
     ) { d, r, (hashes, names, _), docs, packs ->
         Quoting(d, r, hashes, names.toSet(), docs, packs)
-    }.debounce(120).mapLatest { q -> withContext(Dispatchers.Default) { q.compute(state.value.usage?.let { it.usableBytes - it.safetyReserveBytes }, topoAreas::quote) } }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    }.combine(tiles.net.map { it.online }.distinctUntilChanged()) { q, _ -> q }.transformLatest { q ->
+        if (q.draft == null) return@transformLatest emit(null)
+        delay(120)
+        val free = state.value.usage?.let { it.usableBytes - it.safetyReserveBytes }
+        // Lay out the choices before any network requests. On first entry the
+        // sheet itself changes the map frame. The superseded work is cancelled.
+        val estimate = withContext(Dispatchers.Default) { q.compute(free, topoAreas::quote) }
+        if (estimate?.quote == null) return@transformLatest emit(estimate)
+        emit(estimate.copy(measuring = true))
+        emit(withContext(Dispatchers.Default) { q.measure(free, topoAreas::quote, probe, estimate) })
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     fun start() {
         scope.launch(worker) {
-            while (tiles.areas == null) delay(50)
-            areas = tiles.areas!!
-            recs = records.load().toMutableMap()
-            // Receipts whose record was lost (a discard racing completion, an unreadable file) stay visible and deletable.
-            val found = read()
-            AreaUiBuilder.orphans(found, recs.keys).forEach { put(it) }
-            // A pending download with no record and nothing installed cannot be shown or resumed: reclaim it.
-            (found.jobs.keys - found.installed.keys - recs.keys).forEach { areas.discard(it) }
-            (topoAreas.pins.ids() - recs.keys).forEach { topoAreas.pins.remove(it) }
-            settle()
+            open(tiles.openedAreas())
             while (true) {
                 run(commands.receive())
                 while (true) run(commands.tryReceive().getOrNull() ?: break)
-                settle()
+                if (storeReady) run { settle() }
             }
         }
         scope.launch { tiles.release.drop(1).collect { post { offers = offers(it) } } }
+        scope.launch { topo.retries.collect { post {} } }
         scope.launch { topo.latest.drop(1).collect { post { offers = offers(tiles.release.value) } } }
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { topo.recheck(); post {} }
+            override fun onAvailable(network: Network) { post {} }
             override fun onLost(network: Network) { post {} }
         })
+        scope.launch {
+            tiles.net.map { it.online }.distinctUntilChanged().collect {
+                if (it) topo.recheck() else topo.offline()
+            }
+        }
+        scope.launch {
+            tiles.net.map { it.unmetered }.distinctUntilChanged().drop(1).collect {
+                post { if (tiles.downloads.waiting) running?.takeIf { it.host != null }?.control?.pause() }
+            }
+        }
         // Scheduling a user-initiated job is only allowed while the app is visible.
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) { post { nudge = true } }
@@ -115,7 +146,36 @@ class OfflineAreas(
         })
     }
 
-    private fun post(block: suspend () -> Unit) { commands.trySend(block) }
+    private suspend fun open(store: AreaStore?) {
+        try {
+            areas = store ?: throw IOException("Area store unavailable")
+            recs = records.load().toMutableMap()
+            // Receipts whose record was lost stay visible and deletable.
+            val found = read()
+            AreaUiBuilder.orphans(found, recs.keys).forEach { put(it) }
+            (found.jobs.keys - found.installed.keys - recs.keys).forEach { areas.discard(it) }
+            (topoAreas.pins.ids() - recs.keys).forEach { topoAreas.pins.remove(it) }
+            settle()
+            storeReady = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot open offline maps", e)
+            _state.value = OfflineUi(opening = false, configured = configured,
+                problem = "Couldn’t open offline maps. Check this phone’s storage and try again.")
+        }
+    }
+
+    fun retryOpening() {
+        commands.trySend {
+            if (!storeReady) {
+                _state.value = OfflineUi(configured = configured)
+                open(tiles.retryAreas())
+            }
+        }
+    }
+
+    private fun post(block: suspend () -> Unit) { commands.trySend { if (storeReady) block() } }
     private suspend fun run(block: suspend () -> Unit) = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
         Log.w(TAG, "Offline area command failed", e)
     }
@@ -124,15 +184,19 @@ class OfflineAreas(
      * Records the drafted area and queues it. [ring] is the one the shown size was quoted for, not a
      * newer frame. False when the draft was already confirmed, e.g. by a second tap as the page leaves.
      */
-    fun confirm(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>): Boolean {
-        if (draft.compareAndSet(draft.value ?: return false, null).not()) return false
-        post { record(name, selected, ring) }
+    fun confirm(name: String, quoted: QuoteUi): Boolean {
+        if (state.value.opening || state.value.problem != null) return false
+        val current = draft.value ?: return false
+        val ring = quoted.ring ?: return false
+        if (quoted.problem != null || quoted.quote?.plan == null || !quoted.matches(current) || quoted !== quote.value) return false
+        if (!draft.compareAndSet(current, null)) return false
+        post { record(name, quoted.selected, ring, quoted.tiles) }
         return true
     }
 
-    private fun record(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>) {
+    private fun record(name: String, selected: Set<String>, ring: List<nz.bushline.shared.tileapi.Point>, tiles: List<TileReceipt>) {
         val id = AreaRecords.newId(System.currentTimeMillis(), kotlin.random.Random.nextLong())
-        val rec = AreaRecord(id, name.trim().ifEmpty { "Offline area" }, ring, selected, System.currentTimeMillis(), wanted = true)
+        val rec = AreaRecord(id, name.trim().ifEmpty { "Offline area" }, ring, selected, System.currentTimeMillis(), wanted = true, pendingTiles = tiles)
         put(rec)
         if (running == null) prepare(rec)
     }
@@ -155,7 +219,11 @@ class OfflineAreas(
         recs[id]?.let { put(it.copy(name = name.trim().ifEmpty { it.name })) }
         running?.takeIf { it.id == id }?.name = recs[id]?.name ?: return@post
     }
-    fun update(id: String) = post { recs[id]?.let { put(it.copy(wanted = true, updateRequested = true)) }; if (running == null) recs[id]?.let { prepare(it) } }
+    fun checkArea(id: String) = post {
+        verification.start(id, transfer != null, areas, topoAreas.pins, snap, TOPO_LAYER in recs[id]?.layers.orEmpty())
+    }
+
+    fun update(id: String) = post { verification.clear(id); recs[id]?.let { put(it.copy(wanted = true, updateRequested = true)) }; if (running == null) recs[id]?.let { prepare(it) } }
 
     /** Drops a pending download; an area that was never installed goes with it. */
     fun discard(id: String) = post {
@@ -171,7 +239,7 @@ class OfflineAreas(
     fun delete(id: String) = post { exclusive(id) { areas.delete(id); failures.remove(id); notes.remove(id); forget(id) } }
 
     /** The job started: transfers may run until [detach]. */
-    fun attach(h: TransferHost) = post { host = h }
+    fun attach(h: TransferHost) { commands.trySend { if (storeReady) host = h else h.finish(false) } }
     /** The system stopped the job. Areas stay wanted, so the rescheduled job resumes them from the journal. */
     fun detach(h: TransferHost) {
         running?.takeIf { it.host === h }?.control?.pause()
@@ -191,8 +259,25 @@ class OfflineAreas(
     }
 
     private fun put(rec: AreaRecord) { records.save(rec); recs[rec.id] = rec }
-    private fun forget(id: String) { records.delete(id); recs.remove(id); topoAreas.pins.remove(id) }
-    private fun read() = StoreSnap.read(areas, ::decode, topoAreas.pins)
+    private fun forget(id: String) { verification.clear(id); records.delete(id); recs.remove(id); topoAreas.pins.remove(id) }
+    private fun read(): StoreSnap {
+        val snapshot = StoreSnap.read(areas, ::decode, topoAreas.pins)
+        probe.retained = buildList {
+            for (r in snapshot.installed.values) addAll(r.manifest.tiles)
+            for (job in snapshot.jobs.values) addAll(job.manifest.tiles)
+        }
+        topo.coverage(snapshot.topo.areas.mapNotNull { (id, pins) ->
+            val ring = recs[id]?.ring ?: return@mapNotNull null
+            pins.installed?.let { TopoPacks.Footprint(ring, it.packs) }
+        })
+        val current = buildSet {
+            for ((id, r) in snapshot.installed) add("$id/${r.manifest.revision}")
+            for ((id, job) in snapshot.jobs) add("$id/${job.manifest.revision}")
+        }
+        decoded.keys.retainAll(current)
+        quotes.keys.removeAll { key -> key.substringBeforeLast('/').substringBeforeLast('/') !in current }
+        return snapshot
+    }
     private fun offers(release: VerifiedRelease?) = AreaUiBuilder.offers(recs, snap, release) { topoAreas.offer(it, snap.topo.areas[it.id], topo.latest.value) }
 
     private suspend fun settle() {
@@ -205,28 +290,43 @@ class OfflineAreas(
     }
 
     private fun publish() {
-        _state.value = AreaUiBuilder.build(recs, snap, running, failures, notes, offers, networkUp(), tiles.origin != null, tiles.release.value?.release?.id) { rec, r ->
+        val waiting = when {
+            !networkUp() -> JobPhase.WaitingForNetwork
+            tiles.downloads.waiting -> JobPhase.WaitingForUnmetered
+            else -> JobPhase.Starting
+        }
+        _state.value = AreaUiBuilder.build(recs, snap, running, failures, notes, offers, waiting, configured, tiles.release.value?.release?.id) { rec, r ->
             val topoFacts = topoAreas.installed(snap.topo.areas[rec.id])
             quotes.getOrPut("${rec.id}/${r.manifest.revision}/${rec.layers.sorted()}/${topoFacts?.bytes}") {
                 runCatching {
-                    val q = AreaQuotes.quote(r.metadata.indices.filter { it.layer.id !in RETIRED_LAYERS }, rec.ring, rec.layers, previous = r.hashes)
+                    val q = AreaQuotes.prepare(r.metadata.indices.filter { it.layer.id !in RETIRED_LAYERS }, rec.ring)
+                        .withTiles(r.manifest.tiles).select(rec.layers, r.hashes)
                     q.copy(layers = q.layers + listOfNotNull(topoFacts))
                 }.getOrNull()
             }
         }
+        pieces.refresh(recs, snap.jobs.mapValues { it.value.manifest }, snap.durable, ::decode, running, snap.hashes, snap.installed.keys)
     }
 
     private fun pump() {
         if (transfer != null) return
         val h = host
         for (next in recs.values.filter { it.wanted }.sortedBy { it.created }) {
+            if (snap.readyHere(next)) {
+                return start(next, Work(snap.jobs[next.id]?.manifest, snap.topoPending(next.id) != null), null)
+            }
             if (h == null) {
                 val replace = nudge.also { nudge = false }
                 val bytes = (snap.jobs[next.id]?.manifest?.totalUniqueBytes ?: 0) + (snap.topoPending(next.id)?.fetch ?: 0)
-                if (!scheduler.ensure(bytes, replace)) {
+                if (!scheduler.ensure(bytes, replace, unmeteredOnly.value)) {
                     notes[next.id] = "Android didn't start the download. Open Bushline to continue."
                     publish()
                 }
+                return
+            }
+            if (tiles.downloads.waiting) {
+                host = null
+                h.finish(true)
                 return
             }
             val work = prepare(next) ?: continue
@@ -234,6 +334,7 @@ class OfflineAreas(
         }
         // Nothing can start: finish, rescheduling while areas still wait (for the release) so the job backs off.
         if (h != null) { host = null; h.finish(recs.values.any { it.wanted }) }
+        else scheduler.cancelWaiting()
         publish()
     }
 
@@ -253,28 +354,36 @@ class OfflineAreas(
         val needStore = when {
             job != null -> rec.updateRequested && release != null && snap.jobReleases[rec.id] != release.release.id
             installed == null -> true
-            else -> rec.updateRequested && release != null && installed.metadata.release.id != release.release.id
+            else -> rec.updateRequested && release != null && (installed.metadata.release.id != release.release.id || installed.missing.isNotEmpty())
         }
         val names = packs.map { it.pointer.name }
         val needTopo = TOPO_LAYER in rec.layers && when {
-            pins?.pending != null -> rec.updateRequested && packs.isNotEmpty() && pins.pending.packs != names
+            pins?.pending != null -> pins.pending.missingIndex || (rec.updateRequested && packs.isNotEmpty() && pins.pending.packs != names)
             pins?.installed == null -> true
-            else -> rec.updateRequested && packs.isNotEmpty() && pins.installed.packs != names
+            else -> rec.updateRequested && packs.isNotEmpty() && (pins.installed.packs != names || pins.installed.missing > 0 || pins.installed.missingIndex)
         }
         if (!needStore && !needTopo && job == null && pins?.pending == null) { put(rec.copy(wanted = false, updateRequested = false)); return null }
         if ((needStore && release == null) || (needTopo && packs.isEmpty())) { notes[rec.id] = "Waiting for the map server"; return null }
         return try {
-            if (needStore) {
-                if (job != null) areas.discard(rec.id)
+            if (needStore && job == null && installed != null && installed.metadata.release.id == release?.release?.id) {
+                // Same edition. Preserve the exact window and hashes of the
+                // original area, even when the chooser's defaults have changed.
+                try {
+                    areas.store.installBlocking(installed.manifest, check = { throw DownloadStopped(DownloadState.PAUSED) })
+                } catch (_: DownloadStopped) {}
+            } else if (needStore) {
                 val indices = release!!.indices.filter { it.layer.id in rec.layers && it.layer.id !in RETIRED_LAYERS }
-                val plan = AreaPlanner.plan(indices, rec.ring, AreaQuotes.ALL_ZOOMS, snap.hashes, installed?.hashes.orEmpty())
+                val precise = rec.tilesFor(indices, job?.manifest?.tiles ?: installed?.manifest?.tiles.orEmpty())
+                if (precise.size < rec.pendingTiles.size) throw CoverageChanged()
+                val plan = rec.plan(indices, snap.hashes, installed?.hashes.orEmpty(), precise)
+                if (job != null) areas.discard(rec.id)
                 val revision = "${release.release.id.take(56)}.${rec.next}"
                 put(rec.copy(next = rec.next + 1))
-                try { areas.install(rec.id, revision, plan, release, check = { throw DownloadStopped(DownloadState.PAUSED) }) } catch (_: DownloadStopped) {}
+                try { areas.install(rec.id, revision, plan, release, tiles = precise, check = { throw DownloadStopped(DownloadState.PAUSED) }) } catch (_: DownloadStopped) {}
             }
             if (needTopo) topoAreas.plan(rec.id, packs, rec.ring)
             // Only now is the update planned; a failure before this keeps it requested for Retry.
-            recs[rec.id]?.let { put(it.copy(updateRequested = false)) }
+            recs[rec.id]?.let { put(it.copy(updateRequested = false, pendingTiles = emptyList())) }
             failures.remove(rec.id); notes.remove(rec.id)
             snap = read()
             Work(snap.jobs[rec.id]?.manifest, snap.topoPending(rec.id) != null).takeIf { it.manifest != null || it.topo }
@@ -287,11 +396,11 @@ class OfflineAreas(
         }
     }
 
-    private fun start(rec: AreaRecord, work: Work, h: TransferHost) {
+    private fun start(rec: AreaRecord, work: Work, h: TransferHost?) {
         val unique = work.manifest?.components.orEmpty().map { it.objectRef }.distinctBy { it.sha256 }
         val base = unique.filter { it.sha256 in snap.hashes }.sumOf { it.bytes }
         val pending = snap.topoPending(rec.id)
-        val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name,
+        val r = Running(rec.id, h, DownloadControl(), snap.durable[rec.id].orEmpty(), base, unique.sumOf { it.bytes }, rec.name, rec.ring,
             pending?.fetch ?: 0, pending?.done ?: 0)
         val startDone = r.done
         running = r
@@ -302,16 +411,22 @@ class OfflineAreas(
             val now = System.nanoTime()
             if (now - last >= 500_000_000L) {
                 last = now
-                h.progress(r.name, r.done, r.size)
+                h?.progress(r.name, r.done, r.size)
+                pieces.live(r)
                 _state.update { s -> s.copy(areas = s.areas.map { a -> if (a.id == rec.id) a.copy(job = a.job?.copy(doneBytes = r.done)) else a }) }
             }
         }
+        val order = if (h == null) null else work.manifest?.let { pieces.order(decode(rec.id, it).indices, it) }
         transfer = scope.launch(transferThread) {
             val result = runCatching {
                 // Topo first: while the store job is unfinished the area reads as downloading, and it finishes last.
-                if (work.topo) topoAreas.pins.fetch(rec.id, topo::range, { r.control.check() }) { r.topoProgress(it); report() }
+                if (work.topo) topoAreas.pins.fetch(rec.id, { url, bytes ->
+                    if (h == null) throw DownloadStopped(DownloadState.PAUSED)
+                    topo.range(url, bytes, tiles.downloadClient())
+                }, { r.control.check() }, r::topoKept) { r.topoProgress(it); report() }
                 work.manifest?.let { m ->
-                    areas.store.installBlocking(m, { r.control.check() }) { p -> r.progress(p.sha256, p.durableBytes); report() }
+                    if (h == null) areas.store.finishLocalArea(rec.id) { r.control.check() }
+                    else areas.store.installBlocking(m, { r.control.check() }, order) { p -> r.progress(p.sha256, p.durableBytes); report() }
                     areas.refresh()
                 }
             }
@@ -326,6 +441,9 @@ class OfflineAreas(
         val rec = recs[id] ?: return
         when {
             failure == null -> { serverErrors.remove(id); put(rec.copy(wanted = false, updateRequested = false)) }
+            failure is nz.bushline.app.download.WaitingForUnmetered -> {
+                host?.let { host = null; it.finish(true) }
+            }
             failure is DownloadStopped -> if (failure.state == DownloadState.CANCELLED) put(rec.copy(wanted = false))
             // A full disk also surfaces as an IOException; retrying that forever would hide the reason.
             failure is IOException && app.noBackupFilesDir.usableSpace < LOW_SPACE -> {
@@ -349,7 +467,7 @@ class OfflineAreas(
     }
 
     private fun decode(id: String, m: HostedManifest): VerifiedRelease =
-        decoded.getOrPut("$id/${m.revision}") { tiles.metadata.decode(m.sourceManifestJson.encodeToByteArray()) }
+        decoded.getOrPut("$id/${m.revision}") { tiles.metadata.decode(m) }
 
     private fun networkUp() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
@@ -357,7 +475,10 @@ class OfflineAreas(
     /** A proxy or server hiccup (5xx) or rate limit (429): the scheduler's backoff is the right answer. */
     private fun transientHttp(e: Throwable) = e.message?.let { m -> m.startsWith("Object HTTP 5") || m == "Object HTTP 429" } == true
 
+    private class CoverageChanged : Exception()
+
     private fun describe(e: Throwable, update: Boolean = false): String = when {
+        e is CoverageChanged -> "Map data changed while this area was queued. Discard it and choose the area again for its new size."
         e.message == "Insufficient storage" -> NO_SPACE
         e.message?.startsWith("Object HTTP 404") == true ->
             if (update) "This update is no longer on the server. Discard it to get the latest one."

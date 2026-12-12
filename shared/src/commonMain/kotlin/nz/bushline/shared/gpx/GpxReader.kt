@@ -1,6 +1,8 @@
 package nz.bushline.shared.gpx
 
 import nz.bushline.shared.plan.Pt
+import nz.bushline.shared.plan.ExchangeStroke
+import nz.bushline.shared.plan.LegRun
 
 /** What a GPX file holds, as written: nothing is snapped, smoothed or filled in. */
 data class GpxFile(
@@ -14,7 +16,11 @@ data class GpxFile(
 )
 
 /** A `trk` or an `rte`. A route is always one segment; a track keeps its segments apart. */
-data class GpxLine(val kind: Kind, val name: String?, val desc: String?, val type: String?, val segments: List<List<Pt>>) {
+data class GpxLine(
+    val kind: Kind, val name: String?, val desc: String?, val type: String?, val segments: List<List<Pt>>,
+    /** Only Bushline's own marked segments have entries. Ordinary GPX takes the original fast path. */
+    val runs: Map<Int, List<LegRun>> = emptyMap(),
+) {
     enum class Kind { TRACK, ROUTE }
     val pointCount: Int get() = segments.sumOf { it.size }
 }
@@ -36,6 +42,7 @@ data class GpxLimits(
     val maxSegments: Int = 200,
     val maxDepth: Int = 64,
     val maxText: Int = 4_000,
+    val maxChanges: Int = 8_192,
 )
 
 sealed interface GpxResult {
@@ -65,6 +72,7 @@ object GpxReader {
         private var short = 0
         private var empty = 0
         private var segmentCount = 0
+        private var changeCount = 0
 
         fun file(): GpxFile {
             var ev = sc.next()
@@ -80,7 +88,7 @@ object GpxReader {
                     "name" -> name = text()
                     "desc" -> desc = text()
                     "wpt" -> point { p, f -> addWaypoint(GpxWaypoint(p, f.name, f.desc ?: f.cmt, f.type, f.sym)) }
-                    "trk" -> track()
+                    "trk" -> track(creator == "Bushline")
                     "rte" -> route()
                     else -> skip()
                 }
@@ -89,36 +97,74 @@ object GpxReader {
             return GpxFile(version, creator, name, desc, lines, waypoints, LeftOut(bad, zero, short, empty))
         }
 
-        private fun track() {
-            val f = Fields()
+        /** An unusable fix breaks a line. Never make an edge or climb across the gap. */
+        private inner class Pieces(val bushline: Boolean = false) {
+            val fields = Fields()
             val segments = mutableListOf<List<Pt>>()
-            children { el ->
-                when (el) {
-                    "trkseg" -> {
-                        val seg = mutableListOf<Pt>()
-                        children { p -> if (p == "trkpt") point { pt, _ -> seg += counted(pt) } else skip() }
-                        if (seg.size < 2) short++
-                        else if (++segmentCount > limits.maxSegments) throw GpxFailure(GpxProblem.TooManySegments(limits.maxSegments))
-                        else segments += seg
+            val runs = mutableMapOf<Int, List<LegRun>>()
+            private var part = mutableListOf<Pt>()
+            private val changes = mutableListOf<Pair<Int, ExchangeStroke>>()
+            private var isolated = 0
+
+            fun position() {
+                val valid = point { p, f ->
+                    if (bushline && part.isNotEmpty() && f.type != null) {
+                        ExchangeStroke.read(f.type)?.let { tag ->
+                            if (tag != (changes.lastOrNull()?.second ?: ExchangeStroke.plain)) {
+                                if (++changeCount > limits.maxChanges) throw GpxFailure(GpxProblem.TooManyChanges(limits.maxChanges))
+                                changes += part.lastIndex to tag
+                            }
+                        }
                     }
-                    else -> f.take(el)
+                    part += counted(p)
                 }
+                if (!valid) finishPart()
             }
-            addLine(GpxLine.Kind.TRACK, f, segments)
+
+            fun finishPart() {
+                if (part.isEmpty()) return
+                if (part.size >= 2) {
+                    if (++segmentCount > limits.maxSegments) throw GpxFailure(GpxProblem.TooManySegments(limits.maxSegments))
+                    if (changes.isNotEmpty()) runs[segments.size] = ExchangeStroke.runs(part, changes)
+                    segments += part
+                } else if (bushline && part[0].t != null) {
+                    // A pause or lost GPS can leave a single timestamped fix in a recording.
+                    val title = fields.name ?: name ?: "Walk"
+                    addWaypoint(GpxWaypoint(part[0], "$title · Fix ${++isolated}", null, null, null))
+                } else short++
+                part = mutableListOf()
+                changes.clear()
+            }
+
+            fun save(kind: GpxLine.Kind) {
+                if (segments.isNotEmpty() || isolated == 0) addLine(kind, fields, segments, runs)
+            }
+        }
+
+        private fun track(bushline: Boolean) {
+            val line = Pieces(bushline)
+            children { el ->
+                if (el == "trkseg") {
+                    val before = points
+                    children { p -> if (p == "trkpt") line.position() else skip() }
+                    line.finishPart()
+                    if (points == before) short++
+                } else line.fields.take(el)
+            }
+            line.save(GpxLine.Kind.TRACK)
         }
 
         private fun route() {
-            val f = Fields()
-            val seg = mutableListOf<Pt>()
-            children { el -> if (el == "rtept") point { pt, _ -> seg += counted(pt) } else f.take(el) }
-            if (seg.size == 1) short++
-            addLine(GpxLine.Kind.ROUTE, f, if (seg.size >= 2) listOf(seg) else emptyList())
+            val line = Pieces()
+            children { el -> if (el == "rtept") line.position() else line.fields.take(el) }
+            line.finishPart()
+            line.save(GpxLine.Kind.ROUTE)
         }
 
-        private fun addLine(kind: GpxLine.Kind, f: Fields, segments: List<List<Pt>>) {
+        private fun addLine(kind: GpxLine.Kind, f: Fields, segments: List<List<Pt>>, runs: Map<Int, List<LegRun>> = emptyMap()) {
             if (segments.isEmpty()) { empty++; return }
             if (lines.size >= limits.maxLines) throw GpxFailure(GpxProblem.TooManyLines(limits.maxLines))
-            lines += GpxLine(kind, f.name, f.desc ?: f.cmt, f.type, segments)
+            lines += GpxLine(kind, f.name, f.desc ?: f.cmt, f.type, segments, runs)
         }
 
         private fun addWaypoint(w: GpxWaypoint) {
@@ -132,7 +178,7 @@ object GpxReader {
         }
 
         /** Reads one wpt, trkpt or rtept; [use] only sees points whose coordinates can be drawn. */
-        private inline fun point(use: (Pt, Fields) -> Unit) {
+        private inline fun point(use: (Pt, Fields) -> Unit): Boolean {
             val lat = sc.attr("lat")?.let(::decimal)
             val lon = sc.attr("lon")?.let(::decimal)
             val f = Fields()
@@ -141,8 +187,12 @@ object GpxReader {
                 lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0 -> bad++
                 // A device without a fix writes 0, 0; drawing it would add a line to the Gulf of Guinea.
                 lat == 0.0 && lon == 0.0 -> zero++
-                else -> use(Pt(lat, lon, f.ele, f.time), f)
+                else -> {
+                    use(Pt(lat, lon, f.ele, f.time), f)
+                    return true
+                }
             }
+            return false
         }
 
         private inner class Fields {
