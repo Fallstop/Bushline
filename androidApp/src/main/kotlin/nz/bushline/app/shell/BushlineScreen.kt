@@ -112,10 +112,11 @@ fun BushlineScreen(vm: ShellViewModel) {
     val camera = vm.liveCamera.collectAsStateWithLifecycle()
     val compass = vm.compass.collectAsStateWithLifecycle()
     val map by vm.mapRelease.collectAsStateWithLifecycle()
+    val mapDevice by vm.mapDevice.collectAsStateWithLifecycle()
     // Process-wide, so decoded photos outlive a rotation.
     val photos = (androidx.compose.ui.platform.LocalContext.current.applicationContext as nz.bushline.app.BushlineApplication).graph.photos
     androidx.compose.runtime.CompositionLocalProvider(nz.bushline.app.panels.LocalPhotos provides photos) { nz.bushline.app.photos.PhotoViewerHost {
-        BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets ->
+        BushlineLayout(state, actions, live, camera = { camera.value }, compass = { compass.value }) { insets -> androidx.compose.runtime.key(mapDevice) {
             val doc = live.doc
             val mapData = mapOverlays(state, live, preview?.legs.orEmpty(), preview?.loop)
             MapHost(
@@ -163,7 +164,7 @@ fun BushlineScreen(vm: ShellViewModel) {
                 },
                 pointTaps = drawing || state.route is Route.PlanTo || (state.planning && state.route == Route.Plan),
             )
-        }
+        } }
     } }
 }
 

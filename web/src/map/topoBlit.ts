@@ -15,7 +15,7 @@ uniform sampler2D tex;
 out vec4 colour;
 void main() { colour = texture(tex, uv); }`;
 
-export function program(gl: WebGL2RenderingContext) {
+function program(gl: WebGL2RenderingContext) {
   const shader = (type: number, src: string) => {
     const s = gl.createShader(type)!;
     gl.shaderSource(s, src);
@@ -29,4 +29,38 @@ export function program(gl: WebGL2RenderingContext) {
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'program');
   return p;
+}
+
+/** Copies a canvas over the map's frame. */
+export function blitter(g: WebGL2RenderingContext) {
+  const prog = program(g), tex = g.createTexture(), vao = g.createVertexArray();
+  g.bindTexture(g.TEXTURE_2D, tex);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+  return {
+    copy(canvas: HTMLCanvasElement) {
+      g.useProgram(prog);
+      g.bindVertexArray(vao);
+      g.activeTexture(g.TEXTURE0);
+      g.bindTexture(g.TEXTURE_2D, tex);
+      g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, canvas);
+      g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      g.uniform1i(g.getUniformLocation(prog, 'tex'), 0);
+      g.enable(g.BLEND);
+      g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+      g.disable(g.DEPTH_TEST);
+      g.disable(g.STENCIL_TEST);
+      g.drawArrays(g.TRIANGLES, 0, 3);
+      g.bindVertexArray(null);
+    },
+    free() {
+      g.deleteProgram(prog);
+      g.deleteTexture(tex);
+      g.deleteVertexArray(vao);
+    },
+  };
 }

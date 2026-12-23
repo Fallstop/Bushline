@@ -25,8 +25,9 @@ import { startData } from './mapData';
 import { CAMERA_KEY, opensOnVector, savedCamera, startCamera, startMpp, useMap, vectorDraws } from './mapState';
 import { buildStyle, isVisible, MAX_ZOOM, WALK_SOURCE, type Wired } from './style';
 import { addTent, registerDemFill, registerDocTiles } from './symbols';
-import type { VectorLayer } from './topoLayer';
-import { bootTopo, OVERVIEW_BELOW, resetTopoBoot, stopTopoWorkers } from './topoBoot';
+import { openTopo } from './topoAhead';
+import { offerCanvas, resetTopoBoot, stopTopoWorkers } from './topoBoot';
+import { createTopoLayer, type VectorLayer } from './topoLayer';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -202,8 +203,6 @@ async function ensureTopo() {
   const {signal} = topoLife;
   topoAdding = true;
   try {
-    const { createTopoLayer } = await import('./topoLayer');
-    if (signal.aborted) return;
     if (!topoLayer) {
       const layer = await createTopoLayer(map, TOPO_LAYER, signal, (topo) => {
         console.info(`vector Topo: ${topo.backend}, pack ${(topo.pointer.bytes / 1e6).toFixed(1)} MB`);
@@ -298,8 +297,8 @@ let starting: Promise<void> | null = null;
  * with the app's own requests instead of after the map and its style are made.
  */
 if (opensOnVector()) {
-  bootTopo((startCamera()?.zoom ?? 0) < OVERVIEW_BELOW);
-  void import('./topoLayer').catch(() => {});
+  // Already under way where index.html could start it.
+  openTopo();
 }
 
 // Start on import. If a layer fails, retain other verified metadata and the
@@ -397,6 +396,7 @@ async function build(container: HTMLElement, loading: ReturnType<typeof catalogu
       validateStyle: false,
     });
     const m = map;
+    offerCanvas(m.getCanvas());
     if (!initial) rememberFit(m, fitCountry);
     m.on('resize', resizeFocus);
     // The camera now, not the store's placeholder: style.load picks the basemap's layers from it.

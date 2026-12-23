@@ -1,0 +1,43 @@
+namespace web
+
+// What a tile worker calls. A shop lives in the module from `web_shop_new` on and goes by a handle. A call that
+// answers false, or -1, has said why through `host_reply_refuse`.
+
+/// Say why a call failed, if it did.
+priv fn settle<T>(move done: Result<T, WebError>) -> Option<T> needs { Reply } {
+    match move done {
+        .Ok(v) => .Some(v)
+        .Err(e) => {
+            Reply.refuse(e.text())
+            .None
+        }
+    }
+}
+
+@export("web_shop_new")
+pub fn web_shop_new() -> u64 { std.hot.box_new(Shop.new()) }
+
+@export("web_shop_open")
+pub fn web_shop_open(shop: u64, slot: u32, head: [u8]) -> bool {
+    provide { Host, Reply.Host } {
+        settle(std.hot.try_with_box_mut<Shop, Result<(), WebError>>(shop) { s => try s.open(slot, head) } ?? .Err(.NoShop)).is_some()
+    }
+}
+
+/// 1 for a sound block, 0 for a damaged one.
+@export("web_shop_check")
+pub fn web_shop_check(shop: u64, block: [u8]) -> i32 {
+    provide { Host, Reply.Host } {
+        let sound = settle(std.hot.try_with_box_mut<Shop, Result<bool, WebError>>(shop) { s => try s.check(block) } ?? .Err(.NoShop))
+        match sound { .Some(true) => 1, .Some(false) => 0, .None => -1 }
+    }
+}
+
+/// The reply is the tile, as `wire.blood` lays it out.
+@export("web_shop_prepare")
+pub fn web_shop_prepare(shop: u64, slot: u32, level: u8, x: i32, y: i32, block: [u8]) -> bool {
+    provide { Host, Reply.Host } {
+        let key = topo.Key { level, x, y }
+        settle(std.hot.try_with_box_mut<Shop, Result<(), WebError>>(shop) { s => try s.prepare(slot, key, block) } ?? .Err(.NoShop)).is_some()
+    }
+}

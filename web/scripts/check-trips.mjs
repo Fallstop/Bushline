@@ -1,6 +1,7 @@
 import { checkHistory } from './check-history.mjs';
 import { checkRecovery } from './check-recovery.mjs';
 import { checkReference } from './check-reference.mjs';
+import { checkStart } from './check-start.mjs';
 import { checkDrawing } from './check-draw.mjs';
 // Run against pnpm build with a local tile release + pack set. All requests are intercepted
 // in a fresh browser context. Never uploads a file, opens a port or needs a deployed site.
@@ -14,7 +15,7 @@ import { basename, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+const dist = process.env.BUSHLINE_TEST_DIST ? resolve(process.env.BUSHLINE_TEST_DIST) : fileURLToPath(new URL('../dist/', import.meta.url));
 const data = process.env.BUSHLINE_MAP_DATA ?? join(homedir(), '.local/share/bushline');
 const packs = join(data, 'topo-packs'), tiles = join(data, 'tiles');
 const site = 'https://bushline.test';
@@ -400,6 +401,8 @@ try {
     await checkHistory({page,ready,link,click,btn,shot,add,mobile});
   } else if (process.argv.includes('--recovery-only')) {
     await checkRecovery({page,link,click,btn,shot,add});
+  } else if (process.argv.includes('--start-only')) {
+    await checkStart({page,site,shot,errors});
   } else if (process.argv.includes('--country-only')) {
     await checkCountry();
   } else if (process.argv.includes('--reference-only')) {
@@ -430,7 +433,8 @@ try {
 
 async function checkCountry() {
   await page.goto(site + '/');
-  await page.waitForFunction(() => window.__map?.isSourceLoaded('vector'));
+  // For a frame the map has no style yet, and asking after its sources then is an error.
+  await page.waitForFunction(() => window.__map?.getSource('vector') && window.__map.isSourceLoaded('vector'));
   async function view(key) {
     await page.waitForFunction(() => window.__map && !window.__map.isMoving() && window.__map.isSourceLoaded('vector'));
     await wait(750);

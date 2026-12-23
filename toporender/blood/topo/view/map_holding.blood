@@ -1,0 +1,39 @@
+namespace topo
+
+/// What a map holds, for a host that shows it.
+@derive(Copy, Eq, Show, Default)
+pub struct Holding {
+    /// The level on show, or the one asked for while nothing is.
+    pub level: u8
+    /// Side of that level's tiles, metres.
+    pub tile_size: f64
+    /// Uploaded tiles on show, and all of them.
+    pub shown: u32
+    pub uploaded: u32
+    /// Tiles given up on.
+    pub failed: u32
+    /// Ground every uploaded tile covers, square metres, and the GPU bytes they take.
+    pub loaded_m2: f64
+    pub gpu_bytes: u64
+}
+
+pub fn MapView.holding(m: MapView, pack: Pack) -> Holding {
+    let level = if m.shown.len() > 0 { m.shown[0].level } else if m.covered.len() > 0 { m.covered[0].level } else { 0 }
+    let loaded_m2 = 0.0
+    for k in m.tiles.keys_view() {
+        let side = pack.grid(k.level).size
+        loaded_m2 += side * side
+    }
+    Holding {
+        level, tile_size: pack.grid(level).size
+        shown: m.drawn.len().to_u32(), uploaded: m.tiles.len().to_u32(), failed: m.failed.len().to_u32()
+        loaded_m2, gpu_bytes: m.gpu_bytes()
+    }
+}
+
+/// Whether the pack has ground anywhere in `view` at the level `upp` asks for.
+pub fn MapView.has_ground(m: MapView, pack: Pack, view: Box, upp: f64) -> bool {
+    let keys: Vec<Key> = []
+    pack.grid(m.level_for(pack, upp)).cover(view, mut keys)
+    keys.any { k => pack.find(k).is_some() }
+}

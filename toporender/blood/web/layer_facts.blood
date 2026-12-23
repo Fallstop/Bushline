@@ -1,0 +1,98 @@
+namespace web
+
+// What a page may ask of its layer between frames.
+
+/// Whether a view can be drawn.
+@derive(Copy, Eq, Show)
+pub enum ViewState {
+    Fine
+    /// Zoomed out past the coarsest level.
+    TooWide
+    /// No tile of the pack is in it.
+    Outside
+}
+
+@derive(Copy, Eq, Show)
+pub struct ViewCheck { pub state: ViewState, pub upp: f64, pub widest: f64 }
+
+/// Test a view without drawing it. The pack the page wants decides: an overview reaches much further out.
+pub fn TopoLayer.check_view(l: TopoLayer, width: u32, height: u32, camera: topo.Mercator) -> ViewCheck {
+    let under = camera.ground_under(topo.Rect.of_size(width.to_f64(), height.to_f64()))
+    let .Some((area, upp)) = under else { return ViewCheck { state: .Outside, upp: 0.0, widest: 0.0 } }
+    let side = layer_side(l)
+    let widest = layer_widest(l, side, width, height)
+    let c = l.charts[side]
+    let state: ViewState = if upp > widest { .TooWide } else if c.map.has_ground(c.pack, area, upp) { .Fine } else { .Outside }
+    ViewCheck { state, upp, widest }
+}
+
+/// Longitudes and latitudes round the main pack: west, south, east, north.
+pub fn TopoLayer.extent(l: TopoLayer) -> Vec<f64> {
+    let c = l.charts[0]
+    let ground: Option<topo.Box> = .None
+    for e in c.pack.entries {
+        if e.key.level > topo.MAX_MAP_LEVEL { continue }
+        let b = c.pack.tile_box(e.key)
+        let far = topo.Ground { x: b.max_x, y: b.max_y }
+        ground = .Some((ground ?? b).including(topo.Ground { x: b.min_x, y: b.min_y }).including(far))
+    }
+    let .Some(g) = ground else { return Vec.filled(4, 0.0) }
+    let first = topo.Ground { x: g.min_x, y: g.min_y }.to_lnglat()
+    let (west, south, east, north) = (first.lng, first.lat, first.lng, first.lat)
+    for (x, y) in [(g.max_x, g.min_y), (g.max_x, g.max_y), (g.min_x, g.max_y)] {
+        let at = topo.Ground { x, y }.to_lnglat()
+        west = west.min(at.lng)
+        south = south.min(at.lat)
+        east = east.max(at.lng)
+        north = north.max(at.lat)
+    }
+    [west, south, east, north]
+}
+
+/// The pack the last frame drew.
+priv fn layer_drawn(l: TopoLayer) -> view Chart from { l } { l.charts[if l.drew_overview { 1u64 } else { 0 }] }
+
+/// The last frame: tiles uploaded and the ms that took, tiles still missing, parcels opened since the last call and
+/// their ms, then the ms of taking tiles in, drawing, and showing.
+pub fn TopoLayer.stats(l: TopoLayer, opened: Opened) -> Vec<f64> {
+    let s = layer_drawn(l).map.stats
+    [
+        s.uploads.to_f64(), layer_ms(s.upload_ns), s.missing.to_f64(), opened.tiles.to_f64(), layer_ms(opened.ns),
+        layer_ms(l.times.update), layer_ms(l.times.draw), layer_ms(l.times.show),
+    ]
+}
+
+priv fn layer_ms(ns: u64) -> f64 { ns.to_f64() * 1.0e-6 }
+
+/// For the page's overlay: tiles downloaded, their bytes and the last one's, orders in flight, tiles that a cache had,
+/// then the level on show, its tile's side in km, km² on show and km² loaded, GPU megabytes, and the view's km².
+/// Downloads count every pack; the rest is of the pack on screen.
+pub fn TopoLayer.overlay(l: TopoLayer, nets: [NetStats]) -> Vec<f64> {
+    let sum = NetStats.default()
+    for n in nets {
+        sum = NetStats {
+            tiles: sum.tiles + n.tiles, bytes: sum.bytes + n.bytes, last_bytes: 0.0
+            cached: sum.cached + n.cached, in_flight: sum.in_flight + n.in_flight
+        }
+    }
+    let c = layer_drawn(l)
+    let last = if nets.len() == 0 { 0.0 } else { nets[if l.drew_overview { 1u64 } else { 0 }].last_bytes }
+    let held = c.map.holding(c.pack)
+    let km = held.tile_size / 1000.0
+    let (upp, width, height) = l.view
+    [
+        sum.tiles.to_f64(), sum.bytes, last, sum.in_flight.to_f64(), sum.cached.to_f64(),
+        held.level.to_f64(), km, held.shown.to_f64() * km * km, held.loaded_m2 / 1.0e6, held.gpu_bytes.to_f64() / 1.0e6,
+        width.to_f64() * height.to_f64() * upp * upp / 1.0e6,
+    ]
+}
+
+/// Tiles of the pack on screen that are uploaded, given up on, on show and still missing; then of the pack wanted,
+/// which may be the other, those in view that cannot be had, and its detail: 0 normal, 1 partial, 2 missing, 3 reduced.
+pub fn TopoLayer.counts(l: TopoLayer) -> [u32; 6] {
+    let c = layer_drawn(l)
+    let held = c.map.holding(c.pack)
+    let wanted = l.charts[layer_side(l)].map
+    let detail: u32 = match wanted.detail { .Normal => 0, .Partial => 1, .Missing => 2, .Reduced => 3 }
+    [held.uploaded, held.failed, held.shown, c.map.stats.missing, wanted.visible_failures().to_u32(), detail]
+}

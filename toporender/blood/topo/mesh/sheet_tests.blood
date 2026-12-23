@@ -70,14 +70,14 @@ priv fn ref_sheet_boxes(indices: [u32], corners: [Corner]) -> Vec<BlockBox> {
         if i % INDEX_BLOCK == 0 { boxes.push(SHEET_NO_BOX) }
         let c = corners[indices[i]]
         let last = boxes.len() - 1
-        boxes[last] = sheet_box_join(boxes[last], BlockBox { x0: c.x, y0: c.y, x1: c.x, y1: c.y })
+        boxes[last] = sheet_box_join(boxes[last], point_square(c.at))
     }
     boxes
 }
 
 test "windows and boxes hold every index in order whatever the runs" (seed: u64) {
     let rng = std.rand.seeded(seed)
-    let corners = [Corner { x: rng.below(65536).to_u16(), y: rng.below(65536).to_u16(), ink: 0 } for _ in 0..90_000u64]
+    let corners = [Corner { at: rng.below(1 << 32).to_u32(), ink: rng.below(1 << 32).to_u32() } for _ in 0..90_000u64]
     let windows: Vec<IndexWindow> = []
     for _ in 0..20u64 {
         let (r, indices): (SheetRuns, Vec<u32>) = (sheet_no_runs(), [])

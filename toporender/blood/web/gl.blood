@@ -1,0 +1,116 @@
+namespace web
+
+/// WebGL2 on the canvas being drawn, of which `js/gl.js` is the other side. An object goes by a number, and 0 is
+/// none of them, except that framebuffer 0 is the one the map draws into. `parcel` names a tile's buffer, which
+/// stays in JavaScript: its arrays go straight from there to the GPU.
+pub extern service Gl {
+    /// Whether the browser has taken the context away.
+    fn lost() -> bool = "gl_lost";
+
+    fn new_buffer() -> u32 = "gl_new_buffer";
+    fn bind_buffer(target: u32, buffer: u32) = "gl_bind_buffer";
+    fn size_buffer(target: u32, bytes: u32, usage: u32) = "gl_size_buffer";
+    fn write_corners(target: u32, at: u32, part: [topo.Corner], size: u32) = "gl_write_buffer";
+    fn write_halves(target: u32, at: u32, part: [u16], size: u32) = "gl_write_buffer";
+    fn write_words(target: u32, at: u32, part: [u32], size: u32) = "gl_write_buffer";
+    fn write_bends(target: u32, at: u32, part: [topo.Bend], size: u32) = "gl_write_buffer";
+    fn write_strips(target: u32, at: u32, part: [topo.Strip], size: u32) = "gl_write_buffer";
+    fn write_quads(target: u32, at: u32, part: [topo.QuadCorner], size: u32) = "gl_write_buffer";
+    fn write_views(target: u32, at: u32, part: [ViewSlot], size: u32) = "gl_write_buffer";
+    /// Size the buffer by `len` bytes of a parcel from its byte `from`, and copy them.
+    fn fill_buffer(target: u32, parcel: u32, from: u32, len: u32, usage: u32) = "gl_fill_buffer";
+    /// Copy `len` bytes of a parcel from its byte `from`.
+    fn write_parcel(target: u32, at: u32, parcel: u32, from: u32, len: u32) = "gl_write_parcel";
+    /// Let go of a parcel.
+    fn drop_parcel(parcel: u32) = "gl_drop_parcel";
+    /// Bind part of the bound uniform buffer to the only uniform block.
+    fn aim_uniforms(buffer: u32, at: u32, bytes: u32) = "gl_aim_uniforms";
+
+    fn new_vertices() -> u32 = "gl_new_vertices";
+    fn bind_vertices(vertices: u32) = "gl_bind_vertices";
+    /// An attribute read as unsigned integers, once a vertex or, with `divisor` 1, once an instance.
+    fn whole_attribute(location: u32, count: u32, kind: u32, stride: u32, at: u32, divisor: u32) = "gl_whole_attribute";
+    fn float_attribute(location: u32, count: u32, stride: u32, at: u32) = "gl_float_attribute";
+
+    fn new_texture() -> u32 = "gl_new_texture";
+    fn bind_texture(unit: u32, target: u32, texture: u32) = "gl_bind_texture";
+    fn size_texture(target: u32, levels: u32, format: u32, width: u32, height: u32) = "gl_size_texture";
+    fn size_layers(target: u32, levels: u32, format: u32, width: u32, height: u32, layers: u32) = "gl_size_layers";
+    fn sample_texture(target: u32, minify: u32, magnify: u32, wrap: u32) = "gl_sample_texture";
+    /// Fill `rows` rows of the bound 2D texture from row `y`.
+    fn write_texture(y: u32, width: u32, rows: u32, format: u32, texels: [u8]) = "gl_write_texture";
+    fn write_texture_parcel(y: u32, width: u32, rows: u32, format: u32, parcel: u32, from: u32) = "gl_write_texture_parcel";
+
+    /// Renderbuffer storage for drawing, `samples` to a pixel.
+    fn new_canvas(samples: u32, format: u32, width: u32, height: u32) -> u32 = "gl_new_canvas";
+    fn new_framebuffer() -> u32 = "gl_new_framebuffer";
+    fn bind_framebuffer(target: u32, framebuffer: u32) = "gl_bind_framebuffer";
+    fn attach_canvas(slot: u32, canvas: u32) = "gl_attach_canvas";
+    fn attach_texture(slot: u32, texture: u32) = "gl_attach_texture";
+    fn attach_layer(slot: u32, texture: u32, level: u32, layer: u32) = "gl_attach_layer";
+    /// Draw into the first `count` attachments.
+    fn draw_to(count: u32) = "gl_draw_to";
+    /// Copy attachment `slot` of the framebuffer being read over the first of the one being drawn.
+    fn resolve(slot: u32, width: u32, height: u32) = "gl_resolve";
+    /// The first `count` attachments of the framebuffer being read will not be needed again.
+    fn forget(count: u32) = "gl_forget";
+    fn read_pixels(width: u32, height: u32, mut out: [u8]) = "gl_read_pixels";
+
+    fn new_program(vertex: [u8], fragment: [u8]) -> u32 = "gl_new_program";
+    /// Whether asking if a program is linked would not wait for long, as far as the browser tells.
+    fn settled(program: u32) -> bool = "gl_settled";
+    fn use_program(program: u32) = "gl_use_program";
+    /// Read the sampler `name` of the program in use from a texture unit.
+    fn aim_sampler(program: u32, name: [u8], unit: u32) = "gl_aim_sampler";
+
+    fn size_view(width: u32, height: u32) = "gl_size_view";
+    fn clear() = "gl_clear";
+    /// Blend by `equation`; 0 replaces what is there.
+    fn blend(equation: u32, from: u32, to: u32) = "gl_blend";
+    /// Another equation, the rest of `blend` as it is.
+    fn blend_by(equation: u32) = "gl_blend_by";
+    /// Whether one target can be left out of a draw.
+    fn can_spare() -> bool = "gl_can_spare";
+    /// Which of the two plates targets the draws that follow print on. Setting `blend` asks for this again.
+    fn print_on(low: bool, high: bool) = "gl_print_on";
+    /// The same where a target cannot be left out: the program in use then writes it zeros, which `MAX` ignores.
+    fn write_on(program: u32, low: bool, high: bool) = "gl_write_on";
+    fn draw(mode: u32, first: u32, count: u32) = "gl_draw";
+    fn draw_instances(mode: u32, count: u32, instances: u32) = "gl_draw_instances";
+    /// `at` counts bytes into the index buffer.
+    fn draw_indexed(count: u32, kind: u32, at: u32) = "gl_draw_indexed";
+    fn draw_indexed_instances(count: u32, kind: u32, instances: u32) = "gl_draw_indexed_instances";
+
+    fn drop_buffer(buffer: u32) = "gl_drop";
+    fn drop_vertices(vertices: u32) = "gl_drop";
+    fn drop_texture(texture: u32) = "gl_drop";
+    fn drop_canvas(canvas: u32) = "gl_drop";
+    fn drop_framebuffer(framebuffer: u32) = "gl_drop";
+}
+
+// WebGL's own numbers.
+pub const GL_ARRAY_BUFFER: u32 = 0x8892
+pub const GL_ELEMENT_ARRAY_BUFFER: u32 = 0x8893
+pub const GL_UNIFORM_BUFFER: u32 = 0x8A11
+pub const GL_STATIC_DRAW: u32 = 0x88E4
+pub const GL_STREAM_DRAW: u32 = 0x88E0
+pub const GL_UNSIGNED_SHORT: u32 = 0x1403
+pub const GL_UNSIGNED_INT: u32 = 0x1405
+pub const GL_TRIANGLES: u32 = 4
+pub const GL_TEXTURE_2D: u32 = 0x0DE1
+pub const GL_TEXTURE_2D_ARRAY: u32 = 0x8C1A
+pub const GL_RED: u32 = 0x1903
+pub const GL_RGBA: u32 = 0x1908
+pub const GL_R8: u32 = 0x8229
+pub const GL_RGBA8: u32 = 0x8058
+pub const GL_LINEAR: u32 = 0x2601
+pub const GL_LINEAR_MIPMAP_LINEAR: u32 = 0x2703
+pub const GL_REPEAT: u32 = 0x2901
+pub const GL_CLAMP_TO_EDGE: u32 = 0x812F
+pub const GL_READ_FRAMEBUFFER: u32 = 0x8CA8
+pub const GL_DRAW_FRAMEBUFFER: u32 = 0x8CA9
+pub const GL_ONE: u32 = 1
+pub const GL_ONE_MINUS_SRC_ALPHA: u32 = 0x0303
+pub const GL_FUNC_ADD: u32 = 0x8006
+pub const GL_MIN: u32 = 0x8007
+pub const GL_MAX: u32 = 0x8008

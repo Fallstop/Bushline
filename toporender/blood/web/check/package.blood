@@ -1,0 +1,7 @@
+/// Prepares tiles natively through the code the browser module runs, to compare the two.
+Package {
+    name: "web.check"
+    version: "0.1.0"
+    entry: "web.check.main"
+    deps: [Dep { name: "topo" }, Dep { name: "web", allow_ffi: true }, Dep { name: "bench", allow_ffi: true }]
+}

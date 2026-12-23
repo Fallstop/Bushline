@@ -1,0 +1,123 @@
+namespace web
+
+// What the layer's tests share: two packs of plain square tiles, workers that answer when told to, and a stage that
+// keeps count.
+
+/// The corner both packs start from, in the middle of the country.
+priv const YARD: topo.Ground = topo.Ground { x: 1_600_000.0, y: 5_400_000.0 }
+priv const YARD_SIDE: u32 = 400
+/// Views of the main pack are taken at the first scale and of the overview at the second, metres a pixel.
+priv const YARD_NEAR: f64 = 2.0
+priv const YARD_FAR: f64 = 20.0
+
+/// Eight by eight tiles of `side` metres, all at level 0.
+priv fn yard_pack(side: f64) -> topo.Pack {
+    let entries: Vec<topo.Entry> = []
+    for y in 0i32..8 {
+        for x in 0i32..8 { entries.push(topo.Entry { key: topo.Key { level: 0, x, y }, offset: entries.len() * 4, len: 4 }) }
+    }
+    let inks = topo.Inks { plates: [], colours: [] }
+    topo.Pack.of(YARD, side, topo.Style { metres_per_mm: 50.0, fonts: [], symbols: [], patterns: [], inks }, move entries)
+}
+
+priv fn yard_sheet(b: topo.Box) -> topo.Sheet {
+    let ink: u32 = 255
+    let mesh = topo.Mesh {
+        origin: topo.Ground { x: b.min_x, y: b.min_y }, metres_per_mm: 50.0
+        clip: topo.Clip { min_x: 0.0, min_y: 0.0, max_x: b.width().to_f32(), max_y: b.height().to_f32() }
+        grid: topo.VertexGrid { step: b.width().to_f32() / 1024.0, x: 0.0, y: 0.0 }
+        corners: [topo.Corner { at: 0, ink }, topo.Corner { at: 1024, ink }, topo.Corner { at: 1024 << 16, ink }]
+        indices: [0, 1, 2], bends: [], strips: [], dashes: []
+        commands: [topo.Command { source: .Triangles, blend: .Overprint, first: 0, count: 3 }]
+    }
+    topo.Sheet { mesh: move mesh, short: [], windows: [], blocks: .None, tints: [], samples: [] }
+}
+
+/// A layer of a pack of 1 km tiles, and an overview of 8 km ones.
+priv fn yard_layer() -> TopoLayer {
+    let l = TopoLayer.new(yard_pack(1000.0))
+    l.add_overview(yard_pack(8000.0))
+    l
+}
+
+/// A square view of the ground `east` metres east and 3 km north of the packs' corner.
+priv fn yard_ask(east: f64, upp: f64, scale: f64) -> Ask {
+    let at = topo.Ground { x: YARD.x + east, y: YARD.y + 3000.0 }.to_lnglat()
+    let (x, y) = at.to_mercator()
+    let k = 2.0 * std.f64.PI * 6_378_137.0 * (at.lat * std.f64.PI / 180.0).cos() / upp
+    let middle = YARD_SIDE.to_f64() / 2.0
+    let to_px = topo.Affine { a: k, b: 0.0, c: middle - k * x, d: 0.0, e: k, f: middle - k * y }
+    Ask { width: YARD_SIDE, height: YARD_SIDE, camera: topo.Mercator { to_px }, scale }
+}
+
+priv service Yard {
+    /// Whether answers are kept back.
+    fn hold(on: bool)
+    /// Whether every order fails.
+    fn fail_all(on: bool)
+    /// How many more times getting ready to print is not done yet.
+    fn unready(times: u64)
+    fn orders() -> u64
+    /// Pictures shown.
+    fn shown() -> u64
+}
+
+priv struct YardState { jobs: std.VecDeque<topo.TileJob>, held: bool, failing: bool, unready: u64, orders: u64, shown: u64 }
+
+priv layer YardLoader(sides: view Vec<topo.Pack>): topo.Loader, Stage, Yard {
+    let state: Shared<Mutex<YardState>> =
+        Shared.new_mutex(YardState { jobs: std.VecDeque.new(), held: false, failing: false, unready: 0, orders: 0, shown: 0 })
+    fn width(_pack: u32) -> u64 { 8 }
+    fn start(job: topo.TileJob) {
+        state.with_mutex { s =>
+            s.jobs.push_back(job)
+            s.orders += 1
+        }
+    }
+    fn take() -> Option<topo.LoadedTile> {
+        state.with_mutex { s =>
+            if s.held { return .None }
+            let job = s.jobs.pop_front()?
+            let own = sides[job.pack.to_u64()].tile_box(job.entry.key)
+            let sheet: Result<topo.Sheet, topo.LoadError> = if s.failing { .Err(.Block(.Unreadable)) } else { .Ok(yard_sheet(own)) }
+            .Some(topo.LoadedTile { pack: job.pack, key: job.entry.key, sheet: move sheet })
+        }
+    }
+    fn free(move _sheet: topo.Sheet) {}
+    fn prepare(_until: u64) -> bool fails { topo.PressError } {
+        state.with_mutex { s =>
+            let ready = s.unready == 0
+            if !ready { s.unready -= 1 }
+            ready
+        }
+    }
+    fn show(_target: topo.TargetId) fails { topo.PressError } { state.with_mutex { s => s.shown += 1 } }
+    fn hold(on: bool) { state.with_mutex { s => s.held = on } }
+    fn fail_all(on: bool) { state.with_mutex { s => s.failing = on } }
+    fn unready(times: u64) { state.with_mutex { s => s.unready = times } }
+    fn orders() -> u64 { state.with_mutex { s => s.orders } }
+    fn shown() -> u64 { state.with_mutex { s => s.shown } }
+}
+
+/// Draw a frame and show it.
+priv fn yard_draw(mut l: TopoLayer, ask: Ask) -> Outcome
+    needs { topo.Press, topo.Loader, Stage, std.sys.Clock } fails { topo.PressError }
+{
+    let out = l.draw(ask)?
+    l.show()?
+    out
+}
+
+/// What a frame says when nothing more is coming.
+priv const YARD_REST: Outcome = Outcome.Drew { loading: false, again: false }
+
+/// Frames until nothing more is coming.
+priv fn yard_settle(mut l: TopoLayer, ask: Ask)
+    needs { topo.Press, topo.Loader, Stage, std.sys.Clock, std.sys.Clock.TestControl, std.test.Asserts } fails { topo.PressError }
+{
+    for _ in 0..200 {
+        std.sys.Clock.Test.advance(std.time.millis(16))
+        if yard_draw(mut l, ask)? == YARD_REST { return }
+    }
+    assert false
+}

@@ -1,0 +1,54 @@
+namespace web
+
+/// Packs a shop can serve at once.
+pub const SHOP_PACKS: u64 = 2
+
+/// What a tile worker keeps from tile to tile: the packs it serves, by their slots, and the tools that turn blocks into
+/// sheets.
+pub struct Shop { priv packs: Vec<Option<topo.Pack>>, priv tools: topo.Workshop }
+
+/// Why a call could not do what it was asked.
+@derive(Copy, Eq, Show)
+pub enum WebError {
+    /// The handle names no shop: a mistake of the JavaScript side.
+    NoShop
+    /// No pack has been opened yet in that slot.
+    NoPack
+    Pack(topo.PackError)
+    Tile { key: topo.Key, why: topo.PackError }
+    /// An outline that is no polygon on the map.
+    BadOutline
+}
+
+/// For a console or a status line.
+pub fn WebError.text(e: WebError) -> str {
+    match e {
+        .NoShop => "no such tile worker"
+        .NoPack => "worker_init has not run"
+        .Pack(why) => "Topo pack: ${std.text.show(why)}"
+        .Tile { key, why } => "tile ${key.level}/${key.x}/${key.y}: ${std.text.show(why)}"
+        .BadOutline => "Invalid map boundary"
+    }
+}
+
+pub fn Shop.new() -> Shop { Shop { packs: [.None for _ in 0..SHOP_PACKS], tools: topo.Workshop.new() } }
+
+/// Serve the pack with this header from a slot. One that cannot be read leaves the pack before it in place.
+pub fn Shop.open(mut s: Shop, slot: u32, head: [u8]) fails { WebError } {
+    if slot.to_u64() >= SHOP_PACKS { fail .NoPack }
+    s.packs[slot.to_u64()] = .Some(topo.Pack.open_map(head) catch { e => fail .Pack(e) })
+}
+
+/// Whether a stored block of the first pack is sound.
+pub fn Shop.check(mut s: Shop, block: [u8]) -> bool fails { WebError } {
+    let .Some(pack) = s.packs[0] else { fail .NoPack }
+    (try s.tools.check(pack.style, block)).is_ok()
+}
+
+/// Decode and mesh one tile's stored block, and post the sheet.
+pub fn Shop.prepare(mut s: Shop, slot: u32, key: topo.Key, block: [u8]) needs { Reply } fails { WebError } {
+    if slot.to_u64() >= SHOP_PACKS { fail .NoPack }
+    let .Some(pack) = s.packs[slot.to_u64()] else { fail .NoPack }
+    let entry = topo.Entry { key, offset: 0, len: block.len().to_u32() }
+    post_sheet(s.tools.prepare(pack, entry, block) catch { why => fail .Tile { key, why } })
+}

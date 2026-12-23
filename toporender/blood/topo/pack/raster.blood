@@ -24,6 +24,12 @@ priv const RASTER_STRIP: u64 = 16 * RASTER_STRIDE
     std.simd.i16x8.load(t, 0)
 }
 
+@inline(always) priv fn raster_by_64(v: simd<u8, 16>) -> simd<f64, 2> {
+    let t: [u8; 16] = [0; 16]
+    v.store(mut t, 0)
+    std.simd.f64x2.load(t, 0)
+}
+
 @inline(always) priv fn raster_by_32(v: simd<u8, 16>) -> simd<u32, 4> {
     let t: [u8; 16] = [0; 16]
     v.store(mut t, 0)
@@ -31,6 +37,12 @@ priv const RASTER_STRIP: u64 = 16 * RASTER_STRIDE
 }
 
 @inline(always) priv fn raster_from_16(v: simd<i16, 8>) -> simd<u8, 16> {
+    let t: [u8; 16] = [0; 16]
+    v.store(mut t, 0)
+    std.simd.u8x16.load(t, 0)
+}
+
+@inline(always) priv fn raster_from_64(v: simd<f64, 2>) -> simd<u8, 16> {
     let t: [u8; 16] = [0; 16]
     v.store(mut t, 0)
     std.simd.u8x16.load(t, 0)
@@ -68,10 +80,8 @@ priv const RASTER_STRIP: u64 = 16 * RASTER_STRIDE
     (low, high)
 }
 
-@inline(always) priv fn raster_zip_8(a: simd<u32, 4>, b: simd<u32, 4>) -> (simd<u8, 16>, simd<u8, 16>) {
-    let low = raster_from_32(std.simd.u32x4.from_array([a.lane(0), a.lane(1), b.lane(0), b.lane(1)]))
-    let high = raster_from_32(std.simd.u32x4.from_array([a.lane(2), a.lane(3), b.lane(2), b.lane(3)]))
-    (low, high)
+@inline(always) priv fn raster_zip_8(a: simd<f64, 2>, b: simd<f64, 2>) -> (simd<u8, 16>, simd<u8, 16>) {
+    (raster_from_64(std.simd.f64x2.from_array([a.lane(0), b.lane(0)])), raster_from_64(std.simd.f64x2.from_array([a.lane(1), b.lane(1)])))
 }
 
 @inline(always) priv fn raster_zip(a: simd<u8, 16>, b: simd<u8, 16>, size: u32) -> (simd<u8, 16>, simd<u8, 16>) {
@@ -79,7 +89,7 @@ priv const RASTER_STRIP: u64 = 16 * RASTER_STRIDE
         1 => raster_zip_1(a, b)
         2 => raster_zip_2(raster_by_16(a), raster_by_16(b))
         4 => raster_zip_4(raster_by_32(a), raster_by_32(b))
-        _ => raster_zip_8(raster_by_32(a), raster_by_32(b))
+        _ => raster_zip_8(raster_by_64(a), raster_by_64(b))
     }
 }
 
@@ -139,10 +149,11 @@ requires strip.len() == RASTER_STRIP && over.len() == RASTER_STRIDE && end < RAS
         let rows = [left; 16]
         for r in 0..16 { rows[r] = std.simd.u8x16.load(strip, r * RASTER_STRIDE + at) }
         let diagonals = raster_turn(rows)
-        let next = std.simd.u8x16.load(over, at)
+        // Lane 15 first, and the rest by turns after it.
+        let next = std.simd.u8x16.load(over, at).swizzle(std.simd.u8x16.from_array([15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]))
         for i in 0..16 {
-            next = next.alignr(next, 1)
             let above = next.alignr(left, 15)
+            next = next.alignr(next, 15)
             let (low, high) = (left.min(above), left.max(above))
             // left + above - corner, kept between the two, is their sum less a corner kept between them.
             left = diagonals[i] + left + above - low.max(high.min(corner))

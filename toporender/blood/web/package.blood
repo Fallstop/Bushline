@@ -1,0 +1,8 @@
+/// The renderer in a browser: one wasm module that a page and its tile workers both load.
+Package {
+    name: "web"
+    version: "0.1.0"
+    entry: "web.module"
+    deps: [Dep { name: "topo" }]
+    ffi: Ffi { symbols: ["web_*", "host_*", "gl_*", "page_*"] }
+}

@@ -11,6 +11,11 @@ pub service Press {
     /// Drop a style once no submitted work uses it. If it was the one in use, nothing prints until another is.
     fn drop_style(style: StyleId)
     fn upload(sheet: Sheet) -> TileId fails { PressError }
+    /// Bring about `budget` more bytes of a sheet's arrays to the GPU ahead of its `upload`. True once
+    /// that will copy none. For a press whose uploads would hold a frame up; others need not split them.
+    fn advance(sheet: Sheet, budget: u64) -> bool fails { PressError } { true }
+    /// A sheet that may have advanced will never be uploaded.
+    fn abandon(sheet: Sheet) {}
     /// Drop a tile once no submitted work uses it.
     fn evict(tile: TileId)
     fn new_target(width: u32, height: u32) -> TargetId fails { PressError }
@@ -55,16 +60,35 @@ pub struct Sheet {
     pub blocks: Option<BlockBoxes>
     pub tints: Vec<Tint>
     pub samples: Vec<u8>
+    /// Where the host keeps the arrays, and then those here (corners, indices, bends, strips, samples) are empty.
+    pub held: Option<HeldArrays> = .None
+}
+
+/// A sheet's arrays in a block of memory only the host reaches, each a span of bytes: indices, corners, bends,
+/// strips and samples, end to end.
+@derive(Copy, Eq, Show)
+pub struct HeldArrays {
+    /// What the host calls the block.
+    pub ticket: u32
+    pub corners: Span
+    pub indices: Span
+    /// Whether indices are `u16`, not `u32`.
+    pub short: bool
+    pub bends: Span
+    pub strips: Span
+    /// Tints' spans count from its start.
+    pub samples: Span
 }
 
 /// Indices from `first` on count from vertex `base`.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct IndexWindow { pub first: u32, pub base: u32 }
 
 /// Bounds of each run of `INDEX_BLOCK` indices and `LINE_BLOCK` bends or strips, for culling.
+@derive(bind.Pack)
 pub struct BlockBoxes { pub triangles: Vec<BlockBox>, pub bends: Vec<BlockBox>, pub strips: Vec<BlockBox>, pub widest: f32 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct BlockBox { pub x0: u16, pub y0: u16, pub x1: u16, pub y1: u16 }
 
 pub const INDEX_BLOCK: u64 = 768

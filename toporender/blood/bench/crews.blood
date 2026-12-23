@@ -6,7 +6,7 @@ pub service Orders { fn out() -> u64 }
 /// Counts the orders that go through to the loader below it.
 pub layer topo.Loader.Counted: topo.Loader, Orders needs { topo.Loader } {
     let open: Shared<Mutex<u64>> = Shared.new_mutex(0u64)
-    fn width() -> u64 { topo.Loader.width() }
+    fn width(pack: u32) -> u64 { topo.Loader.width(pack) }
     fn start(job: topo.TileJob) {
         open.with_mutex { n => n += 1 }
         topo.Loader.start(job)

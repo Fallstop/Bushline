@@ -1,0 +1,123 @@
+namespace web
+
+/// Solid triangles.
+priv const SHADER_SOLID: str = r#"
+flat in uint v_ink;
+in vec2 v_local;
+
+void main() {
+    if (outside(v_local)) discard;
+#ifdef ERASE
+    erase(v_ink, 1.0);
+#else
+    plates(v_ink, 1.0);
+#endif
+}
+"#
+
+/// Layer 2i holds plates 0-2 of pattern i and layer 2i+1 plates 3-5, premultiplied, the marks' coverage in alpha.
+priv const SHADER_HATCH: str = r#"
+uniform sampler2DArray patterns;
+in vec2 v_uv;
+flat in uint v_ink;
+in vec2 v_local;
+
+void main() {
+    float layer = float((max(v_ink >> 16u, 1u) - 1u) * 2u);
+    out_a = texture(patterns, vec3(v_uv, layer));
+    out_b = texture(patterns, vec3(v_uv, layer + 1.0));
+    if (outside(v_local)) discard;
+}
+"#
+
+/// Samples store paper brightness; ink coverage is what is missing from white.
+priv const SHADER_RELIEF: str = r#"
+uniform sampler2D tint;
+in vec2 v_uv;
+flat in uint v_ink;
+in vec2 v_local;
+
+void main() {
+    float cover = 1.0 - texture(tint, v_uv).r;
+    if (outside(v_local)) discard;
+    plates((v_ink & 0xff00u) | 255u, cover);
+}
+"#
+
+/// No ink. Alpha on the second target marks where the tile is drawn. Alpha on the first marks where any mark is
+/// printed, white knock-outs included, so it stays clear here.
+priv const SHADER_PAPER: str = r#"
+in vec2 v_local;
+
+void main() {
+    if (outside(v_local)) discard;
+    out_a = vec4(0.0);
+    out_b = vec4(0.0, 0.0, 0.0, 1.0);
+}
+"#
+
+/// Coloured inks add reciprocal-reflectance densities; neutral inks and relief multiply. `paper` gives the opacity.
+priv const SHADER_COMPOSE: str = r#"
+uniform sampler2D plates_a;
+uniform sampler2D plates_b;
+// 256 x 6: RGB is the ramp of a plate; alpha selects density mixing instead of multiplication.
+uniform sampler2D ramps;
+in vec2 v_uv;
+out vec4 colour;
+
+void print(float plate, float cover, inout vec3 product, inout vec3 density) {
+    // Texel centres are the 256 coverage levels, rows the plates.
+    vec2 at = vec2((clamp(cover, 0.0, 1.0) * 255.0 + 0.5) / 256.0, (plate + 0.5) / 6.0);
+    vec4 ink = textureLod(ramps, at, 0.0);
+    if (ink.a > 0.5) {
+        density += 1.0 / max(ink.rgb, vec3(1e-10)) - 1.0;
+    } else {
+        product *= ink.rgb;
+    }
+}
+
+void main() {
+    // The plates may be smaller than the target while the map moves.
+    vec4 a = textureLod(plates_a, v_uv, 0.0);
+    vec4 b = textureLod(plates_b, v_uv, 0.0);
+    float opacity = paper(a, b);
+    if (opacity == 0.0) {
+        colour = vec4(0.0);
+        return;
+    }
+    vec3 product = vec3(1.0);
+    vec3 density = vec3(0.0);
+    print(0.0, a.r, product, density);
+    print(1.0, a.g, product, density);
+    print(2.0, a.b, product, density);
+    print(3.0, b.r, product, density);
+    print(4.0, b.g, product, density);
+    print(5.0, b.b, product, density);
+    colour = vec4(product / (1.0 + density) * opacity, opacity);
+}
+"#
+
+priv const SHADER_PAPER_WHITE: str = r#"
+float paper(vec4 a, vec4 b) { return 1.0; }
+"#
+
+/// Paper that nothing printed on is left clear, so what lies under the map shows through. A white knock-out is
+/// printed, so it stays opaque; so does any ink, from two levels up, which keeps edges smooth.
+priv const SHADER_PAPER_CLEAR: str = r#"
+float paper(vec4 a, vec4 b) {
+    float ink = max(max(max(a.r, a.g), a.b), max(max(b.r, b.g), b.b));
+    // Along a seam the paper and the marks each lie on some of a pixel's samples. Which ones is lost by now, and taking
+    // them as independent comes nearest.
+    float covered = 1.0 - (1.0 - a.a) * (1.0 - b.a);
+    return covered * clamp(max(ink * 127.5, a.a), 0.0, 1.0);
+}
+"#
+
+/// A finished frame as it is.
+priv const SHADER_SHOW: str = r#"
+uniform sampler2D frame;
+in vec2 v_uv;
+out vec4 colour;
+
+void main() { colour = textureLod(frame, v_uv, 0.0); }
+"#

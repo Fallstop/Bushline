@@ -48,12 +48,36 @@ export interface TopoStatus {
   };
 }
 
+/** Run `f` in a task of its own, before others that wait where the browser can. */
+const soon = (f: () => void) => {
+  const { scheduler } = globalThis as { scheduler?: { postTask(f: () => void, o: { priority: string }): Promise<void> } };
+  if (scheduler?.postTask) void scheduler.postTask(f, { priority: 'user-blocking' });
+  else setTimeout(f);
+};
+
 /** Reports a new state at once and the same state at most this often while frames draw. */
 const STATUS_MS = 250;
-/** The page-facing status, sent through `onStatus` on change and while drawing. */
-export function statusReporter(onStatus: (s: TopoStatus) => void) {
-  let last: TopoStatus | null = null, sent = 0;
-  return (status: TopoStatus) => {
+/**
+ * The page-facing status, sent through `onStatus` on change and while drawing. The page answers the first picture
+ * with a good deal of work, so up to then one from inside a frame waits until the frame is done.
+ */
+export function statusReporter(onStatus: (s: TopoStatus) => void, signal: AbortSignal) {
+  let last: TopoStatus | null = null, sent = 0, waiting: TopoStatus | null = null, opened = false;
+  const tell = (status: TopoStatus) => {
+    try {
+      onStatus(status);
+      (globalThis as { __topoStatus?: TopoStatus[] }).__topoStatus?.push(status);
+    } catch (e) {
+      console.error('vector Topo status callback:', e);
+    }
+  };
+  const later = () => {
+    const status = waiting;
+    waiting = null;
+    if (status?.state === 'drawing') opened = true;
+    if (status && !signal.aborted) tell(status);
+  };
+  return (status: TopoStatus, inFrame = false) => {
     const now = performance.now();
     // A last frame that reaches idle may never be followed by another one.
     // Always report changes in usable coverage, pack, and completion. Only
@@ -66,11 +90,12 @@ export function statusReporter(onStatus: (s: TopoStatus) => void) {
     const next = { ...status, tiles: { ...status.tiles } };
     last = next;
     sent = now;
-    try {
-      onStatus(next);
-      (globalThis as { __topoStatus?: TopoStatus[] }).__topoStatus?.push(next);
-    } catch (e) {
-      console.error('vector Topo status callback:', e);
+    if (inFrame && !opened) {
+      if (!waiting) soon(later);
+      waiting = next;
+    } else {
+      waiting = null;
+      tell(next);
     }
   };
 }

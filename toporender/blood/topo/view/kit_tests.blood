@@ -26,13 +26,13 @@ priv fn kit_row(n: i32) -> Vec<Key> { [kit_key(0, x, 0) for x in 0..n] }
 
 /// Two triangles over the whole tile.
 priv fn kit_sheet(b: Box) -> Sheet {
-    let side: u16 = 1024
+    let side: u32 = 1024
     let ink: u32 = 255
     let mesh = Mesh {
         origin: Ground { x: b.min_x, y: b.min_y }, metres_per_mm: 50.0
         clip: Clip { min_x: 0.0, min_y: 0.0, max_x: b.width().to_f32(), max_y: b.height().to_f32() }
         grid: VertexGrid { step: b.width().to_f32() / 1024.0, x: 0.0, y: 0.0 }
-        corners: [Corner { x: 0, y: 0, ink }, Corner { x: side, y: 0, ink }, Corner { x: side, y: side, ink }, Corner { x: 0, y: side, ink }]
+        corners: [Corner { at: 0, ink }, Corner { at: side, ink }, Corner { at: side | side << 16, ink }, Corner { at: side << 16, ink }]
         indices: [0, 1, 2, 0, 2, 3]
         bends: [], strips: []
         commands: [Command { source: .Triangles, blend: .Overprint, first: 0, count: 6 }]
@@ -55,7 +55,7 @@ priv struct ScriptState { jobs: std.VecDeque<TileJob>, broken: Set<Key>, held: b
 /// Finishes each tile at the next `take`, two at a time.
 priv layer KitLoader(packs: view Vec<Pack>): Loader, LoaderScript {
     let state: Shared<Mutex<ScriptState>> = Shared.new_mutex(ScriptState { jobs: std.VecDeque.new(), broken: Set.new(), held: false, orders: 0 })
-    fn width() -> u64 { 2 }
+    fn width(pack: u32) -> u64 { 2 }
     fn start(job: TileJob) {
         state.with_mutex { s =>
             s.jobs.push_back(job)

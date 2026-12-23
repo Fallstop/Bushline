@@ -1,6 +1,8 @@
 # Vector Topo renderer performance
 
 This log covers the core changes merged in `5cf4886`. Additional [Android and browser measurements](../docs/field-performance.md#vector-topo) cover the phone, later viewport culling and connectivity recovery.
+It is about the Rust renderer. Phones and the website now draw with the one in
+Blood, which [has a record of its own](blood/PERFORMANCE.md).
 
 This comparison uses revision `e89c405f3649dc62ab2b5d62190c3a74e81f881c`
 as the baseline and the same two production packs on both builds.

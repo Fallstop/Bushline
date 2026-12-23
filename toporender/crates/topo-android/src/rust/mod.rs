@@ -65,9 +65,19 @@ fn camera(frame: &FrameInfo, size: [u32; 2]) -> [f64; 6] {
 }
 
 /// The output the map is laid out for: the framebuffer, turned back if the swapchain is pre-rotated.
+/// For as long as the host has not caught up with a new window its framebuffer is the old one's shape,
+/// which the matrix is stretched over, so the shape is then the map's own.
 fn output_size(frame: &FrameInfo) -> [u32; 2] {
     let quarter = (frame.prerotation / std::f32::consts::FRAC_PI_2).round() as i32;
-    if quarter % 2 != 0 { [frame.framebuffer_height, frame.framebuffer_width] } else { [frame.framebuffer_width, frame.framebuffer_height] }
+    let [w, h] = if quarter % 2 != 0 { [frame.framebuffer_height, frame.framebuffer_width] } else { [frame.framebuffer_width, frame.framebuffer_height] };
+    // How far a pixel may be from square, as a logarithm: the map's size is in whole larger pixels.
+    const STRETCHED: f64 = 0.02;
+    let stretch = (w as f64 / frame.width / (h as f64 / frame.height)).ln().abs();
+    if stretch.is_nan() || stretch <= STRETCHED {
+        return [w, h];
+    }
+    let scale = w.max(h) as f64 / frame.width.max(frame.height);
+    [frame.width, frame.height].map(|x| (x * scale).round() as u32)
 }
 
 impl Engine {

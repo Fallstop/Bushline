@@ -90,11 +90,14 @@ priv struct MonotoneSide { last: Point, next: Point, at: u64 }
             while depth > 1 {
                 let (lower, upper) = (stack[(depth - 2) & 63], stack[(depth - 1) & 63])
                 if (shape_turn(ring[lower], ring[upper], p) ^ left) - left <= 0 { break }
-                monotone_emit(mut corners, mut at, base, lower, upper, v, left)
+                monotone_emit(mut corners[at..at + 3], base, lower, upper, v, left)
+                at += 3
                 depth -= 1
             }
         } else {
-            for i in 1..depth { monotone_emit(mut corners, mut at, base, stack[(i - 1) & 63], stack[i & 63], v, side) }
+            let end = at + 3 * (depth - 1)
+            monotone_fan(mut corners[at..end], base, stack, v, side)
+            at = end
             stack[0] = stack[(depth - 1) & 63]
             depth = 1
         }
@@ -102,8 +105,14 @@ priv struct MonotoneSide { last: Point, next: Point, at: u64 }
         depth += 1
         side = left
     }
-    for i in 1..depth { monotone_emit(mut corners, mut at, base, stack[(i - 1) & 63], stack[i & 63], high.to_u32(), side) }
+    monotone_fan(mut corners[at..at + 3 * (depth - 1)], base, stack, high.to_u32(), side)
     true
+}
+
+/// Triangles on every two neighbours of the stack and one corner across, which fill `fan`.
+@overflow(wrap)
+@inline(always) priv fn monotone_fan(mut fan: [u32], base: u32, stack: [u32; 64], v: u32, side: i64) {
+    for i in 0..fan.len() / 3 { monotone_emit(mut fan[3 * i..3 * i + 3], base, stack[i & 63], stack[(i + 1) & 63], v, side) }
 }
 
 /// Where a point comes in the sweep.
@@ -112,10 +121,9 @@ priv struct MonotoneSide { last: Point, next: Point, at: u64 }
 
 /// A triangle on two corners of one side, `a` below `b`, and a third above or across. `left` has all bits set on the left.
 @overflow(wrap)
-@inline(always) priv fn monotone_emit(mut corners: [u32], mut at: u64, base: u32, a: u32, b: u32, v: u32, left: i64) {
+@inline(always) priv fn monotone_emit(mut corner: [u32], base: u32, a: u32, b: u32, v: u32, left: i64) {
     let swap = (b ^ v) & left.to_u32()
-    fill_write(mut corners[at..at + 3], base + a, base + (b ^ swap), base + (v ^ swap))
-    at += 3
+    fill_write(mut corner, base + a, base + (b ^ swap), base + (v ^ swap))
 }
 
 @overflow(wrap)

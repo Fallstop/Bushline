@@ -1,0 +1,149 @@
+namespace web
+
+// The shaders of `vulkan/shaders` for WebGL2. Phones hold a shader to the letter of GLSL ES 3.00, so every type has
+// its precision and nothing indexes a vector or a local array by a variable. As in the originals the first row of a
+// picture is its top; only `SHOW` turns it over, for the map's framebuffer.
+
+priv const SHADER_HEAD: str = r#"#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler2DArray;
+"#
+
+// What picks between versions of a shader: links drawn each by itself, a plate cleared instead of inked, and a target
+// that a draw does not print on given zeros.
+priv const SHADER_APART: str = "#define APART\n"
+priv const SHADER_ERASE: str = "#define ERASE\n"
+priv const SHADER_SPARED: str = "#define SPARED\n"
+
+/// `topo.ViewUniform`.
+priv const SHADER_VIEW: str = r#"
+layout(std140) uniform View {
+    vec4 row0;
+    vec4 row1;
+    vec4 px;
+    vec4 clip;
+    vec4 quad_x;
+    vec4 quad_y;
+    vec4 grid;
+    vec4 patterns[32];
+    vec4 dashes[32];
+} view;
+"#
+
+priv const SHADER_PROJECT: str = r#"
+// A position packed as two u16 grid steps, x in the low half.
+vec2 dequant(uint q) {
+    return vec2(float(q & 0xffffu), float(q >> 16u)) * view.grid.x + view.grid.yz;
+}
+
+vec2 to_clip(vec2 p) {
+    vec2 d = p - vec2(view.quad_x.w, view.quad_y.w);
+    vec3 dd = vec3(d.x * d.x, 2.0 * d.x * d.y, d.y * d.y);
+    vec2 curve = 0.5 * vec2(dot(view.quad_x.xyz, dd), dot(view.quad_y.xyz, dd));
+    return vec2(dot(view.row0.xy, p) + view.row0.z, dot(view.row1.xy, p) + view.row1.z) + curve;
+}
+
+// The view's clip space has y up.
+vec4 position(vec2 clip) {
+    return vec4(clip.x, -clip.y, 0.0, 1.0);
+}
+
+// Tile-local metres of a point `off` in clip space from where `p` is. Goes back through the inverse of the linear part:
+// curvature is negligible across a stroke.
+vec2 to_local(vec2 p, vec2 off) {
+    float det = view.row0.x * view.row1.y - view.row0.y * view.row1.x;
+    return p + vec2(view.row1.y * off.x - view.row0.y * off.y, view.row0.x * off.y - view.row1.x * off.x) / det;
+}
+"#
+
+priv const SHADER_INK: str = r#"
+// Marks write ink coverage into two targets, plates 0-2 and 3-5. Output is premultiplied by anti-aliasing coverage,
+// so one output serves both blend states: MAX for overprint, source-over for knock-out.
+layout(location = 0) out vec4 out_a;
+layout(location = 1) out vec4 out_b;
+
+#ifdef SPARED
+// Which targets the draw prints on, 1 or 0 for each. Zeros leave the other as it is under MAX.
+uniform vec2 printed;
+#else
+const vec2 printed = vec2(1.0);
+#endif
+
+void plates(uint ink, float alpha) {
+    float cover = float(ink & 0xffu) / 255.0 * alpha;
+    uint plate = (ink >> 8u) & 0xffu;
+    out_a = vec4(vec3(equal(uvec3(plate), uvec3(0u, 1u, 2u))) * cover, alpha) * printed.x;
+    out_b = vec4(vec3(equal(uvec3(plate), uvec3(3u, 4u, 5u))) * cover, alpha) * printed.y;
+}
+
+// For the MIN blend: everything stays except the mark's own plate.
+void erase(uint ink, float alpha) {
+    plates((ink & 0xff00u) | 255u, alpha);
+    out_a = vec4(1.0 - out_a.rgb, 1.0);
+    out_b = vec4(1.0 - out_b.rgb, 1.0);
+}
+
+// Each pixel belongs to one tile, so a tile never paints over a neighbour's finished marks.
+bool outside(vec2 local) {
+    return any(lessThan(local, view.clip.xy)) || any(greaterThanEqual(local, view.clip.zw));
+}
+"#
+
+/// A `topo.Corner`.
+priv const SHADER_CORNER: str = r#"
+layout(location = 0) in uvec2 corner;
+out vec2 v_uv;
+flat out uint v_ink;
+out vec2 v_local;
+
+void main() {
+    vec2 local = dequant(corner.x);
+    uint ink = corner.y;
+    vec4 pattern = view.patterns[min(max(ink >> 16u, 1u) - 1u, 31u)];
+    gl_Position = position(to_clip(local));
+    v_uv = pattern.xy + local * pattern.zw;
+    v_ink = ink;
+    v_local = local;
+}
+"#
+
+/// A `topo.QuadCorner`.
+priv const SHADER_QUAD: str = r#"
+layout(location = 0) in vec2 local;
+layout(location = 1) in vec2 uv;
+layout(location = 2) in uint ink;
+out vec2 v_uv;
+flat out uint v_ink;
+out vec2 v_local;
+
+void main() {
+    gl_Position = position(to_clip(local));
+    v_uv = uv;
+    v_ink = ink;
+    v_local = local;
+}
+"#
+
+/// One oversized triangle; (0, 0) is the picture's top left corner, in its first row.
+priv const SHADER_COVER: str = r#"
+out vec2 v_uv;
+
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+    v_uv = p;
+}
+"#
+
+/// The same for the map's framebuffer, whose first row is its bottom.
+priv const SHADER_COVER_UPRIGHT: str = r#"
+out vec2 v_uv;
+
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+    v_uv = vec2(p.x, 1.0 - p.y);
+}
+"#

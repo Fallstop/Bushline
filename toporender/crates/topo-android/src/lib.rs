@@ -26,6 +26,8 @@ mod host;
 mod jni_api;
 mod layer;
 mod net_api;
+#[cfg(any(test, not(feature = "rust-renderer")))]
+mod queue;
 
 /// Write a line to logcat under the tag `BushlineTopo`.
 #[cfg(target_os = "android")]

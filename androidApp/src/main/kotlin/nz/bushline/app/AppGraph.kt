@@ -94,6 +94,8 @@ class AppGraph(context: Context) {
         nz.bushline.app.offline.AreaTopo(topoPins, nz.bushline.app.topo.TopoIndex.native))
 
     private val clock = { AndroidTrackingClock.from(app) }
+    /** Told of a lost GPU device by MapLibre's log, which must be heard before any map draws. */
+    val mapDevice = nz.bushline.app.map.MapDevice(android.os.SystemClock::elapsedRealtime)
     val location = LocationHub(app, clock)
     val compass = CompassHub(app, clock)
     val sessions = SessionStore(File(privateRoot, "recordings").apply { mkdirs() }, clock, appScope, serial("bushline-recording"))
@@ -122,6 +124,7 @@ class AppGraph(context: Context) {
     }
 
     fun start() {
+        mapDevice.listen()
         // Start loading the renderer while the first Activity and MapView are being built.
         appScope.launch(Dispatchers.IO) { nz.bushline.app.topo.TopoNative.available }
         if (BuildConfig.DEBUG) appScope.launch(Dispatchers.IO) {

@@ -1,11 +1,13 @@
 // Compare the actual byte ranges of each national Topo pack, independent of caches or networking.
-// Run after pnpm topo. The two small headers are the only pack data this needs.
+// Run after pnpm topo, with the same BUSHLINE_TOPO. The two small headers are the only pack data this needs.
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import { gunzipSync } from 'node:zlib';
 import { open, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import init, { trip_outline, tiles_in, tiles_under } from '../src/topo/pkg/topo_web.js';
+
+const pkg = new URL(`../src/topo/${process.env.BUSHLINE_TOPO === 'rust' ? 'pkg-rust' : 'pkg'}/`, import.meta.url);
+const { default: init, trip_outline, tiles_in, tiles_under } = await import(new URL('topo_web.js', pkg));
 
 const root = process.env.BUSHLINE_MAP_DATA ?? join(homedir(), '.local/share/bushline');
 const json = async (file) => JSON.parse(await readFile(file, 'utf8'));
@@ -16,7 +18,7 @@ async function features(dataset, type) {
   const data = JSON.parse(gunzipSync(await readFile(join(root,'tiles/dataset-objects',basename(path)))));
   return data.features.filter((f) => f.geometry?.type.endsWith('LineString'));
 }
-await init({ module_or_path: await readFile(new URL('../src/topo/pkg/topo_web_bg.wasm', import.meta.url)) });
+await init({ module_or_path: await readFile(new URL('topo_web_bg.wasm', pkg)) });
 const heads = [];
 for (const name of ['current','topo250']) {
   const pointer = await json(join(root,'topo-packs', name+'.json'));

@@ -1,0 +1,17 @@
+namespace web
+
+/// A value that stays in the module between calls and that a layer may change through a copy of this handle: the
+/// module has no other thread, and a `Mutex` needs threads that browsers' wasm has not. Release it with `drop`.
+@derive(Copy)
+pub struct Kept<T> { priv handle: u64 }
+
+pub fn Kept.new<T: std.Storable>(move value: T) -> Kept<T> { Kept { handle: std.hot.box_new(move value) } }
+
+/// Lend the value to `f`, which must not ask for it again.
+@inline pub fn Kept.with<T: std.Storable, R>(k: Kept<T>, f: |mut T| -> R from { f } fails E) -> R fails E {
+    let value = std.hot.box_take<T>(k.handle)
+    defer std.hot.box_put<T>(k.handle, move value)
+    f(mut value)?
+}
+
+pub fn Kept.drop<T: std.Storable>(k: Kept<T>) { std.hot.box_drop<T>(k.handle) }

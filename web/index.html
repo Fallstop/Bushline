@@ -17,19 +17,33 @@ window.__boot = fetch('/v1/release', { cache: 'no-cache' })
   .then((release) => ({ release, bodies: new Map(release.layers.map((l) => [l.url, fetch(l.url).then((r) => (r.ok ? r.arrayBuffer() : null), () => null)])) }));
 window.__boot.catch(() => {});
 // So do the vector Topo packs' pointers (src/map/topoBoot.ts): a few hundred bytes each, asked for whatever the basemap.
-// Opening on a view vector Topo draws, its renderer (the largest download) starts now rather than
-// once the app's code has arrived. This restates `opensOnVector` in src/map/controller.ts; should
-// the two ever disagree, a megabyte is fetched early or late and nothing else changes.
+window.__topo = Object.fromEntries(['current', 'topo250'].map((n) => [n, fetch(`/topo/${n}.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)]));
+// Opening on a view vector Topo draws, its tile workers start now rather than once the app's code has
+// arrived: they compile the renderer (the largest download) and prepare that view's tiles meanwhile.
+// This restates `startCamera` and `opensOnVector` in src/map; should they ever disagree, something is
+// fetched early or late and nothing else changes.
 try {
-  const wasm = '__TOPO_WASM__';
-  const link = location.hash.match(/map=([\d.]+)\/(-?[\d.]+)/);
+  const wasm = '__TOPO_WASM__', script = '__TOPO_WORKER__';
+  const link = location.hash.match(/map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)(?:\/(-?[\d.]+))?/);
   const saved = JSON.parse(localStorage.getItem('bushline-camera') ?? 'null');
-  const at = link ? { zoom: +link[1], lat: +link[2] } : saved?.center ? { zoom: saved.zoom, lat: saved.center[1] } : null;
+  const at = link ? { zoom: +link[1], lat: +link[2], lng: +link[3], bearing: +(link[4] ?? 0) } : saved?.center ? { ...saved, lat: saved.center[1], lng: saved.center[0] } : null;
   const basemap = JSON.parse(localStorage.getItem('bushline') ?? 'null')?.state?.basemap ?? 'topo';
   const upp = at && (40075016.686 * Math.cos((at.lat * Math.PI) / 180)) / (512 * 2 ** at.zoom) / (devicePixelRatio || 1);
-  if (wasm && basemap === 'topo' && upp && upp <= 640) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: wasm }));
+  if (wasm && basemap === 'topo' && upp && upp <= 640) {
+    /*__TOPO_CREW__*/
+    const scale = devicePixelRatio || 1, overview = at.zoom < 11.1;
+    const crew = window.__topo.crew = startCrew(script, wasm, {
+      zoom: at.zoom, center: [at.lng, at.lat], bearing: at.bearing || 0,
+      width: Math.floor(innerWidth * scale), height: Math.floor(innerHeight * scale), scale, overview,
+    });
+    // A saved map brings pointers of its own, which src/map/topoBoot.ts finds.
+    if (!location.search.includes('area=')) (overview ? ['current', 'topo250'] : ['current']).forEach((name, slot) => window.__topo[name].then((pointer) => {
+      if (!pointer || crew.told[slot]) return;
+      crew.told[slot] = true;
+      crew.lead.postMessage({ slot, pointer });
+    }));
+  }
 } catch {}
-window.__topo = Object.fromEntries(['current', 'topo250'].map((n) => [n, fetch(`/topo/${n}.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)]));
 </script>
 </head>
 <body>

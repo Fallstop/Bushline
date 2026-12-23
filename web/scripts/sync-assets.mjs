@@ -16,6 +16,7 @@ const notices = [
   ['MapLibre GL JS', 'node_modules/maplibre-gl/LICENSE.txt'],
   ['React, React DOM and Scheduler', 'node_modules/react/LICENSE'],
   ['Zustand', 'node_modules/zustand/LICENSE'],
+  ['Vector Topo renderer', '../androidApp/src/main/assets/notices/topo-renderer.txt'],
 ];
 const text = notices.map(([name, file]) =>
   name + '\n\n' + readFileSync(new URL('../' + file, import.meta.url), 'utf8').trim());

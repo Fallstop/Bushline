@@ -1,0 +1,4 @@
+namespace web
+
+/// The module's root. A browser reaches it through the exports of `worker.blood` and `offline.blood`.
+pub fn module() {}

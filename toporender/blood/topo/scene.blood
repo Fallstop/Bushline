@@ -22,7 +22,7 @@ pub struct Scene {
 pub struct Colour { pub r: u8, pub g: u8, pub b: u8, pub a: u8 }
 
 /// How a mark meets the ink under it.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Blend {
     /// Inks add: each plate keeps the greater coverage.
     Overprint
@@ -69,7 +69,7 @@ pub struct Stamp { pub at: Point, pub angle: f32, pub scale: f32 }
 pub struct Letter { pub glyph: u32, pub at: Point, pub angle: f32, pub size: f32, pub stretch: f32 }
 
 /// A single-plate raster: its north-west corner, ground metres per sample and a span of `samples`.
-@derive(Copy)
+@derive(Copy, bind.Pack)
 pub struct Tint {
     pub corner: Ground
     pub pixel: f64

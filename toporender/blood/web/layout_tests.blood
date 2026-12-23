@@ -1,0 +1,11 @@
+namespace web
+
+// The shaders and WebGL2 count bytes by hand.
+
+test "arrays are laid out as the vertex attributes and uniform buffers say" {
+    assert std.mem.size_of<topo.Corner>() == CORNER_BYTES.to_u64()
+    assert std.mem.size_of<topo.Bend>() == BEND_BYTES.to_u64() && std.mem.size_of<topo.Strip>() == STRIP_BYTES.to_u64()
+    assert std.mem.size_of<topo.QuadCorner>() == QUAD_BYTES.to_u64()
+    assert std.mem.size_of<topo.ViewUniform>() == VIEW_BYTES.to_u64()
+    assert std.mem.size_of<ViewSlot>() == VIEW_SLOT.to_u64() && VIEW_SLOT % 256 == 0
+}

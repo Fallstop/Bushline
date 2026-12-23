@@ -38,3 +38,25 @@ test "a tile meshed while it is read is the tile meshed afterwards, and letting 
     }
     assert workshop.scene.points.cap() < 1_000_000
 }
+
+/// The sample pack's style with enough of everything for its block, but for what `less` takes away.
+priv fn workshop_style(less: [u64; 4]) -> Style fails { PackError } {
+    let style = style_decode(pack_sample_style())?
+    Style {
+        metres_per_mm: style.metres_per_mm
+        fonts: [style.fonts[0].clone() for _ in 0..2 - less[0]]
+        symbols: [style.symbols[0].clone() for _ in 0..3 - less[1]]
+        patterns: [style.patterns[0].clone() for _ in 0..8 - less[2]]
+        inks: Inks { plates: [style.inks.plates[0].clone() for _ in 0..5 - less[3]], colours: [] }
+    }
+}
+
+test "a sound block names only what its style has" {
+    let block = std.compress.zstd.compress(pack_sample_block())
+    let workshop = Workshop.new()
+    workshop.check(workshop_style([0, 0, 0, 0])?, block)?
+    for less in [[1u64, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] {
+        assert (try workshop.check(workshop_style(less)?, block)).is_err()
+    }
+    assert (try workshop.check(workshop_style([0, 0, 0, 0])?, block[..block.len() - 3])).is_err()
+}

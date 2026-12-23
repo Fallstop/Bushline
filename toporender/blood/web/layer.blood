@@ -1,0 +1,261 @@
+namespace web
+
+/// The map layer of one page: its packs, what the page has asked of them, and the last frame.
+pub struct TopoLayer {
+    /// The main pack, then perhaps the overview: a pack made for zoomed-out scales, drawn instead when asked.
+    priv charts: Vec<Chart>
+    pub want_overview: bool
+    /// Whether the last frame drew the overview.
+    pub drew_overview: bool
+    pub load_ahead: bool
+    /// Show another level where the right one cannot be had.
+    pub local_levels: bool
+    /// The widest view drawn, ground metres per pixel, whatever the packs reach.
+    pub max_upp: f64
+    /// Views at or closer than this are drawn with one sample a pixel.
+    pub single_sample_upp: f64
+    priv zoom: Zoom
+    /// The last view's ground metres per pixel, width and height.
+    priv view: (f64, u32, u32)
+    /// Holds the last frame drawn, and what that was.
+    priv frame: Option<Frame>
+    priv last: Option<Shown>
+    /// Whether that is the picture to show now.
+    priv fresh: bool
+    priv times: FrameTimes
+}
+
+priv struct Chart { pack: topo.Pack, map: topo.MapView }
+
+@derive(Copy)
+priv struct Frame { target: topo.TargetId, width: u32, height: u32 }
+
+/// All that a frame's picture depends on.
+@derive(Copy, Eq)
+priv struct Shown { camera: topo.Mercator, spec: (u32, u32, u32, u32), samples: u32, side: u64, generation: u64 }
+
+/// How long the last frame spent taking tiles in, drawing, and putting the picture on the map, ns.
+@derive(Copy, Eq, Show, Default)
+pub struct FrameTimes { pub update: u64, pub draw: u64, pub show: u64 }
+
+/// How fast the scale changes: the last frame's metres per pixel and time, and octaves covered since the zoom was
+/// last slow or still.
+@derive(Copy)
+priv struct Zoom { last: Option<(f64, u64)>, run: f64 }
+
+/// What the page asks to see.
+@derive(Copy)
+pub struct Ask {
+    pub width: u32
+    pub height: u32
+    pub camera: topo.Mercator
+    /// Plate resolution, 1 for full quality. Less means the map is moving.
+    pub scale: f64
+}
+
+/// What came of asking.
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    /// `loading` while there is more to come, and `again` if nothing but another frame will bring it.
+    Drew { loading: bool, again: bool }
+    /// Nothing yet: what printing takes is not all there. Another frame brings it nearer.
+    Waiting
+    TooWide
+    /// The camera flattens the map.
+    Nowhere
+}
+
+/// A zoom faster than `ZOOM_FAST` octaves of scale a second that has covered more than `ZOOM_FAR` octaves asks for no
+/// tiles until it slows: it passes through pack levels sooner than their tiles could arrive. One step of a zoom, a
+/// double tap or a button, is an octave, and loads as it goes.
+priv const ZOOM_FAST: f64 = 1.5
+priv const ZOOM_FAR: f64 = 1.1
+priv const ZOOM_TICK: f64 = 0.004
+
+pub fn TopoLayer.new(move pack: topo.Pack) -> TopoLayer {
+    TopoLayer {
+        charts: [chart_new(0, move pack)], want_overview: false, drew_overview: false, load_ahead: true, local_levels: false
+        max_upp: std.f64.INFINITY, single_sample_upp: 0.0, zoom: Zoom { last: .None, run: 0.0 }
+        view: (0.0, 0, 0), frame: .None, last: .None, fresh: false, times: FrameTimes.default()
+    }
+}
+
+priv fn chart_new(side: u32, move pack: topo.Pack) -> Chart {
+    let map = topo.MapView.new(side, pack, topo.MAX_MAP_LEVEL, topo.MapOptions {})
+    Chart { pack: move pack, map: move map }
+}
+
+/// Take the overview pack, once.
+pub fn TopoLayer.add_overview(mut l: TopoLayer, move pack: topo.Pack) requires !l.has_overview() { l.charts.push(chart_new(1, move pack)) }
+
+pub fn TopoLayer.has_overview(l: TopoLayer) -> bool { l.charts.len() > 1 }
+
+/// Ask again for tiles given up on.
+pub fn TopoLayer.retry(mut l: TopoLayer) {
+    for c in mut l.charts { c.map.forget_failed() }
+}
+
+/// Print the next frame even if it is the picture there is.
+pub fn TopoLayer.redraw(mut l: TopoLayer) { l.last = .None }
+
+/// The pack the page wants, by its place in `charts`.
+priv fn layer_side(l: TopoLayer) -> u64 { if l.want_overview && l.has_overview() { 1 } else { 0 } }
+
+/// Ask for the tiles a view will show, before it can be drawn.
+pub fn TopoLayer.expect(mut l: TopoLayer, ask: Ask) needs { topo.Loader } {
+    let .Some((area, upp)) = ask.camera.ground_under(topo.Rect.of_size(ask.width.to_f64(), ask.height.to_f64())) else { return }
+    let side = layer_side(l)
+    if upp > layer_widest(l, side, ask.width, ask.height) { return }
+    chart_expect(mut l.charts[side], area, upp)
+}
+
+priv fn chart_expect(mut c: Chart, area: topo.Box, upp: f64) needs { topo.Loader } { c.map.expect(c.pack, area, upp) }
+
+/// What is left to do before a view can be drawn whole.
+@derive(Copy, Eq, Show)
+pub enum Rest { Nothing, Work, Tiles }
+
+/// Do some of what the first frame of a view will need, until about `until`: take in its tiles and get ready to print.
+pub fn TopoLayer.prepare(mut l: TopoLayer, ask: Ask, until: u64) -> Rest
+    needs { topo.Press, topo.Loader, Stage, std.sys.Clock } fails { topo.PressError }
+{
+    let .Some((area, upp)) = ask.camera.ground_under(topo.Rect.of_size(ask.width.to_f64(), ask.height.to_f64())) else { return .Nothing }
+    let side = layer_side(l)
+    if upp > layer_widest(l, side, ask.width, ask.height) { return .Nothing }
+    layer_options(mut l, false, false)
+    layer_take(mut l)
+    // Programs before tiles: the first use of a program waits for all the uploads ahead of it.
+    if !Stage.prepare(until)? { return .Work }
+    let _ = chart_update(mut l.charts[side], area, upp)?
+    let map = l.charts[side].map
+    if !Stage.prepare(until)? || map.uploading() { return .Work }
+    if map.stats.missing > 0 { .Tiles } else { .Nothing }
+}
+
+/// Bring one frame up to date. `show` then puts it over the map, if there is one.
+pub fn TopoLayer.draw(mut l: TopoLayer, ask: Ask) -> Outcome
+    needs { topo.Press, topo.Loader, Stage, std.sys.Clock } fails { topo.PressError }
+{
+    l.fresh = false
+    let .Some((area, upp)) = ask.camera.ground_under(topo.Rect.of_size(ask.width.to_f64(), ask.height.to_f64())) else { return .Nowhere }
+    l.view = (upp, ask.width, ask.height)
+    let side = layer_side(l)
+    if upp > layer_widest(l, side, ask.width, ask.height) { return .TooWide }
+    let moving = ask.scale < 1.0
+    let start = std.sys.Clock.now()
+    let hold = zoom_hold(mut l.zoom, upp, start, moving)
+    layer_options(mut l, moving, hold)
+    layer_take(mut l)
+    let loading = chart_update(mut l.charts[side], area, upp)?
+    let updated = std.sys.Clock.now()
+    let map = l.charts[side].map
+    // A frame with few tiles to take in has more time for this.
+    let ready = Stage.prepare(std.num.max(start + map.options.upload_ns, updated + LAYER_PREPARE_NS))?
+    let again = map.uploading() || map.reselect || hold || !ready
+    let kept = layer_keeps_other(l, side, loading || hold, ready)
+    if !ready && !kept {
+        l.times = FrameTimes { update: updated - start, draw: std.sys.Clock.now() - updated, show: 0 }
+        return .Waiting
+    }
+    let drawn = if kept { 1 - side } else { side }
+    l.drew_overview = drawn == 1
+    layer_draw(mut l, drawn, ask, if upp <= l.single_sample_upp { 1 } else { SMOOTH })?
+    l.fresh = true
+    l.times = FrameTimes { update: updated - start, draw: std.sys.Clock.now() - updated, show: 0 }
+    .Drew { loading: loading || kept, again }
+}
+
+/// Put the frame just drawn over the map.
+pub fn TopoLayer.show(mut l: TopoLayer) needs { Stage, std.sys.Clock } fails { topo.PressError } {
+    let .Some(frame) = l.frame else { return }
+    if !l.fresh { return }
+    let start = std.sys.Clock.now()
+    Stage.show(frame.target)?
+    l.times.show = std.sys.Clock.now() - start
+}
+
+/// Hand each tile that has come to the map of its pack.
+priv fn layer_take(mut l: TopoLayer) needs { topo.Loader } {
+    while topo.Loader.take() is .Some(tile) { l.charts[tile.pack.to_u64()].map.deliver(move tile) }
+}
+
+priv fn chart_update(mut c: Chart, area: topo.Box, upp: f64) -> bool
+    needs { topo.Press, topo.Loader, std.sys.Clock } fails { topo.PressError }
+{
+    c.map.update(c.pack, area, upp, { => area })?
+}
+
+priv fn chart_style(mut c: Chart) needs { topo.Press } fails { topo.PressError } { c.map.use_style(c.pack)? }
+
+/// The widest view of a pack that is drawn.
+priv fn layer_widest(l: TopoLayer, side: u64, width: u32, height: u32) -> f64 {
+    let c = l.charts[side]
+    c.map.widest(c.pack, width.to_f64(), height.to_f64()).min(l.max_upp)
+}
+
+/// Take note of this frame's scale, and say whether the zoom is too fast to load for.
+priv fn zoom_hold(mut z: Zoom, upp: f64, now: u64, moving: bool) -> bool {
+    let (octaves, seconds): (f64, f64) = match z.last {
+        .Some((was, at)) if moving => ((upp / was).log2().abs(), ((now - at).to_f64() * 1.0e-9).max(ZOOM_TICK))
+        _ => (0.0, 1.0)
+    }
+    z.last = .Some((upp, now))
+    z.run = if octaves / seconds > ZOOM_FAST { z.run + octaves } else { 0.0 }
+    z.run > ZOOM_FAR
+}
+
+/// Time a frame of a still map may spend on bringing tiles up, ns. It leaves room in one of 60 a second for the rest,
+/// since the page draws and answers in the same thread.
+priv const LAYER_UPLOAD_NS: u64 = 10_000_000
+
+/// The least a frame gives to getting ready to print, ns.
+priv const LAYER_PREPARE_NS: u64 = 4_000_000
+
+/// A still map takes tiles in faster than a moving one.
+priv fn layer_options(mut l: TopoLayer, moving: bool, hold: bool) {
+    let upload_ns = if moving { topo.UPLOAD_NS_MOVING } else { LAYER_UPLOAD_NS }
+    let (load_ahead, local_levels) = (l.load_ahead, l.local_levels)
+    for c in mut l.charts {
+        c.map.options = topo.MapOptions { upload_ns, load_ahead, hold_requests: hold, local_levels, ..c.map.options }
+    }
+}
+
+/// Whether the pack drawn before stays up: only while the one now wanted is on its way. A failure that has settled
+/// must not leave a magnified or unrelated map on screen.
+priv fn layer_keeps_other(l: TopoLayer, side: u64, coming: bool, ready: bool) -> bool {
+    if !(coming || !ready) || !l.has_overview() || l.drew_overview == (side == 1) { return false }
+    let map = l.charts[side].map
+    let lacking = !ready || map.stats.missing > 0 || map.on_show().len() == 0
+    lacking && l.charts[1 - side].map.on_show().len() > 0
+}
+
+/// Bring the frame up to date. The map repaints for reasons of its own too, and then the last picture serves.
+priv fn layer_draw(mut l: TopoLayer, side: u64, ask: Ask, samples: u32)
+    needs { topo.Press } fails { topo.PressError }
+{
+    let frame = layer_frame(mut l, ask.width, ask.height)?
+    let c = l.charts[side]
+    let spec = topo.PassSpec.scaled((ask.width, ask.height), ask.scale, samples, .Clear)
+    let shown = Shown {
+        camera: ask.camera, spec: (spec.size.0, spec.size.1, spec.plates.0, spec.plates.1), samples, side, generation: c.map.generation
+    }
+    if l.last == .Some(shown) { return }
+    chart_style(mut l.charts[side])?
+    let c = l.charts[side]
+    let pass = c.map.plan(c.map.on_show(), .Mercator(ask.camera), spec)
+    pass.run(frame.target)?
+    l.last = .Some(shown)
+}
+
+/// The frame's target, made anew when the size changes.
+priv fn layer_frame(mut l: TopoLayer, width: u32, height: u32) -> Frame needs { topo.Press } fails { topo.PressError } {
+    if l.frame is .Some(f) {
+        if f.width == width && f.height == height { return f }
+        topo.Press.drop_target(f.target)
+        l.frame = .None
+    }
+    l.last = .None
+    let made = Frame { target: topo.Press.new_target(width, height)?, width, height }
+    l.frame = .Some(made)
+    made
+}

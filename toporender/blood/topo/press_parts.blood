@@ -1,0 +1,75 @@
+namespace topo
+
+// Data that every press derives in the same way from what it is given.
+
+pub const MAX_PLATES: u64 = 6
+
+/// Texels across one repeat of a baked hatch at its finest level, and the levels down to one texel.
+pub const HATCH_SIZE: u32 = 256
+pub const HATCH_LEVELS: u32 = 9
+
+/// A corner of a relief raster or of the paper under a tile: tile-local metres, and the plate in `ink` << 8.
+@derive(Copy) @repr(C)
+pub struct QuadCorner { pub x: f32, pub y: f32, pub u: f32, pub v: f32, pub ink: u32 }
+
+/// The paper's two triangles, then two for each tint.
+pub fn Sheet.quads(s: Sheet) -> Vec<QuadCorner> {
+    let out: Vec<QuadCorner> = Vec.with_capacity(6 * (1 + s.tints.len()))
+    let clip = s.mesh.clip
+    quad_push(mut out, clip.min_x, clip.max_y, clip.max_x, clip.min_y, 0)
+    for tint in s.tints {
+        let left = (tint.corner.x - s.mesh.origin.x).to_f32()
+        let top = (tint.corner.y - s.mesh.origin.y).to_f32()
+        let right = left + (tint.width.to_f64() * tint.pixel).to_f32()
+        let bottom = top - (tint.height.to_f64() * tint.pixel).to_f32()
+        quad_push(mut out, left, top, right, bottom, tint.plate.to_u32() << 8)
+    }
+    out
+}
+
+priv fn quad_push(mut out: Vec<QuadCorner>, left: f32, top: f32, right: f32, bottom: f32, ink: u32) {
+    let a = QuadCorner { x: left, y: top, u: 0.0, v: 0.0, ink }
+    let b = QuadCorner { x: right, u: 1.0, ..a }
+    let c = QuadCorner { y: bottom, v: 1.0, ..a }
+    let d = QuadCorner { x: right, y: bottom, u: 1.0, v: 1.0, ink }
+    for corner in [a, b, c, c, b, d] { out.push(corner) }
+}
+
+/// The ramps texture: a row of 256 RGBA coverages for each plate, white where a plate is unused. Alpha marks inks whose
+/// densities add: those some style colour prints with whose full strength is not neutral.
+pub fn Inks.ramp_texels(inks: Inks) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(256 * MAX_PLATES * 4, 255)
+    for p in 0..std.num.min(inks.plates.len(), MAX_PLATES) {
+        let ramp = inks.plates[p].ramp.view_of()
+        let neutral = ramp[765] == ramp[766] && ramp[766] == ramp[767]
+        let mixes = !neutral && inks.colours.any({ c => c.ink.plate.to_u64() == p })
+        for v in 0u64..256 {
+            let at = (p * 256 + v) * 4
+            for i in 0u64..3 { out[at + i] = ramp[v * 3 + i] }
+            out[at + 3] = if mixes { 255 } else { 0 }
+        }
+    }
+    out
+}
+
+/// Aim one repeat of a hatch, as `Mesher.hatch` lays it, at `size` texels each way, exactly, so texels need not be
+/// square. The hatch's origin is a corner of the repeat, which runs to the east and south of it.
+pub fn Pattern.repeat_view(pattern: Pattern, mesh: Mesh, size: u32) -> ViewUniform {
+    let zero = CARD_BLANK
+    let (wide, high) = (pattern.width.to_f64() * mesh.metres_per_mm, pattern.height.to_f64() * mesh.metres_per_mm)
+    let texels = size.to_f32()
+    ViewUniform {
+        row0: Vec4 { x: (2.0 / wide).to_f32(), z: (2.0 * mesh.origin.x / wide - 1.0).to_f32(), ..zero }
+        row1: Vec4 { y: (2.0 / high).to_f32(), z: (2.0 * mesh.origin.y / high + 1.0).to_f32(), ..zero }
+        px: Vec4 { x: texels, y: texels, z: texels / pattern.width, w: 0.0 }
+        clip: Vec4 { x: mesh.clip.min_x, y: mesh.clip.min_y, z: mesh.clip.max_x, w: mesh.clip.max_y }
+        quad_x: zero, quad_y: zero
+        grid: Vec4 { x: mesh.grid.step, y: mesh.grid.x, z: mesh.grid.y, w: 0.0 }
+        patterns: [zero; 32], dashes: card_dashes(mesh.dashes)
+    }
+}
+
+/// A command of a hatch, which holds only triangles, as a draw of the first tile.
+pub fn Command.hatch_draw(c: Command) -> Draw {
+    Draw { tile: 0, pipe: Pipe { kind: .Triangles, blend: c.blend, plates: c.plates }, item: 0, first: c.first, count: c.count, base: 0 }
+}

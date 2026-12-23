@@ -1,0 +1,97 @@
+namespace web
+
+/// A pack's inks and hatches. Each hatch's repeat is printed once into two layers of an array texture, plates 0-2
+/// and 3-5, at every mip level, so a hatched fill is one texture lookup however dense its stipple.
+priv struct Look { ramps: u32, hatches: u32, unbaked: Vec<Hatch> }
+
+/// A hatch still to be printed into the texture from `layer` on, and one repeat of it at each level. That takes
+/// programs, which may not have linked by the time a pack's style is known.
+priv struct Hatch { mesh: topo.Mesh, views: Vec<topo.ViewUniform>, layer: u32 }
+
+/// Take in a pack's style. Its hatches wait for the first print.
+priv fn gpu_add_style(mut g: Gpu, style: topo.Style) -> topo.StyleId needs { Gl } fails { topo.PressError } {
+    gpu_open(mut g)?
+    let ramps = gpu_flat_texture(GL_RGBA8, 256, topo.MAX_PLATES.to_u32())
+    Gl.write_texture(0, 256, topo.MAX_PLATES.to_u32(), GL_RGBA, style.inks.ramp_texels())
+    let mesher = topo.Mesher.new()
+    let unbaked: Vec<Hatch> = []
+    for p in 0..std.num.min(style.patterns.len(), topo.MAX_PATTERNS) {
+        let mesh = mesher.hatch(style, p.to_u32())
+        let views = [style.patterns[p].repeat_view(mesh, topo.HATCH_SIZE >> level) for level in 0..topo.HATCH_LEVELS]
+        unbaked.push(Hatch { mesh: move mesh, views: move views, layer: 2 * p.to_u32() })
+    }
+    // A style without hatches still gets a texture, since a program may not read an empty unit.
+    let hatches = Gl.new_texture()
+    Gl.bind_texture(0, GL_TEXTURE_2D_ARRAY, hatches)
+    let layers = 2 * std.num.max(unbaked.len(), 1).to_u32()
+    Gl.size_layers(GL_TEXTURE_2D_ARRAY, topo.HATCH_LEVELS, GL_RGBA8, topo.HATCH_SIZE, topo.HATCH_SIZE, layers)
+    Gl.sample_texture(GL_TEXTURE_2D_ARRAY, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR, GL_REPEAT)
+    let slot = gpu_number(mut g)
+    g.looks.insert(slot, Look { ramps, hatches, unbaked: move unbaked })
+    topo.StyleId { slot, generation: 0 }
+}
+
+priv fn gpu_use_style(mut g: Gpu, id: topo.StyleId) fails { topo.PressError } {
+    if !g.looks.contains(id.slot) { fail .StaleHandle }
+    g.look = id.slot
+}
+
+priv fn gpu_drop_style(mut g: Gpu, id: topo.StyleId) needs { Gl } {
+    let .Some(look) = g.looks.remove(id.slot) else { return }
+    Gl.drop_texture(look.ramps)
+    Gl.drop_texture(look.hatches)
+}
+
+/// Hatches of the style in use that are still to be printed.
+priv fn gpu_unbaked(g: Gpu) -> u64 { if g.looks.get_view(g.look) is .Some(l) { l.unbaked.len() } else { 0 } }
+
+/// Where hatches are printed before their samples are averaged into their layers: storage the size of the largest
+/// level, which serves them all, and what resolves into a layer.
+@derive(Copy)
+priv struct Kiln { smooth: [u32; 2], drawn: u32, onto: u32 }
+
+priv fn gpu_kiln(mut g: Gpu) -> Kiln needs { Gl } {
+    if g.kiln is .Some(k) { return k }
+    let size = topo.HATCH_SIZE
+    let smooth = [Gl.new_canvas(SMOOTH, GL_RGBA8, size, size), Gl.new_canvas(SMOOTH, GL_RGBA8, size, size)]
+    let made = Kiln {
+        smooth, drawn: gpu_framebuffer(2) { slot => Gl.attach_canvas(slot, smooth[slot.to_u64()]) }, onto: Gl.new_framebuffer()
+    }
+    g.kiln = .Some(made)
+    made
+}
+
+/// Print the next hatch of the style in use.
+priv fn gpu_bake_hatch(mut g: Gpu) needs { Gl } fails { topo.PressError } {
+    let (hatches, next): (u32, Option<Hatch>) = (0, .None)
+    let _ = g.looks.modify(g.look) { l =>
+        hatches = l.hatches
+        next = l.unbaked.try_remove(0)
+    }
+    let .Some(hatch) = move next else { return }
+    let Hatch { mesh, views, layer } = move hatch
+    let draws = [c.hatch_draw() for c in mesh.commands]
+    let tile = gpu_upload(mut g, topo.Sheet { mesh: move mesh, short: [], windows: [], blocks: .None, tints: [], samples: [] })?
+    defer gpu_evict(mut g, tile)
+    let kiln = gpu_kiln(mut g)
+    gpu_views(g, views)
+    for level in 0..topo.HATCH_LEVELS {
+        let size = topo.HATCH_SIZE >> level
+        Gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER, kiln.drawn)
+        Gl.size_view(size, size)
+        Gl.clear()
+        gpu_draw(mut g, [tile], level, draws, hatches)
+        Gl.bind_framebuffer(GL_READ_FRAMEBUFFER, kiln.drawn)
+        Gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER, kiln.onto)
+        for half in 0u32..2 {
+            Gl.attach_layer(0, hatches, level, layer + half)
+            Gl.resolve(half, size, size)
+        }
+        Gl.forget(2)
+    }
+    if gpu_unbaked(g) > 0 { return }
+    Gl.drop_framebuffer(kiln.drawn)
+    Gl.drop_framebuffer(kiln.onto)
+    for canvas in kiln.smooth { Gl.drop_canvas(canvas) }
+    g.kiln = .None
+}

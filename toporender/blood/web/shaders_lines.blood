@@ -1,0 +1,198 @@
+namespace web
+
+// Strokes, by far the most of what a tile draws. An instance is a `topo.Bend` or a `topo.Strip` read as one or two whole
+// attributes, and an overprinted one is a single triangle round what it covers.
+
+/// A corner of the triangle round every point within `reach` of the box from `low` to `high`.
+priv const SHADER_TRIANGLE: str = r#"
+// Isosceles, its foot along the box and its other sides touching the circle of `reach` round the box's far corners. `t`
+// is the tangent of half a base angle, near enough the one of least area: 60 degrees round a dot, flatter as the box grows.
+vec2 triangle_corner(int corner, vec2 low, vec2 high, float reach) {
+    float middle = (high.x - low.x) * 0.5;
+    float tall = high.y - low.y;
+    float t = min((reach + 0.5 * tall) / (1.7320508 * reach + middle), 0.75);
+    float slope = 2.0 * t / (1.0 - t * t);
+    float base = middle + reach / t + tall / slope;
+    vec2 at = vec2((low.x + high.x) * 0.5, base * slope - reach);
+    if (corner < 2) at = vec2(at.x + (corner == 0 ? -base : base), -reach);
+    // The apex goes to the side the box reaches out to, where the triangle narrows.
+    at.y = high.y > -low.y ? at.y + low.y : high.y - at.y;
+    return at;
+}
+"#
+
+priv const SHADER_BEND: str = r#"
+layout(location = 0) in uvec4 bend;
+// Where the first point is in the target's pixels: the fragment's own place then says how far it is from there.
+flat out vec2 v_origin;
+out vec2 v_local;
+flat out uint v_ink;
+flat out float v_half_width;
+// Pixels from the first point to the other two.
+flat out vec4 v_ends;
+
+void main() {
+    vec2 half_plate = view.px.xy * 0.5;
+    vec2 p0 = dequant(bend.x);
+    vec2 clip0 = to_clip(p0);
+    vec2 s0 = clip0 * half_plate;
+    vec2 middle = to_clip(dequant(bend.y)) * half_plate - s0;
+    vec2 end = to_clip(dequant(bend.z)) * half_plate - s0;
+    float len = length(end);
+    vec2 dir = len > 1e-6 ? end / len : vec2(1.0, 0.0);
+    vec2 normal = vec2(-dir.y, dir.x);
+    vec2 bulge = vec2(dot(middle, dir), dot(middle, normal));
+    float half_width = float(bend.w >> 16u) / 1000.0 * view.px.z * 0.5;
+    // Every sample of a pixel with enough coverage to show is this near: half a pixel of soft edge and 0.4 to the farthest
+    // sample.
+    float reach = half_width + 0.9;
+    vec2 at = triangle_corner(gl_VertexID, min(vec2(0.0), bulge), max(vec2(len, 0.0), bulge), reach);
+    vec2 clip = (s0 + dir * at.x + normal * at.y) / half_plate;
+    gl_Position = position(clip);
+    v_local = to_local(p0, clip - clip0);
+    v_origin = half_plate + vec2(s0.x, -s0.y);
+    v_ink = bend.w & 0x7ffu;
+    v_half_width = half_width;
+    v_ends = vec4(middle, end);
+}
+"#
+
+/// The bits of a strip's pen above its ink.
+priv const SHADER_PEN: str = r#"
+const uint BUTT_START = 1u << 11u;
+const uint BUTT_END = 1u << 12u;
+const uint DASHED = 1u << 15u;
+"#
+
+/// With `APART` defined, two triangles for each link on four corners.
+priv const SHADER_STRIP: str = r#"
+layout(location = 0) in uvec4 strip;
+layout(location = 1) in uvec2 rest;
+// Pixels from the first point of what is drawn here, along the line to its last point and across that.
+out vec2 v_at;
+out vec2 v_local;
+flat out uint v_pen;
+flat out float v_half_width;
+// How long the link is in pixels, then a dashed one's paper mm at the start and its dash.
+flat out vec3 v_link;
+
+void main() {
+    uint pen = rest.y;
+    uvec2 ends = strip.xy;
+#ifdef APART
+    int links = int((pen >> 13u) & 3u) + 1;
+    int first = gl_VertexID >> 2;
+    int corner = gl_VertexID & 3;
+    if (first == 1) ends = strip.yz;
+    if (first == 2) ends = strip.zw;
+    if (first == 3) ends = uvec2(strip.w, rest.x);
+    if (first > 0) pen &= ~BUTT_START;
+    if (first + 1 < links) pen &= ~BUTT_END;
+#endif
+    vec2 half_plate = view.px.xy * 0.5;
+    vec2 p0 = dequant(ends.x);
+    vec2 clip0 = to_clip(p0);
+    vec2 s0 = clip0 * half_plate;
+    vec2 end = to_clip(dequant(ends.y)) * half_plate - s0;
+    float len = length(end);
+    vec2 dir = len > 1e-6 ? end / len : vec2(1.0, 0.0);
+    vec2 normal = vec2(-dir.y, dir.x);
+    float half_width = float(pen >> 16u) / 1000.0 * view.px.z * 0.5;
+#ifdef APART
+    // One pixel of margin for the anti-aliased edge.
+    float reach = half_width + 1.0;
+    vec2 at = vec2(mix(-reach, len + reach, float(corner & 1)), (float(corner >> 1) * 2.0 - 1.0) * reach);
+#else
+    // As for a bend, but 1.1 round the corner of a square end.
+    float reach = half_width + ((pen & (BUTT_START | BUTT_END)) != 0u ? 1.11 : 0.9);
+    vec2 at = triangle_corner(gl_VertexID, vec2(0.0), vec2(len, 0.0), reach);
+#endif
+    vec2 clip = (s0 + dir * at.x + normal * at.y) / half_plate;
+    gl_Position = position(clip);
+    v_local = to_local(p0, clip - clip0);
+    v_at = at;
+    v_pen = pen & 0xffffu;
+    v_half_width = half_width;
+    v_link = vec3(len, (pen & DASHED) != 0u ? vec2(uintBitsToFloat(strip.z), float(strip.w)) : vec2(0.0));
+#ifdef APART
+    // Links the strip does not have draw nothing.
+    if (first >= links) gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+#endif
+}
+"#
+
+priv const SHADER_STROKE: str = r#"
+// Anti-aliased coverage by a stroke whose middle is `far` away, in pixels.
+float stroke_alpha(float half_width, float far) {
+    // A line thinner than a pixel can cover at most its own width of it.
+    return min(clamp(half_width - far + 0.5, 0.0, 1.0), clamp(half_width * 2.0, 0.0, 1.0));
+}
+"#
+
+priv const SHADER_BEND_INK: str = r#"
+flat in vec2 v_origin;
+in vec2 v_local;
+flat in uint v_ink;
+flat in float v_half_width;
+flat in vec4 v_ends;
+
+// The square of how far `v` lies from the link along `along`.
+float far2(vec2 v, vec2 along) {
+    v -= along * clamp(dot(v, along) / max(dot(along, along), 1e-12), 0.0, 1.0);
+    return dot(v, v);
+}
+
+// Distance to a link gives round joins and caps, and the nearer link covers the most.
+void main() {
+    // Up on the target is down in clip space.
+    vec2 at = vec2(gl_FragCoord.x - v_origin.x, v_origin.y - gl_FragCoord.y);
+    float least = min(far2(at, v_ends.xy), far2(at - v_ends.xy, v_ends.zw - v_ends.xy));
+    float alpha = stroke_alpha(v_half_width, sqrt(least));
+    if (alpha <= 0.0 || outside(v_local)) discard;
+    plates(v_ink, alpha);
+}
+"#
+
+priv const SHADER_STRIP_INK: str = r#"
+in vec2 v_at;
+in vec2 v_local;
+flat in uint v_pen;
+flat in float v_half_width;
+flat in vec3 v_link;
+
+// Coverage of the fragment by the "on" lengths of a dash pattern, `along` pixels down the line.
+float dashed(vec4 dash, float along) {
+    float period = dash.x + dash.y + dash.z + dash.w;
+    float s = v_link.y + along / view.px.z;
+    float m = s - floor(s / period) * period;
+    // Signed distance (mm) into the nearest "on" length: the first, the second, or the first of the next period.
+    float d1 = min(m, dash.x - m);
+    float m2 = m - (dash.x + dash.y);
+    float d2 = min(m2, dash.z - m2);
+    float wrap = min(m - period, dash.x - (m - period));
+    return clamp(max(max(d1, d2), wrap) * view.px.z + 0.5, 0.0, 1.0);
+}
+
+// Coverage by the link, cut square or dashed as the pen says.
+float link_alpha() {
+    vec2 past = vec2(-v_at.x, v_at.x - v_link.x);
+    bvec2 square = bvec2((v_pen & BUTT_START) != 0u, (v_pen & BUTT_END) != 0u);
+    // Within half a pixel of a square end and past it, the edge is across the line.
+    bvec2 over = bvec2(square.x && past.x > -0.5, square.y && past.y > -0.5);
+    float beyond = any(over) ? 0.0 : max(max(past.x, past.y), 0.0);
+    vec2 cut = mix(vec2(1.0), clamp(0.5 - past, 0.0, 1.0), over);
+    float alpha = stroke_alpha(v_half_width, length(vec2(beyond, v_at.y))) * min(cut.x, cut.y);
+    if ((v_pen & DASHED) != 0u) alpha *= dashed(view.dashes[uint(v_link.z)], v_at.x);
+    return alpha;
+}
+
+void main() {
+    float alpha = link_alpha();
+    if (alpha <= 0.0 || outside(v_local)) discard;
+#ifdef ERASE
+    erase(v_pen & 0x7ffu, alpha);
+#else
+    plates(v_pen & 0x7ffu, alpha);
+#endif
+}
+"#

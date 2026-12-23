@@ -51,7 +51,7 @@ export function About() {
       </Section>
       <Section title="Open source">
         <p className="t-small">
-          Map rendering by MapLibre GL JS (BSD-3-Clause). Map labels use Noto Sans and the interface uses the Roboto family. Both use the SIL Open Font License. See the <a href="/licences/bundled.txt">font and library notices</a>. Vector Topo rendering uses wgpu, lyon and ruzstd (MIT/Apache-2.0).
+          Map rendering by MapLibre GL JS (BSD-3-Clause). Map labels use Noto Sans and the interface uses the Roboto family. Both use the SIL Open Font License. See the <a href="/licences/bundled.txt">font and library notices</a>. The Topo renderer is written in Blood (MIT).
           GPX import uses <a href="/licences/saxes.txt">saxes (ISC)</a> and <a href="/licences/xmlchars.txt">xmlchars (MIT)</a>.
         </p>
         <p className="t-small">

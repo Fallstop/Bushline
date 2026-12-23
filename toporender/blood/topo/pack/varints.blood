@@ -67,7 +67,8 @@ priv fn varints_seek(bytes: [u8], from: u64, n: u64) -> u64 {
     v.from = v.to
     v.next = 0
     let windows = std.num.min(v.step, bytes.len().saturating_sub(v.from + VARINT_SPARE)) / 8
-    let (count, taken) = if v.narrow {
+    // `narrow` is never asked for in a browser, whose module is spared the code.
+    let (count, taken) = if std.os.target() != .Wasm && v.narrow {
         varints_unpack_pairs(bytes, v.from, windows, mut v.values)
     } else {
         varints_unpack_fours(bytes, v.from, windows, mut v.values)

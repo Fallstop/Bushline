@@ -1,0 +1,80 @@
+namespace web
+
+/// A header over one tile, 1 km square at (0, 0), whose style has nothing in it.
+priv fn kit_head(level: u8) -> std.bytes.Bytes {
+    let bare = std.bytes.Bytes.new()
+    bare.push_str("TPS1")
+    bare.push_u64_le(50.0f64.to_bits())
+    bare.push_bytes(b"\x00\x00\x00\x00\x00")
+    let style = std.compress.zstd.compress(bare)
+    let out = std.bytes.Bytes.new()
+    out.push_str("TOPOPACK")
+    // The prefix, the version, the grid, the style after its length, and an index of one entry.
+    let len = 12 + 1 + 24 + 1 + style.len() + 6
+    out.push_u32_le(len.to_u32())
+    out.push_byte(4)
+    for v in [0.0f64, 0.0, 1000.0] { out.push_u64_le(v.to_bits()) }
+    out.push_byte(style.len().to_u8())
+    out.push_bytes(style)
+    for v in [1u8, level, 0, 0, len.to_u8(), 9] { out.push_byte(v) }
+    out
+}
+
+/// A tile with nothing on it.
+priv fn kit_block() -> Vec<u8> {
+    let bare = std.bytes.Bytes.new()
+    bare.push_str("TPT1")
+    for _ in 0..2 { bare.push_u64_le(0) }
+    bare.push_bytes(b"\x00\x00")
+    std.compress.zstd.compress(bare)
+}
+
+priv const KIT_KEY: topo.Key = topo.Key { level: 0, x: 0, y: 0 }
+
+test "a shop asks for its pack first" {
+    let shop = Shop.new()
+    assert (try shop.check(kit_block())) is .Err(.NoPack)
+    let held: Shared<Mutex<ReplyMemory>> = Shared.new_mutex(ReplyMemory.new())
+    let done = provide { Reply.Memory(held) } { try shop.prepare(0, KIT_KEY, kit_block()) }
+    Shared.release_mutex(move held)
+    assert done is .Err(.NoPack)
+}
+
+test "a header that cannot be used leaves the pack before it" {
+    let shop = Shop.new()
+    shop.open(0, kit_head(0))?
+    assert (try shop.open(0, b"something else")) is .Err(.Pack(.NotAPack))
+    // Without its native level a pack cannot fill a map.
+    assert (try shop.open(0, kit_head(1))) is .Err(.Pack(.BadIndex))
+    assert shop.check(kit_block())?
+    assert !shop.check(b"not zstd")?
+}
+
+test "a prepared tile is posted, and a damaged one is named" {
+    let shop = Shop.new()
+    shop.open(0, kit_head(0))?
+    let held: Shared<Mutex<ReplyMemory>> = Shared.new_mutex(ReplyMemory.new())
+    let (done, bad) = provide { Reply.Memory(held) } {
+        (try shop.prepare(0, KIT_KEY, kit_block()), try shop.prepare(0, KIT_KEY, b"not zstd"))
+    }
+    let reply = held.with_mutex { r => std.mem.replace(mut r, ReplyMemory.new()) }
+    Shared.release_mutex(move held)
+    assert done.is_ok() && reply.promised == reply.bytes.len()
+    let parcel = Parcel.open(kit_front(reply.bytes), reply.bytes.len().to_u32())?
+    assert parcel.sheet.mesh.clip.max_x == 1000.0 && parcel.sheet.mesh.commands.is_empty()
+    assert bad.err() is .Some(e) && e.text().starts_with("tile 0/0/0: ")
+}
+
+test "one shop serves two packs, each from its slot" {
+    let shop = Shop.new()
+    shop.open(0, kit_head(0))?
+    let held: Shared<Mutex<ReplyMemory>> = Shared.new_mutex(ReplyMemory.new())
+    let done = provide { Reply.Memory(held) } {
+        let before = try shop.prepare(1, KIT_KEY, kit_block())
+        let opened = try shop.open(1, kit_head(0))
+        [before.is_ok(), opened.is_ok() && (try shop.prepare(1, KIT_KEY, kit_block())).is_ok(), (try shop.prepare(0, KIT_KEY, kit_block())).is_ok()]
+    }
+    Shared.release_mutex(move held)
+    assert done == [false, true, true]
+    assert (try shop.open(2, kit_head(0))) is .Err(.NoPack)
+}

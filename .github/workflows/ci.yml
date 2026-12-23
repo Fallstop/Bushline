@@ -36,6 +36,27 @@ jobs:
       - run: pnpm check
       - run: pnpm test
 
+      # For its wasm-ld.
+      - uses: dtolnay/rust-toolchain@stable
+
+      # tooling/blood.sh pins the version and the archive's SHA-256, and fetches it when it is not here.
+      - name: Blood compiler from an earlier run
+        uses: actions/cache@v6
+        with:
+          path: build/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('tooling/blood.sh') }}
+
+      # The runner's own is too old for the Blood module (toporender/blood/web/build.sh).
+      - name: Clang
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends clang-20
+
+      - name: Topo renderer's browser module and its tests
+        working-directory: toporender/blood
+        run: |
+          PATH="$(../../tooling/blood.sh):$PATH"
+          sh web/build.sh
+          node --test 'web/tests/*.test.mjs'
+
   maps:
     name: Map builders and file formats
     runs-on: ubuntu-latest
@@ -123,7 +144,7 @@ jobs:
           cd toporender/blood
           blood check
           blood lint
-          blood test topo app
+          blood test topo app web
 
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain

@@ -19,7 +19,7 @@ See the [field guide](../docs/field-guide.md) for map limits, controls and recov
 | Component | Code | Responsibility |
 | --- | --- | --- |
 | Map | `src/map/controller.ts`, `style.ts`, `tripLayers.ts` | One MapLibre GL JS map. The base style comes from Android’s `alidade.json`. The app draws personal trip layers separately. |
-| Vector Topo | `src/map/topoLayer.ts`, `topo.worker.ts`, `packIndex.ts` | A custom layer draws the NZTM packs with WebAssembly and WebGL2. Workers fetch and prepare the visible ranges. A reduced-detail notice distinguishes a cached overview from the requested sheet. OSM supplies a country view and can fill gaps. Scanned sheets are a separate online choice. |
+| Vector Topo | `src/map/topoLayer.ts`, `topoAhead.ts`, `topo.worker.ts`, `topoCrew.ts`, `topoLead.ts`, `packIndex.ts` | A custom layer draws the NZTM packs with WebAssembly and WebGL2. Workers fetch and prepare the visible ranges. `index.html` starts them before the app’s code has come. A reduced-detail notice distinguishes a cached overview from the requested sheet. OSM supplies a country view and can fill gaps. Scanned sheets are a separate online choice. |
 | Search and DOC | `src/lib/data.worker.ts`, `docTiles.ts`, `guideIndex.ts` | Verify and index each dataset independently. Serve local vector tiles for the overlays, answer queries and resolve detail pages. Late data can appear without moving already browsed results. |
 | Trips | `src/planner/`, `src/recording/`, `src/custom/` | Local routing in a worker using the shared Rust network, GPX import and export, route editing, elevation, progress, personal layers and a recoverable IndexedDB walk journal. |
 | Elevation | `src/map/dem.worker.ts`, `src/planner/terrain.ts` | Keep the original validity mask for profiles and suppress no-data artefacts in the hillshade. |
@@ -31,18 +31,23 @@ The [tile API](../docs/tile-api.md) and the pack files must be accessible under 
 
 ## Develop
 
-Use Node 24, pnpm, Rust with the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` matching the version of `wasm-bindgen` in `../toporender/Cargo.lock`. Run these commands here in `web/`.
+Use Node 24, pnpm, Clang 20 or newer, Rust 1.100 or newer with the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli` matching the version of `wasm-bindgen` in `../toporender/Cargo.lock`. An older Rust will do where `wasm-ld` 23 or newer is on the path. `pnpm topo` fetches the pinned Blood compiler unless the same version is on the path. Run these commands here in `web/`.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm topo         # build both WebAssembly modules
+pnpm topo         # build both WebAssembly modules: the map in Blood, routing in Rust
 pnpm check        # type-check the browser and the edge worker
 pnpm test         # local tests, optional national network replay below
 pnpm build        # production site and the verified offline inventory
 pnpm dev          # development site on 127.0.0.1:8090
 ```
 
-The dev server reads `BUSHLINE_API_ORIGIN` from the repository’s ignored `.env`. Both builds copy Android’s map glyphs into the ignored `public/glyphs/` and generate a text file of library and font notices from the installed packages. Set `BUSHLINE_SOURCEMAPS=1 pnpm build` to include JavaScript source maps when profiling locally. Use an HTTPS production build or a loopback test origin for the service worker and offline storage. The Vite dev server lacks the release inventory. WebGL2 is the default, with `?gpu=webgpu` available for renderer comparisons.
+The dev server reads `BUSHLINE_API_ORIGIN` from the repository’s ignored `.env`. Both builds copy Android’s map glyphs into the ignored `public/glyphs/` and generate a text file of library and font notices from the installed packages. Set `BUSHLINE_SOURCEMAPS=1 pnpm build` to include JavaScript source maps when profiling locally. Use an HTTPS production build or a loopback test origin for the service worker and offline storage. The Vite dev server lacks the release inventory.
+The map is drawn by the renderer written in Blood (`../toporender/blood`). `BUSHLINE_TOPO=rust` swaps in the Rust one (`../toporender/crates/topo-web`), to compare the two or to go back. Set it for `pnpm topo` and again for `pnpm build` or `pnpm dev`. With it `?gpu=webgpu` draws with WebGPU. Blood draws with WebGL2 only.
+
+### Browsers
+
+The build target is ES2022. The tile workers are module workers. The renderer needs WebGL2 and WebAssembly SIMD. A browser without SIMD, such as Chrome on a processor without SSE4.1, shows OpenStreetMap and says that it cannot draw Topo. When the renderer’s file cannot be fetched or read, the page shows OpenStreetMap with a button to try again.
 
 ### Integration tests
 
@@ -57,7 +62,7 @@ pnpm test
 pnpm test:coverage
 pnpm test:map-tiles
 pnpm test:terrain ../build/reference-fixture/assets/national-dem
-for suite in trips layers draw country reference history recovery basemaps offline
+for suite in trips layers draw country reference history recovery start basemaps offline
 do
   pnpm "test:$suite" || exit 1
 done
@@ -65,7 +70,7 @@ done
 
 To check Android’s saved tiles against the same release, run `pnpm test:map-tiles receipt.json record.json` with a paired receipt and area record. Use a small selection with complete street, satellite or aerial tile windows. Set `BUSHLINE_TEST_ORIGIN` to a local tile server to check its address pages as well. With no arguments the test uses a fixed Wellington view.
 
-The UI suites cover both desktop and phone sizes. `test:offline` removes the HTTP cache and starts in a fresh tab without network access. `test:basemaps` also checks overlapping saves, repair, deletion and offline attribution. The [fixture recipes](../docs/field-performance.md#reproducing-the-checks) describe the DEM, DOC and server checks. For measurements use `pnpm bench:topo`, `pnpm bench:doc` or `pnpm bench:search`. The [earlier web performance log](../docs/web-performance.md) describes the load harness.
+The UI suites cover both desktop and phone sizes. They test `dist`, or the built site that `BUSHLINE_TEST_DIST` names. `test:offline` removes the HTTP cache and starts in a fresh tab without network access. `test:basemaps` also checks overlapping saves, repair, deletion and offline attribution. The [fixture recipes](../docs/field-performance.md#reproducing-the-checks) describe the DEM, DOC and server checks. For measurements use `pnpm bench:topo`, `pnpm bench:doc` or `pnpm bench:search`. The [earlier web performance log](../docs/web-performance.md) describes the load harness.
 
 ## Deploy
 
@@ -78,7 +83,9 @@ pnpm deploy
 - the tile server origin (`BUSHLINE_API_ORIGIN`, set as the Worker's `ORIGIN` variable)
 - the Cloudflare account (`BUSHLINE_CF_ACCOUNT_ID`)
 
-Pushes to `main` that touch the site, the renderer crates or the glyphs deploy automatically (`.github/workflows/deploy-web.yml`; it can also be run by hand). That workflow reads the same three values from repository secrets, plus `CLOUDFLARE_API_TOKEN`: a token made from Cloudflare's "Edit Cloudflare Workers" template.
+Pushes to `main` that touch the site, the renderer, the Blood pin or the glyphs deploy automatically (`.github/workflows/deploy-web.yml`; it can also be run by hand). That workflow reads the same three values from repository secrets, plus `CLOUDFLARE_API_TOKEN`: a token made from Cloudflare's "Edit Cloudflare Workers" template.
+
+To go back to the Rust renderer, set the repository variable `BUSHLINE_TOPO` to `rust` and run the workflow by hand. Maps saved for offline use work through the change: a saved copy of the site keeps its own renderer until the map is saved again.
 
 ## Licences
 

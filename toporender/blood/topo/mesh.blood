@@ -3,11 +3,11 @@ namespace topo
 // The GPU's view of a tile: plain vertex and instance arrays, and the commands that draw them.
 // The three `@repr(C)` structs are read by the shaders in `vulkan/shaders`; keep them in step.
 
-/// A corner of a triangle on the tile's vertex grid (`Mesh.grid`).
+/// A corner of a triangle, `at` x | y << 16 on the tile's vertex grid (`Mesh.grid`).
 /// `ink` is coverage | plate << 8 | (pattern + 1) << 16.
 @derive(Copy, Eq, Show)
 @repr(C)
-pub struct Corner { pub x: u16, pub y: u16, pub ink: u32 }
+pub struct Corner { pub at: u32, pub ink: u32 }
 
 /// A link of an overprinted stroke with round ends, or two that are drawn together, by far the most of any tile. `points` are
 /// x | y << 16 on the grid, the last one twice for a single link. `pen` is coverage | plate << 8 | width in thousandths of a mm << 16.
@@ -26,14 +26,14 @@ pub struct Strip { pub points: [u32; 5], pub pen: u32 }
 pub const STRIP_LINKS: u64 = 4
 
 /// Tile-local metres = `step` * grid + (`x`, `y`).
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct VertexGrid { pub step: f32, pub x: f32, pub y: f32 }
 
 /// Tile-local box a tile may draw in, metres.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Clip { pub min_x: f32, pub min_y: f32, pub max_x: f32, pub max_y: f32 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum Source {
     /// `first`, `count` index `indices`, solid ink.
     Triangles
@@ -47,16 +47,16 @@ pub enum Source {
     Relief { tint: u32 }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Command { pub source: Source, pub blend: Blend, pub plates: PlateSet = .All, pub first: u32, pub count: u32 }
 
 /// Which of the two targets a draw prints on: plates 0 to 2 lie on one and 3 to 5 on the other. Blending costs
 /// more than anything else a mark does, so one that leaves a target as it was should say so.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub enum PlateSet { Low, High, All }
 
 /// On and off lengths of a dash pattern, paper mm.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 @repr(C)
 pub struct Dash { pub on0: f32, pub off0: f32, pub on1: f32, pub off1: f32 }
 

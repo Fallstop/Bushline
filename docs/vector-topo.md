@@ -43,6 +43,15 @@ Running out of GPU memory is not a failure. The renderer asks for smaller blocks
 cell and tile that is not on show and does without what it draws ahead for 600 frames. It stops only when
 120 frames in a row could not be drawn.
 
+**When MapLibre loses the device.** In a stress test that changed the basemap three times a second, the OnePlus 6T's
+graphics driver reset the GPU every few hundred changes, with either renderer and also with no Topo layer. In
+more than 5,000 changes it lost the device three times, never while the Blood renderer drew. MapLibre Native cannot go on after that and logs an error for every
+frame. `MapDevice.kt` listens for that error and builds the map anew, at most
+once in five seconds. The cause, in the driver or in MapLibre, was not found.
+
+**At rest.** The threads that prepare tiles keep their scratch memory for the next one. After ten seconds without
+work they give it back.
+
 **Cells.** Drawing the vectors is the cost, so it is not done per frame. The map is drawn once into
 screen-aligned textures (cells, a quarter of a screen each) on a grid fixed in the ground. A frame places
 the cells that show with MapLibre's camera: a handful of textured quads. Panning draws only the cells
@@ -86,6 +95,12 @@ packs takes the Rust renderer no less time. The log of one Blood session on Topo
 Android counts 51 to 63 MB more for the Blood renderer. Most of it is in the graphics line (87 MB against
 124 and 138): Blood writes tiles straight into GPU memory that the process has mapped, and the
 accounting sees mapped memory only. How much each holds on the GPU in all cannot be read on this phone.
+
+These sessions are from before idle threads gave their memory back. Without that, the desktop copy of the layer
+held about 100 MB at rest, and with it 28 (Rust 26). It was not measured on the phone.
+
+The renderer alone, native, in the app and on the web, is in
+[toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md).
 
 The arm64 libraries went from 5.97 MB to 2.22 MB and an arm64-only APK from 22.2 MB to 18.5 MB.
 

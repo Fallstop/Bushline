@@ -28,8 +28,10 @@ build_blood() {
     (cd "$root/toporender/blood" && ANDROID_NDK_HOME="$ndk" BLOOD_CPU=generic blood build app --release --lto full --symbols \
         --db "$store" --target android-arm64 --emit cdylib -o "$symbols/libbushline_topo_blood.so")
     rm -rf "$store"
-    # Blood cannot ask its linker for a build ID, so one is put in after.
-    python3 - "$symbols/libbushline_topo_blood.so" "$symbols/build-id.note" <<'NOTE'
+    # Blood cannot ask its linker for a build ID, so one is put in after: that of the library without its symbols,
+    # which name the folder it was built in, so the same source gives the same library anywhere.
+    "$bin/llvm-strip" -o "$symbols/code.so" "$symbols/libbushline_topo_blood.so"
+    python3 - "$symbols/code.so" "$symbols/build-id.note" <<'NOTE'
 import hashlib, struct, sys
 library, note = sys.argv[1:]
 with open(library, "rb") as f:
@@ -39,7 +41,7 @@ with open(note, "wb") as f:
 NOTE
     "$bin/llvm-objcopy" --add-section ".note.gnu.build-id=$symbols/build-id.note" \
         --set-section-flags .note.gnu.build-id=alloc,readonly "$symbols/libbushline_topo_blood.so"
-    rm "$symbols/build-id.note"
+    rm "$symbols/code.so" "$symbols/build-id.note"
 }
 
 cd "$root/toporender"

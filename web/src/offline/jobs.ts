@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { runsTopo } from '../lib/simd';
 import { hasKit } from './kit';
 import { addingLayers, areas, checkedAreas, forget, originalArea, readArea, type Area } from './catalog';
 import { download, exclusive, type Progress, type Quote } from './download';
@@ -23,6 +24,9 @@ export function errorText(error: unknown) {
   if (error instanceof DOMException && error.name === 'AbortError') return pausedMessage;
   if (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))
     return 'Couldn’t reach the map service. Check your connection and try again.';
+  // Without WebAssembly at all, its very name is unknown.
+  if (!runsTopo() && (error instanceof ReferenceError || error instanceof WebAssembly.CompileError))
+    return 'This browser cannot draw Topo, so it cannot save it.';
   return error instanceof Error ? error.message : 'Couldn’t save offline data.';
 }
 

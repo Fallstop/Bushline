@@ -1,0 +1,155 @@
+namespace web
+
+/// Everything a layer holds on the GPU. Functions named `gpu_*` work on it, a file for each concern. Its objects
+/// live and die with the canvas's record of them in `js/gl.js`, so nothing here is released at the end.
+pub struct Gpu {
+    /// Whether the fixtures below are made.
+    priv open: bool
+    priv programs: Programs
+    /// Holds the views of the run being printed.
+    priv views: u32
+    /// Vertices that come from nowhere, for the covering triangle.
+    priv nothing: u32
+    /// `LINK_CORNERS`, for every tile.
+    priv links: u32
+    /// Every style's inks and hatches, and which is in use: 0 before the first.
+    priv looks: Map<u32, Look>
+    priv look: u32
+    /// While hatches are being printed.
+    priv kiln: Option<Kiln>
+    priv plates: Vec<Plates>
+    priv tiles: Map<u32, Tile>
+    /// Tiles on their way up, by their parcels.
+    priv rising: Map<u32, Rising>
+    priv targets: Map<u32, Target>
+    /// The last look's, tile's or target's number. Numbers are not used again, so an old handle finds nothing.
+    priv last: u32
+}
+
+/// Samples a pixel when multisampling, and always for baked hatches.
+pub const SMOOTH: u32 = 4
+
+/// Where plates become colour.
+@derive(Copy)
+priv struct Target { texture: u32, framebuffer: u32, width: u32, height: u32 }
+
+/// Before the first frame: opening changes GL state, which the map restores only round its call of `render`.
+pub fn Gpu.new() -> Gpu {
+    Gpu {
+        open: false, programs: Programs.new(), views: 0, nothing: 0, links: 0
+        looks: Map.new(), look: 0, kiln: .None, plates: []
+        tiles: Map.new(), rising: Map.new(), targets: Map.new(), last: 0
+    }
+}
+
+/// Have the browser compile every program, side by side while the first tiles load. This changes no GL state.
+priv fn gpu_start(mut g: Gpu) needs { Gl } {
+    for shade in [Shade.Solid, .SolidErase, .Hatch, .Bend, .Line, .LineApart, .LineErase, .Paper, .Relief, .Clear, .Show] {
+        g.programs.start(shade)
+    }
+}
+
+priv fn gpu_open(mut g: Gpu) needs { Gl } fails { topo.PressError } {
+    if Gl.lost() { fail .DeviceLost }
+    if g.open { return }
+    gpu_start(mut g)
+    Gl.bind_vertices(0)
+    g.links = Gl.new_buffer()
+    Gl.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, g.links)
+    Gl.size_buffer(GL_ELEMENT_ARRAY_BUFFER, LINK_CORNERS.len().to_u32() * 2, GL_STATIC_DRAW)
+    Gl.write_halves(GL_ELEMENT_ARRAY_BUFFER, 0, LINK_CORNERS, 2)
+    g.views = Gl.new_buffer()
+    g.nothing = Gl.new_vertices()
+    g.open = true
+}
+
+/// Get ready to print with the style in use until about `until`: programs first, then hatches. True once it is.
+priv fn gpu_prepare(mut g: Gpu, until: u64) -> bool needs { Gl, std.sys.Clock } fails { topo.PressError } {
+    if Gl.lost() { fail .DeviceLost }
+    if !g.programs.settle(until) { return false }
+    while gpu_unbaked(g) > 0 {
+        if std.sys.Clock.now() >= until { return false }
+        gpu_bake_hatch(mut g)?
+    }
+    true
+}
+
+priv fn gpu_number(mut g: Gpu) -> u32 {
+    g.last += 1
+    g.last
+}
+
+/// A framebuffer that draws into `count` attachments, which `attach` gives it.
+priv fn gpu_framebuffer(count: u32, attach: |u32|) -> u32 needs { Gl } {
+    let framebuffer = Gl.new_framebuffer()
+    Gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER, framebuffer)
+    for slot in 0..count { attach(slot) }
+    Gl.draw_to(count)
+    framebuffer
+}
+
+/// A texture of one level, sampled between its texels and never past its edges.
+priv fn gpu_flat_texture(format: u32, width: u32, height: u32) -> u32 needs { Gl } {
+    let texture = Gl.new_texture()
+    Gl.bind_texture(0, GL_TEXTURE_2D, texture)
+    Gl.size_texture(GL_TEXTURE_2D, 1, format, width, height)
+    Gl.sample_texture(GL_TEXTURE_2D, GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE)
+    texture
+}
+
+priv fn gpu_new_target(mut g: Gpu, width: u32, height: u32) -> topo.TargetId needs { Gl } fails { topo.PressError } {
+    gpu_open(mut g)?
+    let texture = gpu_flat_texture(GL_RGBA8, width, height)
+    let framebuffer = gpu_framebuffer(1) { slot => Gl.attach_texture(slot, texture) }
+    let slot = gpu_number(mut g)
+    g.targets.insert(slot, Target { texture, framebuffer, width, height })
+    topo.TargetId { slot, generation: 0 }
+}
+
+priv fn gpu_drop_target(mut g: Gpu, id: topo.TargetId) needs { Gl } {
+    if g.targets.remove(id.slot) is .Some(t) {
+        Gl.drop_framebuffer(t.framebuffer)
+        Gl.drop_texture(t.texture)
+    }
+}
+
+/// Draw one triangle over all of what is bound, with the program in use.
+priv fn gpu_cover(g: Gpu, width: u32, height: u32) needs { Gl } {
+    Gl.size_view(width, height)
+    Gl.bind_vertices(g.nothing)
+    Gl.draw(GL_TRIANGLES, 0, 3)
+}
+
+priv fn gpu_compose(mut g: Gpu, width: u32, height: u32, samples: u32, id: topo.TargetId, paper: topo.Paper)
+    needs { Gl } fails { topo.PressError }
+{
+    let .Some(i) = plates_index(g, width, height, samples) else { fail .StaleHandle }
+    let .Some(target) = g.targets.lookup(id.slot) else { fail .StaleHandle }
+    let .Some(look) = g.looks.get_view(g.look) else { fail .StaleHandle }
+    let (flat, ramps) = (g.plates[i].flat, look.ramps)
+    Gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer)
+    g.programs.turn_to(match paper { .White => .White, .Clear => .Clear })
+    Gl.bind_texture(0, GL_TEXTURE_2D, flat[0])
+    Gl.bind_texture(1, GL_TEXTURE_2D, flat[1])
+    Gl.bind_texture(2, GL_TEXTURE_2D, ramps)
+    Gl.blend(0, 0, 0)
+    gpu_cover(g, target.width, target.height)
+}
+
+/// Draw a target over what the map has drawn so far.
+priv fn gpu_show(mut g: Gpu, id: topo.TargetId) needs { Gl } fails { topo.PressError } {
+    let .Some(target) = g.targets.lookup(id.slot) else { fail .StaleHandle }
+    Gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER, 0)
+    g.programs.turn_to(.Show)
+    Gl.bind_texture(0, GL_TEXTURE_2D, target.texture)
+    Gl.blend(GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+    gpu_cover(g, target.width, target.height)
+}
+
+priv fn gpu_read(g: Gpu, id: topo.TargetId, mut out: Vec<u8>) needs { Gl } fails { topo.PressError } {
+    let .Some(target) = g.targets.lookup(id.slot) else { fail .StaleHandle }
+    out.clear()
+    out.resize_u8(target.width.to_u64() * target.height.to_u64() * 4, 0)
+    Gl.bind_framebuffer(GL_READ_FRAMEBUFFER, target.framebuffer)
+    Gl.read_pixels(target.width, target.height, mut out)
+}

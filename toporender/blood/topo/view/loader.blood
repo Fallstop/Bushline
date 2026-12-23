@@ -2,9 +2,9 @@ namespace topo
 
 /// Prepares tiles away from the frame: requests go out, finished sheets are collected later.
 pub service Loader {
-    /// How many tiles one map should have on order at once. A short queue lets a pan change its
+    /// How many tiles of one pack to have on order at once. A short queue lets a pan change its
     /// mind.
-    fn width() -> u64
+    fn width(pack: u32) -> u64
     fn start(job: TileJob)
     /// A finished tile, oldest first.
     fn take() -> Option<LoadedTile>
@@ -43,7 +43,7 @@ priv fn loader_inline() -> InlineLoader {
 /// Prepares each tile in the frame that asks for it. For tests, tools and single-threaded hosts.
 pub layer Loader.Inline(packs: view Vec<Pack>): Loader needs { Tiles } {
     let state: Shared<Mutex<InlineLoader>> = Shared.new_mutex(loader_inline())
-    fn width() -> u64 { 1 }
+    fn width(pack: u32) -> u64 { 1 }
     fn start(job: TileJob) {
         state.with_mutex { s => s.done.push_back(load_tile(mut s.shop, mut s.block, packs.view_of(), job)) }
     }
@@ -75,7 +75,7 @@ pub layer Loader.Crew(
 ): Loader {
     let held: Shared<Mutex<CrewHeld>> = Shared.new_mutex(CrewHeld { spent: [], out: 0 })
     /// One tile waiting behind each in hand: a worker that had to wait for the next frame's order would idle.
-    fn width() -> u64 { workers * 2 }
+    fn width(pack: u32) -> u64 { workers * 2 }
     fn start(job: TileJob) {
         // Only a dismissed crew refuses, and then no frame is left to collect the tile.
         held.with_mutex { h =>

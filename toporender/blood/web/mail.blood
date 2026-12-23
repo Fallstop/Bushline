@@ -1,0 +1,144 @@
+namespace web
+
+/// Orders to a layer's tile workers, and what has come back.
+pub struct Mail { priv crews: Vec<Crew>, priv packs: Vec<Served>, priv letters: std.VecDeque<Letter>, priv opened: Opened }
+
+/// Workers, by how many orders each has in hand, and whether any has answered.
+priv struct Crew { busy: Vec<u32>, warm: bool }
+
+/// A pack, and which crew serves it.
+@derive(Copy)
+priv struct Served { crew: u64, net: NetStats }
+
+/// A worker's answer to an order: the tile's parcel, or 0 if it has none.
+@derive(Copy)
+pub struct Letter { pub side: u32, pub key: topo.Key, pub parcel: u32 }
+
+/// A pack's downloads since the layer began, as its workers tell of them.
+@derive(Copy, Eq, Show, Default)
+pub struct NetStats {
+    pub tiles: u32
+    /// Bytes of them all, and of the last.
+    pub bytes: f64
+    pub last_bytes: f64
+    /// Those of `tiles` that a cache had.
+    pub cached: u32
+    /// Orders not answered yet.
+    pub in_flight: u32
+}
+
+/// Parcels opened, and the time that took.
+@derive(Copy, Eq, Show, Default)
+pub struct Opened { pub tiles: u32, pub ns: u64 }
+
+/// Orders of one pack for each worker: one tile being prepared while the next downloads. Packs that share workers do not
+/// share these, or the pack that comes on show would wait for the other's downloads.
+priv const MAIL_EACH: u32 = 2
+
+/// Workers given orders until the first answer. Each starts by compiling the code that prepares tiles, which takes far
+/// longer than a tile, and while the page starts its thread wants the processor too.
+priv const MAIL_FIRST: u64 = 2
+
+/// How many of a crew take orders now.
+priv fn Crew.open(c: Crew) -> u64 { if c.warm { c.busy.len() } else { std.num.min(c.busy.len(), MAIL_FIRST) } }
+
+pub fn Mail.new() -> Mail { Mail { crews: [], packs: [], letters: std.VecDeque.new(), opened: Opened.default() } }
+
+/// Take on `workers` for the next pack.
+pub fn Mail.hire(mut m: Mail, workers: u32) {
+    m.packs.push(Served { crew: m.crews.len(), net: NetStats.default() })
+    m.crews.push(Crew { busy: Vec.filled(workers.to_u64(), 0), warm: false })
+}
+
+/// Have the first pack's workers serve the next pack too.
+pub fn Mail.share(mut m: Mail) requires m.crews.len() > 0 { m.packs.push(Served { crew: 0, net: NetStats.default() }) }
+
+/// Note an answer. This is no part of a frame: a pack's answers count even while the other pack is drawn.
+pub fn Mail.receive(mut m: Mail, worker: u32, letter: Letter) {
+    let side = letter.side.to_u64()
+    if side >= m.packs.len() { return }
+    let (crew, hand) = (m.packs[side].crew, worker.to_u64())
+    if hand >= m.crews[crew].busy.len() { return }
+    m.crews[crew].busy[hand] = m.crews[crew].busy[hand].saturating_sub(1)
+    m.crews[crew].warm = true
+    m.packs[side].net.in_flight = m.packs[side].net.in_flight.saturating_sub(1)
+    m.letters.push_back(letter)
+}
+
+pub fn Mail.downloaded(mut m: Mail, side: u32, bytes: f64, cached: bool) {
+    if side.to_u64() >= m.packs.len() { return }
+    let net = m.packs[side.to_u64()].net
+    m.packs[side.to_u64()].net = NetStats {
+        tiles: net.tiles + 1, bytes: net.bytes + bytes, last_bytes: bytes
+        cached: net.cached + if cached { 1 } else { 0 }, in_flight: net.in_flight
+    }
+}
+
+/// Each pack's downloads.
+pub fn Mail.net(m: Mail) -> Vec<NetStats> { [p.net for p in m.packs] }
+
+/// The parcels opened since the last call.
+pub fn Mail.take_opened(mut m: Mail) -> Opened { std.mem.replace(mut m.opened, Opened.default()) }
+
+/// How many orders of a pack may be out at once.
+pub fn Mail.width(m: Mail, side: u32) -> u64 { m.crews[m.packs[side.to_u64()].crew].open() * MAIL_EACH.to_u64() }
+
+/// Give an order to the least busy worker of a pack. It always goes out: the map counts on an answer.
+pub fn Mail.order(mut m: Mail, side: u32) -> u32 requires m.width(side) > 0 {
+    let crew = m.packs[side.to_u64()].crew
+    let busy = m.crews[crew].busy.view_of()[..m.crews[crew].open()]
+    let best: u64 = 0
+    for i in 0..busy.len() {
+        if busy[i] < busy[best] { best = i }
+    }
+    m.crews[crew].busy[best] += 1
+    m.packs[side.to_u64()].net.in_flight += 1
+    best.to_u32()
+}
+
+/// Tiles from the page's workers. Answers wait in `mail` from one frame to the next, so it is the caller's.
+pub layer Loader.Mail(mail: Kept<Mail>): topo.Loader needs { Page, std.sys.Clock } {
+    fn width(pack: u32) -> u64 { mail.with { m => m.width(pack) } }
+    fn start(job: topo.TileJob) {
+        let worker = mail.with { m => m.order(job.pack) }
+        let topo.Entry { key, offset, len } = job.entry
+        Page.send(job.pack, worker, key.level.to_u32(), key.x, key.y, offset.to_f64(), len)
+    }
+    fn take() -> Option<topo.LoadedTile> {
+        let .Some(letter) = mail.with({ m => m.letters.pop_front() }) else { return .None }
+        let start = std.sys.Clock.now()
+        let sheet = mail_open(letter.parcel)
+        let ns = std.sys.Clock.now() - start
+        mail.with { m => m.opened = Opened { tiles: m.opened.tiles + 1, ns: m.opened.ns + ns } }
+        .Some(topo.LoadedTile { pack: letter.side, key: letter.key, sheet: move sheet })
+    }
+    /// Its arrays never were here, and the press has let the parcel go.
+    fn free(move _sheet: topo.Sheet) {}
+}
+
+/// Read what comes before a parcel's arrays; those stay where they are.
+priv fn mail_open(ticket: u32) -> Result<topo.Sheet, topo.LoadError> needs { Page } {
+    if ticket == 0 { return .Err(.Block(.Unreadable)) }
+    let front = Vec.filled(Page.parcel_front(ticket).to_u64(), 0u8)
+    Page.read_parcel(ticket, mut front)
+    let opened = try Parcel.open(front, Page.parcel_len(ticket))
+    match move opened {
+        .Err(_) => {
+            Page.drop_parcel(ticket)
+            .Err(.Block(.Truncated))
+        }
+        .Ok(parcel) => .Ok(parcel_sheet(move parcel, ticket))
+    }
+}
+
+/// The sheet of a parcel, whose arrays stay in it.
+priv fn parcel_sheet(move p: Parcel, ticket: u32) -> topo.Sheet {
+    let Parcel { sheet, short, corners, indices, bends, strips, samples } = move p
+    sheet.held = .Some(topo.HeldArrays {
+        ticket, short, corners: corners.span(), indices: indices.span(), bends: bends.span(), strips: strips.span()
+        samples: samples.span()
+    })
+    sheet
+}
+
+priv fn Part.span(p: Part) -> topo.Span { topo.Span { start: p.at, end: p.at + p.len } }

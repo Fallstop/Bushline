@@ -6,7 +6,7 @@ namespace topo
 pub const STEP: f64 = 0.5
 
 /// A ground position in the pack's projection, metres, y north.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Ground { pub x: f64, pub y: f64 }
 
 /// A ground box, metres. `max` is exclusive when it bounds a tile.
@@ -54,7 +54,7 @@ priv fn vec_room<T: Copy>(mut v: Vec<T>, n: u64) {
 }
 
 /// Elements `start` up to `end` of a flat array.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, bind.Pack)
 pub struct Span { pub start: u32, pub end: u32 }
 
 @inline pub fn Span.len(s: Span) -> u32 { s.end - s.start }

@@ -19,6 +19,8 @@ pub struct PressCounts {
 /// Reads and steers the `Press.Record` it is provided with.
 pub service PressJournal {
     fn counts() -> PressCounts
+    /// The style in use.
+    fn style() -> Option<StyleId>
     /// The latest composition onto a live target.
     fn drawn(target: TargetId) -> Option<Composition>
     /// Compositions since the last call, oldest first.
@@ -111,6 +113,7 @@ pub layer Press.Record: Press, PressJournal {
             PressCounts { tiles_held: r.tiles.len().to_u32(), targets_held: r.targets.len().to_u32(), ..r.counts }
         }
     }
+    fn style() -> Option<StyleId> { state.with_mutex { r => r.style } }
     fn drawn(target: TargetId) -> Option<Composition> {
         state.with_mutex { r =>
             let .Some(t) = r.targets.get_view(target) else { return .None }

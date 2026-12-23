@@ -171,6 +171,7 @@ pub fn MapView.drop_tiles(mut m: MapView) needs { Press } {
 pub fn MapView.drop_some_tiles(mut m: MapView, most: u64) needs { Press } {
     let held = [k for k in m.tiles.keys_view()]
     for k in held[..std.num.min(most, held.len())] { map_evict(mut m, k) }
+    for w in m.waiting { Press.abandon(w.sheet) }
     m.waiting.clear()
     m.shown.clear()
     if m.drawn.len() > 0 {

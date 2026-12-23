@@ -1,0 +1,56 @@
+namespace web
+
+// What the page asks of a pack's header when it plans, or repairs, an offline map. Headers are read afresh each
+// time: this happens on a tap, not on a frame.
+
+/// Whether a stored header can still be read.
+@export("web_index_valid")
+pub fn web_index_valid(head: [u8]) -> bool { (try topo.Pack.open_map(head)).is_ok() }
+
+/// The reply is the offset and length of each tile, as doubles, since packs outgrow a `u32`.
+@export("web_tiles_in")
+pub fn web_tiles_in(head: [u8], west: f64, south: f64, east: f64, north: f64) -> bool {
+    provide { Host, Reply.Host } {
+        let .Some(pack) = settle(try offline_pack(head)) else { return false }
+        post_ranges(pack.tiles_in(west, south, east, north))
+        true
+    }
+}
+
+/// The same for the tiles that touch the outline `xy`, longitudes and latitudes in turn.
+@export("web_tiles_under")
+pub fn web_tiles_under(head: [u8], xy: [f64]) -> bool {
+    provide { Host, Reply.Host } {
+        let .Some(outline) = topo.Outline.of(xy) else {
+            Reply.refuse(WebError.BadOutline.text())
+            return false
+        }
+        let .Some(pack) = settle(try offline_pack(head)) else { return false }
+        post_ranges(pack.tiles_under(outline))
+        true
+    }
+}
+
+/// The reply is an outline as `web_tiles_under` takes it, empty where a rectangle serves.
+@export("web_trip_outline")
+pub fn web_trip_outline(xy: [f64]) {
+    provide { Host, Reply.Host } { post_doubles(topo.trip_outline(xy)) }
+}
+
+priv fn offline_pack(head: [u8]) -> topo.Pack fails { WebError } {
+    topo.Pack.open_map(head) catch { e => fail .Pack(e) }
+}
+
+pub fn post_ranges(entries: [topo.Entry]) needs { Reply } {
+    let out: Vec<f64> = Vec.with_capacity(2 * entries.len())
+    for e in entries {
+        out.push(e.offset.to_f64())
+        out.push(e.len.to_f64())
+    }
+    post_doubles(out)
+}
+
+pub fn post_doubles(part: [f64]) needs { Reply } {
+    Reply.open(8 * part.len())
+    Reply.doubles(part)
+}

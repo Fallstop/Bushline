@@ -1,18 +1,39 @@
 #!/bin/sh
-# Builds the vector Topo renderer (toporender/crates/topo-web) to WebAssembly
-# into src/topo/pkg. Needs the wasm32-unknown-unknown target and
-# wasm-bindgen-cli matching the wasm-bindgen crate version.
+# Builds the site's WebAssembly modules into src/topo/pkg: the vector Topo
+# renderer, written in Blood (toporender/blood), and routing, in Rust
+# (toporender/crates/topo-net-web). Needs node, clang 20 or newer, Rust 1.100 or
+# newer with the target wasm32-unknown-unknown (an older Rust will do beside
+# wasm-ld 23), and wasm-bindgen-cli matching the wasm-bindgen crate version.
+# tooling/blood.sh brings the Blood compiler.
+#
+# BUSHLINE_TOPO=rust also builds the renderer's Rust version
+# (toporender/crates/topo-web) into src/topo/pkg-rust, which the site uses when
+# it is built with the same setting.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$here/../toporender"
-# Whole-program optimisation: a module 11% smaller, which downloads and compiles sooner.
-CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
-  cargo build --locked --release -p topo-web -p topo-net-web --lib --target wasm32-unknown-unknown
-for name in topo_web topo_net_web; do
-  wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$here/src/topo/pkg" "target/wasm32-unknown-unknown/release/$name.wasm"
+root="$here/.."
+
+rust_module() { # CRATE FOLDER
+  name="$(echo "$1" | tr - _)"
+  # Whole-program optimisation: a module 11% smaller, which downloads and compiles sooner.
+  CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+    cargo build --locked --release -p "$1" --lib --target wasm32-unknown-unknown
+  wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$2" \
+    "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/$name.wasm"
   if command -v wasm-opt >/dev/null; then
-    out="$here/src/topo/pkg/${name}_bg.wasm"
-    wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int -o "$out" "$out"
+    wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int -o "$2/${name}_bg.wasm" "$2/${name}_bg.wasm"
   fi
-done
-ls -l "$here/src/topo/pkg"
+}
+
+renderer="${BUSHLINE_TOPO:-blood}"
+cd "$root/toporender"
+rust_module topo-net-web "$here/src/topo/pkg"
+case "$renderer" in
+  rust) rust_module topo-web "$here/src/topo/pkg-rust" ;;
+  blood)
+    blood="$(sh "$root/tooling/blood.sh")"
+    PATH="$blood:$PATH" sh blood/web/build.sh "$here/src/topo/pkg"
+    ;;
+  *) echo "BUSHLINE_TOPO is blood or rust, not $renderer" >&2; exit 1 ;;
+esac
+ls -l "$here"/src/topo/pkg*/*.wasm

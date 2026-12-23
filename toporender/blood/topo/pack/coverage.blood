@@ -1,0 +1,100 @@
+namespace topo
+
+// Which tiles an offline map needs, at every level.
+
+/// A box that holds nothing, to grow from.
+priv const BOX_EMPTY: Box = Box { min_x: std.f64.INFINITY, min_y: std.f64.INFINITY, max_x: -std.f64.INFINITY, max_y: -std.f64.INFINITY }
+priv const OUTLINE_VERTICES: u64 = 512
+priv const OUTLINE_POINTS: u64 = 8192
+/// Points a degree of an edge is cut at, 4 km apart: a line of latitude is no straight line on the pack's
+/// ground, and a long chord would cut tiles off.
+priv const OUTLINE_CUTS: f64 = 28.0
+/// Metres allowed for what is left of that at a tile's edge, and for rounding.
+priv const OUTLINE_SLACK: f64 = 2.0
+
+/// A pack's header for a host that draws maps: with what `Pack.open` checks, the native level must be there.
+pub fn Pack.open_map(header: [u8]) -> Pack fails { PackError } {
+    let pack = Pack.open(header)?
+    if !pack.entries.any({ e => e.key.level == 0 }) { fail .BadIndex }
+    pack
+}
+
+/// The tiles that a map draws and that share ground with a box of longitudes and latitudes, in file order.
+pub fn Pack.tiles_in(p: Pack, west: f64, south: f64, east: f64, north: f64) -> Vec<Entry> {
+    // Follow the box's sides, not only its corners: lines of latitude curve on the pack's ground.
+    let ground = BOX_EMPTY
+    for i in 0..=8 {
+        let t = i.to_f64() / 8.0
+        let (lng, lat) = (west + t * (east - west), south + t * (north - south))
+        for at in [LngLat { lng, lat: south }, LngLat { lng, lat: north }, LngLat { lng: west, lat }, LngLat { lng: east, lat }] {
+            ground = ground.including(at.to_ground())
+        }
+    }
+    [e for e in p.entries if e.key.level <= MAX_MAP_LEVEL && p.tile_box(e.key).meets(ground)]
+}
+
+/// The tiles that a map draws and that an outline touches, in file order.
+pub fn Pack.tiles_under(p: Pack, outline: Outline) -> Vec<Entry> {
+    // Start from what a rectangle would fetch, so the slack never makes a smaller map fetch more.
+    let b = outline.degrees
+    [e for e in p.tiles_in(b.min_x, b.min_y, b.max_x, b.max_y) if outline.touches(p.tile_box(e.key))]
+}
+
+/// A polygon on the pack's ground.
+pub struct Outline {
+    priv points: Vec<Ground>
+    priv bounds: Box
+    /// The box round its longitudes and latitudes.
+    priv degrees: Box
+}
+
+/// The polygon whose corners are `xy`, longitudes and latitudes in turn. `None` if it has fewer than three
+/// corners, too many, or one that is not on the map.
+pub fn Outline.of(xy: [f64]) -> Option<Outline> {
+    if xy.len() < 6 || xy.len() > 2 * OUTLINE_VERTICES || xy.len() % 2 != 0 { return .None }
+    let outline = Outline { points: [], bounds: BOX_EMPTY, degrees: BOX_EMPTY }
+    let a = LngLat { lng: xy[xy.len() - 2], lat: xy[xy.len() - 1] }
+    for i in 0..xy.len() / 2 {
+        let b = LngLat { lng: xy[2 * i], lat: xy[2 * i + 1] }
+        if !(b.lng.abs() <= 180.0 && b.lat.abs() <= 85.0) { return .None }
+        outline.degrees = outline.degrees.including(Ground { x: b.lng, y: b.lat })
+        let cuts = ((a.lng - b.lng).abs().max((a.lat - b.lat).abs()) * OUTLINE_CUTS).ceil().max(1.0).min(2048.0).to_u64()
+        if outline.points.len() + cuts > OUTLINE_POINTS { return .None }
+        for k in 1..=cuts {
+            let t = k.to_f64() / cuts.to_f64()
+            let p = LngLat { lng: a.lng + (b.lng - a.lng) * t, lat: a.lat + (b.lat - a.lat) * t }.to_ground()
+            if !p.x.is_finite() || !p.y.is_finite() { return .None }
+            outline.bounds = outline.bounds.including(p)
+            outline.points.push(p)
+        }
+        a = b
+    }
+    .Some(outline)
+}
+
+/// Whether a tile and the polygon share any ground.
+pub fn Outline.touches(o: Outline, ground: Box) -> bool {
+    let tile = ground.grown(OUTLINE_SLACK, OUTLINE_SLACK)
+    if !box_touches(o.bounds, tile) { return false }
+    let a = o.points[o.points.len() - 1]
+    // Whether the tile's south-west corner lies inside, by the edges to the east of it.
+    let inside = false
+    for b in o.points {
+        if (a.y > tile.min_y) != (b.y > tile.min_y) && tile.min_x < a.x + (tile.min_y - a.y) * (b.x - a.x) / (b.y - a.y) {
+            inside = !inside
+        }
+        if box_touches(tile, BOX_EMPTY.including(a).including(b)) {
+            // They overlap in x and in y, so only the edge's own normal can part them.
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let (x, y) = (tile.min_x + tile.max_x - 2.0 * a.x, tile.min_y + tile.max_y - 2.0 * a.y)
+            if (x * dy - y * dx).abs() <= tile.width() * dy.abs() + tile.height() * dx.abs() { return true }
+        }
+        a = b
+    }
+    inside
+}
+
+/// As `Box.meets`, but touching edges count.
+@inline priv fn box_touches(a: Box, b: Box) -> bool {
+    a.min_x <= b.max_x && a.max_x >= b.min_x && a.min_y <= b.max_y && a.max_y >= b.min_y
+}

@@ -42,9 +42,9 @@ requests made by workers (checked: a 3.4 MB fetch took 3.2 s on the page and in 
 **Noise.** All of this round ran on a workstation with another job holding its load average between
 12 and 39 on 24 cores, so absolute times are inflated and vary run to run. Comparisons are A/B: two
 builds served side by side, measured in alternation, medians over all runs with the range given.
-Bytes, request counts and long-task counts do not depend on the load. Nothing here was measured on a
-real phone, and the GPU is a desktop one: frame-time figures say what the main thread costs, not
-what a phone's GPU does.
+Bytes, request counts and long-task counts do not depend on the load. Apart from the Blood renderer's
+figures at the end, nothing here was measured on a real phone, and the GPU is a desktop one: frame-time
+figures say what the main thread costs, not what a phone's GPU does.
 
 ## Where it stood (live site, before this round)
 
@@ -224,7 +224,33 @@ of the pan over new ground had a tile still on its way. Six rounds of pans and z
 packs (about 400 tiles fetched) left the JavaScript heap where it started (12.5 MB after the first
 round and after the sixth) and the tiles' GPU memory between 4 and 123 MB with the view.
 
+## The Blood renderer
+
+Since 2026-12-24 the site draws Topo with the renderer written in Blood, and starts its tile workers from
+`index.html`. The figures compare it with the site before, on a OnePlus 6T in Chrome: medians of five rounds
+in turn. "Picture" is the end of the first frame with no visible tile missing.
+
+| Milliseconds, before / now | Topo50 cold | Topo50 warm | Topo250 cold | Topo250 warm |
+| --- | ---: | ---: | ---: | ---: |
+| Picture | 1170 / 642 | 1154 / 491 | 1280 / 596 | 1249 / 494 |
+| First contentful paint | 380 / 460 | 384 / 364 | 380 / 400 | 372 / 364 |
+| Main thread blocked | 442 / 108 | 447 / 88 | 269 / 101 | 284 / 62 |
+| Longest layer frame at the start | 341 / 7 | 369 / 7 | 267 / 13 | 275 / 12 |
+
+On the desktop's phone profile (CPU x4) the picture came after 840 ms instead of 1342 on Topo50, cold, and after
+2395 instead of 3195 with fast 4G. A settled frame with its GPU work takes 38 ms on the phone instead of 45 on
+Topo50, and 46 instead of 55 on Topo250. The module is 0.76 MB instead of 3.40, or 211 kB instead of 878 with
+Brotli 11.
+
+Worse than before: the first paint of a cold visit, by 20 ms on Topo250 and 80 on Topo50, and the workers'
+memory at a first view of Topo250, 74 MB instead of 50. After moving about it is the lower of the two.
+
+The other tables, what each change gave and what was dropped are in
+[toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md).
+
 ## Left alone, and why
+
+These notes are about the Rust renderer, which `BUSHLINE_TOPO=rust` still builds.
 
 - **The renderer's size.** naga (shader translation) is 28% of the module and wgpu-core 21%.
   `wasm-opt` -O3 and -Oz shrink the raw module 6 and 10% but not its compressed size (Brotli 1,023
@@ -244,5 +270,4 @@ round and after the sixth) and the tiles' GPU memory between 4 and 123 MB with t
   pack is published with it the first request still asks for 256 kB. On the live 4G trace above the
   header (requested once the app's code runs) finishes just after the renderer, so its extra 136 kB
   is on the path to the first tile.
-- **Real devices.** Nothing above was run on a phone. The GPU's share of a frame, and decode time on
-  phone cores (the benchmark does not slow workers), are unmeasured here.
+- **Real devices.** That round ran nothing on a phone. The Blood renderer's figures above did.

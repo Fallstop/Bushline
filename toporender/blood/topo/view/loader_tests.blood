@@ -49,7 +49,7 @@ test "a crew answers every order with the tile or why not, and goes home when cl
             for _ in 0..2 { hired.push_linear(fork { crew_work(jobs, done, packs) }) }
             defer crew_dismiss(jobs, move hired)
             provide { Loader.Crew(jobs, done, 2) } {
-                assert Loader.width() == 4
+                assert Loader.width(0) == 4
                 for e in packs[0].entries { Loader.start(TileJob { pack: 0, entry: e }) }
                 let tries: u64 = 0
                 while damaged.len() + unread.len() < 10 && tries < 100_000_000 {

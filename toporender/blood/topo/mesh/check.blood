@@ -1,0 +1,18 @@
+namespace topo
+
+/// Whether a stored block is sound: it decodes, and names nothing that `style` lacks. Builds no mesh.
+pub fn Workshop.check(mut w: Workshop, style: Style, block: [u8]) fails { PackError } {
+    w.unpacker.unpack(block, mut w.scene)?
+    for tint in w.scene.tints {
+        if tint.plate >= style.inks.plates.len() { fail .BadRaster }
+    }
+    for mark in w.scene.marks {
+        let known = match mark.shape {
+            .Hatch { pattern, .. } => pattern < style.patterns.len()
+            .Stamps { symbol, .. } => symbol < style.symbols.len()
+            .Type { font, .. } => font < style.fonts.len()
+            .Fill { .. } | .Stroke { .. } | .Relief { .. } => true
+        }
+        if !known { fail .OutOfRange }
+    }
+}

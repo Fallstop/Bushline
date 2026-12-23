@@ -107,8 +107,9 @@ priv fn cull_lanes(axis: CullAxis) -> CullLanes {
 }
 
 @inline priv fn cull_lanes_see(axis: CullLanes, p: CullPack) -> simd<bool, 8> {
-    let mid = std.simd.f32x8.fma(axis.a, std.simd.f32x8.from_array(p.x), std.simd.f32x8.fma(axis.b, std.simd.f32x8.from_array(p.y), axis.c))
-    let room = std.simd.f32x8.fma(axis.across, std.simd.f32x8.from_array(p.width), std.simd.f32x8.fma(axis.up, std.simd.f32x8.from_array(p.height), axis.reach))
+    // Not fused: WebAssembly has no such instruction, and would call a function for every lane.
+    let mid = axis.a * std.simd.f32x8.from_array(p.x) + axis.b * std.simd.f32x8.from_array(p.y) + axis.c
+    let room = axis.across * std.simd.f32x8.from_array(p.width) + axis.up * std.simd.f32x8.from_array(p.height) + axis.reach
     std.simd.f32x8.abs(mid) <= room
 }
 

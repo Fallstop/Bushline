@@ -1,0 +1,150 @@
+namespace web
+
+test "the pack on screen stays until the other is in" {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0), yard_pack(8000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = yard_layer()
+        yard_settle(mut l, yard_ask(3000.0, YARD_NEAR, 1.0))?
+        let main = topo.PressJournal.style()
+        assert !l.drew_overview && main.is_some()
+        l.want_overview = true
+        Yard.hold(true)
+        assert yard_draw(mut l, yard_ask(3000.0, YARD_FAR, 1.0))? == .Drew { loading: true, again: false }
+        assert !l.drew_overview && topo.PressJournal.style() == main
+        assert yard_draw(mut l, yard_ask(3000.0, YARD_FAR, 1.0))? == .Drew { loading: true, again: false }
+        assert !l.drew_overview
+        // What it says of the pack wanted is already the other's.
+        assert l.counts()[5] == 0
+        Yard.hold(false)
+        yard_settle(mut l, yard_ask(3000.0, YARD_FAR, 1.0))?
+        assert l.drew_overview && topo.PressJournal.style() != main && topo.PressJournal.counts().styles == 2
+    }
+}
+
+test "nothing is drawn before its programs are there, and the other pack stays" {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0), yard_pack(8000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = yard_layer()
+        Yard.unready(2)
+        for _ in 0..2 { assert yard_draw(mut l, yard_ask(3000.0, YARD_NEAR, 1.0))? == .Waiting }
+        // Tiles are asked for meanwhile.
+        assert Yard.shown() == 0 && Yard.orders() > 0
+        yard_settle(mut l, yard_ask(3000.0, YARD_NEAR, 1.0))?
+        let shown = Yard.shown()
+        l.want_overview = true
+        Yard.unready(1)
+        yard_draw(mut l, yard_ask(3000.0, YARD_FAR, 1.0))?
+        assert !l.drew_overview && Yard.shown() == shown + 1
+        yard_settle(mut l, yard_ask(3000.0, YARD_FAR, 1.0))?
+        assert l.drew_overview
+    }
+}
+
+test "a view prepared ahead is drawn by its first frame" {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = TopoLayer.new(yard_pack(1000.0))
+        l.load_ahead = false
+        let ask = yard_ask(3000.0, YARD_NEAR, 1.0)
+        Yard.unready(1)
+        Yard.hold(true)
+        for rest in [Rest.Work, .Tiles, .Tiles] { assert l.prepare(ask, 0)? == rest }
+        Yard.hold(false)
+        for _ in 0..200 {
+            if l.prepare(ask, 0)? == .Nothing { break }
+        }
+        assert topo.PressJournal.counts().compositions == 0 && Yard.shown() == 0
+        assert yard_draw(mut l, ask)? == YARD_REST && Yard.shown() == 1
+    }
+}
+
+test "a pack that cannot be had takes the screen all the same" {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0), yard_pack(8000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = yard_layer()
+        yard_settle(mut l, yard_ask(3000.0, YARD_NEAR, 1.0))?
+        l.want_overview = true
+        Yard.fail_all(true)
+        yard_settle(mut l, yard_ask(3000.0, YARD_FAR, 1.0))?
+        assert l.drew_overview && l.counts()[2] == 0 && l.counts()[4] > 0 && l.counts()[5] == 2
+        // Asked again, it comes.
+        Yard.fail_all(false)
+        l.retry()
+        yard_settle(mut l, yard_ask(3000.0, YARD_FAR, 1.0))?
+        assert l.counts()[2] > 0 && l.counts()[4] == 0
+    }
+}
+
+/// Orders placed while zooming in one octave after another, `frames` frames of 16 ms to each.
+priv fn orders_zooming(frames: u64) -> u64 fails { topo.PressError } {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = TopoLayer.new(yard_pack(1000.0))
+        l.load_ahead = false
+        yard_draw(mut l, yard_ask(500.0, 8.0, 0.7))?
+        let before = 0u64
+        for i in 0..=3 * frames {
+            std.sys.Clock.Test.advance(std.time.millis(16))
+            // The last octave is over ground not seen before.
+            let far = i >= 2 * frames
+            if i == 2 * frames { before = Yard.orders() }
+            yard_draw(mut l, yard_ask(if far { 6500.0 } else { 500.0 }, 8.0 * (-(i.to_f64() / frames.to_f64())).exp2(), 0.7))?
+        }
+        Yard.orders() - before
+    }
+}
+
+test "a long fast zoom asks for no tiles and a slow one does" {
+    assert orders_zooming(10)? == 0
+    assert orders_zooming(60)? > 0
+}
+
+test "a frame of what is on screen already is only shown" {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = TopoLayer.new(yard_pack(1000.0))
+        let ask = yard_ask(3000.0, YARD_NEAR, 1.0)
+        yard_settle(mut l, ask)?
+        let (drawn, shown) = (topo.PressJournal.counts().compositions, Yard.shown())
+        for _ in 0..5 { yard_draw(mut l, ask)? }
+        assert topo.PressJournal.counts().compositions == drawn && Yard.shown() == shown + 5
+        // Another scale is another picture; another size also needs another target, and frees the last.
+        yard_draw(mut l, Ask { scale: 0.7, ..ask })?
+        yard_draw(mut l, Ask { width: 300, ..ask })?
+        assert topo.PressJournal.counts().compositions == drawn + 2 && topo.PressJournal.counts().targets_held == 1
+        l.redraw()
+        yard_draw(mut l, Ask { width: 300, ..ask })?
+        assert topo.PressJournal.counts().compositions == drawn + 3
+    }
+}
+
+test "samples follow the scale" {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = TopoLayer.new(yard_pack(1000.0))
+        l.single_sample_upp = 3.0
+        for (upp, samples) in [(2.0f64, 1u32), (4.0, SMOOTH)] {
+            let _ = topo.PressJournal.take_compositions()
+            yard_draw(mut l, yard_ask(3000.0, upp, 1.0))?
+            assert topo.PressJournal.take_compositions()[0].samples == samples
+        }
+    }
+}
+
+test "a view is too wide, off the pack or fine before any frame says so" {
+    let sides: Vec<topo.Pack> = [yard_pack(1000.0), yard_pack(8000.0)]
+    provide { topo.Press.Record, YardLoader(sides), std.sys.Clock.Test } {
+        let l = yard_layer()
+        let (near, wide, off) = (yard_ask(3000.0, 2.0, 1.0), yard_ask(3000.0, 30.0, 1.0), yard_ask(-90_000.0, 2.0, 1.0))
+        assert view_state(l, near) == .Fine && view_state(l, wide) == .TooWide && view_state(l, off) == .Outside
+        assert yard_draw(mut l, wide)? == .TooWide
+        l.want_overview = true
+        assert view_state(l, wide) == .Fine
+        l.max_upp = 10.0
+        assert view_state(l, wide) == .TooWide && yard_draw(mut l, wide)? == .TooWide
+        let flat = topo.Mercator { to_px: topo.Affine { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0 } }
+        assert yard_draw(mut l, Ask { camera: flat, ..near })? == .Nowhere
+    }
+}
+
+priv fn view_state(l: TopoLayer, ask: Ask) -> ViewState { l.check_view(ask.width, ask.height, ask.camera).state }

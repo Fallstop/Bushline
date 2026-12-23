@@ -1,49 +1,335 @@
 # Performance
 
-Measured 2026-12-23 and 24: means over the tile groups of `../tools/bench-render.py`, each tile's figure being its
-best median over the rounds. Milliseconds.
+How fast the renderer written in Blood is against the Rust one it replaced on phones and on the web, what made
+it so, what was tried without success, and where it is worse. Measured on 23 and 24 December 2026.
 
-## Now
+Three builds appear throughout:
 
-Rust and Blood in the same run on one core, a big one on the phone. "Nothing kept" is a run of its own.
+- **Rust**: the renderer in `../crates`, on wgpu.
+- **Initial**: the first complete Blood port, before any tuning.
+- **Final**: the renderer as it shipped.
 
-| Prepare / decode / mesh | Detail | Overview | Wide |
+The machines are a desktop (24 threads, RTX 3090) and a OnePlus 6T (Snapdragon 845, Adreno 630, Android 13).
+**No other GPU has been measured**, and the Blood renderer has run on no other phone.
+
+## Summary
+
+Prepare is all the work on a tile before the GPU: read, decompress, decode, triangulate and lay out. Times are
+means over the tile groups of `../tools/bench-render.py`: 12 dense Topo50 tiles close in (detail), 8 of
+Topo50's zoomed-out levels (overview) and 9 of Topo250 (wide). Each tile counts at its fastest over the rounds.
+
+| Milliseconds unless stated | Rust | Initial | Final | Final against Rust |
+|---|---:|---:|---:|---:|
+| **Desktop, one core** | | | | |
+| Prepare, detail | 11.84 | 7.90 | 1.50 | 7.9 times faster |
+| Prepare, overview | 58.14 | 40.58 | 11.40 | 5.1 |
+| Prepare, wide | 23.97 | 18.45 | 5.23 | 4.6 |
+| GPU, whole tile, detail | 0.378 | 0.325 | 0.157 | 2.4 |
+| First full view of a fresh screen, 4 workers | 26.5 | | 4.4 | 6.0 |
+| **Phone, one fast core** | | | | |
+| Prepare, detail | 34.41 | 21.51 | 6.00 | 5.7 |
+| Prepare, overview | 175.29 | 102.40 | 36.23 | 4.8 |
+| Prepare, wide | 70.43 | 45.16 | 15.94 | 4.4 |
+| GPU, whole tile, overview, each frame waited for | 28.57 | 18.77 | 10.54 | 2.7 |
+| First full view of a fresh screen, 3 workers | 106.5 | | 16.4 | 6.5 |
+| Longest frame of a scripted journey | 320 | | 22 | 14 |
+| **Android app, on the phone** | | | | |
+| Longest hold of the render thread at launch | 49 | | 11 | 4.4 |
+| Mean time preparing a frame of a pan, Topo50 | 0.80 | | 0.42 | 1.9 |
+| Memory after pans (PSS), Topo50 | 280 MB | | 343 MB | **23% more** |
+| arm64 libraries | 5.97 MB | | 2.22 MB | 2.7 times smaller |
+| **Website, Chrome on the phone** | | | | |
+| Topo50 picture complete, cold | 1170 | 829 | 642 | 1.8 |
+| Topo250 picture complete, cold | 1280 | 858 | 596 | 2.1 |
+| Longest frame of the layer at the start, Topo50 | 341 | 112 | 7 | 49 |
+| First paint of a cold visit to Topo50 | 380 | 352 | 460 | **80 ms later** |
+| Module, Brotli 11 | 878 kB | 190 kB | 211 kB | 4.2 times smaller |
+
+In the website's rows "initial" is the first Blood build of the site, which already had the first round of
+native tuning. The app was compared once, between Rust and the Blood build it first shipped with, before
+idle workers gave memory back (see [Memory](#memory)).
+
+## How it was measured
+
+- Builds took turns, and the one that went first changed each round, so that whatever else a machine was doing
+  fell on all of them. The desktop was shared throughout (load 4 to 10), so differences there under about 2%
+  mean nothing.
+- Figures are minima of the rounds, or medians where said.
+- The phone was kept between 34 and 38 °C, with the benchmark pinned to the fast cores. No setting was changed.
+- "Cold" means nothing is kept between tiles, as on a worker's first tile. The Rust benchmark has no such mode.
+- **The phone's GPU changes its clock.** It halves when frames are short or far apart, so a wait for one frame
+  can double from run to run. Builds of the Blood renderer are compared by timestamps the GPU writes itself, with
+  frames sent back to back. The Rust renderer could not be run that way, so against Rust there are only waited
+  frames, which are good enough for a factor of two and not for ten per cent.
+- Tiles were the same bytes for every build, from the published packs.
+
+Every build had to draw the same map. The decoded scenes of every tile of both packs are identical from the
+initial build to the final. 58 pictures of 29 tiles differ from Rust's in at most 0.034% of their pixels by more
+than 2 levels of 255.
+
+To repeat the native figures, with Blood and Rust on the path and a pack at hand:
+
+```sh
+blood build bench.main -o out/bench --release
+out/bench PACK 5 0/210/679 2/52/169             # prepare, decode and mesh; TOPO_COLD=1, TOPO_GPU=1
+TOPO_WORKERS=3 out/bench PACK fill 0/210/679    # a fresh screen
+TOPO_WORKERS=3 out/bench PACK travel 0/210/679  # a journey, a line for each frame
+```
+
+Without arguments it lists its modes. `tile_bench`, an example of `topo-gpu`, prints the same lines for Rust.
+The website's bench is `../../web/scripts/bench.mjs`; `../../docs/web-performance.md` explains it.
+
+## Preparing tiles
+
+Prepare / decode / mesh, milliseconds, one core.
+
+| Fastest | Detail | Overview | Wide |
 |---|---|---|---|
-| Desktop, Rust | 10.56 / 4.58 / 4.60 | 53.13 / 20.52 / 27.74 | 22.30 / 7.70 / 13.21 |
-| Desktop, Blood | 1.52 / 0.75 / 0.71 | 10.84 / 3.71 / 6.63 | 5.20 / 1.42 / 3.66 |
-| Desktop, Blood, nothing kept between runs | 3.58 / 0.78 / 2.71 | 12.66 / 4.03 / 8.06 | 5.51 / 1.48 / 3.88 |
-| OnePlus 6T, Rust | 34.98 / 13.92 / 16.47 | 170.41 / 67.82 / 90.64 | 70.44 / 27.81 / 38.76 |
-| OnePlus 6T, Blood | 6.28 / 2.45 / 3.24 | 37.01 / 12.09 / 24.18 | 16.20 / 4.58 / 11.29 |
-| OnePlus 6T, Blood, nothing kept | 12.42 / 3.32 / 8.81 | 46.73 / 15.73 / 30.77 | 19.60 / 6.05 / 13.03 |
+| Desktop, Rust | 11.84 / 4.76 / 5.16 | 58.14 / 22.38 / 29.16 | 23.97 / 8.33 / 13.98 |
+| Desktop, initial | 7.90 / 3.97 / 2.79 | 40.58 / 11.76 / 25.41 | 18.45 / 4.55 / 12.88 |
+| Desktop, final | 1.50 / 0.77 / 0.68 | 11.40 / 3.80 / 7.05 | 5.23 / 1.44 / 3.59 |
+| Phone, Rust | 34.41 / 13.91 / 16.15 | 175.29 / 69.10 / 93.33 | 70.43 / 27.91 / 38.81 |
+| Phone, initial | 21.51 / 7.89 / 9.54 | 102.40 / 26.01 / 65.61 | 45.16 / 10.62 / 31.46 |
+| Phone, final | 6.00 / 2.38 / 3.08 | 36.23 / 11.81 / 23.84 | 15.94 / 4.46 / 11.17 |
 
-The phone's app is built with `--lto full` (`tooling/topo/build.sh`), these figures without. The compiler
-splits a build by the size of its packages, so a change elsewhere can leave the raster helpers as calls and
-slow decoding: that cost 14 to 33% once. Full link-time optimisation takes the split away. Best of 6 on the
-phone, prepare: 6.06 / 36.35 / 16.00 ms.
-
-| GPU, 768 px square, 4 samples: full / close | Detail | Overview | Wide |
+| Fastest, cold | Detail | Overview | Wide |
 |---|---|---|---|
-| RTX 3090, Rust | 0.378 / 0.227 | 0.904 / 0.352 | 0.369 / 0.190 |
-| RTX 3090, Blood | 0.157 / 0.104 | 0.416 / 0.172 | 0.149 / 0.091 |
+| Desktop, initial | 9.86 / 3.99 / 4.69 | 44.59 / 12.23 / 28.14 | 18.95 / 4.58 / 13.35 |
+| Desktop, final | 3.49 / 0.79 / 2.62 | 12.80 / 4.02 / 8.14 | 5.43 / 1.47 / 3.83 |
+| Phone, initial | 31.53 / 9.26 / 17.90 | 126.87 / 33.11 / 83.00 | 52.78 / 13.40 / 36.24 |
+| Phone, final | 12.03 / 3.23 / 8.62 | 45.77 / 15.25 / 29.97 | 19.45 / 5.98 / 13.27 |
 
-Journeys of the two layers (`bench PACK travel`) do not compare equal work: Rust draws the whole ring of cells
-ahead while zooming in, Blood while zooming out.
+The desktop took 7 rounds of 5 runs warm and 5 of 3 cold. The phone took 6 of 4 and 4 of 3, at 34.0 to 36.4 °C.
 
-Map cells differ from Rust's by more than rounding in one known place: beside 180 degrees, over 18 open-sea
-tiles of Topo250, Rust's layer leaves nearly all of the cell blank and Blood draws the sea.
+A screen of tiles through the whole pipeline, workers included, mean of six places. First full view, then settled:
 
-## The initial build, before any tuning
+| Fastest / median | Rust | Final |
+|---|---|---|
+| Desktop, 1 worker | 45.1, 127.6 / 48.3, 132.9 | 7.6, 30.7 / 8.5, 32.8 |
+| Desktop, 4 workers | 26.5, 37.2 / 27.9, 39.8 | 4.4, 13.5 / 5.2, 14.8 |
+| Phone, 1 worker | 146.2, 389.5 / 151.0, 398.1 | 26.6, 99.9 / 27.9, 104.2 |
+| Phone, 3 workers | 106.5, 164.1 / 113.9, 187.0 | 16.4, 58.1 / 19.3, 61.9 |
 
-| Prepare / decode / mesh | Detail | Overview | Wide |
+## Drawing
+
+### Why the phone's GPU does so much less
+
+**Most of the phone's gain on the GPU does not come from the language.** The initial build, untuned, already drew
+detail tiles in 9.5 ms where Rust took 26.3. Three things explain it:
+
+- **The clock.** The largest part. In this benchmark wgpu leaves the GPU idle for about 4 ms of each frame, and the
+  driver then often halves its clock. A renderer that calls Vulkan directly leaves it far less idle.
+- **The processor's side of a frame.** About 2.3 ms more in the Rust renderer, and a wait 1.4 ms longer than
+  the GPU's work.
+- **The shaders.** Compiled ahead from GLSL for Blood, translated by naga for Rust. At equal clocks
+  naga's composing pass took 1.58 times as long, and its plates pass 2.5 to 13% more.
+
+With naga's shaders put into the Blood renderer, the plates pass of one heavy tile took 19.96 ms against 20.04 in
+Rust: the same work at the same clock costs the same. A Rust renderer that called Vulkan itself should get
+most of this too. That was not tried.
+
+What tuning then won on the GPU is our own drawing method, and would carry over to any language as well.
+
+### Figures
+
+Timestamps, milliseconds, mean of eight tiles, frames sent back to back. "Full" is a whole tile on 768 pixels
+square, "close" a quarter of its width.
+
+| Full / close | Initial | Final | |
+|---|---:|---:|---|
+| Phone, frames | 12.75 / 4.87 | 6.79 / 3.82 | 47% and 22% less |
+| Phone, cells | 9.41 / 4.70 | 5.68 / 3.67 | 40% and 22% less |
+| Desktop, frames | 0.613 / 0.226 | 0.266 / 0.119 | 57% and 47% less |
+| Desktop, cells | 0.509 / 0.223 | 0.248 / 0.131 | 51% and 41% less |
+
+Each frame waited for, against Rust:
+
+| Full / close | Detail | Overview | Wide |
 |---|---|---|---|
-| Desktop, Rust | 11.08 / 4.69 / 5.06 | 54.66 / 21.06 / 28.85 | 22.65 / 7.74 / 13.32 |
-| Desktop, Blood initial | 7.51 / 3.95 / 2.68 | 39.86 / 11.71 / 24.86 | 18.11 / 4.51 / 14.09 |
-| Desktop, Blood initial, nothing kept between runs | 9.45 / 3.99 / 4.44 | 44.10 / 12.00 / 27.08 | 18.66 / 4.55 / 13.10 |
-| OnePlus 6T, Rust | 35.60 / 14.00 / 16.70 | 178.76 / 70.12 / 95.68 | 71.16 / 27.99 / 39.17 |
-| OnePlus 6T, Blood initial | 21.78 / 7.98 / 9.60 | 104.42 / 26.46 / 66.87 | 45.58 / 10.76 / 31.77 |
-| OnePlus 6T, Blood initial, nothing kept | 32.37 / 9.35 / 18.76 | 129.83 / 33.76 / 84.56 | 53.74 / 13.58 / 36.82 |
+| Desktop, Rust | 0.378 / 0.227 | 0.904 / 0.352 | 0.369 / 0.190 |
+| Desktop, final | 0.157 / 0.104 | 0.416 / 0.172 | 0.149 / 0.091 |
+| Phone, Rust | 26.3 / 16.8 | 28.6 / 17.1 | 22.3 / 14.3 |
+| Phone, initial | 9.5 / 5.4 | 18.8 / 7.2 | 12.8 / 4.6 |
+| Phone, final | 9.7 / 5.5 | 10.5 / 6.0 | 7.5 / 4.2 |
 
-| GPU, 768 px square, 4 samples: full / close | Detail | Overview | Wide |
-|---|---|---|---|
-| RTX 3090, Rust | 0.404 / 0.243 | 0.923 / 0.375 | 0.381 / 0.202 |
-| RTX 3090, Blood initial | 0.340 / 0.177 | 0.839 / 0.282 | 0.319 / 0.136 |
+The desktop's rows here were taken a few hours before the last merge; the timestamps above show the merge changed nothing.
+
+### A moving map
+
+A scripted journey of about 1,400 frames over both packs, frames sent as fast as they go, 3 workers. The two
+renderers do not do equal work (Rust draws the ring of cells ahead while zooming in, Blood while zooming out),
+so take it as the cost of the same trip, not of the same drawing. Fastest / median of 6 to 8 runs.
+
+| | Rust | Final |
+|---|---:|---:|
+| Desktop, processor time a frame, µs | 129 / 160 | 73 / 99 |
+| Desktop, longest frame, ms | 14.4 | 6.1 |
+| Phone, processor time a frame, µs | 1413 / 1716 | 506 / 723 |
+| Phone, 99th percentile, ms | 12.8 | 11.6 |
+| Phone, longest frame, ms | 320 | 22 |
+
+## Memory
+
+Peak of the whole process, MB, unless stated.
+
+| | Rust | Initial | Final |
+|---|---:|---:|---:|
+| Desktop, detail tiles, one core | 26 | 60 | 33 |
+| Desktop, overview tiles, one core | 72 | 148 | 101 |
+| Desktop, overview tiles, 4 workers | 256 | | 213 |
+| Desktop, journey, 3 workers | 315 | | 233 |
+| Phone, detail tiles, one core | 45 | 47 | 32 |
+| Phone, overview tiles, one core | 79 | 120 | 77 |
+| Phone, overview tiles, 4 workers | 156 to 175 | | 122 to 139 |
+| Phone, journey, 3 workers | 170 | | **230** |
+
+The phone's journey, and the app, count more for Blood largely because it writes tiles straight into GPU memory
+that the process has mapped, and Android counts only mapped memory. How much each renderer really holds on the
+GPU cannot be read on this phone.
+
+A worker keeps its scratch space for the next tile, which is much of the speed. In the app, one that has had
+nothing to do for ten seconds now gives it back. In the desktop copy of the app's layer that took what the
+process holds at rest from about 100 MB to 28 (Rust 26), and its resident size from 290 to 204 (Rust 239).
+It was not measured on the phone, so the app's row in the summary is without it.
+
+## The website
+
+OnePlus 6T in Chrome, five rounds in turn, medians. "Picture" is the end of the first frame with no visible tile missing.
+
+| Milliseconds: Rust / first Blood / final | Topo50 cold | Topo50 again | Topo250 cold | Topo250 again |
+|---|---:|---:|---:|---:|
+| Picture | 1170 / 829 / 642 | 1154 / 808 / 491 | 1280 / 858 / 596 | 1249 / 823 / 494 |
+| First contentful paint | 380 / 352 / 460 | 384 / 372 / 364 | 380 / 356 / 400 | 372 / 364 / 364 |
+| Main thread blocked | 442 / 97 / 108 | 447 / 141 / 88 | 269 / 46 / 101 | 284 / 45 / 62 |
+| Longest layer frame at the start | 341 / 112 / 7 | 369 / 125 / 7 | 267 / 65 / 13 | 275 / 66 / 12 |
+
+| Also on the phone: Rust / first Blood / final | Topo50 | Topo250 |
+|---|---:|---:|
+| Settled frame with its GPU work, ms | 44.9 / 40.1 / 38.0 | 55.0 / 49.5 / 45.9 |
+| Zoom: frames later than 25 ms | 7 / 6 / 5 | 22 / 10 / 5 |
+| Zoom: longest layer frame, ms | 6.9 / 3.5 / 4.3 | 145 / 18 / 12 |
+| Workers' memory at the first view, MB | 100 / 76 / 90 | 50 / 49 / 74 |
+| Workers' memory after moving about, MB | 105 / 78 / 90 | 128 / 114 / 84 |
+
+Headless Chrome on the desktop, five rounds, time to the picture, Rust / first Blood / final:
+
+| Milliseconds | Topo50 cold | Topo50 again | Topo250 cold | Topo250 again |
+|---|---:|---:|---:|---:|
+| Desktop window | 580 / 533 / 447 | 427 / 311 / 269 | 659 / 550 / 447 | 452 / 324 / 232 |
+| Phone window, processor slowed 4 times | 1342 / 975 / 840 | 1280 / 960 / 821 | 1450 / 1001 / 779 | 1352 / 911 / 769 |
+| The same on fast 4G | 3195 / 2875 / 2395 | 1431 / 1051 / 921 | 3887 / 3262 / 2799 | 1533 / 1114 / 907 |
+
+The module alone, one worker on the phone, takes 10.2 ms a detail tile against 49.7 for Rust, 59.8 against 249.8 for
+overview and 27.1 against 101 for wide (measured before the last merge, which left the page's time per frame as it was).
+
+Much of the website's gain over its first Blood build is in how the page starts, not in the module: the site now
+starts its tile workers from `index.html`.
+
+## What each change gave
+
+Prepare, mean milliseconds for detail / overview / wide, by round of work. Each row but the last is from the runs of its own
+round, so rows differ by the noise between sessions too.
+
+| | Desktop | Phone |
+|---|---|---|
+| Rust | 12.28 / 56.98 / 22.66 | 34.69 / 175.29 / 71.56 |
+| Initial | 7.49 / 43.27 / 18.24 | 21.26 / 101.92 / 45.88 |
+| After round 1 | 1.60 / 13.86 / 6.33 | 7.53 / 45.12 / 20.37 |
+| After round 2 | 1.50 / 11.43 / 5.11 | 6.33 / 38.77 / 16.89 |
+| Final | 1.50 / 11.40 / 5.23 | 6.00 / 36.23 / 15.94 |
+
+**Decoding**
+
+- Relief shading is restored along diagonals, 16 rows at a time, with byte shuffles: 2.4 ms to 0.11 ms of a detail tile on
+  the desktop. A zip in steps of 1, 2, 4 and 8 bytes then took the phone's from 825 to 475 µs.
+- Coordinates are unpacked in two passes over a window, eight points a turn: detail 1.13 to 0.86 ms, overview 6.3 to 4.0.
+- A 128-bit form of that for the phone, where the wide one was slow: 3% of prepare there.
+- A tile's points and samples are written into room kept from the last tile: about 0.4 ms of copying and page faults.
+
+**Triangles**
+
+- One sweep with a linked list of edges, no branch on the common paths, and one packed sort key: 130 to 32 ns a point on
+  overview tiles, 137 to 29 on detail.
+- Ear cutting for simple rings of up to 64 points, with the corners tested side by side: a further 7% on the desktop, and
+  84 to 65 ns a point on the phone.
+- Triangles of a polygon that repeats in a tile are kept: overview 12.7 to 11.4 ms.
+- Crossings are snapped by pairs of edges, and a halo likely to cross itself skips the first try: 4% off a cold detail tile.
+
+**Layout**
+
+- Runs of indices in place of copied lists, whole-number shifts for the ground, eight corners at a time: a third off the
+  detail mesh.
+- A letter and its halo are one grown outline, so the letter need not be erased from the halo. With it Topo50's GPU data
+  shrank by 15.6%, and no tile grew.
+- Lists reserved by what a tile needs: 492 to 369 MB with 8 desktop workers on overview tiles, at no cost in speed.
+
+**Drawing** (phone, full tiles, by timestamps)
+
+- Blending off and nothing written on the plate a mark does not print on: 24% less.
+- Overprinted lines sent as bends, two links to one triangle, in 16 bytes: with the first, 33% less.
+
+**Moving**
+
+- Tiles to load ahead are worked out only when the level or the area changes: 81 to 64 µs a frame on the desktop.
+- Culling eight boxes at a time and finding runs by the 64-bit word: planning a cell 50 to 18 µs on the phone.
+- Each worker has two tiles on order: first picture 115 to 91 ms with one worker.
+- Uploaded sheets go back to the workers, who free them: 8% of the phone's frame time.
+- The styles of both packs stay on the GPU: the longest frame of a switch back, 31 to 3 ms on the phone.
+- Three workers on the phone, one less than its fast cores: a settled view in 66 ms, against 75 with four.
+
+**On the web**
+
+- Workers started from `index.html`, one of them compiling the module and ordering the first view: picture on the phone 864
+  to 599 ms with the steps below.
+- Programs, uploads and hatches readied in tasks of 10 ms between frames: first frame 79 to 9 ms.
+- Vertex arrays kept for each tile: 974 to 543 GL calls a frame.
+- Buffers sent back to their worker for the next tile: 9 to 28% of tile time in desktop Chrome.
+- A worker at rest for ten seconds drops its module and opens a new one: 317 to 144 MB in the renderer process.
+
+## Tried and dropped
+
+| What | Why |
+|---|---|
+| Thin link-time optimisation on the phone | 12 to 15% slower |
+| Profile-guided builds | 4 to 5% faster on the phone, 0 to 6% on the desktop. Left out: a profile must be kept up to date and trained on a phone |
+| Lines fetched from a storage buffer | Whole tiles 2 to 5% faster, close views slower |
+| Three, four or six links to a triangle | Four are 8% better on the desktop, and worse close in on the phone |
+| Quads instead of triangles for lines | 7 to 32% slower on the phone |
+| No discard in the line shader | 20% slower on the phone, no change on the desktop |
+| Erasing marks as one triangle or strip | 3% faster, but moved more pixels than the rule allows |
+| Paper composed without its quad | 6% faster on the phone; 3,579 pixels at tile edges changed plainly |
+| Different ear limits for each processor | 1 to 2%, and the renderer would have to ask what it runs on |
+| More spare cells, other gaps between drawn blocks, a coarser level of boxes | No gain beyond noise |
+| Workers making tile cards and projections | 1% on the desktop, nothing on the phone |
+| The 128-bit coordinate form on the web | 1 to 5% slower on the desktop, under 2% faster on the phone |
+| Warming a web worker with a made-up tile | Its first tile came twice as fast, the picture no sooner |
+| Building the web module for size | 9 to 16% smaller compressed, 9 to 29% slower |
+| Lines fetched from a texture on the web | 10 to 14% slower on the phone |
+
+## Worse than Rust
+
+- **Memory in the app.** 51 to 63 MB more by Android's count after a session of pans.
+- **First paint of a cold visit to the website.** 20 ms later on Topo250 and 80 ms on Topo50 on the phone, though Topo itself
+  shows half a second sooner. On a second visit it is no later.
+- **Workers' memory on the web** at the first view of Topo250: 74 MB against 50. After moving about it is less.
+- **The GPU process in Chrome** holds 5 to 11 MB more after the moves, on the desktop.
+- **No emulator.** Blood 0.0.19 does not compile for Android on x86_64, so emulators draw with the Rust renderer, and
+  only a phone shows the Blood renderer in the app.
+- **The web needs WebAssembly SIMD**, and draws with WebGL2 only. The Rust module ran without SIMD and could use WebGPU.
+
+## Known limits
+
+- One phone and one desktop GPU have been measured. Drivers differ: the Adreno's ignored multisampled images resolved
+  straight into a small level of a texture, which cost the Rust renderer its hatches on that phone.
+- GPU memory is taken in blocks of 8 MB. With blocks of 32 the desktop's journey took 12% less processor time a frame and
+  the longest frame of the switch back to a pack fell from 0.7 to 0.2 ms. On the phone that frame is 15 ms now and was
+  3 with the larger blocks (Rust 14). Small blocks leave less memory unused, and the app's sessions had no late frame.
+- WebAssembly has no fused multiply and add, and its vectors are 128 bits wide, so the culling and layout code gains less
+  there than natively.
+- Blood builds WebAssembly only with thin link-time optimisation, and splits the work by what its store held before.
+  `web/build.sh` therefore starts from an empty store, so that the same source gives the same bytes.
+- The compiler also splits native builds by the size of the packages. A change elsewhere once left the decoder's helpers as
+  calls and cost 14 to 33% of decoding. The app is built with `--lto full`, which takes the split away. These native
+  figures are of plain release builds, which are 1 to 4% slower on the phone.
+- Beside 180 degrees, over 18 open-sea tiles of Topo250, Rust's layer leaves nearly all of a cell blank and this one draws
+  the sea.

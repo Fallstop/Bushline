@@ -87,7 +87,7 @@ priv const CORNERS_HELD: u64 = 1024
 /// Put the corners on the tile's grid, which must hold them all.
 priv fn corners_finish(plan: CornerPlan, book: ShapeBook, grid: VertexGrid, shift: GridShift) -> Vec<Corner> {
     let out: Vec<Corner> = Vec.with_capacity(plan.count.to_u64())
-    let held = [Corner { x: 0, y: 0, ink: 0 }; 1024]
+    let held = [Corner { at: 0, ink: 0 }; 1024]
     let (at, fill): (u64, u64) = (0, 0)
     for run in plan.runs {
         let count = match run { .Fill { count, .. } => count, .Shape { nodes, .. } => nodes.len() }.to_u64()
@@ -120,24 +120,32 @@ priv fn corners_finish(plan: CornerPlan, book: ShapeBook, grid: VertexGrid, shif
 priv fn corners_of_fill(points: [Point], shift: GridShift, ink: u32, mut out: [Corner])
 requires out.len() == points.len()
 {
-    for i in 0..points.len() {
-        let (x, y) = grid_place(points[i], shift)
-        out[i] = Corner { x, y, ink }
-    }
+    for i in 0..points.len() { out[i] = Corner { at: grid_pack(grid_place(points[i], shift)), ink } }
 }
 
 /// 2^23. An f32 from here to twice as far is a whole number with its low bits in place.
 priv const CORNER_WHOLE: f32 = 8388608.0
 
-/// `grid_step` for values on the grid, eight at a time, each in the low 16 bits of its f32.
+/// `grid_step` for values on the grid, eight at a time, each in the low 16 bits of its lane.
 @inline(always)
-priv fn corners_steps(v: simd<f32, 8>, from: f32, per_metre: f32) -> [f32; 8] {
+@overflow(wrap)
+priv fn corners_steps(v: simd<f32, 8>, from: f32, per_metre: f32) -> simd<u32, 8> {
     let whole = std.simd.f32x8.splat(CORNER_WHOLE)
     let q = (v - std.simd.f32x8.splat(from)) * std.simd.f32x8.splat(per_metre)
     // Adding rounds a tie to even; one that went down is brought up.
     let near = q + whole
     let low = q - (near - whole) >= std.simd.f32x8.splat(0.5)
-    std.simd.f32x8.to_array(near + std.simd.f32x8.select(low, std.simd.f32x8.splat(1.0), std.simd.f32x8.splat(0.0)))
+    let bits = std.simd.u32x8.from_array([
+        near.lane(0).to_bits(), near.lane(1).to_bits(), near.lane(2).to_bits(), near.lane(3).to_bits()
+        near.lane(4).to_bits(), near.lane(5).to_bits(), near.lane(6).to_bits(), near.lane(7).to_bits()
+    ])
+    bits - std.simd.u32x8.select(low, std.simd.u32x8.splat(std.u32.MAX), std.simd.u32x8.splat(0))
+}
+
+/// Eight corners as one piece of memory, or compilers store them word by word.
+@inline(always)
+priv fn corners_store(places: simd<u32, 8>, ink: u32, mut out: [Corner]) requires out.len() == 8 {
+    for k in 0..8u64 { out[k] = Corner { at: places.lane(k), ink } }
 }
 
 @overflow(wrap)
@@ -149,7 +157,7 @@ requires ys.len() == xs.len() && out.len() == xs.len()
     if n < 8 {
         for i in 0..n {
             let (x, y) = shape_ground(xs[i], ys[i], place)
-            out[i] = Corner { x: grid_step(x, grid.x, per_metre), y: grid_step(y, grid.y, per_metre), ink }
+            out[i] = Corner { at: grid_pack((grid_step(x, grid.x, per_metre), grid_step(y, grid.y, per_metre))), ink }
         }
         return
     }
@@ -163,9 +171,8 @@ requires ys.len() == xs.len() && out.len() == xs.len()
         let (x, y) = (std.simd.f32x8.load_slice(xs, at) * kx, std.simd.f32x8.load_slice(ys, at) * ky)
         let steps_x = corners_steps(at_x + (x * cos - y * sin), grid.x, per_metre)
         let steps_y = corners_steps(at_y - (x * sin + y * cos), grid.y, per_metre)
-        for k in 0..8u64 {
-            out[at + k] = Corner { x: steps_x[k].to_bits().to_u16(), y: steps_y[k].to_bits().to_u16(), ink }
-        }
+        let places = steps_x & 0xffff | steps_y << 16
+        corners_store(places, ink, mut out[at..at + 8])
         i += 8
     }
 }

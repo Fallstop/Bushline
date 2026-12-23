@@ -1,0 +1,104 @@
+namespace web
+
+/// Every program the press uses. `LineApart` and `LineErase` draw the links of a strip each by itself.
+@derive(Copy, Eq, Show)
+pub enum Shade { Solid, SolidErase, Hatch, Bend, Line, LineApart, LineErase, Paper, Relief, White, Clear, Show }
+
+priv const SHADES: u64 = 12
+
+/// Programs started so far, 0 for one that is not, and those known to be linked.
+@derive(Copy)
+pub struct Programs { priv made: [u32; 12], priv ready: [bool; 12] }
+
+pub fn Programs.new() -> Programs { Programs { made: [0; 12], ready: [false; 12] } }
+
+priv fn Shade.index(s: Shade) -> u64 {
+    match s {
+        .Solid => 0, .SolidErase => 1, .Hatch => 2, .Bend => 3, .Line => 4, .LineApart => 5, .LineErase => 6
+        .Paper => 7, .Relief => 8, .White => 9, .Clear => 10, .Show => 11
+    }
+}
+
+/// The program that draws through a pipeline. Bends only overprint, and hatches and relief do not erase.
+priv fn shade_of(pipe: topo.Pipe) -> Shade {
+    match (pipe.kind, pipe.blend) {
+        (.Paper, _) => .Paper
+        (.Triangles, .Erase) => .SolidErase
+        (.Triangles, _) => .Solid
+        (.Hatched, _) => .Hatch
+        (.Bends, _) => .Bend
+        (.Strips, .Overprint) => .Line
+        (.Strips, .KnockOut) => .LineApart
+        (.Strips, .Erase) => .LineErase
+        (.Relief, _) => .Relief
+    }
+}
+
+/// Its vertex and fragment shaders. `spared` has it write zeros to a target it does not print on.
+priv fn Shade.sources(s: Shade, spared: bool) -> (str, str) {
+    let mark = "${SHADER_HEAD}${SHADER_VIEW}${SHADER_PROJECT}"
+    let ink = "${SHADER_HEAD}${if spared { SHADER_SPARED } else { "" }}${SHADER_VIEW}${SHADER_INK}"
+    let strip = "${SHADER_TRIANGLE}${SHADER_PEN}${SHADER_STRIP}"
+    let strip_ink = "${SHADER_STROKE}${SHADER_PEN}${SHADER_STRIP_INK}"
+    match s {
+        .Solid => ("${mark}${SHADER_CORNER}", "${ink}${SHADER_SOLID}")
+        .SolidErase => ("${mark}${SHADER_CORNER}", "${ink}${SHADER_ERASE}${SHADER_SOLID}")
+        .Hatch => ("${mark}${SHADER_CORNER}", "${ink}${SHADER_HATCH}")
+        .Bend => ("${mark}${SHADER_TRIANGLE}${SHADER_BEND}", "${ink}${SHADER_STROKE}${SHADER_BEND_INK}")
+        .Line => ("${mark}${strip}", "${ink}${strip_ink}")
+        .LineApart => ("${mark}${SHADER_APART}${strip}", "${ink}${strip_ink}")
+        .LineErase => ("${mark}${SHADER_APART}${strip}", "${ink}${SHADER_ERASE}${strip_ink}")
+        .Paper => ("${mark}${SHADER_QUAD}", "${ink}${SHADER_PAPER}")
+        .Relief => ("${mark}${SHADER_QUAD}", "${ink}${SHADER_RELIEF}")
+        .White => (shader_plain(SHADER_COVER), shader_plain("${SHADER_PAPER_WHITE}${SHADER_COMPOSE}"))
+        .Clear => (shader_plain(SHADER_COVER), shader_plain("${SHADER_PAPER_CLEAR}${SHADER_COMPOSE}"))
+        .Show => (shader_plain(SHADER_COVER_UPRIGHT), shader_plain(SHADER_SHOW))
+    }
+}
+
+priv fn shader_plain(body: str) -> str { "${SHADER_HEAD}${body}" }
+
+/// Start compiling a program if that has not begun. The browser does it off to the side until something waits for it.
+pub fn Programs.start(mut p: Programs, shade: Shade) needs { Gl } {
+    let i = shade.index()
+    if p.made[i] != 0 { return }
+    let (vertex, fragment) = shade.sources(!Gl.can_spare())
+    p.made[i] = Gl.new_program(vertex, fragment)
+}
+
+/// Whether every program started has linked, asking after no more once it is `until`, nor after one the browser may
+/// still be at. Once this is true no frame waits for a program.
+pub fn Programs.settle(mut p: Programs, until: u64) -> bool needs { Gl, std.sys.Clock } {
+    let all = true
+    for i in 0..SHADES {
+        if p.made[i] == 0 || p.ready[i] { continue }
+        if std.sys.Clock.now() < until && Gl.settled(p.made[i]) { p.finish(i) } else { all = false }
+    }
+    all
+}
+
+/// Make a program the current one, if need be once it has linked. One that did not link draws nothing, and the page looks
+/// for those after the first pictures.
+pub fn Programs.turn_to(mut p: Programs, shade: Shade) needs { Gl } {
+    let i = shade.index()
+    p.start(shade)
+    if !p.ready[i] { p.finish(i) }
+    Gl.use_program(p.made[i])
+}
+
+/// Which plates targets the current program prints on, for a context that cannot leave one out of a draw.
+pub fn Programs.write_on(p: Programs, shade: Shade, plates: topo.PlateSet) needs { Gl } {
+    Gl.write_on(p.made[shade.index()], !(plates is .High), !(plates is .Low))
+}
+
+priv fn Programs.finish(mut p: Programs, i: u64) needs { Gl } {
+    let program = p.made[i]
+    // The browser looks into a program on its first use, and waits for its GPU process to get through all it was told.
+    Gl.use_program(program)
+    p.ready[i] = true
+    // A sampler reads unit 0 until told otherwise.
+    if i == Shade.White.index() || i == Shade.Clear.index() {
+        Gl.aim_sampler(program, "plates_b", 1)
+        Gl.aim_sampler(program, "ramps", 2)
+    }
+}

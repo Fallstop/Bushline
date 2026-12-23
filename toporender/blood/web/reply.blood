@@ -1,0 +1,98 @@
+namespace web
+
+/// What a call answers with beyond its result: bytes in a buffer of the caller's, or why there are none.
+pub service Reply {
+    /// Start a buffer of `len` bytes, which the parts that follow fill from its start.
+    fn open(len: u64)
+    fn bytes(part: [u8])
+    fn halves(part: [u16])
+    fn words(part: [u32])
+    fn doubles(part: [f64])
+    fn corners(part: [topo.Corner])
+    fn bends(part: [topo.Bend])
+    fn strips(part: [topo.Strip])
+    /// Say what went wrong.
+    fn refuse(why: str)
+}
+
+/// The JavaScript that called. It copies each part out of wasm memory into a buffer of its own, so a
+/// tile's arrays are copied once.
+pub extern service Host {
+    fn open(len: u32) = "host_reply_open";
+    fn bytes(part: [u8], size: u32) = "host_reply_part";
+    fn halves(part: [u16], size: u32) = "host_reply_part";
+    fn words(part: [u32], size: u32) = "host_reply_part";
+    fn doubles(part: [f64], size: u32) = "host_reply_part";
+    fn corners(part: [topo.Corner], size: u32) = "host_reply_part";
+    fn bends(part: [topo.Bend], size: u32) = "host_reply_part";
+    fn strips(part: [topo.Strip], size: u32) = "host_reply_part";
+    fn refuse(why: [u8]) = "host_reply_refuse";
+}
+
+pub layer Reply.Host: Reply needs { Host } {
+    fn open(len: u64) { Host.open(len.to_u32()) }
+    fn bytes(part: [u8]) { Host.bytes(part, 1) }
+    fn halves(part: [u16]) { Host.halves(part, 2) }
+    fn words(part: [u32]) { Host.words(part, 4) }
+    fn doubles(part: [f64]) { Host.doubles(part, 8) }
+    fn corners(part: [topo.Corner]) { Host.corners(part, std.mem.size_of<topo.Corner>().to_u32()) }
+    fn bends(part: [topo.Bend]) { Host.bends(part, std.mem.size_of<topo.Bend>().to_u32()) }
+    fn strips(part: [topo.Strip]) { Host.strips(part, std.mem.size_of<topo.Strip>().to_u32()) }
+    fn refuse(why: str) { Host.refuse(why) }
+}
+
+/// A reply kept in memory, for tests and tools.
+pub struct ReplyMemory { pub promised: u64, pub bytes: std.bytes.Bytes, pub refusal: Option<str> }
+
+pub fn ReplyMemory.new() -> ReplyMemory { ReplyMemory { promised: 0, bytes: std.bytes.Bytes.new(), refusal: .None } }
+
+pub layer Reply.Memory(held: view Shared<Mutex<ReplyMemory>>): Reply {
+    fn open(len: u64) {
+        held.with_mutex { r =>
+            r.promised = len
+            r.bytes.clear()
+            r.refusal = .None
+        }
+    }
+    fn bytes(part: [u8]) { held.with_mutex { r => r.bytes.push_bytes(part) } }
+    fn halves(part: [u16]) {
+        held.with_mutex { r =>
+            for v in part { r.bytes.push_u16_le(v) }
+        }
+    }
+    fn words(part: [u32]) {
+        held.with_mutex { r =>
+            for v in part { r.bytes.push_u32_le(v) }
+        }
+    }
+    fn doubles(part: [f64]) {
+        held.with_mutex { r =>
+            for v in part { r.bytes.push_u64_le(v.to_bits()) }
+        }
+    }
+    fn corners(part: [topo.Corner]) {
+        held.with_mutex { r =>
+            for c in part {
+                r.bytes.push_u32_le(c.at)
+                r.bytes.push_u32_le(c.ink)
+            }
+        }
+    }
+    fn bends(part: [topo.Bend]) {
+        held.with_mutex { r =>
+            for b in part {
+                for v in b.points { r.bytes.push_u32_le(v) }
+                r.bytes.push_u32_le(b.pen)
+            }
+        }
+    }
+    fn strips(part: [topo.Strip]) {
+        held.with_mutex { r =>
+            for s in part {
+                for v in s.points { r.bytes.push_u32_le(v) }
+                r.bytes.push_u32_le(s.pen)
+            }
+        }
+    }
+    fn refuse(why: str) { held.with_mutex { r => r.refusal = .Some(why.clone()) } }
+}

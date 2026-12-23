@@ -1,0 +1,149 @@
+namespace topo
+
+// The boundary of a trip's offline map: the country within `TRIP_MARGIN` of its route, as one simple polygon
+// small enough to keep with a saved plan, which then never needs the route itself.
+
+/// Ground kept on every side of a route, metres.
+priv const TRIP_MARGIN: f64 = 500.0
+priv const METRES_PER_DEGREE: f64 = 110_500.0
+priv const TRIP_STRIPS: u64 = 160
+/// An outline of more than this much of the plain rectangle is not worth its vertices.
+priv const TRIP_WORTH: f64 = 0.97
+
+/// Which way strips run: ranged along longitude and reaching north and south, or the other way about.
+@derive(Copy)
+priv enum StripAxis { Longitude, Latitude }
+
+/// A position by strips, degrees: `along` the axis they are ranged on, and `across` it.
+@derive(Copy)
+priv struct StripPoint { along: f64, across: f64 }
+
+/// The part of a strip that is within the margin of the route; empty while `low` is above `high`.
+@derive(Copy)
+priv struct StripReach { low: f64, high: f64 }
+
+priv struct Envelope { ring: Vec<StripPoint>, area: f64 }
+
+@inline priv fn strip_point(axis: StripAxis, lng: f64, lat: f64) -> StripPoint {
+    match axis { .Longitude => StripPoint { along: lng, across: lat }, .Latitude => StripPoint { along: lat, across: lng } }
+}
+
+/// The outline of a trip as longitudes and latitudes in turn, degrees. `xy` holds its route the same way,
+/// with a pair of NaNs between separate runs. Empty if the route leaves the mainland's map or a rectangle
+/// serves as well.
+pub fn trip_outline(xy: [f64]) -> Vec<f64> {
+    let .Some(extent) = trip_extent(xy) else { return [] }
+    let dy = TRIP_MARGIN / METRES_PER_DEGREE
+    let dx = dy / (extent.min_y * (std.f64.PI / 180.0)).cos()
+    if extent.width() < dx || extent.height() < dy || extent.max_x + dx > 180.0 { return [] }
+    let wide = trip_envelope(xy, extent, dx, dy, .Longitude)
+    let high = trip_envelope(xy, extent, dx, dy, .Latitude)
+    let plain = (extent.width() + 2.0 * dx) * (extent.height() + 2.0 * dy)
+    if wide.area.min(high.area) >= TRIP_WORTH * plain { return [] }
+    let out: Vec<f64> = []
+    if wide.area <= high.area {
+        for p in wide.ring {
+            out.push(p.along)
+            out.push(p.across)
+        }
+    } else {
+        // Swapping the axes turned the ring over; from its end it goes round the usual way.
+        for i in 0..high.ring.len() {
+            let p = high.ring[high.ring.len() - 1 - i]
+            out.push(p.across)
+            out.push(p.along)
+        }
+    }
+    out
+}
+
+/// The box round a route, degrees, or `None` for one that is malformed or off the mainland's map.
+priv fn trip_extent(xy: [f64]) -> Option<Box> {
+    if xy.len() < 4 || xy.len() % 2 != 0 { return .None }
+    let extent = BOX_EMPTY
+    for i in 0..xy.len() / 2 {
+        let (lng, lat) = (xy[2 * i], xy[2 * i + 1])
+        if lng.is_nan() && lat.is_nan() { continue }
+        if !(lng >= 160.0 && lng <= 180.0 && lat >= -51.0 && lat <= -31.0) { return .None }
+        extent = extent.including(Ground { x: lng, y: lat })
+    }
+    .Some(extent)
+}
+
+/// The route's reach in narrow strips, joined into a ring. Both ends of a strip cover the whole of its reach,
+/// so bends and the margin stay inside, and loops and doublings back leave the ring simple. A closed circuit
+/// keeps the country it goes round.
+priv fn trip_envelope(xy: [f64], extent: Box, dx: f64, dy: f64, axis: StripAxis) -> Envelope {
+    let least = strip_point(axis, extent.min_x, extent.min_y)
+    let most = strip_point(axis, extent.max_x, extent.max_y)
+    let pad = strip_point(axis, dx, dy)
+    let start = least.along - pad.along
+    let span = most.along - least.along + 2.0 * pad.along
+    let count = (span / (0.6 * pad.along)).ceil().clamp(1.0, TRIP_STRIPS.to_f64()).to_u64()
+    let step = span / count.to_f64()
+    let strips: Vec<StripReach> = Vec.filled(count, StripReach { low: std.f64.INFINITY, high: -std.f64.INFINITY })
+    let last: Option<StripPoint> = .None
+    for i in 0..xy.len() / 2 {
+        if xy[2 * i].is_nan() {
+            last = .None
+            continue
+        }
+        let to = strip_point(axis, xy[2 * i], xy[2 * i + 1])
+        let from = last ?? to
+        last = .Some(to)
+        let (a, b) = if from.along <= to.along { (from, to) } else { (to, from) }
+        let first = std.num.min(((a.along - pad.along - start) / step).to_u64(), count - 1)
+        let end = std.num.min(((b.along + pad.along - start) / step).to_u64(), count - 1)
+        for s in first..=end {
+            // Meet the strip widened by the margin along, then widen the reach by the margin across. Long
+            // legs between far points are treated just as short ones.
+            let at = start + s.to_f64() * step
+            let (p, q) = if a.along == b.along { (a.across, b.across) } else {
+                (strip_leg(a, b, at - pad.along), strip_leg(a, b, at + step + pad.along))
+            }
+            strips[s] = StripReach { low: strips[s].low.min(p.min(q) - pad.across), high: strips[s].high.max(p.max(q) + pad.across) }
+        }
+    }
+    strips_ring(strips, start, step)
+}
+
+/// Where the leg from `a` to `b` is at `along`, or at its nearer end.
+@inline priv fn strip_leg(a: StripPoint, b: StripPoint, along: f64) -> f64 {
+    a.across + (b.across - a.across) * ((along - a.along) / (b.along - a.along)).clamp(0.0, 1.0)
+}
+
+priv fn strips_ring(strips: [StripReach], start: f64, step: f64) -> Envelope {
+    let low: Vec<StripPoint> = Vec.with_capacity(2 * strips.len() + 2)
+    let high: Vec<StripPoint> = Vec.with_capacity(strips.len() + 1)
+    let area = 0.0
+    let left = strips[0]
+    let (from, wide) = (start, left.high - left.low)
+    for i in 0..=strips.len() {
+        let right = if i < strips.len() { strips[i] } else { left }
+        let edge = StripReach { low: left.low.min(right.low), high: left.high.max(right.high) }
+        left = right
+        // Strips between separate runs may be empty: the ring spans them without adding a leg.
+        if edge.low > edge.high { continue }
+        let at = start + i.to_f64() * step
+        let width = edge.high - edge.low
+        area += (wide + width) * 0.5 * (at - from)
+        from = at
+        wide = width
+        strips_corner(mut low, StripPoint { along: at, across: edge.low })
+        strips_corner(mut high, StripPoint { along: at, across: edge.high })
+    }
+    while (try high.pop()).ok() is .Some(p) { low.push(p) }
+    Envelope { ring: move low, area }
+}
+
+/// Add a corner to one side of the ring, in place of the last if that is on a straight line to it, to well
+/// under a millimetre.
+priv fn strips_corner(mut side: Vec<StripPoint>, p: StripPoint) {
+    let n = side.len()
+    if n >= 2 {
+        let (a, b) = (side[n - 2], side[n - 1])
+        let t = (b.along - a.along) / (p.along - a.along)
+        if (b.across - (a.across + t * (p.across - a.across))).abs() < 1e-10 { side.truncate(n - 1) }
+    }
+    side.push(p)
+}

@@ -1,0 +1,43 @@
+namespace web.check
+
+/// `check PACK COUNT` or `check PACK LEVEL/X/Y ...` prints `key,offset,length,parcel_bytes,sha256` for each tile:
+/// what a worker would send the page. COUNT tiles are taken evenly from the pack's index.
+pub fn main() -> u8
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.TilesError, topo.PackError, bench.BenchError, web.WebError }
+{
+    let args = std.os.args()
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: check PACK COUNT | LEVEL/X/Y ...")
+        return 2
+    }
+    let files = topo.PackFiles.open(args[..1])?
+    defer topo.PackFiles.close(move files)
+    let head = std.bytes.Bytes.new()
+    files.read(0, 0, topo.PACK_PREFIX, mut head)?
+    files.read(0, 0, topo.Pack.header_len(head)?, mut head)?
+    let pack = topo.Pack.open(head)?
+    let entries = if (try std.num.parse_u64(args[1])).ok() is .Some(n) { spread(pack.entries, n) } else { bench.tiles_named(pack, args.view_of()[1..])? }
+    std.sys.Stdio.write_out("key,offset,compressed_bytes,parcel_bytes,sha256\n")?
+    let held: Shared<Mutex<web.ReplyMemory>> = Shared.new_mutex(web.ReplyMemory.new())
+    defer Shared.release_mutex(move held)
+    let shop = web.Shop.new()
+    shop.open(0, head)?
+    let block = std.bytes.Bytes.new()
+    for entry in entries {
+        files.read(0, entry.offset, entry.len.to_u64(), mut block)?
+        provide { web.Reply.Memory(held) } { shop.prepare(0, entry.key, block)? }
+        let (len, hash) = held.with_mutex { r => (r.bytes.len(), std.crypto.sha256(r.bytes)) }
+        let line = std.bytes.Bytes.new()
+        line.push_str("${bench.key_text(entry.key)},${entry.offset},${entry.len},$len,")
+        for b in hash { line.push_hex(b.to_u64(), 2, .Lower) }
+        line.push_byte('\n')
+        std.sys.Stdio.write_out(line)?
+    }
+    0
+}
+
+priv fn spread(entries: [topo.Entry], n: u64) -> Vec<topo.Entry> {
+    let count = std.num.min(n, entries.len())
+    [entries[i * entries.len() / count] for i in 0..count]
+}

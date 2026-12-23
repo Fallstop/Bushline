@@ -7,6 +7,10 @@ priv const TILE_ANGLE: f32 = 65536.0 / std.f32.TAU
 /// Longest side of a raster, in samples: within every GPU's texture limit.
 priv const TILE_MAX_SIDE: u32 = 2048
 
+/// Bytes of a block for each point there is to be room for. A point takes two at least and hardly ever less than four.
+/// Room that is never used costs nothing, except in WebAssembly, which never gives it back.
+priv const POINT_BYTES: u64 = if std.os.target() == .Wasm { 4 } else { 2 }
+
 @inline priv fn tile_span(start: u64, end: u64) -> Span { Span { start: start.to_u32(), end: end.to_u32() } }
 
 /// Refill `scene` from a decompressed tile block.
@@ -25,8 +29,8 @@ priv fn tile_decode_each(block: [u8], mut scene: Scene, narrow: bool, seen: (Sce
     if !wire_magic(mut w, b"TPT1") { fail .NotATile }
     scene.origin = wire_ground(mut w)?
     for _ in 0..wire_count(mut w)? { tile_tint(mut w, mut scene)? }
-    // No point takes less than two bytes. Room that is never used costs nothing, but moving a list that grows does.
-    let room = (block.len() - w.at) / 2 + POINT_BLANK.len()
+    // Moving a list that grows takes time.
+    let room = (block.len() - w.at) / POINT_BYTES + POINT_BLANK.len()
     if scene.points.cap() < room { vec_room(mut scene.points, room) }
     let marks = wire_count(mut w)?
     scene.marks.reserve(marks)

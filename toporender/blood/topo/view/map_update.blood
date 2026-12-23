@@ -33,6 +33,15 @@ pub fn MapView.update(mut m: MapView, pack: Pack, area: Box, upp: f64, view: () 
     m.reselect || m.ordered.len() > 0 || m.uploading() || more_ahead || m.stats.missing > 0
 }
 
+/// Ask for the tiles `area` will show, before there is a press to bring them to. Called again as they come in, it asks
+/// for those there was no room for.
+pub fn MapView.expect(mut m: MapView, pack: Pack, area: Box, upp: f64) needs { Loader } {
+    m.level = m.options.level ?? m.choose_level(pack, area, upp)
+    map_cover(mut m, pack, area)
+    let wishes = map_wish(mut m, pack, area)
+    let _ = map_order(mut m, pack, wishes.keys[..wishes.visible], [])
+}
+
 /// Note the tiles `area` touches. A tile once crowded out may fit beside different ones.
 priv fn map_cover(mut m: MapView, pack: Pack, area: Box) {
     let covered: Vec<Key> = []
@@ -111,12 +120,17 @@ priv fn map_accept(mut m: MapView, wishes: Wishes, key: Key, move sheet: Sheet) 
     if wish_on_screen(wishes, key) && map_held_bytes(m) + bytes > budget {
         map_evict_spare(mut m, wishes)
         if map_held_bytes(m) + bytes > budget {
-            m.waiting.retain { w => wish_on_screen(wishes, w.key) }
+            m.waiting.retain { w =>
+                let keep = wish_on_screen(wishes, w.key)
+                if !keep { Press.abandon(w.sheet) }
+                keep
+            }
         }
     }
     if map_held_bytes(m) + bytes > budget {
         // Too big ever to fit, or only beside what is on screen now.
         let _ = if bytes > budget { m.failed.insert(key) } else { m.crowded.insert(key) }
+        Press.abandon(sheet)
         return
     }
     m.waiting.push(WaitingTile { key, sheet: move sheet, bytes, wanted: 0 })
@@ -134,7 +148,7 @@ priv fn map_evict(mut m: MapView, key: Key) needs { Press } {
 
 /// Most wanted first. Tiles no longer wanted stay behind them, since views come back, and past
 /// `CACHE_SPARE` those longest unwanted go.
-priv fn map_rank_waiting(mut m: MapView, wishes: Wishes) {
+priv fn map_rank_waiting(mut m: MapView, wishes: Wishes) needs { Press } {
     let frame = m.frame
     let unwanted: u64 = 0
     for w in mut m.waiting {
@@ -144,16 +158,29 @@ priv fn map_rank_waiting(mut m: MapView, wishes: Wishes) {
         let (x, y) = (wish_rank(wishes, a.key) ?? std.u64.MAX, wish_rank(wishes, b.key) ?? std.u64.MAX)
         if x != y { x.cmp(y) } else { b.wanted.cmp(a.wanted) }
     }
-    if unwanted > CACHE_SPARE { m.waiting.truncate(m.waiting.len() - (unwanted - CACHE_SPARE)) }
+    if unwanted <= CACHE_SPARE { return }
+    let keep = m.waiting.len() - (unwanted - CACHE_SPARE)
+    for w in m.waiting.view_of()[keep..] { Press.abandon(w.sheet) }
+    m.waiting.truncate(keep)
 }
 
-/// Upload wanted tiles until the frame's time is spent, one at least.
+/// Bytes of a tile brought up between looks at the clock: few while the map moves, and most of a tile while it is
+/// still, which some presses do for less.
+priv const MAP_UPLOAD_SLICE: u64 = 65_536
+priv const MAP_UPLOAD_CHUNK: u64 = 2_097_152
+
+/// Upload wanted tiles until the frame's time is spent, one at least; a press that splits uploads may take
+/// several frames over one.
 priv fn map_upload(mut m: MapView, style: Style, wishes: Wishes) needs { Press, Loader, std.sys.Clock } fails { PressError } {
     let start = std.sys.Clock.now()
     // The queue is in order of want, so the wanted tiles come first.
+    let started = false
+    let slice = if m.options.upload_ns > UPLOAD_NS_MOVING { MAP_UPLOAD_CHUNK } else { MAP_UPLOAD_SLICE }
     while m.waiting.len() > 0 && m.waiting[0].wanted == m.frame {
-        if m.stats.uploads > 0 && std.sys.Clock.now() - start >= m.options.upload_ns { break }
+        if started && std.sys.Clock.now() - start >= m.options.upload_ns { break }
+        started = true
         let next = m.waiting[0]
+        if !Press.advance(next.sheet, slice)? { continue }
         let (key, bytes) = (next.key, next.bytes)
         let card = Card.of(next.sheet, style)
         let fit = MercatorFit.at(card.centre())
@@ -184,7 +211,7 @@ priv fn map_order(mut m: MapView, pack: Pack, wanted: [Key], ahead: [Key]) -> bo
 }
 
 priv fn map_start(mut m: MapView, pack: Pack, key: Key) needs { Loader } {
-    if m.options.hold_requests || m.ordered.len() >= Loader.width() || m.ordered.contains(key) { return }
+    if m.options.hold_requests || m.ordered.len() >= Loader.width(m.number) || m.ordered.contains(key) { return }
     let .Some(entry) = pack.find(key) else { return }
     m.ordered.insert(key, false)
     Loader.start(TileJob { pack: m.number, entry })

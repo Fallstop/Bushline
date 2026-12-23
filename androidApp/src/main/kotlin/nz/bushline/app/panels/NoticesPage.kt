@@ -71,6 +71,7 @@ fun ColumnScope.OpenSourceNotices() {
                 "\n\n" + context.asset("notices/dav1d.txt") + "\n\n" + context.asset("notices/libyuv.txt")
         }
     }
+    Expandable("Topo renderer · Blood, musl, FDLIBM and ruzstd") { context.asset("notices/topo-renderer.txt") }
     Expandable("MapLibre Android Gestures") { context.asset("notices/maplibre-gestures-android.md") }
     Expandable("Public Suffix List (in okhttp) · MPL-2.0") {
         "OkHttp includes a compiled copy of the Public Suffix List, https://publicsuffix.org/list/public_suffix_list.dat, " +

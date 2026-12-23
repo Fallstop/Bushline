@@ -1,0 +1,77 @@
+namespace web
+
+/// The two plates of one size and sample count, kept between frames.
+@derive(Copy)
+priv struct Plates {
+    width: u32
+    height: u32
+    samples: u32
+    /// Multisampled storage, or none at one sample.
+    smooth: [u32; 2]
+    /// What composition reads.
+    flat: [u32; 2]
+    /// Where marks go: the smooth storage, or at one sample the flat textures.
+    drawn: u32
+    /// Each flat texture alone, to resolve into; none at one sample.
+    resolved: [u32; 2]
+}
+
+/// A few sizes are kept, so changing resolution while the map moves allocates nothing.
+priv const MOST_PLATES: u64 = 3
+
+priv fn plates_index(g: Gpu, width: u32, height: u32, samples: u32) -> Option<u64> {
+    g.plates.find_index({ p => p.width == width && p.height == height && p.samples == samples })
+}
+
+priv fn gpu_plates(mut g: Gpu, width: u32, height: u32, samples: u32) -> Plates needs { Gl } {
+    if plates_index(g, width, height, samples) is .Some(i) {
+        // The one longest unused is the first to go.
+        let found = g.plates[i]
+        let _ = g.plates.try_remove(i)
+        g.plates.push(found)
+        return found
+    }
+    if g.plates.len() >= MOST_PLATES && g.plates.try_remove(0) is .Some(old) { plates_drop(old) }
+    let made = plates_make(width, height, samples)
+    g.plates.push(made)
+    made
+}
+
+priv fn plates_make(width: u32, height: u32, samples: u32) -> Plates needs { Gl } {
+    let flat = [gpu_flat_texture(GL_RGBA8, width, height), gpu_flat_texture(GL_RGBA8, width, height)]
+    if samples == 1 {
+        let drawn = gpu_framebuffer(2) { slot => Gl.attach_texture(slot, flat[slot.to_u64()]) }
+        return Plates { width, height, samples, smooth: [0; 2], flat, drawn, resolved: [0; 2] }
+    }
+    let smooth = [Gl.new_canvas(samples, GL_RGBA8, width, height), Gl.new_canvas(samples, GL_RGBA8, width, height)]
+    Plates {
+        width, height, samples, smooth, flat
+        drawn: gpu_framebuffer(2) { slot => Gl.attach_canvas(slot, smooth[slot.to_u64()]) }
+        resolved: [
+            gpu_framebuffer(1) { slot => Gl.attach_texture(slot, flat[0]) },
+            gpu_framebuffer(1) { slot => Gl.attach_texture(slot, flat[1]) },
+        ]
+    }
+}
+
+priv fn plates_drop(p: Plates) needs { Gl } {
+    for framebuffer in [p.drawn, p.resolved[0], p.resolved[1]] {
+        if framebuffer != 0 { Gl.drop_framebuffer(framebuffer) }
+    }
+    for canvas in p.smooth {
+        if canvas != 0 { Gl.drop_canvas(canvas) }
+    }
+    for texture in p.flat { Gl.drop_texture(texture) }
+}
+
+/// Average the samples of finished plates into their flat textures.
+priv fn plates_resolve(p: Plates) needs { Gl } {
+    if p.samples == 1 { return }
+    Gl.bind_framebuffer(GL_READ_FRAMEBUFFER, p.drawn)
+    for slot in 0u32..2 {
+        Gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER, p.resolved[slot.to_u64()])
+        Gl.resolve(slot, p.width, p.height)
+    }
+    // A tiled GPU then need not write the samples back to memory.
+    Gl.forget(2)
+}

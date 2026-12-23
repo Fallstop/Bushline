@@ -5,8 +5,10 @@ on:
     branches: [main]
     paths:
       - web/**
+      - toporender/blood/**
       - toporender/crates/**
       - toporender/Cargo.*
+      - tooling/blood.sh
       - androidApp/src/main/assets/glyphs/**
       - .github/workflows/deploy-web.yml
   workflow_dispatch:
@@ -27,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # It also has the wasm-ld that links the Blood module.
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -43,6 +46,17 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+
+      # tooling/blood.sh pins the version and the archive's SHA-256, and fetches it when it is not here.
+      - name: Blood compiler from an earlier run
+        uses: actions/cache@v6
+        with:
+          path: build/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('tooling/blood.sh') }}
+
+      # The runner's own is too old for the Blood module (toporender/blood/web/build.sh).
+      - name: Clang
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends clang-20
 
       - uses: pnpm/action-setup@v6
         with:
@@ -67,4 +81,6 @@ jobs:
           BUSHLINE_CF_ACCOUNT_ID: ${{ secrets.BUSHLINE_CF_ACCOUNT_ID }}
           BUSHLINE_WEB_DOMAIN: ${{ secrets.BUSHLINE_WEB_DOMAIN }}
           BUSHLINE_API_ORIGIN: ${{ secrets.BUSHLINE_API_ORIGIN }}
+          # Unset, or "rust" to go back to the Rust version of the Topo renderer.
+          BUSHLINE_TOPO: ${{ vars.BUSHLINE_TOPO }}
         run: sh scripts/deploy.sh

@@ -26,7 +26,7 @@ test "lines are cut where the plain rule cuts them" (seed: u64) {
         let slack = rng.range_i32(1, 2 * spread).to_f32() * 0.75
         path_cut(mut path, slack)
         let points = [(p.x.to_f32(), p.y.to_f32()) for p in line]
-        for i in 0..n.saturating_sub(2) { assert path.links[i] == ref_path_cut(points, i, slack) }
+        for i in 0..n.saturating_sub(2) { assert (path.pairs[i] != 0) == (ref_path_cut(points, i, slack) == 2) }
     }
 }
 
@@ -38,12 +38,12 @@ test "a straight run goes out in pairs of links and a sharp turn is cut" {
     let line = [Point { x: c.0, y: c.1 } for c in corners]
     path_load(mut path, line, 0, still)
     path_cut(mut path, 20.0)
-    assert path.links[0] == 2 && path.links[1] == 1 && path.links[2] == 1
+    assert path.pairs[0] != 0 && path.pairs[1] == 0 && path.pairs[2] == 0
     // Close enough together, any shape will do.
     path_cut(mut path, 200.0)
-    assert path.links[1] == 2 && path.links[2] == 2
-    assert path_bend(path, 0, 1, 5) == Bend { points: [0, 100, 100], pen: 5 }
-    assert path_bend(path, 0, 2, 5) == Bend { points: [0, 100, 200], pen: 5 }
+    assert path.pairs[1] != 0 && path.pairs[2] != 0
+    assert path_bend(path, 0, false, 5) == Bend { points: [0, 100, 100], pen: 5 }
+    assert path_bend(path, 0, true, 5) == Bend { points: [0, 100, 200], pen: 5 }
 }
 
 test "widths keep a thousandth of a millimetre" {

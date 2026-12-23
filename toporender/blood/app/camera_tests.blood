@@ -61,6 +61,25 @@ test "a surface turned a quarter is laid out upright" {
     let frame = frame_at((2000, 1080), 5.0, 0.0, (0.0, 0.0))
     for (turn, size) in [(0.0f32, (2000u32, 1080u32)), (std.f32.HALF_PI, (1080, 2000)), (std.f32.PI, (2000, 1080)), (-std.f32.HALF_PI, (1080, 2000))] {
         frame.prerotation = turn
+        frame.width = size.0.to_f64()
+        frame.height = size.1.to_f64()
         assert frame_size(frame) == size
+    }
+}
+
+test "a map on a framebuffer that is still the old window's shape keeps its own" {
+    let world = 512.0f64 * 1024.0
+    let frame = frame_at((1080, 2000), 10.0, 0.5, (world * 0.5, world * 0.25))
+    frame.width = 411.0
+    frame.height = 762.0
+    let upright = frame_camera(frame, false)
+    frame.framebuffer_width = 2000
+    frame.framebuffer_height = 1080
+    let stale = frame_camera(frame, false)
+    assert upright.size == (1080, 2000) && stale.size == (1079, 2000)
+    let (a, b) = (upright.mercator.to_px, stale.mercator.to_px)
+    for at in [(0.5f64, 0.25f64), (0.5005, 0.25), (0.5, 0.2505)] {
+        let (p, q) = (a.apply(at.0, at.1), b.apply(at.0, at.1))
+        assert (p.0 - q.0).abs() < 2.0 && (p.1 - q.1).abs() < 2.0
     }
 }

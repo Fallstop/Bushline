@@ -1,0 +1,233 @@
+namespace web
+
+// What `js/layer.js` calls. A layer lives in the module from `web_layer_new` on and goes by a handle; a handle that
+// names none changes nothing. A call that could not do its work has said why through `Reply`.
+
+/// A layer with what its press and its loader keep from frame to frame.
+priv struct Resident { layer: TopoLayer, gpu: Kept<Gpu>, mail: Kept<Mail> }
+
+// `render` bits, which the page knows by these numbers.
+priv const RENDER_DREW: u32 = 1
+priv const RENDER_LOADING: u32 = 2
+priv const RENDER_TOO_WIDE: u32 = 4
+/// Drawn straight into the map's framebuffer.
+priv const RENDER_SHARED: u32 = 8
+
+/// A layer of the pack with this header, for `workers` workers. 0 if the header cannot be read.
+@export("web_layer_new")
+pub fn web_layer_new(head: [u8], workers: u32) -> u64 {
+    provide { Host, Reply.Host } {
+        let .Some(pack) = settle(try offline_pack(head)) else { return 0 }
+        let mail = Mail.new()
+        mail.hire(workers)
+        std.hot.box_new(Resident { layer: TopoLayer.new(move pack), gpu: Kept.new(Gpu.new()), mail: Kept.new(move mail) })
+    }
+}
+
+@export("web_layer_drop")
+pub fn web_layer_drop(layer: u64) {
+    if std.hot.try_box_into_inner<Resident>(layer) is .Some(r) {
+        r.gpu.drop()
+        r.mail.drop()
+    }
+}
+
+/// Its tiles come from `workers` workers of its own, or with 0 from the main pack's.
+@export("web_layer_add_overview")
+pub fn web_layer_add_overview(layer: u64, head: [u8], workers: u32) {
+    provide { Host, Reply.Host } {
+        let .Some(pack) = settle(try offline_pack(head)) else { return }
+        let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r =>
+            if r.layer.has_overview() { return }
+            r.layer.add_overview(move pack)
+            r.mail.with { m => if workers == 0 { m.share() } else { m.hire(workers) } }
+        }
+    }
+}
+
+/// Everything the page may set, at once.
+@export("web_layer_configure")
+pub fn web_layer_configure(layer: u64, overview: bool, local_levels: bool, load_ahead: bool, max_upp: f64, single_sample_upp: f64) {
+    let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r =>
+        r.layer.want_overview = overview
+        r.layer.local_levels = local_levels
+        r.layer.load_ahead = load_ahead
+        r.layer.max_upp = if max_upp > 0.0 { max_upp } else { std.f64.INFINITY }
+        r.layer.single_sample_upp = single_sample_upp
+    }
+}
+
+@export("web_layer_retry")
+pub fn web_layer_retry(layer: u64) { let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r => r.layer.retry() } }
+
+@export("web_layer_redraw")
+pub fn web_layer_redraw(layer: u64) { let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r => r.layer.redraw() } }
+
+/// A worker's answer: `parcel` is the tile's, or 0 for none.
+@export("web_layer_receive")
+pub fn web_layer_receive(layer: u64, side: u32, worker: u32, level: u8, x: i32, y: i32, parcel: u32) {
+    let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r =>
+        r.mail.with { m => m.receive(worker, Letter { side, key: topo.Key { level, x, y }, parcel }) }
+    }
+}
+
+@export("web_layer_downloaded")
+pub fn web_layer_downloaded(layer: u64, side: u32, bytes: f64, cached: bool) {
+    let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r => r.mail.with { m => m.downloaded(side, bytes, cached) } }
+}
+
+/// Begin what needs no frame: programs link while the map gets ready.
+@export("web_layer_start")
+pub fn web_layer_start(layer: u64) {
+    provide { Host, Gl } {
+        let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r => r.gpu.with { g => gpu_start(mut g) } }
+    }
+}
+
+/// Order the tiles of a view that cannot be drawn yet.
+@export("web_layer_expect")
+pub fn web_layer_expect(layer: u64, width: u32, height: u32, camera: [f64]) {
+    let .Some(to_px) = page_camera(camera) else { return }
+    let ask = Ask { width: std.num.max(width, 1), height: std.num.max(height, 1), camera: to_px, scale: 1.0 }
+    provide { Host, Page, std.sys.Clock = Clock.Page } {
+        let _ = std.hot.try_with_box_mut<Resident, ()>(layer) { r => provide { Loader.Mail(r.mail) } { r.layer.expect(ask) } }
+    }
+}
+
+/// What `prepare` leaves, which the page knows by these numbers.
+priv const REST_WORK: u32 = 1
+priv const REST_TILES: u32 = 2
+
+/// Work towards the first frame of a view for about `ms`. Changes GL state as `web_layer_draw` does.
+@export("web_layer_prepare")
+pub fn web_layer_prepare(layer: u64, width: u32, height: u32, camera: [f64], ms: f64) -> u32 {
+    let .Some(ask) = page_ask(width, height, camera, 1.0) else { return 0 }
+    provide { Host, Page, Gl, Reply.Host, std.sys.Clock = Clock.Page } {
+        let until = std.sys.Clock.now() + (ms * 1.0e6).to_u64()
+        let done = std.hot.try_with_box_mut<Resident, Result<Rest, topo.PressError>>(layer) { r =>
+            provide { Press.WebGl(r.gpu), Loader.Mail(r.mail) } { try r.layer.prepare(ask, until) }
+        }
+        match resident_done(move done) ?? .Nothing {
+            .Work => REST_WORK
+            .Tiles => REST_TILES
+            .Nothing => 0
+        }
+    }
+}
+
+/// Draw a frame, to be shown by `web_layer_show`. `camera` maps Web Mercator world units (0 to 1, y down) to pixels:
+/// x = c0 mx + c1 my + c2, y = c3 mx + c4 my + c5.
+@export("web_layer_draw")
+pub fn web_layer_draw(layer: u64, width: u32, height: u32, camera: [f64], scale: f64) -> u32 {
+    let .Some(ask) = page_ask(width, height, camera, scale) else { return 0 }
+    provide { Host, Page, Gl, Reply.Host, std.sys.Clock = Clock.Page } {
+        let done = std.hot.try_with_box_mut<Resident, Result<Outcome, topo.PressError>>(layer) { r =>
+            provide { Press.WebGl(r.gpu), Loader.Mail(r.mail) } { try r.layer.draw(ask) }
+        }
+        match resident_done(move done) {
+            .Some(outcome) => page_bits(outcome)
+            .None => 0
+        }
+    }
+}
+
+/// Put what was drawn into the framebuffer the page gave as its own.
+@export("web_layer_show")
+pub fn web_layer_show(layer: u64) {
+    provide { Host, Page, Gl, Reply.Host, std.sys.Clock = Clock.Page } {
+        let _ = resident_done(std.hot.try_with_box_mut<Resident, Result<(), topo.PressError>>(layer) { r =>
+            provide { Press.WebGl(r.gpu) } { try r.layer.show() }
+        })
+    }
+}
+
+/// What came of drawing, or none once the page has been told why nothing did.
+priv fn resident_done<T>(move done: Option<Result<T, topo.PressError>>) -> Option<T> needs { Reply } {
+    match move done ?? .Err(.StaleHandle) {
+        .Ok(out) => .Some(out)
+        .Err(why) => {
+            Reply.refuse(press_text(why))
+            .None
+        }
+    }
+}
+
+priv fn page_ask(width: u32, height: u32, camera: [f64], scale: f64) -> Option<Ask> {
+    .Some(Ask { width: std.num.max(width, 1), height: std.num.max(height, 1), camera: page_camera(camera)?, scale })
+}
+
+priv fn page_camera(c: [f64]) -> Option<topo.Mercator> {
+    if c.len() != 6 { return .None }
+    .Some(topo.Mercator { to_px: topo.Affine { a: c[0], b: c[1], c: c[2], d: c[3], e: c[4], f: c[5] } })
+}
+
+priv fn page_bits(outcome: Outcome) -> u32 needs { Page } {
+    match outcome {
+        .Drew { loading, again } => {
+            if again { Page.again() }
+            RENDER_DREW | RENDER_SHARED | if loading { RENDER_LOADING } else { 0 }
+        }
+        .Waiting => {
+            Page.again()
+            RENDER_LOADING
+        }
+        .TooWide => RENDER_TOO_WIDE
+        .Nowhere => 0
+    }
+}
+
+priv fn press_text(why: topo.PressError) -> str {
+    match why {
+        .NoDevice => "GPU device: this browser has no WebGL2"
+        .OutOfMemory => "GPU error: out of memory"
+        .DeviceLost => "GPU device lost"
+        .StaleHandle => "GPU error: something drawn is gone"
+        .Refused { code } => "GPU error: ${code}"
+    }
+}
+
+/// Answer a question about a layer in doubles.
+priv fn resident_answer(layer: u64, f: |mut Resident| -> Vec<f64>) needs { Reply } {
+    post_doubles(std.hot.try_with_box_mut<Resident, Vec<f64>>(layer, f) ?? [])
+}
+
+/// 0 for a view that can be drawn, 1 too wide, 2 off the pack; its ground metres per pixel; the most there may be.
+@export("web_layer_check_view")
+pub fn web_layer_check_view(layer: u64, width: u32, height: u32, camera: [f64]) {
+    let to_px = page_camera(camera)
+    provide { Host, Reply.Host } {
+        resident_answer(layer) { r =>
+            let .Some(at) = to_px else { return [2.0, 0.0, 0.0] }
+            let v = r.layer.check_view(std.num.max(width, 1), std.num.max(height, 1), at)
+            [match v.state { .Fine => 0.0, .TooWide => 1.0, .Outside => 2.0 }, v.upp, v.widest]
+        }
+    }
+}
+
+@export("web_layer_extent")
+pub fn web_layer_extent(layer: u64) { provide { Host, Reply.Host } { resident_answer(layer) { r => r.layer.extent() } } }
+
+@export("web_layer_stats")
+pub fn web_layer_stats(layer: u64) {
+    provide { Host, Reply.Host } { resident_answer(layer) { r => r.layer.stats(r.mail.with { m => m.take_opened() }) } }
+}
+
+@export("web_layer_overlay")
+pub fn web_layer_overlay(layer: u64) {
+    provide { Host, Reply.Host } {
+        resident_answer(layer) { r =>
+            let nets: Vec<NetStats> = r.mail.with { m => m.net() }
+            r.layer.overlay(nets)
+        }
+    }
+}
+
+@export("web_layer_counts")
+pub fn web_layer_counts(layer: u64) {
+    provide { Host, Reply.Host } { resident_answer(layer) { r => [n.to_f64() for n in r.layer.counts()] } }
+}
+
+@export("web_layer_drew_overview")
+pub fn web_layer_drew_overview(layer: u64) -> bool {
+    std.hot.try_with_box<Resident, bool>(layer) { r => r.layer.drew_overview } ?? false
+}

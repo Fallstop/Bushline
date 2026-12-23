@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { toNztm } from '../lib/geo';
+import { runsTopo } from '../lib/simd';
 import { getMap, retryTopo, useMap, vectorDraws, zoomVisibleTo } from '../map/controller';
 import type { TopoStatus } from '../map/topoLayer';
 import { useApp } from '../state/store';
 import { Icon } from './icons';
 
 /** Why vector Topo is not what the map shows, in words, or null when it is. */
-export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed' | 'partial' | 'reduced'; text: string; zoomTo?: number } | null {
+export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed' | 'unable' | 'partial' | 'reduced'; text: string; zoomTo?: number } | null {
   const basemap = useApp((s) => s.basemap);
   const status = useMap((s) => s.topoStatus);
   const error = useMap((s) => s.topoError);
@@ -14,6 +15,7 @@ export function useVectorProblem(): { kind: 'zoom' | 'outside' | 'failed' | 'par
   const coarse = useMap((s) => Math.round(Math.log2(s.mpp) * 4));
   void coarse;
   if (basemap !== 'topo') return null;
+  if ((error || status?.state === 'failed') && !runsTopo()) return { kind:'unable', text:'This browser cannot draw Topo. Showing OpenStreetMap.' };
   if (error || status?.state === 'failed') return { kind:'failed', text:'Topo unavailable. Showing OpenStreetMap.' };
   if (status?.tiles.unavailable && (status.state === 'drawing' || status.state === 'loading')) {
     return { kind: 'partial', text: status.tiles.shown ? 'Part of this Topo map is missing.' : 'Topo tiles missing. Showing OpenStreetMap.' };
@@ -44,7 +46,7 @@ export function TopoNotice({ offline = false }: { offline?: boolean }) {
       zoomVisibleTo(z >= 11.1 ? 10.7 : z >= 8.8 ? 8.3 : 5);
     };
     const detail = gap ? ' · Topo detail missing' : problem?.kind === 'reduced' ? ' · Reduced Topo detail'
-      : problem?.kind === 'failed' ? ' · Topo unavailable' : '';
+      : problem?.kind === 'failed' || problem?.kind === 'unable' ? ' · Topo unavailable' : '';
     return <div className="status-slip quiet" role="status">
       <Icon name="noSignal" size={16} /><span>Offline{detail}</span>
       {gap ? <button className="slip-action" onClick={wider}>Wider map</button>

@@ -1,0 +1,89 @@
+namespace topo
+
+priv const NAN: f64 = std.f64.NAN
+
+/// `half` metres of ground each way from a position.
+priv fn cover_around(lng: f64, lat: f64, half: f64) -> Box {
+    BOX_EMPTY.including(LngLat { lng, lat }.to_ground()).grown(half, half)
+}
+
+priv fn cover_trip(xy: [f64]) -> Option<Outline> { Outline.of(trip_outline(xy)) }
+
+test "a route that is malformed, off the map or no better than a rectangle has no outline" {
+    let routes: [[f64]; 7] = [
+        []
+        [173.0, -42.0, 174.0]
+        [173.0, -42.0, NAN, -40.0]
+        [NAN, NAN, NAN, NAN]
+        [173.0, -42.0, 180.0, -41.0]
+        [173.0, -42.0, 173.0, -41.0]
+        [173.0, -42.0, 173.2, -42.0, 173.2, -41.8, 173.0, -41.8, 173.0, -42.0]
+    ]
+    for route in routes { assert trip_outline(route).is_empty() }
+}
+
+test "an outline needs three corners on the map, and not too many" {
+    assert Outline.of([173.0, -42.0, 173.0, -41.0]) is .None
+    assert Outline.of([173.0, -42.0, 173.0, -41.0, 174.0]) is .None
+    assert Outline.of([173.0, -42.0, 173.0, -41.0, NAN, -41.0]) is .None
+    assert Outline.of(Vec.filled(2 * OUTLINE_VERTICES + 2, 0.0f64)) is .None
+}
+
+test "sparse legs, bends and separate runs all keep their margin" {
+    let routes: [[f64]; 3] = [
+        [173.0, -42.0, 173.45, -41.5, 173.25, -41.6, 173.15, -41.35]
+        [173.0, -41.8, 173.05, -41.9, NAN, NAN, 173.8, -41.15, 173.6, -41.3]
+        [173.0, -41.8, 173.0, -41.5, 173.5, -41.5, 173.55, -41.2]
+    ]
+    let reach = TRIP_MARGIN / 111_195.0
+    for route in routes {
+        assert trip_outline(route).len() <= 4 * (TRIP_STRIPS + 1)
+        let outline = cover_trip(route).get()?
+        for i in 1..route.len() / 2 {
+            let (ax, ay, bx, by) = (route[2 * i - 2], route[2 * i - 1], route[2 * i], route[2 * i + 1])
+            if ax.is_nan() || bx.is_nan() { continue }
+            for k in 0..=128 {
+                let t = k.to_f64() / 128.0
+                let (lng, lat) = (ax + (bx - ax) * t, ay + (by - ay) * t)
+                for turn in 0..8 {
+                    let (sin, cos) = (turn.to_f64() * std.f64.PI / 4.0).sin_cos()
+                    let east = reach * cos / (lat * std.f64.PI / 180.0).cos()
+                    assert outline.touches(cover_around(lng + east, lat + reach * sin, 0.0))
+                }
+            }
+        }
+    }
+}
+
+test "an outline touches what it crosses, lies in or holds, and not the corners it cuts" {
+    let outline = cover_trip([173.0, -42.0, 173.5, -41.5]).get()?
+    for half in [100.0f64, 2000.0, 50_000.0] { assert outline.touches(cover_around(173.25, -41.75, half)) }
+    assert !outline.touches(cover_around(173.05, -41.55, 5000.0))
+}
+
+test "an outline takes fewer tiles than its rectangle, from every level a map draws" {
+    let keys: Vec<Key> = []
+    for level in [0u8, 1, 2, MAX_MAP_LEVEL + 1] {
+        for x in 0i32..80 {
+            for y in 0i32..80 { keys.push(kit_key(level, x, y)) }
+        }
+    }
+    let pack = kit_pack(LngLat { lng: 172.9, lat: -42.1 }.to_ground(), keys)
+    let outline = cover_trip([173.0, -42.0, 173.5, -41.5]).get()?
+    let b = outline.degrees
+    let wide = [e.offset for e in pack.tiles_in(b.min_x, b.min_y, b.max_x, b.max_y)]
+    let narrow = pack.tiles_under(outline)
+    assert narrow.len() < wide.len() / 2
+    assert narrow.all({ e => wide.contains(e.offset) })
+    let middle = cover_around(173.25, -41.75, 0.0)
+    for level in [0u8, 1, 2] {
+        assert narrow.any({ e => e.key.level == level && box_touches(pack.tile_box(e.key), middle) })
+    }
+    assert !narrow.any({ e => e.key.level > MAX_MAP_LEVEL })
+}
+
+test "a pack for maps has its native level" {
+    let whole = pack_sample_pack(PACK_VERSION, 1000.0, 0)
+    assert Pack.open_map(whole)?.entries.len() == Pack.open(whole)?.entries.len()
+    assert (try Pack.open_map(b"TOPOPACK")) is .Err(.Truncated)
+}

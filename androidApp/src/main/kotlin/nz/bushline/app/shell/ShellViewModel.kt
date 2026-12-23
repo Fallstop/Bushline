@@ -68,6 +68,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<ShellState> = _state.asStateFlow()
     val planTaps = PlanTaps(viewModelScope, ::update)
     val network get() = graph.network
+    val mapDevice get() = graph.mapDevice.generation
     val drawingBoundary = graph.offline.draft.map { it?.editing == true }.distinctUntilChanged()
 
     fun boundaryPoint(at: LatLon) {

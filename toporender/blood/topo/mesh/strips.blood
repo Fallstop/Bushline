@@ -23,11 +23,11 @@ priv fn strip_width(width: f32) -> u32 { std.f32.clamp(width * 1000.0, 0.0, 6553
 priv const PATH_POINTS: u64 = 256
 
 /// A stretch of the scene's points, `held` of them from `from` on, whatever lines they belong to: their places on the
-/// tile's grid, packed and apart, and whether what is drawn from each may have one link or two. The arrays hold `PATH_POINTS` and 16 more, for the widest
-/// load past the last.
-priv struct StripPath { from: u64, held: u64, points: [u32; 272], x: [f32; 272], y: [f32; 272], links: [u32; 272] }
+/// tile's grid, packed and apart, and whether what is drawn from each may have two links: 0 if not. The arrays hold
+/// `PATH_POINTS` and 16 more, for the widest load past the last.
+priv struct StripPath { from: u64, held: u64, points: [u32; 272], x: [f32; 272], y: [f32; 272], pairs: [u32; 272] }
 
-priv fn path_new() -> StripPath { StripPath { from: 0, held: 0, points: [0; 272], x: [0.0; 272], y: [0.0; 272], links: [0; 272] } }
+priv fn path_new() -> StripPath { StripPath { from: 0, held: 0, points: [0; 272], x: [0.0; 272], y: [0.0; 272], pairs: [0; 272] } }
 
 /// Add a mark's solid lines whole.
 priv fn strips_add_lines(mut s: TileStrokes, mut path: StripPath, scene: Scene, shift: GridShift, run: LineRun, pen: StripPen) {
@@ -89,11 +89,11 @@ priv fn bends_add_between(mut b: LineBlocks<Bend>, path: StripPath, from: u64, t
         let held = b.held
         while held < LINE_BLOCK && at + 2 <= to {
             // A guess at the branch is quicker than waiting to learn where the next bend begins.
-            if path.links[at] == 2 {
-                b.block[held] = path_bend(path, at, 2, pen)
+            if path.pairs[at] != 0 {
+                b.block[held] = path_bend(path, at, true, pen)
                 at += 2
             } else {
-                b.block[held] = path_bend(path, at, 1, pen)
+                b.block[held] = path_bend(path, at, false, pen)
                 at += 1
             }
             held += 1
@@ -101,7 +101,7 @@ priv fn bends_add_between(mut b: LineBlocks<Bend>, path: StripPath, from: u64, t
         b.held = held
         if held == LINE_BLOCK { bends_flush(mut b) }
     }
-    if at < to { bends_add(mut b, path_bend(path, at, 1, pen)) }
+    if at < to { bends_add(mut b, path_bend(path, at, false, pen)) }
 }
 
 @inline(always)
@@ -139,7 +139,7 @@ priv fn path_cut(mut path: StripPath, slack: f32) {
         let (x2, y2) = (std.simd.f32x8.load_slice(path.x, i + 2) - x0, std.simd.f32x8.load_slice(path.y, i + 2) - y0)
         let across = x2 * y1 - y2 * x1
         let both = across * across < most * (x2 * x2 + y2 * y2 + most)
-        std.simd.u32x8.store_slice(std.simd.u32x8.select(both, std.simd.u32x8.splat(2), std.simd.u32x8.splat(1)), mut path.links, i)
+        std.simd.u32x8.store_slice(std.simd.u32x8.select(both, std.simd.u32x8.splat(std.u32.MAX), std.simd.u32x8.splat(0)), mut path.pairs, i)
         i += 8
     }
 }
@@ -147,8 +147,10 @@ priv fn path_cut(mut path: StripPath, slack: f32) {
 /// A bend of a single link stops where that does.
 @inline(always)
 @overflow(wrap)
-priv fn path_bend(path: StripPath, at: u64, links: u64, pen: u32) -> Bend {
-    Bend { points: [path.points[at], path.points[at + 1], path.points[at + links]], pen }
+priv fn path_bend(path: StripPath, at: u64, pair: bool, pen: u32) -> Bend {
+    let p = std.simd.u32x4.load_slice(path.points, at)
+    let words = std.simd.u32x4.from_array([p.lane(0), p.lane(1), if pair { p.lane(2) } else { p.lane(1) }, pen])
+    Bend { points: [words.lane(0), words.lane(1), words.lane(2)], pen: words.lane(3) }
 }
 
 @inline(always)

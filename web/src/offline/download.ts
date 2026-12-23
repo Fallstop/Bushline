@@ -1,7 +1,8 @@
 import type { LngLat } from '../lib/geo';
 import type { Release } from '../lib/api';
 import type { Bounds } from '../planner/model';
-import { packHead, pointerOf } from '../map/topoBoot';
+import { packHead } from '../map/packHead';
+import { pointerOf } from '../map/topoBoot';
 import { discardIndex, firstRequest, indexBytes } from '../map/packIndex';
 import { sha256 } from '../lib/api';
 import { rangeBytes, storeRange } from '../map/packCache';

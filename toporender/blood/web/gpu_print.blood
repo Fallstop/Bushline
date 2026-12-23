@@ -1,0 +1,120 @@
+namespace web
+
+/// A view where a uniform buffer may be bound to it: offsets of up to 256 bytes apart are all WebGL2 promises.
+@repr(C)
+pub struct ViewSlot { pub view: topo.ViewUniform, priv gap: [topo.Vec4; 9] }
+
+priv const VIEW_SLOT: u32 = 1280
+priv const VIEW_BYTES: u32 = 1136
+priv const VIEW_GAP: topo.Vec4 = topo.Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }
+
+priv fn gpu_print(mut g: Gpu, run: topo.PlateRun) needs { Gl } fails { topo.PressError } {
+    if run.views.len() != run.tiles.len() || !run.tiles.all({ id => g.tiles.contains(id.slot) }) { fail .StaleHandle }
+    let .Some(look) = g.looks.get_view(g.look) else { fail .StaleHandle }
+    let hatches = look.hatches
+    while gpu_unbaked(g) > 0 { gpu_bake_hatch(mut g)? }
+    let plates = gpu_plates(mut g, run.width, run.height, run.samples)
+    Gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER, plates.drawn)
+    Gl.size_view(run.width, run.height)
+    if run.first { Gl.clear() }
+    gpu_views(g, run.views)
+    gpu_draw(mut g, run.tiles, 0, run.draws, hatches)
+    if run.last { plates_resolve(plates) }
+}
+
+/// What is bound, to bind it only when it changes.
+@derive(Copy)
+priv struct Bound { tile: u32, pipe: topo.Pipe, vertices: u32 }
+
+/// Bring up the views that draws are seen through.
+priv fn gpu_views(g: Gpu, views: [topo.ViewUniform]) needs { Gl } {
+    if views.len() == 0 { return }
+    Gl.bind_buffer(GL_UNIFORM_BUFFER, g.views)
+    // Fresh storage each time, so the views of a run still being drawn are not waited for.
+    Gl.size_buffer(GL_UNIFORM_BUFFER, VIEW_SLOT * views.len().to_u32(), GL_STREAM_DRAW)
+    let slots: Vec<ViewSlot> = [ViewSlot { view: v.clone(), gap: [VIEW_GAP; 9] } for v in views]
+    Gl.write_views(GL_UNIFORM_BUFFER, 0, slots, VIEW_SLOT)
+}
+
+/// Draw on the bound plates, the first of `tiles` through view `first` and so on. Every tile must be live.
+/// `hatches` is the texture of the style in use.
+priv fn gpu_draw(mut g: Gpu, tiles: [topo.TileId], first: u32, draws: [topo.Draw], hatches: u32) needs { Gl } {
+    if draws.len() == 0 { return }
+    let links = g.links
+    // The factors serve knocking out; the lightest and the heaviest take none.
+    Gl.blend(GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+    let bound: Option<Bound> = .None
+    for draw in draws {
+        let now = bound ?? Bound { tile: std.u32.MAX, pipe: draw.pipe, vertices: 0 }
+        if now.tile != draw.tile {
+            Gl.aim_uniforms(g.views, VIEW_SLOT * (first + draw.tile), VIEW_BYTES)
+            now.tile = draw.tile
+        }
+        if bound.is_none() || now.pipe != draw.pipe {
+            draw_pipe(mut g.programs, if bound.is_some() { .Some(now.pipe) } else { .None }, draw.pipe)
+            if draw.pipe.kind is .Hatched { Gl.bind_texture(0, GL_TEXTURE_2D_ARRAY, hatches) }
+            now.pipe = draw.pipe
+        }
+        let _ = g.tiles.modify(tiles[draw.tile.to_u64()].slot) { t => draw_one(mut t, draw, links, mut now.vertices) }
+        bound = .Some(now)
+    }
+    // What clears, resolves and composes writes every target.
+    Gl.print_on(true, true)
+}
+
+/// Turn from one pipeline to the next.
+priv fn draw_pipe(mut programs: Programs, was: Option<topo.Pipe>, pipe: topo.Pipe) needs { Gl } {
+    let shade = shade_of(pipe)
+    let same_shade = was is .Some(w) && shade_of(w) == shade
+    let same_blend = was is .Some(w) && w.blend == pipe.blend
+    if !same_shade { programs.turn_to(shade) }
+    if !same_blend { draw_blend(pipe.blend) }
+    if Gl.can_spare() { Gl.print_on(!(pipe.plates is .High), !(pipe.plates is .Low)) } else { programs.write_on(shade, pipe.plates) }
+}
+
+/// `MAX` keeps the heaviest coverage printed on each plate. Fragments are premultiplied, so knocking out is
+/// source-over. An erasing fragment is 1 everywhere but its own plate, so `MIN` clears that alone.
+priv fn draw_blend(blend: topo.Blend) needs { Gl } {
+    match blend {
+        .Overprint => Gl.blend_by(GL_MAX)
+        .KnockOut => Gl.blend_by(GL_FUNC_ADD)
+        .Erase => Gl.blend_by(GL_MIN)
+    }
+}
+
+/// `bound` is the vertex array already bound.
+priv fn draw_one(mut t: Tile, draw: topo.Draw, links: u32, mut bound: u32) needs { Gl } {
+    match draw.pipe.kind {
+        .Triangles | .Hatched => {
+            draw_turn(mut bound, feed_vertices(mut t, .Corners, draw.base, links))
+            if t.short { Gl.draw_indexed(draw.count, GL_UNSIGNED_SHORT, draw.first * 2) } else { Gl.draw_indexed(draw.count, GL_UNSIGNED_INT, draw.first * 4) }
+        }
+        .Bends => {
+            draw_turn(mut bound, feed_vertices(mut t, .Bends, draw.first, links))
+            Gl.draw_instances(GL_TRIANGLES, 3, draw.count)
+        }
+        .Strips => {
+            draw_turn(mut bound, feed_vertices(mut t, .Strips, draw.first, links))
+            if draw.pipe.blend is .Overprint {
+                Gl.draw_instances(GL_TRIANGLES, 3, draw.count)
+            } else {
+                Gl.draw_indexed_instances(LINK_CORNERS.len().to_u32(), GL_UNSIGNED_SHORT, draw.count)
+            }
+        }
+        .Paper => {
+            draw_turn(mut bound, t.quads)
+            Gl.draw(GL_TRIANGLES, 0, 6)
+        }
+        .Relief => {
+            draw_turn(mut bound, t.quads)
+            Gl.bind_texture(0, GL_TEXTURE_2D, t.tints[draw.item.to_u64()])
+            Gl.draw(GL_TRIANGLES, 6 * (1 + draw.item), 6)
+        }
+    }
+}
+
+priv fn draw_turn(mut bound: u32, vertices: u32) needs { Gl } {
+    if bound == vertices { return }
+    Gl.bind_vertices(vertices)
+    bound = vertices
+}

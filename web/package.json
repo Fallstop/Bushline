@@ -19,6 +19,7 @@
     "test:offline": "node scripts/check-offline.mjs && node scripts/check-offline.mjs --mobile",
     "test:history": "node scripts/check-trips.mjs --history-only && node scripts/check-trips.mjs --history-only --mobile",
     "test:recovery": "node scripts/check-trips.mjs --recovery-only && node scripts/check-trips.mjs --recovery-only --mobile",
+    "test:start": "node scripts/check-trips.mjs --start-only && node scripts/check-trips.mjs --start-only --mobile",
     "test:draw": "node scripts/check-trips.mjs --draw-only && node scripts/check-trips.mjs --draw-only --mobile",
     "bench:topo": "node scripts/check-offline.mjs --topo-bench",
     "bench:doc": "node scripts/check-offline.mjs --doc-bench",

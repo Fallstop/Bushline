@@ -18,10 +18,10 @@ Phase 2 is a compact tile format and a GPU core for phones and browsers.
 | `crates/topo-gpu` | The GPU renderer (wgpu): scene to buffers, plates pass, composition pass. |
 | `crates/topo-view` | A map view over a pack: camera and tile cache, no windowing. |
 | `crates/topo-app` | Interactive viewer (winit) for desktop and, as WebAssembly, the browser. |
-| `crates/topo-web` | The vector Topo layer of Bushline's web app (`../web`): draws a pack under a MapLibre map, placing each NZTM tile into Web Mercator by a second-order fit, with tiles streamed by range request and prepared in Web Workers. |
+| `crates/topo-web` | The Rust version of the vector Topo layer of Bushline's web app, which `BUSHLINE_TOPO=rust` builds the site with (`../web`): draws a pack under a MapLibre map, placing each NZTM tile into Web Mercator by a second-order fit, with tiles streamed by range request and prepared in Web Workers. |
 | `crates/topo-layer` | A pack as a layer of another map: drawn into cached cells that the host places with its own camera, so a moving map redraws almost nothing. No platform code. |
 | `crates/topo-android` | The Topo basemap of Bushline's Android app, as a custom layer on MapLibre Native's own Vulkan device: a shim over `blood/app` on phones, and `topo-layer` on emulators. See `../docs/vector-topo.md`. |
-| `blood/` | The pack reader, mesher, cell cache and Vulkan renderer written in Blood, which draws Topo on phones. `topo` has no platform code, `vulkan` draws, `app` is the C library for Android, `bench` measures. See `blood/PERFORMANCE.md`. |
+| `blood/` | The pack reader, mesher, cell cache and renderer written in Blood, which draws Topo on phones and on the web. `topo` has no platform code. `vulkan` draws, and `app` is the C library for Android. `web` draws with WebGL2: `web/build.sh` makes the browser module, and `web/js` stands between it and the page. `bench` measures. See `blood/PERFORMANCE.md`. |
 | `crates/topo-net` | The walking network: every road and track as one routable graph in tiles, and the router over it. Pure Rust, no I/O. See `NETWORK.md`. |
 | `crates/topo-netbuild` | Builds the network from LINZ roads and tracks and DOC's track records. |
 | `crates/topo-cli` | `topo compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`, `network`, `net-info`, `route`. |
@@ -158,7 +158,7 @@ check worker transfers and compare rendered pixels.
 `Placement`: an affine map from ground to output pixels plus second-order
 terms, evaluated at the tile's centre. A flat NZTM view is the exact affine
 case. The web app passes NZTM-to-Web-Mercator placements fitted from the
-projection (`topo-web/src/camera.rs`). Across a 64 km level-3 tile they are
+projection (`topo-web/src/camera.rs`, `blood/topo/view`). Across a 64 km level-3 tile they are
 under 0.05 px out, so packs stay in NZTM. With `Renderer::transparent` set,
 each tile first marks its own box on the plates, and the output is
 premultiplied and transparent where no tile draws. That lets a pack sit

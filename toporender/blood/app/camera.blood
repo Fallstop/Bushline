@@ -20,9 +20,18 @@ priv fn frame_camera(frame: WireFrame, moving: bool) -> topo.Camera {
     topo.Camera { mercator: topo.Mercator { to_px }, size, zoom: frame.zoom, moving }
 }
 
-/// The output the map is laid out for: the framebuffer, turned back if the host draws it turned.
+/// The output the map is laid out for: the framebuffer, turned back if the host draws it turned. For as long as the host
+/// has not caught up with a new window its framebuffer is the old one's shape, which the matrix is stretched over, so the
+/// shape is then the map's own.
 priv fn frame_size(frame: WireFrame) -> (u32, u32) {
     let quarters = (frame.prerotation / std.f32.HALF_PI).round().to_i32()
     let size = (frame.framebuffer_width, frame.framebuffer_height)
-    if quarters % 2 != 0 { (size.1, size.0) } else { size }
+    let (w, h) = if quarters % 2 != 0 { (size.1, size.0) } else { size }
+    let (across, down) = (w.to_f64() / frame.width, h.to_f64() / frame.height)
+    if !((across / down).ln().abs() > STRETCHED) { return (w, h) }
+    let scale = std.num.max(w, h).to_f64() / std.f64.max(frame.width, frame.height)
+    ((frame.width * scale).round().to_u32(), (frame.height * scale).round().to_u32())
 }
+
+/// How far a pixel may be from square, as a logarithm: the map's size is in whole larger pixels.
+priv const STRETCHED: f64 = 0.02

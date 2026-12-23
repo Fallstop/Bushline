@@ -4,9 +4,14 @@
 use super::{Pack, ffi};
 use crate::app::{self, App, TileRef};
 use crate::layer::{Packs, lock};
+use crate::queue::{Next, Queue};
 use crate::{Priority, log};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::time::Duration;
+
+/// After this long without a tile a worker gives back the tens of megabytes it works in. The next tile then takes it a
+/// little longer.
+const REST: Duration = Duration::from_secs(10);
 
 /// A prepared tile.
 pub(super) struct Sheet(u64);
@@ -65,36 +70,31 @@ type Finished = (ffi::Order, Option<Sheet>);
 
 /// The workers for one set of packs. They finish the tiles in hand and go when it is dropped.
 pub(super) struct Crew {
-    jobs: Vec<mpsc::Sender<Job>>,
+    jobs: Vec<Arc<Queue<Job>>>,
     finished: mpsc::Receiver<Finished>,
-    /// Cleared when the crew goes, so its workers fetch nothing more for it.
-    alive: Arc<AtomicBool>,
 }
 
 impl Drop for Crew {
     fn drop(&mut self) {
-        self.alive.store(false, Ordering::Relaxed);
+        self.jobs.iter().for_each(|jobs| jobs.close());
     }
 }
 
 impl Crew {
     pub fn new(app: &Arc<dyn App>, packs: &Packs) -> Crew {
         let (done, finished) = mpsc::channel();
-        let alive = Arc::new(AtomicBool::new(true));
         let mut jobs = Vec::new();
         for (info, workers) in packs.iter().zip(hands()).filter_map(|(p, w)| Some((p.as_ref()?, w))) {
-            let (send, take) = mpsc::channel();
-            jobs.push(send);
-            let take = Arc::new(Mutex::new(take));
+            let queue = Arc::new(Queue::new());
+            jobs.push(queue.clone());
             let given_up = Arc::new(Mutex::new(Vec::new()));
             for number in 0..workers {
-                let (app, done, alive) = (app.clone(), done.clone(), alive.clone());
-                let (source, take) = (info.source, take.clone());
+                let (app, done, queue, source) = (app.clone(), done.clone(), queue.clone(), info.source);
                 let bench = Bench { pack: info.pack.clone(), shop: 0, given_up: given_up.clone() };
-                app::worker(source, number, move || work(&*app, source, bench, &take, &done, &alive));
+                app::worker(source, number, move || work(&*app, source, bench, &queue, &done));
             }
         }
-        Crew { jobs, finished, alive }
+        Crew { jobs, finished }
     }
 
     pub fn finished(&self) -> impl Iterator<Item = Finished> + '_ {
@@ -102,25 +102,24 @@ impl Crew {
     }
 
     pub fn order(&self, order: ffi::Order) {
-        // Workers leave only when the crew goes.
-        let _ = self.jobs[order.pack as usize].send(Job::Prepare(order));
+        self.jobs[order.pack as usize].push(Job::Prepare(order));
     }
 
     pub fn free(&self, spent: Spent) {
-        let _ = self.jobs[0].send(Job::Free(spent));
+        self.jobs[0].push(Job::Free(spent));
     }
 }
 
-fn work(app: &dyn App, source: i32, mut bench: Bench, jobs: &Mutex<mpsc::Receiver<Job>>, done: &mpsc::Sender<Finished>, alive: &AtomicBool) {
+fn work(app: &dyn App, source: i32, mut bench: Bench, jobs: &Queue<Job>, done: &mpsc::Sender<Finished>) {
     loop {
-        let job = lock(jobs).recv();
-        let Ok(job) = job else { return };
-        if !alive.load(Ordering::Relaxed) {
-            return;
-        }
-        let order = match job {
-            Job::Prepare(order) => order,
-            Job::Free(spent) => {
+        let order = match jobs.next((bench.shop != 0).then_some(REST)) {
+            Next::Closed => return,
+            Next::Idle => {
+                bench.close();
+                continue;
+            }
+            Next::Job(Job::Prepare(order)) => order,
+            Next::Job(Job::Free(spent)) => {
                 drop(spent);
                 continue;
             }
@@ -173,11 +172,15 @@ impl Bench {
         }
         None
     }
+
+    fn close(&mut self) {
+        // SAFETY: this thread's shop, or none, and not used again.
+        unsafe { ffi::topo_shop_close(std::mem::take(&mut self.shop)) };
+    }
 }
 
 impl Drop for Bench {
     fn drop(&mut self) {
-        // SAFETY: this thread's shop, or none.
-        unsafe { ffi::topo_shop_close(self.shop) };
+        self.close();
     }
 }

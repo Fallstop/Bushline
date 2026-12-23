@@ -84,3 +84,24 @@ test('Topo and network cache hits restore 206, bypass preconditions and ignore i
     assert.equal(records.get(url + key + '?bytes=1-3')?.status,200);
   }
 });
+
+test('a hashed asset that is not there is a 404 nobody keeps, not the app\'s page', async () => {
+  const kept = 'public, max-age=31536000, immutable';
+  const files = new Map([['/assets/app-1.js', 'app'], ['/assets/app-1.js.br', 'small'], ['/assets/old-1.wasm', 'module']]);
+  const assets = { ORIGIN: origin, ASSETS: { async fetch(req) {
+    const body = files.get(new URL(req.url).pathname);
+    const type = body == null ? 'text/html; charset=utf-8' : 'application/octet-stream';
+    return new Response(body ?? '<!doctype html>', { headers: { 'Content-Type': type, 'Cache-Control': kept } });
+  } } };
+  const get = (path: string, encoding: string) => edge.fetch(request(path, { 'Accept-Encoding': encoding }), assets, idle);
+  for (const encoding of ['gzip', 'gzip, br']) {
+    for (const path of ['/assets/app-2.js', '/assets/topo-2.wasm', '/assets/app-2.css']) {
+      const res = await get(path, encoding);
+      assert.equal(res.status, 404);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+    }
+    const res = await get('/assets/old-1.wasm', encoding);
+    assert.equal(await res.text(), 'module');
+    assert.equal(res.headers.get('cache-control'), kept);
+  }
+});

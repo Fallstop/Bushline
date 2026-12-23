@@ -1,0 +1,157 @@
+namespace web
+
+// A prepared tile on its way from a worker to the page, in one buffer that changes hands:
+//
+//   u32                 bytes before the arrays, this word included: a multiple of 8
+//   SheetHead           packed (`bind.Pack`)
+//   zeros               up to that multiple of 8
+//   indices, corners, bends, strips, samples
+//                       the arrays end to end, little-endian, as the GPU takes them: the first is a tile's
+//                       buffer of indices, the next three are its buffer of vertices
+//
+// The page copies only what comes before the arrays into wasm, and hands the arrays to WebGL from the
+// buffer they arrived in. Worker and page run the same build, so the format carries no version.
+
+/// Everything about a tile except its arrays.
+@derive(bind.Pack)
+pub struct SheetHead {
+    /// Where tile-local (0, 0) lies, NZTM metres.
+    pub origin: topo.Ground
+    pub metres_per_mm: f64
+    /// The box the tile may draw in, tile-local metres.
+    pub clip: topo.Clip
+    /// Turns corners and points of strokes into tile-local metres.
+    pub grid: topo.VertexGrid
+    /// In drawing order. `first` and `count` count elements of an array, not bytes.
+    pub commands: Vec<topo.Command>
+    /// At most `topo.MAX_DASHES`.
+    pub dashes: Vec<topo.Dash>
+    /// Which corner short indices count from. None when the indices are `u32`.
+    pub windows: Vec<topo.IndexWindow>
+    /// Boxes of blocks of indices, bends and strips; `None` for a tile too small to gain from culling them.
+    pub blocks: Option<topo.BlockBoxes>
+    /// Relief rasters. Each names its span of the samples.
+    pub tints: Vec<topo.Tint>
+    pub counts: ArrayCounts
+}
+
+/// How many elements each array has.
+@derive(Copy, Eq, Show, bind.Pack)
+pub struct ArrayCounts {
+    /// `topo.Corner`, 8 bytes.
+    pub corners: u32
+    pub indices: u32
+    /// Whether an index is a `u16`, not a `u32`. Short ones are padded to an even count.
+    pub short: bool
+    /// `topo.Bend`, 16 bytes.
+    pub bends: u32
+    /// `topo.Strip`, 24 bytes.
+    pub strips: u32
+    /// One byte each.
+    pub samples: u32
+}
+
+/// Where an array lies in the buffer, in bytes from its start. `at` is a multiple of 4.
+@derive(Copy, Eq, Show)
+pub struct Part { pub at: u32, pub len: u32 }
+
+/// A tile as the page takes it in.
+pub struct Parcel {
+    /// Ready for `topo.Card.of`: whole but for its arrays (corners, indices, bends, strips, samples), which are empty.
+    pub sheet: topo.Sheet
+    /// Whether indices are `u16`, not `u32`.
+    pub short: bool
+    pub corners: Part
+    pub indices: Part
+    pub bends: Part
+    pub strips: Part
+    /// Tints' spans count from its start.
+    pub samples: Part
+}
+
+/// The buffer is not one that `post_sheet` of this build filled.
+@derive(Copy, Eq, Show)
+pub struct NotAParcel {}
+
+priv const PARCEL_WORD: u64 = 4
+priv const PARCEL_ALIGN: u64 = 8
+
+/// Send a tile off as the reply.
+pub fn post_sheet(move sheet: topo.Sheet) needs { Reply } {
+    let topo.Sheet { mesh, short, windows, blocks, tints, samples } = move sheet
+    let topo.Mesh { origin, metres_per_mm, clip, grid, corners, indices, bends, strips, commands, dashes } = move mesh
+    let counts = ArrayCounts {
+        corners: corners.len().to_u32()
+        indices: if short.is_empty() { indices.len() } else { short.len() }.to_u32()
+        short: !short.is_empty()
+        bends: bends.len().to_u32()
+        strips: strips.len().to_u32()
+        samples: samples.len().to_u32()
+    }
+    let head = SheetHead {
+        origin, metres_per_mm, clip, grid, commands: move commands, dashes: move dashes
+        windows: move windows, blocks: move blocks, tints: move tints, counts
+    }
+    let front = head.front()
+    Reply.open(front.len() + counts.bytes())
+    Reply.bytes(front.view_of())
+    if counts.short { Reply.halves(short) } else { Reply.words(indices) }
+    Reply.corners(corners)
+    Reply.bends(bends)
+    Reply.strips(strips)
+    Reply.bytes(samples)
+}
+
+/// Bytes of all the arrays, which is what the tile will take of the GPU.
+pub fn ArrayCounts.bytes(c: ArrayCounts) -> u64 {
+    c.corners.to_u64() * std.mem.size_of<topo.Corner>()
+        + c.indices.to_u64() * if c.short { 2 } else { 4 }
+        + c.bends.to_u64() * std.mem.size_of<topo.Bend>()
+        + c.strips.to_u64() * std.mem.size_of<topo.Strip>()
+        + c.samples.to_u64()
+}
+
+/// All that comes before the arrays.
+priv fn SheetHead.front(head: SheetHead) -> buf<u8> {
+    let out: buf<u8> = std.buf.new()
+    for _ in 0..PARCEL_WORD { out.push(0) }
+    head.pack(mut out)
+    while out.len() % PARCEL_ALIGN != 0 { out.push(0) }
+    let len = out.len().to_u32()
+    std.bytes.store_u32_le(mut out, 0, len)
+    out
+}
+
+/// Read a parcel from its `front`, the bytes before its arrays, and the length of the whole buffer.
+pub fn Parcel.open(front: [u8], total: u32) -> Parcel fails { NotAParcel } {
+    let head = parcel_head(front) catch {
+        Malformed { .. } => fail NotAParcel {}
+        bind.TooLarge { .. } => fail NotAParcel {}
+    }
+    let SheetHead { origin, metres_per_mm, clip, grid, commands, dashes, windows, blocks, tints, counts } = move head
+    if front.len() + counts.bytes() != total { fail NotAParcel {} }
+    let indices = Part { at: front.len().to_u32(), len: counts.indices * if counts.short { 2 } else { 4 } }
+    let corners = indices.then(counts.corners, std.mem.size_of<topo.Corner>().to_u32())
+    let bends = corners.then(counts.bends, std.mem.size_of<topo.Bend>().to_u32())
+    let strips = bends.then(counts.strips, std.mem.size_of<topo.Strip>().to_u32())
+    let mesh = topo.Mesh {
+        origin, metres_per_mm, clip, grid, corners: [], indices: [], bends: [], strips: []
+        commands: move commands, dashes: move dashes
+    }
+    Parcel {
+        sheet: topo.Sheet { mesh: move mesh, short: [], windows: move windows, blocks: move blocks, tints: move tints, samples: [] }
+        short: counts.short, corners, indices, bends, strips, samples: strips.then(counts.samples, 1)
+    }
+}
+
+priv fn parcel_head(front: [u8]) -> SheetHead fails { Malformed, bind.TooLarge } {
+    if front.len() < PARCEL_WORD || std.bytes.load_u32_le(front, 0) != front.len() { fail Malformed { at: 0 } }
+    let r = bind.reader(front)?
+    r.at = PARCEL_WORD
+    let head: SheetHead = bind.Pack.unpack(front, mut r)?
+    if front.len() - r.at >= PARCEL_ALIGN { fail Malformed { at: r.at } }
+    head
+}
+
+/// The array of `count` elements after this one.
+priv fn Part.then(p: Part, count: u32, size: u32) -> Part { Part { at: p.at + p.len, len: count * size } }

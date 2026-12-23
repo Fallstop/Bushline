@@ -55,17 +55,27 @@ const TYPES: { [ext: string]: string } = { js: 'text/javascript; charset=utf-8',
 async function precompressed(request: Request, url: URL, env: Env): Promise<Response> {
   // Listed, and not as `br;q=0`, which refuses it.
   const accepts = /(^|,)\s*br\s*(;\s*q=(?!0(\.0*)?\s*(,|$))[^,]*)?(,|$)/i.test(request.headers.get('accept-encoding') ?? '');
-  if (!accepts || request.headers.has('range') || (request.method !== 'GET' && request.method !== 'HEAD')) return env.ASSETS.fetch(request);
+  if (!accepts || request.headers.has('range') || (request.method !== 'GET' && request.method !== 'HEAD')) return asset(request, env);
   const br = await env.ASSETS.fetch(new Request(`${url.origin}${url.pathname}.br`, { method: request.method, headers: request.headers }));
   // A path with no copy comes back as the app's page (the single-page fallback), not as a 404.
   const missing = (br.status !== 200 && br.status !== 304) || (br.headers.get('content-type') ?? '').startsWith('text/html');
-  if (missing) return env.ASSETS.fetch(request);
+  if (missing) return asset(request, env);
   const headers = new Headers(br.headers);
   headers.set('Content-Type', TYPES[url.pathname.slice(url.pathname.lastIndexOf('.') + 1)]);
   headers.set('Content-Encoding', 'br');
   headers.append('Vary', 'Accept-Encoding');
   // `manual`: the body is already encoded, and must not be encoded again.
   return new Response(br.body, { status: br.status, headers, encodeBody: 'manual' });
+}
+
+/**
+ * A hashed asset. One this version does not have is a 404 that nothing keeps: the single-page fallback would
+ * answer with the app's page, for the browser to keep as that script or module for a year.
+ */
+async function asset(request: Request, env: Env): Promise<Response> {
+  const res = await env.ASSETS.fetch(request);
+  if (!(res.headers.get('content-type') ?? '').startsWith('text/html')) return res;
+  return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 }
 
 function withNosniff(res: Response) {

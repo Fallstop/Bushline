@@ -1,4 +1,4 @@
-// Kernel: bends_box and strips_box find the box round a block, eight points at once.
+// Kernel: bends_box, strips_box and corners_box find the box round a block, eight words at once.
 // Reference: topo/mesh/blocks_tests.blood#ref_points_box
 // Test: topo/mesh/blocks_tests.blood#a block comes with the box round its points
 namespace topo
@@ -55,43 +55,46 @@ priv fn strips_flush(mut b: LineBlocks<Strip>) {
     if b.held > 0 { blocks_send(mut b, strips_box(b.block[..b.held])) }
 }
 
-/// The least and the greatest of packed points, for their y, and of their x, lane by lane.
+/// The least and the greatest of packed points, eight at a time. Their halves count apart: x in the even ones, y in the odd.
 @derive(Copy)
-priv struct PointRange { low: simd<u32, 8>, high: simd<u32, 8>, left: simd<u32, 8>, right: simd<u32, 8> }
+priv struct PointRange { least: simd<u16, 16>, most: simd<u16, 16> }
 
 @inline(always)
-priv fn range_none() -> PointRange {
-    let (low, high) = (std.simd.u32x8.splat(std.u32.MAX), std.simd.u32x8.splat(0))
-    PointRange { low, high, left: low, right: high }
-}
+priv fn range_none() -> PointRange { PointRange { least: std.simd.u16x16.splat(std.u16.MAX), most: std.simd.u16x16.splat(0) } }
 
 @inline(always)
 priv fn range_join(r: PointRange, points: simd<u32, 8>) -> PointRange {
-    // A point compares as its y while the ys differ.
-    let x = points & 65535
-    PointRange { low: r.low.min(points), high: r.high.max(points), left: r.left.min(x), right: r.right.max(x) }
-}
-
-@inline(always)
-priv fn range_box(r: PointRange) -> BlockBox {
-    BlockBox {
-        x0: r.left.reduce_min().to_u16(), y0: (r.low.reduce_min() >> 16).to_u16()
-        x1: r.right.reduce_max().to_u16(), y1: (r.high.reduce_max() >> 16).to_u16()
+    let t: [u8; 32] = [0; 32]
+    points.store(mut t, 0)
+    let halves = std.simd.u16x16.load(t, 0)
+    PointRange {
+        least: std.simd.u16x16.select(halves < r.least, halves, r.least), most: std.simd.u16x16.select(halves > r.most, halves, r.most)
     }
 }
+
+/// The box, leaving out the points in lanes that `kept` does not have.
+@inline(always)
+priv fn range_box(r: PointRange, kept: [bool; 8]) -> BlockBox {
+    let (least, most) = (r.least.to_array(), r.most.to_array())
+    let box = SHEET_NO_BOX
+    for i in 0..8u64 {
+        if kept[i] { box = sheet_box_join(box, BlockBox { x0: least[2 * i], y0: least[2 * i + 1], x1: most[2 * i], y1: most[2 * i + 1] }) }
+    }
+    box
+}
+
+/// Of two bends side by side, or four corners, the words that are points.
+priv const BEND_POINTS: [bool; 8] = [true, true, true, false, true, true, true, false]
+priv const CORNER_POINTS: [bool; 8] = [true, false, true, false, true, false, true, false]
+priv const ALL_POINTS: [bool; 8] = [true; 8]
 
 priv fn bends_box(bends: [Bend]) -> BlockBox {
     let range = range_none()
     let n = bends.len()
+    // The pens go along, since taking them out at the end is quicker than leaving them out here.
     for i in 0..n / 2 { range = range_join(range, bends_words(bends[2 * i], bends[2 * i + 1])) }
     if n % 2 == 1 { range = range_join(range, bends_words(bends[n - 1], bends[n - 1])) }
-    // The pens went along, since taking them out here is quicker than leaving them out there.
-    let points = std.simd.u32x8.from_array([0, 1, 2, 3, 0, 1, 2, 3]) < std.simd.u32x8.splat(3)
-    let none = range_none()
-    range_box(PointRange {
-        low: std.simd.u32x8.select(points, range.low, none.low), high: std.simd.u32x8.select(points, range.high, none.high)
-        left: std.simd.u32x8.select(points, range.left, none.left), right: std.simd.u32x8.select(points, range.right, none.right)
-    })
+    range_box(range, BEND_POINTS)
 }
 
 @inline(always)
@@ -99,14 +102,55 @@ priv fn bends_words(a: Bend, b: Bend) -> simd<u32, 8> {
     std.simd.u32x8.from_array([a.points[0], a.points[1], a.points[2], a.pen, b.points[0], b.points[1], b.points[2], b.pen])
 }
 
+/// For each number of links but one, which of a strip's words are points.
+priv const STRIP_POINTS: [u32; 32] = strip_points()
+
+priv fn strip_points() -> [u32; 32] {
+    let kept: [u32; 32] = [0; 32]
+    for i in 0..32u64 { if i % 8 <= i / 8 + 1 { kept[i] = std.u32.MAX } }
+    kept
+}
+
 priv fn strips_box(strips: [Strip]) -> BlockBox {
     let range = range_none()
-    let lanes = std.simd.u32x8.from_array([0, 1, 2, 3, 4, 5, 6, 7])
     for strip in strips {
         let p = strip.points
-        let ours = lanes <= std.simd.u32x8.splat((strip.pen >> STRIP_LINKS_SHIFT & 3) + 1)
-        let points = std.simd.u32x8.from_array([p[0], p[1], p[2], p[3], p[4], p[0], p[0], p[0]])
-        range = range_join(range, std.simd.u32x8.select(ours, points, std.simd.u32x8.splat(p[0])))
+        let kept = std.simd.u32x8.load_slice(STRIP_POINTS, 8 * (strip.pen >> STRIP_LINKS_SHIFT & 3).to_u64())
+        let points = std.simd.u32x8.from_array([p[0], p[1], p[2], p[3], p[4], strip.pen, strip.pen, strip.pen])
+        // Whatever is no point becomes the first.
+        let first = std.simd.u32x8.splat(p[0])
+        range = range_join(range, first ^ (points ^ first) & kept)
     }
-    range_box(range)
+    range_box(range, ALL_POINTS)
+}
+
+@inline(always)
+priv fn corners_words(c: [Corner]) -> simd<u32, 8> requires c.len() == 4 {
+    std.simd.u32x8.from_array([c[0].at, c[0].ink, c[1].at, c[1].ink, c[2].at, c[2].ink, c[3].at, c[3].ink])
+}
+
+/// The box round corners.
+priv fn corners_box(corners: [Corner]) -> BlockBox {
+    let n = corners.len()
+    if n < 4 {
+        let box = SHEET_NO_BOX
+        for c in corners { box = sheet_box_join(box, point_square(c.at)) }
+        return box
+    }
+    let range = range_none()
+    let i: u64 = 0
+    while i < n {
+        // The last four may overlap the ones before.
+        let at = std.num.min(i, n - 4)
+        range = range_join(range, corners_words(corners[at..at + 4]))
+        i += 4
+    }
+    range_box(range, CORNER_POINTS)
+}
+
+/// The box of one packed point.
+@inline(always)
+priv fn point_square(at: u32) -> BlockBox {
+    let (x, y) = (at.to_u16(), (at >> 16).to_u16())
+    BlockBox { x0: x, y0: y, x1: x, y1: y }
 }

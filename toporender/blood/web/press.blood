@@ -1,0 +1,39 @@
+namespace web
+
+/// What drawing for a page takes beyond a `topo.Press`: getting ready bit by bit, and the map's own
+/// framebuffer.
+pub service Stage {
+    /// Do what printing with the style in use needs, stopping soon after `until`. True once nothing is left; printing
+    /// before that does the rest at once, and holds the page up.
+    fn prepare(until: u64) -> bool fails { topo.PressError }
+    /// Draw a finished target over what the map has drawn.
+    fn show(target: topo.TargetId) fails { topo.PressError }
+}
+
+/// A press on a canvas's WebGL2 context, which the map shares. What it holds outlives the call, so `gpu` is the
+/// caller's.
+pub layer Press.WebGl(gpu: Kept<Gpu>): topo.Press, Stage needs { Gl, std.sys.Clock } {
+    fn add_style(style: topo.Style) -> topo.StyleId fails { topo.PressError } { gpu.with { g => gpu_add_style(mut g, style)? } }
+    fn use_style(style: topo.StyleId) fails { topo.PressError } { gpu.with { g => gpu_use_style(mut g, style)? } }
+    fn drop_style(style: topo.StyleId) { gpu.with { g => gpu_drop_style(mut g, style) } }
+    fn upload(sheet: topo.Sheet) -> topo.TileId fails { topo.PressError } { gpu.with { g => gpu_upload(mut g, sheet)? } }
+    fn advance(sheet: topo.Sheet, budget: u64) -> bool fails { topo.PressError } {
+        gpu.with { g => gpu_advance(mut g, sheet, budget.to_u32()) }
+    }
+    fn abandon(sheet: topo.Sheet) { gpu.with { g => gpu_abandon(mut g, sheet) } }
+    fn evict(tile: topo.TileId) { gpu.with { g => gpu_evict(mut g, tile) } }
+    fn new_target(width: u32, height: u32) -> topo.TargetId fails { topo.PressError } {
+        gpu.with { g => gpu_new_target(mut g, width, height)? }
+    }
+    fn drop_target(target: topo.TargetId) { gpu.with { g => gpu_drop_target(mut g, target) } }
+    fn print(run: topo.PlateRun) fails { topo.PressError } { gpu.with { g => gpu_print(mut g, run)? } }
+    fn compose(width: u32, height: u32, samples: u32, target: topo.TargetId, paper: topo.Paper) fails { topo.PressError } {
+        gpu.with { g => gpu_compose(mut g, width, height, samples, target, paper)? }
+    }
+    fn read(target: topo.TargetId, mut out: Vec<u8>) fails { topo.PressError } { gpu.with { g => gpu_read(g, target, mut out)? } }
+    /// The browser gives no way to wait; reading does.
+    fn wait_idle() fails { topo.PressError } {}
+
+    fn prepare(until: u64) -> bool fails { topo.PressError } { gpu.with { g => gpu_prepare(mut g, until)? } }
+    fn show(target: topo.TargetId) fails { topo.PressError } { gpu.with { g => gpu_show(mut g, target)? } }
+}

@@ -14,7 +14,7 @@ priv fn mail_new(width: u64) -> Mail { Mail { width, orders: std.VecDeque.new(),
 
 /// Tiles that workers outside this library prepare between frames.
 pub layer Loader.Mail(mail: view Shared<Mutex<Mail>>): topo.Loader {
-    fn width() -> u64 { mail.with_mutex { m => m.width } }
+    fn width(_pack: u32) -> u64 { mail.with_mutex { m => m.width } }
     fn start(job: topo.TileJob) { mail.with_mutex { m => m.orders.push_back(job) } }
     fn take() -> Option<topo.LoadedTile> { mail.with_mutex { m => m.arrived.pop_front() } }
     fn free(move sheet: topo.Sheet) { mail.with_mutex { m => m.spent.push(move sheet) } }

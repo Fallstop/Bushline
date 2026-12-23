@@ -1,0 +1,205 @@
+namespace web
+
+/// A tile on the GPU: one buffer of corners, bends and strips, in that order, one of indices, and its relief.
+priv struct Tile {
+    vertices: u32
+    indices: u32
+    short: bool
+    bends_at: u32
+    strips_at: u32
+    /// For `feed_vertices`, and the one it gave last.
+    feeds: Vec<Feed>
+    fed: u64
+    /// The paper's two triangles, then two for each tint: their vertex array and its buffer.
+    quads: u32
+    quad_corners: u32
+    tints: Vec<u32>
+}
+
+/// Which of a tile's arrays a draw reads.
+@derive(Copy, Eq)
+priv enum Array { Corners, Bends, Strips }
+
+/// A vertex array that starts at element `first` of one of the tile's. WebGL2 draws have no base vertex or first
+/// instance, so to draw from elsewhere takes another one.
+@derive(Copy)
+priv struct Feed { of: Array, first: u32, vertices: u32 }
+
+/// The most vertex arrays a tile keeps. Those of a view seldom come near this; as the map moves, those not
+/// drawn through lately turn to new places.
+priv const TILE_FEEDS: u64 = 64
+
+/// A held sheet partly brought up: bytes of its two buffers, then whole tints, then rows of the next.
+priv struct Rising { tile: Tile, bytes: u32, tints: u64, rows: u32 }
+
+priv const CORNER_BYTES: u32 = 8
+priv const BEND_BYTES: u32 = 16
+priv const STRIP_BYTES: u32 = 24
+priv const QUAD_BYTES: u32 = 20
+
+/// Each link of a strip that knocks out or erases is two triangles on four corners.
+priv const LINK_CORNERS: [u16; 24] = [0, 1, 2, 1, 2, 3, 4, 5, 6, 5, 6, 7, 8, 9, 10, 9, 10, 11, 12, 13, 14, 13, 14, 15]
+
+/// Make a tile's objects and fill what comes from the sheet's own fields. The bends start `bends_at` bytes into the
+/// buffer of vertices and the strips `strips_at`.
+priv fn tile_make(sheet: topo.Sheet, short: bool, bends_at: u32, strips_at: u32) -> Tile needs { Gl } {
+    let paper_and_tints = sheet.quads()
+    let (vertices, indices, quad_corners) = (Gl.new_buffer(), Gl.new_buffer(), Gl.new_buffer())
+    let tints = [gpu_flat_texture(GL_R8, t.width, t.height) for t in sheet.tints]
+
+    let quads = Gl.new_vertices()
+    Gl.bind_vertices(quads)
+    Gl.bind_buffer(GL_ARRAY_BUFFER, quad_corners)
+    Gl.size_buffer(GL_ARRAY_BUFFER, paper_and_tints.len().to_u32() * QUAD_BYTES, GL_STATIC_DRAW)
+    Gl.write_quads(GL_ARRAY_BUFFER, 0, paper_and_tints, QUAD_BYTES)
+    Gl.float_attribute(0, 2, QUAD_BYTES, 0)
+    Gl.float_attribute(1, 2, QUAD_BYTES, 8)
+    Gl.whole_attribute(2, 1, GL_UNSIGNED_INT, QUAD_BYTES, 16, 0)
+    // Outside every vertex array, or an index buffer would attach to the one bound.
+    Gl.bind_vertices(0)
+    Tile { vertices, indices, short, bends_at, strips_at, feeds: [], fed: 0, quads, quad_corners, tints }
+}
+
+/// The tile's vertex array that starts at `first` of an array. `links` is a buffer of `LINK_CORNERS`. Making one leaves
+/// it bound.
+priv fn feed_vertices(mut t: Tile, of: Array, first: u32, links: u32) -> u32 needs { Gl } {
+    // Frames draw a tile in much the same order, so it is mostly the next.
+    let count = t.feeds.len()
+    for step in 1..=count {
+        let i = (t.fed + step) % count
+        if t.feeds[i].first == first && t.feeds[i].of == of {
+            t.fed = i
+            return t.feeds[i].vertices
+        }
+    }
+    if count < TILE_FEEDS { t.feeds.push(Feed { of, first, vertices: Gl.new_vertices() }) }
+    t.fed = if count < TILE_FEEDS { count } else { (t.fed + 1) % count }
+    let vertices = t.feeds[t.fed].vertices
+    t.feeds[t.fed] = Feed { of, first, vertices }
+    Gl.bind_vertices(vertices)
+    Gl.bind_buffer(GL_ARRAY_BUFFER, t.vertices)
+    Gl.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, if of is .Strips { links } else { t.indices })
+    match of {
+        .Corners => Gl.whole_attribute(0, 2, GL_UNSIGNED_INT, CORNER_BYTES, first * CORNER_BYTES, 0)
+        .Bends => Gl.whole_attribute(0, 4, GL_UNSIGNED_INT, BEND_BYTES, t.bends_at + first * BEND_BYTES, 1)
+        .Strips => {
+            Gl.whole_attribute(0, 4, GL_UNSIGNED_INT, STRIP_BYTES, t.strips_at + first * STRIP_BYTES, 1)
+            Gl.whole_attribute(1, 2, GL_UNSIGNED_INT, STRIP_BYTES, t.strips_at + first * STRIP_BYTES + 16, 1)
+        }
+    }
+    vertices
+}
+
+/// Bring up a sheet whose arrays are here.
+priv fn tile_fill(sheet: topo.Sheet) -> Tile needs { Gl } {
+    let mesh = sheet.mesh
+    let short = sheet.short.len() > 0
+    let bends_at = mesh.corners.len().to_u32() * CORNER_BYTES
+    let strips_at = bends_at + mesh.bends.len().to_u32() * BEND_BYTES
+    let tile = tile_make(sheet, short, bends_at, strips_at)
+    Gl.bind_buffer(GL_ARRAY_BUFFER, tile.vertices)
+    Gl.size_buffer(GL_ARRAY_BUFFER, strips_at + mesh.strips.len().to_u32() * STRIP_BYTES, GL_STATIC_DRAW)
+    Gl.write_corners(GL_ARRAY_BUFFER, 0, mesh.corners, CORNER_BYTES)
+    Gl.write_bends(GL_ARRAY_BUFFER, tile.bends_at, mesh.bends, BEND_BYTES)
+    Gl.write_strips(GL_ARRAY_BUFFER, tile.strips_at, mesh.strips, STRIP_BYTES)
+    Gl.bind_buffer(GL_ELEMENT_ARRAY_BUFFER, tile.indices)
+    Gl.size_buffer(GL_ELEMENT_ARRAY_BUFFER, if short { sheet.short.len() * 2 } else { mesh.indices.len() * 4 }.to_u32(), GL_STATIC_DRAW)
+    if short { Gl.write_halves(GL_ELEMENT_ARRAY_BUFFER, 0, sheet.short, 2) } else { Gl.write_words(GL_ELEMENT_ARRAY_BUFFER, 0, mesh.indices, 4) }
+    for i in 0..sheet.tints.len() {
+        let t = sheet.tints[i]
+        Gl.bind_texture(0, GL_TEXTURE_2D, tile.tints[i])
+        Gl.write_texture(0, t.width, t.height, GL_RED, sheet.samples.view_of()[t.samples.start.to_u64()..t.samples.end.to_u64()])
+    }
+    tile
+}
+
+/// Copy about `budget` more bytes of a held sheet, a buffer in one go where it is no larger. True once it is all there.
+priv fn rising_advance(mut r: Rising, sheet: topo.Sheet, held: topo.HeldArrays, budget: u32) -> bool needs { Gl } {
+    let left = budget
+    Gl.bind_vertices(0)
+    // The arrays lie end to end, so how far along they are is one number.
+    let parts = [
+        (GL_ELEMENT_ARRAY_BUFFER, r.tile.indices, held.indices),
+        (GL_ARRAY_BUFFER, r.tile.vertices, topo.Span { start: held.corners.start, end: held.strips.end }),
+    ]
+    for (target, buffer, part) in parts {
+        let from = held.indices.start + r.bytes
+        if left == 0 { return false }
+        if from >= part.end { continue }
+        Gl.bind_buffer(target, buffer)
+        // A buffer made first and filled later costs about a third more, since the browser clears it.
+        let whole = from == part.start && part.len() <= budget
+        let len = if whole { part.len() } else { std.num.min(part.end - from, left) }
+        if whole {
+            Gl.fill_buffer(target, held.ticket, from, len, GL_STATIC_DRAW)
+        } else {
+            if from == part.start { Gl.size_buffer(target, part.len(), GL_STATIC_DRAW) }
+            Gl.write_parcel(target, from - part.start, held.ticket, from, len)
+        }
+        r.bytes += len
+        left -= std.num.min(left, len)
+    }
+    while r.tints < sheet.tints.len() {
+        if left == 0 { return false }
+        let t = sheet.tints[r.tints]
+        let rows = std.num.min(t.height - r.rows, std.num.max(left / t.width, 1))
+        Gl.bind_texture(0, GL_TEXTURE_2D, r.tile.tints[r.tints])
+        Gl.write_texture_parcel(r.rows, t.width, rows, GL_RED, held.ticket, held.samples.start + t.samples.start + r.rows * t.width)
+        r.rows += rows
+        left -= std.num.min(left, rows * t.width)
+        if r.rows == t.height {
+            r.rows = 0
+            r.tints += 1
+        }
+    }
+    true
+}
+
+priv fn rising_start(sheet: topo.Sheet, held: topo.HeldArrays) -> Rising needs { Gl } {
+    let start = held.corners.start
+    Rising { tile: tile_make(sheet, held.short, held.bends.start - start, held.strips.start - start), bytes: 0, tints: 0, rows: 0 }
+}
+
+priv fn gpu_advance(mut g: Gpu, sheet: topo.Sheet, budget: u32) -> bool needs { Gl } {
+    let .Some(held) = sheet.held else { return true }
+    let r = g.rising.remove(held.ticket) ?? rising_start(sheet, held)
+    let done = rising_advance(mut r, sheet, held, budget)
+    g.rising.insert(held.ticket, move r)
+    done
+}
+
+priv fn gpu_upload(mut g: Gpu, sheet: topo.Sheet) -> topo.TileId needs { Gl } fails { topo.PressError } {
+    if Gl.lost() { fail .DeviceLost }
+    let tile = match sheet.held {
+        .None => tile_fill(sheet)
+        .Some(held) => {
+            let _ = gpu_advance(mut g, sheet, std.u32.MAX)
+            Gl.drop_parcel(held.ticket)
+            let .Some(risen) = g.rising.remove(held.ticket) else { fail .StaleHandle }
+            let Rising { tile, .. } = move risen
+            tile
+        }
+    }
+    let slot = gpu_number(mut g)
+    g.tiles.insert(slot, move tile)
+    topo.TileId { slot, generation: 0 }
+}
+
+priv fn gpu_abandon(mut g: Gpu, sheet: topo.Sheet) needs { Gl } {
+    let .Some(held) = sheet.held else { return }
+    Gl.drop_parcel(held.ticket)
+    if g.rising.remove(held.ticket) is .Some(r) { tile_drop(r.tile) }
+}
+
+priv fn gpu_evict(mut g: Gpu, id: topo.TileId) needs { Gl } {
+    if g.tiles.remove(id.slot) is .Some(tile) { tile_drop(tile) }
+}
+
+priv fn tile_drop(tile: Tile) needs { Gl } {
+    for f in tile.feeds { Gl.drop_vertices(f.vertices) }
+    Gl.drop_vertices(tile.quads)
+    Gl.drop_buffer(tile.vertices)
+    Gl.drop_buffer(tile.indices)
+    Gl.drop_buffer(tile.quad_corners)
+    for texture in tile.tints { Gl.drop_texture(texture) }
+}

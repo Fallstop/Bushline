@@ -72,7 +72,7 @@ priv fn mesh_in(style: Style, s: Scene) -> Mesh {
 
 /// Where corner `i` is, metres.
 priv fn mesh_at(m: Mesh, i: u32) -> (f32, f32) {
-    (m.corners[i].x.to_f32() * m.grid.step + m.grid.x, m.corners[i].y.to_f32() * m.grid.step + m.grid.y)
+    ((m.corners[i].at & 65535).to_f32() * m.grid.step + m.grid.x, (m.corners[i].at >> 16).to_f32() * m.grid.step + m.grid.y)
 }
 
 priv fn mesh_extent(m: Mesh, indices: [u32]) -> MeshExtent {

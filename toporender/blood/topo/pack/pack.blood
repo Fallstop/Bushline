@@ -58,17 +58,22 @@ pub fn Pack.open(header: [u8]) -> Pack fails { PackError } {
     let style = style_decode(block)?
     let count = wire_count(mut w)?
     let entries: Vec<Entry> = Vec.with_capacity(count)
-    let index: Map<Key, u32> = Map.with_capacity(count)
     let next = len
-    for i in 0..count {
+    for _ in 0..count {
         let entry = pack_entry(mut w)?
         // Blocks follow the header and one another without a gap.
         if entry.offset != next || entry.len == 0 { fail .BadIndex }
         next += entry.len.to_u64()
         entries.push(entry)
-        index.insert(entry.key, i.to_u32())
     }
     if wire_left(w) > 0 { fail .BadIndex }
+    Pack.of(origin, tile_size, move style, move entries)
+}
+
+/// A pack of these tiles.
+pub fn Pack.of(origin: Ground, tile_size: f64, move style: Style, move entries: Vec<Entry>) -> Pack {
+    let index: Map<Key, u32> = Map.with_capacity(entries.len())
+    for i in 0..entries.len() { index.insert(entries[i].key, i.to_u32()) }
     Pack { origin, tile_size, style: move style, entries: move entries, index: move index }
 }
 

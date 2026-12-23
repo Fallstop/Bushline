@@ -1,0 +1,106 @@
+namespace web
+
+/// A sheet with something in every field. `short` picks the kind of index and `boxed` whether it has boxes.
+priv fn kit_sheet(short: bool, boxed: bool, tints: u32) -> topo.Sheet {
+    let mesh = topo.Mesh {
+        origin: topo.Ground { x: 1_500_000.0, y: 5_400_000.5 }, metres_per_mm: 50.0
+        clip: topo.Clip { min_x: 0.0, min_y: 0.0, max_x: 6000.0, max_y: 6000.0 }
+        grid: topo.VertexGrid { step: 0.125, x: -750.5, y: -7.25 }
+        corners: [topo.Corner { at: 0x00020001, ink: 0x01020304 }, topo.Corner { at: 65535, ink: 5 }, topo.Corner { at: 0x00080009, ink: 7 }]
+        indices: if short { [] } else { [0, 1, 2] }
+        bends: [topo.Bend { points: [0x20001, 0x40003, 0x40003], pen: 0xfa0020 }, topo.Bend { points: [5, 6, 7], pen: 8 }]
+        strips: [topo.Strip { points: [0x20001, 0x40003, 0.5f32.to_bits(), 3, 0], pen: 0xfa8020 }]
+        commands: [
+            topo.Command { source: .Relief { tint: 1 }, blend: .Overprint, first: 0, count: 0 }
+            topo.Command { source: .Triangles, blend: .KnockOut, first: 0, count: 3 }
+            topo.Command { source: .Hatched, blend: .Erase, plates: .Low, first: 0, count: 3 }
+            topo.Command { source: .Bends, blend: .Overprint, plates: .High, first: 0, count: 2 }
+            topo.Command { source: .Strips, blend: .Overprint, first: 0, count: 1 }
+        ]
+        dashes: [topo.Dash { on0: 1.0, off0: 0.5, on1: 0.25, off1: 0.125 }]
+    }
+    let blocks: Option<topo.BlockBoxes> = if boxed {
+        .Some(topo.BlockBoxes {
+            triangles: [topo.BlockBox { x0: 1, y0: 0, x1: 65535, y1: 8 }], bends: [topo.BlockBox { x0: 1, y0: 2, x1: 3, y1: 4 }]
+            strips: [topo.BlockBox { x0: 5, y0: 6, x1: 7, y1: 8 }], widest: 0.25
+        })
+    } else { .None }
+    topo.Sheet {
+        mesh: move mesh, short: if short { [0, 1, 2, 0] } else { [] }
+        windows: if short { [topo.IndexWindow { first: 0, base: 0 }] } else { [] }
+        blocks: move blocks
+        tints: [
+            topo.Tint {
+                corner: topo.Ground { x: 1.0, y: i.to_f64() }, pixel: 15.0, width: 3, height: 1, plate: 2
+                samples: topo.Span { start: 3 * i, end: 3 * i + 3 }
+            }
+            for i in 0..tints
+        ]
+        samples: [(i * 7).to_u8() for i in 0..3 * tints]
+    }
+}
+
+priv fn kit_posted(move sheet: topo.Sheet) -> std.bytes.Bytes {
+    let held: Shared<Mutex<ReplyMemory>> = Shared.new_mutex(ReplyMemory.new())
+    provide { Reply.Memory(held) } { post_sheet(move sheet) }
+    let reply = held.with_mutex { r => std.mem.replace(mut r, ReplyMemory.new()) }
+    Shared.release_mutex(move held)
+    assert reply.promised == reply.bytes.len()
+    reply.bytes
+}
+
+priv fn kit_front(bytes: [u8]) -> [u8] from { bytes } { bytes[..std.bytes.load_u32_le(bytes, 0).to_u64()] }
+
+test "a parcel opens to the sheet that was posted" {
+    for (short, boxed, tints) in [(true, true, 2u32), (false, true, 0), (true, false, 1), (false, false, 3)] {
+        let sent = kit_sheet(short, boxed, tints)
+        let bytes = kit_posted(kit_sheet(short, boxed, tints))
+        let parcel = Parcel.open(kit_front(bytes), bytes.len().to_u32())?
+        let got = parcel.sheet
+        assert got.mesh.origin == sent.mesh.origin && got.mesh.metres_per_mm == sent.mesh.metres_per_mm
+        assert got.mesh.clip == sent.mesh.clip && got.mesh.grid == sent.mesh.grid
+        assert got.mesh.commands == sent.mesh.commands && got.mesh.dashes == sent.mesh.dashes
+        assert got.windows == sent.windows && got.tints.len() == tints
+        assert got.blocks.is_some() == boxed
+        if got.blocks is .Some(a) && sent.blocks is .Some(b) {
+            assert a.triangles == b.triangles && a.bends == b.bends && a.strips == b.strips && a.widest == b.widest
+        }
+        for i in 0..got.tints.len() {
+            let (a, b) = (got.tints[i], sent.tints[i])
+            assert a.corner == b.corner && a.pixel == b.pixel && a.width == b.width && a.height == b.height
+            assert a.plate == b.plate && a.samples == b.samples
+        }
+        assert parcel.short == short && got.samples.is_empty() && bytes.len() - parcel.indices.at.to_u64() == sent.bytes()
+    }
+}
+
+/// The `u16` that is `i`th in a part.
+priv fn kit_half(bytes: [u8], part: Part, i: u64) -> u16 { std.bytes.load_u16_le(bytes, part.at.to_u64() + 2 * i) }
+
+test "the arrays lie where the parcel says, in the GPU's own layout" {
+    let bytes = kit_posted(kit_sheet(true, true, 2))
+    let p = Parcel.open(kit_front(bytes), bytes.len().to_u32())?
+    assert p.corners.at % 8 == 0 && p.corners.len == 24
+    assert kit_half(bytes, p.corners, 4) == 65535 && kit_half(bytes, p.corners, 6) == 5
+    assert p.indices.len == 8 && [kit_half(bytes, p.indices, i) for i in 0..4u64] == [0, 1, 2, 0]
+    assert p.bends.at % 4 == 0 && p.bends.len == 32
+    assert [kit_half(bytes, p.bends, i) for i in 0..8u64] == [1, 2, 3, 4, 3, 4, 32, 250]
+    assert p.strips.at % 4 == 0 && p.strips.len == 24
+    assert std.bytes.load_u32_le(bytes, p.strips.at.to_u64() + 8) == 0.5f32.to_bits()
+    assert std.bytes.load_u32_le(bytes, p.strips.at.to_u64() + 20) == 0xfa8020
+    let samples = bytes.view_of()[p.samples.at.to_u64()..]
+    assert samples.len() == p.samples.len && samples.eq([0u8, 7, 14, 21, 28, 35])
+}
+
+test "a cut, stretched or foreign buffer is refused" {
+    let bytes = kit_posted(kit_sheet(true, true, 1))
+    let (front, total) = (kit_front(bytes), bytes.len().to_u32())
+    assert (try Parcel.open(front, total)).is_ok()
+    assert !(try Parcel.open(front, total - 1)).is_ok() && !(try Parcel.open(front, total + 4)).is_ok()
+    for n in 0..front.len() { assert !(try Parcel.open(front[..n], total)).is_ok() }
+    let longer = front.to_vec()
+    assert longer.len() < 248
+    for _ in 0..8u64 { longer.push(0) }
+    longer[0] = longer.len().to_u8()
+    assert !(try Parcel.open(longer, total + 8)).is_ok()
+}

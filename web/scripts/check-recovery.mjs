@@ -6,14 +6,20 @@ export async function checkRecovery({page,link,click,btn,shot,add}) {
   await page.addInitScript(() => {
     window.__topoStatus = [];
     window.activeTiles = new Set();
+    const asked = new Set();
     window.Worker = class extends Worker {
       constructor(url,opts) {
         super(url,opts);
         if (String(url).includes('topo.worker')) window.activeTiles.add(this);
       }
       postMessage(msg,...rest) {
-        // Delay requests from an overview the map will leave before its workers reply.
-        if (window.parkOverview && msg?.url?.includes('topo250-')) {
+        // Delay requests from an overview the map will leave before its workers reply. Those for
+        // tiles asked for before are answered from the browser's cache, even offline.
+        const overview = msg?.url?.includes('topo250-');
+        const fresh = overview && !asked.has(String(msg.key));
+        if (overview) asked.add(String(msg.key));
+        if (window.parkOverview && overview) {
+          window.parkedFresh ||= fresh;
           window.parkOverview.push(() => new Promise(resolve => {
             const replied = e => {
               if (String(e.data.key) !== String(msg.key)) return;
@@ -199,9 +205,9 @@ export async function checkRecovery({page,link,click,btn,shot,add}) {
   await visit(lake,10.7);
   await page.waitForFunction(() => window.__topoStatus.at(-1)?.pack === 'Topo250');
   await drawn();
-  await page.evaluate(() => { window.parkOverview = []; });
+  await page.evaluate(() => { window.parkOverview = []; window.parkedFresh = false; });
   await visit([174.75,-36.86],10.5);
-  await page.waitForFunction(() => window.parkOverview.length > 0);
+  await page.waitForFunction(() => window.parkedFresh);
   await local(true);
   await visit(lake,14);
   await btn('Wider map').waitFor();
@@ -230,9 +236,9 @@ export async function checkRecovery({page,link,click,btn,shot,add}) {
   // The connection now returns *before* the old overview is next updated.
   // A queued failure from the old connection must not blank the next view.
   const city = [172.62,-43.54];
-  await page.evaluate(() => { window.parkOverview = []; });
+  await page.evaluate(() => { window.parkOverview = []; window.parkedFresh = false; });
   await visit(city,10.5);
-  await page.waitForFunction(() => window.parkOverview.length > 0);
+  await page.waitForFunction(() => window.parkedFresh);
   await local(true);
   await visit(ridge,14);
   await page.waitForFunction(() => window.__topoStatus.at(-1)?.pack === 'Topo50');
