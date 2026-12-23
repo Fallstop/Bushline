@@ -1,0 +1,158 @@
+// Kernel: cull_look tests eight boxes at a time against both clip axes.
+// Reference: topo/view/cull_tests.blood#ref_cull_look
+// Test: topo/view/cull_tests.blood#eight boxes at a time are seen as one at a time
+namespace topo
+
+// Runs of geometry wholly off the plates are skipped. Blocks keep the order they were laid out in,
+// because knock-outs, erases and hatches depend on it.
+
+/// Blocks out of sight between two visible ones are drawn when fewer than this: they cost less
+/// than one more draw. `cull_gap` finds gaps of 8 to 10.
+priv const CULL_GAP: u64 = 10
+
+/// One clip axis as a linear function of a grid point, and how far past [-1, 1] ink may reach.
+@derive(Copy)
+priv struct CullAxis { a: f64, b: f64, c: f64, reach: f64 }
+
+/// The plates seen from a tile's vertex grid.
+@derive(Copy)
+pub struct CullView { priv x: CullAxis, priv y: CullAxis }
+
+/// Conservative for the `f32` arithmetic of the shader and of `cull_look`, for the projection's second-order
+/// terms and for strokes up to `widest` paper mm.
+pub fn CullView.of(u: ViewUniform, widest: f32) -> CullView {
+    CullView { x: cull_axis(u, u.row0, u.quad_x, u.px.x, widest), y: cull_axis(u, u.row1, u.quad_y, u.px.y, widest) }
+}
+
+priv fn cull_axis(u: ViewUniform, row: Vec4, quad: Vec4, pixels: f32, widest: f32) -> CullAxis {
+    let (step, x, y) = (u.grid.x.to_f64(), u.grid.y.to_f64(), u.grid.z.to_f64())
+    let dx = cull_far(x - u.quad_x.w.to_f64(), step)
+    let dy = cull_far(y - u.quad_y.w.to_f64(), step)
+    let (xx, xy, yy) = (quad.x.to_f64().abs(), quad.y.to_f64().abs(), quad.z.to_f64().abs())
+    let curve = 0.5 * (xx * dx * dx + yy * dy * dy) + xy * dx * dy
+    // A stroke shows half its width and one antialiased pixel past its points, along and
+    // across it. One pixel more is spare.
+    let pad = 3.0 + widest.to_f64() * u.px.z.to_f64().abs()
+    let extent = 1.0 + curve + 2.0 * pad / pixels.to_f64()
+    let (a, b, c) = (row.x.to_f64(), row.y.to_f64(), row.z.to_f64())
+    let size = extent + a.abs() * cull_far(x, step) + b.abs() * cull_far(y, step) + c.abs()
+    CullAxis { a: a * step, b: b * step, c: a * x + b * y + c, reach: extent + 72.0 * std.f32.EPSILON.to_f64() * size }
+}
+
+/// The furthest a coordinate of the grid gets from zero when the grid starts at `x`.
+priv fn cull_far(x: f64, step: f64) -> f64 { x.abs().max((x + 65535.0 * step).abs()) }
+
+/// The boxes of a tile's blocks, as `cull_look` takes them.
+pub struct CullBoxes { priv triangles: Vec<CullPack>, priv bends: Vec<CullPack>, priv strips: Vec<CullPack>, priv widest: f32 }
+
+/// Eight boxes: twice their middles, and their sizes, in grid steps.
+@derive(Copy)
+priv struct CullPack { x: [f32; 8], y: [f32; 8], width: [f32; 8], height: [f32; 8] }
+
+/// The lanes past the last box, which nothing sees.
+priv const CULL_NONE: CullPack = CullPack { x: [0.0; 8], y: [0.0; 8], width: [-std.f32.INFINITY; 8], height: [-std.f32.INFINITY; 8] }
+
+pub fn CullBoxes.of(blocks: BlockBoxes) -> CullBoxes {
+    CullBoxes {
+        triangles: cull_packs(blocks.triangles), bends: cull_packs(blocks.bends), strips: cull_packs(blocks.strips)
+        widest: blocks.widest
+    }
+}
+
+priv fn cull_packs(boxes: [BlockBox]) -> Vec<CullPack> {
+    let out: Vec<CullPack> = Vec.with_capacity((boxes.len() + 7) / 8)
+    for at in 0..(boxes.len() + 7) / 8 {
+        let pack = CULL_NONE
+        for lane in 0..std.num.min(boxes.len() - at * 8, 8) {
+            let b = boxes[at * 8 + lane]
+            let (x0, y0, x1, y1) = (b.x0.to_f32(), b.y0.to_f32(), b.x1.to_f32(), b.y1.to_f32())
+            pack.x[lane] = x0 + x1
+            pack.y[lane] = y0 + y1
+            pack.width[lane] = x1 - x0
+            pack.height[lane] = y1 - y0
+        }
+        out.push(pack)
+    }
+    out
+}
+
+/// Append to `seen` a bit for each box, 64 to a word: whether anything in the block could mark the plates.
+priv fn cull_look(v: CullView, packs: [CullPack], mut seen: Vec<u64>) {
+    let (x, y) = (cull_lanes(v.x), cull_lanes(v.y))
+    let word: u64 = 0
+    for i in 0..packs.len() {
+        let bits = std.simd.boolx8.bitmask(cull_lanes_see(x, packs[i]) & cull_lanes_see(y, packs[i])).to_u64()
+        word |= bits << (i % 8 * 8)
+        if i % 8 == 7 || i + 1 == packs.len() {
+            seen.push(word)
+            word = 0
+        }
+    }
+}
+
+/// An axis over boxes at twice their size.
+@derive(Copy)
+priv struct CullLanes {
+    a: simd<f32, 8>, b: simd<f32, 8>, c: simd<f32, 8>
+    across: simd<f32, 8>, up: simd<f32, 8>, reach: simd<f32, 8>
+}
+
+priv fn cull_lanes(axis: CullAxis) -> CullLanes {
+    let (a, b) = (axis.a.to_f32(), axis.b.to_f32())
+    CullLanes {
+        a: std.simd.f32x8.splat(a), b: std.simd.f32x8.splat(b), c: std.simd.f32x8.splat((2.0 * axis.c).to_f32())
+        across: std.simd.f32x8.splat(a.abs()), up: std.simd.f32x8.splat(b.abs())
+        reach: std.simd.f32x8.splat((2.0 * axis.reach).to_f32())
+    }
+}
+
+@inline priv fn cull_lanes_see(axis: CullLanes, p: CullPack) -> simd<bool, 8> {
+    let mid = std.simd.f32x8.fma(axis.a, std.simd.f32x8.from_array(p.x), std.simd.f32x8.fma(axis.b, std.simd.f32x8.from_array(p.y), axis.c))
+    let room = std.simd.f32x8.fma(axis.across, std.simd.f32x8.from_array(p.width), std.simd.f32x8.fma(axis.up, std.simd.f32x8.from_array(p.height), axis.reach))
+    std.simd.f32x8.abs(mid) <= room
+}
+
+/// Hand `emit` the parts (first, count) of the elements `first` up to `first + count` that lie in
+/// the blocks of `step` elements `seen` has a bit for, in order. A block may straddle two commands:
+/// only this command's part of it is drawn.
+priv fn cull_runs(seen: [u64], step: u64, first: u32, count: u32, emit: (u32, u32) -> ()) {
+    let (from, to) = (first.to_u64(), first.to_u64() + count.to_u64())
+    let stop = std.num.min(seen.len() * 64, (to + step - 1) / step)
+    let at = cull_next(seen, from / step, stop)
+    while at < stop {
+        let gap = cull_gap(seen, at, stop)
+        let start = std.num.max(at * step, from)
+        emit(start.to_u32(), (std.num.min(gap * step, to) - start).to_u32())
+        at = cull_next(seen, gap, stop)
+    }
+}
+
+/// The first set bit from `at`, or `stop`.
+priv fn cull_next(seen: [u64], at: u64, stop: u64) -> u64 {
+    if at >= stop { return stop }
+    let i = at / 64
+    let word = seen[i] >> (at % 64) << (at % 64)
+    while word == 0 {
+        i += 1
+        if i * 64 >= stop { return stop }
+        word = seen[i]
+    }
+    std.num.min(i * 64 + std.u64.trailing_zeros(word), stop)
+}
+
+/// Where the first `CULL_GAP` clear bits in a row from `from` start. Those from `stop` count as clear.
+priv fn cull_gap(seen: [u64], from: u64, stop: u64) -> u64 {
+    let at = from
+    loop {
+        let (i, shift) = (at / 64, at % 64)
+        let bits = if i < seen.len() { seen[i] >> shift } else { 0 }
+        if shift > 0 && i + 1 < seen.len() { bits |= seen[i + 1] << (64 - shift) }
+        if stop - at < 64 { bits &= (1u64 << (stop - at)) - 1 }
+        // Clear along with the next one, the next three and the next seven, then with all of a gap's.
+        let two = ~bits & (~bits >> 1)
+        let four = two & (two >> 2)
+        let gaps = four & (four >> 4) & (two >> (CULL_GAP - 2))
+        if gaps != 0 { return at + std.u64.trailing_zeros(gaps) }
+        at += 65 - CULL_GAP
+    }
+}

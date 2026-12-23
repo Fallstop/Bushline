@@ -1,0 +1,135 @@
+namespace vulkan
+
+/// Everything the renderer holds on the device. Functions named `gpu_*` work on it, a file for each concern.
+priv struct Gpu {
+    link: Link
+    nest: Nest
+    blocks: Blocks
+    flights: Flights
+    lanes: Vec<Lane>
+    sets: Sets
+    /// Points at the uniform lane.
+    view_set: Option<DescriptorSet>
+    /// Made once and destroyed with the device, newest first.
+    fixtures: Vec<Fixture>
+    passes: Passes
+    pipeline_cache: u64
+    plates_layout: u64
+    compose_layout: u64
+    shaders: Shaders
+    /// For 1 sample and for `SMOOTH`.
+    plate_pipes: [PlatePipes; 2]
+    compose_white: u64
+    compose_clear: u64
+    /// Repeating, for patterns, and clamped, for everything that must not wrap round at its edges.
+    repeating: u64
+    clamped: u64
+    styles: Slots<BakedStyle>
+    /// The one in use.
+    style: topo.StyleId
+    /// What composing reads, and whose they are.
+    ramps: Option<Image>
+    inked: Option<topo.StyleId>
+    /// Printed on longest ago first.
+    plates: Vec<Plates>
+    tiles: Slots<Tile>
+    targets: Slots<Target>
+}
+
+/// Samples a pixel when multisampling, and always for baked patterns.
+priv const SMOOTH: u32 = 4
+priv const TARGET_FORMAT: u32 = vk.FORMAT_RGBA8
+priv const VIEW_BYTES: u64 = 1136
+
+@derive(Copy)
+priv enum Fixture {
+    CommandPool { pool: u64 }
+    Sampler { sampler: u64 }
+    SetLayout { layout: u64 }
+    SetPool { pool: u64 }
+    PipelineLayout { layout: u64 }
+    PipelineCache { cache: u64 }
+    RenderPass { pass: u64 }
+    Shader { shader: u64 }
+    Pipeline { pipeline: u64 }
+}
+
+/// On `host`'s device, or on one of its own.
+priv fn gpu_open(host: Option<HostDevice>, compiled: [u8]) -> Gpu needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let g = gpu_bare(host)?
+    errdefer gpu_close(move g)
+    gpu_furnish(mut g, compiled)?
+    g
+}
+
+priv fn gpu_bare(host: Option<HostDevice>) -> Gpu needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let nest = Nest.open()
+    errdefer nest.close()
+    let link = if host is .Some(h) { link_adopt(h)? } else { link_open(mut nest)? }
+    Gpu {
+        blocks: Blocks.new(link.device, link.kinds)
+        link, nest
+        flights: Flights.new(), lanes: [], sets: Sets.new(), view_set: .None, fixtures: []
+        passes: Passes { plates: [0; 8], compose: 0 }
+        pipeline_cache: 0, plates_layout: 0, compose_layout: 0
+        shaders: Shaders {}
+        plate_pipes: [PlatePipes { made: false, list: [0; 22] }; 2]
+        compose_white: 0, compose_clear: 0, repeating: 0, clamped: 0
+        styles: Slots.new(), style: topo.StyleId { slot: 0, generation: 0 }, ramps: .None, inked: .None
+        plates: [], tiles: Slots.new(), targets: Slots.new()
+    }
+}
+
+priv fn gpu_furnish(mut g: Gpu, compiled: [u8]) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    gpu_make_command_pool(mut g)?
+    gpu_open_lanes(mut g)?
+    gpu_make_set_layouts(mut g)?
+    g.view_set = .Some(gpu_view_set(mut g, g.lanes[UNIFORMS].buffer)?)
+    gpu_make_passes(mut g)?
+    gpu_make_pipeline_cache(mut g, compiled)?
+    gpu_make_pipelines(mut g)?
+    g.repeating = gpu_sampler(mut g, vk.REPEAT, vk.LINEAR)?
+    g.clamped = gpu_sampler(mut g, vk.CLAMP_TO_EDGE, vk.NEAREST)?
+    g.ramps = .Some(gpu_new_image(mut g, vk.FORMAT_RGBA8, 256, MAX_PLATES.to_u32(), 1)?)
+    // In use until a caller has one.
+    g.style = gpu_add_style(mut g, topo.Style { metres_per_mm: 1.0, fonts: [], symbols: [], patterns: [], inks: topo.Inks { plates: [], colours: [] } })?
+}
+
+priv fn gpu_sampler(mut g: Gpu, wrap: u32, mip: u32) -> u64 needs { vk.Api } fails { topo.PressError } {
+    let sampler: u64 = 0
+    check(vk.Api.create_sampler(g.link.device, vk.SamplerCreateInfo { mip, wrap_u: wrap, wrap_v: wrap, wrap_w: wrap }, 0, mut sampler))?
+    g.fixtures.push(.Sampler(sampler))
+    sampler
+}
+
+priv fn gpu_close(move g: Gpu) needs { vk.Api, vk.Memory } {
+    let device = g.link.device
+    // A lost device cannot be waited for, and nothing on it is still running.
+    let _ = vk.Api.device_wait_idle(device)
+    for tile in g.tiles.drain() { gpu_drop_tile(mut g, tile) }
+    for target in g.targets.drain() { gpu_drop_target(mut g, target) }
+    while g.plates.try_pop() is .Some(plates) { gpu_drop_plates(mut g, plates) }
+    for style in g.styles.drain() { gpu_drop_texture(mut g, style.patterns) }
+    if g.ramps is .Some(ramps) { gpu_retire(mut g, .Image(ramps)) }
+    for i in 0..g.lanes.len() { gpu_retire(mut g, .Buffer(g.lanes[i].buffer)) }
+    flights_close(mut g)
+    while g.fixtures.try_pop() is .Some(fixture) { fixture_destroy(device, fixture) }
+    g.blocks.close()
+    link_close(g.link)
+    let Gpu { nest, .. } = move g
+    nest.close()
+}
+
+priv fn fixture_destroy(device: u64, fixture: Fixture) needs { vk.Api } {
+    match fixture {
+        .CommandPool(pool) => vk.Api.destroy_command_pool(device, pool, 0)
+        .Sampler(sampler) => vk.Api.destroy_sampler(device, sampler, 0)
+        .SetLayout(layout) => vk.Api.destroy_set_layout(device, layout, 0)
+        .SetPool(pool) => vk.Api.destroy_descriptor_pool(device, pool, 0)
+        .PipelineLayout(layout) => vk.Api.destroy_pipeline_layout(device, layout, 0)
+        .PipelineCache(cache) => vk.Api.destroy_pipeline_cache(device, cache, 0)
+        .RenderPass(pass) => vk.Api.destroy_render_pass(device, pass, 0)
+        .Shader(shader) => vk.Api.destroy_shader(device, shader, 0)
+        .Pipeline(pipeline) => vk.Api.destroy_pipeline(device, pipeline, 0)
+    }
+}

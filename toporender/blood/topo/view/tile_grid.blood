@@ -1,0 +1,50 @@
+namespace topo
+
+/// The tiles of one level: `size` metres a side, columns going east and rows north from `origin`.
+@derive(Copy)
+pub struct TileGrid { pub origin: Ground, pub level: u8, pub size: f64 }
+
+/// Columns `x0` to `x1` and rows `y0` to `y1`, all inclusive.
+@derive(Copy, Eq, Show)
+pub struct TileRange { pub x0: i32, pub y0: i32, pub x1: i32, pub y1: i32 }
+
+/// A box touching more tiles than this is zoomed out too far to draw tiles.
+priv const MAX_COVER: u64 = 4096
+
+/// Each level's tiles are twice as wide as those of the level below. Packs stop well short of level 31.
+pub fn TileGrid.of(origin: Ground, tile_size: f64, level: u8) -> TileGrid {
+    TileGrid { origin, level, size: tile_size * (1u32 << level).to_f64() }
+}
+
+pub fn Pack.grid(p: Pack, level: u8) -> TileGrid { TileGrid.of(p.origin, p.tile_size, level) }
+
+/// Tiles touching `b`, or `None` when they are more than can be drawn.
+pub fn TileGrid.range(g: TileGrid, b: Box) -> Option<TileRange> {
+    let x0 = ((b.min_x - g.origin.x) / g.size).floor()
+    let x1 = ((b.max_x - g.origin.x) / g.size).floor()
+    let y0 = ((b.min_y - g.origin.y) / g.size).floor()
+    let y1 = ((b.max_y - g.origin.y) / g.size).floor()
+    let count = (x1 - x0 + 1.0) * (y1 - y0 + 1.0)
+    let sane = count >= 1.0 && count <= MAX_COVER.to_f64() && x0.abs() < 1.0e9 && y0.abs() < 1.0e9
+    if !sane { return .None }
+    .Some(TileRange { x0: x0.to_i32(), y0: y0.to_i32(), x1: x1.to_i32(), y1: y1.to_i32() })
+}
+
+pub fn TileRange.count(r: TileRange) -> u64 {
+    (r.x1 - r.x0 + 1).to_u64() * (r.y1 - r.y0 + 1).to_u64()
+}
+
+/// How many tiles touch `b`; more than anything drawable when `range` has no answer.
+pub fn TileGrid.count(g: TileGrid, b: Box) -> u64 {
+    match g.range(b) { .Some(r) => r.count(), .None => std.u64.MAX }
+}
+
+/// Append the tiles touching `b`, row by row from the south-west; none when they are too many.
+pub fn TileGrid.cover(g: TileGrid, b: Box, mut out: Vec<Key>) {
+    let .Some(r) = g.range(b) else { return }
+    for y in r.y0..=r.y1 {
+        for x in r.x0..=r.x1 {
+            out.push(Key { level: g.level, x, y })
+        }
+    }
+}

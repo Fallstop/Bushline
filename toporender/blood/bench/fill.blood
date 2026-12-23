@@ -1,0 +1,71 @@
+namespace bench
+
+/// How many frames in a row must change nothing before a view counts as finished.
+priv const FILL_QUIET: u64 = 3
+/// Between frames that found nothing to do, ns.
+priv const FILL_NAP: u64 = 200_000
+
+/// Jump to each tile and draw frames, as fast as they come or as far apart as asked, until the view is done.
+/// Tiles a few jumps apart find nothing of theirs left on the GPU. Lines of
+/// `workers,key,shown_ms,settled_ms,frames,uploads,cells,cpu_ms`, where `shown` is when the screen last changed and
+/// `settled` when the ring round it was drawn too.
+pub fn time_fills(packs: [topo.Pack], entries: [topo.Entry], options: LiveOptions)
+needs { topo.Press, PressMeter, topo.Tiles, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio }
+fails { topo.PressError, std.sys.IoError, std.tasks.Cancelled }
+{
+    let jobs: std.sync.Channel<topo.CrewOrder> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move jobs)
+    let done: std.sync.Channel<topo.LoadedTile> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move done)
+    scope {
+        let hired: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..options.workers { hired.push_linear(fork { topo.crew_work(jobs, done, packs) }) }
+        defer topo.crew_dismiss(jobs, move hired)
+        provide { topo.Loader.Crew(jobs, done, options.workers) } {
+            provide { topo.Loader.Counted } {
+                let layer = topo.Layer.new(packs, layer_options())
+                // The first sets the GPU and the workers up.
+                let _ = fill_time(mut layer, done, packs, entries[entries.len() - 1], options.pace)?
+                for entry in entries { std.sys.Stdio.write_out("${options.workers},${key_text(entry.key)},${fill_time(mut layer, done, packs, entry, options.pace)?}\n")? }
+                layer.close()
+            }
+        }
+    }
+}
+
+priv fn fill_time(mut layer: topo.Layer, done: std.sync.Channel<topo.LoadedTile>, packs: [topo.Pack], entry: topo.Entry, pace: u64) -> str
+needs { topo.Press, PressMeter, topo.Loader, Orders, std.tasks.Tasks, std.sys.Clock }
+fails { topo.PressError, std.tasks.Cancelled }
+{
+    let own = packs[0].tile_box(entry.key)
+    let at = own.centre().to_lnglat()
+    // A view too wide to draw lets go of every cell.
+    let _ = layer.frame(packs, screen_camera(at, 0.0, 0.0, false))?
+    crew_wait(done)?
+    topo.Press.wait_idle()?
+    let _ = PressMeter.take()
+    let camera = screen_camera(at, screen_zoom(at, own.width() * FILL_UPP), 0.0, false)
+    let start = std.sys.Clock.now()
+    let (shown_at, busy_at, cpu): (u64, u64, u64) = (start, start, 0)
+    let (frames, quiet, cells): (u64, u64, u64) = (0, 0, 0)
+    let shown: Vec<topo.Quad> = []
+    while quiet < FILL_QUIET {
+        let before = std.sys.Clock.now()
+        let f = layer.frame(packs, camera)?
+        let now = std.sys.Clock.now()
+        cpu += now - before
+        frames += 1
+        cells += f.rendered.to_u64()
+        if !quads_same(shown, f.quads) { shown_at = now }
+        shown = std.mem.replace(mut f.quads, [])
+        if f.rendered > 0 { busy_at = now }
+        if f.more || f.loading || f.missing > 0 || f.rendered > 0 { quiet = 0 } else { quiet += 1 }
+        if pace > 0 { live_until(start + frames * pace)? } else if !f.more && f.rendered == 0 { std.tasks.sleep(std.time.nanos(FILL_NAP))? }
+    }
+    "${fill_ms(shown_at - start)},${fill_ms(busy_at - start)},$frames,${PressMeter.take().uploads},$cells,${fill_ms(cpu)}"
+}
+
+/// Ground metres a pixel for each metre a tile is wide: well inside the scales its level is drawn at.
+priv const FILL_UPP: f64 = 0.6 / 800.0
+
+priv fn fill_ms(ns: u64) -> str { std.text.fmt_f64_fixed(ns.to_f64() / 1e6, 2) }

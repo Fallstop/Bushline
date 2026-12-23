@@ -1,0 +1,9 @@
+Package {
+    name: "vulkan"
+    version: "0.1.0"
+    deps: [Dep { name: "topo" }]
+    ffi: Ffi {
+        symbols: ["malloc", "free", "memcpy", "vk*"]
+        common: Link { libs: ["vulkan"] }
+    }
+}

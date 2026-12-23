@@ -1,0 +1,47 @@
+namespace topo
+
+/// Everything one worker needs to turn blocks into sheets, reused from tile to tile and pack to pack.
+pub struct Workshop {
+    priv unpacker: Unpacker
+    priv scene: Scene
+    priv mesher: Mesher
+    /// Tiles since the scratch was last looked at, and the most points one of them had.
+    priv tiles: u64
+    priv most: u64
+}
+
+/// How often to look whether the scratch is far too large.
+priv const WORKSHOP_TILES: u64 = 8
+
+/// `narrow` is that of `Unpacker.new`.
+pub fn Workshop.new(narrow: bool = false) -> Workshop {
+    Workshop { unpacker: Unpacker.new(narrow), scene: Scene.new(), mesher: Mesher.new(), tiles: 0, most: 0 }
+}
+
+/// Prepare one tile for upload from the block stored at `entry`.
+pub fn Workshop.prepare(mut w: Workshop, pack: Pack, entry: Entry, block: [u8]) -> Sheet fails { PackError } {
+    workshop_read(mut w.unpacker, mut w.scene, mut w.mesher, pack.style, block)?
+    let sheet = mesher_seen(mut w.mesher, pack.style, mut w.scene, pack.tile_box(entry.key))
+    workshop_tidy(mut w)
+    sheet
+}
+
+/// Refill the scene and let the mesher see each mark as it comes.
+priv fn workshop_read(mut unpacker: Unpacker, mut scene: Scene, mut mesher: Mesher, style: Style, block: [u8]) fails { PackError } {
+    mesher_start(mut mesher, style)
+    unpacker_each(mut unpacker, block, mut scene) { scene, mark => mesher_look(mut mesher, style, scene, mark) }?
+}
+
+/// An overview tile has ten times the points of others. Once it is some way back, let go of the room it took.
+priv fn workshop_tidy(mut w: Workshop) {
+    w.tiles += 1
+    w.most = std.num.max(w.most, w.scene.points.len())
+    if w.tiles < WORKSHOP_TILES { return }
+    if w.scene.points.cap() > 4 * w.most + 65536 {
+        w.unpacker.block = []
+        w.scene = Scene.new()
+        w.mesher.release()
+    }
+    w.tiles = 0
+    w.most = 0
+}

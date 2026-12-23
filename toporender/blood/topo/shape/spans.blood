@@ -1,0 +1,109 @@
+namespace topo
+
+// The filled region between two neighbouring edges of the sweep, triangulated as it grows.
+// Each pile is a piece monotone in y whose untriangulated corners form a stack: the bottom one lies on one side,
+// all the others on the other, and none of those corners is convex.
+// A pile is named by its top link times two, plus one if all but its bottom corner lie on its right.
+
+/// A corner of a stack and the link of the one below it.
+@derive(Copy)
+priv struct FillLink { at: Point, vertex: u32, below: u32 }
+
+/// Usually one pile. After two spans met at a vertex there are two, side by side, both ending at it,
+/// until the next vertex decides how they part; `twin` is the right one.
+@derive(Copy)
+priv struct FillSpan { pile: u32, twin: u32 }
+
+priv const FILL_NO_SPAN: FillSpan = FillSpan { pile: 0xffff_ffff, twin: 0xffff_ffff }
+
+@overflow(wrap)
+@inline(always) priv fn fill_link(mut links: [FillLink], mut u: FillUsed, at: Point, vertex: u32, below: u32) -> u32 {
+    let id = u.links
+    links[id] = FillLink { at, vertex, below }
+    u.links = id + 1
+    id.to_u32()
+}
+
+/// A span that opens at `v`.
+@inline(always) priv fn fill_open(mut links: [FillLink], mut u: FillUsed, p: Point, v: u32) -> FillSpan {
+    FillSpan { pile: fill_link(mut links, mut u, p, v, SHAPE_NONE) << 1, twin: SHAPE_NONE }
+}
+
+/// The span ends at `v`.
+@inline(always) priv fn fill_close(mut links: [FillLink], mut corners: [u32], mut u: FillUsed, span: FillSpan, v: u32) {
+    fill_fan_out(links, mut corners, mut u, span.pile, v)
+    if span.twin != SHAPE_NONE { fill_fan_out(links, mut corners, mut u, span.twin, v) }
+}
+
+/// A span once its right or left side has turned at `v`.
+@inline(always) priv fn fill_grown(mut links: [FillLink], mut corners: [u32], mut u: FillUsed, span: FillSpan, p: Point, v: u32, right: bool) -> FillSpan {
+    let pile = span.pile
+    if span.twin != SHAPE_NONE {
+        fill_fan_out(links, mut corners, mut u, if right { span.twin } else { pile }, v)
+        if !right { pile = span.twin }
+    }
+    FillSpan { pile: fill_push(mut links, mut corners, mut u, pile, p, v, right), twin: SHAPE_NONE }
+}
+
+/// The two parts of a span parted at a vertex inside it.
+@inline(always) priv fn fill_split(mut links: [FillLink], mut corners: [u32], mut u: FillUsed, span: FillSpan, p: Point, v: u32) -> (FillSpan, FillSpan) {
+    let (left, right) = (span.pile, span.twin)
+    if right == SHAPE_NONE {
+        // Without a pair of piles to part, cut from the last corner, which nothing hides from `v`.
+        let last = links[left >> 1]
+        let corner = fill_link(mut links, mut u, last.at, last.vertex, SHAPE_NONE) << 1
+        right = if left & 1 != 0 { corner } else { left }
+        left = if left & 1 != 0 { left } else { corner }
+    }
+    let kept = FillSpan { pile: fill_push(mut links, mut corners, mut u, left, p, v, true), twin: SHAPE_NONE }
+    (kept, FillSpan { pile: fill_push(mut links, mut corners, mut u, right, p, v, false), twin: SHAPE_NONE })
+}
+
+/// Add the next corner up, on the given side, and cut off the triangles it completes: across from the stack it
+/// sees every side of it, and on the same side as long as the corners between are convex.
+@overflow(wrap)
+@inline(always) priv fn fill_push(mut links: [FillLink], mut corners: [u32], mut u: FillUsed, pile: u32, p: Point, v: u32, right: bool) -> u32 {
+    let side: u32 = if right { 1 } else { 0 }
+    let across = (side ^ pile) & 1
+    // Convex corners turn left on the right side and right on the left.
+    let flip = (pile & 1).to_i64() - 1
+    let top = pile >> 1
+    let last = links[top]
+    let upper = last
+    while upper.below != SHAPE_NONE {
+        let lower = links[upper.below]
+        let bend = (shape_turn(lower.at, upper.at, p) ^ flip) - flip
+        if bend <= 0 && across == 0 { break }
+        fill_emit(mut corners, mut u, lower.vertex, upper.vertex, v, pile & 1)
+        top = upper.below
+        upper = lower
+    }
+    let below = if across != 0 { fill_link(mut links, mut u, last.at, last.vertex, SHAPE_NONE) } else { top }
+    fill_link(mut links, mut u, p, v, below) << 1 | side
+}
+
+/// Join every side of the stack to `v`, which sees them all.
+/// A side in line with `v` still gets its flat triangle, so that no edge has a corner midway along it.
+@inline(always) priv fn fill_fan_out(links: [FillLink], mut corners: [u32], mut u: FillUsed, pile: u32, v: u32) {
+    let upper = links[pile >> 1]
+    while upper.below != SHAPE_NONE {
+        let lower = links[upper.below]
+        fill_emit(mut corners, mut u, lower.vertex, upper.vertex, v, pile & 1)
+        upper = lower
+    }
+}
+
+/// A triangle on two corners of one side, `a` below `b`, and a third above or across. `side` is 1 on the right.
+@overflow(wrap)
+@inline(always) priv fn fill_emit(mut corners: [u32], mut u: FillUsed, a: u32, b: u32, v: u32, side: u32) {
+    // Counter-clockwise is a, b, v on the right and a, v, b on the left.
+    let swap = (b ^ v) & (side - 1)
+    fill_write(mut corners[u.corners..u.corners + 3], a, b ^ swap, v ^ swap)
+    u.corners += 3
+}
+
+@inline(always) priv fn fill_write(mut triangle: [u32], a: u32, b: u32, c: u32) {
+    triangle[0] = a
+    triangle[1] = b
+    triangle[2] = c
+}

@@ -1,0 +1,62 @@
+namespace bench
+
+/// The output of the Android layer's cached cells.
+pub const CELL_SIZE: (u32, u32) = (1088, 576)
+/// Cells drawn in one timed run.
+priv const CELLS: u64 = 24
+
+/// How a cell is turned, and how much of it one submission may print.
+@derive(Copy)
+pub struct CellOptions { pub runs: u64, pub budget: u64 }
+
+/// Time cells of a turned Mercator view, a submission at a time through composition, whole and from
+/// close to: lines of `key,fraction,work,slices,cell_ms`.
+pub fn time_cells(tile: Shown, key: topo.Key, own: topo.Box, options: CellOptions, dump: Option<str>)
+needs { topo.Press, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+fails { topo.PressError, std.sys.IoError }
+{
+    let target = topo.Press.new_target(CELL_SIZE.0, CELL_SIZE.1)?
+    defer topo.Press.drop_target(target)
+    let fit = topo.MercatorFit.at(own.centre())
+    for fraction in [1.0f64, 0.25] {
+        let camera = camera_at(fit, CELL_SIZE, own.width() * fraction, 15.0)
+        let work: u64 = 0
+        let slices: u64 = 0
+        let ms = median_ms(options.runs) {
+            for _ in 0..CELLS {
+                let placed = [topo.Placed { tile: tile.id, place: camera.place(fit) }]
+                let pass = topo.Pass.plan([tile.card], placed, frame_spec(CELL_SIZE, 4))
+                work = pass.total
+                slices = run_sliced(mut pass, options.budget, target)?
+                topo.Press.wait_idle()?
+            }
+        }?
+        let text = "${key_text(key)},${fraction_text(fraction)},$work,$slices,${std.text.fmt_f64_fixed(ms / CELLS.to_f64(), 4)}\n"
+        std.sys.Stdio.write_out(text)?
+        if dump is .Some(folder) { write_pixels(folder, "cell-${key_text(key).replace("/", "-")}-${fraction_text(fraction)}", target)? }
+    }
+}
+
+/// Print a pass in submissions of about `budget`, compose it and say how many there were.
+pub fn run_sliced(mut pass: topo.Pass, budget: u64, target: topo.TargetId) -> u64 needs { topo.Press } fails { topo.PressError } {
+    let slices: u64 = 0
+    while pass.next(budget) is .Some(run) {
+        topo.Press.print(run)?
+        slices += 1
+    }
+    assert pass.done == pass.total
+    pass.compose(target)?
+    slices
+}
+
+/// A camera with the point of `fit` in the middle of an output of `size`, `metres` of ground across it
+/// and north turned by `degrees`.
+pub fn camera_at(fit: topo.MercatorFit, size: (u32, u32), metres: f64, degrees: f64) -> topo.Mercator {
+    let plain = topo.Mercator { to_px: topo.Affine { a: 1.0, b: 0.0, c: 0.0, d: 0.0, e: 1.0, f: 0.0 } }.place(fit)
+    let turn = degrees * (std.f64.PI / 180.0)
+    let k = size.0.to_f64() / (metres * plain.m[0].hypot(plain.m[2]))
+    let (sin, cos) = (turn.sin(), turn.cos())
+    let turned = topo.Affine { a: k * cos, b: -k * sin, c: 0.0, d: k * sin, e: k * cos, f: 0.0 }
+    let at = topo.Mercator { to_px: turned }.place(fit).px
+    topo.Mercator { to_px: turned.shifted(size.0.to_f64() / 2.0 - at[0], size.1.to_f64() / 2.0 - at[1]) }
+}

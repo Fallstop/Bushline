@@ -1,0 +1,66 @@
+namespace topo
+
+/// What the points of a tile's marks come to, mark by mark. The points of an overview fill the caches several times
+/// over, so this is worked out as each mark is read rather than by going through them again.
+priv struct Groundwork {
+    marks: Vec<MarkGround>
+    polygons: Vec<LaidPolygon>
+    /// Finds polygons that were filled before.
+    book: FilledBook
+}
+
+/// The links of a stroke, or the polygons of a fill as a span of `Groundwork.polygons`.
+@derive(Copy)
+priv struct MarkGround { lines: LinesSeen, polygons: Span }
+
+/// A polygon's own corners among the fills', and its triangles: the indices of the polygon that first had these outlines,
+/// each `ahead` short of the corner's number there.
+@derive(Copy)
+priv struct LaidPolygon { corners: Span, indices: Span, ahead: u32 }
+
+priv const LINES_NONE: LinesSeen = LinesSeen { links: 0, box: POINT_NO_BOX }
+
+priv fn groundwork_new() -> Groundwork { Groundwork { marks: [], polygons: [], book: filled_new() } }
+
+priv fn groundwork_clear(mut g: Groundwork) {
+    g.marks.clear()
+    g.polygons.clear()
+    filled_clear(mut g.book)
+}
+
+/// Take in the scene's next mark. The triangles of its polygons go to `plan`, unless they are `idle` and would print nothing.
+priv fn groundwork_add(mut g: Groundwork, mut plan: CornerPlan, mut filler: Filler, scene: Scene, mark: Mark, idle: bool) {
+    if plan.fills.points.cap() == 0 {
+        // A worker's first tile would copy what it has again and again as it grows. Few tiles fill more points than this.
+        vec_room(mut plan.fills.points, scene.points.cap() / 4)
+        vec_room(mut plan.fills.indices, scene.points.cap() / 4 * 3)
+    }
+    let start = g.polygons.len().to_u32()
+    let lines = LINES_NONE
+    match mark.shape {
+        .Fill { polygons, .. } | .Hatch { polygons, .. } => if !idle {
+            let from = plan.fills.points.len()
+            for polygon in scene.polygons[polygons.start..polygons.end] {
+                g.polygons.push(groundwork_fill(mut g.book, mut plan, mut filler, scene, polygon))
+            }
+            plan.filled = point_box_both(plan.filled, point_box(plan.fills.points[from..]))
+        }
+        .Stroke { lines: rings, closed, .. } => lines = lines_look(scene, rings, closed)
+        _ => ()
+    }
+    g.marks.push(MarkGround { lines, polygons: Span { start, end: g.polygons.len().to_u32() } })
+}
+
+/// Fill a polygon, given as a span of the scene's rings: holes are even-odd within it.
+priv fn groundwork_fill(mut book: FilledBook, mut plan: CornerPlan, mut filler: Filler, scene: Scene, rings: Span) -> LaidPolygon {
+    let start = plan.fills.points.len().to_u32()
+    let first = filled_add(mut book, mut filler, scene, rings, mut plan.fills)
+    let count = first.corners.len()
+    let ahead = start - first.corners.start
+    if ahead > 0 {
+        // Corners carry their ink, so a repeat has its own.
+        plan.fills.points.reserve(count.to_u64())
+        plan.fills.points.items.copy_within(start.to_u64(), first.corners.start.to_u64(), count.to_u64())
+    }
+    LaidPolygon { corners: Span { start, end: start + count }, indices: first.indices, ahead }
+}

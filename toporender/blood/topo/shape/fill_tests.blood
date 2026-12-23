@@ -1,0 +1,220 @@
+namespace topo
+
+test "a square is two triangles on its own corners" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 10, 0, 10, 10, 0, 10])
+    let t = shape_filled(c, .EvenOdd)
+    assert t.indices.len() == 6
+    assert t.points.len() == 4
+    assert shape_area(t) == .Some(200)
+    assert shape_sealed(c, t)
+}
+
+test "output is appended and indexed past what was there" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 10, 0, 10, 10, 0, 10])
+    let f = Filler.new()
+    let t = Triangles.new()
+    f.fill(c.points, c.rings, .EvenOdd, mut t)
+    f.fill(c.points, c.rings, .EvenOdd, mut t)
+    assert t.points.len() == 8
+    assert shape_area(t) == .Some(400)
+    assert std.num.min(t.indices[6], std.num.min(t.indices[7], t.indices[8])) >= 4
+}
+
+test "holes stay open whichever way they run, and islands in them fill" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 100, 0, 100, 100, 0, 100])
+    shape_ring(mut c, [10, 10, 90, 10, 90, 90, 10, 90])
+    shape_ring(mut c, [30, 30, 30, 60, 60, 60, 60, 30])
+    let t = shape_filled(c, .EvenOdd)
+    assert shape_area(t) == .Some(2 * (10_000 - 6_400 + 900))
+    assert t.indices.len() / 3 == 8 + 2
+    assert shape_sealed(c, t)
+    // The clockwise island cancels out one of the two windings round it.
+    assert shape_area(shape_filled(c, .NonZero)) == .Some(20_000)
+}
+
+test "a bow tie bends to the grid point nearest its crossing" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 10, 10, 10, 0, 0, 10])
+    let t = shape_filled(c, .EvenOdd)
+    assert shape_area(t) == .Some(100)
+    assert t.points.contains(Point { x: 5, y: 5 })
+    let odd = Contours.new()
+    shape_ring(mut odd, [0, 0, 11, 11, 11, 0, 0, 11])
+    let u = shape_filled(odd, .EvenOdd)
+    assert u.points.contains(Point { x: 6, y: 6 })
+    assert u.points.len() == 5
+}
+
+test "a crossing on the grid moves nothing, even an edge with a corner half a unit off" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 100, 1, 100, 50, 0, 50])
+    shape_ring(mut c, [49, 0, 40, -20, 60, -20])
+    shape_ring(mut c, [200, 0, 210, 10, 210, 0, 200, 10])
+    let t = shape_filled(c, .EvenOdd)
+    assert shape_area(t) == .Some(9_900 + 400 + 100)
+    assert shape_sealed(c, t)
+}
+
+test "rings that touch at a vertex, or at a vertex on an edge" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 20, 0, 20, 20, 0, 20])
+    // Touches the outline's corner and its right edge.
+    shape_ring(mut c, [0, 0, 20, 10, 10, 15])
+    let t = shape_filled(c, .EvenOdd)
+    assert shape_area(t) == .Some(800 - 200)
+    assert shape_sealed(c, t)
+    // The two outsides meet at a corner.
+    let d = Contours.new()
+    shape_ring(mut d, [0, 0, 10, 0, 10, 10, 0, 10])
+    shape_ring(mut d, [10, 10, 20, 10, 20, 20, 10, 20])
+    assert shape_filled(d, .EvenOdd).points.len() == 7
+    assert shape_area(shape_filled(d, .EvenOdd)) == .Some(400)
+}
+
+test "edges that overlap cancel or join" {
+    // Two halves of a square with a shared side, split at different points.
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 10, 0, 10, 4, 10, 10, 0, 10])
+    shape_ring(mut c, [10, 0, 20, 0, 20, 10, 10, 10, 10, 7])
+    let t = shape_filled(c, .EvenOdd)
+    assert shape_area(t) == .Some(400)
+    assert shape_sealed(c, t)
+    // A hole that shares part of the outline's edge, as polygons cut to a tile have.
+    let d = Contours.new()
+    shape_ring(mut d, [0, 0, 30, 0, 30, 30, 0, 30])
+    shape_ring(mut d, [0, 10, 0, 20, 10, 20, 10, 10])
+    assert shape_area(shape_filled(d, .EvenOdd)) == .Some(1800 - 200)
+    assert shape_sealed(d, shape_filled(d, .EvenOdd))
+    // A ring drawn twice is empty even-odd and whole non-zero.
+    let e = Contours.new()
+    shape_ring(mut e, [0, 0, 10, 0, 10, 10])
+    shape_ring(mut e, [0, 0, 10, 0, 10, 10])
+    assert shape_filled(e, .EvenOdd).indices.is_empty()
+    assert shape_area(shape_filled(e, .NonZero)) == .Some(100)
+}
+
+test "rings with no area leave nothing" {
+    let c = Contours.new()
+    shape_ring(mut c, [5, 5])
+    shape_ring(mut c, [0, 0, 9, 9])
+    shape_ring(mut c, [0, 0, 9, 3, 0, 0])
+    shape_ring(mut c, [0, 0, 6, 2, 3, 1, 9, 3])
+    shape_ring(mut c, [7, 7, 7, 7, 7, 7])
+    for winding in [Winding.EvenOdd, Winding.NonZero] {
+        let t = shape_filled(c, winding)
+        assert t.indices.is_empty() && t.points.is_empty()
+    }
+}
+
+test "repeated and collinear points and a spike off the outline" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 0, 5, 0, 5, 0, 10, 0, 10, 5, 30, 5, 10, 5, 10, 10, 0, 10, 0, 0])
+    let t = shape_filled(c, .EvenOdd)
+    assert shape_area(t) == .Some(200)
+    assert shape_sealed(c, t)
+    // The six distinct points on the outline, and not the spike's end.
+    assert t.points.len() == 6
+    assert t.indices.len() / 3 == 4
+}
+
+test "combs, up, down and across, are cut without waste" {
+    for turned in 0..4u64 {
+        let xs: Vec<i32> = [0, -10]
+        for i in 0..50i32 {
+            xs.push(4 * i)
+            xs.push(100)
+            xs.push(4 * i + 2)
+            xs.push(0)
+        }
+        xs.push(198)
+        xs.push(-10)
+        let c = Contours.new()
+        shape_ring(mut c, xs)
+        for p in mut c.points {
+            p = match turned { 0 => p, 1 => Point { x: - p.y, y: p.x }, 2 => Point { x: - p.x, y: - p.y }, _ => Point { x: p.y, y: - p.x } }
+        }
+        let t = shape_filled(c, .EvenOdd)
+        assert t.points.len() == c.points.len()
+        assert t.indices.len() / 3 == c.points.len() - 2
+        // The base trapezium's 10 below, and forty nine whole teeth, half a one at the start and one at the end.
+        assert shape_area(t) == .Some(2 * (198 * 10) + 49 * 400 + 200)
+        assert shape_sealed(c, t)
+    }
+}
+
+test "a square spiral" {
+    // A corridor ten wide winding in: its outer wall inwards, then its inner wall back out.
+    let outer: Vec<i32> = []
+    let inner: Vec<i32> = []
+    let (lo, hi) = (0i32, 1000i32)
+    while hi - lo > 60 {
+        for x in [lo, lo, hi, lo, hi, hi, lo + 20, hi] { outer.push(x) }
+        for x in [lo + 10, lo + 10, hi - 10, lo + 10, hi - 10, hi - 10, lo + 30, hi - 10] { inner.push(x) }
+        lo += 20
+        hi -= 20
+    }
+    let c = Contours.new()
+    for i in 0..inner.len() / 2 {
+        let k = inner.len() - 2 - 2 * i
+        outer.push(inner[k])
+        outer.push(inner[k + 1])
+    }
+    shape_ring(mut c, outer)
+    let t = shape_filled(c, .EvenOdd)
+    let twice: i64 = 0
+    for i in 0..c.points.len() {
+        let (a, b) = (c.points[i], c.points[(i + 1) % c.points.len()])
+        twice += shape_turn(Point { x: 0, y: 0 }, a, b)
+    }
+    assert shape_area(t) == .Some(twice.abs())
+    assert t.indices.len() / 3 == c.points.len() - 2
+    assert shape_sealed(c, t)
+}
+
+test "a five pointed star keeps its middle only under the non-zero rule" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 1000, 588, -809, -951, 309, 951, 309, -588, -809])
+    let middle = Point { x: 0, y: 0 }
+    let arm = Point { x: 0, y: 700 }
+    let odd = shape_filled(c, .EvenOdd)
+    assert shape_holds(odd, middle) == (0, 0)
+    assert shape_holds(odd, arm).0 > 0
+    let whole = shape_filled(c, .NonZero)
+    assert shape_holds(whole, middle).0 > 0
+    assert shape_holds(whole, arm).0 > 0
+    // Ten corners round the rim and nothing in the middle.
+    assert whole.points.len() == 10
+    assert whole.indices.len() / 3 == 8
+}
+
+test "the largest coordinates stay exact" {
+    let far: i32 = 536_870_911
+    let c = Contours.new()
+    shape_ring(mut c, [- far, - far, far, far, far, - far, - far, far])
+    let t = shape_filled(c, .EvenOdd)
+    let side = 2 * far.to_i64()
+    assert shape_area(t) == .Some(side * side)
+    assert t.points.contains(Point { x: 0, y: 0 })
+}
+
+priv fn shape_allocations(mut f: Filler, c: Contours, mut out: Triangles) -> u64 {
+    let before = std.perf.heap_allocs()
+    out.clear()
+    f.fill(c.points, c.rings, .NonZero, mut out)
+    std.perf.heap_allocs() - before
+}
+
+test "a warm filler leaves the heap alone, crossings or not" {
+    let c = Contours.new()
+    shape_ring(mut c, [0, 1000, 588, -809, -951, 309, 951, 309, -588, -809])
+    shape_ring(mut c, [0, 0, 20, 0, 20, 20, 0, 20])
+    let f = Filler.new()
+    let t = Triangles.new()
+    assert shape_allocations(mut f, c, mut t) > 0
+    let before = shape_area(t)
+    assert shape_allocations(mut f, c, mut t) == 0
+    assert shape_area(t) == before
+}

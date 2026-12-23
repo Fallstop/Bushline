@@ -1,0 +1,171 @@
+namespace topo
+
+/// Type smaller than this em, in paper mm, is too small to print and is left out.
+priv const TILE_MIN_EM: f32 = 0.2
+/// Angles are stored in units of a turn over 65536.
+priv const TILE_ANGLE: f32 = 65536.0 / std.f32.TAU
+/// Longest side of a raster, in samples: within every GPU's texture limit.
+priv const TILE_MAX_SIDE: u32 = 2048
+
+@inline priv fn tile_span(start: u64, end: u64) -> Span { Span { start: start.to_u32(), end: end.to_u32() } }
+
+/// Refill `scene` from a decompressed tile block.
+priv fn tile_decode(block: [u8], mut scene: Scene, narrow: bool = false) fails { PackError } {
+    tile_decode_each(block, mut scene, narrow) { _, _ => () }?
+}
+
+/// The same, and show each mark round as soon as it is read, while what it draws is still in the cache.
+/// Of the scene it can be sure of what the mark names.
+priv fn tile_decode_each(block: [u8], mut scene: Scene, narrow: bool, seen: (Scene, Mark) -> ()) fails { PackError } {
+    // Points stay to be written over, which is cheaper than making new room for them.
+    let points = std.mem.take(mut scene.points)
+    scene.clear()
+    scene.points = move points
+    let w = wire_new(block)
+    if !wire_magic(mut w, b"TPT1") { fail .NotATile }
+    scene.origin = wire_ground(mut w)?
+    for _ in 0..wire_count(mut w)? { tile_tint(mut w, mut scene)? }
+    // No point takes less than two bytes. Room that is never used costs nothing, but moving a list that grows does.
+    let room = (block.len() - w.at) / 2 + POINT_BLANK.len()
+    if scene.points.cap() < room { vec_room(mut scene.points, room) }
+    let marks = wire_count(mut w)?
+    scene.marks.reserve(marks)
+    let runs = runs_new(narrow)
+    for _ in 0..marks {
+        let z = wire_i32(mut w)?
+        let flags = wire_u8(mut w)?
+        let blend: Blend = if flags & 1 != 0 { .KnockOut } else if flags & 32 != 0 { .Erase } else { .Overprint }
+        let shape = tile_shape(mut w, mut runs, (flags >> 1) & 7, flags & 16 != 0, mut scene)?
+        runs_check(mut runs, scene.points)?
+        let mark = Mark { z, blend, shape }
+        scene.marks.push(mark)
+        seen(scene, mark)
+    }
+    // What is left of the room for points.
+    scene.points.truncate(runs.used)
+}
+
+priv fn tile_shape(mut w: Wire, mut runs: Runs, kind: u8, closed: bool, mut scene: Scene) -> Shape fails { PackError } {
+    match kind {
+        0 => {
+            let colour = wire_colour(mut w)?
+            .Fill { colour, polygons: tile_polygons(mut w, mut runs, mut scene)? }
+        }
+        1 => {
+            let pattern = wire_u32(mut w)?
+            .Hatch { pattern, polygons: tile_polygons(mut w, mut runs, mut scene)? }
+        }
+        2 => {
+            let first = scene.dashes.len()
+            let pen = wire_pen(mut w, mut scene.dashes)?
+            let dashes = tile_span(first, scene.dashes.len())
+            .Stroke {
+                colour: pen.colour, width: pen.width, cap: pen.cap, join: pen.join, closed
+                dashes, dash_offset: pen.dash_offset, lines: tile_rings(mut w, mut runs, mut scene)?
+            }
+        }
+        3 => {
+            let symbol = wire_u32(mut w)?
+            .Stamps { symbol, stamps: tile_stamps(mut w, mut scene.stamps)? }
+        }
+        4 => {
+            let tint = wire_u32(mut w)?
+            if tint >= scene.tints.len() { fail .OutOfRange }
+            .Relief(tint)
+        }
+        5 => {
+            let font = wire_u32(mut w)?
+            let colour = wire_colour(mut w)?
+            let halo = wire_f32(mut w)?
+            .Type { font, colour, halo, letters: tile_letters(mut w, mut scene.letters)? }
+        }
+        _ => fail .UnknownTag(kind)
+    }
+}
+
+/// A list of polygons, as a span of `scene.polygons`.
+priv fn tile_polygons(mut w: Wire, mut runs: Runs, mut scene: Scene) -> Span fails { PackError } {
+    let n = wire_count(mut w)?
+    let first = scene.polygons.len()
+    scene.polygons.reserve(n)
+    varints_begin(mut runs.ahead, w)
+    for _ in 0..n {
+        let rings = tile_runs(mut w, mut runs, mut scene)?
+        scene.polygons.push(rings)
+    }
+    varints_end(runs.ahead, mut w)
+    tile_span(first, first + n)
+}
+
+/// A list of point runs, as a span of `scene.rings`.
+priv fn tile_rings(mut w: Wire, mut runs: Runs, mut scene: Scene) -> Span fails { PackError } {
+    varints_begin(mut runs.ahead, w)
+    let rings = tile_runs(mut w, mut runs, mut scene)?
+    varints_end(runs.ahead, mut w)
+    rings
+}
+
+/// A list of point runs, unpacked ahead.
+priv fn tile_runs(mut w: Wire, mut runs: Runs, mut scene: Scene) -> Span fails { PackError } {
+    let n = tile_run_count(mut runs.ahead, w)?
+    let first = scene.rings.len()
+    scene.rings.reserve(n)
+    for _ in 0..n {
+        let points = tile_run_count(mut runs.ahead, w)?
+        let start = runs.used
+        point_run(mut runs, mut w, points, mut scene.points)?
+        scene.rings.push(tile_span(start, runs.used))
+    }
+    tile_span(first, first + n)
+}
+
+/// The length of a list whose elements each take at least a byte.
+@inline priv fn tile_run_count(mut ahead: Varints, w: Wire) -> u64 fails { PackError } {
+    let n = varints_read(mut ahead, w.bytes)?.to_u64()
+    if n > w.bytes.len() - ahead.from { fail .Implausible }
+    n
+}
+
+@inline priv fn tile_angle(mut w: Wire) -> f32 fails { PackError } { wire_int(mut w)?.to_f32() / TILE_ANGLE }
+
+priv fn tile_stamps(mut w: Wire, mut stamps: Vec<Stamp>) -> Span fails { PackError } {
+    let n = wire_count(mut w)?
+    let first = stamps.len()
+    stamps.reserve(n)
+    for _ in 0..n {
+        let at = wire_point(mut w)?
+        let angle = tile_angle(mut w)?
+        stamps.push(Stamp { at, angle, scale: wire_f32(mut w)? })
+    }
+    tile_span(first, first + n)
+}
+
+priv fn tile_letters(mut w: Wire, mut letters: Vec<Letter>) -> Span fails { PackError } {
+    let n = wire_count(mut w)?
+    let first = letters.len()
+    letters.reserve(n)
+    for _ in 0..n {
+        let glyph = wire_u32(mut w)?
+        let at = wire_point(mut w)?
+        let angle = tile_angle(mut w)?
+        let size = wire_f32(mut w)?
+        let stretch = wire_f32(mut w)?
+        if size >= TILE_MIN_EM { letters.push(Letter { glyph, at, angle, size, stretch }) }
+    }
+    tile_span(first, letters.len())
+}
+
+priv fn tile_tint(mut w: Wire, mut scene: Scene) fails { PackError } {
+    let corner = wire_ground(mut w)?
+    let pixel = wire_f64(mut w)?
+    let width = wire_u32(mut w)?
+    let height = wire_u32(mut w)?
+    let plate = wire_u8(mut w)?
+    let stored = wire_bytes(mut w)?
+    let sized = width > 0 && width <= TILE_MAX_SIDE && height > 0 && height <= TILE_MAX_SIDE
+    if pixel <= 0.0 || !sized || (width * height).to_u64() != stored.len() { fail .BadRaster }
+    let first = scene.samples.len()
+    scene.samples.reserve(stored.len())
+    raster_restore(stored, width.to_u64(), mut scene.samples)
+    scene.tints.push(Tint { corner, pixel, width, height, plate, samples: tile_span(first, scene.samples.len()) })
+}

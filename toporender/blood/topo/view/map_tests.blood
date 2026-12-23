@@ -1,0 +1,240 @@
+namespace topo
+
+/// A square view of 64 pixels at 1 m a pixel about (`x`, `y`).
+priv fn map_test_view(x: f64, y: f64) -> Box { Box { min_x: x - 32.0, min_y: y - 32.0, max_x: x + 32.0, max_y: y + 32.0 } }
+
+/// Frames until the map has nothing more to do, and one more to see that it stays idle.
+priv fn map_test_settle(mut m: MapView, pack: Pack, area: Box, upp: f64)
+    needs { Press, Loader, std.sys.Clock, std.test.Asserts } fails { PressError }
+{
+    let frames: u64 = 0
+    loop {
+        m.collect()
+        if !m.update(pack, area, upp, { => area })? { break }
+        frames += 1
+        assert frames < 200
+        if frames >= 200 { return }
+    }
+    m.collect()
+    assert !m.update(pack, area, upp, { => area })?
+}
+
+test "a panned map loads every tile it comes to and keeps few others" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(20))]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, 8, MapOptions {})
+        // Moved on before the first tile is in: it waits its turn and is not uploaded.
+        let first = map_test_view(500.0, 500.0)
+        assert m.update(pack, first, 1.0, { => first })?
+        map_test_settle(mut m, pack, map_test_view(19_500.0, 500.0), 1.0)?
+        assert !m.is_loaded(kit_key(0, 0, 0))
+        for _ in 0..2 {
+            for x in 0i32..20 {
+                map_test_settle(mut m, pack, map_test_view(x.to_f64() * 1000.0 + 500.0, 500.0), 1.0)?
+                assert m.is_loaded(kit_key(0, x, 0))
+                assert m.on_show() == [kit_key(0, x, 0)]
+                assert m.tile_count() <= CACHE_SPARE + 1
+            }
+        }
+        // The press holds what the map believes it does.
+        assert PressJournal.counts().tiles_held.to_u64() == m.tile_count()
+    }
+}
+
+test "a tile crowded out by its neighbour comes back when it has the screen to itself" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(20))]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let one = kit_sheet(pack.tile_box(kit_key(0, 0, 0))).bytes()
+        let m = MapView.new(0, pack, 8, MapOptions { cache_bytes: one })
+        map_test_settle(mut m, pack, map_test_view(19_500.0, 500.0), 1.0)?
+        map_test_settle(mut m, pack, map_test_view(19_000.0, 500.0), 1.0)?
+        assert m.on_show() == [kit_key(0, 19, 0)] && m.visible_failures() == 0
+        map_test_settle(mut m, pack, map_test_view(18_500.0, 500.0), 1.0)?
+        assert m.is_loaded(kit_key(0, 18, 0)) && !m.is_loaded(kit_key(0, 19, 0))
+        // One too big for the whole budget is given up on.
+        m.options.cache_bytes = one - 1
+        map_test_settle(mut m, pack, map_test_view(3_500.0, 500.0), 1.0)?
+        assert m.visible_failures() == 1
+    }
+}
+
+test "a visible tile takes the place of an unwanted one still waiting" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(20))]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let stale = kit_sheet(pack.tile_box(kit_key(0, 19, 0)))
+        let m = MapView.new(0, pack, 8, MapOptions { cache_bytes: stale.bytes() })
+        m.deliver(LoadedTile { pack: 0, key: kit_key(0, 19, 0), sheet: .Ok(move stale) })
+        map_test_settle(mut m, pack, map_test_view(500.0, 500.0), 1.0)?
+        assert m.on_show() == [kit_key(0, 0, 0)] && m.gpu_bytes() == m.options.cache_bytes
+    }
+}
+
+test "damaged tiles are given up on once and asked for again on request" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(2))]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, 8, MapOptions {})
+        let here = map_test_view(500.0, 500.0)
+        LoaderScript.break_tile(kit_key(0, 0, 0))
+        map_test_settle(mut m, pack, here, 1.0)?
+        assert m.tile_count() == 0 && m.visible_failures() == 1 && m.detail == .Missing
+        assert LoaderScript.orders() == 1
+        // A tile on order when the network returns may fail late: that does not count, a later one does.
+        m.forget_failed()
+        LoaderScript.hold(true)
+        assert m.update(pack, here, 1.0, { => here })?
+        m.forget_failed()
+        LoaderScript.hold(false)
+        m.collect()
+        assert m.update(pack, here, 1.0, { => here })?
+        assert m.visible_failures() == 0 && LoaderScript.orders() == 3
+        map_test_settle(mut m, pack, here, 1.0)?
+        assert m.visible_failures() == 1 && LoaderScript.orders() == 3
+        LoaderScript.mend()
+        m.forget_failed()
+        map_test_settle(mut m, pack, here, 1.0)?
+        assert m.on_show() == [kit_key(0, 0, 0)] && m.detail == .Normal
+    }
+}
+
+test "a level change needing more tiles than the spare places completes without a blank frame" {
+    let keys = [kit_key(0, i % 4, i / 4) for i in 0i32..16]
+    keys.push(kit_key(2, 0, 0))
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, keys)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, 8, MapOptions {})
+        let half = 512.0 * 3.0
+        let wide = Box { min_x: 2000.0 - half, min_y: 2000.0 - half, max_x: 2000.0 + half, max_y: 2000.0 + half }
+        // With no level 1, level 0 serves until level 2 may: past 2.5 m a pixel here.
+        assert m.level_for(pack, 2.6) == 2 && m.level_for(pack, 2.5) == 0
+        map_test_settle(mut m, pack, wide, 6.0)?
+        assert m.on_show() == [kit_key(2, 0, 0)]
+        let half = 512.0 * 2.4
+        let near = Box { min_x: 2000.0 - half, min_y: 2000.0 - half, max_x: 2000.0 + half, max_y: 2000.0 + half }
+        for _ in 0..40 {
+            m.collect()
+            let _ = m.update(pack, near, 2.4, { => near })?
+            assert m.on_show().len() > 0
+        }
+        assert m.on_show().len() == 16
+        assert m.on_show().all({ k => k.level == 0 })
+    }
+}
+
+test "levels past the last a map draws are neither chosen nor loaded ahead" {
+    let keys: Vec<Key> = [kit_key(0, 0, 0), kit_key(2, 0, 0), kit_key(4, 0, 0), kit_key(5, 0, 0), kit_key(6, 0, 0)]
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, keys)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, MAX_MAP_LEVEL, MapOptions {})
+        assert m.levels == [0u8, 2u8, 4u8]
+        assert m.level_for(pack, 1.0e4) == 4
+        map_test_settle(mut m, pack, Box { min_x: 0.0, min_y: 0.0, max_x: 9000.0, max_y: 9000.0 }, 1.0e4)?
+        assert m.is_loaded(kit_key(4, 0, 0)) && !m.is_loaded(kit_key(5, 0, 0))
+        // At the widest zoom any view of that size touches few enough tiles.
+        let upp = m.widest(pack, 1000.0, 600.0)
+        for i in 0..20 {
+            let x = i.to_f64() * 791.0
+            let area = Box { min_x: x, min_y: x, max_x: x + 1000.0 * upp, max_y: x + 600.0 * upp }
+            assert pack.grid(4).count(area) <= MAX_VISIBLE
+        }
+    }
+}
+
+test "offline, another level stands in only once the whole screen has failed" {
+    let keys: Vec<Key> = [kit_key(0, 0, 0), kit_key(0, 1, 0), kit_key(2, 0, 0), kit_key(3, 0, 0)]
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, keys)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, MAX_MAP_LEVEL, MapOptions { level: .Some(0) })
+        LoaderScript.break_tile(kit_key(0, 0, 0))
+        LoaderScript.break_tile(kit_key(2, 0, 0))
+        map_test_settle(mut m, pack, map_test_view(500.0, 500.0), 1.0)?
+        assert m.detail == .Missing && m.on_show().len() == 0
+        m.options.local_levels = true
+        map_test_settle(mut m, pack, map_test_view(500.0, 500.0), 1.0)?
+        assert m.detail == .Reduced && m.on_show() == [kit_key(3, 0, 0)]
+        // Good and missing tiles together keep the matching full detail.
+        map_test_settle(mut m, pack, map_test_view(1000.0, 500.0), 1.0)?
+        assert m.detail == .Partial && m.on_show() == [kit_key(0, 1, 0)]
+        // A failure off screen does not count.
+        map_test_settle(mut m, pack, map_test_view(1500.0, 500.0), 1.0)?
+        assert m.detail == .Normal && m.on_show() == [kit_key(0, 1, 0)]
+        LoaderScript.mend()
+        m.options.local_levels = false
+        m.forget_failed()
+        map_test_settle(mut m, pack, map_test_view(500.0, 500.0), 1.0)?
+        assert m.detail == .Normal && m.on_show() == [kit_key(0, 0, 0)]
+    }
+}
+
+test "offline, a map with no level to stand in settles, and a wide view does not ask for finer ones" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, [kit_key(0, 0, 0), kit_key(2, 0, 0), kit_key(5, 0, 0)])]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        for k in [kit_key(0, 0, 0), kit_key(2, 0, 0)] { LoaderScript.break_tile(k) }
+        let m = MapView.new(0, pack, 8, MapOptions { level: .Some(2), local_levels: true, load_ahead: false })
+        let view = Box { min_x: 100.0, min_y: 100.0, max_x: 900.0, max_y: 900.0 }
+        m.collect()
+        let _ = m.update(pack, view, 1.0, { => view })?
+        m.collect()
+        let _ = m.update(pack, view, 1.0, { => view })?
+        assert m.reselect
+        assert map_local_level(m, pack, 2, view, { => view }) == 0
+        assert map_local_level(m, pack, 2, view.grown(9000.0, 9000.0), { => view }) == 2
+        map_test_settle(mut m, pack, view, 1.0)?
+        assert m.detail == .Missing && m.on_show().len() == 0 && LoaderScript.orders() == 2
+    }
+}
+
+test "uploads stop when the frame's time is spent and the rest wait for the next" {
+    let keys = kit_row(4)
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, keys)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, 8, MapOptions { load_ahead: false })
+        for k in keys { m.deliver(LoadedTile { pack: 0, key: k, sheet: .Ok(kit_sheet(pack.tile_box(k))) }) }
+        std.sys.Clock.Test.set_step(std.time.millis(3))
+        let area = Box { min_x: 10.0, min_y: 10.0, max_x: 3990.0, max_y: 900.0 }
+        assert m.update(pack, area, 5.0, { => area })?
+        assert m.stats.uploads == 2 && m.stats.missing == 2 && m.uploading()
+        assert !m.update(pack, area, 5.0, { => area })?
+        assert m.stats.uploads == 2 && m.on_show().len() == 4
+    }
+}
+
+test "a press that runs out of memory fails the frame and keeps the tile for the next" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(1))]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, 8, MapOptions {})
+        let here = map_test_view(500.0, 500.0)
+        let _ = m.update(pack, here, 1.0, { => here })?
+        m.collect()
+        PressJournal.fail_next(.Upload, 1, .OutOfMemory)
+        assert (try m.update(pack, here, 1.0, { => here })).err() == .Some(PressError.OutOfMemory)
+        map_test_settle(mut m, pack, here, 1.0)?
+        assert m.on_show() == [kit_key(0, 0, 0)] && LoaderScript.orders() == 1
+    }
+}
+
+test "a tile being printed is not evicted" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(20))]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let pack = packs[0]
+        let m = MapView.new(0, pack, 8, MapOptions { load_ahead: false })
+        map_test_settle(mut m, pack, map_test_view(500.0, 500.0), 1.0)?
+        let size = (64u32, 64u32)
+        let spec = PassSpec { size, plates: size, samples: 1, paper: .Clear }
+        let job = m.begin_cell([kit_key(0, 0, 0)], .Plain { corner: Ground { x: 468.0, y: 532.0 }, upp: 1.0 }, spec)
+        for x in 1i32..20 {
+            assert m.advance_cell(mut job, 0)? != .Lost
+            map_test_settle(mut m, pack, map_test_view(x.to_f64() * 1000.0 + 500.0, 500.0), 1.0)?
+        }
+        assert m.is_loaded(kit_key(0, 0, 0))
+    }
+}

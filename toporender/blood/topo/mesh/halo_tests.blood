@@ -1,0 +1,68 @@
+namespace topo
+
+/// `glyph` grown by half of `width`, filled.
+priv fn halo_filled(glyph: Contours, width: f32, tolerance: f32) -> Triangles {
+    let outline = Contours.new()
+    let _ = halo_outline(glyph, width, tolerance, mut outline)
+    shape_filled(outline, .NonZero)
+}
+
+/// A ring round (0, 0) of `n` corners between `low` and `high` from it, anticlockwise if `sign` is 1 and clockwise if -1.
+priv fn halo_star(mut rng: std.rand.Rng, n: u64, low: f64, high: f64, sign: f64, mut out: Contours) {
+    let xs: Vec<i32> = []
+    for i in 0..n {
+        let (sin, cos) = (sign * std.f64.TAU * i.to_f64() / n.to_f64()).sin_cos()
+        let r = rng.range_f64(low, high)
+        xs.push((r * cos).round().to_i32())
+        xs.push((r * sin).round().to_i32())
+    }
+    shape_ring(mut out, xs)
+}
+
+test "a square grows into a square with round corners, whichever way it runs" {
+    for xs in [[0i32, 0, 1000, 0, 1000, 1000, 0, 1000], [0, 0, 0, 1000, 1000, 1000, 1000, 0]] {
+        let glyph = Contours.new()
+        shape_ring(mut glyph, xs)
+        let t = halo_filled(glyph, 200.0, 0.5)
+        assert shape_extent(t) == (Point { x: -100, y: -100 }, Point { x: 1100, y: 1100 })
+        let area = shape_paint(t)
+        assert area <= 1_431_416 && area > 1_431_416 - 400
+    }
+}
+
+test "a hole narrows, and closes once the halo is as wide" {
+    let glyph = Contours.new()
+    shape_ring(mut glyph, [0, 0, 1000, 0, 1000, 1000, 0, 1000])
+    shape_ring(mut glyph, [400, 400, 400, 600, 600, 600, 600, 400])
+    let middle = Point { x: 500, y: 501 }
+    assert shape_holds(halo_filled(glyph, 100.0, 0.5), middle).0 == 0
+    assert shape_holds(halo_filled(glyph, 300.0, 0.5), middle).0 > 0
+}
+
+test "a grown glyph is the glyph and its stroke" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..40u64 {
+        let glyph = Contours.new()
+        let sign = if rng.below(2) == 0 { 1.0 } else { -1.0 }
+        halo_star(mut rng, 3 + rng.below(12), 500.0, 2000.0, sign, mut glyph)
+        if rng.below(2) == 0 { halo_star(mut rng, 3 + rng.below(6), 50.0, 240.0, - sign, mut glyph) }
+        let half = rng.range_f64(20.0, 900.0)
+        let tolerance = half / 50.0
+        let t = halo_filled(glyph, (2.0 * half).to_f32(), tolerance.to_f32())
+        for _ in 0..200u64 {
+            let q = Point { x: rng.range_i32(-3000, 3000), y: rng.range_i32(-3000, 3000) }
+            if !shape_clear(glyph, q, 1) { continue }
+            let off = shape_offset(glyph, q.x.to_f64(), q.y.to_f64())
+            let is_near_rim = (off - half).abs() <= tolerance + 2.0
+            assert is_near_rim || (shape_holds(t, q).0 > 0) == (off < half || shape_winding(glyph, q) != 0)
+        }
+    }
+}
+
+test "a spike of no width gets a round tip" {
+    let glyph = Contours.new()
+    shape_ring(mut glyph, [0, 0, 1000, 0, 1000, 1000, 500, 1000, 500, 1500, 500, 1000, 0, 1000])
+    let t = halo_filled(glyph, 200.0, 0.5)
+    assert shape_extent(t) == (Point { x: -100, y: -100 }, Point { x: 1100, y: 1600 })
+    assert shape_holds(t, Point { x: 500, y: 1590 }).0 > 0
+}

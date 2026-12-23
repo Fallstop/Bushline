@@ -1,0 +1,104 @@
+namespace topo
+
+test "a position goes to its nearest step, ties up, and stays on the grid" {
+    let steps: [f32; 4] = [1.0 / 1024.0, 0.25, 1.0, 32.0]
+    let at: [f32; 8] = [-5.0, 0.0, 0.5, 1.5, 243.5, 65534.5, 65535.0, 70000.0]
+    for step in steps {
+        for q in at {
+            // The value itself and its neighbours either side.
+            let bits = q.to_bits()
+            let near: [f32; 3] = if q == 0.0 { [-1e-30, 0.0, 1e-30] } else {
+                [std.f32.from_bits(bits - 1), q, std.f32.from_bits(bits + 1)]
+            }
+            for v in near {
+                let expected = std.f32.clamp(std.f32.round(v), 0.0, 65535.0).to_u16()
+                assert grid_step(v * step, 0.0, 1.0 / step) == expected
+            }
+        }
+    }
+}
+
+test "the step is the least power of two that spans the tile" {
+    let of = [(65534.0f32, 1.0f32), (65535.0, 2.0), (32767.0, 0.5), (32768.0, 1.0), (16000.0, 0.25), (131068.0, 2.0)]
+    for (span, step) in of {
+        assert grid_over(MeshExtent { min_x: 0.0, min_y: 0.0, max_x: span, max_y: 3.0 }).step == step
+        assert grid_over(MeshExtent { min_x: 0.0, min_y: 0.0, max_x: 3.0, max_y: span }).step == step
+    }
+}
+
+test "nothing drawn has a plain grid and a single point a fine one" {
+    assert grid_over(MESH_NO_EXTENT) == VertexGrid { step: 1.0, x: 0.0, y: 0.0 }
+    let g = grid_over(MeshExtent { min_x: 7.0, min_y: -7.0, max_x: 7.0, max_y: -7.0 })
+    // A millimetre's worth of steps.
+    assert g.step * 65534.0 >= 0.001 && g.step * 32767.0 < 0.001
+    assert g.x == 7.0 && g.y == -7.0
+}
+
+test "every corner lands within half a step of itself" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..50u64 {
+        let size = rng.range_f32(0.0, 16.0).exp2()
+        let xs = [rng.range_f32(- size, size) for _ in 0..20u64]
+        let extent = MESH_NO_EXTENT
+        for x in xs { extent_add(mut extent, x, 0.0) }
+        let grid = grid_over(extent)
+        for x in xs {
+            let back = grid_step(x, grid.x, 1.0 / grid.step).to_f32() * grid.step + grid.x
+            // An f32 holds a position this wide to a 256th of a step.
+            assert (back - x).abs() <= grid.step * 0.51
+        }
+    }
+}
+
+test "scene points go to the step their metres do" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    // From a grid far finer than the half metre points lie on to one far coarser.
+    for power in -20..=8i32 {
+        let step = power.to_f32().exp2()
+        for _ in 0..20u64 {
+            let side = std.f64.min(65534.0 * step.to_f64() / STEP, 4_000_000.0).to_i32()
+            let from = Point { x: rng.range_i32(-300_000, 300_000), y: rng.range_i32(-300_000, 300_000) }
+            let offset = Point { x: rng.range_i32(-9, 9), y: rng.range_i32(-9, 9) }
+            let (x0, y0) = (ground_metres(from.x + offset.x), ground_metres(from.y + offset.y))
+            let grid = VertexGrid { step, x: (x0 / step).floor() * step, y: (y0 / step).floor() * step }
+            let shift = grid_shift(grid, offset)
+            for i in 0..12u64 {
+                // The grid's own corner first.
+                let reach = if i == 0 { 0 } else { side }
+                let p = Point { x: from.x + rng.range_i32(0, reach + 1), y: from.y + rng.range_i32(0, reach + 1) }
+                let (x, y) = (ground_metres(p.x + offset.x), ground_metres(p.y + offset.y))
+                assert grid_place(p, shift) == (grid_step(x, grid.x, 1.0 / step), grid_step(y, grid.y, 1.0 / step))
+            }
+        }
+    }
+}
+
+test "points widen the extent by their box and none leave it alone" {
+    let e = MESH_NO_EXTENT
+    extent_add_points(mut e, point_box([]), Point { x: 5, y: 5 })
+    assert e == MESH_NO_EXTENT
+    let box = point_box([Point { x: 3, y: -4 }, Point { x: -1, y: 9 }, Point { x: 0, y: 0 }])
+    assert box == PointBox { min_x: -1, min_y: -4, max_x: 3, max_y: 9 }
+    extent_add_points(mut e, box, Point { x: 1, y: 10 })
+    assert e == MeshExtent { min_x: 0.0, min_y: 3.0, max_x: 2.0, max_y: 9.5 }
+}
+
+priv fn grid_cut_ten(ax: f64, ay: f64, bx: f64, by: f64) -> Option<(f64, f64)> {
+    let box = Box { min_x: 0.0, min_y: 0.0, max_x: 10.0, max_y: 10.0 }
+    grid_cut(Ground { x: ax, y: ay }, Ground { x: bx, y: by }, box)
+}
+
+test "a segment is cut to a box" {
+    assert grid_cut_ten(2.0, 2.0, 3.0, 8.0) == .Some((0.0, 1.0))
+    assert grid_cut_ten(-10.0, 5.0, 30.0, 5.0) == .Some((0.25, 0.5))
+    assert grid_cut_ten(5.0, 15.0, 5.0, -5.0) == .Some((0.25, 0.75))
+    // Past a corner, beside an edge, and short of the box.
+    assert grid_cut_ten(-4.0, 8.0, 4.0, 16.0) == .None
+    assert grid_cut_ten(-1.0, 0.0, -1.0, 10.0) == .None
+    assert grid_cut_ten(-9.0, 5.0, -1.0, 5.0) == .None
+    // Along an edge, through a corner, and a segment of no length.
+    assert grid_cut_ten(0.0, 0.0, 0.0, 10.0) == .Some((0.0, 1.0))
+    assert grid_cut_ten(-5.0, 5.0, 5.0, -5.0) == .Some((0.5, 0.5))
+    assert grid_cut_ten(3.0, 3.0, 3.0, 3.0) == .Some((0.0, 1.0))
+    assert grid_cut_ten(30.0, 3.0, 30.0, 3.0) == .None
+}

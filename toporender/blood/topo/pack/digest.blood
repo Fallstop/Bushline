@@ -1,0 +1,226 @@
+namespace topo
+
+// Digests compare this decoder with any other. Each is the 64-bit FNV-1a of a little-endian stream
+// holding every decoded value. Counts and tags of variants come before what they describe; floats go in as their
+// bits, booleans as a byte, colours as r g b a and points as two i32 grid steps.
+//
+// Scene:   origin 2×f64, tints, marks.
+// tint:    corner 2×f64, pixel f64, width u32, height u32, plate u8, samples.
+// mark:    z i32, blend u8 (overprint, knock out, erase), shape u8 and its fields:
+//   0 fill    colour, polygons
+//   1 hatch   pattern u32, polygons
+//   2 stroke  colour, width f32, cap u8, join u8, closed u8, dashes f32..., dash offset f32, lines
+//   3 stamps  symbol u32, stamps (point, angle f32, scale f32)...
+//   4 relief  tint u32
+//   5 type    font u32, colour, halo f32, letters (glyph u32, point, angle f32, size f32, stretch f32)...
+// polygons are lists of lines, and lines are lists of points. Every list starts with its length, a u32,
+// except samples, whose length is width × height.
+//
+// Style:   metres per mm f64, fonts, symbols, patterns, plates, colours.
+// font:    name, units per em f32, glyphs (id u32, verbs u8..., nodes i32 pairs...)...
+// symbol:  parts (flags u8 (1 filled, 2 stroked, 4 even-odd), fill colour, stroke (colour, width f32, cap u8,
+//          join u8), verbs u8..., nodes f32 pairs...)...
+// pattern: width f32, height f32, items (symbol u32, 6×f32)...
+// plate:   name, 768 ramp bytes.
+// colour:  r g b plate coverage, u8 each.
+
+@derive(Copy)
+priv struct Digest { priv hash: u64 }
+
+@inline @overflow(wrap) priv fn digest_u8(mut d: Digest, v: u8) {
+    d.hash = (d.hash ^ v.to_u64()) * std.hash.FNV_PRIME
+}
+
+@inline priv fn digest_u32(mut d: Digest, v: u32) {
+    digest_u8(mut d, v.to_u8())
+    digest_u8(mut d, (v >> 8).to_u8())
+    digest_u8(mut d, (v >> 16).to_u8())
+    digest_u8(mut d, (v >> 24).to_u8())
+}
+
+@inline priv fn digest_len(mut d: Digest, n: u64) { digest_u32(mut d, n.to_u32()) }
+@inline priv fn digest_bool(mut d: Digest, v: bool) { digest_u8(mut d, if v { 1 } else { 0 }) }
+@inline priv fn digest_f32(mut d: Digest, v: f32) { digest_u32(mut d, v.to_bits()) }
+
+priv fn digest_f64(mut d: Digest, v: f64) {
+    let bits = v.to_bits()
+    digest_u32(mut d, bits.to_u32())
+    digest_u32(mut d, (bits >> 32).to_u32())
+}
+
+priv fn digest_bytes(mut d: Digest, bytes: [u8]) { d.hash = std.hash.fnv1a_from(d.hash, bytes) }
+
+priv fn digest_text(mut d: Digest, text: str) {
+    digest_len(mut d, text.len())
+    digest_bytes(mut d, text)
+}
+
+@inline priv fn digest_point(mut d: Digest, p: Point) {
+    digest_u32(mut d, p.x.to_u32())
+    digest_u32(mut d, p.y.to_u32())
+}
+
+priv fn digest_colour(mut d: Digest, c: Colour) { digest_bytes(mut d, [c.r, c.g, c.b, c.a]) }
+
+priv fn digest_pen(mut d: Digest, colour: Colour, width: f32, cap: Cap, join: Join) {
+    digest_colour(mut d, colour)
+    digest_f32(mut d, width)
+    digest_u8(mut d, match cap { .Butt => 0, .Round => 1, .Square => 2 })
+    digest_u8(mut d, match join { .Miter => 0, .Round => 1, .Bevel => 2 })
+}
+
+priv fn digest_verbs(mut d: Digest, verbs: [Verb]) {
+    digest_len(mut d, verbs.len())
+    for v in verbs { digest_u8(mut d, match v { .Move => 0, .Line => 1, .Quad => 2, .Cubic => 3, .Close => 4 }) }
+}
+
+/// A digest of everything decoded from a tile, by the stream described above.
+pub fn Scene.digest(s: Scene) -> u64 {
+    let d = Digest { hash: std.hash.FNV_BASIS }
+    digest_f64(mut d, s.origin.x)
+    digest_f64(mut d, s.origin.y)
+    digest_len(mut d, s.tints.len())
+    for t in s.tints {
+        digest_f64(mut d, t.corner.x)
+        digest_f64(mut d, t.corner.y)
+        digest_f64(mut d, t.pixel)
+        digest_u32(mut d, t.width)
+        digest_u32(mut d, t.height)
+        digest_u8(mut d, t.plate)
+        digest_bytes(mut d, s.samples[t.samples.start..t.samples.end])
+    }
+    digest_len(mut d, s.marks.len())
+    for m in s.marks {
+        digest_u32(mut d, m.z.to_u32())
+        digest_u8(mut d, match m.blend { .Overprint => 0, .KnockOut => 1, .Erase => 2 })
+        digest_shape(mut d, s, m.shape)
+    }
+    d.hash
+}
+
+priv fn digest_shape(mut d: Digest, s: Scene, shape: Shape) {
+    match shape {
+        .Fill { colour, polygons } => {
+            digest_u8(mut d, 0)
+            digest_colour(mut d, colour)
+            digest_polygons(mut d, s, polygons)
+        }
+        .Hatch { pattern, polygons } => {
+            digest_u8(mut d, 1)
+            digest_u32(mut d, pattern)
+            digest_polygons(mut d, s, polygons)
+        }
+        .Stroke { colour, width, cap, join, closed, dashes, dash_offset, lines } => {
+            digest_u8(mut d, 2)
+            digest_pen(mut d, colour, width, cap, join)
+            digest_bool(mut d, closed)
+            digest_u32(mut d, dashes.len())
+            for i in dashes.start..dashes.end { digest_f32(mut d, s.dashes[i]) }
+            digest_f32(mut d, dash_offset)
+            digest_lines(mut d, s, lines)
+        }
+        .Stamps { symbol, stamps } => {
+            digest_u8(mut d, 3)
+            digest_u32(mut d, symbol)
+            digest_u32(mut d, stamps.len())
+            for i in stamps.start..stamps.end {
+                let stamp = s.stamps[i]
+                digest_point(mut d, stamp.at)
+                digest_f32(mut d, stamp.angle)
+                digest_f32(mut d, stamp.scale)
+            }
+        }
+        .Relief(tint) => {
+            digest_u8(mut d, 4)
+            digest_u32(mut d, tint)
+        }
+        .Type { font, colour, halo, letters } => {
+            digest_u8(mut d, 5)
+            digest_u32(mut d, font)
+            digest_colour(mut d, colour)
+            digest_f32(mut d, halo)
+            digest_u32(mut d, letters.len())
+            for i in letters.start..letters.end {
+                let letter = s.letters[i]
+                digest_u32(mut d, letter.glyph)
+                digest_point(mut d, letter.at)
+                digest_f32(mut d, letter.angle)
+                digest_f32(mut d, letter.size)
+                digest_f32(mut d, letter.stretch)
+            }
+        }
+    }
+}
+
+priv fn digest_polygons(mut d: Digest, s: Scene, polygons: Span) {
+    digest_u32(mut d, polygons.len())
+    for i in polygons.start..polygons.end { digest_lines(mut d, s, s.polygons[i]) }
+}
+
+priv fn digest_lines(mut d: Digest, s: Scene, lines: Span) {
+    digest_u32(mut d, lines.len())
+    for i in lines.start..lines.end {
+        let line = s.rings[i]
+        digest_u32(mut d, line.len())
+        for j in line.start..line.end { digest_point(mut d, s.points[j]) }
+    }
+}
+
+/// A digest of everything decoded from a style block, by the stream described above.
+pub fn Style.digest(s: Style) -> u64 {
+    let d = Digest { hash: std.hash.FNV_BASIS }
+    digest_f64(mut d, s.metres_per_mm)
+    digest_len(mut d, s.fonts.len())
+    for font in s.fonts { digest_font(mut d, font) }
+    digest_len(mut d, s.symbols.len())
+    for symbol in s.symbols {
+        digest_len(mut d, symbol.parts.len())
+        for part in symbol.parts { digest_part(mut d, part) }
+    }
+    digest_len(mut d, s.patterns.len())
+    for pattern in s.patterns {
+        digest_f32(mut d, pattern.width)
+        digest_f32(mut d, pattern.height)
+        digest_len(mut d, pattern.items.len())
+        for item in pattern.items {
+            digest_u32(mut d, item.symbol)
+            for v in item.m { digest_f32(mut d, v) }
+        }
+    }
+    digest_len(mut d, s.inks.plates.len())
+    for plate in s.inks.plates {
+        digest_text(mut d, plate.name)
+        digest_bytes(mut d, plate.ramp)
+    }
+    digest_len(mut d, s.inks.colours.len())
+    for c in s.inks.colours { digest_bytes(mut d, [c.r, c.g, c.b, c.ink.plate, c.ink.coverage]) }
+    d.hash
+}
+
+priv fn digest_font(mut d: Digest, font: Font) {
+    digest_text(mut d, font.name)
+    digest_f32(mut d, font.units_per_em)
+    digest_len(mut d, font.glyphs.len())
+    for g in font.glyphs {
+        digest_u32(mut d, g.id)
+        digest_verbs(mut d, font.verbs[g.verbs.start..g.verbs.end])
+        digest_u32(mut d, g.nodes.len())
+        for i in g.nodes.start..g.nodes.end { digest_point(mut d, font.nodes[i]) }
+    }
+}
+
+priv fn digest_part(mut d: Digest, part: Part) {
+    let flags: u8 = 0
+    if part.fill.is_some() { flags |= 1 }
+    if part.stroke.is_some() { flags |= 2 }
+    if part.even_odd { flags |= 4 }
+    digest_u8(mut d, flags)
+    if part.fill is .Some(colour) { digest_colour(mut d, colour) }
+    if part.stroke is .Some(s) { digest_pen(mut d, s.colour, s.width, s.cap, s.join) }
+    digest_verbs(mut d, part.verbs)
+    digest_len(mut d, part.nodes.len())
+    for n in part.nodes {
+        digest_f32(mut d, n.x)
+        digest_f32(mut d, n.y)
+    }
+}

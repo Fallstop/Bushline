@@ -1,0 +1,115 @@
+namespace topo
+
+/// `corners_of_shape` a node at a time.
+priv fn ref_corners_of_shape(xs: [f32], ys: [f32], place: ShapePlace, grid: VertexGrid, ink: u32) -> Vec<Corner> {
+    let out: Vec<Corner> = []
+    for i in 0..xs.len() {
+        let (x, y) = shape_ground(xs[i], ys[i], place)
+        out.push(Corner { x: grid_step(x, grid.x, 1.0 / grid.step), y: grid_step(y, grid.y, 1.0 / grid.step), ink })
+    }
+    out
+}
+
+test "shapes land where they do a node at a time, however many nodes they have" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for n in 0..40u64 {
+        for step in [0.25f32, 1.0, 32.0] {
+            let half = 32767.0 * step
+            let size = half * 0.4
+            let xs = [rng.range_f32(-1.0, 1.0) for _ in 0..n]
+            let ys = [rng.range_f32(-1.0, 1.0) for _ in 0..n]
+            let (sin, cos) = rng.range_f32(-4.0, 4.0).sin_cos()
+            let place = ShapePlace { x: rng.range_f32(- size, size), y: rng.range_f32(- size, size), sin, cos, kx: size, ky: - size }
+            let grid = VertexGrid { step, x: - half, y: - half }
+            let out = Vec.filled(n, Corner { x: 0, y: 0, ink: 0 })
+            corners_of_shape(xs, ys, place, grid, 77, mut out)
+            assert out == ref_corners_of_shape(xs, ys, place, grid, 77)
+        }
+    }
+}
+
+test "shapes round ties up and keep to both ends of the grid" {
+    // Halves of a step and their neighbours, unturned and unscaled so that nothing else rounds.
+    let xs: Vec<f32> = []
+    for q in [0.5f32, 1.5, 2.5, 4095.5, 32766.5, 32767.5, 65533.5, 65534.5] {
+        let bits = q.to_bits()
+        for v in [std.f32.from_bits(bits - 1), q, std.f32.from_bits(bits + 1)] { xs.push(v) }
+    }
+    xs.append_copy([0.0, 1.0, 65534.0, 65535.0])
+    let place = ShapePlace { x: 0.0, y: 0.0, sin: 0.0, cos: 1.0, kx: 1.0, ky: -1.0 }
+    for step in [0.25f32, 1.0, 16.0] {
+        let scaled = [x * step for x in xs]
+        let grid = VertexGrid { step, x: 0.0, y: 0.0 }
+        let out = Vec.filled(xs.len(), Corner { x: 0, y: 0, ink: 0 })
+        corners_of_shape(scaled, scaled, place, grid, 1, mut out)
+        assert out == ref_corners_of_shape(scaled, scaled, place, grid, 1)
+        for i in 0..xs.len() { assert out[i].x == xs[i].round().to_u16() && out[i].y == out[i].x }
+    }
+}
+
+test "a plan numbers its corners through fills and shapes and finishes them in that order" {
+    let plan = corners_new()
+    let book = book_new()
+    for i in 0..3i32 { book.tools.triangles.points.push(Point { x: 3 * i, y: 4 * i }) }
+    book.tools.triangles.indices.append_copy([0, 1, 2])
+    let shape = book_keep(mut book, 1.0)
+    assert shape.nodes == Span { start: 0, end: 3 } && shape.reach >= 10.0 && shape.reach < 10.1
+
+    plan.fills.points.append_copy([Point { x: 2, y: 2 }, Point { x: 4, y: 2 }, Point { x: 6, y: 2 }, Point { x: 8, y: 2 }])
+    plan.filled = point_box(plan.fills.points)
+    assert corners_add_fill(mut plan, 2, 5) == 0
+    assert corners_add_fill(mut plan, 1, 5) == 2
+    // One run while the ink is the same.
+    assert plan.runs.len() == 1
+    assert corners_add_shape(mut plan, shape, 6, ShapePlace { x: 20.0, y: 20.0, sin: 0.0, cos: 1.0, kx: 1.0, ky: 1.0 }) == 3
+    assert corners_add_fill(mut plan, 1, 5) == 6 && plan.count == 7
+
+    let extent = MESH_NO_EXTENT
+    corners_extent(plan, book, Point { x: 0, y: 0 }, mut extent)
+    assert extent == MeshExtent { min_x: 1.0, min_y: 1.0, max_x: 26.0, max_y: 20.0 }
+    let grid = VertexGrid { step: 1.0, x: 0.0, y: 0.0 }
+    let out = corners_finish(plan, book, grid, grid_shift(grid, Point { x: 0, y: 0 }))
+    assert [(c.x, c.y, c.ink) for c in out] == [
+        (1u16, 1u16, 5u32), (2, 1, 5), (3, 1, 5), (20, 20, 6), (23, 16, 6), (26, 12, 6), (4, 1, 5)
+    ]
+    corners_clear(mut plan)
+    assert plan.count == 0 && plan.runs.is_empty() && plan.fills.points.is_empty()
+}
+
+test "a shape taken to be within the extent is, however it is turned" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let book = book_new()
+    for _ in 0..9u64 { book.tools.triangles.points.push(Point { x: rng.range_i32(-900, 900), y: rng.range_i32(-900, 900) }) }
+    let shape = book_keep(mut book, 100.0)
+    for _ in 0..300u64 {
+        let (sin, cos) = rng.range_f32(-4.0, 4.0).sin_cos()
+        let k = rng.range_f32(0.1, 60.0)
+        let place = ShapePlace { x: rng.range_f32(-900.0, 900.0), y: rng.range_f32(-900.0, 900.0), sin, cos, kx: k * rng.range_f32(0.5, 1.5), ky: - k }
+        let plan = corners_new()
+        corners_add_shape(mut plan, shape, 1, place)
+        let start = MeshExtent { min_x: -800.0, min_y: -800.0, max_x: 800.0, max_y: 800.0 }
+        let (quick, whole) = (start, start)
+        corners_extent(plan, book, Point { x: 0, y: 0 }, mut quick)
+        for i in 0..9u64 {
+            let (x, y) = shape_ground(book.xs[i], book.ys[i], place)
+            extent_add(mut whole, x, y)
+        }
+        assert quick == whole
+    }
+}
+
+test "a plan of any length finishes as its corners do alone" {
+    let plan = corners_new()
+    for i in 0i32..5000 { plan.fills.points.push(Point { x: i, y: i * 7 % 1000 }) }
+    let grid = VertexGrid { step: 0.5, x: 0.0, y: 0.0 }
+    let shift = grid_shift(grid, Point { x: 0, y: 0 })
+    let expected: Vec<Corner> = []
+    for (count, ink) in [(1u32, 1u32), (1000, 2), (50, 3), (3000, 4), (949, 5)] {
+        let from = corners_add_fill(mut plan, count, ink).to_u64()
+        for p in plan.fills.points[from..from + count.to_u64()] {
+            let (x, y) = grid_place(p, shift)
+            expected.push(Corner { x, y, ink })
+        }
+    }
+    assert expected.len() == 5000 && corners_finish(plan, book_new(), grid, shift) == expected
+}

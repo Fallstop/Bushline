@@ -146,6 +146,22 @@ pub fn header_len(prefix: &[u8]) -> Result<usize> {
     Ok(u32::from_le_bytes(len.try_into()?) as usize)
 }
 
+/// The widest level a map draws.
+pub const MAX_MAP_LEVEL: u8 = 4;
+
+/// Android and web limit the Topo250 overview to level 4 (640 m per
+/// pixel). The two wider levels have a seam across Canterbury. Give the
+/// downloader, zoom selector and prefetcher the same usable index.
+pub fn map_header(head: &[u8]) -> Result<Header> {
+    let mut header = read_header(head)?;
+    header.levels.retain(|&level| level <= MAX_MAP_LEVEL);
+    header.tiles.retain(|e| e.level <= MAX_MAP_LEVEL);
+    if header.levels.first() != Some(&0) {
+        bail!("missing native Topo level");
+    }
+    Ok(header)
+}
+
 /// Parse the header from the start of a pack. `head` must hold at least
 /// `header_len(head)` bytes.
 pub fn read_header(head: &[u8]) -> Result<Header> {

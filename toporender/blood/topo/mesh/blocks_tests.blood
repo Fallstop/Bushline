@@ -1,0 +1,44 @@
+namespace topo
+
+/// The box round packed points, one at a time.
+priv fn ref_points_box(points: [u32]) -> BlockBox {
+    let box = SHEET_NO_BOX
+    for p in points {
+        let (x, y) = (p.to_u16(), (p >> 16).to_u16())
+        box = sheet_box_join(box, BlockBox { x0: x, y0: y, x1: x, y1: y })
+    }
+    box
+}
+
+test "a block comes with the box round its points" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for n in [1u64, 2, 7, 63, 64] {
+        // Small ranges tell x and y of a packed point apart.
+        let most = if rng.below(2) == 0 { 1u64 << 32 } else { 0x3_0005 }
+        let bends = [Bend { points: [rng.below(most).to_u32(), rng.below(most).to_u32(), rng.below(most).to_u32()], pen: rng.below(1 << 32).to_u32() } for _ in 0..n]
+        let of_bends: Vec<u32> = []
+        for b in bends { for p in b.points { of_bends.push(p) } }
+        assert bends_box(bends) == ref_points_box(of_bends)
+        let strips: Vec<Strip> = []
+        let of_strips: Vec<u32> = []
+        for _ in 0..n {
+            let links = rng.below(STRIP_LINKS) + 1
+            let points: [u32; 5] = [0; 5]
+            for i in 0..5u64 { points[i] = rng.below(most).to_u32() }
+            strips.push(Strip { points, pen: rng.below(1 << 32).to_u32() & ~(3u32 << STRIP_LINKS_SHIFT) | (links - 1).to_u32() << STRIP_LINKS_SHIFT })
+            for p in points[..links + 1] { of_strips.push(p) }
+        }
+        assert strips_box(strips) == ref_points_box(of_strips)
+    }
+}
+
+test "blocks go out full, the last one as it is" {
+    let b = blocks_new(BEND_BLANK, 0)
+    blocks_mark(mut b)
+    for i in 0u32..70 { bends_add(mut b, Bend { points: [i, i, i], pen: i }) }
+    blocks_mark(mut b)
+    bends_flush(mut b)
+    bends_flush(mut b)
+    assert b.items.len() == 70 && b.boxes.len() == 2 && b.starts == [0u32, 70]
+    for i in 0u32..70 { assert b.items[i].pen == i }
+}

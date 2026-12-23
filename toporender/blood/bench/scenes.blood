@@ -1,0 +1,63 @@
+namespace bench
+
+priv const SCENES_WORKERS: u64 = 6
+
+/// Print a digest of the pack's style and of every tile named, or of every tile if none is:
+/// `style,HASH` and then `level/x/y,HASH` in the order asked for or that of the pack's index.
+/// `scene_digest.rs` prints the same lines from the Rust decoder.
+pub fn scenes(path: str, keys: [str])
+needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+fails { std.sys.IoError, std.os.Errno, topo.PackError, BenchError }
+{
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    defer { std.ReadMap.close(move map)? }
+    let bytes = map.view_of()
+    let pack = topo.Pack.open(bytes)?
+    let entries = tiles_named(pack, keys)?
+    let next = std.sync.Atomic.new(0u64)
+    let parts = std.tasks.run_workers(SCENES_WORKERS) { _ => scenes_worker(bytes, entries, next) }
+    let digests = std.Vec.filled(entries.len(), 0u64)
+    for part in parts {
+        if part.failed is .Some(e) { fail e.clone() }
+        for (i, digest) in part.digests { digests[i] = digest }
+    }
+    let out = std.bytes.Bytes.new()
+    scenes_line(mut out, "style", pack.style.digest())
+    for i in 0..entries.len() {
+        scenes_line(mut out, key_text(entries[i].key), digests[i])
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn scenes_line(mut out: std.bytes.Bytes, name: str, digest: u64) {
+    out.push_str("$name,")
+    out.push_hex(digest, 16, .Lower)
+    out.push_byte('\n')
+}
+
+/// What one worker made: digests by position in the list of tiles, and what stopped it.
+priv struct ScenesPart { priv digests: Vec<(u64, u64)>, priv failed: Option<BenchError> }
+
+/// Take tiles off the shared list until none is left.
+priv fn scenes_worker(bytes: [u8], entries: [topo.Entry], next: std.sync.Atomic<u64>) -> ScenesPart {
+    let part = ScenesPart { digests: [], failed: .None }
+    let unpacker = topo.Unpacker.new()
+    let scene = topo.Scene.new()
+    loop {
+        let i = next.fetch_add(1, .Relaxed)
+        if i >= entries.len() { break }
+        let entry = entries[i]
+        let end = entry.offset + entry.len.to_u64()
+        try {
+            if end > bytes.len() { fail topo.PackError.Truncated }
+            unpacker.unpack(bytes[entry.offset..end], mut scene)?
+            part.digests.push((i, scene.digest()))
+        } catch {
+            e => {
+                part.failed = .Some(.Tile { key: entry.key, why: e })
+                break
+            }
+        }
+    }
+    part
+}

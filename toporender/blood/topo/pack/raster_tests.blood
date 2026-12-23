@@ -1,0 +1,82 @@
+namespace topo
+
+/// The differences the pack writer stores for `samples`, from the definition of the predictor: the median of
+/// the left neighbour, the one above and left + above - corner, over a raster with a margin of zeros.
+priv fn raster_store(samples: [u8], width: u64) -> Vec<u8> {
+    let height = samples.len() / width
+    let side = width + 1
+    let padded: Vec<i64> = Vec.filled(side * (height + 1), 0)
+    for i in 0..samples.len() { padded[(i / width + 1) * side + i % width + 1] = samples[i].to_i64() }
+    let stored: Vec<u8> = []
+    for i in 0..samples.len() {
+        let at = (i / width + 1) * side + i % width + 1
+        let (left, above) = (padded[at - 1], padded[at - side])
+        let near: Vec<i64> = [left, above, left + above - padded[at - side - 1]]
+        near.sort()
+        stored.push((padded[at] - near[1]).to_u8())
+    }
+    stored
+}
+
+priv fn raster_restored(stored: [u8], width: u64) -> Vec<u8> {
+    let samples: Vec<u8> = [7, 7, 7]
+    raster_restore(stored, width, mut samples)
+    assert samples.view_of()[..3] == [7, 7, 7]
+    samples.view_of()[3..].to_vec()
+}
+
+/// The predicted sample: the left neighbour, the one above, or the plane through all three,
+/// whichever lies in the middle.
+priv fn raster_predict(left: u8, above: u8, corner: u8) -> u8 {
+    let (a, b) = (left.to_i32(), above.to_i32())
+    std.num.clamp(a + b - corner.to_i32(), std.num.min(a, b), std.num.max(a, b)).to_u8()
+}
+
+/// What `raster_restore` does, a sample at a time.
+priv fn raster_restore_plain(mut samples: [u8], width: u64) {
+    for i in 0..samples.len() {
+        let inside = i % width > 0
+        let left = if inside { samples[i - 1] } else { 0 }
+        let above = if i >= width { samples[i - width] } else { 0 }
+        let corner = if inside && i >= width { samples[i - width - 1] } else { 0 }
+        samples[i] = samples[i].wrapping_add(raster_predict(left, above, corner))
+    }
+}
+
+test "the predictor takes the middle of its neighbours and their plane" {
+    assert raster_predict(10, 30, 0) == 30
+    assert raster_predict(10, 30, 255) == 10
+    assert raster_predict(10, 30, 20) == 20
+    assert raster_predict(0, 0, 0) == 0
+}
+
+test "a raster comes back sample for sample, wrapping past black and white" {
+    let samples: Vec<u8> = [0, 255, 0, 255, 255, 0]
+    for width in [1u64, 2, 3, 6] {
+        let stored = raster_store(samples, width)
+        assert raster_restored(stored, width) == samples
+    }
+}
+
+test "random rasters come back sample for sample" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let width = rng.range_u64(1, 40)
+    let samples: Vec<u8> = [rng.next().to_u8() for _ in 0..width * rng.range_u64(1, 20)]
+    let stored = raster_store(samples, width)
+    assert raster_restored(stored, width) == samples
+}
+
+test "rasters of every shape come back as the plain loop restores them" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for width in [1u64, 2, 15, 16, 17, 31, 32, 33, 100, 2047, 2048] {
+        for height in [1u64, 2, 15, 16, 17, 33] {
+            // Differences of every size, then the small ones and long flat runs of real relief.
+            for spread in [256u64, 3] {
+                let stored: Vec<u8> = [(rng.below(spread) + 255).to_u8() for _ in 0..width * height]
+                let plain = stored.clone()
+                raster_restore_plain(mut plain.view_of_mut(), width)
+                assert raster_restored(stored, width) == plain
+            }
+        }
+    }
+}

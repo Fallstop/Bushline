@@ -1,0 +1,61 @@
+namespace vulkan
+
+// The press on a host's device with no feature enabled, as MapLibre's is on Android. Run it under the validation layers
+// too (VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation): most drivers draw what they should not have been asked to.
+
+test "without independent blending both targets of every pipeline take a draw alike" {
+    for (blend, plates) in PIPE_INKS {
+        let alike = plates_blend(blend, plates, false)
+        assert alike[0] == alike[1] && alike[0] == blend_state(blend)
+        let own = plates_blend(blend, plates, true)
+        assert (own[0] == own[1]) == (plates is .All)
+    }
+}
+
+/// Every way to print, over plates of both targets.
+priv fn busy_bed(samples: u32) -> Bed {
+    let b = bed()
+    b.style = hatched_style(120)
+    b.samples = samples
+    rectangle(mut b, .Overprint, ink(0, 100), 0, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(4, 60), 0, 0, 700, 1024)
+    b.draws[0].pipe.plates = .Low
+    b.draws[1].pipe.plates = .High
+    rectangle(mut b, .KnockOut, ink(2, 40), 0, 0, 1024, 256)
+    rectangle(mut b, .Erase, ink(0, 90), 0, 768, 300, 1024)
+    rectangle(mut b, .Erase, ink(4, 90), 200, 600, 500, 1024)
+    rectangle(mut b, .Overprint, 2 << 16, 0, 300, 1024, 500)
+    line(mut b, .Overprint, ink(1, 200) | BUTT_START, 32.0, 10, 50, 0.0, 3000)
+    line(mut b, .KnockOut, ink(5, 200), 48.0, 10, 50, 0.0, 3000)
+    line(mut b, .Erase, ink(0, 255), 20.5, 10, 50, 0.0, 2000)
+    b
+}
+
+/// The same bed on a device opened as a host would, which must outlive the press.
+priv fn shoot_hosted(b: Bed) -> Option<Picture> needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let nest = Nest.open()
+    defer nest.close()
+    let (host, _) = link_make(mut nest, false) catch {
+        topo.PressError.NoDevice => return .None
+        _ => ?
+    }
+    defer {
+        vk.Api.destroy_device(host.device, 0)
+        vk.Api.destroy_instance(host.instance, 0)
+    }
+    let held = Held.adopt(host, [])?
+    defer held.shut()
+    provide { Source.Kept(held) } { shoot(b)? }
+}
+
+test "a host's device with nothing enabled prints what one of our own does" {
+    for samples in [1u32, 4] {
+        let b = busy_bed(samples)
+        provide { Driver } {
+            let .Some(own) = shoot(b)? else { return }
+            let .Some(hosted) = shoot_hosted(b)? else { return }
+            assert pixel(own, 5, 40) != (255, 255, 255, 255)
+            assert hosted.rgba == own.rgba
+        }
+    }
+}

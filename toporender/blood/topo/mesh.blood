@@ -1,0 +1,101 @@
+namespace topo
+
+// The GPU's view of a tile: plain vertex and instance arrays, and the commands that draw them.
+// The three `@repr(C)` structs are read by the shaders in `vulkan/shaders`; keep them in step.
+
+/// A corner of a triangle on the tile's vertex grid (`Mesh.grid`).
+/// `ink` is coverage | plate << 8 | (pattern + 1) << 16.
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Corner { pub x: u16, pub y: u16, pub ink: u32 }
+
+/// A link of an overprinted stroke with round ends, or two that are drawn together, by far the most of any tile. `points` are
+/// x | y << 16 on the grid, the last one twice for a single link. `pen` is coverage | plate << 8 | width in thousandths of a mm << 16.
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Bend { pub points: [u32; 3], pub pen: u32 }
+
+/// Up to `STRIP_LINKS` links of any stroke, one end to end with the next, in one instance. An overprint has no more than one.
+/// `points` are as in `Bend`, but those past the last link mean nothing. `pen` has more in it: butt start << 11 | butt end << 12
+/// | (links - 1) << 13 | dashed << 15. A dashed strip has one link; `points[2]` is then the paper
+/// mm at its start as the bits of an f32, and `points[3]` the dash.
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Strip { pub points: [u32; 5], pub pen: u32 }
+
+pub const STRIP_LINKS: u64 = 4
+
+/// Tile-local metres = `step` * grid + (`x`, `y`).
+@derive(Copy, Eq, Show)
+pub struct VertexGrid { pub step: f32, pub x: f32, pub y: f32 }
+
+/// Tile-local box a tile may draw in, metres.
+@derive(Copy, Eq, Show)
+pub struct Clip { pub min_x: f32, pub min_y: f32, pub max_x: f32, pub max_y: f32 }
+
+@derive(Copy, Eq, Show)
+pub enum Source {
+    /// `first`, `count` index `indices`, solid ink.
+    Triangles
+    /// The same, inked by a pattern.
+    Hatched
+    /// `first`, `count` index `strips`.
+    Strips
+    /// `first`, `count` index `bends`.
+    Bends
+    /// A whole relief raster.
+    Relief { tint: u32 }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Command { pub source: Source, pub blend: Blend, pub plates: PlateSet = .All, pub first: u32, pub count: u32 }
+
+/// Which of the two targets a draw prints on: plates 0 to 2 lie on one and 3 to 5 on the other. Blending costs
+/// more than anything else a mark does, so one that leaves a target as it was should say so.
+@derive(Copy, Eq, Show)
+pub enum PlateSet { Low, High, All }
+
+/// On and off lengths of a dash pattern, paper mm.
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Dash { pub on0: f32, pub off0: f32, pub on1: f32, pub off1: f32 }
+
+/// At most this many dash patterns and hatches exist per tile and per style.
+pub const MAX_DASHES: u64 = 32
+pub const MAX_PATTERNS: u64 = 32
+
+pub struct Mesh {
+    /// Where tile-local (0, 0) lies.
+    pub origin: Ground
+    pub metres_per_mm: f64
+    pub clip: Clip
+    pub grid: VertexGrid
+    pub corners: Vec<Corner>
+    pub indices: Vec<u32>
+    pub bends: Vec<Bend>
+    pub strips: Vec<Strip>
+    pub commands: Vec<Command>
+    pub dashes: Vec<Dash>
+}
+
+/// Triangles over a shared point list, in the units of whatever was tessellated.
+pub struct Triangles { pub points: Vec<Point>, pub indices: Vec<u32> }
+
+pub fn Triangles.new() -> Triangles { Triangles { points: [], indices: [] } }
+pub fn Triangles.clear(mut t: Triangles) {
+    t.points.clear()
+    t.indices.clear()
+}
+
+/// Outlines ready to fill or stroke: ring `i` is `rings[i]` of `points`, and `closed[i]` joins its ends.
+pub struct Contours { pub points: Vec<Point>, pub rings: Vec<Span>, pub closed: Vec<bool> }
+
+pub fn Contours.new() -> Contours { Contours { points: [], rings: [], closed: [] } }
+pub fn Contours.clear(mut c: Contours) {
+    c.points.clear()
+    c.rings.clear()
+    c.closed.clear()
+}
+
+@derive(Copy, Eq, Show)
+pub enum Winding { EvenOdd, NonZero }

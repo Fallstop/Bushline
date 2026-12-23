@@ -1,0 +1,51 @@
+namespace topo
+
+/// How many links a bend from point `at` may have, by the rule as it reads.
+priv fn ref_path_cut(points: [(f32, f32)], at: u64, slack: f32) -> u32 {
+    let (a, b, c) = (points[at], points[at + 1], points[at + 2])
+    let (u, v) = (b.0 - a.0, b.1 - a.1)
+    let (x, y) = (c.0 - a.0, c.1 - a.1)
+    let across = x * v - y * u
+    if across * across < slack * slack * (x * x + y * y + slack * slack) { 2 } else { 1 }
+}
+
+test "lines are cut where the plain rule cuts them" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for spread in [3i32, 40, 700, 20000] {
+        let path = path_new()
+        let n = 1 + rng.below(PATH_POINTS)
+        let (x, y) = (30000i32, 30000i32)
+        let line: Vec<Point> = []
+        for _ in 0..n {
+            x = std.num.clamp(x + rng.range_i32(-spread, spread), 0, 65535)
+            y = std.num.clamp(y + rng.range_i32(-spread, spread), 0, 65535)
+            line.push(Point { x, y })
+        }
+        path_load(mut path, line, 7, GridShift { add_x: 0, add_y: 0, up: 0, down: 0 })
+        assert path.from == 7 && path.held == n
+        let slack = rng.range_i32(1, 2 * spread).to_f32() * 0.75
+        path_cut(mut path, slack)
+        let points = [(p.x.to_f32(), p.y.to_f32()) for p in line]
+        for i in 0..n.saturating_sub(2) { assert path.links[i] == ref_path_cut(points, i, slack) }
+    }
+}
+
+test "a straight run goes out in pairs of links and a sharp turn is cut" {
+    let path = path_new()
+    let still = GridShift { add_x: 0, add_y: 0, up: 0, down: 0 }
+    // Along x, aside and back.
+    let corners: [(i32, i32); 5] = [(0, 0), (100, 0), (200, 0), (200, 90), (100, 90)]
+    let line = [Point { x: c.0, y: c.1 } for c in corners]
+    path_load(mut path, line, 0, still)
+    path_cut(mut path, 20.0)
+    assert path.links[0] == 2 && path.links[1] == 1 && path.links[2] == 1
+    // Close enough together, any shape will do.
+    path_cut(mut path, 200.0)
+    assert path.links[1] == 2 && path.links[2] == 2
+    assert path_bend(path, 0, 1, 5) == Bend { points: [0, 100, 100], pen: 5 }
+    assert path_bend(path, 0, 2, 5) == Bend { points: [0, 100, 200], pen: 5 }
+}
+
+test "widths keep a thousandth of a millimetre" {
+    assert strip_width(0.275) == 275 << 16 && strip_width(1.1) == 1100 << 16 && strip_width(0.0) == 0 && strip_width(900.0) == 65535 << 16
+}

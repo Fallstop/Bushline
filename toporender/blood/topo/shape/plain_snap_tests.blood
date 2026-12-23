@@ -1,0 +1,180 @@
+namespace topo
+
+// The plain snap rounding the tuned one is checked against: hot points and edges in the cells of a grid.
+
+/// Snap rounding (Hobby's): every ring point and every rounded crossing is hot, and each edge bends to run through
+/// the hot points whose unit pixel it touches. The bent edges meet only at their ends or along their whole length.
+/// If all the crossings lie on the grid nothing needs to move, and edges are only split at the points they pass through.
+priv struct PlainSnap {
+    /// The result, one ring for each ring that encloses anything.
+    points: Vec<Point>
+    rings: Vec<Span>
+    exact: bool
+    /// Square cells of side 2^`shift` over the input's box, `columns` to a row, each heading two lists.
+    corner: Point
+    shift: i64
+    columns: u64
+    cells: Vec<PlainSnapCell>
+    edges: Vec<SnapEdge>
+    entries: Vec<PlainSnapEntry>
+    hot: Vec<PlainSnapPoint>
+    hits: Vec<SnapHit>
+}
+
+@derive(Copy)
+priv struct PlainSnapCell { entry: u32, hot: u32 }
+/// An edge that passes through a cell.
+@derive(Copy)
+priv struct PlainSnapEntry { edge: u32, next: u32 }
+@derive(Copy)
+priv struct PlainSnapPoint { at: Point, next: u32 }
+
+priv fn plain_snap_new() -> PlainSnap {
+    PlainSnap {
+        points: [], rings: [], exact: true, corner: Point { x: 0, y: 0 }, shift: 0, columns: 1
+        cells: [], edges: [], entries: [], hot: [], hits: []
+    }
+}
+
+/// Leave the snapped outlines in `points` and `rings`. Takes a ring of three points at least.
+priv fn plain_snap_round(mut s: PlainSnap, points: [Point], rings: [Span]) {
+    plain_snap_grid(mut s, points, rings)
+    for ring in rings {
+        if ring.len() < 3 { continue }
+        let a = points[ring.end.to_u64() - 1]
+        for b in points[ring.start.to_u64()..ring.end.to_u64()] {
+            plain_snap_heat(mut s, b)
+            if a != b { plain_snap_enter(mut s, SnapEdge { a, b }) }
+            a = b
+        }
+    }
+    for ring in rings {
+        if ring.len() < 3 { continue }
+        let start = s.points.len().to_u32()
+        let a = points[ring.end.to_u64() - 1]
+        for b in points[ring.start.to_u64()..ring.end.to_u64()] {
+            s.points.push(a)
+            if a != b { plain_snap_bend(mut s, SnapEdge { a, b }) }
+            a = b
+        }
+        s.rings.push(Span { start, end: s.points.len().to_u32() })
+    }
+}
+
+/// Lay about two cells per point over the rings' box.
+priv fn plain_snap_grid(mut s: PlainSnap, points: [Point], rings: [Span]) {
+    s.points.clear()
+    s.rings.clear()
+    s.cells.clear()
+    s.edges.clear()
+    s.entries.clear()
+    s.hot.clear()
+    s.exact = true
+    let (min_x, min_y, max_x, max_y) = (std.i32.MAX, std.i32.MAX, std.i32.MIN, std.i32.MIN)
+    let count: i64 = 0
+    for ring in rings {
+        if ring.len() < 3 { continue }
+        count += ring.len().to_i64()
+        for p in points[ring.start.to_u64()..ring.end.to_u64()] {
+            min_x = std.num.min(min_x, p.x)
+            min_y = std.num.min(min_y, p.y)
+            max_x = std.num.max(max_x, p.x)
+            max_y = std.num.max(max_y, p.y)
+        }
+    }
+    let (width, height) = (max_x.to_i64() - min_x.to_i64(), max_y.to_i64() - min_y.to_i64())
+    let shift: i64 = 0
+    while ((width >> shift) + 1) * ((height >> shift) + 1) > 2 * count + 16 { shift += 1 }
+    s.corner = Point { x: min_x, y: min_y }
+    s.shift = shift
+    s.columns = ((width >> shift) + 1).to_u64()
+    for _ in 0..s.columns * ((height >> shift) + 1).to_u64() { s.cells.push(PlainSnapCell { entry: SHAPE_NONE, hot: SHAPE_NONE }) }
+}
+
+@inline priv fn plain_snap_row(s: PlainSnap, y: i32) -> u64 { ((y.to_i64() - s.corner.y.to_i64()) >> s.shift).to_u64() }
+
+/// The cells of `row` that hold any point of the edge or any point whose pixel it touches.
+priv fn plain_snap_cells(s: PlainSnap, e: SnapEdge, row: u64) -> (u64, u64) {
+    let (a, b) = if e.a.y <= e.b.y { (e.a, e.b) } else { (e.b, e.a) }
+    let (lo, hi) = (std.num.min(a.x, b.x).to_i64(), std.num.max(a.x, b.x).to_i64())
+    let rise = b.y.to_i64() - a.y.to_i64()
+    if rise > 0 {
+        // The edge's reach within a unit of the row; division drops less than one more.
+        let run = b.x.to_i64() - a.x.to_i64()
+        let floor = s.corner.y.to_i64() + (row.to_i64() << s.shift) - a.y.to_i64()
+        let y0 = std.num.max(floor - 1, 0)
+        let y1 = std.num.min(floor + (1i64 << s.shift) + 1, rise)
+        let (x0, x1) = (a.x.to_i64() + run * y0 / rise, a.x.to_i64() + run * y1 / rise)
+        lo = std.num.max(lo, std.num.min(x0, x1) - 2)
+        hi = std.num.min(hi, std.num.max(x0, x1) + 2)
+    }
+    let first = row * s.columns
+    let left = s.corner.x.to_i64()
+    (first + ((lo - left) >> s.shift).to_u64(), first + ((hi - left) >> s.shift).to_u64())
+}
+
+/// Make a point hot.
+priv fn plain_snap_heat(mut s: PlainSnap, p: Point) {
+    let cell = plain_snap_row(s, p.y) * s.columns + ((p.x.to_i64() - s.corner.x.to_i64()) >> s.shift).to_u64()
+    let first = s.cells[cell].hot
+    let i = first
+    while i != SHAPE_NONE {
+        let h = s.hot[i.to_u64()]
+        if h.at == p { return }
+        i = h.next
+    }
+    s.cells[cell].hot = s.hot.len().to_u32()
+    s.hot.push(PlainSnapPoint { at: p, next: first })
+}
+
+/// Add an edge to the grid and heat its crossings with those already there.
+priv fn plain_snap_enter(mut s: PlainSnap, e: SnapEdge) {
+    let id = s.edges.len().to_u32()
+    s.edges.push(e)
+    for row in plain_snap_row(s, std.num.min(e.a.y, e.b.y))..plain_snap_row(s, std.num.max(e.a.y, e.b.y)) + 1 {
+        let (first, last) = plain_snap_cells(s, e, row)
+        for cell in first..last + 1 {
+            let i = s.cells[cell].entry
+            while i != SHAPE_NONE {
+                let entry = s.entries[i.to_u64()]
+                i = entry.next
+                if snap_crossing(e, s.edges[entry.edge.to_u64()]) is .Some(c) {
+                    s.exact = s.exact && c.exact
+                    plain_snap_heat(mut s, c.at)
+                }
+            }
+            let next = s.cells[cell].entry
+            s.cells[cell].entry = s.entries.len().to_u32()
+            s.entries.push(PlainSnapEntry { edge: id, next })
+        }
+    }
+}
+
+/// Push the hot points an edge runs through, in order, without its ends.
+priv fn plain_snap_bend(mut s: PlainSnap, e: SnapEdge) {
+    let (dx, dy) = (e.b.x.to_i64() - e.a.x.to_i64(), e.b.y.to_i64() - e.a.y.to_i64())
+    let (min_x, max_x) = (std.num.min(e.a.x, e.b.x), std.num.max(e.a.x, e.b.x))
+    let (min_y, max_y) = (std.num.min(e.a.y, e.b.y), std.num.max(e.a.y, e.b.y))
+    s.hits.clear()
+    for row in plain_snap_row(s, min_y)..plain_snap_row(s, max_y) + 1 {
+        let (first, last) = plain_snap_cells(s, e, row)
+        for cell in first..last + 1 {
+            let i = s.cells[cell].hot
+            while i != SHAPE_NONE {
+                let h = s.hot[i.to_u64()]
+                i = h.next
+                let p = h.at
+                if p == e.a || p == e.b || p.x < min_x || p.x > max_x || p.y < min_y || p.y > max_y { continue }
+                // Twice the turn, against the pixel's reach across the edge. Of the pixel's own corners only
+                // the lower left one belongs to it, so that pixels tile the plane.
+                let off = 2 * shape_turn(e.a, e.b, p)
+                let touches = if s.exact { off == 0 } else { off.abs() < dx.abs() + dy.abs() || off == dx - dy }
+                if !touches { continue }
+                let along = (p.x.to_i64() - e.a.x.to_i64()) * dx + (p.y.to_i64() - e.a.y.to_i64()) * dy
+                s.hits.push(SnapHit { along, x: p.x, y: p.y })
+            }
+        }
+    }
+    s.hits.sort_unstable()
+    for h in s.hits { s.points.push(Point { x: h.x, y: h.y }) }
+}

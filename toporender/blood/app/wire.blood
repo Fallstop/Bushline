@@ -1,0 +1,112 @@
+namespace app
+
+// What crosses between the renderer and Rust, field for field as in topo-android/src/blood/ffi.rs.
+
+/// What a call came to. 0 is left for a call that trapped, and for a handle that names nothing.
+priv const DONE: i32 = 1
+priv const NO_DEVICE: i32 = 2
+priv const OUT_OF_MEMORY: i32 = 3
+priv const DEVICE_LOST: i32 = 4
+priv const STALE_HANDLE: i32 = 5
+/// The block itself does not decode.
+priv const BAD_BLOCK: i32 = 6
+priv const NOT_WRITTEN: i32 = 7
+
+/// Vulkan's own code, which is negative, for what it refused.
+priv fn press_status(why: topo.PressError) -> i32 {
+    match why {
+        .NoDevice => NO_DEVICE
+        .OutOfMemory => OUT_OF_MEMORY
+        .DeviceLost => DEVICE_LOST
+        .StaleHandle => STALE_HANDLE
+        .Refused { code } => code
+    }
+}
+
+/// MapLibre's Vulkan objects.
+@derive(Copy) @repr(C)
+pub struct WireDevice { pub instance: u64, pub physical: u64, pub device: u64, pub family: u32, pub api: u32 }
+
+/// One of MapLibre's frames, as in tooling/maplibre/topo_host.cpp.
+@repr(C)
+pub struct WireFrame {
+    /// Column-major: world pixels to clip space.
+    pub projection: [f64; 16]
+    /// The map in density-independent pixels.
+    pub width: f64
+    pub height: f64
+    pub zoom: f64
+    /// Turned already when `prerotation`, radians clockwise, is not 0.
+    pub framebuffer_width: u32
+    pub framebuffer_height: u32
+    pub prerotation: f32
+    pub reserved: u32
+    pub command_buffer: u64
+    pub render_pass: u64
+}
+
+/// How a layer is to draw.
+@repr(C)
+pub struct WireOptions {
+    pub tile_bytes: u64
+    pub cell_bytes: u64
+    /// The widest view of each pack, ground metres per pixel.
+    pub main_max_upp: f64
+    pub overview_max_upp: f64
+    pub single_sample_upp: f64
+    /// `Pass` cost of a frame, and how many times that a blank cell gets. 0 for the usual.
+    pub slice: u64
+    pub urgent: u64
+    /// Tiles on order at once.
+    pub width: u32
+    pub ahead: u32
+    pub direct: u32
+    pub reserved: u32
+}
+
+// Bits of what a frame is asked.
+priv const ASK_MOVING: u32 = 1
+/// Tiles come from local storage only.
+priv const ASK_OFFLINE: u32 = 2
+/// Ask again for tiles that could not be had.
+priv const ASK_RETRY: u32 = 4
+
+/// What a frame came to.
+@derive(Default) @repr(C)
+pub struct WireFrameDone {
+    pub tile_bytes: u64
+    pub cell_bytes: u64
+    pub work: u64
+    pub generations: u64
+    pub quads: u32
+    pub rendered: u32
+    pub redrawn: u32
+    pub missing: u32
+    pub blank: u32
+    /// A `topo.Detail`, by its place.
+    pub detail: u32
+    pub waiting: u32
+    pub more: u32
+    pub overview: u32
+    pub too_wide: u32
+    /// The device had no memory for all of it.
+    pub short: u32
+    pub reserved: u32
+}
+
+/// A tile for a worker to prepare.
+@derive(Copy, Default) @repr(C)
+pub struct WireOrder { pub offset: u64, pub pack: u32, pub level: u32, pub x: i32, pub y: i32, pub len: u32, pub reserved: u32 }
+
+priv fn wire_order(job: topo.TileJob) -> WireOrder {
+    let key = job.entry.key
+    WireOrder { offset: job.entry.offset, pack: job.pack, level: key.level.to_u32(), x: key.x, y: key.y, len: job.entry.len, reserved: 0 }
+}
+
+priv fn wire_entry(order: WireOrder) -> topo.Entry {
+    topo.Entry { key: wire_key(order.level, order.x, order.y), offset: order.offset, len: order.len }
+}
+
+priv fn wire_key(level: u32, x: i32, y: i32) -> topo.Key { topo.Key { level: level.to_u8(), x, y } }
+
+priv fn wire_bit(on: bool) -> u32 { if on { 1 } else { 0 } }

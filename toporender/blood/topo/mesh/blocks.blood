@@ -1,0 +1,112 @@
+// Kernel: bends_box and strips_box find the box round a block, eight points at once.
+// Reference: topo/mesh/blocks_tests.blood#ref_points_box
+// Test: topo/mesh/blocks_tests.blood#a block comes with the box round its points
+namespace topo
+
+/// Bends or strips on their way out, a block at a time, so that each block leaves the cache once and with its box.
+priv struct LineBlocks<T: Copy> {
+    items: Vec<T>
+    boxes: Vec<BlockBox>
+    /// The block in hand, `held` long.
+    block: [T; 64]
+    held: u64
+    /// Where each run's begin, then where the last run's end.
+    starts: Vec<u32>
+}
+
+priv const BEND_BLANK: Bend = Bend { points: [0; 3], pen: 0 }
+priv const STRIP_BLANK: Strip = Strip { points: [0; 5], pen: 0 }
+
+priv fn blocks_new<T: Copy>(blank: T, room: u64) -> LineBlocks<T> {
+    LineBlocks { items: Vec.with_capacity(room), boxes: [], block: [blank; 64], held: 0, starts: [] }
+}
+
+/// Note that the next run begins here.
+priv fn blocks_mark<T: Copy>(mut b: LineBlocks<T>) { b.starts.push((b.items.len() + b.held).to_u32()) }
+
+/// Send off the block in hand, which lies in `box`.
+priv fn blocks_send<T: Copy>(mut b: LineBlocks<T>, box: BlockBox) {
+    append_slice(mut b.items, b.block[..b.held])
+    b.boxes.push(box)
+    b.held = 0
+}
+
+@inline(always)
+priv fn bends_add(mut b: LineBlocks<Bend>, bend: Bend) {
+    b.block[b.held] = bend
+    b.held += 1
+    if b.held == LINE_BLOCK { bends_flush(mut b) }
+}
+
+@inline(always)
+priv fn strips_add(mut b: LineBlocks<Strip>, strip: Strip) {
+    b.block[b.held] = strip
+    b.held += 1
+    if b.held == LINE_BLOCK { strips_flush(mut b) }
+}
+
+@inline(never)
+priv fn bends_flush(mut b: LineBlocks<Bend>) {
+    if b.held > 0 { blocks_send(mut b, bends_box(b.block[..b.held])) }
+}
+
+@inline(never)
+priv fn strips_flush(mut b: LineBlocks<Strip>) {
+    if b.held > 0 { blocks_send(mut b, strips_box(b.block[..b.held])) }
+}
+
+/// The least and the greatest of packed points, for their y, and of their x, lane by lane.
+@derive(Copy)
+priv struct PointRange { low: simd<u32, 8>, high: simd<u32, 8>, left: simd<u32, 8>, right: simd<u32, 8> }
+
+@inline(always)
+priv fn range_none() -> PointRange {
+    let (low, high) = (std.simd.u32x8.splat(std.u32.MAX), std.simd.u32x8.splat(0))
+    PointRange { low, high, left: low, right: high }
+}
+
+@inline(always)
+priv fn range_join(r: PointRange, points: simd<u32, 8>) -> PointRange {
+    // A point compares as its y while the ys differ.
+    let x = points & 65535
+    PointRange { low: r.low.min(points), high: r.high.max(points), left: r.left.min(x), right: r.right.max(x) }
+}
+
+@inline(always)
+priv fn range_box(r: PointRange) -> BlockBox {
+    BlockBox {
+        x0: r.left.reduce_min().to_u16(), y0: (r.low.reduce_min() >> 16).to_u16()
+        x1: r.right.reduce_max().to_u16(), y1: (r.high.reduce_max() >> 16).to_u16()
+    }
+}
+
+priv fn bends_box(bends: [Bend]) -> BlockBox {
+    let range = range_none()
+    let n = bends.len()
+    for i in 0..n / 2 { range = range_join(range, bends_words(bends[2 * i], bends[2 * i + 1])) }
+    if n % 2 == 1 { range = range_join(range, bends_words(bends[n - 1], bends[n - 1])) }
+    // The pens went along, since taking them out here is quicker than leaving them out there.
+    let points = std.simd.u32x8.from_array([0, 1, 2, 3, 0, 1, 2, 3]) < std.simd.u32x8.splat(3)
+    let none = range_none()
+    range_box(PointRange {
+        low: std.simd.u32x8.select(points, range.low, none.low), high: std.simd.u32x8.select(points, range.high, none.high)
+        left: std.simd.u32x8.select(points, range.left, none.left), right: std.simd.u32x8.select(points, range.right, none.right)
+    })
+}
+
+@inline(always)
+priv fn bends_words(a: Bend, b: Bend) -> simd<u32, 8> {
+    std.simd.u32x8.from_array([a.points[0], a.points[1], a.points[2], a.pen, b.points[0], b.points[1], b.points[2], b.pen])
+}
+
+priv fn strips_box(strips: [Strip]) -> BlockBox {
+    let range = range_none()
+    let lanes = std.simd.u32x8.from_array([0, 1, 2, 3, 4, 5, 6, 7])
+    for strip in strips {
+        let p = strip.points
+        let ours = lanes <= std.simd.u32x8.splat((strip.pen >> STRIP_LINKS_SHIFT & 3) + 1)
+        let points = std.simd.u32x8.from_array([p[0], p[1], p[2], p[3], p[4], p[0], p[0], p[0]])
+        range = range_join(range, std.simd.u32x8.select(ours, points, std.simd.u32x8.splat(p[0])))
+    }
+    range_box(range)
+}

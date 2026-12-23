@@ -2450,7 +2450,6 @@ dependencies = [
  "ash",
  "jni 0.21.1",
  "libc",
- "topo-core",
  "topo-gpu",
  "topo-layer",
  "topo-net",

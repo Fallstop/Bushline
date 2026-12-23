@@ -1,0 +1,87 @@
+namespace bench
+
+@derive(Copy)
+pub struct LiveOptions {
+    pub workers: u64
+    /// From one frame's start to the next, ns; 0 to begin each once every tile on order is ready, so that
+    /// how fast tiles are prepared changes nothing in what the frames do.
+    pub pace: u64
+}
+
+pub const TRAVEL_HEAD: str =
+    "frame,leg,cpu_us,upload_us,print_us,compose_us,hold_us,uploads,runs,draws,work,rendered,redrawn,blank,stand_in,missing,generations,quads,changed\n"
+
+/// Fly `shots` over the packs and print a line for each frame.
+pub fn travel(packs: [topo.Pack], shots: [Shot], options: LiveOptions)
+needs { topo.Press, PressMeter, topo.Tiles, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio }
+fails { topo.PressError, std.sys.IoError, std.tasks.Cancelled }
+{
+    let jobs: std.sync.Channel<topo.CrewOrder> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move jobs)
+    let done: std.sync.Channel<topo.LoadedTile> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move done)
+    let text = std.bytes.Bytes.new()
+    scope {
+        let hired: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..options.workers { hired.push_linear(fork { topo.crew_work(jobs, done, packs) }) }
+        defer topo.crew_dismiss(jobs, move hired)
+        provide { topo.Loader.Crew(jobs, done, options.workers) } {
+            provide { topo.Loader.Counted } { travel_frames(done, packs, shots, options, mut text)? }
+        }
+    }
+    std.sys.Stdio.write_out(TRAVEL_HEAD)?
+    std.sys.Stdio.write_out(text)?
+}
+
+priv fn travel_frames(done: std.sync.Channel<topo.LoadedTile>, packs: [topo.Pack], shots: [Shot], options: LiveOptions, mut text: std.bytes.Bytes)
+needs { topo.Press, PressMeter, topo.Loader, Orders, std.tasks.Tasks, std.sys.Clock }
+fails { topo.PressError, std.tasks.Cancelled }
+{
+    let layer = topo.Layer.new(packs, layer_options())
+    // The first frame sets the GPU up.
+    let _ = layer.frame(packs, screen_camera(topo.LngLat { lng: 173.0, lat: -41.0 }, 0.0, 0.0, false))?
+    let _ = PressMeter.take()
+    let begun = std.sys.Clock.now()
+    let shown: Vec<topo.Quad> = []
+    for i in 0..shots.len() {
+        if options.pace == 0 {
+            topo.Press.wait_idle()?
+            crew_wait(done)?
+        } else { live_until(begun + i * options.pace)? }
+        let start = std.sys.Clock.now()
+        let f = layer.frame(packs, shots[i].camera)?
+        let ns = std.sys.Clock.now() - start
+        let cost = PressMeter.take()
+        let changed = !quads_same(shown, f.quads)
+        text.push_str("$i,${shots[i].leg},${travel_us(ns)},${travel_us(cost.upload_ns)},${travel_us(cost.print_ns)},${travel_us(cost.compose_ns)},${travel_us(cost.hold_ns)},")
+        text.push_str("${cost.uploads},${cost.runs},${cost.draws},${f.work},${f.rendered},${f.redrawn},${f.blank},${f.stand_in},")
+        text.push_str("${f.missing},${f.generations},${f.quads.len()},$changed\n")
+        shown = std.mem.replace(mut f.quads, [])
+    }
+    topo.Press.wait_idle()?
+    layer.close()
+}
+
+/// What the app gives the layer on a dense screen.
+pub fn layer_options() -> topo.LayerOptions { topo.LayerOptions { single_sample_upp: 4.0 } }
+
+/// Whether two frames put the same on the screen.
+pub fn quads_same(a: [topo.Quad], b: [topo.Quad]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].target != b[i].target || a[i].to_px != b[i].to_px { return false }
+    }
+    true
+}
+
+/// Until every tile ordered is prepared.
+pub fn crew_wait(done: std.sync.Channel<topo.LoadedTile>) needs { Orders, std.tasks.Tasks } fails { std.tasks.Cancelled } {
+    while done.len() < Orders.out() { std.tasks.sleep(std.time.nanos(50_000))? }
+}
+
+priv fn live_until(at: u64) needs { std.tasks.Tasks, std.sys.Clock } fails { std.tasks.Cancelled } {
+    let now = std.sys.Clock.now()
+    if now < at { std.tasks.sleep(std.time.nanos(at - now))? }
+}
+
+priv fn travel_us(ns: u64) -> str { std.text.fmt_f64_fixed(ns.to_f64() / 1000.0, 1) }

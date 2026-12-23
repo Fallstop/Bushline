@@ -1,0 +1,49 @@
+namespace vulkan
+
+/// Space handed out in order from a circular buffer and freed in the same order, as submissions finish.
+/// Positions only ever grow; a position's offset is its remainder by `capacity`, a power of two.
+pub struct Ring {
+    pub capacity: u64
+    priv head: u64
+    priv tail: u64
+    priv marks: std.VecDeque<Mark>
+}
+
+/// Everything before `end` is free once submission `serial` has finished.
+@derive(Copy)
+priv struct Mark { serial: u64, end: u64 }
+
+pub fn Ring.new(capacity: u64) -> Ring
+requires capacity > 0 && capacity & (capacity - 1) == 0
+{
+    Ring { capacity, head: 0, tail: 0, marks: std.VecDeque.new() }
+}
+
+/// The offset of `size` contiguous bytes, or none until more submissions finish.
+pub fn Ring.reserve(mut r: Ring, size: u64, align: u64) -> Option<u64> {
+    if r.head == r.tail {
+        // Nothing is held: start over, so that even the whole capacity fits.
+        r.head = align_up(r.head, r.capacity)
+        r.tail = r.head
+    }
+    let at = align_up(r.head, align)
+    let offset = at & (r.capacity - 1)
+    if offset + size > r.capacity { at += r.capacity - offset }
+    if at + size > r.tail + r.capacity { return .None }
+    r.head = at + size
+    .Some(at & (r.capacity - 1))
+}
+
+/// Everything reserved so far belongs to submission `serial` or an earlier one.
+pub fn Ring.close(mut r: Ring, serial: u64) {
+    let held = if r.marks.back() is .Some(m) { m.end } else { r.tail }
+    if r.head > held { r.marks.push_back(Mark { serial, end: r.head }) }
+}
+
+/// Submissions up to `serial` have finished.
+pub fn Ring.release(mut r: Ring, serial: u64) {
+    while r.marks.front() is .Some(m) && m.serial <= serial {
+        r.tail = m.end
+        let _ = r.marks.pop_front()
+    }
+}

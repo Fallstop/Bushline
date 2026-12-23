@@ -1,0 +1,260 @@
+namespace topo
+
+// Drawing vectors is the expensive part, so it is not done per frame. The layer draws the map into
+// cells: targets on a grid fixed in the ground, made for one scale and bearing (a generation). Each
+// frame the host only places the cells that show, a handful of quads. A pan draws the cells that
+// come into view, one at a time and a part per frame; a zoom or turn stretches the cells on show
+// until a generation for the new view is ready; and a map at rest gets one that matches its camera
+// texel for pixel.
+
+/// The overview pack serves below the first zoom and the main pack above the second. Between them
+/// the pack on show stays, so a pinch across the boundary does not flip back and forth.
+priv const OVERVIEW_BELOW: f64 = 11.1
+priv const MAIN_ABOVE: f64 = 11.4
+/// A moving map keeps its generation until it is drawn this much larger, or this much smaller,
+/// where its cells soon stop covering the screen.
+priv const MAGNIFY_MAX: f64 = 2.0
+priv const MINIFY_MIN: f64 = 0.85
+/// A generation made while zooming out is drawn for a scale this far ahead, so that it covers the
+/// screen with few cells and lasts about a zoom level.
+priv const AHEAD_OUT: f64 = 0.6
+/// Past this many cells on screen a generation is too fine for the view.
+priv const MAX_CELLS: f64 = 48.0
+/// Frames a pack stays off show before its tiles are dropped: about ten seconds of drawing.
+priv const HIDDEN_FRAMES: u64 = 600
+/// Tiles of its pack given back in each frame from then on.
+priv const HIDDEN_DROPS: u64 = 2
+/// How long the layer makes do with what is on screen after the press ran out of memory, and how many times running it
+/// asks for another frame to try again in.
+priv const LEAN_FRAMES: u64 = 600
+priv const SHORT_FRAMES: u64 = 120
+/// Cells are at most this large, pixels; an output is cut into equal ones.
+priv const CELL_MAX_WIDTH: u32 = 1200
+priv const CELL_MAX_HEIGHT: u32 = 640
+
+/// A pack, or a main pack and an overview, as a layer of a host's map. It has the press and its one
+/// style to itself, and the packs it was made for are passed to every frame.
+pub struct Layer {
+    pub options: LayerOptions
+    /// One map per pack, numbered as the packs are.
+    priv sides: Vec<MapView>
+    priv side: u64
+    /// Frames running that the other pack has been off show.
+    priv hidden: u64
+    /// Oldest first; the last is the one being drawn into.
+    priv generations: Vec<Generation>
+    priv made: u64
+    priv targets: TargetPool
+    /// The one cell in the middle of being drawn. The press prints one pass of a size at a time.
+    priv active: Option<ActiveCell>
+    priv frame: u64
+    /// Frames in a row that ran out of memory, and frames to go in which nothing is drawn ahead because one did.
+    priv short: u64
+    priv lean: u64
+    /// Where the view last travelled, in cells of the generation on show per frame; zero at rest.
+    priv heading: (f64, f64)
+    priv last: Option<Affine>
+}
+
+/// `packs` holds the main pack, then the overview for zoomed-out scales if there is one. `Loader`
+/// knows them by the same numbers.
+pub fn Layer.new(packs: [Pack], options: LayerOptions) -> Layer {
+    let sides: Vec<MapView> = []
+    for i in 0..packs.len() {
+        sides.push(MapView.new(i.to_u32(), packs[i], MAX_MAP_LEVEL, MapOptions { cache_bytes: options.tile_bytes }))
+    }
+    Layer {
+        options, sides: move sides, side: 0, hidden: 0, generations: [], made: 0, targets: TargetPool.new()
+        active: .None, frame: 0, short: 0, lean: 0, heading: (0.0, 0.0), last: .None
+    }
+}
+
+/// What one frame looks at.
+priv struct LayerView {
+    camera: Mercator
+    back: Affine
+    output: Rect
+    /// Ground metres per pixel at the centre.
+    upp: f64
+    cell: (u32, u32)
+    /// Still only once the host says so and a frame has repeated the camera.
+    still: bool
+}
+
+/// One frame: draw what the budget allows and say what to put on screen.
+pub fn Layer.frame(mut l: Layer, packs: [Pack], camera: Camera) -> LayerFrame
+    needs { Press, Loader, std.sys.Clock } fails { PressError }
+{
+    l.frame += 1
+    let out = LayerFrame.new()
+    while Loader.take() is .Some(tile) {
+        let side = tile.pack.to_u64()
+        l.sides[side].deliver(move tile)
+    }
+    let cell = (layer_split(camera.size.0, CELL_MAX_WIDTH), layer_split(camera.size.1, CELL_MAX_HEIGHT))
+    l.targets.settle(l.frame, cell)
+    layer_choose_side(mut l, camera.zoom)
+    out.overview = l.side == 1
+    let before = l.last
+    l.last = .Some(camera.mercator.to_px)
+    let still = !camera.moving && before == l.last
+    out.more = !camera.moving && !still
+    let .Some(view) = layer_look(l, packs, camera, cell, still) else {
+        layer_clear(mut l)
+        out.state = .TooWide
+        out.generations = l.made
+        return out
+    }
+    layer_renew(mut l, view)
+    match (try layer_draw(mut l, packs[l.side], view, before, mut out)) {
+        .Ok(_) => {
+            l.lean = l.lean.saturating_sub(1)
+            if !out.more { l.short = 0 }
+        }
+        .Err(.OutOfMemory) => layer_save(mut l, view, mut out)?
+        .Err(why) => fail why
+    }
+    layer_show(mut l, view, mut out)
+    layer_rest_other(mut l)
+    if still && !out.more && !out.loading { l.targets.trim(TARGET_SPARE) }
+    out.generations = l.made
+    out
+}
+
+/// An output of `size` pixels cut into equal cells of at most `most`.
+priv fn layer_split(size: u32, most: u32) -> u32 {
+    let all = std.num.max(size, 1u32)
+    let parts = (all + most - 1) / most
+    (all + parts - 1) / parts
+}
+
+priv fn layer_choose_side(mut l: Layer, zoom: f64) {
+    let limit = if l.side == 1 { MAIN_ABOVE } else { OVERVIEW_BELOW }
+    let side: u64 = if l.sides.len() > 1 && zoom < limit { 1 } else { 0 }
+    if side == l.side { return }
+    l.side = side
+    l.hidden = 0
+}
+
+/// `None` for a camera that flattens the plane or looks at more than the pack on show draws.
+priv fn layer_look(l: Layer, packs: [Pack], camera: Camera, cell: (u32, u32), still: bool) -> Option<LayerView> {
+    let (w, h) = (std.num.max(camera.size.0, 1u32).to_f64(), std.num.max(camera.size.1, 1u32).to_f64())
+    let output = Rect.of_size(w, h)
+    let back = camera.mercator.to_px.inverse()?
+    let upp = fit_upp(camera.mercator, back, output)
+    let most = (if l.side == 0 { l.options.main_max_upp } else { l.options.overview_max_upp }) ?? std.f64.INFINITY
+    // Written so that a camera with no number for a scale is refused too.
+    if !(upp <= l.sides[l.side].widest(packs[l.side], w, h).min(most)) { return .None }
+    .Some(LayerView { camera: camera.mercator, back, output, upp, cell, still })
+}
+
+/// The ground on screen.
+priv fn layer_screen(view: LayerView) -> Box { fit_box(view.back, view.output, view.upp) }
+
+/// The cells of `g` on screen.
+priv fn layer_range(g: Generation, view: LayerView) -> CellRange {
+    CellRange.of(g.grid.to_px.after(view.back).bounds(view.output), g.cell)
+}
+
+/// Start a generation for the view unless the newest one still serves it.
+priv fn layer_renew(mut l: Layer, view: LayerView) needs { std.sys.Clock } {
+    let grid = view.camera
+    if l.generations.len() > 0 {
+        let newest = l.generations.len() - 1
+        if !layer_stale(l, l.generations[newest], view) { return }
+        let same_side = l.generations[newest].side == l.side
+        if !view.still && !l.options.direct && same_side && l.generations[newest].onto(view.camera).scale() < 1.0 {
+            grid = Mercator { to_px: grid.to_px.zoomed(AHEAD_OUT, view.output.x1 / 2.0, view.output.y1 / 2.0) }
+        }
+        // One older generation stays on show: the one with more of the view drawn.
+        while l.generations.len() > 1 {
+            let (a, b) = (layer_drawn(l.generations[0], view), layer_drawn(l.generations[1], view))
+            layer_retire(mut l, if a > b { 1 } else { 0 })
+        }
+    }
+    // A camera with an inverse has one zoomed too.
+    let back = grid.to_px.inverse() ?? view.back
+    l.made += 1
+    l.generations.push(Generation.new(l.made, grid, back, l.side, view.cell, std.sys.Clock.now()))
+}
+
+priv fn layer_drawn(g: Generation, view: LayerView) -> u64 { g.drawn_within(layer_range(g, view)) }
+
+priv fn layer_stale(l: Layer, g: Generation, view: LayerView) -> bool {
+    if g.side != l.side || g.cell != view.cell || layer_range(g, view).count() > MAX_CELLS { return true }
+    if l.options.direct && g.grid != view.camera { return true }
+    let onto = g.onto(view.camera)
+    let scale = onto.scale()
+    if view.still { (scale - 1.0).abs() > CELL_ALIGNED || onto.turn().abs() > CELL_ALIGNED } else { scale < MINIFY_MIN || scale > MAGNIFY_MAX }
+}
+
+/// Take generation `i` off show.
+priv fn layer_retire(mut l: Layer, i: u64) {
+    let .Some(g) = l.generations.try_remove(i) else { return }
+    for t in g.targets() { l.targets.retire(l.frame, t) }
+}
+
+priv fn layer_clear(mut l: Layer) {
+    while l.generations.len() > 0 { layer_retire(mut l, 0) }
+    if l.active.take() is .Some(cell) { l.targets.retire(l.frame, cell.drawn.target) }
+}
+
+/// Retire the older generation once the newest has every cell on screen, and place what is left.
+priv fn layer_show(mut l: Layer, view: LayerView, mut out: LayerFrame) {
+    let newest = l.generations.len() - 1
+    let lacking = l.generations[newest].lacking(layer_range(l.generations[newest], view))
+    // While an older generation is up, its cells stand in for the new one's.
+    if newest == 0 { out.blank = lacking } else if lacking == 0 { layer_retire(mut l, 0) } else { out.stand_in = lacking }
+    // The newest below, the older one over it until it goes.
+    for i in 0..l.generations.len() {
+        let g = l.generations[l.generations.len() - 1 - i]
+        g.quads(view.camera, layer_range(g, view), mut out.quads)
+    }
+}
+
+/// A pack long off show gives its tiles' memory back; they load again if it returns.
+priv fn layer_rest_other(mut l: Layer) needs { Press } {
+    l.hidden += 1
+    if l.hidden < HIDDEN_FRAMES { return }
+    for i in 0..l.sides.len() {
+        if i != l.side { l.sides[i].drop_some_tiles(HIDDEN_DROPS) }
+    }
+}
+
+/// The press has no more memory, as when another program holds most of it. Give back what does not show, draw nothing
+/// ahead for a while, and try again in the next frame, though a map at rest does not do so for ever.
+priv fn layer_save(mut l: Layer, view: LayerView, mut out: LayerFrame) needs { Press } fails { PressError } {
+    layer_keep(mut l, layer_range(l.generations[l.generations.len() - 1], view))
+    l.targets.trim(0)
+    for i in 0..l.sides.len() {
+        if i == l.side { l.sides[i].drop_spare() } else { l.sides[i].drop_tiles() }
+    }
+    // Nothing is freed while submitted work may use it.
+    Press.wait_idle()?
+    l.lean = LEAN_FRAMES
+    l.short += 1
+    out.short = true
+    out.detail = .Partial
+    out.more = l.short < SHORT_FRAMES
+}
+
+/// Ask again for tiles that could not be had, as when a network returns.
+pub fn Layer.retry(mut l: Layer) {
+    for side in mut l.sides { side.forget_failed() }
+}
+
+/// GPU bytes held: the packs' tiles, then cells on screen and spare.
+pub fn Layer.held(l: Layer) -> (u64, u64) {
+    let (tiles, cells) = (0u64, l.targets.bytes())
+    for side in l.sides { tiles += side.gpu_bytes() }
+    for g in l.generations { cells += g.bytes() }
+    if l.active is .Some(cell) { cells += cell_bytes(cell.drawn.target.size) }
+    (tiles, cells)
+}
+
+/// Give everything on the press back. The next frame starts afresh.
+pub fn Layer.close(mut l: Layer) needs { Press } {
+    layer_clear(mut l)
+    l.targets.empty()
+    for side in mut l.sides { side.close() }
+}

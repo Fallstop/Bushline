@@ -1,0 +1,183 @@
+namespace topo
+
+/// The lines of one mark, kept as a span of the scene until the tile's grid is known: only their number and extent
+/// are needed to plan the draws, and a dense overview has over half a million segments.
+@derive(Copy)
+priv struct LineRun {
+    lines: Span
+    closed: bool
+    /// Whether open ends are cut square.
+    butt: bool
+    /// Paper mm.
+    width: f32
+    dash_offset: f32
+    ink: u32
+    /// `mesher_dash` of the tile's table.
+    dash: u32
+    overprints: bool
+    /// Whether some link leaves the tile's reach and has to be cut to it.
+    cut: bool = false
+    /// Links to draw.
+    count: u64 = 0
+}
+
+/// Where a tile lies: its corner, the scene's step (0, 0) counted from there in steps, and how far round the
+/// tile segments are kept.
+@derive(Copy)
+priv struct TileFrame { corner: Ground, offset: Point, reach: Box, metres_per_mm: f64 }
+
+@inline(always) priv fn lines_ground(frame: TileFrame, p: Point) -> Ground {
+    Ground { x: frame.corner.x + (p.x + frame.offset.x).to_f64() * STEP, y: frame.corner.y + (p.y + frame.offset.y).to_f64() * STEP }
+}
+
+/// How many links some lines have and the box round those with any.
+@derive(Copy, Eq, Show)
+priv struct LinesSeen { links: u64, box: PointBox }
+
+priv fn lines_look(scene: Scene, lines: Span, closed: bool) -> LinesSeen {
+    let box = POINT_NO_BOX
+    let count: u64 = 0
+    // Lines that draw something and lie end to end are looked through together.
+    let (from, to) = (0u32, 0u32)
+    for line in scene.rings[lines.start..lines.end] {
+        let links = lines_links(line, closed)
+        if links == 0 { continue }
+        count += links.to_u64()
+        if line.start != to {
+            box = point_box_both(box, point_box(scene.points[from..to]))
+            from = line.start
+        }
+        to = line.end
+    }
+    LinesSeen { links: count, box: point_box_both(box, point_box(scene.points[from..to])) }
+}
+
+/// Count the segments that a mark's lines will draw and take them into the extent of the tile's strokes.
+priv fn lines_plan(mut strokes: MeshExtent, scene: Scene, frame: TileFrame, mark: LineRun, seen: LinesSeen) -> LineRun {
+    let count = seen.links
+    if count == 0 { return mark }
+    let extent = MESH_NO_EXTENT
+    extent_add_points(mut extent, seen.box, frame.offset)
+    // A pack cuts most lines well within reach. The rest, such as a national grid line, would coarsen the
+    // grid of the whole tile.
+    let (corner, reach) = (frame.corner, frame.reach)
+    let cut = corner.x + extent.min_x.to_f64() < reach.min_x || corner.y + extent.min_y.to_f64() < reach.min_y
+        || corner.x + extent.max_x.to_f64() > reach.max_x || corner.y + extent.max_y.to_f64() > reach.max_y
+    let run = LineRun { cut, ..mark }
+    if cut {
+        count = 0
+        extent = MESH_NO_EXTENT
+        lines_visit(scene, frame, run) { piece =>
+            extent_add(mut extent, (piece.a.x - corner.x).to_f32(), (piece.a.y - corner.y).to_f32())
+            extent_add(mut extent, (piece.b.x - corner.x).to_f32(), (piece.b.y - corner.y).to_f32())
+            count += 1
+        }
+    }
+    if count > 0 {
+        extent_add(mut strokes, extent.min_x, extent.min_y)
+        extent_add(mut strokes, extent.max_x, extent.max_y)
+    }
+    LineRun { count, ..run }
+}
+
+@inline priv fn lines_links(line: Span, closed: bool) -> u32 {
+    if closed || line.is_empty() { line.len() } else { line.len() - 1 }
+}
+
+/// The part of a segment within reach: its ends, the paper distance along the line at `a`, and its butt ends.
+@derive(Copy)
+priv struct LinePiece { a: Ground, b: Ground, along: f32, ends: u32 }
+
+/// Visit what is within reach, in order. Dash phase runs along the whole line, cut away or not;
+/// a solid line's stays zero.
+@inline priv fn lines_visit(scene: Scene, frame: TileFrame, run: LineRun, emit: LinePiece -> ()) {
+    let dashed = run.dash != 0
+    for line in scene.rings[run.lines.start..run.lines.end] {
+        let links = lines_links(line, run.closed)
+        let along = if dashed { run.dash_offset.to_f64() } else { 0.0 }
+        for i in 0..links {
+            let next = if i + 1 == line.len() { 0 } else { i + 1 }
+            let a = lines_ground(frame, scene.points[line.start + i])
+            let b = lines_ground(frame, scene.points[line.start + next])
+            // Differences of points on the half-metre grid square and add without rounding.
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let length = if dashed { (dx * dx + dy * dy).sqrt() / frame.metres_per_mm } else { 0.0 }
+            let within: Option<(f64, f64)> = if run.cut { grid_cut(a, b, frame.reach) } else { .Some((0.0, 1.0)) }
+            if within is .Some((from, to)) {
+                let start = if run.butt && i == 0 && from == 0.0 { STRIP_BUTT_START } else { 0 }
+                let end = if run.butt && i + 1 == links && to == 1.0 { STRIP_BUTT_END } else { 0 }
+                emit(LinePiece {
+                    a: lines_between(a, b, from), b: lines_between(a, b, to)
+                    along: (along + from * length).to_f32(), ends: start | end
+                })
+            }
+            along += length
+        }
+    }
+}
+
+/// The point at `t` of the segment, exact at its ends.
+@inline priv fn lines_between(a: Ground, b: Ground, t: f64) -> Ground {
+    if t == 0.0 { a } else if t == 1.0 { b } else { Ground { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+}
+
+/// The widest stroke, paper mm.
+priv fn lines_widest(runs: [LineRun]) -> f32 {
+    let widest: f32 = 0.0
+    for run in runs { widest = std.f32.max(widest, run.width.abs()) }
+    widest
+}
+
+/// Pixels across a tile at which strips are cut to be cheapest. Tiles are drawn at 800 to 1600.
+priv const LINES_PIXELS: f32 = 1000.0
+
+/// Room for the bends and strips of `runs`: hardly ever too little, and little more than they take.
+priv fn lines_room(runs: [LineRun]) -> (u64, u64) {
+    let (bends, strips) = (0u64, 0u64)
+    for run in runs {
+        let ends = 2 * run.lines.len().to_u64()
+        if run.cut || run.dash > 0 { strips += run.count } else if run.overprints {
+            // Nearly every bend takes two links.
+            bends += run.count * 17 / 32 + ends / 2
+            if run.butt { strips += std.num.min(ends, run.count) }
+        } else { strips += std.num.min(run.count / STRIP_LINKS + ends, run.count) }
+    }
+    (bends, strips)
+}
+
+/// Write every planned link on the tile's grid.
+priv fn lines_finish(runs: [LineRun], scene: Scene, frame: TileFrame, grid: VertexGrid, shift: GridShift) -> TileStrokes {
+    let (bends, strips) = lines_room(runs)
+    let out = TileStrokes { bends: blocks_new(BEND_BLANK, bends), strips: blocks_new(STRIP_BLANK, strips) }
+    let path = path_new()
+    let per_metre = 1.0 / grid.step
+    let pixel = frame.reach.width().to_f32() / 1.25 / LINES_PIXELS
+    for run in runs {
+        blocks_mark(mut out.bends)
+        blocks_mark(mut out.strips)
+        let reach = 0.5 * run.width * frame.metres_per_mm.to_f32() + pixel
+        let pen = StripPen {
+            pen: run.ink & 0x7ff | strip_width(run.width) | (if run.dash > 0 { STRIP_DASHED } else { 0 })
+            slack: PATH_SLACK * reach * per_metre
+        }
+        if !run.cut && run.dash == 0 {
+            strips_add_lines(mut out, mut path, scene, shift, run, pen)
+            continue
+        }
+        lines_visit(scene, frame, run) { piece =>
+            let (a, b) = (lines_place(piece.a, frame, grid), lines_place(piece.b, frame, grid))
+            let points: [u32; 5] = if run.dash > 0 { [a, b, piece.along.to_bits(), run.dash - 1, 0] } else { [a, b, b, b, b] }
+            strips_add(mut out.strips, Strip { points, pen: pen.pen | piece.ends })
+        }
+    }
+    blocks_mark(mut out.bends)
+    blocks_mark(mut out.strips)
+    bends_flush(mut out.bends)
+    strips_flush(mut out.strips)
+    out
+}
+
+@inline(always) priv fn lines_place(p: Ground, frame: TileFrame, grid: VertexGrid) -> u32 {
+    let per_metre = 1.0 / grid.step
+    grid_pack((grid_step((p.x - frame.corner.x).to_f32(), grid.x, per_metre), grid_step((p.y - frame.corner.y).to_f32(), grid.y, per_metre)))
+}

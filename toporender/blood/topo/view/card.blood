@@ -1,0 +1,98 @@
+namespace topo
+
+/// What the CPU keeps of an uploaded tile: enough to aim, cull and draw it.
+pub struct Card {
+    pub origin: Ground
+    pub metres_per_mm: f64
+    pub clip: Clip
+    pub grid: VertexGrid
+    pub commands: Vec<Command>
+    pub windows: Vec<IndexWindow>
+    pub blocks: Option<CullBoxes>
+    /// The view uniform's `patterns` and `dashes`, which no camera changes.
+    priv patterns: [Vec4; 32]
+    priv dashes: [Vec4; 32]
+}
+
+priv const CARD_BLANK: Vec4 = Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }
+
+pub fn Card.of(sheet: Sheet, style: Style) -> Card {
+    let mesh = sheet.mesh
+    Card {
+        origin: mesh.origin
+        metres_per_mm: mesh.metres_per_mm
+        clip: mesh.clip
+        grid: mesh.grid
+        commands: mesh.commands.clone()
+        windows: sheet.windows.clone()
+        blocks: match sheet.blocks {
+            .Some(blocks) => .Some(CullBoxes.of(blocks))
+            .None => .None
+        }
+        patterns: card_patterns(mesh.origin, mesh.metres_per_mm, style.patterns)
+        dashes: card_dashes(mesh.dashes)
+    }
+}
+
+/// Pattern space is paper mm anchored at ground (0, 0), y down, in repeats of the pattern. It
+/// starts from the tile's own phase so that `f32` stays precise.
+priv fn card_patterns(origin: Ground, metres_per_mm: f64, patterns: [Pattern]) -> [Vec4; 32] {
+    let out: [Vec4; 32] = [CARD_BLANK; 32]
+    for i in 0..std.num.min(patterns.len(), MAX_PATTERNS) {
+        let kx = 1.0 / (metres_per_mm * patterns[i].width.to_f64())
+        let ky = 1.0 / (metres_per_mm * patterns[i].height.to_f64())
+        out[i] = Vec4 {
+            x: (origin.x * kx).rem_euclid(1.0).to_f32()
+            y: (-origin.y * ky).rem_euclid(1.0).to_f32()
+            z: kx.to_f32()
+            w: (-ky).to_f32()
+        }
+    }
+    out
+}
+
+priv fn card_dashes(dashes: [Dash]) -> [Vec4; 32] {
+    let out: [Vec4; 32] = [CARD_BLANK; 32]
+    for i in 0..std.num.min(dashes.len(), MAX_DASHES) {
+        let d = dashes[i]
+        out[i] = Vec4 { x: d.on0, y: d.off0, z: d.on1, w: d.off1 }
+    }
+    out
+}
+
+/// Where to take the tile's placement: its centre, where a fitted mapping is best.
+pub fn Card.centre(c: Card) -> Ground {
+    Ground {
+        x: c.origin.x + (c.clip.min_x + c.clip.max_x).to_f64() / 2.0
+        y: c.origin.y + (c.clip.min_y + c.clip.max_y).to_f64() / 2.0
+    }
+}
+
+/// The tile's uniforms for an output of `size` pixels printed on plates of `plates` pixels.
+/// `place` must be taken at `c.centre()`. Works in f64 until the last step.
+pub fn Card.aim(c: Card, place: Placement, size: (u32, u32), plates: (u32, u32)) -> ViewUniform {
+    let (w, h) = (size.0.to_f64(), size.1.to_f64())
+    let (m, q) = (place.m, place.q)
+    let at = c.centre()
+    let (dx, dy) = (c.origin.x - at.x, c.origin.y - at.y)
+    let ox = place.px[0] + m[0] * dx + m[1] * dy
+    let oy = place.px[1] + m[2] * dx + m[3] * dy
+    // Output pixels per ground metre along x; a conformal mapping has no other.
+    let k = m[0].hypot(m[2])
+    let pixels_per_mm = c.metres_per_mm * k * plates.0.to_f64() / w
+    ViewUniform {
+        row0: card_vec4(2.0 * m[0] / w, 2.0 * m[1] / w, 2.0 * ox / w - 1.0, 0.0)
+        row1: card_vec4(-2.0 * m[2] / h, -2.0 * m[3] / h, 1.0 - 2.0 * oy / h, 0.0)
+        px: card_vec4(plates.0.to_f64(), plates.1.to_f64(), pixels_per_mm, 0.0)
+        clip: Vec4 { x: c.clip.min_x, y: c.clip.min_y, z: c.clip.max_x, w: c.clip.max_y }
+        quad_x: card_vec4(2.0 * q[0] / w, 2.0 * q[1] / w, 2.0 * q[2] / w, -dx)
+        quad_y: card_vec4(-2.0 * q[3] / h, -2.0 * q[4] / h, -2.0 * q[5] / h, -dy)
+        grid: Vec4 { x: c.grid.step, y: c.grid.x, z: c.grid.y, w: 0.0 }
+        patterns: c.patterns
+        dashes: c.dashes
+    }
+}
+
+priv fn card_vec4(x: f64, y: f64, z: f64, w: f64) -> Vec4 {
+    Vec4 { x: x.to_f32(), y: y.to_f32(), z: z.to_f32(), w: w.to_f32() }
+}

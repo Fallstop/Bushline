@@ -1,0 +1,8 @@
+/// The renderer inside Bushline's Android app: a C library that toporender/crates/topo-android calls.
+Package {
+    name: "app"
+    version: "0.1.0"
+    entry: "app.module"
+    deps: [Dep { name: "topo" }, Dep { name: "vulkan", allow_ffi: true }]
+    ffi: Ffi { symbols: ["malloc", "free", "memcpy", "vk*", "topo_*"] }
+}

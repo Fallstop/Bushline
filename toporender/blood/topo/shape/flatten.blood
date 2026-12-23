@@ -1,0 +1,102 @@
+namespace topo
+
+/// Append a path's outlines with every curve cut into chords no further than `tolerance` from it, before their
+/// ends are rounded to the grid. A verb reads its points from `nodes` in order; one that draws with no outline
+/// open draws nothing. Repeated points are dropped, and a closed outline does not repeat its first.
+pub fn flatten(verbs: [Verb], nodes: [Point], tolerance: f32, mut out: Contours) {
+    let at: u64 = 0
+    let start = out.points.len()
+    let is_open = false
+    for verb in verbs {
+        match verb {
+            .Move => {
+                if is_open { flatten_end(mut out, start, false) }
+                start = out.points.len()
+                is_open = true
+                out.points.push(nodes[at])
+                at += 1
+            }
+            .Line => {
+                if is_open { flatten_to(mut out, nodes[at]) }
+                at += 1
+            }
+            .Quad => {
+                if is_open { flatten_quad(mut out, nodes[at], nodes[at + 1], tolerance.to_f64()) }
+                at += 2
+            }
+            .Cubic => {
+                if is_open { flatten_cubic(mut out, nodes[at], nodes[at + 1], nodes[at + 2], tolerance.to_f64()) }
+                at += 3
+            }
+            .Close => {
+                if is_open { flatten_end(mut out, start, true) }
+                is_open = false
+            }
+        }
+    }
+    if is_open { flatten_end(mut out, start, false) }
+}
+
+priv fn flatten_end(mut out: Contours, start: u64, closed: bool) {
+    let end = out.points.len()
+    if closed && end > start + 1 && out.points[end - 1] == out.points[start] {
+        end -= 1
+        out.points.truncate(end)
+    }
+    out.rings.push(Span { start: start.to_u32(), end: end.to_u32() })
+    out.closed.push(closed)
+}
+
+priv fn flatten_to(mut out: Contours, p: Point) {
+    if out.points[out.points.len() - 1] != p { out.points.push(p) }
+}
+
+/// The nearest grid point.
+@inline(always) priv fn shape_snapped(x: f64, y: f64) -> Point { Point { x: shape_nearest(x), y: shape_nearest(y) } }
+
+/// The nearest integer, halves away from zero. Which way it lies is a coin toss, so no branch asks.
+@overflow(wrap)
+@inline(always) priv fn shape_nearest(x: f64) -> i32 {
+    let whole = x.trunc()
+    let rest = x - whole
+    let (up, down): (i32, i32) = (if rest >= 0.5 { 1 } else { 0 }, if rest <= -0.5 { 1 } else { 0 })
+    whole.to_i32() + up - down
+}
+
+/// Squares of distances on the grid cannot overflow.
+@inline priv fn shape_length(x: f64, y: f64) -> f64 { (x * x + y * y).sqrt() }
+
+/// How many equal steps keep a curve's chords within the tolerance (Wang's bound): `bend` is the greatest
+/// second difference of its control points, times the degree and the degree less one, over eight.
+priv fn flatten_steps(bend: f64, tolerance: f64) -> u32 {
+    std.num.max((bend / std.num.max(tolerance, 0.001)).sqrt().ceil().to_u32(), 1)
+}
+
+/// From the last point to `c`.
+priv fn flatten_quad(mut out: Contours, b: Point, c: Point, tolerance: f64) {
+    let a = out.points[out.points.len() - 1]
+    let (ax, ay, bx, by, cx, cy) = (a.x.to_f64(), a.y.to_f64(), b.x.to_f64(), b.y.to_f64(), c.x.to_f64(), c.y.to_f64())
+    let steps = flatten_steps(shape_length(ax - 2.0 * bx + cx, ay - 2.0 * by + cy) / 4.0, tolerance)
+    for i in 1..steps {
+        let t = i.to_f64() / steps.to_f64()
+        let u = 1.0 - t
+        flatten_to(mut out, shape_snapped(u * u * ax + 2.0 * u * t * bx + t * t * cx, u * u * ay + 2.0 * u * t * by + t * t * cy))
+    }
+    flatten_to(mut out, c)
+}
+
+/// From the last point to `d`.
+priv fn flatten_cubic(mut out: Contours, b: Point, c: Point, d: Point, tolerance: f64) {
+    let a = out.points[out.points.len() - 1]
+    let (ax, ay, bx, by) = (a.x.to_f64(), a.y.to_f64(), b.x.to_f64(), b.y.to_f64())
+    let (cx, cy, dx, dy) = (c.x.to_f64(), c.y.to_f64(), d.x.to_f64(), d.y.to_f64())
+    let bend = std.f64.max(shape_length(ax - 2.0 * bx + cx, ay - 2.0 * by + cy), shape_length(bx - 2.0 * cx + dx, by - 2.0 * cy + dy))
+    let steps = flatten_steps(bend * 0.75, tolerance)
+    for i in 1..steps {
+        let t = i.to_f64() / steps.to_f64()
+        let u = 1.0 - t
+        let (wa, wb, wc, wd) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+        flatten_to(mut out, shape_snapped(wa * ax + wb * bx + wc * cx + wd * dx, wa * ay + wb * by + wc * cy + wd * dy))
+    }
+    flatten_to(mut out, d)
+}

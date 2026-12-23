@@ -1,0 +1,102 @@
+namespace bench
+
+/// A phone's screen, in its own pixels, and how many of them make one of MapLibre's.
+pub const SCREEN: (u32, u32) = (1080, 2340)
+priv const DENSITY: f64 = 2.5
+
+/// Where a journey starts, on MapLibre's scale: about 1.4 m a pixel.
+priv const JOURNEY_ZOOM: f64 = 14.0
+
+/// Screen pixels to the right and down.
+@derive(Copy)
+priv struct Pan { x: f64, y: f64 }
+priv const NO_PAN: Pan = Pan { x: 0.0, y: 0.0 }
+
+/// A stretch of a journey: the map moves by `pan` screen pixels, `zoom` levels and `turn` degrees over
+/// `frames`, slowly at either end, and then rests for `rest` frames.
+priv struct Leg { name: str, frames: u64, pan: Pan = NO_PAN, zoom: f64 = 0.0, turn: f64 = 0.0, rest: u64 = 60 }
+
+/// What fingers do to a map, at 60 frames a second: from close up to where the overview pack takes over.
+priv fn journey_legs() -> Vec<Leg> {
+    [
+        Leg { name: "open", frames: 0, rest: 90 },
+        Leg { name: "drag", frames: 90, pan: Pan { x: 1800.0, y: 0.0 } },
+        Leg { name: "fling", frames: 60, pan: Pan { x: -1500.0, y: 4200.0 } },
+        Leg { name: "out", frames: 90, zoom: -2.5 },
+        Leg { name: "roam", frames: 90, pan: Pan { x: 2400.0, y: 1200.0 } },
+        Leg { name: "in", frames: 90, zoom: 2.5 },
+        Leg { name: "turn", frames: 60, turn: 40.0 },
+        Leg { name: "away", frames: 120, zoom: -4.6 },
+        Leg { name: "cross", frames: 90, pan: Pan { x: 1800.0, y: -1800.0 } },
+        Leg { name: "back", frames: 120, zoom: 4.6 },
+    ]
+}
+
+/// One frame of a journey.
+pub struct Shot { pub leg: str, pub camera: topo.Camera }
+
+/// The camera of a screen with `at` in its middle.
+pub fn screen_camera(at: topo.LngLat, zoom: f64, turn: f64, moving: bool) -> topo.Camera {
+    let (x, y) = at.to_mercator()
+    journey_camera(x, y, zoom, turn, moving)
+}
+
+/// The zoom at which a screen's pixel covers `upp` ground metres at `at`.
+pub fn screen_zoom(at: topo.LngLat, upp: f64) -> f64 {
+    let world = topo.Mercator { to_px: journey_turned(0.0, 0.0) }.place(topo.MercatorFit.at(at.to_ground())).m
+    -(world[0].hypot(world[2]) * upp).log2()
+}
+
+/// (`x`, `y`) in Mercator world units goes to the middle of the screen.
+priv fn journey_camera(x: f64, y: f64, zoom: f64, turn: f64, moving: bool) -> topo.Camera {
+    let to_px = journey_turned(zoom, turn)
+    let (px, py) = to_px.apply(x, y)
+    let mercator = topo.Mercator { to_px: to_px.shifted(SCREEN.0.to_f64() / 2.0 - px, SCREEN.1.to_f64() / 2.0 - py) }
+    topo.Camera { mercator, size: SCREEN, zoom, moving }
+}
+
+priv fn journey_turned(zoom: f64, turn: f64) -> topo.Affine {
+    let world = 512.0 * DENSITY * zoom.exp2()
+    let (sin, cos) = (turn * (std.f64.PI / 180.0)).sin_cos()
+    topo.Affine { a: world * cos, b: -world * sin, c: 0.0, d: world * sin, e: world * cos, f: 0.0 }
+}
+
+/// Every frame of a journey that starts at `at`.
+pub fn journey(at: topo.LngLat) -> Vec<Shot> {
+    let shots: Vec<Shot> = []
+    let (x, y) = at.to_mercator()
+    let (zoom, turn) = (JOURNEY_ZOOM, 0.0f64)
+    for leg in journey_legs() {
+        let gone = 0.0
+        for i in 1..=leg.frames {
+            let t = i.to_f64() / leg.frames.to_f64()
+            let eased = t * t * (3.0 - 2.0 * t)
+            let step = eased - gone
+            gone = eased
+            // The ground moves against the view.
+            let world = 512.0 * DENSITY * zoom.exp2()
+            let (sin, cos) = (turn * (std.f64.PI / 180.0)).sin_cos()
+            x += (leg.pan.x * cos + leg.pan.y * sin) * step / world
+            y += (leg.pan.y * cos - leg.pan.x * sin) * step / world
+            zoom += leg.zoom * step
+            turn += leg.turn * step
+            shots.push(Shot { leg: leg.name.clone(), camera: journey_camera(x, y, zoom, turn, true) })
+        }
+        for _ in 0..leg.rest {
+            shots.push(Shot { leg: "${leg.name}-rest", camera: journey_camera(x, y, zoom, turn, false) })
+        }
+    }
+    shots
+}
+
+/// One line a frame, numbers as the bits of an `f64`: `leg,moving,zoom,a,b,c,d,e,f`.
+pub fn journey_text(shots: [Shot]) -> str {
+    let out = ""
+    for s in shots {
+        let m = s.camera.mercator.to_px
+        out.push("${s.leg},${s.camera.moving}")
+        for v in [s.camera.zoom, m.a, m.b, m.c, m.d, m.e, m.f] { out.push(",${std.text.fmt_hex_u64(v.to_bits(), 16)}") }
+        out.push("\n")
+    }
+    out
+}

@@ -1,0 +1,126 @@
+namespace app
+
+// What the render thread calls, one call at a time for each engine. An engine goes by the handle of its box. A call
+// that traps leaves the box empty, and what it had on the device stays there: every later call answers 0, and only
+// `topo_device_rest` is of use before the host destroys the device.
+
+/// Open the renderer on MapLibre's device. 0, and why in `status`, if that cannot be.
+@export("topo_engine_open")
+pub fn topo_engine_open(device: WireDevice, dir: [u8], mut status: i32) -> u64 {
+    status = DONE
+    provide { std.sys.Host, vk.Api, vk.Memory } {
+        let engine = engine_open(device, std.text.from_utf8_lossy(dir)) catch { why => {
+            status = press_status(why)
+            return 0
+        } }
+        match std.hot.try_box_new_shared(move engine) {
+            .Ok(handle) => handle
+            .Err(engine) => {
+                engine_close(move engine)
+                status = OUT_OF_MEMORY
+                0
+            }
+        }
+    }
+}
+
+/// Give everything on the device back.
+@export("topo_engine_close")
+pub fn topo_engine_close(engine: u64) {
+    provide { vk.Api, vk.Memory } {
+        if std.hot.try_box_into_inner<Engine>(engine) is .Some(e) { engine_close(move e) }
+    }
+}
+
+/// Draw these packs, by the handles of `topo_pack_open`, from the next frame on. 0 for either is no pack.
+@export("topo_engine_set_packs")
+pub fn topo_engine_set_packs(engine: u64, main: u64, overview: u64, options: WireOptions) -> i32 {
+    let packs: Vec<topo.Pack> = []
+    for handle in [main, overview] {
+        if pack_shared(handle) is .Some(p) { packs.push(pack_copy(move p)) }
+    }
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return 0 }
+    let set = provide { vk.Api, vk.Memory } { try engine_set_packs(mut e, move packs, options) }
+    std.hot.box_put(engine, move e)
+    status_of(set)
+}
+
+/// Draw a frame's cells. `asks` is of `ASK_` bits.
+@export("topo_engine_frame")
+pub fn topo_engine_frame(engine: u64, frame: WireFrame, asks: u32, mut done: WireFrameDone) -> i32 {
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return 0 }
+    let drawn = provide { std.sys.Host, vk.Api, vk.Memory } { try engine_frame(mut e, frame, asks) }
+    std.hot.box_put(engine, move e)
+    status_of(try { done = drawn? })
+}
+
+/// Place them, inside the host's pass.
+@export("topo_engine_place")
+pub fn topo_engine_place(engine: u64, frame: WireFrame) -> i32 {
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return 0 }
+    let placed = provide { vk.Api, vk.Memory } { try engine_place(mut e, frame) }
+    std.hot.box_put(engine, move e)
+    status_of(placed)
+}
+
+/// Move orders into `out` and answer how many. What does not fit waits for the next call.
+@export("topo_engine_orders")
+pub fn topo_engine_orders(engine: u64, mut out: [WireOrder]) -> u64 {
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return 0 }
+    defer std.hot.box_put(engine, move e)
+    engine_orders(e, mut out)
+}
+
+/// Answer an order with a worker's sheet, or with 0 for a tile that cannot be had. The sheet is taken either way.
+@export("topo_engine_deliver")
+pub fn topo_engine_deliver(engine: u64, order: WireOrder, sheet: u64) {
+    let made: Result<topo.Sheet, topo.LoadError> = match std.hot.try_box_into_inner<topo.Sheet>(sheet) {
+        .Some(s) => .Ok(s)
+        .None => .Err(.Block(.Unreadable))
+    }
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return }
+    defer std.hot.box_put(engine, move e)
+    engine_deliver(e, topo.LoadedTile { pack: order.pack, key: wire_entry(order).key, sheet: move made })
+}
+
+/// Sheets the renderer is done with, for a worker to give to `topo_spent_free`. 0 for none.
+@export("topo_engine_spent")
+pub fn topo_engine_spent(engine: u64) -> u64 {
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return 0 }
+    defer std.hot.box_put(engine, move e)
+    let spent = engine_spent(e)
+    if spent.is_empty() { 0 } else { std.hot.box_new_shared(move spent) }
+}
+
+/// Describe the engine in UTF-8, for a log, and answer the bytes that takes, which are all in `out` if they fit.
+@export("topo_engine_about")
+pub fn topo_engine_about(engine: u64, mut out: [u8]) -> u64 {
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return 0 }
+    defer std.hot.box_put(engine, move e)
+    let text = engine_about(e)
+    let bytes = std.bytes.of_str(text)
+    let count = std.num.min(bytes.len(), out.len())
+    for i in 0..count { out[i] = bytes[i] }
+    bytes.len()
+}
+
+/// The driver's compiled pipelines, if there are more than their file holds, for `topo_compiled_write`. 0 for none.
+/// `again` is not 0 when the last ones could not be written.
+@export("topo_engine_compiled")
+pub fn topo_engine_compiled(engine: u64, again: u32) -> u64 {
+    let .Some(e) = std.hot.try_box_take<Engine>(engine) else { return 0 }
+    defer std.hot.box_put(engine, move e)
+    let packed = provide { vk.Api } { try engine_compiled(mut e, again != 0) }
+    if packed is .Ok(.Some(p)) { std.hot.box_new_shared(move p) } else { 0 }
+}
+
+/// Wait for all work on a device.
+@export("topo_device_rest")
+pub fn topo_device_rest(device: u64) { provide { vk.Api } { let _ = vk.Api.device_wait_idle(device) } }
+
+priv fn status_of(done: Result<(), topo.PressError>) -> i32 {
+    match done {
+        .Ok(_) => DONE
+        .Err(why) => press_status(why)
+    }
+}

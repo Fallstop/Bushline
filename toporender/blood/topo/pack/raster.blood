@@ -1,0 +1,156 @@
+// Kernel: raster_restore undoes median-edge prediction sixteen rows at once, one diagonal at a time.
+// Reference: topo/pack/raster_tests.blood#raster_restore_plain
+// Test: topo/pack/raster_tests.blood#rasters of every shape come back as the plain loop restores them
+namespace topo
+
+// Rasters are stored as the difference from the JPEG-LS median-edge prediction of each sample.
+// Neighbours outside the raster count as zero.
+//
+// A sample needs the ones to its left, above it and between them, so samples on one diagonal do not
+// need each other. Sixteen rows are copied into a strip with each row one byte further right than the
+// row above. The strip's columns are then the diagonals: turned on their side, sixteen of them at a
+// time are sixteen vectors, and each follows from the two before it.
+
+/// Bytes from a row of the strip to the next: the widest raster and its lean, in whole blocks.
+priv const RASTER_STRIDE: u64 = 2064
+priv const RASTER_STRIP: u64 = 16 * RASTER_STRIDE
+
+// The vectors below are put together from single lanes. Compilers make one instruction of each, on arm64 and x86-64
+// alike, while the lanes are as wide as what moves; from bytes alone they make slower code. Look at both after a change.
+
+@inline(always) priv fn raster_by_16(v: simd<u8, 16>) -> simd<i16, 8> {
+    let t: [u8; 16] = [0; 16]
+    v.store(mut t, 0)
+    std.simd.i16x8.load(t, 0)
+}
+
+@inline(always) priv fn raster_by_32(v: simd<u8, 16>) -> simd<u32, 4> {
+    let t: [u8; 16] = [0; 16]
+    v.store(mut t, 0)
+    std.simd.u32x4.load(t, 0)
+}
+
+@inline(always) priv fn raster_from_16(v: simd<i16, 8>) -> simd<u8, 16> {
+    let t: [u8; 16] = [0; 16]
+    v.store(mut t, 0)
+    std.simd.u8x16.load(t, 0)
+}
+
+@inline(always) priv fn raster_from_32(v: simd<u32, 4>) -> simd<u8, 16> {
+    let t: [u8; 16] = [0; 16]
+    v.store(mut t, 0)
+    std.simd.u8x16.load(t, 0)
+}
+
+// Each takes elements of so many bytes from two vectors in turn: from their lower halves, then from their upper ones.
+
+@inline(always) priv fn raster_zip_1(a: simd<u8, 16>, b: simd<u8, 16>) -> (simd<u8, 16>, simd<u8, 16>) {
+    let low = std.simd.u8x16.from_array([
+        a.lane(0), b.lane(0), a.lane(1), b.lane(1), a.lane(2), b.lane(2), a.lane(3), b.lane(3)
+        a.lane(4), b.lane(4), a.lane(5), b.lane(5), a.lane(6), b.lane(6), a.lane(7), b.lane(7)
+    ])
+    let high = std.simd.u8x16.from_array([
+        a.lane(8), b.lane(8), a.lane(9), b.lane(9), a.lane(10), b.lane(10), a.lane(11), b.lane(11)
+        a.lane(12), b.lane(12), a.lane(13), b.lane(13), a.lane(14), b.lane(14), a.lane(15), b.lane(15)
+    ])
+    (low, high)
+}
+
+@inline(always) priv fn raster_zip_2(a: simd<i16, 8>, b: simd<i16, 8>) -> (simd<u8, 16>, simd<u8, 16>) {
+    let low = raster_from_16(std.simd.i16x8.from_array([a.lane(0), b.lane(0), a.lane(1), b.lane(1), a.lane(2), b.lane(2), a.lane(3), b.lane(3)]))
+    let high = raster_from_16(std.simd.i16x8.from_array([a.lane(4), b.lane(4), a.lane(5), b.lane(5), a.lane(6), b.lane(6), a.lane(7), b.lane(7)]))
+    (low, high)
+}
+
+@inline(always) priv fn raster_zip_4(a: simd<u32, 4>, b: simd<u32, 4>) -> (simd<u8, 16>, simd<u8, 16>) {
+    let low = raster_from_32(std.simd.u32x4.from_array([a.lane(0), b.lane(0), a.lane(1), b.lane(1)]))
+    let high = raster_from_32(std.simd.u32x4.from_array([a.lane(2), b.lane(2), a.lane(3), b.lane(3)]))
+    (low, high)
+}
+
+@inline(always) priv fn raster_zip_8(a: simd<u32, 4>, b: simd<u32, 4>) -> (simd<u8, 16>, simd<u8, 16>) {
+    let low = raster_from_32(std.simd.u32x4.from_array([a.lane(0), a.lane(1), b.lane(0), b.lane(1)]))
+    let high = raster_from_32(std.simd.u32x4.from_array([a.lane(2), a.lane(3), b.lane(2), b.lane(3)]))
+    (low, high)
+}
+
+@inline(always) priv fn raster_zip(a: simd<u8, 16>, b: simd<u8, 16>, size: u32) -> (simd<u8, 16>, simd<u8, 16>) {
+    match size {
+        1 => raster_zip_1(a, b)
+        2 => raster_zip_2(raster_by_16(a), raster_by_16(b))
+        4 => raster_zip_4(raster_by_32(a), raster_by_32(b))
+        _ => raster_zip_8(raster_by_32(a), raster_by_32(b))
+    }
+}
+
+/// Zip each of the first eight vectors with the one eight further on.
+@inline(always) priv fn raster_shuffle(r: [simd<u8, 16>; 16], size: u32) -> [simd<u8, 16>; 16] {
+    let (a, b) = raster_zip(r[0], r[8], size)
+    let (c, d) = raster_zip(r[1], r[9], size)
+    let (e, f) = raster_zip(r[2], r[10], size)
+    let (g, h) = raster_zip(r[3], r[11], size)
+    let (i, j) = raster_zip(r[4], r[12], size)
+    let (k, l) = raster_zip(r[5], r[13], size)
+    let (m, n) = raster_zip(r[6], r[14], size)
+    let (o, p) = raster_zip(r[7], r[15], size)
+    [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p]
+}
+
+/// Swap rows and columns. Each shuffle doubles how much of a column lies together.
+@inline(always) priv fn raster_turn(r: [simd<u8, 16>; 16]) -> [simd<u8, 16>; 16] {
+    let dealt = [r[0], r[8], r[4], r[12], r[2], r[10], r[6], r[14], r[1], r[9], r[5], r[13], r[3], r[11], r[7], r[15]]
+    raster_shuffle(raster_shuffle(raster_shuffle(raster_shuffle(dealt, 1), 2), 4), 8)
+}
+
+/// Turn stored differences back into samples, at the end of `samples`.
+@overflow(wrap)
+priv fn raster_restore(stored: [u8], width: u64, mut samples: Vec<u8>)
+requires width > 0 && width <= TILE_MAX_SIDE.to_u64() && stored.len() % width == 0
+{
+    let strip: [u8; 33024] = [0; 33024]
+    let over: [u8; 2064] = [0; 2064]
+    let from: u64 = 0
+    while from < stored.len() {
+        let rows = std.num.min(16, (stored.len() - from) / width)
+        for r in 0..rows {
+            let (lean, row) = (r * RASTER_STRIDE + r, from + r * width)
+            let _ = std.slice.copy_bytes(mut strip[lean..lean + width], stored[row..row + width])
+        }
+        raster_strip(mut strip, over, width + 15)
+        for r in 0..rows {
+            let lean = r * RASTER_STRIDE + r
+            samples.push_bytes(strip[lean..lean + width])
+        }
+        let last = (rows - 1) * RASTER_STRIDE + rows - 1
+        let _ = std.slice.copy_bytes(mut over[0..width], strip[last..last + width])
+        from += rows * width
+    }
+}
+
+/// Restore a leaning strip whose first row lies under `over`, up to diagonal `end`.
+@overflow(wrap)
+priv fn raster_strip(mut strip: [u8], over: [u8], end: u64)
+requires strip.len() == RASTER_STRIP && over.len() == RASTER_STRIDE && end < RASTER_STRIDE
+{
+    let left = std.simd.u8x16.splat(0)
+    let corner = left
+    let at: u64 = 0
+    while at < end {
+        let rows = [left; 16]
+        for r in 0..16 { rows[r] = std.simd.u8x16.load(strip, r * RASTER_STRIDE + at) }
+        let diagonals = raster_turn(rows)
+        let next = std.simd.u8x16.load(over, at)
+        for i in 0..16 {
+            next = next.alignr(next, 1)
+            let above = next.alignr(left, 15)
+            let (low, high) = (left.min(above), left.max(above))
+            // left + above - corner, kept between the two, is their sum less a corner kept between them.
+            left = diagonals[i] + left + above - low.max(high.min(corner))
+            corner = above
+            diagonals[i] = left
+        }
+        let restored = raster_turn(diagonals)
+        for r in 0..16 { restored[r].store(mut strip, r * RASTER_STRIDE + at) }
+        at += 16
+    }
+}

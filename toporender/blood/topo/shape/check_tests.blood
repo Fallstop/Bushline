@@ -1,0 +1,125 @@
+namespace topo
+
+// What the shape tests measure triangles against: slow, direct answers.
+
+/// Add a ring from its x, y pairs.
+priv fn shape_ring(mut c: Contours, xs: [i32]) {
+    let start = c.points.len().to_u32()
+    for i in 0..xs.len() / 2 { c.points.push(Point { x: xs[2 * i], y: xs[2 * i + 1] }) }
+    c.rings.push(Span { start, end: c.points.len().to_u32() })
+    c.closed.push(true)
+}
+
+/// Winding number of every ring round `q`, which lies on no edge, by the edges right of it.
+priv fn shape_winding(c: Contours, q: Point) -> i32 {
+    let number: i32 = 0
+    for ring in c.rings {
+        let a = c.points[ring.end.to_u64() - 1]
+        for i in ring.start.to_u64()..ring.end.to_u64() {
+            let b = c.points[i]
+            if a.y <= q.y && b.y > q.y && shape_turn(a, b, q) > 0 { number += 1 }
+            if b.y <= q.y && a.y > q.y && shape_turn(a, b, q) < 0 { number -= 1 }
+            a = b
+        }
+    }
+    number
+}
+
+/// Whether `q` lies more than about `reach` from every edge.
+priv fn shape_clear(c: Contours, q: Point, reach: i64) -> bool {
+    for ring in c.rings {
+        let a = c.points[ring.end.to_u64() - 1]
+        for i in ring.start.to_u64()..ring.end.to_u64() {
+            let b = c.points[i]
+            let (x, y) = (q.x.to_i64(), q.y.to_i64())
+            let beside = x < std.num.min(a.x, b.x).to_i64() - reach || x > std.num.max(a.x, b.x).to_i64() + reach
+                || y < std.num.min(a.y, b.y).to_i64() - reach || y > std.num.max(a.y, b.y).to_i64() + reach
+            let size = (b.x.to_i64() - a.x.to_i64()).abs() + (b.y.to_i64() - a.y.to_i64()).abs()
+            if !beside && shape_turn(a, b, q).abs() <= reach * size { return false }
+            a = b
+        }
+    }
+    true
+}
+
+/// How many triangles hold `q` at all, and how many hold it strictly inside.
+priv fn shape_holds(t: Triangles, q: Point) -> (u64, u64) {
+    let (within, inside) = (0u64, 0u64)
+    for i in 0..t.indices.len() / 3 {
+        let (a, b, c) = shape_corners(t, i)
+        let (u, v, w) = (shape_turn(a, b, q), shape_turn(b, c, q), shape_turn(c, a, q))
+        let is_flat = shape_turn(a, b, c) == 0
+        if !is_flat && ((u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0)) { within += 1 }
+        if (u > 0 && v > 0 && w > 0) || (u < 0 && v < 0 && w < 0) { inside += 1 }
+    }
+    (within, inside)
+}
+
+priv fn shape_corners(t: Triangles, i: u64) -> (Point, Point, Point) {
+    (t.points[t.indices[3 * i].to_u64()], t.points[t.indices[3 * i + 1].to_u64()], t.points[t.indices[3 * i + 2].to_u64()])
+}
+
+/// Twice the triangles' total area, or .None if one runs clockwise.
+priv fn shape_area(t: Triangles) -> Option<i64> {
+    let sum: i64 = 0
+    for i in 0..t.indices.len() / 3 {
+        let (a, b, c) = shape_corners(t, i)
+        let area = shape_turn(a, b, c)
+        if area < 0 { return .None }
+        sum += area
+    }
+    .Some(sum)
+}
+
+/// The triangle sides no other triangle shares, as output index pairs.
+priv fn shape_rim(t: Triangles) -> Vec<(u32, u32)> {
+    let sides: Map<(u32, u32), i32> = Map.new()
+    for i in 0..t.indices.len() {
+        let (a, b) = (t.indices[i], t.indices[if i % 3 == 2 { i - 2 } else { i + 1 }])
+        let (key, one) = if a < b { ((a, b), 1i32) } else { ((b, a), -1i32) }
+        sides.insert(key, (sides.lookup(key) ?? 0) + one)
+    }
+    let rim: Vec<(u32, u32)> = []
+    sides.for_each { key, count =>
+        if count != 0 { rim.push(key) }
+    }
+    rim
+}
+
+/// Whether every unshared side runs along an input edge, so that no triangle's corner lies midway along
+/// another's side. Only holds where no edge had to bend.
+priv fn shape_sealed(c: Contours, t: Triangles) -> bool {
+    for side in shape_rim(t) {
+        let (p, q) = (t.points[side.0.to_u64()], t.points[side.1.to_u64()])
+        let found = false
+        for ring in c.rings {
+            let a = c.points[ring.end.to_u64() - 1]
+            for i in ring.start.to_u64()..ring.end.to_u64() {
+                let b = c.points[i]
+                if shape_between(a, b, p) && shape_between(a, b, q) { found = true }
+                a = b
+            }
+        }
+        if !found { return false }
+    }
+    true
+}
+
+priv fn shape_between(a: Point, b: Point, p: Point) -> bool {
+    shape_turn(a, b, p) == 0 && std.num.min(a.x, b.x) <= p.x && p.x <= std.num.max(a.x, b.x)
+        && std.num.min(a.y, b.y) <= p.y && p.y <= std.num.max(a.y, b.y)
+}
+
+priv fn shape_filled(c: Contours, winding: Winding) -> Triangles {
+    let f = Filler.new()
+    let out = Triangles.new()
+    f.fill(c.points, c.rings, winding, mut out)
+    out
+}
+
+priv fn shape_filled_at(winding: Winding, number: i32) -> bool {
+    match winding {
+        .EvenOdd => number & 1 != 0
+        .NonZero => number != 0
+    }
+}

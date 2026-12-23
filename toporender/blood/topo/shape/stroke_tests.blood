@@ -1,0 +1,141 @@
+namespace topo
+
+priv fn shape_stroked(xs: [i32], closed: bool, width: f32, cap: Cap, join: Join) -> Triangles {
+    let c = Contours.new()
+    shape_ring(mut c, xs)
+    c.closed[0] = closed
+    let t = Triangles.new()
+    stroke(c, width, cap, join, 1.0, mut t)
+    t
+}
+
+/// The summed area of the triangles whichever way they run.
+priv fn shape_paint(t: Triangles) -> i64 {
+    let sum: i64 = 0
+    for i in 0..t.indices.len() / 3 {
+        let (a, b, c) = shape_corners(t, i)
+        sum += shape_turn(a, b, c).abs()
+    }
+    sum / 2
+}
+
+priv fn shape_extent(t: Triangles) -> (Point, Point) {
+    let (lo, hi) = (t.points[0], t.points[0])
+    for p in t.points {
+        lo = Point { x: std.num.min(lo.x, p.x), y: std.num.min(lo.y, p.y) }
+        hi = Point { x: std.num.max(hi.x, p.x), y: std.num.max(hi.y, p.y) }
+    }
+    (lo, hi)
+}
+
+test "a straight line is one rectangle, longer under square caps and rounded under round ones" {
+    let butt = shape_stroked([0, 0, 1000, 0], false, 200.0, .Butt, .Miter)
+    assert butt.indices.len() == 6 && butt.points.len() == 4
+    assert shape_extent(butt) == (Point { x: 0, y: -100 }, Point { x: 1000, y: 100 })
+    assert shape_paint(butt) == 200_000
+    let square = shape_stroked([0, 0, 1000, 0], false, 200.0, .Square, .Miter)
+    assert square.indices.len() == 6
+    assert shape_extent(square) == (Point { x: -100, y: -100 }, Point { x: 1100, y: 100 })
+    let round = shape_stroked([0, 0, 1000, 0], false, 200.0, .Round, .Miter)
+    // Within the tolerance of a full circle more, and never beyond it.
+    let extra = shape_paint(round) - 200_000
+    assert extra <= 31_416 && extra > 31_416 - 628
+}
+
+test "a point is a dot under round and square caps alone, open or closed" {
+    for closed in [false, true] {
+        assert shape_stroked([5, 5], closed, 200.0, .Butt, .Round).indices.is_empty()
+        assert shape_extent(shape_stroked([5, 5, 5, 5], closed, 200.0, .Square, .Round)) == (Point { x: -95, y: -95 }, Point { x: 105, y: 105 })
+        assert shape_paint(shape_stroked([5, 5], closed, 200.0, .Square, .Round)) == 40_000
+        let disc = shape_paint(shape_stroked([5, 5], closed, 200.0, .Round, .Round))
+        assert disc <= 31_416 && disc > 31_416 - 628
+    }
+}
+
+test "a closed square with mitres is eight triangles on eight corners" {
+    let t = shape_stroked([0, 0, 1000, 0, 1000, 1000, 0, 1000, 0, 0], true, 200.0, .Butt, .Miter)
+    assert t.indices.len() / 3 == 8
+    assert t.points.len() == 8
+    assert shape_extent(t) == (Point { x: -100, y: -100 }, Point { x: 1100, y: 1100 })
+    assert shape_paint(t) == 1200 * 1200 - 800 * 800
+}
+
+test "bevels cut the corner, round joins swing round it, and mitres past the limit are bevels" {
+    let corner: [i32; 6] = [0, 0, 1000, 0, 1000, 1000]
+    let bevel = shape_stroked(corner, false, 200.0, .Butt, .Bevel)
+    assert shape_paint(bevel) == 400_000 - 10_000 + 5_000
+    assert shape_paint(shape_stroked(corner, false, 200.0, .Butt, .Miter)) == 400_000
+    let round = shape_paint(shape_stroked(corner, false, 200.0, .Butt, .Round))
+    assert round <= 390_000 + 7_854 && round > 390_000 + 7_854 - 160
+    // Out and back at about six degrees: a tip near nineteen half widths out.
+    let sharp: [i32; 6] = [0, 0, 10_000, 0, 0, 1000]
+    assert shape_extent(shape_stroked(sharp, false, 200.0, .Butt, .Miter)).1.x < 10_100
+    let blunt: [i32; 6] = [0, 0, 10_000, 0, 0, 3000]
+    assert shape_extent(shape_stroked(blunt, false, 200.0, .Butt, .Miter)).1.x > 10_600
+}
+
+test "a line that doubles back is covered to its end" {
+    let t = shape_stroked([0, 0, 1000, 0, 500, 0], false, 200.0, .Butt, .Round)
+    assert shape_extent(t) == (Point { x: 0, y: -100 }, Point { x: 1100, y: 100 })
+    assert shape_holds(t, Point { x: 1050, y: 50 }).0 > 0
+    let flat = shape_stroked([0, 0, 1000, 0, 500, 0], false, 200.0, .Butt, .Miter)
+    assert shape_extent(flat) == (Point { x: 0, y: -100 }, Point { x: 1000, y: 100 })
+}
+
+test "a round stroke covers what lies within half its width, and nothing further" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for span in [60i32, 1000, 100_000] {
+        for _ in 0..30 {
+            let c = Contours.new()
+            let xs: Vec<i32> = []
+            let bend = r.range_i32(1, span)
+            let (x, y) = (r.range_i32(- span, span), r.range_i32(- span, span))
+            for _ in 0..1 + r.below(12) {
+                x += r.range_i32(- bend, bend + 1)
+                y += r.range_i32(- bend, bend + 1)
+                xs.push(x)
+                xs.push(y)
+            }
+            shape_ring(mut c, xs)
+            c.closed[0] = r.below(2) == 0
+            let half = r.range_f64(4.0, span.to_f64() / 2.0)
+            let tolerance = half / 50.0
+            let t = Triangles.new()
+            stroke(c, (2.0 * half).to_f32(), .Round, .Round, tolerance.to_f32(), mut t)
+            let (lo, hi) = shape_extent(t)
+            for _ in 0..60 {
+                let q = Point { x: r.range_i32(lo.x - 3, hi.x + 3), y: r.range_i32(lo.y - 3, hi.y + 3) }
+                let off = shape_offset(c, q.x.to_f64(), q.y.to_f64())
+                let is_near_rim = (off - half).abs() <= tolerance + 1.0
+                assert is_near_rim || (shape_holds(t, q).0 > 0) == (off < half)
+            }
+        }
+    }
+}
+
+test "every join and cap covers its legs' own rectangles" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for join in [Join.Miter, Join.Round, Join.Bevel] {
+        for cap in [Cap.Butt, Cap.Round, Cap.Square] {
+            for _ in 0..12 {
+                let c = Contours.new()
+                let xs: Vec<i32> = []
+                for _ in 0..2 * (2 + r.below(7)) { xs.push(r.range_i32(-1000, 1000)) }
+                shape_ring(mut c, xs)
+                c.closed[0] = r.below(2) == 0
+                let half = r.range_f64(3.0, 400.0)
+                let t = Triangles.new()
+                stroke(c, (2.0 * half).to_f32(), cap, join, 1.0, mut t)
+                for i in 1..c.points.len() {
+                    let leg = stroke_leg(c.points[i - 1], c.points[i])
+                    for _ in 0..20 {
+                        let (along, across) = (std.f64.clamp(r.range_f64(0.0, leg.length), 2.0, std.f64.max(2.0, leg.length - 2.0)), r.range_f64(2.0 - half, half - 2.0))
+                        let a = c.points[i - 1]
+                        let q = shape_snapped(a.x.to_f64() + leg.x * along - leg.y * across, a.y.to_f64() + leg.y * along + leg.x * across)
+                        assert shape_holds(t, q).0 > 0
+                    }
+                }
+            }
+        }
+    }
+}

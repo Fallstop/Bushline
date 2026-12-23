@@ -1,0 +1,189 @@
+namespace vulkan
+
+/// Device memory taken in large blocks and shared out, since drivers allow only a few thousand allocations.
+pub struct Blocks {
+    pub device: u64
+    pub kinds: vk.MemoryProperties
+    priv blocks: Vec<Block>
+}
+
+/// One vkAllocateMemory. `address` is where it is mapped, or 0 as for all images. A freed block leaves a vacancy with `memory` 0.
+/// Buffers and optimally tiled images never share a block, so bufferImageGranularity never matters.
+priv struct Block { memory: u64, address: u64, kind: u32, tiled: bool, ranges: Ranges }
+
+/// Part of a block.
+@derive(Copy)
+priv struct Piece { pub block: u32, pub memory: u64, pub offset: u64, pub size: u64, pub address: u64 }
+
+@derive(Copy)
+priv struct Buffer { pub handle: u64, pub piece: Piece, pub size: u64 }
+@derive(Copy)
+priv struct Image { pub handle: u64, pub view: u64, pub piece: Piece }
+
+/// Properties memory must have, and those worth having when some type has them too.
+@derive(Copy)
+priv struct Want { pub must: u32, pub like: u32 = 0 }
+
+priv const MAPPED: u32 = vk.MEMORY_HOST_VISIBLE | vk.MEMORY_HOST_COHERENT
+priv const BLOCK_BYTES: u64 = 8388608
+
+pub fn Blocks.new(device: u64, kinds: vk.MemoryProperties) -> Blocks { Blocks { device, kinds, blocks: [] } }
+
+/// The first memory type among the bits of `allowed` that has all that is wanted, or else what it must have.
+priv fn memory_kind(kinds: vk.MemoryProperties, allowed: u32, want: Want) -> Option<u32> {
+    let find = [want.must | want.like, want.must]
+    for flags in find {
+        for i in 0u32..kinds.type_count {
+            if allowed >> i & 1 == 1 && kinds.types[i].flags & flags == flags { return .Some(i) }
+        }
+    }
+    .None
+}
+
+/// How many vkAllocateMemory calls are held, and their bytes.
+pub fn Blocks.held(b: Blocks) -> (u64, u64) {
+    let count: u64 = 0
+    let bytes: u64 = 0
+    for block in b.blocks {
+        if block.memory != 0 {
+            count += 1
+            bytes += block.ranges.size
+        }
+    }
+    (count, bytes)
+}
+
+/// From the memory type that suits best, or the next when the device has no more of that.
+priv fn blocks_take(mut b: Blocks, needs: vk.MemoryRequirements, want: Want, tiled: bool) -> Piece needs { vk.Api } fails { topo.PressError } {
+    let allowed = needs.types
+    while memory_kind(b.kinds, allowed, want) is .Some(kind) {
+        match (try blocks_take_kind(mut b, kind, needs, tiled)) {
+            .Err(.OutOfMemory) => allowed &= ~(1u32 << kind)
+            taken => return taken?
+        }
+    }
+    fail .OutOfMemory
+}
+
+priv fn blocks_take_kind(mut b: Blocks, kind: u32, needs: vk.MemoryRequirements, tiled: bool) -> Piece needs { vk.Api } fails { topo.PressError } {
+    for i in 0..b.blocks.len() {
+        let block = b.blocks[i]
+        if block.memory == 0 || block.kind != kind || block.tiled != tiled { continue }
+        if b.blocks[i].ranges.take(needs.size, needs.align) is .Some(offset) { return blocks_piece(b, i, offset, needs.size) }
+    }
+    let heap = b.kinds.heaps[b.kinds.types[kind].heap].size
+    let most = std.num.max(std.num.min(BLOCK_BYTES, heap / 8), needs.size)
+    let (memory, size) = blocks_allocate(mut b, kind, most, needs.size)?
+    errdefer vk.Api.free_memory(b.device, memory, 0)
+    let address: u64 = 0
+    if !tiled && b.kinds.types[kind].flags & MAPPED == MAPPED {
+        check(vk.Api.map_memory(b.device, memory, 0, vk.WHOLE_SIZE, 0, mut address))?
+    }
+    let ranges = Ranges.new(size)
+    let offset = ranges.take(needs.size, needs.align) ?? 0
+    let i = b.blocks.find_index({ old => old.memory == 0 }) ?? b.blocks.len()
+    let block = Block { memory, address, kind, tiled, ranges }
+    if i < b.blocks.len() { b.blocks[i] = block } else { b.blocks.push(block) }
+    blocks_piece(b, i, offset, needs.size)
+}
+
+/// `most` bytes, or as much as the device has left if that is `least` or more.
+priv fn blocks_allocate(mut b: Blocks, kind: u32, most: u64, least: u64) -> (u64, u64) needs { vk.Api } fails { topo.PressError } {
+    let size = most
+    loop {
+        let memory: u64 = 0
+        match (try check(vk.Api.allocate_memory(b.device, vk.MemoryAllocateInfo { size, kind }, 0, mut memory))) {
+            .Ok(_) => return (memory, size)
+            .Err(.OutOfMemory) => {
+                if blocks_drop_empty(mut b) { continue }
+                if size == least { fail .OutOfMemory }
+                size = std.num.max(size / 2, least)
+            }
+            .Err(why) => fail why
+        }
+    }
+}
+
+/// Give the device back what is kept for the next tile. True if there was any.
+priv fn blocks_drop_empty(mut b: Blocks) -> bool needs { vk.Api } {
+    let found = false
+    for block in mut b.blocks {
+        if block.memory == 0 || !block.ranges.is_unused() { continue }
+        vk.Api.free_memory(b.device, block.memory, 0)
+        block.memory = 0
+        found = true
+    }
+    found
+}
+
+priv fn blocks_piece(b: Blocks, i: u64, offset: u64, size: u64) -> Piece {
+    let block = b.blocks[i]
+    Piece { block: i.to_u32(), memory: block.memory, offset, size, address: if block.address == 0 { 0 } else { block.address + offset } }
+}
+
+/// Return a piece. A block left empty is kept for the next tile unless another one like it is empty already.
+priv fn blocks_give(mut b: Blocks, piece: Piece) needs { vk.Api } {
+    let i = piece.block.to_u64()
+    b.blocks[i].ranges.give(piece.offset, piece.size)
+    if !b.blocks[i].ranges.is_unused() { return }
+    let (kind, tiled) = (b.blocks[i].kind, b.blocks[i].tiled)
+    let spare = b.blocks.count({ o => o.memory != 0 && o.kind == kind && o.tiled == tiled && o.ranges.is_unused() }) > 1
+    if spare || b.blocks[i].ranges.size > BLOCK_BYTES {
+        vk.Api.free_memory(b.device, piece.memory, 0)
+        b.blocks[i].memory = 0
+    }
+}
+
+pub fn Blocks.buffer(mut b: Blocks, size: u64, usage: u32, want: Want) -> Buffer needs { vk.Api } fails { topo.PressError } {
+    let handle: u64 = 0
+    check(vk.Api.create_buffer(b.device, vk.BufferCreateInfo { size, usage }, 0, mut handle))?
+    let held: Option<Piece> = .None
+    errdefer {
+        vk.Api.destroy_buffer(b.device, handle, 0)
+        if held is .Some(piece) { blocks_give(mut b, piece) }
+    }
+    let needs = vk.MemoryRequirements { size: 0, align: 0, types: 0 }
+    vk.Api.buffer_needs(b.device, handle, mut needs)
+    let piece = blocks_take(mut b, needs, want, false)?
+    held = .Some(piece)
+    check(vk.Api.bind_buffer(b.device, handle, piece.memory, piece.offset))?
+    Buffer { handle, piece, size }
+}
+
+pub fn Blocks.image(mut b: Blocks, info: vk.ImageCreateInfo) -> Image needs { vk.Api } fails { topo.PressError } {
+    let handle: u64 = 0
+    check(vk.Api.create_image(b.device, info, 0, mut handle))?
+    let held: Option<Piece> = .None
+    errdefer {
+        vk.Api.destroy_image(b.device, handle, 0)
+        if held is .Some(piece) { blocks_give(mut b, piece) }
+    }
+    let needs = vk.MemoryRequirements { size: 0, align: 0, types: 0 }
+    vk.Api.image_needs(b.device, handle, mut needs)
+    let piece = blocks_take(mut b, needs, Want { must: vk.MEMORY_DEVICE_LOCAL }, true)?
+    held = .Some(piece)
+    check(vk.Api.bind_image(b.device, handle, piece.memory, piece.offset))?
+    let kind = if info.layers > 1 { vk.VIEW_2D_ARRAY } else { vk.VIEW_2D }
+    let view: u64 = 0
+    check(vk.Api.create_view(b.device, vk.ImageViewCreateInfo { image: handle, kind, format: info.format, range: vk.ImageRange {} }, 0, mut view))?
+    Image { handle, view, piece }
+}
+
+pub fn Blocks.drop_buffer(mut b: Blocks, buffer: Buffer) needs { vk.Api } {
+    vk.Api.destroy_buffer(b.device, buffer.handle, 0)
+    blocks_give(mut b, buffer.piece)
+}
+
+pub fn Blocks.drop_image(mut b: Blocks, image: Image) needs { vk.Api } {
+    vk.Api.destroy_view(b.device, image.view, 0)
+    vk.Api.destroy_image(b.device, image.handle, 0)
+    blocks_give(mut b, image.piece)
+}
+
+/// Free every block. Nothing may still be bound to them.
+pub fn Blocks.close(mut b: Blocks) needs { vk.Api } {
+    for block in b.blocks {
+        if block.memory != 0 { vk.Api.free_memory(b.device, block.memory, 0) }
+    }
+    b.blocks.clear()
+}

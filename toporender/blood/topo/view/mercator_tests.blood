@@ -1,0 +1,120 @@
+namespace topo
+
+// Positions are close enough for a map when they agree within a tenth of a pixel or a millimetre.
+
+test "nztm agrees with PROJ and returns" {
+    // EPSG:4167 to EPSG:2193 by PROJ 9.
+    let known: Vec<(f64, f64, f64, f64)> = [
+        (173.0, -41.0, 1_600_000.0, 5_461_242.9382),
+        (166.5, -46.0, 1_096_728.1030, 4_885_373.7638),
+        (178.5, -37.5, 2_086_339.9072, 5_835_423.6595),
+        (174.7762, -41.2865, 1_748_735.5531, 5_427_916.4789),
+        (-176.4, -44.3, 2_445_653.2199, 5_039_853.1595),
+    ]
+    for (lng, lat, east, north) in known {
+        let g = LngLat { lng, lat }.to_ground()
+        assert (g.x - east).abs() < 0.002 && (g.y - north).abs() < 0.002
+        let back = g.to_lnglat()
+        assert (back.lng - lng).abs() < 1.0e-7 && (back.lat - lat).abs() < 1.0e-7
+    }
+}
+
+/// MapLibre at zoom `z` (512 px tiles) centred on a point and turned by `bearing` degrees.
+priv fn mercator_camera(at: LngLat, z: f64, bearing: f64, w: f64, h: f64) -> Mercator {
+    let world = 512.0 * z.exp2()
+    let (cx, cy) = at.to_mercator()
+    let (s, c) = (-bearing * std.f64.PI / 180.0).sin_cos()
+    let turn = Affine { a: world * c, b: -world * s, c: 0.0, d: world * s, e: world * c, f: 0.0 }
+    let (px, py) = turn.apply(cx, cy)
+    Mercator { to_px: turn.shifted(w / 2.0 - px, h / 2.0 - py) }
+}
+
+test "a fit taken at a tile's centre matches the projection across the tile" {
+    // Level 3 tiles are 64 km wide and drawn from about 40 m a pixel, level 0 tiles 8 km and below 20.
+    let views: Vec<(f64, f64, f64)> = [(11.0, 0.0, 32_000.0), (11.5, 45.0, 32_000.0), (13.0, 30.0, 4_000.0), (16.0, -75.0, 4_000.0)]
+    for (z, bearing, half) in views {
+        let at = LngLat { lng: 174.78, lat: -41.29 }
+        let camera = mercator_camera(at, z, bearing, 1600.0, 1000.0)
+        let centre = at.to_ground()
+        let place = camera.place(MercatorFit.at(centre))
+        for i in 0..=8 {
+            for j in 0..=8 {
+                let g = Ground { x: centre.x + (i.to_f64() / 4.0 - 1.0) * half, y: centre.y + (j.to_f64() / 4.0 - 1.0) * half }
+                let (ex, ey) = camera.pixel(g)
+                let (px, py) = place.pixel(centre, g)
+                assert (ex - px).hypot(ey - py) < 0.1
+            }
+        }
+    }
+}
+
+test "a fit beside 180 degrees is as smooth as one away from it" {
+    for lng in [179.9995f64, 180.0, -179.9995, 179.98, -179.98] {
+        let near = MercatorFit.at(LngLat { lng, lat: -44.0 }.to_ground())
+        let away = MercatorFit.at(LngLat { lng: 178.0, lat: -44.0 }.to_ground())
+        // Two degrees of longitude turn the grid a little: the lengths agree, not each part.
+        assert (near.dx.0.hypot(near.dx.1) / away.dx.0.hypot(away.dx.1) - 1.0).abs() < 0.01
+        assert (near.dy.0.hypot(near.dy.1) / away.dy.0.hypot(away.dy.1) - 1.0).abs() < 0.01
+        for i in 0..6 {
+            assert near.h[i].abs() < 1.0e-13
+        }
+    }
+}
+
+test "the ground under a screen contains every pixel of it" {
+    let camera = mercator_camera(LngLat { lng: 175.57, lat: -39.28 }, 12.5, 20.0, 1200.0, 800.0)
+    let .Some((b, upp)) = camera.ground_under(Rect.of_size(1200.0, 800.0)) else { fail NotFound {} }
+    assert upp > 10.0 && upp < 30.0
+    for i in 0..=12 {
+        for j in 0..=8 {
+            let (x, y) = (i.to_f64() * 100.0, j.to_f64() * 100.0)
+            let .Some(g) = camera.ground(x, y) else { fail NotFound {} }
+            assert b.min_x <= g.x && g.x <= b.max_x && b.min_y <= g.y && g.y <= b.max_y
+            let (px, py) = camera.pixel(g)
+            assert (px - x).abs() < 1.0e-3 && (py - y).abs() < 1.0e-3
+        }
+    }
+    let flat = Mercator { to_px: Affine { a: 1.0, b: 2.0, c: 0.0, d: 2.0, e: 4.0, f: 0.0 } }
+    assert flat.ground(0.0, 0.0).is_none() && flat.ground_under(Rect.of_size(9.0, 9.0)).is_none()
+}
+
+test "ground bounds hold from any height with as few samples as that takes" {
+    let screen = Rect.of_size(1200.0, 800.0)
+    for (lng, lat) in [(168.0f64, -47.0f64), (178.0, -35.0), (-176.4, -44.3)] {
+        for zoom in 5..=18 {
+            let camera = mercator_camera(LngLat { lng, lat }, zoom.to_f64(), zoom.to_f64() * 25.0, 1200.0, 800.0)
+            let .Some((b, upp)) = camera.ground_under(screen) else { fail NotFound {} }
+            for i in 0..=240 {
+                let t = i.to_f64() / 240.0
+                for (x, y) in [(1200.0 * t, 0.0f64), (1200.0 * t, 800.0), (0.0f64, 800.0 * t), (1200.0, 800.0 * t)] {
+                    let .Some(g) = camera.ground(x, y) else { fail NotFound {} }
+                    // Half a pixel or more of the padding is left over.
+                    let near = b.grown(-0.5 * upp, -0.5 * upp)
+                    assert near.min_x <= g.x && g.x <= near.max_x && near.min_y <= g.y && g.y <= near.max_y
+                }
+            }
+        }
+    }
+}
+
+test "affine maps compose, invert and zoom about a point" {
+    let m = Affine { a: 3.0, b: -1.5, c: 40.0, d: 1.5, e: 3.0, f: -7.0 }
+    let .Some(back) = m.inverse() else { fail NotFound {} }
+    let (x, y) = back.after(m).apply(12.0, -5.0)
+    assert (x - 12.0).abs() < 1.0e-9 && (y + 5.0).abs() < 1.0e-9
+    assert (m.scale() - 11.25f64.sqrt()).abs() < 1.0e-12
+    assert (m.turn() - 1.5f64.atan2(3.0)).abs() < 1.0e-12
+    let (px, py) = back.apply(10.0, 20.0)
+    let (qx, qy) = m.zoomed(2.0, 10.0, 20.0).apply(px, py)
+    assert (qx - 10.0).abs() < 1.0e-9 && (qy - 20.0).abs() < 1.0e-9
+    let b = m.bounds(Rect.of_size(2.0, 4.0))
+    assert b == Rect { x0: 34.0, y0: -7.0, x1: 46.0, y1: 8.0 }
+}
+
+test "a tile grid covers a box row by row from the south-west" {
+    let g = TileGrid.of(Ground { x: 100.0, y: 200.0 }, 1000.0, 1)
+    let keys: Vec<Key> = []
+    g.cover(Box { min_x: 50.0, min_y: 200.0, max_x: 2099.0, max_y: 2199.0 }, mut keys)
+    assert keys == [Key { level: 1, x: -1, y: 0 }, Key { level: 1, x: 0, y: 0 }]
+    assert g.count(Box { min_x: 0.0, min_y: 0.0, max_x: 1.0e9, max_y: 1.0e9 }) == std.u64.MAX
+}

@@ -1,0 +1,99 @@
+namespace vulkan
+
+/// A tile on the GPU: one buffer of corners, indices, bends, strips, quads and `LINK_CORNERS`, in that order, and its relief.
+priv struct Tile {
+    buffer: Buffer
+    short: bool
+    indices: u64
+    bends: u64
+    strips: u64
+    /// The paper's two triangles, then two for each tint.
+    quads: u64
+    links: u64
+    tints: Vec<Texture>
+}
+
+/// A corner of a relief raster or of the paper under a tile: tile-local metres, and the plate in `ink` << 8.
+@derive(Copy) @repr(C)
+pub struct QuadCorner { pub x: f32, pub y: f32, pub u: f32, pub v: f32, pub ink: u32 }
+
+/// The corners of a strip's links, two triangles each, when they are drawn one by one: what knocking out does to a pixel again
+/// and again depends on how often and on how each one rounds. An overprinted bend or strip is one triangle instead,
+/// for most links are a few pixels long and a triangle costs more than the pixels it covers for nothing.
+priv const LINK_CORNERS: [u16; 24] = [0, 1, 2, 1, 2, 3, 4, 5, 6, 5, 6, 7, 8, 9, 10, 9, 10, 11, 12, 13, 14, 13, 14, 15]
+
+priv fn quad_push(mut out: Vec<QuadCorner>, left: f32, top: f32, right: f32, bottom: f32, ink: u32) {
+    let a = QuadCorner { x: left, y: top, u: 0.0, v: 0.0, ink }
+    let b = QuadCorner { x: right, u: 1.0, ..a }
+    let c = QuadCorner { y: bottom, v: 1.0, ..a }
+    let d = QuadCorner { x: right, y: bottom, u: 1.0, v: 1.0, ink }
+    for corner in [a, b, c, c, b, d] { out.push(corner) }
+}
+
+priv fn sheet_quads(sheet: topo.Sheet) -> Vec<QuadCorner> {
+    let out: Vec<QuadCorner> = Vec.with_capacity(6 * (1 + sheet.tints.len()))
+    let clip = sheet.mesh.clip
+    quad_push(mut out, clip.min_x, clip.max_y, clip.max_x, clip.min_y, 0)
+    for tint in sheet.tints {
+        let left = (tint.corner.x - sheet.mesh.origin.x).to_f32()
+        let top = (tint.corner.y - sheet.mesh.origin.y).to_f32()
+        let right = left + (tint.width.to_f64() * tint.pixel).to_f32()
+        let bottom = top - (tint.height.to_f64() * tint.pixel).to_f32()
+        quad_push(mut out, left, top, right, bottom, tint.plate.to_u32() << 8)
+    }
+    out
+}
+
+priv fn gpu_upload(mut g: Gpu, sheet: topo.Sheet) -> topo.TileId needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let quads = sheet_quads(sheet)
+    let short = sheet.short.len() > 0
+    let index_bytes = if short { sheet.short.len() * 2 } else { sheet.mesh.indices.len() * 4 }
+    let indices = align_up(sheet.mesh.corners.len() * std.mem.size_of<topo.Corner>(), 16)
+    let bends = align_up(indices + index_bytes, 16)
+    let strips = bends + sheet.mesh.bends.len() * std.mem.size_of<topo.Bend>()
+    let quads_at = align_up(strips + sheet.mesh.strips.len() * std.mem.size_of<topo.Strip>(), 16)
+    let links = quads_at + quads.len() * std.mem.size_of<QuadCorner>()
+    let size = links + LINK_CORNERS.len() * 2
+
+    let usage = vk.BUFFER_VERTEX | vk.BUFFER_INDEX | vk.BUFFER_TRANSFER_DST
+    // Vulkan promises a buffer memory that can be mapped, and memory of the device's own, but not both in one type.
+    let want = if g.link.unified { Want { must: MAPPED, like: vk.MEMORY_DEVICE_LOCAL } } else { Want { must: vk.MEMORY_DEVICE_LOCAL } }
+    let tile = Tile { buffer: g.blocks.buffer(size, usage, want)?, short, indices, bends, strips, quads: quads_at, links, tints: [] }
+    errdefer gpu_drop_tile(mut g, tile)
+
+    let offset = if g.link.unified { 0 } else { gpu_reserve(mut g, STAGING, size, 16)? }
+    let to = if g.link.unified { tile.buffer.piece.address } else { g.lanes[STAGING].buffer.piece.address + offset }
+    poke(to, sheet.mesh.corners, { to, xs, n => vk.Memory.corners(to, xs, n) })
+    if short {
+        poke(to + indices, sheet.short, { to, xs, n => vk.Memory.halves(to, xs, n) })
+    } else {
+        poke(to + indices, sheet.mesh.indices, { to, xs, n => vk.Memory.words(to, xs, n) })
+    }
+    poke(to + bends, sheet.mesh.bends, { to, xs, n => vk.Memory.bends(to, xs, n) })
+    poke(to + strips, sheet.mesh.strips, { to, xs, n => vk.Memory.strips(to, xs, n) })
+    poke(to + quads_at, quads, { to, xs, n => vk.Memory.quads(to, xs, n) })
+    poke(to + links, LINK_CORNERS, { to, xs, n => vk.Memory.halves(to, xs, n) })
+    if !g.link.unified {
+        let commands = gpu_commands(mut g)?
+        vk.Api.copy_buffer(commands, g.lanes[STAGING].buffer.handle, tile.buffer.handle, 1, vk.BufferCopy { from: offset, to: 0, size })
+        let barrier = vk.MemoryBarrier { from_access: vk.ACCESS_TRANSFER_WRITE, to_access: vk.ACCESS_VERTEX_READ | vk.ACCESS_INDEX_READ }
+        vk.Api.memory_barrier(commands, vk.STAGE_TRANSFER, vk.STAGE_VERTEX_INPUT, 0, 1, barrier, 0, 0, 0, 0)
+    }
+    for tint in sheet.tints {
+        let image = gpu_new_image(mut g, vk.FORMAT_R8, tint.width, tint.height, 1)?
+        errdefer gpu_retire(mut g, .Image(image))
+        gpu_fill_image(mut g, image, tint.width, tint.height, 1, sheet.samples[tint.samples.start..tint.samples.end])?
+        tile.tints.push(gpu_texture(mut g, image, g.clamped)?)
+    }
+    let (slot, generation) = g.tiles.put(tile)
+    topo.TileId { slot, generation }
+}
+
+priv fn gpu_drop_tile(mut g: Gpu, tile: Tile) needs { vk.Api } {
+    gpu_retire(mut g, .Buffer(tile.buffer))
+    for texture in tile.tints { gpu_drop_texture(mut g, texture) }
+}
+
+priv fn gpu_evict(mut g: Gpu, id: topo.TileId) needs { vk.Api } {
+    if g.tiles.take(id.slot, id.generation) is .Some(tile) { gpu_drop_tile(mut g, tile) }
+}

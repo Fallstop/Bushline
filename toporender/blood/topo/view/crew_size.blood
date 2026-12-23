@@ -1,0 +1,28 @@
+namespace topo
+
+/// `crew_size` for this machine, or 3 where the system does not say how fast its cores are.
+pub fn crew_here() -> u64 needs { std.sys.Fs } {
+    let tops: Vec<u64> = []
+    for cpu in 0u64..256 {
+        let read: Option<str> = try std.sys.Fs.read_text("/sys/devices/system/cpu/cpu$cpu/cpufreq/cpuinfo_max_freq")
+        let .Some(text) = read else { break }
+        let top: Option<u64> = try std.num.parse_u64(text.trim())
+        let .Some(top) = top else { break }
+        tops.push(top)
+    }
+    if tops.is_empty() { 3 } else { crew_size(tops) }
+}
+
+/// More workers than this are not worth the tens of megabytes each one holds.
+pub const CREW_MOST: u64 = 4
+
+/// How many workers to hire on a machine whose cores reach the speeds of `top`, in any unit. A phone mixes fast cores
+/// and slow ones, on which a tile takes about three times as long. A crew larger than the fast cores also pushes the frame onto a
+/// slow one, so it leaves one of them to the frame.
+pub fn crew_size(top: [u64]) -> u64 {
+    let best: u64 = 0
+    for speed in top { best = std.num.max(best, speed) }
+    let fast: u64 = 0
+    for speed in top { if speed >= best / 4 * 3 { fast += 1 } }
+    std.num.clamp(fast, 2, CREW_MOST + 1) - 1
+}

@@ -1,0 +1,52 @@
+namespace vulkan
+
+/// Values behind (slot, generation) handles: a handle stops working once its value is taken.
+pub struct Slots<T> { priv items: Vec<Slot<T>>, priv spare: Vec<u32> }
+
+@derive(Copy)
+priv struct Slot<T> { generation: u32, value: Option<T> }
+
+pub fn Slots.new<T: std.Storable>() -> Slots<T> { Slots { items: [], spare: [] } }
+
+pub fn Slots.put<T: std.Storable>(mut s: Slots<T>, move value: T) -> (u32, u32) {
+    if s.spare.try_pop() is .Some(i) {
+        let slot = i.to_u64()
+        s.items[slot].value = .Some(value)
+        return (i, s.items[slot].generation)
+    }
+    s.items.push(Slot { generation: 0, value: .Some(value) })
+    ((s.items.len() - 1).to_u32(), 0)
+}
+
+pub fn Slots.find<T: std.Storable>(s: Slots<T>, slot: u32, generation: u32) -> Option<view T> {
+    let i = slot.to_u64()
+    if i >= s.items.len() || s.items[i].generation != generation { return .None }
+    if s.items[i].value is .Some(v) { .Some(v) } else { .None }
+}
+
+/// Put another value behind a handle that still works.
+pub fn Slots.renew<T: std.Storable>(mut s: Slots<T>, slot: u32, generation: u32, move value: T) {
+    if s.find(slot, generation).is_some() { s.items[slot.to_u64()].value = .Some(value) }
+}
+
+pub fn Slots.take<T: std.Storable>(mut s: Slots<T>, slot: u32, generation: u32) -> Option<T> {
+    let i = slot.to_u64()
+    if i >= s.items.len() || s.items[i].generation != generation { return .None }
+    let value = std.mem.replace(mut s.items[i].value, .None)
+    if value.is_some() {
+        s.items[i].generation = generation.wrapping_add(1)
+        s.spare.push(slot)
+    }
+    value
+}
+
+/// Every value still held.
+pub fn Slots.drain<T: std.Storable>(mut s: Slots<T>) -> Vec<T> {
+    let out: Vec<T> = []
+    while s.items.try_pop() is .Some(slot) {
+        let Slot { value, .. } = slot
+        if value is .Some(v) { out.push(v) }
+    }
+    s.spare.clear()
+    out
+}

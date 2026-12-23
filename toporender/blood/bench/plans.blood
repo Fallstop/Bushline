@@ -1,0 +1,81 @@
+namespace bench
+
+/// Plans in one timed run.
+priv const PLANS: u64 = 200
+priv const PLAN_RUNS: u64 = 5
+/// Tile widths across the cell: close up, about as the app shows a tile of the level, and from far off.
+priv const PLAN_WIDTHS: [f64; 3] = [0.25, 0.8, 2.0]
+priv const PLAN_TURNS: [f64; 2] = [0.0, 15.0]
+
+/// Time planning a cell over the corner where the tile meets its north-east neighbours, and handing its
+/// draws out: lines of `key,width,turn,draws,runs,work,plan_us,next_us`. No GPU is needed.
+pub fn time_plans(files: topo.PackFiles, pack: topo.Pack, entries: [topo.Entry])
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.TilesError, BenchError }
+{
+    std.sys.Stdio.write_out("key,width,turn,draws,runs,work,plan_us,next_us\n")?
+    for entry in entries {
+        let tiles = plan_tiles(files, pack, entry)?
+        let own = pack.tile_box(entry.key)
+        let fit = topo.MercatorFit.at(topo.Ground { x: own.max_x, y: own.max_y })
+        let spec = frame_spec(CELL_SIZE, 1)
+        for width in PLAN_WIDTHS {
+            for turn in PLAN_TURNS {
+                let placed = shown_placed(tiles, camera_at(fit, CELL_SIZE, own.width() * width, turn))
+                let plan = median_ms(PLAN_RUNS) {
+                    for _ in 0..PLANS { let _ = plan_shown(tiles, placed, spec).total.black_box() }
+                }
+                let pass = plan_shown(tiles, placed, spec)
+                let (draws, runs): (u64, u64) = (0, 0)
+                while pass.next(PLAN_BUDGET) is .Some(run) {
+                    draws += run.draws.len()
+                    runs += 1
+                }
+                let both = median_ms(PLAN_RUNS) {
+                    for _ in 0..PLANS {
+                        let again = plan_shown(tiles, placed, spec)
+                        while again.next(PLAN_BUDGET) is .Some(run) { let _ = run.draws.len().black_box() }
+                    }
+                }
+                let us = std.text.fmt_f64_fixed(plan * 1000.0 / PLANS.to_f64(), 2)
+                let next = std.text.fmt_f64_fixed((both - plan) * 1000.0 / PLANS.to_f64(), 2)
+                std.sys.Stdio.write_out("${key_text(entry.key)},$width,$turn,$draws,$runs,${pass.total},$us,$next\n")?
+            }
+        }
+    }
+}
+
+priv const PLAN_BUDGET: u64 = 400_000
+
+/// The tile and those of its northern and eastern neighbours there are.
+priv fn plan_tiles(files: topo.PackFiles, pack: topo.Pack, first: topo.Entry) -> Vec<Shown>
+needs { std.sys.Fs }
+fails { topo.TilesError, BenchError }
+{
+    let shop = TileShop.new()
+    let block = std.bytes.Bytes.new()
+    let tiles: Vec<Shown> = []
+    for (dx, dy) in [(0i32, 0i32), (0, 1), (1, 0), (1, 1)] {
+        let key = topo.Key { level: first.key.level, x: first.key.x + dx, y: first.key.y + dy }
+        let .Some(entry) = pack.find(key) else { continue }
+        files.read(0, entry.offset, entry.len.to_u64(), mut block)?
+        let card = topo.Card.of(shop.prepare(pack, entry, block)?, pack.style)
+        tiles.push(Shown { id: topo.TileId { slot: tiles.len().to_u32(), generation: 1 }, card: move card })
+    }
+    tiles
+}
+
+/// Each tile placed at its centre.
+pub fn shown_placed(tiles: [Shown], camera: topo.Mercator) -> Vec<topo.Placed> {
+    [topo.Placed { tile: t.id, place: camera.place(topo.MercatorFit.at(t.card.centre())) } for t in tiles]
+}
+
+/// Plan the tiles as one pass.
+pub fn plan_shown(tiles: [Shown], placed: [topo.Placed], spec: topo.PassSpec) -> topo.Pass {
+    let cards: Vec<view topo.Card> = []
+    for i in 0..tiles.len() {
+        let card: view topo.Card = tiles[i].card
+        cards.push(card)
+    }
+    topo.Pass.plan(cards, placed, spec)
+}

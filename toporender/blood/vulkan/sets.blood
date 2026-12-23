@@ -1,0 +1,91 @@
+namespace vulkan
+
+/// What a descriptor set holds: a view block at a dynamic offset, one texture, or what composition reads.
+@derive(Copy, Eq)
+priv enum SetKind { View, Texture, Plates }
+
+@derive(Copy)
+priv struct DescriptorSet { pub kind: SetKind, pub handle: u64 }
+
+/// Descriptor sets come from pools of `SETS_PER_POOL` and are written again rather than freed.
+priv struct Sets {
+    pub layouts: [u64; 3]
+    pub spare: Vec<DescriptorSet>
+    priv pools: Vec<u64>
+    /// Sets left in the last pool.
+    priv left: u32
+}
+
+priv const SETS_PER_POOL: u32 = 64
+
+priv fn set_index(kind: SetKind) -> u64 {
+    match kind { .View => 0, .Texture => 1, .Plates => 2 }
+}
+
+pub fn Sets.new() -> Sets { Sets { layouts: [0, 0, 0], spare: [], pools: [], left: 0 } }
+
+priv fn gpu_make_set_layouts(mut g: Gpu) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let both = vk.SHADER_VERTEX | vk.SHADER_FRAGMENT
+    let view = [vk.SetLayoutBinding { binding: 0, kind: vk.UNIFORM_BUFFER_DYNAMIC, stages: both }]
+    let texture = [vk.SetLayoutBinding { binding: 0, kind: vk.COMBINED_SAMPLER, stages: vk.SHADER_FRAGMENT }]
+    let plates = [
+        texture[0]
+        vk.SetLayoutBinding { binding: 1, ..texture[0] }
+        vk.SetLayoutBinding { binding: 2, ..texture[0] }
+    ]
+    g.sets.layouts = [gpu_set_layout(mut g, view)?, gpu_set_layout(mut g, texture)?, gpu_set_layout(mut g, plates)?]
+}
+
+priv fn gpu_set_layout(mut g: Gpu, bindings: [vk.SetLayoutBinding]) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    g.nest.clear()
+    let at = g.nest.put(bindings, { to, xs, n => vk.Memory.set_bindings(to, xs, n) })
+    let layout: u64 = 0
+    check(vk.Api.create_set_layout(g.link.device, vk.SetLayoutCreateInfo { count: bindings.len().to_u32(), bindings: at }, 0, mut layout))?
+    g.fixtures.push(.SetLayout(layout))
+    layout
+}
+
+priv fn gpu_take_set(mut g: Gpu, kind: SetKind) -> DescriptorSet needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if g.sets.spare.find_index({ s => s.kind == kind }) is .Some(i) && g.sets.spare.get_cloned(i) is .Some(set) {
+        let _ = g.sets.spare.swap_remove(i) ?? set
+        return set
+    }
+    if g.sets.left == 0 { gpu_new_set_pool(mut g)? }
+    g.nest.clear()
+    let layouts = g.nest.put([g.sets.layouts[set_index(kind)]], { to, xs, n => vk.Memory.longs(to, xs, n) })
+    let handle: u64 = 0
+    let pool = g.sets.pools[g.sets.pools.len() - 1]
+    check(vk.Api.allocate_sets(g.link.device, vk.DescriptorSetAllocateInfo { pool, layouts }, mut handle))?
+    g.sets.left -= 1
+    DescriptorSet { kind, handle }
+}
+
+priv fn gpu_new_set_pool(mut g: Gpu) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    g.nest.clear()
+    let sizes = g.nest.put([
+        vk.DescriptorPoolSize { kind: vk.UNIFORM_BUFFER_DYNAMIC, count: SETS_PER_POOL }
+        vk.DescriptorPoolSize { kind: vk.COMBINED_SAMPLER, count: 3 * SETS_PER_POOL }
+    ], { to, xs, n => vk.Memory.pool_sizes(to, xs, n) })
+    let pool: u64 = 0
+    check(vk.Api.create_descriptor_pool(g.link.device, vk.DescriptorPoolCreateInfo { max_sets: SETS_PER_POOL, size_count: 2, sizes }, 0, mut pool))?
+    g.fixtures.push(.SetPool(pool))
+    g.sets.pools.push(pool)
+    g.sets.left = SETS_PER_POOL
+}
+
+/// Point texture `binding` of `set`, which the GPU must not be using, at `view`.
+priv fn gpu_write_texture(mut g: Gpu, set: DescriptorSet, binding: u32, view: u64, sampler: u64) needs { vk.Api, vk.Memory } {
+    g.nest.clear()
+    let images = g.nest.put([vk.DescriptorImageInfo { sampler, view, layout: vk.LAYOUT_SAMPLED }], { to, xs, n => vk.Memory.image_infos(to, xs, n) })
+    vk.Api.update_sets(g.link.device, 1, vk.WriteDescriptorSet { set: set.handle, binding, kind: vk.COMBINED_SAMPLER, images }, 0, 0)
+}
+
+/// A new view set for the views in `uniforms`.
+priv fn gpu_view_set(mut g: Gpu, uniforms: Buffer) -> DescriptorSet needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let set = gpu_take_set(mut g, .View)?
+    g.nest.clear()
+    let block = vk.DescriptorBufferInfo { buffer: uniforms.handle, offset: 0, range: VIEW_BYTES }
+    let buffers = g.nest.put([block], { to, xs, n => vk.Memory.buffer_infos(to, xs, n) })
+    vk.Api.update_sets(g.link.device, 1, vk.WriteDescriptorSet { set: set.handle, binding: 0, kind: vk.UNIFORM_BUFFER_DYNAMIC, buffers }, 0, 0)
+    set
+}

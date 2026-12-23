@@ -1,0 +1,213 @@
+namespace vulkan
+
+// Every pipeline the renderer uses. All plates pipelines share one layout: set 0 the view block, set 1 a texture.
+
+/// Plates pipelines for one sample count, in the order of `pipe_index`.
+@derive(Copy)
+priv struct PlatePipes { pub made: bool, pub list: [u64; 22] }
+
+priv const PIPES: u64 = 22
+
+/// The ways to print: an overprint or an erase may leave one target alone, a knock-out never does.
+priv const PIPE_INKS: [(topo.Blend, topo.PlateSet); 6] = [
+    (.Overprint, .Low), (.Overprint, .High), (.Overprint, .All), (.KnockOut, .All), (.Erase, .Low), (.Erase, .High)
+]
+
+/// Triangles and strips print in every way, and bends only overprint. Relief does not erase, and hatches overprint or
+/// knock out all plates.
+priv fn pipe_index(pipe: topo.Pipe) -> u64 {
+    let side: u64 = match pipe.plates { .Low => 0, .High => 1, .All => 2 }
+    let way = match pipe.blend { .Overprint => side, .KnockOut => 3, .Erase => 4 + std.num.min(side, 1) }
+    match pipe.kind {
+        .Triangles => way
+        .Strips => 6 + way
+        .Relief => 12 + std.num.min(way, 3)
+        .Hatched => if pipe.blend is .Overprint { 16 } else { 17 }
+        .Paper => 18
+        .Bends => 19 + side
+    }
+}
+
+/// `MAX` keeps the heaviest coverage printed on each plate. Fragments are premultiplied, so knocking out is
+/// source-over. An erasing fragment is 1 everywhere but its own plate, so `MIN` clears that alone.
+priv fn blend_state(blend: topo.Blend) -> vk.BlendAttachment {
+    let (to, op) = match blend {
+        .Overprint => (vk.FACTOR_ONE, vk.OP_MAX)
+        .KnockOut => (vk.FACTOR_ONE_MINUS_SRC_ALPHA, vk.OP_ADD)
+        .Erase => (vk.FACTOR_ONE, vk.OP_MIN)
+    }
+    vk.BlendAttachment { enable: 1, from_colour: vk.FACTOR_ONE, to_colour: to, colour_op: op, from_alpha: vk.FACTOR_ONE, to_alpha: to, alpha_op: op }
+}
+
+/// How the two plates targets take a draw. It prints no ink on a target its plates are not on, and that one is spared,
+/// since blending costs more than all else. Unless the device is `independent` both must do the same. Then the draw
+/// marks the other target's alpha too, which can show in a pixel that two tiles share.
+priv fn plates_blend(blend: topo.Blend, plates: topo.PlateSet, independent: bool) -> Vec<vk.BlendAttachment> {
+    let on = blend_state(blend)
+    let spared = if independent { vk.BlendAttachment { enable: 0, write_mask: 0, ..on } } else { on }
+    [if plates is .High { spared } else { on }, if plates is .Low { spared } else { on }]
+}
+
+/// How a pipeline reads its vertex buffer.
+@derive(Copy)
+priv enum Feed { Corners, Bends, Strips, Quads, Nothing }
+
+/// What varies from one pipeline to the next.
+@derive(Copy)
+priv struct Recipe {
+    vertex: u64
+    fragment: u64
+    feed: Feed
+    /// Of the plates targets, or none for the single unblended target of composition.
+    blend: Option<topo.Blend>
+    plates: topo.PlateSet = .All
+    samples: u32
+    layout: u64
+    pass: u64
+    /// Goes over what a host has drawn in a pass of its own, which may hold depth.
+    over: bool = false
+}
+
+priv fn gpu_make_pipelines(mut g: Gpu) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let layouts = g.sets.layouts
+    g.plates_layout = gpu_pipeline_layout(mut g, [layouts[0], layouts[1]], 0)?
+    g.compose_layout = gpu_pipeline_layout(mut g, [layouts[2]], 0)?
+    g.shaders = Shaders {
+        tri_vert: gpu_shader(mut g, TRI_VERT)?
+        tri: gpu_shader(mut g, TRI_FRAG)?
+        tri_erase: gpu_shader(mut g, TRI_ERASE_FRAG)?
+        pattern: gpu_shader(mut g, PATTERN_FRAG)?
+        bend_vert: gpu_shader(mut g, BEND_VERT)?
+        bend: gpu_shader(mut g, BEND_FRAG)?
+        line_vert: gpu_shader(mut g, LINE_VERT)?
+        line: gpu_shader(mut g, LINE_FRAG)?
+        line_apart_vert: gpu_shader(mut g, LINE_APART_VERT)?
+        line_erase: gpu_shader(mut g, LINE_ERASE_FRAG)?
+        quad_vert: gpu_shader(mut g, QUAD_VERT)?
+        paper: gpu_shader(mut g, PAPER_FRAG)?
+        tint: gpu_shader(mut g, TINT_FRAG)?
+    }
+    let vertex = gpu_shader(mut g, COMPOSE_VERT)?
+    let white = Recipe { vertex, fragment: gpu_shader(mut g, COMPOSE_WHITE_FRAG)?, feed: .Nothing, blend: .None, samples: 1, layout: g.compose_layout, pass: g.passes.compose }
+    g.compose_white = gpu_pipeline(mut g, white)?
+    let clear = Recipe { fragment: gpu_shader(mut g, COMPOSE_CLEAR_FRAG)?, ..white }
+    g.compose_clear = gpu_pipeline(mut g, clear)?
+    let _ = gpu_plate_pipes(mut g, SMOOTH)?
+}
+
+/// Shader modules of the plates pass, kept because the single-sample pipelines are built only when first used.
+@derive(Copy)
+priv struct Shaders {
+    tri_vert: u64 = 0, tri: u64 = 0, tri_erase: u64 = 0, pattern: u64 = 0
+    bend_vert: u64 = 0, bend: u64 = 0, line_vert: u64 = 0, line: u64 = 0
+    line_apart_vert: u64 = 0, line_erase: u64 = 0
+    quad_vert: u64 = 0, paper: u64 = 0, tint: u64 = 0
+}
+
+/// The plates pipelines for 1 or `SMOOTH` samples a pixel, built on first use.
+priv fn gpu_plate_pipes(mut g: Gpu, samples: u32) -> PlatePipes needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let which: u64 = if samples > 1 { 1 } else { 0 }
+    if g.plate_pipes[which].made { return g.plate_pipes[which] }
+    let s = g.shaders
+    let base = Recipe { vertex: s.tri_vert, fragment: s.tri, feed: .Corners, blend: .Some(.Overprint), samples, layout: g.plates_layout, pass: pass_for(g.passes, samples, true, true) }
+    let made: [u64; 22] = [0; 22]
+    made[pipe_index(topo.Pipe { kind: .Paper, blend: .Overprint, plates: .High })] =
+        gpu_pipeline(mut g, Recipe { vertex: s.quad_vert, fragment: s.paper, feed: .Quads, plates: .High, ..base })?
+    for (blend, plates) in PIPE_INKS {
+        let erase = blend is .Erase
+        let line = match blend {
+            .Overprint => (s.line_vert, s.line)
+            .KnockOut => (s.line_apart_vert, s.line)
+            .Erase => (s.line_apart_vert, s.line_erase)
+        }
+        made[pipe_index(topo.Pipe { kind: .Triangles, blend, plates })] =
+            gpu_pipeline(mut g, Recipe { fragment: if erase { s.tri_erase } else { s.tri }, blend: .Some(blend), plates, ..base })?
+        made[pipe_index(topo.Pipe { kind: .Strips, blend, plates })] =
+            gpu_pipeline(mut g, Recipe { vertex: line.0, fragment: line.1, feed: .Strips, blend: .Some(blend), plates, ..base })?
+        if blend is .Overprint {
+            made[pipe_index(topo.Pipe { kind: .Bends, blend, plates })] =
+                gpu_pipeline(mut g, Recipe { vertex: s.bend_vert, fragment: s.bend, feed: .Bends, plates, ..base })?
+        }
+        if erase { continue }
+        made[pipe_index(topo.Pipe { kind: .Relief, blend, plates })] =
+            gpu_pipeline(mut g, Recipe { vertex: s.quad_vert, fragment: s.tint, feed: .Quads, blend: .Some(blend), plates, ..base })?
+        if plates is .All {
+            made[pipe_index(topo.Pipe { kind: .Hatched, blend })] = gpu_pipeline(mut g, Recipe { fragment: s.pattern, blend: .Some(blend), ..base })?
+        }
+    }
+    g.plate_pipes[which] = PlatePipes { made: true, list: made }
+    g.plate_pipes[which]
+}
+
+/// `push` bytes of push constants go to the vertex shader.
+priv fn gpu_pipeline_layout(mut g: Gpu, sets: [u64], push: u32) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    g.nest.clear()
+    let at = g.nest.put(sets, { to, xs, n => vk.Memory.longs(to, xs, n) })
+    let ranges = g.nest.put([vk.PushRange { stages: vk.SHADER_VERTEX, size: push }], { to, xs, n => vk.Memory.push_ranges(to, xs, n) })
+    let info = vk.PipelineLayoutCreateInfo { set_count: sets.len().to_u32(), sets: at, range_count: if push > 0 { 1 } else { 0 }, ranges }
+    let layout: u64 = 0
+    check(vk.Api.create_pipeline_layout(g.link.device, info, 0, mut layout))?
+    g.fixtures.push(.PipelineLayout(layout))
+    layout
+}
+
+priv fn gpu_shader(mut g: Gpu, code: [u32]) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    g.nest.clear()
+    let at = g.nest.put(code, { to, xs, n => vk.Memory.words(to, xs, n) })
+    let shader: u64 = 0
+    check(vk.Api.create_shader(g.link.device, vk.ShaderModuleCreateInfo { size: code.len() * 4, code: at }, 0, mut shader))?
+    g.fixtures.push(.Shader(shader))
+    shader
+}
+
+/// Put a feed's buffer layout in the nest and answer the state that points at it. Offsets are those of
+/// `topo.Corner`, `topo.Bend`, `topo.Strip` and `QuadCorner`.
+priv fn nest_vertex_input(mut nest: Nest, feed: Feed) -> vk.VertexInputState needs { vk.Memory } {
+    let (stride, rate, attributes): (u32, u32, Vec<vk.VertexAttribute>) = match feed {
+        .Corners => (8, vk.PER_VERTEX, [vk.VertexAttribute { location: 0, format: vk.FORMAT_RG32U, offset: 0 }])
+        .Bends => (16, vk.PER_INSTANCE, [vk.VertexAttribute { location: 0, format: vk.FORMAT_RGBA32U, offset: 0 }])
+        .Strips => (24, vk.PER_INSTANCE, [
+            vk.VertexAttribute { location: 0, format: vk.FORMAT_RGBA32U, offset: 0 }
+            vk.VertexAttribute { location: 1, format: vk.FORMAT_RG32U, offset: 16 }
+        ])
+        .Quads => (20, vk.PER_VERTEX, [
+            vk.VertexAttribute { location: 0, format: vk.FORMAT_RG32F, offset: 0 }
+            vk.VertexAttribute { location: 1, format: vk.FORMAT_RG32F, offset: 8 }
+            vk.VertexAttribute { location: 2, format: vk.FORMAT_R32U, offset: 16 }
+        ])
+        .Nothing => return vk.VertexInputState { binding_count: 0, bindings: 0, attribute_count: 0, attributes: 0 }
+    }
+    let bindings = nest.put([vk.VertexBinding { stride, rate }], { to, xs, n => vk.Memory.vertex_bindings(to, xs, n) })
+    let at = nest.put(attributes, { to, xs, n => vk.Memory.vertex_attributes(to, xs, n) })
+    vk.VertexInputState { binding_count: 1, bindings, attribute_count: attributes.len().to_u32(), attributes: at }
+}
+
+priv fn gpu_pipeline(mut g: Gpu, r: Recipe) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    g.nest.clear()
+    let entry = g.nest.put(b"main\0", { to, xs, n => vk.Memory.bytes(to, xs, n) })
+    let stages = g.nest.put([
+        vk.ShaderStage { stage: vk.SHADER_VERTEX, module: r.vertex, entry }
+        vk.ShaderStage { stage: vk.SHADER_FRAGMENT, module: r.fragment, entry }
+    ], { to, xs, n => vk.Memory.stages(to, xs, n) })
+    let input = nest_vertex_input(mut g.nest, r.feed)
+    let vertex_input = g.nest.put([input], { to, xs, n => vk.Memory.vertex_input(to, xs, n) })
+    let assembly = g.nest.put([vk.InputAssemblyState { topology: vk.TRIANGLE_LIST }], { to, xs, n => vk.Memory.assembly(to, xs, n) })
+    let viewport = g.nest.put([vk.ViewportState {}], { to, xs, n => vk.Memory.viewport(to, xs, n) })
+    let raster = g.nest.put([vk.RasterState {}], { to, xs, n => vk.Memory.raster(to, xs, n) })
+    let multisample = g.nest.put([vk.MultisampleState { samples: r.samples }], { to, xs, n => vk.Memory.multisample(to, xs, n) })
+    let targets: Vec<vk.BlendAttachment> = match r.blend {
+        .Some(b) => plates_blend(b, r.plates, g.link.independent_blend)
+        .None => [vk.BlendAttachment { enable: if r.over { 1 } else { 0 }, ..blend_state(.KnockOut) }]
+    }
+    let attachments = g.nest.put(targets, { to, xs, n => vk.Memory.blend_attachments(to, xs, n) })
+    let blend = g.nest.put([vk.ColourBlendState { count: targets.len().to_u32(), attachments }], { to, xs, n => vk.Memory.blend(to, xs, n) })
+    let depth = if r.over { g.nest.put([vk.DepthState {}], { to, xs, n => vk.Memory.depth(to, xs, n) }) } else { 0 }
+    let states = g.nest.put([vk.DYNAMIC_VIEWPORT, vk.DYNAMIC_SCISSOR], { to, xs, n => vk.Memory.words(to, xs, n) })
+    let dynamic = g.nest.put([vk.DynamicState { count: 2, states }], { to, xs, n => vk.Memory.dynamic(to, xs, n) })
+    let pipeline: u64 = 0
+    check(vk.Api.create_pipeline(g.link.device, g.pipeline_cache, 1, vk.GraphicsPipelineCreateInfo {
+        stages, vertex_input, assembly, viewport, raster, multisample, depth, blend, dynamic, layout: r.layout, pass: r.pass
+    }, 0, mut pipeline))?
+    g.fixtures.push(.Pipeline(pipeline))
+    pipeline
+}

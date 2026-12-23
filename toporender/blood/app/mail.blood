@@ -1,0 +1,21 @@
+namespace app
+
+/// Orders for the host's workers and what has come back, kept from frame to frame.
+pub struct Mail {
+    /// Tiles on order at once.
+    width: u64
+    orders: std.VecDeque<topo.TileJob>
+    arrived: std.VecDeque<topo.LoadedTile>
+    /// For a worker to free.
+    spent: Vec<topo.Sheet>
+}
+
+priv fn mail_new(width: u64) -> Mail { Mail { width, orders: std.VecDeque.new(), arrived: std.VecDeque.new(), spent: [] } }
+
+/// Tiles that workers outside this library prepare between frames.
+pub layer Loader.Mail(mail: view Shared<Mutex<Mail>>): topo.Loader {
+    fn width() -> u64 { mail.with_mutex { m => m.width } }
+    fn start(job: topo.TileJob) { mail.with_mutex { m => m.orders.push_back(job) } }
+    fn take() -> Option<topo.LoadedTile> { mail.with_mutex { m => m.arrived.pop_front() } }
+    fn free(move sheet: topo.Sheet) { mail.with_mutex { m => m.spent.push(move sheet) } }
+}

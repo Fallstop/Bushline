@@ -1,0 +1,58 @@
+namespace bench
+
+/// How many tiles are ordered and not yet taken.
+pub service Orders { fn out() -> u64 }
+
+/// Counts the orders that go through to the loader below it.
+pub layer topo.Loader.Counted: topo.Loader, Orders needs { topo.Loader } {
+    let open: Shared<Mutex<u64>> = Shared.new_mutex(0u64)
+    fn width() -> u64 { topo.Loader.width() }
+    fn start(job: topo.TileJob) {
+        open.with_mutex { n => n += 1 }
+        topo.Loader.start(job)
+    }
+    fn take() -> Option<topo.LoadedTile> {
+        let tile = topo.Loader.take()
+        if tile.is_some() { open.with_mutex { n => n -= 1 } }
+        tile
+    }
+    fn free(move sheet: topo.Sheet) { topo.Loader.free(move sheet) }
+    fn out() -> u64 { open.with_mutex { n => n } }
+}
+
+/// Prepare the tiles named again and again, `workers` at a time, with no frames beside them, and print
+/// `workers,tiles,ms,ms_per_tile`.
+pub fn time_crew(packs: [topo.Pack], entries: [topo.Entry], workers: u64)
+needs { topo.Tiles, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio }
+fails { std.sys.IoError }
+{
+    let jobs: std.sync.Channel<topo.CrewOrder> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move jobs)
+    let done: std.sync.Channel<topo.LoadedTile> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move done)
+    scope {
+        let hired: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+        for _ in 0..workers { hired.push_linear(fork { topo.crew_work(jobs, done, packs) }) }
+        defer topo.crew_dismiss(jobs, move hired)
+        crew_rounds(jobs, done, entries, 1)
+        let start = std.sys.Clock.now()
+        crew_rounds(jobs, done, entries, CREW_ROUNDS)
+        let ms = (std.sys.Clock.now() - start).to_f64() / 1e6
+        let tiles = CREW_ROUNDS * entries.len()
+        std.sys.Stdio.write_out("$workers,$tiles,${std.text.fmt_f64_fixed(ms, 2)},${std.text.fmt_f64_fixed(ms / tiles.to_f64(), 4)}\n")?
+    }
+}
+
+priv const CREW_ROUNDS: u64 = 5
+
+/// The entries `rounds` times over, all queued at once so that workers wait for each other only at the end.
+priv fn crew_rounds(jobs: std.sync.Channel<topo.CrewOrder>, done: std.sync.Channel<topo.LoadedTile>, entries: [topo.Entry], rounds: u64) {
+    for _ in 0..rounds {
+        for entry in entries {
+            let _ = jobs.try_send(topo.CrewOrder { job: .Some(topo.TileJob { pack: 0, entry }), spent: [] })
+        }
+    }
+    for _ in 0..rounds * entries.len() {
+        let _ = (try done.recv()).ok()
+    }
+}

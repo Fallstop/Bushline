@@ -1,0 +1,16 @@
+namespace bench
+
+/// Milliseconds one `run` takes: one run to warm up, then the median of `runs`.
+pub fn median_ms(runs: u64, run: () -> () fails E) -> f64 needs { std.sys.Clock } fails E
+requires runs > 0
+{
+    run()?
+    let taken: Vec<u64> = Vec.with_capacity(runs)
+    for _ in 0..runs {
+        let start = std.sys.Clock.now()
+        run()?
+        taken.push(std.sys.Clock.now() - start)
+    }
+    taken.sort()
+    taken[runs / 2].to_f64() / 1e6
+}

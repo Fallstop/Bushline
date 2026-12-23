@@ -1,0 +1,50 @@
+namespace vulkan
+
+/// A mapped buffer written front to back and used again as submissions finish.
+priv struct Lane { pub ring: Ring, pub buffer: Buffer, priv usage: u32, priv want: Want }
+
+/// Indices into `Gpu.lanes`: one `ViewUniform` for each tile of each run, and data on its way to the GPU.
+priv const UNIFORMS: u64 = 0
+priv const STAGING: u64 = 1
+
+/// Both grow when one reservation needs more.
+priv const UNIFORM_BYTES: u64 = 1048576
+priv const STAGING_BYTES: u64 = 16777216
+/// Where tiles are written in place and only relief is staged.
+priv const STAGING_BYTES_UNIFIED: u64 = 4194304
+
+priv fn lane_open(mut b: Blocks, capacity: u64, usage: u32, want: Want) -> Lane needs { vk.Api } fails { topo.PressError } {
+    Lane { ring: Ring.new(capacity), buffer: b.buffer(capacity, usage, want)?, usage, want }
+}
+
+priv fn gpu_open_lanes(mut g: Gpu) needs { vk.Api } fails { topo.PressError } {
+    g.lanes.push(lane_open(mut g.blocks, UNIFORM_BYTES, vk.BUFFER_UNIFORM, Want { must: MAPPED, like: vk.MEMORY_DEVICE_LOCAL })?)
+    let staging = if g.link.unified { STAGING_BYTES_UNIFIED } else { STAGING_BYTES }
+    g.lanes.push(lane_open(mut g.blocks, staging, vk.BUFFER_TRANSFER_SRC, Want { must: MAPPED })?)
+}
+
+/// Room for `size` bytes, as an offset into the lane's buffer. It may submit what has been recorded and wait,
+/// so never call it inside a render pass.
+priv fn gpu_reserve(mut g: Gpu, lane: u64, size: u64, align: u64) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if size > g.lanes[lane].ring.capacity { gpu_grow_lane(mut g, lane, size)? }
+    loop {
+        if g.lanes[lane].ring.reserve(size, align) is .Some(offset) { return offset }
+        if g.flights.flying.is_empty() { gpu_submit(mut g)? }
+        gpu_wait_oldest(mut g)?
+    }
+}
+
+priv fn gpu_grow_lane(mut g: Gpu, lane: u64, size: u64) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let capacity = g.lanes[lane].ring.capacity
+    while capacity < size { capacity *= 2 }
+    let grown = lane_open(mut g.blocks, capacity, g.lanes[lane].usage, g.lanes[lane].want)?
+    errdefer g.blocks.drop_buffer(grown.buffer)
+    if lane == UNIFORMS {
+        // First, as it can fail: views written to one buffer must never be read through the set of another.
+        let set = gpu_view_set(mut g, grown.buffer)?
+        if g.view_set is .Some(old) { gpu_retire(mut g, .Set(old)) }
+        g.view_set = .Some(set)
+    }
+    gpu_retire(mut g, .Buffer(g.lanes[lane].buffer))
+    g.lanes[lane] = grown
+}

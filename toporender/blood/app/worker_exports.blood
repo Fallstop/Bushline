@@ -1,0 +1,92 @@
+namespace app
+
+// What any thread may call. Each handle but a pack's is for one thread at a time.
+
+/// Everything a tile worker keeps from tile to tile.
+priv linear struct Shop { pack: Shared<topo.Pack>, tools: topo.Workshop }
+
+/// How many workers to hire for the main pack on this phone.
+@export("topo_crew_size")
+pub fn topo_crew_size() -> u32 { provide { std.sys.Host } { topo.crew_here().to_u32() } }
+
+/// Read a pack from the start of its file. 0 if that is no pack a map can use.
+@export("topo_pack_open")
+pub fn topo_pack_open(head: [u8]) -> u64 {
+    let .Some(pack) = (try topo.Pack.open(head)).ok() else { return 0 }
+    // Every wider level is made from this one.
+    if !pack.entries.any({ e => e.key.level == 0 }) { return 0 }
+    pack_box(Shared.new(move pack))
+}
+
+/// The handle of a box, or 0 when there is no room for one.
+priv fn pack_box(move pack: Shared<topo.Pack>) -> u64 {
+    match std.hot.try_box_new_shared(move pack) {
+        .Ok(handle) => handle
+        .Err(back) => {
+            Shared.release(move back)
+            0
+        }
+    }
+}
+
+@export("topo_pack_close")
+pub fn topo_pack_close(pack: u64) {
+    if std.hot.try_box_into_inner<Shared<topo.Pack>>(pack) is .Some(p) { Shared.release(move p) }
+}
+
+/// Another hold on a pack, whoever else is looking at it.
+priv fn pack_shared(pack: u64) -> Option<Shared<topo.Pack>> {
+    std.hot.try_with_box<Shared<topo.Pack>, Shared<topo.Pack>>(pack) { p => p.share() }
+}
+
+priv fn pack_copy(move pack: Shared<topo.Pack>) -> topo.Pack {
+    defer Shared.release(move pack)
+    Shared.with(pack) { p => p.clone() }
+}
+
+/// A shop for tiles of a pack, or 0.
+@export("topo_shop_open")
+pub fn topo_shop_open(pack: u64) -> u64 {
+    let .Some(shared) = pack_shared(pack) else { return 0 }
+    match std.hot.try_box_new_shared(Shop { pack: shared, tools: topo.Workshop.new(topo.vectors_narrow()) }) {
+        .Ok(handle) => handle
+        .Err(back) => {
+            shop_close(move back)
+            0
+        }
+    }
+}
+
+@export("topo_shop_close")
+pub fn topo_shop_close(shop: u64) { if std.hot.try_box_into_inner<Shop>(shop) is .Some(s) { shop_close(move s) } }
+
+priv fn shop_close(move shop: Shop) {
+    let Shop { pack, .. } = move shop
+    Shared.release(move pack)
+}
+
+/// Prepare the ordered tile from its `block` and leave the sheet's handle in `sheet`.
+@export("topo_shop_prepare")
+pub fn topo_shop_prepare(shop: u64, order: WireOrder, block: [u8], mut sheet: u64) -> i32 {
+    let .Some(s) = std.hot.try_box_take<Shop>(shop) else { return 0 }
+    let Shop { pack, tools } = move s
+    let made = Shared.with(pack) { p => try tools.prepare(p, wire_entry(order), block) }
+    std.hot.box_put(shop, Shop { pack, tools: move tools })
+    let .Ok(whole) = made else { return BAD_BLOCK }
+    sheet = std.hot.box_new_shared(move whole)
+    DONE
+}
+
+@export("topo_sheet_free")
+pub fn topo_sheet_free(sheet: u64) { let _ = std.hot.try_box_drop<topo.Sheet>(sheet) }
+
+@export("topo_spent_free")
+pub fn topo_spent_free(spent: u64) { let _ = std.hot.try_box_drop<Vec<topo.Sheet>>(spent) }
+
+/// Write what `topo_engine_compiled` gave. The caller sees to it that only one is written at a time.
+@export("topo_compiled_write")
+pub fn topo_compiled_write(parcel: u64) -> i32 {
+    let .Some(p) = std.hot.try_box_into_inner<CompiledParcel>(parcel) else { return 0 }
+    let written = provide { std.sys.Host } { try p.write() }
+    if written.is_ok() { DONE } else { NOT_WRITTEN }
+}

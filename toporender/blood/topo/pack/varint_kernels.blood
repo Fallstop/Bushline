@@ -1,0 +1,167 @@
+// Kernel: varints_unpack_fours and varints_unpack_pairs find, join and store the varints that start in each eight bytes at once.
+// Reference: topo/pack/wire_tests.blood#wire_uint_plain
+// Test: topo/pack/varints_tests.blood#varints unpacked ahead are those read one by one
+namespace topo
+
+// Two ways to the same varints. Eight 32-bit lanes with no branches suit 256-bit vectors. With 128-bit ones that
+// is twice the work, and it pays to use 16-bit lanes and to branch for the few varints that do not fit them.
+
+/// Whether this processor's vectors are 128 bits wide. The standard library tells which processor it is only
+/// while the program runs.
+pub fn vectors_narrow() -> bool {
+    provide { std.sys.Env.Empty } { std.os.host_arch() == .Some(std.os.CpuArch.Aarch64) }
+}
+
+/// Bytes read past the last eight.
+priv const VARINT_SPARE: u64 = 10
+
+/// For each pattern of eight bytes that start a varint, the four bytes from each start.
+priv const VARINT_STARTS: [u8; 8192] = varint_starts()
+
+priv fn varint_starts() -> [u8; 8192] {
+    let table: [u8; 8192] = [16; 8192]
+    for starts in 0..256 {
+        let lane: u64 = 0
+        for at in 0..8 {
+            if starts >> at & 1 == 0 { continue }
+            for i in 0..4 { table[starts * 32 + lane * 4 + i] = (at + i).to_u8() }
+            lane += 1
+        }
+    }
+    table
+}
+
+/// For each pattern of starts among nine bytes, the first two bytes of each varint that starts in the first
+/// eight. 16 stands for no byte.
+priv const VARINT_PAIRS: [u8; 8192] = varint_pairs()
+/// For the same patterns, how many varints start in the first eight bytes.
+priv const VARINT_COUNTS: [u8; 512] = varint_counts()
+
+priv fn varint_pairs() -> [u8; 8192] {
+    let table: [u8; 8192] = [16; 8192]
+    for starts in 0..512 {
+        let lane: u64 = 0
+        for at in 0..8 {
+            if starts >> at & 1 == 0 { continue }
+            table[starts * 16 + lane * 2] = at.to_u8()
+            if starts >> (at + 1) & 1 == 0 { table[starts * 16 + lane * 2 + 1] = (at + 1).to_u8() }
+            lane += 1
+        }
+    }
+    table
+}
+
+priv fn varint_counts() -> [u8; 512] {
+    let table: [u8; 512] = [0; 512]
+    for starts in 0..512u64 { table[starts] = (starts & 255).popcount().to_u8() }
+    table
+}
+
+/// Unpack the varints that start in up to `windows` times eight bytes from `from`, where one must start. Answers
+/// how many there are and how many eights they were in: none if a long varint is near.
+priv fn varints_unpack_fours(bytes: [u8], from: u64, windows: u64, mut values: [u32; 1056]) -> (u64, u64) {
+    let tried = windows
+    while tried > 0 {
+        if varints_fours(bytes, from, tried, mut values) is .Some(count) { return (count, tried) }
+        // Most likely the list ends in there, and what follows it is no varint at all.
+        tried /= 2
+    }
+    (0, 0)
+}
+
+/// The same for all of the eights or `None`, if a varint is longer than four bytes.
+@overflow(wrap)
+priv fn varints_fours(bytes: [u8], from: u64, windows: u64, mut values: [u32]) -> Option<u64>
+requires from > 0 && windows <= 128 && from + 8 * windows + VARINT_SPARE <= bytes.len() && values.len() == 1056
+{
+    let count: u64 = 0
+    // Not zero in a lane while every varint in it has ended.
+    let least = std.simd.u32x8.splat(0x80808080)
+    let first: u64 = 1
+    for i in 0..windows {
+        let at = from + 8 * i
+        // A varint starts where the byte before has no top bit. One bit to a byte, then gathered in one byte.
+        let starts = (~std.bytes.load_u64_le(bytes, at - 1) >> 7 & 0x0101010101010101) | first
+        first = 0
+        let pattern = starts * 0x0102040810204080 >> 56
+        let four = varint_lanes(std.simd.u8x16.load(bytes, at), std.simd.u8x32.load(VARINT_STARTS, pattern * 32))
+        // Drop what follows the first byte without a top bit, then join the seven-bit groups.
+        let ends = ~four & 0x80808080
+        least = least.min(ends)
+        let own = four & (ends ^ (ends - 1))
+        let twos = (own & 0x007f007f) | (own >> 1 & 0x3f803f80)
+        let whole = (twos & 0x3fff) | (twos >> 2 & 0x0fffc000)
+        whole.store_slice(mut values, count)
+        count += starts * 0x0101010101010101 >> 56
+    }
+    if least.reduce_min() == 0 { .None } else { .Some(count) }
+}
+
+/// Deal bytes out to eight 32-bit lanes.
+@inline(always) priv fn varint_lanes(bytes: simd<u8, 16>, to: simd<u8, 32>) -> simd<u32, 8> {
+    let t: [u8; 32] = [0; 32]
+    bytes.store(mut t, 0)
+    bytes.store(mut t, 16)
+    std.simd.u8x32.load(t, 0).swizzle(to).store(mut t, 0)
+    std.simd.u32x8.load(t, 0)
+}
+
+/// `varints_unpack_fours` for 128-bit vectors. It stops at an eight in or before which a varint of more than
+/// three bytes starts, which is rare in a list and common in what follows one.
+@overflow(wrap)
+priv fn varints_unpack_pairs(bytes: [u8], from: u64, windows: u64, mut values: [u32; 1056]) -> (u64, u64)
+requires windows <= 128 && (windows == 0 || from + 8 * windows + VARINT_SPARE <= bytes.len())
+{
+    if windows == 0 { return (0, 0) }
+    let count: u64 = 0
+    // The eights with a varint of three bytes: which one, how many varints come before it, and its starts.
+    let longs: [u64; 128] = [0; 128]
+    let held: u64 = 0
+    // Whether a varint starts in the first byte.
+    let first: u64 = 1
+    let word = std.bytes.load_u64_le(bytes, from)
+    let done: u64 = 0
+    while done < windows {
+        let at = from + 8 * done
+        // Loaded ahead of the vector, or compilers take them from its lanes, which is slower.
+        let after = std.bytes.load_u64_le(bytes, at + 8)
+        let longer = word & std.bytes.load_u64_le(bytes, at + 1) & 0x8080808080808080
+        if longer & std.bytes.load_u64_le(bytes, at + 2) != 0 { break }
+        // A varint starts after a byte with no top bit. One bit to a byte, then gathered in one byte.
+        let ends = (~word >> 7 & 0x0101010101010101) * 0x0102040810204080 >> 56
+        let starts = ends << 1 | first
+        first = ends >> 7
+        let pair = varint_pair(std.simd.u8x16.load(bytes, at).swizzle(std.simd.u8x16.load(VARINT_PAIRS, starts * 16)))
+        varint_widen((pair & 0x7f) | (pair >> 1 & 0x3f80)).store_slice(mut values, count)
+        // Whether there is one is hard to guess, so it is noted without a branch.
+        longs[held] = done << 32 | count << 16 | starts
+        held += if longer != 0 { 1 } else { 0 }
+        count += VARINT_COUNTS[starts].to_u64()
+        word = after
+        done += 1
+    }
+    for long in longs[..held] {
+        let to = long >> 16 & 0xffff
+        let eight = std.simd.u8x16.load(bytes, from + 8 * (long >> 32))
+        let places = std.simd.u8x16.load(VARINT_PAIRS, (long & 511) * 16)
+        // A lane is negative if its second byte goes on.
+        let thirds = varint_pair(eight.swizzle(places + 2)) & (varint_pair(eight.swizzle(places)) >> 15) & 0x7f
+        let whole = std.simd.u32x8.load_slice(values, to) | varint_widen(thirds) << 14
+        whole.store_slice(mut values, to)
+    }
+    (count, done)
+}
+
+@inline(always) priv fn varint_pair(v: simd<u8, 16>) -> simd<i16, 8> {
+    let t: [u8; 16] = [0; 16]
+    v.store(mut t, 0)
+    std.simd.i16x8.load(t, 0)
+}
+
+/// Sixteen bits to thirty-two. None is negative.
+@inline(always) priv fn varint_widen(v: simd<i16, 8>) -> simd<u32, 8> {
+    std.simd.u32x8.from_array([
+        v.lane(0).to_u32(), v.lane(1).to_u32(), v.lane(2).to_u32(), v.lane(3).to_u32()
+        v.lane(4).to_u32(), v.lane(5).to_u32(), v.lane(6).to_u32(), v.lane(7).to_u32()
+    ])
+}

@@ -1,0 +1,45 @@
+namespace topo
+
+/// Turns polygons into triangles, exactly: the triangles cover the region the winding rule fills and nothing
+/// else. Only where two edges cross off the grid do they bend, by less than one unit, to meet on it.
+/// Holds scratch, so a warm one does not touch the heap.
+pub struct Filler {
+    priv sweep: FillSweep
+    priv snap: FillSnap
+    /// Room for the triangles of a small ring.
+    priv corners: Vec<u32>
+}
+
+pub fn Filler.new() -> Filler {
+    Filler { sweep: fill_sweep_new(), snap: fill_snap_new(), corners: Vec.filled(3 * MONOTONE_POINTS, 0) }
+}
+
+/// Append the triangles of the polygon whose outlines are `rings` of `points`, each closed.
+/// Every triangle runs counter-clockwise with y up. They share corners and never overlap, and every distinct
+/// input point on the region's edge is one of their corners. A ring of fewer than three points, not counting any that
+/// repeat the one before, encloses nothing and splits no edges.
+pub fn Filler.fill(mut f: Filler, points: [Point], rings: [Span], winding: Winding, mut out: Triangles) {
+    if rings.len() == 1 {
+        let ring = points[rings[0].start.to_u64()..rings[0].end.to_u64()]
+        if fill_monotone(mut f.corners, ring, mut out) || fill_ears(mut f.corners, ring, mut out) { return }
+    }
+    if !fill_sweep(mut f.sweep, points, rings, winding, mut out) { f.fill_crossed(points, rings, winding, mut out) }
+}
+
+/// `fill` for outlines that most likely cross, quicker if they do.
+pub fn Filler.fill_crossed(mut f: Filler, points: [Point], rings: [Span], winding: Winding, mut out: Triangles) {
+    snap_round(mut f.snap, points, rings)
+    let clean = fill_sweep(mut f.sweep, f.snap.points, f.snap.rings, winding, mut out)
+    // Snap rounding never leaves a crossing.
+    assert clean
+}
+
+/// The turn from a-b to a-c, doubled area: positive when c lies left of a-b. Exact within the `Point` bound.
+@overflow(wrap)
+@inline priv fn shape_turn(a: Point, b: Point, c: Point) -> i64 {
+    (b.x.to_i64() - a.x.to_i64()) * (c.y.to_i64() - a.y.to_i64())
+        - (b.y.to_i64() - a.y.to_i64()) * (c.x.to_i64() - a.x.to_i64())
+}
+
+/// No vertex, edge, link or span.
+priv const SHAPE_NONE: u32 = 0xffff_ffff

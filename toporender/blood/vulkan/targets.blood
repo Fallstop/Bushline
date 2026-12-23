@@ -1,0 +1,62 @@
+namespace vulkan
+
+/// Where plates become colour. `set` shows it to a host's frame, once it has been in one.
+priv struct Target { image: Image, framebuffer: u64, width: u32, height: u32, set: Option<DescriptorSet> = .None }
+
+priv fn gpu_new_target(mut g: Gpu, width: u32, height: u32) -> topo.TargetId needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if width == 0 || height == 0 { fail .Refused { code: vk.INITIALIZATION_FAILED } }
+    let image = g.blocks.image(vk.ImageCreateInfo {
+        format: TARGET_FORMAT, extent: vk.Extent3 { width, height }, mips: 1, layers: 1, samples: 1
+        usage: vk.IMAGE_COLOUR | vk.IMAGE_SAMPLED | vk.IMAGE_TRANSFER_SRC
+    })?
+    errdefer gpu_retire(mut g, .Image(image))
+    let framebuffer = gpu_framebuffer(mut g, g.passes.compose, [image.view], width, height)?
+    errdefer gpu_retire(mut g, .Framebuffer(framebuffer))
+    // A target read before anything is composed on it holds rubbish, but legally.
+    image_turn(gpu_commands(mut g)?, image.handle, FRESH, SAMPLED)
+    let (slot, generation) = g.targets.put(Target { image, framebuffer, width, height })
+    topo.TargetId { slot, generation }
+}
+
+priv fn gpu_drop_target(mut g: Gpu, target: Target) needs { vk.Api } {
+    gpu_retire(mut g, .Framebuffer(target.framebuffer))
+    gpu_retire(mut g, .Image(target.image))
+    if target.set is .Some(set) { gpu_retire(mut g, .Set(set)) }
+}
+
+priv fn gpu_compose(mut g: Gpu, width: u32, height: u32, samples: u32, id: topo.TargetId, paper: topo.Paper)
+    needs { vk.Api, vk.Memory } fails { topo.PressError }
+{
+    let .Some(i) = plates_index(g, width, height, samples) else { fail .StaleHandle }
+    if !g.plates[i].whole { fail .Refused { code: vk.INITIALIZATION_FAILED } }
+    let set = g.plates[i].set
+    let .Some(target) = g.targets.find(id.slot, id.generation) else { fail .StaleHandle }
+    let (framebuffer, w, h) = (target.framebuffer, target.width, target.height)
+    gpu_ink(mut g)?
+    let commands = gpu_commands(mut g)?
+    gpu_begin_pass(mut g, commands, g.passes.compose, framebuffer, w, h)
+    vk.Api.bind_pipeline(commands, 0, match paper { .White => g.compose_white, .Clear => g.compose_clear })
+    vk.Api.bind_sets(commands, 0, g.compose_layout, 0, 1, [set.handle], 0, [0])
+    vk.Api.draw(commands, 3, 1, 0, 0)
+    vk.Api.end_pass(commands)
+    gpu_submit(mut g)?
+}
+
+priv fn gpu_read(mut g: Gpu, id: topo.TargetId, mut out: Vec<u8>) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let .Some(target) = g.targets.find(id.slot, id.generation) else { fail .StaleHandle }
+    let (image, extent) = (target.image.handle, vk.Extent3 { width: target.width, height: target.height })
+    let size = extent.width.to_u64() * extent.height.to_u64() * 4
+    let buffer = g.blocks.buffer(size, vk.BUFFER_TRANSFER_DST, Want { must: MAPPED, like: vk.MEMORY_HOST_CACHED })?
+    // Retired at once: it lives until the copy has finished, and nothing reuses its memory before this returns.
+    defer gpu_retire(mut g, .Buffer(buffer))
+    let commands = gpu_commands(mut g)?
+    image_turn(commands, image, SAMPLED, COPIED_FROM)
+    vk.Api.copy_from_image(commands, image, vk.LAYOUT_TRANSFER_SRC, buffer.handle, 1, vk.BufferImageCopy { buffer_offset: 0, extent })
+    let barrier = vk.MemoryBarrier { from_access: vk.ACCESS_TRANSFER_WRITE, to_access: vk.ACCESS_HOST_READ }
+    vk.Api.memory_barrier(commands, vk.STAGE_TRANSFER, vk.STAGE_HOST, 0, 1, barrier, 0, 0, 0, 0)
+    image_turn(commands, image, COPIED_FROM, SAMPLED)
+    gpu_settle(mut g)?
+    out.clear()
+    out.resize_u8(size, 0)
+    vk.Memory.read(mut out, buffer.piece.address, std.ffi.CSize.from_u64(size))
+}

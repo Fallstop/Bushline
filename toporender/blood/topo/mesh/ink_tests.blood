@@ -1,0 +1,60 @@
+namespace topo
+
+priv fn ink_sample() -> Inks {
+    Inks {
+        plates: []
+        colours: [
+            Assignment { r: 0, g: 0, b: 0, ink: Ink { plate: 2, coverage: 255 } }
+            Assignment { r: 209, g: 231, b: 245, ink: Ink { plate: 1, coverage: 40 } }
+            Assignment { r: 127, g: 127, b: 127, ink: Ink { plate: 2, coverage: 128 } }
+        ]
+    }
+}
+
+test "a style colour prints with its own ink" {
+    let inks = ink_sample()
+    assert inks.assign(Colour { r: 209, g: 231, b: 245, a: 255 }) == Ink { plate: 1, coverage: 40 }
+    assert inks.assign(Colour { r: 0, g: 0, b: 0, a: 255 }) == Ink { plate: 2, coverage: 255 }
+}
+
+test "a translucent colour blends with white paper first" {
+    let inks = ink_sample()
+    // 255 - 128 = 127: half black is the grey.
+    assert inks.assign(Colour { r: 0, g: 0, b: 0, a: 128 }) == Ink { plate: 2, coverage: 128 }
+    // Nothing at all, whatever its hue, is white.
+    assert inks.assign(Colour { r: 12, g: 200, b: 3, a: 0 }) == Ink { plate: 0, coverage: 0 }
+}
+
+test "white is no ink and an unknown colour is solid on the first plate" {
+    let inks = ink_sample()
+    assert inks.assign(Colour { r: 255, g: 255, b: 255, a: 255 }) == Ink { plate: 0, coverage: 0 }
+    assert inks.assign(Colour { r: 1, g: 2, b: 3, a: 255 }) == Ink { plate: 0, coverage: 255 }
+}
+
+test "only an erase with no ink of its own does nothing" {
+    let white = ink_word(Ink { plate: 0, coverage: 0 })
+    assert ink_erases_nothing(white, .Erase)
+    assert !ink_erases_nothing(white, .KnockOut) && !ink_erases_nothing(white, .Overprint)
+    assert !ink_erases_nothing(ink_word(Ink { plate: 3, coverage: 1 }), .Erase)
+    assert !ink_erases_nothing(ink_of_pattern(0), .Erase)
+    assert ink_of_pattern(4) >> 16 == 5
+}
+
+priv fn pick(ink: u32, blend: Blend, erased: u32, lines: bool) -> PlateSet {
+    if lines { ink_line_plates(ink, blend, erased) } else { ink_plates(ink, blend, erased) }
+}
+
+test "a mark prints on one target unless it needs both" {
+    let (green, contour) = (2u32 << 8 | 200, 3u32 << 8 | 200)
+    for lines in [false, true] {
+        assert pick(green, .Overprint, 0, lines) == .Low && pick(green, .Overprint, 63, lines) == .Low && pick(green, .Erase, 63, lines) == .Low
+        assert pick(contour, .Overprint, 0, lines) == .High && pick(contour, .Overprint, 1 << 4, lines) == .High && pick(contour, .Erase, 63, lines) == .High
+        // A knock-out takes away what is on the other, and so may a pattern hold any plate.
+        assert pick(contour, .KnockOut, 0, lines) == .All && pick(green, .KnockOut, 0, lines) == .All && pick(1 << 16, .Overprint, 0, lines) == .All
+        // Ink that a later mark erases has still been printed.
+        assert pick(contour, .Overprint, 1 << 3, lines) == .All
+    }
+    // Too faint to tell from bare paper, whole or at the edge of a line.
+    assert ink_plates(3 << 8 | 3, .Overprint, 0) == .All && ink_plates(3 << 8 | 90, .Overprint, 0) == .High
+    assert ink_line_plates(3 << 8 | 90, .Overprint, 0) == .All
+}

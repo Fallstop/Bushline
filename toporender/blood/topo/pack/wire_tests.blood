@@ -1,0 +1,119 @@
+namespace topo
+
+/// Append `v` as the pack writer does: seven bits a byte, lowest first.
+priv fn wire_put_uint(mut out: std.bytes.Bytes, v: u64) {
+    let rest = v
+    while rest >= 128 {
+        out.push_byte((rest & 127 | 128).to_u8())
+        rest >>= 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+/// Append `v` zigzagged.
+priv fn wire_put_int(mut out: std.bytes.Bytes, v: i64) { wire_put_uint(mut out, ((v << 1) ^ (v >> 63)).to_u64()) }
+
+/// Append a point as its difference from the last one.
+priv fn wire_put_step(mut out: std.bytes.Bytes, dx: i64, dy: i64) {
+    wire_put_int(mut out, dx)
+    wire_put_int(mut out, dy)
+}
+
+priv fn wire_put_f32(mut out: std.bytes.Bytes, v: f32) { out.push_u32_le(v.to_bits()) }
+priv fn wire_put_f64(mut out: std.bytes.Bytes, v: f64) { out.push_u64_le(v.to_bits()) }
+
+priv fn wire_put_text(mut out: std.bytes.Bytes, s: str) {
+    wire_put_uint(mut out, s.len())
+    out.push_str(s)
+}
+
+/// What `wire_uint` does, a byte at a time.
+priv fn wire_uint_plain(mut w: Wire) -> u64 fails { PackError } {
+    let value: u64 = 0
+    for i in 0..10 {
+        let b = wire_u8(mut w)?.to_u64()
+        value |= (b & 127) << (7 * i)
+        if b < 128 { return value }
+    }
+    fail .LongVarint
+}
+
+test "varints read back what LEB128 and zigzag wrote" {
+    let w = wire_new(b"\x00\x7f\x80\x01\xff\xff\x03")
+    assert wire_uint(mut w)? == 0
+    assert wire_uint(mut w)? == 127
+    assert wire_uint(mut w)? == 128
+    assert wire_uint(mut w)? == 65535
+    assert wire_left(w) == 0
+    let z = wire_new(b"\x00\x01\x02\x7f\x80\x01")
+    assert wire_int(mut z)? == 0
+    assert wire_int(mut z)? == -1
+    assert wire_int(mut z)? == 1
+    assert wire_int(mut z)? == -64
+    assert wire_int(mut z)? == 64
+}
+
+test "varints of every length round trip" {
+    let out = std.bytes.Bytes.new()
+    for shift in 0..64 {
+        let bit: u64 = 1u64 << shift
+        wire_put_uint(mut out, bit)
+        wire_put_uint(mut out, bit - 1)
+        wire_put_int(mut out, bit.to_i64())
+        wire_put_int(mut out, -((bit - 1).to_i64()))
+    }
+    let w = wire_new(out)
+    for shift in 0..64 {
+        let bit: u64 = 1u64 << shift
+        assert wire_uint(mut w)? == bit
+        assert wire_uint(mut w)? == bit - 1
+        assert wire_int(mut w)? == bit.to_i64()
+        assert wire_int(mut w)? == -((bit - 1).to_i64())
+    }
+    assert wire_left(w) == 0
+}
+
+test "varints are those the plain loop reads" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    // Few bytes without a top bit make long varints, and those too long.
+    for ends in [1u64, 2, 4, 40] {
+        for n in 0..40 {
+            let bytes: Vec<u8> = [(rng.next() | if rng.below(ends) == 0 { 0 } else { 128 }).to_u8() for _ in 0..n]
+            let (w, plain) = (wire_new(bytes), wire_new(bytes))
+            loop {
+                let expected = try wire_uint_plain(mut plain)
+                assert (try wire_uint(mut w)) == expected
+                if expected.is_err() { break }
+                assert w.at == plain.at
+            }
+        }
+    }
+}
+
+test "damaged numbers are refused by name" {
+    let empty = wire_new(b"")
+    assert (try wire_u8(mut empty)).err() == .Some(PackError.Truncated)
+    let cut = wire_new(b"\x80")
+    assert (try wire_uint(mut cut)).err() == .Some(PackError.Truncated)
+    let long = wire_new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01")
+    assert (try wire_uint(mut long)).err() == .Some(PackError.LongVarint)
+    let wide = wire_new(b"\x80\x80\x80\x80\x10")
+    assert (try wire_u32(mut wide)).err() == .Some(PackError.OutOfRange)
+    let list = wire_new(b"\x03\x00\x00")
+    assert (try wire_count(mut list)).err() == .Some(PackError.Implausible)
+    let nan = wire_new(b"\x00\x00\xc0\x7f")
+    assert (try wire_f32(mut nan)).err() == .Some(PackError.NotFinite)
+}
+
+test "points add up their differences and stay in reach" {
+    let out = std.bytes.Bytes.new()
+    wire_put_step(mut out, 5, -7)
+    wire_put_step(mut out, -300, 7)
+    wire_put_step(mut out, WIRE_REACH, 0)
+    wire_put_step(mut out, 296, 0)
+    let w = wire_new(out)
+    assert wire_point(mut w)? == Point { x: 5, y: -7 }
+    assert wire_point(mut w)? == Point { x: -295, y: 0 }
+    assert wire_point(mut w)?.x.to_i64() == WIRE_REACH - 295
+    assert (try wire_point(mut w)).err() == .Some(PackError.OutOfRange)
+}

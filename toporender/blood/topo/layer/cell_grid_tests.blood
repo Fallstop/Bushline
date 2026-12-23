@@ -1,0 +1,50 @@
+namespace topo
+
+test "a range holds the cells a view touches and no more" {
+    let cell = (100u32, 50u32)
+    assert CellRange.of(Rect.of_size(100.0, 50.0), cell) == CellRange { x0: 0, y0: 0, x1: 0, y1: 0 }
+    let r = CellRange.of(Rect { x0: -0.5, y0: 49.0, x1: 200.5, y1: 101.0 }, cell)
+    assert r == CellRange { x0: -1, y0: 0, x1: 2, y1: 2 } && r.count() == 12.0
+    assert r.rect(cell) == Rect { x0: -100.0, y0: 0.0, x1: 300.0, y1: 150.0 }
+    assert r.has(CellKey { x: 2, y: 2 }) && !r.has(CellKey { x: 3, y: 0 }) && r.grown(1).has(CellKey { x: 3, y: 3 })
+}
+
+test "cells on screen come before the ring, each lot nearest the middle first" {
+    let r = CellRange { x0: 0, y0: 0, x1: 2, y1: 0 }
+    let order = r.order((100, 100), (260.0, 40.0))
+    assert order.len() == 15
+    assert order[0] == CellKey { x: 2, y: 0 } && order[1] == CellKey { x: 1, y: 0 } && order[2] == CellKey { x: 0, y: 0 }
+    assert order[3..].all({ k => !r.has(k) }) && order[14] == CellKey { x: -1, y: 1 }
+}
+
+test "the ring ahead is the part on the side the view travels to" {
+    let r = CellRange { x0: 0, y0: 0, x1: 3, y1: 2 }
+    let east = cell_travel((0.0, 0.0), .Some((0.0, 0.0)), (50.0, 0.0), (100, 100))
+    assert east == (0.5, 0.0)
+    // A camera that repeats itself keeps the heading it had.
+    assert cell_travel(east, .Some((50.0, 0.0)), (50.0, 0.0), (100, 100)) == east
+    assert r.heads_for(CellKey { x: 4, y: 1 }, east) && r.heads_for(CellKey { x: 4, y: 3 }, east)
+    assert !r.heads_for(CellKey { x: -1, y: 1 }, east) && !r.heads_for(CellKey { x: 2, y: 3 }, east)
+    assert !r.heads_for(CellKey { x: 4, y: 1 }, (0.0, 0.0))
+    assert r.reach(east, false) == CellRange { x1: 4, ..r } && r.reach(east, true) == r.grown(1)
+}
+
+test "a target rests before it is drawn into again, and only a few of the right size are kept" {
+    provide { Press.Record } {
+        let pool = TargetPool.new()
+        let size = (64u32, 32u32)
+        let taken: Vec<CellTarget> = []
+        for _ in 0..6 { taken.push(pool.take(size)?) }
+        for t in taken { pool.retire(1, t) }
+        pool.settle(3, size)
+        assert pool.take(size)?.id != taken[0].id && PressJournal.counts().targets_held == 7
+        pool.settle(4, size)
+        assert PressJournal.counts().targets_held == 7
+        pool.trim(TARGET_SPARE)
+        assert PressJournal.counts().targets_held == 5 && pool.bytes() == 4 * 64 * 32 * 4
+        let again = pool.take(size)?
+        assert taken.any({ t => t.id == again.id })
+        pool.settle(5, (32, 32))
+        assert pool.bytes() == 0 && PressJournal.counts().targets_held == 2
+    }
+}

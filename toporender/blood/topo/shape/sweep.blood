@@ -1,0 +1,263 @@
+namespace topo
+
+/// An active edge, one the sweep line crosses. It points up the sweep, which runs by y and then x.
+/// Where one ring edge ends and another begins the same `FillEdge` carries on.
+@derive(Copy)
+priv struct FillEdge {
+    /// A point on its line, at or below where the edge now begins, and the way from there to its upper end.
+    from: Point
+    run: Point
+    /// Its reach across from there.
+    min_x: i32
+    max_x: i32
+    /// The vertex at its upper end.
+    end: u32
+    /// The winding number on its right. The one on its left is its left neighbour's.
+    right: i32
+    /// Its neighbours left and right.
+    before: u32
+    after: u32
+}
+
+/// A sweep up the plane over the edges in left to right order, splitting the filled region into pieces monotone in y.
+/// Touching and overlapping edges are split where they meet, which moves nothing.
+/// `edges`, `spans`, `links` and `corners` are always as long as they may have to be; `used` says how much counts.
+priv struct FillSweep {
+    ranks: FillRanks
+    /// One for each vertex.
+    stops: Vec<FillStop>
+    /// The first two are walls left and right of everything.
+    edges: Vec<FillEdge>
+    /// For each edge the filled span on its right, if this is a span's left edge.
+    spans: Vec<FillSpan>
+    links: Vec<FillLink>
+    /// Three output indices for each triangle.
+    corners: Vec<u32>
+    used: FillUsed
+    fan: Vec<FillLeaf>
+    spares: Vec<FillSpare>
+    /// For each vertex, its number once strays are gone.
+    slots: Vec<u32>
+}
+
+@derive(Copy)
+priv struct FillUsed {
+    edges: u64
+    links: u64
+    corners: u64
+    /// Which bits of a winding number make a place filled.
+    mask: i32
+    /// Whether some vertex may be no corner of the region.
+    stray: bool
+}
+
+priv fn fill_sweep_new() -> FillSweep {
+    FillSweep {
+        ranks: fill_ranks_new(), stops: [], edges: [], spans: [], links: [], corners: []
+        used: FillUsed { edges: 0, links: 0, corners: 0, mask: 0, stray: false }, fan: [], spares: [], slots: []
+    }
+}
+
+priv const FILL_LEFT_WALL: u32 = 0
+priv const FILL_RIGHT_WALL: u32 = 1
+
+/// Why the sweep stopped, and before or at which vertex.
+@derive(Copy)
+priv enum FillPause { Done, Busy, Crossing }
+
+/// Triangulate, or leave `out` as it was and answer false if two edges cross between their ends.
+priv fn fill_sweep(mut s: FillSweep, points: [Point], rings: [Span], winding: Winding, mut out: Triangles) -> bool {
+    ranks_sort(mut s.ranks, points, rings)
+    let count = s.ranks.count
+    if count == 0 { return true }
+    let mask: i32 = match winding {
+        .EvenOdd => 1
+        .NonZero => -1
+    }
+    s.used = FillUsed { edges: 2, links: 0, corners: 0, mask, stray: false }
+    fill_hang(mut s)
+    let v: u32 = 0
+    while v < count {
+        fill_room(mut s, count - v.to_u64(), 0)
+        let pause = fill_calm(s.ranks.vertices[..count], mut s.stops, mut s.edges, mut s.spans, mut s.links, mut s.corners, mut s.used, mut v)
+        match pause {
+            .Done => break
+            .Crossing => return false
+            .Busy => {
+                if !fill_meet(mut s, v) { return false }
+                v += 1
+            }
+        }
+    }
+    if s.used.stray { fill_drop_strays(mut s, mut out) } else {
+        let base = out.points.len().to_u32()
+        if base != 0 {
+            for i in 0..s.used.corners { s.corners[i] += base }
+        }
+        append_slice(mut out.points, s.ranks.vertices[..count])
+    }
+    append_slice(mut out.indices, s.corners[..s.used.corners])
+    true
+}
+
+/// Make room for `calm` more calm vertices and for a busy one that `leaving` edges leave.
+@inline priv fn fill_room(mut s: FillSweep, calm: u64, leaving: u64) {
+    // A calm vertex begins two edges at most. It parts one span or turns two, which takes up to five links.
+    let edges = s.used.edges + 2 * calm + leaving
+    let links = s.used.links + 5 * calm + leaving + 8
+    if s.edges.len() < edges || s.links.len() < links { fill_grow(mut s, edges, links) }
+}
+
+@cold priv fn fill_grow(mut s: FillSweep, edges: u64, links: u64) {
+    let none = Point { x: 0, y: 0 }
+    s.edges.reserve((2 * edges).saturating_sub(s.edges.len()))
+    s.spans.reserve((2 * edges).saturating_sub(s.spans.len()))
+    while s.edges.len() < 2 * edges {
+        s.edges.push(fill_edge(none, none, 0, 0, 0, 0))
+        s.spans.push(FILL_NO_SPAN)
+    }
+    s.links.reserve((2 * links).saturating_sub(s.links.len()))
+    s.corners.reserve((6 * links).saturating_sub(s.corners.len()))
+    while s.links.len() < 2 * links {
+        s.links.push(FillLink { at: none, vertex: 0, below: 0 })
+        // Every triangle uses up a link.
+        s.corners.push(0)
+        s.corners.push(0)
+        s.corners.push(0)
+    }
+}
+
+/// Tell each vertex its neighbours in the ring, and set up the walls.
+priv fn fill_hang(mut s: FillSweep) {
+    let count = s.ranks.count
+    let blank = FillStop { prior: SHAPE_NONE, next: SHAPE_NONE, arrival: 0, busy: FILL_CALM }
+    if s.stops.len() <= count {
+        s.stops.reserve(count + 1 - s.stops.len())
+        while s.stops.len() <= count { s.stops.push(blank) }
+    }
+    s.spares.clear()
+    let repeats = count < s.ranks.places
+    if repeats {
+        for i in 0..count { s.stops[i] = blank }
+    }
+    let start: u64 = 0
+    for ring_end in s.ranks.ends {
+        let end = ring_end.to_u64()
+        if repeats { fill_hang_repeats(mut s, start, end) } else { fill_hang_ring(s.ranks.ranks[start..end], mut s.stops) }
+        start = end
+    }
+    // The walls end after everything else, at a vertex between them.
+    fill_room(mut s, count, 0)
+    let (x, up) = (1i32 << 30, Point { x: 0, y: 1 })
+    s.edges[FILL_LEFT_WALL] = fill_edge(Point { x: - x, y: 0 }, up, count.to_u32(), 0, FILL_LEFT_WALL, FILL_RIGHT_WALL)
+    s.edges[FILL_RIGHT_WALL] = fill_edge(Point { x, y: 0 }, up, count.to_u32(), 0, FILL_LEFT_WALL, FILL_RIGHT_WALL)
+}
+
+/// `ring` lists its vertices in turn, and no vertex comes twice in any ring.
+priv fn fill_hang_ring(ring: [u32], mut stops: [FillStop]) {
+    let prior = ring[ring.len() - 2]
+    let v = ring[ring.len() - 1]
+    for next in ring {
+        stops[v] = FillStop { prior, next, arrival: 0, busy: FILL_CALM }
+        prior = v
+        v = next
+    }
+}
+
+/// The same for the ring from place `start` to `end` where vertices may come again.
+priv fn fill_hang_repeats(mut s: FillSweep, start: u64, end: u64) {
+    let (prior, v) = (s.ranks.ranks[end - 2], s.ranks.ranks[end - 1])
+    for i in start..end {
+        let next = s.ranks.ranks[i]
+        if s.stops[v].prior == SHAPE_NONE {
+            s.stops[v].prior = prior
+            s.stops[v].next = next
+        } else {
+            // What leaves the vertex on a second visit is spare.
+            fill_make_busy(mut s.stops, v)
+            if prior > v { fill_spare(mut s, v, fill_leaf(s, v, prior, -1)) }
+            if next > v { fill_spare(mut s, v, fill_leaf(s, v, next, 1)) }
+        }
+        prior = v
+        v = next
+    }
+}
+
+@overflow(wrap)
+@inline(always) priv fn fill_edge(from: Point, run: Point, end: u32, right: i32, before: u32, after: u32) -> FillEdge {
+    let x = from.x + run.x
+    FillEdge { from, run, min_x: if x < from.x { x } else { from.x }, max_x: if x < from.x { from.x } else { x }, end, right, before, after }
+}
+
+/// The turn from an edge to `p`: positive when `p` lies left of it.
+@overflow(wrap)
+@inline(always) priv fn fill_side(e: FillEdge, p: Point) -> i64 {
+    e.run.x.to_i64() * (p.y.to_i64() - e.from.y.to_i64()) - e.run.y.to_i64() * (p.x.to_i64() - e.from.x.to_i64())
+}
+
+@overflow(wrap)
+@inline(always) priv fn fill_way(a: Point, b: Point) -> Point { Point { x: b.x - a.x, y: b.y - a.y } }
+
+/// Its upper end.
+@overflow(wrap)
+@inline(always) priv fn fill_tip(e: FillEdge) -> Point { Point { x: e.from.x + e.run.x, y: e.from.y + e.run.y } }
+
+/// The leftmost active edge that does not pass left of `p`.
+@inline(always) priv fn fill_locate(edges: [FillEdge], p: Point) -> u32 {
+    let at = edges[FILL_LEFT_WALL].after
+    while fill_side(edges[at], p) < 0 { at = edges[at].after }
+    at
+}
+
+/// The left edge of the filled span right of active edge `at`.
+@inline(always) priv fn fill_enclosing(edges: [FillEdge], mask: i32, at: u32) -> u32 {
+    let i = at
+    while edges[edges[i].before].right & mask != 0 { i = edges[i].before }
+    i
+}
+
+/// Whether two neighbours stay in order until one of them ends. If it ends on the other, that vertex is busy.
+@inline(always) priv fn fill_parted(mut stops: [FillStop], edges: [FillEdge], left: u32, right: u32) -> bool {
+    // Most neighbours are apart from one side to the other.
+    if edges[left].max_x < edges[right].min_x { return true }
+    fill_parted_close(mut stops, edges, left, right)
+}
+
+/// `fill_parted` by the exact turn.
+@overflow(wrap)
+@inline(never) priv fn fill_parted_close(mut stops: [FillStop], edges: [FillEdge], left: u32, right: u32) -> bool {
+    let (e, g) = (edges[left].end, edges[right].end)
+    // Which of them ends first is a coin toss, so it is worked out without a branch.
+    let first = if e < g { left } else { right }
+    let flip = (g.to_i64() - e.to_i64() - 1) >> 63
+    let gap = (fill_side(edges[left ^ right ^ first], fill_tip(edges[first])) ^ flip) - flip
+    // Two that end together leave no gap there either.
+    let together: i64 = if e == g { 1 } else { 0 }
+    if gap + together > 0 { return true }
+    if gap == 0 { fill_make_busy(mut stops, if e < g { e } else { g }) }
+    gap == 0
+}
+
+@inline priv fn fill_make_busy(mut stops: [FillStop], v: u32) {
+    if stops[v].busy == FILL_CALM { stops[v].busy = FILL_BUSY }
+}
+
+/// Append the vertices that are corners of triangles, in order, and number those anew.
+priv fn fill_drop_strays(mut s: FillSweep, mut out: Triangles) {
+    let count = s.ranks.count
+    s.slots.clear()
+    s.slots.reserve(count)
+    for _ in 0..count { s.slots.push(0) }
+    for v in s.corners[..s.used.corners] { s.slots[v] = 1 }
+    // Kept vertices move down over the strays before them.
+    let kept: u32 = 0
+    for v in 0..count {
+        let is_corner = s.slots[v]
+        s.ranks.vertices[kept] = s.ranks.vertices[v]
+        s.slots[v] = kept
+        kept += is_corner
+    }
+    let base = out.points.len().to_u32()
+    for i in 0..s.used.corners { s.corners[i] = s.slots[s.corners[i]] + base }
+    append_slice(mut out.points, s.ranks.vertices[..kept])
+}

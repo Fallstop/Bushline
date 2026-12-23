@@ -1,0 +1,4 @@
+namespace app
+
+/// The library has no program of its own.
+pub fn module() {}

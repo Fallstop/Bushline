@@ -1,0 +1,137 @@
+namespace vulkan
+
+/// The chosen GPU and one queue on it.
+priv struct Link {
+    pub instance: u64
+    pub device: u64
+    pub queue: u64
+    pub family: u32
+    pub name: str
+    pub vendor: u32
+    pub model: u32
+    /// What the driver marks its compiled pipelines with.
+    pub cache_id: [u8; 16]
+    /// Vertex data goes straight into the GPU's own memory, which the CPU can map.
+    pub unified: bool
+    /// Uniform offsets are multiples of this.
+    pub uniform_align: u64
+    pub kinds: vk.MemoryProperties
+    /// Each target of a pass may blend, or leave ink out, in its own way.
+    pub independent_blend: bool
+    /// The instance and the device are a host's, which destroys them itself.
+    pub adopted: bool = false
+}
+
+/// A Vulkan 1.1 device of a host, that uses queue 0 of `family` on the thread the renderer is called on.
+@derive(Copy)
+pub struct HostDevice { pub instance: u64, pub physical: u64, pub device: u64, pub family: u32 }
+
+@derive(Copy)
+priv struct Candidate { physical: u64, family: u32, rank: u32 }
+
+/// Open the best device with a graphics queue and Vulkan 1.1: discrete, then integrated, then anything else.
+priv fn link_open(mut nest: Nest) -> Link needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let (made, independent_blend) = link_make(mut nest, true)?
+    Link { independent_blend, ..link_describe(made) }
+}
+
+/// The device, with the features worth having enabled or with none, and whether each target may blend in its own way.
+priv fn link_make(mut nest: Nest, features: bool) -> (HostDevice, bool) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let version: u32 = 0
+    check(vk.Api.instance_version(mut version))?
+    if version < vk.API_1_1 { fail .NoDevice }
+    nest.clear()
+    let application = nest.put([vk.ApplicationInfo { api: vk.API_1_1 }], { to, xs, n => vk.Memory.application(to, xs, n) })
+    let instance: u64 = 0
+    check(vk.Api.create_instance(vk.InstanceCreateInfo { application }, 0, mut instance))?
+    errdefer vk.Api.destroy_instance(instance, 0)
+    let .Some(best) = link_choose(instance)? else { fail .NoDevice }
+
+    nest.clear()
+    let priorities = nest.put([1.0f32], { to, xs, n => vk.Memory.floats(to, xs, n) })
+    let queues = nest.put([vk.DeviceQueueCreateInfo { family: best.family, priorities }], { to, xs, n => vk.Memory.queues(to, xs, n) })
+    let has: [u32; 55] = [0; 55]
+    vk.Api.features(best.physical, mut has)
+    let independent = features && has[vk.INDEPENDENT_BLEND] == 1
+    let wanted: [u32; 55] = [0; 55]
+    if independent { wanted[vk.INDEPENDENT_BLEND] = 1 }
+    let enabled = nest.put(wanted, { to, xs, n => vk.Memory.words(to, xs, n) })
+    let device: u64 = 0
+    check(vk.Api.create_device(best.physical, vk.DeviceCreateInfo { queues, features: enabled }, 0, mut device))?
+    (HostDevice { instance, physical: best.physical, device, family: best.family }, independent)
+}
+
+/// The host's device as it is. Nothing optional is taken to be enabled, since Vulkan cannot be asked, and everything
+/// else the renderer uses is what Vulkan 1.1 promises of any device.
+priv fn link_adopt(host: HostDevice) -> Link needs { vk.Api } fails { topo.PressError } {
+    if link_properties(host.physical).api < vk.API_1_1 { fail .NoDevice }
+    Link { adopted: true, ..link_describe(host) }
+}
+
+priv fn link_describe(at: HostDevice) -> Link needs { vk.Api } {
+    let queue: u64 = 0
+    vk.Api.queue(at.device, at.family, 0, mut queue)
+    let about = link_properties(at.physical)
+    let kinds = vk.MemoryProperties { type_count: 0, types: [vk.MemoryType { flags: 0, heap: 0 }; 32], heap_count: 0, heaps: [vk.MemoryHeap { size: 0, flags: 0 }; 16] }
+    vk.Api.memory_properties(at.physical, mut kinds)
+    let all_bits: u32 = 0xffff_ffff
+    Link {
+        instance: at.instance, device: at.device, queue, family: at.family
+        name: link_name(about), vendor: about.vendor, model: about.device, cache_id: about.cache_id
+        unified: about.kind != vk.DISCRETE_GPU && memory_kind(kinds, all_bits, Want { must: MAPPED | vk.MEMORY_DEVICE_LOCAL }).is_some()
+        uniform_align: std.num.max(about.limits[vk.MIN_UNIFORM_ALIGN], 4)
+        kinds, independent_blend: false
+    }
+}
+
+priv fn link_choose(instance: u64) -> Option<Candidate> needs { vk.Api } fails { topo.PressError } {
+    let devices: [u64; 16] = [0; 16]
+    let count: u32 = 16
+    check(vk.Api.physical_devices(instance, mut count, mut devices))?
+    let best: Option<Candidate> = .None
+    for physical in devices[..count] {
+        let about = link_properties(physical)
+        if about.api < vk.API_1_1 { continue }
+        let .Some(family) = link_graphics_family(physical) else { continue }
+        let rank: u32 = match about.kind {
+            vk.DISCRETE_GPU => 3
+            vk.INTEGRATED_GPU => 2
+            vk.VIRTUAL_GPU => 1
+            _ => 0
+        }
+        if best is .Some(b) && b.rank >= rank { continue }
+        best = .Some(Candidate { physical, family, rank })
+    }
+    best
+}
+
+priv fn link_graphics_family(physical: u64) -> Option<u32> needs { vk.Api } {
+    let none = vk.QueueFamily { flags: 0, count: 0, timestamp_bits: 0, granularity: vk.Extent3 { width: 0, height: 0, depth: 0 } }
+    let families: [vk.QueueFamily; 16] = [none; 16]
+    let count: u32 = 16
+    vk.Api.queue_families(physical, mut count, mut families)
+    for i in 0u32..count {
+        if families[i].flags & vk.QUEUE_GRAPHICS != 0 { return .Some(i) }
+    }
+    .None
+}
+
+priv fn link_properties(physical: u64) -> vk.DeviceProperties needs { vk.Api } {
+    let about = vk.DeviceProperties {
+        api: 0, driver: 0, vendor: 0, device: 0, kind: 0
+        name: [0; 256], cache_id: [0; 16], limits: [0; 63], sparse: [0; 5]
+    }
+    vk.Api.properties(physical, mut about)
+    about
+}
+
+priv fn link_name(about: vk.DeviceProperties) -> str {
+    let end = std.slice.find_index(about.name, { b => b == 0 }) ?? 256
+    std.text.from_utf8_lossy(about.name[..end])
+}
+
+priv fn link_close(link: Link) needs { vk.Api } {
+    if link.adopted { return }
+    vk.Api.destroy_device(link.device, 0)
+    vk.Api.destroy_instance(link.instance, 0)
+}

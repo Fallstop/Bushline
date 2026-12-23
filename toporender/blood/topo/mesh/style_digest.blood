@@ -1,0 +1,82 @@
+namespace topo
+
+/// A hash of everything in a style that cut shapes depend on: outlines, symbols and the inks they print in.
+priv fn style_digest(style: Style) -> u64 {
+    let h = style_add(0, style.fonts.len())
+    for face in style.fonts {
+        h = style_add(h, face.units_per_em.to_bits().to_u64())
+        h = style_add(h, face.glyphs.len())
+        for g in face.glyphs {
+            h = style_add(h, g.id.to_u64())
+            h = style_add(h, g.verbs.start.to_u64() << 32 | g.verbs.end.to_u64())
+            h = style_add(h, g.nodes.start.to_u64() << 32 | g.nodes.end.to_u64())
+        }
+        h = style_add_verbs(h, face.verbs)
+        h = style_add_points(h, face.nodes)
+    }
+    h = style_add(h, style.symbols.len())
+    for symbol in style.symbols {
+        h = style_add(h, symbol.parts.len())
+        for part in symbol.parts {
+            h = style_add_verbs(h, part.verbs)
+            for n in part.nodes { h = style_add(h, n.x.to_bits().to_u64() << 32 | n.y.to_bits().to_u64()) }
+            h = style_add(h, if part.even_odd { 1 } else { 0 })
+            h = style_add(h, if part.fill is .Some(c) { style_colour_word(c) } else { std.u64.MAX })
+            if part.stroke is .Some(s) {
+                h = style_add(h, style_colour_word(s.colour))
+                h = style_add(h, s.width.to_bits().to_u64())
+                let cap = match s.cap { .Butt => 0u64, .Round => 1, .Square => 2 }
+                let join = match s.join { .Miter => 0u64, .Round => 1, .Bevel => 2 }
+                h = style_add(h, cap << 8 | join)
+            } else {
+                h = style_add(h, std.u64.MAX)
+            }
+        }
+    }
+    h = style_add(h, style.inks.colours.len())
+    for a in style.inks.colours {
+        h = style_add(h, style_colour_word(Colour { r: a.r, g: a.g, b: a.b, a: 0 }) << 16 | ink_word(a.ink).to_u64())
+    }
+    h
+}
+
+priv fn style_add_verbs(seed: u64, verbs: [Verb]) -> u64 {
+    let h = style_add(seed, verbs.len())
+    // Sixteen go into a word.
+    let (word, held) = (0u64, 0u64)
+    for verb in verbs {
+        word = word << 4 | match verb { .Move => 1, .Line => 2, .Quad => 3, .Cubic => 4, .Close => 5 }
+        held += 1
+        if held == 16 {
+            h = style_add(h, word)
+            word = 0
+            held = 0
+        }
+    }
+    style_add(h, word)
+}
+
+/// The points go into four hashes in turn, which a processor works on side by side.
+priv fn style_add_points(seed: u64, points: [Point]) -> u64 {
+    let (a, b, c, d) = (style_add(seed, points.len()), 1u64, 2u64, 3u64)
+    let fours = points.len() / 4
+    for i in 0..fours {
+        a = style_add(a, style_point_word(points[4 * i]))
+        b = style_add(b, style_point_word(points[4 * i + 1]))
+        c = style_add(c, style_point_word(points[4 * i + 2]))
+        d = style_add(d, style_point_word(points[4 * i + 3]))
+    }
+    for p in points[4 * fours..] { a = style_add(a, style_point_word(p)) }
+    style_add(style_add(style_add(a, b), c), d)
+}
+
+@inline priv fn style_point_word(p: Point) -> u64 { p.x.to_u32().to_u64() << 32 | p.y.to_u32().to_u64() }
+
+@inline priv fn style_colour_word(c: Colour) -> u64 {
+    c.r.to_u64() << 24 | c.g.to_u64() << 16 | c.b.to_u64() << 8 | c.a.to_u64()
+}
+
+@inline @overflow(wrap) priv fn style_add(h: u64, v: u64) -> u64 {
+    let x = (h ^ v) * 0x9E3779B97F4A7C15
+    x ^ (x >> 32)
+}

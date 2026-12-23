@@ -1,0 +1,85 @@
+namespace bench
+
+/// Where a frame's time went on the press, ns, and what it was asked for.
+@derive(Copy)
+pub struct PressCost {
+    pub upload_ns: u64, pub print_ns: u64, pub compose_ns: u64
+    /// Changing style, evicting tiles, and making and dropping targets.
+    pub hold_ns: u64
+    pub uploads: u32, pub runs: u32, pub draws: u32
+}
+
+priv fn press_cost_none() -> PressCost { PressCost { upload_ns: 0, print_ns: 0, compose_ns: 0, hold_ns: 0, uploads: 0, runs: 0, draws: 0 } }
+
+pub service PressMeter {
+    /// The cost since the last call.
+    fn take() -> PressCost
+}
+
+/// Times what goes through to the press below it.
+pub layer topo.Press.Metered: topo.Press, PressMeter needs { topo.Press, std.sys.Clock } {
+    let cost: Shared<Mutex<PressCost>> = Shared.new_mutex(press_cost_none())
+
+    fn upload(sheet: topo.Sheet) -> topo.TileId fails { topo.PressError } {
+        let start = std.sys.Clock.now()
+        let id = topo.Press.upload(sheet)?
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c =>
+            c.upload_ns += ns
+            c.uploads += 1
+        }
+        id
+    }
+    fn print(run: topo.PlateRun) fails { topo.PressError } {
+        let start = std.sys.Clock.now()
+        topo.Press.print(run)?
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c =>
+            c.print_ns += ns
+            c.runs += 1
+            c.draws += run.draws.len().to_u32()
+        }
+    }
+    fn compose(width: u32, height: u32, samples: u32, target: topo.TargetId, paper: topo.Paper) fails { topo.PressError } {
+        let start = std.sys.Clock.now()
+        topo.Press.compose(width, height, samples, target, paper)?
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c => c.compose_ns += ns }
+    }
+    fn add_style(style: topo.Style) -> topo.StyleId fails { topo.PressError } {
+        let start = std.sys.Clock.now()
+        let id = topo.Press.add_style(style)?
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c => c.hold_ns += ns }
+        id
+    }
+    fn use_style(style: topo.StyleId) fails { topo.PressError } {
+        let start = std.sys.Clock.now()
+        topo.Press.use_style(style)?
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c => c.hold_ns += ns }
+    }
+    fn drop_style(style: topo.StyleId) { topo.Press.drop_style(style) }
+    fn evict(tile: topo.TileId) {
+        let start = std.sys.Clock.now()
+        topo.Press.evict(tile)
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c => c.hold_ns += ns }
+    }
+    fn new_target(width: u32, height: u32) -> topo.TargetId fails { topo.PressError } {
+        let start = std.sys.Clock.now()
+        let id = topo.Press.new_target(width, height)?
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c => c.hold_ns += ns }
+        id
+    }
+    fn drop_target(target: topo.TargetId) {
+        let start = std.sys.Clock.now()
+        topo.Press.drop_target(target)
+        let ns = std.sys.Clock.now() - start
+        cost.with_mutex { c => c.hold_ns += ns }
+    }
+    fn read(target: topo.TargetId, mut out: Vec<u8>) fails { topo.PressError } { topo.Press.read(target, mut out)? }
+    fn wait_idle() fails { topo.PressError } { topo.Press.wait_idle()? }
+    fn take() -> PressCost { cost.with_mutex { c => std.mem.replace(mut c, press_cost_none()) } }
+}

@@ -1,0 +1,119 @@
+// Kernel: point_runs_sum adds up four zigzagged point steps at a time.
+// Reference: topo/pack/wire.blood#wire_point
+// Test: topo/pack/point_runs_tests.blood#runs of points are those read one by one
+namespace topo
+
+/// Points past the end of a run that reading it may scribble on.
+priv const POINT_SPARE: u64 = 8
+/// From one edge of `WIRE_REACH` to the other.
+priv const POINT_SPAN: u32 = 1_073_741_824
+/// Added to a scene's points at a time, for runs to be read into.
+priv const POINT_BLANK: [Point; 1024] = [Point { x: 0, y: 0 }; 1024]
+
+/// Make sure `points` go on for `spare` more after the first `used`. What they hold is not said.
+@inline priv fn point_room(mut points: Vec<Point>, used: u64, spare: u64) {
+    while points.len() < used + spare {
+        let end = points.len()
+        points.reserve(POINT_BLANK.len())
+        points.items.copy_from_slice(end, POINT_BLANK, 0, POINT_BLANK.len())
+    }
+}
+
+/// The lines of a tile as they are read.
+priv struct Runs {
+    priv ahead: Varints
+    /// How many of the scene's points are read. Those after them are room for more.
+    priv used: u64
+    /// Those of them known to be within reach.
+    priv checked: u64
+    /// The greatest coordinates since, counted from the near edge of `WIRE_REACH`, or more.
+    priv most: simd<u32, 8>
+}
+
+priv fn runs_new(narrow: bool) -> Runs { Runs { ahead: varints_new(narrow), used: 0, checked: 0, most: std.simd.u32x8.splat(0) } }
+
+/// Add `n` points to `points`. They may be out of reach: `runs_check` finds that.
+@inline(always) priv fn point_run(mut runs: Runs, mut w: Wire, n: u64, mut points: Vec<Point>) fails { PackError } {
+    if n == 0 { return }
+    let end = runs.used + n
+    if runs.ahead.count - runs.ahead.next < 2 * n || points.len() < end + POINT_SPARE {
+        point_run_piecewise(mut runs, mut w, n, mut points)?
+        return
+    }
+    let last = Point { x: w.x.to_i32(), y: w.y.to_i32() }
+    point_runs_sum(runs.ahead.values, runs.ahead.next, n, last, mut points.items.slice_mut(runs.used, end + POINT_SPARE), mut runs.most)
+    runs.ahead.next += 2 * n
+    runs.used = end
+    w.x = points[end - 1].x.to_i64()
+    w.y = points[end - 1].y.to_i64()
+}
+
+/// The same when there is no room yet or not all of the run is unpacked.
+@inline(never) priv fn point_run_piecewise(mut runs: Runs, mut w: Wire, n: u64, mut points: Vec<Point>) fails { PackError } {
+    point_room(mut points, runs.used, n + POINT_SPARE)
+    let left = n
+    while left > 0 {
+        let ready = std.num.min((runs.ahead.count - runs.ahead.next) / 2, left)
+        if ready > 0 {
+            point_run(mut runs, mut w, ready, mut points)?
+            left -= ready
+        } else {
+            // The unpacked list is at its end, or ends between an x and its y.
+            w.x += point_step(varints_read(mut runs.ahead, w.bytes)?).to_i64()
+            w.y += point_step(varints_read(mut runs.ahead, w.bytes)?).to_i64()
+            let point = Point { x: w.x.to_i32(), y: w.y.to_i32() }
+            point_check([point])?
+            points[runs.used] = point
+            runs.used += 1
+            left -= 1
+        }
+    }
+}
+
+/// Refuse points out of reach.
+@inline priv fn runs_check(mut runs: Runs, points: [Point]) fails { PackError } {
+    // The room was measured too, so what is far out may not be a point.
+    if runs.most.reduce_max() > POINT_SPAN { point_check(points[runs.checked..runs.used])? }
+    runs.checked = runs.used
+    runs.most = std.simd.u32x8.splat(0)
+}
+
+@inline priv fn point_step(v: u32) -> i32 { (v >> 1).to_i32() ^ -((v & 1).to_i32()) }
+
+/// The points `n` pairs of steps lead to from `last`, the first pair at `values[at]`.
+@inline(always) @overflow(wrap)
+priv fn point_runs_sum(values: [u32], at: u64, n: u64, last: Point, mut out: [Point], mut most: simd<u32, 8>)
+requires at + 2 * n + 16 <= values.len() && n + POINT_SPARE <= out.len()
+{
+    let base = std.simd.u32x8.from_array([
+        last.x.to_u32(), last.y.to_u32(), last.x.to_u32(), last.y.to_u32()
+        last.x.to_u32(), last.y.to_u32(), last.x.to_u32(), last.y.to_u32()
+    ])
+    let zero = std.simd.u32x8.splat(0)
+    let far = most
+    let i: u64 = 0
+    // Eight at a time: half of all runs are no longer, and how many turns the loop takes is hard to guess.
+    while i < n {
+        for half in 0..2 {
+            let v = std.simd.u32x8.load_slice(values, at + 2 * i + 8 * half)
+            let step = (v >> 1) ^ (zero - (v & 1))
+            let twos = step + std.simd.u32x8.from_array([0, 0, step.lane(0), step.lane(1), 0, 0, step.lane(4), step.lane(5)])
+            let sums = base + (twos + std.simd.u32x8.from_array([0, 0, 0, 0, twos.lane(2), twos.lane(3), twos.lane(2), twos.lane(3)]))
+            far = far.max(sums + POINT_SPAN / 2)
+            for k in 0..4 { out[i + 4 * half + k] = Point { x: sums.lane(2 * k).to_i32(), y: sums.lane(2 * k + 1).to_i32() } }
+            base = std.simd.u32x8.from_array([
+                sums.lane(6), sums.lane(7), sums.lane(6), sums.lane(7), sums.lane(6), sums.lane(7), sums.lane(6), sums.lane(7)
+            ])
+        }
+        i += 8
+    }
+    most = far
+}
+
+/// Refuse points out of reach. No step is long enough to jump past what lies outside.
+@overflow(wrap)
+priv fn point_check(points: [Point]) fails { PackError } {
+    let most: u32 = 0
+    for p in points { most = std.num.max(most, std.num.max(p.x.to_u32() + POINT_SPAN / 2, p.y.to_u32() + POINT_SPAN / 2)) }
+    if most > POINT_SPAN { fail .OutOfRange }
+}

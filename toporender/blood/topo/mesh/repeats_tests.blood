@@ -1,0 +1,63 @@
+namespace topo
+
+/// Add a polygon given as the x, y pairs of its outline and of its hole, either of which may be missing,
+/// and say where its rings are.
+priv fn repeats_add(mut s: Scene, outer: [i32], hole: [i32]) -> Span {
+    let first = s.rings.len().to_u32()
+    repeats_ring(mut s, outer)
+    repeats_ring(mut s, hole)
+    Span { start: first, end: s.rings.len().to_u32() }
+}
+
+priv fn repeats_ring(mut s: Scene, xs: [i32]) {
+    if xs.is_empty() { return }
+    let start = s.points.len().to_u32()
+    for i in 0..xs.len() / 2 { s.points.push(Point { x: xs[2 * i], y: xs[2 * i + 1] }) }
+    s.rings.push(Span { start, end: s.points.len().to_u32() })
+}
+
+test "a polygon with the same outlines is found again and any other is filled" {
+    let s = Scene.new()
+    let outer = [0i32, 0, 90, 10, 100, 100, 50, 60, 0, 90]
+    let hole = [20i32, 20, 40, 20, 30, 40]
+    let one = repeats_add(mut s, outer, [])
+    let two = repeats_add(mut s, outer, hole)
+    // The first corner, the middle one and how many there are make the key, so these share it.
+    let near = repeats_add(mut s, [0, 0, 90, 11, 100, 100, 50, 60, 0, 90], [])
+    let moved = repeats_add(mut s, outer, [20, 20, 40, 20, 30, 41])
+    let nothing = repeats_add(mut s, [], [])
+    let (book, filler, out) = (filled_new(), Filler.new(), Triangles.new())
+    // A tile forgets the one before.
+    for _ in 0..2 {
+        out.clear()
+        filled_clear(mut book)
+        let spans: Vec<(Span, Span)> = []
+        for rings in [one, two, near, moved, nothing] {
+            let kept = filled_add(mut book, mut filler, s, rings, mut out)
+            let alone = Triangles.new()
+            filler.fill(s.points, s.rings[rings.start..rings.end], .EvenOdd, mut alone)
+            assert out.points[kept.corners.start..kept.corners.end] == alone.points
+            assert [i - kept.corners.start for i in out.indices[kept.indices.start..kept.indices.end]] == alone.indices
+            spans.push((kept.corners, kept.indices))
+        }
+        assert spans[0].0 != spans[1].0 && spans[1].0 != spans[2].0 && spans[2].0 != spans[3].0
+        let count = out.points.len()
+        for at in 0..2u64 {
+            let again = repeats_add(mut s, outer, hole[..if at == 0 { 0 } else { 6 }])
+            let kept = filled_add(mut book, mut filler, s, again, mut out)
+            assert (kept.corners, kept.indices) == spans[at]
+        }
+        assert out.points.len() == count
+    }
+}
+
+test "however many polygons there are, each is found again" {
+    let s = Scene.new()
+    let rings: Vec<Span> = []
+    for i in 0i32..300 { rings.push(repeats_add(mut s, [i, 0, i + 9, 1, i + 5, 7 + i % 3], [])) }
+    let (book, filler, out) = (filled_new(), Filler.new(), Triangles.new())
+    filled_clear(mut book)
+    let first = [filled_add(mut book, mut filler, s, r, mut out).corners for r in rings]
+    let again = [filled_add(mut book, mut filler, s, r, mut out).corners for r in rings]
+    assert first == again && out.points.len() == 900
+}

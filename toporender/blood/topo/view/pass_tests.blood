@@ -1,0 +1,147 @@
+namespace topo
+
+/// A small tile of `commands`, its arrays as large as those need.
+priv fn pass_test_card(origin: Ground, commands: [Command]) -> Card {
+    let sheet = kit_sheet(Box { min_x: origin.x, min_y: origin.y, max_x: origin.x + 1000.0, max_y: origin.y + 1000.0 })
+    let card = Card.of(sheet, kit_style())
+    card.commands = commands.to_vec()
+    card
+}
+
+priv fn pass_test_command(source: Source, blend: Blend) -> Command { Command { source, blend, first: 0, count: 3 } }
+
+priv fn pass_test_spec(paper: Paper) -> PassSpec { PassSpec { size: (64, 64), plates: (64, 64), samples: 4, paper } }
+
+priv fn pass_test_id(slot: u32) -> TileId { TileId { slot, generation: 1 } }
+
+test "tiles interleave by pipeline while each keeps its own order" {
+    let relief = pass_test_command(.Relief { tint: 0 }, .Overprint)
+    let fill = pass_test_command(.Triangles, .Overprint)
+    let casing = pass_test_command(.Strips, .KnockOut)
+    let erase = pass_test_command(.Triangles, .Erase)
+    let lines = pass_test_command(.Strips, .Overprint)
+    let at = Ground { x: 0.0, y: 0.0 }
+    let a = pass_test_card(at, [relief, fill, casing, erase, fill])
+    let b = pass_test_card(at, [relief, fill, erase, fill])
+    let c = pass_test_card(at, [lines, fill])
+    let place = Placement.of_ground(Ground { x: 0.0, y: 1000.0 }, 1000.0 / 64.0, a.centre())
+    let placed: Vec<Placed> = [Placed { tile: pass_test_id(i), place } for i in 0u32..3]
+    let cards: Vec<view Card> = [a, b, c]
+    let pass = Pass.plan(cards, placed, pass_test_spec(.Clear))
+    let .Some(run) = pass.next(std.u64.MAX) else { fail NotFound {} }
+    assert run.first && run.last && pass.next(1).is_none()
+    assert run.draws.len() == 6 + 5 + 3
+    let switches: u64 = 0
+    for i in 1..run.draws.len() {
+        if run.draws[i].pipe != run.draws[i - 1].pipe { switches += 1 }
+    }
+    // Tile by tile this is 13 changes of pipeline.
+    assert switches <= 7
+    for t in 0u32..3 {
+        let slot = run.tiles[t.to_u64()].slot
+        let mine = [d.pipe for d in run.draws if d.tile == t]
+        let card = cards[slot.to_u64()]
+        assert mine.len() == card.commands.len() + 1 && mine[0].kind == .Paper
+        for i in 0..card.commands.len() {
+            assert mine[i + 1].blend == card.commands[i].blend
+            assert (mine[i + 1].kind == .Triangles) == (card.commands[i].source == .Triangles)
+        }
+    }
+}
+
+/// Two visible triangles far apart in vertex numbers with a long run out of sight between them, then
+/// a line and a tint.
+priv fn pass_test_large() -> Card {
+    let card = pass_test_card(Ground { x: 0.0, y: 0.0 }, [])
+    let blocks: u32 = 94
+    let far = BlockBox { x0: 60000, y0: 60000, x1: 60100, y1: 60100 }
+    let near = BlockBox { x0: 100, y0: 100, x1: 200, y1: 200 }
+    let triangles: Vec<BlockBox> = Vec.filled(blocks.to_u64(), far)
+    triangles[0] = near
+    triangles[blocks.to_u64() - 1] = near
+    card.grid = VertexGrid { step: 1.0, x: 0.0, y: 0.0 }
+    card.blocks = .Some(CullBoxes.of(BlockBoxes { triangles: move triangles, bends: [], strips: [near], widest: 0.05 }))
+    let count = blocks * INDEX_BLOCK.to_u32()
+    // The window changes half way through the last block.
+    card.windows = [IndexWindow { first: 0, base: 0 }, IndexWindow { first: count - 384, base: 70_000 }]
+    card.commands = [
+        Command { source: .Triangles, blend: .Overprint, first: 0, count },
+        Command { source: .Strips, blend: .Overprint, first: 0, count: 1 },
+        Command { source: .Relief { tint: 0 }, blend: .Overprint, first: 0, count: 1 },
+    ]
+    card
+}
+
+test "a dense tile draws only what shows, split where its vertex base changes" {
+    let card = pass_test_large()
+    let place = Placement.of_ground(Ground { x: 0.0, y: 256.0 }, 4.0, card.centre())
+    let placed: Vec<Placed> = [Placed { tile: pass_test_id(9), place }]
+    let whole = Pass.plan([card], placed, pass_test_spec(.White))
+    let total = whole.total
+    let .Some(all) = whole.next(std.u64.MAX) else { fail NotFound {} }
+    let end = 94 * INDEX_BLOCK.to_u32()
+    let spans = [(d.first, d.count, d.base) for d in all.draws]
+    assert spans == [(0u32, 768u32, 0u32), (end - 768, 384u32, 0u32), (end - 384, 384u32, 70_000u32), (0u32, 1u32, 0u32), (0u32, 6u32, 0u32)]
+    assert total == 2 * 768 + LINE_COST + 6 && whole.done == total
+
+    // A part at a time: a run per command, the same draws in the same order, first and last marked once.
+    let parts = Pass.plan([card], placed, pass_test_spec(.White))
+    let (draws, runs): (Vec<Draw>, u64) = ([], 0)
+    while parts.next(1) is .Some(run) {
+        assert run.first == (runs == 0) && run.last == parts.is_done() && run.tiles == [pass_test_id(9)]
+        for d in run.draws { draws.push(d) }
+        runs += 1
+    }
+    assert runs == 3 && draws == all.draws && parts.done == total
+}
+
+test "what is out of sight does not change which tile prints last" {
+    let line = pass_test_command(.Strips, .Overprint)
+    let fill = pass_test_command(.Triangles, .Overprint)
+    let a = pass_test_card(Ground { x: 0.0, y: 0.0 }, [fill, line])
+    let b = pass_test_card(Ground { x: 0.0, y: 0.0 }, [line, fill, line])
+    b.commands[2].first = LINE_BLOCK.to_u32()
+    let place = Placement.of_ground(Ground { x: 0.0, y: 1000.0 }, 1000.0 / 64.0, a.centre())
+    let placed: Vec<Placed> = [Placed { tile: pass_test_id(i), place } for i in 0u32..2]
+    let whole = Pass.plan([a, b], placed, pass_test_spec(.White))
+    let .Some(all) = whole.next(std.u64.MAX) else { fail NotFound {} }
+    let hidden = all.draws.find_index({ d => d.tile == 1 }) ?? 0
+    assert all.draws[hidden].pipe.kind == .Strips
+    // Were `b` planned without its first line, its fill would print along with `a`'s.
+    let near = BlockBox { x0: 100, y0: 100, x1: 200, y1: 200 }
+    let far = BlockBox { x0: 60000, y0: 60000, x1: 60100, y1: 60100 }
+    b.blocks = .Some(CullBoxes.of(BlockBoxes { triangles: [near], bends: [], strips: [far, near], widest: 0.05 }))
+    let culled = Pass.plan([a, b], placed, pass_test_spec(.White))
+    let .Some(seen) = culled.next(std.u64.MAX) else { fail NotFound {} }
+    let _ = all.draws.remove(hidden)?
+    assert seen.draws == all.draws
+}
+
+test "a pass over nothing still clears and resolves the plates" {
+    let cards: Vec<view Card> = []
+    let pass = Pass.plan(cards, [], pass_test_spec(.Clear))
+    let .Some(run) = pass.next(1) else { fail NotFound {} }
+    assert run.first && run.last && run.draws.len() == 0 && pass.is_done() && pass.next(1).is_none()
+}
+
+test "a card aims its grid at the pixels the projection gives" {
+    let at = LngLat { lng: 174.78, lat: -41.29 }
+    let camera = mercator_camera(at, 12.0, 30.0, 900.0, 600.0)
+    let g = at.to_ground()
+    let card = pass_test_card(Ground { x: g.x - 700.0, y: g.y - 200.0 }, [])
+    let u = card.aim(camera.place(MercatorFit.at(card.centre())), (900, 600), (450, 300))
+    for (qx, qy) in [(0.0f64, 0.0f64), (1024.0, 0.0), (300.0, 900.0), (1024.0, 1024.0)] {
+        // As the vertex shader does it.
+        let (x, y) = (qx * u.grid.x.to_f64() + u.grid.y.to_f64(), qy * u.grid.x.to_f64() + u.grid.z.to_f64())
+        let (dx, dy) = (x - u.quad_x.w.to_f64(), y - u.quad_y.w.to_f64())
+        let cx = u.row0.x.to_f64() * x + u.row0.y.to_f64() * y + u.row0.z.to_f64()
+            + 0.5 * (u.quad_x.x.to_f64() * dx * dx + 2.0 * u.quad_x.y.to_f64() * dx * dy + u.quad_x.z.to_f64() * dy * dy)
+        let cy = u.row1.x.to_f64() * x + u.row1.y.to_f64() * y + u.row1.z.to_f64()
+            + 0.5 * (u.quad_y.x.to_f64() * dx * dx + 2.0 * u.quad_y.y.to_f64() * dx * dy + u.quad_y.z.to_f64() * dy * dy)
+        let (ex, ey) = camera.pixel(Ground { x: card.origin.x + x, y: card.origin.y + y })
+        assert ((cx + 1.0) * 450.0 - ex).abs() < 0.01 && ((1.0 - cy) * 300.0 - ey).abs() < 0.01
+    }
+    // Half as many plate pixels, half as many to the millimetre.
+    let .Some((_, upp)) = camera.ground_under(Rect.of_size(900.0, 600.0)) else { fail NotFound {} }
+    assert (u.px.z.to_f64() - 25.0 / upp).abs() < 0.01
+}

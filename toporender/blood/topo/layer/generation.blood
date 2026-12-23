@@ -1,0 +1,148 @@
+namespace topo
+
+/// Scale and turn within this of none count as none: cells then land on whole pixels.
+priv const CELL_ALIGNED: f64 = 1.0e-4
+/// Cells whose ground a generation remembers: far more than one view and its ring.
+priv const GROUND_KEPT: u64 = 512
+
+/// Cells on a grid fixed in the ground, drawn for one scale and bearing from one pack.
+pub struct Generation {
+    priv id: u64
+    /// Mercator to the grid's pixels, and back.
+    priv grid: Mercator
+    priv back: Affine
+    /// Index of the pack.
+    priv side: u64
+    priv cell: (u32, u32)
+    priv cells: Map<CellKey, CellSlot>
+    /// Monotonic ns.
+    priv born: u64
+    /// The pack level its cells are drawn from. Chosen with the first frame and kept: one that
+    /// changed with the view would redraw every cell each time.
+    priv level: Option<u8>
+    /// The ground under each cell and under the cells last wanted: projecting it is slow and it
+    /// never changes.
+    priv ground: Map<CellKey, Box>
+    priv wanted: Option<(CellRange, Box)>
+}
+
+@derive(Copy)
+priv enum CellSlot {
+    /// The pack has nothing there.
+    Empty
+    Drawn(DrawnCell)
+}
+
+/// `tiles` is the signature of the tiles printed, and `complete` whether none was missing.
+@derive(Copy)
+priv struct DrawnCell { target: CellTarget, tiles: u64, complete: bool }
+
+/// A cell being drawn, a part per frame.
+priv struct ActiveCell {
+    generation: u64
+    key: CellKey
+    drawn: DrawnCell
+    job: CellJob
+    /// Only the composition is left.
+    printed: bool
+}
+
+/// `back` undoes `grid`.
+pub fn Generation.new(id: u64, grid: Mercator, back: Affine, side: u64, cell: (u32, u32), born: u64) -> Generation {
+    Generation { id, grid, back, side, cell, cells: Map.new(), born, level: .None, ground: Map.new(), wanted: .None }
+}
+
+/// The grid's pixels to the output of `camera`.
+pub fn Generation.onto(g: Generation, camera: Mercator) -> Affine { camera.to_px.after(g.back) }
+
+/// The camera of one cell, whose top left is pixel 0, 0.
+pub fn Generation.cell_camera(g: Generation, key: CellKey) -> Mercator {
+    Mercator { to_px: g.grid.to_px.shifted(-key.x.to_f64() * g.cell.0.to_f64(), -key.y.to_f64() * g.cell.1.to_f64()) }
+}
+
+pub fn Generation.cell_ground(mut g: Generation, key: CellKey) -> Option<Box> {
+    if g.ground.get_cloned(key) is .Some(b) { return .Some(b) }
+    if g.ground.len() >= GROUND_KEPT { g.ground.clear() }
+    let (b, _) = g.cell_camera(key).ground_under(Rect.of_size(g.cell.0.to_f64(), g.cell.1.to_f64()))?
+    g.ground.insert(key, b)
+    .Some(b)
+}
+
+/// The ground under a range of cells, remembered for the last one asked about.
+pub fn Generation.range_ground(mut g: Generation, range: CellRange) -> Option<Box> {
+    if g.wanted is .Some(w) && w.0 == range { return .Some(w.1) }
+    let (b, _) = g.grid.ground_under(range.rect(g.cell))?
+    g.wanted = .Some((range, b))
+    .Some(b)
+}
+
+/// Put a drawn cell on show. The target of the one it replaces.
+pub fn Generation.put(mut g: Generation, key: CellKey, drawn: DrawnCell) -> Option<CellTarget> {
+    match g.cells.replace(key, .Drawn(drawn)) {
+        .Some(.Drawn(old)) => .Some(old.target)
+        .Some(.Empty) | .None => .None
+    }
+}
+
+/// How many cells of `range` have something to show.
+pub fn Generation.drawn_within(g: Generation, range: CellRange) -> u64 {
+    let n: u64 = 0
+    g.cells.for_each { k, slot =>
+        if slot is .Drawn(_) && range.has(k) { n += 1 }
+    }
+    n
+}
+
+/// Cells of `range` neither drawn nor known to be empty.
+pub fn Generation.lacking(g: Generation, range: CellRange) -> u32 {
+    let n: u32 = 0
+    for y in range.y0..=range.y1 {
+        for x in range.x0..=range.x1 {
+            if !g.cells.contains(CellKey { x: x.to_i32(), y: y.to_i32() }) { n += 1 }
+        }
+    }
+    n
+}
+
+pub fn Generation.targets(g: Generation) -> Vec<CellTarget> {
+    let out: Vec<CellTarget> = []
+    for slot in g.cells.values_view() {
+        if slot is .Drawn(d) { out.push(d.target) }
+    }
+    out
+}
+
+pub fn Generation.bytes(g: Generation) -> u64 {
+    let sum: u64 = 0
+    for t in g.targets() { sum += cell_bytes(t.size) }
+    sum
+}
+
+/// Append the quads that put the drawn cells within `range` on the output of `camera`.
+pub fn Generation.quads(g: Generation, camera: Mercator, range: CellRange, mut out: Vec<Quad>) {
+    let onto = g.onto(camera)
+    let aligned = (onto.scale() - 1.0).abs() <= CELL_ALIGNED && onto.turn().abs() <= CELL_ALIGNED
+    g.cells.for_each { key, slot =>
+        if slot is .Drawn(d) && range.has(key) {
+            let (x, y) = onto.apply(key.x.to_f64() * g.cell.0.to_f64(), key.y.to_f64() * g.cell.1.to_f64())
+            // Aligned cells go texel for pixel, exactly as drawn.
+            let to_px: [f32; 6] = if aligned {
+                [1.0, 0.0, x.round().to_f32(), 0.0, 1.0, y.round().to_f32()]
+            } else {
+                [onto.a.to_f32(), onto.b.to_f32(), x.to_f32(), onto.d.to_f32(), onto.e.to_f32(), y.to_f32()]
+            }
+            out.push(Quad { target: d.target.id, size: g.cell, to_px })
+        }
+    }
+}
+
+/// The tiles in order, which `MapView.region` keeps the same, hashed as FNV-1a does but a word at a time.
+priv fn cell_signature(keys: [Key]) -> u64 {
+    let h: u64 = std.hash.FNV_BASIS
+    for k in keys {
+        for v in [k.level.to_u64(), k.x.cast_unsigned().to_u64(), k.y.cast_unsigned().to_u64()] {
+            h = (h ^ v).wrapping_mul(std.hash.FNV_PRIME)
+        }
+    }
+    h
+}

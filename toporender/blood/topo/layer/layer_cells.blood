@@ -1,0 +1,198 @@
+namespace topo
+
+/// A generation shown over an older one waits this long for missing tiles before it draws cells
+/// without them, ns.
+priv const CELL_WAIT: u64 = 400_000_000
+
+/// What the newest generation shows of the view, and which cells may be drawn for it.
+@derive(Copy)
+priv struct CellSight {
+    range: CellRange
+    heading: (f64, f64)
+    /// The view is zooming out.
+    widening: bool
+    still: bool
+    /// An older generation is still on show.
+    backed: bool
+    waited: bool
+    samples: u32
+}
+
+/// Update the map under the newest generation and draw its cells as far as the frame's share goes.
+priv fn layer_draw(mut l: Layer, pack: Pack, view: LayerView, before: Option<Affine>, mut out: LayerFrame)
+    needs { Press, Loader, std.sys.Clock } fails { PressError }
+{
+    let at = l.generations.len() - 1
+    let onto = l.generations[at].onto(view.camera)
+    let range = layer_range(l.generations[at], view)
+    let seen = l.generations[at].grid.to_px.after(view.back)
+    let middle = (view.output.x1 / 2.0, view.output.y1 / 2.0)
+    let centre = seen.apply(middle.0, middle.1)
+    let widening = false
+    if view.still { l.heading = (0.0, 0.0) } else if before is .Some(camera) && camera.inverse() is .Some(back) {
+        let was = l.generations[at].grid.to_px.after(back)
+        widening = seen.scale() > was.scale() * WIDENING
+        l.heading = cell_travel(l.heading, .Some(was.apply(middle.0, middle.1)), centre, view.cell)
+    }
+    let upp = view.upp * onto.scale()
+    let sight = CellSight {
+        range, heading: l.heading, widening, still: view.still, backed: at > 0
+        waited: std.sys.Clock.now() - l.generations[at].born > CELL_WAIT
+        samples: if upp <= l.options.single_sample_upp { 1 } else { 4 }
+    }
+    layer_load(mut l, pack, view, sight, upp, mut out)?
+    let order = range.order(view.cell, centre)
+    let worked = layer_continue(mut l, sight, mut out)?
+    layer_start(mut l, pack, sight, order, worked, mut out)?
+    // Cells beyond the ring round the view go.
+    layer_keep(mut l, range.grown(1))
+    if l.active.is_some() || l.sides[l.side].uploading() { out.more = true }
+}
+
+/// Let go of the newest generation's cells outside `range`.
+priv fn layer_keep(mut l: Layer, range: CellRange) {
+    let at = l.generations.len() - 1
+    let far = [k for k in l.generations[at].cells.keys_view() if !range.has(k)]
+    for k in far {
+        if l.generations[at].cells.remove(k) is .Some(.Drawn(d)) { l.targets.retire(l.frame, d.target) }
+    }
+}
+
+/// The view zooms out when a pixel covers this many times what it did a frame ago.
+priv const WIDENING: f64 = 1.002
+
+/// Bring in the tiles of every cell that shows, whole, and of those the view is heading into.
+priv fn layer_load(mut l: Layer, pack: Pack, view: LayerView, sight: CellSight, upp: f64, mut out: LayerFrame)
+    needs { Press, Loader, std.sys.Clock } fails { PressError }
+{
+    let at = l.generations.len() - 1
+    let reach = if l.lean > 0 { sight.range } else { sight.range.reach(sight.heading, sight.widening) }
+    let wanted = l.generations[at].range_ground(reach) ?? layer_screen(view)
+    if l.generations[at].level.is_none() {
+        // Chosen for the view and the ring round it, since both are drawn from it.
+        let (ringed, _) = l.generations[at].grid.ground_under(sight.range.grown(1).rect(view.cell)) ?? (layer_screen(view), upp)
+        l.generations[at].level = .Some(l.sides[l.side].choose_level(pack, ringed, upp))
+    }
+    let level = l.generations[at].level
+    let side = l.side
+    l.sides[side].options.level = level
+    l.sides[side].options.load_ahead = l.lean == 0
+    l.sides[side].options.local_levels = l.options.local_levels
+    l.sides[side].options.upload_ns = if view.still { UPLOAD_NS_STILL } else { UPLOAD_NS_MOVING }
+    out.loading = l.sides[side].update(pack, wanted, upp, { => layer_screen(view) })?
+    out.detail = l.sides[side].detail
+    out.missing = l.sides[side].stats.missing
+    if l.sides[side].reselect { out.more = true }
+}
+
+/// Carry on with the cell in hand: its next part, or its composition. True if that used the frame.
+priv fn layer_continue(mut l: Layer, sight: CellSight, mut out: LayerFrame) -> bool needs { Press } fails { PressError } {
+    let .Some(cell) = l.active.take() else { return false }
+    let newest = l.generations[l.generations.len() - 1].id
+    if cell.generation != newest || !sight.range.grown(1).has(cell.key) {
+        l.targets.retire(l.frame, cell.drawn.target)
+        return false
+    }
+    layer_work(mut l, sight, move cell, mut out)?
+}
+
+/// Print a share of a cell, and compose it once it is all printed: in the same frame when it is
+/// blank on screen or light, else in the next. False when it is given up, a tile of it having gone.
+priv fn layer_work(mut l: Layer, sight: CellSight, move cell: ActiveCell, mut out: LayerFrame) -> bool
+    needs { Press } fails { PressError }
+{
+    let shows = sight.range.has(cell.key)
+    let share = if l.options.direct { std.u64.MAX } else if shows { l.options.slice.saturating_mul(l.options.urgent) } else { l.options.slice }
+    errdefer l.targets.retire(l.frame, cell.drawn.target)
+    if !cell.printed {
+        let done = cell.job.pass.done
+        let step = l.sides[l.side].advance_cell(mut cell.job, share)?
+        out.work += cell.job.pass.done - done
+        cell.printed = step == .Printed
+        if step == .Lost {
+            l.targets.retire(l.frame, cell.drawn.target)
+            return false
+        }
+        if step == .Printing || !(shows || cell.job.pass.total <= share / 2) {
+            l.active = .Some(move cell)
+            return true
+        }
+    }
+    cell.job.compose(cell.drawn.target.id)?
+    let at = l.generations.len() - 1
+    if l.generations[at].put(cell.key, cell.drawn) is .Some(old) {
+        l.targets.retire(l.frame, old)
+        out.redrawn += 1
+    }
+    out.rendered += 1
+    true
+}
+
+priv enum CellNeed {
+    /// It shows what it should.
+    Nothing
+    /// Its tiles are on their way.
+    Tiles
+    /// The pack has nothing there.
+    Emptying
+    Drawing { tiles: Vec<Key>, signature: u64, complete: bool }
+}
+
+/// Start the most wanted cell that needs drawing: those on screen, then the ring round them, all of
+/// it at rest and the part ahead while moving. One a frame, unless every camera is drawn afresh.
+priv fn layer_start(mut l: Layer, pack: Pack, sight: CellSight, order: [CellKey], worked: bool, mut out: LayerFrame)
+    needs { Press } fails { PressError }
+{
+    let at = l.generations.len() - 1
+    let busy = worked
+    let one = cell_bytes(l.generations[at].cell)
+    let room = l.lean == 0 && l.options.cell_bytes.saturating_sub(l.generations[at].bytes()) >= one
+    for key in order {
+        let shows = sight.range.has(key)
+        let ahead = l.options.ahead && (sight.widening || sight.range.heads_for(key, sight.heading))
+        if !shows && (!room || l.options.direct || !(sight.still || ahead)) { continue }
+        if l.active is .Some(cell) && cell.key == key { continue }
+        match layer_need(mut l, pack, sight, key) {
+            .Nothing => ()
+            .Tiles => if shows { out.waiting = true }
+            .Emptying => if l.generations[at].cells.replace(key, .Empty) is .Some(.Drawn(d)) { l.targets.retire(l.frame, d.target) }
+            .Drawing { tiles, signature, complete } => {
+                if !l.options.direct && (busy || l.active.is_some()) {
+                    out.more = true
+                    break
+                }
+                let size = l.generations[at].cell
+                let target = l.targets.take(size)?
+                let spec = PassSpec { size, plates: size, samples: sight.samples, paper: .Clear }
+                let camera = l.generations[at].cell_camera(key)
+                let job = l.sides[l.side].begin_cell(tiles, .Mercator(camera), spec)
+                let drawn = DrawnCell { target, tiles: signature, complete }
+                let cell = ActiveCell { generation: l.generations[at].id, key, drawn, job: move job, printed: false }
+                if layer_work(mut l, sight, move cell, mut out)? { busy = true }
+            }
+        }
+    }
+}
+
+/// What cell `key` lacks. A cell on show stays there until its replacement is done.
+priv fn layer_need(mut l: Layer, pack: Pack, sight: CellSight, key: CellKey) -> CellNeed {
+    let at = l.generations.len() - 1
+    let .Some(ground) = l.generations[at].cell_ground(key) else { return .Nothing }
+    let found = l.sides[l.side].region(pack, ground)
+    let signature = cell_signature(found.keys)
+    let current = match l.generations[at].cells.get_view(key) {
+        .Some(.Empty) => found.keys.len() == 0
+        // A finished cell is redrawn only for a different finished set of tiles, never for a lesser
+        // one: a tile of its evicted and coming back must not undo it. One drawn with tiles missing
+        // waits for them all, or a redraw per tile would keep the GPU from cells with nothing.
+        .Some(.Drawn(d)) => !found.complete || (d.complete && d.tiles == signature)
+        .None => false
+    }
+    if current { return .Nothing }
+    // A cell is worth drawing once its tiles are in; without them only on screen, when nothing else
+    // is on show there or the wait has been long.
+    let ready = found.complete || (sight.range.has(key) && (!sight.backed || sight.waited) && found.keys.len() > 0)
+    if !ready { return .Tiles }
+    if found.keys.len() == 0 { return .Emptying }
+    .Drawing { tiles: move found.keys, signature, complete: found.complete }
+}

@@ -1,0 +1,42 @@
+namespace vulkan
+
+// Compiled pipelines, which a host may keep between launches: a phone's driver takes long to make them.
+
+/// A Vulkan pipeline cache starts with this many bytes that say whose it is.
+priv const COMPILED_HEAD: u64 = 32
+
+/// Names the GPU and driver whose compiled pipelines these would be, in letters fit for a file.
+pub fn HostDevice.compiled_name(host: HostDevice) -> str needs { vk.Api } {
+    let about = link_properties(host.physical)
+    "${about.vendor}-${about.device}-${about.driver}"
+}
+
+/// Start from `compiled`, if it is this driver's, or from nothing.
+priv fn gpu_make_pipeline_cache(mut g: Gpu, compiled: [u8]) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let bytes = if compiled_fits(compiled, g.link) { compiled.len() } else { 0 }
+    let size = std.ffi.CSize.from_u64(bytes)
+    let data: u64 = if bytes > 0 { vk.Memory.allocate(size) } else { 0 }
+    defer vk.Memory.release(data)
+    if data != 0 { vk.Memory.bytes(data, compiled, size) }
+    let made = vk.Api.create_pipeline_cache(g.link.device, vk.PipelineCacheCreateInfo { size: if data != 0 { bytes } else { 0 }, data }, 0, mut g.pipeline_cache)
+    if made < 0 { check(vk.Api.create_pipeline_cache(g.link.device, vk.PipelineCacheCreateInfo {}, 0, mut g.pipeline_cache))? }
+    g.fixtures.push(.PipelineCache(g.pipeline_cache))
+}
+
+/// A driver may trust everything but these first fields, and some trust even them.
+priv fn compiled_fits(compiled: [u8], link: Link) -> bool {
+    if compiled.len() < COMPILED_HEAD { return false }
+    let words = [std.bytes.load_u32_le(compiled, 4 * i) for i in 0u64..4]
+    words[0].to_u64() == COMPILED_HEAD && words[1] == 1 && words[2] == link.vendor && words[3] == link.model
+        && std.bytes.eq(compiled[16..32], link.cache_id)
+}
+
+priv fn gpu_compiled(mut g: Gpu) -> Vec<u8> needs { vk.Api } fails { topo.PressError } {
+    let bytes: u64 = 0
+    check(vk.Api.pipeline_cache_size(g.link.device, g.pipeline_cache, mut bytes, 0))?
+    let out: Vec<u8> = []
+    out.resize_u8(bytes, 0)
+    check(vk.Api.pipeline_cache_data(g.link.device, g.pipeline_cache, mut bytes, mut out))?
+    out.truncate(bytes)
+    out
+}

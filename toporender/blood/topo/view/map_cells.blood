@@ -1,0 +1,75 @@
+namespace topo
+
+// Printing a view in pieces, for a host that keeps what it prints.
+
+/// Where ground goes on an output.
+@derive(Copy)
+pub enum Projection {
+    /// Through a Web Mercator camera.
+    Mercator(Mercator)
+    /// Plainly: `corner` at the top left, `upp` ground metres per pixel.
+    Plain { corner: Ground, upp: f64 }
+}
+
+/// What to print over an area, and whether that is all there will be.
+pub struct Region {
+    pub keys: Vec<Key>
+    /// Every tile the area needs is here or given up on.
+    pub complete: bool
+}
+
+/// A piece being printed: its tiles must stay on the GPU until it is composed.
+pub struct CellJob { pub pass: Pass, priv keys: Vec<Key> }
+
+@derive(Copy, Eq, Show)
+pub enum CellStep {
+    /// More to print.
+    Printing
+    /// Only `CellJob.compose` is left.
+    Printed
+    /// A tile it prints has been evicted: the job is over.
+    Lost
+}
+
+/// What to print over `area`: every uploaded tile of the last `update`'s level that touches it once
+/// each is in or given up on; until then the tiles on show there, which may be another level's.
+pub fn MapView.region(m: MapView, pack: Pack, area: Box) -> Region {
+    let cover: Vec<Key> = []
+    pack.grid(m.level).cover(area, mut cover)
+    let settled = cover.all({ k => m.tiles.contains(k) || !map_usable(m, pack, k) })
+    if settled { return Region { keys: [k for k in cover if m.tiles.contains(k)], complete: true } }
+    Region { keys: [k for k in m.drawn if pack.tile_box(k).meets(area)], complete: false }
+}
+
+/// Plan the uploaded tiles among `keys` as one pass.
+pub fn MapView.plan(m: MapView, keys: [Key], projection: Projection, spec: PassSpec) -> Pass {
+    let cards: Vec<view Card> = []
+    let placed: Vec<Placed> = []
+    for k in keys {
+        let .Some(t) = m.tiles.get_view(k) else { continue }
+        let card: view Card = t.card
+        cards.push(card)
+        let place = match projection {
+            .Mercator(camera) => camera.place(t.fit)
+            .Plain { corner, upp } => Placement.of_ground(corner, upp, t.card.centre())
+        }
+        placed.push(Placed { tile: t.id, place })
+    }
+    Pass.plan(cards, placed, spec)
+}
+
+/// Start printing the uploaded tiles among `keys` a part per frame. One job at a time per plates.
+pub fn MapView.begin_cell(m: MapView, keys: [Key], projection: Projection, spec: PassSpec) -> CellJob {
+    CellJob { pass: m.plan(keys, projection, spec), keys: [k for k in keys if m.tiles.contains(k)] }
+}
+
+/// Print about `budget` more of `job`, and mark its tiles as used so they are not evicted.
+pub fn MapView.advance_cell(mut m: MapView, mut job: CellJob, budget: u64) -> CellStep needs { Press } fails { PressError } {
+    if !job.keys.all({ k => m.tiles.contains(k) }) { return .Lost }
+    for k in job.keys { map_touch(mut m, k) }
+    if job.pass.next(budget) is .Some(run) { Press.print(run)? }
+    if job.pass.is_done() { .Printed } else { .Printing }
+}
+
+/// Colour a job that has been `Printed`.
+pub fn CellJob.compose(j: CellJob, target: TargetId) needs { Press } fails { PressError } { j.pass.compose(target)? }

@@ -1,0 +1,122 @@
+namespace topo
+
+// A pack is a header and then one zstd block per tile. The header holds its own length, the grid,
+// a zstd style block shared by every tile, and the index. A reader fetches the header, then only
+// the byte ranges of the tiles it draws.
+
+/// Bytes that say how long the whole header is: the magic and a `u32`.
+pub const PACK_PREFIX: u64 = 12
+priv const PACK_VERSION: u64 = 4
+/// Each level above 0 covers four tiles of the one below; tiles of level 8 are 256 times as wide.
+priv const PACK_MAX_LEVEL: u32 = 8
+/// Shortest tile side in metres. Packs use kilometres.
+priv const PACK_MIN_TILE: f64 = 100.0
+/// Largest block accepted once decompressed, far above any real tile.
+priv const PACK_MAX_BLOCK: u64 = 67_108_864
+
+/// A tile's level, column and row. Level 0 is full detail and each level above halves it.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct Key { pub level: u8, pub x: i32, pub y: i32 }
+
+/// Where a tile's compressed block lies in the pack.
+@derive(Copy)
+pub struct Entry { pub key: Key, pub offset: u64, pub len: u32 }
+
+/// A pack's header: everything but the tiles.
+pub struct Pack {
+    /// The south-west corner of tile (0, 0) at every level.
+    pub origin: Ground
+    /// Side of a level 0 tile, metres.
+    pub tile_size: f64
+    pub style: Style
+    /// In file order.
+    pub entries: Vec<Entry>
+    priv index: Map<Key, u32>
+}
+
+/// Bytes of the whole header, learnt from its first `PACK_PREFIX`.
+pub fn Pack.header_len(prefix: [u8]) -> u64 fails { PackError } {
+    if !prefix.starts_with(b"TOPOPACK") { fail .NotAPack }
+    if prefix.len() < PACK_PREFIX { fail .Truncated }
+    let len = std.bytes.load_u32_le(prefix, 8).to_u64()
+    if len < PACK_PREFIX { fail .BadIndex }
+    len
+}
+
+/// Read a whole header; bytes after it are ignored.
+pub fn Pack.open(header: [u8]) -> Pack fails { PackError } {
+    let len = Pack.header_len(header)?
+    if header.len() < len { fail .Truncated }
+    let w = wire_new(header[PACK_PREFIX..len])
+    let version = wire_uint(mut w)?
+    if version != PACK_VERSION { fail .Version(version) }
+    let origin = wire_ground(mut w)?
+    let tile_size = wire_f64(mut w)?
+    if tile_size < PACK_MIN_TILE { fail .BadGrid }
+    let packed = wire_bytes(mut w)?
+    let block = std.compress.zstd.decompress(packed, PACK_MAX_BLOCK) catch { e => fail .Compression(e) }
+    let style = style_decode(block)?
+    let count = wire_count(mut w)?
+    let entries: Vec<Entry> = Vec.with_capacity(count)
+    let index: Map<Key, u32> = Map.with_capacity(count)
+    let next = len
+    for i in 0..count {
+        let entry = pack_entry(mut w)?
+        // Blocks follow the header and one another without a gap.
+        if entry.offset != next || entry.len == 0 { fail .BadIndex }
+        next += entry.len.to_u64()
+        entries.push(entry)
+        index.insert(entry.key, i.to_u32())
+    }
+    if wire_left(w) > 0 { fail .BadIndex }
+    Pack { origin, tile_size, style: move style, entries: move entries, index: move index }
+}
+
+priv fn pack_entry(mut w: Wire) -> Entry fails { PackError } {
+    let level = wire_u32(mut w)?
+    if level > PACK_MAX_LEVEL { fail .BadIndex }
+    let x = wire_i32(mut w)?
+    let y = wire_i32(mut w)?
+    let offset = wire_uint(mut w)?
+    Entry { key: Key { level: level.to_u8(), x, y }, offset, len: wire_u32(mut w)? }
+}
+
+pub fn Pack.find(p: Pack, key: Key) -> Option<Entry> {
+    if p.index.lookup(key) is .Some(i) { .Some(p.entries[i]) } else { .None }
+}
+
+/// The ground a tile covers.
+pub fn Pack.tile_box(p: Pack, key: Key) -> Box {
+    let side = p.grid(key.level).size
+    let min_x = p.origin.x + key.x.to_f64() * side
+    let min_y = p.origin.y + key.y.to_f64() * side
+    Box { min_x, min_y, max_x: min_x + side, max_y: min_y + side }
+}
+
+/// Turns compressed tile blocks into scenes. Keep one per worker: it reuses its buffers.
+pub struct Unpacker {
+    priv zstd: std.compress.zstd.DecompressScratch
+    priv block: Vec<u8>
+    priv narrow: bool
+}
+
+/// `narrow` picks the faster way for `vectors_narrow` processors. Scenes are the same either way.
+pub fn Unpacker.new(narrow: bool = false) -> Unpacker {
+    Unpacker { zstd: std.compress.zstd.DecompressScratch.new(), block: [], narrow }
+}
+
+/// Refill `scene` with the tile whose compressed bytes are `block`. After a failure `scene` holds part of it.
+/// Pattern, symbol and font numbers are the style's to check.
+pub fn Unpacker.unpack(mut u: Unpacker, block: [u8], mut scene: Scene) fails { PackError } {
+    unpacker_each(mut u, block, mut scene) { _, _ => () }?
+}
+
+/// The same, calling `seen` with each mark as `tile_decode_each` does.
+priv fn unpacker_each(mut u: Unpacker, block: [u8], mut scene: Scene, seen: (Scene, Mark) -> ()) fails { PackError } {
+    let frame = std.compress.zstd.inspect_frame_header(block) catch { e => fail .Compression(e) }
+    vec_room(mut u.block, std.num.min(frame.content_size ?? 0, PACK_MAX_BLOCK))
+    let _ = std.compress.zstd.decompress_with_scratch_into(block, PACK_MAX_BLOCK, mut u.zstd, mut u.block) catch {
+        e => fail .Compression(e)
+    }
+    tile_decode_each(u.block, mut scene, u.narrow, seen)?
+}

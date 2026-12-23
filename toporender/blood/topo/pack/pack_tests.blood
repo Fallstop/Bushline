@@ -1,0 +1,135 @@
+namespace topo
+
+/// A style with one of everything.
+priv fn pack_sample_style() -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("TPS1")
+    wire_put_f64(mut out, 50.0)
+    wire_put_uint(mut out, 1)
+    wire_put_text(mut out, "Sans")
+    wire_put_f32(mut out, 1000.0)
+    wire_put_uint(mut out, 2)
+    for (id, reach) in [(3u64, 4000i64), (5, -4000)] {
+        wire_put_uint(mut out, id)
+        wire_put_uint(mut out, 3)
+        out.push_byte(0)
+        wire_put_step(mut out, 0, 1)
+        out.push_byte(2)
+        wire_put_step(mut out, reach, 0)
+        wire_put_step(mut out, 0, reach)
+        out.push_byte(4)
+    }
+    wire_put_uint(mut out, 1)
+    wire_put_uint(mut out, 1)
+    out.push_byte(1 | 2 | 4)
+    out.push_bytes(PACK_INK)
+    out.push_bytes(PACK_INK)
+    wire_put_f32(mut out, 0.1)
+    out.push_byte(0)
+    wire_put_uint(mut out, 0)
+    wire_put_f32(mut out, 0.0)
+    wire_put_uint(mut out, 1)
+    out.push_byte(0)
+    for v in [0.5f32, -0.5] { wire_put_f32(mut out, v) }
+    wire_put_uint(mut out, 1)
+    for v in [4.0f32, 3.0] { wire_put_f32(mut out, v) }
+    wire_put_uint(mut out, 1)
+    wire_put_uint(mut out, 0)
+    for v in [1.0f32, 0.0, 2.0, 0.0, 1.0, 3.0] { wire_put_f32(mut out, v) }
+    wire_put_uint(mut out, 1)
+    wire_put_text(mut out, "black")
+    for i in 0..768u64 { out.push_byte(255 - (i / 3).to_u8()) }
+    wire_put_uint(mut out, 1)
+    out.push_bytes(b"\x10\x20\x30\x00\xe0")
+    out
+}
+
+/// A pack holding `pack_sample_block` as tiles 0/2/-1 and 3/0/0. `skew` moves the second tile's offset.
+priv fn pack_sample_pack(version: u64, side: f64, skew: u64) -> std.bytes.Bytes {
+    let style = std.compress.zstd.compress(pack_sample_style())
+    let tile = std.compress.zstd.compress(pack_sample_block())
+    // Offsets count from the start of the file, so the header's length depends on itself.
+    loop (len: u64 = 0) {
+        let out = std.bytes.Bytes.new()
+        out.push_str("TOPOPACK")
+        out.push_u32_le(len.to_u32())
+        wire_put_uint(mut out, version)
+        for v in [1000.0f64, -2000.0, side] { wire_put_f64(mut out, v) }
+        wire_put_uint(mut out, style.len())
+        out.push_bytes(style)
+        wire_put_uint(mut out, 2)
+        for (level, x, y, offset) in [(0u64, 2i64, -1i64, len), (3, 0, 0, len + tile.len() + skew)] {
+            wire_put_uint(mut out, level)
+            wire_put_step(mut out, x, y)
+            wire_put_uint(mut out, offset)
+            wire_put_uint(mut out, tile.len())
+        }
+        if out.len() == len {
+            out.push_bytes(tile)
+            out.push_bytes(tile)
+            break out
+        }
+        continue(out.len())
+    }
+}
+
+test "a pack opens to its grid, style and index" {
+    let bytes = pack_sample_pack(4, 6000.0, 0)
+    let len = Pack.header_len(bytes.view_of()[..12])?
+    let pack = Pack.open(bytes.view_of()[..len])?
+    assert pack.origin == Ground { x: 1000.0, y: -2000.0 } && pack.tile_size == 6000.0
+    assert pack.entries.len() == 2 && pack.entries[0].offset == len
+    assert pack.find(Key { level: 3, x: 0, y: 0 }).is_some()
+    assert pack.find(Key { level: 0, x: 0, y: 0 }).is_none()
+    assert pack.tile_box(Key { level: 0, x: 2, y: -1 }) == Box { min_x: 13000.0, min_y: -8000.0, max_x: 19000.0, max_y: -2000.0 }
+    assert pack.tile_box(Key { level: 3, x: 0, y: 0 }).width() == 48000.0
+}
+
+test "a style keeps outlines, symbols, patterns and inks" {
+    let style = style_decode(pack_sample_style())?
+    assert style.metres_per_mm == 50.0
+    let font = style.fonts[0]
+    assert font.name == "Sans" && font.units_per_em == 1000.0
+    let glyph = font.glyphs[1]
+    assert glyph.id == 5 && glyph.verbs == Span { start: 3, end: 6 } && glyph.nodes == Span { start: 3, end: 6 }
+    assert font.verbs[4] == .Quad && font.nodes[4] == Point { x: -4000, y: 0 }
+    let part = style.symbols[0].parts[0]
+    assert part.even_odd && part.fill == .Some(Colour { r: 16, g: 32, b: 48, a: 255 })
+    assert part.stroke is .Some(s) && s.width == 0.1 && s.cap == .Butt && s.join == .Miter
+    assert part.nodes[0].x == 0.5 && part.nodes[0].y == -0.5
+    assert style.patterns[0].width == 4.0 && style.patterns[0].items[0].m[5] == 3.0
+    assert style.inks.plates[0].name == "black" && style.inks.plates[0].ramp[767] == 0
+    assert style.inks.colours[0].ink == Ink { plate: 0, coverage: 224 }
+}
+
+test "an unpacker reuses its buffers from tile to tile" {
+    let bytes = pack_sample_pack(4, 6000.0, 0)
+    let pack = Pack.open(bytes)?
+    let direct = Scene.new()
+    tile_decode(pack_sample_block(), mut direct)?
+    let unpacker = Unpacker.new()
+    let scene = Scene.new()
+    for entry in pack.entries {
+        let block = bytes.view_of()[entry.offset..entry.offset + entry.len.to_u64()]
+        unpacker.unpack(block, mut scene)?
+        assert scene.digest() == direct.digest()
+    }
+    assert (try unpacker.unpack(b"not zstd", mut scene)).err() is .Some(.Compression(_))
+}
+
+/// What stops a header.
+priv fn pack_refusal(header: [u8]) -> Option<PackError> {
+    (try Pack.open(header)).err()
+}
+
+test "headers that cannot be used are refused by name" {
+    let good = pack_sample_pack(4, 6000.0, 0)
+    let len = Pack.header_len(good)?
+    assert pack_refusal(b"GEOPACKAGE--") == .Some(PackError.NotAPack)
+    assert (try Pack.header_len(b"TOPOPACK\x00")).err() == .Some(PackError.Truncated)
+    assert (try Pack.header_len(b"TOPOPACK\x0b\x00\x00\x00")).err() == .Some(PackError.BadIndex)
+    assert pack_refusal(good.view_of()[..len - 1]) == .Some(PackError.Truncated)
+    assert pack_refusal(pack_sample_pack(3, 6000.0, 0)) == .Some(PackError.Version(3))
+    assert pack_refusal(pack_sample_pack(4, 10.0, 0)) == .Some(PackError.BadGrid)
+    assert pack_refusal(pack_sample_pack(4, 6000.0, 1)) == .Some(PackError.BadIndex)
+}

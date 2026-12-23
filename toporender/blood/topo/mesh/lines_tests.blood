@@ -1,0 +1,185 @@
+namespace topo
+
+/// A scene of `lines` in whole metres from (0, 0).
+priv fn lines_scene(lines: Vec<Vec<(i32, i32)>>) -> Scene {
+    let s = Scene.new()
+    for line in lines {
+        let start = s.points.len().to_u32()
+        for p in line { s.points.push(Point { x: p.0 * 2, y: p.1 * 2 }) }
+        s.rings.push(Span { start, end: s.points.len().to_u32() })
+    }
+    s
+}
+
+priv fn lines_all(s: Scene) -> Span { Span { start: 0, end: s.rings.len().to_u32() } }
+
+/// A tile of 400 m at (0, 0), 50 m to the mm.
+priv const LINES_TILE: TileFrame = TileFrame {
+    corner: Ground { x: 0.0, y: 0.0 }, offset: Point { x: 0, y: 0 }
+    reach: Box { min_x: -50.0, min_y: -50.0, max_x: 450.0, max_y: 450.0 }
+    metres_per_mm: 50.0
+}
+
+/// Plan one mark on a tile that has no other, and answer it with the box round it.
+priv fn lines_planned(s: Scene, frame: TileFrame, run: LineRun) -> (LineRun, MeshExtent) {
+    let strokes = MESH_NO_EXTENT
+    let planned = lines_plan(mut strokes, s, frame, run, lines_look(s, run.lines, run.closed))
+    (planned, strokes)
+}
+
+priv fn lines_strips(runs: Vec<LineRun>, s: Scene, frame: TileFrame, grid: VertexGrid) -> TileStrokes {
+    lines_finish(runs, s, frame, grid, grid_shift(grid, frame.offset))
+}
+
+/// A link as it is drawn: its ends on the grid, and which of them are square.
+@derive(Copy, Eq, Ord, Show)
+priv struct LineLink { x0: u32, y0: u32, x1: u32, y1: u32, start: bool, end: bool }
+
+priv fn strip_links(strip: Strip) -> Vec<LineLink> {
+    let n = (strip.pen >> STRIP_LINKS_SHIFT & 3).to_u64() + 1
+    [LineLink {
+        x0: strip.points[i] & 65535, y0: strip.points[i] >> 16, x1: strip.points[i + 1] & 65535, y1: strip.points[i + 1] >> 16
+        start: i == 0 && strip.pen & STRIP_BUTT_START != 0, end: i + 1 == n && strip.pen & STRIP_BUTT_END != 0
+    } for i in 0..n]
+}
+
+priv fn bend_links(bend: Bend) -> Vec<LineLink> {
+    let p = bend.points
+    let n: u64 = if p[1] == p[2] { 1 } else { 2 }
+    [LineLink { x0: p[i] & 65535, y0: p[i] >> 16, x1: p[i + 1] & 65535, y1: p[i + 1] >> 16, start: false, end: false } for i in 0..n]
+}
+
+/// Every link, the bends' first.
+priv fn lines_links_drawn(t: TileStrokes) -> Vec<LineLink> {
+    let out: Vec<LineLink> = []
+    for bend in t.bends.items { out.append_copy(bend_links(bend)) }
+    for strip in t.strips.items { out.append_copy(strip_links(strip)) }
+    out
+}
+
+/// The links of one mark.
+priv fn lines_drawn(run: LineRun, s: Scene, frame: TileFrame, grid: VertexGrid) -> Vec<LineLink> {
+    let out = lines_strips([run], s, frame, grid)
+    lines_links_drawn(out)
+}
+
+priv fn lines_run(lines: Span, ink: u32, dash: u32) -> LineRun {
+    LineRun { lines, closed: false, butt: true, width: 0.3, dash_offset: 0.25, ink, dash, overprints: false }
+}
+
+test "open lines end square where they end, and a lone point draws nothing" {
+    let lines: Vec<Vec<(i32, i32)>> = [[], [(-40, 0)], [(0, 0), (1, 0), (1, 0)], [(2, 0), (3, 0)]]
+    let s = lines_scene(lines)
+    let (run, extent) = lines_planned(s, LINES_TILE, lines_run(lines_all(s), 2 << 8 | 7, 0))
+    assert run.count == 3
+    // The lone point must not widen the grid.
+    assert extent == MeshExtent { min_x: 0.0, min_y: 0.0, max_x: 3.0, max_y: 0.0 }
+    let grid = VertexGrid { step: 0.5, x: 0.0, y: 0.0 }
+    let out = lines_drawn(run, s, LINES_TILE, grid)
+    assert [(g.x0, g.x1, g.start, g.end) for g in out] == [(0u32, 2u32, true, false), (2, 2, false, true), (4, 6, true, true)]
+    let strips = lines_strips([run], s, LINES_TILE, grid)
+    assert [g.pen & 0x7ff for g in strips.strips.items] == [2u32 << 8 | 7, 2 << 8 | 7]
+    assert [g.pen >> 16 for g in strips.strips.items] == [300u32, 300]
+}
+
+test "a closed line comes back to its start and has no ends" {
+    let lines: Vec<Vec<(i32, i32)>> = [[], [(1, 1)], [(6, 0), (7, 0), (7, 2)]]
+    let s = lines_scene(lines)
+    let (run, _) = lines_planned(s, LINES_TILE, LineRun { closed: true, butt: false, ..lines_run(lines_all(s), 0, 0) })
+    assert run.count == 4
+    let out = lines_drawn(run, s, LINES_TILE, VertexGrid { step: 1.0, x: 0.0, y: 0.0 })
+    assert [(g.x0, g.y0, g.x1, g.y1) for g in out] == [(1u32, 1u32, 1u32, 1u32), (6, 0, 7, 0), (7, 0, 7, 2), (7, 2, 6, 0)]
+    for g in out { assert !g.start && !g.end }
+}
+
+test "only what is in reach is drawn, and dashes count what is not" {
+    let lines: Vec<Vec<(i32, i32)>> = [[(-200, 20), (-100, 20), (50, 20), (600, 20)], [(50, 20), (60, 20)]]
+    let s = lines_scene(lines)
+    let (run, extent) = lines_planned(s, LINES_TILE, lines_run(lines_all(s), 0, 3))
+    assert run.count == 3 && run.cut && extent.min_x == -50.0 && extent.max_x == 450.0
+    let grid = VertexGrid { step: 1.0, x: -50.0, y: 0.0 }
+    let out = lines_drawn(run, s, LINES_TILE, grid)
+    // Neither of the first line's own ends is in reach.
+    assert [(g.x0, g.x1, g.start, g.end) for g in out] == [(0u32, 100u32, false, false), (100, 500, false, false), (100, 110, true, true)]
+    let strips = lines_strips([run], s, LINES_TILE, grid)
+    // The first line is 3 mm along where it comes into reach.
+    assert [std.f32.from_bits(g.points[2]) for g in strips.strips.items] == [3.25f32, 5.25, 0.25]
+    for g in strips.strips.items { assert g.pen & STRIP_DASHED != 0 && g.points[3] == 2 }
+}
+
+test "a mark wholly out of reach leaves nothing to draw" {
+    let lines: Vec<Vec<(i32, i32)>> = [[(-200, 0), (-100, 0)]]
+    let s = lines_scene(lines)
+    let (run, extent) = lines_planned(s, LINES_TILE, lines_run(lines_all(s), 0, 0))
+    assert run.count == 0 && extent == MESH_NO_EXTENT
+}
+
+test "ground counts from the scene's origin, not the tile's corner" {
+    let lines: Vec<Vec<(i32, i32)>> = [[(0, 0), (3, 4)]]
+    let s = lines_scene(lines)
+    let frame = TileFrame {
+        corner: Ground { x: 990.0, y: 1980.0 }, offset: Point { x: 20, y: 40 }, metres_per_mm: 1.0
+        reach: Box { min_x: 980.0, min_y: 1970.0, max_x: 1100.0, max_y: 2100.0 }
+    }
+    let (run, _) = lines_planned(s, frame, lines_run(lines_all(s), 0, 0))
+    let out = lines_drawn(run, s, frame, VertexGrid { step: 1.0, x: 0.0, y: 0.0 })
+    assert (out[0].x0, out[0].y0, out[0].x1, out[0].y1) == (10u32, 20u32, 13u32, 24u32)
+}
+
+/// `count` lines of up to `most` points anywhere in reach of the tile, one in ten of them fifty times as long.
+priv fn lines_random(mut rng: std.rand.Rng, count: u64, most: u64) -> Scene {
+    let s = Scene.new()
+    for _ in 0..count {
+        let start = s.points.len().to_u32()
+        for _ in 0..rng.below(if rng.below(10) == 0 { 50 * most } else { most }) {
+            s.points.push(Point { x: rng.range_i32(-90, 890), y: rng.range_i32(-90, 890) })
+        }
+        s.rings.push(Span { start, end: s.points.len().to_u32() })
+    }
+    s
+}
+
+test "however lines are cut into strips, each link is drawn once" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let s = lines_random(mut rng, 30, 9)
+    for closed in [true, false] {
+        for overprints in [true, false] {
+            let mark = LineRun { closed, butt: !closed, overprints, ..lines_run(lines_all(s), 9, 0) }
+            let (run, extent) = lines_planned(s, LINES_TILE, mark)
+            let grid = grid_over(extent)
+            let short = lines_strips([run], s, LINES_TILE, grid)
+            // Marked as cut, the same lines go through the box test, which keeps them whole, link by link.
+            let long = lines_strips([LineRun { cut: true, ..run }], s, LINES_TILE, grid)
+            let (a, b) = (lines_links_drawn(short), lines_links_drawn(long))
+            a.sort()
+            b.sort()
+            assert !run.cut && a.len() == run.count && a == b
+            assert overprints || short.bends.items.is_empty()
+        }
+    }
+}
+
+test "each run's bends and strips begin where they are said to" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let s = lines_random(mut rng, 200, 9)
+    let (solid, extent) = lines_planned(s, LINES_TILE, LineRun { overprints: true, ..lines_run(lines_all(s), 9, 0) })
+    let (dashed, _) = lines_planned(s, LINES_TILE, LineRun { overprints: true, ..lines_run(lines_all(s), 9, 1) })
+    let out = lines_strips([solid, dashed], s, LINES_TILE, grid_over(extent))
+    let (bends, strips) = (out.bends.items.len(), out.strips.items.len())
+    assert out.bends.starts == [0u32, bends.to_u32(), bends.to_u32()]
+    assert out.strips.starts.len() == 3 && out.strips.starts[2] == strips.to_u32()
+    for i in 0..strips { assert (out.strips.items[i].pen & STRIP_DASHED != 0) == (i >= out.strips.starts[1].to_u64()) }
+    assert out.bends.boxes.len() == (bends + LINE_BLOCK - 1) / LINE_BLOCK && out.strips.boxes.len() == (strips + LINE_BLOCK - 1) / LINE_BLOCK
+}
+
+test "a strip does not depend on the lines before it" {
+    let long = [(i * 3, i % 2) for i in 0i32..40]
+    let short: Vec<(i32, i32)> = [(200, 5), (203, 9)]
+    let s = lines_scene([long, short])
+    let grid = VertexGrid { step: 1.0, x: 0.0, y: 0.0 }
+    let (first, _) = lines_planned(s, LINES_TILE, lines_run(Span { start: 0, end: 1 }, 7, 0))
+    let (last, _) = lines_planned(s, LINES_TILE, lines_run(Span { start: 1, end: 2 }, 7, 0))
+    let both = lines_strips([first, last], s, LINES_TILE, grid).strips.items
+    let alone = lines_strips([last], s, LINES_TILE, grid).strips.items
+    assert alone.len() == 1 && both[both.len() - 1] == alone[0]
+}

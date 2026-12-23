@@ -7,9 +7,10 @@ mod loader;
 pub mod mercator;
 mod wire;
 
-pub use availability::{Detail, map_header};
+pub use availability::Detail;
 pub use cells::CellJob;
 pub use loader::{Prepared, prepare};
+pub use topo_pack::map_header;
 pub use wire::TransferLayout;
 
 use anyhow::Result;

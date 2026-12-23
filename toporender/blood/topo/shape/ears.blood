@@ -1,0 +1,258 @@
+// Kernel: cutting ears off small rings, testing eight corners at a time against an ear and sixteen edges at a time against others.
+// Reference: topo/shape/plain_sweep_tests.blood#plain_fill
+// Test: topo/shape/plain_rings_tests.blood#small rings lose their ears as the plain sweep fills them, and only simple ones
+namespace topo
+
+/// The most points a ring may have to be cut ear by ear: a bit for each fills a word. The work goes by their square, so
+/// much past that the sweep is faster.
+priv const EAR_POINTS: u64 = 64
+
+/// Points this far from a ring's first, across or up, may not be cut: twice the area of any triangle has to fit 32 bits.
+priv const EAR_REACH: i32 = 16384
+
+/// Fill a small ring that touches itself nowhere, or leave `out` as it was and answer false for any other.
+/// `corners` is room for the triangles.
+///
+/// Edge `i` runs from point `i` to the next, and the last back to the first, which comes again after it. `beside` has
+/// the corners before and, 64 places on, after each one that is still there.
+@overflow(wrap)
+priv fn fill_ears(mut corners: [u32], points: [Point], mut out: Triangles) -> bool {
+    let n = points.len()
+    if n > EAR_POINTS + 1 { return false }
+    // Most rings end where they began.
+    if n > 0 && points[n - 1] == points[0] { n -= 1 }
+    if n < 4 || n > EAR_POINTS { return false }
+    let ring = points[..n]
+    let (x, y) = (EAR_NOWHERE, EAR_NOWHERE)
+    let first = ring[0]
+    let reach: u32 = 0
+    for i in 0..n {
+        let at = i & 63
+        let p = fill_way(first, ring[i])
+        reach |= (p.x + EAR_REACH).to_u32() | (p.y + EAR_REACH).to_u32()
+        x[at] = p.x.to_i16()
+        y[at] = p.y.to_i16()
+    }
+    if reach > 32767 { return false }
+    // The first comes to lie at (0, 0).
+    x[n] = 0
+    y[n] = 0
+    x[n + 1] = x[1]
+    y[n + 1] = y[1]
+    let (area, left, flat) = ears_bends(x, y, n)
+    // A corner that goes straight on, back or nowhere is left to the sweep.
+    if flat || area == 0 { return false }
+    let right = left ^ ears_all(n)
+    let base = out.points.len().to_u32()
+    if !ears_apart(mut x, mut y, n) { return false }
+    let beside = EAR_BESIDE
+    beside[0] = (n - 1).to_u8()
+    beside[(n + 63) & 127] = 0
+    let r = if area > 0 { EarRing { n, out: left, hollow: right, turned: 0 } } else { EarRing { n, out: right, hollow: left, turned: 64 } }
+    if !ears_cut(x, y, mut beside, mut corners[..3 * MONOTONE_POINTS], r, base) { return false }
+    append_slice(mut out.points, ring[..n])
+    append_slice(mut out.indices, corners[..3 * (n - 2)])
+    true
+}
+
+/// The triangles from the first corner of a convex ring to all the others.
+@overflow(wrap)
+@inline(always) priv fn ears_fan(mut corners: [u32], base: u32, left: bool) {
+    // Clockwise the last two change places.
+    let (second, third): (u32, u32) = if left { (1, 2) } else { (2, 1) }
+    for i in 0..corners.len() / 3 {
+        let at = base + i.to_u32()
+        fill_write(mut corners[3 * i..3 * i + 3], base, at + second, at + third)
+    }
+}
+
+/// A ring ready to be cut. `out` has a bit for each corner that sticks out and `hollow` for each other one.
+/// `turned` is 0 if it runs anticlockwise and 64 if not, which swaps the halves of `beside`.
+@derive(Copy)
+priv struct EarRing { n: u64, out: u64, hollow: u64, turned: u64 }
+
+/// A bit for each of `n` corners.
+@overflow(wrap)
+@inline(always) priv fn ears_all(n: u64) -> u64 { std.u64.MAX >> (64 - n).to_u32() }
+
+priv const EAR_BESIDE: [u8; 128] = ears_beside()
+
+@overflow(wrap)
+priv fn ears_beside() -> [u8; 128] {
+    let beside: [u8; 128] = [0; 128]
+    for i in 0..64u64 {
+        beside[i] = (i - 1).to_u8()
+        beside[i + 64] = (i + 1).to_u8()
+    }
+    beside
+}
+
+/// Points too far off to lie in the ring, in boxes of two that lie apart.
+priv const EAR_NOWHERE: [i16; 128] = ears_nowhere()
+
+@overflow(wrap)
+priv fn ears_nowhere() -> [i16; 128] {
+    let far: [i16; 128] = [0; 128]
+    for i in 0..128u64 { far[i] = (EAR_REACH + 8 * i.to_i32()).to_i16() }
+    far
+}
+
+/// Twice the area the ring goes round, anticlockwise counting up, a bit for each corner that turns left, and whether
+/// some corner turns neither way.
+@overflow(wrap)
+@inline(always) priv fn ears_bends(x: [i16; 128], y: [i16; 128], n: u64) -> (i32, u64, bool) {
+    let nothing = std.simd.i32x8.splat(0)
+    let (area, flat) = (nothing, std.simd.boolx8.splat(false))
+    let left: u64 = 0
+    let g: u64 = 0
+    while g < n {
+        let (ax, ay) = (ears_wide(x, g), ears_wide(y, g))
+        let (bx, by) = (ears_wide(x, g + 1), ears_wide(y, g + 1))
+        let (cx, cy) = (ears_wide(x, g + 2), ears_wide(y, g + 2))
+        let turn = std.simd.i32x8.wrapping_sub((bx - ax) * (cy - by), (by - ay) * (cx - bx))
+        let inside = std.simd.i32x8.from_array(EAR_LANES) < std.simd.i32x8.splat((n - g).to_i32())
+        left |= (turn > nothing).bitmask().to_u64() << g.to_u32()
+        flat = flat | ((turn == nothing) & inside)
+        area = std.simd.i32x8.wrapping_add(area, std.simd.i32x8.select(inside, std.simd.i32x8.wrapping_sub(ax * by, ay * bx), nothing))
+        g += 8
+    }
+    // Bit `i` tells of the corner after `i`.
+    let all = ears_all(n)
+    (std.simd.i32x8.reduce_add(area), (left << 1 | (left & all) >> (n - 1).to_u32()) & all, flat.any())
+}
+
+priv const EAR_LANES: [i32; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+
+@inline(always) priv fn ears_wide(v: [i16; 128], at: u64) -> simd<i32, 8> { std.simd.i32x8.widen_i16(std.simd.i16x8.load_slice(v, at)) }
+
+/// Whether no two edges meet but where one follows the other. The first half of the ring comes again after the last point.
+@overflow(wrap)
+@inline(always) priv fn ears_apart(mut x: [i16; 128], mut y: [i16; 128], n: u64) -> bool {
+    let g: u64 = 0
+    while g < n / 2 + 1 {
+        std.simd.i16x16.store_slice(std.simd.i16x16.load_slice(x, g), mut x, n + g)
+        std.simd.i16x16.store_slice(std.simd.i16x16.load_slice(y, g), mut y, n + g)
+        g += 16
+    }
+    g = 0
+    while g < n {
+        let (min_x, max_x) = ears_range(x, g)
+        let (min_y, max_y) = ears_range(y, g)
+        // Every edge against the one so many steps ahead of it.
+        for step in 2..n / 2 + 1 {
+            let (low_x, high_x) = ears_range(x, g + step)
+            let (low_y, high_y) = ears_range(y, g + step)
+            let meet = (min_x <= high_x) & (max_x >= low_x) & (min_y <= high_y) & (max_y >= low_y)
+            if meet.any() {
+                let near = (meet.bitmask().to_u64() << g.to_u32()) & ears_all(n)
+                while near != 0 {
+                    let i = near.trailing_zeros() & 63
+                    if !ears_miss(x, y, i, i + step) { return false }
+                    near &= near - 1
+                }
+            }
+        }
+        g += 16
+    }
+    true
+}
+
+/// From where to where sixteen edges reach.
+@inline(always) priv fn ears_range(v: [i16; 128], at: u64) -> (simd<i16, 16>, simd<i16, 16>) {
+    let (a, b) = (std.simd.i16x16.load_slice(v, at), std.simd.i16x16.load_slice(v, at + 1))
+    (std.simd.i16x16.min(a, b), std.simd.i16x16.max(a, b))
+}
+
+/// Twice the area of a triangle, more than 0 if it runs anticlockwise.
+@overflow(wrap)
+@inline(always) priv fn ears_turn(x: [i16; 128], y: [i16; 128], a: u64, b: u64, c: u64) -> i32 {
+    let (ax, ay) = (x[a].to_i32(), y[a].to_i32())
+    (x[b].to_i32() - ax) * (y[c].to_i32() - ay) - (y[b].to_i32() - ay) * (x[c].to_i32() - ax)
+}
+
+/// Whether two edges have no point in common, as they do not if both ends of one lie on the same side of the other.
+/// Takes edges whose boxes meet, so that two on one line do.
+@inline(never) priv fn ears_miss(x: [i16; 128], y: [i16; 128], i: u64, j: u64) -> bool {
+    let (c, d) = (ears_turn(x, y, i, i + 1, j), ears_turn(x, y, i, i + 1, j + 1))
+    if (c > 0 && d > 0) || (c < 0 && d < 0) { return true }
+    let (a, b) = (ears_turn(x, y, j, j + 1, i), ears_turn(x, y, j, j + 1, i + 1))
+    (a > 0 && b > 0) || (a < 0 && b < 0)
+}
+
+/// Cut corners off a ring that is simple until nothing is left of it. An ear is a corner that sticks out and whose
+/// triangle no other corner touches; if one did, one that does not stick out would.
+@overflow(wrap)
+@inline(always) priv fn ears_cut(x: [i16; 128], y: [i16; 128], mut beside: [u8; 128], mut corners: [u32], r: EarRing, base: u32) -> bool {
+    let (out, hollow, left) = (r.out, r.hollow, r.n)
+    // Only corners that do not stick out need testing. Those that later do, or are cut off, lie in no ear.
+    let (hx, hy): ([i16; 64], [i16; 64]) = ([0; 64], [0; 64])
+    let count: u64 = 0
+    let rest = hollow
+    while rest != 0 {
+        let at = rest.trailing_zeros() & 63
+        rest &= rest - 1
+        hx[count & 63] = x[at]
+        hy[count & 63] = y[at]
+        count += 1
+    }
+    let groups = (count + 7) / 8
+    let (prior, next) = (r.turned & 64, ~r.turned & 64)
+    let (at, tried): (u64, u64) = (0, r.n)
+    let wait = out
+    while left > 3 {
+        if wait == 0 {
+            // Flat corners at the end can leave no ear to cut.
+            if tried == left { return false }
+            tried = left
+            wait = out
+        }
+        let b = wait.trailing_zeros() & 63
+        wait &= wait - 1
+        let (a, c) = (beside[prior | b].to_u64() & 63, beside[next | b].to_u64() & 63)
+        if ears_held(x, y, hx, hy, groups, a, b, c) { continue }
+        beside[next | a] = c.to_u8()
+        beside[prior | c] = a.to_u8()
+        out &= ~(1u64 << b.to_u32())
+        fill_write(mut corners[at..at + 3], base + a.to_u32(), base + b.to_u32(), base + c.to_u32())
+        at += 3
+        left -= 1
+        // The corners beside it may stick out now. They wait for the next time round, which makes for rounder triangles.
+        let (z, d) = (beside[prior | a].to_u64() & 63, beside[next | c].to_u64() & 63)
+        let opened = (if ears_turn(x, y, z, a, c) > 0 { 1u64 << a.to_u32() } else { 0 })
+            | (if ears_turn(x, y, a, c, d) > 0 { 1u64 << c.to_u32() } else { 0 })
+        out |= opened
+        hollow &= ~opened
+        wait &= ~(1u64 << c.to_u32())
+    }
+    let b = (out | hollow).trailing_zeros() & 63
+    let (a, c) = (beside[prior | b].to_u64() & 63, beside[next | b].to_u64() & 63)
+    fill_write(mut corners[at..at + 3], base + a.to_u32(), base + b.to_u32(), base + c.to_u32())
+    ears_turn(x, y, a, b, c) > 0
+}
+
+/// Whether a corner other than `a`, `b` and `c` lies in their triangle, or on the side from `c` to `a`. None can lie
+/// on the other two, which are edges of a simple ring. `hx` and `hy` have the corners to test, eight to a group.
+@overflow(wrap)
+@inline(always) priv fn ears_held(x: [i16; 128], y: [i16; 128], hx: [i16; 64], hy: [i16; 64], groups: u64, a: u64, b: u64, c: u64) -> bool {
+    let (ix, iy) = (x[b] - x[a], y[b] - y[a])
+    let (ox, oy) = (x[c] - x[b], y[c] - y[b])
+    let twice = std.simd.i32x8.splat(ix.to_i32() * oy.to_i32() - iy.to_i32() * ox.to_i32())
+    let held = std.simd.i32x8.splat(0)
+    for g in 0..groups {
+        let px = ears_off(hx, g, x[b])
+        let py = ears_off(hy, g, y[b])
+        // The turns from the three sides to any point add up to twice the triangle's area. Two have their signs changed.
+        let one = std.simd.i32x8.wrapping_sub(px * ears_all_lanes(iy), py * ears_all_lanes(ix))
+        let two = std.simd.i32x8.wrapping_sub(px * ears_all_lanes(oy), py * ears_all_lanes(ox))
+        let three = std.simd.i32x8.wrapping_add(twice, std.simd.i32x8.wrapping_add(one, two))
+        held = held | (one & two & ~three)
+    }
+    (held < std.simd.i32x8.splat(0)).any()
+}
+
+/// How far a group of corners lies from one place, across or up.
+@inline(always) priv fn ears_off(corners: [i16; 64], group: u64, from: i16) -> simd<i32, 8> {
+    std.simd.i32x8.widen_i16(std.simd.i16x8.wrapping_sub(std.simd.i16x8.load_slice(corners, 8 * group), std.simd.i16x8.splat(from)))
+}
+
+@inline(always) priv fn ears_all_lanes(v: i16) -> simd<i32, 8> { std.simd.i32x8.splat(v.to_i32()) }

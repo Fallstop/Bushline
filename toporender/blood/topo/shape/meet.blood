@@ -1,0 +1,152 @@
+namespace topo
+
+// Vertices where more than two edge ends meet, or where edges touch or overlap.
+
+/// An edge leaving the current vertex upwards, as `FillEdge` has it.
+@derive(Copy)
+priv struct FillLeaf { from: Point, run: Point, end: u32, delta: i32 }
+
+/// An edge that begins at a vertex besides those its ring neighbours tell of, and the next such one.
+@derive(Copy)
+priv struct FillSpare { leaf: FillLeaf, next: u32 }
+
+priv fn fill_leaf(s: FillSweep, v: u32, end: u32, delta: i32) -> FillLeaf {
+    let from = s.ranks.vertices[v]
+    FillLeaf { from, run: fill_way(from, s.ranks.vertices[end]), end, delta }
+}
+
+priv fn fill_spare(mut s: FillSweep, v: u32, leaf: FillLeaf) {
+    let next = s.stops[v].busy
+    s.stops[v].busy = s.spares.len().to_u32()
+    s.spares.push(FillSpare { leaf, next: if next == FILL_CALM { FILL_BUSY } else { next } })
+}
+
+/// Move the sweep line past vertex `v`, whatever meets there. False if edges that become neighbours cross higher up.
+priv fn fill_meet(mut s: FillSweep, v: u32) -> bool {
+    let p = s.ranks.vertices[v]
+    let first = fill_locate(s.edges, p)
+    let before = s.edges[first].before
+    s.fan.clear()
+    let after = first
+    let left = s.edges[before].right
+    while fill_side(s.edges[after], p) == 0 {
+        let e = s.edges[after]
+        if e.end != v { fill_leave(mut s, FillLeaf { from: e.from, run: e.run, end: e.end, delta: e.right - left }, p) }
+        left = e.right
+        after = e.after
+    }
+    let stop = s.stops[v]
+    if stop.prior > v { fill_leave(mut s, fill_leaf(s, v, stop.prior, -1), p) }
+    if stop.next > v { fill_leave(mut s, fill_leaf(s, v, stop.next, 1), p) }
+    let spare = stop.busy
+    while spare < FILL_BUSY {
+        let next = s.spares[spare]
+        fill_leave(mut s, next.leaf, p)
+        spare = next.next
+    }
+    // Overlapping edges may have cancelled out.
+    let kept: u64 = 0
+    for i in 0..s.fan.len() {
+        let leaf = s.fan[i]
+        if leaf.delta & s.used.mask != 0 {
+            s.fan[kept] = leaf
+            kept += 1
+        } else { fill_make_busy(mut s.stops, leaf.end) }
+    }
+    s.fan.truncate(kept)
+    fill_room(mut s, 0, kept)
+    fill_cut(mut s, v, first, after)
+    let last = s.edges[after].before
+    fill_parted(mut s.stops, s.edges, before, s.edges[before].after)
+        && (last == before || fill_parted(mut s.stops, s.edges, last, after))
+}
+
+/// Put an edge in its place among those leaving `p`. Of two that overlap, the shorter takes both windings
+/// and the longer begins again where the shorter ends.
+priv fn fill_leave(mut s: FillSweep, leaf: FillLeaf, p: Point) {
+    let at = s.fan.len()
+    let tip = s.ranks.vertices[leaf.end]
+    while at > 0 {
+        let other = s.fan[at - 1]
+        let side = shape_turn(p, s.ranks.vertices[other.end], tip)
+        if side < 0 { break }
+        if side == 0 {
+            let (short, long) = if leaf.end <= other.end { (leaf, other) } else { (other, leaf) }
+            s.fan[at - 1] = FillLeaf { delta: leaf.delta + other.delta, ..short }
+            if short.end == long.end { fill_make_busy(mut s.stops, short.end) } else { fill_spare(mut s, short.end, long) }
+            return
+        }
+        at -= 1
+    }
+    s.fan.push(leaf)
+    let count = s.fan.len() - 1 - at
+    s.fan.copy_within(at + 1, at, count)
+    s.fan[at] = leaf
+}
+
+/// Replace the active edges from `first` up to `stop` by the fan. The spans that close at `v` end, those beside it
+/// are extended and those that open begin.
+priv fn fill_cut(mut s: FillSweep, v: u32, first: u32, stop: u32) {
+    let mask = s.used.mask
+    let p = s.ranks.vertices[v]
+    let beside = s.edges[first].before
+    let left = s.edges[beside].right
+    let within = left & mask != 0
+    let before = if within { fill_enclosing(s.edges, mask, beside) } else { SHAPE_NONE }
+    let after = FILL_NO_SPAN
+    let ended: u64 = 0
+    let was = within
+    let at = first
+    while at != stop {
+        let id = at
+        at = s.edges[id].after
+        let is = s.edges[id].right & mask != 0
+        if was == is { continue }
+        if was && ended > 0 { fill_close(mut s.links, mut s.corners, mut s.used, after, v) }
+        after = s.spans[id]
+        was = is
+        ended += 1
+    }
+    // The filled place right of all that ended, if there is one.
+    let resumes = was
+    let begun: u64 = 0
+    let number = left
+    was = within
+    for leaf in s.fan {
+        number += leaf.delta
+        let is = number & mask != 0
+        if was != is { begun += 1 }
+        was = is
+    }
+    if ended > 0 {
+        if resumes { after = fill_grown(mut s.links, mut s.corners, mut s.used, after, p, v, false) }
+        if within {
+            let kept = fill_grown(mut s.links, mut s.corners, mut s.used, s.spans[before], p, v, true)
+            s.spans[before] = FillSpan { pile: kept.pile, twin: if begun == 0 { after.pile } else { SHAPE_NONE } }
+        }
+    } else if begun == 0 { s.used.stray = true } else if within {
+        let (kept, rest) = fill_split(mut s.links, mut s.corners, mut s.used, s.spans[before], p, v)
+        s.spans[before] = kept
+        after = rest
+    }
+    number = left
+    was = within
+    at = beside
+    for leaf in s.fan {
+        number += leaf.delta
+        let is = number & mask != 0
+        let id = s.used.edges
+        s.used.edges += 1
+        if was != is {
+            begun -= 1
+            if is { s.spans[id] = if begun == 0 { after } else { fill_open(mut s.links, mut s.used, p, v) } }
+        }
+        was = is
+        s.edges[id] = fill_edge(leaf.from, leaf.run, leaf.end, number, at, stop)
+        s.stops[leaf.end].arrival = id.to_u32()
+        s.edges[at].after = id.to_u32()
+        at = id.to_u32()
+    }
+    s.edges[at].after = stop
+    s.edges[stop].before = at
+}

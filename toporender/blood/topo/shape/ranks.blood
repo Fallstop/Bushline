@@ -1,0 +1,151 @@
+// Kernel: ordering ring points by one packed integer each, their sweep key above their place.
+// Reference: topo/shape/plain_sweep_tests.blood#PlainSweep.index
+// Test: topo/shape/plain_tests.blood#the sweep agrees with the plain one, whatever meets or crosses
+namespace topo
+
+/// A vertex as the sweep comes upon it.
+@derive(Copy)
+priv struct FillStop {
+    /// The vertices either side of it in its ring.
+    prior: u32
+    next: u32
+    /// The active edge that ends here, once there is one.
+    arrival: u32
+    /// `FILL_CALM`, `FILL_BUSY` or the first of its spare edges.
+    busy: u32
+}
+
+/// Exactly two ring edges meet at the vertex, no others touch it and neither was merged with another.
+priv const FILL_CALM: u32 = 0xffff_ffff
+/// Anything may meet at the vertex, but it has no spare edges.
+priv const FILL_BUSY: u32 = 0xffff_fffe
+
+/// The distinct points of some rings in sweep order, by y and then x. The first `count` of `vertices` and
+/// the first `places` of `ranks` count, and what follows is spare room.
+priv struct FillRanks {
+    vertices: Vec<Point>
+    count: u64
+    /// The vertex of each ring point, for rings that may enclose something and leaving out points that repeat the one
+    /// before, and where each of those rings ends.
+    ranks: Vec<u32>
+    places: u64
+    ends: Vec<u32>
+    keys: Vec<u64>
+    long_keys: Vec<FillKey>
+}
+
+/// A ring point under its sweep key, y above x and both from the least there is.
+@derive(Copy, Eq, Ord)
+priv struct FillKey { key: u64, at: u32 }
+
+priv fn fill_ranks_new() -> FillRanks {
+    FillRanks { vertices: [], count: 0, ranks: [], places: 0, ends: [], keys: [], long_keys: [] }
+}
+
+/// Put the points of all rings in order.
+@overflow(wrap)
+priv fn ranks_sort(mut r: FillRanks, points: [Point], rings: [Span]) {
+    r.ends.clear()
+    r.count = 0
+    r.places = 0
+    let total: u64 = 0
+    let (min_x, min_y, max_x, max_y) = (std.i32.MAX, std.i32.MAX, std.i32.MIN, std.i32.MIN)
+    for ring in rings {
+        if ring.len() < 3 { continue }
+        total += ring.len().to_u64()
+        for p in points[ring.start..ring.end] {
+            min_x = if p.x < min_x { p.x } else { min_x }
+            min_y = if p.y < min_y { p.y } else { min_y }
+            max_x = if p.x > max_x { p.x } else { max_x }
+            max_y = if p.y > max_y { p.y } else { max_y }
+        }
+    }
+    if total == 0 { return }
+    if r.ranks.len() <= total { ranks_grow(mut r, total) }
+    let least = Point { x: min_x, y: min_y }
+    let across = 64 - (max_x - min_x).to_u32().to_u64().leading_zeros()
+    let up = 64 - (max_y - min_y).to_u32().to_u64().leading_zeros()
+    let low = 64 - total.leading_zeros()
+    if across + up + low > 64 {
+        ranks_sort_long(mut r, points, rings, least)
+        return
+    }
+    let count: u64 = 0
+    let keys = r.keys.view_of_mut()
+    for ring in rings {
+        if ring.len() < 3 { continue }
+        let start = count
+        let last = ranks_key(points[ring.end - 1], least, across)
+        for p in points[ring.start..ring.end] {
+            let key = ranks_key(p, least, across)
+            keys[count] = key << low | count
+            count += if key != last { 1 } else { 0 }
+            last = key
+        }
+        if count - start < 3 { count = start } else { r.ends.push(count.to_u32()) }
+    }
+    std.slice.sort_unstable(mut keys[..count])
+    r.places = count
+    r.count = ranks_number(keys[..count], mut r.vertices, mut r.ranks, least, across, low)
+}
+
+@overflow(wrap)
+@inline(always) priv fn ranks_key(p: Point, least: Point, across: u64) -> u64 {
+    (p.y - least.y).to_u32().to_u64() << across | (p.x - least.x).to_u32().to_u64()
+}
+
+@overflow(wrap)
+@inline(always) priv fn ranks_point(key: u64, least: Point, across: u64) -> Point {
+    Point { x: (key & ((1u64 << across) - 1)).to_i32() + least.x, y: (key >> across).to_i32() + least.y }
+}
+
+/// Number the distinct points of sorted `keys`, each with its place in the lowest `low` bits. Returns how many there are.
+@overflow(wrap)
+priv fn ranks_number(keys: [u64], mut vertices: [Point], mut ranks: [u32], least: Point, across: u64, low: u64) -> u64 {
+    let mask = (1u64 << low) - 1
+    let last = std.u64.MAX
+    let v = std.u64.MAX
+    for k in keys {
+        let key = k >> low
+        v += if key != last { 1 } else { 0 }
+        last = key
+        vertices[v] = ranks_point(key, least, across)
+        ranks[k & mask] = v.to_u32()
+    }
+    v + 1
+}
+
+/// `ranks_sort` for points too many or too far apart to share a key with their place.
+priv fn ranks_sort_long(mut r: FillRanks, points: [Point], rings: [Span], least: Point) {
+    r.long_keys.clear()
+    for ring in rings {
+        if ring.len() < 3 { continue }
+        let start = r.long_keys.len()
+        let last = ranks_key(points[ring.end - 1], least, 32)
+        for p in points[ring.start..ring.end] {
+            let key = ranks_key(p, least, 32)
+            if key != last { r.long_keys.push(FillKey { key, at: r.long_keys.len().to_u32() }) }
+            last = key
+        }
+        if r.long_keys.len() - start < 3 { r.long_keys.truncate(start) } else { r.ends.push(r.long_keys.len().to_u32()) }
+    }
+    r.places = r.long_keys.len()
+    r.long_keys.sort_unstable()
+    for k in r.long_keys {
+        let p = ranks_point(k.key, least, 32)
+        if r.count == 0 || r.vertices[r.count - 1] != p {
+            r.vertices[r.count] = p
+            r.count += 1
+        }
+        r.ranks[k.at] = r.count.to_u32() - 1
+    }
+}
+
+@cold priv fn ranks_grow(mut r: FillRanks, total: u64) {
+    // One more vertex stands above the walls.
+    while r.ranks.len() < 2 * total + 2 {
+        r.ranks.push(0)
+        r.keys.push(0)
+        r.vertices.push(Point { x: 0, y: 0 })
+    }
+}

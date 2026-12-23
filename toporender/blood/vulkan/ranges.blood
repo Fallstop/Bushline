@@ -1,0 +1,58 @@
+namespace vulkan
+
+/// The free parts of one block of memory: disjoint, never touching, in order of offset.
+pub struct Ranges { pub size: u64, priv holes: Vec<Hole> }
+
+@derive(Copy, Eq, Show)
+priv struct Hole { start: u64, end: u64 }
+
+/// `at` rounded up to a multiple of `align`, a power of two.
+@inline priv fn align_up(at: u64, align: u64) -> u64 { (at + align - 1) & ~(align - 1) }
+
+pub fn Ranges.new(size: u64) -> Ranges { Ranges { size, holes: [Hole { start: 0, end: size }] } }
+
+pub fn Ranges.is_unused(r: Ranges) -> bool { r.holes.len() == 1 && r.holes[0].start == 0 && r.holes[0].end == r.size }
+
+/// The offset of `size` bytes taken from the first hole they fit, or none.
+pub fn Ranges.take(mut r: Ranges, size: u64, align: u64) -> Option<u64> {
+    for i in 0..r.holes.len() {
+        let hole = r.holes[i]
+        let start = align_up(hole.start, align)
+        if start + size > hole.end { continue }
+        let after = Hole { start: start + size, end: hole.end }
+        if start > hole.start {
+            r.holes[i] = Hole { start: hole.start, end: start }
+            if after.start < after.end { ranges_insert(mut r.holes, i + 1, after) }
+        } else if after.start < after.end {
+            r.holes[i] = after
+        } else {
+            let _ = r.holes.try_remove(i)
+        }
+        return .Some(start)
+    }
+    .None
+}
+
+/// Give back exactly what `take` returned.
+pub fn Ranges.give(mut r: Ranges, start: u64, size: u64) {
+    let end = start + size
+    let i = std.slice.partition_point(r.holes) { h => h.start < start }
+    let joins_before = i > 0 && r.holes[i - 1].end == start
+    let joins_after = i < r.holes.len() && r.holes[i].start == end
+    if joins_before && joins_after {
+        r.holes[i - 1].end = r.holes[i].end
+        let _ = r.holes.try_remove(i)
+    } else if joins_before {
+        r.holes[i - 1].end = end
+    } else if joins_after {
+        r.holes[i].start = start
+    } else {
+        ranges_insert(mut r.holes, i, Hole { start, end })
+    }
+}
+
+priv fn ranges_insert(mut holes: Vec<Hole>, at: u64, hole: Hole)
+requires at <= holes.len()
+{
+    assert (try holes.insert_copy(at, hole)).is_ok()
+}

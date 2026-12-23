@@ -1,0 +1,43 @@
+namespace bench
+
+/// Why the program could not do what it was asked.
+@derive(Eq, Show)
+pub enum BenchError {
+    BadCount(str)
+    BadKey(str)
+    NoTile(str)
+    /// A tile whose block is not what the pack promises.
+    Tile { key: topo.Key, why: topo.PackError }
+    /// A frame that came out differently when printed in parts.
+    Uneven { key: topo.Key, frame: u64 }
+}
+
+/// The tiles named, or every tile in index order if none is.
+pub fn tiles_named(pack: topo.Pack, keys: [str]) -> Vec<topo.Entry> fails { BenchError } {
+    if keys.is_empty() { return pack.entries.clone() }
+    let entries: Vec<topo.Entry> = []
+    for text in keys {
+        let .Some(key) = key_read(text) else { fail .BadKey(text.clone()) }
+        let .Some(entry) = pack.find(key) else { fail .NoTile(text.clone()) }
+        entries.push(entry)
+    }
+    entries
+}
+
+/// `level/x/y`, as keys are given and printed.
+pub fn key_text(key: topo.Key) -> str { "${key.level}/${key.x}/${key.y}" }
+
+priv fn key_read(text: str) -> Option<topo.Key> {
+    let parts = text.split("/")
+    if parts.len() != 3 { return .None }
+    try {
+        let level = std.num.parse_u64(parts[0])?
+        let x = std.num.parse_i64(parts[1])?
+        let y = std.num.parse_i64(parts[2])?
+        if level > std.u8.MAX { return .None }
+        .Some(topo.Key { level: level.to_u8(), x: x.to_i32(), y: y.to_i32() })
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}

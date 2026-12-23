@@ -1,0 +1,160 @@
+namespace topo
+
+priv const PACK_INK: [u8; 4] = b"\x10\x20\x30\xff"
+
+/// A block with one tint and one mark of each kind. The third letter of its type is too small to print.
+priv fn pack_sample_block() -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("TPT1")
+    wire_put_f64(mut out, 1000.0)
+    wire_put_f64(mut out, 2000.0)
+    wire_put_uint(mut out, 1)
+    for v in [990.0f64, 2100.0, 20.0] { wire_put_f64(mut out, v) }
+    wire_put_uint(mut out, 3)
+    wire_put_uint(mut out, 2)
+    out.push_byte(4)
+    wire_put_uint(mut out, 6)
+    out.push_bytes(raster_store([9, 8, 7, 200, 0, 255], 3))
+    wire_put_uint(mut out, 6)
+    // Overprinted fill: a triangle with a hole, then a polygon with no rings.
+    wire_put_int(mut out, -3)
+    out.push_byte(0)
+    out.push_bytes(PACK_INK)
+    wire_put_uint(mut out, 2)
+    wire_put_uint(mut out, 2)
+    wire_put_uint(mut out, 3)
+    for (dx, dy) in [(0i64, 0i64), (400, 0), (0, 400)] { wire_put_step(mut out, dx, dy) }
+    wire_put_uint(mut out, 1)
+    wire_put_step(mut out, -100, -200)
+    wire_put_uint(mut out, 0)
+    // Erased hatch of nothing.
+    wire_put_int(mut out, 0)
+    out.push_byte(1 << 1 | 32)
+    wire_put_uint(mut out, 7)
+    wire_put_uint(mut out, 0)
+    // Closed, dashed, knocked-out stroke with square ends and round corners.
+    wire_put_int(mut out, 4)
+    out.push_byte(2 << 1 | 16 | 1)
+    out.push_bytes(PACK_INK)
+    wire_put_f32(mut out, 0.25)
+    out.push_byte(2 | 1 << 2)
+    wire_put_uint(mut out, 2)
+    for v in [1.5f32, 0.5, 0.125] { wire_put_f32(mut out, v) }
+    wire_put_uint(mut out, 1)
+    wire_put_uint(mut out, 2)
+    wire_put_step(mut out, -300, -200)
+    wire_put_step(mut out, 1, 1)
+    // A stamp turned a quarter.
+    wire_put_int(mut out, 5)
+    out.push_byte(3 << 1)
+    wire_put_uint(mut out, 2)
+    wire_put_uint(mut out, 1)
+    wire_put_step(mut out, 9, 9)
+    wire_put_int(mut out, 16384)
+    wire_put_f32(mut out, 2.0)
+    // The tint.
+    wire_put_int(mut out, 6)
+    out.push_byte(4 << 1)
+    wire_put_uint(mut out, 0)
+    // Type.
+    wire_put_int(mut out, 7)
+    out.push_byte(5 << 1)
+    wire_put_uint(mut out, 1)
+    out.push_bytes(PACK_INK)
+    wire_put_f32(mut out, 0.4)
+    wire_put_uint(mut out, 3)
+    for (glyph, size) in [(36u64, 0.2f32), (300, 0.19), (37, 3.0)] {
+        wire_put_uint(mut out, glyph)
+        wire_put_step(mut out, 10, 0)
+        wire_put_int(mut out, 0)
+        wire_put_f32(mut out, size)
+        wire_put_f32(mut out, 1.0)
+    }
+    out
+}
+
+test "a block decodes to one mark of each kind" {
+    let s = Scene.new()
+    tile_decode(pack_sample_block(), mut s)?
+    assert s.origin == Ground { x: 1000.0, y: 2000.0 }
+    assert s.marks.len() == 6
+    let ink = Colour { r: 16, g: 32, b: 48, a: 255 }
+    let fill = s.marks[0]
+    assert fill.z == -3 && fill.blend == .Overprint
+    assert fill.shape is .Fill { colour, polygons } && colour == ink && polygons == Span { start: 0, end: 2 }
+    assert s.polygons[0] == Span { start: 0, end: 2 }
+    assert s.polygons[1].is_empty()
+    assert s.rings[0] == Span { start: 0, end: 3 }
+    assert s.points[2] == Point { x: 400, y: 400 }
+    assert s.points[3] == Point { x: 300, y: 200 }
+    let hatch = s.marks[1]
+    assert hatch.blend == .Erase
+    assert hatch.shape is .Hatch { pattern, polygons } && pattern == 7 && polygons.is_empty()
+    let stroke = s.marks[2]
+    assert stroke.blend == .KnockOut
+    let .Stroke { width, cap, join, closed, dashes, dash_offset, lines, .. } = stroke.shape else { fail PackError.NotATile }
+    assert width == 0.25 && cap == .Square && join == .Round && closed && dash_offset == 0.125
+    assert dashes == Span { start: 0, end: 2 } && s.dashes == [1.5f32, 0.5]
+    assert lines == Span { start: 2, end: 3 }
+    assert s.points[5] == Point { x: 1, y: 1 }
+    assert s.marks[3].shape is .Stamps { symbol, stamps } && symbol == 2 && stamps.len() == 1
+    let stamp = s.stamps[0]
+    assert stamp.at == Point { x: 10, y: 10 } && stamp.angle == std.f32.TAU / 4.0 && stamp.scale == 2.0
+    assert s.marks[4].shape is .Relief(0)
+}
+
+test "a block's raster comes back whole" {
+    let s = Scene.new()
+    tile_decode(pack_sample_block(), mut s)?
+    let t = s.tints[0]
+    assert t.corner == Ground { x: 990.0, y: 2100.0 } && t.pixel == 20.0
+    assert t.width == 3 && t.height == 2 && t.plate == 4
+    assert t.samples == Span { start: 0, end: 6 }
+    let expected: Vec<u8> = [9, 8, 7, 200, 0, 255]
+    assert s.samples == expected
+}
+
+test "type too small to print is dropped and still moves the letters after it" {
+    let s = Scene.new()
+    tile_decode(pack_sample_block(), mut s)?
+    let .Type { font, halo, letters, .. } = s.marks[5].shape else { fail PackError.NotATile }
+    assert font == 1 && halo == 0.4 && letters == Span { start: 0, end: 2 }
+    assert s.letters[0].glyph == 36 && s.letters[0].at == Point { x: 20, y: 10 }
+    assert s.letters[1].glyph == 37 && s.letters[1].at == Point { x: 40, y: 10 }
+}
+
+test "a scene forgets the tile before" {
+    let s = Scene.new()
+    tile_decode(pack_sample_block(), mut s)?
+    let first = s.digest()
+    tile_decode(pack_sample_block(), mut s)?
+    assert s.digest() == first && s.marks.len() == 6
+    let bare = std.bytes.Bytes.new()
+    bare.push_str("TPT1")
+    for _ in 0..18 { bare.push_byte(0) }
+    tile_decode(bare, mut s)?
+    assert s.marks.is_empty() && s.samples.is_empty() && s.digest() != first
+}
+
+test "every cut of a block is refused" {
+    let whole = pack_sample_block()
+    let s = Scene.new()
+    for n in 0..whole.len() { assert (try tile_decode(whole.view_of()[..n], mut s)).is_err() }
+}
+
+/// What stops a block that is `pack_sample_block` with the bytes from `at` replaced.
+priv fn tile_patched(at: u64, bytes: [u8]) -> Option<PackError> {
+    let block = pack_sample_block().into_vec()
+    for i in 0..bytes.len() { block[at + i] = bytes[i] }
+    let s = Scene.new()
+    (try tile_decode(block, mut s)).err()
+}
+
+test "damage is refused by name" {
+    assert tile_patched(0, b"TPS1") == .Some(PackError.NotATile)
+    // The raster's width, then the first mark's kind.
+    assert tile_patched(45, b"\x04") == .Some(PackError.BadRaster)
+    assert tile_patched(57, b"\x0c") == .Some(PackError.UnknownTag(6))
+    // An origin of infinity.
+    assert tile_patched(4, b"\x00\x00\x00\x00\x00\x00\xf0\x7f") == .Some(PackError.NotFinite)
+}

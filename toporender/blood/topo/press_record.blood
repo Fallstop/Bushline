@@ -1,0 +1,240 @@
+namespace topo
+
+/// One composition: the target it coloured, and every tile printed on its plates, in order of
+/// first use, by the ground it covers.
+pub struct Composition { pub target: TargetId, pub width: u32, pub height: u32, pub samples: u32, pub tiles: Vec<Box>, pub draws: u64, pub runs: u32 }
+
+/// Counts of everything a `Press.Record` was asked for.
+@derive(Copy, Eq, Show, Default)
+pub struct PressCounts {
+    pub styles: u32
+    pub uploads: u32
+    pub evictions: u32
+    pub runs: u32
+    pub compositions: u32
+    pub tiles_held: u32
+    pub targets_held: u32
+}
+
+/// Reads and steers the `Press.Record` it is provided with.
+pub service PressJournal {
+    fn counts() -> PressCounts
+    /// The latest composition onto a live target.
+    fn drawn(target: TargetId) -> Option<Composition>
+    /// Compositions since the last call, oldest first.
+    fn take_compositions() -> Vec<Composition>
+    /// Make the next `n` calls of `op` fail with `error`.
+    fn fail_next(op: PressOp, n: u32, error: PressError)
+}
+
+@derive(Copy, Eq, Show)
+pub enum PressOp { Upload, Print, Compose }
+
+/// A press that executes nothing and remembers what it was told. It holds a caller to the rules a
+/// GPU would: only live handles are used, plates of one size and sample count serve one pass at a
+/// time, from its first run to its composition, only `PLATE_SIZES` of them at once, and draws stay inside what was
+/// uploaded.
+pub layer Press.Record: Press, PressJournal {
+    let state: Shared<Mutex<PressRecord>> = Shared.new_mutex(PressRecord.new())
+
+    fn add_style(style: Style) -> StyleId fails { PressError } {
+        let hatches = style.patterns.len()
+        state.with_mutex { r =>
+            r.counts.styles += 1
+            let id = StyleId { slot: r.next, generation: 1 }
+            r.next += 1
+            r.styles.insert(id, hatches)
+            id
+        }
+    }
+    fn use_style(style: StyleId) fails { PressError } {
+        state.with_mutex { r =>
+            if !r.styles.contains(style) { fail PressError.StaleHandle }
+            r.style = .Some(style)
+        }
+    }
+    fn drop_style(style: StyleId) {
+        state.with_mutex { r =>
+            let _ = r.styles.remove(style)
+        }
+    }
+    fn upload(sheet: Sheet) -> TileId fails { PressError } {
+        state.with_mutex { r =>
+            r.stumble(.Upload)?
+            r.upload(sheet)
+        }
+    }
+    fn evict(tile: TileId) {
+        state.with_mutex { r =>
+            if r.tiles.remove(tile).is_some() { r.counts.evictions += 1 }
+        }
+    }
+    fn new_target(width: u32, height: u32) -> TargetId fails { PressError } {
+        state.with_mutex { r =>
+            let id = TargetId { slot: r.next, generation: 1 }
+            r.next += 1
+            r.targets.insert(id, RecordTarget { width, height, drawn: .None })
+            id
+        }
+    }
+    fn drop_target(target: TargetId) {
+        state.with_mutex { r =>
+            let _ = r.targets.remove(target)
+        }
+    }
+    fn print(run: PlateRun) fails { PressError } {
+        state.with_mutex { r =>
+            r.stumble(.Print)?
+            r.print(run)?
+        }
+    }
+    fn compose(width: u32, height: u32, samples: u32, target: TargetId, paper: Paper) fails { PressError } {
+        let _ = paper
+        state.with_mutex { r =>
+            r.stumble(.Compose)?
+            r.compose((width, height, samples), target)?
+        }
+    }
+    /// White, whatever was drawn.
+    fn read(target: TargetId, mut out: Vec<u8>) fails { PressError } {
+        let size = state.with_mutex { r =>
+            let .Some(t) = r.targets.get_view(target) else { fail PressError.StaleHandle }
+            t.width.to_u64() * t.height.to_u64() * 4
+        }
+        out.clear()
+        out.resize_u8(size, 255)
+    }
+    fn wait_idle() fails { PressError } {}
+
+    fn counts() -> PressCounts {
+        state.with_mutex { r =>
+            PressCounts { tiles_held: r.tiles.len().to_u32(), targets_held: r.targets.len().to_u32(), ..r.counts }
+        }
+    }
+    fn drawn(target: TargetId) -> Option<Composition> {
+        state.with_mutex { r =>
+            let .Some(t) = r.targets.get_view(target) else { return .None }
+            t.drawn.clone()
+        }
+    }
+    fn take_compositions() -> Vec<Composition> {
+        state.with_mutex { r => std.mem.take(mut r.log) }
+    }
+    fn fail_next(op: PressOp, n: u32, error: PressError) {
+        state.with_mutex { r => r.failing = .Some((op, n, error)) }
+    }
+}
+
+priv struct PressRecord {
+    counts: PressCounts
+    next: u32
+    /// Hatches of each style.
+    styles: Map<StyleId, u64>
+    /// The one in use, or none before the first.
+    style: Option<StyleId>
+    /// What fails, how many times more, and with what.
+    failing: Option<(PressOp, u32, PressError)>
+    tiles: Map<TileId, RecordTile>
+    targets: Map<TargetId, RecordTarget>
+    /// By width, height and samples, used longest ago first.
+    plates: Map<(u32, u32, u32), RecordPlates>
+    log: Vec<Composition>
+}
+
+/// How much of each array a tile has.
+@derive(Copy)
+priv struct RecordTile { ground: Box, corners: u64, indices: u64, bends: u64, strips: u64, tints: u64 }
+priv struct RecordTarget { width: u32, height: u32, drawn: Option<Composition> }
+/// What is printed on plates since the last composition, and whether the last run is in.
+@derive(Default)
+priv struct RecordPlates { tiles: Vec<Box>, draws: u64, runs: u32, resolved: bool }
+
+/// Codes of `PressError.Refused` when a rule is broken.
+pub const RECORD_OUT_OF_ORDER: i32 = -1
+pub const RECORD_OUT_OF_RANGE: i32 = -2
+
+priv fn PressRecord.new() -> PressRecord {
+    PressRecord {
+        counts: PressCounts.default(), next: 1, styles: Map.new(), style: .None, failing: .None
+        tiles: Map.new(), targets: Map.new(), plates: Map.new(), log: []
+    }
+}
+
+priv fn PressRecord.stumble(mut r: PressRecord, op: PressOp) fails { PressError } {
+    if r.failing is .Some((failing, n, error)) && failing == op && n > 0 {
+        r.failing = .Some((op, n - 1, error))
+        fail error
+    }
+}
+
+/// How many the style in use has.
+priv fn PressRecord.hatches(r: PressRecord) -> u64 fails { PressError } {
+    let .Some(style) = r.style else { return 0 }
+    r.styles.get_cloned(style) ?? fail .StaleHandle
+}
+
+priv fn PressRecord.upload(mut r: PressRecord, sheet: Sheet) -> TileId {
+    let id = TileId { slot: r.next, generation: 1 }
+    r.next += 1
+    r.counts.uploads += 1
+    let mesh = sheet.mesh
+    let indices = if sheet.windows.len() > 0 { sheet.short.len() } else { mesh.indices.len() }
+    let (o, c) = (mesh.origin, mesh.clip)
+    let ground = Box { min_x: o.x + c.min_x.to_f64(), min_y: o.y + c.min_y.to_f64(), max_x: o.x + c.max_x.to_f64(), max_y: o.y + c.max_y.to_f64() }
+    let tile = RecordTile { ground, corners: mesh.corners.len(), indices, bends: mesh.bends.len(), strips: mesh.strips.len(), tints: sheet.tints.len() }
+    r.tiles.insert(id, move tile)
+    id
+}
+
+priv fn PressRecord.print(mut r: PressRecord, run: PlateRun) fails { PressError } {
+    if run.views.len() != run.tiles.len() { fail .Refused(RECORD_OUT_OF_RANGE) }
+    let size = (run.width, run.height, run.samples)
+    let underway = r.plates.get_view(size) is .Some(p) && p.runs > 0 && !p.resolved
+    if !run.first && !underway { fail .Refused(RECORD_OUT_OF_ORDER) }
+    let hatches = r.hatches()?
+    for d in run.draws {
+        let .Some(tile) = r.tiles.get_view(run.tiles[d.tile]) else { fail .StaleHandle }
+        let end = d.first.to_u64() + d.count.to_u64()
+        let fits = match d.pipe.kind {
+            .Paper => end == 6
+            .Relief => end == 6 && d.item.to_u64() < tile.tints
+            .Bends => end <= tile.bends && d.pipe.blend is .Overprint
+            .Strips => end <= tile.strips
+            .Triangles => end <= tile.indices && d.count % 3 == 0
+            .Hatched => end <= tile.indices && d.count % 3 == 0 && hatches > 0
+        }
+        if !fits { fail .Refused(RECORD_OUT_OF_RANGE) }
+    }
+    let grounds: Vec<Box> = []
+    for id in run.tiles {
+        let .Some(tile) = r.tiles.get_view(id) else { fail .StaleHandle }
+        grounds.push(tile.ground)
+    }
+    let plates = r.plates.shift_remove(size) ?? RecordPlates.default()
+    // A first run may take over plates whose pass was given up.
+    if run.first { plates = RecordPlates.default() }
+    for ground in grounds {
+        if !plates.tiles.contains(ground) { plates.tiles.push(ground) }
+    }
+    plates.draws += run.draws.len()
+    plates.runs += 1
+    plates.resolved = run.last
+    r.counts.runs += 1
+    if r.plates.len() == PLATE_SIZES {
+        let oldest = r.plates.keys_view()[0]
+        let _ = r.plates.shift_remove(oldest)
+    }
+    r.plates.insert(size, move plates)
+}
+
+priv fn PressRecord.compose(mut r: PressRecord, size: (u32, u32, u32), target: TargetId) fails { PressError } {
+    let .Some(plates) = r.plates.get_view(size) else { fail .Refused(RECORD_OUT_OF_ORDER) }
+    if !plates.resolved { fail .Refused(RECORD_OUT_OF_ORDER) }
+    let _ = r.hatches()?
+    let done = Composition { target, width: size.0, height: size.1, samples: size.2, tiles: plates.tiles.clone(), draws: plates.draws, runs: plates.runs }
+    let _ = r.plates.modify(size) { p => p = RecordPlates.default() }
+    let known = r.targets.modify(target) { t => t.drawn = .Some(done.clone()) }
+    if !known { fail .StaleHandle }
+    r.counts.compositions += 1
+    r.log.push(move done)
+}

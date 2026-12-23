@@ -1,0 +1,54 @@
+namespace vulkan
+
+/// An image and the descriptor set that samples it.
+@derive(Copy)
+priv struct Texture { pub image: Image, pub set: DescriptorSet }
+
+/// What an image was used for and will be used for next.
+@derive(Copy)
+priv struct Use { stage: u32, access: u32, layout: u32 }
+
+priv const FRESH: Use = Use { stage: vk.STAGE_TOP, access: 0, layout: vk.LAYOUT_UNDEFINED }
+priv const COPIED_TO: Use = Use { stage: vk.STAGE_TRANSFER, access: vk.ACCESS_TRANSFER_WRITE, layout: vk.LAYOUT_TRANSFER_DST }
+priv const COPIED_FROM: Use = Use { stage: vk.STAGE_TRANSFER, access: vk.ACCESS_TRANSFER_READ, layout: vk.LAYOUT_TRANSFER_SRC }
+priv const SAMPLED: Use = Use { stage: vk.STAGE_FRAGMENT, access: vk.ACCESS_SHADER_READ, layout: vk.LAYOUT_SAMPLED }
+
+/// Make writes under `from` visible to `to` and move the whole image into its layout.
+priv fn image_turn(commands: u64, image: u64, from: Use, to: Use) needs { vk.Api } {
+    let writes = vk.ACCESS_TRANSFER_WRITE | vk.ACCESS_COLOUR_WRITE
+    vk.Api.image_barrier(commands, from.stage, to.stage, 0, 0, 0, 0, 0, 1, vk.ImageMemoryBarrier {
+        from_access: from.access & writes, to_access: to.access, before: from.layout, after: to.layout, image
+    })
+}
+
+/// An image to be filled once from the CPU and then sampled.
+priv fn gpu_new_image(mut g: Gpu, format: u32, width: u32, height: u32, layers: u32) -> Image needs { vk.Api } fails { topo.PressError } {
+    g.blocks.image(vk.ImageCreateInfo {
+        format, extent: vk.Extent3 { width, height }, mips: 1, layers, samples: 1
+        usage: vk.IMAGE_TRANSFER_DST | vk.IMAGE_SAMPLED
+    })?
+}
+
+/// Replace the whole of an image with `texels`: tight rows from the top, layer after layer.
+priv fn gpu_fill_image(mut g: Gpu, image: Image, width: u32, height: u32, layers: u32, texels: [u8]) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let offset = gpu_reserve(mut g, STAGING, texels.len(), 16)?
+    let staging = g.lanes[STAGING].buffer
+    poke(staging.piece.address + offset, texels, { to, xs, n => vk.Memory.bytes(to, xs, n) })
+    let commands = gpu_commands(mut g)?
+    image_turn(commands, image.handle, Use { layout: vk.LAYOUT_UNDEFINED, ..SAMPLED }, COPIED_TO)
+    vk.Api.copy_to_image(commands, staging.handle, image.handle, vk.LAYOUT_TRANSFER_DST, 1, vk.BufferImageCopy {
+        buffer_offset: offset, layers: vk.ImageLayers { layers }, extent: vk.Extent3 { width, height }
+    })
+    image_turn(commands, image.handle, COPIED_TO, SAMPLED)
+}
+
+priv fn gpu_texture(mut g: Gpu, image: Image, sampler: u64) -> Texture needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let set = gpu_take_set(mut g, .Texture)?
+    gpu_write_texture(mut g, set, 0, image.view, sampler)
+    Texture { image, set }
+}
+
+priv fn gpu_drop_texture(mut g: Gpu, texture: Texture) needs { vk.Api } {
+    gpu_retire(mut g, .Image(texture.image))
+    gpu_retire(mut g, .Set(texture.set))
+}

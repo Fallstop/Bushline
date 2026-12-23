@@ -1,0 +1,75 @@
+namespace topo
+
+/// Read runs of `lengths` points after the first byte, or say why not.
+priv fn point_runs_read(bytes: [u8], lengths: [u64], mut points: Vec<Point>, narrow: bool = false) -> Wire from { bytes } fails { PackError } {
+    let w = Wire { bytes, at: 1, x: 0, y: 0 }
+    let runs = runs_new(narrow)
+    varints_begin(mut runs.ahead, w)
+    for n in lengths { point_run(mut runs, mut w, n, mut points)? }
+    varints_end(runs.ahead, mut w)
+    runs_check(mut runs, points)?
+    points.truncate(runs.used)
+    w
+}
+
+test "runs of points are those read one by one" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for spread in [60u64, 8000, 1_000_000] {
+        let lengths: Vec<u64> = [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 64, 1100, 0, 1]
+        for _ in 0..200 { lengths.push(rng.below(20)) }
+        let out = std.bytes.Bytes.new()
+        out.push_byte(0)
+        for n in lengths {
+            for _ in 0..n {
+                wire_put_step(mut out, rng.below(spread).to_i64() - (spread / 2).to_i64(), rng.below(spread).to_i64() - (spread / 2).to_i64())
+            }
+        }
+        let plain = Wire { bytes: out, at: 1, x: 0, y: 0 }
+        let expected: Vec<Point> = []
+        for n in lengths { for _ in 0..n { expected.push(wire_point(mut plain)?) } }
+        // The room may hold anything, points out of reach too.
+        let far = Point { x: std.i32.MAX, y: std.i32.MIN }
+        for room in [0u64, 100, 5000] {
+            for narrow in [false, true] {
+                let points: Vec<Point> = Vec.filled(room, far)
+                let w = point_runs_read(out, lengths, mut points, narrow)?
+                assert points == expected
+                assert w.at == plain.at && w.x == plain.x && w.y == plain.y
+            }
+        }
+    }
+}
+
+test "points out of reach are refused wherever they are in a run" {
+    for n in [1u64, 2, 8, 9, 40] {
+        for at in 0..n {
+            for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                for over in [0i64, 1] {
+                    let out = std.bytes.Bytes.new()
+                    out.push_byte(0)
+                    for i in 0..n {
+                        // Out to the edge of reach, or one step past it, and back again.
+                        let far = if i == at { WIRE_REACH + over } else if i == at + 1 { -WIRE_REACH - over } else { 0 }
+                        wire_put_step(mut out, dx * far, dy * far)
+                    }
+                    let points: Vec<Point> = []
+                    let error = (try point_runs_read(out, [n], mut points)).err()
+                    assert error == if over == 0 { .None } else { .Some(PackError.OutOfRange) }
+                }
+            }
+        }
+    }
+}
+
+test "many short steps out of reach are refused" {
+    // Each step takes four bytes, so none is read on its own.
+    let out = std.bytes.Bytes.new()
+    out.push_byte(0)
+    for _ in 0..9 { wire_put_step(mut out, 0, -WIRE_REACH / 8) }
+    for _ in 0..40 { wire_put_step(mut out, 0, 0) }
+    let points: Vec<Point> = []
+    point_runs_read(out, [8], mut points)?
+    assert points[7] == Point { x: 0, y: (-WIRE_REACH).to_i32() }
+    assert (try point_runs_read(out, [9], mut points)).err() == .Some(PackError.OutOfRange)
+    assert (try point_runs_read(out, [49], mut points)).err() == .Some(PackError.OutOfRange)
+}

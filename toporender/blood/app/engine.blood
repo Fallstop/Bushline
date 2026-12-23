@@ -1,0 +1,115 @@
+namespace app
+
+/// The renderer on one device: what lives there from MapLibre's `initialize` to its `deinitialize`.
+priv linear struct Engine {
+    held: vulkan.Held
+    placer: vulkan.Placer
+    /// The main pack, then the overview if there is one. The layer is made for exactly these.
+    packs: Vec<topo.Pack>
+    layer: topo.Layer
+    mail: Shared<Mutex<Mail>>
+    /// The last frame's, and the output they were laid out for.
+    quads: Vec<topo.Quad>
+    size: (u32, u32)
+    compiled: CompiledFile
+}
+
+/// Compiled pipelines are kept in `dir`, unless it is empty.
+priv fn engine_open(device: WireDevice, dir: str) -> Engine needs { vk.Api, vk.Memory, std.sys.Fs } fails { topo.PressError } {
+    let host = vulkan.HostDevice { instance: device.instance, physical: device.physical, device: device.device, family: device.family }
+    let compiled = CompiledFile.of(dir, host.compiled_name())
+    let held = vulkan.Held.adopt(host, compiled.read())?
+    Engine {
+        held, placer: vulkan.Placer.new(), packs: [], layer: topo.Layer.new([], topo.LayerOptions {}), mail: Shared.new_mutex(mail_new(1))
+        quads: [], size: (0, 0), compiled
+    }
+}
+
+/// Everything goes, once the device rests: the host's last frame may still show the cells.
+priv fn engine_close(move e: Engine) needs { vk.Api, vk.Memory } {
+    let Engine { held, mail, .. } = move e
+    held.shut()
+    Shared.release_mutex(move mail)
+}
+
+/// Start afresh with other packs, or with none.
+priv fn engine_set_packs(mut e: Engine, move packs: Vec<topo.Pack>, options: WireOptions)
+    needs { vk.Api, vk.Memory } fails { topo.PressError }
+{
+    e.quads.clear()
+    e.held.rest()
+    provide { vulkan.Source.Kept(e.held) } { provide { vulkan.Press.Vulkan } { e.layer.close() } }
+    e.mail.with_mutex { m => m = mail_new(options.width.to_u64()) }
+    e.layer = topo.Layer.new(packs, engine_options(options))
+    e.packs = move packs
+}
+
+priv fn engine_options(o: WireOptions) -> topo.LayerOptions {
+    let usual = topo.LayerOptions {}
+    topo.LayerOptions {
+        tile_bytes: o.tile_bytes, cell_bytes: o.cell_bytes
+        main_max_upp: .Some(o.main_max_upp), overview_max_upp: .Some(o.overview_max_upp)
+        single_sample_upp: o.single_sample_upp, direct: o.direct != 0, ahead: o.ahead != 0
+        slice: if o.slice == 0 { usual.slice } else { o.slice }
+        urgent: if o.urgent == 0 { usual.urgent } else { o.urgent }
+    }
+}
+
+/// Move orders into `out` and answer how many.
+priv fn engine_orders(e: Engine, mut out: [WireOrder]) -> u64 {
+    e.mail.with_mutex { m =>
+        let count: u64 = 0
+        while count < out.len() && m.orders.pop_front() is .Some(job) {
+            out[count] = wire_order(job)
+            count += 1
+        }
+        count
+    }
+}
+
+priv fn engine_deliver(e: Engine, move tile: topo.LoadedTile) { e.mail.with_mutex { m => m.arrived.push_back(move tile) } }
+
+priv fn engine_spent(e: Engine) -> Vec<topo.Sheet> { e.mail.with_mutex { m => std.mem.take(mut m.spent) } }
+
+priv fn engine_compiled(mut e: Engine, again: bool) -> Option<CompiledParcel> needs { vk.Api } fails { topo.PressError } {
+    let bytes = e.held.compiled()?
+    e.compiled.pack(move bytes, again)
+}
+
+/// The GPU, and what was found compiled for it.
+priv fn engine_about(e: Engine) -> str { "${e.held.name()}, ${e.compiled.kept} bytes of compiled pipelines" }
+
+/// Draw the cells this frame owes, before the host's pass.
+priv fn engine_frame(mut e: Engine, frame: WireFrame, asks: u32) -> WireFrameDone
+    needs { vk.Api, vk.Memory, std.sys.Clock } fails { topo.PressError }
+{
+    e.quads.clear()
+    if e.packs.is_empty() { return WireFrameDone.default() }
+    if asks & ASK_RETRY != 0 { e.layer.retry() }
+    e.layer.options.local_levels = asks & ASK_OFFLINE != 0
+    e.held.reap()?
+    let camera = frame_camera(frame, asks & ASK_MOVING != 0)
+    let drawn = provide { vulkan.Source.Kept(e.held) } {
+        provide { vulkan.Press.Vulkan, Loader.Mail(e.mail) } { e.layer.frame(e.packs, camera)? }
+    }
+    let (tile_bytes, cell_bytes) = e.layer.held()
+    let done = WireFrameDone {
+        tile_bytes, cell_bytes, work: drawn.work, generations: drawn.generations, quads: drawn.quads.len().to_u32()
+        rendered: drawn.rendered, redrawn: drawn.redrawn, missing: drawn.missing, blank: drawn.blank
+        detail: match drawn.detail { .Normal => 0, .Partial => 1, .Missing => 2, .Reduced => 3 }
+        waiting: wire_bit(drawn.waiting), more: wire_bit(drawn.more), overview: wire_bit(drawn.overview)
+        too_wide: wire_bit(drawn.state is .TooWide), short: wire_bit(drawn.short), reserved: 0
+    }
+    e.size = camera.size
+    e.quads = drawn.quads
+    done
+}
+
+/// Put the last frame's cells in the host's pass.
+priv fn engine_place(mut e: Engine, frame: WireFrame) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let to = vulkan.HostPass {
+        commands: frame.command_buffer, pass: frame.render_pass
+        width: frame.framebuffer_width, height: frame.framebuffer_height, size: e.size, turn: frame.prerotation
+    }
+    e.placer.place(e.held, to, e.quads)?
+}

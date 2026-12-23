@@ -1,0 +1,113 @@
+namespace topo
+
+test "blocks come from open pack files, and a file cut short fails cleanly" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/a.tpk", [1u8, 2, 3, 4, 5, 6, 7, 8])?
+        std.sys.Fs.write("/b.tpk", [9u8, 9])?
+        let absent = try { PackFiles.close(PackFiles.open(["/a.tpk", "/none.tpk"])?); false } catch { std.sys.IoError { .. } => true }
+        assert absent
+        let files = PackFiles.open(["/a.tpk", "/b.tpk"])?
+        let bytes = std.bytes.Bytes.new()
+        assert (try files.read(0, 0, 2, mut bytes)).is_ok()
+        assert (try files.packs()).err() is .Some(.Block(.Truncated))
+        assert bytes.view_of() == b"\x01\x02"
+        provide { Tiles.Files(move files) } {
+            Tiles.block(0, Entry { key: kit_key(0, 0, 0), offset: 4, len: 3 }, mut bytes)?
+            assert bytes.view_of() == b"\x05\x06\x07"
+            let long = Entry { key: kit_key(0, 0, 0), offset: 1, len: 2 }
+            assert (try Tiles.block(1, long, mut bytes)).err() == .Some(TilesError.Truncated)
+            assert (try Tiles.block(2, long, mut bytes)).err() == .Some(TilesError.NoSuchPack)
+        }
+    }
+}
+
+test "blocks come from packs in memory by range" {
+    let held: Vec<Vec<u8>> = [[1u8, 2, 3, 4]]
+    provide { Tiles.Memory(Shared.new(move held)) } {
+        let bytes = std.bytes.Bytes.new()
+        Tiles.block(0, Entry { key: kit_key(0, 0, 0), offset: 1, len: 3 }, mut bytes)?
+        assert bytes.view_of() == b"\x02\x03\x04"
+        for bad in [Entry { key: kit_key(0, 0, 0), offset: 2, len: 3 }, Entry { key: kit_key(0, 0, 0), offset: std.u64.MAX, len: 3 }] {
+            assert (try Tiles.block(0, bad, mut bytes)).err() == .Some(TilesError.Truncated)
+        }
+    }
+}
+
+/// Blocks no unpacker accepts, the last one cut short.
+priv fn loader_test_packs() -> Vec<Vec<u8>> { [std.Vec.filled<u8>(38, 0)] }
+
+test "a crew answers every order with the tile or why not, and goes home when closed" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(10))]
+    let (damaged, unread): (Vec<Key>, Vec<Key>) = ([], [])
+    provide { std.tasks.PoolTasks, Tiles.Memory(Shared.new(loader_test_packs())) } {
+        let jobs: std.sync.Channel<CrewOrder> = std.sync.Channel.unbounded()
+        defer std.sync.Channel.release(move jobs)
+        let done: std.sync.Channel<LoadedTile> = std.sync.Channel.unbounded()
+        defer std.sync.Channel.release(move done)
+        scope {
+            let hired: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+            for _ in 0..2 { hired.push_linear(fork { crew_work(jobs, done, packs) }) }
+            defer crew_dismiss(jobs, move hired)
+            provide { Loader.Crew(jobs, done, 2) } {
+                assert Loader.width() == 4
+                for e in packs[0].entries { Loader.start(TileJob { pack: 0, entry: e }) }
+                let tries: u64 = 0
+                while damaged.len() + unread.len() < 10 && tries < 100_000_000 {
+                    tries += 1
+                    if Loader.take() is .Some(tile) {
+                        match tile.sheet {
+                            .Err(.Pack(_)) => damaged.push(tile.key)
+                            .Err(.Block(_)) => unread.push(tile.key)
+                            .Ok(_) => ()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    damaged.sort()
+    assert damaged == kit_row(9) && unread == [kit_key(0, 9, 0)]
+}
+
+test "the inline loader answers in order, one tile at a time" {
+    let packs: Vec<Pack> = [kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(2))]
+    provide { Tiles.Memory(Shared.new(loader_test_packs())), Loader.Inline(packs) } {
+        assert Loader.take().is_none()
+        for e in packs[0].entries { Loader.start(TileJob { pack: 0, entry: e }) }
+        for x in 0i32..2 {
+            let .Some(tile) = Loader.take() else { fail NotFound {} }
+            assert tile.key == kit_key(0, x, 0) && tile.sheet.is_err()
+        }
+        assert Loader.take().is_none()
+    }
+}
+
+/// The next order in the queue: whether it names a tile, and how many sheets go with it.
+priv fn crew_test_order(jobs: std.sync.Channel<CrewOrder>) -> Option<(bool, u64)> {
+    let order = jobs.try_recv().ok()?
+    .Some((order.job.is_some(), order.spent.len()))
+}
+
+test "spent sheets go with the next order, or alone when no tile is out" {
+    let pack = kit_pack(Ground { x: 0.0, y: 0.0 }, kit_row(2))
+    let jobs: std.sync.Channel<CrewOrder> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move jobs)
+    let done: std.sync.Channel<LoadedTile> = std.sync.Channel.unbounded()
+    defer std.sync.Channel.release(move done)
+    let ground = pack.tile_box(kit_key(0, 0, 0))
+    provide { Loader.Crew(jobs, done, 1) } {
+        Loader.start(TileJob { pack: 0, entry: pack.entries[0] })
+        assert crew_test_order(jobs) == .Some((true, 0))
+        Loader.free(kit_sheet(ground))
+        Loader.free(kit_sheet(ground))
+        assert crew_test_order(jobs) == .None
+        Loader.start(TileJob { pack: 0, entry: pack.entries[1] })
+        assert crew_test_order(jobs) == .Some((true, 2))
+        Loader.free(kit_sheet(ground))
+        for e in pack.entries { let _ = done.try_send(LoadedTile { pack: 0, key: e.key, sheet: .Err(.Block(.Unreadable)) }) }
+        assert Loader.take().is_some() && crew_test_order(jobs) == .None
+        assert Loader.take().is_some() && crew_test_order(jobs) == .Some((false, 1))
+        Loader.free(kit_sheet(ground))
+        assert Loader.take().is_none() && crew_test_order(jobs) == .Some((false, 1)) && crew_test_order(jobs) == .None
+    }
+}

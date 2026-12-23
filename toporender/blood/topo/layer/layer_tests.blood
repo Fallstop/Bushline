@@ -1,0 +1,296 @@
+namespace topo
+
+test "a map at rest gets cells that match its camera pixel for pixel, and a pan keeps them" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, layer_test_options())
+        let home = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM, 0.0, false)
+        assert layer_test_settle(mut l, packs, home)? >= 2
+        let f = layer_test_frame(mut l, packs, home)?
+        assert f.quads.len() == 2 && f.generations == 1 && f.blank == 0 && f.detail == .Normal
+        for q in f.quads {
+            let m = q.to_px
+            assert m[0] == 1.0f32 && m[1] == 0.0f32 && m[3] == 0.0f32 && m[4] == 1.0f32
+            assert m[2] == m[2].round() && m[5] == m[5].round()
+        }
+        assert layer_test_holes(8, home, f) == 0
+
+        // A pan by whole pixels draws only the cells that came into view, a part a frame.
+        let panned = Camera { mercator: Mercator { to_px: home.mercator.to_px.shifted(341.0, -607.0) }, moving: true, ..home }
+        let moved = layer_test_frame(mut l, packs, panned)?
+        assert moved.rendered <= 1 && moved.quads.len() > 0
+        // Six cells show after the pan; the ring round them is drawn ahead while at rest.
+        assert layer_test_settle(mut l, packs, panned)? <= 20
+        let f = layer_test_frame(mut l, packs, panned)?
+        assert f.generations == 1 && f.quads.len() == 6 && layer_test_holes(8, panned, f) == 0
+
+        // Turned and zoomed, the old cells stretch until the view at rest has a generation of its own.
+        let turned = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM + 0.76, 33.0, true)
+        let stretched = layer_test_frame(mut l, packs, turned)?
+        assert stretched.generations == 1 && stretched.quads.len() > 0
+        assert stretched.quads[0].to_px[0] != 1.0f32
+        let _ = layer_test_settle(mut l, packs, turned)?
+        let f = layer_test_frame(mut l, packs, turned)?
+        assert f.generations == 2 && f.quads[0].to_px[0] == 1.0f32
+        assert layer_test_holes(8, turned, f) == 0
+    }
+}
+
+test "zooming out keeps the screen covered with few quads and bounded memory" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, layer_test_options())
+        let at = layer_test_at(4_000.0, 4_000.0)
+        let _ = layer_test_settle(mut l, packs, layer_test_camera(at, LAYER_ZOOM + 1.0, 0.0, false))?
+        let step = 0.97f64.log2()
+        for i in 0..30 {
+            let f = layer_test_frame(mut l, packs, layer_test_camera(at, LAYER_ZOOM + 1.0 + step * i.to_f64(), 0.0, true))?
+            assert f.rendered <= 1 && f.quads.len() > 0 && f.quads.len() <= 40
+            assert l.held().1 <= 67_108_864
+        }
+        let end = layer_test_camera(at, LAYER_ZOOM + 1.0 + step * 29.0, 0.0, false)
+        let _ = layer_test_settle(mut l, packs, end)?
+        let f = layer_test_frame(mut l, packs, end)?
+        assert layer_test_holes(8, end, f) == 0
+        // Everything goes back when the layer closes.
+        l.close()
+        let held = PressJournal.counts()
+        assert held.tiles_held == 0 && held.targets_held == 0 && l.held() == (0, 0)
+    }
+}
+
+test "panning a turned map never redraws a finished cell" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, layer_test_options())
+        let home = layer_test_camera(layer_test_at(4_000.0, 4_000.0), LAYER_ZOOM, 276.0, true)
+        let _ = layer_test_settle(mut l, packs, home)?
+        let (redrawn, drawn) = (0u32, 0u32)
+        // Out and back a few times as a hand drags a map, sixty pixels a frame.
+        for step in 0..240 {
+            let swing = ((step % 80).to_f64() - 40.0).abs() - 20.0
+            let camera = Camera { mercator: Mercator { to_px: home.mercator.to_px.shifted(swing * 30.0, swing * 60.0) }, ..home }
+            let f = layer_test_frame(mut l, packs, camera)?
+            redrawn += f.redrawn
+            drawn += f.rendered
+        }
+        assert drawn > 0 && redrawn == 0
+    }
+}
+
+test "a pan and a pinch leave no part of the screen blank once the tiles are in" {
+    let packs: Vec<Pack> = [layer_test_pack(24)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        // A real share of the frame: four thousand triangles' worth is far more than these cells.
+        let l = Layer.new(packs, LayerOptions { slice: 4_000 })
+        let home = layer_test_camera(layer_test_at(12_000.0, 12_000.0), LAYER_ZOOM, 20.0, true)
+        let _ = layer_test_settle(mut l, packs, home)?
+        // A drag round in a curve, up to thirty pixels a frame.
+        let (x, y) = (0.0f64, 0.0f64)
+        for i in 0..120 {
+            let turn = i.to_f64() / 20.0
+            x += 30.0 * turn.cos()
+            y += 24.0 * turn.sin()
+            let camera = Camera { mercator: Mercator { to_px: home.mercator.to_px.shifted(x, y) }, ..home }
+            let f = layer_test_frame(mut l, packs, camera)?
+            assert f.blank == 0 && layer_test_holes(24, camera, f) == 0
+        }
+        // A pinch in and out again past the start, turning on the way, a zoom level in half a second.
+        let _ = layer_test_settle(mut l, packs, home)?
+        for i in 0..160 {
+            let t = i.to_f64() / 160.0
+            let z = LAYER_ZOOM + 1.5 * (t * std.f64.PI * 2.0).sin().max(-0.33)
+            let camera = layer_test_camera(layer_test_at(12_000.0, 12_000.0), z, 20.0 + 40.0 * t, true)
+            let f = layer_test_frame(mut l, packs, camera)?
+            assert layer_test_holes(24, camera, f) == 0
+        }
+        let end = layer_test_camera(layer_test_at(12_000.0, 12_000.0), LAYER_ZOOM, 60.0, false)
+        let _ = layer_test_settle(mut l, packs, end)?
+        let f = layer_test_frame(mut l, packs, end)?
+        assert f.blank == 0 && layer_test_holes(24, end, f) == 0
+    }
+}
+
+test "the overview takes over when zoomed out, stays through the overlap and lets the other pack go" {
+    let packs: Vec<Pack> = [layer_test_pack(8), layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, layer_test_options())
+        let at = layer_test_at(4_000.0, 4_000.0)
+        // The packs draw the same scales here; only the host's zoom differs.
+        let camera = layer_test_camera(at, LAYER_ZOOM, 0.0, false)
+        let seen: Vec<bool> = []
+        for zoom in [11.2f64, 11.0, 11.3, 11.5, 11.2] {
+            let _ = layer_test_settle(mut l, packs, Camera { zoom, ..camera })?
+            let f = layer_test_frame(mut l, packs, Camera { zoom, ..camera })?
+            assert layer_test_holes(8, camera, f) == 0
+            seen.push(f.overview)
+        }
+        assert seen == [false, true, true, false, false]
+        assert PressJournal.counts().styles == 2
+        let both = l.held().0
+        let hidden = l.sides[1].tile_count()
+        assert hidden > HIDDEN_DROPS
+        for _ in 0..HIDDEN_FRAMES + hidden {
+            let _ = layer_test_frame(mut l, packs, Camera { zoom: 14.0, ..camera })?
+            let left = l.sides[1].tile_count()
+            assert left <= hidden && hidden - left <= HIDDEN_DROPS
+            hidden = left
+        }
+        let one = l.held().0
+        assert hidden == 0 && one < both
+        assert one > 0 && PressJournal.counts().tiles_held > 0
+        // Past what the pack draws there is nothing to place, and coming back starts afresh.
+        let f = layer_test_frame(mut l, packs, Camera { zoom: 14.0, ..layer_test_camera(at, 10.0, 0.0, true) })?
+        assert f.state == .TooWide && f.quads.len() == 0
+        let _ = layer_test_settle(mut l, packs, camera)?
+        let f = layer_test_frame(mut l, packs, camera)?
+        assert f.state == .Drawing && layer_test_holes(8, camera, f) == 0
+    }
+}
+
+test "tiles that fail leave a hole that a retry fills" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, layer_test_options())
+        let camera = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM, 0.0, false)
+        LoaderScript.break_tile(kit_key(2, 0, 1))
+        let _ = layer_test_settle(mut l, packs, camera)?
+        let f = layer_test_frame(mut l, packs, camera)?
+        assert f.detail == .Partial && f.blank == 0 && layer_test_holes(8, camera, f) > 0
+        LoaderScript.mend()
+        l.retry()
+        let _ = layer_test_settle(mut l, packs, camera)?
+        let f = layer_test_frame(mut l, packs, camera)?
+        assert f.detail == .Normal && layer_test_holes(8, camera, f) == 0
+    }
+}
+
+test "a new generation waits for its tiles, but not for ever" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, LayerOptions { tile_bytes: 67_108_864, cell_bytes: 67_108_864 })
+        let near = layer_test_camera(layer_test_at(2_000.0, 2_000.0), LAYER_ZOOM + 2.0, 0.0, false)
+        let _ = layer_test_settle(mut l, packs, near)?
+        LoaderScript.hold(true)
+        // The same place turned a little: a cell with a tile missing waits behind the older ones.
+        let wide = layer_test_camera(layer_test_at(3_500.0, 3_500.0), LAYER_ZOOM, 0.0, false)
+        let frames: u64 = 0
+        let first: Option<u64> = .None
+        while frames < 60 {
+            let f = layer_test_frame(mut l, packs, wide)?
+            frames += 1
+            if first.is_none() && f.rendered > 0 { first = .Some(frames) }
+            if first.is_none() { assert f.waiting || frames < 3 }
+        }
+        assert first is .Some(n) && n * 16 > 400
+        LoaderScript.hold(false)
+        let _ = layer_test_settle(mut l, packs, wide)?
+        let f = layer_test_frame(mut l, packs, wide)?
+        assert layer_test_holes(8, wide, f) == 0
+    }
+}
+
+test "a cell whose tile is evicted half drawn is given up, and a press out of memory costs only its frame" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, LayerOptions { slice: 10, ..layer_test_options() })
+        let camera = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM, 0.0, true)
+        let moving: u64 = 0
+        // On until a cell of the ring is half printed.
+        while !(l.active is .Some(cell) && !cell.printed) && moving < 60 {
+            let _ = layer_test_frame(mut l, packs, Camera { moving: moving < 2, ..camera })?
+            moving += 1
+        }
+        assert l.active is .Some(cell) && !cell.printed
+        l.sides[0].drop_tiles()
+        PressJournal.fail_next(.Upload, 1, .OutOfMemory)
+        let short: u64 = 0
+        for _ in 0..4 { if layer_test_frame(mut l, packs, camera)?.short { short += 1 } }
+        assert short == 1
+        let _ = layer_test_settle(mut l, packs, camera)?
+        let f = layer_test_frame(mut l, packs, camera)?
+        assert f.quads.len() == 2 && layer_test_holes(8, camera, f) == 0
+        // No target went astray.
+        assert PressJournal.counts().targets_held.to_u64() == l.held().1 / cell_bytes((LAYER_WIDTH, 450))
+    }
+}
+
+test "a cell blank on screen gets a larger share of a frame than one drawn ahead" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    let camera = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM, 0.0, true)
+    let frames: Vec<u64> = []
+    for urgent in [1u64, 8] {
+        provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+            let l = Layer.new(packs, LayerOptions { urgent, slice: 1, ..layer_test_options() })
+            let n: u64 = 0
+            while layer_test_frame(mut l, packs, camera)?.rendered == 0 && n < 60 { n += 1 }
+            frames.push(n)
+        }
+    }
+    assert frames[1] < frames[0] && frames[0] < 60
+}
+
+test "a press that fails to print or compose a cell costs its frame, and the cell's target goes back" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    let camera = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM, 0.0, false)
+    for op in [PressOp.Print, PressOp.Compose] {
+        provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+            let l = Layer.new(packs, layer_test_options())
+            PressJournal.fail_next(op, 3, .OutOfMemory)
+            let short: u64 = 0
+            for _ in 0..40 {
+                if layer_test_frame(mut l, packs, camera)?.short { short += 1 }
+                assert PressJournal.counts().targets_held.to_u64() == l.held().1 / cell_bytes((LAYER_WIDTH, 450))
+            }
+            assert short == 3
+            let _ = layer_test_settle(mut l, packs, camera)?
+            let f = layer_test_frame(mut l, packs, camera)?
+            assert f.quads.len() == 2 && layer_test_holes(8, camera, f) == 0
+        }
+    }
+}
+
+test "with no memory left the map shows what it has, draws nothing ahead, and stops asking at rest" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, layer_test_options())
+        let home = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM, 0.0, false)
+        let _ = layer_test_settle(mut l, packs, home)?
+        let ringed = l.held().1
+        let shifted = Camera { mercator: Mercator { to_px: home.mercator.to_px.shifted(341.0, -607.0) }, ..home }
+        PressJournal.fail_next(.Print, 1_000, .OutOfMemory)
+        let short: u64 = 0
+        for _ in 0..200 {
+            let f = layer_test_frame(mut l, packs, shifted)?
+            assert f.quads.len() > 0
+            if !f.short { continue }
+            short += 1
+            assert f.detail == .Partial && f.more == (short < SHORT_FRAMES)
+        }
+        assert short > SHORT_FRAMES
+        assert l.held().1 <= ringed && PressJournal.counts().tiles_held <= 6
+        // The memory is back. What shows is drawn, and the ring round it only later.
+        PressJournal.fail_next(.Print, 0, .OutOfMemory)
+        let _ = layer_test_settle(mut l, packs, shifted)?
+        let f = layer_test_frame(mut l, packs, shifted)?
+        assert !f.short && f.detail == .Normal && f.blank == 0 && layer_test_holes(8, shifted, f) == 0
+        let lean = l.held().1
+        for _ in 0..LEAN_FRAMES { let _ = layer_test_frame(mut l, packs, shifted)? }
+        let _ = layer_test_settle(mut l, packs, shifted)?
+        assert l.held().1 > lean
+    }
+}
+
+test "a press lost for good fails the frame" {
+    let packs: Vec<Pack> = [layer_test_pack(8)]
+    provide { Press.Record, KitLoader(packs), std.sys.Clock.Test } {
+        let l = Layer.new(packs, layer_test_options())
+        PressJournal.fail_next(.Upload, 1, .DeviceLost)
+        let camera = layer_test_camera(layer_test_at(3_800.0, 4_100.0), LAYER_ZOOM, 0.0, false)
+        let failure: Option<PressError> = .None
+        for _ in 0..4 {
+            if (try layer_test_frame(mut l, packs, camera)).err() is .Some(why) { failure = .Some(why) }
+        }
+        assert failure == .Some(.DeviceLost)
+    }
+}

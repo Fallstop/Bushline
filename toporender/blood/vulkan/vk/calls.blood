@@ -1,0 +1,126 @@
+namespace vk
+
+/// libvulkan. A bare record is passed as `const T *` and a `mut` one as `T *`; `allocator` is always null.
+pub shareable extern service Api {
+    fn create_instance(info: InstanceCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateInstance";
+    fn destroy_instance(instance: u64, allocator: u64) = "vkDestroyInstance";
+    fn instance_version(mut out: u32) -> i32 = "vkEnumerateInstanceVersion";
+    fn physical_devices(instance: u64, mut count: u32, @ptr mut out: [u64]) -> i32 = "vkEnumeratePhysicalDevices";
+    fn properties(physical: u64, mut out: DeviceProperties) = "vkGetPhysicalDeviceProperties";
+    fn features(physical: u64, @ptr mut out: [u32]) = "vkGetPhysicalDeviceFeatures";
+    fn queue_families(physical: u64, mut count: u32, @ptr mut out: [QueueFamily]) = "vkGetPhysicalDeviceQueueFamilyProperties";
+    fn memory_properties(physical: u64, mut out: MemoryProperties) = "vkGetPhysicalDeviceMemoryProperties";
+    fn create_device(physical: u64, info: DeviceCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateDevice";
+    fn destroy_device(device: u64, allocator: u64) = "vkDestroyDevice";
+    fn queue(device: u64, family: u32, index: u32, mut out: u64) = "vkGetDeviceQueue";
+    fn device_wait_idle(device: u64) -> i32 = "vkDeviceWaitIdle";
+
+    fn allocate_memory(device: u64, info: MemoryAllocateInfo, allocator: u64, mut out: u64) -> i32 = "vkAllocateMemory";
+    fn free_memory(device: u64, memory: u64, allocator: u64) = "vkFreeMemory";
+    fn map_memory(device: u64, memory: u64, offset: u64, size: u64, flags: u32, mut out: u64) -> i32 = "vkMapMemory";
+    fn create_buffer(device: u64, info: BufferCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateBuffer";
+    fn destroy_buffer(device: u64, buffer: u64, allocator: u64) = "vkDestroyBuffer";
+    fn buffer_needs(device: u64, buffer: u64, mut out: MemoryRequirements) = "vkGetBufferMemoryRequirements";
+    fn bind_buffer(device: u64, buffer: u64, memory: u64, offset: u64) -> i32 = "vkBindBufferMemory";
+    fn create_image(device: u64, info: ImageCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateImage";
+    fn destroy_image(device: u64, image: u64, allocator: u64) = "vkDestroyImage";
+    fn image_needs(device: u64, image: u64, mut out: MemoryRequirements) = "vkGetImageMemoryRequirements";
+    fn bind_image(device: u64, image: u64, memory: u64, offset: u64) -> i32 = "vkBindImageMemory";
+    fn create_view(device: u64, info: ImageViewCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateImageView";
+    fn destroy_view(device: u64, view: u64, allocator: u64) = "vkDestroyImageView";
+    fn create_sampler(device: u64, info: SamplerCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateSampler";
+    fn destroy_sampler(device: u64, sampler: u64, allocator: u64) = "vkDestroySampler";
+
+    fn create_render_pass(device: u64, info: RenderPassCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateRenderPass";
+    fn destroy_render_pass(device: u64, pass: u64, allocator: u64) = "vkDestroyRenderPass";
+    fn create_framebuffer(device: u64, info: FramebufferCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateFramebuffer";
+    fn destroy_framebuffer(device: u64, framebuffer: u64, allocator: u64) = "vkDestroyFramebuffer";
+    fn create_set_layout(device: u64, info: SetLayoutCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateDescriptorSetLayout";
+    fn destroy_set_layout(device: u64, layout: u64, allocator: u64) = "vkDestroyDescriptorSetLayout";
+    fn create_descriptor_pool(device: u64, info: DescriptorPoolCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateDescriptorPool";
+    fn destroy_descriptor_pool(device: u64, pool: u64, allocator: u64) = "vkDestroyDescriptorPool";
+    fn allocate_sets(device: u64, info: DescriptorSetAllocateInfo, mut out: u64) -> i32 = "vkAllocateDescriptorSets";
+    fn update_sets(device: u64, writes: u32, write: WriteDescriptorSet, copies: u32, copy: u64) = "vkUpdateDescriptorSets";
+    fn create_pipeline_layout(device: u64, info: PipelineLayoutCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreatePipelineLayout";
+    fn destroy_pipeline_layout(device: u64, layout: u64, allocator: u64) = "vkDestroyPipelineLayout";
+    fn create_shader(device: u64, info: ShaderModuleCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateShaderModule";
+    fn destroy_shader(device: u64, shader: u64, allocator: u64) = "vkDestroyShaderModule";
+    fn create_pipeline_cache(device: u64, info: PipelineCacheCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreatePipelineCache";
+    fn destroy_pipeline_cache(device: u64, cache: u64, allocator: u64) = "vkDestroyPipelineCache";
+    /// With `data` 0 it only says how many bytes there are.
+    fn pipeline_cache_size(device: u64, cache: u64, mut bytes: u64, data: u64) -> i32 = "vkGetPipelineCacheData";
+    fn pipeline_cache_data(device: u64, cache: u64, mut bytes: u64, @ptr mut out: [u8]) -> i32 = "vkGetPipelineCacheData";
+    fn create_pipeline(device: u64, cache: u64, count: u32, info: GraphicsPipelineCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateGraphicsPipelines";
+    fn destroy_pipeline(device: u64, pipeline: u64, allocator: u64) = "vkDestroyPipeline";
+
+    fn create_command_pool(device: u64, info: CommandPoolCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateCommandPool";
+    fn destroy_command_pool(device: u64, pool: u64, allocator: u64) = "vkDestroyCommandPool";
+    fn allocate_commands(device: u64, info: CommandBufferAllocateInfo, mut out: u64) -> i32 = "vkAllocateCommandBuffers";
+    fn begin_commands(commands: u64, info: CommandBufferBeginInfo) -> i32 = "vkBeginCommandBuffer";
+    fn end_commands(commands: u64) -> i32 = "vkEndCommandBuffer";
+    fn submit(queue: u64, count: u32, info: SubmitInfo, fence: u64) -> i32 = "vkQueueSubmit";
+    fn create_fence(device: u64, info: FenceCreateInfo, allocator: u64, mut out: u64) -> i32 = "vkCreateFence";
+    fn destroy_fence(device: u64, fence: u64, allocator: u64) = "vkDestroyFence";
+    fn reset_fences(device: u64, count: u32, @ptr fence: [u64]) -> i32 = "vkResetFences";
+    fn fence_status(device: u64, fence: u64) -> i32 = "vkGetFenceStatus";
+    fn wait_for_fences(device: u64, count: u32, @ptr fence: [u64], all: u32, nanoseconds: u64) -> i32 = "vkWaitForFences";
+
+    fn begin_pass(commands: u64, info: RenderPassBeginInfo, contents: u32) = "vkCmdBeginRenderPass";
+    fn end_pass(commands: u64) = "vkCmdEndRenderPass";
+    fn set_viewport(commands: u64, first: u32, count: u32, viewport: Viewport) = "vkCmdSetViewport";
+    fn set_scissor(commands: u64, first: u32, count: u32, scissor: Rect) = "vkCmdSetScissor";
+    fn bind_pipeline(commands: u64, point: u32, pipeline: u64) = "vkCmdBindPipeline";
+    fn bind_sets(commands: u64, point: u32, layout: u64, first: u32, count: u32, @ptr set: [u64], offsets: u32, @ptr offset: [u32]) = "vkCmdBindDescriptorSets";
+    fn push_constants(commands: u64, layout: u64, stages: u32, offset: u32, size: u32, @ptr values: [f32]) = "vkCmdPushConstants";
+    fn bind_vertices(commands: u64, first: u32, count: u32, @ptr buffer: [u64], @ptr offset: [u64]) = "vkCmdBindVertexBuffers";
+    fn bind_indices(commands: u64, buffer: u64, offset: u64, kind: u32) = "vkCmdBindIndexBuffer";
+    fn draw(commands: u64, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32) = "vkCmdDraw";
+    fn draw_indexed(commands: u64, indices: u32, instances: u32, first: u32, base: i32, first_instance: u32) = "vkCmdDrawIndexed";
+    fn copy_buffer(commands: u64, from: u64, to: u64, count: u32, area: BufferCopy) = "vkCmdCopyBuffer";
+    fn copy_image(commands: u64, from: u64, from_layout: u32, to: u64, to_layout: u32, count: u32, area: ImageCopy) = "vkCmdCopyImage";
+    fn copy_to_image(commands: u64, from: u64, to: u64, layout: u32, count: u32, area: BufferImageCopy) = "vkCmdCopyBufferToImage";
+    fn copy_from_image(commands: u64, from: u64, layout: u32, to: u64, count: u32, area: BufferImageCopy) = "vkCmdCopyImageToBuffer";
+    fn memory_barrier(commands: u64, from: u32, to: u32, flags: u32, count: u32, barrier: MemoryBarrier, buffers: u32, buffer: u64, images: u32, image: u64) = "vkCmdPipelineBarrier";
+    fn image_barrier(commands: u64, from: u32, to: u32, flags: u32, memories: u32, memory: u64, buffers: u32, buffer: u64, count: u32, barrier: ImageMemoryBarrier) = "vkCmdPipelineBarrier";
+}
+
+/// C memory: the block nested structures are built in, and copies to and from mapped memory.
+/// Every copy is `memcpy(to, from, bytes)`, declared once for each element type that crosses.
+pub shareable extern service Memory {
+    fn allocate(bytes: std.ffi.CSize) -> u64 = "malloc";
+    fn release(address: u64) = "free";
+    fn read(@ptr mut to: [u8], from: u64, bytes: std.ffi.CSize) = "memcpy";
+    fn bytes(to: u64, @ptr from: [u8], bytes: std.ffi.CSize) = "memcpy";
+    fn halves(to: u64, @ptr from: [u16], bytes: std.ffi.CSize) = "memcpy";
+    fn words(to: u64, @ptr from: [u32], bytes: std.ffi.CSize) = "memcpy";
+    fn longs(to: u64, @ptr from: [u64], bytes: std.ffi.CSize) = "memcpy";
+    fn floats(to: u64, @ptr from: [f32], bytes: std.ffi.CSize) = "memcpy";
+    fn corners(to: u64, @ptr from: [topo.Corner], bytes: std.ffi.CSize) = "memcpy";
+    fn bends(to: u64, @ptr from: [topo.Bend], bytes: std.ffi.CSize) = "memcpy";
+    fn strips(to: u64, @ptr from: [topo.Strip], bytes: std.ffi.CSize) = "memcpy";
+    fn quads(to: u64, @ptr from: [vulkan.QuadCorner], bytes: std.ffi.CSize) = "memcpy";
+    fn views(to: u64, @ptr from: [topo.ViewUniform], bytes: std.ffi.CSize) = "memcpy";
+    fn application(to: u64, @ptr from: [ApplicationInfo], bytes: std.ffi.CSize) = "memcpy";
+    fn queues(to: u64, @ptr from: [DeviceQueueCreateInfo], bytes: std.ffi.CSize) = "memcpy";
+    fn attachments(to: u64, @ptr from: [AttachmentDescription], bytes: std.ffi.CSize) = "memcpy";
+    fn references(to: u64, @ptr from: [AttachmentReference], bytes: std.ffi.CSize) = "memcpy";
+    fn subpasses(to: u64, @ptr from: [SubpassDescription], bytes: std.ffi.CSize) = "memcpy";
+    fn dependencies(to: u64, @ptr from: [SubpassDependency], bytes: std.ffi.CSize) = "memcpy";
+    fn set_bindings(to: u64, @ptr from: [SetLayoutBinding], bytes: std.ffi.CSize) = "memcpy";
+    fn pool_sizes(to: u64, @ptr from: [DescriptorPoolSize], bytes: std.ffi.CSize) = "memcpy";
+    fn image_infos(to: u64, @ptr from: [DescriptorImageInfo], bytes: std.ffi.CSize) = "memcpy";
+    fn buffer_infos(to: u64, @ptr from: [DescriptorBufferInfo], bytes: std.ffi.CSize) = "memcpy";
+    fn stages(to: u64, @ptr from: [ShaderStage], bytes: std.ffi.CSize) = "memcpy";
+    fn vertex_bindings(to: u64, @ptr from: [VertexBinding], bytes: std.ffi.CSize) = "memcpy";
+    fn vertex_attributes(to: u64, @ptr from: [VertexAttribute], bytes: std.ffi.CSize) = "memcpy";
+    fn vertex_input(to: u64, @ptr from: [VertexInputState], bytes: std.ffi.CSize) = "memcpy";
+    fn assembly(to: u64, @ptr from: [InputAssemblyState], bytes: std.ffi.CSize) = "memcpy";
+    fn viewport(to: u64, @ptr from: [ViewportState], bytes: std.ffi.CSize) = "memcpy";
+    fn raster(to: u64, @ptr from: [RasterState], bytes: std.ffi.CSize) = "memcpy";
+    fn multisample(to: u64, @ptr from: [MultisampleState], bytes: std.ffi.CSize) = "memcpy";
+    fn depth(to: u64, @ptr from: [DepthState], bytes: std.ffi.CSize) = "memcpy";
+    fn push_ranges(to: u64, @ptr from: [PushRange], bytes: std.ffi.CSize) = "memcpy";
+    fn blend_attachments(to: u64, @ptr from: [BlendAttachment], bytes: std.ffi.CSize) = "memcpy";
+    fn blend(to: u64, @ptr from: [ColourBlendState], bytes: std.ffi.CSize) = "memcpy";
+    fn dynamic(to: u64, @ptr from: [DynamicState], bytes: std.ffi.CSize) = "memcpy";
+}

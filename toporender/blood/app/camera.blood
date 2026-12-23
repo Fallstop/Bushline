@@ -1,0 +1,28 @@
+namespace app
+
+/// Pixels along the world at zoom 0, on MapLibre's scale.
+priv const WORLD: f64 = 512.0
+
+/// MapLibre's camera for the renderer. Its matrix takes world pixels to clip space, which without pitch is affine.
+priv fn frame_camera(frame: WireFrame, moving: bool) -> topo.Camera {
+    let size = frame_size(frame)
+    let p = frame.projection
+    let k = WORLD * std.f64.exp2(frame.zoom) / p[15]
+    let (w, h) = (size.0.to_f64() / 2.0, size.1.to_f64() / 2.0)
+    let to_px = topo.Affine {
+        a: w * p[0] * k, b: w * p[4] * k, c: w * (p[12] / p[15] + 1.0)
+        d: -h * p[1] * k, e: -h * p[5] * k, f: h * (1.0 - p[13] / p[15])
+    }
+    // A map is never mirrored: if this one is, the matrix has y the other way up.
+    if to_px.a * to_px.e - to_px.b * to_px.d < 0.0 {
+        to_px = topo.Affine { d: -to_px.d, e: -to_px.e, f: 2.0 * h - to_px.f, ..to_px }
+    }
+    topo.Camera { mercator: topo.Mercator { to_px }, size, zoom: frame.zoom, moving }
+}
+
+/// The output the map is laid out for: the framebuffer, turned back if the host draws it turned.
+priv fn frame_size(frame: WireFrame) -> (u32, u32) {
+    let quarters = (frame.prerotation / std.f32.HALF_PI).round().to_i32()
+    let size = (frame.framebuffer_width, frame.framebuffer_height)
+    if quarters % 2 != 0 { (size.1, size.0) } else { size }
+}

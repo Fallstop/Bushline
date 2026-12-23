@@ -1,0 +1,180 @@
+// Kernel: wire_uint reads a varint of up to eight bytes without a branch on its length.
+// Reference: topo/pack/wire_tests.blood#wire_uint_plain
+// Test: topo/pack/wire_tests.blood#varints are those the plain loop reads
+namespace topo
+
+/// Why a pack was refused.
+@derive(Copy, Eq, Show)
+pub enum PackError {
+    NotAPack
+    NotAStyle
+    NotATile
+    /// A format this reader does not know.
+    Version(u64)
+    Truncated
+    /// A varint longer than 64 bits.
+    LongVarint
+    /// A list longer than the bytes that should hold it.
+    Implausible
+    /// A number outside the range of its field.
+    OutOfRange
+    /// NaN or infinity.
+    NotFinite
+    /// A tag no version of the format uses.
+    UnknownTag(u8)
+    BadGrid
+    BadIndex
+    BadStyle
+    BadDash
+    BadRaster
+    Compression(std.compress.zstd.Error)
+}
+
+/// Farthest a point may lie from its block's origin, in steps: the promise `Point` makes.
+priv const WIRE_REACH: i64 = 536_870_912
+
+/// A cursor over a decompressed block: LEB128 varints, zigzag integers, little-endian floats,
+/// and points stored as the difference from the point before.
+@derive(Copy)
+priv struct Wire { priv bytes: [u8], priv at: u64, priv x: i64, priv y: i64 }
+
+/// What a stroke is drawn with, apart from its dashes.
+@derive(Copy)
+priv struct Pen { priv colour: Colour, priv width: f32, priv cap: Cap, priv join: Join, priv dash_offset: f32 }
+
+@inline priv fn wire_new(bytes: [u8]) -> Wire { Wire { bytes, at: 0, x: 0, y: 0 } }
+@inline priv fn wire_left(w: Wire) -> u64 { w.bytes.len() - w.at }
+
+/// Step over a block's magic, or answer false and stay.
+priv fn wire_magic(mut w: Wire, magic: [u8]) -> bool {
+    let found = w.bytes[w.at..].starts_with(magic)
+    if found { w.at += magic.len() }
+    found
+}
+
+@inline priv fn wire_u8(mut w: Wire) -> u8 fails { PackError } {
+    if w.at >= w.bytes.len() { fail .Truncated }
+    let v = w.bytes[w.at]
+    w.at += 1
+    v
+}
+
+/// A varint. How long it is does not steer the usual way through, as it is hard to guess.
+@inline(always) @overflow(wrap)
+priv fn wire_uint(mut w: Wire) -> u64 fails { PackError } {
+    if w.at + 8 <= w.bytes.len() {
+        let word = std.bytes.load_u64_le(w.bytes, w.at)
+        let ends = ~word & 0x8080808080808080
+        if ends != 0 {
+            w.at += (ends.trailing_zeros() >> 3) + 1
+            // Drop what follows the first byte without a top bit, then join the seven-bit groups.
+            let own = word & (ends ^ (ends - 1))
+            let twos = (own & 0x007f007f007f007f) | (own >> 1 & 0x3f803f803f803f80)
+            let fours = (twos & 0x00003fff00003fff) | (twos >> 2 & 0x0fffc0000fffc000)
+            return (fours & 0x0fffffff) | (fours >> 4 & 0x00fffffff0000000)
+        }
+    }
+    wire_long(mut w)?
+}
+
+/// A varint near the end of the bytes, or of more than eight.
+@inline(never) priv fn wire_long(mut w: Wire) -> u64 fails { PackError } {
+    loop (value: u64 = 0, shift: u64 = 0) {
+        let b = wire_u8(mut w)?.to_u64()
+        let next = value | ((b & 127) << shift)
+        if b < 128 { break next }
+        if shift == 63 { fail .LongVarint }
+        continue(next, shift + 7)
+    }
+}
+
+/// Zigzag: 0, -1, 1, -2 are stored as 0, 1, 2, 3.
+@inline priv fn wire_int(mut w: Wire) -> i64 fails { PackError } {
+    let v = wire_uint(mut w)?
+    (v >> 1).to_i64() ^ -((v & 1).to_i64())
+}
+
+priv fn wire_u32(mut w: Wire) -> u32 fails { PackError } {
+    let v = wire_uint(mut w)?
+    if v > std.u32.MAX { fail .OutOfRange }
+    v.to_u32()
+}
+
+priv fn wire_i32(mut w: Wire) -> i32 fails { PackError } {
+    let v = wire_int(mut w)?
+    if v.to_i32().to_i64() != v { fail .OutOfRange }
+    v.to_i32()
+}
+
+/// The length of a list whose elements each take at least a byte.
+priv fn wire_count(mut w: Wire) -> u64 fails { PackError } {
+    let n = wire_uint(mut w)?
+    if n > wire_left(w) { fail .Implausible }
+    n
+}
+
+priv fn wire_f32(mut w: Wire) -> f32 fails { PackError } {
+    if wire_left(w) < 4 { fail .Truncated }
+    let v = std.f32.from_bits(std.bytes.load_u32_le(w.bytes, w.at))
+    w.at += 4
+    if !v.is_finite() { fail .NotFinite }
+    v
+}
+
+priv fn wire_f64(mut w: Wire) -> f64 fails { PackError } {
+    if wire_left(w) < 8 { fail .Truncated }
+    let v = std.f64.from_bits(std.bytes.load_u64_le(w.bytes, w.at))
+    w.at += 8
+    if !v.is_finite() { fail .NotFinite }
+    v
+}
+
+priv fn wire_ground(mut w: Wire) -> Ground fails { PackError } {
+    let x = wire_f64(mut w)?
+    Ground { x, y: wire_f64(mut w)? }
+}
+
+priv fn wire_take(mut w: Wire, n: u64) -> [u8] from { w } fails { PackError } {
+    if n > wire_left(w) { fail .Truncated }
+    let from = w.at
+    w.at += n
+    w.bytes[from..from + n]
+}
+
+/// A byte string after its length.
+priv fn wire_bytes(mut w: Wire) -> [u8] from { w } fails { PackError } {
+    let n = wire_uint(mut w)?
+    wire_take(mut w, n)?
+}
+
+@inline(always) priv fn wire_point(mut w: Wire) -> Point fails { PackError } {
+    w.x = w.x.wrapping_add(wire_int(mut w)?)
+    w.y = w.y.wrapping_add(wire_int(mut w)?)
+    if w.x > WIRE_REACH || w.x < -WIRE_REACH || w.y > WIRE_REACH || w.y < -WIRE_REACH { fail .OutOfRange }
+    Point { x: w.x.to_i32(), y: w.y.to_i32() }
+}
+
+priv fn wire_colour(mut w: Wire) -> Colour fails { PackError } {
+    let c = wire_take(mut w, 4)?
+    Colour { r: c[0], g: c[1], b: c[2], a: c[3] }
+}
+
+/// A stroke's pen; its dashes, on and off lengths in paper mm, go to the end of `dashes`.
+priv fn wire_pen(mut w: Wire, mut dashes: Vec<f32>) -> Pen fails { PackError } {
+    let colour = wire_colour(mut w)?
+    let width = wire_f32(mut w)?
+    let ends = wire_u8(mut w)?
+    let cap: Cap = match ends & 3 { 0 => .Butt, 1 => .Round, _ => .Square }
+    let join: Join = match (ends >> 2) & 3 { 0 => .Miter, 1 => .Round, _ => .Bevel }
+    let n = wire_count(mut w)?
+    if n != 0 && n != 2 && n != 4 { fail .BadDash }
+    let length: f32 = 0.0
+    for _ in 0..n {
+        let dash = wire_f32(mut w)?
+        if dash < 0.0 { fail .BadDash }
+        length += dash
+        dashes.push(dash)
+    }
+    if n > 0 && length <= 0.0 { fail .BadDash }
+    Pen { colour, width, cap, join, dash_offset: wire_f32(mut w)? }
+}

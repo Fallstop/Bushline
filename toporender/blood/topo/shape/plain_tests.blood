@@ -1,0 +1,120 @@
+namespace topo
+
+// The tuned kernels against their plain references.
+
+/// The rings that keep three points once points repeating the one before are dropped. The plain sweep splits edges
+/// at the points of the others, though those enclose nothing.
+priv fn plain_kept(points: [Point], rings: [Span]) -> Vec<Span> {
+    let kept: Vec<Span> = []
+    for ring in rings {
+        let count: u64 = 0
+        let last = points[ring.end.to_u64() - 1]
+        for p in points[ring.start.to_u64()..ring.end.to_u64()] {
+            if p != last { count += 1 }
+            last = p
+        }
+        if count >= 3 { kept.push(ring) }
+    }
+    kept
+}
+
+/// What `Filler` should make of `c`.
+priv fn plain_filled(c: Contours, winding: Winding) -> Triangles {
+    if plain_fill(c.points, plain_kept(c.points, c.rings), winding) is .Some(t) { return t }
+    let s = plain_snap_new()
+    plain_snap_round(mut s, c.points, c.rings)
+    plain_fill(s.points, plain_kept(s.points, s.rings), winding) ?? Triangles.new()
+}
+
+/// Whether two sets of triangles, however cut, cover equal areas with equally many triangles on the same corners.
+priv fn plain_matches(t: Triangles, u: Triangles) -> bool {
+    let (corners, others) = (t.points.clone(), u.points.clone())
+    corners.sort_by_key { p => (p.y, p.x) }
+    others.sort_by_key { p => (p.y, p.x) }
+    shape_area(t) is .Some(area) && shape_area(u) == .Some(area) && t.indices.len() == u.indices.len() && corners == others
+}
+
+priv fn plain_agrees(c: Contours) -> bool {
+    for winding in [Winding.EvenOdd, Winding.NonZero] {
+        if !plain_matches(shape_filled(c, winding), plain_filled(c, winding)) { return false }
+    }
+    true
+}
+
+test "the sweep agrees with the plain one, whatever meets or crosses" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    // Close points for vertices that coincide and edges that overlap, far ones for keys too long to pack.
+    for span in [3i32, 6, 12, 40, 1000, 536_870_911] {
+        for size in [2u64, 6, 30] {
+            for _ in 0..20 {
+                assert plain_agrees(shape_scribble(mut r, size, span))
+            }
+        }
+    }
+    for _ in 0..100 {
+        let c = Contours.new()
+        for _ in 0..1 + r.below(9) { shape_octilinear(mut r, mut c) }
+        assert plain_agrees(c)
+    }
+}
+
+/// The points of each ring without those that repeat the one before.
+priv fn plain_outline(points: [Point], rings: [Span]) -> Vec<Vec<Point>> {
+    let all: Vec<Vec<Point>> = []
+    for ring in rings {
+        let one: Vec<Point> = []
+        for p in points[ring.start.to_u64()..ring.end.to_u64()] {
+            if one.is_empty() || one[one.len() - 1] != p { one.push(p) }
+        }
+        while one.len() > 1 && one[0] == one[one.len() - 1] { one.truncate(one.len() - 1) }
+        all.push(move one)
+    }
+    all
+}
+
+test "snap rounding bends edges as the plain one does" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let (s, plain) = (fill_snap_new(), plain_snap_new())
+    for span in [3i32, 12, 100, 100_000, 536_870_911] {
+        for size in [2u64, 9, 60] {
+            for _ in 0..12 {
+                let c = shape_scribble(mut r, size, span)
+                // A ring that stays at one point encloses nothing, and only the plain one keeps it.
+                if plain_outline(c.points, c.rings).any({ ring => ring.len() == 1 }) { continue }
+                snap_round(mut s, c.points, c.rings)
+                plain_snap_round(mut plain, c.points, c.rings)
+                assert plain_outline(s.points, s.rings) == plain_outline(plain.points, plain.rings)
+            }
+        }
+    }
+}
+
+test "strokes match the plain stroker's to a grid step" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for join in [Join.Miter, Join.Round, Join.Bevel] {
+        for cap in [Cap.Butt, Cap.Round, Cap.Square] {
+            for size in [1u64, 8, 40] {
+                let c = shape_scribble(mut r, size, 3000)
+                for closed in mut c.closed { closed = r.below(2) == 0 }
+                let width = 0.37 + r.range_f32(1.0, 900.0)
+                let (t, u) = (Triangles.new(), Triangles.new())
+                stroke(c, width, cap, join, 2.0, mut t)
+                plain_stroke(c, width, cap, join, 2.0, mut u)
+                assert t.indices == u.indices && t.points.len() == u.points.len()
+                for i in 0..t.points.len() {
+                    let (p, q) = (t.points[i], u.points[i])
+                    assert (p.x - q.x).abs() <= 1 && (p.y - q.y).abs() <= 1
+                }
+            }
+        }
+    }
+}
+
+test "rounding to the grid agrees with `round` beside every half" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for whole in [0.0f64, 1.0, 2.0, 7.0, 1023.0, 536_870_911.0, r.range_i32(0, 1_000_000).to_f64()] {
+        for part in [0.0f64, 0.25, 0.49999999999999994, 0.4999999, 0.5, 0.5000001, 0.75] {
+            for x in [whole + part, - whole - part] { assert shape_nearest(x) == x.round().to_i32() }
+        }
+    }
+}

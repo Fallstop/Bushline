@@ -3,6 +3,7 @@
 
 use crate::{MAX_VISIBLE, MapView};
 use topo_core::geom::BBox;
+use topo_pack::MAX_MAP_LEVEL;
 
 /// Host display state. Keep values stable for the Android and browser bridges.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,19 +14,6 @@ pub enum Detail {
     Partial,
     Missing,
     Reduced,
-}
-
-const MAX_MAP_LEVEL: u8 = 4;
-
-/// Android and web limit the Topo250 overview to level 4 (640 m per
-/// pixel). The two wider levels have a seam across Canterbury. Give the
-/// downloader, zoom selector and prefetcher the same usable index.
-pub fn map_header(head: &[u8]) -> anyhow::Result<topo_pack::Header> {
-    let mut header = topo_pack::read_header(head)?;
-    header.levels.retain(|&level| level <= MAX_MAP_LEVEL);
-    header.tiles.retain(|e| e.level <= MAX_MAP_LEVEL);
-    anyhow::ensure!(header.levels.first() == Some(&0), "missing native Topo level");
-    Ok(header)
 }
 
 impl MapView {

@@ -1,0 +1,170 @@
+namespace topo
+
+// A host such as MapLibre draws Web Mercator. Without pitch its camera is exactly affine from
+// Mercator world units to pixels, and NZTM to Mercator is smooth and conformal, so a tile is
+// placed by a second-order fit taken at its centre.
+
+/// A camera: Mercator world units (0 to 1, y down) to output pixels.
+@derive(Copy, Eq, Show)
+pub struct Mercator { pub to_px: Affine }
+
+/// How ground maps to output pixels near one point `at`. With d = ground - at,
+/// pixel x = px[0] + m[0] d.x + m[1] d.y + (q[0] d.x² + 2 q[1] d.x d.y + q[2] d.y²) / 2,
+/// and pixel y the same from px[1], m[2..4] and q[3..6]; x to the right and y down.
+@derive(Copy)
+pub struct Placement { pub m: [f64; 4], pub px: [f64; 2], pub q: [f64; 6] }
+
+/// NZTM to Mercator world units about one ground point, to second order: the camera's part left
+/// out, so a tile needs it only once. Derivatives are per metre; `h` is (xx, xy, yy) for x then y.
+@derive(Copy)
+pub struct MercatorFit {
+    priv at: (f64, f64)
+    priv dx: (f64, f64)
+    priv dy: (f64, f64)
+    priv h: [f64; 6]
+}
+
+/// Ground metres either side of the point for the first and second differences.
+priv const FIT_STEP: f64 = 50.0
+priv const FIT_CURVE_STEP: f64 = 2000.0
+/// Most intervals sampled along each edge of a pixel rectangle to bound the ground under it.
+priv const FIT_EDGE: f64 = 8.0
+/// How sharply a straight line of the map may curve on the ground, per metre: a parallel does the most, tan(latitude)
+/// over the Earth's radius.
+priv const FIT_BEND: f64 = 2.0e-7
+/// Pixels added round such bounds: samples leave out at most one for the curve of an edge between them.
+priv const FIT_PAD: f64 = 2.0
+
+/// Mercator world units of a longitude and latitude.
+pub fn LngLat.to_mercator(p: LngLat) -> (f64, f64) {
+    let phi = nztm_radians(p.lat)
+    let y = (1.0 - (std.f64.PI / 4.0 + phi / 2.0).tan().ln() / std.f64.PI) / 2.0
+    ((p.lng + 180.0) / 360.0, y)
+}
+
+pub fn MercatorFit.at(at: Ground) -> MercatorFit {
+    let (x0, y0) = fit_raw(at, 0.0, 0.0)
+    let c = FIT_CURVE_STEP
+    let (ex, ey) = fit_world(at, c, 0.0)
+    let (wx, wy) = fit_world(at, -c, 0.0)
+    let (nx, ny) = fit_world(at, 0.0, c)
+    let (sx, sy) = fit_world(at, 0.0, -c)
+    let (nex, ney) = fit_world(at, c, c)
+    let (sex, sey) = fit_world(at, c, -c)
+    let (nwx, nwy) = fit_world(at, -c, c)
+    let (swx, swy) = fit_world(at, -c, -c)
+    let c2 = c * c
+    MercatorFit {
+        at: (x0, y0)
+        dx: fit_slope(at, FIT_STEP, 0.0)
+        dy: fit_slope(at, 0.0, FIT_STEP)
+        h: [
+            (ex - 2.0 * x0 + wx) / c2, (nex - sex - nwx + swx) / (4.0 * c2), (nx - 2.0 * x0 + sx) / c2,
+            (ey - 2.0 * y0 + wy) / c2, (ney - sey - nwy + swy) / (4.0 * c2), (ny - 2.0 * y0 + sy) / c2,
+        ]
+    }
+}
+
+priv fn fit_raw(at: Ground, dx: f64, dy: f64) -> (f64, f64) {
+    Ground { x: at.x + dx, y: at.y + dy }.to_lnglat().to_mercator()
+}
+
+/// The world's two ends lie side by side at 180 degrees: stay on the side `at` is on.
+priv fn fit_world(at: Ground, dx: f64, dy: f64) -> (f64, f64) {
+    let (home, _) = fit_raw(at, 0.0, 0.0)
+    let (x, y) = fit_raw(at, dx, dy)
+    (x - (x - home).round(), y)
+}
+
+priv fn fit_slope(at: Ground, dx: f64, dy: f64) -> (f64, f64) {
+    let (px, py) = fit_world(at, dx, dy)
+    let (qx, qy) = fit_world(at, -dx, -dy)
+    ((px - qx) / (2.0 * FIT_STEP), (py - qy) / (2.0 * FIT_STEP))
+}
+
+pub fn Mercator.pixel(c: Mercator, g: Ground) -> (f64, f64) {
+    let (x, y) = g.to_lnglat().to_mercator()
+    c.to_px.apply(x, y)
+}
+
+/// The ground under a pixel, or `None` for a camera that flattens the plane.
+pub fn Mercator.ground(c: Mercator, x: f64, y: f64) -> Option<Ground> {
+    let back = c.to_px.inverse()?
+    .Some(fit_ground(back, x, y))
+}
+
+/// The camera carries the fit's expansion through unchanged, being affine.
+pub fn Mercator.place(c: Mercator, fit: MercatorFit) -> Placement {
+    let a = c.to_px
+    let (px, py) = a.apply(fit.at.0, fit.at.1)
+    let h = fit.h
+    Placement {
+        m: [
+            a.a * fit.dx.0 + a.b * fit.dx.1, a.a * fit.dy.0 + a.b * fit.dy.1,
+            a.d * fit.dx.0 + a.e * fit.dx.1, a.d * fit.dy.0 + a.e * fit.dy.1,
+        ]
+        px: [px, py]
+        q: [
+            a.a * h[0] + a.b * h[3], a.a * h[1] + a.b * h[4], a.a * h[2] + a.b * h[5],
+            a.d * h[0] + a.e * h[3], a.d * h[1] + a.e * h[4], a.d * h[2] + a.e * h[5],
+        ]
+    }
+}
+
+/// The ground under a pixel rectangle, padded slightly, and ground metres per pixel at its centre.
+/// `None` for a camera that flattens the plane.
+pub fn Mercator.ground_under(c: Mercator, r: Rect) -> Option<(Box, f64)> {
+    let back = c.to_px.inverse()?
+    let upp = fit_upp(c, back, r)
+    .Some((fit_box(back, r, upp), upp))
+}
+
+/// Ground metres per pixel at the centre of a pixel rectangle.
+priv fn fit_upp(c: Mercator, back: Affine, r: Rect) -> f64 {
+    let centre = fit_ground(back, (r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0)
+    let (east, south) = fit_slope(centre, FIT_STEP, 0.0)
+    1.0 / (c.to_px.a * east + c.to_px.b * south).hypot(c.to_px.d * east + c.to_px.e * south)
+}
+
+/// The ground under a pixel rectangle, padded for `upp` metres per pixel.
+priv fn fit_box(back: Affine, r: Rect, upp: f64) -> Box {
+    let first = fit_ground(back, r.x0, r.y0)
+    let b = Box { min_x: first.x, min_y: first.y, max_x: first.x, max_y: first.y }
+    // An interval of w pixels bows by w² `upp` `FIT_BEND` / 8 of them.
+    let (wide, high) = (r.x1 - r.x0, r.y1 - r.y0)
+    let steps = (wide.max(high) * (upp * FIT_BEND / 8.0).sqrt()).ceil().clamp(1.0, FIT_EDGE)
+    let (across, down) = (wide / steps, high / steps)
+    for i in 0..steps.to_u64() {
+        // Once round, a step along each edge at a time, so that no corner is projected twice.
+        let (x, y) = (i.to_f64() * across, i.to_f64() * down)
+        for (px, py) in [(r.x0 + x, r.y0), (r.x1, r.y0 + y), (r.x1 - x, r.y1), (r.x0, r.y1 - y)] {
+            b = b.including(fit_ground(back, px, py))
+        }
+    }
+    b.grown(FIT_PAD * upp, FIT_PAD * upp)
+}
+
+priv fn fit_ground(back: Affine, x: f64, y: f64) -> Ground {
+    let (mx, my) = back.apply(x, y)
+    nztm_ground(std.f64.PI * (1.0 - 2.0 * my), mx * 360.0 - 180.0)
+}
+
+/// A plain ground view: `corner` at the output's top left, `upp` ground metres per pixel.
+pub fn Placement.of_ground(corner: Ground, upp: f64, at: Ground) -> Placement {
+    let k = 1.0 / upp
+    Placement {
+        m: [k, 0.0, 0.0, -k]
+        px: [(at.x - corner.x) * k, (corner.y - at.y) * k]
+        q: [0.0; 6]
+    }
+}
+
+/// The pixel a placement made at `at` puts `g` on.
+pub fn Placement.pixel(p: Placement, at: Ground, g: Ground) -> (f64, f64) {
+    let (x, y) = (g.x - at.x, g.y - at.y)
+    let q = p.q
+    (
+        p.px[0] + p.m[0] * x + p.m[1] * y + (q[0] * x * x + 2.0 * q[1] * x * y + q[2] * y * y) / 2.0,
+        p.px[1] + p.m[2] * x + p.m[3] * y + (q[3] * x * x + 2.0 * q[4] * x * y + q[5] * y * y) / 2.0,
+    )
+}

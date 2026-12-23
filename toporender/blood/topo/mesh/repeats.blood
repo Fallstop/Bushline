@@ -1,0 +1,84 @@
+namespace topo
+
+/// The polygons a tile has filled, found again by their outlines. Ground is often printed twice, once in a colour
+/// and once in a pattern, and the same outlines take the same triangles.
+priv struct FilledBook {
+    filled: Vec<FilledPolygon>
+    /// By the top bits of a key, the last polygon that has them plus one, or 0.
+    heads: Vec<u32>
+    bits: u64
+}
+
+/// A polygon's rings in the scene, and the corners and indices its triangles took among the fills'.
+@derive(Copy)
+priv struct FilledPolygon {
+    key: u64
+    rings: Span
+    corners: Span
+    indices: Span
+    /// The one before it with the same top bits plus one, or 0.
+    before: u32
+}
+
+priv fn filled_new() -> FilledBook { FilledBook { filled: [], heads: [], bits: 0 } }
+
+/// Forget everything.
+priv fn filled_clear(mut book: FilledBook) {
+    book.filled.clear()
+    filled_heads(mut book, 6)
+}
+
+/// Tell the polygons apart by `bits` bits of their keys.
+priv fn filled_heads(mut book: FilledBook, bits: u64) {
+    book.bits = bits
+    vec_room(mut book.heads, 1u64 << bits)
+    for _ in 0..1u64 << bits { book.heads.push(0) }
+    for i in 0..book.filled.len() {
+        let slot = book.filled[i].key >> (64 - bits)
+        book.filled[i].before = book.heads[slot]
+        book.heads[slot] = i.to_u32() + 1
+    }
+}
+
+/// Fill a polygon of the scene, given as a span of its rings, or say which one filled before had the same outlines.
+/// The corners and indices are those of the triangles in `out`.
+priv fn filled_add(mut book: FilledBook, mut filler: Filler, scene: Scene, rings: Span, mut out: Triangles) -> FilledPolygon {
+    let key = filled_key(scene, rings)
+    if book.filled.len() >= book.heads.len() { filled_heads(mut book, book.bits + 2) }
+    let slot = key >> (64 - book.bits)
+    let at = book.heads[slot]
+    while at != 0 {
+        let old = book.filled[at - 1]
+        if old.key == key && filled_alike(scene, old.rings, rings) { return old }
+        at = old.before
+    }
+    let (corner, index) = (out.points.len().to_u32(), out.indices.len().to_u32())
+    filler.fill(scene.points, scene.rings[rings.start..rings.end], .EvenOdd, mut out)
+    let polygon = FilledPolygon {
+        key, rings, corners: Span { start: corner, end: out.points.len().to_u32() }
+        indices: Span { start: index, end: out.indices.len().to_u32() }, before: book.heads[slot]
+    }
+    book.filled.push(polygon)
+    book.heads[slot] = book.filled.len().to_u32()
+    polygon
+}
+
+/// What tells most polygons apart: how many points the first ring has and where two of them lie.
+@overflow(wrap)
+priv fn filled_key(scene: Scene, rings: Span) -> u64 {
+    if rings.is_empty() || scene.rings[rings.start].is_empty() { return 0 }
+    let ring = scene.rings[rings.start]
+    let (a, b) = (scene.points[ring.start], scene.points[ring.start + ring.len() / 2])
+    let near = a.x.to_u32().to_u64() | a.y.to_u32().to_u64() << 32
+    let far = b.y.to_u32().to_u64() | b.x.to_u32().to_u64() << 32
+    ((near ^ far) + ring.len().to_u64()) * 0x9e37_79b9_7f4a_7c15
+}
+
+priv fn filled_alike(scene: Scene, a: Span, b: Span) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let (r, s) = (scene.rings[a.start + i], scene.rings[b.start + i])
+        if r.len() != s.len() || scene.points[r.start..r.end] != scene.points[s.start..s.end] { return false }
+    }
+    true
+}

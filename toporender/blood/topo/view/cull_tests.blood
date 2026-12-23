@@ -1,0 +1,174 @@
+namespace topo
+
+priv const TEST_BLANK: Vec4 = Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }
+
+priv fn pass_test_view() -> ViewUniform {
+    ViewUniform {
+        row0: Vec4 { x: 0.001, y: -0.001, z: 0.0, w: 0.0 }, row1: Vec4 { x: 0.001, y: 0.001, z: -50.0, w: 0.0 }
+        px: Vec4 { x: 1000.0, y: 1000.0, z: 50.0, w: 0.0 }, clip: TEST_BLANK, quad_x: TEST_BLANK, quad_y: TEST_BLANK
+        grid: Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 }, patterns: [TEST_BLANK; 32], dashes: [TEST_BLANK; 32]
+    }
+}
+
+/// `cull_look` a box at a time, in f64.
+priv fn ref_cull_look(v: CullView, boxes: [BlockBox]) -> Vec<bool> { [ref_cull_axis(v.x, b) && ref_cull_axis(v.y, b) for b in boxes] }
+
+priv fn ref_cull_axis(axis: CullAxis, b: BlockBox) -> bool {
+    let (x0, y0, x1, y1) = (b.x0.to_f64(), b.y0.to_f64(), b.x1.to_f64(), b.y1.to_f64())
+    let mid = axis.a * (x0 + x1) + axis.b * (y0 + y1) + 2.0 * axis.c
+    let radius = axis.a.abs() * (x1 - x0) + axis.b.abs() * (y1 - y0)
+    mid.abs() <= 2.0 * axis.reach + radius
+}
+
+/// `cull_runs` a block at a time.
+priv fn ref_cull_runs(seen: [bool], step: u64, first: u32, count: u32) -> Vec<(u32, u32)> {
+    let (from, to) = (first.to_u64(), first.to_u64() + count.to_u64())
+    let out: Vec<(u32, u32)> = []
+    let start: u64 = from
+    let end: u64 = from
+    for i in from / step..std.num.min(seen.len(), (to + step - 1) / step) {
+        if !seen[i] { continue }
+        let block = std.num.max(i * step, from)
+        if end > start && block - end >= CULL_GAP * step {
+            out.push((start.to_u32(), (end - start).to_u32()))
+            start = block
+        }
+        if end == start { start = block }
+        end = std.num.min((i + 1) * step, to)
+    }
+    if end > start { out.push((start.to_u32(), (end - start).to_u32())) }
+    out
+}
+
+priv fn cull_test_look(v: CullView, boxes: [BlockBox]) -> Vec<u64> {
+    let seen: Vec<u64> = []
+    cull_look(v, cull_packs(boxes), mut seen)
+    seen
+}
+
+priv fn cull_test_bit(seen: [u64], i: u64) -> bool { (seen[i / 64] >> (i % 64)) & 1 == 1 }
+
+priv fn cull_test_sees(v: CullView, b: BlockBox) -> bool { cull_test_look(v, [b])[0] == 1 }
+
+priv fn cull_test_runs(v: CullView, boxes: [BlockBox], first: u32, count: u32) -> Vec<(u32, u32)> {
+    let parts: Vec<(u32, u32)> = []
+    cull_runs(cull_test_look(v, boxes), LINE_BLOCK, first, count) { first, count => parts.push((first, count)) }
+    parts
+}
+
+/// Clip space over the grid with a random turn, scale and middle.
+priv fn cull_test_view(mut rng: std.rand.Rng) -> ViewUniform {
+    let (s, c) = (rng.unit() * 6.283).sin_cos()
+    let k = (rng.unit() * 8.0 - 16.0).exp2()
+    let (x, y) = (rng.unit() * 65535.0, rng.unit() * 65535.0)
+    let u = pass_test_view()
+    u.row0 = Vec4 { x: (k * c).to_f32(), y: (k * s).to_f32(), z: (-k * (c * x + s * y)).to_f32(), w: 0.0 }
+    u.row1 = Vec4 { x: (k * s).to_f32(), y: (-k * c).to_f32(), z: (-k * (s * x - c * y)).to_f32(), w: 0.0 }
+    u
+}
+
+test "eight boxes at a time are seen as one at a time" {
+    let rng = std.rand.seeded(11)
+    let (shown, hidden): (u64, u64) = (0, 0)
+    for round in 0u64..300 {
+        let boxes: Vec<BlockBox> = []
+        for _ in 0..round {
+            let (x, y, side) = (rng.unit() * 60000.0, rng.unit() * 60000.0, rng.unit() * 5000.0)
+            boxes.push(BlockBox { x0: x.to_u16(), y0: y.to_u16(), x1: (x + side).to_u16(), y1: (y + side * rng.unit()).to_u16() })
+        }
+        let v = CullView.of(cull_test_view(mut rng), 0.3)
+        let seen = cull_test_look(v, boxes)
+        assert seen.len() == (round + 63) / 64
+        // A hair to either side of the edge, `f32` may differ from the plain sum.
+        let (inner, outer) = (v, v)
+        inner.x.reach -= 1.0e-4
+        inner.y.reach -= 1.0e-4
+        outer.x.reach += 1.0e-4
+        outer.y.reach += 1.0e-4
+        let (least, most) = (ref_cull_look(inner, boxes), ref_cull_look(outer, boxes))
+        for i in 0..round {
+            let bit = cull_test_bit(seen, i)
+            assert (bit || !least[i]) && (!bit || most[i])
+            if bit { shown += 1 } else { hidden += 1 }
+        }
+        for i in round..seen.len() * 64 { assert !cull_test_bit(seen, i) }
+    }
+    assert shown > 1000 && hidden > 1000
+}
+
+test "runs from bits are those found a block at a time" {
+    let rng = std.rand.seeded(12)
+    for round in 0u64..400 {
+        let blocks = 1 + round
+        let thick = rng.unit()
+        let bits: Vec<bool> = []
+        while bits.len() < blocks {
+            let on = rng.unit() < thick
+            for _ in 0..1 + (rng.unit() * 90.0 * rng.unit()).to_u64() { bits.push(on) }
+        }
+        bits.truncate(blocks)
+        let words: Vec<u64> = Vec.filled((blocks + 63) / 64, 0)
+        for i in 0..blocks {
+            if bits[i] { words[i / 64] |= 1u64 << (i % 64) }
+        }
+        let first = (rng.unit() * (blocks * LINE_BLOCK).to_f64()).to_u32()
+        let count = (rng.unit() * ((blocks * LINE_BLOCK).to_u32() - first).to_f64()).to_u32() + 1
+        let parts: Vec<(u32, u32)> = []
+        cull_runs(words, LINE_BLOCK, first, count) { first, count => parts.push((first, count)) }
+        assert parts == ref_cull_runs(bits, LINE_BLOCK, first, count)
+    }
+}
+
+test "culling allows for rotation, a stroke's reach and the projection's curve" {
+    let u = pass_test_view()
+    let edge = BlockBox { x0: 25510, y0: 24490, x1: 25510, y1: 24490 }
+    // Ten pixels outside in x. Half a millimetre either side of the centreline covers it at 50 pixels a mm.
+    assert !cull_test_sees(CullView.of(u, 0.0), edge)
+    assert cull_test_sees(CullView.of(u, 1.0), edge)
+    u.quad_x.x = -1.0e-10
+    assert cull_test_sees(CullView.of(u, 0.0), edge)
+    assert !cull_test_sees(CullView.of(u, 1.0), BlockBox { x0: 32000, y0: 15000, x1: 35000, y1: 18000 })
+}
+
+test "visible runs keep to the command and bridge short gaps" {
+    // Clip space is the grid itself here, so (0, 0) is in sight and (60000, 60000) is not.
+    let u = pass_test_view()
+    u.row0 = Vec4 { x: 0.001, y: 0.0, z: 0.0, w: 0.0 }
+    u.row1 = Vec4 { x: 0.0, y: 0.001, z: 0.0, w: 0.0 }
+    let boxes: Vec<BlockBox> = Vec.filled(CULL_GAP + 5, BlockBox { x0: 60000, y0: 60000, x1: 60000, y1: 60000 })
+    for i in [0u64, 2, CULL_GAP + 3] { boxes[i] = BlockBox { x0: 0, y0: 0, x1: 0, y1: 0 } }
+    let last = ((CULL_GAP + 3) * LINE_BLOCK).to_u32()
+    let plates = CullView.of(u, 0.1)
+    assert cull_test_runs(plates, boxes, 7, last + 47 - 7) == [(7u32, 3 * LINE_BLOCK.to_u32() - 7), (last, 47u32)]
+    assert cull_test_runs(plates, boxes, LINE_BLOCK.to_u32(), 9).len() == 0
+}
+
+test "no culled block holds a point that lands on the plates" {
+    let rng = std.rand.seeded(7)
+    let hidden: u64 = 0
+    for _ in 0..400 {
+        let card = pass_test_card(Ground { x: 0.0, y: 0.0 }, [])
+        let turn = rng.unit() * 6.283
+        let k = (rng.unit() * 6.0 - 3.0).exp2()
+        let (s, c) = turn.sin_cos()
+        let curve = 1.0e-8 * k
+        let place = Placement {
+            m: [k * c, k * s, k * s, -k * c]
+            px: [rng.unit() * 800.0 - 400.0, rng.unit() * 800.0 - 400.0]
+            q: [curve * rng.unit(), curve * rng.unit(), -curve * rng.unit(), curve * rng.unit(), -curve * rng.unit(), curve * rng.unit()]
+        }
+        let cull = CullView.of(card.aim(place, (64, 64), (64, 64)), 0.0)
+        for _ in 0..50 {
+            let (x, y) = ((rng.unit() * 1000.0).to_u16(), (rng.unit() * 1000.0).to_u16())
+            let b = BlockBox { x0: x, y0: y, x1: x + 24, y1: y + 24 }
+            if cull_test_sees(cull, b) { continue }
+            hidden += 1
+            for (px, py) in [(x, y), (x + 24, y), (x, y + 24), (x + 24, y + 24), (x + 12, y + 12)] {
+                let step = card.grid.step.to_f64()
+                let (ox, oy) = place.pixel(card.centre(), Ground { x: px.to_f64() * step, y: py.to_f64() * step })
+                assert !(ox >= 0.0 && ox <= 64.0 && oy >= 0.0 && oy <= 64.0)
+            }
+        }
+    }
+    assert hidden > 1000
+}

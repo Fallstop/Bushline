@@ -1,0 +1,116 @@
+namespace topo
+
+/// The GPU as this renderer sees it: tiles go in, plates are printed, plates become colour.
+/// Everything that decides what to draw is pure Blood above this line, so a layer only executes.
+/// Once anything fails with `DeviceLost` the press is of no more use: open another and upload everything again.
+pub service Press {
+    /// Bake a pack's inks and hatches. That is slow; changing between those baked is not.
+    fn add_style(style: Style) -> StyleId fails { PressError }
+    /// Print and colour with a style from here on.
+    fn use_style(style: StyleId) fails { PressError }
+    /// Drop a style once no submitted work uses it. If it was the one in use, nothing prints until another is.
+    fn drop_style(style: StyleId)
+    fn upload(sheet: Sheet) -> TileId fails { PressError }
+    /// Drop a tile once no submitted work uses it.
+    fn evict(tile: TileId)
+    fn new_target(width: u32, height: u32) -> TargetId fails { PressError }
+    fn drop_target(target: TargetId)
+    /// Print part of a plates pass in one submission. Passes over plates of `PLATE_SIZES` sizes or sample counts may
+    /// be open at once; one more takes the plates used longest ago.
+    fn print(run: PlateRun) fails { PressError }
+    /// Turn the finished plates of `width` x `height` into colour on `target`.
+    fn compose(width: u32, height: u32, samples: u32, target: TargetId, paper: Paper) fails { PressError }
+    /// Wait for everything submitted, then copy the target's RGBA rows into `out`.
+    fn read(target: TargetId, mut out: Vec<u8>) fails { PressError }
+    fn wait_idle() fails { PressError }
+}
+
+pub const PLATE_SIZES: u64 = 3
+
+@derive(Copy, Eq, Show)
+pub enum PressError { NoDevice, OutOfMemory, DeviceLost, StaleHandle, Refused { code: i32 } }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct StyleId { pub slot: u32, pub generation: u32 }
+@derive(Copy, Eq, Hash, Show)
+pub struct TileId { pub slot: u32, pub generation: u32 }
+@derive(Copy, Eq, Hash, Show)
+pub struct TargetId { pub slot: u32, pub generation: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum Paper {
+    /// White wherever nothing printed.
+    White
+    /// Premultiplied, and clear wherever nothing printed.
+    Clear
+}
+
+/// A tile laid out for the GPU: `Mesh` with short indices, block boxes and its tints' samples.
+pub struct Sheet {
+    pub mesh: Mesh
+    /// Little-endian u16s relative to each window's `base`, and then `mesh.indices` is empty; or empty
+    /// when `mesh.indices` go as they are.
+    pub short: Vec<u16>
+    pub windows: Vec<IndexWindow>
+    pub blocks: Option<BlockBoxes>
+    pub tints: Vec<Tint>
+    pub samples: Vec<u8>
+}
+
+/// Indices from `first` on count from vertex `base`.
+@derive(Copy, Eq, Show)
+pub struct IndexWindow { pub first: u32, pub base: u32 }
+
+/// Bounds of each run of `INDEX_BLOCK` indices and `LINE_BLOCK` bends or strips, for culling.
+pub struct BlockBoxes { pub triangles: Vec<BlockBox>, pub bends: Vec<BlockBox>, pub strips: Vec<BlockBox>, pub widest: f32 }
+
+@derive(Copy, Eq, Show)
+pub struct BlockBox { pub x0: u16, pub y0: u16, pub x1: u16, pub y1: u16 }
+
+pub const INDEX_BLOCK: u64 = 768
+pub const LINE_BLOCK: u64 = 64
+
+@derive(Copy)
+@repr(C)
+pub struct Vec4 { pub x: f32, pub y: f32, pub z: f32, pub w: f32 }
+
+/// The shaders' `View` block, 16-byte aligned throughout.
+@repr(C)
+pub struct ViewUniform {
+    /// Tile-local metres to clip space.
+    pub row0: Vec4
+    pub row1: Vec4
+    /// Plate width and height in pixels, then pixels per paper mm.
+    pub px: Vec4
+    pub clip: Vec4
+    /// Second-order terms (xx, xy, yy) and the tile-local point they are taken about.
+    pub quad_x: Vec4
+    pub quad_y: Vec4
+    pub grid: Vec4
+    /// Phase at the tile's origin and repeats per metre, x then y.
+    pub patterns: [Vec4; 32]
+    pub dashes: [Vec4; 32]
+}
+
+@derive(Copy, Eq, Show)
+pub enum DrawKind { Paper, Triangles, Hatched, Bends, Strips, Relief }
+
+/// The pipeline a draw needs.
+@derive(Copy, Eq, Show)
+pub struct Pipe { pub kind: DrawKind, pub blend: Blend, pub plates: PlateSet = .All }
+
+/// One draw of a plates pass. `tile` indexes `PlateRun.tiles`; `item` is the tint for `Relief`.
+@derive(Copy, Eq, Show)
+pub struct Draw { pub tile: u32, pub pipe: Pipe, pub item: u32, pub first: u32, pub count: u32, pub base: u32 }
+
+/// Part of a plates pass: the first run clears the plates and the last one resolves them.
+pub struct PlateRun {
+    pub width: u32
+    pub height: u32
+    pub samples: u32
+    pub tiles: Vec<TileId>
+    pub views: Vec<ViewUniform>
+    pub draws: Vec<Draw>
+    pub first: bool
+    pub last: bool
+}

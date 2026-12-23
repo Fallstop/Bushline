@@ -1,0 +1,110 @@
+namespace topo
+
+/// The box around what a tile draws, tile-local metres. Starts inside out, so the first point sets it.
+@derive(Copy, Eq, Show)
+priv struct MeshExtent { min_x: f32, min_y: f32, max_x: f32, max_y: f32 }
+
+priv const MESH_NO_EXTENT: MeshExtent = MeshExtent {
+    min_x: std.f32.INFINITY, min_y: std.f32.INFINITY, max_x: std.f32.NEG_INFINITY, max_y: std.f32.NEG_INFINITY
+}
+
+@inline priv fn extent_add(mut e: MeshExtent, x: f32, y: f32) {
+    if x < e.min_x { e.min_x = x }
+    if y < e.min_y { e.min_y = y }
+    if x > e.max_x { e.max_x = x }
+    if y > e.max_y { e.max_y = y }
+}
+
+/// Bounds of points, inside out if there are none.
+@derive(Copy, Eq, Show)
+priv struct PointBox { min_x: i32, min_y: i32, max_x: i32, max_y: i32 }
+
+priv const POINT_NO_BOX: PointBox = PointBox { min_x: std.i32.MAX, min_y: std.i32.MAX, max_x: std.i32.MIN, max_y: std.i32.MIN }
+
+priv fn point_box_both(a: PointBox, b: PointBox) -> PointBox {
+    PointBox {
+        min_x: std.num.min(a.min_x, b.min_x), min_y: std.num.min(a.min_y, b.min_y)
+        max_x: std.num.max(a.max_x, b.max_x), max_y: std.num.max(a.max_y, b.max_y)
+    }
+}
+
+priv fn point_box(points: [Point]) -> PointBox {
+    let PointBox { min_x, min_y, max_x, max_y } = POINT_NO_BOX
+    for p in points {
+        min_x = std.num.min(min_x, p.x)
+        min_y = std.num.min(min_y, p.y)
+        max_x = std.num.max(max_x, p.x)
+        max_y = std.num.max(max_y, p.y)
+    }
+    PointBox { min_x, min_y, max_x, max_y }
+}
+
+/// Take in a box of scene points; `offset` is where the scene's step (0, 0) lies.
+priv fn extent_add_points(mut e: MeshExtent, b: PointBox, offset: Point) {
+    if b.min_x > b.max_x { return }
+    extent_add(mut e, ground_metres(b.min_x + offset.x), ground_metres(b.min_y + offset.y))
+    extent_add(mut e, ground_metres(b.max_x + offset.x), ground_metres(b.max_y + offset.y))
+}
+
+@inline priv fn ground_metres(steps: i32) -> f32 { (steps.to_f64() * STEP).to_f32() }
+
+/// The finest grid of 65536 steps a side, each a power of two of metres, that holds `extent`.
+priv fn grid_over(extent: MeshExtent) -> VertexGrid {
+    if extent.min_x > extent.max_x { return VertexGrid { step: 1.0, x: 0.0, y: 0.0 } }
+    let wide = std.f32.max(extent.max_x - extent.min_x, extent.max_y - extent.min_y)
+    // One step to spare for rounding the corner down onto the grid.
+    let step = (std.f32.max(wide, 0.001) / 65534.0).log2().ceil().exp2()
+    VertexGrid { step, x: (extent.min_x / step).floor() * step, y: (extent.min_y / step).floor() * step }
+}
+
+/// The step nearest to `v`, a tie going up, held on the grid. `per_metre` is 1 / `VertexGrid.step`.
+@inline priv fn grid_step(v: f32, from: f32, per_metre: f32) -> u16 {
+    // Added in f64: the f32 just under a half would round up to one.
+    (((v - from) * per_metre).to_f64() + 0.5).to_u16()
+}
+
+/// Takes scene steps to grid steps. Both are powers of two of metres, so nothing but shifts is needed:
+/// `(p << up) + add >> down`, where one of the shifts is 0 and `add` holds the half that rounds a tie up.
+@derive(Copy, Eq, Show)
+priv struct GridShift { add_x: i32, add_y: i32, up: i32, down: i32 }
+
+@overflow(wrap)
+priv fn grid_shift(grid: VertexGrid, offset: Point) -> GridShift {
+    let step = grid.step.to_f64()
+    let fine = std.f64.min(step, STEP)
+    let down = (step / fine).log2().round().to_i32()
+    let half = 1i32 << down >> 1
+    // The grid's corner is a whole number of its own steps, so of the finer ones too.
+    // On a fine grid only the low bits are right, and only they are needed.
+    let x = ((offset.x.to_f64() * STEP - grid.x.to_f64()) / fine).to_i64().to_i32()
+    let y = ((offset.y.to_f64() * STEP - grid.y.to_f64()) / fine).to_i64().to_i32()
+    GridShift { add_x: x + half, add_y: y + half, up: (STEP / fine).log2().round().to_i32(), down }
+}
+
+/// A scene point's place on the grid that holds it: `grid_step` of its metres.
+@inline(always)
+@overflow(wrap)
+priv fn grid_place(p: Point, s: GridShift) -> (u16, u16) {
+    ((((p.x << s.up) + s.add_x) >> s.down).to_u16(), (((p.y << s.up) + s.add_y) >> s.down).to_u16())
+}
+
+/// Where the segment from `a` to `b` is inside `box`, as a range of its parameter (Liang-Barsky).
+priv fn grid_cut(a: Ground, b: Ground, box: Box) -> Option<(f64, f64)> {
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    let sides: [(f64, f64); 4] = [
+        (-dx, a.x - box.min_x), (dx, box.max_x - a.x), (-dy, a.y - box.min_y), (dy, box.max_y - a.y)
+    ]
+    let from: f64 = 0.0
+    let to: f64 = 1.0
+    for side in sides {
+        let (p, q) = side
+        if p == 0.0 {
+            if q < 0.0 { return .None }
+        } else if p < 0.0 {
+            from = std.f64.max(from, q / p)
+        } else {
+            to = std.f64.min(to, q / p)
+        }
+    }
+    if from <= to { .Some((from, to)) } else { .None }
+}

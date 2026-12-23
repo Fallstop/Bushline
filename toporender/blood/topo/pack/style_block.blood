@@ -1,0 +1,128 @@
+namespace topo
+
+priv const STYLE_MAX_PLATES: u64 = 6
+priv const STYLE_RAMP_BYTES: u64 = 768
+/// Shortest side of a pattern's repeat, in paper mm: anything less would fill a tile with copies.
+priv const STYLE_MIN_REPEAT: f32 = 0.01
+
+/// Read a pack's decompressed style block.
+priv fn style_decode(block: [u8]) -> Style fails { PackError } {
+    let w = wire_new(block)
+    if !wire_magic(mut w, b"TPS1") { fail .NotAStyle }
+    let metres_per_mm = wire_f64(mut w)?
+    if metres_per_mm <= 0.0 { fail .BadStyle }
+    let fonts: Vec<Font> = []
+    for _ in 0..wire_count(mut w)? { fonts.push(style_font(mut w)?) }
+    let symbols: Vec<Symbol> = []
+    for _ in 0..wire_count(mut w)? { symbols.push(style_symbol(mut w)?) }
+    let patterns: Vec<Pattern> = []
+    for _ in 0..wire_count(mut w)? { patterns.push(style_pattern(mut w, symbols.len())?) }
+    let inks = style_inks(mut w)?
+    let style = Style { metres_per_mm, fonts: move fonts, symbols: move symbols, patterns: move patterns, inks: move inks }
+    style.shapes_key = .Some(style_digest(style))
+    style
+}
+
+priv fn style_name(mut w: Wire) -> str fails { PackError } { std.text.from_utf8_lossy(wire_bytes(mut w)?) }
+
+priv fn style_verb(mut w: Wire) -> Verb fails { PackError } {
+    match wire_u8(mut w)? {
+        0 => .Move
+        1 => .Line
+        2 => .Quad
+        3 => .Cubic
+        4 => .Close
+        tag => fail .UnknownTag(tag)
+    }
+}
+
+/// How many nodes a verb draws with.
+@inline pub fn Verb.nodes(v: Verb) -> u64 {
+    match v { .Move | .Line => 1, .Quad => 2, .Cubic => 3, .Close => 0 }
+}
+
+priv fn style_font(mut w: Wire) -> Font fails { PackError } {
+    let name = style_name(mut w)?
+    let units_per_em = wire_f32(mut w)?
+    if units_per_em <= 0.0 { fail .BadStyle }
+    let font = Font { name: move name, units_per_em, glyphs: [], verbs: [], nodes: [] }
+    for _ in 0..wire_count(mut w)? {
+        let id = wire_u32(mut w)?
+        // The writer keeps glyphs in order, so a lookup may halve its way to one.
+        if font.glyphs.get_view(font.glyphs.len().wrapping_sub(1)) is .Some(last) && last.id >= id { fail .BadStyle }
+        let (first_verb, first_node) = (font.verbs.len(), font.nodes.len())
+        for _ in 0..wire_count(mut w)? {
+            let verb = style_verb(mut w)?
+            font.verbs.push(verb)
+            for _ in 0..verb.nodes() {
+                let x = wire_i32(mut w)?
+                font.nodes.push(Point { x, y: wire_i32(mut w)? })
+            }
+        }
+        font.glyphs.push(Glyph {
+            id
+            verbs: tile_span(first_verb, font.verbs.len())
+            nodes: tile_span(first_node, font.nodes.len())
+        })
+    }
+    font
+}
+
+priv fn style_symbol(mut w: Wire) -> Symbol fails { PackError } {
+    let parts: Vec<Part> = []
+    for _ in 0..wire_count(mut w)? {
+        let flags = wire_u8(mut w)?
+        let fill: Option<Colour> = if flags & 1 != 0 { .Some(wire_colour(mut w)?) } else { .None }
+        let stroke: Option<PartStroke> = if flags & 2 != 0 { .Some(style_stroke(mut w)?) } else { .None }
+        let part = Part { verbs: [], nodes: [], fill, even_odd: flags & 4 != 0, stroke }
+        for _ in 0..wire_count(mut w)? {
+            let verb = style_verb(mut w)?
+            part.verbs.push(verb)
+            for _ in 0..verb.nodes() {
+                let x = wire_f32(mut w)?
+                part.nodes.push(Node { x, y: wire_f32(mut w)? })
+            }
+        }
+        parts.push(move part)
+    }
+    Symbol { parts: move parts }
+}
+
+/// Symbols are always drawn with solid lines.
+priv fn style_stroke(mut w: Wire) -> PartStroke fails { PackError } {
+    let dashes: Vec<f32> = []
+    let pen = wire_pen(mut w, mut dashes)?
+    if !dashes.is_empty() { fail .BadDash }
+    PartStroke { colour: pen.colour, width: pen.width, cap: pen.cap, join: pen.join }
+}
+
+priv fn style_pattern(mut w: Wire, symbols: u64) -> Pattern fails { PackError } {
+    let width = wire_f32(mut w)?
+    let height = wire_f32(mut w)?
+    if width < STYLE_MIN_REPEAT || height < STYLE_MIN_REPEAT { fail .BadStyle }
+    let items: Vec<PatternItem> = []
+    for _ in 0..wire_count(mut w)? {
+        let symbol = wire_u32(mut w)?
+        if symbol >= symbols { fail .BadStyle }
+        let m: [f32; 6] = [0.0; 6]
+        for i in 0..6 { m[i] = wire_f32(mut w)? }
+        items.push(PatternItem { symbol, m })
+    }
+    Pattern { width, height, items: move items }
+}
+
+priv fn style_inks(mut w: Wire) -> Inks fails { PackError } {
+    let plates: Vec<Plate> = []
+    for _ in 0..wire_count(mut w)? {
+        let name = style_name(mut w)?
+        plates.push(Plate { name: move name, ramp: wire_take(mut w, STYLE_RAMP_BYTES)?.to_vec() })
+    }
+    if plates.len() > STYLE_MAX_PLATES { fail .BadStyle }
+    let colours: Vec<Assignment> = []
+    for _ in 0..wire_count(mut w)? {
+        let c = wire_take(mut w, 5)?
+        if c[3] >= plates.len() { fail .BadStyle }
+        colours.push(Assignment { r: c[0], g: c[1], b: c[2], ink: Ink { plate: c[3], coverage: c[4] } })
+    }
+    Inks { plates: move plates, colours: move colours }
+}

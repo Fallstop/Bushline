@@ -1,0 +1,101 @@
+namespace topo
+
+/// One tile's marks in drawing order, stored flat: a mark names a span of `rings`, a ring a span of `points`.
+/// A `Scene` is refilled tile after tile, so a warm one decodes without touching the heap.
+pub struct Scene {
+    /// Where step (0, 0) lies.
+    pub origin: Ground
+    pub marks: Vec<Mark>
+    pub points: Vec<Point>
+    pub rings: Vec<Span>
+    /// Polygons, as spans of `rings`. Each polygon fills even-odd on its own.
+    pub polygons: Vec<Span>
+    pub dashes: Vec<f32>
+    pub stamps: Vec<Stamp>
+    pub letters: Vec<Letter>
+    pub tints: Vec<Tint>
+    /// Every tint's samples end to end, row by row from the north-west.
+    pub samples: Vec<u8>
+}
+
+@derive(Copy, Eq, Show)
+pub struct Colour { pub r: u8, pub g: u8, pub b: u8, pub a: u8 }
+
+/// How a mark meets the ink under it.
+@derive(Copy, Eq, Show)
+pub enum Blend {
+    /// Inks add: each plate keeps the greater coverage.
+    Overprint
+    /// The mark replaces every plate under it.
+    KnockOut
+    /// The mark clears its own plate.
+    Erase
+}
+
+@derive(Copy, Eq, Show)
+pub enum Cap { Butt, Round, Square }
+@derive(Copy, Eq, Show)
+pub enum Join { Miter, Round, Bevel }
+
+@derive(Copy)
+pub struct Mark {
+    pub z: i32
+    pub blend: Blend
+    pub shape: Shape
+}
+
+@derive(Copy)
+pub enum Shape {
+    /// `polygons` of one colour.
+    Fill { colour: Colour, polygons: Span }
+    /// `polygons` of a style pattern.
+    Hatch { pattern: u32, polygons: Span }
+    /// `lines` is a span of `rings`; `closed` joins each one's ends. Widths and dashes are paper mm.
+    Stroke { colour: Colour, width: f32, cap: Cap, join: Join, closed: bool, dashes: Span, dash_offset: f32, lines: Span }
+    /// Style symbols, a span of `stamps`.
+    Stamps { symbol: u32, stamps: Span }
+    /// A relief raster, by index into `tints`.
+    Relief { tint: u32 }
+    /// Type in one font, a span of `letters`. `halo` is mm each side, 0 for none.
+    Type { font: u32, colour: Colour, halo: f32, letters: Span }
+}
+
+/// A symbol placed at `at`, turned `angle` radians and drawn at `scale`.
+@derive(Copy)
+pub struct Stamp { pub at: Point, pub angle: f32, pub scale: f32 }
+
+/// A glyph placed at `at`; `size` is the em in paper mm and `stretch` widens it.
+@derive(Copy)
+pub struct Letter { pub glyph: u32, pub at: Point, pub angle: f32, pub size: f32, pub stretch: f32 }
+
+/// A single-plate raster: its north-west corner, ground metres per sample and a span of `samples`.
+@derive(Copy)
+pub struct Tint {
+    pub corner: Ground
+    pub pixel: f64
+    pub width: u32
+    pub height: u32
+    pub plate: u8
+    pub samples: Span
+}
+
+pub fn Scene.new() -> Scene {
+    Scene {
+        origin: Ground { x: 0.0, y: 0.0 }
+        marks: [], points: [], rings: [], polygons: [], dashes: []
+        stamps: [], letters: [], tints: [], samples: []
+    }
+}
+
+/// Forget the marks and keep the storage.
+pub fn Scene.clear(mut s: Scene) {
+    s.marks.clear()
+    s.points.clear()
+    s.rings.clear()
+    s.polygons.clear()
+    s.dashes.clear()
+    s.stamps.clear()
+    s.letters.clear()
+    s.tints.clear()
+    s.samples.clear()
+}

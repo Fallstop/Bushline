@@ -1,0 +1,90 @@
+namespace topo
+
+// What a host gives the layer and gets back.
+
+@derive(Copy)
+pub struct LayerOptions {
+    /// GPU memory each pack's tiles may hold, bytes.
+    pub tile_bytes: u64 = 268_435_456
+    /// GPU memory the cells of the generation being drawn may hold before no more are drawn ahead.
+    pub cell_bytes: u64 = 134_217_728
+    /// The widest view the main pack and the overview are drawn at, ground metres per pixel, where
+    /// that is less than their levels allow.
+    pub main_max_upp: Option<f64> = .None
+    pub overview_max_upp: Option<f64> = .None
+    /// Views at or closer than this many ground metres per pixel print one sample a pixel, not four.
+    pub single_sample_upp: f64 = 0.0
+    /// Redraw the whole view whenever the camera changes: a baseline to measure the cells against.
+    pub direct: bool = false
+    /// How much of a cell is printed in one frame, in `Pass` cost. By default a slow phone (Adreno
+    /// 630, about 10 ms of GPU a million) keeps half of a 60 Hz frame, and a dense cell, about a
+    /// million, takes three frames.
+    pub slice: u64 = 400_000
+    /// How many times that a cell gets while it is blank on screen: a longer frame shows less than a hole.
+    pub urgent: u64 = 8
+    /// While the map moves, draw the cells it is heading for before they show.
+    pub ahead: bool = true
+    /// Show another level when every tile of the right one failed, for a source that holds only some.
+    pub local_levels: bool = false
+}
+
+/// One frame's camera.
+@derive(Copy)
+pub struct Camera {
+    pub mercator: Mercator
+    /// The output in pixels.
+    pub size: (u32, u32)
+    /// The host's zoom, on MapLibre's scale, which picks the pack.
+    pub zoom: f64
+    /// Whether the host knows the camera is still changing.
+    pub moving: bool
+}
+
+/// A cell to put on the output: `to_px`, the rows of a 2 x 3 matrix, maps its pixels, 0 to `size`, there.
+@derive(Copy)
+pub struct Quad { pub target: TargetId, pub size: (u32, u32), pub to_px: [f32; 6] }
+
+@derive(Copy, Eq, Show)
+pub enum LayerState {
+    Drawing
+    /// Zoomed out past what the packs draw.
+    TooWide
+}
+
+pub struct LayerFrame {
+    /// Bottom first.
+    pub quads: Vec<Quad>
+    /// There is more to do without the camera changing or a tile arriving: draw another frame.
+    pub more: bool
+    /// Tiles are on order: draw another frame when one arrives.
+    pub loading: bool
+    pub state: LayerState
+    /// Whether the overview pack is on show.
+    pub overview: bool
+    /// Missing or less detailed map on screen, leaving out the ring drawn ahead.
+    pub detail: Detail
+    /// Tiles the view still lacks.
+    pub missing: u32
+    /// Cells finished in this frame, and those of them that replaced one already drawn.
+    pub rendered: u32
+    pub redrawn: u32
+    /// Printing done in this frame, in `Pass` cost.
+    pub work: u64
+    /// Cells on screen with nothing to show yet: what is behind the map shows through there.
+    pub blank: u32
+    /// Cells on screen that show what an older scale or bearing drew there.
+    pub stand_in: u32
+    /// Whether a cell on screen waits for tiles rather than for its turn to be drawn.
+    pub waiting: bool
+    /// The press ran out of memory, so this frame shows what there was before it.
+    pub short: bool
+    /// Generations there have been.
+    pub generations: u64
+}
+
+pub fn LayerFrame.new() -> LayerFrame {
+    LayerFrame {
+        quads: [], more: false, loading: false, state: .Drawing, overview: false, detail: .Normal, missing: 0
+        rendered: 0, redrawn: 0, work: 0, blank: 0, stand_in: 0, waiting: false, short: false, generations: 0
+    }
+}

@@ -1,0 +1,53 @@
+namespace bench
+
+/// Open the pack, and the overview if one is named, and hand them to workers and frames as an application does.
+/// `mode` is `fill` or `travel`.
+pub fn live(mode: str, pack: str, keys: [str])
+needs { topo.Press, std.tasks.Tasks, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.LoadError, topo.PressError, std.tasks.Cancelled, BenchError }
+{
+    let paths: Vec<str> = [pack.clone()]
+    if std.sys.Env.var("TOPO_OVERVIEW") is .Some(path) { paths.push(path) }
+    let (files, packs) = live_open(paths)?
+    provide { topo.Tiles.Files(move files), topo.Press.Metered } {
+        let entries = tiles_named(packs[0], keys)?
+        let pace: u64 = if std.sys.Env.var("TOPO_PACE") is .Some(ms) { count_read(ms)? * 1_000_000 } else { 0 }
+        let options = LiveOptions { workers: live_workers()?, pace }
+        if mode == "fill" { time_fills(packs, entries, options)? } else { live_travel(packs, entries[0], options)? }
+    }
+}
+
+/// Time workers on their own.
+pub fn live_crew(pack: str, keys: [str])
+needs { std.tasks.Tasks, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.LoadError, BenchError }
+{
+    let (files, packs) = live_open([pack.clone()])?
+    provide { topo.Tiles.Files(move files) } { time_crew(packs, tiles_named(packs[0], keys)?, live_workers()?)? }
+}
+
+/// As many as asked, or as many as the cores are good for.
+priv fn live_workers() -> u64 needs { std.sys.Env, std.sys.Fs } fails { BenchError } {
+    if std.sys.Env.var("TOPO_WORKERS") is .Some(asked) { return count_read(asked)? }
+    topo.crew_here()
+}
+
+priv fn live_open(paths: [str]) -> (topo.PackFiles, Vec<topo.Pack>) needs { std.sys.Fs } fails { std.sys.IoError, topo.LoadError } {
+    let files = topo.PackFiles.open(paths)?
+    match (try files.packs()) {
+        .Ok(packs) => (move files, move packs)
+        .Err(e) => {
+            topo.PackFiles.close(move files)
+            fail e
+        }
+    }
+}
+
+priv fn live_travel(packs: [topo.Pack], from: topo.Entry, options: LiveOptions)
+needs { topo.Press, PressMeter, topo.Tiles, std.tasks.Tasks, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { topo.PressError, std.sys.IoError, std.tasks.Cancelled }
+{
+    let shots = journey(packs[0].tile_box(from.key).centre().to_lnglat())
+    if std.sys.Env.var("TOPO_DUMP") is .Some(folder) { std.sys.Fs.write(std.path.join(folder, "journey.csv"), std.bytes.of_str(journey_text(shots)))? }
+    travel(packs, shots, options)?
+}

@@ -1,0 +1,298 @@
+namespace topo
+
+/// Turns scenes into triangles, strokes and the commands that draw them. Reused tile after tile: it keeps
+/// its scratch, and the shapes of the last style it saw.
+pub struct Mesher {
+    priv book: ShapeBook
+    priv corners: CornerPlan
+    priv ground: Groundwork
+    priv order: DrawOrder
+    /// The box round every stroke.
+    priv strokes: MeshExtent
+    priv dashes: Vec<Dash>
+    /// The plates that some mark of the tile erases, a bit for each.
+    priv erased: u32
+    /// The letters of the label in hand that wait for all of its halo.
+    priv printed: Vec<IndexRun>
+}
+
+/// Give the scratch back to the system and keep the shapes.
+pub fn Mesher.release(mut m: Mesher) {
+    m.book.tools = book_tools_new()
+    m.corners = corners_new()
+    m.ground = groundwork_new()
+    m.order = order_new()
+}
+
+pub fn Mesher.new() -> Mesher {
+    Mesher { book: book_new(), corners: corners_new(), ground: groundwork_new(), order: order_new(), strokes: MESH_NO_EXTENT, dashes: [], erased: 0, printed: [] }
+}
+
+/// Lay the tile that owns the ground in `own` out for the GPU. Coordinates count from its south-west corner.
+/// The scene's tints and samples move into the sheet.
+pub fn Mesher.sheet(mut m: Mesher, style: Style, mut scene: Scene, own: Box) -> Sheet {
+    mesher_look_through(mut m, style, scene)
+    mesher_seen(mut m, style, mut scene, own)
+}
+
+/// The same once `mesher_look` has seen every mark.
+priv fn mesher_seen(mut m: Mesher, style: Style, mut scene: Scene, own: Box) -> Sheet {
+    let frame = mesher_frame(scene, own, style)
+    mesher_marks(mut m, style, scene, frame)
+    mesher_lay_out(mut m, mut scene, frame, mesher_clip(own))
+}
+
+priv fn mesher_lay_out(mut m: Mesher, mut scene: Scene, frame: TileFrame, clip: Clip) -> Sheet {
+    let (mesh, line_boxes) = mesher_finish(mut m, scene, frame, clip)
+    let lists = mesher_lists(m)
+    let windows: Vec<IndexWindow> = []
+    let short: Vec<u16> = []
+    let triangle_boxes: Vec<BlockBox> = []
+    let boxed = m.order.placed.count.to_u64() + LINE_COST * (mesh.bends.len() + mesh.strips.len()) >= SHEET_BOXED_WORK
+    if sheet_windows(lists, m.order.placed, mut windows) {
+        short = sheet_shorten(lists, m.order.placed, windows, mesh.corners, boxed, mut triangle_boxes)
+    } else {
+        mesh.indices = sheet_indices(lists, m.order.placed)
+        if boxed { triangle_boxes = sheet_long_boxes(mesh.indices, mesh.corners) }
+    }
+    let blocks: Option<BlockBoxes> = if boxed {
+        .Some(BlockBoxes { triangles: move triangle_boxes, bends: move line_boxes.bends, strips: move line_boxes.strips, widest: lines_widest(m.order.lines) })
+    } else { .None }
+    Sheet { mesh: move mesh, short: move short, windows: move windows, blocks: move blocks, tints: std.mem.take(mut scene.tints), samples: std.mem.take(mut scene.samples) }
+}
+
+/// The same tile as a plain mesh, whose `indices` count straight through its corners.
+pub fn Mesher.build(mut m: Mesher, style: Style, scene: Scene, own: Box) -> Mesh {
+    mesher_look_through(mut m, style, scene)
+    let frame = mesher_frame(scene, own, style)
+    mesher_marks(mut m, style, scene, frame)
+    mesher_plain(mut m, scene, frame, mesher_clip(own))
+}
+
+priv fn mesher_frame(scene: Scene, own: Box, style: Style) -> TileFrame {
+    // Segments are cut to the tile and an eighth of its size all round.
+    let margin = std.f64.max(own.width(), own.height()) / 8.0
+    TileFrame {
+        corner: Ground { x: own.min_x, y: own.min_y }
+        // Tiles begin on the grid that their points lie on.
+        offset: Point {
+            x: ((scene.origin.x - own.min_x) / STEP).round().to_i32(), y: ((scene.origin.y - own.min_y) / STEP).round().to_i32()
+        }
+        reach: Box { min_x: own.min_x - margin, min_y: own.min_y - margin, max_x: own.max_x + margin, max_y: own.max_y + margin }
+        metres_per_mm: style.metres_per_mm
+    }
+}
+
+priv fn mesher_clip(own: Box) -> Clip {
+    Clip { min_x: 0.0, min_y: 0.0, max_x: own.width().to_f32(), max_y: own.height().to_f32() }
+}
+
+priv fn mesher_look_through(mut m: Mesher, style: Style, scene: Scene) {
+    mesher_start(mut m, style)
+    for mark in scene.marks { mesher_look(mut m, style, scene, mark) }
+}
+
+/// Take in the scene's next mark, after `mesher_start`.
+priv fn mesher_look(mut m: Mesher, style: Style, scene: Scene, mark: Mark) {
+    let idle = match mark.shape {
+        .Fill { colour, .. } => ink_erases_nothing(ink_word(style.inks.assign(colour)), mark.blend)
+        .Hatch { pattern, .. } => ink_erases_nothing(ink_of_pattern(pattern), mark.blend)
+        _ => false
+    }
+    groundwork_add(mut m.ground, mut m.corners, mut m.book.tools.filler, scene, mark, idle)
+}
+
+priv fn mesher_marks(mut m: Mesher, style: Style, scene: Scene, frame: TileFrame) {
+    m.erased = mesher_erased(style, scene)
+    for i in 0..scene.marks.len() {
+        let mark = scene.marks[i]
+        let ground = m.ground.marks[i]
+        let blend = mark.blend
+        match mark.shape {
+            .Fill { colour, .. } => mesher_fill(mut m, ground.polygons, ink_word(style.inks.assign(colour)), blend)
+            .Hatch { pattern, .. } => mesher_fill(mut m, ground.polygons, ink_of_pattern(pattern), blend)
+            .Stroke { colour, width, cap, closed, dashes, dash_offset, lines, .. } => {
+                let ink = ink_word(style.inks.assign(colour))
+                if ink_erases_nothing(ink, blend) { continue }
+                let dash = mesher_dash(mut m.dashes, scene.dashes[dashes.start..dashes.end])
+                let run = lines_plan(mut m.strokes, scene, frame, LineRun {
+                    lines, closed, butt: cap is .Butt && !closed, width, dash_offset, ink, dash, overprints: blend is .Overprint
+                }, ground.lines)
+                order_lines(mut m.order, run, blend, ink_line_plates(ink, blend, m.erased))
+            }
+            .Stamps { symbol, stamps } => {
+                if stamps.is_empty() { continue }
+                let parts = book_symbol(mut m.book, style, symbol)
+                for s in scene.stamps[stamps.start..stamps.end] {
+                    let k = s.scale * style.metres_per_mm.to_f32()
+                    let (sin, cos) = s.angle.sin_cos()
+                    let (x, y) = mesher_at(frame, s.at)
+                    mesher_symbol(mut m, parts, blend, ShapePlace { x, y, sin, cos, kx: k, ky: k })
+                }
+            }
+            .Relief { tint } => order_relief(mut m.order, tint, blend, ink_plates(ink_word(Ink { plate: scene.tints[tint].plate, coverage: 255 }), blend, m.erased))
+            .Type { font, colour, halo, letters } => {
+                let ink = ink_word(style.inks.assign(colour))
+                mesher_type(mut m, style, scene, frame, TypeRun { font, ink, halo, letters, blend })
+            }
+        }
+    }
+}
+
+/// The plates that some mark erases, a bit for each; every one if there is a mark this does not look into.
+priv fn mesher_erased(style: Style, scene: Scene) -> u32 {
+    let erased: u32 = 0
+    for mark in scene.marks {
+        let erases = mark.blend is .Erase
+        match mark.shape {
+            .Type { colour, halo, .. } => if erases || halo > 0.0 { erased |= 1u32 << style.inks.assign(colour).plate.to_u32() }
+            .Fill { colour, .. } | .Stroke { colour, .. } => if erases { erased |= 1u32 << style.inks.assign(colour).plate.to_u32() }
+            _ => if erases { return std.u32.MAX }
+        }
+    }
+    erased
+}
+
+/// Mesh one repeat of a pattern for baking, laid on the ground like a tile: the repeat spans x from 0 to
+/// the pattern's width and y from 0 down to minus its height. Marks reach into the neighbouring repeats,
+/// so one that straddles an edge comes back in at the other.
+pub fn Mesher.hatch(mut m: Mesher, style: Style, pattern: u32) -> Mesh {
+    mesher_start(mut m, style)
+    m.erased = 0
+    let tile = style.patterns[pattern]
+    let per_mm = style.metres_per_mm.to_f32()
+    let around: [f32; 3] = [-1.0, 0.0, 1.0]
+    for item in tile.items {
+        let parts = book_symbol(mut m.book, style, item.symbol)
+        let k = item.m[0].hypot(item.m[1]) * per_mm
+        let (sin, cos) = item.m[1].atan2(item.m[0]).sin_cos()
+        for row in around {
+            for column in around {
+                // Later marks cover earlier ones.
+                mesher_symbol(mut m, parts, .KnockOut, ShapePlace {
+                    x: (item.m[4] + column * tile.width) * per_mm, y: - (item.m[5] + row * tile.height) * per_mm
+                    sin, cos, kx: k, ky: k
+                })
+            }
+        }
+    }
+    let scene = Scene.new()
+    let frame = mesher_frame(scene, Box { min_x: 0.0, min_y: 0.0, max_x: 0.0, max_y: 0.0 }, style)
+    mesher_plain(mut m, scene, frame, Clip { min_x: -1e30, min_y: -1e30, max_x: 1e30, max_y: 1e30 })
+}
+
+priv fn mesher_start(mut m: Mesher, style: Style) {
+    book_open(mut m.book, style)
+    corners_clear(mut m.corners)
+    groundwork_clear(mut m.ground)
+    order_clear(mut m.order)
+    m.strokes = MESH_NO_EXTENT
+    m.dashes.clear()
+}
+
+/// Where a scene point lies, tile-local metres.
+@inline priv fn mesher_at(frame: TileFrame, p: Point) -> (f32, f32) {
+    (ground_metres(p.x + frame.offset.x), ground_metres(p.y + frame.offset.y))
+}
+
+/// Draw `polygons` of the groundwork one at a time: holes are even-odd within a polygon, but two that overlap both paint.
+priv fn mesher_fill(mut m: Mesher, polygons: Span, ink: u32, blend: Blend) {
+    let pen = DrawPen { hatched: ink >> 16 != 0, blend, plates: ink_plates(ink, blend, m.erased), role: .Plain }
+    for polygon in m.ground.polygons[polygons.start..polygons.end] {
+        let count = polygon.corners.len()
+        let low = corners_add_fill(mut m.corners, count, ink)
+        let run = IndexRun {
+            list: .Fills, start: polygon.indices.start, end: polygon.indices.end, add: low - polygon.corners.start + polygon.ahead
+            low, high: low + count - std.num.min(count, 1)
+        }
+        order_triangles(mut m.order, run, pen)
+    }
+}
+
+priv fn mesher_symbol(mut m: Mesher, parts: Span, blend: Blend, place: ShapePlace) {
+    for part in m.book.parts[parts.start..parts.end] {
+        if ink_erases_nothing(part.ink, blend) { continue }
+        let run = mesher_place(mut m.corners, part.shape, part.ink, place)
+        order_triangles(mut m.order, run, DrawPen { hatched: false, blend, plates: ink_plates(part.ink, blend, m.erased), role: .Plain })
+    }
+}
+
+/// One mark's type.
+@derive(Copy)
+priv struct TypeRun { font: u32, ink: u32, halo: f32, letters: Span, blend: Blend }
+
+/// Type with a halo first erases its own ink under and round every letter, then prints them all.
+priv fn mesher_type(mut m: Mesher, style: Style, scene: Scene, frame: TileFrame, run: TypeRun) {
+    if run.font >= style.fonts.len() || ink_erases_nothing(run.ink, run.blend) { return }
+    let units_per_em = style.fonts[run.font].units_per_em
+    let mpm = style.metres_per_mm.to_f32()
+    let halo = run.halo > 0.0 && run.ink & 255 != 0
+    m.printed.clear()
+    let clears = DrawPen { hatched: false, blend: .Erase, plates: ink_plates(run.ink, .Erase, m.erased), role: .Halo }
+    let prints = DrawPen { hatched: false, blend: run.blend, plates: ink_plates(run.ink, run.blend, m.erased), role: .Type }
+    for g in scene.letters[run.letters.start..run.letters.end] {
+        let width = if halo { book_halo_width(run.halo, g.size, units_per_em) } else { 0 }
+        let CutLetter { print, grown } = book_letter(mut m.book, style, run.font, g.glyph, width)
+        if print.nodes.is_empty() { continue }
+        let (x, y) = mesher_at(frame, g.at)
+        let (sin, cos) = g.angle.sin_cos()
+        // Font units run y up.
+        let place = ShapePlace { x, y, sin, cos, kx: g.size * g.stretch / units_per_em * mpm, ky: - (g.size / units_per_em * mpm) }
+        if halo { order_triangles(mut m.order, mesher_place(mut m.corners, grown, run.ink, place), clears) }
+        let letter = mesher_place(mut m.corners, print, run.ink, place)
+        if halo { m.printed.push(letter) } else { order_triangles(mut m.order, letter, prints) }
+    }
+    for letter in m.printed { order_triangles(mut m.order, letter, prints) }
+}
+
+/// Add a cut shape's corners and return its triangles.
+priv fn mesher_place(mut corners: CornerPlan, shape: CutShape, ink: u32, at: ShapePlace) -> IndexRun {
+    let base = corners_add_shape(mut corners, shape, ink, at)
+    let high = base + shape.nodes.len() - std.num.min(shape.nodes.len(), 1)
+    IndexRun { list: .Shapes, start: shape.indices.start, end: shape.indices.end, add: base, low: base, high }
+}
+
+/// The dash pattern's index in the tile's table plus one, or 0 for a solid line. The table has
+/// `MAX_DASHES` slots; a pattern past them, or one of no length, draws solid.
+priv fn mesher_dash(mut table: Vec<Dash>, lengths: [f32]) -> u32 {
+    let n = lengths.len()
+    if n < 2 { return 0 }
+    let dash = Dash { on0: lengths[0], off0: lengths[1], on1: lengths[2 % n], off1: lengths[3 % n] }
+    for i in 0..table.len() {
+        if table[i] == dash { return i.to_u32() + 1 }
+    }
+    if table.len() >= MAX_DASHES || dash.on0 + dash.off0 + dash.on1 + dash.off1 <= 0.0 { return 0 }
+    table.push(dash)
+    table.len().to_u32()
+}
+
+priv fn mesher_lists(m: Mesher) -> IndexLists from { m } {
+    IndexLists { fills: m.corners.fills.indices, shapes: m.book.indices }
+}
+
+/// Boxes of the blocks of a mesh's bends and strips.
+priv struct LineBoxes { bends: Vec<BlockBox>, strips: Vec<BlockBox> }
+
+/// Put everything on the tile's grid. The mesh has no indices yet.
+priv fn mesher_finish(mut m: Mesher, scene: Scene, frame: TileFrame, clip: Clip) -> (Mesh, LineBoxes) {
+    order_flush(mut m.order)
+    let extent = m.strokes
+    corners_extent(m.corners, m.book, frame.offset, mut extent)
+    let grid = grid_over(extent)
+    let shift = grid_shift(grid, frame.offset)
+    let lines = lines_finish(m.order.lines, scene, frame, grid, shift)
+    let commands = order_commands(m.order, lines.bends.starts, lines.strips.starts)
+    let mesh = Mesh {
+        origin: frame.corner, metres_per_mm: frame.metres_per_mm, clip, grid
+        corners: corners_finish(m.corners, m.book, grid, shift)
+        indices: [], bends: std.mem.take(mut lines.bends.items), strips: std.mem.take(mut lines.strips.items)
+        commands: move commands, dashes: m.dashes.clone()
+    }
+    (move mesh, LineBoxes { bends: std.mem.take(mut lines.bends.boxes), strips: std.mem.take(mut lines.strips.boxes) })
+}
+
+priv fn mesher_plain(mut m: Mesher, scene: Scene, frame: TileFrame, clip: Clip) -> Mesh {
+    let (mesh, _) = mesher_finish(mut m, scene, frame, clip)
+    mesh.indices = sheet_indices(mesher_lists(m), m.order.placed)
+    mesh
+}

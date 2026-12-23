@@ -1,0 +1,65 @@
+namespace topo
+
+/// Frames a target waits after it leaves the screen before it is drawn into again or dropped: a
+/// host that draws cells inside its own frame may still have that frame on the GPU.
+priv const TARGET_GRACE: u64 = 3
+/// Spare targets kept for reuse at rest, and while the map moves: a zoom retires a screen of cells just before it
+/// draws the next one, and making targets anew takes longer than drawing them.
+priv const TARGET_SPARE: u64 = 4
+priv const TARGET_SPARE_MOVING: u64 = 16
+
+/// Something a cell is composed onto.
+@derive(Copy)
+priv struct CellTarget { id: TargetId, size: (u32, u32) }
+
+priv fn cell_bytes(size: (u32, u32)) -> u64 { size.0.to_u64() * size.1.to_u64() * 4 }
+
+/// The targets cells are not using.
+pub struct TargetPool {
+    priv spare: Vec<CellTarget>
+    /// Off screen, with the frame each left it in.
+    priv resting: Vec<(u64, CellTarget)>
+}
+
+pub fn TargetPool.new() -> TargetPool { TargetPool { spare: [], resting: [] } }
+
+pub fn TargetPool.take(mut p: TargetPool, size: (u32, u32)) -> CellTarget needs { Press } fails { PressError } {
+    // `settle` leaves only one size among the spare ones.
+    if p.spare.len() > 0 && p.spare[0].size == size && p.spare.try_pop() is .Some(t) { return t }
+    CellTarget { id: Press.new_target(size.0, size.1)?, size }
+}
+
+pub fn TargetPool.retire(mut p: TargetPool, frame: u64, target: CellTarget) { p.resting.push((frame, target)) }
+
+/// Keep what has rested long enough for reuse as cells of `size`, and drop the rest of it.
+pub fn TargetPool.settle(mut p: TargetPool, frame: u64, size: (u32, u32)) needs { Press } {
+    let candidates = p.spare.clone()
+    for r in p.resting {
+        if r.0 + TARGET_GRACE <= frame { candidates.push(r.1) }
+    }
+    p.resting.retain { r => r.0 + TARGET_GRACE > frame }
+    p.spare.clear()
+    for t in candidates {
+        if t.size == size && p.spare.len() < TARGET_SPARE_MOVING { p.spare.push(t) } else { Press.drop_target(t.id) }
+    }
+}
+
+/// Drop all but `most` of the spare targets.
+pub fn TargetPool.trim(mut p: TargetPool, most: u64) needs { Press } {
+    while p.spare.len() > most && p.spare.try_pop() is .Some(t) { Press.drop_target(t.id) }
+}
+
+pub fn TargetPool.bytes(p: TargetPool) -> u64 {
+    let sum: u64 = 0
+    for t in p.spare { sum += cell_bytes(t.size) }
+    for r in p.resting { sum += cell_bytes(r.1.size) }
+    sum
+}
+
+/// Drop every target.
+pub fn TargetPool.empty(mut p: TargetPool) needs { Press } {
+    for t in p.spare { Press.drop_target(t.id) }
+    for r in p.resting { Press.drop_target(r.1.id) }
+    p.spare.clear()
+    p.resting.clear()
+}

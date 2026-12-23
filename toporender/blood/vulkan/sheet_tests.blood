@@ -1,0 +1,304 @@
+namespace vulkan
+
+// What each kind of mark does to the plates, against values worked out by hand. See bed_tests.blood.
+
+test "inks overprint, knock out and erase" {
+    let b = bed()
+    rectangle(mut b, .Overprint, ink(0, 100), 0, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(0, 60), 0, 0, 512, 1024)
+    rectangle(mut b, .Overprint, ink(1, 200), 0, 0, 512, 1024)
+    rectangle(mut b, .KnockOut, ink(2, 40), 0, 0, 1024, 256)
+    rectangle(mut b, .Erase, ink(1, 90), 0, 768, 1024, 1024)
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        // The heavier coverage of plate 0 stays under plate 1.
+        assert pixel(p, 10, 32) == (155, 55, 255, 255)
+        assert pixel(p, 50, 32) == (155, 255, 255, 255)
+        // Knocked out along the south edge: only the new ink is left.
+        assert pixel(p, 10, 60) == (255, 255, 215, 255)
+        // Erased along the north edge: plate 1 alone is cleared, whatever the mark's coverage.
+        assert pixel(p, 10, 5) == (155, 255, 255, 255)
+        // The rectangles meet between pixels 31 and 32, and rows 47 and 48.
+        assert pixel(p, 31, 47) == (155, 55, 255, 255) && pixel(p, 32, 47) == (155, 255, 255, 255)
+        assert pixel(p, 31, 48) == (255, 255, 215, 255)
+    }
+}
+
+test "plates 3 to 5 print through the second target" {
+    let b = bed()
+    rectangle(mut b, .Overprint, ink(3, 51), 0, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(0, 51), 0, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(5, 30), 0, 0, 1024, 1024)
+    rectangle(mut b, .Erase, ink(5, 255), 0, 0, 512, 1024)
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        // Two inks at a fifth multiply: 0.8 x 0.8 of 255 is 163.2.
+        assert near(pixel(p, 40, 10), (163, 255, 225, 255))
+        assert near(pixel(p, 10, 10), (163, 255, 255, 255))
+    }
+}
+
+test "coloured inks add densities and neutral ones multiply" {
+    let b = bed()
+    // Plate 0 takes half its coverage from blue.
+    b.style.inks.plates[0].ramp = Vec.from_fn(768, { i => if i % 3 == 2 { (255 - i / 6).to_u8() } else { 255 } })
+    b.style.inks.colours = [
+        topo.Assignment { r: 0, g: 0, b: 0, ink: topo.Ink { plate: 0, coverage: 255 } }
+        topo.Assignment { r: 1, g: 0, b: 0, ink: topo.Ink { plate: 2, coverage: 255 } }
+    ]
+    rectangle(mut b, .Overprint, ink(0, 204), 0, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(2, 102), 0, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(5, 51), 0, 0, 512, 1024)
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        // Plate 0 leaves 153 of blue and plate 2 leaves 153: 1 / (1 + (1/0.6 - 1) x 2) is 3/7.
+        assert near(pixel(p, 50, 10), (255, 255, 109, 255))
+        // No colour prints with plate 5, so it multiplies the result by 0.8.
+        assert near(pixel(p, 10, 10), (255, 255, 87, 255))
+    }
+}
+
+test "multisampling smooths a triangle edge and a split pass prints the same" {
+    let b = bed()
+    b.samples = 4
+    // The west edge runs down the middle of column 8, over two of its four samples.
+    rectangle(mut b, .Overprint, ink(0, 100), 136, 0, 1024, 1024)
+    rectangle(mut b, .KnockOut, ink(1, 80), 512, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(2, 80), 0, 0, 1024, 512)
+    provide { Driver } {
+        let .Some(whole) = shoot(b)? else { return }
+        assert near(pixel(whole, 8, 10), (205, 255, 255, 255))
+        assert pixel(whole, 7, 10) == (255, 255, 255, 255) && pixel(whole, 9, 10) == (155, 255, 255, 255)
+        assert pixel(whole, 40, 40) == (255, 175, 175, 255)
+        b.split = 1
+        let .Some(parts) = shoot(b)? else { return }
+        assert parts.rgba == whole.rgba
+        b.samples = 1
+        let .Some(rough_parts) = shoot(b)? else { return }
+        b.split = 0
+        let .Some(rough) = shoot(b)? else { return }
+        assert rough_parts.rgba == rough.rgba
+        assert pixel(rough, 40, 40) == (255, 175, 175, 255)
+    }
+}
+
+test "a stroke is anti-aliased, cut square or rounded, and never fuller than its width" {
+    let b = bed()
+    line(mut b, .Overprint, ink(0, 200) | BUTT_START, 32.0, 10, 50, 0.0, 3000)
+    line(mut b, .Overprint, ink(1, 200), 16.5, 10, 50, 0.0, 500)
+    rectangle(mut b, .Overprint, ink(2, 200), 0, 768, 1024, 1024)
+    line(mut b, .Erase, ink(2, 255), 56.0, 10, 50, 0.0, 3000)
+    line(mut b, .KnockOut, ink(0, 200), 48.0, 10, 50, 0.0, 3000)
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        // Half a pixel from the centre line is inside; one and a half is half covered; two and a half is out.
+        assert near(pixel(p, 30, 31), (55, 255, 255, 255)) && near(pixel(p, 30, 32), (55, 255, 255, 255))
+        assert near(pixel(p, 30, 30), (155, 255, 255, 255)) && near(pixel(p, 30, 33), (155, 255, 255, 255))
+        assert pixel(p, 30, 29) == (255, 255, 255, 255)
+        // Square at the west end. Round at the east: 1.5811 from the end is 0.4189 covered.
+        assert near(pixel(p, 10, 31), (55, 255, 255, 255)) && pixel(p, 9, 31) == (255, 255, 255, 255)
+        assert near(pixel(p, 50, 31), (55, 255, 255, 255)) && near(pixel(p, 51, 31), (171, 255, 255, 255))
+        // Half a pixel wide: half covered.
+        assert near(pixel(p, 30, 47), (255, 155, 255, 255))
+        // Erasing clears fully in the middle and down to half on the edge.
+        assert near(pixel(p, 30, 7), (255, 255, 255, 255)) && near(pixel(p, 30, 6), (255, 255, 128, 255))
+        assert pixel(p, 30, 4) == (255, 255, 55, 255)
+        // Knocking out half covers: half the old ink stays with half the new. Ground 48 is where the blue starts.
+        assert near(pixel(p, 30, 14), (155, 255, 155, 255)) && near(pixel(p, 30, 15), (55, 255, 255, 255))
+        assert near(pixel(p, 30, 17), (155, 255, 255, 255))
+    }
+}
+
+/// Shoot one strip after another with `add`, which gets the points, and answer the picture.
+priv fn shoot_strips(samples: u32, strips: [[(i32, i32); 5]], add: (mut Bed, [u32; 5], u64) -> ()) -> Option<Picture>
+needs { Driver } fails { topo.PressError }
+{
+    let b = bed()
+    b.samples = samples
+    for i in 0..strips.len() {
+        let points: [u32; 5] = [0; 5]
+        for k in 0..5u64 { points[k] = strips[i][k].0.to_u32() | strips[i][k].1.to_u32() << 16 }
+        add(mut b, points, i)
+    }
+    shoot(b)?
+}
+
+priv fn alike(a: Picture, b: Picture) -> bool {
+    for y in 0u64..64 {
+        for x in 0u64..64 {
+            if !near(pixel(a, x, y), pixel(b, x, y)) { return false }
+        }
+    }
+    true
+}
+
+priv const STRIP_WIDTHS: [u32; 5] = [200, 700, 1000, 2000, 3000]
+
+// Knocking out draws a link as two triangles and overprinting as one. Apart from each other on bare paper, they
+// print the same.
+test "a link prints the same as one triangle or as two" {
+    let slopes = [(0i32, 0i32), (1, 0), (7, 3), (90, 1), (90, 90), (3, 100), (0, 70), (60, 95)]
+    provide { Driver } {
+        for samples in [1u32, 4] {
+            for slope in slopes {
+                let links = [[(50 + 200 * (i % 5), 60 + 240 * (i / 5)), (50 + 200 * (i % 5) + slope.0, 60 + 240 * (i / 5) + slope.1), (0, 0), (0, 0), (0, 0)] for i in 0i32..20]
+                let pictures: Vec<Picture> = []
+                for blend in [topo.Blend.Overprint, .KnockOut] {
+                    let shot = shoot_strips(samples, links) { b, points, i =>
+                        strip(mut b, blend, ink((i % 3).to_u32(), 200) | (i / 5).to_u32() << 11 | STRIP_WIDTHS[i % 5] << 16, points)
+                    }?
+                    let .Some(p) = shot else { return }
+                    pictures.push(p)
+                }
+                assert alike(pictures[0], pictures[1])
+            }
+        }
+    }
+}
+
+priv fn test_pen(i: u64) -> u32 { ink((i % 3).to_u32(), 200) | STRIP_WIDTHS[i % 5] << 16 }
+
+test "a bend prints what its links print" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    provide { Driver } {
+        for samples in [1u32, 4] {
+            let bends: Vec<[(i32, i32); 5]> = []
+            for i in 0i32..20 {
+                let points: [(i32, i32); 5] = [(100 + 200 * (i % 5), 120 + 240 * (i / 5)); 5]
+                let step = 1 + 24 * (i % 4)
+                for k in 1..3u64 { points[k] = (points[k - 1].0 + rng.range_i32(-step, step), points[k - 1].1 + rng.range_i32(-step, step)) }
+                bends.push(points)
+            }
+            let together = shoot_strips(samples, bends) { b, points, i => bend(mut b, test_pen(i), [points[0], points[1], points[2]]) }?
+            let apart = shoot_strips(samples, bends) { b, points, i =>
+                for k in 0..2u64 { strip(mut b, .Overprint, test_pen(i), [points[k], points[k + 1], 0, 0, 0]) }
+            }?
+            let (.Some(a), .Some(b)) = (together, apart) else { return }
+            assert alike(a, b)
+        }
+    }
+}
+
+test "dashes follow the distance along the line" {
+    let b = bed()
+    b.sheet.mesh.dashes = [
+        topo.Dash { on0: 1.0, off0: 1.0, on1: 1.0, off1: 1.0 }
+        topo.Dash { on0: 6.0, off0: 2.0, on1: 3.0, off1: 5.0 }
+    ]
+    line(mut b, .Overprint, ink(0, 200) | DASHED, 32.5, 8, 56, 0.25, 3000)
+    b.sheet.mesh.strips[0].points[3] = 1
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        // Pixel 8 + n is n + 0.75 mm into a pattern of 16 mm; an end inside a pixel covers part of it.
+        let want: [u8; 17] = [55, 55, 55, 55, 55, 105, 255, 205, 55, 55, 105, 255, 255, 255, 255, 205, 55]
+        for n in 0u64..17 { assert near(pixel(p, 8 + n, 31), (want[n], 255, 255, 255)) }
+    }
+}
+
+test "relief is ink where the paper is dark, smooth between samples and clamped at the edge" {
+    let b = bed()
+    b.sheet.samples = [
+        200, 100, 100, 100
+        250, 250, 250, 250
+        250, 250, 250, 250
+        250, 250, 250, 0
+    ]
+    b.sheet.tints = [topo.Tint {
+        corner: topo.Ground { x: 0.0, y: 64.0 }, pixel: 16.0, width: 4, height: 4, plate: 1
+        samples: topo.Span { start: 0, end: 16 }
+    }]
+    b.draws.push(topo.Draw { tile: 0, pipe: topo.Pipe { kind: .Relief, blend: .Overprint }, item: 0, first: 0, count: 6, base: 0 })
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        assert near(pixel(p, 0, 0), (255, 200, 255, 255))
+        // Column 15 is 0.46875 of the way from the first sample to the second.
+        assert near(pixel(p, 15, 0), (255, 153, 255, 255))
+        assert near(pixel(p, 40, 0), (255, 100, 255, 255))
+        assert near(pixel(p, 63, 63), (255, 0, 255, 255))
+    }
+}
+
+/// A style whose second hatch is a square of `coverage` on plate 1 in the north-east quarter of its cell.
+priv fn hatched_style(coverage: u8) -> topo.Style {
+    let style = plain_style()
+    let black = topo.Colour { r: 0, g: 0, b: 0, a: 255 }
+    let square = topo.Part {
+        verbs: [.Move, .Line, .Line, .Line, .Close]
+        nodes: [topo.Node { x: -0.5, y: -0.5 }, topo.Node { x: 0.5, y: -0.5 }, topo.Node { x: 0.5, y: 0.5 }, topo.Node { x: -0.5, y: 0.5 }]
+        fill: .Some(black), even_odd: false, stroke: .None
+    }
+    style.symbols = [topo.Symbol { parts: [square] }]
+    style.patterns = [
+        topo.Pattern { width: 4.0, height: 4.0, items: [] }
+        topo.Pattern { width: 2.0, height: 2.0, items: [topo.PatternItem { symbol: 0, m: [1.0, 0.0, 0.0, 1.0, 1.5, 0.5] }] }
+    ]
+    style.inks.colours = [topo.Assignment { r: 0, g: 0, b: 0, ink: topo.Ink { plate: 1, coverage } }]
+    style
+}
+
+test "a hatch prints its symbols, repeats, and lets what is under its gaps through" {
+    let b = bed()
+    b.style = hatched_style(120)
+    rectangle(mut b, .Overprint, ink(0, 100), 0, 0, 1024, 1024)
+    rectangle(mut b, .Overprint, 2 << 16, 0, 0, 1024, 512)
+    rectangle(mut b, .KnockOut, 2 << 16, 0, 512, 1024, 1024)
+    rectangle(mut b, .KnockOut, 1 << 16, 0, 0, 1024, 1024)
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        // A repeat is 32 pixels, and the square covers columns 16 to 31 and rows 0 to 15 of it.
+        for column in [24u64, 56] {
+            assert near(pixel(p, column, 40), (155, 135, 255, 255))
+            assert near(pixel(p, column, 8), (255, 135, 255, 255))
+            assert near(pixel(p, column, 56), (155, 255, 255, 255)) && near(pixel(p, column, 24), (155, 255, 255, 255))
+        }
+        assert near(pixel(p, 8, 40), (155, 255, 255, 255)) && near(pixel(p, 8, 8), (155, 255, 255, 255))
+    }
+}
+
+test "clear paper shows through until something prints, and nothing leaves the tile" {
+    let b = bed()
+    b.paper = .Clear
+    b.sheet.mesh.clip.max_x = 32.0
+    b.draws.push(topo.Draw { tile: 0, pipe: topo.Pipe { kind: .Paper, blend: .Overprint }, item: 0, first: 0, count: 6, base: 0 })
+    rectangle(mut b, .Overprint, ink(0, 200), 0, 0, 1024, 256)
+    rectangle(mut b, .KnockOut, ink(0, 0), 0, 512, 1024, 768)
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        assert pixel(p, 10, 40) == (0, 0, 0, 0)
+        assert pixel(p, 10, 55) == (55, 255, 255, 255)
+        // White printed on purpose is opaque.
+        assert pixel(p, 10, 20) == (255, 255, 255, 255)
+        for y in [20u64, 40, 55] { assert pixel(p, 32, y) == (0, 0, 0, 0) }
+    }
+}
+
+test "ink and paper on different samples of a seam's pixel add up" {
+    let b = bed()
+    b.paper = .Clear
+    b.samples = 4
+    // Three samples of column 32 are the tile's, and the ink has two of row 23's, the odd one among them.
+    b.sheet.mesh.clip.max_x = 32.75
+    b.draws.push(topo.Draw { tile: 0, pipe: topo.Pipe { kind: .Paper, blend: .Overprint, plates: .High }, item: 0, first: 0, count: 6, base: 0 })
+    rectangle(mut b, .Overprint, ink(0, 255), 0, 40 * GRID + 8, 1024, 1024)
+    b.draws[1].pipe.plates = .Low
+    provide { Driver } {
+        let .Some(p) = shoot(b)? else { return }
+        assert pixel(p, 32, 23).3 > 210 && pixel(p, 31, 23).3 == 255
+        assert pixel(p, 32, 30).3 == 0 && pixel(p, 33, 10).3 == 0
+    }
+}
+
+test "short indices draw what long ones do" {
+    let b = bed()
+    rectangle(mut b, .Overprint, ink(0, 100), 0, 0, 512, 512)
+    rectangle(mut b, .Overprint, ink(1, 100), 256, 256, 1024, 1024)
+    rectangle(mut b, .Overprint, ink(2, 100), 512, 0, 768, 1024)
+    provide { Driver } {
+        let .Some(long) = shoot(b)? else { return }
+        b.sheet.short = [i.to_u16() for i in b.sheet.mesh.indices]
+        b.sheet.mesh.indices.clear()
+        let .Some(short) = shoot(b)? else { return }
+        assert short.rgba == long.rgba
+        assert pixel(long, 20, 40) == (155, 155, 255, 255)
+    }
+}

@@ -1,0 +1,188 @@
+namespace topo
+
+/// Tolerance of curves on paper, mm.
+priv const BOOK_TOLERANCE: f32 = 0.004
+
+/// Symbols are tessellated in units of 1/64000 mm: far below the tolerance, and good to 8 m either side. A symbol is
+/// drawn in thousandths of a mm, which this keeps exact, so edges meant for the middle of a grid step stay there.
+priv const BOOK_SYMBOL_UNITS: f32 = 64000.0
+
+/// Letters are tessellated in the quarter font units a pack stores them in.
+priv const BOOK_GLYPH_UNITS: f32 = 4.0
+
+/// Symbols, letters and halos, tessellated on first use and then placed any number of times.
+/// They depend on nothing but the style, so they outlive the tile.
+priv struct ShapeBook {
+    /// `style_digest` of the style they were cut from.
+    style: u64
+    /// Triangle corners in mm (symbols) or font units (type), x and y apart.
+    xs: Vec<f32>
+    ys: Vec<f32>
+    /// Triangles, counted from their own shape's first node.
+    indices: Vec<u32>
+    /// Each symbol's span of `parts`, once it has been used.
+    symbols: Vec<Option<Span>>
+    parts: Vec<BookPart>
+    letters: Map<LetterKey, CutLetter>
+    tools: BookTools
+}
+
+/// The tessellator and what it works in.
+priv struct BookTools { filler: Filler, nodes: Vec<Point>, outline: Contours, grown: Contours, triangles: Triangles }
+
+/// Spans of a `ShapeBook`'s corners and `indices`. No corner is further than `reach` from the shape's origin.
+@derive(Copy, Eq, Show)
+priv struct CutShape { nodes: Span, indices: Span, reach: f32 }
+
+priv const CUT_NOTHING: CutShape = CutShape { nodes: Span { start: 0, end: 0 }, indices: Span { start: 0, end: 0 }, reach: 0.0 }
+
+@derive(Copy)
+priv struct BookPart { shape: CutShape, ink: u32 }
+
+/// A glyph, and the glyph with its halo in one: empty when that is 0 wide.
+@derive(Copy)
+priv struct CutLetter { print: CutShape, grown: CutShape }
+
+/// A glyph under a halo `halo` font units wide in all.
+@derive(Copy, Eq, Hash)
+priv struct LetterKey { font: u32, glyph: u32, halo: u32 }
+
+priv fn book_new() -> ShapeBook {
+    ShapeBook {
+        style: 0, xs: [], ys: [], indices: [], symbols: [], parts: [], letters: Map.new()
+        tools: book_tools_new()
+    }
+}
+
+priv fn book_tools_new() -> BookTools {
+    BookTools { filler: Filler.new(), nodes: [], outline: Contours.new(), grown: Contours.new(), triangles: Triangles.new() }
+}
+
+/// Get ready to serve `style`, dropping every shape if the last one was different.
+priv fn book_open(mut book: ShapeBook, style: Style) {
+    let digest = style.shapes_key ?? style_digest(style)
+    if book.style == digest && book.symbols.len() == style.symbols.len() { return }
+    book.style = digest
+    book.xs.clear()
+    book.ys.clear()
+    book.indices.clear()
+    book.parts.clear()
+    book.letters.clear()
+    book.symbols.clear()
+    for _ in style.symbols { book.symbols.push(.None) }
+}
+
+/// The parts of a symbol, bottom first. A style without it draws nothing.
+priv fn book_symbol(mut book: ShapeBook, style: Style, symbol: u32) -> Span {
+    if symbol >= book.symbols.len() { return Span { start: 0, end: 0 } }
+    if book.symbols[symbol] is .Some(parts) { return parts }
+    let start = book.parts.len().to_u32()
+    for part in style.symbols[symbol].parts {
+        book.tools.nodes.clear()
+        for n in part.nodes {
+            let (x, y) = ((n.x * BOOK_SYMBOL_UNITS).round(), (n.y * BOOK_SYMBOL_UNITS).round())
+            book.tools.nodes.push(Point { x: x.to_i32(), y: y.to_i32() })
+        }
+        book.tools.outline.clear()
+        flatten(part.verbs, book.tools.nodes, BOOK_TOLERANCE * BOOK_SYMBOL_UNITS, mut book.tools.outline)
+        if part.fill is .Some(colour) {
+            let shape = book_fill(mut book, if part.even_odd { .EvenOdd } else { .NonZero }, BOOK_SYMBOL_UNITS)
+            book.parts.push(BookPart { shape, ink: ink_word(style.inks.assign(colour)) })
+        }
+        if part.stroke is .Some(line) {
+            let shape = book_stroke(mut book, line.width, line.cap, line.join, BOOK_TOLERANCE, BOOK_SYMBOL_UNITS)
+            book.parts.push(BookPart { shape, ink: ink_word(style.inks.assign(line.colour)) })
+        }
+    }
+    let parts = Span { start, end: book.parts.len().to_u32() }
+    book.symbols[symbol] = .Some(parts)
+    parts
+}
+
+/// A glyph as it prints and, unless `halo` is 0, grown by a halo that many font units wide in all.
+/// A font without the glyph gives empty shapes.
+priv fn book_letter(mut book: ShapeBook, style: Style, font: u32, glyph: u32, halo: u32) -> CutLetter {
+    let key = LetterKey { font, glyph, halo }
+    if book.letters.get_cloned(key) is .Some(letter) { return letter }
+    let face = style.fonts[font]
+    // For type of a typical 2 mm em.
+    let tolerance = BOOK_TOLERANCE * face.units_per_em / 2.0
+    let letter = if halo == 0 {
+        book_outline(mut book, face, glyph, tolerance)
+        CutLetter { print: book_fill(mut book, .NonZero, BOOK_GLYPH_UNITS), grown: CUT_NOTHING }
+    } else {
+        let print = book_letter(mut book, style, font, glyph, 0).print
+        book_outline(mut book, face, glyph, tolerance)
+        CutLetter { print, grown: book_grown(mut book, halo.to_f32(), tolerance) }
+    }
+    book.letters.insert(key, letter)
+    letter
+}
+
+priv fn book_outline(mut book: ShapeBook, face: Font, glyph: u32, tolerance: f32) {
+    book.tools.outline.clear()
+    let .Some(g) = book_glyph(face, glyph) else { return }
+    let verbs = face.verbs[g.verbs.start..g.verbs.end]
+    let nodes = face.nodes[g.nodes.start..g.nodes.end]
+    flatten(verbs, nodes, tolerance * BOOK_GLYPH_UNITS, mut book.tools.outline)
+}
+
+/// The width a halo of `mm` round type of `size` mm is stroked at, font units. Steps are coarse so letters share it.
+priv fn book_halo_width(mm: f32, size: f32, units_per_em: f32) -> u32 {
+    let width = std.f32.min(2.0 * mm * units_per_em / size, 2.0 * units_per_em)
+    std.f32.max((width / 8.0).round(), 1.0).to_u32() * 8
+}
+
+priv fn book_glyph(face: Font, id: u32) -> Option<Glyph> {
+    let at = std.slice.partition_point(face.glyphs) { g => g.id < id }
+    if at < face.glyphs.len() && face.glyphs[at].id == id { .Some(face.glyphs[at]) } else { .None }
+}
+
+/// Fill the outline in hand; `units` of its coordinates make one unit of the book's.
+priv fn book_fill(mut book: ShapeBook, winding: Winding, units: f32) -> CutShape {
+    book.tools.triangles.clear()
+    book.tools.filler.fill(book.tools.outline.points, book.tools.outline.rings, winding, mut book.tools.triangles)
+    book_keep(mut book, units)
+}
+
+/// Fill the glyph in hand and its halo, `width` font units wide in all.
+priv fn book_grown(mut book: ShapeBook, width: f32, tolerance: f32) -> CutShape {
+    book.tools.grown.clear()
+    let crosses = halo_outline(book.tools.outline, width * BOOK_GLYPH_UNITS, tolerance * BOOK_GLYPH_UNITS, mut book.tools.grown)
+    book.tools.triangles.clear()
+    if crosses {
+        book.tools.filler.fill_crossed(book.tools.grown.points, book.tools.grown.rings, .NonZero, mut book.tools.triangles)
+    } else {
+        book.tools.filler.fill(book.tools.grown.points, book.tools.grown.rings, .NonZero, mut book.tools.triangles)
+    }
+    book_keep(mut book, BOOK_GLYPH_UNITS)
+}
+
+/// Stroke the outline in hand. `width` and `tolerance` are in the book's units.
+priv fn book_stroke(mut book: ShapeBook, width: f32, cap: Cap, join: Join, tolerance: f32, units: f32) -> CutShape {
+    book.tools.triangles.clear()
+    stroke(book.tools.outline, width * units, cap, join, tolerance * units, mut book.tools.triangles)
+    book_keep(mut book, units)
+}
+
+/// Store the triangles in hand.
+priv fn book_keep(mut book: ShapeBook, units: f32) -> CutShape {
+    let (node, index) = (book.xs.len().to_u32(), book.indices.len().to_u32())
+    let (far, square) = (Point { x: 0, y: 0 }, 0i64)
+    for p in book.tools.triangles.points {
+        let (x, y) = (p.x.to_i64(), p.y.to_i64())
+        if x * x + y * y > square {
+            far = p
+            square = x * x + y * y
+        }
+        book.xs.push(p.x.to_f32() / units)
+        book.ys.push(p.y.to_f32() / units)
+    }
+    book.indices.append_copy(book.tools.triangles.indices)
+    CutShape {
+        nodes: Span { start: node, end: book.xs.len().to_u32() }
+        indices: Span { start: index, end: book.indices.len().to_u32() }
+        // Placing it rounds a little.
+        reach: (far.x.to_f32() / units).hypot(far.y.to_f32() / units) * 1.0001
+    }
+}

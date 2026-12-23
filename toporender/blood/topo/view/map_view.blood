@@ -1,0 +1,228 @@
+namespace topo
+
+/// Most tiles drawn at once. A view that would need more moves to a coarser level, and past the
+/// coarsest the zoom stops.
+pub const MAX_VISIBLE: u64 = 48
+/// Tiles kept beyond the visible and prefetched ones, uploaded and waiting alike.
+pub const CACHE_SPARE: u64 = 8
+/// Most tiles loaded ahead of need: the next coarser level, then neighbours.
+priv const MAP_AHEAD: u64 = 12
+/// Pixels a tile is wide at the coarsest scale its level is drawn for.
+priv const MAP_TILE_PIXELS: f64 = 800.0
+/// Closest zoom, ground metres per pixel.
+pub const MIN_UPP: f64 = 0.02
+/// Coarsest level a map application draws: 640 m a pixel in the overview pack. The two wider ones
+/// have a seam across Canterbury.
+pub const MAX_MAP_LEVEL: u8 = 4
+
+/// Uploading time per frame, ns, while the view moves and while it is still.
+pub const UPLOAD_NS_MOVING: u64 = 4_000_000
+pub const UPLOAD_NS_STILL: u64 = 24_000_000
+
+/// One pack on the GPU: which tiles a view needs, a cache of uploaded ones within a budget, and
+/// what to ask for next. The caller passes the pack it was made for to every call.
+pub struct MapView {
+    /// The number `Loader` and `Tiles` know the pack by.
+    pub number: u32
+    /// The levels drawn, finest first.
+    pub levels: Vec<u8>
+    pub options: MapOptions
+    /// State of the requested view, leaving out any margin requested for panning.
+    pub detail: Detail
+    /// A failure just made another level the better choice: draw one more frame.
+    pub reselect: bool
+    pub stats: MapStats
+    /// The level the last `update` chose.
+    pub level: u8
+    /// Changes whenever `drawn` does.
+    pub generation: u64
+    /// The pack's style on the press.
+    priv style: Option<StyleId>
+
+    priv frame: u64
+    /// Tiles on order; true for one whose failure no longer counts.
+    priv ordered: Map<Key, bool>
+    /// Delivered, not yet looked at.
+    priv arrived: Vec<LoadedTile>
+    /// Ready to upload, most wanted first.
+    priv waiting: Vec<WaitingTile>
+    priv tiles: Map<Key, HeldTile>
+    /// Tiles that cannot be had; skipped rather than asked for every frame.
+    priv failed: Set<Key>
+    /// Tiles that did not fit beside what was on screen, forgiven once the view covers others.
+    priv crowded: Set<Key>
+    /// Every tile address the last view touched, and those chosen for show.
+    priv covered: Vec<Key>
+    /// The tiles worth having ahead of need, and the level and area that is for.
+    priv ahead: Vec<Key>
+    priv ahead_of: Option<(u8, Box)>
+    priv shown: Vec<Key>
+    /// Tiles of `shown` that are uploaded.
+    priv drawn: Vec<Key>
+}
+
+/// What a host may change between frames.
+@derive(Copy)
+pub struct MapOptions {
+    /// GPU memory all uploaded tiles may hold together, bytes.
+    pub cache_bytes: u64 = 536_870_912
+    /// How long one `update` may spend uploading; one tile always goes.
+    pub upload_ns: u64 = UPLOAD_NS_MOVING
+    /// Ask for tiles before they are needed.
+    pub load_ahead: bool = true
+    /// Ask for nothing, as while a view zooms faster than tiles can follow.
+    pub hold_requests: bool = false
+    /// Draw this level whatever the view. A host that keeps what it draws pins the level it
+    /// started with, since a change of level changes everything kept.
+    pub level: Option<u8> = .None
+    /// Show another level when every tile of the right one failed. Only for sources that find out
+    /// cheaply what they hold.
+    pub local_levels: bool = false
+}
+
+/// What the last `update` did: tiles uploaded, the time that took, and visible tiles still missing.
+@derive(Copy, Eq, Show, Default)
+pub struct MapStats { pub uploads: u32, pub upload_ns: u64, pub missing: u32 }
+
+/// `wanted` is the frame a tile was last wanted in, 0 for one that arrived unwanted.
+priv struct WaitingTile { key: Key, sheet: Sheet, bytes: u64, wanted: u64 }
+
+/// An uploaded tile: `used` is the frame it was last on show or wanted in.
+priv struct HeldTile { id: TileId, card: Card, fit: MercatorFit, bytes: u64, used: u64 }
+
+/// A view of `pack`, of its levels up to `top`.
+pub fn MapView.new(number: u32, pack: Pack, top: u8, options: MapOptions) -> MapView {
+    let levels: Vec<u8> = []
+    for e in pack.entries {
+        if e.key.level <= top && !levels.contains(e.key.level) { levels.push(e.key.level) }
+    }
+    levels.sort()
+    MapView {
+        number, levels: move levels, options
+        detail: .Normal, reselect: false, stats: MapStats.default(), level: 0, generation: 0, style: .None
+        frame: 0, ordered: Map.new(), arrived: [], waiting: [], tiles: Map.new()
+        failed: Set.new(), crowded: Set.new(), covered: [], ahead: [], ahead_of: .None, shown: [], drawn: []
+    }
+}
+
+/// The level to draw at `upp` ground metres per pixel: the coarsest whose detail is still fine
+/// enough. Level 0 serves until the next one there is.
+pub fn MapView.level_for(m: MapView, pack: Pack, upp: f64) -> u8 {
+    let ideal = (upp / (pack.tile_size / MAP_TILE_PIXELS)).log2().ceil()
+    let best: u8 = 0
+    for level in m.levels {
+        if level.to_f64() <= ideal { best = level }
+    }
+    best
+}
+
+/// The level for `area` at `upp`: the one its scale asks for, or a coarser one when the area
+/// needs too many of its tiles.
+pub fn MapView.choose_level(m: MapView, pack: Pack, area: Box, upp: f64) -> u8 {
+    let level = m.level_for(pack, upp)
+    for coarser in m.levels {
+        if pack.grid(level).count(area) <= MAX_VISIBLE { break }
+        if coarser > level { level = coarser }
+    }
+    level
+}
+
+/// The widest a `w` x `h` pixel view may be, ground metres per pixel, so that it touches at most
+/// `MAX_VISIBLE` tiles of the coarsest level wherever it sits. A view spanning `a` tiles one way
+/// can touch floor(a) + 2, so this solves (a + 2)(b + 2) = `MAX_VISIBLE`.
+pub fn MapView.widest(m: MapView, pack: Pack, w: f64, h: f64) -> f64 {
+    let (wide, high) = (w.max(1.0), h.max(1.0))
+    let top: u8 = if m.levels.len() > 0 { m.levels[m.levels.len() - 1] } else { 0 }
+    let size = pack.grid(top).size
+    let root = ((wide + high) * (wide + high) + wide * high * (MAX_VISIBLE.to_f64() - 4.0)).sqrt()
+    let by_tiles = size * (root - (wide + high)) / (wide * high)
+    // An overview level is thinned for scales down to where its tiles are `MAP_TILE_PIXELS` wide;
+    // drawn much smaller it is all work below a pixel.
+    let by_detail = if top > 0 { size / MAP_TILE_PIXELS } else { std.f64.INFINITY }
+    by_tiles.min(by_detail).max(MIN_UPP)
+}
+
+/// Hand over a tile `Loader.take` returned for this pack.
+pub fn MapView.deliver(mut m: MapView, move tile: LoadedTile) { m.arrived.push(move tile) }
+
+/// Collect every finished tile, for a host that draws one map.
+pub fn MapView.collect(mut m: MapView) needs { Loader } {
+    while Loader.take() is .Some(tile) { m.deliver(move tile) }
+}
+
+/// Have the press print with this pack's inks and hatches.
+pub fn MapView.use_style(mut m: MapView, pack: Pack) needs { Press } fails { PressError } {
+    if m.style is .None { m.style = .Some(Press.add_style(pack.style)?) }
+    if m.style is .Some(style) { Press.use_style(style)? }
+}
+
+/// Give everything on the press back. It is made again when a view wants it.
+pub fn MapView.close(mut m: MapView) needs { Press } {
+    m.drop_tiles()
+    if m.style.take() is .Some(style) { Press.drop_style(style) }
+}
+
+/// Give back every tile's GPU memory; they load again when a view wants them.
+pub fn MapView.drop_tiles(mut m: MapView) needs { Press } {
+    m.drop_some_tiles(m.tiles.len())
+}
+
+/// The same, but at most so many this time: the driver takes milliseconds over a screenful at once.
+pub fn MapView.drop_some_tiles(mut m: MapView, most: u64) needs { Press } {
+    let held = [k for k in m.tiles.keys_view()]
+    for k in held[..std.num.min(most, held.len())] { map_evict(mut m, k) }
+    m.waiting.clear()
+    m.shown.clear()
+    if m.drawn.len() > 0 {
+        m.drawn.clear()
+        m.generation += 1
+    }
+}
+
+/// Give back the GPU memory of tiles the last view neither wanted nor showed.
+pub fn MapView.drop_spare(mut m: MapView) needs { Press } {
+    let spare = [k for k in m.tiles.keys_view() if !m.covered.contains(k) && !m.shown.contains(k)]
+    for k in spare { map_evict(mut m, k) }
+}
+
+/// Ask again for tiles given up on: a network source fails for reasons that pass. A tile already
+/// on order may still arrive, but its failure no longer counts.
+pub fn MapView.forget_failed(mut m: MapView) {
+    m.failed.clear()
+    m.ordered.for_each_mut { _, late => late = true }
+}
+
+/// Whether a tile is ready to upload that the last view wanted, so the next frame has work.
+pub fn MapView.uploading(m: MapView) -> bool { m.waiting.len() > 0 && m.waiting[0].wanted == m.frame }
+
+/// Tiles of the last view that could not be had. A failed guess about where the user might pan
+/// next is not a hole in the map.
+pub fn MapView.visible_failures(m: MapView) -> u64 { m.covered.count({ k => m.failed.contains(k) }) }
+
+pub fn MapView.is_loaded(m: MapView, key: Key) -> bool { m.tiles.contains(key) }
+
+/// Uploaded tiles on show, lowest row first.
+pub fn MapView.on_show(m: MapView) -> [Key] { m.drawn }
+
+pub fn MapView.tile_count(m: MapView) -> u64 { m.tiles.len() }
+
+/// GPU bytes of every uploaded tile.
+pub fn MapView.gpu_bytes(m: MapView) -> u64 {
+    let sum: u64 = 0
+    for t in m.tiles.values_view() { sum += t.bytes }
+    sum
+}
+
+/// GPU bytes of uploaded tiles and of those waiting to be.
+priv fn map_held_bytes(m: MapView) -> u64 {
+    let sum = m.gpu_bytes()
+    for w in m.waiting { sum += w.bytes }
+    sum
+}
+
+/// Whether the pack has a tile there that may still be asked for.
+priv fn map_usable(m: MapView, pack: Pack, key: Key) -> bool {
+    map_has(m, pack, key) && !m.failed.contains(key) && !m.crowded.contains(key)
+}
+
+priv fn map_has(m: MapView, pack: Pack, key: Key) -> bool { m.levels.contains(key.level) && pack.find(key).is_some() }

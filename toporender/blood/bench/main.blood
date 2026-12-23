@@ -1,0 +1,153 @@
+namespace bench
+
+priv const USAGE: str = """
+    usage: bench PACK RUNS LEVEL/X/Y ...     time preparing tiles, and more with
+               TOPO_COLD=1                   nothing kept between runs, or with
+               TOPO_GPU=1                    drawing them, or with
+               TOPO_CELLS=1                  drawing cells of them, TOPO_BUDGET of work to a submission
+               TOPO_DUMP=DIR                 also write what was drawn
+           bench PACK sizes [LEVEL/X/Y ...]  prepare tiles and print their sizes
+           bench PACK scenes [LEVEL/X/Y ...] print digests of what the decoder makes
+           bench PACK stress LEVEL/X/Y ...   draw tiles and their neighbours whole and in parts
+           bench PACK plan LEVEL/X/Y ...     time planning cells of tiles and their neighbours
+           bench PACK crew LEVEL/X/Y ...     time TOPO_WORKERS preparing tiles
+           bench PACK fill LEVEL/X/Y ...     time filling a fresh screen at each tile with TOPO_WORKERS
+           bench PACK travel LEVEL/X/Y       fly a screen about a tile and print every frame, with
+               TOPO_OVERVIEW=PACK            another pack for zoomed-out views
+               TOPO_WORKERS=N                not as many as this machine's cores are good for, crew and fill too
+               TOPO_PACE=MS                  frames that far apart, as fill may too, not each once its tiles are ready
+               TOPO_DUMP=DIR                 also write the cameras
+    """
+
+/// Measurements of the renderer on tiles of a pack. The lines printed are those of the Rust `tile_bench`.
+pub fn main() -> u8
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, std.os.Errno, topo.PackError, topo.TilesError, topo.LoadError, topo.PressError, std.tasks.Cancelled, BenchError }
+{
+    let args = std.os.args()
+    if args.len() < 2 || (args.len() == 2 && args[1] != "sizes" && args[1] != "scenes") {
+        std.sys.Stdio.eprintln(USAGE)
+        return 2
+    }
+    let keys = args.view_of()[2..]
+    if args[1] == "scenes" {
+        provide { std.tasks.PoolTasks } { scenes(args[0], keys)? }
+        return 0
+    }
+    if args[1] == "crew" {
+        provide { std.tasks.PoolTasks } { live_crew(args[0], keys)? }
+        return 0
+    }
+    if args[1] == "fill" || args[1] == "travel" {
+        provide { vulkan.Driver, std.tasks.PoolTasks } {
+            provide { vulkan.Press.Vulkan } { live(args[1], args[0], keys)? }
+        }
+        return 0
+    }
+    let files = topo.PackFiles.open(args[..1])?
+    defer topo.PackFiles.close(move files)
+    let packs = files.packs()?
+    let entries = tiles_named(packs[0], keys)?
+    let drawing = std.sys.Env.var("TOPO_CELLS").is_some() || std.sys.Env.var("TOPO_GPU").is_some()
+    if args[1] == "sizes" {
+        print_sizes(files, packs[0], entries)?
+    } else if args[1] == "plan" {
+        time_plans(files, packs[0], entries)?
+    } else if args[1] == "stress" || drawing {
+        provide { vulkan.Driver } {
+            provide { vulkan.Press.Vulkan } { on_gpu(args[1], files, packs[0], entries)? }
+        }
+    } else {
+        all_tiles(files, packs[0], entries, count_read(args[1])?)?
+    }
+    0
+}
+
+/// What the program does that needs a GPU: `mode` is `stress` or a number of runs.
+priv fn on_gpu(mode: str, files: topo.PackFiles, pack: topo.Pack, entries: [topo.Entry])
+needs { topo.Press, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.PackError, topo.TilesError, topo.PressError, BenchError }
+{
+    topo.Press.use_style(topo.Press.add_style(pack.style)?)?
+    if mode == "stress" {
+        std.sys.Stdio.write_out("key,frame,hash,work,slices\n")?
+        for entry in entries { stress(files, pack, entry)? }
+        return
+    }
+    let runs = count_read(mode)?
+    if std.sys.Env.var("TOPO_CELLS").is_some() {
+        let budget = count_read(std.sys.Env.var("TOPO_BUDGET") ?? "400000")?
+        all_cells(files, pack, entries, CellOptions { runs, budget })?
+    } else {
+        all_frames(files, pack, entries, runs)?
+    }
+}
+
+pub fn count_read(text: str) -> u64 fails { BenchError } {
+    let n = std.num.parse_u64(text) catch {
+        std.Malformed { .. } => 0
+        std.Overflow { .. } => 0
+    }
+    if n == 0 { fail .BadCount(text.clone()) }
+    n
+}
+
+priv const TILES_HEAD: str = "key,offset,compressed_bytes,gpu_bytes,prepare_ms,decode_ms,mesh_ms,full_ms,close_ms\n"
+
+/// Time preparing each tile. Reading blocks and the pack's header is left out, as is the first of every run.
+priv fn all_tiles(files: topo.PackFiles, pack: topo.Pack, entries: [topo.Entry], runs: u64)
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.TilesError, topo.PackError, BenchError }
+{
+    std.sys.Stdio.write_out(TILES_HEAD)?
+    let cold = std.sys.Env.var("TOPO_COLD").is_some()
+    let shop = TileShop.new()
+    let block = std.bytes.Bytes.new()
+    for entry in entries {
+        files.read(0, entry.offset, entry.len.to_u64(), mut block)?
+        let times = shop.time(pack, entry, block, runs, cold)?
+        let sheet = shop.prepare(pack, entry, block)?
+        std.sys.Stdio.write_out("${tile_facts(entry, sheet)}${times.text()},,\n")?
+    }
+}
+
+/// The same, and time drawing each tile whole and from close to. Setting up the GPU and uploads are left out.
+priv fn all_frames(files: topo.PackFiles, pack: topo.Pack, entries: [topo.Entry], runs: u64)
+needs { topo.Press, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.TilesError, topo.PackError, topo.PressError, BenchError }
+{
+    std.sys.Stdio.write_out(TILES_HEAD)?
+    let cold = std.sys.Env.var("TOPO_COLD").is_some()
+    let dump = std.sys.Env.var("TOPO_DUMP")
+    let shop = TileShop.new()
+    let block = std.bytes.Bytes.new()
+    for entry in entries {
+        files.read(0, entry.offset, entry.len.to_u64(), mut block)?
+        let times = shop.time(pack, entry, block, runs, cold)?
+        let sheet = shop.prepare(pack, entry, block)?
+        let line = "${tile_facts(entry, sheet)}${times.text()}"
+        let tile = show(pack, sheet)?
+        for fraction in [1.0f64, 0.25] {
+            let ms = time_frame(tile, entry.key, pack.tile_box(entry.key), fraction, runs, dump)?
+            line.push(",${std.text.fmt_f64_fixed(ms, 4)}")
+        }
+        topo.Press.evict(tile.id)
+        std.sys.Stdio.write_out("$line\n")?
+    }
+}
+
+priv fn all_cells(files: topo.PackFiles, pack: topo.Pack, entries: [topo.Entry], options: CellOptions)
+needs { topo.Press, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.TilesError, topo.PressError, BenchError }
+{
+    std.sys.Stdio.write_out("key,fraction,work,slices,cell_ms\n")?
+    let dump = std.sys.Env.var("TOPO_DUMP")
+    let shop = TileShop.new()
+    let block = std.bytes.Bytes.new()
+    for entry in entries {
+        files.read(0, entry.offset, entry.len.to_u64(), mut block)?
+        let tile = show(pack, shop.prepare(pack, entry, block)?)?
+        time_cells(tile, entry.key, pack.tile_box(entry.key), options, dump)?
+        topo.Press.evict(tile.id)
+    }
+}

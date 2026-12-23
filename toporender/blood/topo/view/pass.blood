@@ -1,0 +1,233 @@
+namespace topo
+
+/// A tile of a pass and where it goes: `place` is taken at its card's centre.
+@derive(Copy)
+pub struct Placed { pub tile: TileId, pub place: Placement }
+
+/// What a pass prints for: an output of `size` pixels through plates of `plates` pixels.
+@derive(Copy)
+pub struct PassSpec { pub size: (u32, u32), pub plates: (u32, u32), pub samples: u32, pub paper: Paper }
+
+/// Plates `scale` times as fine as the output, from a quarter to all of it.
+pub fn PassSpec.scaled(size: (u32, u32), scale: f64, samples: u32, paper: Paper) -> PassSpec {
+    let k = scale.clamp(0.25, 1.0)
+    let across = (size.0.to_f64() * k).ceil().max(1.0).to_u32()
+    let down = (size.1.to_f64() * k).ceil().max(1.0).to_u32()
+    PassSpec { size, plates: (across, down), samples, paper }
+}
+
+/// A plates pass, culled and in printing order, handed out a run at a time. The plates of its size
+/// are its own until it is composed: nothing else may print at that size meanwhile.
+pub struct Pass {
+    pub spec: PassSpec
+    priv tiles: Vec<TileId>
+    priv views: Vec<ViewUniform>
+    priv draws: Vec<PassDraw>
+    priv next: u64
+    priv started: bool
+    /// The cost of every draw, and of those handed out: about the vertices the GPU shades.
+    pub total: u64
+    pub done: u64
+}
+
+/// `command` numbers the tile's command the draw is part of, which one run keeps whole.
+@derive(Copy)
+priv struct PassDraw { draw: Draw, command: u32, cost: u64 }
+
+/// What a tile's plan has reached: its next command with the pipeline that takes, `None` past the last, and
+/// where in the pass's `seen` its blocks' bits are.
+@derive(Copy)
+priv struct PassTile { next: u64, pipe: Option<Pipe>, triangles: Span, bends: Span, strips: Span }
+
+/// Plan a pass over `cards`, each placed by the same element of `placed`. A tile's commands stay in
+/// their own order and equal pipelines are gathered: a tile prints only inside its own box, so the
+/// order between tiles is free, and tiles of one style mostly agree.
+pub fn Pass.plan(cards: [view Card], placed: [Placed], spec: PassSpec) -> Pass
+requires cards.len() == placed.len()
+{
+    let draws: Vec<PassDraw> = []
+    if spec.paper is .Clear {
+        for tile in 0..cards.len() {
+            let draw = Draw { tile: tile.to_u32(), pipe: Pipe { kind: .Paper, blend: .Overprint, plates: .High }, item: 0, first: 0, count: 6, base: 0 }
+            draws.push(PassDraw { draw, command: std.u32.MAX, cost: 6 })
+        }
+    }
+    let views: Vec<ViewUniform> = Vec.with_capacity(cards.len())
+    let seen: Vec<u64> = []
+    let tiles: Vec<PassTile> = Vec.with_capacity(cards.len())
+    for i in 0..cards.len() {
+        views.push(cards[i].aim(placed[i].place, spec.size, spec.plates))
+        tiles.push(pass_look(cards[i], views[i], mut seen))
+    }
+    while pass_favourite(tiles) is .Some(pipe) {
+        for i in 0..cards.len() {
+            let card: view Card = cards[i]
+            while tiles[i].pipe == .Some(pipe) {
+                pass_visible(card, tiles[i], i.to_u32(), pipe, seen, mut draws)
+                tiles[i].next += 1
+                tiles[i].pipe = pass_pipe(card, tiles[i].next)
+            }
+        }
+    }
+    let total: u64 = 0
+    for d in draws { total += d.cost }
+    Pass { spec, tiles: [p.tile for p in placed], views: move views, draws: move draws, next: 0, started: false, total, done: 0 }
+}
+
+/// Find what the plates can see of a card's blocks.
+priv fn pass_look(card: Card, aimed: ViewUniform, mut seen: Vec<u64>) -> PassTile {
+    let start = seen.len().to_u32()
+    let pipe = pass_pipe(card, 0)
+    let .Some(boxes) = card.blocks else {
+        let none = Span { start, end: start }
+        return PassTile { next: 0, pipe, triangles: none, bends: none, strips: none }
+    }
+    let plates = CullView.of(aimed, boxes.widest)
+    cull_look(plates, boxes.triangles, mut seen)
+    let bends = seen.len().to_u32()
+    cull_look(plates, boxes.bends, mut seen)
+    let strips = seen.len().to_u32()
+    cull_look(plates, boxes.strips, mut seen)
+    PassTile {
+        next: 0, pipe, triangles: Span { start, end: bends }, bends: Span { start: bends, end: strips }
+        strips: Span { start: strips, end: seen.len().to_u32() }
+    }
+}
+
+/// The pipeline of a card's command `at`.
+priv fn pass_pipe(card: Card, at: u64) -> Option<Pipe> {
+    if at >= card.commands.len() { return .None }
+    let c = card.commands[at]
+    let kind: DrawKind = match c.source {
+        .Relief { .. } => .Relief
+        .Bends => .Bends
+        .Strips => .Strips
+        .Triangles => .Triangles
+        .Hatched => .Hatched
+    }
+    .Some(Pipe { kind, blend: c.blend, plates: c.plates })
+}
+
+/// The pipeline most tiles want next; a tie goes to the first tile's. Commands out of sight count too:
+/// two tiles both print a sample on the seam between them, so what shows must not change which of them
+/// comes last. `None` once every tile is through.
+priv fn pass_favourite(tiles: [PassTile]) -> Option<Pipe> {
+    let best: Option<Pipe> = .None
+    let most: u64 = 0
+    for i in 0..tiles.len() {
+        if tiles[i].pipe.is_none() || tiles[i].pipe == best { continue }
+        // Counted from the first tile that wants it; from a later one the count is lower and changes nothing.
+        let wanted: u64 = 0
+        for t in tiles[i..] {
+            if t.pipe == tiles[i].pipe { wanted += 1 }
+        }
+        if wanted > most {
+            best = tiles[i].pipe
+            most = wanted
+        }
+    }
+    best
+}
+
+/// Append what the plates can see of the tile's next command.
+priv fn pass_visible(card: Card, at: PassTile, tile: u32, pipe: Pipe, seen: [u64], mut out: Vec<PassDraw>) {
+    let c = card.commands[at.next]
+    let command = at.next.to_u32()
+    let draw = Draw { tile, pipe, item: 0, first: c.first, count: c.count, base: 0 }
+    match c.source {
+        .Relief { tint } => out.push(PassDraw { draw: Draw { item: tint, first: 0, count: 6, ..draw }, command, cost: 6 })
+        .Bends | .Strips => {
+            if card.blocks.is_none() {
+                out.push(PassDraw { draw, command, cost: c.count.to_u64() * LINE_COST })
+                return
+            }
+            let blocks = if pipe.kind is .Bends { at.bends } else { at.strips }
+            cull_runs(seen[blocks.start..blocks.end], LINE_BLOCK, c.first, c.count) { first, count =>
+                out.push(PassDraw { draw: Draw { first, count, ..draw }, command, cost: count.to_u64() * LINE_COST })
+            }
+        }
+        .Triangles | .Hatched => {
+            if card.blocks.is_none() {
+                pass_triangles(card.windows, draw, command, mut out)
+                return
+            }
+            cull_runs(seen[at.triangles.start..at.triangles.end], INDEX_BLOCK, c.first, c.count) { first, count =>
+                pass_triangles(card.windows, Draw { first, count, ..draw }, command, mut out)
+            }
+        }
+    }
+}
+
+/// Split a draw where the vertices its indices count from change.
+priv fn pass_triangles(windows: [IndexWindow], draw: Draw, command: u32, mut out: Vec<PassDraw>) {
+    if windows.len() == 0 {
+        out.push(PassDraw { draw, command, cost: draw.count.to_u64() })
+        return
+    }
+    let end = draw.first + draw.count
+    let start = draw.first
+    let at = pass_window(windows, start)
+    while start < end {
+        let stop = if at + 1 < windows.len() { std.num.min(windows[at + 1].first, end) } else { end }
+        let part = Draw { first: start, count: stop - start, base: windows[at].base, ..draw }
+        out.push(PassDraw { draw: part, command, cost: part.count.to_u64() })
+        start = stop
+        at += 1
+    }
+}
+
+/// The last window starting at or before index `first`; the first window starts at 0.
+priv fn pass_window(windows: [IndexWindow], first: u32) -> u64 {
+    std.slice.partition_point(windows) { w => w.first <= first } - 1
+}
+
+/// Whether every draw has been handed out.
+pub fn Pass.is_done(p: Pass) -> bool { p.started && p.next == p.draws.len() }
+
+/// The next run, about `budget` of cost and at least one draw; `None` once the last was given.
+/// A pass with nothing to draw still gives one run, which clears the plates.
+pub fn Pass.next(mut p: Pass, budget: u64) -> Option<PlateRun> {
+    if p.is_done() { return .None }
+    let run = PlateRun {
+        width: p.spec.plates.0, height: p.spec.plates.1, samples: p.spec.samples
+        tiles: [], views: [], draws: []
+        first: !p.started, last: false
+    }
+    // Which place of the run each of the pass's tiles has, once it has one.
+    let places: Vec<Option<u32>> = Vec.filled(p.tiles.len(), .None)
+    let spent: u64 = 0
+    while p.next < p.draws.len() {
+        let d = p.draws[p.next]
+        if spent >= budget && run.draws.len() > 0 {
+            let prev = p.draws[p.next - 1]
+            if prev.draw.tile != d.draw.tile || prev.command != d.command { break }
+        }
+        let i = d.draw.tile.to_u64()
+        let tile = places[i] ?? run.tiles.len().to_u32()
+        if places[i].is_none() {
+            places[i] = .Some(tile)
+            run.tiles.push(p.tiles[i])
+            run.views.push(p.views[i].clone())
+        }
+        run.draws.push(Draw { tile, ..d.draw })
+        spent += d.cost
+        p.next += 1
+    }
+    p.started = true
+    p.done += spent
+    run.last = p.next == p.draws.len()
+    .Some(move run)
+}
+
+/// Turn the finished plates into colour on `target`.
+pub fn Pass.compose(p: Pass, target: TargetId) needs { Press } fails { PressError } {
+    Press.compose(p.spec.plates.0, p.spec.plates.1, p.spec.samples, target, p.spec.paper)?
+}
+
+/// Print a whole pass and compose it.
+pub fn Pass.run(mut p: Pass, target: TargetId) needs { Press } fails { PressError } {
+    while p.next(std.u64.MAX) is .Some(run) {
+        Press.print(run)?
+    }
+    p.compose(target)?
+}

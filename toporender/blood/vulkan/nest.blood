@@ -1,0 +1,37 @@
+namespace vulkan
+
+/// C memory where the structures one Vulkan call points at are built. It is emptied before the next call.
+@derive(Copy)
+pub struct Nest { priv base: u64, priv used: u64 }
+
+/// Room for the largest shader and everything a pipeline needs.
+priv const NEST_BYTES: u64 = 65536
+
+pub fn Nest.open() -> Nest needs { vk.Memory } { Nest { base: vk.Memory.allocate(std.ffi.CSize.from_u64(NEST_BYTES)), used: 0 } }
+pub fn Nest.close(move n: Nest) needs { vk.Memory } { vk.Memory.release(n.base) }
+@inline pub fn Nest.clear(mut n: Nest) { n.used = 0 }
+
+/// Copy `xs` in and answer their address, 8-byte aligned. `copy` is the `vk.Memory` operation for the type.
+pub fn Nest.put<T>(mut n: Nest, xs: [T], copy: (u64, [T], std.ffi.CSize) -> ()) -> u64 {
+    let bytes = std.mem.size_of<T>() * xs.len()
+    let at = n.used
+    assert at + bytes <= NEST_BYTES
+    n.used = align_up(at + bytes, 8)
+    copy(n.base + at, xs, std.ffi.CSize.from_u64(bytes))
+    n.base + at
+}
+
+/// Copy `xs` to mapped memory, whose writes the GPU sees at the next submission.
+@inline
+priv fn poke<T>(to: u64, xs: [T], copy: (u64, [T], std.ffi.CSize) -> ()) {
+    if xs.len() > 0 { copy(to, xs, std.ffi.CSize.from_u64(std.mem.size_of<T>() * xs.len())) }
+}
+
+/// Turn a VkResult into a failure. Success and the positive status codes pass.
+priv fn check(code: i32) fails { topo.PressError } {
+    if code >= 0 { return }
+    if code == vk.OUT_OF_DEVICE_MEMORY || code == vk.OUT_OF_HOST_MEMORY { fail .OutOfMemory }
+    if code == vk.DEVICE_LOST { fail .DeviceLost }
+    if code == vk.INCOMPATIBLE_DRIVER { fail .NoDevice }
+    fail .Refused { code }
+}

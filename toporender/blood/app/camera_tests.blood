@@ -1,0 +1,66 @@
+namespace app
+
+/// MapLibre's matrix for a map of `size` output pixels at `scale` pixels to a world pixel, turned by `turn` radians,
+/// with world pixel (cx, cy) in the middle.
+priv fn frame_at(size: (u32, u32), zoom: f64, turn: f64, centre: (f64, f64)) -> WireFrame {
+    let (sx, sy) = (2.0 / size.0.to_f64(), 2.0 / size.1.to_f64())
+    let (cos, sin) = (turn.cos(), turn.sin())
+    // Columns: x, y, z, then where the origin goes. Clip space has y up.
+    let (a, b, c, d) = (sx * cos, sy * -sin, -sx * sin, -sy * cos)
+    // Every matrix of a camera may be multiplied by a number and stay the same camera.
+    let k = 3.0f64
+    let p: [f64; 16] = [0.0; 16]
+    p[0] = a * k
+    p[1] = b * k
+    p[4] = c * k
+    p[5] = d * k
+    p[10] = k
+    p[12] = -(a * centre.0 + c * centre.1) * k
+    p[13] = -(b * centre.0 + d * centre.1) * k
+    p[15] = k
+    WireFrame {
+        projection: p, width: size.0.to_f64(), height: size.1.to_f64(), zoom
+        framebuffer_width: size.0, framebuffer_height: size.1, prerotation: 0.0, reserved: 0, command_buffer: 0, render_pass: 0
+    }
+}
+
+priv fn near(a: (f64, f64), b: (f64, f64)) -> bool { (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3 }
+
+test "the camera puts world pixels where MapLibre does" {
+    let world = 512.0f64 * 4096.0
+    let centre = (world * 0.8, world * 0.6)
+    let camera = frame_camera(frame_at((1080, 2000), 12.0, 0.0, centre), true)
+    let to = camera.mercator.to_px
+    assert camera.size == (1080, 2000)
+    assert camera.moving
+    assert near(to.apply(0.8, 0.6), (540.0, 1000.0))
+    // East is right and south is down.
+    assert near(to.apply(0.8 + 100.0 / world, 0.6), (640.0, 1000.0))
+    assert near(to.apply(0.8, 0.6 + 100.0 / world), (540.0, 1100.0))
+}
+
+test "a turned camera keeps its middle and its handedness" {
+    let world = 512.0f64 * 1024.0
+    let frame = frame_at((800, 600), 10.0, 0.5, (world * 0.5, world * 0.25))
+    let to = frame_camera(frame, false).mercator.to_px
+    assert near(to.apply(0.5, 0.25), (400.0, 300.0))
+    assert to.a * to.e - to.b * to.d > 0.0
+    assert near(to.apply(0.5 + 100.0 / world, 0.25), (400.0 + 100.0 * 0.5f64.cos(), 300.0 + 100.0 * 0.5f64.sin()))
+}
+
+test "a matrix with y the other way up gives the same camera" {
+    let world = 512.0f64 * 1024.0
+    let frame = frame_at((800, 600), 10.0, 0.5, (world * 0.5, world * 0.25))
+    let plain = frame_camera(frame, false).mercator.to_px
+    for i in [1u64, 5, 13] { frame.projection[i] = -frame.projection[i] }
+    let flipped = frame_camera(frame, false).mercator.to_px
+    for at in [(0.5f64, 0.25f64), (0.501, 0.25), (0.5, 0.251)] { assert near(plain.apply(at.0, at.1), flipped.apply(at.0, at.1)) }
+}
+
+test "a surface turned a quarter is laid out upright" {
+    let frame = frame_at((2000, 1080), 5.0, 0.0, (0.0, 0.0))
+    for (turn, size) in [(0.0f32, (2000u32, 1080u32)), (std.f32.HALF_PI, (1080, 2000)), (std.f32.PI, (2000, 1080)), (-std.f32.HALF_PI, (1080, 2000))] {
+        frame.prerotation = turn
+        assert frame_size(frame) == size
+    }
+}

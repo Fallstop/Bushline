@@ -1,0 +1,121 @@
+namespace topo
+
+/// Runs that spell out the same indices, each with some of what its indices are short of.
+priv struct SheetRuns { fills: Vec<u32>, shapes: Vec<u32>, placed: IndexRuns }
+
+priv fn sheet_no_runs() -> SheetRuns { SheetRuns { fills: [], shapes: [], placed: IndexRuns { runs: [], count: 0 } } }
+
+/// Add `indices` as one run, out of either list by turns.
+priv fn sheet_add_run(mut r: SheetRuns, indices: [u32]) {
+    let (low, high) = (std.u32.MAX, 0u32)
+    for i in indices {
+        low = std.num.min(low, i)
+        high = std.num.max(high, i)
+    }
+    let fills = r.placed.runs.len() % 2 == 0
+    let start = if fills { r.fills.len() } else { r.shapes.len() }.to_u32()
+    for i in indices { if fills { r.fills.push(i - low) } else { r.shapes.push(i - low) } }
+    let n = indices.len().to_u32()
+    r.placed.runs.push(IndexRun { list: if fills { .Fills } else { .Shapes }, start, end: start + n, add: low, low, high })
+    r.placed.count += n
+}
+
+/// `indices` in runs of `triangles`.
+priv fn sheet_runs(indices: [u32], triangles: u64) -> SheetRuns {
+    let r = sheet_no_runs()
+    let at: u64 = 0
+    while at < indices.len() {
+        let end = std.num.min(at + 3 * triangles, indices.len())
+        sheet_add_run(mut r, indices[at..end])
+        at = end
+    }
+    r
+}
+
+priv fn sheet_lists(r: SheetRuns) -> IndexLists from { r } { IndexLists { fills: r.fills, shapes: r.shapes } }
+
+/// Undo `sheet_shorten`.
+priv fn sheet_lengthen(short: [u16], windows: [IndexWindow], count: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let w: u64 = 0
+    for i in 0..count {
+        while w + 1 < windows.len() && windows[w + 1].first <= i { w += 1 }
+        out.push(short[i].to_u32() + windows[w].base)
+    }
+    out
+}
+
+test "runs far apart each count from their own base" {
+    // The first triangle spans the widest a window can. Low corners come in part way through the second block.
+    let indices: Vec<u32> = []
+    for _ in 0..257u64 { indices.append_copy([70000, 135534, 70001]) }
+    indices.append_copy([5, 3, 4, 0, 2, 1, 130001, 130000, 130002, 130010, 130011, 130012])
+    // What a last tile left behind.
+    let list: Vec<IndexWindow> = [IndexWindow { first: 9, base: 9 }]
+    let r = sheet_runs(indices, 50)
+    assert sheet_windows(sheet_lists(r), r.placed, mut list)
+    let cut: u32 = 771
+    assert list == [IndexWindow { first: 0, base: 70000 }, IndexWindow { first: cut, base: 0 }, IndexWindow { first: cut + 6, base: 130000 }]
+    let data = sheet_shorten(sheet_lists(r), r.placed, list, [], false, mut [])
+    assert !data.contains(65535)
+    // One more to make whole words.
+    assert indices.len() % 2 == 1 && data.len() == indices.len() + 1
+    assert sheet_lengthen(data, list, indices.len()) == indices
+}
+
+/// Box each block of `indices` corner by corner.
+priv fn ref_sheet_boxes(indices: [u32], corners: [Corner]) -> Vec<BlockBox> {
+    let boxes: Vec<BlockBox> = []
+    for i in 0..indices.len() {
+        if i % INDEX_BLOCK == 0 { boxes.push(SHEET_NO_BOX) }
+        let c = corners[indices[i]]
+        let last = boxes.len() - 1
+        boxes[last] = sheet_box_join(boxes[last], BlockBox { x0: c.x, y0: c.y, x1: c.x, y1: c.y })
+    }
+    boxes
+}
+
+test "windows and boxes hold every index in order whatever the runs" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let corners = [Corner { x: rng.below(65536).to_u16(), y: rng.below(65536).to_u16(), ink: 0 } for _ in 0..90_000u64]
+    let windows: Vec<IndexWindow> = []
+    for _ in 0..20u64 {
+        let (r, indices): (SheetRuns, Vec<u32>) = (sheet_no_runs(), [])
+        let base: u32 = 0
+        for _ in 0..rng.below(120) {
+            if rng.below(9) == 0 { base = rng.below(85_000).to_u32() }
+            // A run uses every corner from its lowest to its highest, in any order.
+            let run = [base + i.to_u32() for i in 0..3 * (1 + rng.below(if rng.below(9) == 0 { 900 } else { 30 }))]
+            rng.shuffle(mut run)
+            sheet_add_run(mut r, run)
+            indices.append_copy(run)
+        }
+        assert sheet_indices(sheet_lists(r), r.placed) == indices
+        if !sheet_windows(sheet_lists(r), r.placed, mut windows) {
+            assert indices.is_empty()
+            continue
+        }
+        for w in windows { assert w.first % 3 == 0 }
+        let boxes: Vec<BlockBox> = []
+        let short = sheet_shorten(sheet_lists(r), r.placed, windows, corners, true, mut boxes)
+        assert sheet_lengthen(short, windows, indices.len()) == indices && short.len() == indices.len() + indices.len() % 2
+        assert boxes == ref_sheet_boxes(indices, corners) && sheet_long_boxes(indices, corners) == boxes
+    }
+}
+
+priv fn sheet_windows_of(indices: [u32], mut windows: Vec<IndexWindow>) -> bool {
+    let r = sheet_runs(indices, 1)
+    sheet_windows(sheet_lists(r), r.placed, mut windows)
+}
+
+test "a wide triangle or too many windows keep the long indices" {
+    let windows: Vec<IndexWindow> = []
+    assert sheet_windows_of([0, 1, 65534], mut windows) && windows.len() == 1
+    assert !sheet_windows_of([0, 1, 65535], mut windows) && windows.is_empty()
+    let far: Vec<u32> = []
+    for _ in 0..64u64 { far.append_copy([0, 1, 2, 100000, 100001, 100002]) }
+    assert sheet_windows_of(far, mut windows) && windows.len() == SHEET_WINDOWS
+    far.append_copy([0, 1, 2])
+    assert !sheet_windows_of(far, mut windows) && windows.is_empty()
+    assert !sheet_windows_of([], mut windows)
+}

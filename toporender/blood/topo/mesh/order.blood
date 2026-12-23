@@ -1,0 +1,189 @@
+namespace topo
+
+/// The commands of a tile in the making. Overprinted marks commute, since each plate keeps its greatest
+/// coverage, so they gather here and go out as one draw for each kind and set of plates. Only a mark that
+/// replaces or clears ink has to keep its place. Indices and lines stay where they were made; what gets ordered
+/// is runs of them.
+priv struct DrawOrder {
+    commands: Vec<Command>
+    /// What the triangles' commands count through.
+    placed: IndexRuns
+    /// Overprinted triangles not yet in `placed`, in the order of `order_place`.
+    solid: [IndexRuns; 3]
+    hatched: IndexRuns
+    /// What the lines' commands count through, run by run, and overprinted lines not yet there.
+    lines: Vec<LineRun>
+    waiting: [Vec<LineRun>; 3]
+    /// Whether everything that waits is type, printed since the last halo.
+    only_type: bool
+}
+
+priv const ORDER_SETS: [PlateSet; 3] = [.Low, .High, .All]
+
+@inline priv fn order_place(plates: PlateSet) -> u64 { match plates { .Low => 0, .High => 1, .All => 2 } }
+
+/// Runs of indices and how many they hold together.
+priv struct IndexRuns { runs: Vec<IndexRun>, count: u32 }
+
+/// Whole triangles: indices `start` to `end` of a list, each `add` short of its corner's number in the tile.
+/// The corners they use are those from `low` to `high`, both included.
+@derive(Copy, Eq, Show)
+priv struct IndexRun { list: IndexList, start: u32, end: u32, add: u32, low: u32, high: u32 }
+
+/// Where indices are kept: `CornerPlan.fills` or the `ShapeBook`.
+@derive(Copy, Eq, Show)
+priv enum IndexList { Fills, Shapes }
+
+/// What a mark's triangles are for.
+@derive(Copy, Eq, Show)
+priv enum DrawRole { Plain, Halo, Type }
+
+priv fn order_new() -> DrawOrder {
+    DrawOrder {
+        commands: [], placed: order_runs_new(), solid: [order_runs_new(), order_runs_new(), order_runs_new()], hatched: order_runs_new()
+        lines: [], waiting: [[], [], []], only_type: false
+    }
+}
+
+priv fn order_clear(mut d: DrawOrder) {
+    d.commands.clear()
+    runs_clear(mut d.placed)
+    runs_clear(mut d.hatched)
+    d.lines.clear()
+    for i in 0..ORDER_SETS.len() {
+        runs_clear(mut d.solid[i])
+        d.waiting[i].clear()
+    }
+    d.only_type = false
+}
+
+/// How a mark prints.
+@derive(Copy)
+priv struct DrawPen { hatched: bool, blend: Blend, plates: PlateSet, role: DrawRole }
+
+priv fn order_triangles(mut d: DrawOrder, run: IndexRun, pen: DrawPen) {
+    match pen.blend {
+        .Overprint => {
+            if pen.hatched {
+                d.only_type = false
+                runs_add(mut d.hatched, run)
+            } else {
+                d.only_type = d.only_type && pen.role is .Type
+                runs_add(mut d.solid[order_place(pen.plates)], run)
+            }
+        }
+        .KnockOut | .Erase => {
+            // A halo that can join the last label's halo goes in ahead of the type that waits.
+            let joins = pen.blend is .Erase && pen.role is .Halo && order_halo_joins(d)
+            if !joins { order_flush(mut d) }
+            let first = d.placed.count
+            runs_add(mut d.placed, run)
+            order_command(mut d, Command {
+                source: if pen.hatched { .Hatched } else { .Triangles }, blend: pen.blend, plates: pen.plates, first, count: run.end - run.start
+            })
+        }
+    }
+}
+
+/// Draw a mark's lines.
+priv fn order_lines(mut d: DrawOrder, run: LineRun, blend: Blend, plates: PlateSet) {
+    if run.count == 0 { return }
+    if blend is .Overprint {
+        d.only_type = false
+        d.waiting[order_place(plates)].push(run)
+        return
+    }
+    order_flush(mut d)
+    let first = d.lines.len().to_u32()
+    d.lines.push(run)
+    order_command(mut d, Command { source: .Strips, blend, plates, first, count: 1 })
+}
+
+priv fn order_relief(mut d: DrawOrder, tint: u32, blend: Blend, plates: PlateSet) {
+    // An overprinted tint commutes with everything that waits.
+    if !(blend is .Overprint) { order_flush(mut d) }
+    d.commands.push(Command { source: .Relief { tint }, blend, plates, first: 0, count: 1 })
+}
+
+/// Whether an erase can join the last command instead of following what waits: that is only type, and the
+/// last command is the erase it follows. A halo clears what lies under its label. Moved ahead of the labels
+/// printed since the last halo it no longer cuts into their type where two labels touch, and nothing else changes.
+priv fn order_halo_joins(d: DrawOrder) -> bool {
+    if !d.only_type || d.commands.is_empty() { return false }
+    let last = d.commands[d.commands.len() - 1]
+    last.source is .Triangles && last.blend is .Erase && last.first + last.count == d.placed.count
+}
+
+/// Draw everything that waits.
+priv fn order_flush(mut d: DrawOrder) {
+    d.only_type = true
+    for i in 0..ORDER_SETS.len() {
+        order_command(mut d, Command { source: .Triangles, blend: .Overprint, plates: ORDER_SETS[i], first: d.placed.count, count: d.solid[i].count })
+        runs_move(mut d.solid[i], mut d.placed)
+    }
+    order_command(mut d, Command { source: .Hatched, blend: .Overprint, first: d.placed.count, count: d.hatched.count })
+    runs_move(mut d.hatched, mut d.placed)
+    for i in 0..ORDER_SETS.len() {
+        order_command(mut d, Command { source: .Strips, blend: .Overprint, plates: ORDER_SETS[i], first: d.lines.len().to_u32(), count: d.waiting[i].len().to_u32() })
+        d.lines.append_copy(d.waiting[i])
+        d.waiting[i].clear()
+    }
+}
+
+/// Add a command, or lengthen the last one: neighbouring ranges of a kind draw in order within one call.
+priv fn order_command(mut d: DrawOrder, next: Command) {
+    if next.count == 0 { return }
+    if d.commands.len() > 0 {
+        let at = d.commands.len() - 1
+        let last = d.commands[at]
+        if last.source == next.source && last.blend == next.blend && last.plates == next.plates && last.first + last.count == next.first {
+            d.commands[at].count += next.count
+            return
+        }
+    }
+    d.commands.push(next)
+}
+
+/// The commands with those of lines counting through bends and strips. `bends` and `strips` say where those of each run
+/// begin.
+priv fn order_commands(d: DrawOrder, bends: [u32], strips: [u32]) -> Vec<Command> {
+    let out: Vec<Command> = Vec.with_capacity(d.commands.len() + 8)
+    for c in d.commands {
+        if !(c.source is .Strips) {
+            out.push(c)
+            continue
+        }
+        let (from, to) = (c.first.to_u64(), (c.first + c.count).to_u64())
+        if bends[to] > bends[from] { out.push(Command { source: .Bends, first: bends[from], count: bends[to] - bends[from], ..c }) }
+        if strips[to] > strips[from] { out.push(Command { first: strips[from], count: strips[to] - strips[from], ..c }) }
+    }
+    out
+}
+
+priv fn order_runs_new() -> IndexRuns { IndexRuns { runs: [], count: 0 } }
+
+priv fn runs_clear(mut r: IndexRuns) {
+    r.runs.clear()
+    r.count = 0
+}
+
+/// Add a run, or lengthen the last one if this one goes on from it.
+priv fn runs_add(mut r: IndexRuns, run: IndexRun) {
+    if run.start == run.end { return }
+    r.count += run.end - run.start
+    if r.runs.len() > 0 {
+        let at = r.runs.len() - 1
+        let last = r.runs[at]
+        if last.end == run.start && last.list == run.list && last.add == run.add {
+            r.runs[at] = IndexRun { end: run.end, low: std.num.min(last.low, run.low), high: std.num.max(last.high, run.high), ..last }
+            return
+        }
+    }
+    r.runs.push(run)
+}
+
+priv fn runs_move(mut from: IndexRuns, mut to: IndexRuns) {
+    to.runs.append_copy(from.runs)
+    to.count += from.count
+    runs_clear(mut from)
+}

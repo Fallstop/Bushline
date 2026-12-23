@@ -1,0 +1,78 @@
+namespace vulkan
+
+test "ranges reuse and merge what they are given back" {
+    let r = Ranges.new(256)
+    assert r.take(100, 1) == .Some(0)
+    assert r.take(50, 64) == .Some(128)
+    assert r.take(28, 4) == .Some(100)
+    assert r.take(100, 1) == .None
+    r.give(100, 28)
+    r.give(0, 100)
+    assert r.take(128, 1) == .Some(0)
+    r.give(128, 50)
+    r.give(0, 128)
+    assert r.is_unused()
+}
+
+// A byte map is the obvious allocator: an offset is right when it is aligned, free and the lowest possible.
+test "ranges agree with a map of used bytes" (seed: u64) {
+    let size: u64 = 512
+    let used: Vec<bool> = Vec.filled(size, false)
+    let r = Ranges.new(size)
+    let held: Vec<(u64, u64)> = []
+    let rng = seed * 7919 + 17
+    for _ in 0u64..300 {
+        rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let dice = rng >> 33
+        if dice % 5 < 3 {
+            let want = dice / 5 % 90 + 1
+            let align = 1u64 << (dice / 500 % 6)
+            let expect: Option<u64> = .None
+            for at in 0..size {
+                if expect is .None && at % align == 0 && at + want <= size && !(used.view_of()[at..at + want].any({ u => u })) { expect = .Some(at) }
+            }
+            let got = r.take(want, align)
+            assert got == expect
+            if got is .Some(at) {
+                for k in at..at + want { used[k] = true }
+                held.push((at, want))
+            }
+        } else if held.len() > 0 {
+            let (at, n) = held.swap_remove(dice / 5 % held.len())?
+            for k in at..at + n { used[k] = false }
+            r.give(at, n)
+        }
+    }
+    for h in held { r.give(h.0, h.1) }
+    assert r.is_unused()
+}
+
+test "a ring wraps, waits for the oldest submission and never splits a reservation" {
+    let r = Ring.new(256)
+    assert r.reserve(100, 64) == .Some(0)
+    r.close(1)
+    assert r.reserve(100, 64) == .Some(128)
+    r.close(2)
+    assert r.reserve(40, 64) == .None
+    r.release(1)
+    assert r.reserve(40, 64) == .Some(0)
+    assert r.reserve(100, 64) == .None
+    r.close(3)
+    r.release(3)
+    assert r.reserve(256, 64) == .Some(0)
+    assert r.reserve(1, 1) == .None
+}
+
+test "a handle dies with its value and its slot is used again" {
+    let s: Slots<str> = Slots.new()
+    let a = s.put("one")
+    let b = s.put("two")
+    assert s.find(a.0, a.1) is .Some("one")
+    assert s.take(a.0, a.1) == .Some("one")
+    assert s.take(a.0, a.1) == .None
+    let c = s.put("three")
+    assert c.0 == a.0 && c.1 != a.1
+    assert s.find(a.0, a.1) is .None
+    assert s.find(b.0, b.1) is .Some("two")
+    assert s.drain().len() == 2
+}

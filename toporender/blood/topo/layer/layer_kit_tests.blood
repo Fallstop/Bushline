@@ -1,0 +1,99 @@
+namespace topo
+
+// What the layer tests share: a phone's screen over a small pack near Wellington, and a check of
+// what is really on that screen.
+
+priv const LAYER_WIDTH: u32 = 700
+priv const LAYER_HEIGHT: u32 = 900
+/// About 4 m a pixel at Wellington; the zoom twice as close is one more.
+priv const LAYER_ZOOM: f64 = 13.84
+
+priv fn layer_test_origin() -> Ground { Ground { x: 1_748_000.0, y: 5_426_000.0 } }
+
+/// A square of `side` kilometres in tiles of 1, 2, 4 and 8 kilometres, for views up to 10 m a pixel.
+priv fn layer_test_pack(side: i32) -> Pack {
+    let keys: Vec<Key> = []
+    for level in 0u8..4 {
+        let n = side >> level.to_i32()
+        for i in 0..n * n { keys.push(kit_key(level, i % n, i / n)) }
+    }
+    kit_pack(layer_test_origin(), keys)
+}
+
+/// The point `x` metres east and `y` north of the pack's corner.
+priv fn layer_test_at(x: f64, y: f64) -> LngLat {
+    let o = layer_test_origin()
+    Ground { x: o.x + x, y: o.y + y }.to_lnglat()
+}
+
+priv fn layer_test_camera(at: LngLat, z: f64, bearing: f64, moving: bool) -> Camera {
+    let mercator = mercator_camera(at, z, bearing, LAYER_WIDTH.to_f64(), LAYER_HEIGHT.to_f64())
+    Camera { mercator, size: (LAYER_WIDTH, LAYER_HEIGHT), zoom: z, moving }
+}
+
+/// A slice this small spreads each cell drawn ahead over several frames.
+priv fn layer_test_options() -> LayerOptions {
+    LayerOptions { tile_bytes: 67_108_864, cell_bytes: 67_108_864, slice: 20 }
+}
+
+/// One frame, 16 ms after the last.
+priv fn layer_test_frame(mut l: Layer, packs: [Pack], camera: Camera) -> LayerFrame
+    needs { Press, Loader, std.sys.Clock, std.sys.Clock.TestControl } fails { PressError }
+{
+    std.sys.Clock.Test.advance(std.time.millis(16))
+    l.frame(packs, camera)?
+}
+
+/// Frames at rest until the layer has nothing more to do. How many cells that drew.
+priv fn layer_test_settle(mut l: Layer, packs: [Pack], camera: Camera) -> u32
+    needs { Press, Loader, std.sys.Clock, std.sys.Clock.TestControl, std.test.Asserts } fails { PressError }
+{
+    let rest = Camera { moving: false, ..camera }
+    let (drawn, quiet) = (0u32, 0u32)
+    for _ in 0..400 {
+        let f = layer_test_frame(mut l, packs, rest)?
+        drawn += f.rendered
+        if f.more || f.loading || f.rendered > 0 || f.missing > 0 { quiet = 0 } else { quiet += 1 }
+        if quiet == 3 { return drawn }
+    }
+    assert false
+    drawn
+}
+
+/// How many points of a grid over the screen lie on the pack's ground, a square of `side`
+/// kilometres, and show none of it: no quad covers them whose target was printed with a tile there.
+priv fn layer_test_holes(side: i32, camera: Camera, f: LayerFrame) -> u64 needs { PressJournal } {
+    let backs: Vec<Affine> = []
+    let printed: Vec<Vec<Box>> = []
+    for q in f.quads {
+        let m = q.to_px
+        let onto = Affine { a: m[0].to_f64(), b: m[1].to_f64(), c: m[2].to_f64(), d: m[3].to_f64(), e: m[4].to_f64(), f: m[5].to_f64() }
+        backs.push(onto.inverse() ?? onto)
+        printed.push(match PressJournal.drawn(q.target) { .Some(done) => done.tiles.clone(), .None => [] })
+    }
+    let o = layer_test_origin()
+    let size = side.to_f64() * KIT_TILE
+    let whole = Box { min_x: o.x, min_y: o.y, max_x: o.x + size, max_y: o.y + size }
+    let holes: u64 = 0
+    for i in 0..24 {
+        for j in 0..30 {
+            let (x, y) = (i.to_f64() * 30.0 + 3.7, j.to_f64() * 30.0 + 4.3)
+            let .Some(g) = camera.mercator.ground(x, y) else { continue }
+            if !layer_test_within(whole, g) { continue }
+            let shown = false
+            for n in 0..backs.len() {
+                let (cx, cy) = backs[n].apply(x, y)
+                let q = f.quads[n]
+                let inside = cx >= -0.01 && cy >= -0.01 && cx <= q.size.0.to_f64() + 0.01 && cy <= q.size.1.to_f64() + 0.01
+                if inside && printed[n].any({ b => layer_test_within(b, g) }) {
+                    shown = true
+                    break
+                }
+            }
+            if !shown { holes += 1 }
+        }
+    }
+    holes
+}
+
+priv fn layer_test_within(b: Box, g: Ground) -> bool { g.x >= b.min_x && g.x < b.max_x && g.y >= b.min_y && g.y < b.max_y }

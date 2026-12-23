@@ -1,0 +1,17 @@
+namespace app
+
+test "the structs are the size Rust has them" {
+    assert std.mem.size_of<WireDevice>() == 32
+    assert std.mem.size_of<WireFrame>() == 184
+    assert std.mem.size_of<WireOptions>() == 72
+    assert std.mem.size_of<WireFrameDone>() == 80
+    assert std.mem.size_of<WireOrder>() == 32
+}
+
+test "an order comes back as the entry it was made from" {
+    let entry = topo.Entry { key: topo.Key { level: 7, x: -3, y: 12 }, offset: 1 << 40, len: 4096 }
+    let back = wire_entry(wire_order(topo.TileJob { pack: 1, entry }))
+    assert back.key == entry.key
+    assert back.offset == entry.offset
+    assert back.len == entry.len
+}

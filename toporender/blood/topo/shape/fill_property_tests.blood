@@ -1,0 +1,116 @@
+namespace topo
+
+/// A ring of horizontal, vertical and diagonal edges on even points, so that all its crossings lie on the grid.
+priv fn shape_octilinear(mut r: std.rand.Rng, mut c: Contours) {
+    let (x, y) = (2 * r.range_i32(4, 13), 2 * r.range_i32(4, 13))
+    let (w, h) = (2 * r.range_i32(1, 5), 2 * r.range_i32(1, 5))
+    let xs: [i32; 8] = match r.below(4) {
+        0 => [x, y, x + w, y, x + w, y + h, x, y + h]
+        1 => [x, y, x, y + h, x + w, y + h, x + w, y]
+        2 => [x - w, y, x, y + w, x + w, y, x, y - w]
+        _ => [x, y, x + w, y, x, y + w, x, y]
+    }
+    shape_ring(mut c, xs)
+}
+
+test "octilinear rings give the exact area, quarter cell by quarter cell" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..40 {
+        // Four times the size, so that the middle of each quarter of a cell is a point.
+        let (c, large) = (Contours.new(), Contours.new())
+        for _ in 0..1 + r.below(7) { shape_octilinear(mut r, mut c) }
+        large = c.clone()
+        for p in mut large.points { p = Point { x: 4 * p.x, y: 4 * p.y } }
+        for winding in [Winding.EvenOdd, Winding.NonZero] {
+            let t = shape_filled(c, winding)
+            let quarters: i64 = 0
+            for x in 0..40i32 {
+                for y in 0..40i32 {
+                    for q in [Point { x: 4 * x + 2, y: 4 * y + 1 }, Point { x: 4 * x + 2, y: 4 * y + 3 }, Point { x: 4 * x + 1, y: 4 * y + 2 }, Point { x: 4 * x + 3, y: 4 * y + 2 }] {
+                        if shape_filled_at(winding, shape_winding(large, q)) { quarters += 1 }
+                    }
+                }
+            }
+            let area = shape_area(t) ?? -1
+            assert 2 * area == quarters
+            assert shape_sealed(c, t)
+        }
+    }
+}
+
+/// Random rings of up to `size` points within `span` of the middle, some points repeated from ring to ring.
+priv fn shape_scribble(mut r: std.rand.Rng, size: u64, span: i32) -> Contours {
+    let c = Contours.new()
+    for _ in 0..1 + r.below(4) {
+        let xs: Vec<i32> = []
+        for _ in 0..3 + r.below(size) {
+            let old = c.points.len()
+            let p = if old > 0 && r.below(5) == 0 { c.points[r.below(old)] } else {
+                Point { x: r.range_i32(- span, span), y: r.range_i32(- span, span) }
+            }
+            xs.push(p.x)
+            xs.push(p.y)
+        }
+        shape_ring(mut c, xs)
+    }
+    c
+}
+
+priv fn check_scribble(mut r: std.rand.Rng, c: Contours, span: i32) -> bool {
+    for winding in [Winding.EvenOdd, Winding.NonZero] {
+        let t = shape_filled(c, winding)
+        if shape_area(t) is .None { return false }
+        for _ in 0..150 {
+            let q = Point { x: r.range_i32(- span, span), y: r.range_i32(- span, span) }
+            if !shape_clear(c, q, 1) { continue }
+            let (within, inside) = shape_holds(t, q)
+            let expected = shape_filled_at(winding, shape_winding(c, q))
+            if expected != (within > 0) || inside > 1 { return false }
+        }
+    }
+    true
+}
+
+test "random rings cover what their winding says, away from the edges" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for span in [8i32, 30, 1000, 100_000, 536_870_911] {
+        for size in [3u64, 10, 40] {
+            for _ in 0..6 {
+                let c = shape_scribble(mut r, size, span)
+                assert check_scribble(mut r, c, span)
+            }
+        }
+    }
+}
+
+/// Simple outlines round the middle: random radii at rising angles, with holes and islands inside each other.
+test "nested star shapes give the exact area" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..20 {
+        let c = Contours.new()
+        let twice: i64 = 0
+        let sign: i64 = 1
+        let outer: f64 = 1.0e6
+        for _ in 0..1 + r.below(4) {
+            let count = 3 + r.below(200)
+            let xs: Vec<i32> = []
+            for i in 0..count {
+                let angle = std.f64.TAU * i.to_f64() / count.to_f64()
+                let radius = outer * r.range_f64(0.5, 1.0)
+                xs.push((radius * angle.cos()).to_i32())
+                xs.push((radius * angle.sin()).to_i32())
+            }
+            let start = c.points.len()
+            shape_ring(mut c, xs)
+            for i in 0..count { twice += sign * shape_turn(Point { x: 0, y: 0 }, c.points[start + i], c.points[start + (i + 1) % count]) }
+            sign = - sign
+            // Inside every chord of the ring before.
+            outer *= 0.2
+        }
+        let t = shape_filled(c, .EvenOdd)
+        assert shape_area(t) == .Some(twice)
+        assert t.points.len() == c.points.len()
+        // Two fewer than its corners for an outline, two more for its hole.
+        assert t.indices.len() / 3 == c.points.len() - 2 * (c.rings.len() % 2)
+    }
+}

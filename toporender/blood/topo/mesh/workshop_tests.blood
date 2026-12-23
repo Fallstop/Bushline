@@ -1,0 +1,40 @@
+namespace topo
+
+test "a workshop prepares every tile of a pack and survives a bad block" {
+    let bytes = pack_sample_pack(4, 6000.0, 0)
+    let pack = Pack.open(bytes)?
+    let workshop = Workshop.new()
+    for entry in pack.entries {
+        let block = bytes.view_of()[entry.offset..entry.offset + entry.len.to_u64()]
+        let sheet = workshop.prepare(pack, entry, block)?
+        let own = pack.tile_box(entry.key)
+        assert sheet.mesh.origin == Ground { x: own.min_x, y: own.min_y } && sheet.mesh.metres_per_mm == 50.0
+        assert sheet.mesh.clip.max_x == own.width().to_f32()
+        assert sheet.tints.len() == 1 && sheet.samples.len() == 6 && sheet.bytes() > 6
+        assert (try workshop.prepare(pack, entry, b"not zstd")).is_err()
+    }
+}
+
+/// What two sheets of a tile have to share.
+priv fn workshop_same(a: Sheet, b: Sheet) -> bool {
+    a.mesh.grid == b.mesh.grid && a.mesh.corners == b.mesh.corners && a.short == b.short && a.mesh.indices == b.mesh.indices
+        && a.mesh.bends == b.mesh.bends && a.mesh.strips == b.mesh.strips && a.mesh.commands == b.mesh.commands
+}
+
+test "a tile meshed while it is read is the tile meshed afterwards, and letting go of scratch changes nothing" {
+    let bytes = pack_sample_pack(4, 6000.0, 0)
+    let pack = Pack.open(bytes)?
+    let workshop = Workshop.new()
+    // As if a tile with very many points had come first.
+    workshop.scene.points.reserve(1_000_000)
+    for i in 0..3 * WORKSHOP_TILES {
+        let entry = pack.entries[i % pack.entries.len()]
+        let block = bytes.view_of()[entry.offset..entry.offset + entry.len.to_u64()]
+        let (unpacker, scene, mesher) = (Unpacker.new(), Scene.new(), Mesher.new())
+        unpacker.unpack(block, mut scene)?
+        let after = mesher.sheet(pack.style, mut scene, pack.tile_box(entry.key))
+        assert !after.mesh.commands.is_empty()
+        assert workshop_same(workshop.prepare(pack, entry, block)?, after)
+    }
+    assert workshop.scene.points.cap() < 1_000_000
+}

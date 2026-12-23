@@ -1,0 +1,54 @@
+namespace topo
+
+/// How much of the requested map a screen shows. A missed tile ahead of a pan is not a hole in the
+/// map, so only the screen itself counts.
+@derive(Copy, Eq, Show)
+pub enum Detail {
+    Normal
+    /// Some tiles on screen could not be had.
+    Partial
+    /// None could.
+    Missing
+    /// None could, and a coarser level stands in.
+    Reduced
+}
+
+/// The level to show when `preferred` is wanted over `wanted` and `view` is on screen: another only
+/// when every tile of `preferred` on screen failed, and only of the same pack. The nearest level
+/// serves, the coarser of two equally near.
+priv fn map_local_level(m: MapView, pack: Pack, preferred: u8, wanted: Box, view: () -> Box) -> u8 {
+    if !m.options.local_levels || !(map_gaps(m, pack, preferred, view) is .Missing) { return preferred }
+    let best = preferred
+    let nearest: u64 = std.u64.MAX
+    for level in m.levels {
+        if level == preferred || level > MAX_MAP_LEVEL { continue }
+        let (a, b) = (level.to_u64(), preferred.to_u64())
+        let away = if a > b { a - b } else { b - a }
+        // Ascending levels, so an equally near later one is the coarser.
+        if away <= nearest && map_can_stand_in(m, pack, level, view(), wanted) {
+            best = level
+            nearest = away
+        }
+    }
+    best
+}
+
+/// A small screen may already have the finer tiles from a closer look, but a wide one must not
+/// turn into hundreds of requests.
+priv fn map_can_stand_in(m: MapView, pack: Pack, level: u8, view: Box, wanted: Box) -> bool {
+    let grid = pack.grid(level)
+    let most = (wanted.width() / grid.size).ceil() * (wanted.height() / grid.size).ceil()
+    if most > MAX_VISIBLE.to_f64() || grid.count(wanted) > MAX_VISIBLE { return false }
+    let keys: Vec<Key> = []
+    grid.cover(view, mut keys)
+    keys.any { k => map_has(m, pack, k) && !m.failed.contains(k) }
+}
+
+/// What failed tiles leave of `level` over `view`.
+priv fn map_gaps(m: MapView, pack: Pack, level: u8, view: () -> Box) -> Detail {
+    if m.failed.is_empty() { return .Normal }
+    let keys: Vec<Key> = []
+    pack.grid(level).cover(view(), mut keys)
+    if !keys.any({ k => m.failed.contains(k) }) { return .Normal }
+    if keys.any({ k => map_has(m, pack, k) && !m.failed.contains(k) }) { .Partial } else { .Missing }
+}

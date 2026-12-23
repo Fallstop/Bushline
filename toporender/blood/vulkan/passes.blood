@@ -1,0 +1,124 @@
+namespace vulkan
+
+/// Render passes for the plates, by samples and by whether a run opens or finishes them, and the one that composes.
+@derive(Copy)
+priv struct Passes { priv plates: [u64; 8], pub compose: u64 }
+
+/// The pass for a run. The passes for one sample count are compatible, so any of them can build its pipelines.
+@inline priv fn pass_for(p: Passes, samples: u32, first: bool, last: bool) -> u64 { p.plates[pass_index(samples, first, last)] }
+
+priv fn pass_index(samples: u32, first: bool, last: bool) -> u64 {
+    (if samples > 1 { 4 } else { 0 }) + (if first { 1 } else { 0 }) + (if last { 2 } else { 0 })
+}
+
+priv fn gpu_make_passes(mut g: Gpu) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let plates: [u64; 8] = [0; 8]
+    for samples in [1u32, 4] {
+        for first in [false, true] {
+            for last in [false, true] { plates[pass_index(samples, first, last)] = gpu_plates_pass(mut g, samples, first, last)? }
+        }
+    }
+    g.passes = Passes { plates, compose: gpu_compose_pass(mut g)? }
+}
+
+/// Two targets. The first run clears them, later ones carry on, and the last leaves single-sample plates to be
+/// read by composition. Multisampled contents are stored only while another run is to come.
+priv fn gpu_plates_pass(mut g: Gpu, samples: u32, first: bool, last: bool) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let smooth = samples > 1
+    let drawn = vk.AttachmentDescription {
+        format: vk.FORMAT_RGBA8, samples
+        load: if first { vk.LOAD_CLEAR } else { vk.LOAD }
+        store: if smooth && last { vk.STORE_DONT_CARE } else { vk.STORE }
+        before: if first { vk.LAYOUT_UNDEFINED } else { vk.LAYOUT_COLOUR }
+        after: if last && !smooth { vk.LAYOUT_SAMPLED } else { vk.LAYOUT_COLOUR }
+    }
+    let resolved = vk.AttachmentDescription {
+        format: vk.FORMAT_RGBA8, samples: 1
+        load: vk.LOAD_DONT_CARE, store: vk.STORE
+        before: vk.LAYOUT_UNDEFINED, after: vk.LAYOUT_SAMPLED
+    }
+    let resolves = smooth && last
+    let into = [vk.AttachmentReference { attachment: 0, layout: vk.LAYOUT_COLOUR }, vk.AttachmentReference { attachment: 1, layout: vk.LAYOUT_COLOUR }]
+    let onto = [vk.AttachmentReference { attachment: 2, layout: vk.LAYOUT_COLOUR }, vk.AttachmentReference { attachment: 3, layout: vk.LAYOUT_COLOUR }]
+    let dependencies = [
+        // The plates may have just been composed from, or printed on by the run before.
+        vk.SubpassDependency {
+            from: vk.SUBPASS_EXTERNAL, to: 0
+            from_stages: vk.STAGE_COLOUR_OUTPUT | vk.STAGE_FRAGMENT, to_stages: vk.STAGE_COLOUR_OUTPUT
+            from_access: vk.ACCESS_COLOUR_WRITE, to_access: vk.ACCESS_COLOUR_READ | vk.ACCESS_COLOUR_WRITE
+        }
+        vk.SubpassDependency {
+            from: 0, to: vk.SUBPASS_EXTERNAL
+            from_stages: vk.STAGE_COLOUR_OUTPUT, to_stages: vk.STAGE_FRAGMENT
+            from_access: vk.ACCESS_COLOUR_WRITE, to_access: vk.ACCESS_SHADER_READ
+        }
+    ]
+    g.nest.clear()
+    let attachments = [drawn, drawn, resolved, resolved]
+    let used: u64 = if resolves { 4 } else { 2 }
+    let colours = g.nest.put(into, { to, xs, n => vk.Memory.references(to, xs, n) })
+    let resolve_refs = if resolves { g.nest.put(onto, { to, xs, n => vk.Memory.references(to, xs, n) }) } else { 0 }
+    gpu_render_pass(mut g, attachments[..used], 2, colours, resolve_refs, dependencies)?
+}
+
+/// One target, covered completely. It ends ready to be sampled, and `read` copies it from there.
+priv fn gpu_compose_pass(mut g: Gpu) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let target = [vk.AttachmentDescription {
+        format: TARGET_FORMAT, samples: 1
+        load: vk.LOAD_DONT_CARE, store: vk.STORE
+        before: vk.LAYOUT_UNDEFINED, after: vk.LAYOUT_SAMPLED
+    }]
+    let dependencies = [
+        vk.SubpassDependency {
+            from: vk.SUBPASS_EXTERNAL, to: 0
+            from_stages: vk.STAGE_COLOUR_OUTPUT | vk.STAGE_FRAGMENT | vk.STAGE_TRANSFER, to_stages: vk.STAGE_COLOUR_OUTPUT
+            from_access: vk.ACCESS_COLOUR_WRITE, to_access: vk.ACCESS_COLOUR_WRITE
+        }
+        vk.SubpassDependency {
+            from: 0, to: vk.SUBPASS_EXTERNAL
+            from_stages: vk.STAGE_COLOUR_OUTPUT, to_stages: vk.STAGE_FRAGMENT | vk.STAGE_TRANSFER
+            from_access: vk.ACCESS_COLOUR_WRITE, to_access: vk.ACCESS_SHADER_READ | vk.ACCESS_TRANSFER_READ
+        }
+    ]
+    g.nest.clear()
+    let colours = g.nest.put([vk.AttachmentReference { attachment: 0, layout: vk.LAYOUT_COLOUR }], { to, xs, n => vk.Memory.references(to, xs, n) })
+    gpu_render_pass(mut g, target, 1, colours, 0, dependencies)?
+}
+
+/// `colours` and `resolves` are addresses already in the nest.
+priv fn gpu_render_pass(mut g: Gpu, attachments: [vk.AttachmentDescription], colour_count: u32, colours: u64, resolves: u64, dependencies: [vk.SubpassDependency]) -> u64
+    needs { vk.Api, vk.Memory } fails { topo.PressError }
+{
+    let subpasses = g.nest.put([vk.SubpassDescription { colour_count, colours, resolves }], { to, xs, n => vk.Memory.subpasses(to, xs, n) })
+    let attachment_count = attachments.len().to_u32()
+    let attachments_at = g.nest.put(attachments, { to, xs, n => vk.Memory.attachments(to, xs, n) })
+    let dependencies_at = g.nest.put(dependencies, { to, xs, n => vk.Memory.dependencies(to, xs, n) })
+    let pass: u64 = 0
+    check(vk.Api.create_render_pass(g.link.device, vk.RenderPassCreateInfo {
+        attachment_count, attachments: attachments_at, subpasses
+        dependency_count: dependencies.len().to_u32(), dependencies: dependencies_at
+    }, 0, mut pass))?
+    g.fixtures.push(.RenderPass(pass))
+    pass
+}
+
+priv fn gpu_framebuffer(mut g: Gpu, pass: u64, views: [u64], width: u32, height: u32) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    g.nest.clear()
+    let at = g.nest.put(views, { to, xs, n => vk.Memory.longs(to, xs, n) })
+    let framebuffer: u64 = 0
+    check(vk.Api.create_framebuffer(g.link.device, vk.FramebufferCreateInfo {
+        pass, view_count: views.len().to_u32(), views: at, width, height
+    }, 0, mut framebuffer))?
+    framebuffer
+}
+
+/// Begin `pass` over all of `framebuffer`, cleared to nothing where the pass clears.
+priv fn gpu_begin_pass(mut g: Gpu, commands: u64, pass: u64, framebuffer: u64, width: u32, height: u32) needs { vk.Api, vk.Memory } {
+    g.nest.clear()
+    let nothing: [f32; 8] = [0.0; 8]
+    let clears = g.nest.put(nothing, { to, xs, n => vk.Memory.floats(to, xs, n) })
+    let area = vk.Rect { extent: vk.Extent2 { width, height } }
+    vk.Api.begin_pass(commands, vk.RenderPassBeginInfo { pass, framebuffer, area, clear_count: 2, clears }, 0)
+    vk.Api.set_viewport(commands, 0, 1, vk.Viewport { width: width.to_f32(), height: height.to_f32() })
+    vk.Api.set_scissor(commands, 0, 1, area)
+}

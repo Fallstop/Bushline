@@ -1,0 +1,64 @@
+namespace topo
+
+/// A plane map: x' = a x + b y + c, y' = d x + e y + f.
+@derive(Copy, Eq, Show)
+pub struct Affine { pub a: f64, pub b: f64, pub c: f64, pub d: f64, pub e: f64, pub f: f64 }
+
+pub fn Affine.apply(m: Affine, x: f64, y: f64) -> (f64, f64) {
+    (m.a * x + m.b * y + m.c, m.d * x + m.e * y + m.f)
+}
+
+/// `outer` after `inner`.
+pub fn Affine.after(outer: Affine, inner: Affine) -> Affine {
+    Affine {
+        a: outer.a * inner.a + outer.b * inner.d
+        b: outer.a * inner.b + outer.b * inner.e
+        c: outer.a * inner.c + outer.b * inner.f + outer.c
+        d: outer.d * inner.a + outer.e * inner.d
+        e: outer.d * inner.b + outer.e * inner.e
+        f: outer.d * inner.c + outer.e * inner.f + outer.f
+    }
+}
+
+/// `None` for a map that flattens the plane.
+pub fn Affine.inverse(m: Affine) -> Option<Affine> {
+    let det = m.a * m.e - m.b * m.d
+    if !det.is_finite() || det == 0.0 { return .None }
+    let (p, q, r, s) = (m.e / det, -m.b / det, -m.d / det, m.a / det)
+    .Some(Affine { a: p, b: q, c: -(p * m.c + q * m.f), d: r, e: s, f: -(r * m.c + s * m.f) })
+}
+
+/// Lengths grow by this factor, for a map that keeps shape.
+pub fn Affine.scale(m: Affine) -> f64 { (m.a * m.e - m.b * m.d).abs().sqrt() }
+
+/// The turn, radians.
+pub fn Affine.turn(m: Affine) -> f64 { m.d.atan2(m.a) }
+
+/// `m`, then a zoom of `k` about the point (`x`, `y`) of its output.
+pub fn Affine.zoomed(m: Affine, k: f64, x: f64, y: f64) -> Affine {
+    Affine { a: k, b: 0.0, c: x * (1.0 - k), d: 0.0, e: k, f: y * (1.0 - k) }.after(m)
+}
+
+/// `m` with its output moved by (`x`, `y`).
+pub fn Affine.shifted(m: Affine, x: f64, y: f64) -> Affine { Affine { c: m.c + x, f: m.f + y, ..m } }
+
+/// The box round the image of the box `r`.
+pub fn Affine.bounds(m: Affine, r: Rect) -> Rect {
+    let (x, y) = m.apply(r.x0, r.y0)
+    let out = Rect { x0: x, y0: y, x1: x, y1: y }
+    for (px, py) in [(r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1)] {
+        let (x, y) = m.apply(px, py)
+        out = out.including(x, y)
+    }
+    out
+}
+
+/// A pixel rectangle, y down.
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x0: f64, pub y0: f64, pub x1: f64, pub y1: f64 }
+
+pub fn Rect.of_size(w: f64, h: f64) -> Rect { Rect { x0: 0.0, y0: 0.0, x1: w, y1: h } }
+
+pub fn Rect.including(r: Rect, x: f64, y: f64) -> Rect {
+    Rect { x0: r.x0.min(x), y0: r.y0.min(y), x1: r.x1.max(x), y1: r.y1.max(y) }
+}

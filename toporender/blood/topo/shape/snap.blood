@@ -1,0 +1,308 @@
+// Kernel: snap rounding that rules edges out by their boxes, eight at a time, and looks at each pair that is left once.
+// Reference: topo/shape/plain_snap_tests.blood#plain_snap_round
+// Test: topo/shape/plain_tests.blood#snap rounding bends edges as the plain one does
+namespace topo
+
+/// Snap rounding (Hobby's): every ring point and every rounded crossing is hot, and each edge bends to run through
+/// the hot points whose unit pixel it touches. The bent edges meet only at their ends or along their whole length.
+/// If all the crossings lie on the grid nothing needs to move, and edges are only split at the points they pass through.
+///
+/// Edges that follow each other in a ring lie close together, so they are kept in packs of eight with a box round each
+/// pack: comparing boxes eight at a time rules out nearly every pair.
+priv struct FillSnap {
+    /// The result, one ring for each ring that encloses anything.
+    points: Vec<Point>
+    rings: Vec<Span>
+    /// Whether every crossing lay on the grid.
+    exact: bool
+    /// Eight edges to a pack, each to the next ring's first edge made up with edges that lie nowhere.
+    edges: Vec<SnapEdge>
+    packs: Vec<SnapBoxes>
+    /// The packs' own boxes, eight to an entry.
+    covers: Vec<SnapBoxes>
+    /// Rounded crossings, and the packs whose box meets the one in hand.
+    crossings: Vec<Point>
+    near: Vec<u32>
+    bends: SnapBends
+    /// Those of the edge in hand, in order.
+    hits: Vec<SnapBend>
+}
+
+@derive(Copy)
+priv struct SnapEdge { a: Point, b: Point }
+
+@derive(Copy)
+priv struct SnapBoxes { min_x: [i32; 8], min_y: [i32; 8], max_x: [i32; 8], max_y: [i32; 8] }
+
+/// A hot point on an edge, by how far along it lies.
+@derive(Copy, Eq, Ord)
+priv struct SnapHit { along: i64, x: i32, y: i32 }
+
+/// Where a hot point bends an edge; `on` if it lies right on it. `next` is another one of the same edge.
+@derive(Copy)
+priv struct SnapBend { hit: SnapHit, on: bool, next: u32 }
+
+/// The bends of all edges in no order, and one of each edge's or `SHAPE_NONE`.
+priv struct SnapBends { all: Vec<SnapBend>, first: Vec<u32> }
+
+priv fn fill_snap_new() -> FillSnap {
+    FillSnap { points: [], rings: [], exact: true, edges: [], packs: [], covers: [], crossings: [], near: [], bends: SnapBends { all: [], first: [] }, hits: [] }
+}
+
+/// Boxes that meet nothing.
+priv const SNAP_NOWHERE: SnapBoxes = SnapBoxes {
+    min_x: [std.i32.MAX; 8], min_y: [std.i32.MAX; 8], max_x: [std.i32.MIN; 8], max_y: [std.i32.MIN; 8]
+}
+
+/// Leave the snapped outlines in `points` and `rings`.
+priv fn snap_round(mut s: FillSnap, points: [Point], rings: [Span]) {
+    s.rings.clear()
+    s.edges.clear()
+    s.packs.clear()
+    s.covers.clear()
+    s.crossings.clear()
+    s.bends.all.clear()
+    s.bends.first.clear()
+    s.exact = true
+    for ring in rings {
+        if ring.len() < 3 { continue }
+        let start = s.edges.len()
+        let a = points[ring.end - 1]
+        for b in points[ring.start..ring.end] {
+            if a != b {
+                s.edges.push(SnapEdge { a, b })
+                s.bends.first.push(SHAPE_NONE)
+            }
+            a = b
+        }
+        for i in start..s.edges.len() {
+            let j = if i + 1 == s.edges.len() { start } else { i + 1 }
+            snap_follow(mut s.bends, i, s.edges[i], j, s.edges[j])
+        }
+        // The rings' spans count edges until every edge is bent.
+        s.rings.push(Span { start: start.to_u32(), end: s.edges.len().to_u32() })
+        snap_pack(mut s, start)
+        let nothing = Point { x: 0, y: 0 }
+        while s.edges.len() % 8 != 0 {
+            s.edges.push(SnapEdge { a: nothing, b: nothing })
+            s.bends.first.push(SHAPE_NONE)
+        }
+    }
+    for i in 0..s.packs.len() { snap_meet(mut s, i) }
+    for p in s.crossings { snap_heat(s.edges, s.packs, s.covers, mut s.bends, p) }
+    snap_write(mut s)
+}
+
+/// Pack the edges from `start` on.
+priv fn snap_pack(mut s: FillSnap, start: u64) {
+    let at = start
+    while at < s.edges.len() {
+        let boxes = SNAP_NOWHERE
+        let (min_x, min_y, max_x, max_y) = (std.i32.MAX, std.i32.MAX, std.i32.MIN, std.i32.MIN)
+        for k in 0..std.num.min(8u64, s.edges.len() - at) {
+            let e = s.edges[at + k]
+            boxes.min_x[k] = std.num.min(e.a.x, e.b.x)
+            boxes.min_y[k] = std.num.min(e.a.y, e.b.y)
+            boxes.max_x[k] = std.num.max(e.a.x, e.b.x)
+            boxes.max_y[k] = std.num.max(e.a.y, e.b.y)
+            min_x = std.num.min(min_x, boxes.min_x[k])
+            min_y = std.num.min(min_y, boxes.min_y[k])
+            max_x = std.num.max(max_x, boxes.max_x[k])
+            max_y = std.num.max(max_y, boxes.max_y[k])
+        }
+        let (row, lane) = (s.packs.len() / 8, s.packs.len() % 8)
+        if lane == 0 { s.covers.push(SNAP_NOWHERE) }
+        s.covers[row].min_x[lane] = min_x
+        s.covers[row].min_y[lane] = min_y
+        s.covers[row].max_x[lane] = max_x
+        s.covers[row].max_y[lane] = max_y
+        s.packs.push(boxes)
+        at += 8
+    }
+}
+
+/// Which of eight boxes meet the box from `a` to `b`, a bit each. Touching counts.
+@inline(always) priv fn snap_meeting(boxes: SnapBoxes, a: Point, b: Point) -> u32 {
+    let across = (std.simd.i32x8.from_array(boxes.min_x) <= std.simd.i32x8.splat(b.x)) & (std.simd.i32x8.from_array(boxes.max_x) >= std.simd.i32x8.splat(a.x))
+    let up = (std.simd.i32x8.from_array(boxes.min_y) <= std.simd.i32x8.splat(b.y)) & (std.simd.i32x8.from_array(boxes.max_y) >= std.simd.i32x8.splat(a.y))
+    (across & up).bitmask()
+}
+
+/// List the packs from `first` on whose box meets that from `a` to `b`.
+priv fn snap_find_near(mut s: FillSnap, a: Point, b: Point, first: u64) {
+    s.near.clear()
+    for row in first / 8..s.covers.len() {
+        let left = snap_meeting(s.covers[row], a, b)
+        while left != 0 {
+            let i = 8 * row + left.trailing_zeros().to_u64()
+            left &= left - 1
+            if i >= first { s.near.push(i.to_u32()) }
+        }
+    }
+}
+
+/// Compare a pack's edges with each other and with those of later packs, all but those that follow each other in a ring.
+priv fn snap_meet(mut s: FillSnap, pack: u64) {
+    let boxes = s.packs[pack]
+    let (own_a, own_b) = snap_corners(s.covers[pack / 8], pack % 8)
+    snap_find_near(mut s, own_a, own_b, pack)
+    for i in 0..s.near.len() {
+        let other = s.near[i].to_u64()
+        // Few of the edges come near another pack.
+        let lanes: u32 = 0xff
+        if other != pack {
+            let (a, b) = snap_corners(s.covers[other / 8], other % 8)
+            lanes = snap_meeting(boxes, a, b)
+        }
+        while lanes != 0 {
+            let lane = lanes.trailing_zeros()
+            lanes &= lanes - 1
+            let (a, b) = snap_corners(boxes, lane.to_u64())
+            let left = snap_meeting(s.packs[other], a, b)
+            // In its own pack an edge looks past itself and the next one.
+            if other == pack { left &= 0xfcu32 << lane }
+            while left != 0 {
+                snap_pair(mut s, 8 * pack + lane.to_u64(), 8 * other + left.trailing_zeros().to_u64())
+                left &= left - 1
+            }
+        }
+    }
+}
+
+@inline(always) priv fn snap_corners(boxes: SnapBoxes, lane: u64) -> (Point, Point) {
+    (Point { x: boxes.min_x[lane], y: boxes.min_y[lane] }, Point { x: boxes.max_x[lane], y: boxes.max_y[lane] })
+}
+
+/// `snap_pair` for edge `i`, which is `e`, and `j`, which is `g` and begins where `e` ends. They never cross, and touch
+/// each other only if the ring turns back both across and up.
+@overflow(wrap)
+@inline(always) priv fn snap_follow(mut bends: SnapBends, i: u64, e: SnapEdge, j: u64, g: SnapEdge) {
+    let (way, next) = (fill_way(e.a, e.b), fill_way(g.a, g.b))
+    let (across, up) = (way.x.to_i64() * next.x.to_i64(), way.y.to_i64() * next.y.to_i64())
+    if std.num.max(across, up) > 0 { return }
+    snap_touch(mut bends, i, e, g.b, shape_turn(e.a, e.b, g.b))
+    snap_touch(mut bends, j, g, e.a, shape_turn(g.a, g.b, e.a))
+}
+
+/// Note where two edges cross and whether the second point of either touches the other. Every ring point is the
+/// second of one edge, so that covers them all.
+@inline(always) priv fn snap_pair(mut s: FillSnap, i: u64, j: u64) {
+    let (e, g) = (s.edges[i], s.edges[j])
+    let (c, d) = (shape_turn(e.a, e.b, g.a), shape_turn(e.a, e.b, g.b))
+    snap_touch(mut s.bends, i, e, g.b, d)
+    snap_touch(mut s.bends, j, g, e.b, shape_turn(g.a, g.b, e.b))
+    if c != 0 && d != 0 && c > 0 != d > 0 && snap_crossing(e, g) is .Some(crossing) {
+        s.exact = s.exact && crossing.exact
+        s.crossings.push(crossing.at)
+    }
+}
+
+/// How far a number is from 0.
+@overflow(wrap)
+@inline(always) priv fn snap_size(x: i64) -> i64 { if x < 0 { - x } else { x } }
+
+/// Bend edge `i`, which is `e`, if it touches the pixel of `p`, given the turn from it to there.
+@overflow(wrap)
+@inline(always) priv fn snap_touch(mut bends: SnapBends, i: u64, e: SnapEdge, p: Point, turn: i64) {
+    let (dx, dy) = (e.b.x.to_i64() - e.a.x.to_i64(), e.b.y.to_i64() - e.a.y.to_i64())
+    // Twice the turn, against the pixel's reach across the edge. Of the pixel's own corners only
+    // the lower left one belongs to it, so that pixels tile the plane.
+    let off = 2 * turn
+    if snap_size(off) < snap_size(dx) + snap_size(dy) || off == dx - dy { snap_bend(mut bends, i, e, p, off == 0) }
+}
+
+/// Bend edge `i`, whose line touches the pixel of `p`, if `p` lies between its ends.
+@inline(never) priv fn snap_bend(mut bends: SnapBends, i: u64, e: SnapEdge, p: Point, on: bool) {
+    if p == e.a || p == e.b { return }
+    if p.x < std.num.min(e.a.x, e.b.x) || p.x > std.num.max(e.a.x, e.b.x) { return }
+    if p.y < std.num.min(e.a.y, e.b.y) || p.y > std.num.max(e.a.y, e.b.y) { return }
+    let along = (p.x.to_i64() - e.a.x.to_i64()) * (e.b.x.to_i64() - e.a.x.to_i64())
+        + (p.y.to_i64() - e.a.y.to_i64()) * (e.b.y.to_i64() - e.a.y.to_i64())
+    let next = bends.first[i]
+    bends.first[i] = bends.all.len().to_u32()
+    bends.all.push(SnapBend { hit: SnapHit { along, x: p.x, y: p.y }, on, next })
+}
+
+/// Bend every edge that touches the pixel of a rounded crossing.
+priv fn snap_heat(edges: [SnapEdge], packs: [SnapBoxes], covers: [SnapBoxes], mut bends: SnapBends, p: Point) {
+    for row in 0..covers.len() {
+        let near = snap_meeting(covers[row], p, p)
+        while near != 0 {
+            let pack = 8 * row + near.trailing_zeros().to_u64()
+            near &= near - 1
+            let left = snap_meeting(packs[pack], p, p)
+            while left != 0 {
+                let i = 8 * pack + left.trailing_zeros().to_u64()
+                left &= left - 1
+                let e = edges[i]
+                snap_touch(mut bends, i, e, p, shape_turn(e.a, e.b, p))
+            }
+        }
+    }
+}
+
+/// Write the rings with the edges bent.
+priv fn snap_write(mut s: FillSnap) {
+    s.points.clear()
+    for i in 0..s.rings.len() {
+        let ring = s.rings[i]
+        let start = s.points.len().to_u32()
+        for k in ring.start..ring.end {
+            let last = s.edges[k].a
+            s.points.push(last)
+            if s.bends.first[k] == SHAPE_NONE { continue }
+            snap_order(s.bends, s.bends.first[k], mut s.hits)
+            for bend in s.hits {
+                let p = Point { x: bend.hit.x, y: bend.hit.y }
+                // A point may be hot for several reasons.
+                if p == last || (s.exact && !bend.on) { continue }
+                s.points.push(p)
+                last = p
+            }
+        }
+        s.rings[i] = Span { start, end: s.points.len().to_u32() }
+    }
+}
+
+/// List an edge's bends from `first` on by how far along they lie.
+priv fn snap_order(bends: SnapBends, first: u32, mut out: Vec<SnapBend>) {
+    out.clear()
+    let next = first
+    while next != SHAPE_NONE {
+        let bend = bends.all[next]
+        next = bend.next
+        let at = out.len()
+        out.push(bend)
+        while at > 0 && out[at - 1].hit > bend.hit {
+            out[at] = out[at - 1]
+            at -= 1
+        }
+        out[at] = bend
+    }
+}
+
+@derive(Copy)
+priv struct SnapCrossing { at: Point, exact: bool }
+
+/// Where two edges cross between their ends, rounded to the pixel that holds it, and whether it lay on the grid.
+priv fn snap_crossing(e: SnapEdge, g: SnapEdge) -> Option<SnapCrossing> {
+    let (c, d) = (shape_turn(e.a, e.b, g.a), shape_turn(e.a, e.b, g.b))
+    if c == 0 || d == 0 || c > 0 == d > 0 { return .None }
+    let (a, b) = (shape_turn(g.a, g.b, e.a), shape_turn(g.a, g.b, e.b))
+    if a == 0 || b == 0 || a > 0 == b > 0 { return .None }
+    let part = a.abs().to_u64()
+    let whole = part + b.abs().to_u64()
+    let (x, on_x) = snap_part(e.a.x, e.b.x, part, whole)
+    let (y, on_y) = snap_part(e.a.y, e.b.y, part, whole)
+    .Some(SnapCrossing { at: Point { x, y }, exact: on_x && on_y })
+}
+
+/// `a` + (`b` - `a`) * `part` / `whole` to the nearest integer, halves upwards, and whether it was one already.
+priv fn snap_part(a: i32, b: i32, part: u64, whole: u64) -> (i32, bool) {
+    let run = b.to_i64() - a.to_i64()
+    // The quotient fits, since `part` < `whole` < 2^62.
+    let (steps, rest) = std.u64.div_rem_wide(std.u64.mul_wide(run.abs().to_u64(), part), whole) ?? (0, 0)
+    let up: i64 = if rest > whole - rest || (run > 0 && rest == whole - rest) { 1 } else { 0 }
+    let offset = steps.to_i64() + up
+    ((if run > 0 { a.to_i64() + offset } else { a.to_i64() - offset }).to_i32(), rest == 0)
+}

@@ -1,0 +1,47 @@
+namespace app
+
+priv const DIR: str = "/tmp/compiled"
+
+priv fn written(name: str, move bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = CompiledFile.of(DIR, name)
+    if file.pack(move bytes, false) is .Some(parcel) { parcel.write()? }
+}
+
+test "pipelines come back as they were kept, in a folder that was not there" {
+    provide { std.sys.MemFs() } {
+        try {
+            written("a", [1, 2, 3])?
+            let file = CompiledFile.of(DIR, "a")
+            assert file.read() == [1, 2, 3]
+            // Nothing new, so nothing to write.
+            assert file.pack([1, 2, 3], false) is .None
+            assert file.pack([1, 2, 3, 4], false) is .Some(_)
+            assert file.pack([1, 2, 3, 4], false) is .None
+            // Unless that parcel was lost.
+            assert file.pack([1, 2, 3, 4], true) is .Some(_)
+            // Another driver's are its own.
+            let other = CompiledFile.of(DIR, "b")
+            assert other.read().is_empty()
+        } catch { _ => { assert false } }
+    }
+}
+
+test "a file that is not whole is removed" {
+    provide { std.sys.MemFs() } {
+        try {
+            written("a", [1, 2, 3])?
+            let path = "$DIR/topo-pipelines-a"
+            let bytes = std.sys.Fs.read(path)?
+            let _ = bytes.try_pop()
+            std.sys.Fs.write(path, bytes)?
+            let again = CompiledFile.of(DIR, "a")
+            assert again.read().is_empty()
+            assert !std.sys.Fs.exists(path)?
+        } catch { _ => { assert false } }
+    }
+}
+
+test "without a folder nothing is kept" {
+    let file = CompiledFile.of("", "a")
+    assert file.pack([1], false) is .None
+}

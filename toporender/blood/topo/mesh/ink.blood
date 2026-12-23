@@ -1,0 +1,46 @@
+namespace topo
+
+/// The plate and coverage a style colour prints with. A translucent colour is a tint, so it blends with the
+/// paper first. White is no ink at all, and a colour the inks do not know prints solid on the first plate.
+pub fn Inks.assign(inks: Inks, colour: Colour) -> Ink {
+    let r = ink_on_paper(colour.r, colour.a)
+    let g = ink_on_paper(colour.g, colour.a)
+    let b = ink_on_paper(colour.b, colour.a)
+    if r == 255 && g == 255 && b == 255 { return Ink { plate: 0, coverage: 0 } }
+    for known in inks.colours {
+        if known.r == r && known.g == g && known.b == b { return known.ink }
+    }
+    Ink { plate: 0, coverage: 255 }
+}
+
+@inline priv fn ink_on_paper(channel: u8, alpha: u8) -> u8 {
+    let a = alpha.to_f64() / 255.0
+    (255.0 * (1.0 - a) + channel.to_f64() * a).round().to_u8()
+}
+
+/// The low half of `Corner.ink` and `Strip.pen`.
+@inline priv fn ink_word(ink: Ink) -> u32 { ink.coverage.to_u32() | ink.plate.to_u32() << 8 }
+
+/// `Corner.ink` of a pattern fill.
+@inline priv fn ink_of_pattern(pattern: u32) -> u32 { (pattern + 1) << 16 }
+
+/// Whether a mark in this `Corner.ink` would clear nothing: an erase takes away its own ink, and it has none.
+@inline priv fn ink_erases_nothing(ink: u32, blend: Blend) -> bool {
+    blend is .Erase && ink >> 16 == 0 && ink & 255 == 0
+}
+
+/// What a mark of triangles in this `Corner.ink` prints on. Knocking out replaces every plate, and a pattern may hold
+/// any. The rest touch one target, but for ink on the high one that may leave no trace of itself: the alpha of the
+/// low target is what says that something was printed. It is needed for the faintest ink, and for ink that a later
+/// mark erases; `erased` has a bit for each plate that some mark of the tile does erase.
+priv fn ink_plates(ink: u32, blend: Blend, erased: u32) -> PlateSet { ink_plates_from(ink, blend, erased, 4) }
+
+/// The same for lines, whose soft edges fade to nothing: under half strength the ink runs out before the edge does.
+priv fn ink_line_plates(ink: u32, blend: Blend, erased: u32) -> PlateSet { ink_plates_from(ink, blend, erased, 128) }
+
+priv fn ink_plates_from(ink: u32, blend: Blend, erased: u32, faint: u32) -> PlateSet {
+    let plate = ink >> 8 & 255
+    if blend is .KnockOut || ink >> 16 & 255 != 0 { return .All }
+    if plate < 3 { return .Low }
+    if blend is .Overprint && (ink & 255 < faint || erased >> plate & 1 == 1) { .All } else { .High }
+}

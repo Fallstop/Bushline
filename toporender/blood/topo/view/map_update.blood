@@ -1,0 +1,233 @@
+namespace topo
+
+/// Tiles in the order they are wanted: the first `visible` are on screen, the rest ahead of need.
+priv struct Wishes { keys: Vec<Key>, visible: u64 }
+
+priv fn wish_rank(w: Wishes, key: Key) -> Option<u64> { w.keys.find_index({ k => k == key }) }
+priv fn wish_on_screen(w: Wishes, key: Key) -> bool { (wish_rank(w, key) ?? std.u64.MAX) < w.visible }
+
+/// Take in finished tiles, upload, choose what to show over `area` and ask for more. `view` gives the
+/// part of `area` on screen, asked for only once tiles have failed. True while there is more to come
+/// without the view changing.
+pub fn MapView.update(mut m: MapView, pack: Pack, area: Box, upp: f64, view: () -> Box) -> bool
+    needs { Press, Loader, std.sys.Clock } fails { PressError }
+{
+    m.frame += 1
+    m.stats = MapStats.default()
+    // Before any upload, so no tile is drawn without its hatches.
+    m.use_style(pack)?
+    let preferred = m.options.level ?? m.choose_level(pack, area, upp)
+    let failures = m.failed.len()
+    m.level = map_local_level(m, pack, preferred, area, view)
+    map_cover(mut m, pack, area)
+    let wishes = map_wish(mut m, pack, area)
+    map_receive(mut m, wishes)
+    map_upload(mut m, pack.style, wishes)?
+    // What just failed or could not fit is no longer waited for.
+    let wanted = [k for k in wishes.keys[..wishes.visible] if map_usable(m, pack, k)]
+    let more_ahead = map_order(mut m, pack, wanted, wishes.keys[wishes.visible..])
+    map_show(mut m, move wanted, wishes)
+    m.detail = map_gaps(m, pack, m.level, view)
+    if m.detail is .Normal && m.level > preferred { m.detail = .Reduced }
+    m.reselect = m.options.local_levels && m.failed.len() != failures && map_local_level(m, pack, preferred, area, view) != m.level
+    m.reselect || m.ordered.len() > 0 || m.uploading() || more_ahead || m.stats.missing > 0
+}
+
+/// Note the tiles `area` touches. A tile once crowded out may fit beside different ones.
+priv fn map_cover(mut m: MapView, pack: Pack, area: Box) {
+    let covered: Vec<Key> = []
+    pack.grid(m.level).cover(area, mut covered)
+    if covered == m.covered { return }
+    m.crowded.clear()
+    m.covered = move covered
+}
+
+priv fn map_wish(mut m: MapView, pack: Pack, area: Box) -> Wishes {
+    let keys: Vec<Key> = []
+    for k in m.covered {
+        // The zoom limit keeps a view within this; the cut is a backstop.
+        if keys.len() < MAX_VISIBLE && map_usable(m, pack, k) { keys.push(k) }
+    }
+    let visible = keys.len()
+    if m.options.load_ahead {
+        if m.ahead_of != .Some((m.level, area)) {
+            m.ahead = map_ahead(m, pack, area)
+            m.ahead_of = .Some((m.level, area))
+        }
+        for k in m.ahead {
+            if keys.len() == visible + MAP_AHEAD { break }
+            if map_usable(m, pack, k) && !keys.contains(k) { keys.push(k) }
+        }
+    }
+    Wishes { keys: move keys, visible }
+}
+
+/// Tiles worth having before they are needed: the next coarser level over this view, so that
+/// zooming out never shows a gap, then this level's within half a view of the edges, nearest first.
+priv fn map_ahead(m: MapView, pack: Pack, area: Box) -> Vec<Key> {
+    let out: Vec<Key> = []
+    let up = m.levels.find_index({ l => l > m.level })
+    if up is .Some(i) {
+        let grid = pack.grid(m.levels[i])
+        if grid.count(area) <= MAP_AHEAD / 2 { grid.cover(area, mut out) }
+    }
+    let grid = pack.grid(m.level)
+    let ring: Vec<Key> = []
+    grid.cover(area.grown(area.width() / 2.0, area.height() / 2.0), mut ring)
+    let centre = area.centre()
+    let near: Vec<(f64, Key)> = []
+    for k in ring {
+        let c = pack.tile_box(k).centre()
+        near.push(((c.x - centre.x).hypot(c.y - centre.y), k))
+    }
+    // Distances are never negative, so their bits order as they do.
+    near.sort_by_key { n => n.0.to_bits() }
+    for n in near { out.push(n.1) }
+    out
+}
+
+/// Move arrivals to the upload queue as far as the budget allows. Counts bound how many tiles are
+/// held; this bounds how much they hold.
+priv fn map_receive(mut m: MapView, wishes: Wishes) needs { Press } {
+    let arrived = std.mem.take(mut m.arrived)
+    for tile in move arrived {
+        let LoadedTile { key, sheet, .. } = move tile
+        let late = m.ordered.remove(key) ?? false
+        match move sheet {
+            .Err(_) => if !late {
+                let _ = m.failed.insert(key)
+            }
+            .Ok(sheet) => map_accept(mut m, wishes, key, move sheet)
+        }
+    }
+    map_rank_waiting(mut m, wishes)
+}
+
+priv fn map_accept(mut m: MapView, wishes: Wishes, key: Key, move sheet: Sheet) needs { Press } {
+    let bytes = sheet.bytes()
+    let budget = m.options.cache_bytes
+    // Spare tiles go first, so only what is on screen can crowd out a new tile. One loaded ahead
+    // never evicts anything to make room for itself.
+    if wish_on_screen(wishes, key) && map_held_bytes(m) + bytes > budget {
+        map_evict_spare(mut m, wishes)
+        if map_held_bytes(m) + bytes > budget {
+            m.waiting.retain { w => wish_on_screen(wishes, w.key) }
+        }
+    }
+    if map_held_bytes(m) + bytes > budget {
+        // Too big ever to fit, or only beside what is on screen now.
+        let _ = if bytes > budget { m.failed.insert(key) } else { m.crowded.insert(key) }
+        return
+    }
+    m.waiting.push(WaitingTile { key, sheet: move sheet, bytes, wanted: 0 })
+}
+
+/// Evict every tile neither wanted on screen nor shown there.
+priv fn map_evict_spare(mut m: MapView, wishes: Wishes) needs { Press } {
+    let spare = [k for k in m.tiles.keys_view() if !wish_on_screen(wishes, k) && !m.shown.contains(k)]
+    for k in spare { map_evict(mut m, k) }
+}
+
+priv fn map_evict(mut m: MapView, key: Key) needs { Press } {
+    if m.tiles.remove(key) is .Some(t) { Press.evict(t.id) }
+}
+
+/// Most wanted first. Tiles no longer wanted stay behind them, since views come back, and past
+/// `CACHE_SPARE` those longest unwanted go.
+priv fn map_rank_waiting(mut m: MapView, wishes: Wishes) {
+    let frame = m.frame
+    let unwanted: u64 = 0
+    for w in mut m.waiting {
+        if wish_rank(wishes, w.key).is_some() { w.wanted = frame } else { unwanted += 1 }
+    }
+    m.waiting.sort_by { a, b =>
+        let (x, y) = (wish_rank(wishes, a.key) ?? std.u64.MAX, wish_rank(wishes, b.key) ?? std.u64.MAX)
+        if x != y { x.cmp(y) } else { b.wanted.cmp(a.wanted) }
+    }
+    if unwanted > CACHE_SPARE { m.waiting.truncate(m.waiting.len() - (unwanted - CACHE_SPARE)) }
+}
+
+/// Upload wanted tiles until the frame's time is spent, one at least.
+priv fn map_upload(mut m: MapView, style: Style, wishes: Wishes) needs { Press, Loader, std.sys.Clock } fails { PressError } {
+    let start = std.sys.Clock.now()
+    // The queue is in order of want, so the wanted tiles come first.
+    while m.waiting.len() > 0 && m.waiting[0].wanted == m.frame {
+        if m.stats.uploads > 0 && std.sys.Clock.now() - start >= m.options.upload_ns { break }
+        let next = m.waiting[0]
+        let (key, bytes) = (next.key, next.bytes)
+        let card = Card.of(next.sheet, style)
+        let fit = MercatorFit.at(card.centre())
+        let id = Press.upload(next.sheet)?
+        if m.waiting.try_remove(0) is .Some(spent) { Loader.free(move spent.sheet) }
+        m.tiles.insert(key, HeldTile { id, card: move card, fit, bytes, used: m.frame })
+        m.stats.uploads += 1
+    }
+    m.stats.upload_ns = std.sys.Clock.now() - start
+}
+
+/// Order missing tiles. Those ahead wait until every visible one has arrived, or they would share a
+/// slow link with it. True when some are held back for that, so another frame must ask.
+priv fn map_order(mut m: MapView, pack: Pack, wanted: [Key], ahead: [Key]) -> bool needs { Loader } {
+    let all_here = true
+    for k in wanted {
+        if !map_fetched(m, k) {
+            all_here = false
+            map_start(mut m, pack, k)
+        }
+    }
+    let held_back = false
+    for k in ahead {
+        if !map_usable(m, pack, k) || map_fetched(m, k) { continue }
+        if all_here { map_start(mut m, pack, k) } else { held_back = true }
+    }
+    held_back
+}
+
+priv fn map_start(mut m: MapView, pack: Pack, key: Key) needs { Loader } {
+    if m.options.hold_requests || m.ordered.len() >= Loader.width() || m.ordered.contains(key) { return }
+    let .Some(entry) = pack.find(key) else { return }
+    m.ordered.insert(key, false)
+    Loader.start(TileJob { pack: m.number, entry })
+}
+
+priv fn map_fetched(m: MapView, key: Key) -> bool { m.tiles.contains(key) || m.waiting.any({ w => w.key == key }) }
+
+/// Choose the tiles on show and let go of the ones longest unused.
+priv fn map_show(mut m: MapView, move wanted: Vec<Key>, wishes: Wishes) needs { Press } {
+    let missing = wanted.count({ k => !m.tiles.contains(k) })
+    m.stats.missing = missing.to_u32()
+    // A change of level would flash blank while its tiles load, so the old level stays up until
+    // every tile of the new one is in.
+    let keep_old = missing > 0 && m.shown.len() > 0 && m.shown[0].level != m.level
+    // Wanted tiles count as used while the old level is still up. Otherwise, with more of them than
+    // spare places, the first in would be evicted before the last arrived.
+    for k in wishes.keys { map_touch(mut m, k) }
+    if !keep_old { m.shown = move wanted }
+    for i in 0..m.shown.len() {
+        let k = m.shown[i]
+        map_touch(mut m, k)
+    }
+    map_trim(mut m)
+    let drawn = [k for k in m.shown if m.tiles.contains(k)]
+    if drawn != m.drawn {
+        m.drawn = move drawn
+        m.generation += 1
+    }
+}
+
+priv fn map_touch(mut m: MapView, key: Key) {
+    let frame = m.frame
+    let _ = m.tiles.modify(key) { t => t.used = frame }
+}
+
+/// Keep what this frame used and the `CACHE_SPARE` most recently used of the rest.
+priv fn map_trim(mut m: MapView) needs { Press } {
+    let spare: Vec<(u64, Key)> = []
+    m.tiles.for_each { k, t =>
+        if t.used != m.frame { spare.push((t.used, k)) }
+    }
+    if spare.len() <= CACHE_SPARE { return }
+    // Newest first, and by key between equals, so that which survive does not depend on map order.
+    spare.sort_by { a, b => if a.0 != b.0 { b.0.cmp(a.0) } else { a.1.cmp(b.1) } }
+    for s in spare[CACHE_SPARE..] { map_evict(mut m, s.1) }
+}

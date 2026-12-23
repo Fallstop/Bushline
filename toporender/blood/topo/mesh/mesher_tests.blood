@@ -1,0 +1,297 @@
+namespace topo
+
+priv const MESH_BLACK: Colour = Colour { r: 0, g: 0, b: 0, a: 255 }
+priv const MESH_WHITE: Colour = Colour { r: 255, g: 255, b: 255, a: 255 }
+
+/// 50 m to the mm; one font whose glyph 1 is a box 500 by 700 of its 1000 units, and one symbol: a box 2 mm wide
+/// and 1 mm high, up and to the right of its anchor, white over black.
+priv fn mesh_style() -> Style {
+    let nodes: Vec<Point> = [Point { x: 0, y: 0 }, Point { x: 2000, y: 0 }, Point { x: 2000, y: 2800 }, Point { x: 0, y: 2800 }]
+    let glyph = Glyph { id: 1, verbs: Span { start: 0, end: 5 }, nodes: Span { start: 0, end: 4 } }
+    let blank = Glyph { id: 32, verbs: Span { start: 5, end: 5 }, nodes: Span { start: 4, end: 4 } }
+    Style {
+        metres_per_mm: 50.0
+        fonts: [Font { name: "Box", units_per_em: 1000.0, glyphs: [glyph, blank], verbs: mesh_box_verbs(), nodes: move nodes }]
+        symbols: [Symbol { parts: [mesh_box_part(MESH_BLACK), mesh_box_part(MESH_WHITE)] }]
+        patterns: [Pattern { width: 10.0, height: 8.0, items: [PatternItem { symbol: 0, m: [0.0, 0.5, -0.5, 0.0, 4.0, 3.0] }] }]
+        inks: Inks { plates: [], colours: [Assignment { r: 0, g: 0, b: 0, ink: Ink { plate: 2, coverage: 255 } }] }
+    }
+}
+
+priv fn mesh_box_verbs() -> Vec<Verb> { [.Move, .Line, .Line, .Line, .Close] }
+
+priv fn mesh_box_part(colour: Colour) -> Part {
+    Part {
+        verbs: mesh_box_verbs(), fill: .Some(colour), even_odd: false, stroke: .None
+        nodes: [Node { x: 0.0, y: 0.0 }, Node { x: 2.0, y: 0.0 }, Node { x: 2.0, y: -1.0 }, Node { x: 0.0, y: -1.0 }]
+    }
+}
+
+/// Add a square of 10 m with its south-west corner at (`x`, 0) metres.
+priv fn mesh_add_square(mut s: Scene, x: i32, colour: Colour, blend: Blend) {
+    let start = s.points.len().to_u32()
+    for (dx, dy) in [(0i32, 0i32), (20, 0), (20, 20), (0, 20)] { s.points.push(Point { x: 2 * x + dx, y: dy }) }
+    s.rings.push(Span { start, end: start + 4 })
+    let ring = s.rings.len().to_u32()
+    s.polygons.push(Span { start: ring - 1, end: ring })
+    let polygon = s.polygons.len().to_u32()
+    s.marks.push(Mark { z: 0, blend, shape: .Fill { colour, polygons: Span { start: polygon - 1, end: polygon } } })
+}
+
+/// Add a label of one letter, 2 mm high with 0.2 mm of halo, at (`x`, 0) metres.
+priv fn mesh_add_label(mut s: Scene, x: i32, glyph: u32, colour: Colour, blend: Blend) {
+    let start = s.letters.len().to_u32()
+    s.letters.push(Letter { glyph, at: Point { x: 2 * x, y: 0 }, angle: 0.0, size: 2.0, stretch: 1.0 })
+    s.marks.push(Mark { z: 0, blend, shape: .Type { font: 0, colour, halo: 0.2, letters: Span { start, end: start + 1 } } })
+}
+
+/// Add a line 5 m long from (`x`, 0) metres.
+priv fn mesh_add_line(mut s: Scene, x: i32, colour: Colour, blend: Blend, dashes: Vec<f32>) {
+    let start = s.points.len().to_u32()
+    s.points.push(Point { x: 2 * x, y: 0 })
+    s.points.push(Point { x: 2 * x + 10, y: 0 })
+    s.rings.push(Span { start, end: start + 2 })
+    let ring = s.rings.len().to_u32()
+    let dash = s.dashes.len().to_u32()
+    s.dashes.append_copy(dashes)
+    s.marks.push(Mark { z: 0, blend, shape: .Stroke {
+        colour, width: 0.3, cap: .Butt, join: .Round, closed: false
+        dashes: Span { start: dash, end: s.dashes.len().to_u32() }, dash_offset: 0.0, lines: Span { start: ring - 1, end: ring }
+    } })
+}
+
+priv const MESH_TILE: Box = Box { min_x: 0.0, min_y: 0.0, max_x: 4000.0, max_y: 4000.0 }
+
+priv fn mesh_of(s: Scene) -> Mesh { mesh_in(mesh_style(), s) }
+
+/// What a mesher that has seen nothing before makes of `s`.
+priv fn mesh_in(style: Style, s: Scene) -> Mesh {
+    let m = Mesher.new()
+    m.build(style, s, MESH_TILE)
+}
+
+/// Where corner `i` is, metres.
+priv fn mesh_at(m: Mesh, i: u32) -> (f32, f32) {
+    (m.corners[i].x.to_f32() * m.grid.step + m.grid.x, m.corners[i].y.to_f32() * m.grid.step + m.grid.y)
+}
+
+priv fn mesh_extent(m: Mesh, indices: [u32]) -> MeshExtent {
+    let e = MESH_NO_EXTENT
+    for i in indices {
+        let (x, y) = mesh_at(m, i)
+        extent_add(mut e, x, y)
+    }
+    e
+}
+
+test "marks become commands in order" {
+    let s = Scene.new()
+    mesh_add_square(mut s, 0, MESH_BLACK, .Overprint)
+    mesh_add_square(mut s, 20, MESH_WHITE, .KnockOut)
+    mesh_add_square(mut s, 40, MESH_BLACK, .Overprint)
+    mesh_add_line(mut s, 0, MESH_BLACK, .Overprint, [])
+    mesh_add_square(mut s, 60, MESH_BLACK, .Overprint)
+    let m = mesh_of(s)
+    let last = m.commands[2]
+    assert [(c.source, c.blend) for c in m.commands] == [
+        (Source.Triangles, Blend.Overprint), (Source.Triangles, Blend.KnockOut), (Source.Triangles, Blend.Overprint), (Source.Strips, Blend.Overprint)
+    ]
+    let drawn = m.indices.view_of()[last.first..last.first + last.count]
+    assert mesh_extent(m, drawn) == MeshExtent { min_x: 40.0, min_y: 0.0, max_x: 70.0, max_y: 10.0 }
+    assert m.corners[0].ink == 2 << 8 | 255
+    assert m.clip == Clip { min_x: 0.0, min_y: 0.0, max_x: 4000.0, max_y: 4000.0 } && m.metres_per_mm == 50.0
+}
+
+test "ground filled twice draws the same triangles in its own ink" {
+    let s = Scene.new()
+    mesh_add_square(mut s, 0, MESH_WHITE, .KnockOut)
+    mesh_add_square(mut s, 0, MESH_BLACK, .Overprint)
+    let m = mesh_of(s)
+    let (a, b) = (m.commands[0], m.commands[1])
+    let (one, two) = (m.indices.view_of()[a.first..a.first + a.count], m.indices.view_of()[b.first..b.first + b.count])
+    assert [mesh_at(m, i) for i in one] == [mesh_at(m, i) for i in two] && one.len() == 6
+    assert one.all { i => m.corners[i].ink != m.corners[two[0]].ink }
+}
+
+test "erasing with no ink is skipped and splits nothing" {
+    let s = Scene.new()
+    mesh_add_square(mut s, 0, MESH_BLACK, .Overprint)
+    mesh_add_square(mut s, 5, MESH_WHITE, .Erase)
+    mesh_add_line(mut s, 5, MESH_WHITE, .Erase, [])
+    mesh_add_label(mut s, 5, 1, MESH_WHITE, .Erase)
+    mesh_add_square(mut s, 20, MESH_BLACK, .Overprint)
+    let m = mesh_of(s)
+    assert m.commands.len() == 1 && m.commands[0].blend == .Overprint && m.strips.is_empty()
+    // The same marks with ink do clear.
+    mesh_add_square(mut s, 5, MESH_BLACK, .Erase)
+    mesh_add_line(mut s, 5, MESH_BLACK, .Erase, [])
+    assert [(c.source, c.blend) for c in mesh_of(s).commands] == [
+        (Source.Triangles, Blend.Overprint), (Source.Triangles, Blend.Erase), (Source.Strips, Blend.Erase)
+    ]
+}
+
+test "a label clears itself and its halo in one, then prints" {
+    let s = Scene.new()
+    mesh_add_label(mut s, 0, 1, MESH_BLACK, .Overprint)
+    let m = mesh_of(s)
+    assert [(c.source, c.blend) for c in m.commands] == [(Source.Triangles, Blend.Erase), (Source.Triangles, Blend.Overprint)]
+    let print = m.commands[1]
+    assert print.count == 6 && print.first == m.commands[0].count
+    // 500 by 700 units of a 2 mm em at 50 m to the mm, and 0.2 mm of halo round it.
+    assert mesh_extent(m, m.indices[print.first..print.first + 6]) == MeshExtent { min_x: 0.0, min_y: 0.0, max_x: 50.0, max_y: 70.0 }
+    let halo = mesh_extent(m, m.indices[0..print.first])
+    assert (halo.min_x + 10.0).abs() < 0.2 && (halo.max_y - 80.0).abs() < 0.2
+    // It has no hole where the letter goes.
+    let area: f32 = 0.0
+    for t in 0..print.first / 3 {
+        let (a, b, c) = (mesh_at(m, m.indices[3 * t]), mesh_at(m, m.indices[3 * t + 1]), mesh_at(m, m.indices[3 * t + 2]))
+        area += ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs() / 2.0
+    }
+    let whole = 70.0 * 90.0 - (4.0 - std.f32.PI) * 10.0 * 10.0
+    assert (area - whole).abs() < whole / 200.0
+}
+
+test "labels in a row share an erase, white type has no halo, and a blank draws nothing" {
+    let s = Scene.new()
+    for x in [0i32, 500, 1000] { mesh_add_label(mut s, x, 1, MESH_BLACK, .Overprint) }
+    assert [c.blend for c in mesh_of(s).commands] == [Blend.Erase, Blend.Overprint]
+    mesh_add_square(mut s, 1500, MESH_BLACK, .Overprint)
+    mesh_add_label(mut s, 1505, 1, MESH_BLACK, .Overprint)
+    assert [c.blend for c in mesh_of(s).commands] == [Blend.Erase, Blend.Overprint, Blend.Erase, Blend.Overprint]
+
+    let white = Scene.new()
+    mesh_add_label(mut white, 0, 1, MESH_WHITE, .KnockOut)
+    mesh_add_label(mut white, 0, 32, MESH_BLACK, .Overprint)
+    mesh_add_label(mut white, 0, 99, MESH_BLACK, .Overprint)
+    let m = mesh_of(white)
+    assert m.commands == [Command { source: .Triangles, blend: .KnockOut, first: 0, count: 6 }]
+}
+
+test "a stamp turns clockwise about its anchor and grows with its scale" {
+    let s = Scene.new()
+    s.stamps.push(Stamp { at: Point { x: 1000, y: 2000 }, angle: std.f32.HALF_PI, scale: 2.0 })
+    s.marks.push(Mark { z: 0, blend: .KnockOut, shape: .Stamps { symbol: 0, stamps: Span { start: 0, end: 1 } } })
+    let m = mesh_of(s)
+    // 2 mm to the right becomes 4 mm to the south, 1 mm up becomes 2 mm to the east.
+    let e = mesh_extent(m, m.indices)
+    assert (e.min_x - 500.0).abs() <= m.grid.step && (e.max_x - 600.0).abs() <= m.grid.step
+    assert (e.max_y - 1000.0).abs() <= m.grid.step && (e.min_y - 800.0).abs() <= m.grid.step
+    assert [c.ink for c in m.corners.view_of()[0..1]] == [2u32 << 8 | 255] && m.corners[m.corners.len() - 1].ink == 0
+    // An erase leaves out the white part.
+    s.marks[0].blend = .Erase
+    assert mesh_of(s).commands == [Command { source: .Triangles, blend: .Erase, plates: .Low, first: 0, count: 6 }]
+}
+
+test "a symbol's corners are the style's own numbers" {
+    // An edge can be meant for the middle of a grid step, where the smallest error rounds it the other way.
+    let style = mesh_style()
+    let xs = [-0.15f32, 0.15, 1.337, -2.001]
+    for x in xs {
+        style.symbols[0].parts[0].nodes = [Node { x, y: -0.15 }, Node { x: 5.0, y: -0.15 }, Node { x: 5.0, y: 0.35 }, Node { x, y: 0.35 }]
+        let book = book_new()
+        book_open(mut book, style)
+        let parts = book_symbol(mut book, style, 0)
+        let shape = book.parts[parts.start].shape
+        assert shape.nodes.len() == 4
+        for i in shape.nodes.start..shape.nodes.end {
+            let (at_x, at_y) = (book.xs[i], book.ys[i])
+            assert (at_x == x || at_x == 5.0) && (at_y == -0.15 || at_y == 0.35) && at_x.hypot(at_y) <= shape.reach
+        }
+    }
+}
+
+test "dash patterns share a table of 32" {
+    let table: Vec<Dash> = []
+    let none: [f32; 0] = []
+    assert mesher_dash(mut table, none) == 0 && mesher_dash(mut table, [1.0f32]) == 0 && mesher_dash(mut table, [0.0f32, 0.0]) == 0
+    assert mesher_dash(mut table, [2.0f32, 1.0]) == 1
+    assert mesher_dash(mut table, [2.0f32, 1.0, 0.5]) == 2
+    assert table[1] == Dash { on0: 2.0, off0: 1.0, on1: 0.5, off1: 2.0 }
+    assert mesher_dash(mut table, [2.0f32, 1.0, 2.0, 1.0]) == 1
+    for i in 3..=32u32 { assert mesher_dash(mut table, [i.to_f32(), 1.0]) == i }
+    assert mesher_dash(mut table, [99.0f32, 1.0]) == 0 && mesher_dash(mut table, [32.0f32, 1.0]) == 32
+    let s = Scene.new()
+    mesh_add_line(mut s, 0, MESH_BLACK, .Overprint, [2.0, 1.0])
+    mesh_add_line(mut s, 9, MESH_BLACK, .Overprint, [])
+    let m = mesh_of(s)
+    assert [g.pen & STRIP_DASHED != 0 for g in m.strips] == [true, false] && m.strips[0].points[3] == 0 && m.dashes.len() == 1 && m.commands.len() == 1
+}
+
+test "a mesher forgets its shapes when the style changes and nothing else" {
+    let s = Scene.new()
+    mesh_add_label(mut s, 0, 1, MESH_BLACK, .Overprint)
+    s.stamps.push(Stamp { at: Point { x: 0, y: 0 }, angle: 0.0, scale: 1.0 })
+    s.marks.push(Mark { z: 0, blend: .Overprint, shape: .Stamps { symbol: 0, stamps: Span { start: 0, end: 1 } } })
+    let m = Mesher.new()
+    let style = mesh_style()
+    let first = m.build(style, s, MESH_TILE)
+    let kept = m.book.xs.len()
+    let again = m.build(style, s, MESH_TILE)
+    assert again.corners == first.corners && again.indices == first.indices && m.book.xs.len() == kept
+    // The same counts of everything, but another outline, another symbol and another ink.
+    let other = mesh_style()
+    other.fonts[0].nodes[2] = Point { x: 2000, y: 3200 }
+    let taller = m.build(other, s, MESH_TILE)
+    assert taller.corners == mesh_in(other, s).corners && taller.corners != first.corners
+    other.symbols[0].parts[0].nodes[1] = Node { x: 9.0, y: 0.0 }
+    assert m.build(other, s, MESH_TILE).corners == mesh_in(other, s).corners
+    other.inks.colours[0].ink = Ink { plate: 4, coverage: 99 }
+    let inked = m.build(other, s, MESH_TILE).corners
+    assert inked[0].ink == 4 << 8 | 99 && inked == mesh_in(other, s).corners
+    let back = m.build(style, s, MESH_TILE)
+    assert back.corners == first.corners && back.indices == first.indices
+}
+
+test "a pattern repeats into its neighbours, each mark over the last" {
+    let m = Mesher.new()
+    let mesh = m.hatch(mesh_style(), 0)
+    let mm = mesh_style().metres_per_mm.to_f32()
+    assert mesh.metres_per_mm == mesh_style().metres_per_mm && mesh.origin == Ground { x: 0.0, y: 0.0 } && mesh.strips.is_empty()
+    // A black and a white box in each of nine repeats, in one run that keeps its order.
+    assert mesh.commands == [Command { source: .Triangles, blend: .KnockOut, first: 0, count: 9 * 2 * 6 }]
+    // The box is halved and turned a quarter clockwise at 4 mm right and 3 mm down: 0.5 mm wide and 1 mm high.
+    let e = mesh_extent(mesh, mesh.indices.view_of()[4 * 12..4 * 12 + 6])
+    let near = (e.min_x / mm - 4.0).abs() + (e.max_x / mm - 4.5).abs() + (e.max_y / mm + 3.0).abs() + (e.min_y / mm + 4.0).abs()
+    assert near < 0.01
+    let all = mesh_extent(mesh, mesh.indices)
+    assert (all.min_x / mm + 6.0).abs() < 0.01 && (all.max_x / mm - 14.5).abs() < 0.01
+    assert (all.max_y / mm - 5.0).abs() < 0.01 && (all.min_y / mm + 12.0).abs() < 0.01
+}
+
+test "halos widen in steps of eight units, two ems at most" {
+    assert book_halo_width(0.2, 2.0, 1000.0) == 200
+    assert book_halo_width(0.201, 2.0, 1000.0) == 200
+    assert book_halo_width(0.001, 2.0, 1000.0) == 8
+    assert book_halo_width(90.0, 2.0, 1000.0) == 2000
+}
+
+test "a sheet is the mesh with short indices, and takes the tints along" {
+    let s = Scene.new()
+    for x in [0i32, 30, 700] {
+        mesh_add_square(mut s, x, MESH_BLACK, .Overprint)
+        mesh_add_label(mut s, x, 1, MESH_BLACK, .Overprint)
+        mesh_add_line(mut s, x, MESH_BLACK, .Overprint, [])
+    }
+    s.samples.append_copy([1, 2, 3, 4, 5, 6])
+    s.tints.push(Tint { corner: Ground { x: 0.0, y: 0.0 }, pixel: 8.0, width: 3, height: 2, plate: 1, samples: Span { start: 0, end: 6 } })
+    let mesh = mesh_of(s)
+    let m = Mesher.new()
+    let sheet = m.sheet(mesh_style(), mut s, MESH_TILE)
+    assert sheet.mesh.corners == mesh.corners && sheet.mesh.bends == mesh.bends && sheet.mesh.strips == mesh.strips && sheet.mesh.commands == mesh.commands
+    assert sheet.mesh.grid == mesh.grid && sheet.mesh.indices.is_empty() && sheet.windows == [IndexWindow { first: 0, base: 0 }]
+    assert sheet.short.len() == mesh.indices.len() + mesh.indices.len() % 2
+    for i in 0..mesh.indices.len() { assert sheet.short[i] == mesh.indices[i] }
+    assert sheet.bytes() == mesh.corners.len() * 8 + sheet.short.len() * 2 + mesh.bends.len() * 16 + mesh.strips.len() * 24 + 6
+    assert sheet.samples == [1u8, 2, 3, 4, 5, 6] && sheet.tints.len() == 1 && sheet.tints[0].height == 2
+    assert s.samples.is_empty() && s.tints.is_empty()
+    // Too little to gain from culling.
+    assert sheet.blocks.is_none()
+}
+
+test "a symbol's stroke width counts in a style's digest" {
+    let style = mesh_style()
+    style.symbols[0].parts[0].stroke = .Some(PartStroke { colour: MESH_BLACK, width: 0.1, cap: .Butt, join: .Miter })
+    let thin = style_digest(style)
+    style.symbols[0].parts[0].stroke = .Some(PartStroke { colour: MESH_BLACK, width: 0.2, cap: .Butt, join: .Miter })
+    assert thin != style_digest(style)
+}

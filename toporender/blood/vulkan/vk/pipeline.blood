@@ -1,0 +1,78 @@
+namespace vk
+
+// The structures of a graphics pipeline, field for field as in vulkan_core.h.
+
+@derive(Copy) @repr(C)
+pub struct ShaderStage {
+    pub s_type: u32 = 18, pub next: u64 = 0, pub flags: u32 = 0
+    pub stage: u32, pub module: u64, pub entry: u64, pub constants: u64 = 0
+}
+@derive(Copy) @repr(C)
+pub struct VertexBinding { pub binding: u32 = 0, pub stride: u32, pub rate: u32 }
+@derive(Copy) @repr(C)
+pub struct VertexAttribute { pub location: u32, pub binding: u32 = 0, pub format: u32, pub offset: u32 }
+@derive(Copy) @repr(C)
+pub struct VertexInputState {
+    pub s_type: u32 = 19, pub next: u64 = 0, pub flags: u32 = 0
+    pub binding_count: u32, pub bindings: u64
+    pub attribute_count: u32, pub attributes: u64
+}
+@derive(Copy) @repr(C)
+pub struct InputAssemblyState { pub s_type: u32 = 20, pub next: u64 = 0, pub flags: u32 = 0, pub topology: u32, pub restart: u32 = 0 }
+@derive(Copy) @repr(C)
+pub struct ViewportState {
+    pub s_type: u32 = 22, pub next: u64 = 0, pub flags: u32 = 0
+    pub viewport_count: u32 = 1, pub viewports: u64 = 0
+    pub scissor_count: u32 = 1, pub scissors: u64 = 0
+}
+@derive(Copy) @repr(C)
+pub struct RasterState {
+    pub s_type: u32 = 23, pub next: u64 = 0, pub flags: u32 = 0
+    pub clamp_depth: u32 = 0, pub discard: u32 = 0
+    pub fill: u32 = 0, pub cull: u32 = 0, pub front: u32 = 0
+    pub bias: u32 = 0, pub bias_constant: f32 = 0.0, pub bias_clamp: f32 = 0.0, pub bias_slope: f32 = 0.0
+    pub line_width: f32 = 1.0
+}
+@derive(Copy) @repr(C)
+pub struct MultisampleState {
+    pub s_type: u32 = 24, pub next: u64 = 0, pub flags: u32 = 0
+    pub samples: u32
+    pub shade_samples: u32 = 0, pub min_shading: f32 = 0.0, pub mask: u64 = 0
+    pub alpha_to_coverage: u32 = 0, pub alpha_to_one: u32 = 0
+}
+/// No depth or stencil test, and no writes to either.
+@derive(Copy) @repr(C)
+pub struct DepthState {
+    pub s_type: u32 = 25, pub next: u64 = 0, pub flags: u32 = 0
+    pub tests: u32 = 0, pub write: u32 = 0, pub compare: u32 = 0
+    pub bounds: u32 = 0, pub stencil: u32 = 0
+    pub front: [u32; 7] = [0; 7], pub back: [u32; 7] = [0; 7]
+    pub least: f32 = 0.0, pub most: f32 = 0.0
+}
+@derive(Copy, Eq) @repr(C)
+pub struct BlendAttachment {
+    pub enable: u32
+    pub from_colour: u32, pub to_colour: u32, pub colour_op: u32
+    pub from_alpha: u32, pub to_alpha: u32, pub alpha_op: u32
+    pub write_mask: u32 = 15
+}
+@derive(Copy) @repr(C)
+pub struct ColourBlendState {
+    pub s_type: u32 = 26, pub next: u64 = 0, pub flags: u32 = 0
+    pub logic: u32 = 0, pub logic_op: u32 = 0
+    pub count: u32, pub attachments: u64
+    pub constants: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+}
+@derive(Copy) @repr(C)
+pub struct DynamicState { pub s_type: u32 = 27, pub next: u64 = 0, pub flags: u32 = 0, pub count: u32, pub states: u64 }
+
+@derive(Copy) @repr(C)
+pub struct GraphicsPipelineCreateInfo {
+    pub s_type: u32 = 28, pub next: u64 = 0, pub flags: u32 = 0
+    pub stage_count: u32 = 2, pub stages: u64
+    pub vertex_input: u64, pub assembly: u64, pub tessellation: u64 = 0
+    pub viewport: u64, pub raster: u64, pub multisample: u64, pub depth: u64 = 0
+    pub blend: u64, pub dynamic: u64
+    pub layout: u64, pub pass: u64, pub subpass: u32 = 0
+    pub base: u64 = 0, pub base_index: i32 = -1
+}

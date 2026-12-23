@@ -1,0 +1,68 @@
+namespace vulkan
+
+// The sizes of the C structs as vulkan_core.h has them on 64-bit machines.
+test "the Vulkan structs are the size C makes them" {
+    assert std.mem.size_of<vk.ApplicationInfo>() == 48
+    assert std.mem.size_of<vk.InstanceCreateInfo>() == 64
+    assert std.mem.size_of<vk.DeviceQueueCreateInfo>() == 40
+    assert std.mem.size_of<vk.DeviceCreateInfo>() == 72
+    assert std.mem.size_of<vk.DeviceProperties>() == 824
+    assert std.mem.size_of<vk.QueueFamily>() == 24
+    assert std.mem.size_of<vk.MemoryType>() == 8
+    assert std.mem.size_of<vk.MemoryHeap>() == 16
+    assert std.mem.size_of<vk.MemoryProperties>() == 520
+    assert std.mem.size_of<vk.MemoryRequirements>() == 24
+    assert std.mem.size_of<vk.MemoryAllocateInfo>() == 32
+    assert std.mem.size_of<vk.ImageCopy>() == 68
+    assert std.mem.size_of<vk.Extent2>() == 8
+    assert std.mem.size_of<vk.Extent3>() == 12
+    assert std.mem.size_of<vk.Rect>() == 16
+    assert std.mem.size_of<vk.Viewport>() == 24
+    assert std.mem.size_of<vk.BufferCreateInfo>() == 56
+    assert std.mem.size_of<vk.ImageCreateInfo>() == 88
+    assert std.mem.size_of<vk.ImageRange>() == 20
+    assert std.mem.size_of<vk.ImageViewCreateInfo>() == 80
+    assert std.mem.size_of<vk.SamplerCreateInfo>() == 80
+    assert std.mem.size_of<vk.AttachmentDescription>() == 36
+    assert std.mem.size_of<vk.AttachmentReference>() == 8
+    assert std.mem.size_of<vk.SubpassDescription>() == 72
+    assert std.mem.size_of<vk.SubpassDependency>() == 28
+    assert std.mem.size_of<vk.RenderPassCreateInfo>() == 64
+    assert std.mem.size_of<vk.FramebufferCreateInfo>() == 64
+    assert std.mem.size_of<vk.RenderPassBeginInfo>() == 64
+    assert std.mem.size_of<vk.SetLayoutBinding>() == 24
+    assert std.mem.size_of<vk.SetLayoutCreateInfo>() == 32
+    assert std.mem.size_of<vk.DescriptorPoolSize>() == 8
+    assert std.mem.size_of<vk.DescriptorPoolCreateInfo>() == 40
+    assert std.mem.size_of<vk.DescriptorSetAllocateInfo>() == 40
+    assert std.mem.size_of<vk.DescriptorImageInfo>() == 24
+    assert std.mem.size_of<vk.DescriptorBufferInfo>() == 24
+    assert std.mem.size_of<vk.WriteDescriptorSet>() == 64
+    assert std.mem.size_of<vk.PipelineLayoutCreateInfo>() == 48
+    assert std.mem.size_of<vk.ShaderModuleCreateInfo>() == 40
+    assert std.mem.size_of<vk.PipelineCacheCreateInfo>() == 40
+    assert std.mem.size_of<vk.CommandPoolCreateInfo>() == 24
+    assert std.mem.size_of<vk.CommandBufferAllocateInfo>() == 32
+    assert std.mem.size_of<vk.CommandBufferBeginInfo>() == 32
+    assert std.mem.size_of<vk.SubmitInfo>() == 72
+    assert std.mem.size_of<vk.FenceCreateInfo>() == 24
+    assert std.mem.size_of<vk.BufferCopy>() == 24
+    assert std.mem.size_of<vk.ImageLayers>() == 16
+    assert std.mem.size_of<vk.BufferImageCopy>() == 56
+    assert std.mem.size_of<vk.MemoryBarrier>() == 24
+    assert std.mem.size_of<vk.ImageMemoryBarrier>() == 72
+    assert std.mem.size_of<vk.ShaderStage>() == 48
+    assert std.mem.size_of<vk.VertexBinding>() == 12
+    assert std.mem.size_of<vk.VertexAttribute>() == 16
+    assert std.mem.size_of<vk.VertexInputState>() == 48
+    assert std.mem.size_of<vk.InputAssemblyState>() == 32
+    assert std.mem.size_of<vk.ViewportState>() == 48
+    assert std.mem.size_of<vk.RasterState>() == 64
+    assert std.mem.size_of<vk.MultisampleState>() == 48
+    assert std.mem.size_of<vk.BlendAttachment>() == 32
+    assert std.mem.size_of<vk.ColourBlendState>() == 56
+    assert std.mem.size_of<vk.DynamicState>() == 32
+    assert std.mem.size_of<vk.GraphicsPipelineCreateInfo>() == 144
+}
+
+test "the view block is the size the shaders declare" { assert std.mem.size_of<topo.ViewUniform>() == VIEW_BYTES }

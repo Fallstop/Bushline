@@ -1,0 +1,123 @@
+namespace topo
+
+// The spans of the plain sweep. Each chain is a piece monotone in y whose untriangulated corners form a stack.
+
+/// A corner of a stack and the one below it.
+@derive(Copy)
+priv struct PlainLink { vertex: u32, below: u32 }
+
+/// A stack by its top link. `right` says which side of the piece all but its bottom corner lie on.
+@derive(Copy)
+priv struct PlainChain { top: u32, right: bool }
+
+/// Usually one chain, `left`. After two spans met at a vertex there are two, side by side, both ending at it,
+/// until the next vertex decides how they part.
+@derive(Copy)
+priv struct PlainSpan { left: PlainChain, right: Option<PlainChain> }
+
+/// A span that opens at `v`.
+priv fn plain_open(mut s: PlainSweep, v: u32) -> u32 {
+    let chain = plain_chain(mut s, v)
+    s.spans.push(PlainSpan { left: chain, right: .None })
+    s.spans.len().to_u32() - 1
+}
+
+/// The span ends at `v`.
+priv fn plain_close(mut s: PlainSweep, id: u32, v: u32, mut out: Triangles) {
+    let span = s.spans[id.to_u64()]
+    plain_fan_out(mut s, span.left, v, mut out)
+    if span.right is .Some(right) { plain_fan_out(mut s, right, v, mut out) }
+}
+
+/// The span's right or left edge turns at `v`.
+priv fn plain_extend(mut s: PlainSweep, id: u32, v: u32, right: bool, mut out: Triangles) {
+    let span = s.spans[id.to_u64()]
+    let chain = span.left
+    if span.right is .Some(other) {
+        plain_fan_out(mut s, if right { other } else { chain }, v, mut out)
+        if !right { chain = other }
+    }
+    s.spans[id.to_u64()] = PlainSpan { left: plain_push(mut s, chain, v, right, mut out), right: .None }
+}
+
+/// Two spans just extended to the same vertex become one, under the id of the left one.
+priv fn plain_merge(mut s: PlainSweep, left: u32, right: u32) {
+    s.spans[left.to_u64()].right = .Some(s.spans[right.to_u64()].left)
+}
+
+/// Part the span at a vertex inside it. The left part keeps the id; the right part's is returned.
+priv fn plain_split(mut s: PlainSweep, id: u32, v: u32, mut out: Triangles) -> u32 {
+    let span = s.spans[id.to_u64()]
+    // Without a pair of chains to part, cut from the last corner, which nothing hides from `v`.
+    let (left, right) = match span.right {
+        .Some(right) => (span.left, right)
+        .None => {
+            let corner = plain_chain(mut s, s.links[span.left.top.to_u64()].vertex)
+            if span.left.right { (span.left, corner) } else { (corner, span.left) }
+        }
+    }
+    s.spans[id.to_u64()] = PlainSpan { left: plain_push(mut s, left, v, true, mut out), right: .None }
+    let rest = PlainSpan { left: plain_push(mut s, right, v, false, mut out), right: .None }
+    s.spans.push(rest)
+    s.spans.len().to_u32() - 1
+}
+
+priv fn plain_link(mut s: PlainSweep, vertex: u32, below: u32) -> u32 {
+    s.links.push(PlainLink { vertex, below })
+    s.links.len().to_u32() - 1
+}
+
+priv fn plain_chain(mut s: PlainSweep, v: u32) -> PlainChain { PlainChain { top: plain_link(mut s, v, SHAPE_NONE), right: false } }
+
+/// Add the next corner up, on the given side, and cut off the triangles it completes.
+priv fn plain_push(mut s: PlainSweep, chain: PlainChain, v: u32, right: bool, mut out: Triangles) -> PlainChain {
+    if right != chain.right {
+        plain_fan_out(mut s, chain, v, mut out)
+        let bottom = plain_link(mut s, s.links[chain.top.to_u64()].vertex, SHAPE_NONE)
+        return PlainChain { top: plain_link(mut s, v, bottom), right }
+    }
+    let p = s.vertices[v.to_u64()]
+    let top = chain.top
+    while true {
+        let upper = s.links[top.to_u64()]
+        if upper.below == SHAPE_NONE { break }
+        let lower = s.links[upper.below.to_u64()]
+        let bend = shape_turn(s.vertices[lower.vertex.to_u64()], s.vertices[upper.vertex.to_u64()], p)
+        if bend == 0 || bend > 0 != right { break }
+        plain_emit(mut s, lower.vertex, upper.vertex, v, right, mut out)
+        top = upper.below
+    }
+    PlainChain { top: plain_link(mut s, v, top), right }
+}
+
+/// Join every side of the stack to `v`, which sees them all.
+/// A side in line with `v` still gets its flat triangle, so that no edge has a corner midway along it.
+priv fn plain_fan_out(mut s: PlainSweep, chain: PlainChain, v: u32, mut out: Triangles) {
+    let upper = s.links[chain.top.to_u64()]
+    while upper.below != SHAPE_NONE {
+        let lower = s.links[upper.below.to_u64()]
+        plain_emit(mut s, lower.vertex, upper.vertex, v, chain.right, mut out)
+        upper = lower
+    }
+}
+
+/// A triangle on two corners of one side, `a` below `b`, and a third above or across.
+priv fn plain_emit(mut s: PlainSweep, a: u32, b: u32, v: u32, right: bool, mut out: Triangles) {
+    let (second, third) = if right { (b, v) } else { (v, b) }
+    let i = plain_slot(mut s, a, mut out)
+    let j = plain_slot(mut s, second, mut out)
+    let k = plain_slot(mut s, third, mut out)
+    out.indices.push(i)
+    out.indices.push(j)
+    out.indices.push(k)
+}
+
+/// The output index of a vertex, which joins the output when first used.
+priv fn plain_slot(mut s: PlainSweep, v: u32, mut out: Triangles) -> u32 {
+    let slot = s.slots[v.to_u64()]
+    if slot != SHAPE_NONE { return slot }
+    out.points.push(s.vertices[v.to_u64()])
+    let fresh = out.points.len().to_u32() - 1
+    s.slots[v.to_u64()] = fresh
+    fresh
+}

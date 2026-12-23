@@ -1,0 +1,198 @@
+namespace topo
+
+// The ways of filling small rings, each asked about every ring by itself, against the plain sweep.
+
+/// Points at rising angles on a circle, each once.
+priv fn plain_circle(mut r: std.rand.Rng, count: u64, radius: f64) -> Vec<Point> {
+    let points: Vec<Point> = []
+    let (x, y) = (r.range_i32(-1000, 1000), r.range_i32(-1000, 1000))
+    for i in 0..count {
+        let angle = std.f64.TAU * (i.to_f64() + r.range_f64(0.0, 0.7)) / count.to_f64()
+        let p = Point { x: x + (radius * angle.cos()).to_i32(), y: y + (radius * angle.sin()).to_i32() }
+        if !points.contains(p) { points.push(p) }
+    }
+    points
+}
+
+/// Any points in some order that has no crossings, for all but a few.
+priv fn plain_untangled(mut r: std.rand.Rng, count: u64, span: i32) -> Vec<Point> {
+    let ring: Vec<Point> = []
+    while ring.len() < count { ring.push(Point { x: r.range_i32(- span, span), y: r.range_i32(- span, span) }) }
+    for _ in 0..200 {
+        let crossing = plain_tangle(ring)
+        if crossing == (0, 0) { break }
+        let (i, j) = (crossing.0 + 1, crossing.1)
+        for k in 0..(j + 1 - i) / 2 { ring.swap(i + k, j - k) }
+    }
+    ring
+}
+
+/// Two edges with a point in common though neither follows the other, or that go back over each other.
+priv fn plain_tangle(ring: [Point]) -> (u64, u64) {
+    let n = ring.len()
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b, c, d) = (ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])
+            let tangled = if b == c { shape_between(a, b, d) || shape_between(c, d, a) } else if d == a { shape_between(c, d, b) || shape_between(a, b, c) } else {
+                let is_split = plain_sign(a, b, c) * plain_sign(a, b, d) < 0 && plain_sign(c, d, a) * plain_sign(c, d, b) < 0
+                is_split || shape_between(a, b, c) || shape_between(a, b, d) || shape_between(c, d, a) || shape_between(c, d, b)
+            }
+            if tangled { return (i, j) }
+        }
+    }
+    (0, 0)
+}
+
+priv fn plain_sign(a: Point, b: Point, c: Point) -> i64 {
+    let turn = shape_turn(a, b, c)
+    if turn > 0 { 1 } else if turn < 0 { -1 } else { 0 }
+}
+
+/// Points in sweep order up one side and down the other. If `apart` the sides keep to either side of the middle.
+priv fn plain_climb(mut r: std.rand.Rng, count: u64, span: i32, apart: bool) -> Vec<Point> {
+    let (up, down): (Vec<Point>, Vec<Point>) = ([], [])
+    for _ in 0..count {
+        let p = Point { x: r.range_i32(1, span + 1), y: r.range_i32(- span, span) }
+        if r.below(2) == 0 { up.push(if apart { p } else { Point { x: p.x / 2, ..p } }) } else { down.push(Point { x: - p.x, ..p }) }
+    }
+    up.push(Point { x: 0, y: - span - 1 })
+    down.push(Point { x: 0, y: span + 1 })
+    up.sort_by_key { p => (p.y, p.x) }
+    down.sort_by_key { p => (- p.y, - p.x) }
+    up.append_copy(down)
+    up
+}
+
+priv fn plain_rises(a: Point, b: Point) -> bool { (b.y, b.x) > (a.y, a.x) }
+
+/// A ring one way of filling was asked for, and what must be true of it.
+priv struct PlainRing { points: Vec<Point>, simple: bool, turns: u64, lined: bool }
+
+priv fn plain_ring(points: [Point]) -> PlainRing {
+    let n = points.len()
+    let turns: u64 = 0
+    let lined = false
+    for i in 0..n {
+        let (a, b, c) = (points[i], points[(i + 1) % n], points[(i + 2) % n])
+        if plain_rises(a, b) != plain_rises(b, c) { turns += 1 }
+        for j in i + 1..n {
+            for k in j + 1..n { lined = lined || shape_turn(points[i], points[j], points[k]) == 0 }
+        }
+    }
+    let simple = n > 2 && plain_tangle(points) == (0, 0)
+    PlainRing { points: points.to_vec(), simple, turns, lined }
+}
+
+/// Whether what a way of filling made of `ring` is right, given whether it had to take it on.
+priv fn plain_right(ring: PlainRing, filled: bool, must: bool, out: Triangles) -> bool {
+    if !filled { return !must && out.points.is_empty() && out.indices.is_empty() }
+    let c = Contours.new()
+    c.rings.push(Span { start: 0, end: ring.points.len().to_u32() })
+    c.points = ring.points.clone()
+    ring.simple && plain_matches(out, plain_filled(c, .EvenOdd))
+}
+
+/// Rings of every kind: simple and not, with and without points in line, none of which ends where it began.
+priv fn plain_rings(mut r: std.rand.Rng, span: i32) -> Vec<PlainRing> {
+    let rings: Vec<PlainRing> = []
+    for _ in 0..30 {
+        let count = 2 + r.below(if r.below(4) == 0 { 66 } else { 12 })
+        let points = match r.below(4) {
+            0 => plain_untangled(mut r, std.num.min(count, 20), span)
+            1 => plain_climb(mut r, count, span, true)
+            2 => plain_climb(mut r, count, span, false)
+            _ => plain_circle(mut r, count, span.to_f64())
+        }
+        if r.below(2) == 0 { points.reverse() }
+        let start = r.below(points.len())
+        points.append_copy(points[..start].to_vec())
+        points.copy_within(0, start, points.len() - start)
+        points.truncate(points.len() - start)
+        while points.len() > 1 && points[0] == points[points.len() - 1] { points.truncate(points.len() - 1) }
+        rings.push(plain_ring(points))
+    }
+    rings
+}
+
+/// The ring's points, now and then with the first again at the end.
+priv fn plain_ended(mut r: std.rand.Rng, ring: PlainRing) -> Vec<Point> {
+    let points = ring.points.clone()
+    if r.below(2) == 0 { points.push(points[0]) }
+    points
+}
+
+test "rings that go up and down once are cut like the plain sweep cuts them, and none but those" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let corners: Vec<u32> = Vec.filled(3 * MONOTONE_POINTS, 0)
+    for span in [3i32, 8, 40, 1000, 100_000, 536_000_000] {
+        for ring in plain_rings(mut r, span) {
+            let out = Triangles.new()
+            let points = plain_ended(mut r, ring)
+            let filled = fill_monotone(mut corners, points, mut out)
+            assert plain_right(ring, filled, ring.simple && ring.turns == 2 && ring.points.len() <= MONOTONE_POINTS, out)
+            assert !filled || ring.turns == 2
+        }
+    }
+}
+
+test "small rings lose their ears as the plain sweep fills them, and only simple ones" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let corners: Vec<u32> = Vec.filled(3 * MONOTONE_POINTS, 0)
+    for span in [3i32, 8, 40, 1000, 9000, 100_000] {
+        for ring in plain_rings(mut r, span) {
+            let first = ring.points[0]
+            let near = ring.points.all { p => p.x - first.x >= - EAR_REACH && p.x - first.x < EAR_REACH && p.y - first.y >= - EAR_REACH && p.y - first.y < EAR_REACH }
+            let out = Triangles.new()
+            let points = plain_ended(mut r, ring)
+            let filled = fill_ears(mut corners, points, mut out)
+            let count = ring.points.len()
+            assert plain_right(ring, filled, ring.simple && !ring.lined && near && count > 3 && count <= EAR_POINTS, out)
+        }
+    }
+}
+
+test "rings said to cross are filled alike even if they do not" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let f = Filler.new()
+    let out = Triangles.new()
+    for span in [3i32, 12, 1000, 100_000] {
+        for ring in plain_rings(mut r, span) {
+            if !ring.simple { continue }
+            let c = Contours.new()
+            c.points = ring.points.clone()
+            c.rings.push(Span { start: 0, end: c.points.len().to_u32() })
+            out.clear()
+            f.fill_crossed(c.points, c.rings, .NonZero, mut out)
+            assert plain_matches(out, shape_filled(c, .NonZero))
+        }
+    }
+    // No two edges of these overlap. Where some do and cancel out, others may cross them unnoticed.
+    for size in [3u64, 6, 30] {
+        for _ in 0..10 {
+            let c = Contours.new()
+            for _ in 0..1 + r.below(3) {
+                let xs = [r.range_i32(-100_000, 100_000) for _ in 0..2 * (3 + r.below(size))]
+                shape_ring(mut c, xs)
+            }
+            out.clear()
+            f.fill_crossed(c.points, c.rings, .NonZero, mut out)
+            assert plain_matches(out, shape_filled(c, .NonZero))
+        }
+    }
+}
+
+test "convex rings are fanned" {
+    let t = Triangles.new()
+    assert plain_fanned([0, 0, 9, 1, 5, 8, 0, 0], mut t) && t.indices == [0, 1, 2]
+    assert plain_fanned([5, 8, 9, 1, 0, 0], mut t) && t.indices == [0, 1, 2, 3, 5, 4]
+    // A five pointed star turns left at every point, but goes round twice.
+    assert !plain_fanned([0, 100, -59, -81, 95, 31, -95, 31, 59, -81], mut t)
+    assert !plain_fanned([0, 0, 9, 1, 0, 0], mut t) && t.points.len() == 6
+}
+
+priv fn plain_fanned(xs: [i32], mut out: Triangles) -> bool {
+    let c = Contours.new()
+    shape_ring(mut c, xs)
+    let corners: Vec<u32> = Vec.filled(3 * MONOTONE_POINTS, 0)
+    fill_monotone(mut corners, c.points, mut out)
+}

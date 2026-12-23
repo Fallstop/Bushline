@@ -1,0 +1,63 @@
+namespace topo
+
+/// How far `x`, `y` lies from the segment a-b.
+priv fn shape_distance(a: Point, b: Point, x: f64, y: f64) -> f64 {
+    let (ax, ay) = (a.x.to_f64(), a.y.to_f64())
+    let (dx, dy) = (b.x.to_f64() - ax, b.y.to_f64() - ay)
+    let size = dx * dx + dy * dy
+    let t = if size == 0.0 { 0.0 } else { std.f64.clamp(((x - ax) * dx + (y - ay) * dy) / size, 0.0, 1.0) }
+    std.f64.hypot(ax + t * dx - x, ay + t * dy - y)
+}
+
+/// How far `x`, `y` lies from the nearest line of `c`.
+priv fn shape_offset(c: Contours, x: f64, y: f64) -> f64 {
+    let least = std.f64.INFINITY
+    for k in 0..c.rings.len() {
+        let (start, end) = (c.rings[k].start.to_u64(), c.rings[k].end.to_u64())
+        let a = c.points[if c.closed[k] { end - 1 } else { start }]
+        for i in start..end {
+            least = std.f64.min(least, shape_distance(a, c.points[i], x, y))
+            a = c.points[i]
+        }
+    }
+    least
+}
+
+test "verbs open, close and carry on as a path does" {
+    let nodes: Vec<Point> = [shape_at(1, 1), shape_at(0, 0), shape_at(9, 0), shape_at(9, 0), shape_at(9, 9), shape_at(0, 0), shape_at(5, 5), shape_at(2, 2), shape_at(3, 3), shape_at(4, 4)]
+    let c = Contours.new()
+    // The first line has no outline to extend, and neither does the one after the close.
+    flatten([.Line, .Move, .Line, .Line, .Line, .Line, .Close, .Line, .Move, .Move, .Line], nodes, 1.0, mut c)
+    assert c.rings == [Span { start: 0, end: 3 }, Span { start: 3, end: 4 }, Span { start: 4, end: 6 }]
+    assert c.closed == [true, false, false]
+    assert c.points == [shape_at(0, 0), shape_at(9, 0), shape_at(9, 9), shape_at(2, 2), shape_at(3, 3), shape_at(4, 4)]
+}
+
+priv fn shape_at(x: i32, y: i32) -> Point { Point { x, y } }
+
+test "curves stay within the tolerance and the grid's rounding, and straight ones are one chord" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..40 {
+        let tolerance = r.range_f64(0.5, 30.0)
+        let p: Vec<Point> = []
+        for _ in 0..4 { p.push(shape_at(r.range_i32(-4000, 4000), r.range_i32(-4000, 4000))) }
+        let (quad, cubic) = (Contours.new(), Contours.new())
+        flatten([.Move, .Quad], p, tolerance.to_f32(), mut quad)
+        flatten([.Move, .Cubic], p, tolerance.to_f32(), mut cubic)
+        for i in 0..=200u32 {
+            let t = i.to_f64() / 200.0
+            let u = 1.0 - t
+            let (a, b, c) = (u * u, 2.0 * u * t, t * t)
+            let x = a * p[0].x.to_f64() + b * p[1].x.to_f64() + c * p[2].x.to_f64()
+            let y = a * p[0].y.to_f64() + b * p[1].y.to_f64() + c * p[2].y.to_f64()
+            assert shape_offset(quad, x, y) <= tolerance + 0.71
+            let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+            let x = a * p[0].x.to_f64() + b * p[1].x.to_f64() + c * p[2].x.to_f64() + d * p[3].x.to_f64()
+            let y = a * p[0].y.to_f64() + b * p[1].y.to_f64() + c * p[2].y.to_f64() + d * p[3].y.to_f64()
+            assert shape_offset(cubic, x, y) <= tolerance + 0.71
+        }
+    }
+    let line = Contours.new()
+    flatten([.Move, .Quad, .Cubic], [shape_at(0, 0), shape_at(50, 50), shape_at(100, 100), shape_at(100, 200), shape_at(100, 300), shape_at(100, 400)], 1.0, mut line)
+    assert line.points == [shape_at(0, 0), shape_at(100, 100), shape_at(100, 400)]
+}

@@ -1,0 +1,206 @@
+// Kernel: sheet_shorten splits, shortens and boxes the indices in one pass, whole runs by their corners alone.
+// Reference: topo/mesh/sheet_tests.blood#ref_sheet_boxes
+// Test: topo/mesh/sheet_tests.blood#windows and boxes hold every index in order whatever the runs
+namespace topo
+
+/// Most index windows a sheet may have: past that, 32-bit indices beat the extra draws.
+priv const SHEET_WINDOWS: u64 = 128
+
+/// What a bend or a strip costs to draw, in vertices of a triangle.
+priv const LINE_COST: u64 = 12
+
+/// Vertices from which a tile's blocks are worth boxing.
+priv const SHEET_BOXED_WORK: u64 = 65536
+
+/// GPU memory the sheet will take: its arrays and its tints' samples.
+pub fn Sheet.bytes(s: Sheet) -> u64 {
+    s.mesh.corners.len() * std.mem.size_of<Corner>()
+        + s.mesh.indices.len() * 4
+        + s.short.len() * 2
+        + s.mesh.bends.len() * std.mem.size_of<Bend>()
+        + s.mesh.strips.len() * std.mem.size_of<Strip>()
+        + s.samples.len()
+}
+
+/// The lists that runs of indices are taken from.
+@derive(Copy)
+priv struct IndexLists { fills: [u32], shapes: [u32] }
+
+@inline priv fn lists_run(lists: IndexLists, run: IndexRun) -> [u32] from { lists } {
+    match run.list { .Fills => lists.fills[run.start..run.end], .Shapes => lists.shapes[run.start..run.end] }
+}
+
+/// Every index in order, as its corner's number in the tile.
+priv fn sheet_indices(lists: IndexLists, placed: IndexRuns) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(placed.count.to_u64())
+    for run in placed.runs {
+        for i in lists_run(lists, run) { out.push(i.wrapping_add(run.add)) }
+    }
+    out
+}
+
+/// Split the indices into windows that each stay within 65534 corners of the lowest one they use, in order and
+/// between triangles. Says no, and leaves no windows, if a triangle is too wide or there would be too many.
+/// 65535 stays unused: it can mean a primitive restart.
+priv fn sheet_windows(lists: IndexLists, placed: IndexRuns, mut windows: Vec<IndexWindow>) -> bool {
+    windows.clear()
+    if placed.count == 0 { return false }
+    let limit: u32 = 65535
+    let (lo, hi) = (std.u32.MAX, 0u32)
+    let (first, at) = (0u32, 0u32)
+    for run in placed.runs {
+        // Only a run that leaves the window needs a look at each triangle.
+        if std.num.max(hi, run.high) - std.num.min(lo, run.low) < limit {
+            lo = std.num.min(lo, run.low)
+            hi = std.num.max(hi, run.high)
+            at += run.end - run.start
+            continue
+        }
+        let indices = lists_run(lists, run)
+        for t in 0..indices.len() / 3 {
+            let (i, j, k) = (indices[3 * t], indices[3 * t + 1], indices[3 * t + 2])
+            let a = std.num.min(i, std.num.min(j, k)).wrapping_add(run.add)
+            let b = std.num.max(i, std.num.max(j, k)).wrapping_add(run.add)
+            if std.num.max(hi, b) - std.num.min(lo, a) >= limit {
+                if b - a >= limit || windows.len() + 1 >= SHEET_WINDOWS {
+                    windows.clear()
+                    return false
+                }
+                windows.push(IndexWindow { first, base: lo })
+                first = at
+                lo = a
+                hi = b
+            } else {
+                lo = std.num.min(lo, a)
+                hi = std.num.max(hi, b)
+            }
+            at += 3
+        }
+    }
+    windows.push(IndexWindow { first, base: lo })
+    true
+}
+
+/// Count each window's indices from its base, padded to a whole 32-bit word.
+/// Unless the tile is too small to gain from culling, `boxes` gets the box of each block as well.
+priv fn sheet_shorten(
+    lists: IndexLists, placed: IndexRuns, windows: [IndexWindow], corners: [Corner], boxed: bool, mut boxes: Vec<BlockBox>
+) -> Vec<u16> {
+    let count = placed.count.to_u64()
+    let short: Vec<u16> = Vec.with_capacity(count + 1)
+    // Those from `at - held` on, kept near until there are enough of them to be worth sending off.
+    let block: [u16; 3072] = [0; 3072]
+    let held: u64 = 0
+    let at: u64 = 0
+    let window: u64 = 0
+    let window_end = sheet_window_end(windows, 0, count)
+    let box = SHEET_NO_BOX
+    for run in placed.runs {
+        let indices = lists_run(lists, run)
+        let from: u64 = 0
+        while from < indices.len() {
+            let block_end = std.num.min(at - at % INDEX_BLOCK + INDEX_BLOCK, window_end)
+            let n = std.num.min(indices.len() - from, block_end - at)
+            let part = indices[from..from + n]
+            if held + n > block.len() {
+                append_slice(mut short, block[..held])
+                held = 0
+            }
+            sheet_shift(part, run.add.wrapping_sub(windows[window].base), mut block[held..held + n])
+            held += n
+            from += n
+            at += n
+            if boxed {
+                let part_box = if n == indices.len() { sheet_corners_box(corners[run.low..run.high + 1]) } else { sheet_indices_box(part, corners, run.add) }
+                box = sheet_box_join(box, part_box)
+                if at % INDEX_BLOCK == 0 || at == count {
+                    boxes.push(box)
+                    box = SHEET_NO_BOX
+                }
+            }
+            if at == window_end && at < count {
+                window += 1
+                window_end = sheet_window_end(windows, window, count)
+            }
+        }
+    }
+    append_slice(mut short, block[..held])
+    if count % 2 == 1 { short.push(0) }
+    short
+}
+
+priv fn sheet_window_end(windows: [IndexWindow], i: u64, count: u64) -> u64 {
+    if i + 1 < windows.len() { windows[i + 1].first.to_u64() } else { count }
+}
+
+@overflow(wrap)
+priv fn sheet_shift(indices: [u32], add: u32, mut out: [u16]) requires out.len() == indices.len() {
+    for i in 0..indices.len() { out[i] = (indices[i] + add).to_u16() }
+}
+
+priv const SHEET_NO_BOX: BlockBox = BlockBox { x0: 65535, y0: 65535, x1: 0, y1: 0 }
+
+@inline(always) priv fn sheet_box_join(a: BlockBox, b: BlockBox) -> BlockBox {
+    BlockBox { x0: std.num.min(a.x0, b.x0), y0: std.num.min(a.y0, b.y0), x1: std.num.max(a.x1, b.x1), y1: std.num.max(a.y1, b.y1) }
+}
+
+/// The box of the corners that `indices`, less `add`, use.
+priv fn sheet_indices_box(indices: [u32], corners: [Corner], add: u32) -> BlockBox {
+    let least_x = std.simd.u32x8.splat(65535)
+    let least_y = least_x
+    let most_x = std.simd.u32x8.splat(0)
+    let most_y = most_x
+    let eights = indices.len() / 8
+    for e in 0..eights {
+        let i = 8 * e
+        let both = std.simd.u32x8.from_array([
+            sheet_place(corners, indices[i], add), sheet_place(corners, indices[i + 1], add)
+            sheet_place(corners, indices[i + 2], add), sheet_place(corners, indices[i + 3], add)
+            sheet_place(corners, indices[i + 4], add), sheet_place(corners, indices[i + 5], add)
+            sheet_place(corners, indices[i + 6], add), sheet_place(corners, indices[i + 7], add)
+        ])
+        let (x, y) = (both & 0xffff, both >> 16)
+        least_x = least_x.min(x)
+        least_y = least_y.min(y)
+        most_x = most_x.max(x)
+        most_y = most_y.max(y)
+    }
+    let box = BlockBox {
+        x0: least_x.reduce_min().to_u16(), y0: least_y.reduce_min().to_u16()
+        x1: most_x.reduce_max().to_u16(), y1: most_y.reduce_max().to_u16()
+    }
+    for i in indices[8 * eights..] {
+        let c = corners[i.wrapping_add(add)]
+        box = sheet_box_join(box, BlockBox { x0: c.x, y0: c.y, x1: c.x, y1: c.y })
+    }
+    box
+}
+
+/// A corner's x and, above it, its y.
+@inline(always) priv fn sheet_place(corners: [Corner], index: u32, add: u32) -> u32 {
+    let c = corners[index.wrapping_add(add)]
+    c.x.to_u32() | c.y.to_u32() << 16
+}
+
+priv fn sheet_corners_box(corners: [Corner]) -> BlockBox {
+    let (x0, y0, x1, y1) = (std.u16.MAX, std.u16.MAX, 0u16, 0u16)
+    for c in corners {
+        x0 = std.num.min(x0, c.x)
+        y0 = std.num.min(y0, c.y)
+        x1 = std.num.max(x1, c.x)
+        y1 = std.num.max(y1, c.y)
+    }
+    BlockBox { x0, y0, x1, y1 }
+}
+
+/// Boxes of the blocks of indices that count straight through the corners.
+priv fn sheet_long_boxes(indices: [u32], corners: [Corner]) -> Vec<BlockBox> {
+    let boxes: Vec<BlockBox> = Vec.with_capacity((indices.len() + INDEX_BLOCK - 1) / INDEX_BLOCK)
+    let at: u64 = 0
+    while at < indices.len() {
+        let end = std.num.min(at + INDEX_BLOCK, indices.len())
+        boxes.push(sheet_indices_box(indices[at..end], corners, 0))
+        at = end
+    }
+    boxes
+}

@@ -1,0 +1,83 @@
+namespace topo
+
+// NZGD2000 longitude and latitude to and from NZTM2000 (EPSG:2193): Krüger series to n³,
+// under a millimetre out across New Zealand.
+
+priv const NZTM_LON0: f64 = 173.0
+priv const NZTM_K0: f64 = 0.9996
+priv const NZTM_EAST: f64 = 1_600_000.0
+priv const NZTM_NORTH: f64 = 10_000_000.0
+priv const NZTM_F: f64 = 1.0 / 298.257222101
+/// Third flattening of GRS80 and its powers.
+priv const NZTM_N: f64 = NZTM_F / (2.0 - NZTM_F)
+priv const NZTM_N2: f64 = NZTM_N * NZTM_N
+priv const NZTM_N3: f64 = NZTM_N2 * NZTM_N
+/// First eccentricity.
+priv const NZTM_E: f64 = 0.08181919104281579
+/// Scaled rectifying radius, metres.
+priv const NZTM_RADIUS: f64 = NZTM_K0 * 6_378_137.0 / (1.0 + NZTM_N) * (1.0 + NZTM_N2 / 4.0 + NZTM_N2 * NZTM_N2 / 64.0)
+priv const NZTM_ALPHA: [f64; 3] = [
+    NZTM_N / 2.0 - 2.0 * NZTM_N2 / 3.0 + 5.0 * NZTM_N3 / 16.0,
+    13.0 * NZTM_N2 / 48.0 - 3.0 * NZTM_N3 / 5.0,
+    61.0 * NZTM_N3 / 240.0,
+]
+priv const NZTM_BETA: [f64; 3] = [
+    NZTM_N / 2.0 - 2.0 * NZTM_N2 / 3.0 + 37.0 * NZTM_N3 / 96.0,
+    NZTM_N2 / 48.0 + NZTM_N3 / 15.0,
+    17.0 * NZTM_N3 / 480.0,
+]
+priv const NZTM_DELTA: [f64; 3] = [
+    2.0 * NZTM_N - 2.0 * NZTM_N2 / 3.0 - 2.0 * NZTM_N3,
+    7.0 * NZTM_N2 / 3.0 - 8.0 * NZTM_N3 / 5.0,
+    56.0 * NZTM_N3 / 15.0,
+]
+
+/// Degrees, longitude in (-180, 180].
+@derive(Copy, Eq, Show)
+pub struct LngLat { pub lng: f64, pub lat: f64 }
+
+priv fn nztm_radians(degrees: f64) -> f64 { degrees * (std.f64.PI / 180.0) }
+priv fn nztm_degrees(radians: f64) -> f64 { radians * (180.0 / std.f64.PI) }
+priv fn nztm_sinh_cosh(x: f64) -> (f64, f64) {
+    let grown = x.exp()
+    ((grown - 1.0 / grown) / 2.0, (grown + 1.0 / grown) / 2.0)
+}
+priv fn nztm_atanh(x: f64) -> f64 { (2.0 * x / (1.0 - x)).log1p() * 0.5 }
+
+/// `c[0] sin 2z + c[1] sin 4z + c[2] sin 6z` of the complex z = `xi` + i `eta`, as its two parts.
+priv fn nztm_series(c: [f64; 3], xi: f64, eta: f64) -> (f64, f64) {
+    let (sin, cos) = (2.0 * xi).sin_cos()
+    let (sinh, cosh) = nztm_sinh_cosh(2.0 * eta)
+    // sin 4z and sin 6z are sin 2z times 2 cos 2z and 4 cos² 2z - 1.
+    let (re, im) = (cos * cosh, -sin * sinh)
+    let (r, i) = (2.0 * c[1] + 4.0 * c[2] * re, 4.0 * c[2] * im)
+    let (r, i) = (c[0] - c[2] + r * re - i * im, r * im + i * re)
+    let (x, y) = (sin * cosh, cos * sinh)
+    (x * r - y * i, x * i + y * r)
+}
+
+pub fn LngLat.to_ground(p: LngLat) -> Ground { nztm_ground(nztm_atanh(nztm_radians(p.lat).sin()), p.lng) }
+
+/// The ground at a longitude and an isometric latitude, which is what Mercator's y counts.
+priv fn nztm_ground(psi: f64, lng: f64) -> Ground {
+    // West longitudes are the Chatham Islands, which lie east of the central meridian.
+    let east = lng - NZTM_LON0
+    let (sin, cos) = nztm_radians(if east < -180.0 { east + 360.0 } else { east }).sin_cos()
+    let t = (psi - NZTM_E * nztm_atanh(NZTM_E * psi.tanh())).sinh()
+    let xi = (t / cos).atan()
+    let eta = nztm_atanh(sin / (1.0 + t * t).sqrt())
+    let (y, x) = nztm_series(NZTM_ALPHA, xi, eta)
+    Ground { x: NZTM_EAST + NZTM_RADIUS * (eta + x), y: NZTM_NORTH + NZTM_RADIUS * (xi + y) }
+}
+
+pub fn Ground.to_lnglat(g: Ground) -> LngLat {
+    let xi = (g.y - NZTM_NORTH) / NZTM_RADIUS
+    let eta = (g.x - NZTM_EAST) / NZTM_RADIUS
+    let (dy, dx) = nztm_series(NZTM_BETA, xi, eta)
+    let (sin, cos) = (xi - dy).sin_cos()
+    let (sinh, cosh) = nztm_sinh_cosh(eta - dx)
+    let chi = (sin / cosh).asin()
+    let (more, _) = nztm_series(NZTM_DELTA, chi, 0.0)
+    let lng = NZTM_LON0 + nztm_degrees((sinh / cos).atan())
+    LngLat { lng: if lng > 180.0 { lng - 360.0 } else { lng }, lat: nztm_degrees(chi + more) }
+}

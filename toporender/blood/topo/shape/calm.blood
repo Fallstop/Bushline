@@ -1,0 +1,102 @@
+// Kernel: moving the sweep line past vertices that only their own two edges meet, in one loop over slices.
+// Reference: topo/shape/plain_sweep_tests.blood#plain_fill
+// Test: topo/shape/plain_tests.blood#the sweep agrees with the plain one, whatever meets or crosses
+namespace topo
+
+/// Move the sweep line past vertices from `v` on, up to one that is busy. At a calm vertex a ring runs on upwards,
+/// begins or turns back down, and no other edge touches it, so its neighbours alone say what happens.
+/// Edges that become neighbours and cross higher up stop it too.
+@inline(never)
+@overflow(wrap)
+priv fn fill_calm(
+    vertices: [Point], mut stops: [FillStop], mut edges: [FillEdge], mut spans: [FillSpan], mut links: [FillLink]
+    mut corners: [u32], mut used: FillUsed, mut at: u32
+) -> FillPause {
+    let v = at
+    let u = used
+    let mask = u.mask
+    let pause = FillPause.Done
+    while v < vertices.len() {
+        let stop = stops[v]
+        if stop.busy != FILL_CALM {
+            pause = .Busy
+            break
+        }
+        let p = vertices[v]
+        let (low, high) = (if stop.prior < stop.next { stop.prior } else { stop.next }, if stop.prior < stop.next { stop.next } else { stop.prior })
+        let parted = true
+        if low < v && high > v {
+            // One edge ends and the next begins.
+            let id = stop.arrival
+            let e = edges[id]
+            edges[id] = fill_edge(p, fill_way(p, vertices[high]), high, e.right, e.before, e.after)
+            stops[high].arrival = id
+            parted = fill_parted(mut stops, edges, e.before, id) && fill_parted(mut stops, edges, id, e.after)
+            let opens = e.right & mask != 0
+            if opens == (edges[e.before].right & mask != 0) { u.stray = true } else {
+                // The left side of a span turns, or the right side of the one before.
+                let left = if opens { id } else { fill_enclosing(edges, mask, e.before) }
+                spans[left] = fill_grown(mut links, mut corners, mut u, spans[left], p, v, !opens)
+            }
+        } else if low > v {
+            // Two edges begin.
+            let after = fill_locate(edges, p)
+            let before = edges[after].before
+            let (one, other) = (fill_way(p, vertices[stop.prior]), fill_way(p, vertices[stop.next]))
+            let turn = one.x.to_i64() * other.y.to_i64() - one.y.to_i64() * other.x.to_i64()
+            if turn == 0 || fill_side(edges[after], p) == 0 {
+                pause = .Busy
+                break
+            }
+            let left = edges[before].right
+            let id = u.edges.to_u32()
+            u.edges += 2
+            // The ring comes down the edge to `prior` and leaves by the other.
+            let swap = turn > 0
+            let middle = if swap { left + 1 } else { left - 1 }
+            let (run, end) = (if swap { other } else { one }, if swap { stop.next } else { stop.prior })
+            let (run2, end2) = (if swap { one } else { other }, if swap { stop.prior } else { stop.next })
+            edges[id] = fill_edge(p, run, end, middle, before, id + 1)
+            edges[id + 1] = fill_edge(p, run2, end2, left, id, after)
+            stops[end].arrival = id
+            stops[end2].arrival = id + 1
+            edges[before].after = id
+            edges[after].before = id + 1
+            let (outer, inner) = (left & mask != 0, middle & mask != 0)
+            if outer == inner { u.stray = true }
+            else if inner { spans[id] = fill_open(mut links, mut u, p, v) }
+            else {
+                let beside = fill_enclosing(edges, mask, before)
+                let (kept, rest) = fill_split(mut links, mut corners, mut u, spans[beside], p, v)
+                spans[beside] = kept
+                spans[id + 1] = rest
+            }
+            parted = fill_parted(mut stops, edges, before, id) && fill_parted(mut stops, edges, id + 1, after)
+        } else {
+            // Two edges end.
+            let id = if edges[edges[stop.arrival].after].end == v { stop.arrival } else { edges[stop.arrival].before }
+            let e = edges[id]
+            let g = edges[e.after]
+            edges[e.before].after = g.after
+            edges[g.after].before = e.before
+            let (outer, inner) = (g.right & mask != 0, e.right & mask != 0)
+            if outer == inner { u.stray = true }
+            else if inner { fill_close(mut links, mut corners, mut u, spans[id], v) }
+            else {
+                let left = fill_enclosing(edges, mask, e.before)
+                let kept = fill_grown(mut links, mut corners, mut u, spans[left], p, v, true)
+                let rest = fill_grown(mut links, mut corners, mut u, spans[e.after], p, v, false)
+                spans[left] = FillSpan { pile: kept.pile, twin: rest.pile }
+            }
+            parted = fill_parted(mut stops, edges, e.before, g.after)
+        }
+        if !parted {
+            pause = .Crossing
+            break
+        }
+        v += 1
+    }
+    used = u
+    at = v
+    pause
+}

@@ -1,0 +1,49 @@
+namespace vulkan
+
+/// What `Press.Vulkan` is built on, for a press on this machine's best GPU. Provide it one level outside the press:
+/// `provide { vulkan.Driver } { provide { vulkan.Press.Vulkan } { .. } }`.
+pub bundle Driver = { vk.Api, vk.Memory, Source.Best }
+
+/// What a benchmark or a test wants to know about the device under a press.
+pub service Device {
+    fn name() -> str
+    /// Device memory allocations held, and their bytes.
+    fn memory() -> (u64, u64)
+}
+
+/// A press on the GPU that `Source` opens, with no window.
+pub layer Press.Vulkan: topo.Press, Device needs { vk.Api, vk.Memory, Source } fails { topo.PressError } {
+    let held: Held = held_open()?
+    defer held_close(move held)
+
+    fn add_style(style: topo.Style) -> topo.StyleId fails { topo.PressError } { Shared.with_mutex(held.gpu) { mut g => gpu_add_style(mut g, style)? } }
+    fn use_style(style: topo.StyleId) fails { topo.PressError } { Shared.with_mutex(held.gpu) { mut g => gpu_use_style(mut g, style)? } }
+    fn drop_style(style: topo.StyleId) {
+        Shared.with_mutex(held.gpu) { mut g =>
+            if g.styles.take(style.slot, style.generation) is .Some(old) { gpu_drop_texture(mut g, old.patterns) }
+        }
+    }
+    fn upload(sheet: topo.Sheet) -> topo.TileId fails { topo.PressError } { Shared.with_mutex(held.gpu) { mut g => gpu_upload(mut g, sheet)? } }
+    fn evict(tile: topo.TileId) { Shared.with_mutex(held.gpu) { mut g => gpu_evict(mut g, tile) } }
+    fn new_target(width: u32, height: u32) -> topo.TargetId fails { topo.PressError } {
+        Shared.with_mutex(held.gpu) { mut g => gpu_new_target(mut g, width, height)? }
+    }
+    fn drop_target(target: topo.TargetId) {
+        Shared.with_mutex(held.gpu) { mut g =>
+            if g.targets.take(target.slot, target.generation) is .Some(old) { gpu_drop_target(mut g, old) }
+        }
+    }
+    fn print(run: topo.PlateRun) fails { topo.PressError } { Shared.with_mutex(held.gpu) { mut g => gpu_print(mut g, run)? } }
+    fn compose(width: u32, height: u32, samples: u32, target: topo.TargetId, paper: topo.Paper) fails { topo.PressError } {
+        Shared.with_mutex(held.gpu) { mut g => gpu_compose(mut g, width, height, samples, target, paper)? }
+    }
+    fn read(target: topo.TargetId, mut out: Vec<u8>) fails { topo.PressError } { Shared.with_mutex(held.gpu) { mut g => gpu_read(mut g, target, mut out)? } }
+    fn wait_idle() fails { topo.PressError } { Shared.with_mutex(held.gpu) { mut g => gpu_settle(mut g)? } }
+
+    fn name() -> str { Shared.with_mutex(held.gpu) { mut g => g.link.name.clone() } }
+    fn memory() -> (u64, u64) { Shared.with_mutex(held.gpu) { mut g => g.blocks.held() } }
+}
+
+// A layer's steps may call functions, not operations.
+priv fn held_open() -> Held needs { Source } fails { topo.PressError } { Source.open()? }
+priv fn held_close(move held: Held) needs { Source } { Source.close(move held) }

@@ -1,0 +1,194 @@
+namespace topo
+
+/// Triangles whose indices are numbered from `first` on.
+priv fn order_run(first: u32, count: u32) -> IndexRun {
+    IndexRun { list: .Fills, start: first, end: first + count, add: 0, low: first, high: first + count - std.num.min(count, 1) }
+}
+
+priv fn order_pen(hatched: bool, blend: Blend, role: DrawRole) -> DrawPen { DrawPen { hatched, blend, plates: .All, role } }
+
+/// A mark with `links` links in its lines.
+priv fn order_line(mut d: DrawOrder, links: u64, blend: Blend) {
+    order_lines(mut d, order_line_run(links), blend, .All)
+}
+
+priv fn order_line_run(count: u64) -> LineRun {
+    LineRun { lines: Span { start: 0, end: 1 }, closed: false, butt: false, width: 1.0, dash_offset: 0.0, ink: 0, dash: 0, overprints: true, count }
+}
+
+/// The indices the commands count through, for runs of `order_run`.
+priv fn order_placed(d: DrawOrder) -> Vec<u32> {
+    let numbers = [i.to_u32() for i in 0..100u64]
+    sheet_indices(IndexLists { fills: numbers, shapes: [] }, d.placed)
+}
+
+priv fn order_kinds(d: DrawOrder) -> Vec<(Source, Blend, u32)> { [(c.source, c.blend, c.count) for c in d.commands] }
+
+test "overprints gather and a knock-out keeps its place" {
+    let d = order_new()
+    order_triangles(mut d, order_run(0, 3), order_pen(false, .Overprint, .Plain))
+    order_triangles(mut d, order_run(3, 3), order_pen(false, .KnockOut, .Plain))
+    order_triangles(mut d, order_run(6, 3), order_pen(false, .Overprint, .Plain))
+    order_triangles(mut d, order_run(9, 3), order_pen(true, .Overprint, .Plain))
+    order_line(mut d, 4, .Overprint)
+    order_triangles(mut d, order_run(12, 3), order_pen(false, .Overprint, .Plain))
+    order_flush(mut d)
+    assert order_kinds(d) == [
+        (Source.Triangles, Blend.Overprint, 3u32), (Source.Triangles, Blend.KnockOut, 3), (Source.Triangles, Blend.Overprint, 6)
+        (Source.Hatched, Blend.Overprint, 3), (Source.Strips, Blend.Overprint, 1)
+    ]
+    assert order_placed(d) == [0u32, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 9, 10, 11]
+}
+
+test "an erase of nothing still splits the overprints round it" {
+    let d = order_new()
+    order_triangles(mut d, order_run(0, 3), order_pen(false, .Overprint, .Plain))
+    order_triangles(mut d, order_run(3, 0), order_pen(false, .Erase, .Plain))
+    order_triangles(mut d, order_run(3, 3), order_pen(false, .Overprint, .Plain))
+    order_flush(mut d)
+    // Nothing came between them, so they are one draw again.
+    assert order_kinds(d) == [(Source.Triangles, Blend.Overprint, 6u32)]
+}
+
+test "an overprinted tint waits for nothing and an ordered one does" {
+    let d = order_new()
+    order_line(mut d, 2, .Overprint)
+    order_relief(mut d, 1, .Overprint, .All)
+    order_line(mut d, 3, .Overprint)
+    order_relief(mut d, 0, .KnockOut, .All)
+    order_flush(mut d)
+    assert order_kinds(d) == [
+        (Source.Relief { tint: 1 }, Blend.Overprint, 1u32), (Source.Strips, Blend.Overprint, 2), (Source.Relief { tint: 0 }, Blend.KnockOut, 1)
+    ]
+    assert d.commands[1].first == 0
+}
+
+test "neighbouring labels share one erase, but not across a mark" {
+    let d = order_new()
+    for i in 0..3u32 {
+        order_triangles(mut d, order_run(6 * i, 3), order_pen(false, .Erase, .Halo))
+        order_triangles(mut d, order_run(6 * i + 3, 3), order_pen(false, .Overprint, .Type))
+    }
+    // A line under the next label has to go before its halo.
+    order_line(mut d, 1, .Overprint)
+    order_triangles(mut d, order_run(18, 3), order_pen(false, .Erase, .Halo))
+    order_triangles(mut d, order_run(21, 3), order_pen(false, .Overprint, .Type))
+    order_flush(mut d)
+    assert order_kinds(d) == [
+        (Source.Triangles, Blend.Erase, 9u32), (Source.Triangles, Blend.Overprint, 9), (Source.Strips, Blend.Overprint, 1)
+        (Source.Triangles, Blend.Erase, 3), (Source.Triangles, Blend.Overprint, 3)
+    ]
+    let placed = order_placed(d)
+    assert placed[0] == 0 && placed[3] == 6 && placed[6] == 12 && placed[9] == 3
+}
+
+test "a halo does not join an erase that is not the last command, nor one before plain marks" {
+    for role in [DrawRole.Plain, DrawRole.Type] {
+        let d = order_new()
+        order_triangles(mut d, order_run(0, 3), order_pen(false, .Erase, .Halo))
+        order_triangles(mut d, order_run(3, 3), order_pen(false, .Overprint, role))
+        order_triangles(mut d, order_run(6, 3), order_pen(false, .Erase, .Plain))
+        order_triangles(mut d, order_run(9, 3), order_pen(false, .Overprint, role))
+        order_triangles(mut d, order_run(12, 3), order_pen(false, .Erase, .Halo))
+        order_flush(mut d)
+        assert d.commands.len() == if role is .Type { 4 } else { 5 }
+    }
+}
+
+/// Six cells of one plate, and the marks that ink them: mark `i` covers the cells in `cells[i]`.
+@derive(Copy)
+priv struct OrderPlate { ink: [u32; 6] }
+
+priv fn order_print(mut p: OrderPlate, cells: u64, ink: u32, blend: Blend) {
+    for i in 0..6u64 {
+        if cells >> i & 1 == 0 { continue }
+        p.ink[i] = match blend { .Overprint => std.num.max(p.ink[i], ink), .KnockOut => ink, .Erase => 0 }
+    }
+}
+
+test "commands print what the marks print one by one" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let d = order_new()
+    for _ in 0..40u64 {
+        order_clear(mut d)
+        let expected = OrderPlate { ink: [0; 6] }
+        // By corner, by line and by tint: the cells and ink of the mark each came from.
+        let marks: Vec<(u64, u32)> = []
+        let lines: Vec<(u64, u32)> = []
+        for _ in 0..rng.below(20) {
+            let mark = (rng.below(64), 1 + rng.below(9).to_u32())
+            let blend: Blend = match rng.below(5) { 0 => .KnockOut, 1 => .Erase, _ => .Overprint }
+            order_print(mut expected, mark.0, mark.1, blend)
+            match rng.below(4) {
+                0 => {
+                    lines.push(mark)
+                    order_line(mut d, 1, blend)
+                }
+                1 => {
+                    order_relief(mut d, marks.len().to_u32(), blend, .All)
+                    marks.push(mark)
+                }
+                kind => {
+                    order_triangles(mut d, order_run(marks.len().to_u32(), 1), order_pen(kind == 2, blend, .Plain))
+                    marks.push(mark)
+                }
+            }
+        }
+        order_flush(mut d)
+        let printed = OrderPlate { ink: [0; 6] }
+        let placed = order_placed(d)
+        for c in d.commands {
+            for i in c.first..c.first + c.count {
+                let mark = match c.source {
+                    .Triangles | .Hatched => marks[placed[i]]
+                    .Bends | .Strips => lines[i]
+                    .Relief { tint } => marks[tint]
+                }
+                order_print(mut printed, mark.0, mark.1, c.blend)
+            }
+        }
+        assert printed.ink == expected.ink
+    }
+}
+
+test "marks that print on one target go out apart from the rest" {
+    let d = order_new()
+    for (at, plates) in [(0u32, PlateSet.All), (3, PlateSet.High), (6, PlateSet.Low), (9, PlateSet.High)] {
+        order_triangles(mut d, order_run(at, 3), DrawPen { plates, ..order_pen(false, .Overprint, .Plain) })
+        order_lines(mut d, order_line_run(1), .Overprint, plates)
+    }
+    order_lines(mut d, order_line_run(0), .KnockOut, .All)
+    order_flush(mut d)
+    assert [(c.source, c.plates, c.first, c.count) for c in d.commands] == [
+        (Source.Triangles, PlateSet.Low, 0u32, 3u32), (Source.Triangles, PlateSet.High, 3, 6), (Source.Triangles, PlateSet.All, 9, 3)
+        (Source.Strips, PlateSet.Low, 0, 1), (Source.Strips, PlateSet.High, 1, 2), (Source.Strips, PlateSet.All, 3, 1)
+    ]
+    assert order_placed(d) == [6u32, 7, 8, 3, 4, 5, 9, 10, 11, 0, 1, 2]
+}
+
+test "commands of lines count through bends and strips" {
+    let d = order_new()
+    order_line(mut d, 5, .Overprint)
+    order_line(mut d, 2, .Overprint)
+    order_line(mut d, 1, .KnockOut)
+    order_line(mut d, 1, .Overprint)
+    order_flush(mut d)
+    // Three bends and a strip in the first run, two strips in the second, one in the third, a bend in the last.
+    assert order_commands(d, [0, 3, 3, 3, 4], [0, 1, 3, 4, 4]) == [
+        Command { source: .Bends, blend: .Overprint, first: 0, count: 3 }, Command { source: .Strips, blend: .Overprint, first: 0, count: 3 }
+        Command { source: .Strips, blend: .KnockOut, first: 3, count: 1 }, Command { source: .Bends, blend: .Overprint, first: 3, count: 1 }
+    ]
+}
+
+test "a run that goes on from the last one lengthens it" {
+    let r = IndexRuns { runs: [], count: 0 }
+    runs_add(mut r, IndexRun { list: .Fills, start: 0, end: 6, add: 7, low: 7, high: 12 })
+    runs_add(mut r, IndexRun { list: .Fills, start: 6, end: 6, add: 9, low: 0, high: 0 })
+    runs_add(mut r, IndexRun { list: .Fills, start: 6, end: 9, add: 7, low: 13, high: 15 })
+    assert r.runs == [IndexRun { list: .Fills, start: 0, end: 9, add: 7, low: 7, high: 15 }] && r.count == 9
+    // Another list, a gap or other corners start afresh.
+    runs_add(mut r, IndexRun { list: .Shapes, start: 9, end: 12, add: 7, low: 7, high: 9 })
+    runs_add(mut r, IndexRun { list: .Shapes, start: 15, end: 18, add: 7, low: 7, high: 9 })
+    runs_add(mut r, IndexRun { list: .Shapes, start: 18, end: 21, add: 8, low: 8, high: 9 })
+    assert r.runs.len() == 4 && r.count == 18
+}

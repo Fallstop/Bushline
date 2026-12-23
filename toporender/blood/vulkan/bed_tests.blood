@@ -1,0 +1,160 @@
+namespace vulkan
+
+// A hand-made sheet of 64 x 64 pixels where a pixel is a metre and a paper millimetre at once, printed and read
+// back. The inks are read straight off the colours: plates 0, 1 and 2 take their coverage from red, green and
+// blue, so a pixel is (255 - plate 0, 255 - plate 1, 255 - plate 2) wherever only multiplying inks print.
+
+priv const SIDE: u32 = 64
+/// Grid steps a metre.
+priv const GRID: u32 = 16
+
+priv struct Bed {
+    sheet: topo.Sheet
+    draws: Vec<topo.Draw>
+    style: topo.Style
+    samples: u32 = 1
+    paper: topo.Paper = .White
+    /// Draws in each run, or 0 for one run.
+    split: u64 = 0
+}
+
+priv struct Picture { rgba: Vec<u8> }
+
+/// The pixel at (`x`, `y`) from the top left, as (red, green, blue, alpha).
+priv fn pixel(p: Picture, x: u64, y: u64) -> (u8, u8, u8, u8) {
+    let i = (y * SIDE.to_u64() + x) * 4
+    (p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3])
+}
+
+/// Within one level of `want`, which leaves room for rounding and texture filters but for nothing else.
+priv fn near(got: (u8, u8, u8, u8), want: (u8, u8, u8, u8)) -> bool {
+    both(got.0, want.0) && both(got.1, want.1) && both(got.2, want.2) && both(got.3, want.3)
+}
+priv fn both(a: u8, b: u8) -> bool { a.to_i32() - b.to_i32() <= 1 && b.to_i32() - a.to_i32() <= 1 }
+
+priv fn bed() -> Bed {
+    let mesh = topo.Mesh {
+        origin: topo.Ground { x: 0.0, y: 0.0 }, metres_per_mm: 1.0
+        clip: topo.Clip { min_x: 0.0, min_y: 0.0, max_x: 64.0, max_y: 64.0 }
+        grid: topo.VertexGrid { step: 1.0 / GRID.to_f32(), x: 0.0, y: 0.0 }
+        corners: [], indices: [], bends: [], strips: [], commands: [], dashes: []
+    }
+    Bed {
+        sheet: topo.Sheet { mesh, short: [], windows: [], blocks: .None, tints: [], samples: [] }
+        draws: [], style: plain_style()
+    }
+}
+
+/// Plate `p` dims channel `p` % 3 by its coverage and leaves the others alone.
+priv fn channel_ramp(p: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for v in 0u64..256 {
+        for c in 0u64..3 { out.push(if c == p % 3 { (255 - v).to_u8() } else { 255 }) }
+    }
+    out
+}
+
+priv fn plain_style() -> topo.Style {
+    let plates = [topo.Plate { name: "p", ramp: channel_ramp(p) } for p in 0u64..6]
+    topo.Style { metres_per_mm: 1.0, fonts: [], symbols: [], patterns: [], inks: topo.Inks { plates, colours: [] } }
+}
+
+priv fn ink(plate: u32, coverage: u32) -> u32 { coverage | plate << 8 }
+
+/// Every plate, but for an erase, which clears one and has to say on which target that is.
+priv fn plates_of(blend: topo.Blend, ink: u32) -> topo.PlateSet {
+    if !(blend is .Erase) { .All } else if (ink >> 8 & 7) < 3 { .Low } else { .High }
+}
+
+/// Add a rectangle given in sixteenths of a metre from the south-west corner, and a draw of it.
+priv fn rectangle(mut b: Bed, blend: topo.Blend, ink: u32, x0: u32, y0: u32, x1: u32, y1: u32) {
+    let base = b.sheet.mesh.corners.len().to_u32()
+    let first = b.sheet.mesh.indices.len().to_u32()
+    for at in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+        b.sheet.mesh.corners.push(topo.Corner { x: at.0.to_u16(), y: at.1.to_u16(), ink })
+    }
+    for i in [0u32, 1, 2, 2, 1, 3] { b.sheet.mesh.indices.push(i) }
+    let kind: topo.DrawKind = if ink >> 16 > 0 { .Hatched } else { .Triangles }
+    b.draws.push(topo.Draw { tile: 0, pipe: topo.Pipe { kind, blend, plates: plates_of(blend, ink) }, item: 0, first, count: 6, base })
+}
+
+/// Bits of `topo.Strip.pen`.
+priv const BUTT_START: u32 = 1 << 11
+priv const DASHED: u32 = 1 << 15
+
+/// Add a level line `height` metres up, from `x0` to `x1`, and a draw of it. `pen` is `topo.Strip.pen` without the width,
+/// which goes in thousandths. A dashed line begins `along` its dash 0.
+priv fn line(mut b: Bed, blend: topo.Blend, pen: u32, height: f32, x0: u32, x1: u32, along: f32, width: u32) {
+    let y = (height * GRID.to_f32()).to_u32()
+    strip(mut b, blend, pen | width << 16, [x0 * GRID | y << 16, x1 * GRID | y << 16, along.to_bits(), 0, 0])
+}
+
+priv fn strip(mut b: Bed, blend: topo.Blend, pen: u32, points: [u32; 5]) {
+    let first = b.sheet.mesh.strips.len().to_u32()
+    b.sheet.mesh.strips.push(topo.Strip { points, pen })
+    b.draws.push(topo.Draw { tile: 0, pipe: topo.Pipe { kind: .Strips, blend, plates: plates_of(blend, pen) }, item: 0, first, count: 1, base: 0 })
+}
+
+priv fn bend(mut b: Bed, pen: u32, points: [u32; 3]) {
+    let first = b.sheet.mesh.bends.len().to_u32()
+    b.sheet.mesh.bends.push(topo.Bend { points, pen })
+    b.draws.push(topo.Draw { tile: 0, pipe: topo.Pipe { kind: .Bends, blend: .Overprint }, item: 0, first, count: 1, base: 0 })
+}
+
+/// The whole tile seen square on. Hatches repeat every 32 pixels.
+priv fn plain_view(mesh: topo.Mesh) -> topo.ViewUniform {
+    let zero = topo.Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }
+    let side = SIDE.to_f32()
+    let view = topo.ViewUniform {
+        row0: topo.Vec4 { x: 2.0 / side, z: -1.0, ..zero }
+        row1: topo.Vec4 { y: 2.0 / side, z: -1.0, ..zero }
+        px: topo.Vec4 { x: side, y: side, z: 1.0, w: 0.0 }
+        clip: topo.Vec4 { x: mesh.clip.min_x, y: mesh.clip.min_y, z: mesh.clip.max_x, w: mesh.clip.max_y }
+        quad_x: zero, quad_y: zero
+        grid: topo.Vec4 { x: mesh.grid.step, y: mesh.grid.x, z: mesh.grid.y, w: 0.0 }
+        patterns: [topo.Vec4 { x: 0.0, y: 0.0, z: 1.0 / 32.0, w: -1.0 / 32.0 }; 32], dashes: [zero; 32]
+    }
+    for i in 0..mesh.dashes.len() {
+        let d = mesh.dashes[i]
+        view.dashes[i] = topo.Vec4 { x: d.on0, y: d.off0, z: d.on1, w: d.off1 }
+    }
+    view
+}
+
+/// There is nothing to check then, so the test holds, and says why.
+priv fn no_device() -> bool {
+    let _ = dbg("skipped: this machine has no Vulkan device")
+    true
+}
+
+/// Print, compose and read a bed. None, with a message, on a machine with no Vulkan device.
+priv fn shoot(b: Bed) -> Option<Picture> needs { Driver } fails { topo.PressError } {
+    try {
+        provide { Press.Vulkan } {
+            topo.Press.use_style(topo.Press.add_style(b.style)?)?
+            let tile = topo.Press.upload(b.sheet)?
+            let target = topo.Press.new_target(SIDE, SIDE)?
+            let step = if b.split == 0 { b.draws.len() } else { b.split }
+            let from: u64 = 0
+            while from < b.draws.len() {
+                let to = std.num.min(from + step, b.draws.len())
+                topo.Press.print(topo.PlateRun {
+                    width: SIDE, height: SIDE, samples: b.samples
+                    tiles: [tile], views: [plain_view(b.sheet.mesh)], draws: b.draws.slice(from, to)
+                    first: from == 0, last: to == b.draws.len()
+                })?
+                from = to
+            }
+            topo.Press.compose(SIDE, SIDE, b.samples, target, b.paper)?
+            let rgba: Vec<u8> = []
+            topo.Press.read(target, mut rgba)?
+            .Some(Picture { rgba })
+        }
+    } catch {
+        topo.PressError.NoDevice => {
+            let _ = no_device()
+            .None
+        }
+        _ => ?
+    }
+}

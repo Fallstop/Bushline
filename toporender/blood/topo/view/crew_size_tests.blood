@@ -1,0 +1,30 @@
+namespace topo
+
+/// Four slow cores beside some fast ones, kHz.
+priv fn crew_phone(fast: [u64]) -> Vec<u64> {
+    let cores: Vec<u64> = std.Vec.filled<u64>(4, 1_766_400)
+    append_slice(mut cores, fast)
+    cores
+}
+
+test "a crew leaves the slow cores alone and a fast one to the frame" {
+    assert crew_size(crew_phone([2_803_200, 2_803_200, 2_803_200, 2_803_200])) == 3
+    // One core faster still.
+    assert crew_size(crew_phone([2_600_000, 2_600_000, 2_600_000, 3_100_000])) == 3
+    assert crew_size(crew_phone([2_400_000, 2_400_000])) == 1
+    assert crew_size(std.Vec.filled<u64>(24, 4_950_000)) == CREW_MOST
+    // Unknown, or a single core.
+    assert crew_size([]) == 1 && crew_size([1]) == 1
+}
+
+test "a crew is counted from what the system says of its cores" {
+    provide { std.sys.MemFs() } {
+        assert crew_here() == 3
+        for (cpu, top) in [("cpu0", "1766400\n"), ("cpu1", "2400000\n"), ("cpu2", "2400000\n")] {
+            let dir = "/sys/devices/system/cpu/$cpu/cpufreq"
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.Fs.write("$dir/cpuinfo_max_freq", std.bytes.of_str(top))?
+        }
+        assert crew_here() == 1
+    }
+}

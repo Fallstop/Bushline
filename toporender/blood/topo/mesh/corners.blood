@@ -1,0 +1,171 @@
+// Kernel: corners_of_shape places and rounds a shape's corners eight at a time.
+// Reference: topo/mesh/corners_tests.blood#ref_corners_of_shape
+// Test: topo/mesh/corners_tests.blood#shapes land where they do a node at a time, however many nodes they have
+namespace topo
+
+/// A tile's triangle corners before its grid is known: what they are made of, in order.
+priv struct CornerPlan {
+    /// The fills' corners in scene steps, and their triangles, counted from the first of those.
+    fills: Triangles
+    /// The box round those.
+    filled: PointBox
+    runs: Vec<CornerRun>
+    count: u32
+}
+
+@derive(Copy)
+priv enum CornerRun {
+    /// The next `count` corners of the fills.
+    Fill { count: u32, ink: u32 }
+    /// A shape of the book's, none of it further than `reach` metres from its place.
+    Shape { nodes: Span, ink: u32, place: ShapePlace, reach: f32 }
+}
+
+/// Puts a shape on the ground: scaled by (`kx`, `ky`) to metres with y down, turned clockwise, then moved to (`x`, `y`).
+@derive(Copy)
+priv struct ShapePlace { x: f32, y: f32, sin: f32, cos: f32, kx: f32, ky: f32 }
+
+priv fn corners_new() -> CornerPlan { CornerPlan { fills: Triangles.new(), filled: POINT_NO_BOX, runs: [], count: 0 } }
+
+priv fn corners_clear(mut plan: CornerPlan) {
+    plan.fills.clear()
+    plan.filled = POINT_NO_BOX
+    plan.runs.clear()
+    plan.count = 0
+}
+
+/// Take in the next `count` corners of the fills and return the number of the first in the tile.
+priv fn corners_add_fill(mut plan: CornerPlan, count: u32, ink: u32) -> u32 {
+    let base = plan.count
+    plan.count += count
+    if plan.runs.len() > 0 {
+        let last = plan.runs.len() - 1
+        if plan.runs[last] is .Fill { count: before, ink: same } && same == ink {
+            plan.runs[last] = .Fill { count: before + count, ink }
+            return base
+        }
+    }
+    plan.runs.push(.Fill { count, ink })
+    base
+}
+
+/// Take in a shape's corners and return the number of the first.
+priv fn corners_add_shape(mut plan: CornerPlan, shape: CutShape, ink: u32, place: ShapePlace) -> u32 {
+    let base = plan.count
+    plan.count += shape.nodes.len()
+    let reach = shape.reach * std.f32.max(place.kx.abs(), place.ky.abs())
+    plan.runs.push(.Shape { nodes: shape.nodes, ink, place, reach })
+    base
+}
+
+/// Take the corners into the tile's extent.
+priv fn corners_extent(plan: CornerPlan, book: ShapeBook, offset: Point, mut extent: MeshExtent) {
+    extent_add_points(mut extent, plan.filled, offset)
+    for run in plan.runs {
+        let .Shape { nodes, place, reach, .. } = run else { continue }
+        // Most shapes are nowhere near the edge.
+        let held = place.x - reach >= extent.min_x && place.x + reach <= extent.max_x
+            && place.y - reach >= extent.min_y && place.y + reach <= extent.max_y
+        if held { continue }
+        for i in nodes.start..nodes.end {
+            let (x, y) = shape_ground(book.xs[i], book.ys[i], place)
+            extent_add(mut extent, x, y)
+        }
+    }
+}
+
+/// Where a shape's node lies, metres.
+@inline(always)
+priv fn shape_ground(node_x: f32, node_y: f32, at: ShapePlace) -> (f32, f32) {
+    let (x, y) = (node_x * at.kx, node_y * at.ky)
+    (at.x + (x * at.cos - y * at.sin), at.y - (x * at.sin + y * at.cos))
+}
+
+/// Corners worked out before they go to the sheet: few enough for the nearest cache.
+priv const CORNERS_HELD: u64 = 1024
+
+/// Put the corners on the tile's grid, which must hold them all.
+priv fn corners_finish(plan: CornerPlan, book: ShapeBook, grid: VertexGrid, shift: GridShift) -> Vec<Corner> {
+    let out: Vec<Corner> = Vec.with_capacity(plan.count.to_u64())
+    let held = [Corner { x: 0, y: 0, ink: 0 }; 1024]
+    let (at, fill): (u64, u64) = (0, 0)
+    for run in plan.runs {
+        let count = match run { .Fill { count, .. } => count, .Shape { nodes, .. } => nodes.len() }.to_u64()
+        let done: u64 = 0
+        while done < count {
+            if at + std.num.min(count - done, 64) > CORNERS_HELD {
+                append_slice(mut out, held[..at])
+                at = 0
+            }
+            let n = std.num.min(count - done, CORNERS_HELD - at)
+            match run {
+                .Fill { ink, .. } => {
+                    corners_of_fill(plan.fills.points[fill..fill + n], shift, ink, mut held[at..at + n])
+                    fill += n
+                }
+                .Shape { nodes, ink, place, .. } => {
+                    let from = nodes.start.to_u64() + done
+                    corners_of_shape(book.xs[from..from + n], book.ys[from..from + n], place, grid, ink, mut held[at..at + n])
+                }
+            }
+            done += n
+            at += n
+        }
+    }
+    append_slice(mut out, held[..at])
+    out
+}
+
+@overflow(wrap)
+priv fn corners_of_fill(points: [Point], shift: GridShift, ink: u32, mut out: [Corner])
+requires out.len() == points.len()
+{
+    for i in 0..points.len() {
+        let (x, y) = grid_place(points[i], shift)
+        out[i] = Corner { x, y, ink }
+    }
+}
+
+/// 2^23. An f32 from here to twice as far is a whole number with its low bits in place.
+priv const CORNER_WHOLE: f32 = 8388608.0
+
+/// `grid_step` for values on the grid, eight at a time, each in the low 16 bits of its f32.
+@inline(always)
+priv fn corners_steps(v: simd<f32, 8>, from: f32, per_metre: f32) -> [f32; 8] {
+    let whole = std.simd.f32x8.splat(CORNER_WHOLE)
+    let q = (v - std.simd.f32x8.splat(from)) * std.simd.f32x8.splat(per_metre)
+    // Adding rounds a tie to even; one that went down is brought up.
+    let near = q + whole
+    let low = q - (near - whole) >= std.simd.f32x8.splat(0.5)
+    std.simd.f32x8.to_array(near + std.simd.f32x8.select(low, std.simd.f32x8.splat(1.0), std.simd.f32x8.splat(0.0)))
+}
+
+@overflow(wrap)
+priv fn corners_of_shape(xs: [f32], ys: [f32], place: ShapePlace, grid: VertexGrid, ink: u32, mut out: [Corner])
+requires ys.len() == xs.len() && out.len() == xs.len()
+{
+    let n = xs.len()
+    let per_metre = 1.0 / grid.step
+    if n < 8 {
+        for i in 0..n {
+            let (x, y) = shape_ground(xs[i], ys[i], place)
+            out[i] = Corner { x: grid_step(x, grid.x, per_metre), y: grid_step(y, grid.y, per_metre), ink }
+        }
+        return
+    }
+    let (kx, ky) = (std.simd.f32x8.splat(place.kx), std.simd.f32x8.splat(place.ky))
+    let (sin, cos) = (std.simd.f32x8.splat(place.sin), std.simd.f32x8.splat(place.cos))
+    let (at_x, at_y) = (std.simd.f32x8.splat(place.x), std.simd.f32x8.splat(place.y))
+    let i: u64 = 0
+    while i < n {
+        // The last eight may overlap the ones before.
+        let at = std.num.min(i, n - 8)
+        let (x, y) = (std.simd.f32x8.load_slice(xs, at) * kx, std.simd.f32x8.load_slice(ys, at) * ky)
+        let steps_x = corners_steps(at_x + (x * cos - y * sin), grid.x, per_metre)
+        let steps_y = corners_steps(at_y - (x * sin + y * cos), grid.y, per_metre)
+        for k in 0..8u64 {
+            out[at + k] = Corner { x: steps_x[k].to_bits().to_u16(), y: steps_y[k].to_bits().to_u16(), ink }
+        }
+        i += 8
+    }
+}

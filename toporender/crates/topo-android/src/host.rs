@@ -1,12 +1,12 @@
 //! The C interface to `tooling/maplibre/topo_host.cpp`, which turns these
 //! callbacks into a MapLibre custom layer host. Keep the structs in step with it.
 
-use crate::render::Shared;
+use crate::layer::Shared;
 use std::ffi::c_void;
 use std::sync::Arc;
 
 #[repr(C)]
-pub(crate) struct Device {
+pub struct Device {
     pub instance: u64,
     pub physical_device: u64,
     pub device: u64,
@@ -15,7 +15,7 @@ pub(crate) struct Device {
 }
 
 #[repr(C)]
-pub(crate) struct FrameInfo {
+pub struct FrameInfo {
     /// MapLibre's projection matrix, column-major: world pixels to clip space.
     pub projection: [f64; 16],
     /// The map's size in MapLibre's density-independent pixels.
@@ -32,14 +32,14 @@ pub(crate) struct FrameInfo {
 }
 
 #[repr(C)]
-struct Host {
-    user: *mut c_void,
-    initialize: extern "C" fn(*mut c_void, *const Device),
-    prepare: extern "C" fn(*mut c_void, *const FrameInfo),
-    render: extern "C" fn(*mut c_void, *const FrameInfo),
-    context_lost: extern "C" fn(*mut c_void),
-    deinitialize: extern "C" fn(*mut c_void),
-    destroy: extern "C" fn(*mut c_void),
+pub struct Host {
+    pub user: *mut c_void,
+    pub initialize: extern "C" fn(*mut c_void, *const Device),
+    pub prepare: extern "C" fn(*mut c_void, *const FrameInfo),
+    pub render: extern "C" fn(*mut c_void, *const FrameInfo),
+    pub context_lost: extern "C" fn(*mut c_void),
+    pub deinitialize: extern "C" fn(*mut c_void),
+    pub destroy: extern "C" fn(*mut c_void),
 }
 
 /// Run a callback on the layer `user` points at, turning a panic into a
@@ -80,6 +80,11 @@ extern "C" fn destroy(user: *mut c_void) {
     drop(unsafe { Arc::from_raw(user as *const Shared) });
 }
 
+/// The callbacks of a host over `shared`, which stays until its `destroy`.
+pub(crate) fn callbacks(shared: Arc<Shared>) -> Host {
+    Host { user: Arc::into_raw(shared) as *mut c_void, initialize, prepare, render, context_lost, deinitialize, destroy }
+}
+
 /// A `mln::style::CustomLayerHost*` for MapLibre's `CustomLayer`, which
 /// takes ownership of it; null when MapLibre is not Bushline's build.
 pub(crate) fn new_host(shared: Arc<Shared>) -> *mut c_void {
@@ -98,7 +103,6 @@ pub(crate) fn new_host(shared: Arc<Shared>) -> *mut c_void {
         crate::log(crate::Priority::Error, "this MapLibre build has no vector Topo host");
         return std::ptr::null_mut();
     };
-    let host = Host { user: Arc::into_raw(shared) as *mut c_void, initialize, prepare, render, context_lost, deinitialize, destroy };
     // SAFETY: the factory copies the struct.
-    unsafe { factory(&host) }
+    unsafe { factory(&callbacks(shared)) }
 }

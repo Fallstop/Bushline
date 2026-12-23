@@ -1,0 +1,153 @@
+namespace vulkan
+
+// Submissions, and what waits for them. `serial` numbers the commands being recorded; a submission has finished
+// once `finished` reaches its serial.
+
+priv struct Flights {
+    priv pool: u64
+    priv serial: u64
+    priv finished: u64
+    priv open: Option<Flight>
+    priv flying: std.VecDeque<Flight>
+    priv spare: Vec<Flight>
+    priv retired: std.VecDeque<Retired>
+    /// Recorded commands never reached the device, so what they were to fill holds rubbish and nothing more may be drawn.
+    priv lost: bool
+}
+
+@derive(Copy)
+priv struct Flight { serial: u64, commands: u64, fence: u64 }
+
+priv struct Retired { serial: u64, what: Garbage }
+
+/// Something to destroy, or to use again, once the GPU is done with it.
+@derive(Copy)
+priv enum Garbage {
+    Buffer(Buffer)
+    Image(Image)
+    View { view: u64 }
+    Framebuffer { framebuffer: u64 }
+    Set(DescriptorSet)
+}
+
+/// More submissions than this in flight, and the next one waits for the oldest.
+priv const MOST_FLYING: u64 = 32
+priv const FOREVER: u64 = 0xffff_ffff_ffff_ffff
+
+pub fn Flights.new() -> Flights {
+    Flights { pool: 0, serial: 1, finished: 0, open: .None, flying: std.VecDeque.new(), spare: [], retired: std.VecDeque.new(), lost: false }
+}
+
+priv fn gpu_make_command_pool(mut g: Gpu) needs { vk.Api } fails { topo.PressError } {
+    let pool: u64 = 0
+    check(vk.Api.create_command_pool(g.link.device, vk.CommandPoolCreateInfo { flags: vk.POOL_RESET_BUFFERS, family: g.link.family }, 0, mut pool))?
+    g.fixtures.push(.CommandPool(pool))
+    g.flights.pool = pool
+}
+
+/// The command buffer being recorded, begun if there is none.
+priv fn gpu_commands(mut g: Gpu) -> u64 needs { vk.Api } fails { topo.PressError } {
+    if g.flights.lost { fail .DeviceLost }
+    if g.flights.open is .Some(flight) { return flight.commands }
+    let flight = if g.flights.spare.try_pop() is .Some(f) { f } else { gpu_new_flight(g)? }
+    errdefer g.flights.spare.push(flight)
+    check(vk.Api.begin_commands(flight.commands, vk.CommandBufferBeginInfo { flags: vk.ONE_TIME_SUBMIT }))?
+    g.flights.open = .Some(Flight { serial: g.flights.serial, ..flight })
+    flight.commands
+}
+
+priv fn gpu_new_flight(g: Gpu) -> Flight needs { vk.Api } fails { topo.PressError } {
+    let device = g.link.device
+    let fence: u64 = 0
+    check(vk.Api.create_fence(device, vk.FenceCreateInfo {}, 0, mut fence))?
+    errdefer vk.Api.destroy_fence(device, fence, 0)
+    let commands: u64 = 0
+    check(vk.Api.allocate_commands(device, vk.CommandBufferAllocateInfo { pool: g.flights.pool }, mut commands))?
+    Flight { serial: 0, commands, fence }
+}
+
+/// Submit what has been recorded, if anything.
+priv fn gpu_submit(mut g: Gpu) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if g.flights.lost { fail .DeviceLost }
+    let .Some(flight) = g.flights.open else { return }
+    g.flights.open = .None
+    {
+        errdefer {
+            g.flights.lost = true
+            g.flights.spare.push(flight)
+        }
+        check(vk.Api.end_commands(flight.commands))?
+        g.nest.clear()
+        let commands = g.nest.put([flight.commands], { to, xs, n => vk.Memory.longs(to, xs, n) })
+        check(vk.Api.submit(g.link.queue, 1, vk.SubmitInfo { commands }, flight.fence))?
+    }
+    g.flights.flying.push_back(flight)
+    for lane in mut g.lanes { lane.ring.close(flight.serial) }
+    g.flights.serial += 1
+    while g.flights.flying.len() > MOST_FLYING { gpu_wait_oldest(mut g)? }
+    gpu_reap(mut g)?
+}
+
+/// Reclaim everything held for submissions that have finished, without waiting.
+priv fn gpu_reap(mut g: Gpu) needs { vk.Api } fails { topo.PressError } {
+    while g.flights.flying.front() is .Some(flight) {
+        let status = vk.Api.fence_status(g.link.device, flight.fence)
+        if status == vk.NOT_READY { return }
+        check(status)?
+        gpu_land(mut g)?
+    }
+}
+
+priv fn gpu_wait_oldest(mut g: Gpu) needs { vk.Api } fails { topo.PressError } {
+    let .Some(flight) = g.flights.flying.front() else { return }
+    let fence = [flight.fence]
+    check(vk.Api.wait_for_fences(g.link.device, 1, fence, 1, FOREVER))?
+    gpu_land(mut g)?
+}
+
+/// Submit and wait for everything.
+priv fn gpu_settle(mut g: Gpu) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    gpu_submit(mut g)?
+    while !g.flights.flying.is_empty() { gpu_wait_oldest(mut g)? }
+}
+
+/// The oldest submission has finished: free what waited for it.
+priv fn gpu_land(mut g: Gpu) needs { vk.Api } fails { topo.PressError } {
+    let .Some(flight) = g.flights.flying.pop_front() else { return }
+    g.flights.finished = flight.serial
+    for lane in mut g.lanes { lane.ring.release(flight.serial) }
+    while g.flights.retired.front() is .Some(r) && r.serial <= flight.serial {
+        let what = r.what
+        let _ = g.flights.retired.pop_front()
+        gpu_destroy(mut g, what)
+    }
+    let fence = [flight.fence]
+    errdefer vk.Api.destroy_fence(g.link.device, flight.fence, 0)
+    check(vk.Api.reset_fences(g.link.device, 1, fence))?
+    g.flights.spare.push(flight)
+}
+
+/// Destroy `what` once no recorded or submitted commands can use it.
+priv fn gpu_retire(mut g: Gpu, what: Garbage) needs { vk.Api } {
+    let last = if g.flights.open.is_some() { g.flights.serial } else { g.flights.serial - 1 }
+    if last <= g.flights.finished { gpu_destroy(mut g, what) } else { g.flights.retired.push_back(Retired { serial: last, what }) }
+}
+
+priv fn gpu_destroy(mut g: Gpu, what: Garbage) needs { vk.Api } {
+    match what {
+        .Buffer(buffer) => g.blocks.drop_buffer(buffer)
+        .Image(image) => g.blocks.drop_image(image)
+        .View(view) => vk.Api.destroy_view(g.link.device, view, 0)
+        .Framebuffer(framebuffer) => vk.Api.destroy_framebuffer(g.link.device, framebuffer, 0)
+        .Set(set) => g.sets.spare.push(set)
+    }
+}
+
+/// Destroy the fences and everything retired, after the device has gone idle.
+priv fn flights_close(mut g: Gpu) needs { vk.Api } {
+    let device = g.link.device
+    while g.flights.retired.pop_front() is .Some(r) { gpu_destroy(mut g, r.what) }
+    while g.flights.flying.pop_front() is .Some(f) { vk.Api.destroy_fence(device, f.fence, 0) }
+    if g.flights.open is .Some(f) { vk.Api.destroy_fence(device, f.fence, 0) }
+    for f in g.flights.spare { vk.Api.destroy_fence(device, f.fence, 0) }
+}

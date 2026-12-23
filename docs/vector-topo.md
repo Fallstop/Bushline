@@ -12,17 +12,36 @@ frame. The raster Topo50 tiles are no longer drawn, downloaded or offered. Measu
 | Pack store | `androidApp/.../topo/TopoPacks.kt` | Finds the current packs, keeps their headers so the map starts offline, and keeps tile blocks on disk (512 MB, least recently read first out). |
 | Layer | `androidApp/.../topo/TopoLayer.kt` | A MapLibre `CustomLayer`, in the style only while Topo is the basemap, so its GPU memory goes when it does. |
 | Host | `tooling/maplibre/topo_host.cpp`, in the MapLibre fork | Forwards the custom layer's callbacks to the renderer, with MapLibre's Vulkan instance, device, queue family, render pass and command buffer. |
-| Renderer | `toporender/crates/topo-android` (`libbushline_topo.so`) | Runs wgpu on MapLibre's own Vulkan device, draws the map into cells and places the cells in MapLibre's render pass. |
-| Cell cache | `toporender/crates/topo-layer` | Which cells to draw and show for a camera. No platform code; tested on the desktop against a direct render. |
+| Shim | `toporender/crates/topo-android` (`libbushline_topo.so`) | Answers the app and MapLibre: settings, packs, the threads that fetch and prepare tiles, and what stops when the renderer fails. Also holds the walking network. |
+| Renderer, phones (arm64-v8a) | `toporender/blood` (`libbushline_topo_blood.so`) | Written in Blood. On MapLibre's own Vulkan device, draws the map into cells and places the cells in MapLibre's render pass; also decodes and meshes the tiles. `app/` is the C interface the shim calls. |
+| Renderer, emulators (x86_64) | `topo-android/src/rust`, over `topo-layer`, `topo-view`, `topo-gpu` | The same job with wgpu, built into `libbushline_topo.so`. Blood 0.0.19 does not compile for Android on x86_64. |
 
 Topo250 is drawn below zoom 11.1 and Topo50 above 11.4, as on the web map, and nothing wider than
 640 ground metres per device pixel (about zoom 5 on a phone), where the vector backdrop shows.
 
 **One frame, one surface.** MapLibre Native 13.7.1 draws with Vulkan and gives a custom layer its device
-and the command buffer of the frame it is recording. The renderer adopts that device (wgpu's
-`device_from_raw`), so the textures it draws are MapLibre's to sample: the map, the DOC tracks, the route
-and the position dot are composed in one render pass and presented together. The fork's instance asks for
-Vulkan 1.1 (Android 13 guarantees it) because wgpu needs it; nothing else in MapLibre changes.
+and the command buffer of the frame it is recording. The renderer adopts that device, so the textures it
+draws are MapLibre's to sample: the map, the DOC tracks, the route and the position dot are composed in
+one render pass and presented together. The fork's instance asks for Vulkan 1.1 (Android 13 guarantees
+it) because the renderer needs it; nothing else in MapLibre changes. A cell's drawing is submitted to
+MapLibre's queue before the frame that shows the cell, on the same thread, so barriers order the two and
+no semaphore is needed. Cells and descriptor sets that are done with are kept until the frames that may
+show them have finished.
+
+**Hatches.** Forest, swamp and tidal hatches are printed once into a small texture at every size. The
+OnePlus 6T's driver writes nothing when a multisampled image is resolved straight into one level of such a
+texture, so the Blood renderer resolves to an image of its own and copies. The Rust renderer does not, and
+drew no hatches on that phone.
+
+**When the renderer fails.** A bug in the Blood code that would be a panic in Rust is caught where the
+shim called in. The layer then stops for good, the app hears that map detail is missing, and the rest of
+the map goes on; what the renderer had on the GPU stays there until MapLibre's device goes. A bug over
+one tile loses that tile alone; if the Rust reader finds the tile's block damaged, it is dropped from the
+phone's store and fetched again. Running out of stack is not caught and ends the app, as it does in Rust.
+
+Running out of GPU memory is not a failure. The renderer asks for smaller blocks, then gives up every
+cell and tile that is not on show and does without what it draws ahead for 600 frames. It stops only when
+120 frames in a row could not be drawn.
 
 **Cells.** Drawing the vectors is the cost, so it is not done per frame. The map is drawn once into
 screen-aligned textures (cells, a quarter of a screen each) on a grid fixed in the ground. A frame places
@@ -37,6 +56,41 @@ part at a time (about 400,000 vertices a frame, which measured 4 ms plus 10 ms p
 in a frame of its own. No frame carries more than about half its time in cell drawing.
 
 ## Measured
+
+**The Blood renderer against the Rust one** (2026-12-24, OnePlus 6T, one APK of each from the same source,
+installed in turn, on the view of [app-performance.md](app-performance.md)). Medians, with the range of
+the runs; "same" marks ranges that overlap too much to tell apart.
+
+| Cold launch, 10 of each | Rust | Blood | |
+| --- | ---: | ---: | --- |
+| Longest the renderer holds the render thread, compiled pipelines kept | 49 ms (47 to 62) | 11 ms (10 to 15) | |
+| The same, nothing kept (a first launch) | 208 ms (200 to 215) | 173 ms (169 to 175) | |
+| All of its opening and slow frames, kept | 142 ms (125 to 162) | 11 ms (10 to 15) | |
+| The same, nothing kept | 463 ms (448 to 470) | 173 ms (169 to 175) | |
+| Map fully drawn, kept | 906 ms (837 to 930) | 863 ms (815 to 976) | same |
+| Map fully drawn, nothing kept | 1,041 ms (1,016 to 1,080) | 993 ms (950 to 1,027) | ranges touch |
+
+| Pan session of 48 drags | Topo250, Rust (5) | Topo250, Blood (4) | Topo50, Rust (4) | Topo50, Blood (4) |
+| --- | ---: | ---: | ---: | ---: |
+| Mean time preparing a frame | 0.51 ms (0.50 to 0.58) | 0.32 ms (0.32 to 0.34) | 0.80 ms (0.72 to 0.91) | 0.42 ms (0.37 to 0.44) |
+| Worst frame's | 9.4 ms (6.9 to 11.3) | 6.1 ms (4.9 to 9.4) | 10.4 ms (9.8 to 29.1) | 5.4 ms (4.8 to 6.3) |
+| Late frames; frames with a blank cell | 0; 0 | 0; 0 | 0; 0 | 0; 0 |
+| Render thread CPU | 12.3 s (11.6 to 12.7) | 11.3 s (11.1 to 12.0), same | 13.2 s (13.0 to 13.5) | 12.5 s (12.0 to 13.6), same |
+| Whole process CPU | 24.0 s (22.7 to 24.4) | 22.5 s (22.3 to 23.1), same | 26.9 s (26.5 to 27.2) | 24.4 s (23.6 to 26.1) |
+| Process PSS | 267 MB (262 to 271) | 318 MB (295 to 336) | 280 MB (270 to 284) | 343 MB (337 to 350) |
+
+A fifth Blood session on Topo250 is not in the table: the phone lost its network for two seconds, the app
+changed packs, and one frame took 56 ms (2 late frames, 4 with a blank cell). On a desktop, changing
+packs takes the Rust renderer no less time. The log of one Blood session on Topo50 starts halfway through.
+
+Android counts 51 to 63 MB more for the Blood renderer. Most of it is in the graphics line (87 MB against
+124 and 138): Blood writes tiles straight into GPU memory that the process has mapped, and the
+accounting sees mapped memory only. How much each holds on the GPU in all cannot be read on this phone.
+
+The arm64 libraries went from 5.97 MB to 2.22 MB and an arm64-only APK from 22.2 MB to 18.5 MB.
+
+*The rest of this section was measured with the Rust renderer, which drew Topo on phones until
+2026-12-24. The Blood renderer cuts the map into the same cells and parts.*
 
 The same scripted pans (48 drags of 0.4 to 0.5 s, about 40 s) with the cache and, as a baseline, with the
 renderer redrawing the whole view on every camera change (`debug.bushline.topo.direct`). Frame gaps are
@@ -62,8 +116,8 @@ build 10003) and the Android 16 x86_64 emulator (llvmpipe, 1.4). Both draw the m
 log. MapLibre's device is made for Vulkan 1.1 without the timeline-semaphore feature, which wgpu may use
 on a 1.2+ driver; neither driver objected, but neither run had validation layers on.
 
-Not yet measured: pinch zoom pacing (the scripted pinches were too short to say), memory, cold starts
-with nothing on disk, and any other phone.
+Not yet measured: pinch zoom pacing (the scripted pinches were too short to say), cold starts with no
+tiles on disk, and any other phone. The Blood renderer has run on no other phone at all.
 
 **Blank cells.** A cell that scrolls into view before it is drawn shows the pale backdrop until it is: a
 square that flicks over to the map. Counted as moving frames with any such cell on screen, on a turned
@@ -81,10 +135,11 @@ the level it starts with. Besides that, cells the view is heading for are drawn 
 blank on screen gets up to eight times a frame's usual share and is composed in the same frame, and a
 finished cell is never redrawn for a lesser set of tiles. Late frames in those runs stayed at 0.3%.
 
-**Known long frames.** The first frame of a launch on Topo builds the renderer's pipelines (about
-250 ms, under the launch cover). The pack not on show is readied once the map is at rest, in two frames
-of about 180 and 50 ms a second or so after launch, so that crossing between Topo50 and Topo250 mid-pinch
-does not stop for it: three pinches each way across the boundary gave 54 moving frames, none late. A
+**Known long frames** (Rust renderer; the Blood one compiles everything as it opens, in the times above,
+and had no frame over 8 ms in those launches). The first frame of a launch on Topo builds the renderer's
+pipelines (about 250 ms, under the launch cover). The pack not on show is readied once the map is at
+rest, in two frames of about 180 and 50 ms a second or so after launch, so that crossing between Topo50
+and Topo250 mid-pinch does not stop for it: three pinches each way across the boundary gave 54 moving frames, none late. A
 gesture that starts in exactly those two frames would wait for them. *Since 2026-11-24 the driver's
 compiled pipelines are kept between launches, and both frames are about 50 ms from the second launch on;
 see [app-performance.md](app-performance.md).*
@@ -93,13 +148,37 @@ see [app-performance.md](app-performance.md).*
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
-tooling/topo/build.sh                     # libbushline_topo.so for both ABIs, into build/native-topo
+tooling/topo/build.sh                     # the shim and renderer for both ABIs, into build/native-topo
 uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --jobs 4   # the fork, with the host
 ./gradlew :androidApp:assembleBenchmark -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN"
 ```
 
 Both native outputs stay out of git. A build without `libbushline_topo.so`, or with upstream MapLibre
 (`-Pbushline.nativeAvif=false`), still runs but has no Topo basemap.
+
+`tooling/blood.sh` fetches the Blood compiler, whose version and SHA-256 it pins, into `build/blood`;
+`build.sh` and CI both use it. The unstripped renderer stays in `build/native-topo/symbols` and the shim in
+`toporender/target`; each has the build ID of the stripped one, for profiles and crash dumps.
+`TOPO_RENDERER=rust tooling/topo/build.sh arm64-v8a` puts the Rust renderer on phones too, to compare the
+two or to go back. An app holds one of them, never both.
+
+## Testing on a desktop
+
+`examples/maplibre` of `topo-android` plays MapLibre: its own Vulkan instance, device and render pass, and
+the callbacks in the order MapLibre makes them. It draws both packs, turns the surface, changes the render
+pass and the packs, removes and returns the layer, takes the network and the device away, spoils tiles and
+makes the renderer trap, and compares the pictures. With the Vulkan validation layers installed it also
+fails on any complaint of theirs, synchronisation included. It needs both packs as files.
+
+```sh
+PATH="$(tooling/blood.sh):$PATH"
+cd toporender
+(cd blood && blood build app --release --emit cdylib -o out/libbushline_topo_blood.so)
+export TOPO_BLOOD_DIR="$PWD/blood/out" LD_LIBRARY_PATH="$PWD/blood/out"
+cargo run --release -p topo-android --no-default-features --features harness --example maplibre -- \
+    TOPO50.tpk TOPO250.tpk OUT
+(cd blood && blood test)
+```
 
 ## Measuring on a device
 
@@ -111,7 +190,6 @@ Set before the app starts (`adb shell setprop debug.bushline.topo.<name> <value>
 | `direct` 1 | No cell cache: redraw the view on every camera change. The baseline above. |
 | `gpu` 1 | Wait for the GPU after each part of a cell and log its time. Stalls frames; for costing, not pacing. |
 | `slice` n | Draw n thousand vertices of a cell per frame instead of 400. |
-| `skip` mask | Leave out lines (1), triangles (2), relief (4) or composition (8). |
 | `single` n | Draw without multisampling closer than n metres per pixel. |
 | `noahead` 1 | Do not draw cells ahead of a moving view. |
 | `urgent` n | A cell blank on screen gets n times a frame's share instead of 8. |

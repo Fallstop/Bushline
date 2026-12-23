@@ -1,0 +1,51 @@
+namespace vulkan
+
+/// An open GPU with all the renderer keeps on it.
+pub linear struct Held { priv gpu: Shared<Mutex<Gpu>> }
+
+/// Where `Press.Vulkan` gets its GPU and leaves it.
+pub service Source {
+    fn open() -> Held fails { topo.PressError }
+    fn close(move held: Held)
+}
+
+/// This machine's best GPU, opened for the press and closed after it. It fails with `NoDevice` where there is none.
+pub layer Source.Best: Source needs { vk.Api, vk.Memory } {
+    fn open() -> Held fails { topo.PressError } { Held { gpu: Shared.new_mutex(gpu_open(.None, [])?) } }
+    fn close(move held: Held) { held.shut() }
+}
+
+/// A GPU held for longer than the press, which finds everything as the press before it left it.
+pub layer Source.Kept(kept: view Held): Source needs { vk.Api, vk.Memory } {
+    fn open() -> Held fails { topo.PressError } { Held { gpu: kept.gpu.share() } }
+    fn close(move held: Held) { held.shut() }
+}
+
+/// Take up the device of a host that draws with Vulkan too. `compiled` is what `Held.compiled` said on an earlier
+/// day, or nothing. Shut it before the host destroys the device.
+pub fn Held.adopt(host: HostDevice, compiled: [u8]) -> Held needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    Held { gpu: Shared.new_mutex(gpu_open(.Some(host), compiled)?) }
+}
+
+/// Let go. The last to do so waits for the device and gives back everything held on it.
+pub fn Held.shut(move h: Held) needs { vk.Api, vk.Memory } {
+    let Held { gpu } = move h
+    Shared.release_mutex_with(move gpu) { move g => gpu_close(move g) }
+}
+
+pub fn Held.name(h: Held) -> str { Shared.with_mutex(h.gpu) { mut g => g.link.name.clone() } }
+
+/// Wait for all work on the device, the host's as well.
+pub fn Held.rest(h: Held) needs { vk.Api } {
+    // A lost device cannot be waited for, and nothing on it is still running.
+    Shared.with_mutex(h.gpu) { mut g => let _ = vk.Api.device_wait_idle(g.link.device) }
+}
+
+/// Give back what finished submissions held. Each submission does so as well, but a view that has nothing left to print
+/// makes none, and what it dropped would go all at once in the frame that does.
+pub fn Held.reap(h: Held) needs { vk.Api } fails { topo.PressError } { Shared.with_mutex(h.gpu) { mut g => gpu_reap(mut g)? } }
+
+/// The driver's compiled pipelines, for a later `adopt`.
+pub fn Held.compiled(h: Held) -> Vec<u8> needs { vk.Api } fails { topo.PressError } {
+    Shared.with_mutex(h.gpu) { mut g => gpu_compiled(mut g)? }
+}

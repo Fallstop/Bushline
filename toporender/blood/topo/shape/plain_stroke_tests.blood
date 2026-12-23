@@ -1,0 +1,161 @@
+namespace topo
+
+// The plain stroker the tuned one is checked against: every bend and arc by its angle.
+
+priv fn plain_stroke(contours: Contours, width: f32, cap: Cap, join: Join, tolerance: f32, mut out: Triangles) {
+    let half = width.to_f64() / 2.0
+    if !(half > 0.0) { return }
+    let slack = std.f64.clamp(tolerance.to_f64() / half, 0.0001, 0.25)
+    let pen = StrokePen { half, cap, join, slack, turn: 2.0 * std.f64.acos(1.0 - slack), straight: 1.0 }
+    let path: Vec<Point> = []
+    for i in 0..contours.rings.len() {
+        let ring = contours.rings[i]
+        path.clear()
+        for p in contours.points.view_of()[ring.start.to_u64()..ring.end.to_u64()] {
+            if path.is_empty() || path[path.len() - 1] != p { path.push(p) }
+        }
+        let closed = contours.closed[i]
+        while closed && path.len() > 1 && path[0] == path[path.len() - 1] { path.truncate(path.len() - 1) }
+        if path.is_empty() { continue }
+        if path.len() == 1 { plain_stroke_dot(pen, path[0], mut out) } else { plain_stroke_path(pen, path, closed && path.len() > 2, mut out) }
+    }
+}
+
+priv fn plain_stroke_leg(a: Point, b: Point) -> StrokeLeg {
+    let (dx, dy) = (b.x.to_f64() - a.x.to_f64(), b.y.to_f64() - a.y.to_f64())
+    let length = std.f64.hypot(dx, dy)
+    StrokeLeg { x: dx / length, y: dy / length, length }
+}
+
+priv fn plain_stroke_path(pen: StrokePen, path: [Point], closed: bool, mut out: Triangles) {
+    let count = path.len()
+    let leg = plain_stroke_leg(path[0], path[1])
+    let last: Option<StrokePair> = .None
+    let start = if closed {
+        let joint = plain_stroke_joint(pen, path[0], plain_stroke_leg(path[count - 1], path[0]), leg, mut out)
+        last = .Some(joint.end)
+        joint.start
+    } else {
+        // The cap at the start is the one at the end of the path run backwards.
+        let pair = plain_stroke_cap(pen, path[0], StrokeLeg { x: - leg.x, y: - leg.y, length: leg.length }, mut out)
+        StrokePair { left: pair.right, right: pair.left }
+    }
+    for i in 1..count {
+        if i + 1 == count && !closed { break }
+        let next = plain_stroke_leg(path[i], path[(i + 1) % count])
+        let joint = plain_stroke_joint(pen, path[i], leg, next, mut out)
+        plain_stroke_rectangle(start, joint.end, mut out)
+        start = joint.start
+        leg = next
+    }
+    let end = last ?? plain_stroke_cap(pen, path[count - 1], leg, mut out)
+    plain_stroke_rectangle(start, end, mut out)
+}
+
+priv fn plain_stroke_corner(x: f64, y: f64, mut out: Triangles) -> u32 {
+    out.points.push(Point { x: x.round().to_i32(), y: y.round().to_i32() })
+    out.points.len().to_u32() - 1
+}
+
+priv fn plain_stroke_triangle(a: u32, b: u32, c: u32, mut out: Triangles) {
+    out.indices.push(a)
+    out.indices.push(b)
+    out.indices.push(c)
+}
+
+priv fn plain_stroke_rectangle(from: StrokePair, to: StrokePair, mut out: Triangles) {
+    plain_stroke_triangle(from.left, from.right, to.right, mut out)
+    plain_stroke_triangle(from.left, to.right, to.left, mut out)
+}
+
+/// Corners at `p` plus and minus an offset to the left.
+priv fn plain_stroke_pair(p: Point, x: f64, y: f64, mut out: Triangles) -> StrokePair {
+    let (px, py) = (p.x.to_f64(), p.y.to_f64())
+    let left = plain_stroke_corner(px + x, py + y, mut out)
+    StrokePair { left, right: plain_stroke_corner(px - x, py - y, mut out) }
+}
+
+/// Join two legs at `p`.
+priv fn plain_stroke_joint(pen: StrokePen, p: Point, a: StrokeLeg, b: StrokeLeg, mut out: Triangles) -> StrokeJoint {
+    let bend = std.f64.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+    let (sin, cos) = (bend.abs() / 2.0).sin_cos()
+    // How far from `p` the edges either side meet, and where they meet on the left, all in half widths.
+    let tip = 1.0 / std.f64.max(cos, 1e-9)
+    let (mx, my) = (- (a.y + b.y) / 2.0 * tip * tip, (a.x + b.x) / 2.0 * tip * tip)
+    let is_pointed = pen.join is .Miter && tip <= STROKE_MITER_LIMIT
+    // Whether the inner edges meet well within both legs.
+    let fits = sin * tip * pen.half <= std.f64.min(a.length, b.length) / 2.0
+    if fits && (is_pointed || tip <= 1.0 + pen.slack) {
+        let pair = plain_stroke_pair(p, mx * pen.half, my * pen.half, mut out)
+        return StrokeJoint { end: pair, start: pair }
+    }
+    // Outside the bend each leg keeps its own corner; inside they share one if they can.
+    let (px, py) = (p.x.to_f64(), p.y.to_f64())
+    let side = if bend < 0.0 { pen.half } else { - pen.half }
+    let outer = plain_stroke_corner(px - a.y * side, py + a.x * side, mut out)
+    let next = plain_stroke_corner(px - b.y * side, py + b.x * side, mut out)
+    let (inner, resumed) = if fits {
+        let shared = plain_stroke_corner(px - mx * side, py - my * side, mut out)
+        (shared, shared)
+    } else {
+        let inner = plain_stroke_corner(px + a.y * side, py - a.x * side, mut out)
+        (inner, plain_stroke_corner(px + b.y * side, py - b.x * side, mut out))
+    }
+    // The wedge hangs from the first leg's inner corner, sharing its rectangle's whole side.
+    if pen.join is .Round {
+        plain_stroke_arc(pen, p, StrokeArc { hub: inner, from: outer, to: next, x: - a.y * side, y: a.x * side, angle: bend }, mut out)
+    } else {
+        plain_stroke_triangle(inner, outer, next, mut out)
+        if is_pointed { plain_stroke_triangle(outer, plain_stroke_corner(px + mx * side, py + my * side, mut out), next, mut out) }
+    }
+    if bend < 0.0 {
+        StrokeJoint { end: StrokePair { left: outer, right: inner }, start: StrokePair { left: next, right: resumed } }
+    } else {
+        StrokeJoint { end: StrokePair { left: inner, right: outer }, start: StrokePair { left: resumed, right: next } }
+    }
+}
+
+/// The last corners of a leg that ends at `p`, and the cap beyond them.
+priv fn plain_stroke_cap(pen: StrokePen, p: Point, leg: StrokeLeg, mut out: Triangles) -> StrokePair {
+    let (x, y) = (- leg.y * pen.half, leg.x * pen.half)
+    if pen.cap is .Square {
+        let (px, py) = (p.x.to_f64() + leg.x * pen.half, p.y.to_f64() + leg.y * pen.half)
+        let left = plain_stroke_corner(px + x, py + y, mut out)
+        return StrokePair { left, right: plain_stroke_corner(px - x, py - y, mut out) }
+    }
+    let pair = plain_stroke_pair(p, x, y, mut out)
+    if pen.cap is .Round {
+        plain_stroke_arc(pen, p, StrokeArc { hub: pair.left, from: pair.right, to: pair.left, x: - x, y: - y, angle: std.f64.PI }, mut out)
+    }
+    pair
+}
+
+priv fn plain_stroke_arc(pen: StrokePen, p: Point, arc: StrokeArc, mut out: Triangles) {
+    let steps = (arc.angle.abs() / pen.turn).ceil().to_u32()
+    let before = arc.from
+    for i in 1..steps {
+        let (sin, cos) = (arc.angle * i.to_f64() / steps.to_f64()).sin_cos()
+        let x = p.x.to_f64() + arc.x * cos - arc.y * sin
+        let y = p.y.to_f64() + arc.x * sin + arc.y * cos
+        let corner = plain_stroke_corner(x, y, mut out)
+        if before != arc.hub { plain_stroke_triangle(arc.hub, before, corner, mut out) }
+        before = corner
+    }
+    if arc.to != arc.hub { plain_stroke_triangle(arc.hub, before, arc.to, mut out) }
+}
+
+/// What the caps make of a line with no length.
+priv fn plain_stroke_dot(pen: StrokePen, p: Point, mut out: Triangles) {
+    match pen.cap {
+        .Butt => {}
+        .Square => {
+            let rising = plain_stroke_pair(p, - pen.half, - pen.half, mut out)
+            let falling = plain_stroke_pair(p, - pen.half, pen.half, mut out)
+            plain_stroke_rectangle(StrokePair { left: rising.left, right: falling.right }, StrokePair { left: falling.left, right: rising.right }, mut out)
+        }
+        .Round => {
+            let hub = plain_stroke_corner(p.x.to_f64() + pen.half, p.y.to_f64(), mut out)
+            plain_stroke_arc(pen, p, StrokeArc { hub, from: hub, to: hub, x: pen.half, y: 0.0, angle: std.f64.TAU }, mut out)
+        }
+    }
+}

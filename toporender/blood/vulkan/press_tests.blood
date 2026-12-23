@@ -1,0 +1,215 @@
+namespace vulkan
+
+// How the press holds and reuses what it is given, on the bed of bed_tests.blood.
+
+priv fn solid_bed(coverage: u32) -> Bed {
+    let b = bed()
+    rectangle(mut b, .Overprint, ink(0, coverage), 0, 0, 1024, 1024)
+    b
+}
+
+priv fn run_of(b: Bed, move tiles: Vec<topo.TileId>, move draws: Vec<topo.Draw>) -> topo.PlateRun {
+    let views = [plain_view(b.sheet.mesh) for _ in tiles]
+    topo.PlateRun { width: SIDE, height: SIDE, samples: 1, tiles, views, draws, first: true, last: true }
+}
+
+priv fn is_stale(r: Result<(), topo.PressError>) -> bool { r is .Err(.StaleHandle) }
+
+priv fn stale_handles() needs { topo.Press } fails { topo.PressError } {
+    let b = solid_bed(100)
+    topo.Press.use_style(topo.Press.add_style(b.style)?)?
+    let tile = topo.Press.upload(b.sheet)?
+    let target = topo.Press.new_target(SIDE, SIDE)?
+    assert is_stale(try topo.Press.compose(SIDE, SIDE, 1, target, .White))
+    topo.Press.print(run_of(b, [tile], b.draws.clone()))?
+    topo.Press.evict(tile)
+    topo.Press.evict(tile)
+    assert is_stale(try topo.Press.print(run_of(b, [tile], b.draws.clone())))
+    // The slot is used again, but the old handle still names the old tile.
+    let other = topo.Press.upload(b.sheet)?
+    assert other.slot == tile.slot && other != tile
+    assert is_stale(try topo.Press.print(run_of(b, [tile], b.draws.clone())))
+    // What was printed before the tile went is still there.
+    topo.Press.compose(SIDE, SIDE, 1, target, .White)?
+    let rgba: Vec<u8> = []
+    topo.Press.read(target, mut rgba)?
+    assert rgba[0] == 155
+    topo.Press.drop_target(target)
+    assert is_stale(try topo.Press.compose(SIDE, SIDE, 1, target, .White))
+    assert is_stale(try topo.Press.read(target, mut rgba))
+}
+
+test "a handle is refused once its tile or target is gone" {
+    provide { Driver } {
+        let checked = try {
+            provide { Press.Vulkan } { stale_handles()? }
+            true
+        } catch { topo.PressError.NoDevice => no_device(), _ => ? }
+        assert checked
+    }
+}
+
+priv fn few_allocations() needs { topo.Press, Device } fails { topo.PressError } {
+    let b = solid_bed(100)
+    b.sheet.mesh.corners.append_copy(Vec.filled(20000, b.sheet.mesh.corners[0]))
+    let held: (u64, u64) = (0, 0)
+    for round in 0u64..3 {
+        let tiles: Vec<topo.TileId> = []
+        for _ in 0u64..150 { tiles.push(topo.Press.upload(b.sheet)?) }
+        if round == 0 { held = Device.memory() }
+        assert Device.memory() == held
+        for tile in tiles { topo.Press.evict(tile) }
+        topo.Press.wait_idle()?
+    }
+    assert held.0 <= 6
+}
+
+test "hundreds of tiles share a few allocations and give their room back" {
+    provide { Driver } {
+        let checked = try {
+            provide { Press.Vulkan } { few_allocations()? }
+            true
+        } catch { topo.PressError.NoDevice => no_device(), _ => ? }
+        assert checked
+    }
+}
+
+priv fn full_rings() needs { topo.Press } fails { topo.PressError } {
+    topo.Press.use_style(topo.Press.add_style(plain_style())?)?
+    let target = topo.Press.new_target(SIDE, SIDE)?
+    // More than the staging buffer holds in one tile: its rectangle is the last thing in 18 MB of corners.
+    let big = solid_bed(0)
+    big.sheet.mesh.corners = Vec.filled(2250000, big.sheet.mesh.corners[0])
+    rectangle(mut big, .Overprint, ink(0, 30), 0, 0, 1024, 1024)
+    let tiles: Vec<topo.TileId> = [topo.Press.upload(big.sheet)?]
+    let draws: Vec<topo.Draw> = [big.draws[1]]
+    // Then several times what the grown one and the uniforms hold, with nobody waiting in between.
+    for n in 1u32..64 {
+        let b = solid_bed(30 + n)
+        b.sheet.mesh.corners.append_copy(Vec.filled(150000, b.sheet.mesh.corners[0]))
+        tiles.push(topo.Press.upload(b.sheet)?)
+        draws.push(topo.Draw { tile: n, ..b.draws[0] })
+        topo.Press.print(run_of(b, tiles.clone(), draws.clone()))?
+        topo.Press.compose(SIDE, SIDE, 1, target, .White)?
+    }
+    let rgba: Vec<u8> = []
+    topo.Press.read(target, mut rgba)?
+    assert rgba[0] == 255 - 93
+    // Each tile's own data arrived.
+    for n in 0u32..64 {
+        let one = solid_bed(0)
+        topo.Press.print(run_of(one, tiles.clone(), [draws[n.to_u64()]]))?
+        topo.Press.compose(SIDE, SIDE, 1, target, .White)?
+        topo.Press.read(target, mut rgba)?
+        assert rgba[0].to_u32() == 225 - n
+    }
+    // A megabyte holds fewer than a thousand views.
+    let many: Vec<topo.TileId> = [tiles[1] for _ in 0..2000]
+    topo.Press.print(run_of(solid_bed(0), move many, [topo.Draw { tile: 1999, ..draws[1] }]))?
+    topo.Press.compose(SIDE, SIDE, 1, target, .White)?
+    topo.Press.read(target, mut rgba)?
+    assert rgba[0] == 224
+}
+
+test "uploads and views larger than their buffers wait or grow, and arrive whole" {
+    provide { Driver } {
+        let checked = try {
+            provide { Press.Vulkan } { full_rings()? }
+            true
+        } catch { topo.PressError.NoDevice => no_device(), _ => ? }
+        assert checked
+    }
+}
+
+/// Part of a pass over plates `side` pixels square.
+priv fn part_of(b: Bed, tile: topo.TileId, side: u32, samples: u32, first: bool, last: bool) -> topo.PlateRun {
+    topo.PlateRun { width: side, height: side, samples, first, last, ..run_of(b, [tile], b.draws.clone()) }
+}
+
+priv fn open_passes() needs { topo.Press, std.test.Asserts } fails { topo.PressError } {
+    let b = solid_bed(100)
+    topo.Press.use_style(topo.Press.add_style(b.style)?)?
+    let tile = topo.Press.upload(b.sheet)?
+    let target = topo.Press.new_target(SIDE, SIDE)?
+    for samples in [1u32, 4] {
+        topo.Press.print(part_of(b, tile, 64, samples, true, false))?
+        assert (try topo.Press.compose(64, 64, samples, target, .White)).is_err()
+        // Two other sizes come and go, each more than once, and the pass goes on.
+        for side in [32u32, 48, 32, 48] { topo.Press.print(part_of(b, tile, side, samples, true, true))? }
+        topo.Press.print(part_of(b, tile, 64, samples, false, false))?
+        for side in [32u32, 48] { topo.Press.print(part_of(b, tile, side, samples, true, true))? }
+        topo.Press.print(part_of(b, tile, 64, samples, false, true))?
+        assert (try topo.Press.print(part_of(b, tile, 64, samples, false, true))).is_err()
+        topo.Press.compose(64, 64, samples, target, .White)?
+        // A third size takes the plates used longest ago.
+        topo.Press.print(part_of(b, tile, 64, samples, true, false))?
+        for side in [32u32, 48, 80] { topo.Press.print(part_of(b, tile, side, samples, true, true))? }
+        assert (try topo.Press.print(part_of(b, tile, 64, samples, false, true))).is_err()
+        topo.Press.compose(32, 32, samples, target, .White)?
+    }
+}
+
+test "a pass survives as many sizes as a press promises, and runs come in order on either press" {
+    provide { topo.Press.Record } { open_passes()? }
+    provide { Driver } {
+        let checked = try {
+            provide { Press.Vulkan } { open_passes()? }
+            true
+        } catch { topo.PressError.NoDevice => no_device(), _ => ? }
+        assert checked
+    }
+}
+
+priv fn styles_kept() needs { topo.Press, std.test.Asserts } fails { topo.PressError } {
+    let b = solid_bed(100)
+    rectangle(mut b, .Overprint, 2 << 16, 0, 0, 1024, 1024)
+    let other = hatched_style(60)
+    // Its first plate dims blue.
+    other.inks.plates[0].ramp = channel_ramp(2)
+    let styles = [topo.Press.add_style(hatched_style(120))?, topo.Press.add_style(other)?]
+    let tile = topo.Press.upload(b.sheet)?
+    let target = topo.Press.new_target(SIDE, SIDE)?
+    for i in [0u64, 1, 0, 1] {
+        topo.Press.use_style(styles[i])?
+        topo.Press.print(run_of(b, [tile], b.draws.clone()))?
+        topo.Press.compose(SIDE, SIDE, 1, target, .White)?
+        let p = Picture { rgba: [] }
+        topo.Press.read(target, mut p.rgba)?
+        assert near(pixel(p, 24, 40), if i == 0 { (155, 135, 255, 255) } else { (255, 195, 155, 255) })
+        assert near(pixel(p, 8, 8), if i == 0 { (155, 255, 255, 255) } else { (255, 255, 155, 255) })
+    }
+}
+
+priv fn styles_dropped() needs { topo.Press, std.test.Asserts } fails { topo.PressError } {
+    let b = solid_bed(100)
+    rectangle(mut b, .Overprint, 2 << 16, 0, 0, 1024, 1024)
+    let (gone, used) = (topo.Press.add_style(hatched_style(120))?, topo.Press.add_style(hatched_style(120))?)
+    let tile = topo.Press.upload(b.sheet)?
+    let target = topo.Press.new_target(SIDE, SIDE)?
+    topo.Press.use_style(used)?
+    topo.Press.drop_style(gone)
+    assert is_stale(try topo.Press.use_style(gone))
+    topo.Press.print(run_of(b, [tile], b.draws.clone()))?
+    topo.Press.drop_style(used)
+    assert is_stale(try topo.Press.compose(SIDE, SIDE, 1, target, .White))
+    assert is_stale(try topo.Press.print(run_of(b, [tile], b.draws.clone())))
+    let next = topo.Press.add_style(hatched_style(120))?
+    assert next != gone && next != used
+    topo.Press.use_style(next)?
+    topo.Press.print(run_of(b, [tile], b.draws.clone()))?
+    topo.Press.compose(SIDE, SIDE, 1, target, .White)?
+}
+
+test "styles keep their own inks and hatches, and one that is dropped prints nothing on either press" {
+    provide { topo.Press.Record } { styles_dropped()? }
+    provide { Driver } {
+        let checked = try {
+            provide { Press.Vulkan } {
+                styles_kept()?
+                styles_dropped()?
+            }
+            true
+        } catch { topo.PressError.NoDevice => no_device(), _ => ? }
+        assert checked
+    }
+}

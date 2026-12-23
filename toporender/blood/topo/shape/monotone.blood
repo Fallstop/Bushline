@@ -1,0 +1,125 @@
+// Kernel: filling small rings that go up once and down once by merging their two sides.
+// Reference: topo/shape/plain_sweep_tests.blood#plain_fill
+// Test: topo/shape/plain_rings_tests.blood#rings that go up and down once are cut like the plain sweep cuts them, and none but those
+namespace topo
+
+/// The most points a ring may have to be filled this way. Larger ones seldom go up only once.
+priv const MONOTONE_POINTS: u64 = 64
+
+/// Fill a small ring that goes up the sweep once, down once and touches itself nowhere, or leave `out` as it was and
+/// answer false for any other. `corners` is room for the triangles.
+@overflow(wrap)
+priv fn fill_monotone(mut corners: [u32], points: [Point], mut out: Triangles) -> bool {
+    let n = points.len()
+    if n > MONOTONE_POINTS + 1 { return false }
+    // Most rings end where they began.
+    if n > 0 && points[n - 1] == points[0] { n -= 1 }
+    if n < 3 || n > MONOTONE_POINTS { return false }
+    let ring = points[..n]
+    let last = ring[n - 1]
+    let way = fill_way(ring[n - 2], last)
+    let first = fill_cross(way, fill_way(last, ring[0]))
+    let rises = fill_rises(way)
+    let (low, high, before, changes) = (0u64, 0u64, n - 1, 0u64)
+    // The top bit is set once a corner turns the other way than the first or neither way.
+    let bent: i64 = 0
+    for i in 0..n {
+        let next = fill_way(last, ring[i])
+        if next.x | next.y == 0 { return false }
+        let turn = fill_cross(way, next)
+        bent |= (turn ^ first) | (if turn == 0 { std.i64.MIN } else { 0 })
+        let rising = fill_rises(next)
+        let is_low = rising && !rises
+        let is_high = rises && !rising
+        low = if is_low { before } else { low }
+        high = if is_high { before } else { high }
+        changes += if rising != rises { 1 } else { 0 }
+        if changes > 2 { return false }
+        rises = rising
+        before = i
+        way = next
+        last = ring[i]
+    }
+    let hollow = bent < 0 || first == 0
+    let base = out.points.len().to_u32()
+    let indices = 3 * (n - 2)
+    if !hollow { ears_fan(mut corners[..indices], base, first > 0) } else if !monotone_merge(mut corners[..indices], ring, low, high, base) { return false }
+    append_slice(mut out.points, ring[..n])
+    append_slice(mut out.indices, corners[..indices])
+    true
+}
+
+/// A side of the ring, followed upwards: the corner last passed and the next one.
+@derive(Copy)
+priv struct MonotoneSide { last: Point, next: Point, at: u64 }
+
+/// Fill the ring whose lowest and highest corners are `low` and `high`, or answer false if its sides meet in between.
+/// The corners passed and not yet cut off form a stack, as in a pile of the sweep.
+@overflow(wrap)
+@inline(always) priv fn monotone_merge(mut corners: [u32], ring: [Point], low: u64, high: u64, base: u32) -> bool {
+    let n = ring.len()
+    let bottom = ring[low]
+    let (ahead, back) = (if low + 1 == n { 0 } else { low + 1 }, if low == 0 { n - 1 } else { low - 1 })
+    // One side follows the ring and one goes against it.
+    let along = MonotoneSide { last: bottom, next: ring[ahead], at: ahead }
+    let against = MonotoneSide { last: bottom, next: ring[back], at: back }
+    let open = shape_turn(bottom, along.next, against.next)
+    if open == 0 { return false }
+    // All bits set if the side that follows the ring is the left one.
+    let turned = open >> 63
+    let stack: [u32; 64] = [0; 64]
+    stack[0] = low.to_u32()
+    let depth: u64 = 1
+    let (side, at): (i64, u64) = (0, 0)
+    for _ in 0..n - 2 {
+        let is_against = monotone_key(against.next) < monotone_key(along.next)
+        let own = if is_against { against } else { along }
+        let other = if is_against { along } else { against }
+        let (p, v) = (own.next, own.at.to_u32())
+        // All bits set on the left.
+        let left = turned ^ (if is_against { -1i64 } else { 0 })
+        if (shape_turn(other.last, other.next, p) ^ left) - left >= 0 { return false }
+        if is_against {
+            let next = if own.at == 0 { n - 1 } else { own.at - 1 }
+            against = MonotoneSide { last: p, next: ring[next], at: next }
+        } else {
+            let next = if own.at + 1 == n { 0 } else { own.at + 1 }
+            along = MonotoneSide { last: p, next: ring[next], at: next }
+        }
+        if left == side || depth == 1 {
+            while depth > 1 {
+                let (lower, upper) = (stack[(depth - 2) & 63], stack[(depth - 1) & 63])
+                if (shape_turn(ring[lower], ring[upper], p) ^ left) - left <= 0 { break }
+                monotone_emit(mut corners, mut at, base, lower, upper, v, left)
+                depth -= 1
+            }
+        } else {
+            for i in 1..depth { monotone_emit(mut corners, mut at, base, stack[(i - 1) & 63], stack[i & 63], v, side) }
+            stack[0] = stack[(depth - 1) & 63]
+            depth = 1
+        }
+        stack[depth & 63] = v
+        depth += 1
+        side = left
+    }
+    for i in 1..depth { monotone_emit(mut corners, mut at, base, stack[(i - 1) & 63], stack[i & 63], high.to_u32(), side) }
+    true
+}
+
+/// Where a point comes in the sweep.
+@overflow(wrap)
+@inline(always) priv fn monotone_key(p: Point) -> i64 { (p.y.to_i64() << 32) + p.x.to_i64() }
+
+/// A triangle on two corners of one side, `a` below `b`, and a third above or across. `left` has all bits set on the left.
+@overflow(wrap)
+@inline(always) priv fn monotone_emit(mut corners: [u32], mut at: u64, base: u32, a: u32, b: u32, v: u32, left: i64) {
+    let swap = (b ^ v) & left.to_u32()
+    fill_write(mut corners[at..at + 3], base + a, base + (b ^ swap), base + (v ^ swap))
+    at += 3
+}
+
+@overflow(wrap)
+@inline(always) priv fn fill_cross(a: Point, b: Point) -> i64 { a.x.to_i64() * b.y.to_i64() - a.y.to_i64() * b.x.to_i64() }
+
+/// Whether a step goes up the sweep.
+@inline(always) priv fn fill_rises(way: Point) -> bool { way.y > 0 || (way.y == 0 && way.x > 0) }

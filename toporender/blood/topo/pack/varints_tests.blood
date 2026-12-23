@@ -1,0 +1,72 @@
+namespace topo
+
+/// `n` random numbers of one to `longest` bytes each, after a first byte that is none of theirs.
+priv fn varints_sample(mut rng: std.rand.Rng, n: u64, longest: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(rng.next().to_u8())
+    for _ in 0..n {
+        let bits = std.num.min(rng.range_u64(1, longest + 1) * 7, 32)
+        wire_put_uint(mut out, rng.next() >> (64 - bits))
+    }
+    out
+}
+
+/// Whether the first `n` varints after the first byte, and the place after them, are those `wire_uint_plain` finds.
+priv fn varints_agree(bytes: [u8], n: u64) -> bool fails { PackError } {
+    let w = Wire { bytes, at: 1, x: 0, y: 0 }
+    for narrow in [false, true] {
+        let (left, plain) = (w, w)
+        let ahead = varints_new(narrow)
+        varints_begin(mut ahead, w)
+        for _ in 0..n {
+            if varints_read(mut ahead, bytes)?.to_u64() != wire_uint_plain(mut plain)? { return false }
+        }
+        varints_end(ahead, mut left)
+        if left.at != plain.at { return false }
+    }
+    true
+}
+
+test "varints unpacked ahead are those read one by one" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for longest in 1..6 {
+        for n in [0u64, 1, 2, 7, 8, 9, 63, 64, 65, 200, 3000] {
+            let out = varints_sample(mut rng, n, longest)
+            // A list that ends the block, then one that more follows: bytes that look like long varints, or floats.
+            assert varints_agree(out, n)?
+            let floats = out.clone()
+            for _ in 0..40 { out.push_byte(255) }
+            assert varints_agree(out, n)?
+            for _ in 0..40 { wire_put_f32(mut floats, rng.next().to_u16().to_f32()) }
+            assert varints_agree(floats, n)?
+        }
+    }
+}
+
+test "a list may be left after any of its varints" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let out = varints_sample(mut rng, 300, 4)
+    for n in 0..300 { assert varints_agree(out, n)? }
+}
+
+/// What stops a list of `before` varints of one byte and then `bad`.
+priv fn varints_refused(narrow: bool, before: u64, bad: [u8]) -> Option<PackError> fails { PackError } {
+    let out = std.bytes.Bytes.new()
+    for _ in 0..before + 1 { out.push_byte(1) }
+    out.push_bytes(bad)
+    let ahead = varints_new(narrow)
+    varints_begin(mut ahead, Wire { bytes: out, at: 1, x: 0, y: 0 })
+    for _ in 0..before { if varints_read(mut ahead, out)? != 1 { return .None } }
+    (try varints_read(mut ahead, out)).err()
+}
+
+test "varints that are too long or cut short are refused by name" {
+    for narrow in [false, true] {
+        for before in [0u64, 1, 8, 100] {
+            assert varints_refused(narrow, before, b"")? == .Some(PackError.Truncated)
+            assert varints_refused(narrow, before, b"\x80\x80")? == .Some(PackError.Truncated)
+            assert varints_refused(narrow, before, b"\x80\x80\x80\x80\x10")? == .Some(PackError.OutOfRange)
+            assert varints_refused(narrow, before, b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01")? == .Some(PackError.LongVarint)
+        }
+    }
+}

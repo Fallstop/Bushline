@@ -1,8 +1,9 @@
 //! `nz.bushline.app.topo.TopoNative`.
 
+use crate::app::JniApp;
+use crate::engine::Pack;
 use crate::host;
-use crate::render::{Settings, Shared};
-use crate::source::Sink;
+use crate::layer::{PackInfo, Settings, Shared};
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JDoubleArray, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jdouble, jdoubleArray, jfloat, jint, jlong, jlongArray};
@@ -38,18 +39,19 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_create<'l>(
     // `debug.bushline.topo.nopipelines`: compile every pipeline at each launch, as before they were kept.
     let keep = !cache_dir.is_null() && !crate::debug::property(c"debug.bushline.topo.nopipelines");
     let cache_dir = if keep { env.get_string(&cache_dir).ok().map(|s| std::path::PathBuf::from(String::from(s))) } else { None };
-    let made = env.new_global_ref(sink).and_then(|object| Sink::new(&env, object));
-    let Ok(sink) = made else { return 0 };
+    let made = env.new_global_ref(sink).and_then(|object| JniApp::new(&env, object));
+    let Ok(app) = made else { return 0 };
     let settings = Settings {
-        tile_bytes: tile_bytes.max(0) as usize,
-        cell_bytes: cell_bytes.max(0) as usize,
+        tile_bytes: tile_bytes.max(0) as u64,
+        cell_bytes: cell_bytes.max(0) as u64,
         density,
+        cache_dir,
         sdk: sdk.max(0) as u32,
         direct: crate::debug::property(c"debug.bushline.topo.direct"),
         log: crate::debug::property(c"debug.bushline.topo.log"),
         gpu_time: crate::debug::property(c"debug.bushline.topo.gpu"),
     };
-    Arc::into_raw(Arc::new(Shared::new(sink, settings, cache_dir))) as jlong
+    Arc::into_raw(Arc::new(Shared::new(Arc::new(app), settings))) as jlong
 }
 
 /// A host for one MapLibre `CustomLayer`, which owns it; 0 if MapLibre cannot take one.
@@ -73,7 +75,7 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_checkBlocks<'l>(
         if !(0..=32).contains(&count) {
             return None;
         }
-        let header = topo_view::map_header(&env.convert_byte_array(&head).ok()?).ok()?;
+        let header = topo_pack::map_header(&env.convert_byte_array(&head).ok()?).ok()?;
         let mut bad = 0_i64;
         for i in 0..count {
             let array = JByteArray::from(env.get_object_array_element(&blocks, i).ok()?);
@@ -113,13 +115,13 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_setPack<'l>(
         return 1;
     }
     let Ok(bytes) = env.convert_byte_array(&head) else { return 0 };
-    match topo_view::map_header(&bytes) {
-        Ok(header) => {
-            shared.set_pack(slot as usize, Some((Arc::new(header), if max_upp > 0.0 { max_upp } else { f64::INFINITY }, source)));
+    match Pack::open(&bytes) {
+        Ok(pack) => {
+            shared.set_pack(slot as usize, Some(PackInfo { pack, max_upp: if max_upp > 0.0 { max_upp } else { f64::INFINITY }, source }));
             1
         }
         Err(e) => {
-            crate::log(crate::Priority::Error, &format!("not a pack header: {e:#}"));
+            crate::log(crate::Priority::Error, &format!("not a pack header: {e}"));
             0
         }
     }
@@ -157,12 +159,7 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_retry<'l>(_env: JNIE
 pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_stats<'l>(env: JNIEnv<'l>, _class: JClass<'l>, handle: jlong) -> jdoubleArray {
     let null = std::ptr::null_mut();
     let Some(shared) = shared(handle) else { return null };
-    let s = {
-        let mut stats = shared.stats.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let copy = *stats;
-        stats.worst_prepare_ms = 0.0;
-        copy
-    };
+    let s = shared.stats();
     let flag = |b: bool| if b { 1.0 } else { 0.0 };
     let values = [
         s.frames as f64,
@@ -215,7 +212,7 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_tilesIn<'l>(
 ) -> jlongArray {
     let null = std::ptr::null_mut();
     let Ok(bytes) = env.convert_byte_array(&head) else { return null };
-    let Ok(header) = topo_view::map_header(&bytes) else { return null };
+    let Ok(header) = topo_pack::map_header(&bytes) else { return null };
     tile_list(&env, header.tiles_in([west, south, east, north]))
 }
 
@@ -255,7 +252,7 @@ pub extern "system" fn Java_nz_bushline_app_topo_TopoNative_tilesUnder<'l>(
     let Some(points) = doubles(&env, &xy, 1024) else { return null };
     let Some(outline) = topo_pack::coverage::Outline::new(&points) else { return null };
     let Ok(bytes) = env.convert_byte_array(&head) else { return null };
-    let Ok(header) = topo_view::map_header(&bytes) else { return null };
+    let Ok(header) = topo_pack::map_header(&bytes) else { return null };
     tile_list(&env, header.tiles_under(&outline))
 }
 

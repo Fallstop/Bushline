@@ -1,0 +1,161 @@
+// Kernel: path_cut finds where two links may go together, eight points at once.
+// Reference: topo/mesh/strips_tests.blood#ref_path_cut
+// Test: topo/mesh/strips_tests.blood#lines are cut where the plain rule cuts them
+namespace topo
+
+/// The strokes of a tile in the making.
+priv struct TileStrokes { bends: LineBlocks<Bend>, strips: LineBlocks<Strip> }
+
+/// What a run's strips share: `Strip.pen` without ends and links, and how much a strip may bulge, `path_cut`.
+@derive(Copy)
+priv struct StripPen { pen: u32, slack: f32 }
+
+/// Bits of `Strip.pen`.
+priv const STRIP_BUTT_START: u32 = 1 << 11
+priv const STRIP_BUTT_END: u32 = 1 << 12
+priv const STRIP_LINKS_SHIFT: u32 = 13
+priv const STRIP_DASHED: u32 = 1 << 15
+
+/// A width in mm as the top half of `Strip.pen`: styles give theirs in whole thousandths.
+priv fn strip_width(width: f32) -> u32 { std.f32.clamp(width * 1000.0, 0.0, 65535.0).round().to_u32() << 16 }
+
+/// Points looked at together.
+priv const PATH_POINTS: u64 = 256
+
+/// A stretch of the scene's points, `held` of them from `from` on, whatever lines they belong to: their places on the
+/// tile's grid, packed and apart, and whether what is drawn from each may have one link or two. The arrays hold `PATH_POINTS` and 16 more, for the widest
+/// load past the last.
+priv struct StripPath { from: u64, held: u64, points: [u32; 272], x: [f32; 272], y: [f32; 272], links: [u32; 272] }
+
+priv fn path_new() -> StripPath { StripPath { from: 0, held: 0, points: [0; 272], x: [0.0; 272], y: [0.0; 272], links: [0; 272] } }
+
+/// Add a mark's solid lines whole.
+priv fn strips_add_lines(mut s: TileStrokes, mut path: StripPath, scene: Scene, shift: GridShift, run: LineRun, pen: StripPen) {
+    let lines = scene.rings[run.lines.start..run.lines.end]
+    if lines.len() == 0 { return }
+    // Lines mostly lie end to end, so what follows a line is looked at with it.
+    let end = lines[lines.len() - 1].end.to_u64()
+    path.held = 0
+    for line in lines {
+        if line.is_empty() { continue }
+        let (first, last) = (line.start.to_u64(), line.end.to_u64() - 1)
+        let at = first
+        while at < last {
+            // A strip needs the points of its links, unless the line ends before.
+            if at < path.from || std.num.min(at + STRIP_LINKS, last) >= path.from + path.held {
+                path_load(mut path, scene.points[at..std.num.max(end, last + 1)], at, shift)
+                if run.overprints { path_cut(mut path, pen.slack) }
+            }
+            let i = at - path.from
+            if !run.overprints {
+                let links = std.num.min(STRIP_LINKS, last - at)
+                strips_add(mut s.strips, path_strip(path, i, links, pen.pen | strip_ends(run, at == first, at + links == last)))
+                at += links
+                continue
+            }
+            let ends = strip_ends(run, at == first, at + 1 == last)
+            if ends != 0 {
+                strips_add(mut s.strips, path_strip(path, i, 1, pen.pen | ends))
+                at += 1
+                continue
+            }
+            let to = std.num.min(if run.butt { last - 1 } else { last }, path.from + path.held - 1)
+            bends_add_between(mut s.bends, path, i, to - path.from, pen.pen)
+            at = to
+        }
+        if run.closed {
+            let (a, b) = (grid_pack(grid_place(scene.points[last], shift)), grid_pack(grid_place(scene.points[first], shift)))
+            if run.overprints {
+                bends_add(mut s.bends, Bend { points: [a, b, b], pen: pen.pen })
+            } else {
+                strips_add(mut s.strips, Strip { points: [a, b, 0, 0, 0], pen: pen.pen })
+            }
+        }
+    }
+}
+
+/// The square ends of a strip that has the first or the last link of its line.
+@inline(always)
+priv fn strip_ends(run: LineRun, first: bool, last: bool) -> u32 {
+    (if run.butt && first { STRIP_BUTT_START } else { 0 }) | (if run.butt && last { STRIP_BUTT_END } else { 0 })
+}
+
+/// Add bends from point `from` of the path to point `to`.
+@inline(always)
+@overflow(wrap)
+priv fn bends_add_between(mut b: LineBlocks<Bend>, path: StripPath, from: u64, to: u64, pen: u32) {
+    let at = from
+    while at + 2 <= to {
+        let held = b.held
+        while held < LINE_BLOCK && at + 2 <= to {
+            // A guess at the branch is quicker than waiting to learn where the next bend begins.
+            if path.links[at] == 2 {
+                b.block[held] = path_bend(path, at, 2, pen)
+                at += 2
+            } else {
+                b.block[held] = path_bend(path, at, 1, pen)
+                at += 1
+            }
+            held += 1
+        }
+        b.held = held
+        if held == LINE_BLOCK { bends_flush(mut b) }
+    }
+    if at < to { bends_add(mut b, path_bend(path, at, 1, pen)) }
+}
+
+@inline(always)
+priv fn grid_pack(at: (u16, u16)) -> u32 { at.0.to_u32() | at.1.to_u32() << 16 }
+
+/// Look at the first of `points`, which are the scene's from number `from` on.
+@inline(never)
+@overflow(wrap)
+priv fn path_load(mut path: StripPath, points: [Point], from: u64, shift: GridShift) {
+    let n = std.num.min(points.len(), PATH_POINTS)
+    for i in 0..n {
+        let (x, y) = grid_place(points[i], shift)
+        path.points[i] = grid_pack((x, y))
+        path.x[i] = x.to_f32()
+        path.y[i] = y.to_f32()
+    }
+    // A strip takes along what follows its last link, which should not depend on earlier lines.
+    std.simd.u32x8.store_slice(std.simd.u32x8.splat(0), mut path.points, n)
+    path.from = from
+    path.held = n
+}
+
+/// How far the middle of a bend may stray from the line between its ends, in reaches of its ink. More makes fewer
+/// bends with more empty pixels in their triangles; round this, neither gains.
+priv const PATH_SLACK: f32 = 1.5
+
+/// For each point, whether the two links from there may go together: the point between lies within `slack` grid steps
+/// of the line past it, or somewhat farther when the ends of that are close to each other.
+priv fn path_cut(mut path: StripPath, slack: f32) {
+    let most = std.simd.f32x8.splat(slack * slack)
+    let i: u64 = 0
+    while i < std.num.min(path.held, PATH_POINTS) {
+        let (x0, y0) = (std.simd.f32x8.load_slice(path.x, i), std.simd.f32x8.load_slice(path.y, i))
+        let (x1, y1) = (std.simd.f32x8.load_slice(path.x, i + 1) - x0, std.simd.f32x8.load_slice(path.y, i + 1) - y0)
+        let (x2, y2) = (std.simd.f32x8.load_slice(path.x, i + 2) - x0, std.simd.f32x8.load_slice(path.y, i + 2) - y0)
+        let across = x2 * y1 - y2 * x1
+        let both = across * across < most * (x2 * x2 + y2 * y2 + most)
+        std.simd.u32x8.store_slice(std.simd.u32x8.select(both, std.simd.u32x8.splat(2), std.simd.u32x8.splat(1)), mut path.links, i)
+        i += 8
+    }
+}
+
+/// A bend of a single link stops where that does.
+@inline(always)
+@overflow(wrap)
+priv fn path_bend(path: StripPath, at: u64, links: u64, pen: u32) -> Bend {
+    Bend { points: [path.points[at], path.points[at + 1], path.points[at + links]], pen }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn path_strip(path: StripPath, at: u64, links: u64, pen: u32) -> Strip {
+    Strip {
+        points: [path.points[at], path.points[at + 1], path.points[at + 2], path.points[at + 3], path.points[at + 4]]
+        pen: pen | (links - 1).to_u32() << STRIP_LINKS_SHIFT
+    }
+}

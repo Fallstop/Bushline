@@ -1,0 +1,151 @@
+namespace vulkan
+
+// A pack's inks and hatches. Each hatch's repeat is printed once into two layers of an array texture, plates 0-2
+// and 3-5, at every mip level, so a hatched fill is one texture lookup however dense its stipple.
+
+priv const MAX_PLATES: u64 = 6
+/// Texels across one repeat at the finest level, and the levels down to one texel.
+priv const HATCH_SIZE: u32 = 256
+priv const HATCH_LEVELS: u32 = 9
+
+/// A style ready to use: the texels of its ramps and its hatches.
+priv struct BakedStyle { ramps: Vec<u8>, patterns: Texture }
+
+priv fn gpu_add_style(mut g: Gpu, style: topo.Style) -> topo.StyleId needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let patterns = if style.patterns.len() == 0 { gpu_blank_patterns(mut g)? } else { gpu_bake_patterns(mut g, style)? }
+    let (slot, generation) = g.styles.put(BakedStyle { ramps: ramp_texels(style.inks), patterns })
+    topo.StyleId { slot, generation }
+}
+
+priv fn gpu_use_style(mut g: Gpu, id: topo.StyleId) fails { topo.PressError } {
+    if g.styles.find(id.slot, id.generation) is .None { fail .StaleHandle }
+    g.style = id
+}
+
+/// Write the ramps of the style in use where composing reads them, if another's are there.
+priv fn gpu_ink(mut g: Gpu) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let id = g.style
+    let .Some(style) = g.styles.find(id.slot, id.generation) else { fail .StaleHandle }
+    if g.inked == .Some(id) { return }
+    let ramps = style.ramps.clone()
+    if g.ramps is .Some(image) { gpu_fill_image(mut g, image, 256, MAX_PLATES.to_u32(), 1, ramps)? }
+    g.inked = .Some(id)
+}
+
+/// The ramps texture: a row of 256 coverages for each plate, white where a plate is unused. Alpha marks inks whose
+/// densities add: those some style colour prints with whose full strength is not neutral.
+priv fn ramp_texels(inks: topo.Inks) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(256 * MAX_PLATES * 4, 255)
+    for p in 0..std.num.min(inks.plates.len(), MAX_PLATES) {
+        let ramp = inks.plates[p].ramp.view_of()
+        let neutral = ramp[765] == ramp[766] && ramp[766] == ramp[767]
+        let mixes = !neutral && inks.colours.any({ c => c.ink.plate.to_u64() == p })
+        for v in 0u64..256 {
+            let at = (p * 256 + v) * 4
+            for i in 0u64..3 { out[at + i] = ramp[v * 3 + i] }
+            out[at + 3] = if mixes { 255 } else { 0 }
+        }
+    }
+    out
+}
+
+/// Hatches of nothing, for a style without any.
+priv fn gpu_blank_patterns(mut g: Gpu) -> Texture needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let image = gpu_new_image(mut g, vk.FORMAT_RGBA8, 1, 1, 2)?
+    errdefer gpu_retire(mut g, .Image(image))
+    gpu_fill_image(mut g, image, 1, 1, 2, [0u8; 8])?
+    gpu_texture(mut g, image, g.repeating)?
+}
+
+priv fn gpu_bake_patterns(mut g: Gpu, style: topo.Style) -> Texture needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let count = std.num.min(style.patterns.len(), topo.MAX_PATTERNS)
+    let image = g.blocks.image(vk.ImageCreateInfo {
+        format: vk.FORMAT_RGBA8, extent: vk.Extent3 { width: HATCH_SIZE, height: HATCH_SIZE }
+        mips: HATCH_LEVELS, layers: 2 * count.to_u32(), samples: 1
+        usage: vk.IMAGE_TRANSFER_DST | vk.IMAGE_SAMPLED
+    })?
+    errdefer gpu_retire(mut g, .Image(image))
+    // What each level is printed on, over again for every hatch: two multisampled images and two they resolve to.
+    let sheets: Vec<Image> = []
+    defer { while sheets.try_pop() is .Some(image) { gpu_retire(mut g, .Image(image)) } }
+    let framebuffers: Vec<u64> = []
+    defer { while framebuffers.try_pop() is .Some(f) { gpu_retire(mut g, .Framebuffer(f)) } }
+    for level in 0u32..HATCH_LEVELS {
+        let size = HATCH_SIZE >> level
+        for _ in 0u32..2 { sheets.push(gpu_drawn_image(mut g, size, size, SMOOTH, 0)?) }
+        for _ in 0u32..2 { sheets.push(gpu_drawn_image(mut g, size, size, 1, vk.IMAGE_SAMPLED | vk.IMAGE_TRANSFER_SRC)?) }
+        let views = [image.view for image in sheets[4 * level.to_u64()..]]
+        framebuffers.push(gpu_framebuffer(mut g, pass_for(g.passes, SMOOTH, true, true), views, size, size)?)
+    }
+    image_turn(gpu_commands(mut g)?, image.handle, FRESH, COPIED_TO)
+    let mesher = topo.Mesher.new()
+    for p in 0..count {
+        let mesh = mesher.hatch(style, p.to_u32())
+        let draws = [topo.Draw { tile: 0, pipe: hatch_pipe(c), item: 0, first: c.first, count: c.count, base: 0 } for c in mesh.commands]
+        let views = [hatch_view(mesh, style.patterns[p], HATCH_SIZE >> level) for level in 0u32..HATCH_LEVELS]
+        let sheet = topo.Sheet { mesh, short: [], windows: [], blocks: .None, tints: [], samples: [] }
+        let tile = gpu_upload(mut g, sheet)?
+        defer gpu_evict(mut g, tile)
+        for level in 0u32..HATCH_LEVELS {
+            let at = level.to_u64()
+            gpu_bake_level(mut g, framebuffers[at], level, tile, views[at..at + 1], draws)?
+            for plates in 0u32..2 {
+                hatch_copy(gpu_commands(mut g)?, sheets[4 * at + 2 + plates.to_u64()], image, 2 * p.to_u32() + plates, level)
+            }
+        }
+    }
+    image_turn(gpu_commands(mut g)?, image.handle, COPIED_TO, SAMPLED)
+    gpu_submit(mut g)?
+    gpu_texture(mut g, image, g.repeating)?
+}
+
+/// A hatch holds only triangles.
+priv fn hatch_pipe(c: topo.Command) -> topo.Pipe {
+    topo.Pipe { kind: .Triangles, blend: c.blend, plates: c.plates }
+}
+
+/// Aim one repeat at `size` texels each way, exactly, so texels need not be square. The hatch's origin is a corner
+/// of the repeat, which runs to the east and south of it.
+priv fn hatch_view(mesh: topo.Mesh, pattern: topo.Pattern, size: u32) -> topo.ViewUniform {
+    let zero = topo.Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }
+    let (wide, high) = (pattern.width.to_f64() * mesh.metres_per_mm, pattern.height.to_f64() * mesh.metres_per_mm)
+    let texels = size.to_f32()
+    let view = topo.ViewUniform {
+        row0: topo.Vec4 { x: (2.0 / wide).to_f32(), z: (2.0 * mesh.origin.x / wide - 1.0).to_f32(), ..zero }
+        row1: topo.Vec4 { y: (2.0 / high).to_f32(), z: (2.0 * mesh.origin.y / high + 1.0).to_f32(), ..zero }
+        px: topo.Vec4 { x: texels, y: texels, z: texels / pattern.width, w: 0.0 }
+        clip: topo.Vec4 { x: mesh.clip.min_x, y: mesh.clip.min_y, z: mesh.clip.max_x, w: mesh.clip.max_y }
+        quad_x: zero, quad_y: zero
+        grid: topo.Vec4 { x: mesh.grid.step, y: mesh.grid.x, z: mesh.grid.y, w: 0.0 }
+        patterns: [zero; 32], dashes: [zero; 32]
+    }
+    for i in 0..std.num.min(mesh.dashes.len(), topo.MAX_DASHES) {
+        let d = mesh.dashes[i]
+        view.dashes[i] = topo.Vec4 { x: d.on0, y: d.off0, z: d.on1, w: d.off1 }
+    }
+    view
+}
+
+/// Print one hatch at the size of one mip level.
+priv fn gpu_bake_level(mut g: Gpu, framebuffer: u64, level: u32, tile: topo.TileId, view: [topo.ViewUniform], draws: [topo.Draw])
+    needs { vk.Api, vk.Memory } fails { topo.PressError }
+{
+    let size = HATCH_SIZE >> level
+    let pass = pass_for(g.passes, SMOOTH, true, true)
+    gpu_draw(mut g, Canvas { pass, framebuffer, width: size, height: size, samples: SMOOTH }, [tile], view, draws)?
+}
+
+/// Copy what was printed into one level of one layer. It is not resolved straight into place because the Adreno 630's
+/// driver leaves the levels as they were then.
+priv fn hatch_copy(commands: u64, printed: Image, onto: Image, layer: u32, mip: u32) needs { vk.Api } {
+    let size = HATCH_SIZE >> mip
+    image_turn(commands, printed.handle, PRINTED, COPIED_FROM)
+    vk.Api.copy_image(commands, printed.handle, vk.LAYOUT_TRANSFER_SRC, onto.handle, vk.LAYOUT_TRANSFER_DST, 1, vk.ImageCopy {
+        to: vk.ImageLayers { mip, layer }, extent: vk.Extent3 { width: size, height: size }
+    })
+    // The next hatch is printed on it once this copy is done.
+    image_turn(commands, printed.handle, COPIED_FROM, SAMPLED)
+}
+
+/// How the plates pass leaves what it resolved to.
+priv const PRINTED: Use = Use { stage: vk.STAGE_COLOUR_OUTPUT | vk.STAGE_FRAGMENT, access: vk.ACCESS_COLOUR_WRITE, layout: vk.LAYOUT_SAMPLED }

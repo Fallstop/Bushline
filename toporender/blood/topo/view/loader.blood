@@ -1,0 +1,132 @@
+namespace topo
+
+/// Prepares tiles away from the frame: requests go out, finished sheets are collected later.
+pub service Loader {
+    /// How many tiles one map should have on order at once. A short queue lets a pan change its
+    /// mind.
+    fn width() -> u64
+    fn start(job: TileJob)
+    /// A finished tile, oldest first.
+    fn take() -> Option<LoadedTile>
+    /// Free a sheet the frame is done with. Giving megabytes back to the system takes a phone longer than the
+    /// rest of a frame's bookkeeping, so workers do it where there are any.
+    fn free(move sheet: Sheet)
+}
+
+@derive(Copy)
+pub struct TileJob { pub pack: u32, pub entry: Entry }
+
+pub struct LoadedTile { pub pack: u32, pub key: Key, pub sheet: Result<Sheet, LoadError> }
+
+@derive(Copy)
+pub enum LoadError { Block(TilesError), Pack(PackError) }
+
+/// A tile to prepare, and sheets to free once that is done.
+pub struct CrewOrder { pub job: Option<TileJob>, pub spent: Vec<Sheet> }
+
+/// Reads and prepares a tile with a worker's own scratch.
+priv fn load_tile(mut shop: Workshop, mut block: std.bytes.Bytes, packs: [Pack], job: TileJob) -> LoadedTile needs { Tiles } {
+    LoadedTile { pack: job.pack, key: job.entry.key, sheet: load_sheet(mut shop, mut block, packs, job) }
+}
+
+priv fn load_sheet(mut shop: Workshop, mut block: std.bytes.Bytes, packs: [Pack], job: TileJob) -> Result<Sheet, LoadError> needs { Tiles } {
+    if job.pack.to_u64() >= packs.len() { return .Err(.Block(.NoSuchPack)) }
+    Tiles.block(job.pack, job.entry, mut block) catch { e => return .Err(.Block(e)) }
+    let sheet = shop.prepare(packs[job.pack.to_u64()], job.entry, block) catch { e => return .Err(.Pack(e)) }
+    .Ok(move sheet)
+}
+
+priv fn loader_inline() -> InlineLoader {
+    InlineLoader { shop: Workshop.new(), block: std.bytes.Bytes.new(), done: std.VecDeque.new() }
+}
+
+/// Prepares each tile in the frame that asks for it. For tests, tools and single-threaded hosts.
+pub layer Loader.Inline(packs: view Vec<Pack>): Loader needs { Tiles } {
+    let state: Shared<Mutex<InlineLoader>> = Shared.new_mutex(loader_inline())
+    fn width() -> u64 { 1 }
+    fn start(job: TileJob) {
+        state.with_mutex { s => s.done.push_back(load_tile(mut s.shop, mut s.block, packs.view_of(), job)) }
+    }
+    fn take() -> Option<LoadedTile> {
+        state.with_mutex { s => s.done.pop_front() }
+    }
+    fn free(move sheet: Sheet) { let _ = move sheet }
+}
+
+priv struct InlineLoader { shop: Workshop, block: std.bytes.Bytes, done: std.VecDeque<LoadedTile> }
+
+/// Workers that prepare tiles beside the frames, `workers` of them, taking orders from `jobs`
+/// and leaving tiles in `done`. A host runs its frames inside one scope:
+///
+/// ```
+/// let jobs: std.sync.Channel<CrewOrder> = std.sync.Channel.unbounded()
+/// defer std.sync.Channel.release(move jobs)
+/// let done: std.sync.Channel<LoadedTile> = std.sync.Channel.unbounded()
+/// defer std.sync.Channel.release(move done)
+/// scope {
+///     let hired: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear()
+///     for _ in 0..2 { hired.push_linear(fork { crew_work(jobs, done, packs) }) }
+///     defer crew_dismiss(jobs, move hired)
+///     provide { Loader.Crew(jobs, done, 2) } { ... frames ... }
+/// }
+/// ```
+pub layer Loader.Crew(
+    jobs: view std.sync.Channel<CrewOrder>, done: view std.sync.Channel<LoadedTile>, workers: u64,
+): Loader {
+    let held: Shared<Mutex<CrewHeld>> = Shared.new_mutex(CrewHeld { spent: [], out: 0 })
+    /// One tile waiting behind each in hand: a worker that had to wait for the next frame's order would idle.
+    fn width() -> u64 { workers * 2 }
+    fn start(job: TileJob) {
+        // Only a dismissed crew refuses, and then no frame is left to collect the tile.
+        held.with_mutex { h =>
+            h.out += 1
+            crew_order(mut h, jobs, .Some(job))
+        }
+    }
+    fn take() -> Option<LoadedTile> {
+        let tile = done.try_recv().ok()
+        held.with_mutex { h =>
+            if tile.is_some() { h.out -= 1 }
+            crew_settle(mut h, jobs)
+        }
+        tile
+    }
+    fn free(move sheet: Sheet) {
+        held.with_mutex { h => h.spent.push(move sheet) }
+        held.with_mutex { h => crew_settle(mut h, jobs) }
+    }
+}
+
+/// Sheets waiting for an order to go with, and how many tiles are out. Waking a worker for each sheet instead
+/// can push the frame off its fast core.
+priv struct CrewHeld { spent: Vec<Sheet>, out: u64 }
+
+priv fn crew_order(mut h: CrewHeld, jobs: std.sync.Channel<CrewOrder>, job: Option<TileJob>) {
+    let _ = jobs.try_send(CrewOrder { job, spent: std.mem.take(mut h.spent) })
+}
+
+/// With nothing out no order may follow for a long time.
+priv fn crew_settle(mut h: CrewHeld, jobs: std.sync.Channel<CrewOrder>) {
+    if h.out == 0 && h.spent.len() > 0 { crew_order(mut h, jobs, .None) }
+}
+
+/// One worker: prepares tiles of `packs` until the crew is dismissed.
+pub fn crew_work(jobs: std.sync.Channel<CrewOrder>, done: std.sync.Channel<LoadedTile>, packs: [Pack]) needs { Tiles } {
+    let shop = Workshop.new(vectors_narrow())
+    let block = std.bytes.Bytes.new()
+    while (try jobs.recv()).ok() is .Some(order) {
+        if order.job is .Some(job) {
+            let _ = done.try_send(load_tile(mut shop, mut block, packs, job))
+        }
+    }
+}
+
+/// Forget what is queued, and wait for the workers to finish the tiles in hand.
+pub fn crew_dismiss(
+    jobs: std.sync.Channel<CrewOrder>, move hired: Vec<std.tasks.Task<(), std.tasks.NoError>>,
+) needs { std.tasks.Tasks } {
+    let queued: Vec<CrewOrder> = []
+    jobs.close()
+    let _ = jobs.drain(mut queued)
+    Vec.drain_with(move hired) { move worker => worker.join_ok() }
+}

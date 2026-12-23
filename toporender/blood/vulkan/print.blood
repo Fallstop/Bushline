@@ -1,0 +1,184 @@
+namespace vulkan
+
+/// The two plates targets of one size and sample count, kept between frames.
+priv struct Plates {
+    width: u32
+    height: u32
+    samples: u32
+    /// Multisampled storage, or empty at one sample.
+    smooth: Vec<Image>
+    /// What composition reads.
+    flat: Vec<Image>
+    /// For runs that leave more to come, and for the last one. They are the same at one sample.
+    going: u64
+    ending: u64
+    set: DescriptorSet
+    /// The last run of the pass is in, so they can be composed and no run can follow.
+    whole: bool
+}
+
+/// Where a run draws.
+@derive(Copy)
+priv struct Canvas { pass: u64, framebuffer: u64, width: u32, height: u32, samples: u32 }
+
+priv fn plates_index(g: Gpu, width: u32, height: u32, samples: u32) -> Option<u64> {
+    g.plates.find_index({ p => p.width == width && p.height == height && p.samples == samples })
+}
+
+/// An image the plates pass draws on.
+priv fn gpu_drawn_image(mut g: Gpu, width: u32, height: u32, samples: u32, usage: u32) -> Image needs { vk.Api } fails { topo.PressError } {
+    g.blocks.image(vk.ImageCreateInfo {
+        format: vk.FORMAT_RGBA8, extent: vk.Extent3 { width, height }, mips: 1, layers: 1, samples, usage: vk.IMAGE_COLOUR | usage
+    })?
+}
+
+/// The index of the plates of a size, which become the last to be dropped.
+priv fn gpu_plates(mut g: Gpu, width: u32, height: u32, samples: u32) -> u64 needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if plates_index(g, width, height, samples) is .Some(i) {
+        let last = g.plates.len() - 1
+        if i < last && g.plates.try_remove(i) is .Some(used) { g.plates.push(used) }
+        return last
+    }
+    if g.plates.len() >= topo.PLATE_SIZES && g.plates.try_remove(0) is .Some(old) { gpu_drop_plates(mut g, old) }
+    let set = gpu_take_set(mut g, .Plates)?
+    let p = Plates { width, height, samples, smooth: [], flat: [], going: 0, ending: 0, set, whole: false }
+    errdefer gpu_drop_plates(mut g, p)
+    let views: Vec<u64> = []
+    if samples > 1 {
+        for _ in 0u32..2 { p.smooth.push(gpu_drawn_image(mut g, width, height, samples, 0)?) }
+        for image in p.smooth { views.push(image.view) }
+        p.going = gpu_framebuffer(mut g, pass_for(g.passes, samples, true, false), views, width, height)?
+    }
+    for _ in 0u32..2 { p.flat.push(gpu_drawn_image(mut g, width, height, 1, vk.IMAGE_SAMPLED)?) }
+    for image in p.flat { views.push(image.view) }
+    p.ending = gpu_framebuffer(mut g, pass_for(g.passes, samples, true, true), views, width, height)?
+    if samples == 1 { p.going = p.ending }
+    gpu_write_texture(mut g, p.set, 0, p.flat[0].view, g.clamped)
+    gpu_write_texture(mut g, p.set, 1, p.flat[1].view, g.clamped)
+    if g.ramps is .Some(ramps) { gpu_write_texture(mut g, p.set, 2, ramps.view, g.clamped) }
+    g.plates.push(p)
+    g.plates.len() - 1
+}
+
+priv fn gpu_drop_plates(mut g: Gpu, p: Plates) needs { vk.Api } {
+    if p.ending != 0 { gpu_retire(mut g, .Framebuffer(p.ending)) }
+    if p.going != 0 && p.going != p.ending { gpu_retire(mut g, .Framebuffer(p.going)) }
+    for image in p.smooth { gpu_retire(mut g, .Image(image)) }
+    for image in p.flat { gpu_retire(mut g, .Image(image)) }
+    gpu_retire(mut g, .Set(p.set))
+}
+
+priv fn gpu_print(mut g: Gpu, run: topo.PlateRun) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if run.width == 0 || run.height == 0 || (run.samples != 1 && run.samples != SMOOTH) || run.views.len() != run.tiles.len() {
+        fail .Refused { code: vk.INITIALIZATION_FAILED }
+    }
+    if g.styles.find(g.style.slot, g.style.generation) is .None { fail .StaleHandle }
+    for id in run.tiles {
+        if g.tiles.find(id.slot, id.generation) is .None { fail .StaleHandle }
+    }
+    if !run.first {
+        // Later runs carry on with the plates the first one opened.
+        let .Some(i) = plates_index(g, run.width, run.height, run.samples) else { fail .StaleHandle }
+        if g.plates[i].whole { fail .Refused { code: vk.INITIALIZATION_FAILED } }
+    }
+    let i = gpu_plates(mut g, run.width, run.height, run.samples)?
+    g.plates[i].whole = false
+    let canvas = Canvas {
+        pass: pass_for(g.passes, run.samples, run.first, run.last)
+        framebuffer: if run.last { g.plates[i].ending } else { g.plates[i].going }
+        width: run.width, height: run.height, samples: run.samples
+    }
+    gpu_draw(mut g, canvas, run.tiles, run.views, run.draws)?
+    gpu_submit(mut g)?
+    g.plates[i].whole = run.last
+}
+
+/// Record a whole pass on `canvas`. The style in use and every tile must be live, and every tint one the tile has.
+priv fn gpu_draw(mut g: Gpu, canvas: Canvas, tiles: [topo.TileId], views: [topo.ViewUniform], draws: [topo.Draw])
+    needs { vk.Api, vk.Memory } fails { topo.PressError }
+{
+    let pipes = gpu_plate_pipes(mut g, canvas.samples)?
+    let stride = align_up(VIEW_BYTES, g.link.uniform_align)
+    let uniforms = if tiles.len() == 0 { 0 } else { gpu_reserve(mut g, UNIFORMS, stride * tiles.len(), g.link.uniform_align)? }
+    let mapped = g.lanes[UNIFORMS].buffer.piece.address + uniforms
+    for i in 0..views.len() { poke(mapped + stride * i, views[i..i + 1], { to, xs, n => vk.Memory.views(to, xs, n) }) }
+
+    let commands = gpu_commands(mut g)?
+    gpu_begin_pass(mut g, commands, canvas.pass, canvas.framebuffer, canvas.width, canvas.height)
+    let bound = Bound { tile: NOTHING, pipe: PIPES, feed: .Nothing }
+    for draw in draws {
+        let id = tiles[draw.tile]
+        let .Some(tile) = g.tiles.find(id.slot, id.generation) else { continue }
+        if bound.tile != draw.tile {
+            let offset = (uniforms + stride * draw.tile.to_u64()).to_u32()
+            if g.view_set is .Some(set) { vk.Api.bind_sets(commands, 0, g.plates_layout, 0, 1, [set.handle], 1, [offset]) }
+            bound = Bound { tile: draw.tile, feed: .Nothing, ..bound }
+        }
+        let pipe = pipe_index(draw.pipe)
+        if bound.pipe != pipe {
+            vk.Api.bind_pipeline(commands, 0, pipes.list[pipe])
+            if draw.pipe.kind is .Hatched && g.styles.find(g.style.slot, g.style.generation) is .Some(s) {
+                bind_texture(commands, g.plates_layout, s.patterns)
+            }
+            bound.pipe = pipe
+        }
+        draw_one(commands, g.plates_layout, tile, draw, mut bound.feed)
+    }
+    vk.Api.end_pass(commands)
+}
+
+/// What the command buffer has bound, to bind it only when it changes.
+@derive(Copy)
+priv struct Bound { tile: u32, pipe: u64, feed: Feed }
+priv const NOTHING: u32 = 0xffff_ffff
+
+priv fn bind_texture(commands: u64, layout: u64, texture: Texture) needs { vk.Api } {
+    vk.Api.bind_sets(commands, 0, layout, 1, 1, [texture.set.handle], 0, [0])
+}
+
+/// `feed` is the vertex data of `tile` already bound.
+priv fn draw_one(commands: u64, layout: u64, tile: Tile, draw: topo.Draw, mut feed: Feed) needs { vk.Api } {
+    let buffer = tile.buffer.handle
+    match draw.pipe.kind {
+        .Triangles | .Hatched => {
+            if !(feed is .Corners) {
+                vk.Api.bind_vertices(commands, 0, 1, [buffer], [0])
+                vk.Api.bind_indices(commands, buffer, tile.indices, if tile.short { vk.INDEX_U16 } else { vk.INDEX_U32 })
+                feed = .Corners
+            }
+            vk.Api.draw_indexed(commands, draw.count, 1, draw.first, draw.base.to_i32(), 0)
+        }
+        .Bends => {
+            if !(feed is .Bends) {
+                vk.Api.bind_vertices(commands, 0, 1, [buffer], [tile.bends])
+                feed = .Bends
+            }
+            vk.Api.draw(commands, 3, draw.count, 0, draw.first)
+        }
+        .Strips => {
+            if !(feed is .Strips) {
+                vk.Api.bind_vertices(commands, 0, 1, [buffer], [tile.strips])
+                vk.Api.bind_indices(commands, buffer, tile.links, vk.INDEX_U16)
+                feed = .Strips
+            }
+            if draw.pipe.blend is .Overprint {
+                vk.Api.draw(commands, 3, draw.count, 0, draw.first)
+            } else {
+                vk.Api.draw_indexed(commands, LINK_CORNERS.len().to_u32(), draw.count, 0, 0, draw.first)
+            }
+        }
+        .Paper | .Relief => {
+            if !(feed is .Quads) {
+                vk.Api.bind_vertices(commands, 0, 1, [buffer], [tile.quads])
+                feed = .Quads
+            }
+            let quad: u32 = if draw.pipe.kind is .Relief {
+                bind_texture(commands, layout, tile.tints[draw.item])
+                1 + draw.item
+            } else {
+                0
+            }
+            vk.Api.draw(commands, 6, 1, 6 * quad, 0)
+        }
+    }
+}

@@ -1,0 +1,68 @@
+namespace bench
+
+priv const STRESS_SIZE: (u32, u32) = (512, 320)
+/// Tile widths east and north of the first tile's corner that the camera looks at.
+priv const STRESS_LOOKS: [(f64, f64); 4] = [(1.0, 1.0), (0.0, 0.99), (0.5, 0.5), (0.915, 1.265)]
+/// Tile widths across the output.
+priv const STRESS_WIDTHS: [f64; 7] = [0.03, 0.1, 0.25, 0.55, 1.0, 1.75, 2.7]
+priv const STRESS_TURNS: [f64; 5] = [0.0, 15.0, 45.0, -75.0, 170.0]
+/// What the app's two kinds of device print in a submission.
+priv const STRESS_BUDGETS: [u64; 2] = [400_000, 3_200_000]
+
+/// Draw four adjacent tiles, `first` the south-west one, over their seams, turned, small and with part
+/// out of sight. A pass printed in parts must give the pixels of one printed whole.
+/// Lines of `key,frame,hash,work,slices`.
+pub fn stress(files: topo.PackFiles, pack: topo.Pack, first: topo.Entry)
+needs { topo.Press, std.sys.Fs, std.sys.Stdio }
+fails { topo.PressError, topo.TilesError, std.sys.IoError, BenchError }
+{
+    let tiles = stress_tiles(files, pack, first)?
+    let target = topo.Press.new_target(STRESS_SIZE.0, STRESS_SIZE.1)?
+    let own = pack.tile_box(first.key)
+    let whole: Vec<u8> = []
+    let parts: Vec<u8> = []
+    let frame: u64 = 0
+    for samples in [4u32, 1] {
+        for look in STRESS_LOOKS {
+            let at = topo.Ground { x: own.min_x + look.0 * own.width(), y: own.min_y + look.1 * own.width() }
+            let fit = topo.MercatorFit.at(at)
+            for width in STRESS_WIDTHS {
+                for turn in STRESS_TURNS {
+                    let camera = camera_at(fit, STRESS_SIZE, own.width() * width, turn)
+                    let direct = stress_plan(tiles, camera, samples)
+                    direct.run(target)?
+                    topo.Press.read(target, mut whole)?
+                    let pass = stress_plan(tiles, camera, samples)
+                    let slices = run_sliced(mut pass, STRESS_BUDGETS[frame % 2], target)?
+                    topo.Press.read(target, mut parts)?
+                    if parts != whole { fail .Uneven { key: first.key, frame } }
+                    let hash = std.text.fmt_hex_u64(std.hash.xxh64(whole, 0), 16)
+                    std.sys.Stdio.write_out("${key_text(first.key)},$frame,$hash,${pass.total},$slices\n")?
+                    frame += 1
+                }
+            }
+        }
+    }
+    topo.Press.drop_target(target)
+    for t in tiles { topo.Press.evict(t.id) }
+}
+
+priv fn stress_tiles(files: topo.PackFiles, pack: topo.Pack, first: topo.Entry) -> Vec<Shown>
+needs { topo.Press, std.sys.Fs }
+fails { topo.PressError, topo.TilesError, BenchError }
+{
+    let shop = TileShop.new()
+    let block = std.bytes.Bytes.new()
+    let tiles: Vec<Shown> = []
+    for (dx, dy) in [(0i32, 0i32), (0, 1), (1, 0), (1, 1)] {
+        let key = topo.Key { level: first.key.level, x: first.key.x + dx, y: first.key.y + dy }
+        let .Some(entry) = pack.find(key) else { fail .NoTile(key_text(key)) }
+        files.read(0, entry.offset, entry.len.to_u64(), mut block)?
+        tiles.push(show(pack, shop.prepare(pack, entry, block)?)?)
+    }
+    tiles
+}
+
+priv fn stress_plan(tiles: [Shown], camera: topo.Mercator, samples: u32) -> topo.Pass {
+    plan_shown(tiles, shown_placed(tiles, camera), frame_spec(STRESS_SIZE, samples))
+}

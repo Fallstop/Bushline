@@ -1,0 +1,59 @@
+namespace bench
+
+/// A tile on the GPU, and where a frame draws it from.
+pub struct Shown { pub id: topo.TileId, pub card: topo.Card }
+
+pub fn show(pack: topo.Pack, sheet: topo.Sheet) -> Shown needs { topo.Press } fails { topo.PressError } {
+    Shown { id: topo.Press.upload(sheet)?, card: topo.Card.of(sheet, pack.style) }
+}
+
+/// Plates as fine as an output of `size`, clear where nothing is printed.
+pub fn frame_spec(size: (u32, u32), samples: u32) -> topo.PassSpec { topo.PassSpec.scaled(size, 1.0, samples, .Clear) }
+
+priv const FRAME_SIDE: u32 = 768
+/// Frames in one timed run.
+priv const FRAMES: u64 = 40
+
+/// Milliseconds a frame of the tile takes, each frame waited for: the whole tile at `fraction` 1, or that
+/// much of its width about its centre. With `dump`, the pixels go to `dump/KEY-FRACTION.rgba` first.
+pub fn time_frame(tile: Shown, key: topo.Key, own: topo.Box, fraction: f64, runs: u64, dump: Option<str>) -> f64
+needs { topo.Press, std.sys.Clock, std.sys.Fs }
+fails { topo.PressError, std.sys.IoError }
+{
+    let upp = own.width() * fraction / FRAME_SIDE.to_f64()
+    let inset = (own.width() - upp * FRAME_SIDE.to_f64()) / 2.0
+    let corner = topo.Ground { x: own.min_x + inset, y: own.max_y - inset }
+    if dump is .Some(folder) {
+        let target = topo.Press.new_target(FRAME_SIDE, FRAME_SIDE)?
+        defer topo.Press.drop_target(target)
+        frame_draw(tile, corner, upp, target)?
+        write_pixels(folder, "${key_text(key).replace("/", "-")}-${fraction_text(fraction)}", target)?
+    }
+    let ms = median_ms(runs) {
+        let target = topo.Press.new_target(FRAME_SIDE, FRAME_SIDE)?
+        defer topo.Press.drop_target(target)
+        for _ in 0..FRAMES {
+            frame_draw(tile, corner, upp, target)?
+            topo.Press.wait_idle()?
+        }
+    }?
+    ms / FRAMES.to_f64()
+}
+
+priv fn frame_draw(tile: Shown, corner: topo.Ground, upp: f64, target: topo.TargetId) needs { topo.Press } fails { topo.PressError } {
+    let place = topo.Placement.of_ground(corner, upp, tile.card.centre())
+    let pass = topo.Pass.plan([tile.card], [topo.Placed { tile: tile.id, place }], frame_spec((FRAME_SIDE, FRAME_SIDE), 4))
+    pass.run(target)?
+}
+
+/// As the Rust program prints it: a whole number has no point.
+pub fn fraction_text(fraction: f64) -> str { if fraction == fraction.trunc() { "${fraction.to_i64()}" } else { "$fraction" } }
+
+pub fn write_pixels(folder: str, name: str, target: topo.TargetId)
+needs { topo.Press, std.sys.Fs }
+fails { topo.PressError, std.sys.IoError }
+{
+    let pixels: Vec<u8> = []
+    topo.Press.read(target, mut pixels)?
+    std.sys.Fs.write(std.path.join(folder, "$name.rgba"), pixels)?
+}

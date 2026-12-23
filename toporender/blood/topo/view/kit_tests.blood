@@ -1,0 +1,85 @@
+namespace topo
+
+// What the map and layer tests share: small packs, and a loader that makes its tiles up.
+
+priv const KIT_TILE: f64 = 1000.0
+
+priv fn kit_style() -> Style {
+    Style { metres_per_mm: 50.0, fonts: [], symbols: [], patterns: [], inks: Inks { plates: [], colours: [] } }
+}
+
+/// A pack of 1 km level 0 tiles from `origin`. Entry `i` is the 4 bytes from `4 i`.
+priv fn kit_pack(origin: Ground, keys: [Key]) -> Pack {
+    let entries: Vec<Entry> = []
+    let index: Map<Key, u32> = Map.new()
+    for i in 0..keys.len() {
+        entries.push(Entry { key: keys[i], offset: i * 4, len: 4 })
+        index.insert(keys[i], i.to_u32())
+    }
+    Pack { origin, tile_size: KIT_TILE, style: kit_style(), entries: move entries, index: move index }
+}
+
+priv fn kit_key(level: u8, x: i32, y: i32) -> Key { Key { level, x, y } }
+
+/// Level 0 tiles eastwards from the origin.
+priv fn kit_row(n: i32) -> Vec<Key> { [kit_key(0, x, 0) for x in 0..n] }
+
+/// Two triangles over the whole tile.
+priv fn kit_sheet(b: Box) -> Sheet {
+    let side: u16 = 1024
+    let ink: u32 = 255
+    let mesh = Mesh {
+        origin: Ground { x: b.min_x, y: b.min_y }, metres_per_mm: 50.0
+        clip: Clip { min_x: 0.0, min_y: 0.0, max_x: b.width().to_f32(), max_y: b.height().to_f32() }
+        grid: VertexGrid { step: b.width().to_f32() / 1024.0, x: 0.0, y: 0.0 }
+        corners: [Corner { x: 0, y: 0, ink }, Corner { x: side, y: 0, ink }, Corner { x: side, y: side, ink }, Corner { x: 0, y: side, ink }]
+        indices: [0, 1, 2, 0, 2, 3]
+        bends: [], strips: []
+        commands: [Command { source: .Triangles, blend: .Overprint, first: 0, count: 6 }]
+        dashes: []
+    }
+    Sheet { mesh: move mesh, short: [], windows: [], blocks: .None, tints: [], samples: [] }
+}
+
+priv service LoaderScript {
+    /// Tiles that fail until `mend`.
+    fn break_tile(key: Key)
+    fn mend()
+    /// Whether finished tiles are kept back.
+    fn hold(on: bool)
+    fn orders() -> u64
+}
+
+priv struct ScriptState { jobs: std.VecDeque<TileJob>, broken: Set<Key>, held: bool, orders: u64 }
+
+/// Finishes each tile at the next `take`, two at a time.
+priv layer KitLoader(packs: view Vec<Pack>): Loader, LoaderScript {
+    let state: Shared<Mutex<ScriptState>> = Shared.new_mutex(ScriptState { jobs: std.VecDeque.new(), broken: Set.new(), held: false, orders: 0 })
+    fn width() -> u64 { 2 }
+    fn start(job: TileJob) {
+        state.with_mutex { s =>
+            s.jobs.push_back(job)
+            s.orders += 1
+        }
+    }
+    fn take() -> Option<LoadedTile> {
+        state.with_mutex { s =>
+            if s.held { return .None }
+            let job = s.jobs.pop_front()?
+            let key = job.entry.key
+            let sheet: Result<Sheet, LoadError> = if s.broken.contains(key) { .Err(.Block(.Unreadable)) } else {
+                .Ok(kit_sheet(packs[job.pack.to_u64()].tile_box(key)))
+            }
+            .Some(LoadedTile { pack: job.pack, key, sheet: move sheet })
+        }
+    }
+    fn free(move sheet: Sheet) { let _ = move sheet }
+    fn break_tile(key: Key) {
+        state.with_mutex { s =>
+            let _ = s.broken.insert(key)
+        }
+    }
+    fn mend() { state.with_mutex { s => s.broken.clear() } }
+    fn hold(on: bool) { state.with_mutex { s => s.held = on } }
+    fn orders() -> u64 { state.with_mutex { s => s.orders } }
+}

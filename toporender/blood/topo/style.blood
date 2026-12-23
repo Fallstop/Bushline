@@ -1,0 +1,69 @@
+namespace topo
+
+/// What a pack's tiles share: type, symbols, patterns and inks. Read once, then only borrowed.
+pub struct Style {
+    pub metres_per_mm: f64
+    pub fonts: Vec<Font>
+    pub symbols: Vec<Symbol>
+    pub patterns: Vec<Pattern>
+    pub inks: Inks
+    /// `style_digest` of it, worked out once as it is read. Whoever changes a style afterwards must clear this.
+    pub shapes_key: Option<u64> = .None
+}
+
+/// A verb of an outline. Coordinates live in the owner's `nodes`, in order.
+@derive(Copy, Eq, Show)
+pub enum Verb { Move, Line, Quad, Cubic, Close }
+
+/// Glyph outlines in quarter font units, y up.
+pub struct Font {
+    pub name: str
+    pub units_per_em: f32
+    pub glyphs: Vec<Glyph>
+    pub verbs: Vec<Verb>
+    pub nodes: Vec<Point>
+}
+
+/// One glyph's verbs and nodes; `Font.glyphs` is sorted by `id`.
+@derive(Copy)
+pub struct Glyph { pub id: u32, pub verbs: Span, pub nodes: Span }
+
+pub struct Symbol { pub parts: Vec<Part> }
+
+/// A path of a symbol, paper mm with y down.
+pub struct Part {
+    pub verbs: Vec<Verb>
+    pub nodes: Vec<Node>
+    pub fill: Option<Colour>
+    pub even_odd: bool
+    pub stroke: Option<PartStroke>
+}
+
+@derive(Copy)
+pub struct Node { pub x: f32, pub y: f32 }
+
+@derive(Copy)
+pub struct PartStroke { pub colour: Colour, pub width: f32, pub cap: Cap, pub join: Join }
+
+/// A repeating tile of symbols, paper mm.
+pub struct Pattern { pub width: f32, pub height: f32, pub items: Vec<PatternItem> }
+
+/// A symbol in a pattern: x' = m[0] x + m[2] y + m[4], y' = m[1] x + m[3] y + m[5], paper mm with y down.
+@derive(Copy)
+pub struct PatternItem { pub symbol: u32, pub m: [f32; 6] }
+
+/// Up to six printing plates and the plate and coverage each map colour prints with.
+pub struct Inks {
+    pub plates: Vec<Plate>
+    pub colours: Vec<Assignment>
+}
+
+/// `ramp` is the printed RGB at each of 256 coverages, end to end (768 bytes).
+pub struct Plate { pub name: str, pub ramp: Vec<u8> }
+
+@derive(Copy)
+pub struct Assignment { pub r: u8, pub g: u8, pub b: u8, pub ink: Ink }
+
+/// A plate and how much of it, 0 to 255.
+@derive(Copy, Eq, Show)
+pub struct Ink { pub plate: u8, pub coverage: u8 }

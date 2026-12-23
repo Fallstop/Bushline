@@ -1,0 +1,89 @@
+namespace topo
+
+// The lines of a tile are long lists of nothing but varints. Where each one starts follows from the
+// top bits alone, so they can be unpacked many at a time before anyone asks what they mean.
+
+/// Bytes unpacked at a time, once a list has shown to be long.
+priv const VARINTS_AHEAD: u64 = 1024
+
+/// Varints unpacked ahead of a `Wire` that stands at the start of a list of them. None takes more
+/// than 32 bits.
+priv struct Varints {
+    /// The varints of the bytes from `from` up to `to`, then room for one vector more.
+    priv values: [u32; 1056]
+    priv count: u64
+    /// The first value not read yet.
+    priv next: u64
+    priv from: u64
+    priv to: u64
+    /// Bytes to unpack next time.
+    priv step: u64
+    /// Whether vectors are 128 bits wide.
+    priv narrow: bool
+}
+
+priv fn varints_new(narrow: bool) -> Varints { Varints { values: [0; 1056], count: 0, next: 0, from: 0, to: 0, step: 64, narrow } }
+
+/// Stand at the start of a list.
+priv fn varints_begin(mut v: Varints, w: Wire) {
+    v.count = 0
+    v.next = 0
+    v.from = w.at
+    v.to = w.at
+    v.step = 64
+}
+
+/// Leave the list: move `w` past the varints read.
+priv fn varints_end(v: Varints, mut w: Wire) {
+    w.at = if v.next == v.count { v.to } else { varints_seek(w.bytes, v.from, v.next) }
+}
+
+/// Where the varint `n` after the one at `from` starts.
+priv fn varints_seek(bytes: [u8], from: u64, n: u64) -> u64 {
+    let at = from
+    let left = n
+    while at + 8 <= bytes.len() {
+        let ends = (~std.bytes.load_u64_le(bytes, at) & 0x8080808080808080).popcount()
+        if ends >= left { break }
+        left -= ends
+        at += 8
+    }
+    while left > 0 {
+        if bytes[at] < 128 { left -= 1 }
+        at += 1
+    }
+    at
+}
+
+@inline priv fn varints_read(mut v: Varints, bytes: [u8]) -> u32 fails { PackError } {
+    if v.next == v.count { varints_more(mut v, bytes)? }
+    let value = v.values[v.next]
+    v.next += 1
+    value
+}
+
+/// Unpack more once all are read.
+@inline(never) priv fn varints_more(mut v: Varints, bytes: [u8]) fails { PackError } {
+    v.from = v.to
+    v.next = 0
+    let windows = std.num.min(v.step, bytes.len().saturating_sub(v.from + VARINT_SPARE)) / 8
+    let (count, taken) = if v.narrow {
+        varints_unpack_pairs(bytes, v.from, windows, mut v.values)
+    } else {
+        varints_unpack_fours(bytes, v.from, windows, mut v.values)
+    }
+    if taken > 0 {
+        v.count = count
+        v.to = v.from + taken * 8
+        while bytes[v.to - 1] >= 128 { v.to += 1 }
+        v.step = std.num.min(taken * 16, VARINTS_AHEAD)
+        return
+    }
+    // The end of the block, or a longer varint: one is enough to get past it.
+    let w = Wire { bytes, at: v.from, x: 0, y: 0 }
+    let value = wire_uint(mut w)?
+    if value > std.u32.MAX { fail .OutOfRange }
+    v.values[0] = value.to_u32()
+    v.count = 1
+    v.to = w.at
+}

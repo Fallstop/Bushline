@@ -1,0 +1,88 @@
+namespace vulkan
+
+// Finished cells on a host's output: a textured quad each, recorded into the commands of the pass the host is in.
+
+/// Draws cells for one host. What it makes on the device goes with the device's `Held`.
+@derive(Copy)
+pub struct Placer {
+    priv layout: u64
+    priv vertex: u64
+    priv fragment: u64
+    /// Made for this pass of the host's, which has another when its surface changes.
+    priv pass: u64
+    priv pipeline: u64
+}
+
+/// The host's pass, which its `commands` are in the first subpass of.
+@derive(Copy)
+pub struct HostPass {
+    pub commands: u64
+    pub pass: u64
+    /// What the pass draws on, in pixels.
+    pub width: u32
+    pub height: u32
+    /// The output the quads are laid out for, before the host turns its picture clockwise by `turn` radians.
+    pub size: (u32, u32)
+    pub turn: f32
+}
+
+/// Two rows of a matrix and a turn, a vec4 each: `Place` in cell.vert.
+priv const PLACE_BYTES: u32 = 48
+
+pub fn Placer.new() -> Placer { Placer { layout: 0, vertex: 0, fragment: 0, pass: 0, pipeline: 0 } }
+
+/// Record `quads` over what the pass holds, the first at the bottom. Their targets must stay, and not be composed on
+/// again, until the host's frame has finished.
+pub fn Placer.place(mut p: Placer, held: Held, to: HostPass, quads: [topo.Quad]) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if quads.is_empty() { return }
+    Shared.with_mutex(held.gpu) { mut g =>
+        placer_ready(mut p, mut g, to.pass)?
+        let extent = vk.Extent2 { width: to.width, height: to.height }
+        vk.Api.bind_pipeline(to.commands, 0, p.pipeline)
+        vk.Api.set_viewport(to.commands, 0, 1, vk.Viewport { width: to.width.to_f32(), height: to.height.to_f32() })
+        vk.Api.set_scissor(to.commands, 0, 1, vk.Rect { extent })
+        for quad in quads {
+            let set = gpu_target_set(mut g, quad.target)?
+            vk.Api.bind_sets(to.commands, 0, p.layout, 0, 1, [set.handle], 0, [0])
+            vk.Api.push_constants(to.commands, p.layout, vk.SHADER_VERTEX, 0, PLACE_BYTES, quad_place(quad, to))
+            vk.Api.draw(to.commands, 6, 1, 0, 0)
+        }
+    }
+}
+
+/// The pipeline for `pass`. The one before it may be in a frame still on the GPU, so it stays until the end.
+priv fn placer_ready(mut p: Placer, mut g: Gpu, pass: u64) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    if p.pipeline != 0 && p.pass == pass { return }
+    if p.layout == 0 {
+        p.vertex = gpu_shader(mut g, CELL_VERT)?
+        p.fragment = gpu_shader(mut g, CELL_FRAG)?
+        p.layout = gpu_pipeline_layout(mut g, [g.sets.layouts[set_index(.Texture)]], PLACE_BYTES)?
+    }
+    p.pipeline = gpu_pipeline(mut g, Recipe {
+        vertex: p.vertex, fragment: p.fragment, feed: .Nothing, blend: .None, samples: 1, layout: p.layout, pass, over: true
+    })?
+    p.pass = pass
+}
+
+/// The set that shows a target, written once for as long as the target lives.
+priv fn gpu_target_set(mut g: Gpu, id: topo.TargetId) -> DescriptorSet needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let .Some(target) = g.targets.find(id.slot, id.generation) else { fail .StaleHandle }
+    if target.set is .Some(set) { return set }
+    let shown = Target { image: target.image, framebuffer: target.framebuffer, width: target.width, height: target.height }
+    let set = gpu_take_set(mut g, .Texture)?
+    shown.set = .Some(set)
+    gpu_write_texture(mut g, set, 0, shown.image.view, g.clamped)
+    g.targets.renew(id.slot, id.generation, shown)
+    set
+}
+
+/// Cell pixels to clip space, y down, and the turn.
+priv fn quad_place(quad: topo.Quad, to: HostPass) -> [f32; 12] {
+    let (w, h) = (to.size.0.to_f32(), to.size.1.to_f32())
+    let a = quad.to_px
+    [
+        2.0 * a[0] / w, 2.0 * a[1] / w, 2.0 * a[2] / w - 1.0, quad.size.0.to_f32()
+        2.0 * a[3] / h, 2.0 * a[4] / h, 2.0 * a[5] / h - 1.0, quad.size.1.to_f32()
+        to.turn.cos(), to.turn.sin(), 0.0, 0.0
+    ]
+}

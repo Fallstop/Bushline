@@ -1,0 +1,73 @@
+namespace bench
+
+/// Prepares tiles and times it, whole and in parts.
+pub struct TileShop {
+    priv narrow: bool
+    priv workshop: topo.Workshop
+    priv unpacker: topo.Unpacker
+    priv scene: topo.Scene
+    priv mesher: topo.Mesher
+}
+
+pub fn TileShop.new() -> TileShop {
+    let narrow = topo.vectors_narrow()
+    TileShop {
+        narrow, workshop: topo.Workshop.new(narrow), unpacker: topo.Unpacker.new(narrow), scene: topo.Scene.new(), mesher: topo.Mesher.new()
+    }
+}
+
+/// Times in milliseconds: a stored block to a sheet, and its two larger parts.
+@derive(Copy)
+pub struct PrepareTimes { pub whole: f64, pub decode: f64, pub mesh: f64 }
+
+pub fn PrepareTimes.text(t: PrepareTimes) -> str {
+    ",${std.text.fmt_f64_fixed(t.whole, 3)},${std.text.fmt_f64_fixed(t.decode, 3)},${std.text.fmt_f64_fixed(t.mesh, 3)}"
+}
+
+/// `cold` starts every run with nothing kept from the last: no buffers, symbols or letters.
+pub fn TileShop.time(mut t: TileShop, pack: topo.Pack, entry: topo.Entry, block: [u8], runs: u64, cold: bool) -> PrepareTimes
+needs { std.sys.Clock }
+fails { topo.PackError }
+{
+    let whole = median_ms(runs) {
+        if cold { t.workshop = topo.Workshop.new(t.narrow) }
+        let _ = t.workshop.prepare(pack, entry, block)?.bytes().black_box()
+    }?
+    let decode = median_ms(runs) {
+        if cold {
+            t.unpacker = topo.Unpacker.new(t.narrow)
+            t.scene = topo.Scene.new()
+        }
+        t.unpacker.unpack(block, mut t.scene)?
+        let _ = t.scene.points.len().black_box()
+    }?
+    let own = pack.tile_box(entry.key)
+    let mesh = median_ms(runs) {
+        if cold { t.mesher = topo.Mesher.new() }
+        let _ = t.mesher.build(pack.style, t.scene, own).indices.len().black_box()
+    }
+    PrepareTimes { whole, decode, mesh }
+}
+
+pub fn TileShop.prepare(mut t: TileShop, pack: topo.Pack, entry: topo.Entry, block: [u8]) -> topo.Sheet fails { BenchError } {
+    t.workshop.prepare(pack, entry, block) catch { why => fail .Tile { key: entry.key, why } }
+}
+
+/// `key,offset,compressed_bytes,gpu_bytes` for each tile.
+pub fn print_sizes(files: topo.PackFiles, pack: topo.Pack, entries: [topo.Entry])
+needs { std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, topo.TilesError, BenchError }
+{
+    std.sys.Stdio.write_out("key,offset,compressed_bytes,gpu_bytes\n")?
+    let shop = TileShop.new()
+    let block = std.bytes.Bytes.new()
+    for entry in entries {
+        files.read(0, entry.offset, entry.len.to_u64(), mut block)?
+        let sheet = shop.prepare(pack, entry, block)?
+        std.sys.Stdio.write_out("${tile_facts(entry, sheet)}\n")?
+    }
+}
+
+pub fn tile_facts(entry: topo.Entry, sheet: topo.Sheet) -> str {
+    "${key_text(entry.key)},${entry.offset},${entry.len},${sheet.bytes()}"
+}

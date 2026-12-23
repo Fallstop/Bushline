@@ -1,0 +1,61 @@
+namespace topo
+
+// Paper millimetres and ground metres are `f64`; everything stored per point is an integer.
+
+/// Ground metres per scene step: every point of a pack lies on this grid.
+pub const STEP: f64 = 0.5
+
+/// A ground position in the pack's projection, metres, y north.
+@derive(Copy, Eq, Show)
+pub struct Ground { pub x: f64, pub y: f64 }
+
+/// A ground box, metres. `max` is exclusive when it bounds a tile.
+@derive(Copy, Eq, Show)
+pub struct Box { pub min_x: f64, pub min_y: f64, pub max_x: f64, pub max_y: f64 }
+
+@inline pub fn Box.width(b: Box) -> f64 { b.max_x - b.min_x }
+@inline pub fn Box.height(b: Box) -> f64 { b.max_y - b.min_y }
+@inline pub fn Box.centre(b: Box) -> Ground { Ground { x: (b.min_x + b.max_x) / 2.0, y: (b.min_y + b.max_y) / 2.0 } }
+
+/// Whether two boxes share any ground.
+@inline pub fn Box.meets(a: Box, b: Box) -> bool {
+    a.min_x < b.max_x && b.min_x < a.max_x && a.min_y < b.max_y && b.min_y < a.max_y
+}
+
+pub fn Box.including(b: Box, g: Ground) -> Box {
+    Box { min_x: b.min_x.min(g.x), min_y: b.min_y.min(g.y), max_x: b.max_x.max(g.x), max_y: b.max_y.max(g.y) }
+}
+
+/// The box with `x` more metres on the west and east and `y` on the south and north.
+pub fn Box.grown(b: Box, x: f64, y: f64) -> Box {
+    Box { min_x: b.min_x - x, min_y: b.min_y - y, max_x: b.max_x + x, max_y: b.max_y + y }
+}
+
+/// A point on an integer grid whose unit the owner states: scene steps, or fixed-point glyph or paper units.
+/// Coordinates stay within 2^29 either side of zero, so products of differences are exact in `i64`.
+@derive(Copy, Eq, Hash, Show)
+@repr(C)
+pub struct Point { pub x: i32, pub y: i32 }
+
+/// Copy `xs` to the end of `v`.
+@inline(always) priv fn append_slice<T: Copy>(mut v: Vec<T>, xs: [T]) {
+    v.reserve(xs.len())
+    v.items.copy_from_slice(v.len(), xs, 0, xs.len())
+}
+
+/// Empty `v` and make sure of room for `n`. Letting it grow instead would copy what it held and take twice the room.
+priv fn vec_room<T: Copy>(mut v: Vec<T>, n: u64) {
+    if v.cap() >= n {
+        v.clear()
+        return
+    }
+    v = []
+    v = Vec.with_capacity(n + n / 8)
+}
+
+/// Elements `start` up to `end` of a flat array.
+@derive(Copy, Eq, Show)
+pub struct Span { pub start: u32, pub end: u32 }
+
+@inline pub fn Span.len(s: Span) -> u32 { s.end - s.start }
+@inline pub fn Span.is_empty(s: Span) -> bool { s.end == s.start }

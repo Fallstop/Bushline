@@ -1,6 +1,7 @@
 //! Switches and timings for measuring the layer on a device, set with
 //! `adb shell setprop debug.bushline.topo.<name> <value>` before the app starts.
 
+use crate::layer::Drawn;
 use std::time::Instant;
 
 /// Frame timings gathered for `Settings::log`.
@@ -31,6 +32,7 @@ pub(crate) fn property(name: &std::ffi::CStr) -> bool {
 }
 
 /// A debug setting: an Android system property holding a small number (0 when unset).
+#[cfg(target_os = "android")]
 pub(crate) fn number(name: &std::ffi::CStr) -> u32 {
     unsafe extern "C" {
         fn __system_property_get(name: *const libc::c_char, value: *mut libc::c_char) -> libc::c_int;
@@ -44,9 +46,14 @@ pub(crate) fn number(name: &std::ffi::CStr) -> u32 {
     text.trim().parse().unwrap_or(0)
 }
 
+#[cfg(not(target_os = "android"))]
+pub(crate) fn number(_name: &std::ffi::CStr) -> u32 {
+    0
+}
+
 impl Timing {
     /// Count a frame that began at `t0` and spent `ms` drawing cells, and log a line once a second.
-    pub fn frame(&mut self, t0: Instant, ms: f64, moving: bool, out: &topo_layer::Frame, held: [usize; 2]) {
+    pub fn frame(&mut self, t0: Instant, ms: f64, moving: bool, out: &Drawn) {
         self.frames += 1;
         self.cells += out.rendered;
         self.prepare_ms += ms;
@@ -75,8 +82,8 @@ impl Timing {
                 self.prepare_ms / self.frames as f64,
                 self.worst_prepare_ms,
                 self.worst_render_ms,
-                held[0] >> 20,
-                held[1] >> 20,
+                out.tile_bytes >> 20,
+                out.cell_bytes >> 20,
                 self.moving_gaps,
                 self.long_gaps,
                 self.worst_gap_ms,
