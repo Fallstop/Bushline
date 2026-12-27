@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Routes and walks</title>
+<link rel="stylesheet" href="../../common/config/page.css">
+<style>
+  .add { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0.875rem 0; }
+  form label { display: block; margin-bottom: 0.25rem; font: 500 1rem/1.3 var(--condensed); }
+  #paste button { margin: 0.625rem 0; }
+  #said:empty { margin: 0; }
+  .list { margin: 0.75rem 0 2.5rem; border-top: 1px solid var(--ink); }
+  .list > p { margin: 0.75rem 0; }
+  .item { border-bottom: 1px solid var(--rule); }
+  .item > summary { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 0; list-style: none; }
+  .item > summary::-webkit-details-marker { display: none; }
+  .item > summary::after { content: ""; flex: none; width: 0.6rem; height: 0.6rem; margin-right: 0.25rem; border: solid var(--ink); border-width: 0 2px 2px 0; transform: translateY(-25%) rotate(45deg); }
+  .item[open] > summary::after { transform: translateY(25%) rotate(225deg); }
+  .item > summary > span { flex: 1; }
+  .item b { display: block; font: 600 1.1875rem/1.25 var(--condensed); }
+  .item form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .item form label { flex-basis: 100%; margin: 0; }
+  .item form input { flex: 1 1 9rem; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; margin: 0.75rem 0 1rem; }
+  button.last { border-color: var(--accent); background: var(--accent); }
+  .told:empty { display: none; }
+  .item textarea { margin-bottom: 1rem; }
+</style>
+</head>
+<body>
+<h1 class="unseen">Routes and walks</h1>
+
+<h2>Your routes</h2>
+<div class="add">
+  <button class="main" id="pick" type="button">Add a GPX file</button>
+  <button class="plain" id="type" type="button" aria-expanded="false" aria-controls="paste">Paste GPX text</button>
+  <!-- No `accept`: Android's file picker knows no type for GPX and would then show nothing. -->
+  <input id="file" type="file" multiple hidden>
+</div>
+<form id="paste" hidden>
+  <label for="text">The text of a GPX file</label>
+  <textarea id="text" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+  <button class="main">Add</button>
+</form>
+<p id="said" role="status">Getting your routes</p>
+<div class="list" id="routes" hidden></div>
+
+<h2>Recorded walks</h2>
+<p id="cost" hidden></p>
+<div class="list" id="walks" hidden></div>
+
+<footer class="quiet">
+  <details>
+    <summary>Maps, huts and walks from LINZ and DOC, CC&nbsp;BY&nbsp;4.0</summary>
+    <p>Maps, heights, tracks and names: Toitū Te Whenua Land Information New Zealand and the councils that surveyed the heights, CC BY 4.0. Not all names are official.</p>
+    <p>Huts, campsites, walks and alerts: © Crown copyright, Department of Conservation Te Papa Atawhai, licensed for reuse under CC BY 4.0.
+      <span id="taken" hidden>Taken <span></span>, and may be out of date.</span></p>
+  </details>
+</footer>
+
+<script src="../../common/config/page.js"></script>
+<script>
+const EMPTY = {
+  routes: 'None yet. Add one to follow it on the watch.',
+  walks: 'None yet. Choose “Record a walk” on the watch.',
+};
+// What the next walk takes from the others.
+const COST = {
+  detail: 'Nearly full. Long walks will lose detail to make room. Copy those you want whole.',
+  oldest: 'Full. The oldest walks will go to make room. Copy those you want to keep.',
+};
+const MOST_BYTES = 20e6;
+const MOST_COPIED = 400000;  // characters: Android's clipboard takes few more
+const MOST_SENT = 1500000;   // the phone script has 30 seconds to answer in
+
+function make(tag, words, more) {
+  return Object.assign(document.createElement(tag), { textContent: words || '' }, more);
+}
+
+function show(state) {
+  for (const what of ['routes', 'walks']) {
+    const list = get(what);
+    list.hidden = false;
+    list.replaceChildren(...state[what].map((item) => row(what, item)));
+    if (!state[what].length) list.append(make('p', EMPTY[what]));
+  }
+  get('cost').hidden = !state.cost;
+  get('cost').textContent = COST[state.cost];
+  const [year, month, day] = state.date.split('-');
+  get('taken').hidden = false;
+  get('taken').lastElementChild.textContent = new Date(year, month - 1, day)
+    .toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+let busy = false;
+
+/** Does one thing at a time, and says how it went in `place`. */
+async function doing(place, words, work) {
+  if (busy) return;
+  busy = true;
+  say(words, false, place);
+  try {
+    say(await work(), false, place);
+  } catch (error) {
+    say(error.message, true, place);
+  }
+  busy = false;
+}
+
+function row(what, { id, name, note }) {
+  const item = make('details', '', { className: 'item' }), head = make('summary'), words = make('span');
+  words.append(make('b', name), make('span', note, { className: 'quiet' }));
+  head.append(words);
+
+  const form = make('form'), input = make('input', '', { id: `name-${what}-${id}`, value: name, maxLength: 40, autocomplete: 'off', required: true });
+  form.append(make('label', 'Name', { htmlFor: input.id }), input, make('button', 'Save'));
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const next = input.value.trim();
+    if (!next) return;
+    change('rename', { name: next }, `Renamed ${next}`);
+  };
+
+  const told = make('p', '', { className: 'told' });
+  told.setAttribute('role', 'status');
+  const change = (op, more, done) => doing(told, '', async () => {
+    show(await ask(op, { what, id, ...more }));
+    say(done);
+    const input = get(`name-${what}-${id}`);
+    (input ? input.closest('.item').firstChild : get('pick')).focus();
+    return '';
+  });
+
+  const acts = make('div', '', { className: 'acts' }), remove = make('button', 'Remove', { type: 'button', className: 'plain' });
+  acts.append(remove);
+  remove.onclick = () => {
+    const sure = make('button', 'Remove', { type: 'button', className: 'main last' }), keep = make('button', 'Keep it', { type: 'button' });
+    const before = [...acts.childNodes];
+    say(`Remove ${name} for good?`, false, told);
+    acts.replaceChildren(sure, keep);
+    sure.onclick = () => change('remove', {}, `Removed ${name}`);
+    keep.onclick = () => {
+      say('', false, told);
+      acts.replaceChildren(...before);
+      remove.focus();
+    };
+    keep.focus();
+  };
+
+  item.append(head, form, told, acts);
+  if (what === 'walks') item.addEventListener('toggle', () => giveGpx(told, remove, id, name), { once: true });
+  return item;
+}
+
+/** The text is here before a button is, for a copy or a share must follow the touch at once. */
+async function giveGpx(told, remove, id, name) {
+  say('Getting the GPX', false, told);
+  let gpx;
+  try {
+    gpx = await ask('gpx', { id });
+  } catch (error) {
+    return say(error.message, true, told);
+  }
+  if (!gpx) return say('The phone has no line of this walk to give as GPX.', false, told);
+  say('', false, told);
+
+  const copy = make('button', 'Copy GPX', { type: 'button' });
+  copy.onclick = () => {
+    const text = short(gpx, MOST_COPIED), all = text === gpx;
+    if (copied(text)) say(`Copied${all ? '' : ' with fewer points, for it was too long'}. Paste it into a message, a note or a file.`, false, told);
+    else byHand(told, gpx);
+  };
+  remove.before(copy);
+
+  // iPhones share files from here. The Android web view has neither this nor downloads.
+  const file = new File([gpx], `${name.replace(/[\\/:*?"<>|]+/g, ' ')}.gpx`, { type: 'application/gpx+xml' });
+  if (!navigator.canShare || !navigator.canShare({ files: [file] })) return;
+  const share = make('button', 'Share GPX', { type: 'button', className: 'main' });
+  share.onclick = () => navigator.share({ files: [file] }).catch((error) => {
+    if (error.name !== 'AbortError') say('It could not be shared from here. Copy it instead.', true, told);
+  });
+  copy.before(share);
+}
+
+/** With evenly spaced points left out if it is longer than `most`. */
+function short(gpx, most) {
+  const every = Math.ceil(gpx.length / most);
+  let i = 0;
+  return every < 2 ? gpx : gpx.replace(/\s*<((?:[\w.-]+:)?(?:trkpt|rtept))\b(?:[^>]*\/>|[^]*?<\/\1>)/g, (point) => i++ % every ? '' : point);
+}
+
+/** `navigator.clipboard` is only for pages from a server. */
+function copied(text) {
+  const area = make('textarea', '', { value: text, readOnly: true, className: 'unseen' });
+  const before = document.activeElement;
+  document.body.append(area);
+  area.focus({ preventScroll: true });
+  area.select();
+  let done = false;
+  try { done = document.execCommand('copy'); } catch {}
+  area.remove();
+  before.focus();
+  return done;
+}
+
+function byHand(told, gpx) {
+  say('Hold the text below, select all of it and copy.', false, told);
+  let area = told.parentNode.querySelector('textarea');
+  if (!area) {
+    area = make('textarea', '', { value: gpx, readOnly: true });
+    area.setAttribute('aria-label', 'The GPX of this walk');
+    told.after(area);
+  }
+  area.focus();
+  area.select();
+}
+
+/** `file.text()` takes every file for UTF-8. */
+async function textOf(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer()), head = String.fromCharCode(...bytes.subarray(0, 200));
+  const said = /^<\?xml[^>]*encoding=["']([\w.-]+)/.exec(head);
+  const name = head.startsWith('\xff\xfe') ? 'utf-16le' : head.startsWith('\xfe\xff') ? 'utf-16be' : said ? said[1] : 'utf-8';
+  try {
+    return new TextDecoder(name).decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
+  }
+}
+
+async function add(gpx) {
+  const state = await ask('add', { gpx: short(gpx, MOST_SENT) });
+  show(state);
+  return state.routes.filter((route) => state.added.includes(route.id)).map((route) => route.name);
+}
+
+get('pick').onclick = () => get('file').click();
+get('file').onchange = () => doing(get('said'), 'Reading the file', async () => {
+  const files = [...get('file').files], names = [];
+  get('file').value = '';
+  if (!files.length) return '';
+  for (const file of files) {
+    try {
+      if (file.size > MOST_BYTES) throw Error('This file is too big');
+      names.push(...await add(await textOf(file)));
+    } catch (error) {
+      throw Error(files.length > 1 ? `${names.length ? `Added ${names.join(', ')}. ` : ''}${file.name}: ${error.message}` : error.message);
+    }
+  }
+  return `Added ${names.join(', ')}`;
+});
+
+get('type').onclick = () => {
+  const open = get('paste').hidden;
+  get('paste').hidden = !open;
+  get('type').setAttribute('aria-expanded', open);
+  if (open) get('text').focus();
+};
+get('paste').onsubmit = (event) => {
+  event.preventDefault();
+  if (!get('text').value.trim()) return;
+  doing(get('said'), 'Reading the text', async () => {
+    const names = await add(get('text').value);
+    get('text').value = '';
+    get('type').click();
+    return `Added ${names.join(', ')}`;
+  });
+};
+
+whenReady(async () => show(await ask('load')));
+</script>
+</body>
+</html>

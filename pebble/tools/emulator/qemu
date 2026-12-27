@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""The SDK's QEMU with no window and a control port, for emu.py's touches."""
+
+import os
+import socket
+import sys
+
+args = sys.argv[1:]
+if "--version" not in args:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    with open(os.path.join(os.environ["TMPDIR"], "qmp.port"), "w") as f:
+        f.write(str(port))
+    args += ["-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off", "-display", "none"]
+os.execvp("qemu-pebble", ["qemu-pebble", *args])

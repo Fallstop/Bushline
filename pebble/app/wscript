@@ -1,0 +1,35 @@
+# The Pebble SDK's own build script, less the parts for workers and other languages.
+import os
+
+top = '.'
+out = 'build'
+
+
+def options(ctx):
+    ctx.load('pebble_sdk')
+
+
+def configure(ctx):
+    ctx.load('pebble_sdk')
+
+
+def build(ctx):
+    ctx.load('pebble_sdk')
+    sources = ctx.path.ant_glob('src/c/*.c src/c/common/*.c')
+    binaries = []
+    cached_env = ctx.env
+    for platform in ctx.env.TARGET_PLATFORMS:
+        ctx.env = ctx.all_envs[platform]
+        ctx.set_group(ctx.env.PLATFORM_NAME)
+        if os.environ.get('FAKE_COMPASS'):
+            ctx.env.append_value('DEFINES', 'FAKE_COMPASS')
+        # Memory is what these apps are short of, and code takes most of it. The watch puts whole
+        # addresses right as it loads an app, so code need not work them out for itself.
+        for flags in 'CFLAGS', 'LINKFLAGS':
+            ctx.env.append_value(flags, ['-flto', '-Os', '-fno-pie', '-mword-relocations', '-fno-inline-small-functions', '-Wl,--no-warn-rwx-segments'])
+        app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
+        ctx.pbl_build(source=sources, target=app_elf, bin_type='app')
+        binaries.append({'platform': platform, 'app_elf': app_elf})
+    ctx.env = cached_env
+    ctx.set_group('bundle')
+    ctx.pbl_bundle(binaries=binaries, js=ctx.path.ant_glob('src/pkjs/*.js'), js_entry_file='src/pkjs/index.js')

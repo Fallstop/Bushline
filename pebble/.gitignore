@@ -1,0 +1,7 @@
+build/
+package.json
+*/config/page.html
+*/resources/*.bin
+*/resources/*.pbf
+*/src/pkjs/
+.lock-waf*

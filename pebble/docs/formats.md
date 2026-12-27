@@ -1,0 +1,176 @@
+# Formats the watch, the phone script and the builders share
+
+All integers are little endian. `str8` is a length byte, then UTF-8. Positions are NZTM2000 whole metres, `E` east and `N` north, as `i32`. Outside NZTM's reach (the Chathams, overseas) there is no map.
+
+## The pixel grid
+
+A level is a number of metres per pixel, each twice the last: 4, 8, 16, 32, 64, 128, 256 and 512. Its index is 0 to 7.
+
+```text
+px = floor(E / mpp)            py = floor((8192000 - N) / mpp)
+tile x = px >> 7               tile y = py >> 7            128 pixels a side
+block x = tile x >> 2          block y = tile y >> 2       4 by 4 tiles
+page x = block x >> 5          page y = block y >> 5       32 by 32 blocks
+```
+
+Grid north is up. True north is `atan(tan(lon - 173) sin(lat))` west of it, up to 4.7 degrees.
+
+## Grid pack (`.tpk`)
+
+An immutable file of blocks on a square lattice, read by range. Made for the map and for the heights.
+
+```text
+0    "BUSHGRID"
+8    u32 version, 1
+12   u32 headBytes: everything a reader needs before its first page
+16   u32 jsonBytes, then JSON
+     page tables: for each layer, cols * rows * u32, the file offset of a page, or 0 for none
+headBytes: pages, each 1024 * u16 block length (row by row, 32 by 32), then those blocks back to back
+```
+
+The JSON: `{"what": "map" | "heights", "built": "YYYY-MM-DD", "sources": ["credit line", ...], "layers": [{"unit": 4, "x0": 0, "y0": 0, "cols": 0, "rows": 0, "table": <file offset of its page table>}, ...]}`. `x0`, `y0` is the first page. `unit` is metres per pixel for the map, metres between posts for heights. A block of length 0 has nothing in it.
+
+### Map block
+
+16 tiles, row by row: `16 * u16 length`, then the tiles. A tile is
+
+```text
+u16 coded       bytes of coded pixels
+coded           see toporender/crates/topo-watch/src/codec.rs
+labels to the end of the tile, most important first:
+  u8 x, u8 y    pixel in the tile
+  u8 kind       low nibble: kind; 0x10: a height follows; 0x20: a place id follows; bits 6-7: size, 0 to 3
+  i16 height    metres, if flagged
+  u32 id        if flagged
+  str8 name     may be empty for a spot height
+```
+
+Kinds: 0 hut, 1 campsite, 2 peak, 3 saddle, 4 spot height, 5 lake or bay, 6 stream or river, 7 town or locality, 8 ground (range, ridge, valley, glacier, forest), 9 waterfall, 10 shelter.
+
+### Heights block
+
+Layer unit 62.5 m. A block is 129 by 129 posts, 8 km a side, north west corner first, row by row; its last row and column repeat its neighbours' first, so a position never needs two blocks. The lattice is `block x = floor(E / 8000)`, `block y = floor((8192000 - N) / 8000)`; post `(i, j)` is at `E = bx * 8000 + i * 62.5`, `N = 8192000 - by * 8000 - j * 62.5`.
+
+A post is its height in steps of 2 m plus 1, or 0 for no data; sea, and ground below it, is 1. It is coded as the residual against the median predictor (LOCO-I: a left, b up, c up left; `c >= max(a,b) ? min(a,b) : c <= min(a,b) ? max(a,b) : a + b - c`; off the block, 0; first row uses a, first column uses b), zigzag, then Rice with one parameter for each run of 129 posts (a row): 4 bits of `k`, then for each post the quotient in unary (`q` ones, a zero) and `k` low bits. Quotients of 24 or more are written as 24 ones and then 16 raw bits. Bits fill bytes from the top. A block with no land in it has length 0.
+
+## Route
+
+What the watch follows. Encoded by the walks builder and by the phone script, at most 4096 bytes.
+
+```text
+u8  version, 1
+u8  flags        1: has heights, 2: ends where it starts
+str8 name        at most 40 bytes, cut at a character
+u32 metres       true length, before simplifying
+u16 climb, u16 descent       metres
+u16 minutes      walking time one way, DIN 33466 (shared/.../WalkingTime.kt), not rounded; the phone script puts DOC's own in
+                 a walk of the guide where that is longer and of the same line, the least of a range, and in the way
+                 back what it takes at the pace of the walk so far
+u8  shift        points are in units of 1 << shift metres
+i32 E, i32 N     the origin, in metres: the middle of the bounding box
+u16 points       2 to 900
+points * (zigzag varint dE, zigzag varint dN)      the first from the origin, each other from the one before
+u8  heights      0, or 128
+heights * i16    metres, evenly spaced, first and last at the ends
+u8  stops        at most 24, in order
+  u32 along      metres
+  u8 kind        low 5 bits: as for labels, 14 a place a GPX file names, 15 the finish; 0x80 closed and 0x40 has an alert, as the phone last heard; 0x20 lies over 100 m off the line
+  u32 id         place id, or 0
+  str8 name      at most 30 bytes
+u8  marks        at most 24
+  u32 from, u32 to    metres
+  u8 kind        1 closed, 2 no track (a straight line)
+```
+
+Flag 2 means the last point is the first. Without heights, climb and descent are 0 and the minutes are for the distance alone. The last stop is always where the route ends: a hut, campsite or shelter within 200 m of it and nearer to it than to the start, or a hut further on that the walk is named for, which the phone then marks as off the line, or else, and on every loop, one of kind 15 named "Finish". A hut on the tail of a loop, which is walked out and back, is a stop both times.
+
+Distances along, those of the heights too, are measured on the points as they are here, in their units, and scaled evenly so that the whole comes to `metres`. A line loses more of its length where it winds, so what was measured on the full line is moved: between two points that were kept, in proportion. Both encoders do this in the same order with plain square roots, and agree to the byte.
+
+`shift` is the least that lets every point fit an `i16` from the origin. Halves round up, and the origin rounds down. Simplify by Douglas-Peucker at 5 m, and 1.25 times coarser at a time only until the route fits both limits. The watch refuses a route of 0 metres, or one whose points are all in one place.
+
+## Place id
+
+CRC-32 (IEEE) of the feature id the guide and the live alerts use: `doc:<id>` for huts and campsites, `doc-walk:<guid>` for walks, `linz:<t50_fid>` for huts only LINZ has.
+
+## `/topo/watch.json`
+
+```json
+{"schemaVersion": 1,
+ "map":     {"url": "/topo/nz-watch-map-20261228-<12 hex>.tpk", "bytes": 0, "sha256": "", "headBytes": 0},
+ "heights": {"url": "/topo/nz-watch-heights-...tpk", "bytes": 0, "sha256": "", "headBytes": 0}}
+```
+
+The files it names stay for three days after it names others, for a phone asks once a day. The walks file is route blobs back to back. `places.json`, in the phone script, names it and says where each blob is, so it stays for as long as an app that names it is in use.
+
+## `places.json`
+
+Bundled in the phone script, so that huts work with no coverage.
+
+```json
+{"date": "2026-12-13",
+ "facilities": ["Heating", "..."],
+ "stays": [[id, kind, E, N, height, "name", "category", bunksOrSites, flags, facilitiesMask], ...],
+ "walks": [[id, E, N, "name", "time", "distance", "difficulty", flags, offset, length, metres, "rivers", "tides", endE, endN], ...],
+ "walksFile": "nz-watch-walks-20261213-<12 hex>.tpk"}
+```
+
+`kind` is 0 hut, 1 campsite, 10 shelter. `height` and `bunksOrSites` are -1 when unknown. Stay flags: 1 bookable, 2 closed, 4 not a DOC hut. Walk flags: 1 no dogs, 2 closed, 4 dogs allowed on a lead or with a permit. `length` 0 means no line. Sorted by `E`.
+
+A walk's `E`, `N` is the start of its line, or DOC's marker, which is not at the start, when it has none. `endE`, `endN` is where the line ends, or 0 for a loop and for a walk with no line. The builder never sets walk flag 2: the guide does not say when a walk is closed, only the live alerts do. `category` is DOC's for a DOC hut or campsite; for the others it is "Private", "Historic" or empty.
+
+`rivers` and `tides` are DOC's own sentences on crossings, floods and tides, whole and at most 221 characters, chosen by the phrases in `tooling/maps/watch_water.py`. Empty means that DOC says nothing, not that there is nothing to cross.
+
+## Messages
+
+Between the watch and the phone script, both ways, an AppMessage of a `Type` (u8) and a `Body` (bytes). Every one from the watch also has `Room` (u16), the longest body it can take. The phone sends one at a time, the next when the last is acknowledged. An answer is the word that a request was heard: an acknowledgement is not. The phone script starts from nothing each time the app does. It says READY then, in answer to HELLO, and when it hears of a new map.
+
+From the watch:
+
+```text
+1 HELLO   u8 protocol
+2 WHERE   u8 how: 0 any recent fix, 1 a good one now, 2 keep telling, 3 stop;  u8 seconds between them, from the app only
+3 TILES   n * (u8 level, u16 x, u16 y)
+4 LIST    u8 what: 0 huts, campsites and shelters near a place, 1 walks near it, 2 your routes and walks, 3 search
+          i32 E, i32 N     the place, or 0, 0
+          str8 words       of a search
+5 CARD    u32 id           of a hut, campsite, shelter or walk
+6 ROUTE   u8 from: 0 a walk of the guide, 1 a route of yours, 2 over the tracks, 3 back along the walk being recorded, 4 a recorded walk
+          u32 id           comes back with the answer; for 3 and 4 when the walk began, for 2 any number
+          and, of use for 2 only:
+          i32 E, i32 N     where the walker is
+          i32 E, i32 N     where to
+          str8 name        of where to
+7 WALK    u8 state: 1 being recorded, 2 paused, 3 ended, 4 thrown away
+          u32 started      when it began, which is its id
+          u32 metres, u32 seconds moving, u16 climb, u16 descent      as the watch counts them
+8 KEEP    as TILES, to be kept for use with no signal
+```
+
+A TILES or KEEP takes the place of the last one of its type, whose tiles still to come are not sent.
+
+From the phone:
+
+```text
+0x81 READY  u8 protocol;  u32 edition of the map: CRC-32 of its URL, or 0 for not known yet;  the watchface's settings
+0x82 FIX    one or more, the oldest first, of:
+            i32 E, i32 N (0, 0 outside New Zealand);  u32 time;  u16 accuracy;  i16 height or -32768
+            u16 speed, cm a second, or 0xffff;  u16 course from true north, 65536 to the turn, or 0xffff
+            i32 latitude, i32 longitude, in 1/100000 degree
+0x83 TILES  n * (u8 level, u16 x, u16 y, u16 length, the tile)      a length of 0 is open sea
+0x84 LIST   u8 what;  n * place         the best first: 24 at most, or all that are yours, as far as they fit. The watch takes 30
+0x85 CARD   place
+            u8 figures * (str8 label, str8 value)
+            u8 alerts;  u8 how many of them, the first, are in the way of a visit;  u8 how many after those are no alerts but
+                      what DOC says of rivers and tides;  alerts * (str8 heading, u16 length, text)
+                      one with no text is only a word on the alerts, such as how old they are
+            u8 facts * str8
+0x86 ROUTE  u8 from;  u32 id;  a Route blob
+0x87 WALK   u8 state;  u32 started                                as heard: the watch asks again until an ended walk is
+0x88 KEEP   as TILES
+0x8f SORRY  u8 type of the request;  u8 why: 1 location not allowed, 2 no fix, 3 no network, 4 no track goes there, 5 not known,
+                                         6 too far to look for a way, 7 you are there already
+```
+
+A place is `u32 id, u8 kind, u8 flags, i32 E, i32 N, i16 height or -32768, str8 name, str8 note`. Kinds are those of map labels, and 11 a walk of the guide, 12 a route of yours, 13 a recorded walk. Flags: 1 closed, 2 bookable, 4 has an alert, 8 has a line to follow, 16 not a DOC hut, 32 the place is the far end of a walk, which is nearer than its start.
+
+The phone sees every fix the watch does while the app is open, so it keeps the line of a recorded walk, with times and heights. WALK tells it when. The watch's own line is for drawing.

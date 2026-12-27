@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bushline Topo</title>
+<link rel="stylesheet" href="../../common/config/page.css">
+<style>
+  #said { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0.5rem 0; background: #fff; }
+  #said:empty { padding: 0; }
+  form { visibility: hidden; }
+  form.here { visibility: visible; }
+  fieldset { min-width: 0; margin: 0 0 2.25rem; padding: 0; border: 0; }
+  legend { margin-bottom: 0.75rem; }
+  label { position: relative; display: block; cursor: pointer; }
+  input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+
+  .looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr)); gap: 0.75rem; }
+  .looks label { text-align: center; font: 600 1.0625rem/1.2 var(--condensed); }
+  .looks i { display: block; aspect-ratio: 1; max-width: 9rem; margin: 0 auto 0.5rem; border: 1px solid var(--quiet); border-radius: 50%; background-size: 500% 100%; }
+  .looks :checked + i { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--accent); border-color: #fff; }
+  .looks :focus-visible + i { outline: 3px solid var(--ink); outline-offset: 6px; }
+  .looks :checked ~ span { color: var(--accent); }
+
+  .widths { display: grid; grid-template-columns: repeat(5, 1fr); border: solid var(--ink); border-width: 1px 0; }
+  .widths label + label { border-left: 1px solid var(--rule); }
+  .widths span { display: block; padding: 0.75rem 0; text-align: center; font: 600 1.1875rem/1.25 var(--condensed); }
+  .widths small { font-weight: 400; }
+
+  .widths :checked + span { color: var(--accent); box-shadow: inset 0 -5px var(--accent); }
+  .widths :focus-visible + span { outline: 3px solid var(--ink); outline-offset: -3px; }
+
+  .rows { border-top: 1px solid var(--ink); }
+  .rows label { border-bottom: 1px solid var(--rule); }
+  .rows span { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; min-height: 3rem; padding: 0.5rem 0 0.5rem 2rem; font: 600 1.1875rem/1.25 var(--condensed); }
+  .rows span::before { content: ""; position: absolute; left: 0; width: 1.375rem; height: 1.375rem; padding: 3px; border: 2px solid var(--quiet); border-radius: 50%; background: content-box; }
+  .rows small { margin-left: auto; font: 400 1rem/1.25 var(--condensed); color: var(--quiet); }
+  .rows :checked + span::before { border-color: var(--accent); background-color: var(--accent); }
+  .rows :focus-visible + span { outline: 3px solid var(--ink); outline-offset: -3px; }
+</style>
+</head>
+<body>
+<h1 class="unseen">Bushline Topo settings</h1>
+<p id="said" role="status">Getting your settings</p>
+<form>
+  <!-- The pictures are the face itself at each width, side by side: tools/facepictures.py. -->
+  <fieldset>
+    <legend>Layout</legend>
+    <div class="looks">
+      <label><input type="radio" name="layout" value="0"><i style="background-image: url(pictures/faded.webp)"></i><span>Faded map</span></label>
+      <label><input type="radio" name="layout" value="1"><i style="background-image: url(pictures/ruled.webp)"></i><span>Half map</span></label>
+      <label><input type="radio" name="layout" value="2"><i style="background-image: url(pictures/hands.webp)"></i><span>Hands</span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Width of the map</legend>
+    <div class="widths">
+      <label><input type="radio" name="level" value="0"><span>1 <small>km</small></span></label>
+      <label><input type="radio" name="level" value="1"><span>2 <small>km</small></span></label>
+      <label><input type="radio" name="level" value="2"><span>4 <small>km</small></span></label>
+      <label><input type="radio" name="level" value="3"><span>8 <small>km</small></span></label>
+      <label><input type="radio" name="level" value="4"><span>17 <small>km</small></span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Also show</legend>
+    <div class="rows">
+      <label><input type="radio" name="line" value="0"><span>Nearest place <small>Harris Shelter</small></span></label>
+      <label><input type="radio" name="line" value="1"><span>Height <small>1,290 m</small></span></label>
+      <label><input type="radio" name="line" value="2"><span>Grid reference <small>CB09 175 355</small></span></label>
+      <label><input type="radio" name="line" value="3"><span>Sunrise or sunset <small>Sunset 21:36</small></span></label>
+      <label><input type="radio" name="line" value="4"><span>Steps today <small>8,412 steps</small></span></label>
+      <label><input type="radio" name="line" value="5"><span>Nothing</span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>New position while you walk</legend>
+    <div class="rows">
+      <label><input type="radio" name="often" value="5"><span>Every 5 minutes <small>Most battery</small></span></label>
+      <label><input type="radio" name="often" value="10"><span>Every 10 minutes</span></label>
+      <label><input type="radio" name="often" value="20"><span>Every 20 minutes</span></label>
+      <label><input type="radio" name="often" value="60"><span>Every hour <small>Least battery</small></span></label>
+    </div>
+    <p class="quiet">A look at the watch gets one too, once the last is 5 minutes old, or up to 20 if you have been sitting still.</p>
+  </fieldset>
+</form>
+
+<footer class="quiet">
+  <details>
+    <summary>Maps from LINZ, CC&nbsp;BY&nbsp;4.0</summary>
+    <p>Maps, heights and names: Toitū Te Whenua Land Information New Zealand and the councils that surveyed the heights, CC BY 4.0. Not all names are official.</p>
+  </details>
+</footer>
+
+<script src="../../common/config/page.js"></script>
+<script>
+const form = document.querySelector('form');
+
+/** The pictures show the map as wide as it is on the watch. */
+function draw() {
+  for (const picture of document.querySelectorAll('i')) picture.style.backgroundPosition = `${form.elements.level.value * 25}% 0`;
+}
+
+form.onchange = async () => {
+  draw();
+  const settings = {};
+  for (const [field, value] of new FormData(form)) settings[field] = +value;
+  try {
+    await ask('save', { settings });
+    say('');
+  } catch (error) {
+    say(error.message, true);
+  }
+};
+
+whenReady(async () => {
+  const settings = await ask('load');
+  for (const field in settings) form.elements[field].value = settings[field];
+  draw();
+  form.className = 'here';
+});
+</script>
+</body>
+</html>

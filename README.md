@@ -48,6 +48,7 @@ Bushline never bulk-downloads from public OSM tile servers.
 | Tile server | `tileserver/` | Rust (Axum), serving PMTiles v3 archives under [tile API v1](docs/tile-api.md): immutable releases with content-addressed objects. Ships as a Docker image. |
 | Topo renderer | `toporender/` | Rust, with the renderer for phones and the web in Blood. Builds Topo packs from LINZ vector data and draws them on the GPU, for the app and the web. A pack is one immutable file: about 1.5 GB for national Topo50 and 97 MB for Topo250. The app reads it a tile at a time by range request and keeps the tiles it has read on disk. |
 | Web app | `web/` | React and MapLibre GL JS with WebAssembly for vector Topo and routing. IndexedDB and Cache Storage keep personal and offline data. Served by a Cloudflare Worker that proxies the tile API. See [web/README.md](web/README.md). |
+| Pebble | `pebble/` | A topo watchface and a walking app for the Pebble Round 2, in C with a TypeScript phone script. Map tiles come from `toporender/crates/topo-watch`. See [pebble/README.md](pebble/README.md). |
 | Data pipelines | `tooling/` | Python builders for aerial and satellite AVIF cells, the lossless Terrain-RGB elevation layer, and DOC snapshots, with inputs pinned in lock files. |
 
 Vector tiles are MVT. Elevation is Terrain-RGB as lossless WebP. Aerial AVIF quality is graded by zoom (q35 at z18 up to q80 at z15 and coarser).

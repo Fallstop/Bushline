@@ -1,0 +1,37 @@
+{
+  "name": "bushline",
+  "author": "Bushline",
+  "version": "1.0.0",
+  "private": true,
+  "keywords": ["pebble-app"],
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Bushline",
+    "uuid": "6c1a7a52-3b0e-4c39-8f0e-3f8f5b7d2a40",
+    "sdkVersion": "3",
+    "manifestVersion": 2,
+    "enableMultiJS": true,
+    "targetPlatforms": ["gabbro"],
+    "watchapp": { "watchface": false },
+    "capabilities": ["location", "configurable"],
+    "usesPermissions": [
+      { "name": "Location", "reason": "To show where you are and follow your walk", "required": true },
+      { "name": "Internet", "parameters": { "domains": ["$DOMAIN"] }, "reason": "To get maps, walks and DOC alerts", "required": true }
+    ],
+    "configPage": "config/page.html",
+    "messageKeys": ["Type", "Body", "Room"],
+    "resources": {
+      "media": [
+        { "type": "raw", "name": "PRIORS", "file": "priors.bin" },
+        { "type": "raw", "name": "PLAIN", "file": "plain.bin" },
+        { "type": "raw", "name": "STRONG", "file": "strong.bin" },
+        { "type": "raw", "name": "CLOCK", "file": "clock.bin" },
+        { "type": "font", "name": "BIG_38", "file": "big.pbf" },
+        { "type": "font", "name": "HEAD_24", "file": "head.pbf" },
+        { "type": "font", "name": "BOLD_18", "file": "bold.pbf" },
+        { "type": "font", "name": "BODY_18", "file": "body.pbf" },
+        { "type": "font", "name": "MONO_13", "file": "mono.pbf" }
+      ]
+    }
+  }
+}
