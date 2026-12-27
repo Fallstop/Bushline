@@ -107,7 +107,7 @@ fun BushlineLayout(
             // read the details must not reduce the selected area.
             val summary = if (side) navPx else sheet.anchor(Detent.Peek)?.let { sheet.containerPx - it.roundToInt() } ?: sheetInset
             nz.bushline.app.panels.AreaFrame(with(density) { topPx.toDp() }, with(density) { summary.toDp() }, state.camera,
-                follow = state.detent == Detent.Peek, left = if (side) sheetWidth else 0.dp)
+                follow = state.detent == Detent.Peek, left = if (side) sheetWidth else 0.dp, page = sheet.page)
         }
 
         val at = live.location.fix?.point ?: state.camera?.target

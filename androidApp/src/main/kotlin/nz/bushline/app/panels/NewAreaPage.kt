@@ -21,7 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -131,55 +133,62 @@ fun ColumnScope.NewAreaPage(actions: ShellActions, nav: PageNav, camera: CameraR
                 }
             }
         }
-        val problem = q?.problem?.takeIf { current || quote == null } ?: q?.freeBytes?.takeIf {
-            plan != null && downloadBytes + routingBytes > it
-        }?.let { "Not enough space for the map and offline routing. Choose fewer layers or a smaller area." }
-        if (ui.problem != null) {
-            Note(ui.problem!!)
-            ActionRow { ActionButton("Try again", null, onClick = offline::retryOpening) }
-        } else if (ui.opening) Text("Checking offline maps…", style = Type.meta,
-            modifier = Modifier.heightIn(min = 56.dp).padding(top = 16.dp))
-        else if (same != null) ActionRow {
-            ActionButton("Open area", Icons.Map, primary = true, onClick = {
-                actions.update { it.back().open(Route.Offline).open(Route.Area(same.id)) }
-            })
-            Text("Already saved as ${same.name}", style = Type.small, modifier = Modifier.padding(start = 8.dp))
-        }
-        else if (problem != null) Text(problem, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
-        else if (checking) ActionRow {
-            ActionButton("Checking size…", Icons.Download, enabled = false, onClick = {})
-            Column(Modifier.padding(start = 8.dp)) {
-                if (streets != null) Text("Includes OSM", style = Type.small)
-                q?.freeBytes?.let { Text("${Units.bytes(it)} free", style = Type.small) }
+        // Notes come and go with each quote. Keep their room while a new size is checked, or the sheet
+        // and everything riding on it would jump on every move of the map.
+        val density = LocalDensity.current
+        var settledPx by remember { mutableIntStateOf(0) }
+        val room = if (checking) with(density) { settledPx.toDp() } else 0.dp
+        Column(Modifier.fillMaxWidth().heightIn(min = room).onSizeChanged { if (!checking) settledPx = it.height }) {
+            val problem = q?.problem?.takeIf { current || quote == null } ?: q?.freeBytes?.takeIf {
+                plan != null && downloadBytes + routingBytes > it
+            }?.let { "Not enough space for the map and offline routing. Choose fewer layers or a smaller area." }
+            if (ui.problem != null) {
+                Note(ui.problem!!)
+                ActionRow { ActionButton("Try again", null, onClick = offline::retryOpening) }
+            } else if (ui.opening) Text("Checking offline maps…", style = Type.meta,
+                modifier = Modifier.heightIn(min = 56.dp).padding(top = 16.dp))
+            else if (same != null) ActionRow {
+                ActionButton("Open area", Icons.Map, primary = true, onClick = {
+                    actions.update { it.back().open(Route.Offline).open(Route.Area(same.id)) }
+                })
+                Text("Already saved as ${same.name}", style = Type.small, modifier = Modifier.padding(start = 8.dp))
             }
-        }
-        else if (plan != null) ActionRow {
-            // Everything here may already be on the phone from other areas: then there is nothing to download, only an area to keep.
-            if (downloadBytes == 0L) {
-                ActionButton("Keep this area", Icons.Check, primary = true, onClick = start)
-                Text("Already on this phone", style = Type.small, modifier = Modifier.padding(start = 8.dp))
-            } else {
-                ActionButton("${if (queue) "Queue" else "Download"} ${Units.bytes(downloadBytes)}", Icons.Download, primary = true, onClick = start)
+            else if (problem != null) Text(problem, style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 8.dp))
+            else if (checking) ActionRow {
+                ActionButton("Checking size…", Icons.Download, enabled = false, onClick = {})
                 Column(Modifier.padding(start = 8.dp)) {
-                    if (streets != null) Text(if (streets.downloadBytes > 0L) "Includes OSM · ${Units.bytes(streets.downloadBytes)}" else "OSM on phone", style = Type.small)
+                    if (streets != null) Text("Includes OSM", style = Type.small)
                     q?.freeBytes?.let { Text("${Units.bytes(it)} free", style = Type.small) }
                 }
             }
+            else if (plan != null) ActionRow {
+                // Everything here may already be on the phone from other areas: then there is nothing to download, only an area to keep.
+                if (downloadBytes == 0L) {
+                    ActionButton("Keep this area", Icons.Check, primary = true, onClick = start)
+                    Text("Already on this phone", style = Type.small, modifier = Modifier.padding(start = 8.dp))
+                } else {
+                    ActionButton("${if (queue) "Queue" else "Download"} ${Units.bytes(downloadBytes)}", Icons.Download, primary = true, onClick = start)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        if (streets != null) Text(if (streets.downloadBytes > 0L) "Includes OSM · ${Units.bytes(streets.downloadBytes)}" else "OSM on phone", style = Type.small)
+                        q?.freeBytes?.let { Text("${Units.bytes(it)} free", style = Type.small) }
+                    }
+                }
+            }
+            if (plan != null && same == null && problem == null) {
+                q?.let { mapReuseText(it.totalBytes, it.downloadBytes) }?.let { Note(it) }
+            }
+            if (queue && downloadBytes > 0 && plan != null && same == null) Note("Starts on an unmetered connection.")
+            if (plan != null && same == null && !network.ready && !network.downloading) {
+                Note(if (routingBytes > 0) "Plus ${Units.bytes(routingBytes)} once for offline routing across New Zealand."
+                    else "Roads and tracks for offline routing download separately when available.")
+            }
+            // Android slows and starts refusing writes as storage fills; say so before the download, not after.
+            val left = q?.freeBytes?.let { f -> plan?.let { f - downloadBytes - routingBytes } }
+            if (problem == null && left != null && left < NEARLY_FULL) Text("This leaves only ${Units.bytes(left)} free on the phone. Photos, updates and other apps need room too.",
+                style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp).testTag("nearly-full"))
+            else if (!ui.opening && ui.problem == null && problem == null && quote == null)
+                Text("Measuring the area…", style = Type.meta, modifier = Modifier.heightIn(min = 56.dp).padding(top = 16.dp))
         }
-        if (plan != null && same == null && problem == null) {
-            q?.let { mapReuseText(it.totalBytes, it.downloadBytes) }?.let { Note(it) }
-        }
-        if (queue && downloadBytes > 0 && plan != null && same == null) Note("Starts on an unmetered connection.")
-        if (plan != null && same == null && !network.ready && !network.downloading) {
-            Note(if (routingBytes > 0) "Plus ${Units.bytes(routingBytes)} once for offline routing across New Zealand."
-                else "Roads and tracks for offline routing download separately when available.")
-        }
-        // Android slows and starts refusing writes as storage fills; say so before the download, not after.
-        val left = q?.freeBytes?.let { f -> plan?.let { f - downloadBytes - routingBytes } }
-        if (problem == null && left != null && left < NEARLY_FULL) Text("This leaves only ${Units.bytes(left)} free on the phone. Photos, updates and other apps need room too.",
-            style = Type.small.copy(color = Alidade.MarkerInk), modifier = Modifier.padding(top = 6.dp).testTag("nearly-full"))
-        else if (!ui.opening && ui.problem == null && problem == null && quote == null)
-            Text("Measuring the area…", style = Type.meta, modifier = Modifier.heightIn(min = 56.dp).padding(top = 16.dp))
         if (trip != null) ActionRow {
             ActionButton("Adjust area", Icons.Frame, onClick = {
                 offline.draft.update { it?.copy(trip = null, ring = null, outline = null) }

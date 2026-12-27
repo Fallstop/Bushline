@@ -30,10 +30,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.update
 import nz.bushline.app.map.MapBridge
 import nz.bushline.app.shell.CameraReadout
+import nz.bushline.app.shell.Route
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
 import nz.bushline.shared.offline.AreaGeometry
 import nz.bushline.shared.tileapi.Point
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -41,9 +43,13 @@ import kotlin.math.roundToInt
  * rests at Peek; dragging a corner or raising the sheet fixes it where it is, since a sheet rising
  * over the map must not shrink the area. Moving or zooming the map under it changes
  * the area. Only the corners take touches, so the map stays fully usable inside and around it.
+ *
+ * The sheet's height depends on the area's quote, so the frame gives way to a taller summary but never
+ * grows back into the room a shorter one leaves: following it both ways can quote two areas in turn
+ * forever. [page] is the page [bottom] was measured for; a new one starts the frame afresh.
  */
 @Composable
-fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean, left: Dp = 0.dp) {
+fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean, left: Dp = 0.dp, page: Route? = null) {
     val d = LocalDensity.current
     val offline = offlineAreas()
     val draft by offline.draft.collectAsState()
@@ -63,8 +69,11 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean, left
         val w = box.width.toFloat(); val h = box.height.toFloat()
         val bottomPx = with(d) { bottom.toPx() }
         val leftLimit = with(d) { left.toPx() }
-        val view = Rect(leftLimit + margin, topLimit + margin, w - margin, maxOf(h - bottomPx - above, topLimit + margin + min))
-        val reach = Rect(leftLimit, topLimit, w, view.bottom)
+        val lowest = topLimit + margin + min
+        val clear = maxOf(h - bottomPx - above, lowest)
+        val highest = remember(box, page) { HighestEdge() }
+        val view = Rect(leftLimit + margin, topLimit + margin, w - margin, maxOf(highest.with(clear), lowest))
+        val reach = Rect(leftLimit, topLimit, w, clear)
         var rect by remember(box) { mutableStateOf(view) }
         // The drag coroutine outlives compositions; the sheet can move the reachable area meanwhile.
         val reachNow by rememberUpdatedState(reach)
@@ -74,7 +83,7 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean, left
             if (!adjusted) rect = view
         }
         var ring by remember { mutableStateOf<List<Point>?>(null) }
-        LaunchedEffect(rect, camera) { ringOf(rect)?.let { r -> ring = r; offline.draft.update { if (it?.trip == null && it?.drawing == null) it?.copy(ring = r) else it } } }
+        LaunchedEffect(rect, camera) { ringOf(rect)?.let { steadyRing(ring, it) }?.let { r -> ring = r; offline.draft.update { if (it?.trip == null && it?.drawing == null) it?.copy(ring = r) else it } } }
 
         Canvas(Modifier.fillMaxSize().testTag("area-frame").semantics {
             contentDescription = "Area to download" + (ring?.let { ", " + AreaGeometry.label(AreaGeometry.size(it)) } ?: "") +
@@ -113,6 +122,23 @@ fun AreaFrame(top: Dp, bottom: Dp, camera: CameraReadout?, follow: Boolean, left
                 })
         }
     }
+}
+
+/** The highest the sheet's edge has stood, in pixels from the top. */
+internal class HighestEdge {
+    private var y = Float.POSITIVE_INFINITY
+    fun with(edge: Float): Float { y = minOf(y, edge); return y }
+}
+
+/**
+ * [held] while [next] is the same area to well under a pixel. Moving the map's padding re-derives the
+ * camera, which can shift the projected corners by a rounding error and would start a new quote.
+ */
+internal fun steadyRing(held: List<Point>?, next: List<Point>): List<Point> {
+    if (held == null || held.size != next.size) return next
+    // The smaller side: across 180° the longitudes span the whole world.
+    val slack = minOf(next.maxOf { it.lon } - next.minOf { it.lon }, next.maxOf { it.lat } - next.minOf { it.lat }) / 10_000
+    return if (held.zip(next).all { (a, b) -> abs(a.lon - b.lon) <= slack && abs(a.lat - b.lat) <= slack }) held else next
 }
 
 private val CORNER_NAMES = listOf("top left", "top right", "bottom right", "bottom left")

@@ -91,6 +91,10 @@ class SheetController {
     var containerPx by mutableIntStateOf(0)
         internal set
 
+    /** The page the anchors were measured for: they stay the last page's until a new one is laid out. */
+    var page by mutableStateOf<Route?>(null)
+        internal set
+
     /** Hides the jump when anchors move under a settled sheet, decaying to zero; never affects dragging. */
     internal val correction = Animatable(0f)
 
@@ -214,6 +218,7 @@ fun MapSheet(
             val before = controller.top
             val target = if (drag.anchors.size == 0 || drag.settledValue == drag.targetValue) wanted else drag.targetValue
             drag.updateAnchors(anchors, target)
+            controller.page = measured
             val after = drag.offset.takeUnless { it.isNaN() } ?: return@LaunchedEffect
             controller.correction.snapTo(before - after)
             controller.correction.animateTo(0f, HeightSpring)

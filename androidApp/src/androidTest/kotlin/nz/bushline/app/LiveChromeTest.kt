@@ -4,6 +4,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import nz.bushline.app.map.MapBridge
+import nz.bushline.app.panels.AreaFrame
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -142,6 +146,25 @@ class LiveChromeTest {
         }
         rule.onNodeWithText("Download an area").assertIsDisplayed()
         rule.assertTouchTargets()
+    }
+
+    /** A quote's notes make the sheet taller; the area must not alternate between the two heights. */
+    @Test fun aSheetThatGrowsAndShrinksSettlesOnOneArea() {
+        val drafts = (rule.activity.application as BushlineApplication).graph.offline.draft
+        val previous = drafts.value
+        val project = MapBridge.fromScreen
+        try {
+            MapBridge.fromScreen = { p -> LatLon(-36.8 - p.y / 10_000, 174.0 + p.x / 10_000) }
+            drafts.value = AreaDraft(layers = setOf("osm"))
+            val sheet = mutableStateOf(240.dp)
+            rule.setContent { AlidadeTheme { AreaFrame(64.dp, sheet.value, camera, follow = true, page = Route.NewArea) } }
+            fun ringAt(height: Dp) = rule.runOnIdle { sheet.value = height }.let { rule.runOnIdle { drafts.value?.ring } }
+            val first = ringAt(240.dp)
+            val grown = ringAt(262.dp)
+            assertTrue("the frame clears a taller sheet", first != null && grown != null && grown != first)
+            assertTrue(ringAt(240.dp) == grown)
+            assertTrue(ringAt(262.dp) == grown)
+        } finally { MapBridge.fromScreen = project; drafts.value = previous }
     }
 
     @Test fun aHandDrawnAreaCannotBeAcceptedUntilItsEdgesAreValid() {
