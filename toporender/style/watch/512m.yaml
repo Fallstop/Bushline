@@ -1,0 +1,7 @@
+# 512 m per pixel: 133 km across the screen. Which part of the country.
+scale: 512000
+layers:
+  - id: highway
+    source: topo.road_line
+    where: highway_number is not null
+    rules: [{draw: [{z: 508, line: {color: ink, width: 1}}]}]

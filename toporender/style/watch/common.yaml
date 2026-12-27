@@ -1,0 +1,55 @@
+# The watch map: what every level shares. Each level's file sets the scale so
+# that one "millimetre" is one pixel, and says what is drawn.
+#
+# Colours are codes read by topo-watch, `#PP00CC`: PP is a dot pattern (see
+# `class::marks`) and CC the class. The watch picks the real colours.
+databases:
+  topo: topographic-data/topographic-data.gpkg
+  contour: topographic-contour-data/topographic-contour-data.gpkg
+rasters:
+  # Darkens the land tints below it into their shaded classes.
+  - {id: relief, z: 150, absorb: [1, 1, 1]}
+palette:
+  paper: "#000000"
+  forest: "#000002"
+  scrub: "#000004"
+  water: "#000006"
+  stream: "#000007"
+  contour: "#000008"
+  index: "#000009"
+  road: "#00000a"
+  track: "#00000b"
+  ink: "#00000c"
+  rock: "#00000d"
+  ice: "#00000e"
+  urban: "#00000f"
+  stones: "#01000d"
+  scree: "#02000d"
+  swamp: "#030007"
+symbols:
+  building: {parts: [{rect: [-1, -1, 2, 2], fill: ink}]}
+layers:
+  - id: vegetation
+    source: topo.vegetation
+    rules:
+      - {name: forest, when: "type in ('native', 'exotic')", draw: [{z: 100, fill: {color: forest}}]}
+      - {name: scrub, when: "type in ('scrub', 'scattered_scrub')", draw: [{z: 90, fill: {color: scrub}}]}
+  - id: urban
+    source: topo.residential_area
+    rules: [{draw: [{z: 152, fill: {color: urban}}]}]
+  - id: ice
+    source: topo.landcover
+    where: type = 'ice'
+    rules: [{draw: [{z: 153, fill: {color: ice}}]}]
+  - id: water
+    source: topo.water
+    where: type in ('moana', 'river') or name is not null
+    rules:
+      - {name: sea, when: "type = 'moana'", draw: [{z: 195, fill: {color: water}}]}
+      - {name: area, draw: [{z: 210, fill: {color: water}}, {z: 211, line: {color: stream, width: 1}}]}
+  - id: coast
+    source: topo.coastline
+    rules: [{draw: [{z: 220, line: {color: stream, width: 1}}]}]
+  - id: island
+    source: topo.island
+    rules: [{draw: [{z: 220, line: {color: stream, width: 1}}]}]

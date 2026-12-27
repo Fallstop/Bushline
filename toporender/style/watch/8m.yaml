@@ -1,0 +1,67 @@
+# 8 m per pixel: 2 km across the screen. The walking map.
+scale: 8000
+layers:
+  - id: contour
+    source: contour.contour
+    where: elevation % 40 = 0
+    cut:
+      - {source: topo.landcover, where: "type = 'ice'"}
+    rules:
+      - {name: index, when: elevation % 200 = 0, draw: [{z: 201, line: {color: index, width: 1}}]}
+      - {name: between, draw: [{z: 200, line: {color: contour, width: 1}}]}
+  - id: contour_ice
+    source: contour.contour
+    where: elevation % 40 = 0
+    within:
+      - {source: topo.landcover, where: "type = 'ice'"}
+    rules: [{draw: [{z: 200, line: {color: stream, width: 1}}]}]
+  - id: ground
+    source: topo.landcover
+    rules:
+      - {name: scree, when: "type in ('scree', 'moraine')", draw: [{z: 160, fill: {color: scree}}]}
+      - {name: stones, when: "type in ('shingle', 'sand')", draw: [{z: 160, fill: {color: stones}}]}
+      - {name: swamp, when: "type = 'swamp'", draw: [{z: 160, fill: {color: swamp}}]}
+      - {name: other, draw: []}
+  - id: stream
+    source: topo.water_line
+    where: type = 'river'
+    rules: [{draw: [{z: 215, line: {color: stream, width: 1}}]}]
+  - id: cliff
+    source: topo.relief_line
+    where: "type in ('cliff_edge', 'slip_edge')"
+    rules: [{draw: [{z: 250, line: {color: rock, width: 1}}]}]
+  - id: rail
+    source: topo.railway_line
+    where: vehicle_type = 'train' and subtype is null
+    rules: [{draw: [{z: 505, line: {color: rock, width: 2, dash: [4, 1]}}]}]
+  - id: street
+    source: topo.road_line
+    where: highway_number is null
+    within: &town
+      - {source: topo.residential_area}
+    rules: [{draw: [{z: 506, line: {color: paper, width: 2}}]}]
+  - id: road
+    source: topo.road_line
+    where: highway_number is null
+    cut: *town
+    rules:
+      - {name: sealed, when: surface = 'sealed', draw: [{z: 507, line: {color: ink, width: 3}}, {z: 512, line: {color: road, width: 1}}]}
+      - {name: unsealed, draw: [{z: 507, line: {color: ink, width: 3}}, {z: 512, line: {color: paper, width: 1}}]}
+  - id: highway
+    source: topo.road_line
+    where: highway_number is not null
+    rules: [{draw: [{z: 508, line: {color: ink, width: 5}}, {z: 514, line: {color: road, width: 3}}]}]
+  - id: track
+    source: topo.track_line
+    rules:
+      - {name: vehicle, when: subtype = 'vehicle', draw: [{z: 502, line: {color: ink, width: 1, dash: [5, 2]}}]}
+      - {name: route, when: track_type = 'route', draw: [{z: 520, line: {color: track, width: 2, dash: [2, 3]}}]}
+      - {name: foot, draw: [{z: 520, line: {color: track, width: 2, dash: [5, 3]}}]}
+  - id: building
+    source: topo.building
+    rules: [{draw: [{z: 480, fill: {color: rock}}]}]
+  - id: building_point
+    source: topo.building_point
+    where: "subtype is null or subtype not in ('hut', 'shelter')"
+    cut: *town
+    rules: [{draw: [{z: 482, marker: {symbol: building}}]}]

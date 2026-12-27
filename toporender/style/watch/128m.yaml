@@ -1,0 +1,11 @@
+# 128 m per pixel: 33 km across the screen. A tramp of some days.
+scale: 128000
+layers:
+  - id: highway
+    source: topo.road_line
+    where: highway_number is not null
+    rules: [{draw: [{z: 508, line: {color: ink, width: 1}}]}]
+  - id: track
+    source: topo.track_line
+    where: subtype != 'vehicle'
+    rules: [{draw: [{z: 520, line: {color: track, width: 1}}]}]

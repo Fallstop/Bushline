@@ -1,0 +1,7 @@
+# What the levels to 64 m have in common besides common.yaml. Further out,
+# every pond and tarn would still be a dot, and there are 70,000.
+layers:
+  - id: pond
+    source: topo.water
+    where: type not in ('moana', 'river') and name is null
+    rules: [{draw: [{z: 210, fill: {color: water}}, {z: 211, line: {color: stream, width: 1}}]}]

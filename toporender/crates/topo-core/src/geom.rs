@@ -51,6 +51,10 @@ impl BBox {
     pub fn intersects(&self, o: &BBox) -> bool {
         self.min_x <= o.max_x && self.max_x >= o.min_x && self.min_y <= o.max_y && self.max_y >= o.min_y
     }
+    /// Shares some area, not just an edge.
+    pub fn overlaps(&self, o: &BBox) -> bool {
+        self.min_x < o.max_x && self.max_x > o.min_x && self.min_y < o.max_y && self.max_y > o.min_y
+    }
     pub fn width(&self) -> f64 {
         self.max_x - self.min_x
     }

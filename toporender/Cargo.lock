@@ -2487,7 +2487,6 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
- "tiff",
  "topo-core",
  "topo-gpkg",
  "topo-gpu",
@@ -2495,6 +2494,7 @@ dependencies = [
  "topo-netbuild",
  "topo-pack",
  "topo-raster",
+ "topo-relief",
  "wgpu",
 ]
 
@@ -2599,6 +2599,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "topo-relief"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "tiff",
+ "topo-core",
+]
+
+[[package]]
 name = "topo-view"
 version = "0.1.0"
 dependencies = [
@@ -2609,6 +2618,20 @@ dependencies = [
  "topo-pack",
  "web-time",
  "wgpu",
+]
+
+[[package]]
+name = "topo-watch"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "png",
+ "rayon",
+ "serde_json",
+ "topo-core",
+ "topo-gpkg",
+ "topo-relief",
 ]
 
 [[package]]

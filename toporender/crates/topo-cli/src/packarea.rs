@@ -66,16 +66,12 @@ fn all_sheets(dir: &std::path::Path) -> Result<Vec<String>> {
 
 pub(crate) struct Coverage(Vec<BBox>);
 
-pub(crate) fn overlaps(a: &BBox, b: &BBox) -> bool {
-    a.min_x < b.max_x && a.max_x > b.min_x && a.min_y < b.max_y && a.max_y > b.min_y
-}
-
 impl Coverage {
     pub fn tiles(&self, grid: topo_pack::Grid) -> Result<Vec<(i32, i32)>> {
         let mut keys = std::collections::BTreeSet::new();
         for area in &self.0 {
             for (x, y) in grid.cover(area).context("a sheet needs too many tiles; use a larger --tile-size")? {
-                if overlaps(area, &grid.bbox(x, y)) {
+                if area.overlaps(&grid.bbox(x, y)) {
                     keys.insert((y, x));
                 }
             }

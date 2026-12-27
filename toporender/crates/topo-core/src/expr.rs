@@ -46,6 +46,7 @@ pub enum Expr {
     Arith(Box<Expr>, char, Box<Expr>),
     /// `length(text)`: number of characters.
     Length(Box<Expr>),
+    Contains(Box<Expr>, Box<Expr>),
     /// `if(condition, then, else)`.
     If(Box<Expr>, Box<Expr>, Box<Expr>),
 }
@@ -130,6 +131,11 @@ impl Expr {
                 Value::Text(s) => Value::Num(s.chars().count() as f64),
                 Value::Num(n) => Value::Num(n.to_string().len() as f64),
                 Value::Null => Value::Null,
+            },
+            Expr::Contains(e, part) => match (e.eval(row), part.eval(row)) {
+                (Value::Text(s), Value::Text(part)) => b(s.contains(&part)),
+                (Value::Null, _) | (_, Value::Null) => Value::Null,
+                _ => b(false),
             },
             Expr::Arith(l, op, r) => match (l.eval(row).as_f64(), r.eval(row).as_f64()) {
                 (Some(a), Some(c)) => Value::Num(match op {
@@ -342,6 +348,17 @@ impl Parser<'_> {
                 }
                 Expr::If(Box::new(c), Box::new(a), Box::new(e))
             }
+            Tok::Ident(s) if s.eq_ignore_ascii_case("contains") && self.sym("(") => {
+                let e = self.or()?;
+                if !self.sym(",") {
+                    bail!("contains takes a text and the part to look for");
+                }
+                let part = self.or()?;
+                if !self.sym(")") {
+                    bail!("missing `)` after contains");
+                }
+                Expr::Contains(Box::new(e), Box::new(part))
+            }
             Tok::Ident(s) if s.eq_ignore_ascii_case("length") && self.sym("(") => {
                 let e = self.or()?;
                 if !self.sym(")") {
@@ -368,6 +385,7 @@ mod tests {
         let row = [Value::Text("track".into()), Value::Null, Value::Num(2.0)];
         let ok = |s: &str| Expr::parse(s, &cols).unwrap().matches(&row);
         assert!(ok("type = 'track' and subtype is null"));
+        assert!(ok("contains(type, 'rac')") && !ok("contains(type, 'road')") && !ok("contains(subtype, 'a')"));
         assert!(ok("type in ('road', 'track') and lanes > 1"));
         assert!(!ok("subtype = 'foot' or lanes >= 3"));
         assert!(!ok("subtype != 'foot'"), "NULL never compares true");

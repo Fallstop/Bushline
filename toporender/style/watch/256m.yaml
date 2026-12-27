@@ -1,0 +1,7 @@
+# 256 m per pixel: 67 km across the screen. The ranges and lakes round it.
+scale: 256000
+layers:
+  - id: highway
+    source: topo.road_line
+    where: highway_number is not null
+    rules: [{draw: [{z: 508, line: {color: ink, width: 1}}]}]

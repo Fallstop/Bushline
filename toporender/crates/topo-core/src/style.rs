@@ -197,8 +197,13 @@ impl Style {
             .filter(|p| p.extension().is_some_and(|x| x == "yaml"))
             .collect();
         files.sort();
+        Style::load_files(&files)
+    }
+
+    /// Merge the given files, in order. Keys must not collide.
+    pub fn load_files(files: &[std::path::PathBuf]) -> Result<Style> {
         let mut out = Style::default();
-        for f in &files {
+        for f in files {
             let text = std::fs::read_to_string(f)?;
             let part: Style = serde_yaml_ng::from_str(&text).with_context(|| format!("parsing {}", f.display()))?;
             out.merge(part).with_context(|| format!("merging {}", f.display()))?;

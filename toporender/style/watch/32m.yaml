@@ -1,0 +1,43 @@
+# 32 m per pixel: 8 km across the screen. A day's walk.
+scale: 32000
+layers:
+  - id: contour
+    source: contour.contour
+    where: elevation % 200 = 0
+    cut:
+      - {source: topo.landcover, where: "type = 'ice'"}
+      - {source: topo.residential_area}
+    rules:
+      - {name: index, when: elevation % 1000 = 0, draw: [{z: 201, line: {color: index, width: 1}}]}
+      - {name: between, draw: [{z: 200, line: {color: contour, width: 1}}]}
+  - id: contour_ice
+    source: contour.contour
+    where: elevation % 200 = 0
+    within:
+      - {source: topo.landcover, where: "type = 'ice'"}
+    rules: [{draw: [{z: 200, line: {color: stream, width: 1}}]}]
+  - id: stream
+    source: topo.water_line
+    where: type = 'river' and name is not null
+    rules: [{draw: [{z: 215, line: {color: stream, width: 1}}]}]
+  - id: rail
+    source: topo.railway_line
+    where: vehicle_type = 'train' and subtype is null
+    rules: [{draw: [{z: 505, line: {color: rock, width: 1, dash: [3, 1]}}]}]
+  - id: road
+    source: topo.road_line
+    where: highway_number is null and lane_count >= 2
+    cut: &town
+      - {source: topo.residential_area}
+    rules: [{draw: [{z: 507, line: {color: ink, width: 1}}]}]
+  - id: highway
+    source: topo.road_line
+    where: highway_number is not null
+    rules: [{draw: [{z: 508, line: {color: ink, width: 3}}, {z: 514, line: {color: road, width: 1}}]}]
+  - id: track
+    source: topo.track_line
+    cut: *town
+    rules:
+      - {name: vehicle, when: subtype = 'vehicle', draw: []}
+      - {name: route, when: track_type = 'route', draw: [{z: 520, line: {color: track, width: 2, dash: [2, 3]}}]}
+      - {name: foot, draw: [{z: 520, line: {color: track, width: 2, dash: [3, 1]}}]}

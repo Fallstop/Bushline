@@ -1,0 +1,15 @@
+# 64 m per pixel: 17 km across the screen. Range, coast and road.
+scale: 64000
+layers:
+  - id: stream
+    source: topo.water_line
+    where: type = 'river' and contains(name, 'River')
+    rules: [{draw: [{z: 215, line: {color: stream, width: 1}}]}]
+  - id: highway
+    source: topo.road_line
+    where: highway_number is not null
+    rules: [{draw: [{z: 508, line: {color: ink, width: 3}}, {z: 514, line: {color: road, width: 1}}]}]
+  - id: track
+    source: topo.track_line
+    where: subtype != 'vehicle'
+    rules: [{draw: [{z: 520, line: {color: track, width: 1}}]}]

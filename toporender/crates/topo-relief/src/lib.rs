@@ -1,5 +1,4 @@
 //! Spatial relief catalogue with a bounded decoded-sheet cache per worker.
-use crate::packarea::overlaps;
 use anyhow::{Context, Result, bail};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -109,7 +108,7 @@ impl RasterSource for Relief {
         }
         self.index()?;
         let entries = self.entries.as_ref().unwrap().clone();
-        let hits: Vec<_> = entries.iter().enumerate().filter(|(_, e)| overlaps(&e.bbox(), &bbox)).collect();
+        let hits: Vec<_> = entries.iter().enumerate().filter(|(_, e)| e.bbox().overlaps(&bbox)).collect();
         let Some((_, first)) = hits.first() else {
             return Ok(None);
         };

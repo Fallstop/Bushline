@@ -129,7 +129,7 @@ As calibrated against the rasters:
 ## Expressions
 
 SQL-like: `= != < <= > >=`, `and or not`, `is [not] null`, `[not] in (...)`,
-`+ - * / %`, `length(text)`, `if(cond, a, b)`. Strings use single quotes;
+`+ - * / %`, `length(text)`, `contains(text, part)`, `if(cond, a, b)`. Strings use single quotes;
 double quotes name a column. Comparing with NULL is never true, and `not` of such a
 comparison is not true either, so test `status is null` explicitly. An unknown column is an
 error.

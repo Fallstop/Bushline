@@ -6,7 +6,6 @@ mod netcmd;
 mod packarea;
 mod packbuild;
 mod packcmd;
-mod relief;
 mod report;
 mod sheet;
 
@@ -246,7 +245,7 @@ pub(crate) struct Session {
     pub(crate) source: GpkgSource,
     symbols: PathBuf,
     pub(crate) rasters: PathBuf,
-    relief: relief::Relief,
+    relief: topo_relief::Relief,
     registration: [f64; 2],
     pub(crate) fonts: BTreeMap<String, Vec<u8>>,
     /// Where the GeoPackages and fonts were read from.
@@ -277,7 +276,7 @@ impl Session {
             rasters: env.rasters.clone().unwrap_or_else(|| sources.join(raster_dir)),
             fonts,
             registration: [env.registration.first().copied().unwrap_or(0.0), env.registration.get(1).copied().unwrap_or(0.0)],
-            relief: relief::Relief::new(env.relief.clone().unwrap_or_else(|| sources.join(relief_dir))),
+            relief: topo_relief::Relief::new(env.relief.clone().unwrap_or_else(|| sources.join(relief_dir))),
             style,
             env: env.clone(),
         })
