@@ -3,17 +3,19 @@
 # that of `blood` on the PATH if it is the right version, else build/blood,
 # where it is fetched first if it is not there yet:
 #   PATH="$(tooling/blood.sh):$PATH"
-# To move to another version, change both lines below: the sum is the archive's
-# in the SHA256SUMS.txt of its GitHub release.
+# The version is the one that toporender/blood/workspace.blood names. To move to
+# another, change it there and the sum below, which is the archive's in the
+# SHA256SUMS.txt of its GitHub release.
 set -eu
-version=0.0.19
-sum=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+root=$(cd "$(dirname "$0")/.." && pwd)
+version=$(sed -n 's/^.*toolchain: "\([0-9.]*\)".*$/\1/p' "$root/toporender/blood/workspace.blood")
+sum=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+[ -n "$version" ] || { echo "toporender/blood/workspace.blood names no compiler" >&2; exit 1; }
 
 case "$(blood --version 2>/dev/null)" in
     "blood $version "*) dirname "$(command -v blood)"; exit ;;
 esac
 [ "$(uname -sm)" = "Linux x86_64" ] || { echo "The pinned Blood archive is for Linux on x86_64" >&2; exit 1; }
-root=$(cd "$(dirname "$0")/.." && pwd)
 dir="$root/build/blood/$version"
 if [ ! -x "$dir/blood" ]; then
     mkdir -p "$root/build/blood"
