@@ -1,0 +1,61 @@
+namespace watchbuild
+
+/// Where an edge of a polygon crosses a row: the first pixel whose middle is not left of it.
+@derive(Copy)
+priv struct Crossing { row: u32, x: i32 }
+
+/// Fills one polygon after another.
+pub struct Filler {
+    priv crossings: Vec<Crossing>
+    /// Where each row's crossings end in `xs`, after a 0.
+    priv ends: Vec<u32>
+    priv xs: Vec<i32>
+}
+
+pub fn Filler.new() -> Filler { Filler { crossings: [], ends: [], xs: [] } }
+
+/// Add a ring of the polygon to fill, in pixels of `c`.
+pub fn Filler.add(mut f: Filler, ring: [carto.Spot], c: Canvas) {
+    if ring.is_empty() { return }
+    let (wide, high) = (c.wide.to_f64(), c.high.to_f64())
+    for i in 0..ring.len() {
+        let (p, q) = (ring[i], ring[if i + 1 < ring.len() { i + 1 } else { 0 }])
+        let (a, b) = if p.y <= q.y { (p, q) } else { (q, p) }
+        // The rows whose middles lie between the ends.
+        let (first, last) = ((a.y - 0.5).ceil().max(0.0), (b.y - 0.5).ceil().min(high))
+        if !(first < last) { continue }
+        for y in first.to_i64()..last.to_i64() {
+            let part = (y.to_f64() + 0.5 - a.y) / (b.y - a.y)
+            let x = (a.x + (b.x - a.x) * part - 0.5).ceil()
+            f.crossings.push(Crossing { row: y.to_u32(), x: x.max(0.0).min(wide).to_i32() })
+        }
+    }
+}
+
+/// Fill the pixels whose middles are inside, by the even-odd rule, and forget the polygon.
+pub fn Filler.fill(mut f: Filler, mut c: Canvas, ink: Ink) {
+    if f.crossings.is_empty() { return }
+    let rows = c.high.to_u64()
+    refill(mut f.ends, rows + 1, 0u32)
+    for at in f.crossings { f.ends[at.row.to_u64() + 1] += 1 }
+    for y in 0..rows { f.ends[y + 1] += f.ends[y] }
+    refill(mut f.xs, f.crossings.len(), 0i32)
+    // Each row's end is its start until its crossings are in.
+    for at in f.crossings {
+        let row = at.row.to_u64()
+        f.xs[f.ends[row].to_u64()] = at.x
+        f.ends[row] += 1
+    }
+    f.crossings.clear()
+    let start: u64 = 0
+    for y in 0..rows {
+        let end = f.ends[y].to_u64()
+        if end - start > 1 {
+            std.slice.sort_i32(mut f.xs.items.slice_mut(start, end))
+            for i in 0..(end - start) / 2 {
+                c.run(y.to_i64(), f.xs[start + 2 * i].to_i64(), f.xs[start + 2 * i + 1].to_i64(), ink)
+            }
+        }
+        start = end
+    }
+}

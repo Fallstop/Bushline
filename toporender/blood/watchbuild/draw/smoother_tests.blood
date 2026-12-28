@@ -1,0 +1,63 @@
+namespace watchbuild
+
+/// One pass over lines of `len` samples `step` apart, which lie `stride` apart themselves.
+priv fn plain_pass(from: [f32], mut to: [f32], reach: u64, len: u64, count: u64, step: u64, stride: u64) {
+    for line in 0..count {
+        let sum: f32 = 0.0
+        for i in 0..std.num.min(reach + 1, len) { sum += from[line * stride + i * step] }
+        for i in 0..len {
+            let low = if i > reach { i - reach } else { 0 }
+            to[line * stride + i * step] = sum / (std.num.min(i + reach, len - 1) - low + 1).to_f32()
+            if i + reach + 1 < len { sum += from[line * stride + (i + reach + 1) * step] }
+            if i >= reach { sum -= from[line * stride + (i - reach) * step] }
+        }
+    }
+}
+
+/// Reference: two rounds of a pass across all of a relief and a pass down it.
+priv fn plain_smooth(relief: carto.Samples, reach: u64) -> Vec<f32> {
+    let (w, h) = (relief.width.to_u64(), relief.height.to_u64())
+    let (a, b): (Vec<f32>, Vec<f32>) = ([s.to_f32() for s in relief.data], Vec.filled(w * h, 0.0f32))
+    for _ in 0..2 {
+        plain_pass(a, mut b, reach, w, h, 1, w)
+        plain_pass(b, mut a, reach, h, w, w, 1)
+    }
+    a
+}
+
+test "relief is smoothed as four plain passes smooth it" (seed: u64) {
+    let (rng, smoother) = (std.rand.seeded(seed), Smoother.new())
+    for trial in 0u64..60 {
+        // From wider than its box to narrower, and samples both finer and coarser than pixels.
+        let (wide, high) = (rng.below(70).to_u32() + 1, rng.below(70).to_u32() + 1)
+        let relief = carto.Samples { corner: topo.Ground { x: 30.0, y: -50.0 }, pixel: 10.0, width: wide, height: high, data: [] }
+        for _ in 0..wide * high { relief.data.push((190 + rng.below(60)).to_u8()) }
+        let metres = [4.0f64, 8.0, 16.0, 64.0, 128.0][trial % 5]
+        let reach = [3u64, 3, 4, 14, 28][trial % 5]
+        let smooth = plain_smooth(relief, reach)
+        // The canvas begins beyond the relief and ends beyond it.
+        let c = small_canvas((20.0 / metres).to_i64(), (30.0 / metres).to_i64(), (720.0 / metres).to_i64(), (730.0 / metres).to_i64())
+        for i in 0..c.px.len() { c.px[i] = (i % 16).to_u8() }
+        let before = c.px.clone()
+        smoother.shade(relief, metres, mut c)
+        for i in 0..c.px.len() {
+            let (x, y) = (c.left + i.to_i64() % c.wide, c.top + i.to_i64() / c.wide)
+            let (column, row) = (((x.to_f64() + 0.5) * metres - 30.0) / 10.0, (-50.0 + (y.to_f64() + 0.5) * metres) / 10.0)
+            let on = column > -1.0 && row > -1.0 && column < wide.to_f64() && row < high.to_f64()
+            let dark = on && smooth[row.to_u64() * wide.to_u64() + column.to_u64()] < SHADE_BELOW
+            let was = before[i]
+            assert c.px[i] == if dark && (was == PAPER || was == FOREST || was == SCRUB) { was + 1 } else { was }
+        }
+    }
+}
+
+test "relief that is flat stays as it is" {
+    let relief = carto.Samples { corner: topo.Ground { x: 0.0, y: 0.0 }, pixel: 10.0, width: 40, height: 40, data: Vec.filled(1600, 215u8) }
+    let (c, smoother) = (small_canvas(0, 0, 100, 100), Smoother.new())
+    smoother.shade(relief, 4.0, mut c)
+    assert c.px.all({ p => p == PAPER_SHADE })
+    relief.data = Vec.filled(1600, 216u8)
+    c.start(Frame { left: 0, top: 0, wide: 100, high: 100 })
+    smoother.shade(relief, 4.0, mut c)
+    assert c.px.all({ p => p == PAPER })
+}

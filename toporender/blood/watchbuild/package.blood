@@ -1,0 +1,14 @@
+/// The `topo-watch` program: draws the watch's map of the whole country from LINZ's data, and packs it with its names.
+Package {
+    name: "watchbuild"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "topo" }
+        Dep { name: "carto" }
+        Dep { name: "linz", allow_ffi: true }
+        Dep { name: "watch" }
+        Dep { name: "proof" }
+    ]
+    // Its workers provide the readers of `linz`, which work with the C library.
+    ffi: Ffi { symbols: [] }
+}
