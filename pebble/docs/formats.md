@@ -204,7 +204,7 @@ The phone may have two who answer the watch's app: the phone script, and Bushlin
             u32 what it answers now, a bit for each: 3 TILES, 8 KEEP, 10 PHONE, 24 + n ROUTE from n
 0xc3 TILES, 0xc8 KEEP   as from the script: as many tiles as fit in Room, in the order they were asked for
 0xc6 ROUTE  u8 from;  u32 id;  a Route blob
-0xca PHONE  u8 state: 0 no walk, 1 being recorded, 2 paused, 3 stopped by itself, and only its own screen can carry on
+0xca PHONE  u8 state: 0 no walk, 1 being recorded, 2 paused, 3 stopped by itself or could not be saved, and only the phone's own screen can carry on
             u8 flags: 1 it follows a route
             u32 started      when the walk began, which is its id, or 0
             u32 metres       walked
