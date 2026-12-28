@@ -28,7 +28,8 @@ const CLOSED = 0x80, ALERT = 0x40, ASIDE = 0x20;  // with the kind of a stop
 const ASIDE_M = 100;            // off the line, for a stop to be a turn-off
 const DAY = /^(.*), (\w+ \d+ \w+(?:, \d\d:\d\d)?)$/;  // as walkName ends one
 
-export interface OwnRoute { id: number; name: string; metres: number; climb: number; minutes: number }
+/** `given`: Bushline has it in its Library. */
+export interface OwnRoute { id: number; name: string; metres: number; climb: number; minutes: number; given?: boolean }
 type GuideWalk = [id: number, e: number, n: number, name: string, time: string, distance: string, difficulty: string, flags: number, offset: number, length: number];
 interface Kept extends OwnRoute { e: number; n: number; size: number }
 
@@ -157,19 +158,19 @@ export class Routes {
   }
 
   private async kept(id: number): Promise<Uint8Array> {
-    const blob = this.store.get<string>('route/' + id);
-    if (!blob) throw new Sorry(SORRY.gone);
-    return fromBase64(blob);
+    const route = this.bytes(id);
+    if (!route) throw new Sorry(SORRY.gone);
+    return route;
   }
 
   private index(): Kept[] { return this.store.get<Kept[]>(INDEX) ?? []; }
 
-  /** Your own routes and then your recorded walks, for LIST. */
-  rows(): Row[] {
-    const line = { flags: PLACE.line, height: null };
-    return this.index()
+  /** Your own routes and then your recorded walks, for LIST: all, or the `rest` that Bushline has not got. */
+  rows(rest = false): Row[] {
+    const line = { flags: PLACE.line, height: null }, wanted = ({ given }: { given?: boolean }) => !rest || !given;
+    return this.index().filter(wanted)
       .map((route): Row => ({ ...line, id: route.id, kind: KIND.route, e: route.e, n: route.n, name: route.name, note: `${distanceWords(route.metres)}, ${walkWords(route.minutes)}` }))
-      .concat(this.walks.all().map((walk) => {
+      .concat(this.walks.all().filter(wanted).map((walk) => {
         // A long name is cut, and the day is what tells two walks from one hut apart.
         const [, name, day] = DAY.exec(walk.name) ?? [, walk.name, ''];
         const figures = [day, distanceWords(walk.metres), elapsedWords(walk.seconds)].filter((words) => words);
@@ -179,7 +180,19 @@ export class Routes {
   }
 
   own(): OwnRoute[] {
-    return this.index().map(({ id, name, metres, climb, minutes }) => ({ id, name, metres, climb, minutes }));
+    return this.index().map(({ e, n, size, ...route }) => route);
+  }
+
+  bytes(id: number): Uint8Array | null {
+    const blob = this.store.get<string>('route/' + id);
+    return blob ? fromBase64(blob) : null;
+  }
+
+  /** Bushline has this one, or none of them any more. */
+  give(id: number | null): void {
+    const index = this.index();
+    for (const route of index) if (id === null || route.id === id) route.given = id !== null;
+    this.store.set(INDEX, index);
   }
 
   /** Adds what a GPX file holds. Throws an Error worded for the wearer if there is nothing to follow in it. */
@@ -213,13 +226,16 @@ export class Routes {
     return added.map(({ route: { id, name, metres, climb, minutes } }) => ({ id, name, metres, climb, minutes }));
   }
 
-  /** All of them or none. */
+  /** All of them or none. What Bushline has makes room for them, the oldest first. */
   private keep(added: { route: Kept; blob: string }[]): void {
-    const ids = added.map(({ route }) => route.id);
-    const index = added.map(({ route }) => route).concat(this.index().filter((route) => ids.indexOf(route.id) < 0));
-    const room = index.reduce((sum, route) => sum + route.size, 0) <= ROOM;
-    const known = this.index().map((route) => route.id);
-    if (room && added.every(({ route, blob }) => this.store.set('route/' + route.id, blob)) && this.store.set(INDEX, index)) return;
+    const ids = added.map(({ route }) => route.id), known = this.index().map((route) => route.id);
+    let index = added.map(({ route }) => route).concat(this.index().filter((route) => ids.indexOf(route.id) < 0));
+    const over = () => index.reduce((sum, route) => sum + route.size, 0) > ROOM;
+    for (const route of index.filter((one) => one.given).reverse()) if (over()) index = index.filter((one) => one !== route);
+    if (!over() && added.every(({ route, blob }) => this.store.set('route/' + route.id, blob)) && this.store.set(INDEX, index)) {
+      for (const id of known) if (!index.some((route) => route.id === id)) this.store.remove('route/' + id);
+      return;
+    }
     for (const id of ids) if (known.indexOf(id) < 0) this.store.remove('route/' + id);
     throw new Error('There is no room for this. Remove a route first');
   }
