@@ -11,7 +11,7 @@
 # --base draws nothing: it makes the base again from the map that is published,
 # and names it in watch.json beside what is there. That takes seconds.
 #
-# The whole country takes some 10 minutes. Environment: TOPO_BUILD (work area),
+# The whole country takes some 5 minutes. Environment: TOPO_BUILD (work area),
 # TOPO_PACKS (served directory), WATCH_THREADS (default: half the processors).
 set -euo pipefail
 cd "$(dirname "$0")/.."
