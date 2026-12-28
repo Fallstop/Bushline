@@ -15,6 +15,12 @@ pub layer Source.Best: Source needs { vk.Api, vk.Memory } {
     fn close(move held: Held) { held.shut() }
 }
 
+/// The same with a driver that draws on the processor, to see what a machine without a GPU does.
+pub layer Source.Software: Source needs { vk.Api, vk.Memory } {
+    fn open() -> Held fails { topo.PressError } { Held { gpu: Shared.new_mutex(gpu_open(.None, [], true)?) } }
+    fn close(move held: Held) { held.shut() }
+}
+
 /// A GPU held for longer than the press, which finds everything as the press before it left it.
 pub layer Source.Kept(kept: view Held): Source needs { vk.Api, vk.Memory } {
     fn open() -> Held fails { topo.PressError } { Held { gpu: kept.gpu.share() } }
