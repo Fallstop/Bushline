@@ -28,8 +28,10 @@ test "a sheet says its place and edition, and gives its pixels" {
         assert s.code == "BP25" && s.width == 4 && s.height == 3 && s.pixel == 10.0
         assert s.corner == topo.Ground { x: 1_800_000.0, y: 5_400_000.0 }
         assert s.edition == "Edition 1.02 Published 2019" && s.year() == 2019
-        s.edition = "Edition 1.02"
-        assert s.year() == 0
+        for edition in ["Edition 1.02", "Published ", "Published 201", "Published 20\u{2019}19"] {
+            s.edition = edition.clone()
+            assert s.year() == 0
+        }
         assert s.rgb(1, 1, 2, 2)? == [pixels[i] for i in [15u64, 16, 17, 18, 19, 20, 27, 28, 29, 30, 31, 32]]
         assert (try s.rgb(3, 0, 2, 1)).err() is .Some(e) && e.why == "$path: the window reaches outside the picture"
         // A sheet of relief is no map sheet.
