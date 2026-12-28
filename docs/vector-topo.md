@@ -198,11 +198,11 @@ times there say nothing about a phone.
 
 `toporender/blood/app/player` plays MapLibre and the app to the library that the app loads, built for a desktop: a Vulkan
 instance, device and render pass of its own, and the callbacks in the order MapLibre makes them. It draws both packs, turns the
-surface, changes the render pass and the packs, removes and returns the layer, and closes it while blocks are on their way. It
-takes away the network, the device, the GPU's memory and its pipelines, spoils tiles and makes the renderer trap. After each it
-compares the picture, byte for byte, and at the end no worker may be left. Under Vulkan's validation layer, which comes with
-Android's emulator, it also fails on any complaint, synchronisation included. It says so if it finds no such layer. It needs a
-GPU, and both packs as files.
+surface, changes the render pass and the packs, has two layers at once, removes and returns the layer, and closes it while blocks
+are on their way. It takes away the network, the device, the GPU's memory and its pipelines, spoils tiles and makes the renderer
+trap. Like MapLibre it draws another frame only when the layer asks for one. After each step it compares the picture, byte for
+byte, and at the end no worker may be left. Under Vulkan's validation layer, which comes with Android's emulator, it also fails
+on any complaint, synchronisation included. It says so if it finds no such layer. It needs a GPU, and both packs as files.
 
 ```sh
 PATH="$(tooling/blood.sh):$PATH"

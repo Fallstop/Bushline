@@ -7,6 +7,32 @@ priv fn kit_stage(l: Layer) -> Stage needs { Around } {
     stage
 }
 
+/// Two thousand turns with the stage of a handle's layer, which comes back.
+priv fn kit_turns(handle: u64) -> Option<Layer> needs { Pthread } {
+    let .Some(l) = layer_of(handle) else { return .None }
+    for _ in 0..2000 { stage_turn(l) { mut s => s.unplaced += 1 } }
+    .Some(move l)
+}
+
+test "render threads that share a stage wait for each other" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, std.tasks.PoolTasks, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let handle = kit_handle(l)
+        scope {
+            let (a, b) = (fork { kit_turns(handle) }, fork { kit_turns(handle) })
+            match move std.tasks.Task.join_ok(move a) { .Some(l) => layer_release(move l), .None => {} }
+            match move std.tasks.Task.join_ok(move b) { .Some(l) => layer_release(move l), .None => {} }
+        }
+        let turns: u32 = 0
+        stage_turn(l) { mut s => turns = s.unplaced }
+        assert turns == 4000
+        layer_close(handle)
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
 test "packs are taken by the next frame, and again on another device" {
     let state = sham_new()
     provide { std.sys.Clock.Test, Pthread, Sham(state) } {

@@ -72,3 +72,19 @@ priv fn scene_changes(mut s: Stage, still: [u8]) needs { Around } fails { Player
     second.deinitialize()
     second.destroy()
 }
+
+/// Two layers on one map, as when a style takes the place of another: each has its own tiles, packs and end.
+priv fn scene_two(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    let first = s.place()?
+    let second = s.place()?
+    s.settle([first.host, second.host], NEAR)?
+    let stats = [first.layer.stats()?, second.layer.stats()?]
+    s.check("two layers at once both draw", stats[0].missing + stats[1].missing == 0 && stats[0].cells > 0 && stats[1].cells > 0)
+    let gone = second.layer.clear_pack(0)
+    s.settle([first.host, second.host], NEAR)?
+    s.check("the first shows its map where the second has no pack", gone && std.slice.eq(s.rig.picture()?, still))
+    first.remove()
+    s.set_packs(second.layer)?
+    s.check("the second goes on after the first", s.shows(second.host, still)?)
+    second.remove()
+}

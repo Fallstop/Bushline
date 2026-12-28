@@ -40,32 +40,43 @@ priv fn scene_closing(mut s: Stage, still: [u8]) needs { Around } fails { Player
     s.check("forty maps closed at once let go of the app and end their threads", s.quiet()?)
     let p = s.place()?
     s.check("and the next still shows the same", s.shows(p.host, still)?)
+    let (hired, lowered) = layer_threads()?
+    let before = s.left()
+    s.check("its workers give way to the frame", lowered > 0)
     p.remove()
-    s.check("and ends too", s.quiet()?)
-    say("      ${s.guest.desk.with { d => d.left.load(.Relaxed) }} threads have told the app that they end")
+    // Java ends the app if a thread that it knows goes without a word.
+    s.check("and ends too, and so say its $hired threads", s.quiet()? && hired > 0 && s.left() - before == hired.to_u32())
 }
 
 /// Blocks that the app is fetching.
 priv fn Stage.busy(s: Stage) -> u32 { s.guest.desk.with { d => d.busy.load(.Acquire) } }
 
+/// Threads that have told the app that they end.
+priv fn Stage.left(s: Stage) -> u32 { s.guest.desk.with { d => d.left.load(.Relaxed) } }
+
 /// Whether within five seconds no layer holds the app and no thread of one is left.
 pub fn Stage.quiet(s: Stage) -> bool needs { Around } fails { std.sys.IoError } {
     for _ in 0u32..500 {
-        if s.guest.desk.with({ d => d.held.load(.Acquire) }) == 0 && layer_threads()? == 0 { return true }
+        if s.guest.desk.with({ d => d.held.load(.Acquire) }) == 0 && layer_threads()?.0 == 0 { return true }
         sleep_ms(10)
     }
     false
 }
 
-/// Threads of this process that a layer has named.
-priv fn layer_threads() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
-    let count: u64 = 0
+/// Threads of this process that a layer has named, and how many of them run at a lower priority, as all do if this program does.
+priv fn layer_threads() -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (all, lowered) = (0u64, 0u64)
     for task in std.sys.Fs.list("/proc/self/task")? {
         // It may end between the two calls.
-        let .Some(name) = (try std.sys.Fs.read("/proc/self/task/${task.name}/comm")).ok() else { continue }
-        if std.bytes.starts_with(name, b"topo") { count += 1 }
+        let .Some(stat) = (try std.sys.Fs.read("/proc/self/task/${task.name}/stat")).ok() else { continue }
+        let words = std.text.split_whitespace(std.text.from_utf8_lossy(stat))
+        // The second is the name, and the 19th is higher for less.
+        if words[1].starts_with("(topo") {
+            all += 1
+            if words[18] == "10" { lowered += 1 }
+        }
     }
-    count
+    (all, lowered)
 }
 
 /// Vulkan says itself that the device is lost.

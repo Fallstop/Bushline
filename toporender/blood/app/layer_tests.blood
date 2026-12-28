@@ -73,3 +73,20 @@ test "a handle is good until it is closed, and what else holds the layer goes on
 }
 
 priv fn kit_handle(l: Layer) -> u64 needs { Around } { box_shared(layer_share(l)) { move back => layer_release(move back) } }
+
+test "a turn that traps is the layer's last" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let user = kit_handle(l)
+        host_stop(0, "prepare", "trap: a bug")
+        assert sham_told(state) == "" && !layer_failed(l)
+        host_stop(user, "prepare", "trap: a bug")
+        host_stop(user, "render", "trap: another")
+        assert sham_told(state) == "Error: stopped in prepare: trap: a bug\ndetail 2" && layer_failed(l)
+        layer_close(user)
+        layer_release(move l)
+        assert sham_told(state) == "release 9"
+    }
+    Shared.release_mutex(move state)
+}

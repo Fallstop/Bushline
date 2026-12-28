@@ -58,12 +58,13 @@ priv fn host_for_maplibre(l: Layer) -> u64 needs { Around, Linker, HostCalls } {
     HostCalls.factory(factory, host_new(l))
 }
 
-/// See what came of a turn: 0 for a trap, which is the end of the layer.
-priv fn host_turned(user: u64, turn: str, answer: i32) needs { Around, LastTrap } {
-    if answer != 0 { return }
-    let why = Refused { status: 0, trap: trap_text() }
+/// See what came of a turn: 0 for a trap.
+priv fn host_turned(user: u64, turn: str, answer: i32) needs { Around, LastTrap } { if answer == 0 { host_stop(user, turn, trap_text()) } }
+
+/// A turn that trapped is the end of the layer.
+priv fn host_stop(user: u64, turn: str, trap: str) needs { Around } {
     let .Some(l) = layer_of(user) else { return }
-    layer_fail(l, "stopped in $turn: ${why.text()}")
+    layer_fail(l, "stopped in $turn: $trap")
     layer_release(move l)
 }
 

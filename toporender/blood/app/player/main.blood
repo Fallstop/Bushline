@@ -61,6 +61,7 @@ priv fn stage_play(args: [str], cost: bool) -> u32 needs { Around, Loader, std.s
 priv fn scenes(mut s: Stage) needs { Around } fails { PlayerError, std.sys.IoError } {
     let still = scene_pictures(mut s)?
     scene_changes(mut s, still)?
+    scene_two(mut s, still)?
     scene_network(mut s, still)?
     scene_pipelines(mut s, still)?
     scene_leaving(mut s, still)?

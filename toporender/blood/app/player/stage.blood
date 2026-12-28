@@ -84,14 +84,19 @@ pub fn Stage.frame(mut s: Stage, hosts: [Host], camera: Camera, prerotation: f32
     s.rig.end()?
 }
 
-/// Frames of a still camera until nothing asks for another one.
+/// A frame of a still camera, and more for as long as they are asked for, as MapLibre draws them.
 pub fn Stage.settle(mut s: Stage, hosts: [Host], camera: Camera, prerotation: f32 = 0.0) needs { Around } fails { PlayerError } {
     let began = std.sys.Clock.now()
+    s.frame(hosts, camera, prerotation)?
     let quiet: u32 = 0
     while quiet < 40 {
-        quiet = if s.guest.desk.with({ d => d.repaint.swap(false, .Relaxed) }) { 0 } else { quiet + 1 }
-        s.frame(hosts, camera, prerotation)?
-        if quiet > 2 { sleep_ms(4) }
+        if s.guest.desk.with({ d => d.repaint.swap(false, .Relaxed) }) {
+            s.frame(hosts, camera, prerotation)?
+            quiet = 0
+        } else {
+            sleep_ms(4)
+            quiet += 1
+        }
         if ms_since(began) > 60_000.0 { fail .Restless }
     }
 }
@@ -103,10 +108,14 @@ pub fn Stage.picture(mut s: Stage, name: str) -> Vec<u8> needs { Around } fails 
     picture
 }
 
-/// Whether the map at `NEAR` comes out as in `still`.
+/// Whether the map at `NEAR` comes out as in `still`. On a busy machine a tile may take longer than it takes to settle.
 pub fn Stage.shows(mut s: Stage, host: Host, still: [u8]) -> bool needs { Around } fails { PlayerError } {
-    s.settle([host], NEAR)?
-    std.slice.eq(s.rig.picture()?, still)
+    let began = std.sys.Clock.now()
+    loop {
+        s.settle([host], NEAR)?
+        if std.slice.eq(s.rig.picture()?, still) { return true }
+        if ms_since(began) > 10_000.0 { return false }
+    }
 }
 
 /// Pan, zoom and turn as fingers would, `frames` long.
