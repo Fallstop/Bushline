@@ -7,6 +7,7 @@ import os
 import struct
 import subprocess
 import time
+import zlib
 from pathlib import Path
 
 IDLE, RECORDS, PAUSED, STOPPED = range(4)
@@ -62,7 +63,8 @@ class Walk:
         self.stubborn = do == "refuses"
         if do in ("walks", "follows"):
             self.blob = bytes.fromhex(order["route"])
-            self.route = order["number"] if self.blob else 0
+            # The same one has the same number whenever it is followed.
+            self.route = zlib.crc32(self.blob)
         if do == "walks":
             self.state, self.started, self.metres, self.line = RECORDS, int(time.time()), 0.0, []
         elif self.started:
@@ -84,6 +86,7 @@ class Walk:
             self.state = RECORDS
         elif do == END:
             self.state, self.started, self.metres, self.line = IDLE, 0, 0.0, []
+            self.route, self.blob = 0, b""
 
     def asked(self, do, started):
         """Whether it does what the watch asks."""
