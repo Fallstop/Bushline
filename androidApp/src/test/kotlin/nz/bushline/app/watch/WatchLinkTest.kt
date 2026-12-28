@@ -157,6 +157,21 @@ class WatchLinkTest {
         assertEquals("TILES of 7: 6 sent, 1 not here, 104 bytes in 5 messages, 1 drawn from new, 5 drawn from old", "$question")
     }
 
+    /** A newer question takes its place, and it is logged, on another thread than the one that draws for it. */
+    @Test fun drawingChangesNothingOfWhatIsLogged() {
+        val during = mutableSetOf<String>()
+        lateinit var question: WatchQuestion
+        val tiles = object : WatchTiles {
+            override val holding = MutableStateFlow(ready)
+            override fun tile(key: TileKey) = WatchTile.Drawn(ByteArray(10), "new").also { during += "$question" }
+        }
+        question = WatchQuestion(3, keys(0, 1, 2).hexToByteArray(), 0)
+        val message = question.next(tiles, 1900) { 0 }!!
+        assertEquals(setOf("TILES of 3: 0 sent, 0 not here, 0 bytes in 0 messages"), during)
+        question.taken(message)
+        assertEquals("TILES of 3: 3 sent, 0 not here, 51 bytes in 1 messages, 3 drawn from new", "$question")
+    }
+
     /** The lengths of the tiles in an answer. */
     private fun tiles(hex: String): List<Int> {
         val body = hex.hexToByteArray()
