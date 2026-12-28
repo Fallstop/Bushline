@@ -173,7 +173,7 @@ pub fn Server.reply(mut s: Server, mut asked: Asked, given: Given, who: Waiter) 
         .Ready(a) => a,
         .Wait(need) if asked.rounds < MOST_ROUNDS => {
             asked.rounds += 1
-            s.wait_for(need, who)
+            if s.obtain(need, who) is .Some(got) { return s.reply(mut asked, got, who) }
             return .None
         },
         .Wait(_) => {
@@ -203,6 +203,7 @@ priv fn Server.answer(mut s: Server, i: u64, given: Given) -> bool needs { std.s
     s.conns[i].sent = 0
     answer.head(Staying.of(after, asked.old), s.calendar.date, mut s.conns[i].tx)
     s.conns[i].rest = answer.rest(asked.ask.verb)
+    s.conns[i].warmed = given is .Warmed
     s.hold_part(s.conns[i].rest)
     s.conns[i].phase = .Sending
     if !(asked.ask.verb is .Get) { return true }

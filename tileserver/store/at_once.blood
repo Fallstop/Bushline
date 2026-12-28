@@ -1,0 +1,42 @@
+namespace tiles
+
+/// Directories up to this size are decoded on the reactor thread, which takes some 0.02 ms.
+priv const DECODED_AT_ONCE: u64 = 16 * 1024
+
+/// Do a job on the thread that needs it, if the kernel has all it takes in memory. That is most openings, as each
+/// worker opens for itself, and handing them to another thread takes longer than doing them. `None` when it would have
+/// to wait for the disk or anything is wrong, which the job itself then finds and says.
+pub fn Job.at_once(job: Job, mut scratch: [u8]) -> Option<Done> needs { std.sys.Fs, Kernel } {
+    let outcome: Outcome = match job.work {
+        .Object { path, size } => .Object { fd: open_at_once(path, size) ?? return .None },
+        .Archive { path, size } => {
+            let fd = open_at_once(path, size) ?? return .None
+            // Before the first read: also one that does not wait has the kernel start to read ahead.
+            advise_tiles(fd)
+            let head = std.num.min(size, ARCHIVE_HEAD_BYTES)
+            let front: Option<(Header, Vec<Entry>)> = if read_cached(fd, 0, mut scratch[..head]) == head { (try archive_opening(scratch[..head], size)).ok() } else { .None }
+            let .Some((header, root)) = move front else {
+                std.sys.Fs.close_quiet(move std.os.from_raw(fd))
+                return .None
+            }
+            .Archive { fd, header, root: move root }
+        },
+        .Leaf { fd, place, compression } => {
+            if place.length > DECODED_AT_ONCE || read_cached(fd, place.at, mut scratch[..place.length]) != place.length { return .None }
+            .Leaf { entries: directory_decode(scratch[..place.length], compression) ?? return .None }
+        },
+        _ => return .None,
+    }
+    .Some(Done { need: job.need, outcome: move outcome })
+}
+
+/// Open the published object of this size, if the kernel knows the way to it.
+priv fn open_at_once(path: str, size: u64) -> Option<i32> needs { std.sys.Fs, Kernel } {
+    let fd = open_cached(path) ?? return .None
+    let file = std.os.from_raw(fd)
+    if (std.sys.Fs.size(file) ?? size.wrapping_add(1)) != size {
+        std.sys.Fs.close_quiet(move file)
+        return .None
+    }
+    .Some(std.os.into_raw(move file))
+}

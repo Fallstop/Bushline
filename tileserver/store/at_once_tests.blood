@@ -1,0 +1,91 @@
+namespace tiles
+
+/// Every job that answers to `ask` takes, and whether it can be done without waiting.
+priv fn jobs_of(mut s: Store, ask: Ask) -> (Answer, Vec<(Need, bool)>) needs { std.sys.Fs, Kernel } fails { StoreError } {
+    let out: Vec<(Need, bool)> = []
+    let given: Given = .Nothing
+    let scratch = std.bytes.Bytes.new()
+    for _ in 0..10 {
+        match s.resolve(ask, given, 0) {
+            .Ready(a) => return (a, out),
+            .Broken { why } => fail StoreError { what: move why },
+            .Wait(need) => {
+                let job = s.job(need)
+                let done = job.at_once(mut s.scratch)
+                out.push((need, done is .Some(_)))
+                given = s.take(move done ?? job.run(mut scratch), 0)
+            },
+        }
+    }
+    fail StoreError { what: "it never settles" }
+}
+
+/// The names of the jobs that could be done at once and of those that could not.
+priv fn split_jobs(jobs: Vec<(Need, bool)>) -> (str, str) {
+    let at_once: Vec<str> = []
+    let later: Vec<str> = []
+    for (need, quick) in jobs {
+        let name = match need { .Snapshot => "snapshot", .Archive { .. } => "archive", .Leaf { .. } => "leaf", .Tile { .. } => "tile", .Object { .. } => "object", _ => "other" }
+        if quick { at_once.push(name) } else { later.push(name) }
+    }
+    (std.text.join(at_once, " "), std.text.join(later, " "))
+}
+
+test "what the kernel has in memory takes no other thread, and gives the same" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("one")
+        // Some of the tiles are behind a leaf. They are large, as btrfs keeps small files where it always has them.
+        let large = counted_bytes(100_000)
+        let tiles = [(Spot { z: 12, x: 1, y: 0 }, tile_at(12, 1)), (Spot { z: 13, x: 2, y: 0 }, large.clone()), (Spot { z: 13, x: 3, y: 0 }, tile_at(13, 3))]
+        stock.cells[1].2 = archive_of(tiles.to_vec(), 2)
+        stock.write(dir)?
+        let ask = get("/v1/r/one/t/osm/13/3/0")
+
+        let warm = Store.new(dir)
+        let (a, first) = jobs_of(mut warm, ask)?
+        assert split_jobs(first) == ("archive leaf", "snapshot") && a.payload is .Scratch
+        assert warm.scratch[..a.length ?? 0] == tile_at(13, 3).view_of()
+
+        let file = std.sys.Fs.open((Named { kind: .Archive, tag: Tag.of(stock.cells[1].2) }).path(dir), .Read)?
+        defer std.sys.Fs.close_quiet(move file)
+        chill(file)?
+        let cold = Store.new(dir)
+        let (b, second) = jobs_of(mut cold, ask)?
+        assert split_jobs(second).1.starts_with("snapshot archive")
+        assert b.status == 200 && b.tag == a.tag && b.length == a.length
+
+        // An open archive that is not in memory any more. This tile is behind the other leaf.
+        chill(file)?
+        let (c, third) = jobs_of(mut cold, get("/v1/r/one/t/osm/13/2/0"))?
+        assert split_jobs(third) == ("", "leaf tile") && c.payload is .File { .. } && c.tag == .Some(Tag.of(large))
+        let (d, none) = jobs_of(mut cold, get("/v1/r/one/t/osm/13/2/0"))?
+        assert none.is_empty() && d == c
+
+        let object = get((Named { kind: .Archive, tag: Tag.of(stock.cells[1].2) }).url())
+        assert split_jobs(jobs_of(mut cold, object)?.1) == ("object", "")
+    }
+}
+
+test "what is wrong with a file is left to the job that says it" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let scratch: Vec<u8> = Vec.filled(SCRATCH_BYTES, 0)
+        let bytes: Vec<u8> = Vec.filled(1000, 5)
+        let tag = stock_file("$dir/file", bytes)?.sha256
+        let need: Need = .Archive { tag, size: 1000 }
+        let missing = Job { need, work: .Archive { path: "$dir/none", size: 1000 } }
+        assert missing.at_once(mut scratch) is .None && missing.run(mut std.bytes.Bytes.new()).outcome is .Missing
+        let longer = Job { need, work: .Archive { path: "$dir/file", size: 1001 } }
+        assert longer.at_once(mut scratch) is .None && longer.run(mut std.bytes.Bytes.new()).outcome is .Failed { .. }
+        let other = Job { need, work: .Archive { path: "$dir/file", size: 1000 } }
+        assert other.at_once(mut scratch) is .None && other.run(mut std.bytes.Bytes.new()).outcome is .Failed { .. }
+        // A large directory is not for the thread that answers.
+        let fd = std.sys.Fs.open("$dir/file", .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let leaf = Job { need, work: .Leaf { fd: fd.borrow().raw_fd(), place: Section { at: 0, length: DECODED_AT_ONCE + 1 }, compression: .None } }
+        assert leaf.at_once(mut scratch) is .None
+    }
+}

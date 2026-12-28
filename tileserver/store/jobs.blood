@@ -13,6 +13,8 @@ pub enum Need {
     Leaf { file: u32, tag: Tag, place: Section, compression: Compression }
     /// These bytes of a file in the page cache.
     Warm { file: u32, place: Section }
+    /// A tile in the page cache, and its tag.
+    Tile { file: u32, archive: Tag, place: Section }
     /// The tile addresses of an open archive.
     Page { page: Page, file: u32 }
 }
@@ -26,6 +28,7 @@ pub enum Work {
     Archive { path: str, size: u64 }
     Leaf { fd: i32, place: Section, compression: Compression }
     Warm { fd: i32, place: Section }
+    Tile { fd: i32, place: Section }
     Page { page: Page, fd: i32, header: Header, root: Vec<Entry> }
     /// Freeing a large snapshot takes a while.
     Forget { old: Snapshot }
@@ -42,6 +45,7 @@ pub enum Outcome {
     Archive { fd: i32, header: Header, root: Vec<Entry> }
     Leaf { entries: Vec<Entry> }
     Warm
+    Tile { tag: Tag }
     Page { bytes: Vec<u8>, tag: Tag }
     /// There are too many bytes of tiles in the page.
     TooLarge
@@ -97,12 +101,8 @@ priv fn Work.run(move work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs
             let held = std.os.from_raw(fd)
             defer { let _ = std.os.into_raw(move held) }
             errdefer std.sys.Fs.close_quiet(move std.os.from_raw(fd))
-            // Tiles are read whole and in no order: readahead would fetch bytes nobody asked for. Advice only.
-            std.sys.advise_file(held.borrow(), 0, 0, .Random) ?? ()
-            if size < HEADER_BYTES { fail StoreError { what: SHORT_READ } }
-            let head = std.sys.Fs.read_exact_at(held, 0, std.num.min(size, ARCHIVE_HEAD_BYTES))?
-            let header = Header.read(head, size)?
-            let root = directory_decode(head[header.root.at..header.root.at + header.root.length], header.compression)?
+            advise_tiles(fd)
+            let (header, root) = archive_opening(std.sys.Fs.read_exact_at(held, 0, std.num.min(size, ARCHIVE_HEAD_BYTES))?, size)?
             .Archive { fd, header, root: move root }
         },
         .Leaf { fd, place, compression } => {
@@ -112,16 +112,13 @@ priv fn Work.run(move work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs
             .Leaf { entries: directory_decode(packed, compression)? }
         },
         .Warm { fd, place } => {
-            let file = std.os.from_raw(fd)
-            defer { let _ = std.os.into_raw(move file) }
-            let done: u64 = 0
-            while done < place.length {
-                scratch.clear()
-                let n = std.sys.Fs.read_at(file, place.at + done, std.num.min(place.length - done, WARM_STEP), mut scratch)?
-                if n == 0 { fail StoreError { what: SHORT_READ } }
-                done += n
-            }
+            read_parts(fd, place, mut scratch, { _ => () })?
             .Warm
+        },
+        .Tile { fd, place } => {
+            let hash = std.crypto.Sha256.new()
+            read_parts(fd, place, mut scratch, { part => hash.update(part) })?
+            .Tile { tag: Tag { digest: hash.finish() } }
         },
         .Page { page, fd, header, root } => {
             let file = std.os.from_raw(fd)
@@ -132,6 +129,35 @@ priv fn Work.run(move work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs
             .Page { bytes: move bytes, tag }
         },
         .Forget { .. } => .Forgotten,
+    }
+}
+
+/// The header and the root directory of an archive of `size` bytes, from its first ones.
+pub fn archive_opening(head: [u8], size: u64) -> (Header, Vec<Entry>) fails { StoreError, BadArchive } {
+    if size < HEADER_BYTES { fail StoreError { what: SHORT_READ } }
+    let header = Header.read(head, size)?
+    (header, directory_decode(head[header.root.at..header.root.at + header.root.length], header.compression)?)
+}
+
+/// Tiles are read whole and in no order: readahead would fetch bytes nobody asked for. Advice only.
+pub fn advise_tiles(fd: i32) needs { std.sys.Fs } {
+    let file = std.os.from_raw(fd)
+    std.sys.advise_file(file.borrow(), 0, 0, .Random) ?? ()
+    let _ = std.os.into_raw(move file)
+}
+
+/// Read a part of a file piece by piece, which leaves it in the page cache, and hand each piece to `each`.
+priv fn read_parts(fd: i32, place: Section, mut scratch: std.bytes.Bytes, each: ([u8]) -> ())
+    needs { std.sys.Fs } fails { std.sys.IoError, StoreError } {
+    let file = std.os.from_raw(fd)
+    defer { let _ = std.os.into_raw(move file) }
+    let done: u64 = 0
+    while done < place.length {
+        scratch.clear()
+        let n = std.sys.Fs.read_at(file, place.at + done, std.num.min(place.length - done, WARM_STEP), mut scratch)?
+        if n == 0 { fail StoreError { what: SHORT_READ } }
+        each(scratch)
+        done += n
     }
 }
 
