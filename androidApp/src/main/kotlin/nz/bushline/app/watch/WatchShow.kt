@@ -24,7 +24,8 @@ class WatchShow(
 ) {
     /** What is to be seen, as SHOW says it (pebble/docs/formats.md, "Messages"). */
     class Wish private constructor(private val from: Int, private val id: Int, private val name: String) {
-        internal val taken = CompletableDeferred<Unit>()
+        /** False if none can be reached. */
+        internal val taken = CompletableDeferred<Boolean>()
         /** The links that it went over. */
         internal val over = HashSet<Any>()
 
@@ -50,8 +51,12 @@ class WatchShow(
 
     private suspend fun bring(wish: Wish): Boolean {
         // Nobody waits for the last one any more.
-        state.getAndUpdate { wish }?.taken?.complete(Unit)
-        val taken = open.get() > 0 && wish.taken(AT_ONCE_MS) || openApp() && wish.taken(OPENS_MS)
+        state.getAndUpdate { wish }?.taken?.complete(true)
+        val taken = open.get() > 0 && wish.taken(AT_ONCE_MS) || run {
+            // The Pebble app may be slow to answer, or never do, and the watch opens all the same.
+            scope.launch { if (withTimeoutOrNull(OPENS_MS) { openApp() } == false) wish.taken.complete(false) }
+            wish.taken(OPENS_MS)
+        }
         scope.launch {
             // Another watch may still be opening.
             if (taken) delay(OTHERS_MS)
@@ -60,7 +65,7 @@ class WatchShow(
         return taken
     }
 
-    private suspend fun Wish.taken(ms: Long) = withTimeoutOrNull(ms) { taken.await() } != null
+    private suspend fun Wish.taken(ms: Long) = withTimeoutOrNull(ms) { taken.await() } ?: false
 
     private companion object {
         const val AT_ONCE_MS = 4_000L
@@ -95,7 +100,7 @@ internal class ShowTopic(
         val wish = show.wish.value?.takeIf { spoken && link !in it.over } ?: return null
         return WatchMessage(WatchLink.TELL_SHOW, wish.bytes()) {
             wish.over += link
-            wish.taken.complete(Unit)
+            wish.taken.complete(true)
         }
     }
 }

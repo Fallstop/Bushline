@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import nz.bushline.shared.doc.GuideRef
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.plan.SavedRoute
@@ -190,6 +191,22 @@ class LibraryOnTheWristTest {
         // None can be reached, as without the Pebble app.
         assertFalse(WatchShow(backgroundScope) { false }.show(wish))
         assertEquals(15_000, currentTime)
+    }
+
+    @Test fun aPebbleAppThatNeverAnswersIsNotWaitedFor() = runTest {
+        val show = WatchShow(backgroundScope) { awaitCancellation() }
+        val phone = Phone(this, show = show)
+        assertEquals(false, withTimeoutOrNull(60_000) { show.show(wish) })
+        assertEquals(15_000, currentTime)
+        phone.link.opened(); phone.ask(1, "01")
+        assertEquals(listOf("c1"), phone.all().map { it.take(2) })
+        phone.link.closed()
+        // The watch can have opened all the same.
+        val done = async { show.show(wish) }
+        advanceTimeBy(5_000)
+        phone.link.opened(); phone.ask(1, "01")
+        assertEquals("cc", phone.all().last().take(2))
+        assertTrue(done.isCompleted && done.await())
     }
 
     @Test fun itDoesNotNeedTheScreenThatItWasAskedOn() = runTest {
