@@ -1,0 +1,37 @@
+namespace tool
+
+priv fn scene_of(classes: [u32]) -> carto.Scene {
+    let scene = carto.Scene.new()
+    let area = topo.Box { min_x: 0.0, min_y: 0.0, max_x: 0.0, max_y: 0.0 }
+    for class in classes { scene.marks.push(carto.Mark { z: 0, class, blend: .Overprint, area, shape: .Relief { tint: 0 } }) }
+    scene
+}
+
+test "classes are those of the layers that were drawn, and marks get their new numbers" {
+    let all: Vec<str> = ["water/river/0", "water/river/1", "waterfall/0/0", "road/sealed/0", "relief/raster"]
+    let cases: Vec<(Vec<str>, Vec<u32>, Vec<str>, Vec<u32>)> = [
+        ([], [4, 0, 3], all.clone(), [4, 0, 3])
+        ([], [2], ["water/river/0", "water/river/1", "waterfall/0/0", "road/sealed/0"], [2])
+        (["road", "relief"], [3, 4], ["road/sealed/0", "relief/raster"], [0, 1])
+        (["waterf"], [2], ["waterfall/0/0"], [0])
+        // The names of rules do not count.
+        (["water/r"], [], [], [])
+    ]
+    for (layers, drawn, left, numbers) in cases {
+        let scene = scene_of(drawn)
+        assert number_classes(all, layers, mut scene) == left
+        assert [m.class for m in scene.marks] == numbers
+    }
+}
+
+test "a panel is enlarged by a whole factor, as far as a picture can be that large" {
+    assert magnified(0, 900, 700)? == 1 && magnified(1, 900, 700)? == 1 && magnified(4, 900, 700)? == 4
+    assert magnified(1, 7000, 9600)? == 1 && magnified(2, 7000, 9600)? == 2 && magnified(1, 90_000, 10)? == 1
+    for times in [3u64, 1_000_000_000_000] { assert (try magnified(times, 7000, 9600)).is_err() }
+}
+
+test "a window's size is two numbers of pixels" {
+    assert window_size([800, 600])? == (800u32, 600u32)
+    let wrong: Vec<Vec<u32>> = [[], [800], [800, 600, 1], [0, 600], [800, 0]]
+    for numbers in wrong { assert (try window_size(numbers)).is_err() }
+}

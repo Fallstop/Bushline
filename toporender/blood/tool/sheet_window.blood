@@ -41,8 +41,26 @@ priv fn window_numbers(window: [u32]) -> Option<(u32, u32, u32, u32)> fails { Tr
     }
 }
 
+/// The two numbers of `--size`.
+priv fn window_size(numbers: [u32]) -> (u32, u32) fails { Trouble } {
+    if numbers.len() != 2 || numbers[0] == 0 || numbers[1] == 0 { fail Trouble { why: "--size takes width,height in pixels" } }
+    (numbers[0], numbers[1])
+}
+
+/// Refuse a window that a sheet of `across` by `down` pixels has no room for.
+priv fn check_room(code: str, across: u32, down: u32, width: u32, height: u32) fails { Trouble } {
+    if width > across || height > down {
+        fail Trouble { why: "a window of ${width}x${height} pixels does not fit on sheet $code, which has ${across}x${down}" }
+    }
+}
+
+/// Pixels along a side of the largest picture that is drawn. A Topo50 sheet has 5671 by 8505.
+priv const LARGEST: f64 = 60_000.0
+
 /// The picture of the window that has `zoom` pixels to one of the sheet's.
 pub fn SheetWindow.view(w: SheetWindow, s: Session, zoom: f64) -> proof.Window fails { Trouble } {
+    let side = std.num.max(w.width, w.height).to_f64() * zoom
+    if !(side >= 0.0 && side <= LARGEST) { fail Trouble { why: "--zoom $zoom makes no picture, or one of more than ${fixed(LARGEST, 0)} pixels a side" } }
     let view = w.raster.window(w.x, w.y, w.width, w.height, s.kit.metres_per_mm, zoom)
     if view.width == 0 || view.height == 0 { fail Trouble { why: "a picture of ${view.width} by ${view.height} pixels has nothing in it" } }
     view

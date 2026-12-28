@@ -12,10 +12,54 @@ pub struct ReportArgs {
     pub out: str
 }
 
+/// How many sheets a report shows if it is not told which.
+priv const SHEETS: u64 = 10
+
 /// `topo report`: how sample windows score, as lines and as a page.
 priv fn run_report(args: ReportArgs, common: Common)
 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
 fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, Trouble }
 {
-    fail Trouble { why: "report is not written yet" }
+    let (width, height) = window_size(args.size.items)?
+    let session = Session.open(common)?
+    let library = session.library()?
+    defer linz.Library.close(move library)
+    let codes = if args.sheets.is_empty() { newest_sheets(session.folders.sheets)? } else { args.sheets.clone() }
+
+    let report = proof.Report { width, height, sheets: codes.len(), windows: [] }
+    let drawing = Drawing.new()
+    for code in codes {
+        let whole = session.window_of(code, [])?
+        let corners = sheet_samples(whole, width, height, args.windows)?
+        for i in 0..corners.len() {
+            let (x, y) = corners[i]
+            let at = session.window_of(code, [x, y, width, height])?
+            let c = session.compare(library, mut drawing, at, [], .Print)?
+            let panel = "$code-$i/panel.png"
+            std.sys.Fs.make_dir_all("${args.out}/$code-$i")?
+            write_file("${args.out}/$panel", c.panel(1).png())?
+            answer("$code $x,$y: ${c.score.line()}")?
+            let Comparison { score, .. } = move c
+            report.windows.push(proof.Scored { sheet: code.clone(), edition: at.sheet.edition.clone(), x, y, panel, score })
+        }
+    }
+    std.sys.Fs.make_dir_all(args.out)?
+    let page = "${args.out}/index.html"
+    write_file(page, std.bytes.of_str(report.html()))?
+    answer("\n${report.windows.len()} windows: ${report.means().line()} -> $page")?
+}
+
+/// Where the sample windows of a sheet lie.
+priv fn sheet_samples(whole: SheetWindow, width: u32, height: u32, count: u32) -> Vec<(u32, u32)> fails { Trouble } {
+    check_room(whole.sheet.code, whole.sheet.width, whole.sheet.height, width, height)?
+    proof.spread(whole.sheet.width, whole.sheet.height, width, height, count)
+}
+
+/// The codes of sheets in `folder` that were published last.
+priv fn newest_sheets(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, carto.SourceError } {
+    let all: Vec<(str, str)> = []
+    for code in linz.Sheet.codes(folder)? {
+        if linz.Sheet.find(folder, code)? is .Some(file) { all.push((code.clone(), linz.Sheet.open(file)?.edition)) }
+    }
+    proof.newest(all, SHEETS)
 }
