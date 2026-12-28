@@ -6,6 +6,11 @@ namespace netbuild
 
 @inline priv fn clamp_unit(t: f64) -> f64 { if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t } }
 
+/// Adds a place to a line, unless that is where the line ends already.
+@inline priv fn add_place(mut line: Vec<net.Ground>, p: net.Ground) {
+    if line.is_empty() || line[line.len() - 1] != p { line.push(p) }
+}
+
 /// The nearest place on a stretch: how far along it, from 0 to 1, and the square of the distance to it.
 @derive(Copy)
 priv struct Near { priv part: f64, priv square: f64 }
