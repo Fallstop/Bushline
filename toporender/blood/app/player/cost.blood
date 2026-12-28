@@ -5,10 +5,18 @@ namespace app.player
 
 priv shareable extern service Meter {
     fn clock(which: i32, mut time: Timespec) -> i32 = "clock_gettime"
+    fn heap() -> Heap = "mallinfo2"
 }
 
 @derive(Copy) @repr(C)
 priv struct Timespec { seconds: i64 = 0, nanoseconds: i64 = 0 }
+
+/// The C library's `struct mallinfo2`. `arenas` and `mapped` together are the bytes in use.
+@derive(Copy) @repr(C)
+priv struct Heap {
+    arena: u64, free_chunks: u64, small_chunks: u64, maps: u64, mapped: u64
+    peak: u64, small_free: u64, arenas: u64, free: u64, trimmable: u64
+}
 
 priv const PROCESS_CPU: i32 = 2
 priv const THREAD_CPU: i32 = 3
@@ -20,12 +28,14 @@ priv fn cpu_ms(which: i32) -> f64 needs { Meter } {
     time.seconds.to_f64() * 1e3 + time.nanoseconds.to_f64() / 1e6
 }
 
-/// What a number of frames asked of the render thread, each of them in its place: milliseconds, and instructions of the thread.
+/// What a number of frames asked of the render thread, each of them in its place: milliseconds, and the thread's cycles and
+/// instructions outside the kernel.
 priv struct Lap {
     prepare: Vec<f64>
     render: Vec<f64>
     /// Processor time of both.
     cpu: Vec<f64>
+    cycles: Vec<f64>
     instructions: Vec<f64>
     /// Drawn in all of the frames.
     cells: u64
@@ -61,11 +71,12 @@ priv fn crew_cost(mut s: Stage) needs { Around, std.sys.Process } fails { Player
     tell("crew_tiles_a_second", tiles / took * 1e3, 1)
     tell("crew_cpu_ms_a_tile", (cpu_ms(PROCESS_CPU) - cpu_ms(THREAD_CPU) - spent) / tiles, 3)
     s.settle([p.host], NEAR)?
-    for line in std.text.lines(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status")?)) {
-        for name in ["VmHWM:", "VmRSS:", "RssAnon:"] {
-            if line.starts_with(name) { say(line) }
-        }
-    }
+    tell("heap_mb_working", heap_mb(), 1)
+    // Workers with nothing to do give back what they work in after ten seconds.
+    sleep_ms(11_000)
+    tell("heap_mb_rested", heap_mb(), 1)
+    tell("resident_mb", memory_mb("VmRSS:")?, 1)
+    tell("resident_mb_peak", memory_mb("VmHWM:")?, 1)
     let stats = p.layer.stats()?
     tell("tile_bytes", stats.tile_bytes.to_f64(), 0)
     tell("cell_bytes", stats.cell_bytes.to_f64(), 0)
@@ -78,6 +89,22 @@ priv fn crew_cost(mut s: Stage) needs { Around, std.sys.Process } fails { Player
     tell("crew_instructions_a_tile", (counter.read().instructions ?? 0).to_f64() / tiles, 0)
     counter.close()
     p.remove()
+}
+
+/// Megabytes in use on the C library's heap. What is resident counts what it keeps for later as well, and that differs from run
+/// to run.
+priv fn heap_mb() -> f64 needs { Meter } {
+    let heap = Meter.heap()
+    (heap.arenas + heap.mapped).to_f64() / 1048576.0
+}
+
+/// A line of the kernel's account of this process.
+priv fn memory_mb(name: str) -> f64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    for line in std.text.lines(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status")?)) {
+        if !line.starts_with(name) { continue }
+        for word in std.text.split(line[name.len()..].trim(), " ") { return ((try std.num.parse_u64(word)).ok() ?? 0).to_f64() / 1024.0 }
+    }
+    0.0
 }
 
 /// Views side by side, each until it has its last tile. Answers how many tiles that took.
@@ -121,13 +148,14 @@ priv fn close_cost(mut s: Stage) needs { Around } fails { PlayerError, std.sys.I
     tell("close_at_rest_ms_least", rest[0], 3)
     tell("close_busy_ms", middle(mut busy), 3)
     tell("close_busy_ms_least", busy[0], 3)
+    tell("heap_mb_closed", heap_mb(), 1)
 }
 
 /// `frames` frames of `camera`, with `pause` milliseconds after each.
 priv fn lap(mut s: Stage, p: Placed, frames: u32, pause: i64, camera: u32 -> Camera) -> Lap needs { Around } fails { PlayerError } {
     let cells = p.layer.stats()?.cells
-    let l = Lap { prepare: [], render: [], cpu: [], instructions: [], cells: 0 }
-    let counter = std.perf.InstCounter.open()
+    let l = Lap { prepare: [], render: [], cpu: [], cycles: [], instructions: [], cells: 0 }
+    let counter = std.perf.HwCounters.open()
     errdefer counter.close()
     for i in 0u32..frames {
         let frame = s.rig.begin(camera(i), 0.0)?
@@ -140,7 +168,9 @@ priv fn lap(mut s: Stage, p: Placed, frames: u32, pause: i64, camera: u32 -> Cam
         p.host.render(frame)
         l.render.push(ms_since(began))
         l.cpu.push(cpu_ms(THREAD_CPU) - entered + between - spent)
-        l.instructions.push((counter.read() - again + idle - counted).to_f64())
+        let (first, second) = (std.perf.HwSample.diff(idle, counted), std.perf.HwSample.diff(counter.read(), again))
+        l.cycles.push(((first.cycles ?? 0) + (second.cycles ?? 0)).to_f64())
+        l.instructions.push(((first.instructions ?? 0) + (second.instructions ?? 0)).to_f64())
         s.rig.end()?
         if pause > 0 { sleep_ms(pause) }
     }
@@ -150,7 +180,7 @@ priv fn lap(mut s: Stage, p: Placed, frames: u32, pause: i64, camera: u32 -> Cam
 }
 
 priv fn lap_tell(name: str, move l: Lap) needs { std.sys.Stdio } {
-    let Lap { prepare, render, cpu, instructions, cells } = move l
+    let Lap { prepare, render, cpu, cycles, instructions, cells } = move l
     tell("${name}_cells", cells.to_f64(), 0)
     tell("${name}_cpu_us_mean", mean(cpu) * 1e3, 2)
     tell("${name}_instructions_mean", mean(instructions), 0)
@@ -159,6 +189,7 @@ priv fn lap_tell(name: str, move l: Lap) needs { std.sys.Stdio } {
     tell("${name}_render_us", middle(mut render) * 1e3, 2)
     tell("${name}_render_us_p99", render[render.len() * 99 / 100] * 1e3, 2)
     tell("${name}_cpu_us", middle(mut cpu) * 1e3, 2)
+    tell("${name}_cycles", middle(mut cycles), 0)
     tell("${name}_instructions", middle(mut instructions), 0)
 }
 
