@@ -146,6 +146,11 @@ jobs:
           blood lint
           blood test topo net net.write net.make net.tool net.web app web watch
 
+      - name: Blood's side of JNI in this job's Java
+        run: |
+          PATH="$(tooling/blood.sh):$PATH"
+          toporender/blood/app/jvm/run.sh
+
       - name: Shared tests (JVM + Android host)
         run: ./gradlew :shared:allTests --console=plain
 

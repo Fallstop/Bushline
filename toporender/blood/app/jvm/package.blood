@@ -1,0 +1,8 @@
+/// A library that tries app/jni.blood and app/threads.blood in a Java virtual machine. `run.sh` builds and runs it.
+Package {
+    name: "app.jvm"
+    version: "0.1.0"
+    entry: "app.jvm.module"
+    deps: [Dep { name: "app", allow_ffi: true }]
+    ffi: Ffi { symbols: ["Java_*", "jvm_*"] }
+}

@@ -1,0 +1,181 @@
+namespace app
+
+// Java's native interface, as far as this library uses it. A `JNIEnv *` or a `JavaVM *` points at a table of functions, and
+// the numbers in `jni_at` are places in those tables. Objects are `u64`, 0 for null.
+//
+// Java must not be called while an exception is pending. Whatever can throw here also clears what it threw, but for `call`
+// and `call_object`: ask `threw` after those.
+
+/// Calls through the tables. `f` is the function's address.
+pub shareable extern service Jni {
+    @indirect fn attach(f: u64, vm: u64, mut env: u64, args: JniThread) -> i32
+    @indirect fn detach(f: u64, vm: u64) -> i32
+    @indirect fn get_env(f: u64, vm: u64, mut env: u64, version: i32) -> i32
+    @indirect fn get_vm(f: u64, env: u64, mut vm: u64) -> i32
+    @indirect fn plain(f: u64, env: u64)
+    @indirect fn asked(f: u64, env: u64) -> u8
+    @indirect fn drop(f: u64, env: u64, object: u64)
+    @indirect fn object(f: u64, env: u64, object: u64) -> u64
+    @indirect fn length(f: u64, env: u64, array: u64) -> i32
+    @indirect fn element(f: u64, env: u64, array: u64, at: i32) -> u64
+    @indirect fn method(f: u64, env: u64, class: u64, name: std.ffi.CStr, shape: std.ffi.CStr) -> u64
+    @indirect fn call(f: u64, env: u64, object: u64, method: u64, @ptr args: [u64])
+    @indirect fn call_object(f: u64, env: u64, object: u64, method: u64, @ptr args: [u64]) -> u64
+    @indirect fn new_array(f: u64, env: u64, count: i32) -> u64
+    @indirect fn get_bytes(f: u64, env: u64, array: u64, at: i32, count: i32, @ptr mut out: [u8])
+    @indirect fn get_doubles(f: u64, env: u64, array: u64, at: i32, count: i32, @ptr mut out: [f64])
+    @indirect fn get_chars(f: u64, env: u64, text: u64, at: i32, count: i32, @ptr mut out: [u16])
+    @indirect fn set_bytes(f: u64, env: u64, array: u64, at: i32, count: i32, @ptr data: [u8])
+    @indirect fn set_ints(f: u64, env: u64, array: u64, at: i32, count: i32, @ptr data: [i32])
+    @indirect fn set_longs(f: u64, env: u64, array: u64, at: i32, count: i32, @ptr data: [i64])
+    @indirect fn set_doubles(f: u64, env: u64, array: u64, at: i32, count: i32, @ptr data: [f64])
+}
+
+/// `JavaVMAttachArgs`. `name` is the address of a C string.
+@derive(Copy) @repr(C)
+pub struct JniThread { version: i32, name: u64, group: u64 }
+
+pub const JNI_VERSION: i32 = 0x0001_0006
+/// What a Java `boolean` is.
+pub const JNI_TRUE: u8 = 1
+pub const JNI_FALSE: u8 = 0
+
+priv fn jni_at(table: u64, place: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(std.ffi.Ptr.from_raw<u64>(table).read()).read_at(place)
+}
+
+/// The Java virtual machine of this process.
+@derive(Copy)
+pub struct Vm { pub raw: u64 }
+
+/// Java on the calling thread, if the thread is known to it.
+pub fn Vm.here(vm: Vm) -> Option<Env> needs { std.Unsafe, Jni } {
+    let env: u64 = 0
+    if Jni.get_env(jni_at(vm.raw, 6), vm.raw, mut env, JNI_VERSION) != 0 { return .None }
+    .Some(Env { raw: env })
+}
+
+/// Java on the calling thread, made known to it if need be: as a daemon, which Java does not wait for, and under the name the
+/// thread has, for Java would give it another. A thread that was not known must `leave` before it ends.
+pub fn Vm.join(vm: Vm) -> Option<Env> needs { std.Unsafe, Jni, Pthread } {
+    if vm.here() is .Some(known) { return .Some(known) }
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(thread_name()) catch { std.Malformed { .. } => c"topo" }
+        let env: u64 = 0
+        let args = JniThread { version: JNI_VERSION, name: name.as_ptr(), group: 0 }
+        if Jni.attach(jni_at(vm.raw, 7), vm.raw, mut env, args) != 0 { return .None }
+        .Some(Env { raw: env })
+    }
+}
+
+/// The calling thread is about to end. Nothing happens if Java does not know it.
+pub fn Vm.leave(vm: Vm) needs { std.Unsafe, Jni } { let _ = Jni.detach(jni_at(vm.raw, 5), vm.raw) }
+
+/// The `JNIEnv *` of the thread that holds it.
+@derive(Copy)
+pub struct Env { pub raw: u64 }
+
+pub fn Env.vm(e: Env) -> Vm needs { std.Unsafe, Jni } {
+    let vm: u64 = 0
+    let _ = Jni.get_vm(jni_at(e.raw, 219), e.raw, mut vm)
+    Vm { raw: vm }
+}
+
+/// Whether an exception was pending. It is not any more.
+pub fn Env.threw(e: Env) -> bool needs { std.Unsafe, Jni } {
+    let threw = Jni.asked(jni_at(e.raw, 228), e.raw) != 0
+    if threw { Jni.plain(jni_at(e.raw, 17), e.raw) }
+    threw
+}
+
+/// A reference to `object` that is good on every thread, until `release`.
+pub fn Env.keep(e: Env, object: u64) -> u64 needs { std.Unsafe, Jni } { Jni.object(jni_at(e.raw, 21), e.raw, object) }
+
+pub fn Env.release(e: Env, kept: u64) needs { std.Unsafe, Jni } { Jni.drop(jni_at(e.raw, 22), e.raw, kept) }
+
+/// Let go of what a call answered. Java does so when a native method returns, which a thread of this library never does.
+pub fn Env.forget(e: Env, object: u64) needs { std.Unsafe, Jni } { Jni.drop(jni_at(e.raw, 23), e.raw, object) }
+
+/// A method of the object's class, by its name and signature. It serves for as long as the class does.
+pub fn Env.method(e: Env, object: u64, name: std.ffi.CStr, shape: std.ffi.CStr) -> Option<u64> needs { std.Unsafe, Jni } {
+    let class = Jni.object(jni_at(e.raw, 31), e.raw, object)
+    let method = Jni.method(jni_at(e.raw, 33), e.raw, class, name, shape)
+    e.forget(class)
+    if e.threw() { .None } else { .Some(method) }
+}
+
+/// Call a method that answers nothing. An argument is its value's bits: `jni_int` for an `int`.
+pub fn Env.call(e: Env, object: u64, method: u64, args: [u64]) needs { std.Unsafe, Jni } {
+    Jni.call(jni_at(e.raw, 63), e.raw, object, method, args)
+}
+
+/// Call a method that answers an object.
+pub fn Env.call_object(e: Env, object: u64, method: u64, args: [u64]) -> u64 needs { std.Unsafe, Jni } {
+    Jni.call_object(jni_at(e.raw, 36), e.raw, object, method, args)
+}
+
+pub fn jni_int(value: i32) -> u64 { value.to_u32().to_u64() }
+
+/// Elements in an array that is not null.
+pub fn Env.len(e: Env, array: u64) -> u64 needs { std.Unsafe, Jni } { Jni.length(jni_at(e.raw, 171), e.raw, array).to_u64() }
+
+/// An element of an array of objects, for `forget`. Null if there is none.
+pub fn Env.element(e: Env, array: u64, at: u64) -> u64 needs { std.Unsafe, Jni } {
+    let object = Jni.element(jni_at(e.raw, 173), e.raw, array, at.to_i32())
+    if e.threw() { 0 } else { object }
+}
+
+/// Fill `out` from the start of a `byte[]` that is at least as long.
+pub fn Env.read_bytes(e: Env, array: u64, mut out: [u8]) -> bool needs { std.Unsafe, Jni } {
+    Jni.get_bytes(jni_at(e.raw, 200), e.raw, array, 0, out.len().to_i32(), mut out)
+    !e.threw()
+}
+
+/// A copy of a `byte[]`. Null is nothing.
+pub fn Env.bytes(e: Env, array: u64) -> Option<Vec<u8>> needs { std.Unsafe, Jni } {
+    if array == 0 { return .None }
+    let out: Vec<u8> = Vec.filled(e.len(array), 0)
+    if e.read_bytes(array, mut out) { .Some(out) } else { .None }
+}
+
+/// A copy of a `double[]`. Null is nothing.
+pub fn Env.doubles(e: Env, array: u64) -> Option<Vec<f64>> needs { std.Unsafe, Jni } {
+    if array == 0 { return .None }
+    let out: Vec<f64> = Vec.filled(e.len(array), 0.0)
+    Jni.get_doubles(jni_at(e.raw, 206), e.raw, array, 0, out.len().to_i32(), mut out)
+    if e.threw() { .None } else { .Some(out) }
+}
+
+/// A Java string as text. Null is nothing, and so is one with half a surrogate pair.
+pub fn Env.text(e: Env, string: u64) -> Option<str> needs { std.Unsafe, Jni } {
+    if string == 0 { return .None }
+    let units: Vec<u16> = Vec.filled(Jni.length(jni_at(e.raw, 164), e.raw, string).to_u64(), 0)
+    Jni.get_chars(jni_at(e.raw, 220), e.raw, string, 0, units.len().to_i32(), mut units)
+    if e.threw() { return .None }
+    (try std.utf16.utf16_to_utf8_strict(units)).ok()
+}
+
+/// A new `byte[]`, or null if Java has no room for it. The other three are alike.
+pub fn Env.new_bytes(e: Env, data: [u8]) -> u64 needs { std.Unsafe, Jni } {
+    let array = Jni.new_array(jni_at(e.raw, 176), e.raw, data.len().to_i32())
+    if array != 0 { Jni.set_bytes(jni_at(e.raw, 208), e.raw, array, 0, data.len().to_i32(), data) }
+    if e.threw() { 0 } else { array }
+}
+
+pub fn Env.new_ints(e: Env, data: [i32]) -> u64 needs { std.Unsafe, Jni } {
+    let array = Jni.new_array(jni_at(e.raw, 179), e.raw, data.len().to_i32())
+    if array != 0 { Jni.set_ints(jni_at(e.raw, 211), e.raw, array, 0, data.len().to_i32(), data) }
+    if e.threw() { 0 } else { array }
+}
+
+pub fn Env.new_longs(e: Env, data: [i64]) -> u64 needs { std.Unsafe, Jni } {
+    let array = Jni.new_array(jni_at(e.raw, 180), e.raw, data.len().to_i32())
+    if array != 0 { Jni.set_longs(jni_at(e.raw, 212), e.raw, array, 0, data.len().to_i32(), data) }
+    if e.threw() { 0 } else { array }
+}
+
+pub fn Env.new_doubles(e: Env, data: [f64]) -> u64 needs { std.Unsafe, Jni } {
+    let array = Jni.new_array(jni_at(e.raw, 182), e.raw, data.len().to_i32())
+    if array != 0 { Jni.set_doubles(jni_at(e.raw, 214), e.raw, array, 0, data.len().to_i32(), data) }
+    if e.threw() { 0 } else { array }
+}
