@@ -1,0 +1,182 @@
+namespace app.player
+
+// The app's part: blocks from pack files, over a network that can fail or be slow, and what the layer said.
+
+/// The switches of the app's network, and what the layer has asked and told. Any thread.
+pub struct Desk {
+    /// No block is to be had.
+    refuse: Atomic<bool>
+    /// Every block is damaged.
+    spoil: Atomic<bool>
+    /// One bit of the block of `FLIPPED` is wrong until it has been rejected.
+    flip: Atomic<bool>
+    /// Milliseconds that a block takes to come.
+    slow: Atomic<u32>
+    /// Another frame is wanted.
+    repaint: Atomic<bool>
+    /// The last detail told, or `UNTOLD`.
+    detail: Atomic<u32>
+    served: Atomic<u32>
+    rejected: Atomic<u32>
+    /// Blocks being fetched now.
+    busy: Atomic<u32>
+    /// Workers that said that they were about to end.
+    left: Atomic<u32>
+    /// Layers that have not let go of the app.
+    held: Atomic<u32>
+}
+
+/// A network that works.
+priv fn desk_new() -> Desk {
+    Desk {
+        refuse: Atomic.new(false), spoil: Atomic.new(false), flip: Atomic.new(false), slow: Atomic.new(0), repaint: Atomic.new(false)
+        detail: Atomic.new(UNTOLD), served: Atomic.new(0), rejected: Atomic.new(0), busy: Atomic.new(0), left: Atomic.new(0), held: Atomic.new(0)
+    }
+}
+
+priv const UNTOLD: u32 = 99
+
+/// A `topo.Detail` by its place.
+priv const NORMAL: u32 = 0
+priv const LACKING: u32 = 2
+
+/// A tile of Topo50, and the byte and bits of its block whose damage decodes to an ink there is no plate for.
+priv const FLIPPED: (i32, i32) = (213, 669)
+priv const FLIPPED_BYTE: u64 = 40
+priv const FLIPPED_BITS: u8 = 0x40
+
+/// The app by reference. Each layer has one, behind the handle that is its `user`.
+pub linear struct Guest { files: Shared<Mutex<topo.PackFiles>>, desk: Shared<Desk> }
+
+/// An app whose packs are the main one and the overview.
+pub fn Guest.new(move files: topo.PackFiles) -> Guest {
+    Guest { files: Shared.new_mutex(move files), desk: Shared.new(desk_new()) }
+}
+
+priv fn Guest.share(g: Guest) -> Guest { Guest { files: g.files.share(), desk: g.desk.share() } }
+
+pub fn Guest.release(move g: Guest) needs { std.sys.Fs } {
+    let Guest { files, desk } = move g
+    Shared.release_mutex_with(move files) { move f => topo.PackFiles.close(move f) }
+    Shared.release(move desk)
+}
+
+priv shareable extern service GuestCalls {
+    @c_symbol("player_block") fn block() -> std.ffi.CFn<u64>
+    @c_symbol("player_reject") fn reject() -> std.ffi.CFn<u64>
+    @c_symbol("player_repaint") fn repaint() -> std.ffi.CFn<u64>
+    @c_symbol("player_detail") fn detail() -> std.ffi.CFn<u64>
+    @c_symbol("player_leave") fn leave() -> std.ffi.CFn<u64>
+    @c_symbol("player_release") fn release() -> std.ffi.CFn<u64>
+    fn yield_now() -> i32 = "sched_yield"
+}
+
+/// The app as a new layer is to know it, until the layer lets go.
+pub fn Guest.table(g: Guest) -> Table needs { GuestCalls, std.sys.Fs } fails { PlayerError } {
+    let user = match std.hot.try_box_new_shared(g.share()) {
+        .Ok(handle) => handle
+        .Err(back) => {
+            Guest.release(move back)
+            fail .Refused("a handle for the app")
+        }
+    }
+    let _ = g.desk.with { d => d.held.fetch_add(1, .AcqRel) }
+    Table {
+        user, block: GuestCalls.block().raw(), reject: GuestCalls.reject().raw(), repaint: GuestCalls.repaint().raw()
+        detail: GuestCalls.detail().raw(), leave: GuestCalls.leave().raw(), release: GuestCalls.release().raw()
+    }
+}
+
+/// The app that `user` stands for. A layer that calls one it has released ends the program.
+priv fn guest_of(user: u64) -> Guest needs { GuestCalls } {
+    loop {
+        match std.hot.try_box_lease<Guest>(user, std.hot.box_key<Guest>()) {
+            .Claimed((lease, held)) => {
+                let mine = held.share()
+                std.hot.box_restore(move lease, move held)
+                return move mine
+            }
+            .Busy => { let _ = GuestCalls.yield_now() }
+            .Invalid => assert false
+        }
+    }
+}
+
+priv fn guest_tell(user: u64, tell: Desk -> ()) needs { GuestCalls, std.sys.Fs } {
+    let g = guest_of(user)
+    g.desk.with { d => tell(d) }
+    g.release()
+}
+
+@c_fn("player_block")
+pub fn player_block(user: u64, tile: Tile, mut out: [u8]) -> i32 {
+    provide { GuestCalls, std.sys.SystemFs, std.sys.Clock.Live } {
+        let g = guest_of(user)
+        let answer = guest_block(g, tile, mut out)
+        g.release()
+        answer
+    }
+}
+
+@c_fn("player_reject")
+pub fn player_reject(user: u64, _tile: Tile, _block: [u8]) {
+    provide { GuestCalls, std.sys.SystemFs } {
+        guest_tell(user) { d =>
+            d.flip.store(false, .Relaxed)
+            let _ = d.rejected.fetch_add(1, .Relaxed)
+        }
+    }
+}
+
+@c_fn("player_repaint")
+pub fn player_repaint(user: u64) {
+    provide { GuestCalls, std.sys.SystemFs } { guest_tell(user) { d => d.repaint.store(true, .Relaxed) } }
+}
+
+@c_fn("player_detail")
+pub fn player_detail(user: u64, detail: u32) {
+    provide { GuestCalls, std.sys.SystemFs } { guest_tell(user) { d => d.detail.store(detail, .Relaxed) } }
+}
+
+@c_fn("player_leave")
+pub fn player_leave(user: u64) {
+    provide { GuestCalls, std.sys.SystemFs } { guest_tell(user) { d => let _ = d.left.fetch_add(1, .Relaxed) } }
+}
+
+@c_fn("player_release")
+pub fn player_release(user: u64) {
+    let .Some(g) = std.hot.try_box_into_inner<Guest>(user) else { return }
+    provide { std.sys.SystemFs } {
+        let _ = g.desk.with { d => d.held.fetch_sub(1, .AcqRel) }
+        g.release()
+    }
+}
+
+/// The block of a tile, for a worker.
+priv fn guest_block(g: Guest, tile: Tile, mut out: [u8]) -> i32 needs { std.sys.Fs, std.sys.Clock } {
+    let (refuse, slow) = g.desk.with { d => (d.refuse.load(.Relaxed), d.slow.load(.Relaxed)) }
+    if refuse { return MISSING }
+    if slow > 0 {
+        let _ = g.desk.with { d => d.busy.fetch_add(1, .AcqRel) }
+        std.sys.Clock.sleep(std.time.millis(slow.to_i64()))
+        let _ = g.desk.with { d => d.busy.fetch_sub(1, .AcqRel) }
+    }
+    let block = std.bytes.Bytes.new()
+    let read = g.files.with_mutex { mut files => try files.read(source_file(tile.source), tile.offset, out.len(), mut block) }
+    if read.is_err() { return 0 }
+    std.slice.copy_from(mut out, block.view_of())
+    g.desk.with { d => guest_damage(d, tile, mut out) }
+    let _ = g.desk.with { d => d.served.fetch_add(1, .Relaxed) }
+    DONE
+}
+
+priv fn guest_damage(d: Desk, tile: Tile, mut block: [u8]) {
+    if d.spoil.load(.Relaxed) {
+        // Its first bytes say how long it is, which is another way to be bad.
+        for i in 4..block.len() { block[i] ^= 0x5a }
+    }
+    if d.flip.load(.Relaxed) && tile.level == 0 && (tile.x, tile.y) == FLIPPED { block[FLIPPED_BYTE] ^= FLIPPED_BITS }
+}
+
+/// Which of the app's packs a source is. Each time a layer is given both they are the next two numbers, the main one odd.
+priv fn source_file(source: i32) -> u32 { if source % 2 != 0 { 0 } else { 1 } }

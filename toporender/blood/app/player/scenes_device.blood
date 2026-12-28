@@ -1,0 +1,120 @@
+namespace app.player
+
+/// MapLibre leaves its device for another, with a goodbye.
+priv fn scene_leaving(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    let p = s.place()?
+    s.settle([p.host], NEAR)?
+    p.host.deinitialize()
+    s.renew()?
+    p.host.initialize(s.rig.device)
+    s.check("another device shows the same map", s.shows(p.host, still)?)
+    p.remove()
+}
+
+/// The map closes while blocks are on their way and tiles are made, and is replaced at once.
+priv fn scene_closing(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError, std.sys.IoError } {
+    s.guest.desk.with { d => d.slow.store(1000, .Relaxed) }
+    let p = s.place()?
+    let tries: u32 = 0
+    while s.busy() == 0 && tries < 400 {
+        s.frame([p.host], NEAR)?
+        sleep_ms(2)
+        tries += 1
+    }
+    let began = std.sys.Clock.now()
+    p.remove()
+    let took = ms_since(began)
+    let busy = s.busy()
+    let held = s.guest.desk.with { d => d.held.load(.Acquire) }
+    s.check("closed in ${fixed(took, 1)} ms with $busy blocks still on their way to workers that hold the app", busy > 0 && held == 1)
+    s.renew()?
+    s.guest.desk.with { d => d.slow.store(0, .Relaxed) }
+    let p = s.place()?
+    s.check("the next map shows the same", s.shows(p.host, still)?)
+    p.remove()
+    for round in 0u32..40 {
+        let p = s.place()?
+        for i in 0u32..round % 9 { s.frame([p.host], NEAR.wander(i.to_f64() / 4.0))? }
+        p.remove()
+    }
+    s.check("forty maps closed at once let go of the app and end their threads", s.quiet()?)
+    let p = s.place()?
+    s.check("and the next still shows the same", s.shows(p.host, still)?)
+    p.remove()
+    s.check("and ends too", s.quiet()?)
+    say("      ${s.guest.desk.with { d => d.left.load(.Relaxed) }} threads have told the app that they end")
+}
+
+/// Blocks that the app is fetching.
+priv fn Stage.busy(s: Stage) -> u32 { s.guest.desk.with { d => d.busy.load(.Acquire) } }
+
+/// Whether within five seconds no layer holds the app and no thread of one is left.
+pub fn Stage.quiet(s: Stage) -> bool needs { Around } fails { std.sys.IoError } {
+    for _ in 0u32..500 {
+        if s.guest.desk.with({ d => d.held.load(.Acquire) }) == 0 && layer_threads()? == 0 { return true }
+        sleep_ms(10)
+    }
+    false
+}
+
+/// Threads of this process that a layer has named.
+priv fn layer_threads() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let count: u64 = 0
+    for task in std.sys.Fs.list("/proc/self/task")? {
+        // It may end between the two calls.
+        let .Some(name) = (try std.sys.Fs.read("/proc/self/task/${task.name}/comm")).ok() else { continue }
+        if std.bytes.starts_with(name, b"topo") { count += 1 }
+    }
+    count
+}
+
+/// Vulkan says itself that the device is lost.
+priv fn scene_told(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    let p = s.place()?
+    s.settle([p.host], NEAR)?
+    s.guest.desk.with { d => d.detail.store(UNTOLD, .Relaxed) }
+    starve(mut s, p, .Device, Camera { lon: 172.9, ..NEAR }, 200)?
+    s.check("Vulkan's word that the device is lost ends the layer", p.layer.stats()?.failed != 0 && s.detail() == LACKING)
+    s.check("which draws nothing more", drawn(s.rig.picture()?) == 0)
+    p.remove()
+    let p = s.place()?
+    s.check("and leaves the device to the next", s.shows(p.host, still)?)
+    p.remove()
+}
+
+/// A device that goes without a goodbye takes the layer's objects with it: one message is for them.
+priv fn scene_lost(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    let p = s.place()?
+    s.wander(p, NEAR, 20)?
+    p.host.context_lost()
+    s.frame([p.host], NEAR)?
+    s.check("a layer that lost its device draws nothing", drawn(s.rig.picture()?) == 0)
+    s.renew()?
+    let left = s.said()
+    s.check("$left validation message, on what it left on the device", left == s.expected())
+    p.host.initialize(s.rig.device)
+    s.check("on the next device it shows the same map", s.shows(p.host, still)?)
+    p.remove()
+}
+
+/// A bug in the renderer stops its layer and nothing else.
+priv fn scene_trap(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    let p = s.place()?
+    s.settle([p.host], NEAR)?
+    let before = p.layer.stats()?.frames
+    p.layer.sabotage()
+    for _ in 0u32..5 { s.frame([p.host], NEAR)? }
+    let stats = p.layer.stats()?
+    s.check("a trap stops the layer", stats.failed != 0 && stats.frames == before && s.detail() == LACKING)
+    s.check("which draws nothing more", drawn(s.rig.picture()?) == 0)
+    p.layer.retry()
+    s.set_packs(p.layer)?
+    s.wander(p, NEAR, 5)?
+    p.remove()
+    let p = s.place()?
+    s.check("another layer on the device draws the map", s.shows(p.host, still)?)
+    p.remove()
+    s.renew()?
+    let left = s.said()
+    s.check("$left validation message, on what the trap left on the device", left == s.expected())
+}

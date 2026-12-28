@@ -1,0 +1,133 @@
+namespace app.player
+
+/// What the player asks of the machine.
+priv bundle Around = {
+    vk.Api, vk.Memory, Checks, Formats, Linker, LayerCalls, GuestCalls, Meter, std.sys.Fs, std.sys.Clock, std.sys.Stdio
+}
+
+priv const PORTRAIT: Size = Size { w: 1080, h: 2028 }
+/// Topo50 inland from Nelson, and Topo250 over the same hills.
+priv const NEAR: Camera = Camera { lon: 172.62, lat: -41.45, zoom: 12.6 }
+priv const FAR: Camera = Camera { zoom: 9.0, ..NEAR }
+/// Over the tile `FLIPPED`, south of Cape Campbell.
+priv const SEA: Camera = Camera { lon: 174.30, lat: -41.95, zoom: 13.0 }
+
+/// The start of each pack, as the app hands it over.
+pub struct Heads { main: Vec<u8>, overview: Vec<u8> }
+
+/// The screen, the app, and the checks so far.
+pub linear struct Stage {
+    rig: Rig
+    guest: Guest
+    library: Library
+    heads: Heads
+    /// Where pictures and compiled pipelines go.
+    out: str
+    complaints: Option<Complaints>
+    failures: u32 = 0
+    /// The last pack source given to a layer. A new number each time tells their tiles apart.
+    source: i32 = 100
+}
+
+/// One layer on the map: the app's handle and MapLibre's.
+@derive(Copy)
+pub struct Placed { layer: Layer, host: Host }
+
+pub fn Stage.release(move s: Stage) needs { Around } {
+    let Stage { rig, guest, .. } = move s
+    rig.close()
+    guest.release()
+}
+
+pub fn Stage.check(mut s: Stage, what: str, holds: bool) needs { Around } {
+    say(if holds { "ok    $what" } else { "FAIL  $what" })
+    if !holds { s.failures += 1 }
+}
+
+/// Put another device in place of this one. What a layer left on the old one the validation layer says now.
+pub fn Stage.renew(mut s: Stage) needs { Around } fails { PlayerError } {
+    std.mem.replace(mut s.rig, Rig.open(PORTRAIT, s.complaints)?).close()
+}
+
+/// The messages of the validation layer since this was last asked.
+pub fn Stage.said(s: Stage) -> u32 { match s.complaints { .Some(c) => c.take(), .None => 0 } }
+
+/// How many messages there are of a device that goes with a layer's objects still on it.
+pub fn Stage.expected(s: Stage) -> u32 { if s.complaints.is_some() { 1 } else { 0 } }
+
+/// A layer with both packs, on the map.
+pub fn Stage.place(mut s: Stage, dir: str = "") -> Placed needs { Around } fails { PlayerError } {
+    let layer = Layer.open(s.library, s.guest.table()?, dir)?
+    s.set_packs(layer)?
+    let host = layer.host()?
+    host.initialize(s.rig.device)
+    Placed { layer, host }
+}
+
+pub fn Stage.set_packs(mut s: Stage, layer: Layer) needs { Around } fails { PlayerError } {
+    let main = s.source + 1
+    s.source += 2
+    if !layer.set_pack(0, main, s.heads.main, 0.0) || !layer.set_pack(1, main + 1, s.heads.overview, 640.0) { fail .Refused("topo_layer_set_pack") }
+}
+
+pub fn Placed.remove(p: Placed) needs { Around } {
+    p.host.deinitialize()
+    p.host.destroy()
+    p.layer.close()
+}
+
+pub fn Stage.frame(mut s: Stage, hosts: [Host], camera: Camera, prerotation: f32 = 0.0) needs { Around } fails { PlayerError } {
+    let frame = s.rig.begin(camera, prerotation)?
+    for host in hosts { host.prepare(frame) }
+    s.rig.enter()
+    for host in hosts { host.render(frame) }
+    s.rig.end()?
+}
+
+/// Frames of a still camera until nothing asks for another one.
+pub fn Stage.settle(mut s: Stage, hosts: [Host], camera: Camera, prerotation: f32 = 0.0) needs { Around } fails { PlayerError } {
+    let began = std.sys.Clock.now()
+    let quiet: u32 = 0
+    while quiet < 40 {
+        quiet = if s.guest.desk.with({ d => d.repaint.swap(false, .Relaxed) }) { 0 } else { quiet + 1 }
+        s.frame(hosts, camera, prerotation)?
+        if quiet > 2 { sleep_ms(4) }
+        if ms_since(began) > 60_000.0 { fail .Restless }
+    }
+}
+
+pub fn Stage.picture(mut s: Stage, name: str) -> Vec<u8> needs { Around } fails { PlayerError, std.sys.IoError } {
+    let picture = s.rig.picture()?
+    let size = s.rig.surface.size
+    std.sys.Fs.write_atomic(std.path.join(s.out, "$name-${size.w}x${size.h}.rgba"), picture)?
+    picture
+}
+
+/// Whether the map at `NEAR` comes out as in `still`.
+pub fn Stage.shows(mut s: Stage, host: Host, still: [u8]) -> bool needs { Around } fails { PlayerError } {
+    s.settle([host], NEAR)?
+    std.slice.eq(s.rig.picture()?, still)
+}
+
+/// Pan, zoom and turn as fingers would, `frames` long.
+pub fn Stage.wander(mut s: Stage, p: Placed, from: Camera, frames: u32) needs { Around } fails { PlayerError } {
+    p.layer.set_moving(true)
+    for i in 0u32..frames {
+        s.frame([p.host], from.wander(i.to_f64() / 60.0))?
+        sleep_ms(2)
+    }
+    p.layer.set_moving(false)
+}
+
+pub fn Stage.detail(s: Stage) -> u32 { s.guest.desk.with { d => d.detail.load(.Relaxed) } }
+
+pub fn Stage.rejected(s: Stage) -> u32 { s.guest.desk.with { d => d.rejected.load(.Relaxed) } }
+
+priv fn sleep_ms(ms: i64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms)) }
+
+priv fn ms_since(began: u64) -> f64 needs { std.sys.Clock } { (std.sys.Clock.now() - began).to_f64() / 1e6 }
+
+priv fn fixed(x: f64, places: u64) -> str { std.text.fmt_f64_fixed(x, places) }
+
+/// A line for whoever plays, and nothing more if no one reads it.
+priv fn say(line: str) needs { std.sys.Stdio } { let _ = (try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))).ok() }

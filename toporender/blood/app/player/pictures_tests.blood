@@ -1,0 +1,28 @@
+namespace app.player
+
+test "only pixels that are not the backdrop are drawn" {
+    assert drawn([255u8, 0, 255, 255, 255, 0, 255, 254, 0, 0, 0, 0]) == 2
+}
+
+test "pixels differ by the most that any channel does" {
+    let a = [10u8, 20, 30, 40, 0, 0, 0, 0]
+    assert differing(a, [10u8, 21, 30, 40, 0, 0, 0, 0], 0) == 1
+    assert differing(a, [10u8, 21, 30, 40, 0, 0, 0, 0], 1) == 0
+    assert differing(a, [8u8, 20, 30, 40, 0, 0, 0, 2], 1) == 2
+    assert differing(a, [10u8, 20, 30, 40], 1) == 2
+}
+
+test "a picture turned a quarter clockwise is turned back" {
+    // Three wide and two high, then as it is after a quarter turn.
+    let upright = pixels([1, 2, 3, 4, 5, 6])
+    let turned = pixels([4, 1, 5, 2, 6, 3])
+    assert turned_back(turned, Size { w: 3, h: 2 }) == upright
+}
+
+priv fn pixels(values: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for v in values {
+        for _ in 0u32..4 { out.push(v) }
+    }
+    out
+}

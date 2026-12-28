@@ -1,0 +1,74 @@
+namespace app.player
+
+/// Both packs, a quarter turn of the surface, and other render passes. Answers the picture at `NEAR`.
+priv fn scene_pictures(mut s: Stage) -> Vec<u8> needs { Around } fails { PlayerError, std.sys.IoError } {
+    let p = s.place()?
+    s.settle([p.host], NEAR)?
+    let near = s.picture("topo50")?
+    let stats = p.layer.stats()?
+    say("      $stats")
+    s.check("Topo50 covers the screen", drawn(near) == near.len() / 4 && stats.missing == 0 && stats.overview == 0)
+    s.settle([p.host], FAR)?
+    let far = s.picture("topo250")?
+    let stats = p.layer.stats()?
+    say("      $stats")
+    s.check("Topo250 shows when zoomed out", drawn(far) > far.len() / 8 && stats.overview != 0)
+    s.settle([p.host], Camera { zoom: 3.0, ..FAR })?
+    s.check("too wide a view draws nothing", drawn(s.rig.picture()?) == 0 && p.layer.stats()?.too_wide != 0)
+    s.settle([p.host], Camera { turn: 33.0, ..NEAR })?
+    let _ = s.picture("topo50-turned")?
+    sideways(mut s, p, near)?
+    s.wander(p, NEAR, 600)?
+    let stats = p.layer.stats()?
+    say("      wandering near: worst prepare ${fixed(stats.worst_prepare_ms, 1)} ms, ${stats.cells} cells in ${stats.frames} frames")
+    s.wander(p, Camera { zoom: 11.2, ..NEAR }, 600)?
+    say("      wandering between the packs: worst prepare ${fixed(p.layer.stats()?.worst_prepare_ms, 1)} ms")
+    s.check("after wandering the map is the same", s.shows(p.host, near)?)
+    p.remove()
+    near
+}
+
+/// The phone turned with the map turned back, then with the map upright, then the phone upright again.
+priv fn sideways(mut s: Stage, p: Placed, near: [u8]) needs { Around } fails { PlayerError, std.sys.IoError } {
+    s.rig.resize(PORTRAIT.sideways())?
+    s.settle([p.host], NEAR, (std.f64.PI / 2.0).to_f32())?
+    let off = differing(near, turned_back(s.picture("topo50-quarter")?, PORTRAIT), 1)
+    s.check("a surface turned a quarter shows the same map ($off pixels differ by more than 1)", off < 50)
+    s.settle([p.host], NEAR)?
+    let wide = s.picture("topo50-wide")?
+    s.check("a sideways map covers the screen", drawn(wide) == wide.len() / 4)
+    s.rig.resize(PORTRAIT)?
+    s.check("another render pass shows the same map", s.shows(p.host, near)?)
+}
+
+/// Packs that change while their tiles load, and a layer that leaves the map and returns.
+priv fn scene_changes(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    let p = s.place()?
+    for round in 0u32..6 {
+        s.wander(p, NEAR, 5 + 7 * round)?
+        if round % 3 == 2 {
+            let gone = p.layer.clear_pack(0)
+            s.wander(p, NEAR, 3)?
+            s.check("no main pack draws nothing", gone && drawn(s.rig.picture()?) == 0)
+        }
+        s.set_packs(p.layer)?
+    }
+    s.check("packs changed in use show the same map", s.shows(p.host, still)?)
+    s.wander(p, NEAR, 20)?
+    p.host.deinitialize()
+    s.frame([p.host], NEAR)?
+    s.check("a released layer draws nothing", drawn(s.rig.picture()?) == 0)
+    p.host.initialize(s.rig.device)
+    s.check("a layer that returns shows the same map", s.shows(p.host, still)?)
+    // MapLibre may put the next host in place before the last has gone, over the same handle.
+    let second = p.layer.host()?
+    second.initialize(s.rig.device)
+    s.frame([p.host, second], NEAR)?
+    p.host.deinitialize()
+    p.host.destroy()
+    second.initialize(s.rig.device)
+    p.layer.close()
+    s.check("a second host outlives the first and the app's handle", s.shows(second, still)?)
+    second.deinitialize()
+    second.destroy()
+}

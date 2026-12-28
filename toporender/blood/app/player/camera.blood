@@ -1,0 +1,63 @@
+namespace app.player
+
+/// Device pixels to one of MapLibre's, which its density-independent pixels are.
+priv const DENSITY: f64 = 2.625
+
+@derive(Copy)
+pub struct Camera {
+    lon: f64
+    lat: f64
+    zoom: f64
+    /// Degrees that north is turned by, clockwise on screen.
+    turn: f64 = 0.0
+}
+
+/// The size of a frame in pixels.
+@derive(Copy, Eq)
+pub struct Size { w: u32, h: u32 }
+
+pub fn Size.sideways(s: Size) -> Size { Size { w: s.h, h: s.w } }
+
+priv fn radians(degrees: f64) -> f64 { degrees * (std.f64.PI / 180.0) }
+
+/// Pixels along the world.
+priv fn Camera.world(c: Camera) -> f64 { 512.0 * std.f64.pow(2.0, c.zoom) }
+
+/// From the world, 0 to 1 each way in Web Mercator, to pixels of an output of `size`: x = m0 x + m1 y + m2, and y the same
+/// from m3.
+pub fn Camera.to_px(c: Camera, size: Size) -> [f64; 6] {
+    let k = c.world() * DENSITY
+    let (sin, cos) = radians(c.turn).sin_cos()
+    let x = c.lon / 360.0 + 0.5
+    let y = 0.5 - (std.f64.PI / 4.0 + radians(c.lat) / 2.0).tan().ln() / std.f64.TAU
+    let (w, h) = (size.w.to_f64() / 2.0, size.h.to_f64() / 2.0)
+    [k * cos, -k * sin, w - k * (cos * x - sin * y), k * sin, k * cos, h - k * (sin * x + cos * y)]
+}
+
+/// The frame that MapLibre would describe for an output of `size`, which it draws turned by `prerotation`.
+pub fn Camera.frame(c: Camera, size: Size, prerotation: f32) -> Frame {
+    let world = c.world()
+    let m = c.to_px(size)
+    let (w, h) = (size.w.to_f64(), size.h.to_f64())
+    // Clip space with y up, and all of it times some number, as a perspective matrix has it.
+    let s = 1.5
+    let p: [f64; 16] = [0.0; 16]
+    p[0] = s * m[0] * 2.0 / w / world
+    p[4] = s * m[1] * 2.0 / w / world
+    p[12] = s * (m[2] * 2.0 / w - 1.0)
+    p[1] = -s * m[3] * 2.0 / h / world
+    p[5] = -s * m[4] * 2.0 / h / world
+    p[13] = s * (1.0 - m[5] * 2.0 / h)
+    p[10] = 1.0
+    p[15] = s
+    Frame { projection: p, width: w / DENSITY, height: h / DENSITY, zoom: c.zoom, prerotation }
+}
+
+/// The camera `seconds` into a pan, zoom and turn about `c`, as fingers would.
+pub fn Camera.wander(c: Camera, seconds: f64) -> Camera {
+    let t = seconds
+    Camera {
+        lon: c.lon + 0.06 * (t * 0.9).sin(), lat: c.lat + 0.04 * (t * 0.7).sin(), zoom: c.zoom + 0.9 * (t * 0.8).sin()
+        turn: 25.0 * (t * 0.5).sin()
+    }
+}

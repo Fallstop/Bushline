@@ -1,0 +1,120 @@
+namespace app.player
+
+/// The library under test, by the addresses of its functions. They are called from outside, as Kotlin and MapLibre call them:
+/// inside a program a trap would end the process.
+@derive(Copy)
+pub struct Library {
+    open: u64
+    close: u64
+    set_pack: u64
+    clear_pack: u64
+    set_moving: u64
+    retry: u64
+    stats: u64
+    host: u64
+    engine: u64
+    deliver: u64
+}
+
+priv shareable extern service Loader {
+    fn open(file: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn find(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn why() -> Option<std.ffi.CStr> = "dlerror"
+}
+
+priv shareable extern service LayerCalls {
+    @indirect fn open(f: u64, app: Table, tile_bytes: u64, cell_bytes: u64, density: f32, dir: [u8]) -> u64
+    @indirect fn tell(f: u64, layer: u64)
+    @indirect fn tell_flag(f: u64, layer: u64, on: u32)
+    @indirect fn set_pack(f: u64, layer: u64, slot: u32, source: i32, head: [u8], max_upp: f64) -> i32
+    @indirect fn clear_pack(f: u64, layer: u64, slot: u32) -> i32
+    @indirect fn stats(f: u64, layer: u64, mut stats: LayerStats) -> i32
+    @indirect fn host(f: u64, layer: u64, mut host: Host) -> i32
+    @indirect fn engine(f: u64, layer: u64) -> u64
+    @indirect fn deliver(f: u64, engine: u64, order: Order, sheet: u64)
+    @indirect fn initialize(f: u64, user: u64, device: Device)
+    @indirect fn turn(f: u64, user: u64, frame: Frame)
+}
+
+priv const RTLD_NOW: i32 = 2
+
+pub fn Library.load(file: str) -> Library needs { Loader } fails { PlayerError } {
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(file) catch { std.Malformed { .. } => fail .NoLibrary("a file has no such name") }
+        let library = Loader.open(name, RTLD_NOW)
+        if library == 0 { fail .NoLibrary(loader_why()) }
+        Library {
+            open: loader_find(library, c"topo_layer_open")?, close: loader_find(library, c"topo_layer_close")?
+            set_pack: loader_find(library, c"topo_layer_set_pack")?, clear_pack: loader_find(library, c"topo_layer_clear_pack")?
+            set_moving: loader_find(library, c"topo_layer_set_moving")?, retry: loader_find(library, c"topo_layer_retry")?
+            stats: loader_find(library, c"topo_layer_stats")?, host: loader_find(library, c"topo_layer_host")?
+            engine: loader_find(library, c"topo_layer_engine")?, deliver: loader_find(library, c"topo_engine_deliver")?
+        }
+    }
+}
+
+priv fn loader_find(library: u64, name: std.ffi.CStr) -> u64 needs { Loader } fails { PlayerError } {
+    let at = Loader.find(library, name)
+    if at == 0 { fail .NoLibrary(loader_why()) }
+    at
+}
+
+priv fn loader_why() -> str needs { Loader } {
+    let .Some(text) = Loader.why() else { return "it does not say why" }
+    text.to_str() catch { std.Malformed { .. } => "it does not say why" }
+}
+
+/// What the app holds of a layer.
+@derive(Copy)
+pub struct Layer { library: Library, handle: u64 }
+
+priv const TILE_BYTES: u64 = 256 << 20
+priv const CELL_BYTES: u64 = 128 << 20
+
+/// A layer for the app at `app`, which keeps compiled pipelines in `dir`, or nowhere if that is empty.
+pub fn Layer.open(library: Library, app: Table, dir: str) -> Layer needs { LayerCalls } fails { PlayerError } {
+    let handle = LayerCalls.open(library.open, app, TILE_BYTES, CELL_BYTES, DENSITY.to_f32(), std.bytes.of_str(dir))
+    if handle == 0 { fail .Refused("topo_layer_open") }
+    Layer { library, handle }
+}
+
+pub fn Layer.close(l: Layer) needs { LayerCalls } { LayerCalls.tell(l.library.close, l.handle) }
+
+/// Whether `head` starts a pack. `max_upp` 0 is no limit.
+pub fn Layer.set_pack(l: Layer, slot: u32, source: i32, head: [u8], max_upp: f64) -> bool needs { LayerCalls } {
+    LayerCalls.set_pack(l.library.set_pack, l.handle, slot, source, head, max_upp) == DONE
+}
+
+pub fn Layer.clear_pack(l: Layer, slot: u32) -> bool needs { LayerCalls } {
+    LayerCalls.clear_pack(l.library.clear_pack, l.handle, slot) == DONE
+}
+
+pub fn Layer.set_moving(l: Layer, moving: bool) needs { LayerCalls } {
+    LayerCalls.tell_flag(l.library.set_moving, l.handle, if moving { 1 } else { 0 })
+}
+
+pub fn Layer.retry(l: Layer) needs { LayerCalls } { LayerCalls.tell(l.library.retry, l.handle) }
+
+pub fn Layer.stats(l: Layer) -> LayerStats needs { LayerCalls } fails { PlayerError } {
+    let stats = LayerStats.default()
+    if LayerCalls.stats(l.library.stats, l.handle, mut stats) != DONE { fail .Refused("topo_layer_stats") }
+    stats
+}
+
+pub fn Layer.host(l: Layer) -> Host needs { LayerCalls } fails { PlayerError } {
+    let host = Host.default()
+    if LayerCalls.host(l.library.host, l.handle, mut host) != DONE { fail .Refused("topo_layer_host") }
+    host
+}
+
+/// Have the next frame trap: the renderer takes a tile of a pack that there is not for a fault of its own.
+pub fn Layer.sabotage(l: Layer) needs { LayerCalls } {
+    LayerCalls.deliver(l.library.deliver, LayerCalls.engine(l.library.engine, l.handle), Order { pack: 9 }, 0)
+}
+
+pub fn Host.initialize(h: Host, device: Device) needs { LayerCalls } { LayerCalls.initialize(h.initialize, h.user, device) }
+pub fn Host.prepare(h: Host, frame: Frame) needs { LayerCalls } { LayerCalls.turn(h.prepare, h.user, frame) }
+pub fn Host.render(h: Host, frame: Frame) needs { LayerCalls } { LayerCalls.turn(h.render, h.user, frame) }
+pub fn Host.context_lost(h: Host) needs { LayerCalls } { LayerCalls.tell(h.context_lost, h.user) }
+pub fn Host.deinitialize(h: Host) needs { LayerCalls } { LayerCalls.tell(h.deinitialize, h.user) }
+pub fn Host.destroy(h: Host) needs { LayerCalls } { LayerCalls.tell(h.destroy, h.user) }
