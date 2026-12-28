@@ -13,7 +13,7 @@ priv fn info_pack() -> Vec<u8> needs { std.sys.Fs } fails { carto.StyleError, ca
 }
 
 /// What the command tells of a file, and what it fails with.
-priv fn info_told(file: str, detail: bool) -> (Vec<str>, str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn info_told(file: str, detail: bool) -> (Vec<str>, str) needs { std.sys.Fs, std.tasks.Tasks } {
     provide { Heard } {
         let why = ""
         run_pack_info(PackInfoArgs { pack: file.clone(), detail }) catch {
@@ -31,13 +31,13 @@ test "a pack's tiles are told one by one, with their marks if asked, and those t
         let (file, bytes) = (dir.join("a.tpk")?, info_pack()?)
         std.sys.Fs.write(file, bytes)?
         let scene = (told()?).scene
-        let (lines, why) = info_told(file, false)?
+        let (lines, why) = info_told(file, false)
         assert why == "" && lines.len() == 3
         assert lines[0].starts_with("2 tiles of 4000 m; ") && lines[0].contains(" patterns, 0 fonts, plates [\"")
         assert lines[1].starts_with("level 0 tile 0,0: ") && lines[2].starts_with("level 0 tile 1,0: ")
         assert lines[1].contains(" kB, ${scene.marks.len()} items; ") && lines[1].ends_with(" symbols, 0 glyphs")
 
-        let (detailed, _) = info_told(file, true)?
+        let (detailed, _) = info_told(file, true)
         assert detailed.len() == 3 + 2 * scene.marks.len()
         assert detailed[scene.marks.len() + 1] == lines[1]
         // The first two contours, 50 and 150 m north of the tile's corner, in two pieces each up to the ice at 2000 m.
@@ -46,7 +46,7 @@ test "a pack's tiles are told one by one, with their marks if asked, and those t
         let last = topo.Pack.open(bytes)?.entries[1]
         for i in last.offset..last.offset + last.len.to_u64() { bytes[i] = 0 }
         std.sys.Fs.write(file, bytes)?
-        let (rest, trouble) = info_told(file, false)?
+        let (rest, trouble) = info_told(file, false)
         assert rest[1] == lines[1] && rest[2].contains(", unreadable: ") && trouble == "1 of 2 tiles cannot be read"
     }
 }
@@ -60,9 +60,9 @@ test "what is no pack is refused with its name" {
         for (name, content) in cases {
             let file = dir.join(name)?
             std.sys.Fs.write(file, content)?
-            let (lines, why) = info_told(file, false)?
+            let (lines, why) = info_told(file, false)
             assert lines.is_empty() && why.starts_with("$file: ")
         }
-        assert info_told(dir.join("nowhere")?, false)?.1.ends_with("No such file or directory")
+        assert info_told(dir.join("nowhere")?, false).1.ends_with("No such file or directory")
     }
 }

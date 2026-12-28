@@ -4,9 +4,11 @@ namespace tool
 /// makes no sense.
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = read_args() catch { usage => return cli.report(move usage) }
-    provide { std.tasks.PoolTasks, linz.Libm, vulkan.Driver, Zstd, Compressor.Hard } {
+    provide { std.tasks.PoolTasks, linz.Libm, vulkan.Driver, Zstd } {
+        let presses = open_presses()
+        defer close_presses(move presses)
         try {
-            run(args)?
+            provide { Compressor.Hard(presses) } { run(args)? }
             0
         } catch {
             Trouble { why } => complain(why)
