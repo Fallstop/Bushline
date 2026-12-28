@@ -49,7 +49,7 @@ static void pick(void *context, int i) {
     found_push(s_spell.typed, "", true);
     s_spell.count--;  // for another last letter, on the way back
   } else {
-    list_top(s_spell.list);
+    list_choose(s_spell.list, 0);
   }
   s_spell.typed[s_spell.count] = 0;
   list_reload(s_spell.list);

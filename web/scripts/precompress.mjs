@@ -1,6 +1,6 @@
 // Writes a Brotli copy (quality 11) beside each script, stylesheet and wasm module in dist/assets,
 // which worker/index.ts serves to browsers that take Brotli. Cloudflare compresses on the fly at a
-// low setting: for the renderer that is 1,123 kB against 867 kB here.
+// low setting: an earlier renderer took 1,123 kB that way and 867 kB this way.
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { brotliCompressSync, constants } from 'node:zlib';

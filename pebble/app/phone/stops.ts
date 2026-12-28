@@ -4,7 +4,7 @@ import { KIND } from '../../common/phone/messages.ts';
 import places from './places.json' with { type: 'json' };
 
 const REACH_M = 150;
-const FINISH_M = 200;
+const FINISH_M = 200;   // around the end a stay counts from further off: the track often stops short of it
 const SAME_M = 150;     // along the line: a hut and its campsite are one stop
 const SAME_PASS_M = 25;
 const AT_END_M = 60;
@@ -72,12 +72,13 @@ export function stopsAlong(line: EN[], metres: number, loop: boolean, waypoints:
   }
   for (const spot of stays.concat(waypoints)) {
     const [e, n] = spot.at;
-    if (e < west - REACH_M || e > east + REACH_M || n < south - REACH_M || n > north + REACH_M) continue;
-    const pass = passes(line, spot.at);
-    if (!pass) continue;
-    const stop = { along: pass.along, kind: spot.kind, id: spot.id, name: spot.name };
+    if (e < west - FINISH_M || e > east + FINISH_M || n < south - FINISH_M || n > north + FINISH_M) continue;
     const away = distance(spot.at, end);
-    if (!loop && spot.kind !== WAYPOINT && away <= FINISH_M && away < distance(spot.at, line[0])) {
+    const ends = !loop && spot.kind !== WAYPOINT && away <= FINISH_M && away < distance(spot.at, line[0]);
+    const along = passes(line, spot.at)?.along ?? (ends ? metres : null);
+    if (along === null) continue;
+    const stop = { along, kind: spot.kind, id: spot.id, name: spot.name };
+    if (ends) {
       // Passed on the way as well, it is still where the walk ends.
       if (metres - stop.along > FINISH_M) stop.along = metres;
       if (!last || rank(stop) < rank(last.stop) || (stop.kind === last.stop.kind && away < last.away)) last = { away, stop };

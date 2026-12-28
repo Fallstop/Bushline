@@ -76,13 +76,13 @@ data class QuoteUi(
     fun matches(draft: AreaDraft?) = !measuring && draft != null && ring == draft.ring && requestedLayers == draft.layers
 }
 
-/** Durable national map data only. Excludes recoverable caches, private walks and user files. */
+/** Durable national map data only, the watch's too. Excludes recoverable caches, private walks and user files. */
 internal data class ReferenceSize(val maps: Long = 0, val routing: Long = 0) {
     companion object {
         fun read(root: java.io.File): ReferenceSize {
             fun bytes(path: String) = java.io.File(root, path).walkTopDown()
                 .filter { it.isFile && '~' !in it.name && !it.name.endsWith(".part") }.sumOf { it.length() }
-            val maps = listOf("tile-api/datasets", "tile-api/metadata", "tile-api/live", "topo", "place-names.gz").sumOf(::bytes)
+            val maps = listOf("tile-api/datasets", "tile-api/metadata", "tile-api/live", "topo", "watch", "place-names.gz").sumOf(::bytes)
             return ReferenceSize(maps, bytes("network"))
         }
     }

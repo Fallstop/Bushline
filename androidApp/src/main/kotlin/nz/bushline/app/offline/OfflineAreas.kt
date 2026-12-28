@@ -99,7 +99,7 @@ class OfflineAreas(
     }.combine(tiles.net.map { it.online }.distinctUntilChanged()) { q, _ -> q }.transformLatest { q ->
         if (q.draft == null) return@transformLatest emit(null)
         delay(120)
-        val free = state.value.usage?.let { it.usableBytes - it.safetyReserveBytes }
+        val free = state.value.usage?.let { (app.noBackupFilesDir.usableSpace - it.safetyReserveBytes).coerceAtLeast(0) }
         // Lay out the choices before any network requests. On first entry the
         // sheet itself changes the map frame. The superseded work is cancelled.
         val estimate = withContext(Dispatchers.Default) { q.compute(free, topoAreas::quote) }
@@ -112,9 +112,9 @@ class OfflineAreas(
         scope.launch(worker) {
             open(tiles.openedAreas())
             while (true) {
-                run(commands.receive())
-                while (true) run(commands.tryReceive().getOrNull() ?: break)
-                if (storeReady) run { settle() }
+                attempt(commands.receive())
+                while (true) attempt(commands.tryReceive().getOrNull() ?: break)
+                if (storeReady) attempt { settle() }
             }
         }
         scope.launch { tiles.release.drop(1).collect { post { offers = offers(it) } } }
@@ -125,7 +125,7 @@ class OfflineAreas(
             override fun onLost(network: Network) { post {} }
         })
         scope.launch {
-            tiles.net.map { it.online }.distinctUntilChanged().collect {
+            tiles.reach.collect {
                 if (it) topo.recheck() else topo.offline()
             }
         }
@@ -176,7 +176,7 @@ class OfflineAreas(
     }
 
     private fun post(block: suspend () -> Unit) { commands.trySend { if (storeReady) block() } }
-    private suspend fun run(block: suspend () -> Unit) = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+    private suspend fun attempt(block: suspend () -> Unit) = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
         Log.w(TAG, "Offline area command failed", e)
     }
 
@@ -258,7 +258,8 @@ class OfflineAreas(
         block()
     }
 
-    private fun put(rec: AreaRecord) { records.save(rec); recs[rec.id] = rec }
+    /** What a full phone cannot write down is shown all the same, with the reason, and can be tried again. */
+    private fun put(rec: AreaRecord) { recs[rec.id] = rec; records.save(rec) }
     private fun forget(id: String) { verification.clear(id); records.delete(id); recs.remove(id); topoAreas.pins.remove(id) }
     private fun read(): StoreSnap {
         val snapshot = StoreSnap.read(areas, ::decode, topoAreas.pins)
@@ -390,7 +391,8 @@ class OfflineAreas(
         } catch (e: Exception) {
             Log.w(TAG, "Preparing ${rec.id} failed", e)
             failures[rec.id] = describe(e)
-            recs[rec.id]?.let { put(it.copy(wanted = false)) }
+            // The full phone that stopped it cannot write this down either.
+            try { recs[rec.id]?.let { put(it.copy(wanted = false)) } } catch (e: IOException) { Log.w(TAG, "Not saved: ${rec.id}", e) }
             snap = read()
             null
         }
@@ -446,7 +448,7 @@ class OfflineAreas(
             }
             failure is DownloadStopped -> if (failure.state == DownloadState.CANCELLED) put(rec.copy(wanted = false))
             // A full disk also surfaces as an IOException; retrying that forever would hide the reason.
-            failure is IOException && app.noBackupFilesDir.usableSpace < LOW_SPACE -> {
+            failure is IOException && full() -> {
                 failures[id] = NO_SPACE; put(rec.copy(wanted = false))
             }
             // Network trouble: stay wanted and let the job scheduler retry with backoff when it can.
@@ -475,11 +477,13 @@ class OfflineAreas(
     /** A proxy or server hiccup (5xx) or rate limit (429): the scheduler's backoff is the right answer. */
     private fun transientHttp(e: Throwable) = e.message?.let { m -> m.startsWith("Object HTTP 5") || m == "Object HTTP 429" } == true
 
+    private fun full() = app.noBackupFilesDir.usableSpace < LOW_SPACE
+
     private class CoverageChanged : Exception()
 
     private fun describe(e: Throwable, update: Boolean = false): String = when {
         e is CoverageChanged -> "Map data changed while this area was queued. Discard it and choose the area again for its new size."
-        e.message == "Insufficient storage" -> NO_SPACE
+        e.message == "Insufficient storage" || e is IOException && full() -> NO_SPACE
         e.message?.startsWith("Object HTTP 404") == true ->
             if (update) "This update is no longer on the server. Discard it to get the latest one."
             else "The server no longer has this version. Discard it and download the area again."

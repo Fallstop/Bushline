@@ -11,11 +11,11 @@ import { decode, encodeSimplified, lengthOf, minutesFor, renamed, WAYPOINT, type
 import type { Store } from '../../common/phone/store.ts';
 import { describe, PATIENCE_MS, reversed, settled, smoothed, STOP_NAME, type Line } from './lines.ts';
 import places from './places.json' with { type: 'json' };
-import type { Row } from './row.ts';
+import { walkRow, type Row } from './row.ts';
 import { pointAlong, stayAt, stayOf, type Spot } from './stops.ts';
 import type { Walks } from './walks.ts';
 import { signMinutes } from './walkWords.ts';
-import { distanceWords, elapsedWords, walkWords } from './words.ts';
+import { distanceWords, walkWords } from './words.ts';
 
 const FURTHEST_M = 40000;       // straight, for a way over the tracks
 const THERE_M = 100;
@@ -26,9 +26,10 @@ const ROOM = 100000;            // characters of localStorage for all of them
 const INDEX = 'routes';
 const CLOSED = 0x80, ALERT = 0x40, ASIDE = 0x20;  // with the kind of a stop
 const ASIDE_M = 100;            // off the line, for a stop to be a turn-off
-const DAY = /^(.*), (\w+ \d+ \w+(?:, \d\d:\d\d)?)$/;  // as walkName ends one
+const NAME = 40;                // bytes of a route's own
 
-export interface OwnRoute { id: number; name: string; metres: number; climb: number; minutes: number }
+/** `given`: Bushline has it in its Library. */
+export interface OwnRoute { id: number; name: string; metres: number; climb: number; minutes: number; given?: boolean }
 type GuideWalk = [id: number, e: number, n: number, name: string, time: string, distance: string, difficulty: string, flags: number, offset: number, length: number];
 interface Kept extends OwnRoute { e: number; n: number; size: number }
 
@@ -142,7 +143,7 @@ export class Routes {
 
   private async recorded(started: number): Promise<Uint8Array> {
     const walk = this.walks.all().filter((one) => one.started === started)[0];
-    return encodeSimplified(await this.describe(smoothed(this.walked(started)), { name: walk ? walk.name : 'Walk', metres: walk?.metres, loops: true }));
+    return encodeSimplified(await this.describe(smoothed(this.walked(started)), { name: walk ? shorten(walk.name, NAME) : 'Walk', metres: walk?.metres, loops: true }));
   }
 
   private walked(started: number): Line {
@@ -157,29 +158,35 @@ export class Routes {
   }
 
   private async kept(id: number): Promise<Uint8Array> {
-    const blob = this.store.get<string>('route/' + id);
-    if (!blob) throw new Sorry(SORRY.gone);
-    return fromBase64(blob);
+    const route = this.bytes(id);
+    if (!route) throw new Sorry(SORRY.gone);
+    return route;
   }
 
   private index(): Kept[] { return this.store.get<Kept[]>(INDEX) ?? []; }
 
-  /** Your own routes and then your recorded walks, for LIST. */
-  rows(): Row[] {
-    const line = { flags: PLACE.line, height: null };
-    return this.index()
+  /** Your own routes and then your recorded walks, for LIST: all, or the `rest` that Bushline has not got. */
+  rows(rest = false): Row[] {
+    const line = { flags: PLACE.line, height: null }, wanted = ({ given }: { given?: boolean }) => !rest || !given;
+    return this.index().filter(wanted)
       .map((route): Row => ({ ...line, id: route.id, kind: KIND.route, e: route.e, n: route.n, name: route.name, note: `${distanceWords(route.metres)}, ${walkWords(route.minutes)}` }))
-      .concat(this.walks.all().map((walk) => {
-        // A long name is cut, and the day is what tells two walks from one hut apart.
-        const [, name, day] = DAY.exec(walk.name) ?? [, walk.name, ''];
-        const figures = [day, distanceWords(walk.metres), elapsedWords(walk.seconds)].filter((words) => words);
-        const note = figures.slice(0, day!.indexOf(':') < 0 ? 3 : 2).join(', ');  // no room for more
-        return { ...line, id: walk.started, kind: KIND.recorded, e: 0, n: 0, name: name!, note };
-      }));
+      .concat(this.walks.all().filter(wanted).map(walkRow));
   }
 
   own(): OwnRoute[] {
-    return this.index().map(({ id, name, metres, climb, minutes }) => ({ id, name, metres, climb, minutes }));
+    return this.index().map(({ e, n, size, ...route }) => route);
+  }
+
+  bytes(id: number): Uint8Array | null {
+    const blob = this.store.get<string>('route/' + id);
+    return blob ? fromBase64(blob) : null;
+  }
+
+  /** Bushline has this one, or none of them any more. */
+  give(id: number | null): void {
+    const index = this.index();
+    for (const route of index) if (id === null || route.id === id) route.given = id !== null;
+    this.store.set(INDEX, index);
   }
 
   /** Adds what a GPX file holds. Throws an Error worded for the wearer if there is nothing to follow in it. */
@@ -200,7 +207,7 @@ export class Routes {
       if (metres < 2 * FILE_GATE_M) continue;
       // One too long for the watch is told of before the wait for its heights.
       encodeSimplified({ name: called, metres, climb: 0, descent: 0, minutes: 0, loop: false, points: line.points, heights: [], stops: [], marks: [] }, COARSEST_M);
-      const route = await this.describe(line, { name: called, waypoints, loops: true }, Math.max(0, asked + PATIENCE_MS - Date.now()));
+      const route = await this.describe(line, { name: shorten(called, NAME), waypoints, loops: true }, Math.max(0, asked + PATIENCE_MS - Date.now()));
       const bytes = encodeSimplified(route, COARSEST_M), blob = toBase64(bytes), [e, n] = line.points[0];
       names.push(called);
       added.push({ blob, route: {
@@ -213,13 +220,16 @@ export class Routes {
     return added.map(({ route: { id, name, metres, climb, minutes } }) => ({ id, name, metres, climb, minutes }));
   }
 
-  /** All of them or none. */
+  /** All of them or none. What Bushline has makes room for them, the oldest first. */
   private keep(added: { route: Kept; blob: string }[]): void {
-    const ids = added.map(({ route }) => route.id);
-    const index = added.map(({ route }) => route).concat(this.index().filter((route) => ids.indexOf(route.id) < 0));
-    const room = index.reduce((sum, route) => sum + route.size, 0) <= ROOM;
-    const known = this.index().map((route) => route.id);
-    if (room && added.every(({ route, blob }) => this.store.set('route/' + route.id, blob)) && this.store.set(INDEX, index)) return;
+    const ids = added.map(({ route }) => route.id), known = this.index().map((route) => route.id);
+    let index = added.map(({ route }) => route).concat(this.index().filter((route) => ids.indexOf(route.id) < 0));
+    const over = () => index.reduce((sum, route) => sum + route.size, 0) > ROOM;
+    for (const route of index.filter((one) => one.given).reverse()) if (over()) index = index.filter((one) => one !== route);
+    if (!over() && added.every(({ route, blob }) => this.store.set('route/' + route.id, blob)) && this.store.set(INDEX, index)) {
+      for (const id of known) if (!index.some((route) => route.id === id)) this.store.remove('route/' + id);
+      return;
+    }
     for (const id of ids) if (known.indexOf(id) < 0) this.store.remove('route/' + id);
     throw new Error('There is no room for this. Remove a route first');
   }
@@ -228,7 +238,7 @@ export class Routes {
     const index = this.index(), route = index.filter((one) => one.id === id)[0], blob = this.store.get<string>('route/' + id);
     const called = plain(name);
     if (!route || !blob || !called) return;
-    const next = toBase64(renamed(fromBase64(blob), called));
+    const next = toBase64(renamed(fromBase64(blob), shorten(called, NAME)));
     route.name = called;
     route.size = next.length;
     if (this.store.set('route/' + id, next)) this.store.set(INDEX, index);

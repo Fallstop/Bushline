@@ -21,7 +21,7 @@ See the [field guide](../docs/field-guide.md) for map limits, controls and recov
 | Map | `src/map/controller.ts`, `style.ts`, `tripLayers.ts` | One MapLibre GL JS map. The base style comes from Android’s `alidade.json`. The app draws personal trip layers separately. |
 | Vector Topo | `src/map/topoLayer.ts`, `topoAhead.ts`, `topo.worker.ts`, `topoCrew.ts`, `topoLead.ts`, `packIndex.ts` | A custom layer draws the NZTM packs with WebAssembly and WebGL2. Workers fetch and prepare the visible ranges. `index.html` starts them before the app’s code has come. A reduced-detail notice distinguishes a cached overview from the requested sheet. OSM supplies a country view and can fill gaps. Scanned sheets are a separate online choice. |
 | Search and DOC | `src/lib/data.worker.ts`, `docTiles.ts`, `guideIndex.ts` | Verify and index each dataset independently. Serve local vector tiles for the overlays, answer queries and resolve detail pages. Late data can appear without moving already browsed results. |
-| Trips | `src/planner/`, `src/recording/`, `src/custom/` | Local routing in a worker using the shared Rust network, GPX import and export, route editing, elevation, progress, personal layers and a recoverable IndexedDB walk journal. |
+| Trips | `src/planner/`, `src/recording/`, `src/custom/` | Local routing in a worker over the walking network that the Android app uses too, GPX import and export, route editing, elevation, progress, personal layers and a recoverable IndexedDB walk journal. |
 | Elevation | `src/map/dem.worker.ts`, `src/planner/terrain.ts` | Keep the original validity mask for profiles and suppress no-data artefacts in the hillshade. |
 | Offline | `src/offline/`, `src/map/localTiles.ts`, `public/sw.js` | Verify the app inventory, data and pack ranges. Read selected PMTiles payloads through installed receipts. Check hashes off the main thread. The service worker prefers live pointers with a bounded wait for a saved copy, including on a stalled connection. |
 | Interface | `src/ui/`, `src/state/` | React, browser history and gestures, keyboard controls, compact and wide panels. |
@@ -31,11 +31,11 @@ The [tile API](../docs/tile-api.md) and the pack files must be accessible under 
 
 ## Develop
 
-Use Node 24, pnpm, Clang 18 or newer, a `wasm-ld` no older than it (Rust brings one), Rust with the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli` matching the version of `wasm-bindgen` in `../toporender/Cargo.lock`. `pnpm topo` fetches the pinned Blood compiler unless the same version is on the path. Run these commands here in `web/`.
+Use Node 24, pnpm, and Clang and `wasm-ld` of LLVM 18 or newer, the linker no older than the compiler. The deployed site is built with Ubuntu 26.04’s packages `clang-22` and `lld-22`. `pnpm topo` fetches the pinned Blood compiler unless the same version is on the path. Run these commands here in `web/`.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm topo         # build both WebAssembly modules: the map in Blood, routing in Rust
+pnpm topo         # build both WebAssembly modules: the map and routing
 pnpm check        # type-check the browser and the edge worker
 pnpm test         # local tests, optional national network replay below
 pnpm build        # production site and the verified offline inventory
@@ -43,7 +43,8 @@ pnpm dev          # development site on 127.0.0.1:8090
 ```
 
 The dev server reads `BUSHLINE_API_ORIGIN` from the repository’s ignored `.env`. Both builds copy Android’s map glyphs into the ignored `public/glyphs/` and generate a text file of library and font notices from the installed packages. Set `BUSHLINE_SOURCEMAPS=1 pnpm build` to include JavaScript source maps when profiling locally. Use an HTTPS production build or a loopback test origin for the service worker and offline storage. The Vite dev server lacks the release inventory.
-The map is drawn by the renderer written in Blood (`../toporender/blood`). `BUSHLINE_TOPO=rust` swaps in the Rust one (`../toporender/crates/topo-web`), to compare the two or to go back. Set it for `pnpm topo` and again for `pnpm build` or `pnpm dev`. With it `?gpu=webgpu` draws with WebGPU. Blood draws with WebGL2 only.
+
+Both modules are written in Blood: the map in `../toporender/blood/web` and routing in `../toporender/blood/net/web`.
 
 ### Browsers
 
@@ -85,7 +86,12 @@ pnpm deploy
 
 Pushes to `main` that touch the site, the renderer, the Blood pin or the glyphs deploy automatically (`.github/workflows/deploy-web.yml`; it can also be run by hand). That workflow reads the same three values from repository secrets, plus `CLOUDFLARE_API_TOKEN`: a token made from Cloudflare's "Edit Cloudflare Workers" template.
 
-To go back to the Rust renderer, set the repository variable `BUSHLINE_TOPO` to `rust` and run the workflow by hand. Maps saved for offline use work through the change: a saved copy of the site keeps its own renderer until the map is saved again.
+### Going back
+
+- **To a version still on Cloudflare**, here in `web/`: `pnpm exec wrangler versions list` shows the last ten, and `pnpm exec wrangler rollback VERSION_ID` serves one of them again at once. Set `CLOUDFLARE_ACCOUNT_ID` for them if the login has several accounts.
+- **To an earlier commit:** check it out and run `pnpm install --frozen-lockfile` and `pnpm deploy` there. `c307eef` is the last commit that can also build the site with the earlier renderer, which was written in Rust. Its README says how.
+
+Either lasts until the next deploy from `main`, so revert the cause there too. Maps saved for offline use work through the change: a saved copy of the site keeps its own renderer until the map is saved again.
 
 ## Licences
 

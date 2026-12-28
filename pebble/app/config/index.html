@@ -109,7 +109,7 @@ async function doing(place, words, work) {
   busy = false;
 }
 
-function row(what, { id, name, note }) {
+function row(what, { id, name, note, given }) {
   const item = make('details', '', { className: 'item' }), head = make('summary'), words = make('span');
   words.append(make('b', name), make('span', note, { className: 'quiet' }));
   head.append(words);
@@ -138,7 +138,8 @@ function row(what, { id, name, note }) {
   remove.onclick = () => {
     const sure = make('button', 'Remove', { type: 'button', className: 'main last' }), keep = make('button', 'Keep it', { type: 'button' });
     const before = [...acts.childNodes];
-    say(`Remove ${name} for good?`, false, told);
+    // Bushline's Library has its own.
+    say(`Remove ${name}${given ? '' : ' for good'}?`, false, told);
     acts.replaceChildren(sure, keep);
     sure.onclick = () => change('remove', {}, `Removed ${name}`);
     keep.onclick = () => {

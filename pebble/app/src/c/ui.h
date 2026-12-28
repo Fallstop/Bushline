@@ -75,5 +75,5 @@ typedef struct {
 typedef struct List List;
 List *list_push(const ListSource *source, void *context);
 void list_reload(List *list);
-void list_top(List *list);  // back to its first row
+void list_choose(List *list, int row);
 Window *list_window(List *list);

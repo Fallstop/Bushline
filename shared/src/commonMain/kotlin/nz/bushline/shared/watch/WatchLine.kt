@@ -11,8 +11,10 @@ class WatchGround(val climb: Double, val descent: Double, val heights: List<Doub
 class WatchTold(
     val name: String, val metres: Double? = null, val marks: List<WatchRoute.Mark> = emptyList(), val spots: List<WatchSpot> = emptyList(),
     /** Whether it may be one that comes back to its start. */
-    val loops: Boolean = false, val finish: String = "Finish",
-)
+    val loops: Boolean = false, val finish: String = FINISH,
+) {
+    internal companion object { const val FINISH = "Finish" }
+}
 
 /** A line on the grid for the watch to follow, by the rules of pebble/app/phone/lines.ts. [breaks]: the points that start afresh after a gap. */
 class WatchLine(val points: List<NztmPoint>, val breaks: List<Int> = emptyList()) {
@@ -72,16 +74,22 @@ class WatchLine(val points: List<NztmPoint>, val breaks: List<Int> = emptyList()
     }
 
     companion object {
-        /** How far from a line a place may be to be a stop on it. */
-        const val REACH_M = WatchStops.REACH_M
+        /** How far from a line a place may be to be a stop on it, or its end. */
+        const val REACH_M = WatchStops.FINISH_M
         /** A shorter one, as when a walk was paused for lunch, is nothing to warn of. */
         private const val GAP_M = 100.0
         private const val LOOP_M = 50.0
         /** Bytes. */
         private const val STOP_NAME = 30
+        /** For the fixes of a phone or a watch. */
+        private const val FIX_GATE_M = 15.0
         private val BRACKETS = Regex("""\s*\([^)]*\)""")
         private val LAST_WORDS = Regex("""(?:\s+(?:to|and|of|the|via|from|-))*\s+\S*$""", RegexOption.IGNORE_CASE)
         private val LOOSE_END = Regex("[,:-]+$")
+
+        /** The line of a walk that was recorded in [runs], with a gap from each to the next. */
+        fun walked(runs: List<List<NztmPoint>>): WatchLine =
+            WatchLine(runs.flatten(), runs.runningFold(0) { at, run -> at + run.size }.drop(1).dropLast(1)).settled(FIX_GATE_M)
 
         /** [name] within [limit] bytes: without what is in brackets, then without the last words. */
         fun shorten(name: String, limit: Int): String {

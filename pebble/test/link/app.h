@@ -3,10 +3,7 @@
 #include "../check.h"
 #include "phone.h"
 
-typedef void *GFont, *LayerUpdateProc, *ClickConfigProvider;
-typedef struct Window Window;
-typedef struct { void *load; } WindowHandlers;
-typedef int GTextAlignment, TimeUnits;
+typedef int TimeUnits;
 enum { MINUTE_UNIT };
 static void tick_timer_service_subscribe(TimeUnits units, void (*done)(struct tm *, TimeUnits)) {}
 static void backlight_service_subscribe(void (*done)(bool)) {}

@@ -52,6 +52,8 @@ data class LiveUi(
     val libraryProblem: String? = null,
     /** The Pebble app does not let Bushline speak to the watch, because the user has not allowed it there. */
     val pebbleRefuses: Boolean = false,
+    /** A Bushline watch app has spoken to this phone, and may be spoken to. */
+    val watch: Boolean = false,
     /** The persisted release check finished with only the built-in country map. */
     val overviewOnly: Boolean = false,
 ) {
@@ -89,6 +91,7 @@ data class LiveActions(
     val openLocationSettings: () -> Unit = {},
     val openAppSettings: () -> Unit = {},
     val refreshMap: () -> Unit = {},
+    val showOnWatch: (nz.bushline.app.watch.WatchShow.Wish) -> Unit = {},
     val yours: YoursActions = YoursActions(),
 )
 

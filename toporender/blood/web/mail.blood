@@ -1,14 +1,14 @@
 namespace web
 
-/// Orders to a layer's tile workers, and what has come back.
-pub struct Mail { priv crews: Vec<Crew>, priv packs: Vec<Served>, priv letters: std.VecDeque<Letter>, priv opened: Opened }
-
-/// Workers, by how many orders each has in hand, and whether any has answered.
-priv struct Crew { busy: Vec<u32>, warm: bool }
-
-/// A pack, and which crew serves it.
-@derive(Copy)
-priv struct Served { crew: u64, net: NetStats }
+/// Orders to a layer's tile workers, who serve all its packs, and what has come back.
+pub struct Mail {
+    /// How many orders each worker has in hand, and whether any has answered.
+    priv busy: Vec<u32>
+    priv warm: bool
+    priv packs: Vec<NetStats>
+    priv letters: std.VecDeque<Letter>
+    priv opened: Opened
+}
 
 /// A worker's answer to an order: the tile's parcel, or 0 if it has none.
 @derive(Copy)
@@ -31,74 +31,70 @@ pub struct NetStats {
 @derive(Copy, Eq, Show, Default)
 pub struct Opened { pub tiles: u32, pub ns: u64 }
 
-/// Orders of one pack for each worker: one tile being prepared while the next downloads. Packs that share workers do not
-/// share these, or the pack that comes on show would wait for the other's downloads.
+/// Orders of one pack for each worker: one tile being prepared while the next downloads. The packs do not share these, or
+/// the one that comes on show would wait for the other's downloads.
 priv const MAIL_EACH: u32 = 2
 
 /// Workers given orders until the first answer. Each starts by compiling the code that prepares tiles, which takes far
 /// longer than a tile, and while the page starts its thread wants the processor too.
 priv const MAIL_FIRST: u64 = 2
 
-/// How many of a crew take orders now.
-priv fn Crew.open(c: Crew) -> u64 { if c.warm { c.busy.len() } else { std.num.min(c.busy.len(), MAIL_FIRST) } }
-
-pub fn Mail.new() -> Mail { Mail { crews: [], packs: [], letters: std.VecDeque.new(), opened: Opened.default() } }
-
-/// Take on `workers` for the next pack.
-pub fn Mail.hire(mut m: Mail, workers: u32) {
-    m.packs.push(Served { crew: m.crews.len(), net: NetStats.default() })
-    m.crews.push(Crew { busy: Vec.filled(workers.to_u64(), 0), warm: false })
+/// To `workers`, for one pack.
+pub fn Mail.new(workers: u32) -> Mail {
+    Mail {
+        busy: Vec.filled(workers.to_u64(), 0), warm: false, packs: [NetStats.default()], letters: std.VecDeque.new()
+        opened: Opened.default()
+    }
 }
 
-/// Have the first pack's workers serve the next pack too.
-pub fn Mail.share(mut m: Mail) requires m.crews.len() > 0 { m.packs.push(Served { crew: 0, net: NetStats.default() }) }
+pub fn Mail.add_pack(mut m: Mail) { m.packs.push(NetStats.default()) }
+
+/// How many of the workers take orders now.
+priv fn Mail.open(m: Mail) -> u64 { if m.warm { m.busy.len() } else { std.num.min(m.busy.len(), MAIL_FIRST) } }
 
 /// Note an answer. This is no part of a frame: a pack's answers count even while the other pack is drawn.
 pub fn Mail.receive(mut m: Mail, worker: u32, letter: Letter) {
-    let side = letter.side.to_u64()
-    if side >= m.packs.len() { return }
-    let (crew, hand) = (m.packs[side].crew, worker.to_u64())
-    if hand >= m.crews[crew].busy.len() { return }
-    m.crews[crew].busy[hand] = m.crews[crew].busy[hand].saturating_sub(1)
-    m.crews[crew].warm = true
-    m.packs[side].net.in_flight = m.packs[side].net.in_flight.saturating_sub(1)
+    let (side, hand) = (letter.side.to_u64(), worker.to_u64())
+    if side >= m.packs.len() || hand >= m.busy.len() { return }
+    m.busy[hand] = m.busy[hand].saturating_sub(1)
+    m.warm = true
+    m.packs[side].in_flight = m.packs[side].in_flight.saturating_sub(1)
     m.letters.push_back(letter)
 }
 
 pub fn Mail.downloaded(mut m: Mail, side: u32, bytes: f64, cached: bool) {
     if side.to_u64() >= m.packs.len() { return }
-    let net = m.packs[side.to_u64()].net
-    m.packs[side.to_u64()].net = NetStats {
+    let net = m.packs[side.to_u64()]
+    m.packs[side.to_u64()] = NetStats {
         tiles: net.tiles + 1, bytes: net.bytes + bytes, last_bytes: bytes
         cached: net.cached + if cached { 1 } else { 0 }, in_flight: net.in_flight
     }
 }
 
 /// Each pack's downloads.
-pub fn Mail.net(m: Mail) -> Vec<NetStats> { [p.net for p in m.packs] }
+pub fn Mail.net(m: Mail) -> Vec<NetStats> { m.packs.clone() }
 
 /// The parcels opened since the last call.
 pub fn Mail.take_opened(mut m: Mail) -> Opened { std.mem.replace(mut m.opened, Opened.default()) }
 
-/// How many orders of a pack may be out at once.
-pub fn Mail.width(m: Mail, side: u32) -> u64 { m.crews[m.packs[side.to_u64()].crew].open() * MAIL_EACH.to_u64() }
+/// How many orders of each pack may be out at once.
+pub fn Mail.width(m: Mail) -> u64 { m.open() * MAIL_EACH.to_u64() }
 
-/// Give an order to the least busy worker of a pack. It always goes out: the map counts on an answer.
-pub fn Mail.order(mut m: Mail, side: u32) -> u32 requires m.width(side) > 0 {
-    let crew = m.packs[side.to_u64()].crew
-    let busy = m.crews[crew].busy.view_of()[..m.crews[crew].open()]
+/// Give an order for a tile of a pack to the least busy worker. It always goes out: the map counts on an answer.
+pub fn Mail.order(mut m: Mail, side: u32) -> u32 requires m.width() > 0 {
+    let busy = m.busy.view_of()[..m.open()]
     let best: u64 = 0
     for i in 0..busy.len() {
         if busy[i] < busy[best] { best = i }
     }
-    m.crews[crew].busy[best] += 1
-    m.packs[side.to_u64()].net.in_flight += 1
+    m.busy[best] += 1
+    m.packs[side.to_u64()].in_flight += 1
     best.to_u32()
 }
 
 /// Tiles from the page's workers. Answers wait in `mail` from one frame to the next, so it is the caller's.
 pub layer Loader.Mail(mail: Kept<Mail>): topo.Loader needs { Page, std.sys.Clock } {
-    fn width(pack: u32) -> u64 { mail.with { m => m.width(pack) } }
+    fn width(_pack: u32) -> u64 { mail.with { m => m.width() } }
     fn start(job: topo.TileJob) {
         let worker = mail.with { m => m.order(job.pack) }
         let topo.Entry { key, offset, len } = job.entry

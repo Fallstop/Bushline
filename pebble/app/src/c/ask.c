@@ -3,7 +3,7 @@
 #include "common/messages.h"
 #include <pebble.h>
 
-#define QUESTIONS 4
+#define QUESTIONS 6
 #define NO_PHONE_MS 8000
 #define PATIENCE_MS 45000  // a route over the tracks takes the phone a while
 

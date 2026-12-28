@@ -38,8 +38,10 @@ void flash_spoil(uint32_t key, int at);
 extern long g_free;
 #define heap_bytes_free() ((size_t)g_free)
 void *watch_malloc(size_t size);
+void *watch_calloc(size_t count, size_t size);
 void watch_free(void *p);
 #define malloc watch_malloc
+#define calloc watch_calloc
 #define free watch_free
 
 // --- Resources: the handle is the resource's number, and g_resources names its file

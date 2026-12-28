@@ -18,6 +18,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.*
@@ -46,7 +47,22 @@ class WatchBaseTest {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = when (val path = request.path!!) {
                 "/topo/watch.json" -> MockResponse().setBody(pointer).also { asked() }
-                else -> served[path]?.let { MockResponse().setBody(Buffer().write(it)) } ?: MockResponse().setResponseCode(404)
+                else -> served[path]?.let { answer(it, request.getHeader("Range")) } ?: MockResponse().setResponseCode(404)
+            }
+        }
+    }
+    /** The connection breaks after so many bytes of a body. */
+    @Volatile private var breaksAfter = Int.MAX_VALUE
+    @Volatile private var ranges = true
+    private val asks = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private fun answer(file: ByteArray, range: String?): MockResponse {
+        asks += range ?: "all"
+        val from = range?.takeIf { ranges }?.let { Regex("bytes=(\\d+)-${file.size - 1}").matchEntire(it)!!.groupValues[1].toInt() }
+        val part = file.copyOfRange(from ?: 0, file.size)
+        return MockResponse().setBody(Buffer().write(part)).apply {
+            from?.let { setResponseCode(206).setHeader("Content-Range", "bytes $it-${file.size - 1}/${file.size}") }
+            if (part.size > breaksAfter) {
+                setBody(Buffer().write(part, 0, breaksAfter)).setHeader("Content-Length", part.size).setSocketPolicy(SocketPolicy.DISCONNECT_AT_END)
             }
         }
     }
@@ -84,6 +100,65 @@ class WatchBaseTest {
         // And one with it only asks whether there is a newer one.
         base().wait(old)
         assertEquals(listOf("watch.json"), requests())
+    }
+
+    @Test fun aDownloadThatWasCutOffGoesOnWhereItStopped() {
+        serve(old)
+        breaksAfter = old.size / 3
+        val part = File(root, name(old) + ".part")
+        val first = base()
+        first.met()
+        assertEquals(listOf("watch.json", name(old)), requests())
+        assertEquals(old.size / 3L, part.length())
+        // In another process.
+        val then = base()
+        assertEquals(listOf("watch.json", name(old)), requests())
+        assertEquals(old.size / 3 * 2L, part.length())
+        breaksAfter = Int.MAX_VALUE
+        then.tryAgain()
+        assertArrayEquals(byteArrayOf(1), then.wait(old)!!.tile(32, place.x, place.y))
+        assertEquals(listOf("all", "bytes=${old.size / 3}-${old.size - 1}", "bytes=${old.size / 3 * 2}-${old.size - 1}"), asks)
+        assertEquals(setOf("met", "watch.json", name(old)), files())
+    }
+
+    @Test fun whatIsHereOfADownloadIsNotTrustedBeforeAllOfItIs() {
+        serve(old)
+        val part = File(root, name(old) + ".part").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(100)) }
+        val base = base()
+        base.met()
+        assertEquals(listOf("watch.json", name(old)), requests())
+        assertFalse(part.exists())
+        base.tryAgain()
+        base.wait(old)
+        assertEquals(listOf("bytes=100-${old.size - 1}", "all"), asks)
+    }
+
+    @Test fun aServerThatGivesNoPartsGivesItAllAnew() {
+        serve(old)
+        ranges = false
+        File(root, name(old) + ".part").apply { parentFile!!.mkdirs(); writeBytes(old.copyOf(100)) }
+        base().also { it.met() }.wait(old)
+        assertEquals(1, asks.size)
+    }
+
+    @Test fun roomIsLeftOnThePhone() {
+        serve(old)
+        val at = WatchFiles.address(pointer)!!
+        var free = (16L shl 20) + old.size - 1
+        val files = WatchFiles(root, origin, { client }, usableSpace = { free })
+        assertThrows(IOException::class.java) { files.download(at) }
+        assertEquals(0, asks.size)
+        assertEquals(emptySet<String>(), files())
+        // What is here of it counts, and goes when others need the room.
+        File(root, at.name + ".part").writeBytes(old.copyOf(100))
+        free -= 99
+        files.download(at).close()
+        assertEquals(setOf("watch.json", at.name), files())
+        File(root, name(next) + ".part").writeBytes(next.copyOf(100))
+        free = 1 shl 20
+        serve(next)
+        assertThrows(IOException::class.java) { files.download(WatchFiles.address(pointer)!!) }
+        assertEquals(setOf("watch.json", at.name), files())
     }
 
     @Test fun aServerWithoutTheFileIsNoFault() {
@@ -164,10 +239,15 @@ class WatchBaseTest {
     @Test fun whatAProcessThatEndedHalfwayLeftIsDeleted() {
         serve(old)
         base().also { it.met(); it.wait(old) }
-        val left = listOf(name(next), name(next) + ".part").map { File(root, it).apply { writeBytes(next) } }
+        val (whole, part) = listOf(name(next), name(next) + ".part").map { File(root, it).apply { writeBytes(next) } }
         base(online = { false }).wait(old)
-        runBlocking { withTimeout(5000) { while (left.any(File::exists)) delay(5) } }
-        assertEquals(setOf("met", "watch.json", name(old)), files())
+        runBlocking { withTimeout(5000) { while (whole.exists()) delay(5) } }
+        assertTrue("it may still be wanted", part.exists())
+        // A part of one that the server has no longer.
+        val last = TestPack.of(mapOf(place to byteArrayOf(4)), built = "2026-12-29")
+        serve(last)
+        base().wait(last)
+        assertEquals(setOf("met", "watch.json", name(last)), files())
     }
 
     @Test fun aFileCutShortIsFetchedAgain() {
@@ -191,7 +271,7 @@ class WatchBaseTest {
 
     private fun host(base: WatchBase): WatchHost {
         val pins = TopoPins(File(tmp.root, "pins"))
-        return WatchHost(root, base, LocalTopo(TopoPacks(tmp.root, tmp.root, null, { client }, scope, pins = pins), pins), scope)
+        return WatchHost(root, base, LocalTopo(TopoPacks(tmp.root, tmp.root, null, { client }, scope, pins = pins), pins), scope) { Sent.FAILED }
     }
 
     @Test fun aRefusalIsRememberedUntilThePebbleAppLetsUsSpeak() {

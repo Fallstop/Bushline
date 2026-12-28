@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
-// Reading and writing message bodies. A read past the end gives 0 and sets `bad`.
+// Reading message bodies. A read past the end gives 0 and sets `bad`.
 
 typedef struct {
   const uint8_t *at, *end;
@@ -42,22 +42,3 @@ static inline void read_text(Reader *r, int n, char *to, int room) {
   r->at += n;
 }
 static inline void read_str(Reader *r, char *to, int room) { read_text(r, read_u8(r), to, room); }
-
-typedef struct {
-  uint8_t *at, *end;
-} Writer;
-
-static inline Writer writer(uint8_t *to, int room) { return (Writer) { to, to + room }; }
-static inline void put_raw(Writer *w, const void *from, int n) {
-  if (w->end - w->at < n) return;
-  memcpy(w->at, from, n);
-  w->at += n;
-}
-static inline void put_u8(Writer *w, uint8_t v) { put_raw(w, &v, 1); }
-static inline void put_i32(Writer *w, int32_t v) { put_raw(w, &v, 4); }
-static inline void put_str(Writer *w, const char *text) {
-  int n = strlen(text);
-  if (n > 255) n = 255;
-  put_u8(w, n);
-  put_raw(w, text, n);
-}

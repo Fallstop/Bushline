@@ -1,30 +1,18 @@
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import * as host from './host.ts';
-import { Reader, Writer } from '../common/phone/bytes.ts';
-import { distance, fromNztm, toNztm, type EN } from '../common/phone/geo.ts';
+import { at, DAWN, path, told } from './walker.ts';
+import { distance, toNztm, type EN } from '../common/phone/geo.ts';
 import { readGpx } from '../common/phone/gpx.ts';
 import { WALK } from '../common/phone/messages.ts';
 import { Store } from '../common/phone/store.ts';
-import type { Place } from '../common/phone/where.ts';
 import { Walks } from '../app/phone/walks.ts';
 
 process.env.TZ = 'Pacific/Auckland';
-const DAWN = Date.UTC(2026, 11, 26, 18) / 1000; // Sunday 27 December, 7 in the morning
 const FLATS: EN = [1221096, 5036386];
 
 beforeEach(host.forget);
 
-const told = (walks: Walks, state: number, started: number, figures = [0, 0, 0, 0]) => walks.told(new Reader(
-  new Writer().u8(state).u32(started).u32(figures[0]).u32(figures[1]).u16(figures[2]).u16(figures[3]).done()));
-
-function at([e, n]: EN, time: number, accuracy = 8): Place {
-  const [lon, lat] = fromNztm([e, n]);
-  return { e: Math.round(e), n: Math.round(n), lon, lat, accuracy, height: null, speed: null, course: null, time };
-}
-
-/** A path that winds about, `metres` along. */
-const path = (metres: number): EN => [1240000 + metres * 0.8 + 60 * Math.sin(metres / 90), 5030000 + metres * 0.5 + 60 * Math.cos(metres / 70)];
 const metres = (line: EN[], breaks: number[]) => line.reduce((sum, p, i) => sum + (i && breaks.indexOf(i) < 0 ? distance(line[i - 1], p) : 0), 0);
 const grid = (walks: Walks, id: number) => walks.line(id)!.fixes.map((f) => toNztm(f.at));
 const spent = () => [...host.kept].filter(([key]) => key.startsWith('doc/walk')).reduce((sum, [, text]) => sum + text.length, 0);
@@ -146,6 +134,41 @@ test('when there is no more room walks lose detail, and only when none has any t
   assert.ok(walks.all().length > 30, `${walks.all().length} walks of 14 hours`);
   assert.equal(walks.cost(), 'oldest');
   assert.equal([...host.kept.keys()].filter((key) => key.startsWith('doc/walk/' + first)).length, 0);
+});
+
+test('what Bushline has goes first, whole, and costs nothing', () => {
+  const walks = new Walks(new Store(0));
+  let day = 0;
+  const record = (hours: number) => {
+    const id = DAWN + day++ * 86400;
+    told(walks, WALK.on, id);
+    for (let t = 0; t < hours * 3600; t += 5) walks.saw(at(path(t * 1.2), id + t), 500 + 5 * Math.sin(t));
+    told(walks, WALK.ended, id, [1, 1, 1, 1]);
+    return id;
+  };
+  const points = (id: number) => walks.line(id)?.fixes.length ?? 0, ids = () => walks.all().map((w) => w.started);
+  const ours = record(10), theirs = [record(10), record(1), record(10)], whole = points(ours);
+  while (walks.cost() !== 'detail') theirs.push(record(10));
+  theirs.forEach((id) => walks.give(id));
+  assert.equal(walks.cost(), '');
+  assert.deepEqual(walks.all().filter((w) => w.given).map((w) => w.started), theirs.concat().reverse());
+  // The oldest of them make room, though the last of all is ours and one of them is short. Nothing else is touched.
+  const more = [record(14), record(14)];
+  const left = theirs.filter((id) => ids().includes(id));
+  assert.ok(left.length < theirs.length && left.length > 0, `${left.length} of ${theirs.length}`);
+  assert.deepEqual(left, theirs.slice(-left.length));
+  assert.equal(points(ours), whole);
+  while (walks.all().some((w) => w.given)) more.push(record(14));
+  assert.equal(points(ours), whole);
+  assert.equal(walks.cost(), 'detail');
+  while (points(ours) === whole) more.push(record(14));
+  assert.ok(points(ours) > whole / 2.1);
+  assert.deepEqual(ids(), more.concat().reverse().concat(ours));
+  // To another library nothing is given yet, and that is still known after a start.
+  walks.give(ours);
+  assert.ok(new Walks(new Store(0)).all().some((w) => w.given));
+  walks.give(null);
+  assert.ok(!new Walks(new Store(0)).all().some((w) => w.given));
 });
 
 test('names say where and when, and no two are the same', () => {

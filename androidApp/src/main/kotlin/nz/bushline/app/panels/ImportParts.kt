@@ -180,7 +180,7 @@ fun RouteElevation(r: SavedRoute, parts: List<List<nz.bushline.shared.geo.LatLon
 @Composable
 fun ImportedFacts(r: SavedRoute) {
     val from = r.imported ?: return
-    Fact("From file", from.file ?: "Not named")
+    from.file?.let { Fact("From file", it) }
     from.creator?.let { Fact("Made with", it) }
     val times = remember(r.legs) { r.legs.filter { it.mode == LegMode.IMPORTED }.flatMap { l -> l.points.mapNotNull { it.t } } }
     if (times.isNotEmpty()) Fact("Recorded", ImportText.recorded(times.min(), times.max()))

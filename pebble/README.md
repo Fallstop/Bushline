@@ -11,6 +11,8 @@ The position comes from the phone, and so do new map tiles and DOC's alerts. Wha
 
 When Bushline on Android records a walk, the app shows its distance and time, pauses it, carries on and ends it, and finds the way back along it. That walk goes on when the watch's app is closed. When Bushline follows a route, so does the watch. Another route can be followed on the watch meanwhile, and "Planned route" goes back.
 
+The routes and walks of Bushline's Library are in the watch's list, and can be followed with no signal. A walk that the watch has recorded goes to that Library when it has ended, and so do the GPX files added on the watch app's settings page. A route or walk can also be opened on the watch from the phone.
+
 ## Build and run
 
 You need the [Pebble SDK](https://developer.repebble.com/sdk/) 4.44 or later, Node 24, `uv`, and the website's packages, for esbuild comes from there: `pnpm install --frozen-lockfile` in `web/`.
@@ -32,7 +34,7 @@ The server's address is `BUSHLINE_WEB_DOMAIN` from the repository's `.env`, or a
 
 The watchface uses only the first.
 
-Without a watch, [`tools/emulator/emu.py`](tools/emulator/emu.py) drives the SDK's emulator: it sets the position, walks a line, presses, drags and takes screenshots. `app from FILE` puts Bushline's own app on its phone, which then answers from a pack of the map, and can lack tiles, fall silent or die. `app walks ROUTE` has it record a walk and follow a route, which can then be paused and ended there or from the watch.
+Without a watch, [`tools/emulator/emu.py`](tools/emulator/emu.py) drives the SDK's emulator: it sets the position, walks a line, presses, drags and takes screenshots. `app from FILE` puts Bushline's own app on its phone, which then answers from a pack of the map, and can lack tiles, fall silent or die. `app walks ROUTE` has it record a walk and follow a route, which can then be paused and ended there or from the watch. `app library DIR` gives it a Library of GPX files, `app "takes walks"` has it take over what the phone script has, and `app shows NAME` opens a route on the watch.
 
 ```sh
 python3 tools/emulator/emu.py mine install app at -44.7265,168.1980,700 wait 3 shot map.png

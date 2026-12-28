@@ -2,7 +2,8 @@
 
 This log covers the core changes merged in `5cf4886`. Additional [Android and browser measurements](../docs/field-performance.md#vector-topo) cover the phone, later viewport culling and connectivity recovery.
 It is about the Rust renderer. Phones and the website now draw with the one in
-Blood, which [has a record of its own](blood/PERFORMANCE.md).
+Blood, which [has a record of its own](blood/PERFORMANCE.md). The browser module
+measured here is no longer in the tree.
 
 This comparison uses revision `e89c405f3649dc62ab2b5d62190c3a74e81f881c`
 as the baseline and the same two production packs on both builds.
@@ -222,12 +223,13 @@ API 33, with 16 KiB load alignment for both ABIs.
 
 ## Reproduce
 
-Start in `toporender/`. Use the same Rust toolchain and locked dependencies
-for both revisions, a headless wgpu adapter, Python 3, a recent Node with
-`structuredClone`, the `wasm32-unknown-unknown` target and a wasm-bindgen
-CLI matching Cargo.lock. Use the default Cargo target directories. The
-comparison stores raw CSVs and about 540 MiB of RGBA readbacks under
-`out/paired/`. The full timing run takes several minutes.
+Check out `5cf4886`, which still has the browser module and the script that
+times it, and start in its `toporender/`. Use the same Rust toolchain and
+locked dependencies for both revisions, a headless wgpu adapter, Python 3,
+a recent Node with `structuredClone`, the `wasm32-unknown-unknown` target and
+a wasm-bindgen CLI matching Cargo.lock. Use the default Cargo target
+directories. The comparison stores raw CSVs and about 540 MiB of RGBA
+readbacks under `out/paired/`. The full timing run takes several minutes.
 
 ```sh
 packs="$HOME/.local/share/bushline/topo-packs"

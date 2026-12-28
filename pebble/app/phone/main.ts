@@ -1,10 +1,11 @@
 import { Writer } from '../../common/phone/bytes.ts';
-import { ASK, TELL } from '../../common/phone/messages.ts';
+import { ASK, BY_APP, TELL } from '../../common/phone/messages.ts';
 import { Files } from '../../common/phone/files.ts';
 import { Radio } from '../../common/phone/radio.ts';
 import { Store } from '../../common/phone/store.ts';
 import { readKeys, sendTiles } from '../../common/phone/tiles.ts';
 import { Where } from '../../common/phone/where.ts';
+import { Handover } from './handover.ts';
 import { openPage } from './page.ts';
 import { Places } from './places.ts';
 import { Routes } from './routes.ts';
@@ -25,10 +26,14 @@ const radio: Radio = new Radio(() => new Writer().u32(files.mapId()).done(), {
     // The watch keeps a walk that has ended until it sees this.
     body.at = 0;
     radio.send(TELL.walk, body.take(5));
+    handover.more();
   },
+  [ASK.line]: (body) => { handover.told(body); },
+  [ASK.line | BY_APP]: (body) => { handover.passed(body); },
 });
 const walks = new Walks(store);
 const routes = new Routes(radio, files, store, walks, (id) => places.flags(id));
 const places = new Places(radio, store, routes);
+const handover = new Handover(radio, store, walks, routes);
 const where = new Where(radio, (p) => files.height(p), (p, height) => walks.saw(p, height));
-openPage(routes, walks);
+openPage(routes, walks, () => handover.more());

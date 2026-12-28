@@ -228,7 +228,7 @@ const browser = remote
   : await chromium.launch({
       executablePath: arg('chrome', '/usr/bin/google-chrome-stable'),
       headless: true,
-      args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu'],
+      args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist'],
     });
 
 /** A cold start in a profile that cannot be thrown away: the site's cache, storage and service worker cleared. */

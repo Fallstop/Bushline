@@ -5,11 +5,8 @@ import { WALK } from '../../common/phone/messages.ts';
 import { plain } from '../../common/phone/plain.ts';
 import type { Store } from '../../common/phone/store.ts';
 import type { Place } from '../../common/phone/where.ts';
-import { readPoints, writePoint, type Point } from './fixes.ts';
+import { readPoints, writePoint, writeWalk, type Point, type RecordedWalk } from './fixes.ts';
 import { walkName } from './walkName.ts';
-
-/** `started`, in seconds, is its id. Figures are the watch's own. */
-export interface RecordedWalk { started: number; name: string; metres: number; seconds: number; climb: number; descent: number }
 
 /** `chunks` are the full ones, and `size` the characters they take. While it is recorded, an open one follows them. */
 interface Held extends RecordedWalk { chunks: number; size: number }
@@ -115,7 +112,19 @@ export class Walks {
 
   /** Those that have ended, the newest first. */
   all(): RecordedWalk[] {
-    return this.kept.walks.map(({ started, name, metres, seconds, climb, descent }) => ({ started, name, metres, seconds, climb, descent }));
+    return this.kept.walks.map(({ started, name, metres, seconds, climb, descent, given }) => ({ started, name, metres, seconds, climb, descent, given }));
+  }
+
+  /** One that has ended, for Bushline. Null if it has no line. */
+  bytes(started: number): Uint8Array | null {
+    const walk = this.kept.walks.filter((w) => w.started === started)[0], points = walk ? this.points(walk) : [];
+    return points.length > 1 ? writeWalk(walk, points) : null;
+  }
+
+  /** Bushline has this one, or none of them any more. */
+  give(started: number | null): void {
+    for (const walk of this.kept.walks) if (started === null || walk.started === started) walk.given = started !== null;
+    this.saveList();
   }
 
   /** Its fixes in order, and the indexes that start a new line after a pause. Null if we have none. Also of the walk now being recorded. */
@@ -219,25 +228,27 @@ export class Walks {
     this.saveList();
   }
 
-  private spent(): number {
-    const { now, walks } = this.kept;
+  private spent(walks = this.kept.walks): number {
+    const { now } = this.kept;
     return walks.reduce((sum, w) => sum + w.size, now ? now.size : 0);
   }
 
-  /** What it costs the walks there are to record a long one more: nothing yet, detail, or the oldest of them. */
+  /** What it costs the walks that only we have to record a long one more: nothing yet, detail, or the oldest of them. */
   cost(): '' | 'detail' | 'oldest' {
-    const free = BUDGET - this.spent(), spare = this.kept.walks.reduce((sum, w) => sum + Math.max(0, w.size - SPARES), 0);
+    const ours = this.kept.walks.filter((w) => !w.given);
+    const free = BUDGET - this.spent(ours), spare = ours.reduce((sum, w) => sum + Math.max(0, w.size - SPARES), 0);
     return free > 2 * LONG_WALK ? '' : free + spare > LONG_WALK ? 'detail' : 'oldest';
   }
 
   /**
-   * The largest walk loses every second point, the oldest of those as large, and the one being
-   * recorded only after all others. The oldest goes when none has any to spare.
+   * What Bushline has goes first, the oldest of it. Then the largest walk loses every second point,
+   * the oldest of those as large, and the one being recorded only after all others. The oldest goes
+   * when none has any to spare.
    */
   private makeRoom(now: Held): boolean {
-    const { walks } = this.kept, oldest = walks[walks.length - 1];
+    const { walks } = this.kept, given = walks.filter((w) => w.given), oldest = (given.length ? given : walks).slice(-1)[0];
     const large = walks.concat().sort((a, b) => b.size - a.size || a.started - b.started).concat([now]);
-    if (large.some((walk) => walk.size > SPARES && this.thin(walk))) return true;
+    if (!given.length && large.some((walk) => walk.size > SPARES && this.thin(walk))) return true;
     if (oldest) this.remove(oldest.started);
     return !!oldest;
   }
