@@ -12,53 +12,91 @@ priv const COUNTRY: [topo.Box; 2] = [
     topo.Box { min_x: 2.35e6, min_y: 5.0e6, max_x: 2.55e6, max_y: 5.2e6 }
 ]
 
+/// What a table's features are.
+@derive(Copy)
+priv enum Kind { Roads, Tracks, Ferries, Barriers }
+
+priv const TABLES: [(str, Kind); 5] = [
+    ("road_line", .Roads), ("track_line", .Tracks), ("ferry_line", .Ferries), ("bridge_line", .Barriers), ("tunnel_line", .Barriers)
+]
+
+/// Some of a table's features, for one worker to read, by their keys.
+priv struct Part { priv table: str, priv kind: Kind, priv area: topo.Box, priv keys: Vec<i64> }
+
+priv const PART: u64 = 4096
+
 /// Reads `topographic-data/topographic-data.gpkg` below `folder`.
-pub fn read_linz(folder: str) -> Input needs { std.sys.Fs, linz.Libm } fails { carto.SourceError } {
-    let library = linz.Library.open(folder, [carto.Named { name: "topo", value: "topographic-data/topographic-data.gpkg" }])?
-    defer linz.Library.close(move library)
+pub fn read_linz(folder: str) -> Input needs { std.sys.Fs, std.tasks.Tasks, linz.Libm } fails { carto.SourceError } {
+    let parts = parts_of(folder)?
     let input = Input { lines: Lines.new(), names: [], barriers: Lines.new() }
     let names: Map<str, u32> = Map.new()
-    let source = Source { reader: linz.Reader.new(), table: carto.Table.new() }
-    let roads: Map<str, RoadName> = Map.new()
-    for area in COUNTRY {
-        source_read(library, "road_line", area, mut source)?
-        add_roads(source.table, mut input, mut names, mut roads)?
-    }
-    for area in COUNTRY {
-        source_read(library, "track_line", area, mut source)?
-        add_tracks(source.table, mut input, mut names)?
-    }
-    for area in COUNTRY {
-        source_read(library, "ferry_line", area, mut source)?
-        for row in source.table.rows {
-            add_row(source.table, row, net.Attr { class: .Ferry, flags: net.FLAG_LINZ, name: net.NO_NAME }, mut input.lines)
-        }
-    }
-    for table in ["bridge_line", "tunnel_line"] {
-        for area in COUNTRY {
-            source_read(library, table, area, mut source)?
-            for row in source.table.rows { add_barrier(source.table, row, mut input.barriers) }
-        }
+    // A few to a worker at a time, so that not all of them lie in memory twice.
+    let from: u64 = 0
+    while from < parts.len() {
+        let to = std.num.min(from + 3 * std.tasks.Tasks.width(), parts.len())
+        let read = std.tasks.par_map_dynamic(parts[from..to], 1) { part => part_read(folder, part) }
+        for part in move read { add_input(mut input, (move part)?, mut names) }
+        from = to
     }
     input
 }
 
-/// A table being read, and the room that takes.
-priv struct Source { priv reader: linz.Reader, priv table: carto.Table }
+priv fn library_open(folder: str) -> linz.Library needs { std.sys.Fs } fails { carto.SourceError } {
+    linz.Library.open(folder, [carto.Named { name: "topo", value: "topographic-data/topographic-data.gpkg" }])?
+}
 
-priv fn source_read(
-    library: linz.Library, table: str, area: topo.Box, mut s: Source
-) needs { linz.Libm } fails { carto.SourceError } {
-    library.read("topo", table, .Some(area), mut s.reader, mut s.table)?
+/// All that is to be read, in the order lines are numbered in.
+priv fn parts_of(folder: str) -> Vec<Part> needs { std.sys.Fs, linz.Libm } fails { carto.SourceError } {
+    let library = library_open(folder)?
+    defer linz.Library.close(move library)
+    let reader = linz.Reader.new()
+    let parts: Vec<Part> = []
+    for (table, kind) in TABLES {
+        for area in COUNTRY {
+            let keys = library.keys("topo", table, area, mut reader)?
+            let from: u64 = 0
+            while from < keys.len() {
+                let to = std.num.min(from + PART, keys.len())
+                parts.push(Part { table: table.clone(), kind, area, keys: keys[from..to].to_vec() })
+                from = to
+            }
+        }
+    }
+    parts
+}
+
+/// Reads a part. Each has the file open for itself, and lets go of what it saw of it.
+priv fn part_read(folder: str, part: Part) -> std.Result<Input, carto.SourceError> needs { std.sys.Fs, linz.Libm } {
+    try {
+        let library = library_open(folder)?
+        defer linz.Library.close(move library)
+        let t = carto.Table.new()
+        library.read_keys("topo", part.table, part.area, part.keys, mut linz.Reader.new(), mut t)?
+        let input = Input { lines: Lines.new(), names: [], barriers: Lines.new() }
+        match part.kind {
+            .Roads => add_roads(t, mut input)?
+            .Tracks => add_tracks(t, mut input)?
+            .Ferries => for row in t.rows { add_row(t, row, net.Attr { class: .Ferry, flags: net.FLAG_LINZ, name: net.NO_NAME }, mut input.lines) }
+            .Barriers => for row in t.rows { add_barrier(t, row, mut input.barriers) }
+        }
+        input
+    }
+}
+
+/// Adds what a part held after what was there; `names` says where each name is.
+priv fn add_input(mut all: Input, part: Input, mut names: Map<str, u32>) {
+    let numbers = [name_index(mut all.names, mut names, name) for name in part.names]
+    all.lines.append(part.lines, numbers)
+    all.barriers.append(part.barriers, numbers)
 }
 
 /// What a road's name comes to: roads share names, so each is looked at once.
 @derive(Copy)
 priv struct RoadName { priv name: u32, priv motorway: bool }
 
-priv fn add_roads(
-    t: carto.Table, mut input: Input, mut names: Map<str, u32>, mut known: Map<str, RoadName>
-) fails { carto.SourceError } {
+priv fn add_roads(t: carto.Table, mut input: Input) fails { carto.SourceError } {
+    let names: Map<str, u32> = Map.new()
+    let known: Map<str, RoadName> = Map.new()
     let (name, status, surface, highway) = columns_of(t, "road_line", ["name", "status", "surface", "highway_number"])?
     for i in 0..t.rows.len() {
         let row = t.row_values(i)
@@ -87,7 +125,8 @@ priv fn road_name(
     found
 }
 
-priv fn add_tracks(t: carto.Table, mut input: Input, mut names: Map<str, u32>) fails { carto.SourceError } {
+priv fn add_tracks(t: carto.Table, mut input: Input) fails { carto.SourceError } {
+    let names: Map<str, u32> = Map.new()
     let (name, status, kind, subtype) = columns_of(t, "track_line", ["name", "status", "track_type", "subtype"])?
     for i in 0..t.rows.len() {
         let row = t.row_values(i)

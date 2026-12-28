@@ -4,7 +4,7 @@ namespace netbuild
 pub struct Built { pub network: net.write.Network, pub stats: Stats }
 
 /// Lines in, a graph of junctions out. `tracks` are DOC's, laid over the lines.
-pub fn build(move input: Input, tracks: [Track], o: Options) -> Built {
+pub fn build(move input: Input, tracks: [Track], o: Options) -> Built needs { std.tasks.Tasks } {
     let stats = Stats {
         lines: input.lines.lines.len(), junctions: 0, edges: 0, points: 0, crossings: 0, separated: 0
         doc_matched_km: 0.0, doc_added_km: 0.0, doc_edges: 0, ramps: 0, links: 0, km: [0.0; 11]

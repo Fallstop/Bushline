@@ -215,9 +215,9 @@ priv fn number_blocks(mut out: Segments, ends: [u32]) {
     s.runs[s.starts[cell].to_u64()..s.starts[cell + 1].to_u64()]
 }
 
-/// Calls `visit` with every cell that holds anything.
-@inline priv fn segments_cells(s: Segments, visit: (i32, i32, [u64]) -> ()) {
-    for column in 0..s.columns.len() {
+/// Calls `visit` with every cell that holds anything in some columns of blocks.
+@inline priv fn segments_cells(s: Segments, columns: (u64, u64), visit: (i32, i32, [u64]) -> ()) {
+    for column in columns.0..columns.1 {
         let c = s.columns[column]
         for row in 0..c.rows {
             let block = s.blocks[(c.at + row).to_u64()]

@@ -55,34 +55,68 @@ priv fn chain_line(l: Lines, p: Pieces, steps: [u32], mut out: Vec<net.Ground>) 
     }
 }
 
-/// Simplifies, moves onto the lattice and numbers the junctions still in use.
-priv fn chains_finished(l: Lines, p: Pieces, edges: Chains, move names: Vec<str>, o: Options, mut stats: Stats) -> net.write.Network {
-    let out = net.write.Network { nodes: [], edges: Vec.with_capacity<net.write.EdgeIn>(edges.chains.len()), points: [], names: move names }
-    let numbers = Vec.filled<u32>(p.at.len(), UNNUMBERED)
+/// The shapes of some edges on the lattice: the points between their junctions, edge after edge, and where each edge's
+/// end.
+priv struct Shapes { priv points: Vec<net.Place>, priv ends: Vec<u32>, priv km: [f64; 11] }
+
+/// Simplifies the edges and moves them onto the lattice.
+priv fn shapes_of(l: Lines, p: Pieces, edges: Chains, chains: [Chain], o: Options) -> Shapes {
+    let out = Shapes { points: [], ends: Vec.with_capacity<u32>(chains.len()), km: [0.0; 11] }
     let line: Vec<net.Ground> = []
     let kept: Vec<net.Ground> = []
     let shaper = Shaper { keep: [], stack: [] }
-    let mid: Vec<net.Place> = []
-    for e in edges.chains {
+    for e in chains {
         let steps = edges.steps.view_of()[e.first.to_u64()..e.last.to_u64()]
+        for step in steps { out.km[e.attr.class.code().to_u64()] += piece_metres(l, p, p.pieces[(step >> 1).to_u64()]) / 1000.0 }
         chain_line(l, p, steps, mut line)
-        for step in steps { stats.km[e.attr.class.code().to_u64()] += piece_metres(l, p, p.pieces[(step >> 1).to_u64()]) / 1000.0 }
-        for n in [e.a, e.b] {
-            if numbers[n.to_u64()] == UNNUMBERED {
-                numbers[n.to_u64()] = out.nodes.len().to_u32()
-                out.nodes.push(o.grid.place(p.at[n.to_u64()]))
-            }
-        }
-        let first = o.grid.place(line[0])
-        let last = o.grid.place(line[line.len() - 1])
         simplify(mut shaper, line, o.simplify, mut kept)
-        mid.clear()
+        let from = out.points.len()
+        let before = o.grid.place(line[0])
         for q in kept {
             let place = o.grid.place(q)
-            if place != (if mid.is_empty() { first } else { mid[mid.len() - 1] }) { mid.push(place) }
+            if place != before { out.points.push(place) }
+            before = place
         }
-        while !mid.is_empty() && mid[mid.len() - 1] == last { mid.truncate(mid.len() - 1) }
-        out.add(numbers[e.a.to_u64()], numbers[e.b.to_u64()], e.attr, mid)
+        let last = o.grid.place(line[line.len() - 1])
+        while out.points.len() > from && out.points[out.points.len() - 1] == last { out.points.truncate(out.points.len() - 1) }
+        out.ends.push(out.points.len().to_u32())
+    }
+    out
+}
+
+/// The network of the edges, with the junctions still in use numbered.
+priv fn chains_finished(
+    l: Lines, p: Pieces, edges: Chains, move names: Vec<str>, o: Options, mut stats: Stats
+) -> net.write.Network needs { std.tasks.Tasks } {
+    let out = net.write.Network { nodes: [], edges: Vec.with_capacity<net.write.EdgeIn>(edges.chains.len()), points: [], names: move names }
+    let numbers = Vec.filled<u32>(p.at.len(), UNNUMBERED)
+    let shapes = std.tasks.par_map_dynamic(ranges_of(edges.chains.len(), 2048), 1) { r =>
+        shapes_of(l, p, edges, edges.chains.view_of()[r.0..r.1], o)
+    }
+    let points: u64 = 0
+    for shape in shapes { points += shape.points.len() }
+    out.points.reserve(points)
+    let edge: u64 = 0
+    for shape in move shapes {
+        let start = out.points.len().to_u32()
+        let from = start
+        for end in shape.ends {
+            let e = edges.chains[edge]
+            edge += 1
+            for n in [e.a, e.b] {
+                if numbers[n.to_u64()] == UNNUMBERED {
+                    numbers[n.to_u64()] = out.nodes.len().to_u32()
+                    out.nodes.push(o.grid.place(p.at[n.to_u64()]))
+                }
+            }
+            out.edges.push(net.write.EdgeIn {
+                a: numbers[e.a.to_u64()], b: numbers[e.b.to_u64()], class: e.attr.class, flags: e.attr.flags, name: e.attr.name
+                from, to: start + end
+            })
+            from = start + end
+        }
+        for place in shape.points { out.points.push(place) }
+        for class in 0..shape.km.len() { stats.km[class] += shape.km[class] }
     }
     stats.points = out.points.len()
     stats.junctions = out.nodes.len()

@@ -4,6 +4,6 @@
 Package {
     name: "netbuild"
     version: "0.1.0"
-    deps: [Dep { name: "topo" }, Dep { name: "carto" }, Dep { name: "linz" }, Dep { name: "net" }, Dep { name: "net.write" }]
+    deps: [Dep { name: "topo" }, Dep { name: "carto" }, Dep { name: "linz", allow_ffi: true }, Dep { name: "net" }, Dep { name: "net.write" }]
     test_deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
 }

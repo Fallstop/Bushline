@@ -15,7 +15,7 @@ priv fn made(lines: Vec<Drawn>, barriers: Vec<Vec<net.Ground>>, tracks: Vec<Trac
     for l in lines { input.lines.add(l.points, net.Attr { class: l.class, flags: net.FLAG_LINZ, name: net.NO_NAME }, 0.5) }
     for b in barriers { input.barriers.add(b, net.Attr { class: .Off, flags: 0, name: net.NO_NAME }, 0.0) }
     let o = Options.national()
-    let built = build(move input, tracks, o)
+    let built = provide { std.tasks.Tasks.Deterministic } { build(move input, tracks, o) }
     let file = built.network.file(o.grid, "2026-11-24T00:00:00Z", []) { raw => std.compress.zstd.compress(raw) }?
     Made { built, file }
 }

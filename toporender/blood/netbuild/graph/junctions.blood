@@ -9,7 +9,7 @@ priv struct Cut { priv line: u32, priv along: f64, priv site: u32 }
 priv struct Sites { priv at: Vec<net.Ground>, priv cuts: Vec<Cut>, priv crossings: u64, priv separated: u64 }
 
 /// `indexes` hold the lines, each the lines after those of the one before.
-priv fn sites_of(l: Lines, move indexes: Vec<Segments>, barriers: Lines, o: Options) -> Sites {
+priv fn sites_of(l: Lines, move indexes: Vec<Segments>, barriers: Lines, o: Options) -> Sites needs { std.tasks.Tasks } {
     let out = Sites { at: [], cuts: [], crossings: 0, separated: 0 }
     let reach: f64 = 0.0
     for i in 0..l.lines.len().to_u32() {
@@ -18,13 +18,8 @@ priv fn sites_of(l: Lines, move indexes: Vec<Segments>, barriers: Lines, o: Opti
         out.at.push(line[line.len() - 1])
         reach = reach.max(l.lines[i.to_u64()].tol)
     }
-    let touched: Vec<Hit> = []
-    for i in 0..l.lines.len().to_u32() {
-        for end in 0..2u32 {
-            ends_touching(l, indexes, i, out.at[(2 * i + end).to_u64()], o.tol, reach, mut touched)
-            for hit in touched { out.cuts.push(Cut { line: hit.segment.line, along: hit_along(l, hit), site: 2 * i + end }) }
-        }
-    }
+    let found = std.tasks.par_map_dynamic(ranges_of(l.lines.len(), 4096), 1) { r => cuts_at_ends(l, indexes, r, o.tol, reach) }
+    for cuts in move found { for cut in cuts { out.cuts.push(cut) } }
     let barrier_index = segments_of(barriers, 0)
     for c in crossings_of(l, indexes, o.tol) {
         if segments_nearest(barrier_index, barriers, c.at, o.clearance, { _ => true }).is_some() {
@@ -41,6 +36,23 @@ priv fn sites_of(l: Lines, move indexes: Vec<Segments>, barriers: Lines, o: Opti
     }
     move out
 }
+
+/// Where the ends of some lines touch other lines.
+priv fn cuts_at_ends(l: Lines, indexes: [Segments], lines: (u64, u64), tol: f64, reach: f64) -> Vec<Cut> {
+    let cuts: Vec<Cut> = []
+    let touched: Vec<Hit> = []
+    for i in lines.0.to_u32()..lines.1.to_u32() {
+        let line = l.line(i)
+        for end in 0..2u32 {
+            ends_touching(l, indexes, i, if end == 0 { line[0] } else { line[line.len() - 1] }, tol, reach, mut touched)
+            for hit in touched { cuts.push(Cut { line: hit.segment.line, along: hit_along(l, hit), site: 2 * i + end }) }
+        }
+    }
+    cuts
+}
+
+/// The numbers below `n` in ranges of `size`, for workers to divide between them.
+priv fn ranges_of(n: u64, size: u64) -> Vec<(u64, u64)> { [(i * size, std.num.min((i + 1) * size, n)) for i in 0..(n + size - 1) / size] }
 
 /// The nearest place on each other line that an end of line `i`, at `p`, touches. No line's `tol` is above `reach`.
 priv fn ends_touching(l: Lines, indexes: [Segments], i: u32, p: net.Ground, tol: f64, reach: f64, mut touched: Vec<Hit>) {
@@ -83,29 +95,11 @@ priv fn add_touched(mut touched: Vec<Hit>, hit: Hit) {
 @derive(Copy)
 priv struct Crossing { priv a: Segment, priv b: Segment, priv at: net.Ground }
 
-priv fn crossings_of(l: Lines, indexes: [Segments], tol: f64) -> Vec<Crossing> {
+priv fn crossings_of(l: Lines, indexes: [Segments], tol: f64) -> Vec<Crossing> needs { std.tasks.Tasks } {
     let found: Vec<Crossing> = []
-    let (first, then): (Vec<Segment>, Vec<Segment>) = ([], [])
     for i in 0..indexes.len() {
-        segments_cells(indexes[i]) { x, y, here =>
-            // Of the lines here each with those after it; most cells hold but one.
-            let from: u64 = 0
-            while run_line(here[from]) != run_line(here[here.len() - 1]) {
-                let to = from + 1
-                while run_line(here[to]) == run_line(here[from]) { to += 1 }
-                cell_segments(l, here[from..to], x, y, mut first)
-                cell_segments(l, here[to..], x, y, mut then)
-                add_crossings(l, first, then, x, y, tol, mut found)
-                from = to
-            }
-            for before in indexes[..i] {
-                let there = segments_in(before, x, y)
-                if there.is_empty() { continue }
-                cell_segments(l, there, x, y, mut first)
-                cell_segments(l, here, x, y, mut then)
-                add_crossings(l, first, then, x, y, tol, mut found)
-            }
-        }
+        let parts = std.tasks.par_map_dynamic(ranges_of(indexes[i].columns.len(), 4), 1) { r => crossings_in(l, indexes, i, r, tol) }
+        for part in move parts { for c in part { found.push(c) } }
     }
     // Two lines sharing a point meet in up to four pairs of stretches; that is one crossing, the first.
     found.sort_by { a, b =>
@@ -118,6 +112,32 @@ priv fn crossings_of(l: Lines, indexes: [Segments], tol: f64) -> Vec<Crossing> {
     let once: Vec<Crossing> = []
     for c in found { if once.is_empty() || crossing_order(once[once.len() - 1], c) != .Equal { once.push(c) } }
     move once
+}
+
+/// The crossings in some columns of blocks of index `i`, between its own lines and with those of the indexes before.
+priv fn crossings_in(l: Lines, indexes: [Segments], i: u64, columns: (u64, u64), tol: f64) -> Vec<Crossing> {
+    let found: Vec<Crossing> = []
+    let (first, then): (Vec<Segment>, Vec<Segment>) = ([], [])
+    segments_cells(indexes[i], columns) { x, y, here =>
+        // Of the lines here each with those after it; most cells hold but one.
+        let from: u64 = 0
+        while run_line(here[from]) != run_line(here[here.len() - 1]) {
+            let to = from + 1
+            while run_line(here[to]) == run_line(here[from]) { to += 1 }
+            cell_segments(l, here[from..to], x, y, mut first)
+            cell_segments(l, here[to..], x, y, mut then)
+            add_crossings(l, first, then, x, y, tol, mut found)
+            from = to
+        }
+        for before in indexes[..i] {
+            let there = segments_in(before, x, y)
+            if there.is_empty() { continue }
+            cell_segments(l, there, x, y, mut first)
+            cell_segments(l, here, x, y, mut then)
+            add_crossings(l, first, then, x, y, tol, mut found)
+        }
+    }
+    found
 }
 
 /// Writes over `out` the stretches of a cell's runs.
