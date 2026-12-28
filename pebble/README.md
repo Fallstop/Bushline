@@ -9,6 +9,8 @@ Two apps for the Pebble Round 2 (`gabbro`, 260 by 260, 64 colours), drawn from t
 
 The position comes from the phone, and so do new map tiles and DOC's alerts. What has been seen or kept stays on the watch. The app follows and records only while it is open.
 
+When Bushline on Android records a walk, the app shows its distance and time, pauses it, carries on and ends it, and finds the way back along it. That walk goes on when the watch's app is closed. When Bushline follows a route, so does the watch. Another route can be followed on the watch meanwhile, and "Planned route" goes back.
+
 ## Build and run
 
 You need the [Pebble SDK](https://developer.repebble.com/sdk/) 4.44 or later, Node 24, `uv`, and the website's packages, for esbuild comes from there: `pnpm install --frozen-lockfile` in `web/`.
@@ -30,7 +32,7 @@ The server's address is `BUSHLINE_WEB_DOMAIN` from the repository's `.env`, or a
 
 The watchface uses only the first.
 
-Without a watch, [`tools/emulator/emu.py`](tools/emulator/emu.py) drives the SDK's emulator: it sets the position, walks a line, presses, drags and takes screenshots. `app from FILE` puts Bushline's own app on its phone, which then answers from a pack of the map, and can lack tiles, fall silent or die.
+Without a watch, [`tools/emulator/emu.py`](tools/emulator/emu.py) drives the SDK's emulator: it sets the position, walks a line, presses, drags and takes screenshots. `app from FILE` puts Bushline's own app on its phone, which then answers from a pack of the map, and can lack tiles, fall silent or die. `app walks ROUTE` has it record a walk and follow a route, which can then be paused and ended there or from the watch.
 
 ```sh
 python3 tools/emulator/emu.py mine install app at -44.7265,168.1980,700 wait 3 shot map.png

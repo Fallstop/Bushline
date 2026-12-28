@@ -195,17 +195,32 @@ The phone may have two who answer the watch's app: the phone script, and Bushlin
 
 ```text
 0x43 TILES, 0x48 KEEP   from the watch, as without the bit
-0xc1 READY  u8 protocol;  u32 edition of the map that it draws
-            u32 what it answers now, a bit for each type of request: 0x108 for TILES and KEEP, or 0
+0x46 ROUTE  u8 from: 3 back along the walk that the phone records, 5 the route that the phone follows
+            u32 id           when the walk began, or the route's id;  for 3 the rest is as without the bit, and of no use
+0x4a PHONE  u8 do: 0 only say how it is, 1 pause, 2 carry on, 3 end
+            u32 started      which walk, or 0 for do 0
+
+0xc1 READY  u8 protocol;  u32 edition of the map that it draws, or 0 while it has none
+            u32 what it answers now, a bit for each: 3 TILES, 8 KEEP, 10 PHONE, 24 + n ROUTE from n
 0xc3 TILES, 0xc8 KEEP   as from the script: as many tiles as fit in Room, in the order they were asked for
-0xcf SORRY  u8 type of the request, without the bit: 3 or 8;  u8 why: 3
+0xc6 ROUTE  u8 from;  u32 id;  a Route blob
+0xca PHONE  u8 state: 0 no walk, 1 being recorded, 2 paused, 3 stopped by itself, and only its own screen can carry on
+            u8 flags: 1 it follows a route
+            u32 started      when the walk began, which is its id, or 0
+            u32 metres       walked
+            u32 route        the id to ask ROUTE from 5 for, or 0
+0xcf SORRY  u8 type of the request, without the bit;  u8 why: as from the script, and 8 only on the phone itself
 ```
 
 - **READY** is said when the watch's app opens, in answer to HELLO, and on hearing anything if this process of Bushline has not said it since the watch's app opened. It is said again when what is in it changes.
 - **Tiles that Bushline lacks** are left out, for a length of 0 is open sea. SORRY follows once, after the others. The watch then asks the script for those at once, and only the script's SORRY means that they cannot be had now.
+- **The walk that the phone records** is Bushline's alone: PHONE, and ROUTE from 3 and 5, never go to the script, and WHERE and WALK never to Bushline. It answers PHONE and ROUTE from 5 whenever it is there, also with no map, and ROUTE from 3 while its walk is under way, recorded or paused. The watch asks it for that way back, and the script for the one along its own walk.
+- **PHONE is said** right after READY, at once when the state, the flags or the route change, and at most every 12 seconds when only the metres do. It is also the answer to PHONE from the watch, with the state after what was asked is done. A `do` names a state and not a step, so to ask twice does no harm. One for another walk than the one under way does nothing, and is answered too.
+- **State 3** is for a walk that was under way when Bushline was ended, which Android may not let it go on with. The watch says so once for each walk.
+- **A route of the phone's** comes in the direction in which the phone follows it, with the phone's own figures. It has another id whenever its line, name or direction changes.
 - **An acknowledgement** says no more than that somebody was there. Both acknowledge every message at once, also what is for the other, and the watch goes by the first word that comes. If Bushline has died, the phone refuses messages for it.
-- **Bushline says something within 6 seconds** while it owes tiles, or the script is asked for them. A new request does not give it longer. Any word from it, and it is asked again. After three such silences with no answer between them it is not, until the watch's app is opened again or the phone comes back.
-- **The script leaves a request with the bit alone,** and stops what it was sending of that type. Bushline does not stop for one without the bit: SORRY does not say which request it is about, so the watch may take one for its newest, and ground that Bushline has would then wait for a signal.
+- **Bushline says something within 6 seconds** while it owes an answer. If not, the script is asked for the tiles, and all else that Bushline was asked for has failed. A new request does not give it longer. Any word from it, and it is asked again. After three such silences with no answer between them it is not, until the watch's app is opened again or the phone comes back.
+- **The script leaves a request with the bit alone,** and stops what it was sending of that type if that is TILES or KEEP. A ROUTE that it was asked for has nothing to do with one that Bushline is. Bushline does not stop for one without the bit: SORRY does not say which request it is about, so the watch may take one for its newest, and ground that Bushline has would then wait for a signal.
 - **The two do not wait for each other,** so one can find the watch's inbox full. The message is refused then, and is to be sent again a moment later.
 
 [`test/golden/link.json`](../test/golden/link.json) has some of these as bytes, for the tests of both.
