@@ -69,7 +69,7 @@ tools/build.sh   # out/bin/topo and out/bin/topo-watch; one of the two by its na
 
 It needs clang, and the development files of zstd and of the Vulkan loader: on
 Debian and Ubuntu `clang libzstd-dev libvulkan-dev`. `tooling/blood.sh` fetches
-the pinned Blood compiler if it is not there, and the first build fetches the
+the pinned Blood compiler if it is not there, and the script then fetches the
 official packages that `blood/package.lock` names. To run, `topo` needs
 `libzstd.so.1` and `libvulkan.so.1`, whatever the command, but a GPU only for
 `topo gpu`. A build takes under a minute each, and no time if nothing changed. The
@@ -80,6 +80,7 @@ takes 1 to 5% off the instructions of a pack, a comparison or the network, and
 ```sh
 cd blood
 PATH="$(../../tooling/blood.sh):$PATH"
+blood pkg fetch
 blood build tool --release -o ../out/topo   # watchbuild for topo-watch
 blood check && blood lint
 blood test topo carto linz proof foundry tool net net.write net.tool net.web netbuild watch watchbuild web app --all-reaching

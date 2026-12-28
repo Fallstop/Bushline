@@ -31,6 +31,8 @@ linker="$(newest 99 ${BLOOD_WASM_LD:-wasm-ld $(seq -f wasm-ld-%g 18 40)})" ||
 cc="$(newest "$(major "$linker")" ${BLOOD_CC:-clang $(seq -f clang-%g 18 40)})" ||
   { echo "Needs clang 18 or newer, and no newer than $linker" >&2; exit 1; }
 echo "clang $(major "$cc") and wasm-ld $(major "$linker")"
+# The compiler reads the packages of the whole workspace, whatever it builds. Those that are there already are only checked.
+blood pkg fetch
 printf '#!/bin/sh\nexec "%s" "$@" --strip-all --allow-undefined-file="%s"\n' "$linker" "$work/imports.txt" > "$work/wasm-ld.sh"
 chmod +x "$work/wasm-ld.sh"
 
