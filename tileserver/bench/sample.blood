@@ -1,0 +1,138 @@
+namespace tiles.bench
+
+/// Tiles asked for by the Android app and the website from 2026-11-03 to 2026-11-24, by layer and zoom, as the
+/// development server logged them: 59,809 of its 79,623 requests.
+priv const MIX: [(str, u8, u64); 40] = [
+    ("elevation", 5, 384), ("elevation", 6, 1558), ("elevation", 7, 254), ("elevation", 8, 412), ("elevation", 9, 1260),
+    ("elevation", 10, 1073), ("elevation", 11, 2440), ("elevation", 12, 4052), ("elevation", 13, 8376),
+    ("osm", 4, 249), ("osm", 5, 486), ("osm", 6, 414), ("osm", 7, 258), ("osm", 8, 501), ("osm", 9, 1198), ("osm", 10, 977),
+    ("osm", 11, 2879), ("osm", 12, 3378), ("osm", 13, 6882), ("osm", 14, 1802),
+    ("topo50", 8, 351), ("topo50", 9, 532), ("topo50", 10, 1855), ("topo50", 11, 2237), ("topo50", 12, 3738), ("topo50", 13, 5737),
+    ("aerial", 12, 737), ("aerial", 13, 658), ("aerial", 14, 985), ("aerial", 15, 576), ("aerial", 16, 434), ("aerial", 17, 446), ("aerial", 18, 480),
+    ("satellite", 6, 97), ("satellite", 7, 166), ("satellite", 8, 295), ("satellite", 9, 284), ("satellite", 10, 329), ("satellite", 11, 369), ("satellite", 12, 426),
+]
+/// In the same log: how often a view of the map followed on a look at the release, and then on the file of a layer, its
+/// cells and a dataset.
+priv const POINTER: f64 = 0.48
+priv const LAYER: f64 = 0.72
+priv const CELLS: f64 = 0.43
+priv const DATASET: f64 = 0.62
+/// Tiles in a view.
+priv const ACROSS: u64 = 4
+priv const DOWN: u64 = 3
+
+@derive(Copy)
+pub struct Wanted { viewports: u64, seed: u64 }
+
+/// Chance that is the same every time, after SplitMix64.
+priv struct Chance { state: u64 }
+
+priv fn Chance.next(mut c: Chance) -> u64 {
+    c.state = c.state.wrapping_add(0x9e37_79b9_7f4a_7c15)
+    let a = (c.state ^ (c.state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+    let b = (a ^ (a >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb)
+    b ^ (b >> 31)
+}
+
+priv fn Chance.below(mut c: Chance, n: u64) -> u64 { c.next() % n }
+/// True so often of one time.
+priv fn Chance.happens(mut c: Chance, often: f64) -> bool { (c.next() >> 11).to_f64() / (1u64 << 53).to_f64() <= often }
+
+/// Write a list of requests to `out` and one of the archives they need to `objects`.
+pub fn sample(store: str, want: Wanted, out: str, objects: Option<str>)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Unfit, tiles.StoreError, tiles.BadArchive, std.sys.IoError } {
+    let (snapshot, _) = tiles.Snapshot.current(store)?
+    let release: tiles.ReleaseFile = tiles.read_record("current.json", snapshot.pointer)?
+    let (requests, needed) = draw(store, snapshot, release, want)?
+    std.sys.write_text(out, requests)?
+    let paths: Vec<str> = []
+    for tag in needed.items_view() { paths.push((tiles.Named { kind: .Archive, tag }).path(store)) }
+    paths.sort()
+    if objects is .Some(file) { std.sys.write_text(file, "${std.text.join(paths, "\n")}\n")? }
+    std.sys.Stdio.eprintln("${want.viewports} viewports over ${paths.len()} archives, release ${release.release}")
+}
+
+/// The requests, one a line, and the archives their tiles are in.
+priv fn draw(store: str, snapshot: tiles.Snapshot, release: tiles.ReleaseFile, want: Wanted) -> (str, Set<tiles.Tag>)
+    needs { std.sys.Fs } fails { Unfit, tiles.BadArchive, std.sys.IoError } {
+    let home = "/v1/r/${release.release}"
+    let picks: Vec<(str, u8, u64)> = []
+    let total: u64 = 0
+    for (layer, z, count) in MIX {
+        if !release.layers.any({ l => l.id == layer }) { continue }
+        picks.push((layer.clone(), z, count))
+        total += count
+    }
+    if picks.is_empty() { fail Unfit { what: "store has none of the sampled layers" } }
+    let chance = Chance { state: want.seed }
+    let out = ""
+    let needed: Set<tiles.Tag> = Set.new()
+    let done: u64 = 0
+    for _ in 0..want.viewports * 200 + 1000 {
+        if done == want.viewports { return (out, needed) }
+        let at = chance.below(total)
+        let (name, z) = draw_pick(picks, at)
+        let .Some(layer) = snapshot.layers.get_view("${release.release}/t/$name") else { continue }
+        let source: Option<tiles.Source> = if z < layer.cell_zoom { layer.overview } else {
+            let n = chance.below(std.num.max(layer.cells.len(), 1))
+            if n < layer.cells.len() { .Some(layer.cells[n].source) } else { .None }
+        }
+        let .Some(there) = source else { continue }
+        let .Some(corner) = draw_tile((tiles.Named { kind: .Archive, tag: there.archive }).path(store), z, mut chance)? else { continue }
+        if chance.happens(POINTER) {
+            out.push("/v1/release\n")
+            for l in release.layers {
+                if chance.happens(LAYER) { out.push("$home/layers/${l.id}.json\n") }
+                if chance.happens(CELLS) { out.push("$home/layers/${l.id}/cells.json\n") }
+            }
+            for d in release.datasets { if chance.happens(DATASET) { out.push("$home/datasets/${d.id}.json\n") } }
+        }
+        let side: u64 = 1u64 << z.to_u64()
+        for y in corner.y.to_u64()..std.num.min(corner.y.to_u64() + DOWN, side) {
+            for x in corner.x.to_u64()..std.num.min(corner.x.to_u64() + ACROSS, side) {
+                out.push("$home/t/$name/$z/$x/$y\n")
+                let archive = if z < layer.cell_zoom { layer.overview } else {
+                    let up = (z - layer.cell_zoom).to_u32()
+                    layer.cell(x.to_u32() >> up, y.to_u32() >> up)
+                }
+                if archive is .Some(a) { let _ = needed.insert(a.archive) }
+            }
+        }
+        done += 1
+    }
+    fail Unfit { what: "store too sparse to sample" }
+}
+
+/// The layer and zoom of request number `at` of those logged.
+priv fn draw_pick(picks: Vec<(str, u8, u64)>, at: u64) -> (str, u8) {
+    let left = at
+    for (layer, z, count) in picks {
+        if left < count { return (layer.clone(), z) }
+        left -= count
+    }
+    ("", 0)
+}
+
+/// Any tile of a zoom that an archive has.
+priv fn draw_tile(path: str, z: u8, mut chance: Chance) -> Option<tiles.Spot> needs { std.sys.Fs } fails { tiles.BadArchive, std.sys.IoError } {
+    let input = tiles.Input.open(path)?
+    defer input.close()
+    let all = input.tiles()?
+    let from = draw_before(all, z)
+    let to = draw_before(all, z + 1)
+    if from == to { return .None }
+    let t = all[from + chance.below(to - from)]
+    tiles.Spot.of(t.id + chance.below(t.run))
+}
+
+/// How many of the tiles, which are in order, are of the zooms above `z`.
+priv fn draw_before(all: [tiles.Entry], z: u8) -> u64 {
+    let first = (tiles.Spot { z, x: 0, y: 0 }).id()
+    let low: u64 = 0
+    let high = all.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if all[middle].id < first { low = middle + 1 } else { high = middle }
+    }
+    low
+}

@@ -1,0 +1,85 @@
+namespace tiles
+
+@derive(Copy, Eq, Show)
+pub enum Verb { Get, Head, Other }
+
+/// What the server reads of a request, whichever protocol brought it.
+pub struct Ask {
+    pub verb: Verb
+    /// The method as sent, for the log.
+    pub method: str = ""
+    pub path: str
+    /// There was a query after the path, or a `%` in it. No route has either.
+    pub odd: bool = false
+    pub gzip: Accepts = .No
+    pub if_match: First = .Unsent
+    pub if_none_match: First = .Unsent
+    pub if_range: First = .Unsent
+    pub range: First = .Unsent
+}
+
+/// The first header of a name; those after it do not count.
+@derive(Eq, Show)
+pub enum First {
+    Unsent
+    /// It is not all ASCII, which is taken as not sent.
+    Unusable
+    Sent(str)
+}
+
+/// Whether a client lists gzip with a weight above zero. A zero or malformed weight on any mention of it is a
+/// refusal for good; `*` does not count as a mention.
+@derive(Copy, Eq, Show)
+pub enum Accepts { No, Yes, Refuses }
+
+/// Take one header of the request. `name` may be in any case.
+pub fn Ask.header(mut ask: Ask, name: [u8], value: [u8]) {
+    match name.len() {
+        5 => if ask_named(name, "range") { ask_first(mut ask.range, value) },
+        8 => {
+            if ask_named(name, "if-match") { ask_first(mut ask.if_match, value) }
+            else if ask_named(name, "if-range") { ask_first(mut ask.if_range, value) }
+        },
+        13 => if ask_named(name, "if-none-match") { ask_first(mut ask.if_none_match, value) },
+        15 => if ask_named(name, "accept-encoding") { ask.gzip = ask.gzip.with(value) },
+        _ => {},
+    }
+}
+
+@inline priv fn ask_named(name: [u8], want: str) -> bool { std.bytes.eq_ignore_ascii_case(name, 0, name.len(), want) }
+
+priv fn ask_first(mut slot: First, value: [u8]) {
+    if slot is .Unsent { slot = if ask_ascii(value) { .Sent(std.bytes.to_str(value) ?? "") } else { .Unusable } }
+}
+
+@inline priv fn ask_ascii(value: [u8]) -> bool { std.bytes.find_non_ascii(value, 0, value.len()) == value.len() }
+
+/// The answer after one more `accept-encoding` value.
+pub fn Accepts.with(before: Accepts, value: [u8]) -> Accepts {
+    if before is .Refuses { return before }
+    if !ask_ascii(value) { return before }
+    let text = std.bytes.to_str(value) ?? return before
+    let so_far = before
+    let at: u64 = 0
+    while next_part(text, ',', mut at) is .Some(coding) {
+        let inside: u64 = 0
+        let name = next_part(coding, ';', mut inside) ?? ""
+        if !name.trim_view().eq_ignore_ascii_case("gzip") && !name.trim_view().eq_ignore_ascii_case("x-gzip") { continue }
+        while next_part(coding, ';', mut inside) is .Some(parameter) {
+            if !accepts_weight(parameter) { return .Refuses }
+        }
+        so_far = .Yes
+    }
+    so_far
+}
+
+/// Whether a parameter leaves the coding usable: any but `q`, or a `q` above 0 and up to 1.
+priv fn accepts_weight(parameter: view str) -> bool {
+    let at = parameter.find("=") ?? parameter.len()
+    let key: view str = parameter[..at]
+    if !key.trim_view().eq_ignore_ascii_case("q") { return true }
+    if at == parameter.len() { return false }
+    let weight: view str = parameter[at + 1..]
+    let q = std.num.parse_f32(weight.trim_view()) ?? return false
+    q > 0.0 && q <= 1.0
+}

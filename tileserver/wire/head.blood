@@ -1,0 +1,240 @@
+namespace tiles
+
+/// Bytes that may come before the end of a head, empty lines in front of it included; lines a head may have after its
+/// first; and bytes of its target.
+pub const HEAD_LIMIT: u64 = 408 * 1024
+priv const HEAD_LINES: u64 = 100
+priv const TARGET_LIMIT: u64 = 65534
+
+/// What follows a request on its connection.
+@derive(Copy, Eq, Show)
+pub enum After {
+    /// The next request, once the `skip` bytes of this one's body have passed.
+    Next { skip: u64 }
+    /// The next request, after a body in chunks.
+    Chunks
+    Close
+}
+
+pub struct Request {
+    pub ask: Ask
+    /// Its place in the input ends here.
+    pub end: u64
+    pub after: After
+    /// The client speaks HTTP/1.0, which gets its own version back.
+    pub old: bool
+}
+
+/// What the front of a connection's input is.
+pub enum Read {
+    /// Not a whole head yet.
+    More
+    One(Request)
+    /// Nothing this server takes. The answer has this status and the connection ends.
+    Refused { status: u16 }
+}
+
+@derive(Copy)
+priv struct BadHead { status: u16 }
+
+/// Read the request at the front of `rx`. `seen` is how much of `rx` an earlier call has looked at.
+pub fn Read.next(rx: [u8], mut seen: u64) -> Read {
+    let start: u64 = 0
+    while start < rx.len() && (rx[start] == '\n' || rx[start] == '\r' && start + 1 < rx.len() && rx[start + 1] == '\n') { start += 1 }
+    let from = std.num.max(start, if seen > 2 { seen - 2 } else { 0 })
+    // The head ends with an empty line. A line may end with a line feed alone.
+    let end = std.bytes.find(rx, from, rx.len(), "\n\r\n")
+    let bare = std.bytes.find(rx, from, std.num.min(end + 1, rx.len()), "\n\n")
+    let next = if bare < end { bare + 2 } else { end + 3 }
+    end = std.num.min(end, bare)
+    if end == rx.len() {
+        let fresh = seen == 0
+        seen = rx.len()
+        if end >= HEAD_LIMIT { return .Refused { status: 431 } }
+        // Something else than HTTP is told so at once, not when it gives up waiting.
+        return if fresh && head_fault(rx[start..]) is .Some(status) { .Refused { status } } else { .More }
+    }
+    if end > HEAD_LIMIT { return .Refused { status: 431 } }
+    seen = 0
+    try { .One(head_parse(rx, start, end, next)?) } catch { BadHead { status } => .Refused { status } }
+}
+
+/// Why no more input can make a request of this front of a head, by the lines that are whole or by part of the first.
+priv fn head_fault(rx: [u8]) -> Option<u16> {
+    if std.bytes.rfind_byte(rx, '\n') is .Some(last) {
+        try { let _ = head_lines(rx, 0, last)? } catch { BadHead { status } => return .Some(status) }
+        return .None
+    }
+    // It may be the front of an empty line.
+    if rx.is_empty() || rx == b"\r" { return .None }
+    let method = std.bytes.find_byte(rx, 0, rx.len(), ' ')
+    if !head_is_token(rx[..method]) { return .Some(400) }
+    let target = std.bytes.find_byte(rx, std.num.min(method + 1, rx.len()), rx.len(), ' ')
+    for b in rx[method..target] { if b < ' ' || b == 127 { return .Some(400) } }
+    // There is no target between two spaces.
+    if target == method + 1 && target < rx.len() { return .Some(400) }
+    .None
+}
+
+/// What the framing headers say, gathered line by line.
+@derive(Copy)
+priv struct Framing {
+    length: Option<u64> = .None
+    /// There is a transfer encoding, and chunks are the last of it.
+    coded: bool = false
+    chunked: bool = false
+    close: bool = false
+    keep: bool = false
+    /// The first thing wrong with them. A line that is none at all comes before it.
+    fault: Option<u16> = .None
+}
+
+/// The request whose lines are from `start` to the line feed at `last`, and end with an empty one before `next`.
+priv fn head_parse(rx: [u8], start: u64, last: u64, next: u64) -> Request fails { BadHead } {
+    let (ask, old, framing) = head_lines(rx, start, last)?
+    if framing.fault is .Some(status) { fail BadHead { status } }
+    // Without `chunked` last there is no telling where the body ends.
+    if framing.coded && (old || !framing.chunked) { fail BadHead { status: 400 } }
+    let stays = if old { framing.keep && !framing.close } else { !framing.close }
+    // With both a length and chunks a proxy before this server may see another end of the body.
+    let after: After = if !stays || framing.chunked && framing.length is .Some(_) { .Close }
+        else if framing.chunked { .Chunks }
+        else { .Next { skip: framing.length ?? 0 } }
+    Request { ask: move ask, end: next, after, old }
+}
+
+priv fn head_lines(rx: [u8], start: u64, last: u64) -> (Ask, bool, Framing) fails { BadHead } {
+    let line = head_line(rx, start, last)
+    let (ask, old) = head_request_line(line)?
+    let framing = Framing {}
+    let at = std.bytes.find_byte(rx, start, last, '\n') + 1
+    let lines: u64 = 0
+    while at <= last {
+        let header = head_line(rx, at, last)
+        at = std.bytes.find_byte(rx, at, last, '\n') + 1
+        lines += 1
+        if lines > HEAD_LINES { fail BadHead { status: 431 } }
+        let colon = std.bytes.find_byte(header, 0, header.len(), ':')
+        if colon == header.len() || !head_is_token(header[..colon]) { fail BadHead { status: 400 } }
+        let value = head_trimmed(header, colon + 1, header.len())
+        if !head_is_value(value) { fail BadHead { status: 400 } }
+        framing.take(header[..colon], value)
+        ask.header(header[..colon], value)
+    }
+    (move ask, old, framing)
+}
+
+/// The line that starts at `from`, without its end. The last one ends at `last`.
+priv fn head_line(rx: [u8], from: u64, last: u64) -> [u8] from { rx } {
+    let end = std.bytes.find_byte(rx, from, last, '\n')
+    rx[from..if end > from && rx[end - 1] == '\r' { end - 1 } else { end }]
+}
+
+priv fn head_request_line(line: [u8]) -> (Ask, bool) fails { BadHead } {
+    let first = std.bytes.find_byte(line, 0, line.len(), ' ')
+    if first == line.len() || !head_is_token(line[..first]) { fail BadHead { status: 400 } }
+    let second = std.bytes.find_byte(line, first + 1, line.len(), ' ')
+    let version: [u8] = if second == line.len() { fail BadHead { status: 400 } } else { line[second + 1..] }
+    let old = version == b"HTTP/1.0"
+    if !old && version != b"HTTP/1.1" { fail BadHead { status: 400 } }
+    if second - first - 1 > TARGET_LIMIT { fail BadHead { status: 414 } }
+    (Ask.new(line[..first], line[first + 1..second]) ?? fail BadHead { status: 400 }, old)
+}
+
+/// The request for `target`, unless that is nothing a request may ask for.
+pub fn Ask.new(method: [u8], target: [u8]) -> Option<Ask> {
+    let t = Target.of(target) ?? return .None
+    let path = target[t.from..t.to]
+    .Some(Ask {
+        verb: if method == b"GET" { .Get } else if method == b"HEAD" { .Head } else { .Other },
+        method: std.bytes.to_str(method) ?? "",
+        // A URL without a path asks for its root.
+        path: if path.is_empty() && t.from > 0 && target[0] != '/' && std.bytes.find(target, 0, t.from, "://") < t.from { "/" } else { std.bytes.to_str(path) ?? "" },
+        odd: t.query || std.bytes.find_byte(path, 0, path.len(), '%') < path.len(),
+    })
+}
+
+priv fn Framing.take(mut f: Framing, name: [u8], value: [u8]) {
+    match name.len() {
+        10 => if ask_named(name, "connection") {
+            let text = std.bytes.to_str(value) ?? ""
+            let at: u64 = 0
+            while next_part(text, ',', mut at) is .Some(part) {
+                if part.trim_view().eq_ignore_ascii_case("close") { f.close = true }
+                if part.trim_view().eq_ignore_ascii_case("keep-alive") { f.keep = true }
+            }
+        },
+        14 => if ask_named(name, "content-length") { f.measure(value) },
+        17 => if ask_named(name, "transfer-encoding") {
+            f.coded = true
+            f.chunked = last_part(std.bytes.to_str(value) ?? "").trim_view().eq_ignore_ascii_case("chunked")
+        },
+        _ => {},
+    }
+}
+
+/// Lengths from here on are more than any body has.
+priv const LENGTH_LIMIT: u64 = std.u64.MAX - 1
+
+priv fn Framing.measure(mut f: Framing, value: [u8]) {
+    // Chunks say themselves where they end.
+    if f.coded {
+        f.close = true
+        return
+    }
+    let n = head_length(value)
+    if n is .None || f.length is .Some(before) && n != .Some(before) { f.refuse(400) }
+    if n is .Some(m) && m >= LENGTH_LIMIT { f.refuse(431) }
+    f.length = n
+}
+
+priv fn Framing.refuse(mut f: Framing, status: u16) {
+    if f.fault is .None { f.fault = .Some(status) }
+}
+
+priv fn head_length(value: [u8]) -> Option<u64> {
+    if value.is_empty() { return .None }
+    let n: u64 = 0
+    for b in value {
+        if b < '0' || b > '9' || n > (std.u64.MAX - (b - '0').to_u64()) / 10 { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+priv fn last_part(list: str) -> view str {
+    let comma = list.rfind(",") ?? return list
+    list[comma + 1..]
+}
+
+priv fn head_trimmed(rx: [u8], from: u64, to: u64) -> [u8] from { rx } {
+    let a = from
+    let b = to
+    while a < b && (rx[a] == ' ' || rx[a] == '\t') { a += 1 }
+    while b > a && (rx[b - 1] == ' ' || rx[b - 1] == '\t') { b -= 1 }
+    rx[a..b]
+}
+
+priv fn head_is_token(name: [u8]) -> bool {
+    if name.is_empty() { return false }
+    for b in name { if !TOKEN[b.to_u64()] { return false } }
+    true
+}
+
+/// RFC 9110's token characters.
+priv const TOKEN: [bool; 256] = head_tokens()
+
+priv fn head_tokens() -> [bool; 256] {
+    let out: [bool; 256] = [false; 256]
+    let marks: [u8; 15] = b"!#$%&'*+-.^_`|~"
+    for m in marks { out[m.to_u64()] = true }
+    for c in 0u64..256 {
+        if c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 { out[c] = true }
+    }
+    out
+}
+
+priv fn head_is_value(value: [u8]) -> bool {
+    for b in value { if b < 32 && b != '\t' || b == 127 { return false } }
+    true
+}

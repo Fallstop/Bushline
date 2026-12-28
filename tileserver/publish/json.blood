@@ -1,0 +1,85 @@
+namespace tiles
+
+/// JSON of any shape in the one form published files have it, so that equal data makes equal bytes: no white space, the
+/// keys of an object in the order of their bytes, and numbers written shortest. Of a key given twice the last value counts.
+pub struct Tidy { pub text: str }
+
+impl std.Json for Tidy {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put(mut out, mut at, x.text) }
+    fn from_json(bytes: [u8], mut at: u64) -> Tidy fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Tidy fails { std.json.Bad } {
+        let start = std.json.skip_ws(bytes, at)
+        let v: std.json.Value = std.Json.from_json_at(bytes, mut at, depth)?
+        Tidy.of(v) catch { b => fail std.json.Bad { at: start, expected: b.expected, found: b.found } }
+    }
+    fn absent() -> Tidy fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "a value", found: .Missing } }
+}
+
+/// Fails for a number beyond those of a double, which readers would not all take for the same.
+pub fn Tidy.of(v: std.json.Value) -> Tidy fails { std.json.Bad } {
+    let out = std.bytes.Bytes.new()
+    json_put(mut out, v)?
+    Tidy { text: out.to_str() ?? "" }
+}
+
+/// The values of a list as one JSON text.
+pub fn Tidy.list(values: Vec<Tidy>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('[')
+    for i in 0..values.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_str(values[i].text)
+    }
+    out.push_byte(']')
+    out.to_str() ?? "[]"
+}
+
+priv fn json_put(mut out: std.bytes.Bytes, v: std.json.Value) fails { std.json.Bad } {
+    match v {
+        .Null => out.push_str("null"),
+        .Bool { value } => out.push_str(if value { "true" } else { "false" }),
+        .Number { value } => out.push_str(json_number(v, value.text)?),
+        .Str { value } => std.json.push_str(mut out, value),
+        .List { items } => {
+            out.push_byte('[')
+            for i in 0..items.len() {
+                if i > 0 { out.push_byte(',') }
+                json_put(mut out, items.get(i))?
+            }
+            out.push_byte(']')
+        },
+        .Object { keys, values } => {
+            let order: Vec<u64> = Vec.with_capacity(keys.len())
+            for i in 0..keys.len() { order.push(i) }
+            order.sort_by({ a, b => std.Ord.cmp(keys.get(a), keys.get(b)) })
+            out.push_byte('{')
+            let first = true
+            for n in 0..order.len() {
+                let key = keys.get(order[n])
+                if n + 1 < order.len() && keys.get(order[n + 1]) == key { continue }
+                if !first { out.push_byte(',') }
+                first = false
+                std.json.push_str(mut out, key)
+                out.push_byte(':')
+                json_put(mut out, values.get(order[n]))?
+            }
+            out.push_byte('}')
+        },
+    }
+}
+
+/// A whole number of 64 bits stays as it is; any other is written as the double nearest to it.
+priv fn json_number(v: std.json.Value, text: str) -> str fails { std.json.Bad } {
+    if v.as_u64() is .Some(_) || (v.as_i64() ?? 0) < 0 { return text.clone() }
+    let near = v.as_f64() ?? fail std.json.Bad { at: 0, expected: "a number a double can hold", found: .Number }
+    std.json.encode(near).replace("+", "")
+}
+
+priv const STRICT: std.json.ParseOptions = std.json.ParseOptions { max_depth: 127, surrogates: .Reject }
+
+/// What a JSON file of the publisher's inputs says. Unlike a plain decode it refuses text with half a surrogate pair,
+/// which is no character and would be published as another.
+pub fn json_input<T: std.Json>(bytes: [u8]) -> T fails { std.json.Bad } {
+    let _ = std.json.Doc.parse_bytes_with(bytes, STRICT)?
+    std.json.decode_bytes<T>(bytes)?
+}

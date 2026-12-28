@@ -4,18 +4,48 @@ Measurements of `tileserver/` against the national development store, and how to
 
 ## Method
 
-Everything here reads the store and never writes to it. A benchmarked binary runs as its own process on a spare loopback port, beside whatever is serving the store.
+Everything here reads the store and never writes to it. A benchmarked binary runs on a spare loopback port, beside whatever is serving the store. `tiles-bench` is built by `tileserver/scripts/build.sh bench`, which prints its path.
 
-- `cargo run --release --example sample -- <store> --out requests.txt --objects objects.txt` writes a request list by sampling map viewports: a layer and zoom drawn from the mix the development server logged between 2026-11-03 and 2026-11-24 (59,809 tile requests out of 79,623), a random cell of that layer, a random tile in it, and the 4 × 3 block of tiles from there. About every second viewport is preceded by the metadata an app start fetches (release pointer, layer JSON, cell indexes, dataset descriptors), in the logged proportions. Cells are drawn uniformly, so the list is scattered over the country: harder on the archive cache than one person panning.
-- `cargo run --release --example load -- <origin> --urls requests.txt --concurrency 16 --server-pid <pid>` replays the list in order across its workers, reads every body in full, and reports latency percentiles overall and per request class, plus the server's CPU time per request and resident memory from `/proc`. CPU per request stays comparable when the machine is too busy for latency to be.
-- `tileserver/scripts/bench.sh old=<binary> new=<binary>` starts each binary, warms it with one pass, then alternates measured passes between them and keeps each pass's JSON under `BENCH_OUT`. `BENCH_MODE=cold` restarts the server and drops the sampled archives from the page cache (`scripts/evict-page-cache.py`, `posix_fadvise`, no root needed) before each pass, so every archive is opened and read for the first time.
-- `cargo run --release --example compare -- <deployed origin> <new origin> --urls requests.txt` replays a list against two servers and fails on any difference in status, headers (other than `Date`) or body. A spread of the requests is repeated as `HEAD`, as matching and stale `If-None-Match`, with `Accept-Encoding: gzip`, and with four `Range` forms.
+- `tiles-bench sample <store> --out requests.txt --objects objects.txt` writes a request list by sampling map viewports: a layer and zoom drawn from the mix the development server logged between 2026-11-03 and 2026-11-24 (59,809 tile requests out of 79,623), a random cell of that layer, a random tile in it, and the 4 × 3 block of tiles from there. About every second viewport is preceded by the metadata an app start fetches (release pointer, layer JSON, cell indexes, dataset descriptors), in the logged proportions. Cells are drawn uniformly, so the list is scattered over the country: harder on the archive cache than one person panning.
+- `tiles-bench load <origin> --urls requests.txt --concurrency 16 --server-pid <pid>` replays the list in order across its workers, reads every body in full, and reports latency percentiles overall and per request class, plus the CPU time per request and resident memory of the server and the processes it started, from `/proc`. Memory the processes share is counted for each of them. CPU per request stays comparable when the machine is too busy for latency to be.
+- `tileserver/scripts/bench.sh old=<binary> new="$(tileserver/scripts/build.sh)"` starts each binary, warms it with one pass, then alternates measured passes between them and keeps each pass's JSON under `BENCH_OUT`. `BENCH_MODE=cold` restarts the server and drops the sampled archives from the page cache (`scripts/evict-page-cache.py`, `posix_fadvise`, no root needed) before each pass, so every archive is opened and read for the first time.
+- `uv run --no-project tileserver/scripts/compare.py <deployed origin> <new origin> --urls requests.txt` replays a list against two servers and fails on any difference in status, headers (other than `Date`) or body. Gzip bodies are compared unpacked, and the ETag of each is checked against its own bytes, as two compressors rarely agree on the bytes. A spread of the requests is repeated as `HEAD`, as matching and stale `If-None-Match`, with `Accept-Encoding: gzip`, and with four `Range` forms.
 
-Machine: AMD Ryzen 9 5900X (12 cores / 24 threads), 62 GiB RAM, NVMe with btrfs, Linux 7.2.9, Rust 1.98.1 release builds. Server and load generator share the machine over loopback, with no proxy or TLS, and the server writes its info-level request log to a file. The store is release `2026.11-nz15` with one retained release: 5 layers, 9,066 archives, 304 GiB. The 46,263-request list averages 82 KiB per response (41,903 `200`, 4,360 `204`) over 3,192 archives.
+Machine: AMD Ryzen 9 5900X (12 cores / 24 threads), 62 GiB RAM, NVMe with btrfs. Server and load generator share the machine over loopback, with no proxy or TLS, and the server writes its info-level request log to a file. Other work runs on the machine too, so builds take turns pass by pass, and each table says what the load average was. Absolute throughput here is bounded by the load generator and loopback copying as much as by the server; a real deployment is bounded by its uplink long before these request rates.
 
-The workstation was also rebuilding map packs during this work, at a load average of 6 to 40. Numbers are therefore from back-to-back alternating passes, and each table says what the load was. Absolute throughput here is bounded by the load generator and loopback copying as much as by the server; a real deployment is bounded by its uplink long before these request rates.
+## The server in Blood against the one in Rust
+
+Measured on 2026-12-29, Linux 7.3.9. "Before" is the last server in Rust (`3889b8b`, static musl build as in its image), "after" is the first in Blood, the program out of its image. The store was release `2026.12-nz18` with one retained release: 5 layers, 3 datasets, 9,066 archives, 304 GiB. The list has 47,049 requests (42,890 `200`, 4,159 `204`) of 82 KB on average. Both ran at `nice` 10, seven passes each, five in the last row. Raw results are in `tileserver/benchmarks/2026-12-29-*.json`, where the builds are labelled `3889b8b` and `blood`. Every figure is the median of the passes, before → after:
+
+| Condition | Load average | Requests/s | p50 | p99 | p99.9 | Server CPU per request | RSS at the end |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Warm, 16 connections | 14–17 | 47,138 → 49,513 | 0.253 → 0.247 ms | 1.42 → 1.31 ms | 2.42 → 2.11 ms | 155 → 82 µs | 67 → 82 MiB |
+| Warm, 1 connection | 13–17 | 9,064 → 13,926 | 0.072 → 0.050 ms | 0.45 → 0.35 ms | 1.10 → 0.65 ms | 89 → 52 µs | 45 → 61 MiB |
+| Warm, 64 connections | 13–21 | 38,817 → 47,072 | 1.26 → 1.08 ms | 5.95 → 5.28 ms | 10.3 → 7.6 ms | 202 → 90 µs | 116 → 83 MiB |
+| Cold, 16 connections | 20–22 | 33,463 → 29,750 | 0.324 → 0.363 ms | 2.16 → 2.52 ms | 4.47 → 9.16 ms | 211 → 143 µs | 64 → 98 MiB |
+| Small vector tiles, 8 connections | 16 | 69,389 → 71,505 | 0.105 → 0.100 ms | 0.28 → 0.32 ms | 0.66 → 0.55 ms | 70 → 50 µs | 51 → 88 MiB |
+| Small vector tiles, 8 streams of one h2c connection | 16–20 | 42,618 → 57,119 | 0.171 → 0.127 ms | 0.46 → 0.34 ms | 1.47 → 0.82 ms | 75 → 19 µs | 51 → 76 MiB |
+| The mix while four downloads of 8 MB/s run | 24–29 | 26,903 → 26,150 | 0.403 → 0.408 ms | 3.19 → 3.13 ms | 5.62 → 5.57 ms | 161 → 124 µs | 76 → 82 MiB |
+
+The generator takes most of the machine at these rates, so CPU per request says more about the server than requests per second. RSS is the sum over the processes, and pages of the program they share are counted in each.
+
+**Cold reads are slower.** With the archives dropped from the page cache and the server just started, the median request takes 0.04 ms longer and one in a thousand twice as long, for a third less CPU. Most of the slow ones are the first request of a connection. Reading an archive's header, its directory and the tile in one turn of a disk thread instead of three was tried and gained nothing.
+
+**Archive downloads.** Eight 48 MB aerial cells, four connections, seven passes at a load average of 16: 5,885 → 11,576 MB/s and 31 → 6.7 ms of server CPU per download from the page cache, 2,919 → 4,476 MB/s and 56 → 30 ms with the archives dropped from it. Bodies now go out with `sendfile`.
+
+**The fixed cost of a request.** 100,000 requests at 16 connections, five passes in turns, load average 13, medians of server CPU: `404` 19.2 → 7.7 µs, `/healthz` 25.5 → 9.0 µs, an empty tile 28.2 → 8.9 µs, a tile of 95 bytes 38.9 → 16.9 µs.
+
+**Starting and stopping.** From exec to the first `200` on `/v1/release`, 15 starts of each: 70 → 34 ms. An idle server ends 14 → 2.4 ms after SIGTERM. The first gzip request for the aerial cell index takes 22.7 → 11.1 ms, for 320,053 → 276,813 bytes.
+
+**Memory and size.** At rest over this store all processes together hold 37.0 → 30.5 MiB (PSS). In a container, by its memory cgroup: 34 → 32 MiB at rest, 68 → 74 MiB after 94,098 requests. Held to 48 MiB, the old image was killed under the mix; the new one lost workers three times, 14 requests with them, and went on. The program is 7,452,592 → 2,545,736 bytes, the image 10.2 → 3.9 MB.
+
+**Same answers.** `compare.py` found no difference between the two over 43,045 responses for 20,085 paths of a list of the same kind.
+
+Everything below is about the server in Rust, as it was measured then: how its request path was found and changed. The figures are not to be compared with the table above, as the store, the kernel and the load differ. The tools were then examples of its Cargo package, with the same options.
 
 ## Where the time went
+
+Machine as above, with Linux 7.2.9 and Rust 1.98.1 release builds. The store is release `2026.11-nz15` with one retained release: 5 layers, 9,066 archives, 304 GiB. The 46,263-request list averages 82 KiB per response (41,903 `200`, 4,360 `204`) over 3,192 archives. The workstation was also rebuilding map packs during this work, at a load average of 6 to 40.
 
 Timing each stage of the request handler in a throwaway build of the baseline (`56aa9f8`), warm, 16 connections: of 680 µs spent per request, **568 µs was `Store::snapshot`**. Every request re-read `current.json` and then stat'ed every release record, layer JSON, cell index and dataset descriptor (26 files on this store) while holding the one snapshot mutex, so requests queued behind each other. The tile itself cost 15 µs to read, 31 µs to hash for its ETag and copy, 7 µs to log.
 
@@ -112,7 +142,7 @@ Each rollout ran the new image beside the live one on a spare port first (`compa
 2. **Warm requests answered on the async worker.** When the snapshot is current, the archive is open, its directory is decoded and the tile's pages are in the page cache (`preadv2` with `RWF_NOWAIT`), the request never leaves the thread that read it. Anything that would touch disk falls back to the blocking pool as before. The archive cache grew from 32 entries behind one mutex to 512 in 16 shards, with a per-archive lock taken only while that archive is opened, and validates a cached handle with `fstat` rather than a path lookup. The process raises its own open-file limit at start, and decoded directory leaves share one 256 MiB budget.
 3. **Round 2.** Chunked, cursorless archive streaming that yields between chunks; one table of object kinds behind one handle cache, answered inline when the handle is cached; negotiated gzip for JSON; `TCP_NODELAY`; no readahead on tile archives; SIGTERM with a drain deadline; a static binary on `scratch`; a capped container log.
 
-## Not changed, and why
+## Not changed then, and why
 
 - **Request logs are still written from the request's thread.** They cost about 9 µs of CPU per request (info against warn level: 141 vs 131 µs on the mix, 59 vs 50 µs on small tiles; printed summaries of three alternating passes). Collecting lines in memory for a writer thread recovered about 3 µs of that on small tiles, nothing measurable on the mix, and cost 10 MiB of resident memory, so it was dropped.
 - **The fixed cost of a request is the HTTP layer and the kernel.** A `404` that never touches the store costs 24 µs of server CPU, `/healthz` 31 µs, an empty tile (`204`) 36 µs (200,000 requests each at 16 connections, printed summaries). The 12 µs between the first and the last is all the routing, lookup, hashing and allocation there is to trim, against 150–260 µs for a mix request that mostly moves 82 KiB.

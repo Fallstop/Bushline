@@ -1,0 +1,117 @@
+namespace tiles
+
+/// Open archives kept with their directories.
+priv const MOST_ARCHIVES: u64 = 512
+/// Leaves kept of one archive: the whole directory of an aerial cell (22 leaves) stays decoded.
+priv const MOST_LEAVES: u64 = 24
+/// Decoded leaves kept of all archives. Past it a leaf is decoded for the one lookup, so an odd directory costs
+/// time and not memory.
+priv const LEAF_BUDGET: u64 = 256 * 1024 * 1024
+priv const LARGEST_LEAF: u64 = 256 * 1024
+
+pub struct Archives { priv open: Vec<Archive> = [], priv by_tag: Map<Tag, u32> = Map.new(), priv kept: u64 = 0, priv tick: u64 = 0 }
+
+priv struct Archive { tag: Tag, file: u32, header: Header, root: Vec<Entry>, leaves: Vec<Leaf>, used: u64 }
+
+priv struct Leaf { at: u64, entries: Vec<Entry>, used: u64 }
+
+/// Where a tile's bytes are, as far as the directories in memory tell.
+@derive(Copy, Eq, Show)
+pub enum Found {
+    At { place: Section }
+    /// This leaf directory has to be read first.
+    Below { leaf: Section, compression: Compression }
+    Nowhere
+}
+
+pub fn Archives.find(a: Archives, tag: Tag) -> Option<u32> { a.by_tag.get_cloned(tag) }
+pub fn Archives.file(a: Archives, i: u32) -> u32 { a.open[i.to_u64()].file }
+/// The header and a copy of the root directory.
+pub fn Archives.front(a: Archives, i: u32) -> (Header, Vec<Entry>) { (a.open[i.to_u64()].header, a.open[i.to_u64()].root.clone()) }
+
+/// Keep an archive that was just opened. Answers the file of the one that had to go for it.
+pub fn Archives.add(mut a: Archives, tag: Tag, file: u32, header: Header, move root: Vec<Entry>) -> Option<u32> {
+    a.tick += 1
+    let fresh = Archive { tag, file, header, root: move root, leaves: [], used: a.tick }
+    if a.open.len() < MOST_ARCHIVES {
+        a.by_tag.insert(tag, a.open.len().to_u32())
+        a.open.push(move fresh)
+        return .None
+    }
+    let oldest: u64 = 0
+    for i in 1..a.open.len() { if a.open[i].used < a.open[oldest].used { oldest = i } }
+    let gone = std.mem.replace(mut a.open[oldest], move fresh)
+    a.kept -= archive_kept(gone)
+    let _ = a.by_tag.remove(gone.tag)
+    a.by_tag.insert(tag, oldest.to_u32())
+    .Some(gone.file)
+}
+
+/// Forget an archive whose file is no longer the published one. Answers that file.
+pub fn Archives.remove(mut a: Archives, i: u32) -> Option<u32> {
+    let gone = a.open.swap_remove(i.to_u64()) ?? return .None
+    let _ = a.by_tag.remove(gone.tag)
+    if i.to_u64() < a.open.len() { a.by_tag.insert(a.open[i.to_u64()].tag, i) }
+    a.kept -= archive_kept(gone)
+    .Some(gone.file)
+}
+
+priv fn archive_kept(a: Archive) -> u64 {
+    let n: u64 = 0
+    for l in a.leaves { n += leaf_weight(l.entries) }
+    n
+}
+
+priv fn leaf_weight(entries: [Entry]) -> u64 { entries.len() * std.mem.size_of<Entry>() }
+
+/// Look `id` up in archive `i`. `passing` is a leaf that was just read and could not be kept.
+pub fn Archives.locate(mut a: Archives, i: u32, id: u64, passing: Option<view Passing>) -> Found fails { BadArchive } {
+    a.tick += 1
+    let one = i.to_u64()
+    a.open[one].used = a.tick
+    let header = a.open[one].header
+    let step = locate_step(a.open[one].root, id, header)?
+    for _ in 0..3 {
+        let .Below { leaf, .. } = step else { return step }
+        let at = a.open[one].leaves.find_index({ l => l.at == leaf.at })
+        step = if at is .Some(n) {
+            a.open[one].leaves[n].used = a.tick
+            locate_step(a.open[one].leaves[n].entries, id, header)?
+        } else if passing is .Some(p) && p.tag == a.open[one].tag && p.at == leaf.at {
+            locate_step(p.entries, id, header)?
+        } else { return step }
+    }
+    if step is .Below { .. } { fail BadArchive { what: "directory nesting exceeds limit" } }
+    step
+}
+
+/// A leaf that was read for a lookup but is too large to keep.
+pub struct Passing { pub tag: Tag, pub at: u64, pub entries: Vec<Entry> }
+
+priv fn locate_step(entries: [Entry], id: u64, header: Header) -> Found fails { BadArchive } {
+    let e = directory_find(entries, id) ?? return .Nowhere
+    if e.run == 0 { return .Below { leaf: header.leaves.place(e, DIRECTORY_LIMIT)?, compression: header.compression } }
+    if id - e.id >= e.run { return .Nowhere }
+    .At { place: header.tiles.place(e, MAX_TILE_BYTES)? }
+}
+
+/// Keep a decoded leaf if there is room for it, or answer it back.
+pub fn Archives.keep(mut a: Archives, tag: Tag, at: u64, move entries: Vec<Entry>) -> Option<Passing> {
+    let weight = leaf_weight(entries)
+    let found = a.by_tag.get_cloned(tag)
+    let .Some(i) = found else { return .None }
+    let one = i.to_u64()
+    if weight > LARGEST_LEAF || a.kept + weight > LEAF_BUDGET { return .Some(Passing { tag, at, entries: move entries }) }
+    if a.open[one].leaves.any({ l => l.at == at }) { return .None }
+    a.tick += 1
+    a.kept += weight
+    if a.open[one].leaves.len() == MOST_LEAVES {
+        let oldest: u64 = 0
+        for n in 1..MOST_LEAVES { if a.open[one].leaves[n].used < a.open[one].leaves[oldest].used { oldest = n } }
+        a.kept -= leaf_weight(a.open[one].leaves[oldest].entries)
+        a.open[one].leaves[oldest] = Leaf { at, entries: move entries, used: a.tick }
+    } else {
+        a.open[one].leaves.push(Leaf { at, entries: move entries, used: a.tick })
+    }
+    .None
+}

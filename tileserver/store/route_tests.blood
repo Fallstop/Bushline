@@ -1,0 +1,34 @@
+namespace tiles
+
+test "paths that name something" {
+    assert Route.of("/healthz") == .Health
+    assert Route.of("/v1/release") == .Document
+    assert Route.of("/v1/live/x") == .Live
+    assert Route.of("/v1/r/a/layers/b.json") == .Document
+    assert Route.of("/v1/r/a/layers/b/cells.json") == .Document
+    assert Route.of("/v1/r/a/datasets/b.json") == .Document
+    let path = "/v1/r/2026.12/t/osm/12/1/4095"
+    let .Tile { from, to, spot } = Route.of(path) else { fail std.NotFound {} }
+    assert path[from..to] == "2026.12/t/osm"
+    assert spot == Spot { z: 12, x: 1, y: 4095 }
+    let hash = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    let .Object { name } = Route.of("/v1/o/$hash.geojson.gz") else { fail std.NotFound {} }
+    assert name.kind == .Dataset
+    assert name.path("s") == "s/dataset-objects/$hash.geojson.gz"
+}
+
+test "paths that name nothing" {
+    let paths: Vec<str> = [
+        "", "/", "healthz", "/healthz/", "/v1", "/v1/", "/v1/release/", "/v2/release", "/v1/live/", "/v1/live/a/b",
+        "/v1/o/abc.pmtiles", "/v1/r//layers/b.json", "/v1/r/A/layers/b.json", "/v1/r/a/layers/.json",
+        "/v1/r/a/layers/b", "/v1/r/a/layers/b/other.json", "/v1/r/a/t/b/1/2/0", "/v1/r/a/t/b/1/0/2",
+        "/v1/r/a/t/b/32/0/0", "/v1/r/a/t/b/+1/0/0", "/v1/r/a/t/b/1/0/", "/v1/r/a/t/b/1/0/0/", "/v1/r/a/t/b/1/0/0.mvt",
+        "/v1/r/a/t/b/9/0/99999999999999999999",
+        // Short ones, and letters of several bytes where the server cuts a path.
+        "//", "///", "////", "/////////", "/a//", "/aa\u{e9}//", "/a\u{20ac}//", "//\u{1f3d4}//", "/v1/r/a/layers/\u{e9}.json", "/v1/o/${"\u{e9}".repeat(32)}.avif",
+    ]
+    for p in paths {
+        // `live/` alone has a name, the empty one, that no file has.
+        assert Route.of(p) == if p == "/v1/live/" { Route.Live } else { Route.Unknown }
+    }
+}

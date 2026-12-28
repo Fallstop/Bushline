@@ -1,0 +1,88 @@
+namespace tiles
+
+test "what is wrong with an order is said before anything is made" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let configs = fixture_layers("$dir/in")?
+        let store = "$dir/store"
+        for (release, older, oldest) in [("One", "a", "b"), ("", "a", "b"), ("one", "one", "b"), ("one", "a", "a"), ("one", "a", "../x")] {
+            let order = fixture_order(release, configs)
+            order.retained = [older.clone(), oldest.clone()]
+            assert fixture_says(store, order) == "invalid release ID"
+        }
+        let late = fixture_order("one", configs)
+        late.published = "2026-11-01"
+        assert fixture_says(store, late).starts_with("published must be UTC RFC 3339")
+        assert fixture_says(store, fixture_order("one", [])) == "no layers"
+        assert fixture_says(store, fixture_order("one", ["$dir/none.json"])) == "$dir/none.json: No such file or directory"
+        assert !std.sys.Fs.exists(store)?
+
+        let gone = fixture_order("one", configs)
+        gone.retained = ["zero"]
+        assert fixture_says(store, gone) == "retained release missing"
+        assert fixture_says(store, fixture_order("one", [configs[0].clone(), configs[0].clone()])) == "invalid/duplicate layer ID"
+        assert !std.sys.Fs.exists("$store/current.json")? && !std.sys.Fs.exists("$store/releases/one")?
+        // What those left does not stand in the way.
+        assert std.sys.Fs.exists("$store/releases/.stage")?
+        assemble(store, fixture_order("one", configs))?
+        assert std.sys.Fs.list("$store/releases")?.map({ e => e.name.clone() }) == ["one"]
+    }
+}
+
+test "a release that would not be served is not made the current one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let configs = fixture_layers("$dir/in")?
+        assemble(dir, fixture_order("one", configs))?
+        let before = std.sys.Fs.read("$dir/current.json")?
+        std.sys.Fs.write_atomic("$dir/releases/one/layers/png.json", "{}")?
+        let next = fixture_order("two", configs)
+        next.retained = ["one"]
+        assert fixture_says(dir, next).ends_with(": metadata hash/size mismatch")
+        assert std.sys.Fs.read("$dir/current.json")? == before
+    }
+}
+
+test "configs with a mistake in them" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers(dir)?
+        let input = "\"input\":\"$dir/picture.pmtiles\""
+        let good = std.bytes.to_str(std.sys.Fs.read(fixture_layer(dir, "x", input)?)?) ?? ""
+        for (from, to, why) in [
+            ("\"name\"", "\"nmae\"", "config $dir/x.json: `nmae` at byte"),
+            ("\"cellZoom\":12", "\"cellZoom\":12,\"cellZoom\":12", "config $dir/x.json: `cellZoom` at byte"),
+            ("\"tileSize\":256,", "", "config $dir/x.json: `tileSize` is missing"),
+            ("\"tileSize\":256", "\"tileSize\":0", "missing tile size/sources"),
+            ("[$FIXTURE_SOURCE]", "[]", "missing tile size/sources"),
+            ("\"id\":\"test\",", "", "source IDs required"),
+            ("\"cellZoom\":12", "\"cellZoom\":32", "invalid cellZoom"),
+            (input.clone(), "\"input\":\"$dir/x.json\"", "not PMTiles v3"),
+            (input, "\"description\":\"\"", "set exactly one of input and cells"),
+            ("https://", "http://", "each source needs id, title"),
+        ] {
+            std.sys.Fs.write_atomic("$dir/x.json", swap(good, from, to))?
+            assert fixture_says("$dir/store", fixture_order("one", ["$dir/x.json"])).starts_with(why)
+        }
+    }
+}
+
+test "how heights are coded is published for lossless pictures only" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let plain = fixture_layers("$dir/in")?
+        let dem = "\"dem\":{\"nodata\":\"alpha0\",\"interval\":0.1,\"baseShift\":-10000.0}"
+        let heights = fixture_layer(dir, "heights", "\"input\":\"$dir/in/picture.pmtiles\",$dem")?
+        assemble(dir, fixture_order("one", [heights, plain[1].clone()]))?
+        let with: LayerFile = fixture_read("$dir/releases/one/layers/heights.json")?
+        assert with.bushline.dem == "{\"baseShift\":-10000.0,\"interval\":0.1,\"nodata\":\"alpha0\"}" && with.bushline.format is .Png
+        let without = std.bytes.to_str(std.sys.Fs.read("$dir/releases/one/layers/png.json")?) ?? ""
+        assert !without.contains("\"dem\"") && !without.contains("vector_layers") && !without.contains("schema")
+        let vector = fixture_layer(dir, "vector", "\"input\":\"$dir/in/vector.pmtiles\",$dem")?
+        assert fixture_says(dir, fixture_order("two", [vector])) == "vector: a DEM layer needs lossless raster tiles"
+    }
+}

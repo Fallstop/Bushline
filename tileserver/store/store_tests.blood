@@ -1,0 +1,293 @@
+namespace tiles
+
+/// Ask until there is an answer, running the jobs in between. Also answers how many there were.
+priv fn settle(mut s: Store, ask: Ask, now: i64) -> (Answer, u64) needs { std.sys.Fs, Kernel } fails { StoreError } {
+    let given: Given = .Nothing
+    let scratch = std.bytes.Bytes.new()
+    for jobs in 0u64..10 {
+        match s.resolve(ask, given, now) {
+            .Ready(a) => return (a, jobs),
+            .Broken { why } => fail StoreError { what: move why },
+            .Wait(need) => {
+                let job = s.job(need)
+                given = s.take(job.run(mut scratch), now)
+            },
+        }
+    }
+    fail StoreError { what: "it never settles" }
+}
+
+priv fn get(path: str) -> Ask { Ask { verb: .Get, method: "GET", path: path.clone() } }
+
+test "a store from the first request on" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("one")
+        // Two of the three tiles of this cell are behind a leaf.
+        let tiles = [(Spot { z: 12, x: 1, y: 0 }, tile_at(12, 1)), (Spot { z: 13, x: 2, y: 0 }, tile_at(13, 2)), (Spot { z: 13, x: 3, y: 0 }, tile_at(13, 3))]
+        stock.cells[1].2 = archive_of(tiles.to_vec(), 2)
+        stock.write(dir)?
+        let s = Store.new(dir)
+
+        let (tile, jobs) = settle(mut s, get("/v1/r/one/t/osm/12/1/0"), 0)?
+        assert jobs >= 2
+        assert tile.status == 200 && tile.packed && tile.mime == .Some(Mime.Mvt)
+        assert tile.tag == .Some(Tag.of(tile_at(12, 1))) && s.scratch[..tile.length ?? 0] == tile_at(12, 1).view_of()
+
+        // The tile is hashed once, and after that the kernel sends it from the file.
+        let (deeper, _) = settle(mut s, get("/v1/r/one/t/osm/13/3/0"), 0)?
+        assert deeper.tag == .Some(Tag.of(tile_at(13, 3)))
+        let (again, none) = settle(mut s, get("/v1/r/one/t/osm/13/3/0"), 0)?
+        assert none == 0 && again.tag == deeper.tag && again.length == deeper.length
+        assert deeper.payload is .Scratch && again.payload is .File { .. }
+
+        // Where the layer has no archive, where the archive has no tile, and what the layer does not have.
+        for (path, status) in [
+            ("/v1/r/one/t/osm/12/2/0", 204u16), ("/v1/r/one/t/osm/13/0/0", 204), ("/v1/r/one/t/osm/14/0/0", 404), ("/v1/r/one/t/other/12/0/0", 404),
+            ("/v1/r/two/t/osm/12/0/0", 404),
+        ] { assert settle(mut s, get(path), 0)?.0.status == status }
+    }
+}
+
+test "an archive with many leaves" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        // A cell with every tile of eight zooms, one byte each.
+        let entries: Vec<Entry> = []
+        let data: Vec<u8> = []
+        for z in 12u8..20 {
+            let first = (Spot { z, x: 0, y: 0 }).id()
+            for id in first..first + (1u64 << (2 * (z - 12)).to_u64()) {
+                entries.push(Entry { id, offset: data.len(), length: 1, run: 1 })
+                data.push((id % 251).to_u8())
+            }
+        }
+        let stock = Stock.plain("one")
+        stock.deepest = 19
+        stock.cells[0] = (0, 19, archive_with(entries, data, 256))
+        stock.write(dir)?
+        let s = Store.new(dir)
+        let jobs: u64 = 0
+        for e in entries {
+            let spot = Spot.of(e.id) ?? fail std.NotFound {}
+            let (tile, n) = settle(mut s, get("/v1/r/one/t/osm/${spot.z}/${spot.x}/${spot.y}"), 0)?
+            assert tile.length == .Some(1) && s.scratch[0] == (e.id % 251).to_u8()
+            jobs += n
+        }
+        // The snapshot, the archive and each leaf once. A tile that is in the page cache needs no job.
+        assert jobs == 2 + (entries.len() + 255) / 256
+        // The first leaf has long gone, and is not read while the server would have to wait for it.
+        assert s.resolve(get("/v1/r/one/t/osm/13/0/0"), .Nothing, 0) is .Wait(.Leaf { .. })
+    }
+}
+
+test "a tile longer than any may be is refused before there is memory for it" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let length = MAX_TILE_BYTES + 1
+        let entry = Entry { id: (Spot { z: 11, x: 0, y: 0 }).id(), offset: 0, length, run: 1 }
+        let stock = Stock.plain("one")
+        stock.overview = archive_with([entry], Vec.filled(length, 0), 0)
+        stock.write(dir)?
+        let s = Store.new(dir)
+        assert (try settle(mut s, get("/v1/r/one/t/osm/11/0/0"), 0)) is .Err(StoreError { what, .. }) && what.contains("limit")
+        assert s.scratch.len() == SCRATCH_BYTES
+    }
+}
+
+test "what is wrong with the store is said of the file it is wrong with" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("one")
+        stock.write(dir)?
+        let archive = Named { kind: .Archive, tag: Tag.of(stock.cells[0].2) }
+        let ask = get("/v1/r/one/t/osm/12/0/0")
+        std.sys.Fs.write_atomic(archive.path(dir), "short")?
+        assert store_says(dir, ask) == "${archive.place()}: object size mismatch"
+        std.sys.Fs.write_atomic(archive.path(dir), "0".repeat(stock.cells[0].2.len()))?
+        assert store_says(dir, ask).starts_with("${archive.place()}: ")
+        std.sys.Fs.remove(archive.path(dir))?
+        assert store_says(dir, ask) == "${archive.place()}: No such file or directory (os error 2)"
+        let cells = "$dir/releases/one/layers/osm/cells.json"
+        std.sys.Fs.write_atomic(cells, "{}")?
+        assert store_says(dir, ask) == "$cells: metadata hash/size mismatch"
+        std.sys.Fs.remove(cells)?
+        assert store_says(dir, ask) == "$cells: No such file or directory (os error 2)"
+        std.sys.Fs.remove("$dir/current.json")?
+        assert store_says(dir, ask) == "$dir/current.json: No such file or directory (os error 2)"
+    }
+}
+
+/// Why the store in `dir` cannot answer.
+priv fn store_says(dir: str, ask: Ask) -> str needs { std.sys.Fs, Kernel } {
+    try {
+        let _ = settle(mut Store.new(dir), ask, 0)?
+        ""
+    } catch { StoreError { what, .. } => what }
+}
+
+test "a file that ends early fails the read" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let bytes: Vec<u8> = Vec.filled(1000, 5)
+        let _ = stock_file("$dir/file", bytes)?
+        let fd = std.sys.Fs.open("$dir/file", .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let raw = fd.borrow().raw_fd()
+        let into: [u8; 20] = [0; 20]
+        assert read_all(raw, 980, mut into) && read_cached(raw, 980, mut into) == 20 && into[19] == 5
+        assert !read_all(raw, 990, mut into) && read_cached(raw, 990, mut into) == 10
+        let warm = Job { need: .Snapshot, work: .Warm { fd: raw, place: Section { at: 990, length: 20 } } }
+        assert warm.run(mut std.bytes.Bytes.new()).outcome is .Failed { why } && why == SHORT_READ
+    }
+}
+
+test "an open file is the published object only while it has the size the release states" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = stock_file("$dir/file", "12345")?
+        let files = Files {}
+        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?), Named { kind: .Photo, tag: Tag.of(b"12345") })
+        assert files.intact(i, 5) && !files.intact(i, 6)
+        std.sys.Fs.write_atomic("$dir/file", "12345")?
+        assert !files.intact(i, 5)
+        files.let_go(i)
+    }
+}
+
+test "a file stays open until all that read from it are done" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = stock_file("$dir/file", "12345")?
+        let files = Files {}
+        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?), Named { kind: .Photo, tag: Tag.of(b"12345") })
+        for _ in 0..2 { files.hold(i) }
+        files.let_go(i)
+        files.release(i)
+        assert files.intact(i, 5)
+        files.release(i)
+        // Nobody else has this number now, so the next file gets it.
+        let next = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?), Named { kind: .Photo, tag: Tag.of(b"12345") })
+        assert next == i && files.intact(next, 5)
+        files.let_go(next)
+    }
+}
+
+test "a new release is seen by the next request" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("one").write(dir)?
+        let s = Store.new(dir)
+        assert settle(mut s, get("/v1/r/one/layers/osm.json"), 0)?.0.status == 200
+        Stock.plain("two").write(dir)?
+        assert settle(mut s, get("/v1/r/two/layers/osm.json"), 0)?.0.status == 200
+        assert settle(mut s, get("/v1/r/one/layers/osm.json"), 0)?.0.status == 404
+        // One whose files are not what its record says is refused, and requests say so rather than wait for good.
+        std.sys.Fs.write_atomic("$dir/releases/two/layers/osm.json", "{}")?
+        assert (try settle(mut s, get("/healthz"), 2 * RECHECK_NS)).is_err()
+    }
+}
+
+test "an edit of published metadata is noticed within a second" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("one").write(dir)?
+        let s = Store.new(dir)
+        let layer = "/v1/r/one/layers/osm.json"
+        let file = "$dir/releases/one/layers/osm.json"
+        let right = std.sys.Fs.read(file)?
+        assert settle(mut s, get(layer), 0)?.0.status == 200
+        std.sys.Fs.write(file, b"{}".to_vec())?
+        // Until then the bytes that were checked are still served.
+        let (soon, _) = settle(mut s, get(layer), RECHECK_NS - 1)?
+        assert soon.tag == .Some(Tag.of(right)) && soon.payload is .Shelved { body } && s.shelf.bytes(body) == right.view_of()
+        // On every request, not only on the one that found out.
+        for path in [layer.clone(), "/v1/release", "/healthz", "/v1/r/one/t/osm/12/0/0"] { assert (try settle(mut s, get(path), RECHECK_NS)).is_err() }
+        std.sys.Fs.write(file, right)?
+        assert settle(mut s, get(layer), RECHECK_NS)?.0.status == 200
+    }
+}
+
+test "a store may be made of links" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        for release in ["one", "two"] { Stock.plain(release).write(dir)? }
+        for file in ["one/release.json", "one/layers/osm.json", "two/release.json"] {
+            std.sys.Fs.rename("$dir/releases/$file", "$dir/releases/$file.real")?
+            std.sys.Fs.symlink("$dir/releases/$file.real", "$dir/releases/$file")?
+        }
+        let s = Store.new(dir)
+        for release in ["one", "two", "one"] {
+            std.sys.Fs.remove("$dir/current.json")?
+            std.sys.Fs.symlink("releases/$release/release.json", "$dir/current.json")?
+            let layer = "/v1/r/$release/layers/osm.json"
+            assert settle(mut s, get(layer), 0)?.0.status == 200
+            let (again, jobs) = settle(mut s, get(layer), 2 * RECHECK_NS)?
+            assert again.status == 200 && jobs == 0
+        }
+    }
+}
+
+priv const LIVE_FILE: str = "{\"schemaVersion\":1,\"dataset\":\"doc-guide\",\"features\":[]}\n"
+
+test "a live file that could not be read is read again, and a bad one is not" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let s = Store.new(dir)
+        let ask = get("/v1/live/doc-alerts.json")
+        let _ = stock_file(s.live_path(), LIVE_FILE)?
+        // Too many open files is not the fault of the file.
+        let why = io_fault(.Other { code: 24 })
+        let given = s.take(Done { need: .Live, outcome: .Failed { why: why.clone() } }, 0)
+        assert s.resolve(ask, given, 0) is .Broken { why: said } && said == why
+        assert s.resolve(ask, .Nothing, 0) is .Wait(.Live)
+        assert settle(mut s, ask, 0)?.0.status == 200
+
+        let _ = stock_file(s.live_path(), "{}")?
+        assert (try settle(mut s, ask, 0)).is_err()
+        // No job any more for this version of the file.
+        assert s.resolve(ask, .Nothing, 0) is .Broken { why: said } && said == "live/doc-alerts.json: schemaVersion is not 1"
+        let _ = stock_file(s.live_path(), LIVE_FILE)?
+        assert settle(mut s, ask, 0)?.0.status == 200
+    }
+}
+
+test "a tile's tag is known by its archive, start and length" {
+    let (one, two) = (Tag.of(b"one"), Tag.of(b"two"))
+    let place = Section { at: 127, length: 10 }
+    let tags = TileTags {}
+    assert tags.find(one, place) == .None
+    tags.keep(one, place, Tag.of(b"tile"))
+    assert tags.find(one, place) == .Some(Tag.of(b"tile"))
+    assert tags.find(two, place) == .None
+    assert tags.find(one, Section { at: 127, length: 11 }) == .None
+    assert tags.find(one, Section { at: 0, length: 0 }) == .None
+}
+
+test "a body taken off the shelf stays until it has been sent" {
+    let shelf = Shelf {}
+    let plain = shelf.add(b"plain".to_vec(), Tag.of(b"plain"))
+    let packed = shelf.add(b"packed".to_vec(), Tag.of(b"packed"))
+    shelf.set_zip(plain, .Made { body: packed })
+    for body in [plain, packed, packed] { shelf.hold(body) }
+    shelf.let_go(plain)
+    let other = shelf.add(b"other".to_vec(), Tag.of(b"other"))
+    shelf.release(packed)
+    assert shelf.bytes(plain) == b"plain" && shelf.bytes(packed) == b"packed" && shelf.bytes(other) == b"other"
+    // Then its place is taken by the next.
+    shelf.release(packed)
+    assert shelf.add(b"next".to_vec(), Tag.of(b"next")) == packed && shelf.bytes(plain) == b"plain"
+    shelf.release(plain)
+    assert shelf.add(b"last".to_vec(), Tag.of(b"last")) == plain && shelf.zip(plain) is .Unmade
+}

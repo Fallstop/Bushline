@@ -1,0 +1,80 @@
+namespace tiles.bench
+
+// HTTP/1.1, as far as a client of the tile server needs it: one connection, one request at a time.
+
+/// Read at a time.
+pub const READ_BYTES: u64 = 256 * 1024
+
+/// Make requests over a connection of its own until there are none left. A connection that fails is opened again.
+pub fn ask_in_turn(move work: std.sync.Shared<Work>) -> Tally needs { std.sys.Net, std.sys.Clock } {
+    let tally = work.with { w => {
+        let t = Tally {}
+        let rx = std.bytes.Bytes.with_capacity(READ_BYTES)
+        let raw: i32 = -1
+        while w.take() is .Some(n) {
+            let target = w.target(n)
+            let began = std.sys.Clock.now()
+            try {
+                if raw < 0 {
+                    raw = std.os.into_raw(std.sys.Net.connect(w.origin, .None)?)
+                    rx.clear()
+                }
+                let (status, bytes) = ask_once(raw, target.path, mut rx)?
+                t.samples.push(Sample { class: target.class, status, bytes, ns: std.sys.Clock.now() - began })
+            } catch {
+                std.sys.IoError { .. } | Unfit { .. } => {
+                    t.errors += 1
+                    if raw >= 0 { std.sys.Net.close_quiet(std.os.from_raw(raw)) }
+                    raw = -1
+                },
+            }
+        }
+        if raw >= 0 { std.sys.Net.close_quiet(std.os.from_raw(raw)) }
+        t
+    } }
+    work.release()
+    tally
+}
+
+/// Ask for `path` and read the whole answer. Answers its status and the bytes of its body.
+priv fn ask_once(raw: i32, path: str, mut rx: std.bytes.Bytes) -> (u16, u64) needs { std.sys.Net } fails { std.sys.IoError, Unfit } {
+    let fd = std.os.from_raw(raw)
+    defer { let _ = std.os.into_raw(move fd) }
+    std.sys.Net.send(fd, "GET $path HTTP/1.1\r\nHost: tiles\r\n\r\n")?
+    let end: u64 = 0
+    loop {
+        end = std.bytes.find(rx, 0, rx.len(), "\r\n\r\n")
+        if end < rx.len() { break }
+        let _ = ask_more(fd, mut rx)?
+    }
+    let (status, length) = answer_head(rx.view_of()[..end + 2])?
+    let left = length.saturating_sub(rx.len() - end - 4)
+    while left > 0 {
+        rx.clear()
+        left -= std.num.min(ask_more(fd, mut rx)?, left)
+    }
+    // Nothing was asked for that could come after it.
+    rx.clear()
+    (status, length)
+}
+
+priv fn ask_more(fd: std.os.Fd, mut rx: std.bytes.Bytes) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    let n = std.sys.Net.recv_upto(fd, mut rx, READ_BYTES)?
+    if n == 0 { fail std.sys.io(.UnexpectedEof, "the answer") }
+    n
+}
+
+/// The status of an answer and the length of its body. An answer that has one has to say how long it is.
+pub fn answer_head(head: [u8]) -> (u16, u64) fails { Unfit } {
+    let text = std.bytes.to_str(head) ?? fail Unfit { what: "the answer is not HTTP" }
+    if text.len() < 14 || !text.starts_with("HTTP/1.1 ") { fail Unfit { what: "the answer is not HTTP/1.1" } }
+    let status = std.num.parse_u16(text[9..12]) ?? fail Unfit { what: "the answer has no status" }
+    if status == 204 || status == 304 { return (status, 0) }
+    for line in text.lines() {
+        let colon = line.find(":") ?? continue
+        if std.text.eq_ignore_ascii_case(line[..colon], "content-length") {
+            return (status, std.num.parse_u64(line[colon + 1..].trim()) ?? fail Unfit { what: "the answer has a bad length" })
+        }
+    }
+    fail Unfit { what: "the answer has no length" }
+}

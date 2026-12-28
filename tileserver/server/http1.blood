@@ -1,0 +1,301 @@
+namespace tiles
+
+// HTTP/1 on one connection: read a request, answer it, send the answer, and again.
+
+/// Read from a socket at most this much at once.
+priv const RECEIVE: u64 = 64 * 1024
+/// Requests of one connection answered in one turn before the others get theirs.
+priv const MOST_IN_A_TURN: u64 = 16
+/// Jobs one request may wait for: snapshot, archive, two leaves and the tile, and once more for a store that
+/// changed meanwhile.
+priv const MOST_ROUNDS: u32 = 10
+
+/// The poller has something for a connection.
+pub fn Server.ready(mut s: Server, e: std.sys.PollEvent) needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, Kernel } {
+    let w = Waiter { conn: (e.token.raw & 0xFFFF_FFFF).to_u32(), turn: (e.token.raw >> 32).to_u32() }
+    if !s.is_live(w) { return }
+    let i = w.conn.to_u64()
+    if e.error { return s.drop(i) }
+    match s.conns[i].phase {
+        .Reading => s.receive(i),
+        .Framing => if e.readable { s.receive(i) } else { s.proceed(i) },
+        .Leaving => s.discard(i),
+        .Sending => if e.writable || e.hangup { s.proceed(i) } else { s.watch(i, false, true) },
+        .Waiting => if e.hangup && !e.readable { s.drop(i) } else { s.watch(i, false, false) },
+        .Free => {},
+    }
+}
+
+priv fn Server.receive(mut s: Server, i: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, Kernel } {
+    let lent = s.conns[i].rx.is_empty()
+    if lent {
+        std.mem.swap(mut s.conns[i].rx, mut s.inbox)
+        s.conns[i].since = s.now
+    }
+    let moved = socket_receive(s.conns[i].raw, mut s.conns[i].rx, RECEIVE)
+    match moved {
+        .Ended => {
+            // The front of what every HTTP/2 client sends first is no request either.
+            if s.conns[i].known || s.conns[i].rx.is_empty() || s.conns[i].phase is .Framing { return s.drop(i) }
+            s.conns[i].known = true
+            s.proceed(i)
+            if s.conns[i].phase is .Reading { s.drop(i) }
+            return
+        },
+        .Blocked => {},
+        .Bytes { .. } => s.proceed(i),
+    }
+    if lent && s.conns[i].phase is .Reading | .Framing && !s.conns[i].rx.is_empty() {
+        // The connection keeps the front of the next request in a buffer of its own.
+        let left = std.bytes.Bytes.new()
+        left.push_bytes(s.conns[i].rx.view_of()[s.conns[i].at..])
+        s.conns[i].at = 0
+        s.inbox = std.mem.replace(mut s.conns[i].rx, move left)
+        s.inbox.clear()
+    }
+}
+
+/// All that has arrived is dealt with: the buffer goes back for the next connection that reads.
+pub fn Server.emptied(mut s: Server, i: u64) {
+    s.conns[i].rx.clear()
+    s.conns[i].at = 0
+    if s.inbox.cap() < s.conns[i].rx.cap() { std.mem.swap(mut s.conns[i].rx, mut s.inbox) }
+    if s.conns[i].rx.cap() > 0 { s.conns[i].rx = std.bytes.Bytes.new() }
+}
+
+/// Drop what a client still sends after its last answer.
+priv fn Server.discard(mut s: Server, i: u64) needs { std.sys.Net, std.sys.Fs } {
+    s.inbox.clear()
+    let moved = socket_receive(s.conns[i].raw, mut s.inbox, RECEIVE)
+    s.inbox.clear()
+    if moved is .Ended { s.drop(i) }
+}
+
+/// Take a connection as far as it gets without waiting.
+pub fn Server.proceed(mut s: Server, i: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, Kernel } {
+    for _ in 0..MOST_IN_A_TURN {
+        let on = match s.conns[i].phase {
+            .Reading => s.next_request(i),
+            .Sending => s.send(i),
+            .Framing => s.frame(i),
+            .Waiting | .Leaving | .Free => false,
+        }
+        if !on { return }
+    }
+    s.again.push(Waiter { conn: i.to_u32(), turn: s.conns[i].turn })
+}
+
+/// Start on the next request that has arrived whole. False when there is none.
+priv fn Server.next_request(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, Kernel } {
+    let dropped = std.num.min(s.conns[i].skip, s.conns[i].rx.len() - s.conns[i].at)
+    s.conns[i].at += dropped
+    s.conns[i].skip -= dropped
+    if s.conns[i].chunks is .Some(c) {
+        let left = c
+        match left.pass(s.conns[i].rx, mut s.conns[i].at) {
+            .More => { s.conns[i].chunks = .Some(left) },
+            .Done => { s.conns[i].chunks = .None },
+            // There is no telling where the next request starts.
+            .Broken => return s.leave(i),
+        }
+    }
+    if s.conns[i].at == s.conns[i].rx.len() {
+        s.emptied(i)
+        s.watch(i, true, false)
+        return false
+    }
+    if !s.conns[i].known {
+        match Opening.of(s.conns[i].rx) {
+            .Undecided => return false,
+            .Http1 => {},
+            .Http2 => {
+                s.open_link(i)
+                return true
+            },
+        }
+        s.conns[i].known = true
+    }
+    match Read.next(s.conns[i].rx.view_of()[s.conns[i].at..], mut s.conns[i].seen) {
+        .More => {
+            // Room for the rest of the head.
+            if s.conns[i].at > 0 {
+                s.conns[i].rx.consume(s.conns[i].at)
+                s.conns[i].at = 0
+            }
+            s.watch(i, true, false)
+            false
+        },
+        .Refused { status } => {
+            s.conns[i].tx.clear()
+            s.conns[i].sent = 0
+            s.conns[i].closes = true
+            s.conns[i].phase = .Sending
+            write_refusal(status, s.calendar.date, mut s.conns[i].tx)
+            true
+        },
+        .One(r) => {
+            s.conns[i].at += r.end
+            if r.after is .Next { skip } { s.conns[i].skip = skip }
+            if r.after is .Chunks { s.conns[i].chunks = .Some(Chunks {}) }
+            s.conns[i].asked = .Some(Asked { ask: r.ask, after: r.after, old: r.old, started: std.sys.Clock.now().to_i64() })
+            s.answer(i, .Nothing)
+        },
+    }
+}
+
+/// The job a request waits for is done.
+pub fn Server.resume(mut s: Server, w: Waiter, given: Given) needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, Kernel } {
+    let i = w.conn.to_u64()
+    if w.stream != 0 {
+        s.answer_stream(i, w.stream, given)
+        return s.proceed(i)
+    }
+    if s.conns[i].asked is .Some(_) {
+        if s.answer(i, given) { s.proceed(i) }
+        return
+    }
+    // The body of an answer under way. Without its next bytes all that is left is to break the connection off.
+    if !(given is .Warmed) {
+        s.cut_short(given)
+        return s.drop(i)
+    }
+    s.conns[i].warmed = true
+    s.conns[i].phase = .Sending
+    s.proceed(i)
+}
+
+/// Note why a body that was announced whole will not be. The request has its line in the log already, as answered.
+pub fn Server.cut_short(mut s: Server, given: Given) { if given is .Failed { why } { s.log.failure(s.calendar, "body cut short", why) } }
+
+/// The answer to a request, with its log line. `None` when it has to wait for a job; `who` is resumed then.
+pub fn Server.reply(mut s: Server, mut asked: Asked, given: Given, who: Waiter) -> Option<Answer> needs { std.sys.Fs, std.sys.Clock, Kernel } {
+    let answer = match s.store.resolve(asked.ask, given, s.now) {
+        .Ready(a) => a,
+        .Wait(need) if asked.rounds < MOST_ROUNDS => {
+            asked.rounds += 1
+            s.wait_for(need, who)
+            return .None
+        },
+        .Wait(_) => {
+            s.log.failure(s.calendar, "store failure", "the store keeps changing")
+            Answer.error(503)
+        },
+        .Broken { why } => {
+            s.log.failure(s.calendar, "store failure", why)
+            Answer.error(503)
+        },
+    }
+    s.log.request(s.calendar, asked.ask, answer.status, ((std.sys.Clock.now().to_i64() - asked.started) / 1000).to_u64())
+    .Some(answer)
+}
+
+/// Answer the request connection `i` has asked. False when it has to wait.
+priv fn Server.answer(mut s: Server, i: u64, given: Given) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Clock, Kernel } {
+    let .Some(asked) = std.mem.replace(mut s.conns[i].asked, .None) else { return false }
+    let .Some(answer) = s.reply(mut asked, given, Waiter { conn: i.to_u32(), turn: s.conns[i].turn }) else {
+        s.conns[i].asked = .Some(move asked)
+        s.conns[i].phase = .Waiting
+        return false
+    }
+    let after: After = if s.stopping { .Close } else { asked.after }
+    s.conns[i].closes = after is .Close
+    s.conns[i].tx.clear()
+    s.conns[i].sent = 0
+    answer.head(Staying.of(after, asked.old), s.calendar.date, mut s.conns[i].tx)
+    s.conns[i].rest = answer.rest(asked.ask.verb)
+    s.hold_part(s.conns[i].rest)
+    s.conns[i].phase = .Sending
+    if !(asked.ask.verb is .Get) { return true }
+    if answer.payload is .Health { s.conns[i].tx.push_str("{}") }
+    if answer.payload is .Scratch {
+        // The scratch buffer is only good until the next request: what the socket does not take now is copied.
+        let body = s.store.scratch[..answer.length ?? 0]
+        let n = match socket_send(s.conns[i].raw, s.conns[i].tx, body) {
+            .Bytes { count } => count,
+            .Blocked => 0,
+            .Ended => {
+                s.drop(i)
+                return false
+            },
+        }
+        s.conns[i].sent = std.num.min(n, s.conns[i].tx.len())
+        s.conns[i].tx.push_bytes(body[n - s.conns[i].sent..])
+    }
+    true
+}
+
+/// Send what the socket takes. False when the connection has to wait, or is gone.
+priv fn Server.send(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Poll, Kernel } {
+    let raw = s.conns[i].raw
+    let head = s.conns[i].tx.view_of()[s.conns[i].sent..]
+    let offered = head.len()
+    let moved: Moved = match s.conns[i].rest {
+        .File { file, at, end } if head.is_empty() && at < end => {
+            offered = std.num.min(end - at, s.conns[i].step)
+            if !s.conns[i].warmed && !s.is_cached(file, at, offered) {
+                s.conns[i].phase = .Waiting
+                s.wait_for(.Warm { file, place: Section { at, length: offered } }, Waiter { conn: i.to_u32(), turn: s.conns[i].turn })
+                return false
+            }
+            s.conns[i].warmed = false
+            socket_send_file(raw, s.store.files.fd(file), at, offered)
+        },
+        .Shelved { body, at, end } if at < end => {
+            let bytes = s.store.shelf.bytes(body)[at..end]
+            offered += bytes.len()
+            socket_send(raw, head, bytes)
+        },
+        .Nothing | .File { .. } | .Shelved { .. } | .Held { .. } => {
+            if head.is_empty() { return s.sent(i) }
+            socket_send(raw, head, [])
+        },
+    }
+    match moved {
+        .Bytes { count } => {
+            s.conns[i].advance(count, offered, s.now)
+            true
+        },
+        .Blocked => {
+            s.watch(i, false, true)
+            false
+        },
+        .Ended => {
+            s.drop(i)
+            false
+        },
+    }
+}
+
+/// Whether sending these bytes of a file would not wait for disk, going by the first and the last of them: files are
+/// read ahead in runs.
+priv fn Server.is_cached(s: Server, file: u32, at: u64, length: u64) -> bool needs { Kernel } {
+    let one: [u8; 1] = [0]
+    let fd = s.store.files.fd(file)
+    read_cached(fd, at, mut one[..]) == 1 && read_cached(fd, at + length - 1, mut one[..]) == 1
+}
+
+/// The answer is out: on to the next request, or the end.
+priv fn Server.sent(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Poll } {
+    s.release_part(s.conns[i].rest)
+    s.conns[i].rest = .Nothing
+    if !s.conns[i].closes && !s.stopping {
+        s.conns[i].phase = .Reading
+        s.conns[i].since = s.now
+        return true
+    }
+    if s.conns[i].at == s.conns[i].rx.len() && s.conns[i].skip == 0 && s.conns[i].chunks is .None {
+        s.drop(i)
+        return false
+    }
+    s.leave(i)
+}
+
+/// End a connection on which something may still come in. Closing its socket at once would reset it, and the client
+/// could lose the last answer.
+priv fn Server.leave(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.Poll } {
+    s.conns[i].phase = .Leaving
+    s.conns[i].since = s.now
+    socket_finish(s.conns[i].raw)
+    s.watch(i, true, false)
+    false
+}

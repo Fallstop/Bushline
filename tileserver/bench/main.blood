@@ -1,0 +1,76 @@
+namespace tiles.bench
+
+/// Tools that measure a tile server: one draws a list of requests from its store, one asks a server for them.
+@derive(cli.Command)
+@cli.Command(name: "tiles-bench")
+pub enum Tool {
+    /// Write a list of requests, as looking at the map causes them, by drawing places from a store.
+    Sample {
+        /// The store, which is only read.
+        @cli.Command(positional: true)
+        store: str
+        /// Views of the map to draw, each of up to twelve tiles.
+        @cli.Command(default: "2000")
+        viewports: u64
+        /// The same number gives the same list.
+        @cli.Command(default: "1")
+        seed: u64
+        /// Where the list goes, one path a line.
+        out: str
+        /// Where to list the archives the tiles are in, to drop them from the page cache before a cold run.
+        objects: Option<str>
+    }
+    /// Ask a server for what is on a list, and print what that took as JSON.
+    Load {
+        /// Where the server listens, such as http://127.0.0.1:8098. It does not get into the result.
+        @cli.Command(positional: true)
+        origin: str
+        /// The list, asked for in its order by all connections together.
+        urls: str
+        @cli.Command(default: "16")
+        concurrency: u64
+        /// Requests to measure. Without it, the list once.
+        requests: Option<u64>
+        /// Requests from the start of the list to make before that. None keeps a cold run cold.
+        @cli.Command(default: "0")
+        warmup: u64
+        /// Ask over one HTTP/2 connection, instead of over an HTTP/1.1 connection for each request under way.
+        h2: bool
+        /// The server's process on this machine. Adds its processor time and memory, with those of its workers.
+        server_pid: Option<u32>
+        /// Where to write the result too.
+        out: Option<str>
+        /// What was measured, for the result: the build, the state of the page cache, the load.
+        @cli.Command(default: "")
+        label: str
+    }
+}
+
+/// What keeps a tool from doing its work.
+pub struct Unfit { what: str }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Threads } {
+    try {
+        match cli.try_parse_env_as<Tool>("", "")? {
+            .Sample { store, viewports, seed, out, objects } => sample(store, Wanted { viewports, seed }, out, objects)?,
+            .Load { origin, urls, concurrency, requests, warmup, h2, server_pid, out, label } => {
+                let order = Order { origin: origin_of(origin)?, targets: targets_of(std.sys.Fs.read_text(urls)?)?, concurrency, requests, warmup, h2, server: server_pid }
+                let report = measure(move order, label)?
+                if out is .Some(file) { std.sys.write_text(file, "${std.json.encode_pretty(report)}\n")? }
+                std.sys.Stdio.write_out("${std.json.encode(report)}\n")?
+            },
+        }
+        0
+    } catch {
+        Unfit { what } | tiles.BadArchive { what } => tool_failed(what),
+        std.Malformed { .. } => tool_failed("the list is not text"),
+        tiles.StoreError { what, cause } => tool_failed("$what $cause"),
+        std.sys.IoError { path, kind } => tool_failed("$path: $kind"),
+        u => cli.report(u),
+    }
+}
+
+priv fn tool_failed(what: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Error: ${what.trim()}")
+    1
+}

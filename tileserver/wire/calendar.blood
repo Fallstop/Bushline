@@ -1,0 +1,43 @@
+namespace tiles
+
+/// The time of day in the two forms the server writes it, worked out once a second.
+pub struct Calendar {
+    priv second: i64 = -1
+    /// As in a `date` header: `Mon, 28 Dec 2026 13:25:21 GMT`.
+    pub date: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// As in a log line, up to the seconds: `2026-12-28T13:25:21`.
+    pub stamp: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Microseconds since then.
+    pub us: u64 = 0
+}
+
+priv const DAYS: str = "ThuFriSatSunMonTueWed"
+priv const MONTHS: str = "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+pub fn Calendar.set(mut c: Calendar, now: std.time.Timestamp) {
+    let second = std.i64.div_floor(now.ns, 1_000_000_000)
+    c.us = std.i64.rem_floor(now.ns, 1_000_000_000).to_u64() / 1000
+    if second == c.second { return }
+    c.second = second
+    let whole = std.time.format_rfc3339(std.time.Timestamp { ns: second * 1_000_000_000 })
+    c.stamp.clear()
+    c.stamp.push_str(whole[..19])
+    let day = std.i64.div_floor(second, 86400).to_u64() % 7
+    let month = calendar_two(whole, 5) - 1
+    c.date.clear()
+    c.date.push_str(DAYS[day * 3..day * 3 + 3])
+    c.date.push_str(", ")
+    c.date.push_str(whole[8..10])
+    c.date.push_byte(' ')
+    c.date.push_str(MONTHS[month * 3..month * 3 + 3])
+    c.date.push_byte(' ')
+    c.date.push_str(whole[..4])
+    c.date.push_byte(' ')
+    c.date.push_str(whole[11..19])
+    c.date.push_str(" GMT")
+}
+
+priv fn calendar_two(text: str, at: u64) -> u64 {
+    let b: [u8] = text
+    (b[at] - '0').to_u64() * 10 + (b[at + 1] - '0').to_u64()
+}

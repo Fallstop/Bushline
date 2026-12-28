@@ -1,0 +1,124 @@
+namespace tiles
+
+// `/v1/i/<archive>/<number>`: where 64 tiles of an archive lie in it, and the hash of each. A client that keeps an area for
+// offline use fetches its tiles out of the archive in long ranges and checks each one with this.
+
+/// The tiles with the ids from 64 times `number` on.
+@derive(Copy, Eq, Hash, Show)
+pub struct Page { pub archive: Tag, pub number: u64 }
+
+priv const PAGE_TILES: u64 = 64
+/// Page numbers are below this.
+priv const MOST_PAGES: u64 = 1 << 48
+/// All tiles of a page are read to make it, so one with a larger tile, or more bytes of tiles, is refused.
+priv const PAGE_TILE_LIMIT: u64 = 4 * 1024 * 1024
+priv const PAGE_READ_LIMIT: u64 = 12 * 1024 * 1024
+/// Pages made at the same time. The work must not keep the disk threads from the tiles.
+priv const MOST_MAKING: u64 = 8
+priv const MOST_KEPT: u64 = 512
+/// Bytes of a page before its rows, and of a row.
+priv const PAGE_HEAD: u64 = 84
+priv const PAGE_ROW: u64 = 44
+
+/// The pages in memory and the ones under way.
+pub struct Pages { priv kept: Map<Page, KeptPage> = Map.new(), priv making: Vec<Page> = [], priv tick: u64 = 0 }
+
+@derive(Copy)
+priv struct KeptPage { body: u32, used: u64 }
+
+/// The page that the last two parts of a path name, if they are written the one way they may be.
+pub fn Page.of(archive: view str, number: view str) -> Option<Page> {
+    let digits: [u8] = number
+    if digits.is_empty() || digits.len() > 1 && digits[0] == '0' { return .None }
+    let n = range_number(number) ?? return .None
+    if n >= MOST_PAGES { return .None }
+    .Some(Page { archive: Tag.named(archive) ?? return .None, number: n })
+}
+
+/// The shelf number of a page's bytes.
+pub fn Pages.find(mut p: Pages, page: Page) -> Option<u32> {
+    let k = p.kept.get_cloned(page) ?? return .None
+    p.tick += 1
+    p.kept.insert(page, KeptPage { body: k.body, used: p.tick })
+    .Some(k.body)
+}
+
+/// Whether a request for the page can wait for it, as someone else may do already, or there is too much under way.
+pub fn Pages.has_room(p: Pages, page: Page) -> bool { p.making.len() < MOST_MAKING || p.making.contains(page) }
+
+pub fn Pages.begin(mut p: Pages, page: Page) { p.making.push(page) }
+
+pub fn Pages.end(mut p: Pages, page: Page) {
+    if p.making.find_index({ one => one == page }) is .Some(i) { let _ = p.making.swap_remove(i) ?? return }
+}
+
+/// Keep the bytes of a page that was made. Answers the shelf number of the ones that have to go for it.
+pub fn Pages.keep(mut p: Pages, page: Page, body: u32) -> Option<u32> {
+    let gone = p.kept.get_cloned(page)
+    if gone is .None && p.kept.len() == MOST_KEPT {
+        let oldest = page
+        let least = u64.MAX
+        p.kept.for_each { one, k => if k.used < least { least = k.used; oldest = one } }
+        gone = p.kept.remove(oldest)
+    }
+    p.tick += 1
+    p.kept.insert(page, KeptPage { body, used: p.tick })
+    if gone is .Some(k) { .Some(k.body) } else { .None }
+}
+
+/// The bytes of a page of `archive`, or nothing when its tiles are too large.
+pub fn Page.make(page: Page, archive: std.os.Fd, header: Header, move root: Vec<Entry>, mut scratch: std.bytes.Bytes) -> Option<Vec<u8>>
+    needs { std.sys.Fs } fails { std.sys.IoError, StoreError, BadArchive } {
+    let mask: u64 = 0
+    let total: u64 = 0
+    let places: Vec<Section> = []
+    let steps: Vec<Leaf> = [Leaf { at: 0, entries: move root, used: 0 }]
+    for i in 0..PAGE_TILES {
+        let place = page_locate(archive, header, mut steps, page.number * PAGE_TILES + i)? ?? continue
+        if place.length > PAGE_TILE_LIMIT || total + place.length > PAGE_READ_LIMIT { return .None }
+        mask |= 1u64 << i
+        total += place.length
+        places.push(place)
+    }
+    let out = std.bytes.Bytes.with_capacity(PAGE_HEAD + places.len() * PAGE_ROW)
+    out.push_str("BTI1")
+    page.archive.write_hash(mut out)
+    out.push_u64_le(page.number)
+    out.push_u64_le(mask)
+    let hash: [u8; 32] = [0; 32]
+    for i in 0..places.len() {
+        let place = places[i]
+        // Tiles in a row that are the same, as of open sea, share their bytes in the archive.
+        if i == 0 || places[i - 1] != place {
+            scratch.clear()
+            while scratch.len() < place.length {
+                let n = std.sys.Fs.read_at(archive, place.at + scratch.len(), place.length - scratch.len(), mut scratch)?
+                if n == 0 { fail StoreError { what: SHORT_READ } }
+            }
+            hash = std.crypto.sha256(scratch)
+        }
+        out.push_u64_le(place.at)
+        out.push_u32_le(place.length.to_u32())
+        out.push_bytes(hash)
+    }
+    .Some(out.into_vec())
+}
+
+/// Look `id` up from the root directory, the first of `steps`, down. The leaves read for it stay in `steps`, as the next
+/// id is most likely in them too.
+priv fn page_locate(archive: std.os.Fd, header: Header, mut steps: Vec<Leaf>, id: u64) -> Option<Section>
+    needs { std.sys.Fs } fails { std.sys.IoError, BadArchive } {
+    for depth in 0u64..4 {
+        match locate_step(steps[depth].entries, id, header)? {
+            .Nowhere => return .None,
+            .At { place } => return .Some(place),
+            .Below { leaf, compression } => {
+                if steps.len() > depth + 1 && steps[depth + 1].at == leaf.at { continue }
+                steps.truncate(depth + 1)
+                let packed = std.sys.Fs.read_exact_at(archive, leaf.at, leaf.length)?
+                steps.push(Leaf { at: leaf.at, entries: directory_decode(packed, compression)?, used: 0 })
+            },
+        }
+    }
+    fail BadArchive { what: "directory nesting exceeds limit" }
+}

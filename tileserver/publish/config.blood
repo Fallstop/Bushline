@@ -1,0 +1,75 @@
+namespace tiles
+
+// The config files `assemble` is given. Paths in them count from the folder the program runs in. A field that is not
+// known here is refused, since it is most likely a mistake in the name of one that is.
+
+/// A layer's config, given with `--config`.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields: true)
+pub struct LayerConfig {
+    pub id: str
+    pub name: str
+    /// One archive with all zooms, to be split into cells and the zooms above them. Empty when `cells` is given.
+    pub input: str = ""
+    /// A file that names an archive for every cell (`CellsConfig`), so that a layer of the whole country needs none of its size.
+    pub cells: Option<str>
+    pub cell_zoom: u8
+    pub attribution: str
+    pub sources: Vec<Tidy>
+    pub encoding: Tidy
+    pub tile_size: u32
+    pub schema: Option<Tidy>
+    pub description: str = ""
+    /// How heights are coded, for a layer of heights.
+    pub dem: Option<Tidy>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct CellsConfig {
+    /// The archive of the zooms above the cells.
+    pub overview: Option<str>
+    pub cells: Vec<CellConfig>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields: true)
+pub struct CellConfig { pub x: u32, pub y: u32, pub path: str, pub source_ids: Vec<str> }
+
+/// A dataset's config, given with `--dataset`.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields: true)
+pub struct DatasetConfig {
+    pub id: str
+    pub name: str
+    pub snapshot_date: str
+    pub attribution: str
+    pub sources: Vec<Tidy>
+    pub files: Vec<DatasetInput>
+    pub media: Option<MediaConfig>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct DatasetInput { pub id: str, pub path: str }
+
+/// The folder with the photos a dataset links to, each called `<hash>.avif`.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct MediaConfig { pub dir: str }
+
+/// The config in the file `path`. `role` is what messages call it.
+pub fn read_config<T: std.Json>(role: str, path: str) -> T needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    json_input(bytes) catch { b => fail StoreError { what: "$role $path", cause: json_fault(b) } }
+}
+
+/// The ids of the layer's sources, in their order.
+pub fn LayerConfig.source_ids(c: LayerConfig) -> Vec<str> fails { StoreError } {
+    let ids: Vec<str> = []
+    for s in c.sources {
+        let id: Option<str> = try { std.json.Cursor.new(s.text).opt_str("id")? } catch { std.json.Bad { .. } => .None }
+        ids.push(id ?? fail StoreError { what: "source IDs required" })
+    }
+    ids
+}

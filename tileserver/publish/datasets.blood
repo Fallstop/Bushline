@@ -1,0 +1,57 @@
+namespace tiles
+
+// A dataset is data a release has as whole files and not as tiles, such as huts and tracks.
+
+/// Put the files and photos of a dataset into the store and its own file into `dir`, the folder of the release that is
+/// being made. Answers what the release says of the dataset.
+pub fn DatasetConfig.publish(c: DatasetConfig, store: str, release: str, dir: str) -> FileRecord needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    ensure(valid_id(c.id), "invalid dataset ID ${c.id}")?
+    // `<dataset>.media.json` is the media index of another one.
+    ensure(!c.id.ends_with(".media"), "dataset IDs may not end in .media")?
+    ensure(c.files.len() >= 1 && c.files.len() <= MOST_DATASET_FILES, "a dataset needs 1-$MOST_DATASET_FILES files")?
+    let files: Vec<DatasetObject> = []
+    let photos: Set<Tag> = Set.new()
+    for f in c.files { files.push(f.publish(store, mut photos)?) }
+    let media: Option<MediaRecord> = .None
+    let index = ""
+    if c.media is .Some(folder) {
+        let (record, listed) = folder.publish(store, photos)?
+        media = .Some(record)
+        index = listed
+    } else {
+        ensure(photos.is_empty(), "dataset ${c.id} links media objects but names no media directory")?
+    }
+    let file = std.json.encode(DatasetFile {
+        attribution: c.attribution.clone(), files, id: c.id.clone(), media, name: c.name.clone(), schema_version: 1,
+        snapshot_date: c.snapshot_date.clone(), sources: Tidy.list(c.sources),
+    })
+    let _ = check_dataset(file)?
+    ensure(file.len() <= RECORD_LIMIT, "dataset descriptor exceeds 256 KiB")?
+    save_file("$dir/datasets/${c.id}.json", file)?
+    if !index.is_empty() { save_file("$dir/datasets/${c.id}.media.json", index)? }
+    FileRecord { bytes: file.len(), id: c.id.clone(), sha256: Tag.of(file), url: dataset_url(release, c.id) }
+}
+
+/// Put a file into the store, packed. The photos it links to are added to `photos`.
+priv fn DatasetInput.publish(f: DatasetInput, store: str, mut photos: Set<Tag>) -> DatasetObject needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let what = "dataset file ${f.path}"
+    let (content, _) = read_stamped(f.path, CONTENT_LIMIT) catch {
+        std.sys.IoError { kind, .. } => fail StoreError { what, cause: "$kind" },
+        StoreError { what: cause, .. } => fail StoreError { what, cause },
+    }
+    ensure(!content.is_empty(), "empty $what")?
+    let features = content_features(content) catch {
+        StoreError { what: cause, .. } => fail StoreError { what: "$what is not valid", cause },
+        bad => fail StoreError { what: "$what is not valid", cause: json_fault(bad) },
+    }
+    content_photos(content, mut photos)
+    let packed = std.compress.gzip.compress_level(content, 9)
+    let object = Named { kind: .Dataset, tag: Tag.of(packed) }
+    if (try file_tag(object.path(store))) != .Ok(object.tag) {
+        save_file(object.path(store), packed)?
+    }
+    DatasetObject {
+        bytes: packed.len(), compression: "gzip", content: Sealed { bytes: content.len(), sha256: Tag.of(content) }, features,
+        format: "geojson", id: f.id.clone(), sha256: object.tag, url: object.url(),
+    }
+}

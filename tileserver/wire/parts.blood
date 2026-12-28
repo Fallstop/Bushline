@@ -1,0 +1,13 @@
+namespace tiles
+
+/// The next piece of `text` before a `mark` or the end, and its place moved past that. `None` after the last piece.
+/// Text without a mark is one piece, even when empty.
+priv fn next_part(text: view str, mark: u8, mut at: u64) -> Option<view str> from { text } {
+    if at > text.len() { return .None }
+    let bytes: [u8] = text
+    let from = at
+    let to = std.bytes.find_byte(bytes, from, bytes.len(), mark)
+    at = to + 1
+    let piece: view str = text[from..to]
+    .Some(piece)
+}

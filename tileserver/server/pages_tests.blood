@@ -1,0 +1,108 @@
+namespace tiles
+
+// `/v1/i`: where the tiles of an archive are.
+
+/// Check that a page says of its archive what is in there, and answer how many tiles it has.
+priv fn page_tells(page: [u8], archive: [u8], entries: Vec<Entry>, data: u64, number: u64) -> u64 {
+    let hash: str = Tag.of(archive).hash()
+    let name: [u8] = hash
+    assert page[..4] == b"BTI1" && page[4..68] == name && std.bytes.load_u64_le(page, 68) == number
+    let mask = std.bytes.load_u64_le(page, 76)
+    let at: u64 = 84
+    for i in 0u64..64 {
+        let id = number * 64 + i
+        let e = entries.find_index({ e => id >= e.id && id < e.id + e.run })
+        assert (mask >> i & 1 == 1) == (e is .Some(_))
+        let k = e ?? continue
+        let first = std.bytes.load_u64_le(page, at)
+        let length = std.bytes.load_u32_le(page, at + 8).to_u64()
+        assert first == data + entries[k].offset && length == entries[k].length
+        assert page[at + 12..at + 44] == std.crypto.sha256(archive[first..first + length])
+        at += 44
+    }
+    assert at == page.len()
+    mask.popcount()
+}
+
+test "a page tells where 64 tiles are and what is in them" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        // Runs of the same tile, holes, and a page that begins in the middle of a run, through leaves.
+        let entries: Vec<Entry> = []
+        for n in 0u64..100 { entries.push(Entry { id: n * 7, offset: n * 10, length: 10 + n % 3, run: 1 + n % 4 }) }
+        let archive = archive_with(entries, Vec.filled(1012, 9), 8)
+        let stock = Stock.plain("r1")
+        stock.overview = archive.clone()
+        stock.write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let home = "/v1/i/${Tag.of(archive).hash()}"
+        let seen: u64 = 0
+        for number in 0u64..12 {
+            let a = r.get("$home/$number")?
+            assert a.status == 200 && a.says("cache-control") == KEPT && a.says("content-type") == "application/vnd.bushline.tile-info"
+            assert !a.has("content-encoding") && a.says("etag") == etag_of(a.body)
+            seen += page_tells(a.body, archive, entries, archive.len() - 1012, number)
+            let h = r.ask("HEAD", "$home/$number", "")?
+            assert h.says("etag") == a.says("etag") && h.says("content-length") == "${a.body.len()}"
+            assert r.ask("GET", "$home/$number", "If-None-Match: ${a.says("etag")}\r\n")?.status == 304
+            assert r.ask("GET", "$home/$number", "If-Match: invalid\r\n")?.status == 412
+        }
+        assert seen == 250
+        for (_, _, cell) in stock.cells {
+            let header = Header.read(cell, cell.len())?
+            let own = directory_decode(cell.view_of()[header.root.at..header.root.at + header.root.length], .None)?
+            for e in own {
+                let a = r.get("/v1/i/${Tag.of(cell).hash()}/${e.id / 64}")?
+                assert a.status == 200 && page_tells(a.body, cell, own, header.tiles.at, e.id / 64) > 0
+            }
+        }
+        for other in ["+0", "01", "-1", "a", "281474976710656", "0?x=1", "0/", "%30", ""] { assert r.status("$home/$other")? == 404 }
+        assert r.get("$home/281474976710655")?.body.len() == 84
+        let missing = r.get("/v1/i/${"f".repeat(64)}/0")?
+        assert missing.status == 404 && missing.says("cache-control") == "no-store"
+    }
+}
+
+test "pages that would cost too much" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let most: u64 = 4 * 1024 * 1024
+        // One tile over the limit of a tile, tiles over the limit of a page, and one page just within both.
+        let entries: Vec<Entry> = [Entry { id: 0, offset: 0, length: most + 1, run: 1 }, Entry { id: 64, offset: 0, length: most, run: 3 }, Entry { id: 67, offset: 0, length: 1, run: 1 }]
+        entries.push(Entry { id: 128, offset: 0, length: most, run: 3 })
+        let stock = Stock.plain("r1")
+        stock.overview = archive_with(entries, Vec.filled(most + 1, 1), 0)
+        stock.write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let home = "/v1/i/${Tag.of(stock.overview).hash()}"
+        assert r.status("$home/0")? == 413 && r.status("$home/1")? == 413 && r.status("$home/2")? == 200
+        assert r.get("$home/0")?.says("cache-control") == "no-store"
+    }
+}
+
+test "only so many pages are made at a time" {
+    let archive = Tag.of(b"archive")
+    let pages = Pages {}
+    for n in 0u64..8 {
+        assert pages.has_room(Page { archive, number: n })
+        pages.begin(Page { archive, number: n })
+    }
+    // One more would be too many, but waiting for one that is being made costs nothing.
+    assert !pages.has_room(Page { archive, number: 8 }) && pages.has_room(Page { archive, number: 3 })
+    pages.end(Page { archive, number: 3 })
+    assert pages.has_room(Page { archive, number: 8 })
+}
+
+test "the pages asked for longest ago are forgotten first" {
+    let archive = Tag.of(b"archive")
+    let pages = Pages {}
+    for n in 0u64..512 { assert pages.keep(Page { archive, number: n }, n.to_u32()) is .None }
+    assert pages.find(Page { archive, number: 0 }) == .Some(0)
+    assert pages.keep(Page { archive, number: 512 }, 512) == .Some(1)
+    assert pages.find(Page { archive, number: 0 }) == .Some(0) && pages.find(Page { archive, number: 1 }) is .None
+    assert pages.keep(Page { archive, number: 0 }, 513) == .Some(0) && pages.find(Page { archive, number: 0 }) == .Some(513)
+}

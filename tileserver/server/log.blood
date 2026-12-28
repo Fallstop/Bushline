@@ -1,0 +1,81 @@
+namespace tiles
+
+/// The access log: one JSON object per line, written out once per turn of the server.
+pub struct Log { pub loud: Loud = .All, priv out: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+@derive(Copy, Eq, Show)
+priv enum Level { Info, Warn }
+
+pub fn Log.request(mut l: Log, at: Calendar, ask: Ask, status: u16, us: u64) {
+    if !(l.loud is .All) { return }
+    l.start(at, .Info, "request")
+    l.out.push_str(",\"method\":")
+    log_text(mut l.out, ask.method)
+    l.out.push_str(",\"path\":")
+    log_text(mut l.out, ask.path)
+    l.out.push_str(",\"status\":")
+    l.out.push_u64(status.to_u64())
+    l.out.push_str(",\"elapsed_us\":")
+    l.out.push_u64(us)
+    l.end()
+}
+
+pub fn Log.failure(mut l: Log, at: Calendar, message: str, why: str) {
+    if l.loud is .Nothing { return }
+    l.start(at, .Warn, message)
+    l.out.push_str(",\"error\":")
+    log_text(mut l.out, why)
+    l.end()
+}
+
+priv fn Log.start(mut l: Log, at: Calendar, level: Level, message: str) {
+    l.out.push_str("{\"timestamp\":\"")
+    l.out.push_bytes(at.stamp)
+    l.out.push_byte('.')
+    let place: u64 = 100_000
+    while place > 0 {
+        l.out.push_byte('0' + (at.us / place % 10).to_u8())
+        place /= 10
+    }
+    l.out.push_str(if level is .Info { "Z\",\"level\":\"INFO\",\"fields\":{\"message\":" } else { "Z\",\"level\":\"WARN\",\"fields\":{\"message\":" })
+    log_text(mut l.out, message)
+}
+
+priv fn Log.end(mut l: Log) {
+    l.out.push_str("},\"target\":\"")
+    l.out.push_str(LOG_TARGET)
+    l.out.push_str("\"}\n")
+}
+
+priv fn log_text(mut out: std.bytes.Bytes, text: str) {
+    let plain = true
+    let bytes: [u8] = text
+    for b in bytes { if b < 32 || b == '"' || b == '\\' { plain = false } }
+    if plain {
+        out.push_byte('"')
+        out.push_str(text)
+        out.push_byte('"')
+    } else { out.push_str(std.json.encode(text)) }
+}
+
+/// A pipe takes this much from one writer in one piece.
+priv const ONE_WRITE: u64 = 4096
+
+/// Workers share one output, so what goes out together is whole lines that no other process can cut in two.
+/// A log that cannot be written is no reason to stop serving.
+pub fn Log.flush(mut l: Log) needs { std.sys.Stdio } {
+    let bytes = l.out.view_of()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = bytes.len()
+        if end - at > ONE_WRITE {
+            end = at + ONE_WRITE
+            while end > at + 1 && bytes[end - 1] != '\n' { end -= 1 }
+            // A longer line than that goes out as it is.
+            if end == at + 1 { end = std.num.min(std.bytes.find_byte(bytes, at, bytes.len(), '\n') + 1, bytes.len()) }
+        }
+        std.sys.Stdio.write_out(bytes[at..end]) ?? ()
+        at = end
+    }
+    l.out.clear()
+}

@@ -1,0 +1,7 @@
+# The build is given the whole repository and needs only this of it.
+*
+!tooling/blood.sh
+!toporender/blood/workspace.blood
+!tileserver/package.lock
+!tileserver/**/*.blood
+**/*_tests.blood

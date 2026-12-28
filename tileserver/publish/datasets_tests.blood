@@ -1,0 +1,138 @@
+namespace tiles
+
+priv const TRACKS: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"id\":\"doc:A\",\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[172.5,-41.0],[172.6,-41.1]]},\"properties\":{\"name\":\"A track\"}}]}"
+priv const HUTS: str = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"id\":\"doc:H\",\"properties\":{}},{\"type\":\"Feature\",\"id\":\"doc:I\",\"properties\":{\"x\":[\"/v1/o/\"]}}]}"
+
+/// Write a dataset with these tracks and two huts into `dir`, with `media` in its config, and answer the config's path.
+priv fn dataset_files(dir: str, tracks: str, media: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("$dir/tracks.geojson", tracks)?
+    std.sys.Fs.write_atomic("$dir/huts.geojson", HUTS)?
+    std.sys.Fs.write_atomic("$dir/doc.json", "{\"id\":\"doc\",\"name\":\"D\",\"snapshotDate\":\"2026-11-03\",\"attribution\":\"Nobody\",\"sources\":[$FIXTURE_SOURCE],\"files\":[{\"id\":\"tracks\",\"path\":\"$dir/tracks.geojson\"},{\"id\":\"huts\",\"path\":\"$dir/huts.geojson\"}]$media}")?
+    "$dir/doc.json"
+}
+
+priv fn dataset_order(release: str, dir: str, datasets: Vec<str>) -> Assembly {
+    let order = fixture_order(release, ["$dir/osm.json"])
+    order.datasets = datasets.clone()
+    order
+}
+
+test "a dataset is published packed, with what clients check it by" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers(dir)?
+        assemble(dir, dataset_order("one", dir, []))?
+        assert !(std.bytes.to_str(std.sys.Fs.read("$dir/current.json")?) ?? "").contains("datasets")
+
+        let config = dataset_files(dir, TRACKS, "")?
+        assemble(dir, dataset_order("two", dir, [config.clone()]))?
+        let again = dataset_order("three", dir, [config])
+        again.retained = ["two"]
+        assemble(dir, again)?
+        let bytes = std.sys.Fs.read("$dir/releases/three/datasets/doc.json")?
+        let doc = check_dataset(bytes)?
+        assert doc.files.map({ f => f.features }) == [1, 2] && doc.media is .None
+        let packed = std.sys.Fs.read((Named { kind: .Dataset, tag: doc.files[0].sha256 }).path(dir))?
+        assert packed.len() == doc.files[0].bytes && Tag.of(packed) == doc.files[0].sha256
+        assert std.compress.gzip.decompress(packed, CONTENT_LIMIT)? == std.bytes.of_str(TRACKS)
+        assert doc.files[0].content == Sealed { bytes: TRACKS.len(), sha256: Tag.of(TRACKS) }
+
+        // It does not name its release, so that what did not change has the same bytes in the next one.
+        let record: ReleaseFile = fixture_read("$dir/current.json")?
+        let before: ReleaseFile = fixture_read("$dir/releases/two/release.json")?
+        assert record.datasets[0].sha256 == Tag.of(bytes) && record.datasets[0].bytes == bytes.len()
+        assert before.datasets[0].sha256 == record.datasets[0].sha256 && before.datasets[0].url != record.datasets[0].url
+        // A damaged object is made anew.
+        std.sys.Fs.write_atomic((Named { kind: .Dataset, tag: doc.files[0].sha256 }).path(dir), "damaged")?
+        assemble(dir, dataset_order("four", dir, ["$dir/doc.json"]))?
+        assert std.sys.Fs.read((Named { kind: .Dataset, tag: doc.files[0].sha256 }).path(dir))? == packed
+    }
+}
+
+test "datasets with a mistake in them stop the release" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers(dir)?
+        let bad = "dataset file $dir/tracks.geojson is not valid: "
+        for (tracks, why) in [
+            ("{", "${bad}JSON at byte 1"), ("{\"type\":\"Feature\"}", "${bad}not a FeatureCollection"),
+            (swap(TRACKS, "\"id\":\"doc:A\",", ""), "${bad}feature without a string id"), ("", "empty dataset file $dir/tracks.geojson"),
+        ] { assert fixture_says(dir, dataset_order("one", dir, [dataset_files(dir, tracks, "")?])).starts_with(why) }
+
+        let config = dataset_files(dir, TRACKS, "")?
+        let good = std.bytes.to_str(std.sys.Fs.read(config)?) ?? ""
+        for (from, to, why) in [
+            ("2026-11-03", "2026-13-01", "snapshotDate must be YYYY-MM-DD"), ("[$FIXTURE_SOURCE]", "[]", "each dataset source needs id"),
+            ("https://", "http://", "each dataset source needs id"), ("\"doc\"", "\"DOC\"", "invalid dataset ID DOC"),
+            ("\"doc\"", "\"doc.media\"", "dataset IDs may not end in .media"), ("Nobody", "  ", "dataset needs a name and attribution"),
+            ("\"huts\"", "\"tracks\"", "dataset file IDs must be valid and unique"), ("\"name\"", "\"extra\":1,\"name\"", "config $dir/doc.json: `extra` at byte"),
+            ("\"files\":[", "\"files\":[],\"files\":[", "config $dir/doc.json: `files` at byte"),
+        ] {
+            std.sys.Fs.write_atomic(config, swap(good, from, to))?
+            assert fixture_says(dir, dataset_order("one", dir, [config.clone()])).starts_with(why)
+        }
+        std.sys.Fs.write_atomic(config, good)?
+        assert fixture_says(dir, dataset_order("one", dir, [config.clone(), config])) == "duplicate dataset ID doc"
+        assert !std.sys.Fs.exists("$dir/current.json")?
+    }
+}
+
+/// Enough of an AVIF for the publisher, which looks at its first bytes and never at the picture.
+priv fn photo(text: str) -> str { "\u{0}\u{0}\u{0}\u{1c}ftypavif\u{0}\u{0}\u{0}\u{0}avifmif1miaf$text" }
+
+/// Write a photo into a folder under the hash of its bytes, and answer that.
+priv fn photo_file(dir: str, bytes: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let hash = Tag.of(bytes).hash()
+    std.sys.Fs.write_atomic("$dir/$hash.avif", bytes)?
+    hash
+}
+
+/// The tracks with links to photos, whose hashes are given with a space between them.
+priv fn with_links(hashes: str) -> str { swap(TRACKS, "A track", "/v1/o/${hashes.replace(" ", ".avif /v1/o/")}.avif") }
+
+test "photos are published with their list" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers(dir)?
+        std.sys.Fs.make_dir_all("$dir/photos")?
+        let (a, b) = (photo_file("$dir/photos", photo("a"))?, photo_file("$dir/photos", photo("bb"))?)
+        assemble(dir, dataset_order("one", dir, [dataset_files(dir, with_links("$a $b $a"), ",\"media\":{\"dir\":\"$dir/photos\"}")?]))?
+        let doc = check_dataset(std.sys.Fs.read("$dir/releases/one/datasets/doc.json")?)?
+        let said = doc.media ?? fail std.NotFound {}
+        assert said.objects == 2 && said.bytes == photo("abb").len() + photo("").len()
+        let index = std.sys.Fs.read("$dir/releases/one/datasets/doc.media.json")?
+        assert Tag.of(index) == said.index.sha256 && check_photos(index, said)?.len() == 2
+        assert std.sys.Fs.read("$dir/media-objects/$a.avif")? == std.bytes.of_str(photo("a"))
+        assert Snapshot.current(dir)?.0.objects.len() == 7
+    }
+}
+
+test "photos have to be the ones the dataset links to" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers(dir)?
+        std.sys.Fs.make_dir_all("$dir/photos")?
+        let a = photo_file("$dir/photos", photo("a"))?
+        let media = ",\"media\":{\"dir\":\"$dir/photos\"}"
+        let ones = "1".repeat(64)
+        assert fixture_says(dir, dataset_order("one", dir, [dataset_files(dir, with_links("$a $ones"), media)?])) == "dataset links media object $ones, which the media directory lacks"
+        assert fixture_says(dir, dataset_order("one", dir, [dataset_files(dir, with_links("none"), media)?])) == "media object $a is not linked from any dataset file"
+        assert fixture_says(dir, dataset_order("one", dir, [dataset_files(dir, with_links(a), "")?])) == "dataset doc links media objects but names no media directory"
+        for (name, bytes, why) in [
+            ("$ones.avif", photo("x"), "media object $ones.avif is not the AVIF its name hashes to"),
+            ("${Tag.of("a picture of some other kind").hash()}.avif", "a picture of some other kind", "media object ${Tag.of("a picture of some other kind").hash()}.avif is not the AVIF its name hashes to"),
+            ("notes.txt", "x", "unexpected media file notes.txt"),
+        ] {
+            std.sys.Fs.write_atomic("$dir/photos/$name", bytes)?
+            assert fixture_says(dir, dataset_order("one", dir, [dataset_files(dir, with_links(a), media)?])) == why
+            std.sys.Fs.remove("$dir/photos/$name")?
+        }
+        std.sys.Fs.remove("$dir/photos/$a.avif")?
+        assert fixture_says(dir, dataset_order("one", dir, [dataset_files(dir, with_links(a), media)?])) == "a media directory needs 1-65536 objects"
+        assert !std.sys.Fs.exists("$dir/current.json")?
+    }
+}

@@ -134,7 +134,7 @@ Run from the checkout root with the [native prerequisites](../README.md#build-an
 
 ```sh
 (cd tooling/maps && uv sync --frozen && uv run --frozen python -m unittest discover)
-(cd tileserver && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
+(PATH="$(tooling/blood.sh):$PATH" && cd tileserver && blood pkg fetch && blood check && blood lint && blood test)
 (cd toporender && cargo test --locked --workspace --release)
 (cd web && pnpm install --frozen-lockfile && pnpm check && pnpm test)
 ./gradlew :shared:allTests :androidApp:testDebugUnitTest :androidApp:lintDebug
@@ -158,7 +158,7 @@ export BUSHLINE_DOC_GUIDE_OUT="$PWD/build/reference-fixture/guide"
 
 See [web integration tests](../web/README.md#integration-tests) for the two layouts and the offline, recovery, trip and layer tests. To check the server as well, set `BUSHLINE_TEST_ORIGIN` to the local tile server before `pnpm test:map-tiles`. Use `pnpm test:map-tiles receipt.json record.json` to compare a saved Android selection. The record supplies the boundary. The receipt supplies hashes, lengths and any archive offsets. The checker lists all source archives needed for tiles near the edge, including neighbouring cells used to draw labels. The whole-archive comparison above uses the original selection without this extra border. Use the [core replay instructions](../toporender/PERFORMANCE.md) for baseline builds. The Android [tile benchmark](../toporender/tools/bench-phone.py) takes a pack, baseline and candidate Android executables, an output directory and `--serial`. Build the host `tile_bench` example as well so the script can read the pack directory.
 
-The separate server assembly test needs the original `data/` fixture paths listed in `tileserver/fixtures/`. Where those files are present, run `BUSHLINE_FIXTURE_ROOT="$PWD" cargo test --manifest-path tileserver/Cargo.toml --locked --release --test assembly -- --include-ignored`.
+The separate check of an assembled release needs the original `data/` fixture paths listed in `tileserver/fixtures/`. Where those files are present, [compare every tile](tile-server.md#tests-and-checks) a server gives with the archive it came from.
 
 ### OnePlus or another test phone
 

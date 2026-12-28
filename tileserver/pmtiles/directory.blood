@@ -1,0 +1,130 @@
+namespace tiles
+
+/// One line of a PMTiles directory. With `run` 0 it points at a leaf directory; otherwise it is `run` tiles
+/// from `id` on that share the same bytes.
+@derive(Copy, Eq, Show)
+pub struct Entry { pub id: u64, pub offset: u64, pub length: u64, pub run: u64 }
+
+/// Unpacked bytes a directory or an archive's metadata may have.
+pub const DIRECTORY_LIMIT: u64 = 16 * 1024 * 1024
+/// Entries a directory may have.
+priv const MOST_ENTRIES: u64 = DIRECTORY_LIMIT / 32
+
+/// What is wrong with an archive.
+pub struct BadArchive { pub what: str }
+
+/// How bytes are packed, in an archive and as a layer's `tileCompression` names it.
+@derive(Copy, Eq, Hash, Show, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Compression { None, Gzip }
+
+/// From PMTiles' number for it.
+pub fn Compression.of(code: u8) -> Compression fails { BadArchive } {
+    match code {
+        1 => .None,
+        2 => .Gzip,
+        _ => fail BadArchive { what: "unsupported internal compression $code; use none or gzip" },
+    }
+}
+
+priv fn directory_varint(raw: [u8], mut at: u64) -> u64 fails { BadArchive } {
+    let n: u64 = 0
+    let shift: u64 = 0
+    loop {
+        if at >= raw.len() { fail BadArchive { what: "truncated varint" } }
+        let b = raw[at]
+        at += 1
+        if shift == 63 && b > 1 { fail BadArchive { what: "varint overflow" } }
+        n |= (b & 127).to_u64() << shift
+        if b < 128 { return n }
+        shift += 7
+    }
+}
+
+priv fn directory_sum(a: u64, b: u64, what: str) -> u64 fails { BadArchive } {
+    a.checked_add(b) ?? fail BadArchive { what: "$what overflow" }
+}
+
+/// Unpack a directory or an archive's metadata.
+pub fn archive_unpack(packed: [u8]) -> Vec<u8> fails { BadArchive } {
+    std.compress.gzip.decompress(packed, DIRECTORY_LIMIT) ?? fail BadArchive { what: "directory/metadata is not gzip or exceeds limit" }
+}
+
+/// The entries of a directory as it lies in the file.
+pub fn directory_decode(packed: [u8], compression: Compression) -> Vec<Entry> fails { BadArchive } {
+    match compression {
+        .None => directory_entries(packed)?,
+        .Gzip => directory_entries(archive_unpack(packed)?)?,
+    }
+}
+
+priv fn directory_entries(raw: [u8]) -> Vec<Entry> fails { BadArchive } {
+    let at: u64 = 0
+    let count = directory_varint(raw, mut at)?
+    if count == 0 || count > raw.len() / 4 || count > MOST_ENTRIES { fail BadArchive { what: "invalid directory count" } }
+    let out: Vec<Entry> = Vec.with_capacity(count)
+    let id: u64 = 0
+    for i in 0..count {
+        let step = directory_varint(raw, mut at)?
+        if i > 0 && step == 0 { fail BadArchive { what: "unsorted directory" } }
+        id = directory_sum(id, step, "id")?
+        out.push(Entry { id, offset: 0, length: 0, run: 0 })
+    }
+    for e in mut out { e.run = directory_varint(raw, mut at)? }
+    for e in mut out {
+        e.length = directory_varint(raw, mut at)?
+        if e.length == 0 { fail BadArchive { what: "zero length" } }
+    }
+    let next: u64 = 0
+    let first = true
+    for e in mut out {
+        let v = directory_varint(raw, mut at)?
+        if v == 0 && first { fail BadArchive { what: "invalid first offset" } }
+        first = false
+        e.offset = if v == 0 { next } else { v - 1 }
+        next = directory_sum(e.offset, e.length, "offset")?
+        let _ = directory_sum(e.id, e.run, "run")?
+    }
+    if at != raw.len() { fail BadArchive { what: "trailing directory bytes" } }
+    out
+}
+
+/// The entry that covers or leads to `id`: the last one that starts at or before it.
+pub fn directory_find(entries: [Entry], id: u64) -> Option<Entry> {
+    let low: u64 = 0
+    let high = entries.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if entries[middle].id <= id { low = middle + 1 } else { high = middle }
+    }
+    if low == 0 { .None } else { .Some(entries[low - 1]) }
+}
+
+/// A directory of these entries, unpacked. Their ids rise.
+pub fn directory_encode(entries: [Entry]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    directory_put(mut out, entries.len())
+    let id: u64 = 0
+    for e in entries {
+        directory_put(mut out, e.id - id)
+        id = e.id
+    }
+    for e in entries { directory_put(mut out, e.run) }
+    for e in entries { directory_put(mut out, e.length) }
+    let next: u64 = 0
+    for i in 0..entries.len() {
+        let e = entries[i]
+        directory_put(mut out, if i > 0 && e.offset == next { 0 } else { e.offset + 1 })
+        next = e.offset + e.length
+    }
+    out
+}
+
+priv fn directory_put(mut out: Vec<u8>, value: u64) {
+    let n = value
+    while n >= 128 {
+        out.push((n & 127).to_u8() | 128)
+        n >>= 7
+    }
+    out.push(n.to_u8())
+}
