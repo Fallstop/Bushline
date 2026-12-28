@@ -10,6 +10,8 @@ priv const AHEAD: u64 = 256 * 1024
 /// Bytes of one body before the next stream gets its turn.
 priv const SHARE: u64 = 64 * 1024
 priv const MOST_STREAMS: u32 = 200
+/// Requests a client may have given up whose jobs are not done yet. One with more only makes work, and is sent away.
+priv const MOST_GIVEN_UP: u64 = 1000
 /// What a client may send before it hears that more has been taken, on a stream and on the connection.
 priv const RECEIVE_WINDOW: u32 = 1024 * 1024
 /// Bytes a request's headers may have, counted the way HTTP/2 counts them. More are answered with 431, and more than the
@@ -25,6 +27,7 @@ pub struct Link {
     pub turn: u64 = 0
     /// The client has been told of the window of the connection.
     pub greeted: bool = false
+    pub given_up: u64 = 0
 }
 
 pub struct Stream {
@@ -138,6 +141,10 @@ priv fn Server.take_frames(mut s: Server, i: u64) needs { std.sys.Fs, std.sys.Cl
             .Some(.Reset { stream, .. }) => s.end_stream(i, stream),
             _ => {},
         }
+        if s.conns[i].link[0].given_up > MOST_GIVEN_UP {
+            s.conns[i].link[0].h2.drain(mut s.conns[i].tx)
+            s.conns[i].closes = true
+        }
     }
     s.emptied(i)
     if !s.conns[i].link[0].greeted && s.conns[i].link[0].h2.frames_received() > 0 {
@@ -178,16 +185,20 @@ priv fn pseudo_field(headers: Vec<http.H2Field>, name: [u8]) -> [u8] from { head
 /// Forget a stream that is done or was given up.
 priv fn Server.end_stream(mut s: Server, i: u64, id: u32) needs { std.sys.Fs } {
     let k = s.conns[i].link[0].streams.find_index({ t => t.id == id }) ?? return
-    s.release_part(s.conns[i].link[0].streams[k].rest)
-    let _ = s.conns[i].link[0].streams.swap_remove(k) ?? return
+    let gone = s.conns[i].link[0].streams.swap_remove(k) ?? return
+    s.release_part(gone.rest)
+    if gone.asked is .Some(_) || gone.fetch is .Ordered { .. } { s.conns[i].link[0].given_up += 1 }
 }
 
 /// Answer the request of a stream, or have it wait for a job.
 pub fn Server.answer_stream(mut s: Server, i: u64, id: u32, given: Given) needs { std.sys.Fs, std.sys.Clock, Kernel } {
-    let k = s.conns[i].link[0].streams.find_index({ t => t.id == id }) ?? return
+    let .Some(k) = s.conns[i].link[0].streams.find_index({ t => t.id == id }) else {
+        s.conns[i].link[0].given_up = s.conns[i].link[0].given_up.saturating_sub(1)
+        return
+    }
     let .Some(asked) = std.mem.replace(mut s.conns[i].link[0].streams[k].asked, .None) else {
-        if given is .Warmed && s.conns[i].link[0].streams[k].fetch is .Ordered { bytes } { s.conns[i].link[0].streams[k].fetch = .Done { bytes } }
-        else { s.give_up(i, id) }
+        let fetch = std.mem.replace(mut s.conns[i].link[0].streams[k].fetch, .Unneeded)
+        if given is .Warmed && fetch is .Ordered { bytes } { s.conns[i].link[0].streams[k].fetch = .Done { bytes } } else { s.give_up(i, id) }
         return
     }
     let .Some(answer) = s.reply(mut asked, given, Waiter { conn: i.to_u32(), turn: s.conns[i].turn, stream: id }) else {
