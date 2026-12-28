@@ -45,8 +45,7 @@ priv fn end_line(mut l: Lines, from: u64, attr: net.Attr, tol: f64) {
 pub fn Lines.append(mut l: Lines, more: Lines, names: [u32]) {
     let shift = l.points.len().to_u32()
     add_points(mut l.points, more.points)
-    l.along.reserve(more.along.len())
-    for metres in more.along { l.along.push(metres) }
+    l.along.append_copy(more.along)
     for line in more.lines {
         let name = if line.attr.name == net.NO_NAME { net.NO_NAME } else { names[line.attr.name.to_u64()] }
         l.lines.push(Line { from: line.from + shift, to: line.to + shift, attr: net.Attr { name, ..line.attr }, tol: line.tol })
@@ -114,4 +113,12 @@ pub struct Stats {
     pub links: u64
     /// By `net.Class.code`.
     pub km: [f64; 11]
+}
+
+/// Before anything is counted but the lines.
+priv fn stats_new(lines: u64) -> Stats {
+    Stats {
+        lines, junctions: 0, edges: 0, points: 0, crossings: 0, separated: 0, doc_matched_km: 0.0, doc_added_km: 0.0, doc_edges: 0
+        ramps: 0, links: 0, km: [0.0; 11]
+    }
 }

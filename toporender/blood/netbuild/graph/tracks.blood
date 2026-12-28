@@ -24,35 +24,48 @@ priv struct Match { priv line: u32, priv along: f32, priv track: u32 }
 @derive(Copy)
 priv struct OnLinz { priv line: u32, priv along: f64, priv at: net.Ground }
 
-/// What laying one track after another finds.
+/// What laying some tracks finds.
 priv struct Laid {
     priv matches: Vec<Match>
-    /// The stretches that run alone, and the metres that do not.
+    /// The metres of each track that lie on lines.
+    priv matched: Vec<f64>
+    /// The stretches that run alone, and whose they are.
     priv alone: Lines
     priv alone_tracks: Vec<u32>
-    priv matched: f64
 }
 
 /// Compares every track with the lines, adds the stretches that run alone as new lines, and answers where the rest
 /// lie on existing ones.
-priv fn lay_tracks(mut input: Input, index: Segments, tracks: [Track], mut stats: Stats) -> Vec<Match> {
-    let laid = Laid { matches: [], alone: Lines.new(), alone_tracks: [], matched: 0.0 }
-    for i in 0..tracks.len() {
-        laid.matched = 0.0
-        for part in tracks[i].parts { lay_part(input.lines, index, part, i.to_u32(), mut laid) }
-        stats.doc_matched_km += laid.matched / 1000.0
-    }
+priv fn lay_tracks(mut input: Input, index: Segments, tracks: [Track], mut stats: Stats) -> Vec<Match> needs { std.tasks.Tasks } {
+    let parts = std.tasks.par_map_dynamic(ranges_of(tracks.len(), 32), 1) { r => tracks_laid(input.lines, index, tracks, r) }
     let names = names_of(input.names)
-    for i in 0..laid.alone.lines.len() {
-        let t = tracks[laid.alone_tracks[i].to_u64()]
-        let line = laid.alone.line(i.to_u32())
-        stats.doc_added_km += length_of(line) / 1000.0
-        let name = if t.name.is_empty() { net.NO_NAME } else { name_index(mut input.names, mut names, t.name) }
-        input.lines.add(line, net.Attr { class: if t.category == 3 { .Route } else { .FootTrack }, flags: track_flags(t), name }, DOC_TOL)
+    let matches: Vec<Match> = []
+    for laid in parts {
+        matches.append_copy(laid.matches)
+        for metres in laid.matched { stats.doc_matched_km += metres / 1000.0 }
+        for i in 0..laid.alone.lines.len() {
+            let t = tracks[laid.alone_tracks[i].to_u64()]
+            let line = laid.alone.line(i.to_u32())
+            stats.doc_added_km += length_of(line) / 1000.0
+            let name = if t.name.is_empty() { net.NO_NAME } else { name_index(mut input.names, mut names, t.name) }
+            input.lines.add(line, net.Attr { class: if t.category == 3 { .Route } else { .FootTrack }, flags: track_flags(t), name }, DOC_TOL)
+        }
     }
-    laid.matches.sort_by { a, b => a.line.cmp(b.line).then(a.along.cmp(b.along)) }
-    move laid.matches
+    matches.sort_by { a, b => a.line.cmp(b.line).then(a.along.cmp(b.along)) }
+    matches
 }
+
+priv fn tracks_laid(l: Lines, index: Segments, tracks: [Track], range: (u64, u64)) -> Laid {
+    let laid = Laid { matches: [], matched: [], alone: Lines.new(), alone_tracks: [] }
+    for i in range.0..range.1 {
+        laid.matched.push(0.0)
+        for part in tracks[i].parts { lay_part(l, index, part, i.to_u32(), mut laid) }
+    }
+    laid
+}
+
+/// A stretch of a track that runs alone: from where to where along it, and the places on lines right before and after.
+priv struct Alone { priv from: f64, priv to: f64, priv before: Option<OnLinz>, priv after: Option<OnLinz> }
 
 priv fn lay_part(l: Lines, index: Segments, part: [net.Ground], track: u32, mut laid: Laid) {
     let len = length_of(part)
@@ -73,7 +86,7 @@ priv fn lay_part(l: Lines, index: Segments, part: [net.Ground], track: u32, mut 
         }
         hits.push(hit)
     }
-    laid.matched += count.to_f64() * step
+    laid.matched[laid.matched.len() - 1] += count.to_f64() * step
     bridge_gaps(l, part, step, hits, track, mut laid)
     let i: u64 = 0
     while i <= n {
@@ -86,13 +99,13 @@ priv fn lay_part(l: Lines, index: Segments, part: [net.Ground], track: u32, mut 
         // The run is places start..i; its neighbours, if any, are on lines.
         let before: Option<OnLinz> = if start == 0 { .None } else { hits[start - 1] }
         let after: Option<OnLinz> = if i > n { .None } else { hits[i] }
-        let from = if before.is_some() { (start - 1).to_f64() * step } else { 0.0 }
-        let to = if after.is_some() { i.to_f64() * step } else { len }
-        // A short stretch that leaves a line and comes straight back to it is DOC's line wandering, not a different
-        // way; one that lands on another line, or elsewhere on the same one, is a link LINZ lacks.
-        let least = if start == 0 || i > n { MIN_SPUR } else if wanders(before, after, to - from) { MIN_ALONE } else { 0.0 }
-        if to - from < least { continue }
-        lay_alone(l, index, part, from, to, before, after, track, mut laid)
+        let s = Alone {
+            from: if before.is_some() { (start - 1).to_f64() * step } else { 0.0 }
+            to: if after.is_some() { i.to_f64() * step } else { len }
+            before, after
+        }
+        let least = if start == 0 || i > n { MIN_SPUR } else if wanders(s) { MIN_ALONE } else { 0.0 }
+        if s.to - s.from >= least { lay_alone(l, index, part, s, track, mut laid) }
     }
 }
 
@@ -108,9 +121,11 @@ priv fn same_way(l: Lines, index: Segments, p: OnLine) -> Option<OnLinz> {
     .Some(OnLinz { line: h.segment.line, along: hit_along(l, h), at: hit_place(l, h) })
 }
 
-priv fn wanders(before: Option<OnLinz>, after: Option<OnLinz>, len: f64) -> bool {
-    match (before, after) {
-        (.Some(a), .Some(b)) => a.line == b.line && (a.along - b.along).abs() <= 2.0 * len + NEAR
+/// Whether a stretch leaves a line and comes straight back to it. If it is short, that is DOC's line wandering and not a
+/// different way; one that lands on another line, or elsewhere on the same one, is a link LINZ lacks.
+priv fn wanders(s: Alone) -> bool {
+    match (s.before, s.after) {
+        (.Some(a), .Some(b)) => a.line == b.line && (a.along - b.along).abs() <= 2.0 * (s.to - s.from) + NEAR
         _ => false
     }
 }
@@ -142,24 +157,19 @@ priv fn is_beside(p: net.Ground, line: [net.Ground]) -> bool {
     false
 }
 
-/// Keeps the stretch of a track between two distances along it, with its ends tied to the lines: where a neighbour
-/// matched, or where the record itself ends beside a line, whatever its angle.
-priv fn lay_alone(l: Lines, index: Segments, part: [net.Ground], from: f64, to: f64, before: Option<OnLinz>, after: Option<OnLinz>, track: u32, mut laid: Laid) {
+/// Keeps a stretch that runs alone, with its ends tied to the lines: where a neighbour matched, or where the record
+/// itself ends beside a line, whatever its angle.
+priv fn lay_alone(l: Lines, index: Segments, part: [net.Ground], s: Alone, track: u32, mut laid: Laid) {
     let line: Vec<net.Ground> = []
-    if cut_line(part, from, to, mut line) < 2 { return }
+    if cut_line(part, s.from, s.to, mut line) < 2 { return }
+    let first = if s.before.is_some() { 1 } else { 0 }
+    let last = if s.after.is_some() { line.len() - 1 } else { line.len() }
     let tied: Vec<net.Ground> = []
-    let last = line[line.len() - 1]
-    let first_tie = tie(l, index, before, line[0])
-    let last_tie = tie(l, index, after, last)
-    if first_tie is .Some(p) { tied.push(p) }
-    let skip_first: u64 = if before.is_some() { 1 } else { 0 }
-    let skip_last: u64 = if after.is_some() { 1 } else { 0 }
-    add_points(mut tied, line.view_of()[skip_first..line.len() - skip_last])
-    if last_tie is .Some(p) { tied.push(p) }
-    let kept: Vec<net.Ground> = []
-    for p in tied { if kept.is_empty() || distance(p, kept[kept.len() - 1]) != 0.0 { kept.push(p) } }
-    if kept.len() < 2 { return }
-    laid.alone.add(kept, net.Attr { class: .Off, flags: 0, name: net.NO_NAME }, 0.0)
+    if tie(l, index, s.before, line[0]) is .Some(p) { tied.push(p) }
+    for p in line[first..last] { add_place(mut tied, p) }
+    if tie(l, index, s.after, line[line.len() - 1]) is .Some(p) { add_place(mut tied, p) }
+    if tied.len() < 2 { return }
+    laid.alone.add(tied, net.Attr { class: .Off, flags: 0, name: net.NO_NAME }, 0.0)
     laid.alone_tracks.push(track)
 }
 
@@ -208,7 +218,7 @@ priv fn name_after_tracks(mut p: Pieces, matches: [Match], tracks: [Track], base
     count
 }
 
-/// Where each name is among the names, the last of equals.
+/// Where each name is among the names.
 priv fn names_of(names: [str]) -> Map<str, u32> {
     let out: Map<str, u32> = Map.new()
     for i in 0..names.len() { out.insert(names[i].clone(), i.to_u32()) }
