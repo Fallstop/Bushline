@@ -246,6 +246,7 @@ priv fn Server.send(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.
             offered += bytes.len()
             socket_send(raw, head, bytes)
         },
+        .File { at, end, .. } if at < end => socket_send_head(raw, head),
         .Nothing | .File { .. } | .Shelved { .. } | .Held { .. } => {
             if head.is_empty() { return s.sent(i) }
             socket_send(raw, head, [])
