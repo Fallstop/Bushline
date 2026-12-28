@@ -1,0 +1,118 @@
+namespace app
+
+// `nz.bushline.app.topo.NetNative`: the walking network. The app reads the file; here its tiles are decoded and searched. One
+// network answers one call at a time, and the others wait. After a trap it answers nothing more.
+
+priv shareable extern service NetCalls {
+    fn open(env: u64, head: u64) -> u64 = "topo_java_net_open"
+    fn begin(network: u64, from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64) -> u64 = "topo_java_net_begin"
+    fn insert(env: u64, network: u64, tile: i32, block: u64) -> u64 = "topo_java_net_insert"
+    fn step(env: u64, network: u64) -> u64 = "topo_java_net_step"
+    fn snap(env: u64, network: u64, lat: f64, lon: f64, within: f64) -> u64 = "topo_java_net_snap"
+}
+
+/// A network from the start of its file, at least the header. A handle, or 0.
+@export("Java_nz_bushline_app_topo_NetNative_open")
+pub fn java_net_open(env: u64, _object: u64, head: u64) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere, NetCalls } { java_told(NetCalls.open(env, head), "NetNative.open") } }
+}
+
+@export("topo_java_net_open")
+pub fn topo_java_net_open(env: u64, head: u64) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere } {
+        let .Some(bytes) = Env { raw: env }.bytes(head) else { return 0 }
+        match try net.Session.open(bytes) {
+            .Ok(session) => box_shared(Shared.new_mutex(move session)) { move s => Shared.release_mutex(move s) }
+            .Err(why) => {
+                Log.write(.Error, "not a network header: ${why.text()}")
+                0
+            }
+        }
+    } }
+}
+
+/// Start a search between two points in degrees, in place of any in progress.
+@export("Java_nz_bushline_app_topo_NetNative_begin")
+pub fn java_net_begin(_env: u64, _object: u64, network: u64, from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64) {
+    provide { std.Unsafe } { provide { JavaHere, NetCalls } {
+        let _ = java_told(NetCalls.begin(network, from_lat, from_lon, to_lat, to_lon), "NetNative.begin")
+    } }
+}
+
+@export("topo_java_net_begin")
+pub fn topo_java_net_begin(network: u64, from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64) -> u64 {
+    let (from, to) = (net.Degrees { lat: from_lat, lon: from_lon }, net.Degrees { lat: to_lat, lon: to_lon })
+    provide { Pthread } { if net_with(network, { mut s => s.begin(from, to) }).is_some() { 1 } else { 0 } }
+}
+
+/// Give the network a tile's block. False if it does not decode.
+@export("Java_nz_bushline_app_topo_NetNative_insert")
+pub fn java_net_insert(env: u64, _object: u64, network: u64, tile: i32, block: u64) -> u8 {
+    provide { std.Unsafe } { provide { JavaHere, NetCalls } {
+        java_bool(java_told(NetCalls.insert(env, network, tile, block), "NetNative.insert") != 0)
+    } }
+}
+
+@export("topo_java_net_insert")
+pub fn topo_java_net_insert(env: u64, network: u64, tile: i32, block: u64) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere } {
+        let .Some(bytes) = Env { raw: env }.bytes(block) else { return 0 }
+        let .Some(done) = net_with(network) { mut s => try s.insert(std.num.max(tile, 0).to_u32(), bytes) } else { return 0 }
+        if done is .Err(why) {
+            Log.write(.Warn, "network tile $tile: ${why.text()}")
+            return 0
+        }
+        1
+    } }
+}
+
+/// Run the search as far as it can go: the tiles it needs next, or the way, as `net.Session.step` writes them. Null without a
+/// search.
+@export("Java_nz_bushline_app_topo_NetNative_step")
+pub fn java_net_step(env: u64, _object: u64, network: u64) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere, NetCalls } { java_told(NetCalls.step(env, network), "NetNative.step") } }
+}
+
+@export("topo_java_net_step")
+pub fn topo_java_net_step(env: u64, network: u64) -> u64 {
+    provide { std.Unsafe } { provide { Jni, Pthread } {
+        let said = std.bytes.Bytes.new()
+        if net_with(network, { mut s => s.step(mut said) }) != .Some(true) { return 0 }
+        Env { raw: env }.new_bytes(said)
+    } }
+}
+
+/// The nearest place on the network within `within` metres of a point: the tiles needed first, or the answer, as
+/// `net.Session.snap` writes them.
+@export("Java_nz_bushline_app_topo_NetNative_snap")
+pub fn java_net_snap(env: u64, _object: u64, network: u64, lat: f64, lon: f64, within: f64) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere, NetCalls } {
+        java_told(NetCalls.snap(env, network, lat, lon, within), "NetNative.snap")
+    } }
+}
+
+@export("topo_java_net_snap")
+pub fn topo_java_net_snap(env: u64, network: u64, lat: f64, lon: f64, within: f64) -> u64 {
+    provide { std.Unsafe } { provide { Jni, Pthread } {
+        let said = std.bytes.Bytes.new()
+        if net_with(network, { mut s => s.snap(net.Degrees { lat, lon }, within, mut said) }).is_none() { return 0 }
+        Env { raw: env }.new_bytes(said)
+    } }
+}
+
+@export("Java_nz_bushline_app_topo_NetNative_close")
+pub fn java_net_close(_env: u64, _object: u64, network: u64) {
+    provide { Pthread } { if box_end<Shared<Mutex<net.Session>>>(network) is .Some(s) { Shared.release_mutex(move s) } }
+}
+
+/// Do something with a network, or nothing for one that is closed. It is held by a share, so it may be closed meanwhile.
+priv fn net_with<R>(network: u64, work: |mut net.Session| -> R) -> Option<R> needs { Pthread } {
+    match box_share<Shared<Mutex<net.Session>>, Shared<Mutex<net.Session>>>(network, { s => s.share() }) {
+        .Some(s) => {
+            let done = s.with_mutex(work)
+            Shared.release_mutex(move s)
+            .Some(done)
+        }
+        .None => .None
+    }
+}
