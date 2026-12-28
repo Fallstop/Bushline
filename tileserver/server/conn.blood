@@ -1,0 +1,104 @@
+namespace tiles
+
+/// One client connection. Its place in the table is reused, and `turn` tells the uses apart.
+pub struct Conn {
+    pub raw: i32
+    pub turn: u32
+    pub phase: Phase = .Reading
+    /// What arrived and is not yet dealt with starts at `at`; `seen` of it was looked at for the end of a head.
+    pub rx: std.bytes.Bytes = std.bytes.Bytes.new()
+    pub at: u64 = 0
+    pub seen: u64 = 0
+    /// Bytes of a request's body still to be dropped.
+    pub skip: u64 = 0
+    pub asked: Option<Asked> = .None
+    /// The first bytes have shown which protocol this is.
+    pub known: bool = false
+    /// What is left to send: `tx` from `sent` on, then `rest`.
+    pub tx: std.bytes.Bytes = std.bytes.Bytes.new()
+    pub sent: u64 = 0
+    pub rest: Rest = .Nothing
+    /// How much of a file to read for one send: what this client's socket has shown to take.
+    pub step: u64 = FILE_STEP
+    /// The bytes of `rest` that come next were just read from disk.
+    pub warmed: bool = false
+    /// The connection ends with the answer being sent.
+    pub closes: bool = false
+    /// When it last got on.
+    pub since: i64
+    pub reads: bool = true
+    pub writes: bool = false
+    /// One when the connection speaks HTTP/2, none for HTTP/1.
+    pub link: Vec<Link> = []
+}
+
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    /// The place in the table is empty.
+    Free
+    /// Between requests, or in the middle of a head.
+    Reading
+    /// The request waits for a job.
+    Waiting
+    Sending
+    /// The connection speaks HTTP/2, where reading and sending go on at once.
+    Framing
+    /// The last answer is out. Dropping what still comes in lets the client read that answer first.
+    Leaving
+}
+
+/// A request that is being answered.
+pub struct Asked { pub ask: Ask, pub after: After, pub old: bool, pub started: i64, pub rounds: u32 = 0 }
+
+/// The part of a body that has not been sent.
+@derive(Copy, Eq, Show)
+pub enum Rest {
+    Nothing
+    Shelved { body: u32, at: u64, end: u64 }
+    File { file: u32, at: u64, end: u64 }
+    /// Bytes an HTTP/2 stream keeps for itself.
+    Held { at: u64, end: u64 }
+}
+
+/// A file goes out in steps of at most this, so that one download cannot hold up the other clients.
+pub const FILE_STEP: u64 = 256 * 1024
+priv const SMALLEST_STEP: u64 = 16 * 1024
+
+/// Which bytes a client gets of an answer's body, other than those that go with the head at once.
+pub fn Answer.rest(a: Answer, verb: Verb) -> Rest {
+    if verb is .Head { return .Nothing }
+    let length = a.length ?? 0
+    match a.payload {
+        .Shelved { body } => .Shelved { body, at: 0, end: length },
+        .File { file, at } => .File { file, at, end: at + length },
+        .Nothing | .Health | .Scratch => .Nothing,
+    }
+}
+
+/// Count `n` bytes as sent, of `offered` that were ready.
+pub fn Conn.advance(mut c: Conn, n: u64, offered: u64, now: i64) {
+    c.since = now
+    let front = std.num.min(n, c.tx.len() - c.sent)
+    c.sent += front
+    c.rest = c.rest.after(n - front)
+    if c.rest is .File { .. } { c.step = if n == offered { FILE_STEP } else { std.num.max(std.num.min(n * 2, FILE_STEP), SMALLEST_STEP) } }
+}
+
+/// What is left of a body once `n` more bytes of it are sent.
+pub fn Rest.after(r: Rest, n: u64) -> Rest {
+    match r {
+        .Nothing => .Nothing,
+        .Shelved { body, at, end } => .Shelved { body, at: at + n, end },
+        .File { file, at, end } => .File { file, at: at + n, end },
+        .Held { at, end } => .Held { at: at + n, end },
+    }
+}
+
+pub fn Rest.length(r: Rest) -> u64 {
+    match r {
+        .Nothing => 0,
+        .Shelved { at, end, .. } | .File { at, end, .. } | .Held { at, end } => end - at,
+    }
+}
+
+pub fn Rest.is_empty(r: Rest) -> bool { r.length() == 0 }

@@ -1,0 +1,63 @@
+namespace tiles
+
+/// What a path names, by its shape alone.
+@derive(Copy, Eq, Show)
+pub enum Route {
+    Health
+    /// JSON of the snapshot, under this very path.
+    Document
+    /// A file under `live/`, which is part of no release.
+    Live
+    Object { name: Named }
+    /// `from` and `to` bound `<release>/t/<layer>` in the path.
+    Tile { from: u64, to: u64, spot: Spot }
+    Unknown
+}
+
+priv const MOST_PARTS: u64 = 9
+
+pub fn Route.of(path: str) -> Route {
+    if path == "/healthz" { return .Health }
+    if path == "/v1/release" { return .Document }
+    // Where each part between slashes starts and ends. The first is empty.
+    let starts: [u64; 9] = [0; 9]
+    let ends: [u64; 9] = [0; 9]
+    let count: u64 = 0
+    let at: u64 = 0
+    while next_part(path, '/', mut at) is .Some(p) {
+        if count == MOST_PARTS { return .Unknown }
+        ends[count] = at - 1
+        starts[count] = at - 1 - p.len()
+        count += 1
+    }
+    if count < 4 || path[..4] != "/v1/" { return .Unknown }
+    let kind: view str = path[starts[2]..ends[2]]
+    let first: view str = path[starts[3]..ends[3]]
+    if count == 4 {
+        if kind == "live" { return .Live }
+        if kind == "o" && Named.of(first) is .Some(name) { return .Object { name } }
+        return .Unknown
+    }
+    if kind != "r" || count < 6 || !valid_id(first) { return .Unknown }
+    let group: view str = path[starts[4]..ends[4]]
+    let name: view str = path[starts[5]..ends[5]]
+    if count == 6 && (group == "datasets" || group == "layers") {
+        return if name.ends_with(".json") && valid_id(name[..name.len() - 5]) { .Document } else { .Unknown }
+    }
+    if !valid_id(name) { return .Unknown }
+    if count == 7 && group == "layers" && path[starts[6]..ends[6]] == "cells.json" { return .Document }
+    if count == 9 && group == "t" {
+        let z = route_number(path[starts[6]..ends[6]]) ?? return .Unknown
+        let x = route_number(path[starts[7]..ends[7]]) ?? return .Unknown
+        let y = route_number(path[starts[8]..ends[8]]) ?? return .Unknown
+        if z > 31 || x >> z != 0 || y >> z != 0 { return .Unknown }
+        return .Tile { from: starts[3], to: ends[5], spot: Spot { z: z.to_u8(), x: x.to_u32(), y: y.to_u32() } }
+    }
+    .Unknown
+}
+
+/// Digits only, up to the largest `u32`.
+priv fn route_number(text: view str) -> Option<u64> {
+    let n = range_number(text) ?? return .None
+    if n <= std.u32.MAX.to_u64() { .Some(n) } else { .None }
+}

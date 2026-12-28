@@ -1,0 +1,224 @@
+namespace tiles
+
+// HTTP/2 without TLS on one connection. The `http` package does the frames, header compression and flow control;
+// this file feeds it what arrived, answers its requests and shares the socket out among their bodies.
+
+/// What a client that knows the server speaks HTTP/2 sends first.
+priv const PREFACE: [u8; 24] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+/// Output is made while less than this waits for the socket.
+priv const AHEAD: u64 = 256 * 1024
+/// Bytes of one body before the next stream gets its turn.
+priv const SHARE: u64 = 64 * 1024
+priv const MOST_STREAMS: u32 = 200
+
+pub struct Link { pub h2: http.H2Conn, pub streams: Vec<Stream> = [], pub turn: u64 = 0 }
+
+pub struct Stream {
+    pub id: u32
+    pub asked: Option<Asked> = .None
+    pub rest: Rest = .Nothing
+    /// A tile the client's window had no room for, for `Rest.Held`.
+    pub held: Vec<u8> = []
+    pub warmed: bool = false
+}
+
+/// What the first bytes of a connection make of it.
+@derive(Copy, Eq, Show)
+pub enum Opening { Undecided, Http1, Http2 }
+
+pub fn Opening.of(rx: [u8]) -> Opening {
+    for i in 0..std.num.min(rx.len(), PREFACE.len()) { if rx[i] != PREFACE[i] { return .Http1 } }
+    if rx.len() < PREFACE.len() { .Undecided } else { .Http2 }
+}
+
+pub fn Server.open_link(mut s: Server, i: u64) {
+    let config = http.H2Config { max_streams: MOST_STREAMS }
+    let h2 = http.H2Conn.open(.Server, config, mut s.conns[i].tx)
+    s.conns[i].link.push(Link { h2: move h2 })
+    s.conns[i].phase = .Framing
+}
+
+/// Take an HTTP/2 connection one step on. False when it has to wait for its socket or a job, or is gone.
+pub fn Server.frame(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, Kernel } {
+    s.take_frames(i)
+    if s.stopping { s.conns[i].link[0].h2.drain(mut s.conns[i].tx) }
+    let more = s.fill(i)
+    if s.conns[i].sent < s.conns[i].tx.len() {
+        let offered = s.conns[i].tx.len() - s.conns[i].sent
+        match socket_send(s.conns[i].raw, s.conns[i].tx.view_of()[s.conns[i].sent..], []) {
+            .Bytes { count } => {
+                s.conns[i].advance(count, offered, s.now)
+                if count == offered {
+                    s.conns[i].tx.clear()
+                    s.conns[i].sent = 0
+                } else { more = false }
+            },
+            .Blocked => { more = false },
+            .Ended => {
+                s.drop(i)
+                return false
+            },
+        }
+    }
+    let left = s.conns[i].sent < s.conns[i].tx.len()
+    if !left && (s.conns[i].closes || s.stopping && s.conns[i].link[0].h2.active() == 0) {
+        s.drop(i)
+        return false
+    }
+    s.watch(i, !s.conns[i].closes && s.conns[i].tx.len() < 4 * AHEAD, left)
+    more
+}
+
+/// Deal with the frames that have arrived.
+priv fn Server.take_frames(mut s: Server, i: u64) needs { std.sys.Fs, std.sys.Clock, Kernel } {
+    while s.conns[i].at < s.conns[i].rx.len() && !s.conns[i].closes {
+        let event = try {
+            s.conns[i].link[0].h2.receive(s.conns[i].rx, mut s.conns[i].at, mut s.conns[i].tx)?
+        } catch {
+            http.H2Error { stream, .. } => {
+                // A broken stream has been reset; a broken connection ends when the reason is sent.
+                if stream == 0 { s.conns[i].closes = true } else { s.end_stream(i, stream) }
+                .None
+            },
+        }
+        match move event {
+            .Some(.Message { stream, message }) => s.start_stream(i, stream, message.headers),
+            .Some(.Reset { stream, .. }) => s.end_stream(i, stream),
+            _ => {},
+        }
+    }
+    s.conns[i].rx.clear()
+    s.conns[i].at = 0
+}
+
+priv fn Server.start_stream(mut s: Server, i: u64, id: u32, headers: Vec<http.H2Field>) needs { std.sys.Fs, std.sys.Clock, Kernel } {
+    let ask = Ask.of_fields(headers)
+    let asked = Asked { ask: move ask, after: .Next { skip: 0 }, old: false, started: std.sys.Clock.now().to_i64() }
+    s.conns[i].link[0].streams.push(Stream { id, asked: .Some(move asked) })
+    s.answer_stream(i, id, .Nothing)
+}
+
+priv fn Ask.of_fields(headers: Vec<http.H2Field>) -> Ask {
+    // The package refuses a request without a method or a path.
+    let ask = Ask.new(pseudo_field(headers, b":method"), pseudo_field(headers, b":path"))
+    for h in headers { ask.header(h.name, h.value) }
+    ask
+}
+
+priv fn pseudo_field(headers: Vec<http.H2Field>, name: [u8]) -> [u8] from { headers } {
+    for h in headers { if h.name == name { return h.value } }
+    []
+}
+
+/// Forget a stream that is done or was given up.
+priv fn Server.end_stream(mut s: Server, i: u64, id: u32) needs { std.sys.Fs } {
+    let k = s.conns[i].link[0].streams.find_index({ t => t.id == id }) ?? return
+    s.release_part(s.conns[i].link[0].streams[k].rest)
+    let _ = try s.conns[i].link[0].streams.swap_remove(k)
+}
+
+/// Answer the request of a stream, or have it wait for a job.
+pub fn Server.answer_stream(mut s: Server, i: u64, id: u32, given: Given) needs { std.sys.Fs, std.sys.Clock, Kernel } {
+    let k = s.conns[i].link[0].streams.find_index({ t => t.id == id }) ?? return
+    let .Some(asked) = std.mem.replace(mut s.conns[i].link[0].streams[k].asked, .None) else {
+        if given is .Warmed { s.conns[i].link[0].streams[k].warmed = true } else { s.give_up(i, id) }
+        return
+    }
+    let .Some(answer) = s.reply(mut asked, given, Waiter { conn: i.to_u32(), turn: s.conns[i].turn, stream: id }) else {
+        s.conns[i].link[0].streams[k].asked = .Some(move asked)
+        return
+    }
+    let rest = answer.rest(asked.ask.verb)
+    let body: [u8] = match answer.payload {
+        .Health if asked.ask.verb is .Get => b"{}",
+        .Scratch if asked.ask.verb is .Get => s.store.scratch[..answer.length ?? 0],
+        _ => b"",
+    }
+    let now = std.num.min(body.len(), std.num.max(http.H2Conn.send_credit(s.conns[i].link[0].h2, id), 0).to_u64())
+    try {
+        s.conns[i].link[0].h2.respond_head(id, answer.fields(s.calendar.date), body.is_empty() && rest.is_empty(), mut s.conns[i].tx)?
+        if !body.is_empty() {
+            now = std.num.min(body.len(), std.num.max(s.conns[i].link[0].h2.send_credit(id), 0).to_u64())
+            if now > 0 { s.conns[i].link[0].h2.respond_data(id, body[..now], now == body.len(), mut s.conns[i].tx)? }
+        }
+    } catch { http.H2Error { .. } => return s.give_up(i, id) }
+    if now < body.len() {
+        s.conns[i].link[0].streams[k].held = body[now..].to_vec()
+        rest = .Held { at: 0, end: body.len() - now }
+    }
+    s.hold_part(rest)
+    s.conns[i].link[0].streams[k].rest = rest
+    if rest.is_empty() { s.end_stream(i, id) }
+}
+
+priv fn Server.give_up(mut s: Server, i: u64, id: u32) needs { std.sys.Fs } {
+    s.conns[i].link[0].h2.reset(id, .Internal, mut s.conns[i].tx)
+    s.end_stream(i, id)
+}
+
+/// Put parts of bodies into the output, each stream in turn. True when there is more that could go out now.
+priv fn Server.fill(mut s: Server, i: u64) -> bool needs { std.sys.Fs, Kernel } {
+    let idle: u64 = 0
+    while idle < s.conns[i].link[0].streams.len() {
+        if s.conns[i].tx.len() - s.conns[i].sent >= AHEAD { return true }
+        let k = s.conns[i].link[0].turn % s.conns[i].link[0].streams.len()
+        s.conns[i].link[0].turn = k + 1
+        if s.fill_from(i, k) { idle = 0 } else { idle += 1 }
+    }
+    false
+}
+
+/// Put the next part of one body into the output. False when that stream has nothing to give now.
+priv fn Server.fill_from(mut s: Server, i: u64, k: u64) -> bool needs { std.sys.Fs, Kernel } {
+    let id = s.conns[i].link[0].streams[k].id
+    let rest = s.conns[i].link[0].streams[k].rest
+    let credit = s.conns[i].link[0].h2.send_credit(id)
+    if rest.is_empty() || credit <= 0 || s.conns[i].link[0].streams[k].asked is .Some(_) { return false }
+    let n = std.num.min(std.num.min(credit.to_u64(), SHARE), rest.length())
+    let bytes: [u8] = match rest {
+        .Nothing => return false,
+        .Shelved { body, at, .. } => s.store.shelf.bytes(body)[at..at + n],
+        .Held { at, .. } => s.conns[i].link[0].streams[k].held.view_of()[at..at + n],
+        .File { file, at, .. } => {
+            let fd = s.store.files.fd(file)
+            let warmed = std.mem.replace(mut s.conns[i].link[0].streams[k].warmed, false)
+            let ready = if warmed { read_all(fd, at, mut s.store.scratch[..n]) } else { read_cached(fd, at, mut s.store.scratch[..n]) == n }
+            if !ready {
+                if warmed { s.give_up(i, id) }
+                else { s.wait_for(.Warm { file, place: Section { at, length: n } }, Waiter { conn: i.to_u32(), turn: s.conns[i].turn, stream: id }) }
+                return false
+            }
+            s.store.scratch[..n]
+        },
+    }
+    let last = n == rest.length()
+    try { s.conns[i].link[0].h2.respond_data(id, bytes, last, mut s.conns[i].tx)? } catch {
+        http.H2Error { .. } => {
+            s.give_up(i, id)
+            return true
+        },
+    }
+    s.conns[i].link[0].streams[k].rest = rest.after(n)
+    if last { s.end_stream(i, id) }
+    true
+}
+
+/// The answer's head as HTTP/2 fields.
+priv fn Answer.fields(a: Answer, date: [u8]) -> Vec<http.H2Field> {
+    let lines = std.bytes.Bytes.with_capacity(512)
+    a.headers(mut lines)
+    lines.push_str("date: ")
+    lines.push_bytes(date)
+    lines.push_str("\r\n")
+    let status = std.bytes.Bytes.new()
+    status.push_u64(a.status.to_u64())
+    let out: Vec<http.H2Field> = [http.H2Field.new(b":status", status)]
+    let at: u64 = 0
+    while at < lines.len() {
+        let end = std.bytes.find_byte(lines, at, lines.len(), '\r')
+        let colon = std.bytes.find_byte(lines, at, end, ':')
+        out.push(http.H2Field.new(lines.view_of()[at..colon], lines.view_of()[colon + 2..end]))
+        at = end + 2
+    }
+    out
+}

@@ -1,0 +1,65 @@
+namespace tiles
+
+priv fn whole(text: str) -> Request fails { BadHead } {
+    let seen: u64 = 0
+    match move Read.next(text, mut seen) {
+        .One(r) => r,
+        .More => fail BadHead { status: 0 },
+        .Refused { status } => fail BadHead { status },
+    }
+}
+
+priv fn refusal(text: str) -> u16 {
+    let seen: u64 = 0
+    match Read.next(text, mut seen) { .Refused { status } => status, .More => 0, .One(_) => 200 }
+}
+
+test "a request is read with its conditions" {
+    let r = whole("GET /v1/release HTTP/1.1\r\nHost: a\r\nIF-None-Match:  \"x\" \r\naccept-encoding: br\r\nAccept-Encoding: gzip\r\n\r\nrest")?
+    assert r.ask.verb == .Get && r.ask.path == "/v1/release" && !r.ask.odd && !r.old
+    assert r.ask.if_none_match == .Sent("\"x\"") && r.ask.gzip is .Yes
+    assert r.after == .Next { skip: 0 }
+    assert r.end == "GET /v1/release HTTP/1.1\r\nHost: a\r\nIF-None-Match:  \"x\" \r\naccept-encoding: br\r\nAccept-Encoding: gzip\r\n\r\n".len()
+}
+
+test "targets" {
+    assert whole("GET http://a/healthz HTTP/1.1\r\n\r\n")?.ask.path == "/healthz"
+    assert whole("GET /healthz#x HTTP/1.1\r\n\r\n")?.ask.path == "/healthz"
+    assert whole("GET /a?b HTTP/1.1\r\n\r\n")?.ask.odd && whole("GET /a%20 HTTP/1.1\r\n\r\n")?.ask.odd
+    assert whole("OPTIONS * HTTP/1.1\r\n\r\n")?.ask.verb == .Other
+}
+
+test "what follows a request" {
+    assert whole("GET / HTTP/1.1\r\nConnection: Close\r\n\r\n")?.after == .Close
+    assert whole("GET / HTTP/1.0\r\n\r\n")?.after == .Close
+    assert whole("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")?.after == .Next { skip: 0 }
+    assert whole("GET / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello")?.after == .Next { skip: 5 }
+    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n")?.after == .Close
+    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: gzip, Chunked\r\n\r\n")?.after == .Close
+}
+
+test "refusals" {
+    for bad in ["GET /\r\n\r\n", "GET / HTTP/2.0\r\n\r\n", "GET / HTTP/1.1\r\nHost : a\r\n\r\n", "GET / HTTP/1.1\r\nA: b\r\n c\r\n\r\n",
+        "GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n", "GET / HTTP/1.1\nHost: a\n\n", " / HTTP/1.1\r\n\r\n",
+        "GET / HTTP/1.1\r\nA: \u{1}\r\n\r\n", "GET / HTTP/1.1\r\nno colon\r\n\r\n",
+        "GET / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n", "GET / HTTP/1.1\r\nTransfer-Encoding: chunked, gzip\r\n\r\n"] {
+        assert refusal(bad) == 400
+    }
+    assert refusal("GET /".concat("a".repeat(70000))) == 414
+    assert refusal("GET / HTTP/1.1\r\nA: ".concat("a".repeat(70000))) == 431
+}
+
+test "a head in pieces is read like a whole one" {
+    let text = "\r\nGET /a HTTP/1.1\r\nHost: a\r\nRange: bytes=0-1\r\n\r\n"
+    for first in 0..text.len() {
+        let seen: u64 = 0
+        assert Read.next(text[..first], mut seen) is .More
+        assert Read.next(text, mut seen) is .One(r) && r.ask.range == .Sent("bytes=0-1")
+    }
+}
+
+test "a condition that is not all ASCII counts as not sent, and one that is empty as sent" {
+    let r = whole("GET / HTTP/1.1\r\nIf-None-Match: \"\u{e9}\"\r\nIf-None-Match: *\r\nIf-Match:\r\nAccept-Encoding: gzip, \u{e9}\r\n\r\n")?
+    assert r.ask.if_none_match is .Unusable && r.ask.if_match == .Sent("") && r.ask.if_range is .Unsent
+    assert r.ask.gzip is .No
+}

@@ -1,0 +1,99 @@
+namespace tiles
+
+priv struct Loader { store: str, out: Snapshot }
+
+/// The snapshot of the release the store has now, with the version of `current.json` it was read from.
+pub fn Snapshot.current(store: str) -> (Snapshot, Stamp) needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let (pointer, stamp) = read_stamped("$store/current.json", RECORD_LIMIT)?
+    (Snapshot.load(store, move pointer)?, stamp)
+}
+
+/// Read and check everything `pointer`, the bytes of a `current.json`, refers to.
+pub fn Snapshot.load(store: str, move pointer: Vec<u8>) -> Snapshot needs { std.sys.Fs } fails { StoreError } {
+    let l = Loader { store: store.clone(), out: Snapshot {} }
+    try { l.load(pointer)? } catch {
+        std.sys.IoError { path, kind } => fail StoreError { what: "$path: $kind" },
+        StoreError { what, cause } => fail StoreError { what, cause },
+    }
+    l.out.pointer = move pointer
+    move l.out
+}
+
+priv fn Loader.load(mut l: Loader, pointer: Vec<u8>) needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let current: ReleaseFile = read_record("current.json", pointer)?
+    l.out.releases = current.served()?
+    l.document("/v1/release", pointer, Tag.of(pointer))
+    for i in 0..l.out.releases.len() {
+        let name = l.out.releases[i].clone()
+        let dir = "${l.store}/releases/$name"
+        let path = "$dir/release.json"
+        let (bytes, stamp) = read_stamped(path, RECORD_LIMIT)?
+        ensure(i > 0 || bytes == pointer, "current release changed")?
+        let r: ReleaseFile = read_record(path, bytes)?
+        l.out.sources.push((move path, stamp))
+        r.check(name)?
+        for record in r.layers { l.layer(name, dir, record)? }
+        for record in r.datasets { l.dataset(name, dir, record)? }
+    }
+}
+
+priv fn Loader.document(mut l: Loader, path: str, bytes: Vec<u8>, tag: Tag) {
+    l.out.paths.insert(path.clone(), l.out.documents.len().to_u32())
+    l.out.documents.push(Document { bytes: bytes.clone(), tag })
+}
+
+/// The bytes of a metadata file, if they are the ones its record speaks of.
+priv fn Loader.verified(mut l: Loader, path: str, tag: Tag, size: u64, limit: u64) -> Vec<u8>
+    needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let (bytes, stamp) = read_stamped(path, limit)?
+    ensure(bytes.len() == size && Tag.of(bytes) == tag, "$path: metadata hash/size mismatch")?
+    l.out.sources.push((path.clone(), stamp))
+    bytes
+}
+
+priv fn Loader.layer(mut l: Loader, release: str, dir: str, record: FileRecord) needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let id = record.id.clone()
+    let path = "$dir/layers/$id.json"
+    let bytes = l.verified(path, record.sha256, record.bytes, RECORD_LIMIT)?
+    let file: LayerFile = read_record(path, bytes)?
+    file.check(release, id)?
+    let b = file.bushline
+    let cells_path = "$dir/layers/$id/cells.json"
+    let listed = l.verified(cells_path, b.cells.sha256, b.cells.bytes, INDEX_LIMIT)?
+    let index: CellsFile = read_record(cells_path, listed)?
+    index.check(file, release, id)?
+    let layer = Layer {
+        min_zoom: file.minzoom.to_u8(), max_zoom: file.maxzoom.to_u8(), cell_zoom: b.cell_zoom.to_u8(), mime: b.format.mime(),
+        packed: b.tile_compression is .Gzip, overview: .None, cells: Vec.with_capacity(index.cells.len()),
+    }
+    for c in index.cells {
+        l.keep(Named { kind: .Archive, tag: c.sha256 }, c.bytes, "conflicting object size")?
+        let source = Source { archive: c.sha256, size: c.bytes, max_zoom: c.maxzoom.to_u8() }
+        layer.cells.push(Cell { x: c.x.to_u32(), y: c.y.to_u32(), source })
+    }
+    if b.overview is .Some(o) {
+        l.keep(Named { kind: .Archive, tag: o.sha256 }, o.bytes, "conflicting object size")?
+        layer.overview = .Some(Source { archive: o.sha256, size: o.bytes, max_zoom: std.num.min(o.maxzoom, 31).to_u8() })
+    }
+    l.document(record.url, bytes, record.sha256)
+    l.document(b.cells.url, listed, b.cells.sha256)
+    l.out.layers.insert("$release/t/$id", move layer)
+}
+
+/// Note an object some layer or dataset names. All that name it have to agree on its size.
+priv fn Loader.keep(mut l: Loader, name: Named, size: u64, conflict: str) fails { StoreError } {
+    if l.out.objects.get_cloned(name) is .Some(before) { ensure(before == size, conflict)? } else { l.out.objects.insert(name, size) }
+}
+
+priv fn Loader.dataset(mut l: Loader, release: str, dir: str, record: FileRecord) needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let id = record.id.clone()
+    let bytes = l.verified("$dir/datasets/$id.json", record.sha256, record.bytes, RECORD_LIMIT)?
+    let d = check_dataset(bytes)?
+    ensure(d.id == id, "dataset ID mismatch")?
+    for f in d.files { l.keep(Named { kind: .Dataset, tag: f.sha256 }, f.bytes, "conflicting dataset object size")? }
+    if d.media is .Some(m) {
+        let listed = l.verified("$dir/datasets/$id.media.json", m.index.sha256, m.index.bytes, INDEX_LIMIT)?
+        for p in check_photos(listed, m)? { l.keep(Named { kind: .Photo, tag: p.tag }, p.bytes, "conflicting media object size")? }
+    }
+    l.document(record.url, bytes, record.sha256)
+}

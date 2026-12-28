@@ -1,0 +1,63 @@
+namespace tiles
+
+// A trap ends a process, and no request may end the server. So the process that owns the port serves nothing itself:
+// it keeps workers running, which share its listening socket. Connections of a worker that died are lost; new ones
+// wait in the socket's queue until a worker takes them.
+
+/// Set for a worker: the number of the listening socket it was started with.
+pub const LISTENER_VARIABLE: str = "BUSHLINE_TILES_LISTENER"
+
+/// Linux's SHUT_RD, which makes a socket stop listening.
+priv const SHUT_READ: i32 = 0
+priv const LOOK_NS: u64 = 50_000_000
+/// A worker that ends sooner than this after its start is started again more and more slowly.
+priv const SETTLED_NS: u64 = 5_000_000_000
+priv const LONGEST_PAUSE_NS: u64 = 5_000_000_000
+/// A little more than what workers give their last answers.
+priv const STOP_NS: u64 = 9_000_000_000
+
+priv struct Worker { child: std.sys.IoChild, born: u64, quick: u32 }
+
+pub fn supervise(listener: std.os.Fd, count: u64)
+    needs { std.sys.Process, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+    let raw = listener.borrow().raw_fd()
+    let _ = std.os.Libc.fcntl(raw, std.os.F_SETFD, 0) ?? fail std.sys.io(.Invalid, "the listening socket")
+    let command = worker_command(raw)?
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer { signals.close() ?? () }
+    let workers: Vec<Worker> = []
+    defer { for w in move workers { w.child.abort() } }
+    for _ in 0..count { workers.push(start_worker(command, 0)?) }
+    while std.sys.Signals.wait(signals, .Some(LOOK_NS))? is .None {
+        for i in 0..workers.len() {
+            let .Some(exit) = workers[i].child.try_wait()? else { continue }
+            let settled = std.sys.Clock.now() - workers[i].born > SETTLED_NS
+            let quick: u32 = if settled { 0 } else { std.num.min(workers[i].quick + 1, 7) }
+            std.sys.Stdio.eprintln("bushline-tiles: a worker ended with $exit; starting another")
+            if quick > 0 { std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(50_000_000u64 << quick.to_u64(), LONGEST_PAUSE_NS).to_i64() }) }
+            let gone = std.mem.replace(mut workers[i], start_worker(command, quick)?)
+            let _ = gone.child.close_exit()?
+        }
+    }
+    // Shared by all, so this ends it for the workers too: from here on new clients are refused.
+    let _ = std.os.Libc.shutdown(raw, SHUT_READ) ?? 0
+    // The end of its input tells a worker to finish.
+    for w in mut workers { w.child.close_stdin() }
+    let until = std.sys.Clock.now() + STOP_NS
+    for w in mut workers { let _ = w.child.wait_within(until.saturating_sub(std.sys.Clock.now()))? }
+}
+
+/// This program again, with the same arguments.
+priv fn worker_command(listener: i32) -> std.sys.Command needs { std.sys.Process, std.sys.Env, std.sys.ProcSys } fails { std.sys.IoError } {
+    let c = std.sys.command(std.sys.Process.self_path()?)
+    c.args = std.os.args()
+    let env = std.sys.inherited_env()
+    env.push("$LISTENER_VARIABLE=$listener")
+    c.env = .Some(move env)
+    c
+}
+
+priv fn start_worker(c: std.sys.Command, quick: u32) -> Worker needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false }
+    Worker { child: std.sys.spawn_io(c, options)?, born: std.sys.Clock.now(), quick }
+}

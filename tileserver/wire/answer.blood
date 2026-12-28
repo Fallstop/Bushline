@@ -1,0 +1,180 @@
+namespace tiles
+
+@derive(Copy, Eq, Show)
+pub enum Mime { Json, Pmtiles, Gzip, Avif, Png, Webp, Mvt }
+
+priv fn Mime.text(m: Mime) -> str {
+    match m {
+        .Json => "application/json",
+        .Pmtiles => "application/vnd.pmtiles",
+        .Gzip => "application/gzip",
+        .Avif => "image/avif",
+        .Png => "image/png",
+        .Webp => "image/webp",
+        .Mvt => "application/vnd.mapbox-vector-tile",
+    }
+}
+
+/// How long a client may keep an answer.
+@derive(Copy, Eq, Show)
+pub enum Keeping { NoStore, NoCache, Immutable }
+
+priv fn Keeping.text(k: Keeping) -> str {
+    match k {
+        .NoStore => "no-store",
+        .NoCache => "no-cache",
+        .Immutable => "public, max-age=31536000, immutable, no-transform",
+    }
+}
+
+/// How much of a file an answer has, for files that are served by range.
+@derive(Copy, Eq, Show)
+pub enum Extent { Unranged, Whole, Part { first: u64, last: u64, size: u64 }, Nothing { size: u64 } }
+
+/// Where the bytes of an answer are.
+@derive(Copy, Eq, Show)
+pub enum Payload {
+    Nothing
+    /// The `{}` of a server that is well.
+    Health
+    /// A body on the shelf.
+    Shelved { body: u32 }
+    /// The scratch buffer, as the last read left it.
+    Scratch
+    /// Part of an open file.
+    File { file: u32, at: u64 }
+}
+
+/// An answer but for its bytes. `length` is what `content-length` says, also for `HEAD`; without one there is no
+/// such header, as for 204 and 304.
+@derive(Copy, Eq, Show)
+pub struct Answer {
+    pub status: u16
+    pub keeping: Keeping
+    pub tag: Option<Tag> = .None
+    pub mime: Option<Mime> = .None
+    pub length: Option<u64> = .Some(0)
+    /// The bytes are gzip and the client is to unpack them.
+    pub packed: bool = false
+    /// The bytes depend on `accept-encoding`.
+    pub varies: bool = false
+    pub extent: Extent = .Unranged
+    pub payload: Payload = .Nothing
+}
+
+pub fn Answer.error(status: u16) -> Answer { Answer { status, keeping: .NoStore } }
+
+/// What a precondition of the request makes of an answer with this tag, if anything.
+pub fn Ask.settled(ask: Ask, tag: Tag, keeping: Keeping) -> Option<Answer> {
+    if ask.if_match is .Sent(v) && !tag.listed(v, .Strong) { return .Some(Answer.error(412)) }
+    if ask.if_none_match is .Sent(v) && tag.listed(v, .Weak) {
+        return .Some(Answer { status: 304, keeping, tag: .Some(tag), length: .None })
+    }
+    .None
+}
+
+/// An answer of `length` bytes that is not served by range.
+pub fn Ask.data(ask: Ask, tag: Tag, mime: Mime, keeping: Keeping, length: u64, payload: Payload) -> Answer {
+    ask.settled(tag, keeping) ?? Answer { status: 200, keeping, tag: .Some(tag), mime: .Some(mime), length: .Some(length), payload }
+}
+
+/// A whole object or the range of it the request wants.
+pub fn Ask.object(ask: Ask, tag: Tag, mime: Mime, file: u32, size: u64) -> Answer {
+    if ask.settled(tag, .Immutable) is .Some(a) { return a }
+    let same = if ask.if_range is .Sent(v) { v != "*" && tag.listed(v, .Strong) && !v.contains(",") && v.trim_view() == v } else { true }
+    let wanted: Wanted = if ask.verb is .Get && same && ask.range is .Sent(v) { Wanted.of(v, size) } else { .Whole }
+    let full = Answer {
+        status: 200, keeping: .Immutable, tag: .Some(tag), mime: .Some(mime), length: .Some(size),
+        extent: .Whole, payload: .File { file, at: 0 },
+    }
+    match wanted {
+        .Whole => full,
+        .Nothing => Answer { status: 416, keeping: .NoStore, extent: .Nothing { size } },
+        .Part { first, last } => Answer {
+            status: 206, length: .Some(last - first + 1), extent: .Part { first, last, size }, payload: .File { file, at: first }, ..full
+        },
+    }
+}
+
+/// Header lines in the order clients have always got them, names in lower case.
+pub fn Answer.headers(a: Answer, mut out: std.bytes.Bytes) {
+    if a.tag is .Some(tag) {
+        out.push_str("etag: ")
+        tag.write(mut out)
+        out.push_str("\r\n")
+    }
+    answer_line(mut out, "cache-control", a.keeping.text())
+    if a.status == 405 { answer_line(mut out, "allow", "GET, HEAD") }
+    if a.mime is .Some(m) { answer_line(mut out, "content-type", m.text()) }
+    if a.extent is .Whole | .Part { .. } { answer_line(mut out, "accept-ranges", "bytes") }
+    if a.mime is .Some(_) { answer_line(mut out, "x-content-type-options", "nosniff") }
+    if a.extent is .Nothing { size } { answer_line(mut out, "content-range", "bytes */$size") }
+    if a.length is .Some(n) {
+        out.push_str("content-length: ")
+        out.push_u64(n)
+        out.push_str("\r\n")
+    }
+    if a.extent is .Part { first, last, size } { answer_line(mut out, "content-range", "bytes $first-$last/$size") }
+    if a.packed { answer_line(mut out, "content-encoding", "gzip") }
+    if a.varies && (a.status == 200 || a.status == 304) { answer_line(mut out, "vary", "accept-encoding") }
+}
+
+priv fn answer_line(mut out: std.bytes.Bytes, name: str, value: str) {
+    out.push_str(name)
+    out.push_str(": ")
+    out.push_str(value)
+    out.push_str("\r\n")
+}
+
+/// How the connection goes on after an HTTP/1 answer.
+@derive(Copy, Eq, Show)
+pub enum Staying { Stays, Closes, OldStays, OldCloses }
+
+pub fn Staying.of(after: After, old: bool) -> Staying {
+    match after {
+        .Next { .. } => if old { .OldStays } else { .Stays },
+        .Close => if old { .OldCloses } else { .Closes },
+    }
+}
+
+/// The whole head of an HTTP/1 answer.
+pub fn Answer.head(a: Answer, staying: Staying, date: [u8], mut out: std.bytes.Bytes) {
+    out.push_str(if staying is .OldStays | .OldCloses { "HTTP/1.0 " } else { "HTTP/1.1 " })
+    out.push_str(status_text(a.status))
+    out.push_str("\r\n")
+    a.headers(mut out)
+    match staying {
+        .Closes => answer_line(mut out, "connection", "close"),
+        .OldStays => answer_line(mut out, "connection", "keep-alive"),
+        .Stays | .OldCloses => {},
+    }
+    out.push_str("date: ")
+    out.push_bytes(date)
+    out.push_str("\r\n\r\n")
+}
+
+/// Refuses what was not a request, in the server's own words before it closes.
+pub fn write_refusal(status: u16, date: [u8], mut out: std.bytes.Bytes) {
+    out.push_str("HTTP/1.1 ")
+    out.push_str(status_text(status))
+    out.push_str("\r\nconnection: close\r\ncontent-length: 0\r\ndate: ")
+    out.push_bytes(date)
+    out.push_str("\r\n\r\n")
+}
+
+priv fn status_text(status: u16) -> str {
+    match status {
+        200 => "200 OK",
+        204 => "204 No Content",
+        206 => "206 Partial Content",
+        304 => "304 Not Modified",
+        400 => "400 Bad Request",
+        404 => "404 Not Found",
+        405 => "405 Method Not Allowed",
+        412 => "412 Precondition Failed",
+        414 => "414 URI Too Long",
+        416 => "416 Range Not Satisfiable",
+        431 => "431 Request Header Fields Too Large",
+        _ => "503 Service Unavailable",
+    }
+}

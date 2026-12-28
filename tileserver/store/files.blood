@@ -1,0 +1,58 @@
+namespace tiles
+
+/// Which version of a file a path names, told without reading it. A rename changes the inode, an edit in place the times.
+@derive(Copy, Eq, Show)
+pub struct Stamp { device: u64, inode: u64, size: u64, modified: i64, changed: i64 }
+
+pub fn Stamp.of(s: std.sys.Stat) -> Stamp {
+    Stamp { device: s.dev, inode: s.inode, size: s.len, modified: s.modified.ns, changed: s.changed.ns }
+}
+
+/// The open files of the process, by number. A file that has been let go stays open until the last answer that
+/// reads from it is done.
+pub struct Files { priv slots: Vec<OpenFile> = [], priv free: Vec<u32> = [] }
+
+@derive(Copy)
+priv struct OpenFile { fd: i32, size: u64, users: u32, wanted: bool }
+
+pub fn Files.add(mut f: Files, fd: i32, size: u64) -> u32 {
+    let file = OpenFile { fd, size, users: 0, wanted: true }
+    if (try f.free.pop()).ok() is .Some(i) {
+        f.slots[i.to_u64()] = file
+        i
+    } else {
+        f.slots.push(file)
+        f.slots.len().to_u32() - 1
+    }
+}
+
+pub fn Files.fd(f: Files, i: u32) -> i32 { f.slots[i.to_u64()].fd }
+
+pub fn Files.hold(mut f: Files, i: u32) { f.slots[i.to_u64()].users += 1 }
+
+pub fn Files.release(mut f: Files, i: u32) needs { std.sys.Fs } {
+    f.slots[i.to_u64()].users -= 1
+    f.settle(i)
+}
+
+/// The cache no longer wants this file.
+pub fn Files.let_go(mut f: Files, i: u32) needs { std.sys.Fs } {
+    f.slots[i.to_u64()].wanted = false
+    f.settle(i)
+}
+
+priv fn Files.settle(mut f: Files, i: u32) needs { std.sys.Fs } {
+    let s = f.slots[i.to_u64()]
+    if s.users > 0 || s.wanted { return }
+    std.sys.Fs.close_quiet(move std.os.from_raw(s.fd))
+    f.free.push(i)
+}
+
+/// Whether the file is still the published object: neither removed nor replaced, and of the size it was opened with.
+pub fn Files.intact(f: Files, i: u32) -> bool needs { std.sys.Fs } {
+    let s = f.slots[i.to_u64()]
+    let fd = std.os.from_raw(s.fd)
+    defer { let _ = std.os.into_raw(move fd) }
+    let st = std.sys.Fs.stat_fd(fd) ?? return false
+    st.nlink > 0 && st.len == s.size
+}

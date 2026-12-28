@@ -1,0 +1,28 @@
+namespace tiles
+
+/// Tags of tiles that were sent before, so that a tile asked for again is neither read nor hashed: the kernel sends it
+/// straight from the page cache. Archives never change, as their names are the hashes of their bytes.
+pub struct TileTags { priv slots: Vec<TileTag> = [] }
+
+@derive(Copy)
+priv struct TileTag { archive: Tag, place: Section, tag: Tag }
+
+/// Places for tags, 80 bytes each. A new tag takes the place of the one before it.
+priv const TILE_TAGS: u64 = 64 * 1024
+/// In a slot that is not used yet: no file is so long.
+priv const NO_PLACE: Section = Section { at: u64.MAX, length: 0 }
+
+priv fn tile_slot(archive: Tag, at: u64) -> u64 {
+    (std.bytes.load_u64_le(archive.digest, 0) ^ at).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 48
+}
+
+pub fn TileTags.find(t: TileTags, archive: Tag, place: Section) -> Option<Tag> {
+    if t.slots.is_empty() { return .None }
+    let s = t.slots[tile_slot(archive, place.at)]
+    if s.place == place && s.archive == archive { .Some(s.tag) } else { .None }
+}
+
+pub fn TileTags.keep(mut t: TileTags, archive: Tag, place: Section, tag: Tag) {
+    if t.slots.is_empty() { t.slots = Vec.filled(TILE_TAGS, TileTag { archive, place: NO_PLACE, tag }) }
+    t.slots[tile_slot(archive, place.at)] = TileTag { archive, place, tag }
+}

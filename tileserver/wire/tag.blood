@@ -1,0 +1,90 @@
+namespace tiles
+
+/// A strong validator: the SHA-256 of the bytes a client gets. On the wire it is `"sha256-<hex>"`.
+@derive(Copy, Eq, Hash, Show)
+pub struct Tag { pub digest: [u8; 32] }
+
+priv const TAG_LEAD: str = "\"sha256-"
+
+pub fn Tag.of(bytes: [u8]) -> Tag { Tag { digest: std.crypto.sha256(bytes) } }
+
+/// The tag of an object from the hash that is its name, 64 lower-case hex digits.
+pub fn Tag.named(hash: view str) -> Option<Tag> {
+    if !valid_hash(hash) { return .None }
+    let digest: [u8; 32] = [0; 32]
+    let hex: [u8] = hash
+    for i in 0u64..32 { digest[i] = tag_digit(hex[2 * i]) << 4 | tag_digit(hex[2 * i + 1]) }
+    .Some(Tag { digest })
+}
+
+@inline priv fn tag_digit(c: u8) -> u8 { if c <= '9' { c - '0' } else { c - 'a' + 10 } }
+
+pub fn Tag.write(tag: Tag, mut out: std.bytes.Bytes) {
+    out.push_str(TAG_LEAD)
+    tag.write_hash(mut out)
+    out.push_byte('"')
+}
+
+pub fn Tag.write_hash(tag: Tag, mut out: std.bytes.Bytes) { out.push_bytes(tag_hex(tag)) }
+
+/// The hash alone, as in the names of objects.
+pub fn Tag.hash(tag: Tag) -> str { std.bytes.to_str(tag_hex(tag)) ?? "" }
+
+priv fn tag_hex(tag: Tag) -> [u8; 64] {
+    let out: [u8; 64] = [0; 64]
+    for i in 0u64..32 {
+        out[2 * i] = HEX[(tag.digest[i] >> 4).to_u64()]
+        out[2 * i + 1] = HEX[(tag.digest[i] & 15).to_u64()]
+    }
+    out
+}
+
+priv const HEX: [u8; 16] = b"0123456789abcdef"
+
+/// In JSON a tag is its hash.
+impl std.Json for Tag {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str_bytes(mut out, mut at, tag_hex(x)) }
+    fn from_json(bytes: [u8], mut at: u64) -> Tag fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> Tag fails { std.json.Bad } {
+        let start = std.json.skip_ws(bytes, at)
+        let text = std.json.get_str(bytes, mut at)?
+        Tag.named(text) ?? fail std.json.Bad { at: start, expected: "a SHA-256 in lower case hexadecimal digits", found: .Str }
+    }
+    fn absent() -> Tag fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "a SHA-256", found: .Missing } }
+}
+
+pub fn valid_hash(s: view str) -> bool {
+    if s.len() != 64 { return false }
+    let bytes: [u8] = s
+    for b in bytes { if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') { return false } }
+    true
+}
+
+/// Names of releases, layers and datasets: up to 64 of a-z, 0-9 and, after the first, `.`, `_` and `-`.
+pub fn valid_id(s: view str) -> bool {
+    if s.is_empty() || s.len() > 64 { return false }
+    let bytes: [u8] = s
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        let plain = b >= 'a' && b <= 'z' || b >= '0' && b <= '9'
+        if !plain && (i == 0 || b != '.' && b != '_' && b != '-') { return false }
+    }
+    true
+}
+
+@derive(Copy, Eq, Show)
+pub enum Comparison { Strong, Weak }
+
+/// Whether the value of an `If-Match` or `If-None-Match` header names `tag`.
+pub fn Tag.listed(tag: Tag, value: str, how: Comparison) -> bool {
+    if value == "*" { return true }
+    let mine = std.bytes.Bytes.with_capacity(80)
+    tag.write(mut mine)
+    let at: u64 = 0
+    while next_part(value, ',', mut at) is .Some(part) {
+        let one = part.trim_view()
+        let bare: view str = if how is .Weak && one.starts_with("W/") { one[2..] } else { one }
+        if std.bytes.eq(bare, mine) { return true }
+    }
+    false
+}

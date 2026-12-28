@@ -1,0 +1,20 @@
+namespace tiles
+
+/// What to put into a new release.
+pub struct Assembly {
+    pub release: str
+    /// The time to give as the release's own, as `valid_published` wants it.
+    pub published: str
+    /// The config files of the layers and of the datasets.
+    pub configs: Vec<str>
+    pub datasets: Vec<str>
+    /// Older releases to serve along with it.
+    pub retained: Vec<str>
+}
+
+/// Make a release in `store` from tile archives and data files, and make it the current one.
+pub fn assemble(store: str, order: Assembly) needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    ensure(valid_published(order.published), "published must be UTC RFC 3339 ending in Z, e.g. 2026-11-01T00:00:00Z")?
+    ensure(!order.configs.is_empty(), "no layers")?
+    fail StoreError { what: "releases cannot be made yet", cause: "$store/releases/${order.release}" }
+}

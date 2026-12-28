@@ -1,0 +1,180 @@
+namespace tiles
+
+// The JSON files of a release, for reading and for writing. Published files have their keys in order, so the fields
+// here stand in the order of their names in JSON. What only clients use may be missing when a file is read.
+
+/// `current.json`, and the same bytes as `releases/<release>/release.json`.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ReleaseFile {
+    /// By id, as are the layers.
+    @std.Json(omit_empty: true)
+    pub datasets: Vec<FileRecord>
+    pub layers: Vec<FileRecord>
+    pub published: str = ""
+    pub release: str
+    /// Older releases that are served too.
+    pub retained: Vec<str>
+    pub schema_version: u64
+}
+
+/// What a release says of the file of a layer or a dataset.
+@derive(Eq, Show, std.Json)
+pub struct FileRecord { pub bytes: u64, pub id: str, pub sha256: Tag, pub url: str }
+
+/// `layers/<layer>.json`: TileJSON with an extension.
+@derive(std.Json)
+pub struct LayerFile {
+    pub attribution: str = ""
+    /// West, south, east and north in degrees.
+    pub bounds: Vec<f64> = []
+    pub bushline: LayerDetails
+    pub description: str = ""
+    pub maxzoom: u64
+    pub minzoom: u64
+    pub name: str = ""
+    pub tilejson: str
+    pub tiles: Vec<str>
+    /// JSON, as in the metadata of the layer's archives.
+    @std.Json(raw: true, omit_empty: true)
+    pub vector_layers: str = ""
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct LayerDetails {
+    pub cell_zoom: u64
+    pub cells: IndexRecord
+    /// How heights are coded, in JSON, for a layer of heights.
+    @std.Json(raw: true, omit_empty: true)
+    pub dem: str = ""
+    /// JSON, as in the layer's config.
+    @std.Json(raw: true)
+    pub encoding: str = "null"
+    pub format: Format
+    pub kind: LayerKind
+    /// The archive of the zooms below `cell_zoom`.
+    @std.Json(omit_empty: true)
+    pub overview: Option<ArchiveRecord>
+    @std.Json(raw: true, omit_empty: true)
+    pub schema: str = ""
+    @std.Json(raw: true)
+    pub sources: str = "[]"
+    pub tile_compression: Compression
+    pub tile_size: u64 = 0
+}
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum LayerKind { Raster, Vector }
+
+/// What a layer says of its `cells.json`.
+@derive(std.Json)
+pub struct IndexRecord { pub bytes: u64, pub count: u64, pub sha256: Tag, pub url: str }
+
+/// An archive among the objects and the zooms its tiles have.
+@derive(Copy, Eq, Show, std.Json)
+pub struct ArchiveRecord { pub bytes: u64, pub maxzoom: u64, pub minzoom: u64 = 0, pub sha256: Tag }
+
+/// `layers/<layer>/cells.json`.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CellsFile {
+    pub cell_zoom: u64
+    /// By `x`, then `y`.
+    pub cells: Vec<CellRecord>
+    pub layer: str
+    pub release: str
+    pub schema_version: u64
+}
+
+/// The archive of one cell.
+@derive(std.Json)
+pub struct CellRecord {
+    pub bytes: u64
+    pub maxzoom: u64
+    pub minzoom: u64
+    pub sha256: Tag
+    @std.Json(rename: "sourceIds")
+    pub source_ids: Vec<str> = []
+    pub x: u64
+    pub y: u64
+}
+
+/// `datasets/<dataset>.json`. It does not name its release, so data that did not change keeps its hash.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct DatasetFile {
+    pub attribution: str
+    pub files: Vec<DatasetObject>
+    pub id: str
+    @std.Json(omit_empty: true)
+    pub media: Option<MediaRecord>
+    pub name: str
+    pub schema_version: u64
+    pub snapshot_date: str
+    @std.Json(raw: true)
+    pub sources: str
+}
+
+@derive(std.Json)
+pub struct DatasetObject {
+    pub bytes: u64
+    pub compression: str
+    /// The file before it was packed.
+    pub content: Sealed
+    pub features: u64
+    pub format: str
+    pub id: str
+    pub sha256: Tag
+    pub url: str
+}
+
+/// The size and the hash of a file.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Sealed { pub bytes: u64, pub sha256: Tag }
+
+/// The photos a dataset links to: how many, their bytes together, and `datasets/<dataset>.media.json`, which lists them.
+@derive(std.Json)
+pub struct MediaRecord { pub bytes: u64, pub format: str, pub index: Sealed, pub objects: u64 }
+
+/// One photo in that list, which is a JSON array of `[hash, bytes]` by hash.
+@derive(Copy, Eq, Show)
+pub struct Photo { pub tag: Tag, pub bytes: u64 }
+
+impl std.Json for Photo {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, "[")
+        std.Json.to_json(x.tag, mut out, mut at)
+        std.json.put(mut out, mut at, ",")
+        std.Json.to_json(x.bytes, mut out, mut at)
+        std.json.put(mut out, mut at, "]")
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Photo fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Photo fails { std.json.Bad } {
+        photo_mark(bytes, mut at, .OpenList)?
+        let tag: Tag = std.Json.from_json_at(bytes, mut at, depth + 1)?
+        photo_mark(bytes, mut at, .Comma)?
+        let size: u64 = std.Json.from_json_at(bytes, mut at, depth + 1)?
+        photo_mark(bytes, mut at, .CloseList)?
+        Photo { tag, bytes: size }
+    }
+    fn absent() -> Photo fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "[hash, bytes]", found: .Missing } }
+}
+
+priv fn photo_mark(bytes: [u8], mut at: u64, want: std.json.Token) fails { std.json.Bad } {
+    let start = std.json.skip_ws(bytes, at)
+    let found = std.json.lex(bytes, mut at)
+    if found != want { fail std.json.Bad { at: start, expected: "[hash, bytes]", found } }
+}
+
+/// The record in a JSON file. `path` is for the message when it is not one.
+pub fn read_record<T: std.Json>(path: str, bytes: [u8]) -> T fails { StoreError } {
+    std.json.decode_bytes<T>(bytes) catch { b => fail StoreError { what: "$path: ${json_fault(b)}" } }
+}
+
+/// What is wrong with JSON, in words for the log.
+pub fn json_fault(b: std.json.Bad) -> str {
+    let place = if b.field is .Some(name) { "`$name`" } else { "JSON" }
+    if b.found is .Missing { "$place is missing" } else { "$place at byte ${b.at} is not ${b.expected}" }
+}

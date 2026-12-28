@@ -1,0 +1,13 @@
+namespace tiles
+
+/// How many files no release needs, and their bytes together.
+@derive(Copy, Eq, Show)
+pub struct Swept { pub files: u64, pub bytes: u64 }
+
+/// Find what no current or retained release needs, print a line for each, and with `delete` remove it.
+pub fn gc(store: str, delete: bool) -> Swept needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { StoreError, std.sys.IoError } {
+    let (snapshot, _) = Snapshot.current(store)?
+    ensure(!delete, "nothing can be removed yet")?
+    std.sys.Stdio.write_out("${snapshot.releases.len()} releases are served\n")?
+    Swept { files: 0, bytes: 0 }
+}

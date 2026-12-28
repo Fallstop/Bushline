@@ -1,0 +1,40 @@
+namespace tiles
+
+priv fn head_of(a: Answer) -> str {
+    let out = std.bytes.Bytes.new()
+    a.head(.Stays, "D", mut out)
+    out.to_str() ?? ""
+}
+
+test "dates" {
+    let c = Calendar {}
+    c.set(std.time.Timestamp { ns: 1_798_464_321_493_329_000 })
+    assert c.stamp.to_str()? == "2026-12-28T13:25:21"
+    assert c.date.to_str()? == "Mon, 28 Dec 2026 13:25:21 GMT"
+    c.set(std.time.Timestamp { ns: 951_782_400_000_000_000 })
+    assert c.date.to_str()? == "Tue, 29 Feb 2000 00:00:00 GMT"
+}
+
+test "heads" {
+    assert head_of(Answer.error(404)) == "HTTP/1.1 404 Not Found\r\ncache-control: no-store\r\ncontent-length: 0\r\ndate: D\r\n\r\n"
+    let ask = Ask { verb: .Get, path: "/", range: .Sent("bytes=2-4"), if_range: .Sent("\"other\"") }
+    let tag = Tag.of("")
+    assert ask.object(tag, .Avif, 3, 10).status == 200
+    ask.if_range = .Unsent
+    let part = ask.object(tag, .Avif, 3, 10)
+    assert part.payload == .File { file: 3, at: 2 }
+    assert head_of(part).ends_with("content-type: image/avif\r\naccept-ranges: bytes\r\nx-content-type-options: nosniff\r\ncontent-length: 3\r\ncontent-range: bytes 2-4/10\r\ndate: D\r\n\r\n")
+    ask.range = .Sent("bytes=10-")
+    assert head_of(ask.object(tag, .Avif, 3, 10)) == "HTTP/1.1 416 Range Not Satisfiable\r\ncache-control: no-store\r\ncontent-range: bytes */10\r\ncontent-length: 0\r\ndate: D\r\n\r\n"
+}
+
+test "preconditions" {
+    let ask = Ask { verb: .Get, path: "/", if_match: .Sent("\"x\"") }
+    let tag = Tag.of("")
+    assert ask.data(tag, .Json, .NoCache, 0, .Nothing).status == 412
+    ask.if_match = .Sent("*")
+    assert ask.data(tag, .Json, .NoCache, 0, .Nothing).status == 200
+    ask.if_none_match = .Sent("*")
+    let same = ask.data(tag, .Json, .NoCache, 0, .Nothing)
+    assert same.status == 304 && same.length is .None && same.payload is .Nothing
+}

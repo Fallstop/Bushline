@@ -1,0 +1,161 @@
+namespace tiles
+
+/// How long a snapshot is served before its metadata files are looked at again. A store never edits them in place,
+/// so this only bounds how long such an edit goes unnoticed; a new `current.json` is seen by the next request.
+priv const RECHECK_NS: i64 = 1_000_000_000
+/// Files kept open for whole-object answers.
+priv const MOST_OBJECTS: u64 = 64
+/// The scratch buffer goes back to this after a larger tile.
+pub const SCRATCH_BYTES: u64 = 1024 * 1024
+
+/// Everything the server knows of the store directory. One thread owns it; jobs carry what they need out and bring
+/// what they found back.
+pub struct Store {
+    priv root: str
+    priv pointer: str
+    priv snapshot: Snapshot = Snapshot {}
+    /// The version of `current.json` the snapshot was read from. Without one there is no snapshot.
+    priv stamp: Option<Stamp> = .None
+    priv checked: i64 = 0
+    /// The shelf numbers of the snapshot's documents.
+    priv documents: Vec<u32> = []
+    pub shelf: Shelf = Shelf {}
+    pub files: Files = Files {}
+    priv archives: Archives = Archives {}
+    priv tags: TileTags = TileTags {}
+    priv objects: Map<Named, Handle> = Map.new()
+    priv tick: u64 = 0
+    priv live: Option<Alerts> = .None
+    /// The bytes of the tile looked up last.
+    pub scratch: Vec<u8> = Vec.filled(SCRATCH_BYTES, 0)
+    /// Work that no request waits for.
+    pub chores: Vec<Job> = []
+}
+
+@derive(Copy)
+priv struct Handle { file: u32, used: u64 }
+
+/// The live file as last read: its body on the shelf, or why there is none.
+priv struct Alerts { stamp: Stamp, body: Option<u32>, why: str }
+
+/// What a finished job leaves for the requests that waited for it, besides what is now in the store.
+pub enum Given {
+    Nothing
+    /// The bytes were read a moment ago: read them without asking whether they are cached.
+    Warmed
+    /// There is no such object or live file.
+    Missing
+    Failed { why: str }
+    /// A directory leaf that is too large to keep.
+    Leaf(Passing)
+}
+
+pub fn Store.new(root: str) -> Store { Store { root: root.clone(), pointer: "$root/current.json" } }
+
+/// The work for a need. What it reads stays open until `take` gets the result.
+pub fn Store.job(mut s: Store, need: Need) -> Job {
+    let work: Work = match need {
+        .Snapshot => .Snapshot { store: s.root.clone() },
+        .Live => .Live { path: s.live_path() },
+        .Gzip { body } => {
+            s.shelf.hold(body)
+            .Gzip { bytes: s.shelf.bytes(body).to_vec() }
+        },
+        .Object { name, size } => .Object { path: name.path(s.root), size },
+        .Archive { tag, size } => .Archive { path: (Named { kind: .Archive, tag }).path(s.root), size },
+        .Leaf { file, place, compression, .. } => {
+            s.files.hold(file)
+            .Leaf { fd: s.files.fd(file), place, compression }
+        },
+        .Warm { file, place } => {
+            s.files.hold(file)
+            .Warm { fd: s.files.fd(file), place }
+        },
+    }
+    Job { need, work: move work }
+}
+
+/// Put away what a job found.
+pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.sys.Fs } {
+    match done.need {
+        .Gzip { body } => {
+            if done.outcome is .Gzip { bytes, tag } && s.shelf.wanted(body) {
+                s.shelf.set_zip(body, if bytes.is_empty() { .Useless } else { .Made { body: s.shelf.add(bytes.clone(), tag) } })
+            }
+            s.shelf.release(body)
+        },
+        .Leaf { file, .. } | .Warm { file, .. } => s.files.release(file),
+        _ => {},
+    }
+    let need = done.need
+    match move done.outcome {
+        .Snapshot { stamp, fresh } => {
+            s.adopt(stamp, move fresh, now)
+            .Nothing
+        },
+        .Live { stamp, bytes, tag } => {
+            let body = s.shelf.add(move bytes, tag)
+            s.set_live(.Some(Alerts { stamp, body: .Some(body), why: "" }))
+            .Nothing
+        },
+        .BadLive { stamp, why } => {
+            s.set_live(.Some(Alerts { stamp, body: .None, why: move why }))
+            .Nothing
+        },
+        .Gzip { .. } | .Forgotten => .Nothing,
+        .Object { fd } => {
+            if need is .Object { name, size } { s.keep_object(name, s.files.add(fd, size)) }
+            .Nothing
+        },
+        .Archive { fd, header, root } => {
+            if need is .Archive { tag, size } {
+                if s.archives.find(tag) is .Some(old) && s.archives.remove(old) is .Some(gone) { s.files.let_go(gone) }
+                if s.archives.add(tag, s.files.add(fd, size), header, move root) is .Some(gone) { s.files.let_go(gone) }
+            }
+            .Nothing
+        },
+        .Leaf { entries } => {
+            if need is .Leaf { tag, place, .. } && s.archives.keep(tag, place.at, move entries) is .Some(passing) { return .Leaf(move passing) }
+            .Nothing
+        },
+        .Warm => .Warmed,
+        .Missing => if need is .Object { .. } | .Live { .Missing } else { .Failed { why: "a file the store names is not there" } },
+        .Failed { why } => .Failed { why: move why },
+    }
+}
+
+priv fn Store.adopt(mut s: Store, stamp: Stamp, move fresh: Snapshot, now: i64) {
+    let old = std.mem.replace(mut s.snapshot, move fresh)
+    s.chores.push(Job { need: .Snapshot, work: .Forget { old: move old } })
+    for body in s.documents { s.shelf.let_go(body) }
+    s.documents.clear()
+    for d in mut s.snapshot.documents {
+        let bytes = std.mem.take(mut d.bytes)
+        s.documents.push(s.shelf.add(move bytes, d.tag))
+    }
+    s.stamp = .Some(stamp)
+    s.checked = now
+}
+
+pub fn Store.set_live(mut s: Store, move next: Option<Alerts>) {
+    if s.live is .Some(old) && old.body is .Some(body) { s.shelf.let_go(body) }
+    s.live = move next
+}
+
+priv fn Store.keep_object(mut s: Store, name: Named, file: u32) needs { std.sys.Fs } {
+    if s.objects.get_cloned(name) is .Some(old) {
+        s.files.let_go(old.file)
+        let _ = s.objects.remove(name)
+    }
+    if s.objects.len() == MOST_OBJECTS {
+        let oldest = name
+        let least = u64.MAX
+        s.objects.for_each { n, h => if h.used < least { least = h.used; oldest = n } }
+        if s.objects.get_cloned(oldest) is .Some(h) { s.files.let_go(h.file) }
+        let _ = s.objects.remove(oldest)
+    }
+    s.tick += 1
+    s.objects.insert(name, Handle { file, used: s.tick })
+}
+
+pub fn Store.live_path(s: Store) -> str { "${s.root}/live/doc-alerts.json" }
