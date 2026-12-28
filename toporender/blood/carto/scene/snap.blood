@@ -1,0 +1,84 @@
+namespace carto
+
+/// The lines that a layer's points are laid along.
+priv struct Snapping { table: view Table, plan: SnapPlan, metres_per_mm: f64 }
+
+/// Lay a point along the nearest line within reach: the stretch of it about the point's foot, as long as the layer asks,
+/// running from left to right. `None`, and nothing added, where no line is near. `q` is the point's own row.
+priv fn snap_point(s: Snapping, q: Asked, p: topo.Ground, mut out: Shapes) -> Option<Row> {
+    let (best, near): (Foot, Option<u32>) = (Foot { distance: std.f64.INFINITY, along: 0.0 }, .None)
+    for i in 0..s.table.rows.len() {
+        let row = s.table.rows[i]
+        if row.kind != .Lines { continue }
+        let own = Asked { exprs: q.exprs, slots: q.slots, cells: s.table.row_values(i), joined: [] }
+        if !says_yes(own, s.plan.filter) { continue }
+        for r in row.span.start..row.span.end {
+            let line = s.table.shapes.run(r)
+            // A metre to spare, so that rounding can take no line away.
+            if line.len() < 2 || !box_touches(box_grown(box_of(line), s.plan.radius + 1.0), topo.Box { min_x: p.x, min_y: p.y, max_x: p.x, max_y: p.y }) { continue }
+            let foot = foot_on(line, p)
+            if foot.distance <= s.plan.radius && (foot.distance < best.distance || near is .None) {
+                best = foot
+                near = .Some(r)
+            }
+        }
+    }
+    let .Some(r) = near else { return .None }
+    let want = (ask_number(q, s.plan.length) ?? 0.0) * s.metres_per_mm
+    let line = s.table.shapes.run(r)
+    let total = line_length(line)
+    let start = (best.along - want / 2.0).clamp(0.0, (total - want).max(0.0))
+    let from = out.points.len()
+    add_stretch(line, start, start + want, mut out.points)
+    let n = out.points.len()
+    if n - from < 2 {
+        out.points.truncate(from)
+        return .None
+    }
+    if out.points[from].x > out.points[n - 1].x { turn_round(mut out.points, from) }
+    out.end_run(from)
+    .Some(Row { kind: .Lines, span: span_of(out.runs.len() - 1, out.runs.len()) })
+}
+
+/// How near a line comes to a point, and how far along it is there.
+@derive(Copy)
+priv struct Foot { distance: f64, along: f64 }
+
+priv fn foot_on(line: [topo.Ground], p: topo.Ground) -> Foot {
+    let best = Foot { distance: std.f64.INFINITY, along: 0.0 }
+    let along = 0.0
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let length = metres(a, b)
+        let t = if length > 0.0 { (((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (length * length)).clamp(0.0, 1.0) } else { 0.0 }
+        let d = metres(p, between(a, b, t))
+        if i == 1 || d < best.distance { best = Foot { distance: d, along: along + t * length } }
+        along += length
+    }
+    best
+}
+
+/// Add the part of a line from `from` to `to` metres along it, no point twice running.
+priv fn add_stretch(line: [topo.Ground], from: f64, to: f64, mut out: Vec<topo.Ground>) {
+    let first = out.len()
+    let along = 0.0
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let length = metres(a, b)
+        let end = along + length
+        if end >= from && along <= to && length > 0.0 {
+            if out.len() == first { out.push(between(a, b, ((from - along) / length).clamp(0.0, 1.0))) }
+            let p = between(a, b, ((to - along) / length).clamp(0.0, 1.0))
+            if p != out[out.len() - 1] { out.push(p) }
+        }
+        along = end
+    }
+}
+
+/// Lengthen the runs that are shorter than `least` metres.
+priv fn lengthen_runs(mut shapes: Shapes, runs: topo.Span, least: f64) {
+    for i in runs.start..runs.end {
+        let span = shapes.runs[i]
+        lengthen(mut shapes.points.slice_mut(span.start.to_u64(), span.end.to_u64()), least)
+    }
+}

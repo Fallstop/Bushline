@@ -1,0 +1,73 @@
+namespace carto
+
+/// A stroke to draw along a row's lines; `offset` is metres to their left.
+@derive(Copy)
+priv struct LineDraw { pen: Pen, dashes: topo.Span, offset: f64 }
+
+priv fn draw_line(d: Drawing, draw: DrawPlan, line: LineDraw, mut w: Work, mut out: Scene) {
+    let mpm = d.kit.metres_per_mm
+    let reach = (line.pen.width / 2.0 + 0.2) * mpm
+    let closed = d.row.kind == .Polygons && !d.masked
+    let lines = if line.offset == 0.0 { drawn_lines(d, mut w, mut out) } else { offset_lines(d, line.offset, mut w, mut out) }
+    if lines.is_empty() { return }
+    if !(d.masked && !line.dashes.is_empty()) {
+        let box = if line.offset != 0.0 { runs_box(out.shapes, lines) } else if d.masked { w.cutting.reach } else { row_reach(d) }
+        add_mark(mut out, draw, box_grown(box, reach), .Stroke { pen: line.pen, dashes: line.dashes, closed, lines })
+        return
+    }
+    // A piece of a cut line starts its dashes where it lies on the whole line, so that the pattern goes on across the gaps.
+    for i in 0..lines.len() {
+        let piece = w.cutting.now.list[i]
+        let own = topo.Span { start: lines.start + i, end: lines.start + i + 1 }
+        let box = if line.offset != 0.0 { runs_box(out.shapes, own) } else { piece.box }
+        let pen = Pen { dash_offset: line.pen.dash_offset + piece.start / mpm, ..line.pen }
+        add_mark(mut out, draw, box_grown(box, reach), .Stroke { pen, dashes: line.dashes, closed, lines: own })
+    }
+}
+
+/// The row's lines in the scene, as they are or as the masks leave them.
+priv fn drawn_lines(d: Drawing, mut w: Work, mut out: Scene) -> topo.Span {
+    if w.lines is .Some(lines) { return lines }
+    let lines = if d.masked {
+        cut_row(d, mut w)
+        cutting_finish(w.cutting, cut_shapes(d, w.outline), mut out.shapes)
+    } else if d.row.kind == .Polygons {
+        let polygons = drawn_polygons(d, mut w, mut out)
+        row_runs(out.shapes, Row { kind: .Polygons, span: polygons })
+    } else if d.row.kind == .Lines {
+        add_runs(row_shapes(d), d.row.span, mut out.shapes)
+    } else { topo.Span { start: 0, end: 0 } }
+    w.lines = .Some(lines)
+    lines
+}
+
+/// What the row's lines were cut from.
+@inline priv fn cut_shapes(d: Drawing, outline: Shapes) -> view Shapes from { d, outline } {
+    if d.row.kind == .Polygons { outline } else { d.held.table.shapes }
+}
+
+priv fn offset_lines(d: Drawing, offset: f64, mut w: Work, mut out: Scene) -> topo.Span {
+    let first = out.shapes.runs.len()
+    if d.masked {
+        cut_row(d, mut w)
+        for i in 0..w.cutting.now.list.len() {
+            let from = out.shapes.points.len()
+            add_offset(cutting_piece(w.cutting, cut_shapes(d, w.outline), i), offset, mut w.kept, mut out.shapes.points)
+            out.shapes.end_run(from)
+        }
+    } else {
+        let runs = row_runs(row_shapes(d), d.row)
+        for i in runs.start..runs.end {
+            let from = out.shapes.points.len()
+            add_offset(row_shapes(d).run(i), offset, mut w.kept, mut out.shapes.points)
+            out.shapes.end_run(from)
+        }
+    }
+    span_of(first, out.shapes.runs.len())
+}
+
+priv fn runs_box(shapes: Shapes, runs: topo.Span) -> topo.Box {
+    let box = BOX_NONE
+    for i in runs.start..runs.end { box = box_union(box, box_of(shapes.run(i))) }
+    box
+}

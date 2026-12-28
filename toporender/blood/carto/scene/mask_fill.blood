@@ -1,0 +1,76 @@
+namespace carto
+
+/// The masks of a style, by index in its plan, filled as a scene comes to need them.
+priv struct MaskShelf { masks: Vec<Masks>, ready: Vec<bool>, line: Vec<topo.Ground> }
+
+priv fn shelf_new() -> MaskShelf { MaskShelf { masks: [], ready: [], line: [] } }
+
+priv fn shelf_start(mut s: MaskShelf, count: u64) {
+    while s.masks.len() < count {
+        s.masks.push(masks_new())
+        s.ready.push(false)
+    }
+    for r in mut s.ready { r = false }
+}
+
+/// Fill the masks that a layer cuts by, from their tables.
+priv fn shelf_fill(mut s: MaskShelf, mut t: Tables, kit: Kit, list: topo.Span) needs { Features } fails { SourceError, StyleError } {
+    for i in list.start..list.end {
+        let k = kit.plan.mask_lists[i]
+        if s.ready[k] { continue }
+        s.ready[k] = true
+        let plan = kit.plan.masks[k]
+        tables_read(mut t, kit, plan.reading)?
+        find_columns(kit.plan.exprs, plan.scope, t.held[plan.reading].table.columns, [], mut t.slots)?
+        masks_clear(mut s.masks[k])
+        for row in 0..t.held[plan.reading].table.rows.len() {
+            let table: view Table = t.held[plan.reading].table
+            let q = Asked { exprs: kit.plan.exprs, slots: t.slots, cells: table.row_values(row), joined: [] }
+            if !says_yes(q, plan.filter) { continue }
+            let from = s.masks[k].shapes.len()
+            if table.rows[row].kind == .Polygons {
+                held_measure(mut t.held[plan.reading], t.held[plan.reading].table.rows[row])
+                mask_polygons(mut s.masks[k], t.held[plan.reading], row)
+            } else {
+                mask_round(mut s.masks[k], mut s.line, plan, q, table.shapes, table.rows[row], t.metres_per_mm)
+            }
+            masks_group(mut s.masks[k], from)
+        }
+    }
+}
+
+priv fn mask_polygons(mut m: Masks, held: Held, row: u64) {
+    let shapes: view Shapes = held.table.shapes
+    for polygon in held.table.rows[row].span.start..held.table.rows[row].span.end {
+        masks_add(mut m, shapes, polygon, boxes_union(held.boxes, shapes.polygons[polygon]))
+    }
+}
+
+/// Add bands round a row's lines, or boxes or discs at its points. `line` is scratch.
+priv fn mask_round(mut m: Masks, mut line: Vec<topo.Ground>, plan: MaskPlan, q: Asked, shapes: Shapes, row: Row, metres_per_mm: f64) {
+    if row.kind == .Lines {
+        let .Some(r) = plan.buffer else { return }
+        for i in row.span.start..row.span.end {
+            line.clear()
+            add_points(mut line, shapes.run(i))
+            lengthen(mut line, plan.least)
+            masks_add_band(mut m, line, r)
+        }
+        return
+    }
+    let points = shapes.points.view_of()[row.span.start.to_u64()..row.span.end.to_u64()]
+    if plan.rect is .Some(rect) {
+        let wide = (ask_number(q, rect.width) ?? 0.0) / 2.0 * metres_per_mm
+        let turned = sin_cos((ask_number(q, rect.angle) ?? 0.0) * DEGREE)
+        for p in points { masks_add_box(mut m, p, wide, rect.height, turned) }
+    } else if plan.buffer is .Some(r) {
+        for p in points { masks_add_disc(mut m, p, r) }
+    }
+}
+
+/// How many shapes a list of masks has.
+priv fn shelf_count(s: MaskShelf, plan: Plan, list: topo.Span) -> u64 {
+    let n: u64 = 0
+    for i in list.start..list.end { n += s.masks[plan.mask_lists[i]].shapes.len() }
+    n
+}

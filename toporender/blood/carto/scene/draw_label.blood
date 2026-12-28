@@ -1,0 +1,78 @@
+namespace carto
+
+priv fn draw_label(d: Drawing, draw: DrawPlan, l: LabelPlan, mut w: Work, mut out: Scene) {
+    let text = ask(d.q, l.text)
+    let number = ""
+    match text {
+        .Null => return
+        .Num(x) => {
+            if !x.is_finite() { return }
+            push_number(mut number, x)
+        }
+        _ => ()
+    }
+    // A row with no font that the style has is left out: one bad label must not lose the map.
+    let .Some(key) = term_text(d.q, ask(d.q, l.font)) else { return }
+    let .Some(font) = d.kit.faces.find_index { f => f.key == key } else { return }
+    let em = (ask_number(d.q, l.size) ?? 0.0) * l.scale
+    if em <= 0.0 { return }
+    let words: view str = if text is .Num(_) { number } else { term_text(d.q, text) ?? "" }
+    let s = Setting { face: d.kit.faces[font].typeface, em, mpm: d.kit.metres_per_mm, tracking: l.tracking, rise: l.rise }
+    let first = out.letters.len()
+    let aligned = label_align(d.q, l.align)
+    if d.row.kind == .Points {
+        // A label for a baseline whose point found no line to lie along stays at its point.
+        let turn = (ask_number(d.q, l.angle) ?? 0.0) * DEGREE
+        let before = if aligned == .Start { 0.0 } else if aligned == .End { 1.0 } else { 0.5 }
+        for p in w.points { text_at_point(s, words, p, turn, before, l.offset, mut w.text, mut out.letters) }
+    } else if d.row.kind == .Lines && l.layout == .Baseline {
+        let fit = label_fit(d.q, l.fit, aligned)
+        text_on_lines(s, words, fit, aligned, l.chars != NO_EXPR && says_yes(d.q, l.chars), row_shapes(d), d.row.span, mut w.text, mut out.letters)
+    }
+    if out.letters.len() == first { return }
+    let box = BOX_NONE
+    for g in out.letters.view_of()[first..] { box = box.including(g.at) }
+    let reach = (em * 1.5 + l.halo) * d.kit.metres_per_mm
+    let letters = span_of(first, out.letters.len())
+    add_mark(mut out, draw, box_grown(box, reach), .Type { font: font.to_u32(), colour: l.colour, halo: l.halo.to_f32(), letters })
+}
+
+/// Where rows of a label, and labels that their data does not fit to a baseline, sit at their natural width.
+priv fn label_align(q: Asked, at: u32) -> Fit {
+    if at == NO_EXPR { return .Centre }
+    let .Some(s) = term_text(q, ask(q, at)) else { return .Centre }
+    if s == "start" { .Start } else if s == "end" { .End } else { .Centre }
+}
+
+priv fn label_fit(q: Asked, at: u32, aligned: Fit) -> Fit {
+    if at == NO_EXPR { return .Word }
+    let t = ask(q, at)
+    if t is .Null { return aligned }
+    if term_text(q, t) is .Some(s) && s.contains("Character") { .Character } else { .Word }
+}
+
+/// Lay a label on the lines of its row, all their points together: a line of text to each two, or all of it along them.
+priv fn text_on_lines(
+    s: Setting, text: str, fit: Fit, aligned: Fit, by_character: bool, shapes: Shapes, lines: topo.Span, mut w: TextWork, mut out: Vec<Letter>,
+) {
+    w.path.clear()
+    for i in lines.start..lines.end { add_points(mut w.path, shapes.run(i)) }
+    let rows = text.count("\n") + 1
+    if rows == 1 {
+        if by_character && text_on_segments(s, text, w.path, mut out) { return }
+        text_on_line(s, text, fit, w.path, mut w.shaped, mut w.along, mut out)
+        return
+    }
+    if w.path.len() < rows * 2 {
+        // Too few baselines: the rows share one rather than vanish.
+        text_on_line(s, text.replace("\n", " "), fit, w.path, mut w.shaped, mut w.along, mut out)
+        return
+    }
+    let from: u64 = 0
+    for row in 0..rows {
+        let to = std.text.find_from(text, "\n", from) ?? text.len()
+        let part: view str = text[from..to]
+        text_on_line(s, part, aligned, w.path.view_of()[row * 2..row * 2 + 2], mut w.shaped, mut w.along, mut out)
+        from = to + 1
+    }
+}

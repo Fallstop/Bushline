@@ -1,0 +1,129 @@
+namespace carto
+
+/// The cells joined to a layer's rows, `width` to a row, and what they are chosen from.
+priv struct JoinTable { cells: Vec<Value>, width: u64, candidates: Vec<Candidate>, spans: Vec<topo.Span>, columns: Vec<u32> }
+
+/// A row that may be joined to those with their anchor in `box`.
+@derive(Copy)
+priv struct Candidate { box: topo.Box, row: u32 }
+
+priv fn join_table_new() -> JoinTable { JoinTable { cells: [], width: 0, candidates: [], spans: [], columns: [] } }
+
+priv fn joined_values(j: JoinTable, row: u64) -> [Value] { j.cells.view_of()[row * j.width..(row + 1) * j.width] }
+
+/// Join to each row of a layer's table the nearest feature of each table it asks for: nearest to the row's anchor, and
+/// within the join's radius. With none there the cells are null.
+priv fn tables_join(mut t: Tables, kit: Kit, layer: LayerPlan) needs { Features } fails { SourceError, StyleError } {
+    t.joins.cells.clear()
+    t.joins.width = layer.joined.len()
+    if layer.joins.is_empty() { return }
+    t.joins.candidates.clear()
+    t.joins.spans.clear()
+    t.joins.columns.clear()
+    for k in layer.joins.start..layer.joins.end {
+        let join: view JoinPlan = kit.plan.joins[k]
+        tables_read(mut t, kit, join.reading)?
+        let first = t.joins.candidates.len()
+        let other: view Table = t.held[join.reading].table
+        find_columns(kit.plan.exprs, join.scope, other.columns, [], mut t.slots)?
+        for c in join.columns {
+            let at = column_at(other.columns, [], c) ?? fail StyleError { why: "join: `${join.source}` has no column `$c`" }
+            t.joins.columns.push(at)
+        }
+        for i in 0..other.rows.len() {
+            let q = Asked { exprs: kit.plan.exprs, slots: t.slots, cells: other.row_values(i), joined: [] }
+            if says_yes(q, join.filter) {
+                t.joins.candidates.push(Candidate { box: box_grown(row_box(other.shapes, other.rows[i]), join.radius), row: i.to_u32() })
+            }
+        }
+        t.joins.spans.push(span_of(first, t.joins.candidates.len()))
+    }
+    let table: view Table = t.held[layer.reading].table
+    for row in table.rows {
+        let anchor = row_anchor(table.shapes, row)
+        let column: u64 = 0
+        for k in 0..t.joins.spans.len() {
+            let join: view JoinPlan = kit.plan.joins[layer.joins.start.to_u64() + k]
+            let other: view Table = t.held[join.reading].table
+            let near: Option<u32> = if anchor is .Some(p) { nearest_row(t.joins, t.joins.spans[k], other, p, join.radius) } else { .None }
+            for _ in join.columns {
+                let cell: Value = if near is .Some(i) { other.row_values(i.to_u64())[t.joins.columns[column]].clone() } else { .Null }
+                t.joins.cells.push(cell)
+                column += 1
+            }
+        }
+    }
+}
+
+/// The candidate nearest to `p`, the first of any as near.
+priv fn nearest_row(j: JoinTable, candidates: topo.Span, table: Table, p: topo.Ground, radius: f64) -> Option<u32> {
+    let (best, row): (f64, Option<u32>) = (std.f64.INFINITY, .None)
+    for c in j.candidates.view_of()[candidates.start.to_u64()..candidates.end.to_u64()] {
+        if !(p.x >= c.box.min_x && p.x <= c.box.max_x && p.y >= c.box.min_y && p.y <= c.box.max_y) { continue }
+        let d = row_distance(table.shapes, table.rows[c.row], p)
+        if d <= radius && (d < best || row is .None) {
+            best = d
+            row = .Some(c.row)
+        }
+    }
+    row
+}
+
+priv fn row_box(shapes: Shapes, row: Row) -> topo.Box {
+    if row.kind == .Points { return box_of(shapes.points.view_of()[row.span.start.to_u64()..row.span.end.to_u64()]) }
+    let (box, runs) = (BOX_NONE, row_runs(shapes, row))
+    for i in runs.start..runs.end { box = box_union(box, box_of(shapes.run(i))) }
+    box
+}
+
+/// The point that a row is joined by: its first, or the middle of its first line.
+priv fn row_anchor(shapes: Shapes, row: Row) -> Option<topo.Ground> {
+    if row.span.is_empty() { return .None }
+    if row.kind == .Points { return .Some(shapes.points[row.span.start]) }
+    let runs = row_runs(shapes, row)
+    if runs.is_empty() { return .None }
+    let line = shapes.run(runs.start)
+    if row.kind == .Lines && line_middle(line) is .Some(p) { return .Some(p) }
+    if line.is_empty() { .None } else { .Some(line[0]) }
+}
+
+/// How far `p` is from a row's shape, 0 inside a polygon.
+priv fn row_distance(shapes: Shapes, row: Row, p: topo.Ground) -> f64 {
+    let least = std.f64.INFINITY
+    if row.kind == .Points {
+        for q in shapes.points.view_of()[row.span.start.to_u64()..row.span.end.to_u64()] { least = least.min(metres(p, q)) }
+        return least
+    }
+    if row.kind == .Polygons {
+        for polygon in shapes.polygons.view_of()[row.span.start.to_u64()..row.span.end.to_u64()] {
+            if polygon_holds(shapes, polygon, p) { return 0.0 }
+        }
+    }
+    let runs = row_runs(shapes, row)
+    for i in runs.start..runs.end {
+        let line = shapes.run(i)
+        for k in 1..line.len() { least = least.min(metres(p, nearest_on(line[k - 1], line[k], p))) }
+    }
+    least
+}
+
+/// The point of the segment from `a` to `b` that is nearest to `p`.
+@inline priv fn nearest_on(a: topo.Ground, b: topo.Ground, p: topo.Ground) -> topo.Ground {
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    let square = dx * dx + dy * dy
+    let t = if square > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / square).clamp(0.0, 1.0) } else { 0.0 }
+    topo.Ground { x: a.x + dx * t, y: a.y + dy * t }
+}
+
+/// Whether `p` is in a polygon by the even-odd rule.
+priv fn polygon_holds(shapes: Shapes, rings: topo.Span, p: topo.Ground) -> bool {
+    let odd = false
+    for i in rings.start..rings.end {
+        let ring = shapes.run(i)
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], if k + 1 < ring.len() { ring[k + 1] } else { ring[0] })
+            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { odd = !odd }
+        }
+    }
+    odd
+}

@@ -1,0 +1,147 @@
+namespace carto
+
+/// Scratch: the segments of a line, each one's start, direction and distance along, and the stops of a stroke.
+priv struct BendWork { starts: Vec<topo.Ground>, ways: Vec<topo.Ground>, along: Vec<f64>, stops: Vec<f64> }
+
+priv fn bend_work_new() -> BendWork { BendWork { starts: [], ways: [], along: [], stops: [] } }
+
+/// How strokes are bent along the line in a `BendWork`: `total` is its length, and "right" is square to the chord `half`
+/// either side of a point. All in metres.
+@derive(Copy)
+priv struct Bending { total: f64, ring: bool, half: f64, smooth: f64 }
+
+/// Repeat one stroked part of a symbol along the lines of `w.path`, bent to follow them, as one mark: a symbol's point
+/// (x, y) lies x along the line and y to its right. What would pass a line's end is cut off there.
+priv fn bend_part(d: Drawing, draw: DrawPlan, m: MarkersPlan, part: BendPlan, mut w: Work, mut out: Scene) {
+    let mpm = d.kit.metres_per_mm
+    let (interval, first) = (m.interval * mpm, (m.start ?? m.interval / 2.0) * mpm)
+    let runs = out.shapes.runs.len()
+    if interval > 0.0 {
+        for i in 0..w.path.runs.len() {
+            let line = w.path.run(i.to_u32())
+            let total = bend_measure(line, mut w.bend)
+            if w.bend.starts.is_empty() { continue }
+            // Square to a sliver of chord even where nothing is smoothed, so that a corner gets its bisector.
+            let b = Bending { total, ring: comes_round(line), half: (m.smooth * mpm).max(1e-3 * mpm), smooth: m.smooth * mpm }
+            // Round a ring the repeats start at its first point and stretch to a whole number of them, so there is no seam.
+            let (from, step): (f64, f64) = if b.ring { (0.0, total / (total / interval).round().max(1.0)) } else { (first, interval) }
+            let k: u64 = 0
+            while from + k.to_f64() * step < total - 1e-6 {
+                let origin = from + k.to_f64() * step
+                for stroke in part.strokes.start..part.strokes.end {
+                    let span = d.kit.plan.strokes.runs[stroke]
+                    let points = d.kit.plan.strokes.points.view_of()[span.start.to_u64()..span.end.to_u64()]
+                    bend_stroke(b, points, Repeat { origin, mpm, step, interval }, mut w.bend, mut out.shapes)
+                }
+                k += 1
+            }
+        }
+    }
+    let lines = span_of(runs, out.shapes.runs.len())
+    if lines.is_empty() { return }
+    let reach = (part.pen.width / 2.0 + 0.2) * mpm
+    let shape: Shape = .Stroke { pen: part.pen, dashes: topo.Span { start: 0, end: 0 }, closed: false, lines }
+    add_mark(mut out, DrawPlan { blend: part.blend, ..draw }, box_grown(runs_box(out.shapes, lines), reach), shape)
+}
+
+/// Fill `w` from a line, and say how long it is.
+priv fn bend_measure(line: [topo.Ground], mut w: BendWork) -> f64 {
+    w.starts.clear()
+    w.ways.clear()
+    w.along.clear()
+    let total: f64 = 0.0
+    for i in 1..line.len() {
+        let length = metres(line[i - 1], line[i])
+        if length <= 1e-9 { continue }
+        w.starts.push(line[i - 1])
+        w.ways.push(direction(line[i - 1], line[i], length))
+        w.along.push(total)
+        total += length
+    }
+    total
+}
+
+/// Where a repeat of the symbol begins, and what makes its mm into metres: `step` for every `interval`.
+@derive(Copy)
+priv struct Repeat { origin: f64, mpm: f64, step: f64, interval: f64 }
+
+/// Add one stroke of a symbol, bent, to `out`: more than one run where the line's end cuts it.
+priv fn bend_stroke(b: Bending, stroke: [Spot], r: Repeat, mut w: BendWork, mut out: Shapes) {
+    let from = out.points.len()
+    for i in 1..stroke.len() {
+        let (p, q) = (stroke[i - 1], stroke[i])
+        let (s0, y0) = (r.origin + p.x * r.mpm * r.step / r.interval, p.y * r.mpm)
+        let (s1, y1) = (r.origin + q.x * r.mpm * r.step / r.interval, q.y * r.mpm)
+        let (past0, past1) = (s0 > b.total + 1e-6, s1 > b.total + 1e-6)
+        if past0 && past1 { continue }
+        if past1 {
+            y1 = y0 + (y1 - y0) * (b.total - s0) / (s1 - s0)
+            s1 = b.total
+        } else if past0 {
+            y0 = y1 + (y0 - y1) * (b.total - s1) / (s0 - s1)
+            s0 = b.total
+        }
+        if out.points.len() == from || past0 {
+            from = bend_close(mut out, from)
+            out.points.push(bent_point(b, w, s0, y0))
+        }
+        bend_stops(b, s0, s1, mut w)
+        for k in 0..w.stops.len() {
+            let s = w.stops[if s1 < s0 { w.stops.len() - 1 - k } else { k }]
+            out.points.push(bent_point(b, w, s, y0 + (y1 - y0) * (s - s0) / (s1 - s0)))
+        }
+        out.points.push(bent_point(b, w, s1, y1))
+        if past1 { from = bend_close(mut out, from) }
+    }
+    let _ = bend_close(mut out, from)
+}
+
+/// End the run that began at `from`, dropping a single point, and say where the next begins.
+priv fn bend_close(mut out: Shapes, from: u64) -> u64 {
+    if out.points.len() - from > 1 { out.end_run(from) } else { out.points.truncate(from) }
+    out.points.len()
+}
+
+/// Fill `w.stops` with where a stroke must turn on its way between two distances along the line, in order: at the line's
+/// corners and, where the turn is smoothed, every `smooth`.
+priv fn bend_stops(b: Bending, s0: f64, s1: f64, mut w: BendWork) {
+    let (low, high) = (s0.min(s1), s0.max(s1))
+    w.stops.clear()
+    let corner = after_distance(w.along, low)
+    while corner < w.along.len() && w.along[corner] < high {
+        w.stops.push(w.along[corner])
+        corner += 1
+    }
+    if b.smooth > 0.0 {
+        let k: f64 = 1.0
+        while low + k * b.smooth < high {
+            w.stops.push(low + k * b.smooth)
+            k += 1.0
+        }
+        sort_cuts(mut w.stops)
+    }
+}
+
+/// The first of some ascending distances that is beyond `s`.
+@inline priv fn after_distance(along: [f64], s: f64) -> u64 {
+    let (low, high) = (0u64, along.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if along[middle] <= s { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+@inline priv fn on_line(b: Bending, w: BendWork, at: f64) -> topo.Ground {
+    let s = if b.ring { at.rem_euclid(b.total) } else { at.clamp(0.0, b.total) }
+    let i = std.num.max(after_distance(w.along, s), 1) - 1
+    let (p, way) = (w.starts[i], w.ways[i])
+    topo.Ground { x: p.x + way.x * (s - w.along[i]), y: p.y + way.y * (s - w.along[i]) }
+}
+
+/// The point `s` along the line and `y` to its right.
+priv fn bent_point(b: Bending, w: BendWork, s: f64, y: f64) -> topo.Ground {
+    let (before, after, p) = (on_line(b, w, s - b.half), on_line(b, w, s + b.half), on_line(b, w, s))
+    let length = metres(before, after).max(1e-12)
+    topo.Ground { x: p.x + (after.y - before.y) / length * y, y: p.y - (after.x - before.x) / length * y }
+}

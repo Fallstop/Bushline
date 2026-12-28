@@ -1,16 +1,70 @@
 namespace carto
 
-/// Applies a style to what its sources hold. One worker keeps one, with the tables, compiled expressions and
-/// scratch that the next scene can use again.
-pub struct Builder { priv started: bool }
+/// Applies a style to what its sources hold. One worker keeps one, with the tables and scratch that the next scene can
+/// use again.
+pub struct Builder { priv tables: Tables, priv work: Work, priv sorted: Vec<Mark> }
 
-pub fn Builder.new() -> Builder { Builder { started: false } }
+pub fn Builder.new() -> Builder { Builder { tables: tables_new(), work: work_new(), sorted: [] } }
 
-/// Fill `out` with everything `sheet` draws inside `area`. `only` names the layers and rasters to draw by the start of
-/// their ids; empty, it is all of them.
+/// Fill `out` with everything the kit's style draws inside `area`. `only` names the layers and rasters to draw by the
+/// start of their ids; empty, it is all of them.
 pub fn Builder.scene(
-    mut b: Builder, sheet: StyleSheet, kit: Kit, area: topo.Box, mut out: Scene, only: [str] = [],
+    mut b: Builder, kit: Kit, area: topo.Box, mut out: Scene, only: [str] = [],
 ) needs { Features, Tints } fails { SourceError, StyleError } {
     out.clear()
-    fail StyleError { why: "not written yet" }
+    for d in kit.plan.dashes { out.dashes.push(d) }
+    tables_start(mut b.tables, kit, area)
+    shelf_start(mut b.work.shelf, kit.plan.masks.len())
+    masks_frame(mut b.work.frame, mut b.work.sorter, b.tables.area)
+    for layer in kit.plan.layers {
+        if !is_wanted(layer.id, only) { continue }
+        try { add_layer(mut b, kit, layer, mut out)? } catch {
+            SourceError { why } => fail SourceError { why: "layer `${layer.id}`: $why" }
+            StyleError { why } => fail StyleError { why: "layer `${layer.id}`: $why" }
+        }
+    }
+    for raster in kit.plan.rasters { if is_wanted(raster.id, only) { add_raster(raster, area, mut out)? } }
+    sort_marks(kit.plan, mut out.marks, mut b.sorted)
+}
+
+priv fn is_wanted(id: str, only: [str]) -> bool {
+    if only.is_empty() { return true }
+    for start in only { if id.starts_with(start) { return true } }
+    false
+}
+
+priv fn add_layer(mut b: Builder, kit: Kit, layer: LayerPlan, mut out: Scene) needs { Features } fails { SourceError, StyleError } {
+    tables_layer(mut b.tables, kit, layer)?
+    if b.tables.hits.is_empty() { return }
+    shelf_fill(mut b.work.shelf, mut b.tables, kit, layer.cut)?
+    shelf_fill(mut b.work.shelf, mut b.tables, kit, layer.within)?
+    draw_layer(kit, layer, b.tables, mut b.work, mut out)
+}
+
+priv fn add_raster(raster: RasterPlan, area: topo.Box, mut out: Scene) needs { Tints } fails { SourceError } {
+    let .Some(samples) = Tints.samples(raster.id, area)? else { return }
+    let box = topo.Box {
+        min_x: samples.corner.x, min_y: samples.corner.y - samples.height.to_f64() * samples.pixel
+        max_x: samples.corner.x + samples.width.to_f64() * samples.pixel, max_y: samples.corner.y
+    }
+    let tint = out.tints.len().to_u32()
+    out.tints.push(Tint { samples, plate: raster.plate })
+    out.marks.push(Mark { z: raster.z, class: raster.class, blend: raster.blend, area: box, shape: .Relief { tint } })
+}
+
+/// Put marks in order of z, and those of one z in the order they were made: the style's, then the features'.
+priv fn sort_marks(plan: Plan, mut marks: Vec<Mark>, mut sorted: Vec<Mark>) {
+    if marks.is_empty() { return }
+    let places: Vec<u64> = Vec.filled(plan.levels + 1, 0)
+    for m in marks { places[plan.ranks[m.class] + 1] += 1 }
+    for i in 1..places.len() { places[i] += places[i - 1] }
+    sorted.clear()
+    sorted.reserve(marks.len())
+    for _ in 0..marks.len() { sorted.push(marks[0]) }
+    for m in marks {
+        let rank = plan.ranks[m.class]
+        sorted[places[rank]] = m
+        places[rank] += 1
+    }
+    std.mem.swap(mut marks, mut sorted)
 }

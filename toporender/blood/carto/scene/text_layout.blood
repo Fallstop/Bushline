@@ -1,0 +1,129 @@
+namespace carto
+
+/// How a line of text sits on its baseline. The first three keep its natural width, and may overhang a short baseline;
+/// the others fit it, by the gaps between words or by every gap.
+@derive(Copy, Eq)
+priv enum Fit { Start, Centre, End, Word, Character }
+
+/// A baseline that is this many times as long as the text differs only because the map's first typeface had other
+/// widths, so its letters are widened or narrowed to fit.
+priv const FIT_LEAST: f64 = 0.55
+priv const FIT_MOST: f64 = 1.12
+
+/// A letter of a font at some size; `advance` is mm.
+@derive(Copy)
+priv struct Shaped { glyph: u32, advance: f64, space: bool }
+
+/// Scratch for text.
+priv struct TextWork { shaped: Vec<Shaped>, path: Vec<topo.Ground>, along: Measured }
+
+priv fn text_work_new() -> TextWork { TextWork { shaped: [], path: [], along: measured_new() } }
+
+/// How text is set: `em`, `tracking` and `rise` are mm.
+@derive(Copy)
+priv struct Setting { face: view Typeface, em: f64, mpm: f64, tracking: f64, rise: f64 }
+
+/// Fill `out` with the letters that the font has, and say how wide they are together.
+priv fn shape_text(s: Setting, text: str, mut out: Vec<Shaped>) -> f64 {
+    out.clear()
+    let (upm, wide) = (s.face.units_per_em.to_f64(), 0.0f64)
+    for c in text.chars() {
+        let .Some(glyph) = s.face.glyph(c) else { continue }
+        let advance = s.face.advance(glyph).to_f64() / upm * s.em + s.tracking
+        out.push(Shaped { glyph, advance, space: c == ' ' })
+        wide += advance
+    }
+    wide - s.tracking
+}
+
+/// Lay one line of text along a baseline, from its start to its end.
+priv fn text_on_line(s: Setting, text: str, fit: Fit, path: [topo.Ground], mut shaped: Vec<Shaped>, mut along: Measured, mut out: Vec<Letter>) {
+    if path.len() < 2 { return }
+    let width = shape_text(s, text, mut shaped)
+    if shaped.is_empty() { return }
+    measure(mut along, path)
+    let length = along.total / s.mpm
+    let ratio = length / width
+    let (stretch, at, per_space, per_gap) = (1.0f64, 0.0f64, 0.0f64, 0.0f64)
+    match fit {
+        .Start => ()
+        .Centre => { at = (length - width) / 2.0 }
+        .End => { at = length - width }
+        .Word | .Character => {
+            let spaces: u64 = 0
+            for g in shaped { if g.space { spaces += 1 } }
+            if ratio >= FIT_LEAST && ratio < FIT_MOST { stretch = ratio }
+            else if fit == .Word && spaces > 0 { per_space = (length - width) / spaces.to_f64() }
+            else if shaped.len() > 1 { per_gap = (length - width) / (shaped.len() - 1).to_f64() }
+        }
+    }
+    let last = last_long(path)
+    for g in shaped {
+        let advance = g.advance * stretch
+        let (centre, way) = beyond_line(along, path, last, (at + advance / 2.0) * s.mpm)
+        let back = advance / 2.0 * s.mpm
+        // Up from the baseline is to the left of it.
+        let p = topo.Ground { x: centre.x - way.x * back + -way.y * s.rise * s.mpm, y: centre.y - way.y * back + way.x * s.rise * s.mpm }
+        out.push(Letter { glyph: g.glyph, at: p, angle: atan2_f32(-way.y, way.x), size: s.em.to_f32(), stretch: stretch.to_f32() })
+        at += advance + per_gap + if g.space { per_space } else { 0.0 }
+    }
+}
+
+/// The last segment of a line that has any length. It carries what overhangs the end.
+priv fn last_long(path: [topo.Ground]) -> Option<u64> {
+    let i = path.len() - 1
+    while i > 0 {
+        i -= 1
+        if path[i] != path[i + 1] { return .Some(i) }
+    }
+    .None
+}
+
+/// The point `distance` along a line and its direction there, with its first and last segments running on beyond it.
+priv fn beyond_line(m: Measured, path: [topo.Ground], last: Option<u64>, distance: f64) -> (topo.Ground, topo.Ground) {
+    let .Some(end) = last else { return (path[0], topo.Ground { x: 1.0, y: 0.0 }) }
+    let i: u64 = 0
+    while i < end && (path[i] == path[i + 1] || !(distance <= m.along[i + 1])) { i += 1 }
+    let (a, b) = (path[i], path[i + 1])
+    let way = direction(a, b, metres(a, b))
+    let on = distance - m.along[i]
+    (topo.Ground { x: a.x + way.x * on, y: a.y + way.y * on }, way)
+}
+
+/// Lay text on a baseline that has a segment of two points for each character, as names that are spaced out or curved
+/// have. Says whether the baseline is such a one; if not, nothing is laid.
+priv fn text_on_segments(s: Setting, text: str, path: [topo.Ground], mut out: Vec<Letter>) -> bool {
+    let n = letters_in(text)
+    if n == 0 || path.len() != n * 2 { return false }
+    let i: u64 = 0
+    for c in text.chars() {
+        let (a, b) = (path[i], path[i + 1])
+        i += 2
+        let length = metres(a, b)
+        if c == ' ' || !(length > 0.0) { continue }
+        let .Some(glyph) = s.face.glyph(c) else { continue }
+        let advance = s.face.advance(glyph).to_f64() / s.face.units_per_em.to_f64() * s.em
+        let way = direction(a, b, length)
+        // The segment is as wide as the character was in the map's first typeface: ours is squeezed or widened to match.
+        let ratio = length / s.mpm / advance.max(1e-9)
+        let stretch = if ratio >= 0.8 && ratio < 1.25 { ratio } else { 1.0 }
+        let p = topo.Ground { x: a.x - way.y * s.rise * s.mpm, y: a.y + way.x * s.rise * s.mpm }
+        out.push(Letter { glyph, at: p, angle: atan2_f32(-way.y, way.x), size: s.em.to_f32(), stretch: stretch.to_f32() })
+    }
+    true
+}
+
+/// Lay text at a point, turned clockwise by `turn` radians and centred in height on its capitals. `before` is the part of
+/// its width that comes before the point, which `offset`, mm turned with the text, moves first.
+priv fn text_at_point(s: Setting, text: str, at: topo.Ground, turn: f64, before: f64, offset: Spot, mut w: TextWork, mut out: Vec<Letter>) {
+    let width = shape_text(s, text, mut w.shaped)
+    let upm = s.face.units_per_em.to_f64()
+    let capital = (s.face.cap_height ?? (upm * 0.7).to_i32()).to_f64() / upm * s.em
+    let (sin, cos) = sin_cos(turn)
+    // Paper's y runs down and the ground's north.
+    let way = topo.Ground { x: cos, y: -sin }
+    let p = topo.Ground { x: at.x + (way.x * offset.x - sin * offset.y) * s.mpm, y: at.y + (way.y * offset.x - cos * offset.y) * s.mpm }
+    let (back, on) = (width * before * s.mpm, width * (1.0 - before) * s.mpm)
+    let path = [topo.Ground { x: p.x - way.x * back, y: p.y - way.y * back }, topo.Ground { x: p.x + way.x * on, y: p.y + way.y * on }]
+    text_on_line(Setting { rise: s.rise - capital / 2.0, ..s }, text, .Centre, path, mut w.shaped, mut w.along, mut out)
+}
