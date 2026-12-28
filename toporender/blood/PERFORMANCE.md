@@ -1,7 +1,8 @@
 # Performance
 
 How fast the renderer written in Blood is against the Rust one it replaced on phones and on the web, what made
-it so, what was tried without success, and where it is worse. Measured on 23 and 24 December 2026.
+it so, what was tried without success, and where it is worse. Measured on 23 and 24 December 2026, with Blood
+0.0.19. The renderer is built with 0.0.25 now, which changed little: see [The compiler](#the-compiler).
 
 Three builds appear throughout:
 
@@ -70,13 +71,14 @@ than 2 levels of 255.
 To repeat the native figures, with Blood and Rust on the path and a pack at hand:
 
 ```sh
-blood build bench.main -o out/bench --release
+blood build bench.main -o out/bench --release --lto full
 out/bench PACK 5 0/210/679 2/52/169             # prepare, decode and mesh; TOPO_COLD=1, TOPO_GPU=1
 TOPO_WORKERS=3 out/bench PACK fill 0/210/679    # a fresh screen
 TOPO_WORKERS=3 out/bench PACK travel 0/210/679  # a journey, a line for each frame
 ```
 
-Without arguments it lists its modes. `tile_bench`, an example of `topo-gpu`, prints the same lines for Rust.
+Leave out `--lto full` and Blood 0.0.25 makes a decoder much slower than the app's (see [Known limits](#known-limits)).
+Without arguments the bench lists its modes. `tile_bench`, an example of `topo-gpu`, prints the same lines for Rust.
 The website's bench is `../../web/scripts/bench.mjs`; `../../docs/web-performance.md` explains it.
 
 ## Preparing tiles
@@ -229,7 +231,7 @@ starts its tile workers from `index.html`.
 
 `watch` draws the map of Bushline's Pebble watch on the phone, at 4, 8 and 16 m to the pixel, from the level 0 blocks
 of a Topo50 pack that tells print's knockouts apart (`../style/README.md`). It uses no GPU. Measured on 29 December
-2026 near Arthur's Pass, on one core of the desktop, with the library's build flags:
+2026 near Arthur's Pass, on one core of the desktop, with the library's build flags and Blood 0.0.19:
 
 | Fastest of five, milliseconds | 4 m | 8 m | 16 m |
 |---|---:|---:|---:|
@@ -256,6 +258,27 @@ How the map looks is written twice: in `../style/watch` for the server's tiles, 
 A pack has no names for what it shows, so `watch/kinds.blood` knows a mark by its place in the stack, its colour and its
 width in `../style/topo50`, and a change to those there needs one here. An app that has not had it does not draw the mark.
 After a change to `topo-watch/src/priors.bin`, run `watch/embed.py`.
+
+## The compiler
+
+Blood 0.0.25 took the place of 0.0.19 on 29 December 2026, with no change to the source. Both builds here have `--lto full`,
+and ran in turn on one core of the desktop. It was busy (load 30 and more), so go by the instructions, not the times.
+
+| 0.0.19 / 0.0.25 | Detail | Overview | Wide |
+|---|---:|---:|---:|
+| Prepare, fastest, ms | 1.50 / 1.48 | 11.76 / 11.04 | 5.20 / 5.25 |
+| Prepare, cold, fastest, ms | 3.39 / 3.35 | 12.02 / 11.37 | 5.29 / 5.59 |
+| Instructions | 1.4% fewer | 0.8% fewer | 0.4% more |
+| Instructions, cold | 1.8% fewer | 0.9% fewer | 0.4% more |
+
+- A journey takes 1.6% fewer instructions, a fresh screen 0.9% fewer, and the watch's tiles 1.8 to 4.1% fewer.
+- The stripped arm64 library grew from 1.356 to 1.376 MB, and shrank from 715 to 709 kB with gzip.
+- The website's module is 208 kB with Brotli 11, not 211, and a tile takes 2.3% fewer instructions on Topo50 and 1.7% on
+  Topo250. That is from `--lto full`, which 0.0.19 did not have for WebAssembly. With thin they were 1.1% more.
+- The decoded scenes of every tile of both packs are identical, and so are the watch's 2,013,930 tiles.
+- Sines, cosines and arc tangents are more accurate, which moves a corner by one step of the grid here and there: 397
+  coordinates in 302 of the 24,618 tiles. Pictures of those tiles differ in 18 pixels in all.
+- No phone has run it yet. Under emulation the arm64 build gives the desktop's scenes, and its triangles on 629 tiles.
 
 ## What each change gave
 
@@ -345,7 +368,7 @@ round, so rows differ by the noise between sessions too.
   shows half a second sooner. On a second visit it is no later.
 - **Workers' memory on the web** at the first view of Topo250: 74 MB against 50. After moving about it is less.
 - **The GPU process in Chrome** holds 5 to 11 MB more after the moves, on the desktop.
-- **No emulator.** Blood 0.0.19 does not compile for Android on x86_64, so emulators draw with the Rust renderer, and
+- **No emulator.** Blood 0.0.25 does not compile for Android on x86_64, so emulators draw with the Rust renderer, and
   only a phone shows the Blood renderer in the app.
 - **The web needs WebAssembly SIMD**, and draws with WebGL2 only. The Rust module ran without SIMD and could use WebGPU.
 
@@ -358,10 +381,11 @@ round, so rows differ by the noise between sessions too.
   3 with the larger blocks (Rust 14). Small blocks leave less memory unused, and the app's sessions had no late frame.
 - WebAssembly has no fused multiply and add, and its vectors are 128 bits wide, so the culling and layout code gains less
   there than natively.
-- Blood builds WebAssembly only with thin link-time optimisation, and splits the work by what its store held before.
-  `web/build.sh` therefore starts from an empty store, so that the same source gives the same bytes.
-- The compiler also splits native builds by the size of the packages. A change elsewhere once left the decoder's helpers as
-  calls and cost 14 to 33% of decoding. The app is built with `--lto full`, which takes the split away. These native
-  figures are of plain release builds, which are 1 to 4% slower on the phone.
+- What a store was used for before can change the bytes that Blood makes from the same source. `web/build.sh` and
+  `../../tooling/topo/build.sh` therefore start from an empty store.
+- Without `--lto full` the compiler splits a large program into parts, and only its smallest functions are inlined from one
+  part into another. With 0.0.25 the decoder's helpers stay calls that way, and a detail tile decodes in 1.39 ms, not
+  0.77. The app, the website's module and the bench are built with it, which takes the split away. The native figures of
+  the renderer above are of plain release builds by 0.0.19, which were 1 to 4% slower on the phone.
 - Beside 180 degrees, over 18 open-sea tiles of Topo250, Rust's layer leaves nearly all of a cell blank and this one draws
   the sea.

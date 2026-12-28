@@ -172,10 +172,10 @@ Both native outputs stay out of git. A build without `libbushline_topo.so`, or w
 (`-Pbushline.nativeAvif=false`), still runs but has no Topo basemap.
 
 `tooling/blood.sh` fetches the Blood compiler that `toporender/blood/workspace.blood` names into `build/blood`,
-and checks its SHA-256; `build.sh` and CI both use it. The unstripped renderer stays in `build/native-topo/symbols` and the shim in
-`toporender/target`; each has the build ID of the stripped one, for profiles and crash dumps.
-`TOPO_RENDERER=rust tooling/topo/build.sh arm64-v8a` puts the Rust renderer on phones too, to compare the
-two or to go back. An app holds one of them, never both.
+and checks its SHA-256; `build.sh` and CI both use it. The unstripped renderer stays in
+`build/native-topo/symbols` and the shim in `toporender/target`; each has the build ID of the stripped one,
+for profiles and crash dumps. `TOPO_RENDERER=rust tooling/topo/build.sh arm64-v8a` puts the Rust renderer on
+phones too, to compare the two or to go back. An app holds one of them, never both.
 
 ## Testing on a desktop
 
@@ -188,7 +188,7 @@ fails on any complaint of theirs, synchronisation included. It needs both packs 
 ```sh
 PATH="$(tooling/blood.sh):$PATH"
 cd toporender
-(cd blood && blood build app --release --emit cdylib -o out/libbushline_topo_blood.so)
+(cd blood && blood build app --release --lto full --emit cdylib -o out/libbushline_topo_blood.so)
 export TOPO_BLOOD_DIR="$PWD/blood/out" LD_LIBRARY_PATH="$PWD/blood/out"
 cargo run --release -p topo-android --no-default-features --features harness --example maplibre -- \
     TOPO50.tpk TOPO250.tpk OUT
