@@ -14,7 +14,7 @@ frame. The raster Topo50 tiles are no longer drawn, downloaded or offered. Measu
 | Host | `tooling/maplibre/topo_host.cpp`, in the MapLibre fork | Forwards the custom layer's callbacks to the renderer, with MapLibre's Vulkan instance, device, queue family, render pass and command buffer. |
 | Shim | `toporender/crates/topo-android` (`libbushline_topo.so`) | Answers the app and MapLibre: settings, packs, the threads that fetch and prepare tiles, and what stops when the renderer fails. Also holds the walking network, and on phones draws the closer tiles of the [Pebble watch's map](pebble-link.md#closer-tiles). |
 | Renderer, phones (arm64-v8a) | `toporender/blood` (`libbushline_topo_blood.so`) | Written in Blood. On MapLibre's own Vulkan device, draws the map into cells and places the cells in MapLibre's render pass; also decodes and meshes the tiles. `app/` is the C interface the shim calls. |
-| Renderer, emulators (x86_64) | `topo-android/src/rust`, over `topo-layer`, `topo-view`, `topo-gpu` | The same job with wgpu, built into `libbushline_topo.so`. Blood 0.0.19 does not compile for Android on x86_64. |
+| Renderer, emulators (x86_64) | `topo-android/src/rust`, over `topo-layer`, `topo-view`, `topo-gpu` | The same job with wgpu, built into `libbushline_topo.so`. Blood 0.0.25 does not compile for Android on x86_64. |
 
 Topo250 is drawn below zoom 11.1 and Topo50 above 11.4, as on the web map, and nothing wider than
 640 ground metres per device pixel (about zoom 5 on a phone), where the vector backdrop shows.
@@ -171,8 +171,8 @@ uv run --no-project --with meson==1.10.2 python3 tooling/maplibre/build.py --job
 Both native outputs stay out of git. A build without `libbushline_topo.so`, or with upstream MapLibre
 (`-Pbushline.nativeAvif=false`), still runs but has no Topo basemap.
 
-`tooling/blood.sh` fetches the Blood compiler, whose version and SHA-256 it pins, into `build/blood`;
-`build.sh` and CI both use it. The unstripped renderer stays in `build/native-topo/symbols` and the shim in
+`tooling/blood.sh` fetches the Blood compiler that `toporender/blood/workspace.blood` names into `build/blood`,
+and checks its SHA-256; `build.sh` and CI both use it. The unstripped renderer stays in `build/native-topo/symbols` and the shim in
 `toporender/target`; each has the build ID of the stripped one, for profiles and crash dumps.
 `TOPO_RENDERER=rust tooling/topo/build.sh arm64-v8a` puts the Rust renderer on phones too, to compare the
 two or to go back. An app holds one of them, never both.
