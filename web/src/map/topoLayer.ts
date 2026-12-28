@@ -91,6 +91,8 @@ export async function createTopoLayer(
     let made = early?.layer;
     try {
       signal.throwIfAborted();
+      // One that stops from here on is noticed by `watchWorker` below.
+      if (boot.crew.failed) throw new Error('A Topo tile worker stopped');
       made ??= new TopoLayer(main.head, pointer.url, workers);
       made.attach(map.getCanvas(), () => map.triggerRepaint());
     } catch (e) {
