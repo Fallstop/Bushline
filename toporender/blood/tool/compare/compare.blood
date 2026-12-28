@@ -1,0 +1,22 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct CompareArgs {
+    pub target: Target
+    @cli.Command(short: "o", help: "Folder for ours, theirs, heat, ids and panel (PNG), classes.json and metrics.json")
+    pub out: str
+    @cli.Command(default: "1", help: "Enlarge panel.png by this whole factor, to look closely")
+    pub magnify: u64
+    @cli.Command(help: "Print the sheet's commonest colours under the classes whose name contains this text")
+    pub probe: Option<str>
+    @cli.Command(help: "Draw smooth edges, not the hard ones of the sheets' 600 dpi artwork")
+    pub smooth: bool
+}
+
+/// `topo compare`: a window against what LINZ printed there.
+priv fn run_compare(args: CompareArgs, common: Common)
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, Trouble }
+{
+    fail Trouble { why: "compare is not written yet" }
+}

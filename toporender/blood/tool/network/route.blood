@@ -1,0 +1,18 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct RouteArgs {
+    @cli.Command(help: "The network file")
+    pub net: str
+    @cli.Command(value_name: "FROM", help: "Where to start")
+    pub from: str
+    @cli.Command(help: "Where to end")
+    pub to: str
+    @cli.Command(help: "Walk ways that their source marks as closed at no extra cost")
+    pub closed: bool
+    @cli.Command(help: "Write the way here as GeoJSON, one feature for each kind of line")
+    pub geojson: Option<str>
+}
+
+/// `topo route`: the way between two points, by kinds of line.
+priv fn run_route(args: RouteArgs) fails { Trouble } { fail Trouble { why: "route is not written yet" } }

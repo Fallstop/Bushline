@@ -1,0 +1,10 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct NetInfoArgs {
+    @cli.Command(positional: true, help: "The network file")
+    pub net: str
+}
+
+/// `topo net-info`: what a network file holds.
+priv fn run_net_info(args: NetInfoArgs) fails { Trouble } { fail Trouble { why: "net-info is not written yet" } }

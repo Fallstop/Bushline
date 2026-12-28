@@ -1,0 +1,21 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct ReportArgs {
+    @cli.Command(delimiter: ",", help: "Sheet codes. Default: ten of the most recently published sheets")
+    pub sheets: Vec<str>
+    @cli.Command(default: "6", help: "Sample windows of each sheet, spread evenly over it")
+    pub windows: u32
+    @cli.Command(default: "800,600", help: "Size of a window in pixels: width,height")
+    pub size: List<u32>
+    @cli.Command(short: "o", help: "Folder for index.html and a folder for each window")
+    pub out: str
+}
+
+/// `topo report`: how sample windows score, as lines and as a page.
+priv fn run_report(args: ReportArgs, common: Common)
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, Trouble }
+{
+    fail Trouble { why: "report is not written yet" }
+}

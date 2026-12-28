@@ -1,0 +1,9 @@
+namespace tool
+
+/// `topo pack`: a pack of the tiles that an area needs.
+priv fn run_pack(args: PackArgs, common: Common)
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, carto.Compressor }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, carto.BlockError, Trouble }
+{
+    fail Trouble { why: "pack is not written yet" }
+}

@@ -1,0 +1,12 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct PackInfoArgs {
+    @cli.Command(positional: true, help: "The pack")
+    pub pack: str
+    @cli.Command(help: "List every mark of every tile")
+    pub detail: bool
+}
+
+/// `topo pack-info`: what a pack holds. Needs no style.
+priv fn run_pack_info(args: PackInfoArgs) fails { Trouble } { fail Trouble { why: "pack-info is not written yet" } }

@@ -1,0 +1,21 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct FindArgs {
+    @cli.Command(help: "Where to look: database.table, such as topo.structure_line")
+    pub source: str
+    @cli.Command(long: "where", value_name: "FILTER", help: "Only features that this holds for, such as \"type = 'ski_lift'\"")
+    pub filter: Option<str>
+    @cli.Command(default: "6", help: "The most windows to list")
+    pub limit: u64
+    @cli.Command(default: "600,450", help: "Size of a window in pixels: width,height")
+    pub size: List<u32>
+}
+
+/// `topo find`: windows of sheets that show a kind of feature, as options for the other commands.
+priv fn run_find(args: FindArgs, common: Common)
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, linz.Libm }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, Trouble }
+{
+    fail Trouble { why: "find is not written yet" }
+}

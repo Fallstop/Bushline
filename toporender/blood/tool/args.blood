@@ -1,0 +1,101 @@
+namespace tool
+
+/// Makes Topo50 and Topo250 maps from LINZ's data and holds them against LINZ's printed sheets
+@derive(cli.Command)
+@cli.Command(name: "topo")
+pub struct Args {
+    pub common: Common
+    pub command: Command
+}
+
+/// What every command takes, before its name or after it. Of two values the last one counts, so that a script's own
+/// can be overruled at the end of the line.
+@derive(cli.Command)
+pub struct Common {
+    @cli.Command(last_wins: true, default: "topo50", help: "The map series: picks the default style, data, raster sheets and relief")
+    pub product: Product
+    @cli.Command(last_wins: true, help: "Folder of the style (*.yaml). Default: style/<product>")
+    pub style: Option<str>
+    @cli.Command(last_wins: true, env: "TOPO_DATA", help: "Folder that the style's database paths are relative to")
+    pub data: Option<str>
+    @cli.Command(last_wins: true, env: "TOPO_RASTERS", help: "Folder of the series' LINZ GeoTIFF sheets")
+    pub rasters: Option<str>
+    @cli.Command(last_wins: true, env: "TOPO_RELIEF", help: "Folder of LINZ's relief shade TIFFs (<SHEET>_reliefshade.tiff)")
+    pub relief: Option<str>
+    @cli.Command(default: "0.5,0.5", help: "Where the artwork lies from where a sheet's file puts it, in pixels: east,south")
+    pub registration: List<f64>
+    @cli.Command(last_wins: true, env: "TOPO_FONTS", help: "Folder of the font files that the style names")
+    pub fonts: Option<str>
+    @cli.Command(last_wins: true, env: "TOPO_SYMBOLS", help: "Folder of the SVG symbols")
+    pub symbols: Option<str>
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Product { Topo50, Topo250 }
+
+/// Values with commas between them. Its default may hold several, as that of a `Vec` with a `delimiter` may not.
+pub struct List<T> { pub items: Vec<T> }
+
+impl<T: cli.Value> cli.Value for List<T> {
+    fn kind() -> cli.Kind { .Many }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        let items: Vec<T> = []
+        for text in texts {
+            for word in text.split(",") { items.push(T.read([word.clone()])?) }
+        }
+        List { items }
+    }
+    fn choices() -> Vec<str> { T.choices() }
+}
+
+/// Part of one of LINZ's sheets, and what to draw of it.
+@derive(cli.Command)
+pub struct Target {
+    @cli.Command(help: "Sheet code, such as BP25")
+    pub sheet: str
+    @cli.Command(delimiter: ",", help: "Window in the sheet's pixels, 300 to the inch: x,y,width,height. Default: the whole sheet")
+    pub window: Vec<u32>
+    @cli.Command(delimiter: ",", help: "Draw only the layers whose id starts with one of these")
+    pub layers: Vec<str>
+}
+
+@derive(cli.Command)
+pub enum Command {
+    @cli.Command(help: "Draw a window and write it as a PNG")
+    Render(RenderArgs)
+    @cli.Command(help: "List sheet windows that show examples of a kind of feature, newest editions first")
+    Find(FindArgs)
+    @cli.Command(help: "Draw a window on the GPU and compare it with the CPU's picture and LINZ's sheet")
+    Gpu(GpuArgs)
+    @cli.Command(help: "Describe a pack: its tiles, their sizes and what each holds")
+    PackInfo(PackInfoArgs)
+    @cli.Command(help: "Build a pack of tiles that covers a window of a sheet, or whole sheets")
+    Pack(PackArgs)
+    @cli.Command(help: "Score sample windows of several sheets and write an HTML report")
+    Report(ReportArgs)
+    @cli.Command(help: "Build the walking network from LINZ's roads and tracks and DOC's track records")
+    Network(NetworkArgs)
+    @cli.Command(help: "Describe a network file, decoding every tile")
+    NetInfo(NetInfoArgs)
+    @cli.Command(help: "The walking way between two points: \"lat,lon\" or NZTM \"east,north\"")
+    Route(RouteArgs)
+    @cli.Command(help: "Draw a window and compare it with LINZ's sheet")
+    Compare(CompareArgs)
+}
+
+/// What the program was told, by its command line and its environment. `topo help COMMAND` is `topo COMMAND --help`,
+/// and a bare `topo` shows the help too, as a mistake.
+priv fn read_args() -> Args needs { std.sys.Env } fails { cli.Usage } {
+    let words = std.os.args()
+    if words.is_empty() {
+        return cli.parse<Args>(["--help"]) catch { usage => fail cli.Usage { code: 2, ..usage } }
+    }
+    if words[0] == "help" {
+        let command = words.view_of()[1..].to_vec()
+        command.push("--help")
+        return cli.parse<Args>(command)?
+    }
+    let args = cli.try_parse_env_as<Args>("topo", "")?
+    if args.command is .Pack(a) && a.refusal() is .Some(why) { fail cli.refuse("error: $why\n\nFor more information, try '--help'.") }
+    args
+}

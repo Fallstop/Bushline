@@ -1,0 +1,14 @@
+namespace tool
+
+/// Why a command cannot do what it was asked, in words for the person who asked.
+@derive(Show)
+pub struct Trouble { pub why: str }
+
+/// What is wrong with a pack, or with a tile of it.
+priv fn pack_trouble(file: str, e: topo.PackError) -> Trouble {
+    Trouble { why: match e {
+        .NotAPack => "$file: not a pack"
+        .Version(v) => "$file: version $v of the format, which is not read"
+        _ => "$file: damaged ($e)"
+    } }
+}

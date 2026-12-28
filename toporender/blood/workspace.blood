@@ -1,6 +1,7 @@
 Workspace {
     members: [
         "topo", "carto", "foundry", "linz", "proof"
+        "tool"
         "net", "net/write", "net/make", "net/tool", "net/web"
         "watch", "vulkan", "bench", "app", "web", "web/check"
     ]

@@ -1,0 +1,22 @@
+namespace tool
+
+/// The C library of Zstandard.
+priv shareable extern service Zstd {
+    fn bound(len: u64) -> u64 = "ZSTD_compressBound";
+    fn compress(mut out: [u8], raw: [u8], level: i32) -> u64 = "ZSTD_compress";
+}
+
+/// The hardest setting whose frames any reader takes without being asked for more memory.
+priv const LEVEL: i32 = 19
+
+/// Compresses as small as the C library can, for files that are made once and fetched often.
+pub layer Compressor.Hard: carto.Compressor needs { Zstd } {
+    fn compress(raw: [u8]) -> Vec<u8> {
+        let out: Vec<u8> = Vec.filled(Zstd.bound(raw.len()), 0)
+        let len = Zstd.compress(mut out, raw, LEVEL)
+        // An error is a number close to the largest there is. With this much room only a lack of memory gives one.
+        assert len <= out.len()
+        out.truncate(len)
+        out
+    }
+}

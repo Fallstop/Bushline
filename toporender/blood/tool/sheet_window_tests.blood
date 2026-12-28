@@ -1,0 +1,8 @@
+namespace tool
+
+test "a window has four numbers or none" {
+    assert window_numbers([])?.is_none()
+    assert window_numbers([1, 2, 3, 4])? == .Some((1u32, 2u32, 3u32, 4u32))
+    let many: Vec<u32> = [1, 2, 3, 4, 5]
+    for len in [1u64, 2, 3, 5] { assert (try window_numbers(many.view_of()[..len])).is_err() }
+}

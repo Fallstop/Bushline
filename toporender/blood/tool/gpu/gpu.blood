@@ -1,0 +1,20 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct GpuArgs {
+    pub target: Target
+    @cli.Command(default: "1", help: "Pixels drawn to a pixel of the sheet")
+    pub zoom: f64
+    @cli.Command(help: "Draw the tiles of this pack, not LINZ's data itself")
+    pub pack: Option<str>
+    @cli.Command(short: "o", help: "Folder for gpu.png, cpu.png and gpu-vs-cpu.png")
+    pub out: str
+}
+
+/// `topo gpu`: a window as the app and the website draw it, against the CPU's picture and LINZ's sheet.
+priv fn run_gpu(args: GpuArgs, common: Common)
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, vulkan.Driver }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, Trouble }
+{
+    fail Trouble { why: "gpu is not written yet" }
+}

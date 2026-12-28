@@ -1,0 +1,20 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct NetworkArgs {
+    @cli.Command(help: "Bushline's doc-tracks.geojson. Without it the network is LINZ's lines alone")
+    pub doc: Option<str>
+    @cli.Command(default: "16000", help: "Edge of a tile in metres")
+    pub tile_size: f64
+    @cli.Command(default: "0.5", help: "Step of the lattice in metres")
+    pub quantum: f64
+    @cli.Command(default: "1", help: "Points this close to the simplified line are left out, metres")
+    pub simplify: f64
+    @cli.Command(help: "What the file says its data is as of. Default: the date of the DOC snapshot, from its folder's name")
+    pub stamp: Option<str>
+    @cli.Command(short: "o", help: "The network file to write")
+    pub out: str
+}
+
+/// `topo network`: the walking network of the GeoPackages below `data`.
+priv fn run_network(args: NetworkArgs, data: str) fails { Trouble } { fail Trouble { why: "network is not written yet" } }

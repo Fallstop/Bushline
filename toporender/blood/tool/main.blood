@@ -1,0 +1,46 @@
+namespace tool
+
+/// The `topo` program. It ends with 0, with 1 when a command could not do its work, and with 2 when the command line
+/// makes no sense.
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = read_args() catch { usage => return cli.report(move usage) }
+    provide { std.tasks.PoolTasks, linz.Libm, vulkan.Driver, Zstd, Compressor.Hard } {
+        try {
+            run(args)?
+            0
+        } catch {
+            Trouble { why } => complain(why)
+            std.sys.IoError { path, kind } => complain("$path: $kind")
+            carto.SourceError { why } => complain(why)
+            carto.StyleError { why } => complain("the style: $why")
+            carto.BlockError { why } => complain(why)
+            e => complain("the style's fonts: $e")
+        }
+    }
+}
+
+priv fn complain(why: str) -> u8 needs { std.sys.Stdio } {
+    say("Error: $why")
+    1
+}
+
+/// What several commands fail with is told by its own type here. Whatever else goes wrong a command puts in words
+/// itself, as `Trouble`.
+priv fn run(args: Args)
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm, vulkan.Driver, carto.Compressor }
+fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError, carto.FontError, carto.BlockError }
+{
+    let common = args.common
+    match args.command {
+        .Render(a) => run_render(a, common)?
+        .Compare(a) => run_compare(a, common)?
+        .Report(a) => run_report(a, common)?
+        .Find(a) => run_find(a, common)?
+        .Gpu(a) => run_gpu(a, common)?
+        .Pack(a) => run_pack(a, common)?
+        .PackInfo(a) => run_pack_info(a)?
+        .Network(a) => run_network(a, common.folders().data)?
+        .NetInfo(a) => run_net_info(a)?
+        .Route(a) => run_route(a)?
+    }
+}

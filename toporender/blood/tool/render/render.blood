@@ -1,0 +1,30 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct RenderArgs {
+    pub target: Target
+    @cli.Command(default: "1", help: "Pixels drawn to a pixel of the sheet (2 is 600 to the inch)")
+    pub zoom: f64
+    @cli.Command(short: "o", help: "The PNG file to write")
+    pub out: str
+}
+
+/// `topo render`: a window as a picture with smooth edges.
+priv fn run_render(args: RenderArgs, common: Common)
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, carto.FontError, Trouble }
+{
+    let session = Session.open(common)?
+    let library = session.library()?
+    defer linz.Library.close(move library)
+    let window = session.sheet_window(args.target)?.view(session, args.zoom)?
+
+    let start = std.sys.Clock.now()
+    let scene = carto.Scene.new()
+    session.draw(library, mut carto.Builder.new(), window, args.target.layers, mut scene)?
+    let built = std.sys.Clock.now()
+    let picture = proof.render(scene, proof.Stock.of(session.kit, scene)?, window, .Smooth)
+    write_file(args.out, picture.png())?
+    let drawn = std.sys.Clock.now()
+    say("${scene.marks.len()} items; scene ${took(built - start)}, raster ${took(drawn - built)} -> ${args.out}")
+}
