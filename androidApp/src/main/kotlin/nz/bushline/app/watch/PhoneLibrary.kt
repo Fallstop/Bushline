@@ -1,9 +1,6 @@
 package nz.bushline.app.watch
 
 import android.util.Log
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import nz.bushline.app.library.LibraryStore
 import nz.bushline.app.library.WristThings
@@ -22,16 +19,21 @@ class PhoneLibrary(private val library: LibraryStore, private val routes: WalkRo
 
     private val walks get() = library.walks.value.filter { it.finished && it.fixCount > 0 }
 
-    override suspend fun rows(): List<WatchRow> = coroutineScope {
+    override suspend fun rows(): List<WatchRow> {
         val newest = (library.state.value.routes + walks).sortedByDescending { if (it is SavedRoute) it.updatedMillis else (it as RecordingSummary).startedMillis }.take(ListTopic.MOST)
+        val made = made(newest.filterIsInstance<SavedRoute>())
         val listed = newest.filterIsInstance<RecordingSummary>()
-        newest.map { async { if (it is SavedRoute) WatchRow.of(it, minutes(it)) else WatchRow.of(it as RecordingSummary, listed) } }.awaitAll()
+        return newest.map { if (it is SavedRoute) WatchRow.of(it, made[it.id]) else WatchRow.of(it as RecordingSummary, listed) }
     }
 
-    /** As the watch says it of the route itself, so the route is made. That can take longer than a list may, and is then there the next time. A large one is not opened for it. */
-    private suspend fun minutes(route: SavedRoute): Double? {
-        if (route.archive != null) return null
-        return withTimeoutOrNull(TIMES_MS) { routes.saved(route) { it } }?.let { WatchRoute.decode(it).minutes }
+    /**
+     * The routes as the watch will get them, for a row says the same distance and time. One after another: their heights are read so, and each
+     * waits only a while for its own. Those that a list cannot wait for are there the next time. A large one is not opened for it.
+     */
+    private suspend fun made(saved: List<SavedRoute>): Map<String, WatchRoute> = HashMap<String, WatchRoute>().also { made ->
+        withTimeoutOrNull(TIMES_MS) {
+            for (route in saved) if (route.archive == null) routes.saved(route) { it }?.let { made[route.id] = WatchRoute.decode(it) }
+        }
     }
 
     override suspend fun route(from: Int, id: Int): WalkRoute {

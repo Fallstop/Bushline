@@ -5,6 +5,7 @@ import nz.bushline.shared.geo.Nztm
 import nz.bushline.shared.plan.RecordingSummary
 import nz.bushline.shared.plan.SavedRoute
 import nz.bushline.shared.watch.WatchLine
+import nz.bushline.shared.watch.WatchRoute
 import nz.bushline.shared.watch.WatchWriter
 import java.time.ZoneId
 import java.util.zip.CRC32
@@ -38,11 +39,11 @@ class WatchRow(val id: Int, private val kind: Int, private val start: LatLon?, v
         /** What the watch knows a recorded walk by: when it began, in seconds. */
         fun id(walk: RecordingSummary): Int = (walk.startedMillis / 1000).toInt()
 
-        /** [minutes] is the time it takes, or null while that is not known. */
-        fun of(route: SavedRoute, minutes: Double?): WatchRow {
+        /** [made] is the route as the watch gets it, or null while that is not there. */
+        fun of(route: SavedRoute, made: WatchRoute?): WatchRow {
             val start = route.archive?.outline?.firstOrNull()?.firstOrNull() ?: route.waypoints.firstOrNull()
             return WatchRow(id(route), ROUTE, start?.latLon, WatchWords.plain(route.name).ifEmpty { "Route" },
-                listOfNotNull(WatchWords.distance(route.length), minutes?.let(WatchWords::walk)).joinToString())
+                listOfNotNull(WatchWords.distance(made?.metres ?: route.length), made?.minutes?.let(WatchWords::walk)).joinToString())
         }
 
         /** With its day, which tells two walks from one hut apart, and the time as well where [others] have the same name and day. */

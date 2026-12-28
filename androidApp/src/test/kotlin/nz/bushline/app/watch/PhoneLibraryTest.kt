@@ -3,10 +3,20 @@ package nz.bushline.app.watch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import nz.bushline.app.elevation.DemFixture
 import nz.bushline.app.library.LibraryStore
 import nz.bushline.app.tracking.JournalBatch
 import nz.bushline.app.tracking.SessionJournal
+import nz.bushline.shared.elevation.DemAlignment
+import nz.bushline.shared.elevation.DemProfileResult
+import nz.bushline.shared.elevation.DemProfiles
+import nz.bushline.shared.elevation.DemSampler
+import nz.bushline.shared.elevationpolicy.PolicyDate
+import nz.bushline.shared.elevationpolicy.SourceKind
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Nztm
 import nz.bushline.shared.geo.NztmPoint
@@ -58,6 +68,15 @@ class PhoneLibraryTest {
     private fun store(active: String? = null) = LibraryStore(library, recordings, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined) { active }.also { runBlocking { it.start().join() } }
     private fun LibraryStore.keep(vararg routes: SavedRoute) = apply { runBlocking { for (route in routes) saveRoute(route, null) } }
     private fun phone(store: LibraryStore = store()) = PhoneLibrary(store, WalkRoutes(worker, WatchStays({ null }, { null }, { null }), { _, _ -> null }, { 0 }))
+    /** With an elevation service that reads one line at a time, as the app's does. */
+    private fun withHeights(store: LibraryStore, ms: Long): PhoneLibrary {
+        val one = Mutex()
+        val index = DemFixture.index()
+        return PhoneLibrary(store, WalkRoutes(worker, WatchStays({ null }, { null }, { null }), { line, _ ->
+            one.withLock { delay(ms) }
+            (DemProfiles.build(listOf(line), DemSampler(index, DemFixture.tiles(index)), DemAlignment(SourceKind.GNSS, "r1", "c".repeat(64)), PolicyDate(2026, 12, 28)) as DemProfileResult.Ready).profile
+        }) { 0 })
+    }
     private fun PhoneLibrary.names() = runBlocking { rows() }.map { it.name }
     private fun PhoneLibrary.blob(from: Int, id: Int) = (runBlocking { route(from, id) } as WalkRoute.Found).blob
     private fun PhoneLibrary.why(from: Int, id: Int) = (runBlocking { route(from, id) } as WalkRoute.None).why
@@ -82,6 +101,25 @@ class PhoneLibraryTest {
         val route = WatchRoute.decode(phone.blob(RouteTopic.SAVED, row.id))
         assertEquals(row.note, listOf(WatchWords.distance(route.metres), WatchWords.walk(route.minutes)).joinToString())
         assertEquals("Route a", route.name)
+    }
+
+    @Test fun itIsSoAlsoForOneWithAGapAsLongAsTheRest() {
+        val far = line(100).last().latLon
+        val phone = phone(store().keep(route("two", 9, leg(line(100)), Leg(LegMode.STRAIGHT, listOf(Pt.of(far), Pt.of(at(6000.0)))), leg(line(100, east = 6000.0)))))
+        val row = runBlocking { phone.rows() }.single()
+        val route = WatchRoute.decode(phone.blob(RouteTopic.SAVED, row.id))
+        assertEquals(row.note, listOf(WatchWords.distance(route.metres), WatchWords.walk(route.minutes)).joinToString())
+    }
+
+    @Test fun theHeightsOfManyRoutesAreReadInTurnAndNoneGoesWithout() {
+        val west = Nztm.forward(LatLon(-43.7, 169.95))
+        val lines = List(30) { k -> leg(List(60) { Pt.of(Nztm.inverse(NztmPoint(west.easting + it * 50, west.northing + k))) }) }
+        val phone = withHeights(store().keep(*Array(30) { route("$it", 1000L - it, lines[it]) }), ms = 100)
+        // Those that it did not get to are there the next time.
+        val asked = (1..5).map { runBlocking { phone.rows() } }.takeWhile { rows -> rows.any { ", " !in it.note } }.size
+        val without = runBlocking { phone.rows() }.filter { WatchRoute.decode(phone.blob(RouteTopic.SAVED, it.id)).heights.isEmpty() }
+        assertEquals(emptyList<String>(), without.map { it.name })
+        assertTrue("$asked", asked < 5)
     }
 
     @Test fun anArchivedRouteOf100000PointsIsNotOpenedForTheListAndIsForItself() {
