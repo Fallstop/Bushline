@@ -28,7 +28,7 @@ limited to 32 MiB. Animated AVIF is not a map-tile format and is rejected.
 ## Vector Topo host
 
 `topo_host.cpp` is compiled into MapLibre's core. It implements a custom layer host that forwards
-MapLibre's callbacks to the app's Topo layer (`toporender/crates/topo-android`) together with what the
+MapLibre's callbacks to the app's Topo layer (`toporender/blood/app`) together with what the
 public custom-layer parameters leave out: the Vulkan instance, the graphics queue family and the
 framebuffer's size. The renderer finds it by name (`bushline_topo_host_new`), so `version-script.in`
 (MapLibre's, with that one symbol added) exports it. One line of MapLibre itself is edited, by `build.py`:

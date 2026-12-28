@@ -29,7 +29,7 @@ OVERLAYS = {"image.cpp": "platform/android/src/image.cpp", "version-script.in": 
 # Small edits to MapLibre's sources: path, the upstream text, its replacement. Neither text may contain
 # the other, so a tree is in exactly one state or is refused.
 EDITS = [
-    # The vector Topo renderer (wgpu) shares MapLibre's Vulkan device and needs Vulkan 1.1, which
+    # The vector Topo renderer shares MapLibre's Vulkan device and needs Vulkan 1.1, which
     # Android 13 guarantees.
     ("src/mln/vulkan/renderer_backend.cpp",
      '"maplibre-native", 1, "maplibre-native", 1, VK_API_VERSION_1_0)',
