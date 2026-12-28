@@ -57,7 +57,7 @@ priv fn library_worker(
 ) needs { std.sys.Fs, Libm } {
     let out = carto.Table.new()
     let l = Library.open(folder, [carto.Named { name: "maps", value: "a.gpkg" }]) catch {
-        _ => {
+        carto.SourceError { .. } => {
             let _ = wrong.fetch_add(1000, .Relaxed)
             return
         }
