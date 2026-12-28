@@ -1,0 +1,136 @@
+namespace carto
+
+/// The rays of some lines, for rooms 1.1 deep.
+priv fn plot_rays(lines: [Vec<topo.Ground>]) -> Rays {
+    let rays = rays_new()
+    rays_clear(mut rays, 1.1)
+    for line in lines { rays_add(mut rays, line) }
+    rays_sort(mut rays)
+    rays
+}
+
+/// A line moved out by 0.4 where the outline is narrower than 1.1 behind it.
+priv fn plot_room(line: [topo.Ground], all: Rays, drawn: Rays) -> Vec<topo.Ground> {
+    let (work, out) = (room_work_new(), Vec<topo.Ground>.new())
+    make_room(Room { all, drawn: .Some(drawn), depth: 1.1, shift: 0.4, piece: 0.8 }, line, mut work, mut out)
+    out
+}
+
+/// A clockwise box from nought, `w` by `h`: its inside is on the right.
+priv fn plot_boxed(w: f64, h: f64) -> Vec<topo.Ground> { plot([0.0, 0.0, 0.0, h, w, h, w, 0.0, 0.0, 0.0]) }
+
+test "a narrow outline moves out and a wide one stays" {
+    // It is 1.5 across with both long sides drawn, so each has 0.75 to itself.
+    let thin = plot_boxed(20.0, 1.5)
+    let all = plot_rays([thin.clone()])
+    let moved = plot_room(thin, all, all)
+    assert moved[0] == moved[moved.len() - 1]
+    let box = box_of(moved)
+    assert (box.min_y + 0.4).abs() < 1e-9 && (box.max_y - 1.9).abs() < 1e-9
+    // With the far side cut away, as at a coast, the near one has all 1.5, which is enough.
+    let near = plot([0.0, 0.0, 0.0, 1.5, 20.0, 1.5])
+    assert plot_room(near, all, plot_rays([near.clone()])) == near
+    // Even so, 1.0 across is too little.
+    let thinner = plot([0.0, 0.0, 0.0, 1.0, 20.0, 1.0])
+    let out = plot_room(thinner, plot_rays([plot_boxed(20.0, 1.0)]), plot_rays([thinner.clone()]))
+    assert (box_of(out).max_y - 1.4).abs() < 1e-9
+    // A wide one stays, and its corners do not count as narrow.
+    let wide = plot_boxed(20.0, 10.0)
+    assert plot_room(wide, plot_rays([wide.clone()]), plot_rays([wide.clone()])) == wide
+}
+
+/// The lines of a tooth of 1 and a bar of 2 half-way down it, repeated along `line` and bent to follow it.
+priv fn plot_bent(line: [f64], interval: f64, start: f64, smooth: f64) -> Vec<Vec<topo.Ground>> fails { SourceError, StyleError } {
+    let lines = plot_table("db.lines", [])
+    add_line_row(mut lines, line, [])
+    let sheet = plot_sheet([plot_layer("teeth", "db.lines", [plot_markers(1, MarkersDef { symbol: "tooth", interval, start: .Some(start), smooth, bend: true })])])
+    let part = PartDef { shape: .Data("M 0 0 L 0 1 M 0 0.5 L 2 0.5"), stroke: .Some("black") }
+    sheet.symbols = [Named { name: "tooth", value: SymbolDef { parts: [part] } }]
+    stroke_lines(plot_with(Kit.of(sheet, [], [])?, [lines], [])?, 0)
+}
+
+priv fn is_near(line: [topo.Ground], xy: [f64]) -> bool {
+    let want = plot(xy)
+    if line.len() != want.len() { return false }
+    for i in 0..line.len() { if metres(line[i], want[i]) >= 1e-9 { return false } }
+    true
+}
+
+test "a bent symbol turns the corner with its line" {
+    // East, then south: the right of the way is south, then west.
+    let line: [f64; 6] = [0.0, 0.0, 10.0, 0.0, 10.0, -10.0]
+    let bent = plot_bent(line, 100.0, 9.0, 0.0)?
+    // The tooth hangs square to its segment, and the bar turns the corner on the line that halves it.
+    let c = 10.0 - 0.5 * 0.5f64.sqrt()
+    assert bent.len() == 2 && is_near(bent[0], [9.0, 0.0, 9.0, -1.0]) && is_near(bent[1], [9.0, -0.5, c, c - 10.0, 9.5, -1.0])
+    // Smoothed, the bar is carried round in steps and still ends square to the line.
+    let round = plot_bent(line, 100.0, 9.0, 0.25)?
+    assert round[1].len() > 5 && metres(round[1][round[1].len() - 1], plot_at(9.5, -1.0)) < 1e-9
+    // A tooth on the corner stands on the line that halves it.
+    let half = 0.5 * 0.5f64.sqrt()
+    assert is_near(plot_bent(line, 100.0, 10.0, 0.0)?[0], [10.0, 0.0, c - half, 2.0 * (c - 10.0)])
+    // What would pass the end is cut off there.
+    let end = plot_bent(line, 100.0, 19.0, 0.0)?
+    assert end.len() == 2 && is_near(end[1], [9.5, -9.0, 9.5, -10.0])
+    // Round a ring the repeats stretch to fit: 3 of 12 round a square of 10, not 4 of 9.
+    let ring = plot_bent([0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], 12.0, 5.0, 0.0)?
+    assert ring.len() == 6 && is_near(ring[2], [40.0 / 3.0 - 10.0, 10.0, 40.0 / 3.0 - 10.0, 9.0])
+}
+
+/// Where dots go along a line east for 10 m and then north for 6.
+priv fn plot_placed(move markers: MarkersDef) -> Vec<Stamp> fails { SourceError, StyleError } {
+    let lines = plot_table("db.lines", [])
+    add_line_row(mut lines, [0.0, 0.0, 10.0, 0.0, 10.0, 6.0], [])
+    let sheet = plot_sheet([plot_layer("dots", "db.lines", [plot_markers(1, move markers)])])
+    sheet.symbols = [Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Circle { cx: 0.0, cy: 0.0, r: 1.0 }, fill: .Some("red") }] } }]
+    let stamps: Vec<Stamp> = []
+    for s in plot_with(Kit.of(sheet, [], [])?, [lines], [])?.stamps { stamps.push(s) }
+    stamps
+}
+
+test "markers are placed as asked and turned with their line" {
+    let cases: [(Placement, Vec<f64>); 7] = [
+        // Half an interval in, and then every 5.
+        (.Interval, [2.5, 0.0, 7.5, 0.0, 10.0, 2.5])
+        // As near 5 apart as fits 16 with one at each end.
+        (.Fit, [0.0, 0.0, 4.0, 0.0, 8.0, 0.0, 10.0, 2.0, 10.0, 6.0])
+        (.Vertex, [0.0, 0.0, 10.0, 0.0, 10.0, 6.0]), (.First, [0.0, 0.0]), (.Last, [10.0, 6.0]), (.Ends, [0.0, 0.0, 10.0, 6.0]), (.Center, [8.0, 0.0])
+    ]
+    for (placement, xy) in cases {
+        let (stamps, at) = (plot_placed(MarkersDef { symbol: "dot", placement, interval: 5.0 })?, Vec<topo.Ground>.new())
+        for s in stamps {
+            at.push(s.at)
+            // Paper's y runs down, so north is a quarter turn back.
+            assert s.angle == if s.at.y > 0.0 { (-std.f64.PI / 2.0).to_f32() } else { 0.0f32 }
+        }
+        assert is_near(at, xy)
+    }
+    // From a start of its own, moved to the left, and not turned.
+    let moved = plot_placed(MarkersDef { symbol: "dot", interval: 9.0, start: .Some(4.0), offset: 1.0, rotate: false, scale: 2.0 })?
+    assert moved.len() == 2 && moved[0].at == plot_at(4.0, 1.0) && moved[0].angle == 0.0 && moved[0].scale == 2.0 && moved[1].at == plot_at(9.0, 5.0) && moved[1].angle == 0.0
+    assert plot_placed(MarkersDef { symbol: "dot" })?.is_empty()
+}
+
+test "a marker inside a narrow polygon shrinks to its room" {
+    let areas = plot_table("db.areas", [])
+    add_area_row(mut areas, [0.0, 0.0, 40.0, 0.0, 40.0, 3.0, 0.0, 3.0, 0.0, 0.0], [])
+    let teeth = MarkersDef { symbol: "dot", placement: .Center, inward: .Some(4.0) }
+    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth)])])
+    sheet.symbols = [Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Rect { x: -1.0, y: 0.0, w: 2.0, h: 4.0 }, fill: .Some("red") }] } }]
+    let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
+    // Of the 4 it is deep there are 3 behind it, less what is kept free.
+    assert scene.stamps.len() == 1 && scene.stamps[0].scale == ((3.0 - MARKER_GAP) / 4.0).to_f32()
+}
+
+test "a name runs along its river from left to right" {
+    let (rivers, names) = (plot_table("db.rivers", ["kind"]), plot_table("db.names", ["len"]))
+    add_line_row(mut rivers, [100.0, 1.0, 0.0, 1.0], [.Text("drain")])
+    add_line_row(mut rivers, [100.0, 0.0, 0.0, 0.0], [.Text("river")])
+    add_point_row(mut names, 50.0, 3.0, [.Num(20.0)])
+    add_point_row(mut names, 50.0, 90.0, [.Num(20.0)])
+    let layer = plot_layer("names", "db.names", [plot_stroke(1)])
+    layer.snap = .Some(SnapDef { source: "db.rivers", filter: .Some("kind = 'river'"), radius: 5.0, length: "len" })
+    // The point that is far from any river stays a point, which has no line to draw.
+    let scene = plot_scene([layer], [rivers, names])?
+    assert scene.marks.len() == 1 && stroke_lines(scene, 0) == [plot([40.0, 0.0, 60.0, 0.0])]
+}
