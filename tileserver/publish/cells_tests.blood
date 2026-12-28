@@ -1,0 +1,101 @@
+namespace tiles
+
+test "every tile of a layer is in the one archive for it, and the same tiles make the same objects" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let configs = fixture_layers("$dir/in")?
+        assemble("$dir/a", fixture_order("one", configs))?
+        assemble("$dir/b", fixture_order("two", configs))?
+        let (state, _) = Snapshot.current("$dir/a")?
+        let (other, _) = Snapshot.current("$dir/b")?
+        assert state.objects.len() == 6 && other.objects.len() == 6
+        for object in state.objects.keys() {
+            assert other.objects.contains(object)
+            assert std.sys.Fs.read(object.path("$dir/a"))? == std.sys.Fs.read(object.path("$dir/b"))?
+        }
+        for (id, input) in [("osm", "vector"), ("png", "picture")] {
+            let layer = state.layers.get_view("one/t/$id") ?? fail std.NotFound {}
+            for (tile, bytes) in fixture_tiles("$dir/in/$input.pmtiles")?.into_entries() {
+                let Spot { z, x, y } = Spot.of(tile) ?? fail std.NotFound {}
+                let source = layer.source(z, x, y) ?? fail std.NotFound {}
+                assert fixture_tiles((Named { kind: .Archive, tag: source.archive }).path("$dir/a"))?.get(tile)? == bytes
+            }
+            let index: CellsFile = fixture_read("$dir/a/releases/one/layers/$id/cells.json")?
+            let zooms = index.cells.map({ c => (c.x, c.y, c.minzoom, c.maxzoom) })
+            assert zooms == [(0, 0, 12, 12), (1, 0, 12, 13)]
+        }
+        assert fixture_says("$dir/a", fixture_order("one", configs)) == "release already exists (immutable)"
+    }
+}
+
+/// A list of cells with one of the four tiles' cells in each line.
+priv fn cells_list(dir: str, name: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    save("$dir/$name-cells.json", text)?
+    fixture_layer(dir, name, "\"cells\":\"$dir/$name-cells.json\"")?
+}
+
+test "cells given one by one make the objects one archive does, and keep their own sources" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers("$dir/in")?
+        let whole = fixture_layer(dir, "png", "\"input\":\"$dir/in/picture.pmtiles\"")?
+        assemble("$dir/a", fixture_order("one", [whole]))?
+        let index: CellsFile = fixture_read("$dir/a/releases/one/layers/png/cells.json")?
+        let layer: LayerFile = fixture_read("$dir/a/releases/one/layers/png.json")?
+        let above = layer.bushline.overview ?? fail std.NotFound {}
+        let made: Vec<Tag> = [above.sha256, index.cells[0].sha256, index.cells[1].sha256]
+        let paths = made.map({ tag => (Named { kind: .Archive, tag }).path("$dir/a") })
+        let first = "{\"x\":0,\"y\":0,\"path\":\"${paths[1]}\",\"sourceIds\":[\"test\"]}"
+        let second = "{\"x\":1,\"y\":0,\"path\":\"${paths[2]}\",\"sourceIds\":[\"test\"]}"
+        let overview = "\"overview\":\"${paths[0]}\""
+
+        // Listed the other way round, they are published in order.
+        assemble("$dir/b", fixture_order("two", [cells_list(dir, "png", "{$overview,\"cells\":[$second,$first]}")?]))?
+        let again: CellsFile = fixture_read("$dir/b/releases/two/layers/png/cells.json")?
+        assert std.json.encode(again.cells) == std.json.encode(index.cells)
+        let same: LayerFile = fixture_read("$dir/b/releases/two/layers/png.json")?
+        assert same.bushline.overview == .Some(above) && same.minzoom == 11 && same.maxzoom == 13
+        // The tile of zoom 11 reaches further south than the cells, and does not count here.
+        assert same.bounds[0] == -180.0 && same.bounds[2] == layer.bounds[2] && same.bounds[3] == layer.bounds[3] && same.bounds[1] > layer.bounds[1]
+
+        // Two sources in the layer, one for each cell.
+        let two = "\"sources\":[$FIXTURE_SOURCE,${FIXTURE_SOURCE.replace("\"test\"", "\"more\"")}]"
+        let config = cells_list(dir, "png", "{\"overview\":null,\"cells\":[$first,${second.replace("[\"test\"]", "[\"more\"]")}]}")?
+        save(config, (std.bytes.to_str(std.sys.Fs.read(config)?) ?? "").replace("\"sources\":[$FIXTURE_SOURCE]", two))?
+        assemble("$dir/b", fixture_order("three", [config]))?
+        let apart: CellsFile = fixture_read("$dir/b/releases/three/layers/png/cells.json")?
+        assert apart.cells.map({ c => c.source_ids.clone() }) == [["test"], ["more"]]
+
+        for (list, why) in [
+            ("{\"cells\":[]}", "cells manifest has no cells"),
+            ("{\"cells\":[$first,$first]}", "duplicate cell 0/0"),
+            ("{\"cells\":[${first.replace("\"x\":0", "\"x\":1")}]}", "${paths[1]}: tile 12/0/0 is outside cell 1/0"),
+            ("{\"cells\":[${first.replace("\"y\":0", "\"y\":1")}]}", "${paths[1]}: tile 12/0/0 is outside cell 0/1"),
+            ("{\"cells\":[${first.replace("[\"test\"]", "[\"other\"]")}]}", "cell 0/0 sourceIds must be non-empty layer source IDs"),
+            ("{\"cells\":[${first.replace("[\"test\"]", "[]")}]}", "cell 0/0 sourceIds must be non-empty layer source IDs"),
+            ("{\"cells\":[${first.replace(paths[1], paths[0])}]}", "${paths[0]}: tile 11/0/0 is outside cell 0/0"),
+            ("{\"cells\":[${first.replace(paths[1], "$dir/none")}]}", "cell $dir/none: No such file or directory"),
+            ("{\"overview\":\"${paths[1]}\",\"cells\":[$first]}", "overview tile at z12 is not below cellZoom"),
+        ] { assert fixture_says("$dir/b", fixture_order("four", [cells_list(dir, "png", list)?])) == why }
+        let mixed = "{\"cells\":[$first,${second.replace(paths[2], "$dir/in/vector.pmtiles")}]}"
+        assert fixture_says("$dir/b", fixture_order("four", [cells_list(dir, "png", mixed)?])) == "archives differ in tile type or compression"
+        let both = fixture_layer(dir, "png", "\"input\":\"$dir/in/picture.pmtiles\",\"cells\":\"$dir/png-cells.json\"")?
+        assert fixture_says("$dir/b", fixture_order("four", [both])) == "set exactly one of input and cells"
+        assert Snapshot.current("$dir/b")?.0.releases == ["three"]
+    }
+}
+
+test "an object with other bytes than its name says stops the release" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let configs = fixture_layers("$dir/in")?
+        assemble(dir, fixture_order("one", configs))?
+        let index: CellsFile = fixture_read("$dir/releases/one/layers/png/cells.json")?
+        save((Named { kind: .Archive, tag: index.cells[0].sha256 }).path(dir), "damaged")?
+        assert fixture_says(dir, fixture_order("two", configs)) == "existing object corrupt"
+        assert Snapshot.current(dir)?.0.releases == ["one"]
+    }
+}

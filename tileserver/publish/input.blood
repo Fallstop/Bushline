@@ -1,0 +1,132 @@
+namespace tiles
+
+/// An archive that tiles are taken from. Close it after use.
+pub linear struct Input {
+    priv fd: std.os.Fd
+    pub path: str
+    pub header: Header
+    /// What its tiles are and how each is packed.
+    pub format: Format
+    pub compression: Compression
+    /// What its metadata says of the layers in vector tiles, in JSON, or `null`.
+    pub vector_layers: str
+    priv root: Vec<Entry>
+}
+
+/// Leaf directories may point to further ones, so many times.
+priv const MOST_LEVELS: u64 = 4
+/// Read and written at a time.
+priv const COPY_STEP: u64 = 1024 * 1024
+
+pub fn Input.open(path: str) -> Input needs { std.sys.Fs } fails { BadArchive, std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    try {
+        let size = std.sys.Fs.size(fd)?
+        let header = Header.read(input_bytes(fd, path, Section { at: 0, length: std.num.min(size, HEADER_BYTES) })?, size)?
+        let root = directory_decode(input_bytes(fd, path, header.root)?, header.compression)?
+        let (format, compression) = header.tiles_are()?
+        let vector_layers = if format is .Mvt { input_vector_layers(fd, path, header)? } else { "null" }
+        Input { fd: move fd, path: path.clone(), header, format, compression, vector_layers, root }
+    } catch { e => {
+        std.sys.Fs.close_quiet(move fd)
+        fail e
+    } }
+}
+
+pub fn Input.close(move i: Input) needs { std.sys.Fs } {
+    let Input { fd, .. } = move i
+    std.sys.Fs.close_quiet(move fd)
+}
+
+priv fn input_vector_layers(fd: std.os.Fd, path: str, h: Header) -> str needs { std.sys.Fs } fails { BadArchive, std.sys.IoError } {
+    if h.metadata.length > DIRECTORY_LIMIT { fail BadArchive { what: "metadata exceeds limit" } }
+    let packed = input_bytes(fd, path, h.metadata)?
+    let bytes = match h.compression { .None => packed, .Gzip => archive_unpack(packed)? }
+    try {
+        let all: std.json.Value = json_input(bytes)?
+        if all.get_view("vector_layers") is .Some(layers) { Tidy.of(layers)?.text } else { "null" }
+    } catch { std.json.Bad { .. } => fail BadArchive { what: "the metadata of $path is not JSON" } }
+}
+
+priv fn input_bytes(fd: std.os.Fd, path: str, place: Section) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read_exact_at(fd, place.at, place.length) catch { e => fail std.sys.io(e.kind, path) }
+}
+
+/// Every tile by itself and by id, however the directories group them. They have to be in order and in the header's zooms.
+pub fn Input.tiles(i: Input) -> Vec<Entry> needs { std.sys.Fs } fails { BadArchive, std.sys.IoError } {
+    let out: Vec<Entry> = []
+    i.collect(i.root, 1, mut out)?
+    out
+}
+
+priv fn Input.collect(i: Input, entries: [Entry], level: u64, mut out: Vec<Entry>) needs { std.sys.Fs } fails { BadArchive, std.sys.IoError } {
+    for e in entries {
+        if e.run == 0 {
+            if level == MOST_LEVELS { fail BadArchive { what: "directory nesting exceeds limit" } }
+            let leaf = input_bytes(i.fd, i.path, i.header.leaves.place(e, DIRECTORY_LIMIT)?)?
+            i.collect(directory_decode(leaf, i.header.compression)?, level + 1, mut out)?
+        }
+        for id in e.id..e.id + e.run {
+            if !out.is_empty() && id <= out[out.len() - 1].id { fail BadArchive { what: "overlapping/unsorted tiles" } }
+            let there = Spot.of(id) is .Some(spot) && spot.z >= i.header.min_zoom && spot.z <= i.header.max_zoom
+            if !there { fail BadArchive { what: "tile outside archive zoom range" } }
+            out.push(Entry { id, offset: e.offset, length: e.length, run: 1 })
+        }
+    }
+}
+
+/// Put an archive of some of the tiles among the store's objects, unless it is there already.
+pub fn Input.put(i: Input, store: str, tiles: [Entry]) -> ArchiveRecord
+    needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    let metadata = if i.format is .Mvt { "{\"vector_layers\":${i.vector_layers}}" } else { "{}" }
+    let front = archive_front(i.header, tiles, metadata)?
+    let tag = i.pour(front.bytes, tiles, .None)?
+    let path = (Named { kind: .Archive, tag }).path(store)
+    if std.sys.Fs.exists(path)? {
+        ensure(file_tag(path)? == tag, "existing object corrupt")?
+    } else {
+        std.sys.Fs.make_dir_all("$store/${Kind.Archive.dir()}")?
+        let file = std.sys.AtomicFile.create(path, 0o644)?
+        let written = i.pour(front.bytes, tiles, .Some(file)) catch { e => {
+            file.abort()
+            fail e
+        } }
+        // An object that does not have the bytes its name promises would never be put right.
+        if written != tag {
+            file.abort()
+            fail StoreError { what: "${i.path} changed while it was read" }
+        }
+        file.commit_durable(.Stable)?
+    }
+    ArchiveRecord { bytes: front.size, maxzoom: front.max_zoom.to_u64(), minzoom: front.min_zoom.to_u64(), sha256: tag }
+}
+
+/// The hash of the archive that `front` and the tiles after it make. It is written to `out` too, if there is one.
+priv fn Input.pour(i: Input, front: [u8], tiles: [Entry], out: Option<view std.sys.AtomicFile>) -> Tag
+    needs { std.sys.Fs } fails { BadArchive, std.sys.IoError } {
+    let sum = std.crypto.Sha256.new()
+    sum.update(front)
+    if out is .Some(file) { file.write_all(front)? }
+    let buffer = std.bytes.Bytes.with_capacity(COPY_STEP)
+    let n: u64 = 0
+    while n < tiles.len() {
+        // Tiles that lie one after another are read together.
+        let place = i.header.tiles.place(tiles[n], std.u64.MAX)?
+        n += 1
+        while n < tiles.len() {
+            let next = i.header.tiles.place(tiles[n], std.u64.MAX)?
+            if next.at != place.at + place.length { break }
+            place.length += next.length
+            n += 1
+        }
+        while place.length > 0 {
+            buffer.clear()
+            let got = std.sys.Fs.read_at(i.fd, place.at, std.num.min(place.length, COPY_STEP), mut buffer) catch { e => fail std.sys.io(e.kind, i.path) }
+            if got == 0 { fail std.sys.io(.UnexpectedEof, i.path) }
+            sum.update(buffer)
+            if out is .Some(file) { file.write_all(buffer)? }
+            place = Section { at: place.at + got, length: place.length - got }
+        }
+    }
+    Tag { digest: sum.finish() }
+}

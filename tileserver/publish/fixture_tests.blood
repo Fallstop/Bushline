@@ -1,0 +1,94 @@
+namespace tiles
+
+// An archive of four tiles, as vector tiles or as pictures, and the configs of layers made from it. The tiles are texts:
+// nothing here looks into them.
+
+priv const FIXTURE_SPOTS: [Spot; 4] = [
+    Spot { z: 11, x: 0, y: 0 }, Spot { z: 12, x: 0, y: 0 }, Spot { z: 12, x: 1, y: 0 }, Spot { z: 13, x: 2, y: 0 },
+]
+priv const FIXTURE_SOURCE: str = "{\"id\":\"test\",\"title\":\"Test source\",\"licence\":\"CC-BY-4.0\",\"licenceUrl\":\"https://example.org/\",\"licensors\":[],\"producers\":[]}"
+priv const FIXTURE_TIME: str = "2026-11-01T00:00:00Z"
+
+@derive(Copy, Eq)
+priv enum Sort { Vector, Picture }
+
+priv fn fixture_header(sort: Sort) -> Header {
+    let nowhere = Section { at: 0, length: 0 }
+    let (tile_compression, tile_type): (u8, u8) = if sort is .Vector { (2, 1) } else { (1, 2) }
+    Header {
+        root: nowhere, metadata: nowhere, leaves: nowhere, tiles: nowhere, compression: .None, tile_compression, tile_type, min_zoom: 0, max_zoom: 0,
+        bounds: [0; 4],
+    }
+}
+
+/// Write an archive of tiles that say where they are.
+priv fn fixture_archive(path: str, sort: Sort, spots: [Spot]) needs { std.sys.Fs } fails { std.sys.IoError, BadArchive } {
+    let ids: Vec<u64> = []
+    for s in spots { ids.push(s.id()) }
+    ids.sort()
+    let tiles: Vec<Entry> = []
+    let data: Vec<u8> = []
+    for id in ids {
+        let text = "tile-$id"
+        tiles.push(Entry { id, offset: data.len(), length: text.len(), run: 1 })
+        data.push_str(text)
+    }
+    let metadata = "{\"name\":\"x\",\"vector_layers\":[{\"id\":\"roads\",\"fields\":{}}]}"
+    let out = archive_front(fixture_header(sort), tiles, metadata)?.bytes
+    out.push_bytes(data)
+    std.sys.Fs.write_atomic(path, out)?
+}
+
+/// The tiles of an archive by their ids.
+priv fn fixture_tiles(path: str) -> Map<u64, str> needs { std.sys.Fs } fails { std.sys.IoError, BadArchive } {
+    let input = Input.open(path)?
+    defer input.close()
+    let bytes = std.sys.Fs.read(path)?
+    let out: Map<u64, str> = Map.new()
+    for t in input.tiles()? {
+        let at = input.header.tiles.at + t.offset
+        out.insert(t.id, std.bytes.to_str(bytes.view_of()[at..at + t.length]) ?? "")
+    }
+    out
+}
+
+/// Write the config of a layer, with `more` fields in it, and answer its path.
+priv fn fixture_layer(dir: str, id: str, more: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$dir/$id.json"
+    save(path, "{\"id\":\"$id\",\"name\":\"Test\",\"cellZoom\":12,\"attribution\":\"Nobody\",\"sources\":[$FIXTURE_SOURCE],\"encoding\":{},\"tileSize\":256,\"schema\":{\"name\":\"test\",\"version\":\"1\"},$more}")?
+    path
+}
+
+/// The configs of a layer of vector tiles and of one of pictures, both of all four tiles.
+priv fn fixture_layers(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, BadArchive } {
+    std.sys.Fs.make_dir_all(dir)?
+    fixture_archive("$dir/vector.pmtiles", .Vector, FIXTURE_SPOTS)?
+    fixture_archive("$dir/picture.pmtiles", .Picture, FIXTURE_SPOTS)?
+    [fixture_layer(dir, "osm", "\"input\":\"$dir/vector.pmtiles\"")?, fixture_layer(dir, "png", "\"input\":\"$dir/picture.pmtiles\"")?]
+}
+
+priv fn fixture_order(release: str, configs: Vec<str>) -> Assembly {
+    Assembly { release: release.clone(), published: FIXTURE_TIME, configs: configs.clone(), datasets: [], retained: [] }
+}
+
+/// Why the release cannot be made, or nothing if it was.
+priv fn fixture_says(store: str, order: Assembly) -> str needs { std.sys.Fs } {
+    try {
+        assemble(store, order)?
+        ""
+    } catch {
+        StoreError { what, cause } => if cause.is_empty() { what } else { "$what: $cause" },
+        std.sys.IoError { path, kind } => "$path: $kind",
+    }
+}
+
+priv fn fixture_read<T: std.Json>(path: str) -> T needs { std.sys.Fs } fails { std.sys.IoError, StoreError } {
+    let bytes = std.sys.Fs.read(path)?
+    read_record(path, bytes)?
+}
+
+/// Make a file as old as if it was written an hour ago.
+priv fn fixture_age(path: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let then = std.time.Timestamp { ns: std.sys.Clock.wall().ns - 3_600_000_000_000 }
+    std.sys.Fs.set_times(path, .At { value: then }, .At { value: then })?
+}

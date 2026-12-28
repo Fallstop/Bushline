@@ -1,0 +1,125 @@
+namespace tiles
+
+/// The archives of a layer, which are in the store, and what they say of the layer.
+pub struct Parts {
+    pub format: Format = .Mvt
+    pub compression: Compression = .None
+    pub min_zoom: u8 = 255
+    pub max_zoom: u8 = 0
+    /// West, south, east and north in units of 1e-7 degrees.
+    pub bounds: [i32; 4] = [1_800_000_000, 900_000_000, -1_800_000_000, -900_000_000]
+    pub overview: Option<ArchiveRecord> = .None
+    /// By `x`, then `y`.
+    pub cells: Vec<CellRecord> = []
+    /// JSON from the metadata of vector tiles, else `null`.
+    pub vector_layers: str = "null"
+}
+
+/// Put the archives of a layer into the store, made from its one archive or from one it has for each cell.
+pub fn LayerConfig.parts(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    let parts = if c.cells is .Some(list) { cells_given(c, list, store)? } else { cells_split(c, store)? }
+    parts.cells.sort_by({ a, b => std.Ord.cmp((a.x, a.y), (b.x, b.y)) })
+    parts
+}
+
+/// Where a tile is. The ids of an archive's tiles are known to be good.
+priv fn cells_spot(tile: Entry) -> Spot { Spot.of(tile.id) ?? Spot { z: 0, x: 0, y: 0 } }
+
+/// The cell a tile is in, which is the tile of zoom `zoom` above it, or none for a tile of the zooms above the cells.
+priv fn cells_around(tile: Entry, zoom: u8) -> Option<(u32, u32)> {
+    let spot = cells_spot(tile)
+    if spot.z < zoom { return .None }
+    let up = (spot.z - zoom).to_u32()
+    .Some((spot.x >> up, spot.y >> up))
+}
+
+priv fn cells_record(cell: (u32, u32), a: ArchiveRecord, sources: Vec<str>) -> CellRecord {
+    CellRecord {
+        bytes: a.bytes, maxzoom: a.maxzoom, minzoom: a.minzoom, sha256: a.sha256, source_ids: sources.clone(),
+        x: cell.0.to_u64(), y: cell.1.to_u64(),
+    }
+}
+
+/// Split one archive into its cells and an overview, which has the zooms above them.
+priv fn cells_split(c: LayerConfig, store: str) -> Parts needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    let input = Input.open(c.input)?
+    defer input.close()
+    let h = input.header
+    ensure(c.cell_zoom >= h.min_zoom && c.cell_zoom <= 31, "invalid cellZoom")?
+    let above: Vec<Entry> = []
+    let within: Map<(u32, u32), Vec<Entry>> = Map.new()
+    for tile in input.tiles()? {
+        if cells_around(tile, c.cell_zoom) is .Some(cell) { within.push_entry(cell, tile) } else { above.push(tile) }
+    }
+    let sources = c.source_ids()?
+    let cells: Vec<CellRecord> = []
+    for (cell, tiles) in within.into_entries() { cells.push(cells_record(cell, input.put(store, tiles)?, sources)) }
+    let overview: Option<ArchiveRecord> = if above.is_empty() { .None } else { .Some(input.put(store, above)?) }
+    Parts {
+        format: input.format, compression: input.compression, min_zoom: h.min_zoom, max_zoom: h.max_zoom, bounds: h.bounds, overview, cells,
+        vector_layers: input.vector_layers.clone(),
+    }
+}
+
+/// Take the archives a file names, one for each cell and perhaps one for the overview.
+priv fn cells_given(c: LayerConfig, list: str, store: str) -> Parts needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    let given: CellsConfig = read_config("cells manifest", list)?
+    ensure(!given.cells.is_empty(), "cells manifest has no cells")?
+    ensure(c.cell_zoom <= 31, "invalid cellZoom")?
+    let known: Set<str> = Set.new()
+    for id in c.source_ids()? { ensure(known.insert(id.clone()), "source IDs required")? }
+    let parts = Parts {}
+    let taken: Set<(u32, u32)> = Set.new()
+    for g in given.cells {
+        let (cell, name) = ((g.x, g.y), "${g.x}/${g.y}")
+        ensure(!g.source_ids.is_empty() && g.source_ids.all({ id => known.contains(id) }), "cell $name sourceIds must be non-empty layer source IDs")?
+        let input = cells_open("cell", g.path)?
+        defer input.close()
+        let tiles = parts.take(input)?
+        for tile in tiles {
+            if cells_around(tile, c.cell_zoom) != .Some(cell) {
+                let Spot { z, x, y } = cells_spot(tile)
+                fail StoreError { what: "${g.path}: tile $z/$x/$y is outside cell $name" }
+            }
+        }
+        // Only cells tell where the layer ends: a tile of a low zoom reaches far beyond what is on it.
+        for i in 0u64..2 {
+            parts.bounds[i] = std.num.min(parts.bounds[i], input.header.bounds[i])
+            parts.bounds[i + 2] = std.num.max(parts.bounds[i + 2], input.header.bounds[i + 2])
+        }
+        let record = cells_record(cell, input.put(store, tiles)?, g.source_ids)
+        ensure(taken.insert(cell), "duplicate cell $name")?
+        parts.cells.push(record)
+    }
+    let .Some(path) = given.overview else { return parts }
+    let input = cells_open("overview", path)?
+    defer input.close()
+    let tiles = parts.take(input)?
+    for tile in tiles {
+        let z = cells_spot(tile).z
+        if z >= c.cell_zoom { fail StoreError { what: "overview tile at z$z is not below cellZoom" } }
+    }
+    parts.overview = .Some(input.put(store, tiles)?)
+    parts
+}
+
+priv fn cells_open(role: str, path: str) -> Input needs { std.sys.Fs } fails { StoreError } {
+    Input.open(path) catch {
+        BadArchive { what } => fail StoreError { what: "$role $path", cause: what },
+        std.sys.IoError { kind, .. } => fail StoreError { what: "$role $path", cause: "$kind" },
+    }
+}
+
+/// The tiles of an archive that is to be one more part of the layer. It has to be like the parts before it.
+priv fn Parts.take(mut p: Parts, input: Input) -> Vec<Entry> needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    if p.cells.is_empty() {
+        p.format = input.format
+        p.compression = input.compression
+        p.vector_layers = input.vector_layers.clone()
+    }
+    ensure(input.format == p.format && input.compression == p.compression, "archives differ in tile type or compression")?
+    let tiles = input.tiles()?
+    p.min_zoom = std.num.min(p.min_zoom, cells_spot(tiles[0]).z)
+    p.max_zoom = std.num.max(p.max_zoom, cells_spot(tiles[tiles.len() - 1]).z)
+    tiles
+}

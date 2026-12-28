@@ -1,0 +1,62 @@
+namespace tiles
+
+priv fn written(spots: [Spot]) -> Front fails { BadArchive } {
+    let tiles: Vec<Entry> = []
+    for s in spots { tiles.push(Entry { id: s.id(), offset: 1000 - tiles.len(), length: 10, run: 1 }) }
+    archive_front(fixture_header(.Vector), tiles, "{}")?
+}
+
+test "the front of a new archive" {
+    let front = written([Spot { z: 0, x: 0, y: 0 }, Spot { z: 3, x: 7, y: 5 }])?
+    assert front.min_zoom == 0 && front.max_zoom == 3
+    let h = Header.read(front.bytes, front.size)?
+    // The whole world, to where the map ends in the north and the south.
+    assert h.bounds == [-1_800_000_000, -850_511_288, 1_800_000_000, 850_511_288]
+    assert h.root.at == HEADER_BYTES && h.leaves.length == 0 && h.metadata.length == 2
+    assert h.tiles == Section { at: front.bytes.len(), length: 20 } && front.size == front.bytes.len() + 20
+    assert h.tiles_are()? == (Format.Mvt, Compression.Gzip) && h.compression is .None
+    // Wherever the tiles were, they are one after another now.
+    let placed = directory_decode(front.bytes.view_of()[h.root.at..h.metadata.at], .None)?
+    assert placed == [Entry { id: 0, offset: 0, length: 10, run: 1 }, Entry { id: (Spot { z: 3, x: 7, y: 5 }).id(), offset: 10, length: 10, run: 1 }]
+}
+
+test "the ends of the tiles in degrees" {
+    for (spot, bounds) in [
+        (Spot { z: 1, x: 1, y: 1 }, [0i32, -850_511_288, 1_800_000_000, 0]),
+        (Spot { z: 12, x: 4016, y: 2559 }, [1_729_687_500, -409_798_981, 1_730_566_406, -409_135_126]),
+        (Spot { z: 26, x: 0, y: 0 }, [-1_800_000_000, 850_511_283, -1_799_999_946, 850_511_288]),
+    ] { assert Header.read(written([spot])?.bytes, 1_000_000)?.bounds == bounds }
+}
+
+/// Every tile a front leads to, by way of its leaves if it has any.
+priv fn led_to(front: Front) -> Vec<Entry> fails { BadArchive } {
+    let h = Header.read(front.bytes, front.size)?
+    let bytes = front.bytes.view_of()
+    let out: Vec<Entry> = []
+    for e in directory_decode(bytes[h.root.at..h.metadata.at], .None)? {
+        if e.run > 0 {
+            out.push(e)
+            continue
+        }
+        let leaf = h.leaves.place(e, DIRECTORY_LIMIT)?
+        for tile in directory_decode(bytes[leaf.at..leaf.at + leaf.length], .None)? { out.push(tile) }
+    }
+    out
+}
+
+test "many tiles are found by way of leaves, and the root stays small" {
+    for (count, leaves) in [(100u64, false), (20_000, true), (900_000, true)] {
+        let tiles: Vec<Entry> = []
+        for id in 0..count { tiles.push(Entry { id: id * 3, offset: id * 7 % 1000, length: 1 + id % 251, run: 1 }) }
+        let front = archive_front(fixture_header(.Picture), tiles, "{}")?
+        let h = Header.read(front.bytes, front.size)?
+        assert (h.leaves.length > 0) == leaves && h.root.at + h.root.length <= ARCHIVE_HEAD_BYTES
+        let found = led_to(front)?
+        assert found.len() == count
+        let at: u64 = 0
+        for i in 0..count {
+            assert found[i] == Entry { id: tiles[i].id, offset: at, length: tiles[i].length, run: 1 }
+            at += found[i].length
+        }
+    }
+}

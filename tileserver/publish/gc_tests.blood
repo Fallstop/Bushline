@@ -1,0 +1,54 @@
+namespace tiles
+
+test "gc finds and removes what no release needs, once the last change has settled" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let _ = fixture_layers(dir)?
+        let photos = "$dir/photos"
+        std.sys.Fs.make_dir_all(photos)?
+        let a = photo_file(photos, photo("a"))?
+        assemble(dir, dataset_order("one", dir, [dataset_files(dir, with_links(a), ",\"media\":{\"dir\":\"$photos\"}")?]))?
+        let next = dataset_order("two", dir, [])
+        next.retained = ["one"]
+        assemble(dir, next)?
+        let kept = Snapshot.current(dir)?.0.objects.keys()
+        let soon = try { let _ = gc(dir, true)?; "" } catch { StoreError { what, .. } => what, e => fail e }
+        assert soon.starts_with("current.json changed ") && soon.ends_with("s ago; wait 600s so in-flight reads drain")
+        fixture_age("$dir/current.json")?
+        assert gc(dir, true)? == Swept { files: 0, bytes: 0 }
+
+        let ones = "1".repeat(64)
+        save("$dir/objects/$ones.pmtiles", "stray")?
+        save("$dir/dataset-objects/$ones.geojson.gz", "12")?
+        save("$dir/media-objects/$ones.avif", "123")?
+        // The hash of an object in use, but not in its folder.
+        save("$dir/objects/$a.avif", "1234")?
+        std.sys.Fs.make_dir_all("$dir/releases/zero/layers/x")?
+        save("$dir/releases/zero/layers/x/cells.json", "{}")?
+        save("$dir/releases/zero/release.json", "{ }")?
+        std.sys.Fs.make_dir_all("$dir/objects/folder")?
+        for delete in [false, true] { assert gc(dir, delete)? == Swept { files: 6, bytes: 19 } }
+        assert gc(dir, true)? == Swept { files: 0, bytes: 0 }
+        assert std.sys.Fs.list("$dir/releases")?.map({ e => e.name.clone() }) == ["one", "two"]
+        for object in kept { assert Tag.of(std.sys.Fs.read(object.path(dir))?) == object.tag }
+        assert Snapshot.current(dir)?.0.objects.len() == kept.len()
+    }
+}
+
+test "one program at a time writes to a store" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.os.temp_dir("/tmp", "tiles")?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let path = "$dir/.writer.lock"
+        let shut = writing(dir, { => {
+            let other = std.sys.Fs.open(path, .Read)?
+            defer std.sys.Fs.close_quiet(move other)
+            (try std.sys.Fs.lock(other, .ExclusiveNonBlocking)).is_err()
+        } })?
+        assert shut
+        let after = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move after)
+        std.sys.Fs.lock(after, .ExclusiveNonBlocking)?
+    }
+}

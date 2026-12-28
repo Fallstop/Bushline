@@ -12,9 +12,57 @@ pub struct Assembly {
     pub retained: Vec<str>
 }
 
-/// Make a release in `store` from tile archives and data files, and make it the current one.
+/// Make a release in `store` from tile archives and data files, and make it the current one. Until the last step nothing
+/// of it can be seen by clients; when it fails, `gc` removes what is left.
 pub fn assemble(store: str, order: Assembly) needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let layers: Vec<LayerConfig> = []
+    for path in order.configs { layers.push(read_config("config", path)?) }
+    let datasets: Vec<DatasetConfig> = []
+    for path in order.datasets { datasets.push(read_config("config", path)?) }
+    let releases: Set<str> = Set.new()
+    for name in order.retained { ensure(valid_id(name) && releases.insert(name.clone()), "invalid release ID")? }
+    ensure(valid_id(order.release) && !releases.contains(order.release), "invalid release ID")?
     ensure(valid_published(order.published), "published must be UTC RFC 3339 ending in Z, e.g. 2026-11-01T00:00:00Z")?
-    ensure(!order.configs.is_empty(), "no layers")?
-    fail StoreError { what: "releases cannot be made yet", cause: "$store/releases/${order.release}" }
+    ensure(!layers.is_empty(), "no layers")?
+    writing(store, { => assemble_alone(store, order, layers, datasets)? })?
+}
+
+priv fn assemble_alone(store: str, order: Assembly, layers: Vec<LayerConfig>, datasets: Vec<DatasetConfig>)
+    needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let releases = "$store/releases"
+    let place = "$releases/${order.release}"
+    ensure(!std.sys.Fs.exists(place)?, "release already exists (immutable)")?
+    // No release can have this name. What is there is from a run that failed.
+    let stage = "$releases/.stage"
+    if std.sys.Fs.exists(stage)? { std.sys.Fs.remove_tree(stage)? }
+    std.sys.Fs.make_dir_all("$stage/layers")?
+
+    let record = ReleaseFile {
+        datasets: [], layers: [], published: order.published.clone(), release: order.release.clone(), retained: order.retained.clone(), schema_version: 1,
+    }
+    // Datasets first: their mistakes show in moments, while archives can take hours.
+    for d in datasets {
+        ensure(!record.datasets.any({ r => r.id == d.id }), "duplicate dataset ID ${d.id}")?
+        record.datasets.push(d.publish(store, order.release, stage)?)
+    }
+    for l in layers {
+        ensure(valid_id(l.id) && !record.layers.any({ r => r.id == l.id }), "invalid/duplicate layer ID")?
+        let made = l.publish(store, order.release, stage) catch {
+            BadArchive { what } => fail StoreError { what },
+            e => fail e,
+        }
+        record.layers.push(made)
+    }
+    record.datasets.sort_by({ a, b => std.Ord.cmp(a.id, b.id) })
+    record.layers.sort_by({ a, b => std.Ord.cmp(a.id, b.id) })
+    let pointer = std.json.encode(record)
+    ensure(pointer.len() <= RECORD_LIMIT, "release exceeds 256 KiB")?
+    save_file("$stage/release.json", pointer)?
+    for name in order.retained { ensure(std.sys.Fs.exists("$releases/$name/release.json")?, "retained release missing")? }
+    std.sys.Fs.rename(stage, place)?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(releases))?
+    // Read it all back as the server will, before the server sees it.
+    let bytes: [u8] = pointer
+    let _ = Snapshot.load(store, bytes.to_vec())?
+    save_file("$store/current.json", pointer)?
 }
