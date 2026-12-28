@@ -5,43 +5,33 @@
 #include "relief.h"
 
 #define UPPER 80   // the middle of the hours, and of the minutes
-#define LOWER 180
-
-// While the white ground is made each pixel is its Zone, with these.
-enum { ZONES = 7, WATER = 8, LINE = 16, HEAVY = 32, SHORT = 64, LONG = 128 };
+#define LOWER (SCREEN - UPPER)
+#define TALL_HALF 59  // rows of the tall ones and what is round them, from their middle
 
 #define SPECK 14   // pixels of a line, under which it is none. The most of these three
 #define SCRAP 9    // what is left of one, likewise
 #define ALONG 14   // of a line near an edge, from which it runs along it and would blur the figure
 
-#define WORDS 9    // a row of the screen, a bit each
-
 int large_apart(const Large *large) { return large->stacked ? 12 : 16; }
 
 static void figures(const Large *large, const char *clock, FigureTake take, void (*done)(void *context), void *context) {
   if (!large->stacked) {
-    figures_each(RESOURCE_ID_TALL, clock, MIDDLE, take, done, context);
+    figures_each(RESOURCE_ID_TALL, clock, MIDDLE, NULL, take, done, context);
     return;
   }
   // It is "7:35" or "07:35", and each row has two figures.
   const char *colon = strchr(clock, ':');
   char hours[3] = { colon - clock > 1 ? clock[0] : '0', colon[-1] };
-  figures_each(RESOURCE_ID_STACKED, hours, UPPER, take, done, context);
-  figures_each(RESOURCE_ID_STACKED, colon + 1, LOWER, take, done, context);
-}
-
-// Cuts a piece of a row to what can be seen. False if none of it can.
-static bool cut(int *x, int y, int *count) {
-  if (y < 0 || y >= SCREEN) return false;
-  int from, to, end = *x + *count;
-  ink_span(y, &from, &to);
-  if (*x < from) *x = from;
-  if (end > to) end = to;
-  *count = end - *x;
-  return *count > 0;
+  figures_each(RESOURCE_ID_STACKED, hours, UPPER, colon + 1, take, done, context);
 }
 
 // --- The time on the map
+
+// Buildings are paler than on the map: a town of dark ones would swallow the figures.
+static void topo_theme(Theme theme) {
+  memcpy(theme, THEME_DAY, sizeof(Theme));
+  memcpy(theme[CLASS_ROCK], THEME_FAINT[CLASS_ROCK], sizeof theme[0]);
+}
 
 // The nearest colour that is not one of the map's dark ones.
 static uint8_t lighter(const uint8_t *pixels, int x, int y) {
@@ -59,12 +49,10 @@ static uint8_t lighter(const uint8_t *pixels, int x, int y) {
 
 // Black, with nothing between it and the map. Only the map's dark lines end a pixel short, or they would grow onto the figures.
 static void on_map(void *context, int x, int y, int count, Zone zone, int hole) {
-  uint8_t *pixels = context;
+  uint8_t *pixels = context, *row = pixels + y * SCREEN;
   (void)hole;
-  if (!cut(&x, y, &count)) return;
-  uint8_t *row = pixels + y * SCREEN;
   if (zone >= ZONE_FIGURE) {
-    memset(row + x, GColorBlack.argb, count);
+    ink_fill(row + x, count, GColorBlack);
   } else if (zone == ZONE_RIM || zone == ZONE_CLEAR_RIM) {
     for (int end = x + count; x < end; x++) {
       uint8_t c = row[x];
@@ -75,199 +63,170 @@ static void on_map(void *context, int x, int y, int count, Zone zone, int hole) 
 
 // --- The time among contours
 
-typedef struct {
-  uint32_t rows[3][WORDS];
-} Three;
+#pragma GCC optimize("O2")
 
-// Takes a row and gives the one before it, one pixel wider all round, or narrower.
-static void change(Three *t, int y, uint32_t row[WORDS], bool wider) {
-  uint32_t *to = t->rows[y % 3], flip = wider ? 0 : ~0u;
-  for (int w = 0; w < WORDS; w++) {
-    // What lies outside the screen is as the pixel beside it.
-    uint32_t v = row[w] ^ flip, before = w ? row[w - 1] ^ flip : v << 31, after = w < WORDS - 1 ? row[w + 1] ^ flip : v >> 31;
-    to[w] = v | v << 1 | before >> 31 | v >> 1 | after << 31;
-  }
-  for (int w = 0; w < WORDS; w++) row[w] = (t->rows[0][w] | t->rows[1][w] | t->rows[2][w]) ^ flip;
-}
-
-// Lakes and the sea, without the marks of swamps and the lines that cross them. None is under 5 pixels
-// across, and so each has a shore that is not a SPECK.
-__attribute__((optimize("O2"))) static void clean_water(const Ink *ink) {
-  static const bool WIDER[] = { true, false, false, false, true, true };
-  enum { STEPS = ARRAY_LENGTH(WIDER) };
-  Three *steps = (Three *)g_scratch;
-  _Static_assert(sizeof(Three) * STEPS <= sizeof g_scratch, "room for the rows");
-  // What cannot be seen counts as water, for there it may go on.
-  for (int i = 0; i < STEPS; i++) memset(&steps[i], WIDER[i] ? 255 : 0, sizeof steps[i]);
-  for (int y = 0; y < SCREEN + STEPS; y++) {
-    uint32_t row[WORDS];
-    int from, to;
-    memset(row, 255, sizeof row);
-    if (y < SCREEN) {
-      ink_span(y, &from, &to);
-      const uint8_t *in = ink->pixels + y * SCREEN;
-      for (int x = from; x < to; x++) {
-        if (!(in[x] & WATER)) row[x >> 5] &= ~(1u << (x & 31));
+// Takes the pieces with fewer than `most` pixels out of one of the marks, which starts `offset` bytes into a row.
+// Each is looked for once, from a pixel with none before it or over it, and put back if it is large enough.
+static void sift(Marks *rows, int offset, int most) {
+  int found[SPECK + 2];  // up to three more at once
+  uint8_t *base = (uint8_t *)rows + offset;
+  for (int y = 0; y < SCREEN; y++) {
+    uint32_t *row = (uint32_t *)(base + y * SCREEN);
+    for (int w = 0; w < WORDS; w++) {
+      uint32_t start = row[w];
+      if (!start) continue;
+      start &= ~(start << 1);
+      if (w) start &= ~(row[w - 1] >> 31);
+      if (y) {
+        const uint32_t *above = (const uint32_t *)(base + (y - 1) * SCREEN);
+        start &= ~(above[w] | above[w] << 1 | above[w] >> 1);
+        if (w) start &= ~(above[w - 1] >> 31);
+        if (w < WORDS - 1) start &= ~(above[w + 1] << 31);
       }
-    }
-    for (int i = 0; i < STEPS; i++) change(&steps[i], y, row, WIDER[i]);
-    if (y < STEPS) continue;
-    ink_span(y - STEPS, &from, &to);
-    uint8_t *out = ink->pixels + (y - STEPS) * SCREEN;
-    for (int x = from; x < to; x++) out[x] = row[x >> 5] >> (x & 31) & 1 ? out[x] | WATER : out[x] & ~WATER;
-  }
-}
-
-static bool dry(const uint8_t *row, int x, int y) {
-  int from, to;
-  if (y < 0 || y >= SCREEN) return false;
-  ink_span(y, &from, &to);
-  return x >= from && x < to && !(row[x] & WATER);
-}
-
-// Contours end at the water, whose edge is a line too.
-static void shore(const Ink *ink) {
-  for (int y = 0; y < SCREEN; y++) {
-    int from, to;
-    ink_span(y, &from, &to);
-    uint8_t *row = ink->pixels + y * SCREEN;
-    for (int x = from; x < to; x++) {
-      if (!(row[x] & WATER)) continue;
-      row[x] &= ~(LINE | HEAVY);
-      if (dry(row, x - 1, y) || dry(row, x + 1, y) || dry(row - SCREEN, x, y - 1) || dry(row + SCREEN, x, y + 1)) row[x] |= LINE;
-    }
-  }
-}
-
-// Marks each pixel of a line as of a LONG piece, of `most` pixels or more, or a SHORT one. `sides` says for each zone
-// which lines go together, and 0 for those to leave.
-__attribute__((optimize("O2"))) static void measure(const Ink *ink, const uint8_t sides[8], int most) {
-  uint8_t *pixels = ink->pixels;
-  int32_t found[SPECK];
-  for (int y = 0; y < SCREEN; y++) {
-    int from, to;
-    ink_span(y, &from, &to);
-    for (int start = y * SCREEN + from, end = y * SCREEN + to; start < end; start++) {
-      uint8_t p = pixels[start];
-      int side = sides[p & ZONES], count = 1;
-      if (!(p & LINE) || p & (SHORT | LONG) || !side) continue;
-      bool is_long = false;
-      found[0] = start;
-      pixels[start] |= SHORT;
-      for (int i = 0; i < count && !is_long; i++) {
-        int column = found[i] % SCREEN;
-        for (int k = 0; k < 9 && !is_long; k++) {
-          int at = found[i] + (k / 3 - 1) * SCREEN + k % 3 - 1;
-          if (at < 0 || at >= SCREEN * SCREEN || (unsigned)(column + k % 3 - 1) >= SCREEN) continue;
-          uint8_t q = pixels[at];
-          if (!(q & LINE) || sides[q & ZONES] != side) continue;
-          if (q & LONG) is_long = true;
-          if (q & (SHORT | LONG)) continue;
-          pixels[at] |= SHORT;
-          found[count++] = at;
-          if (count == most) is_long = true;
+      // The piece of one start can hold others.
+      while (start &= row[w]) {
+        // A pixel is numbered as the bit it is.
+        found[0] = y * SCREEN * 8 + w * 32 + __builtin_ctz(start);
+        row[w] &= ~(start & -start);
+        start &= start - 1;
+        int count = 1;
+        for (int i = 0; i < count && count < most; i++) {
+          bool first = found[i] % (SCREEN * 8) == 0;
+          int from = found[i] - 1 + first, byte = from >> 3, bits = (first ? 3 : 7) << (from & 7);
+          for (int near = byte - SCREEN; near <= byte + SCREEN && count < most; near += SCREEN) {
+            if ((unsigned)near >= SCREEN * SCREEN) continue;
+            // The three that touch it in one row are in these two bytes.
+            uint16_t *two = (uint16_t *)(base + near);
+            unsigned more = *two & bits;
+            *two ^= more;
+            for (; more; more &= more - 1) found[count++] = near * 8 + __builtin_ctz(more);
+          }
         }
+        if (count < most) continue;
+        for (int i = 0; i < count; i++) base[found[i] >> 3] |= 1 << (found[i] & 7);
       }
-      if (!is_long) continue;
-      for (int i = 0; i < count; i++) pixels[found[i]] ^= SHORT | LONG;
     }
   }
 }
+#define SIFT(rows, which, most) sift(rows, offsetof(Marks, which), most)
 
-// Takes away the lines with `mark`, and all marks.
-static void drop(const Ink *ink, uint8_t mark) {
-  for (int y = 0; y < SCREEN; y++) {
-    int from, to;
-    ink_span(y, &from, &to);
-    uint8_t *row = ink->pixels + y * SCREEN;
-    for (int x = from; x < to; x++) row[x] &= row[x] & mark ? ~(LINE | HEAVY | SHORT | LONG) : ~(SHORT | LONG);
-  }
+// Up to 31 pixels of a row.
+static inline void put(uint32_t *row, int x, int count, bool on) {
+  uint32_t bits = (1u << count) - 1, over = (uint64_t)bits << (x & 31) >> 32;
+  row += x >> 5;
+  bits <<= x & 31;
+  if (on) row[0] |= bits;
+  else row[0] &= ~bits;
+  if (over && on) row[1] |= over;
+  else if (over) row[1] &= ~over;
 }
 
+// A piece of a row of a hole, until all of the hole is known.
 typedef struct {
-  uint8_t *pixels;
-  int figure;            // which of them it is at
-  int16_t water[5][2];   // in each hole of each: pixels of water, less those of land
+  uint16_t x;
+  uint16_t y;
+  uint8_t count, hole;
+} Piece;
+#define PIECES ((int)((sizeof g_scratch - FIGURE_BYTES) / sizeof(Piece)))
+
+typedef struct {
+  Marks *rows;
+  bool wet;           // there is water to look for in the holes
+  int water[2];       // in each hole of a figure: pixels of water, less those of land
+  int count;
+  Piece *pieces;      // of these holes
 } Stamp;
 
-static void next_figure(void *context) { ((Stamp *)context)->figure++; }
+// A hole is all water or all land.
+static void fill_holes(void *context) {
+  Stamp *s = context;
+  for (const Piece *p = s->pieces; p < s->pieces + s->count; p++) put(s->rows[p->y].water, p->x, p->count, s->water[p->hole] > 0);
+  s->count = s->water[0] = s->water[1] = 0;
+}
 
 static void on_white(void *context, int x, int y, int count, Zone zone, int hole) {
   Stamp *s = context;
-  if (!cut(&x, y, &count)) return;
-  uint8_t *p = s->pixels + y * SCREEN + x;
-  for (; count--; p++) {
-    if (zone >= ZONE_CLEAR && zone < ZONE_FIGURE && hole >= 0) s->water[s->figure][hole] += *p & WATER ? 1 : -1;
-    // Where two figures are close each keeps its own.
-    if (zone > (*p & ZONES)) *p = (*p & ~ZONES) | zone;
-  }
+  Marks *row = s->rows + y;
+  put(zone >= ZONE_FIGURE ? row->figure : row->near, x, count, true);
+  if (zone == ZONE_EDGE) put(row->edge, x, count, true);
+  bool clear = zone >= ZONE_CLEAR && zone < ZONE_FIGURE;
+  // Nothing of a line in the colon and round it.
+  if (clear || zone == ZONE_DOT) put(row->line, x, count, false);
+  if (!clear || hole < 0) return;
+  // Nor in the holes, where there is no shore either.
+  put(row->heavy, x, count, false);
+  if (!s->wet || s->count == PIECES) return;
+  s->pieces[s->count++] = (Piece) { x, y, count, hole };
+  for (int end = x + count; x < end; x++) s->water[hole] += row->water[x >> 5] >> (x & 31) & 1 ? 1 : -1;
 }
 
-// Nothing of a line in the holes, which are all water or all land, nor in the colon and round it.
-static void clear(void *context, int x, int y, int count, Zone zone, int hole) {
-  Stamp *s = context;
-  if ((zone < ZONE_CLEAR || zone >= ZONE_FIGURE) && zone != ZONE_DOT) return;
-  if (!cut(&x, y, &count)) return;
-  uint8_t *p = s->pixels + y * SCREEN + x;
-  for (; count--; p++) {
-    *p &= ~(LINE | HEAVY);
-    if (hole >= 0) *p = s->water[s->figure][hole] > 0 ? *p | WATER : *p & ~WATER;
+static void colour(Marks *rows) {
+  // By a bit for each of four pixels: black, or white and blue where there is a 1.
+  uint32_t dark[16], sea[16];
+  for (int i = 0; i < 16; i++) {
+    dark[i] = ~(g_fours[i] & (GColorWhite.argb ^ GColorBlack.argb) * 0x01010101u);
+    sea[i] = ~(g_fours[i] & (GColorWhite.argb ^ GColorPictonBlue.argb) * 0x01010101u);
   }
-}
-
-// From the last pixel to the first, for a heavy line is a pixel wider to the right and down.
-__attribute__((optimize("O2"))) static void colour(const Ink *ink) {
+  // From the last row to the first, for a heavy line is a pixel wider to the right and down.
   for (int y = SCREEN - 1; y >= 0; y--) {
-    int from, to;
-    ink_span(y, &from, &to);
-    uint8_t *row = ink->pixels + y * SCREEN;
-    for (int x = to - 1; x >= from; x--) {
-      uint8_t p = row[x], zone = p & ZONES;
-      bool line = p & LINE;
+    Marks *row = rows + y;
+    Bits black, blue;
+    uint32_t before = 0;
+    for (int w = 0; w < WORDS; w++) {
+      uint32_t heavy = row->heavy[w] & row->line[w] & ~row->water[w];
+      uint32_t wider = heavy << 1 | before >> 31 | (y ? row[-1].heavy[w] & row[-1].line[w] & ~row[-1].water[w] : 0);
+      before = heavy;
+      blue[w] = row->water[w] & ~row->figure[w];
       // Near a figure all lines are thin, and so the same on both sides of its edge.
-      if (zone == ZONE_FAR && !(p & WATER)) line |= (x > from && row[x - 1] & HEAVY) || (y && row[x - SCREEN] & HEAVY);
-      bool white = zone >= ZONE_FIGURE ? line : !line;
-      row[x] = !white ? GColorBlack.argb : zone < ZONE_FIGURE && p & WATER ? GColorPictonBlue.argb : GColorWhite.argb;
+      black[w] = (row->line[w] ^ row->figure[w]) | (wider & ~(row->water[w] | row->near[w] | row->figure[w]));
+    }
+    uint32_t *out = (uint32_t *)row;
+    for (int w = 0; w < WORDS; w++) {
+      uint32_t a = black[w], b = blue[w];
+      for (int i = w < WORDS - 1 ? 8 : (SCREEN & 31) / 4; i; i--, a >>= 4, b >>= 4) *out++ = dark[a & 15] & sea[b & 15];
     }
   }
 }
 
-static void draw_white(const Ink *ink, const MapView *view, const Large *large, const char *clock) {
-  static const uint8_t ALL[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
-  static const uint8_t BY_EDGE[8] = { [ZONE_NEAR] = 1, [ZONE_RIM] = 1, [ZONE_EDGE] = 2 };
-  bool shaped = relief_has(view, large_apart(large));
-  Theme marks = { 0 };
-  memset(marks[CLASS_WATER], WATER, 4);
-  if (!shaped) {
-    // Until the shape of the ground is here the map's own contours do.
-    memset(marks[CLASS_CONTOUR], LINE, 4);
-    memset(marks[CLASS_INDEX], LINE | HEAVY, 4);
-  }
-  memset(ink->pixels, 0, SCREEN * SCREEN);
-  map_draw(ink, view, marks);
-  clean_water(ink);
-  if (shaped) relief_lines(ink, view, LINE, HEAVY);
-  shore(ink);
-  measure(ink, ALL, SPECK);
-  drop(ink, SHORT);
+#define EACH_WORD for (Marks *row = rows; row < rows + SCREEN; row++) for (int w = 0; w < WORDS; w++)
 
-  Stamp stamp = { .pixels = ink->pixels };
-  figures(large, clock, on_white, next_figure, &stamp);
-  stamp.figure = 0;
-  figures(large, clock, clear, next_figure, &stamp);
+static void draw_white(const Ink *ink, const MapView *view, const Large *large, const char *clock) {
+  Marks *rows = (Marks *)ink->pixels;
+  Stamp stamp = { .rows = rows, .pieces = (Piece *)((uint8_t *)g_scratch + FIGURE_BYTES) };
+  stamp.wet = marks_ground(rows, view, relief_has(view, large_apart(large)));
+  SIFT(rows, line, SPECK);
+  figures(large, clock, on_white, fill_holes, &stamp);
   // What crosses an edge goes on in white on the other side. What runs along one is left out.
-  measure(ink, BY_EDGE, ALONG);
-  drop(ink, LONG);
-  measure(ink, ALL, SCRAP);
-  drop(ink, SHORT);
-  colour(ink);
+  EACH_WORD {
+    row->other[w] = row->near[w] & ~row->figure[w] & row->line[w];
+    row->edge[w] &= row->line[w];
+  }
+  SIFT(rows, other, ALONG);
+  SIFT(rows, edge, ALONG);
+  // But where there is water its shore stays, however short.
+#define SHORE (row->heavy[w] & row->water[w] & ~row->figure[w])
+  EACH_WORD row->line[w] = (row->line[w] & ~(row->other[w] | row->edge[w])) | SHORE;
+  SIFT(rows, line, SCRAP);
+  EACH_WORD row->line[w] |= SHORE;
+#undef SHORE
+  colour(rows);
 }
 
-void large_draw(const Ink *ink, const MapView *view, const Large *large, const char *clock) {
-  if (large->white) {
-    draw_white(ink, view, large, clock);
-  } else {
-    map_draw(ink, view, THEME_DAY);
-    figures(large, clock, on_map, NULL, ink->pixels);
-  }
+// Black figures, and under them only the rows of the map that they are in or were.
+static void draw_topo(const Ink *ink, const MapView *view, const Large *large, const char *clock, const char *before) {
+  Ink part = *ink;
+  const char *minutes = strchr(clock, ':') + 1;
+  bool lower = before && large->stacked && !strncmp(clock, before, minutes - clock);
+  if (lower) part.top = MIDDLE;
+  if (before && !large->stacked) part.top = MIDDLE - TALL_HALF, part.bottom = MIDDLE + TALL_HALF;
+  Theme ground;
+  topo_theme(ground);
+  map_draw(&part, view, ground);
+  if (lower) figures_each(RESOURCE_ID_STACKED, minutes, LOWER, NULL, on_map, NULL, ink->pixels);
+  else figures(large, clock, on_map, NULL, ink->pixels);
+}
+
+void large_draw(const Ink *ink, const MapView *view, const Large *large, const char *clock, const char *before) {
+  if (large->white) draw_white(ink, view, large, clock);
+  else draw_topo(ink, view, large, clock, before);
 }

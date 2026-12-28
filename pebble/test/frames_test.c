@@ -3,6 +3,7 @@
 #include "../watchface/src/c/figures.c"
 #include "../watchface/src/c/large.c"
 #include "../watchface/src/c/relief.c"
+#include "../watchface/src/c/marks.c"
 #include "ground.h"
 
 // What the large looks draw, pixel by pixel, is as it was: work on their speed must not show.
@@ -67,11 +68,29 @@ int main(void) {
       if (p > 1 && LOOKS[l].white) relief_take(s_body, s_size);
       for (int c = 0; c < (int)ARRAY_LENGTH(CLOCKS); c++) {
         Ink ink = ink_begin(NULL, 0, SCREEN);
-        large_draw(&ink, &view, &LOOKS[l], CLOCKS[c]);
+        large_draw(&ink, &view, &LOOKS[l], CLOCKS[c], NULL);
         ink_end(NULL, &ink);
         unsigned want = 0, got = hash();
         if (make) fprintf(golden, "%08x\n", got);
         else CHECK(fscanf(golden, "%x", &want) == 1 && got == want, "place %d, look %d, %s is drawn differently", p, l, CLOCKS[c]);
+        static uint8_t full[SCREEN * SCREEN];
+        memcpy(full, g_screen, sizeof full);
+        char same_hour[8];
+        strcpy(same_hour, CLOCKS[c]);
+        strcpy(strchr(same_hour, ':') + 1, strcmp(strchr(same_hour, ':'), ":11") ? "11" : "58");
+        const char *from[] = { same_hour, "7:35", "20:49" };
+        for (unsigned i = 0; i < ARRAY_LENGTH(from); i++) {
+          ink = ink_begin(NULL, 0, SCREEN);
+          large_draw(&ink, &view, &LOOKS[l], from[i], CLOCKS[c]);
+          large_draw(&ink, &view, &LOOKS[l], CLOCKS[c], from[i]);
+          ink_end(NULL, &ink);
+          for (int y = 0; y < SCREEN; y++) {
+            int left, right;
+            ink_span(y, &left, &right);
+            int at = y * SCREEN + left;
+            CHECK(!memcmp(g_screen + at, full + at, right - left), "place %d, look %d, %s to %s differs on row %d", p, l, from[i], CLOCKS[c], y);
+          }
+        }
       }
     }
   }

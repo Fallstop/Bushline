@@ -244,6 +244,7 @@ static void cells(void) {
     slot = some(CELLS * CELLS);
     if (some(3)) ((Cell *)g_cells)[slot] = 0, there[slot] = false;
     if (i % 100) continue;
+    if (!some(4)) cells_spare();
     for (int s = 0; s < CELLS * CELLS; s++) {
       if (!there[s]) continue;
       CellLook look = cell_look(((Cell *)g_cells)[s]);
@@ -254,6 +255,11 @@ static void cells(void) {
     }
   }
   CHECK(full > 100 && full < 15000, "%d were refused", full);
+  // Four blocks at the most, and one when there is nothing to keep.
+  int32_t before = g_free;
+  memset(g_cells, 0, sizeof g_cells);
+  cells_spare();
+  SAME(g_free - before, 3 * (2048 + 4));
   cells_close();
 }
 

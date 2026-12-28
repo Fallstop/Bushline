@@ -10,10 +10,7 @@ typedef struct {
 
 static int place(char c) { return c == ':' ? 10 : c - '0'; }
 
-void figures_each(uint32_t resource, const char *text, int y, FigureTake take, void (*done)(void *context), void *context) {
-  ResHandle handle = resource_get_handle(resource);
-  Figure table[11];
-  if (resource_load(handle, (uint8_t *)table, sizeof table) != sizeof table) return;
+__attribute__((optimize("O2"))) static void line(ResHandle handle, const Figure *table, const char *text, int y, FigureTake take, void (*done)(void *context), void *context) {
   // By what is seen of them, not by the room the font gives them.
   int wide = 0, from = table[place(text[0])].left, to = 0;
   for (const char *c = text; *c; c++) {
@@ -24,7 +21,9 @@ void figures_each(uint32_t resource, const char *text, int y, FigureTake take, v
   int pen = MIDDLE - (from + to) / 2;
   for (const char *c = text; *c; c++) {
     const Figure *f = &table[place(*c)];
-    int size = resource_load_byte_range(handle, f->at, (uint8_t *)g_scratch, sizeof g_scratch);
+    int length = *c == ':' ? FIGURE_BYTES : f[1].at - f->at;
+    if (length > FIGURE_BYTES) return;
+    int size = resource_load_byte_range(handle, f->at, (uint8_t *)g_scratch, length);
     const uint8_t *run = (const uint8_t *)g_scratch, *end = run + size;
     for (int r = 0; r < f->height; r++) {
       for (int x = 0; x < f->width && run < end; run++) {
@@ -36,4 +35,17 @@ void figures_each(uint32_t resource, const char *text, int y, FigureTake take, v
     if (done) done(context);
     pen += f->advance;
   }
+}
+
+void figures_each(uint32_t resource, const char *text, int y, const char *lower, FigureTake take, void (*done)(void *context), void *context) {
+  static ResHandle handle;
+  static uint32_t last;
+  if (last != resource) {
+    handle = resource_get_handle(resource);
+    last = resource;
+  }
+  Figure table[11];
+  if (resource_load_byte_range(handle, 0, (uint8_t *)table, sizeof table) != sizeof table) return;
+  line(handle, table, text, y, take, done, context);
+  if (lower) line(handle, table, lower, SCREEN - y, take, done, context);
 }

@@ -17,9 +17,9 @@ typedef struct {
   const uint8_t *at, *end;
 } Decoder;
 
-static inline int bit(Decoder *d, uint16_t *p) {
+static inline __attribute__((always_inline)) int bit(Decoder *d, uint16_t *p) {
   uint32_t v = *p, chance = v >> 4;
-  if (chance == 0) chance = 1;
+  // Never 0: v starts at 128 or more, and from 31 it falls no further.
   uint32_t split = (d->range >> 12) * chance;
   int hit = d->code < split;
   if (hit) {
@@ -55,11 +55,13 @@ void tile_decode(const uint8_t *priors, const uint8_t *data, int length, TileRow
       int ne = up[x + 1], nn = up2[x], v;
       if (n == w && nw == w && ne == w && ww == w && nn == w) {
         // Flat ground, most of any map: one guess, always in context 0.
-        if (bit(&d, model)) {
+        do {
+          if (!bit(&d, model)) goto spell;
           line[x] = w;
-          continue;
-        }
-        goto spell;
+          if (++x == TILE_SIZE) goto row_done;
+          ne = up[x + 1];
+          nn = up2[x];
+        } while (ne == w && nn == w);
       }
       int shape = (n != w) + 2 * (nw == w ? 0 : nw == n ? 1 : 2) + 6 * (ne == w ? 0 : ne == n ? 1 : ne == nw ? 2 : 3)
           + 24 * (ww == w ? 0 : ww == n ? 1 : ww == nw ? 2 : 3) + 96 * (nn == w ? 0 : nn == n ? 1 : nn == ne ? 2 : 3);
@@ -86,6 +88,7 @@ void tile_decode(const uint8_t *priors, const uint8_t *data, int length, TileRow
       n = ne;
       continue;
     }
+  row_done:
     if (!row(context, y, line)) return;
     uint8_t *spare = up2;
     up2 = up;

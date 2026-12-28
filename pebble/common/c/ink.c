@@ -5,6 +5,27 @@
 
 static uint8_t s_inset[SCREEN];
 
+#define FOUR(b) ((b & 1 ? 0xffu : 0) | (b & 2 ? 0xff00u : 0) | (b & 4 ? 0xff0000u : 0) | (b & 8 ? 0xff000000u : 0))
+const uint32_t g_fours[16] = {
+  FOUR(0), FOUR(1), FOUR(2), FOUR(3), FOUR(4), FOUR(5), FOUR(6), FOUR(7),
+  FOUR(8), FOUR(9), FOUR(10), FOUR(11), FOUR(12), FOUR(13), FOUR(14), FOUR(15),
+};
+
+void ink_fill(uint8_t *to, int count, GColor colour) {
+  uint32_t four = colour.argb * 0x01010101u;
+  Four *at = (Four *)to;
+  for (; count >= 16; count -= 16, at += 4) {
+    at[0] = four;
+    at[1] = four;
+    at[2] = four;
+    at[3] = four;
+  }
+  for (; count >= 4; count -= 4) *at++ = four;
+  to = (uint8_t *)at;
+  if (count & 2) *to++ = four, *to++ = four;
+  if (count & 1) *to = four;
+}
+
 void ink_span(int y, int *from, int *to) {
   *from = s_inset[y];
   *to = SCREEN - s_inset[y];
@@ -27,7 +48,7 @@ static inline void run(const Ink *ink, int y, int from, int to, GColor colour) {
   if (y < ink->top || y >= ink->bottom) return;
   if (from < 0) from = 0;
   if (to > SCREEN) to = SCREEN;
-  if (from < to) memset(ink->pixels + y * SCREEN + from, colour.argb, to - from);
+  if (from < to) ink_fill(ink->pixels + y * SCREEN + from, to - from, colour);
 }
 
 void ink_disc(const Ink *ink, int x, int y, int width, GColor colour) {

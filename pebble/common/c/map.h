@@ -1,4 +1,5 @@
 #pragma once
+#include "cells.h"
 #include "ink.h"
 #include "store.h"
 #include "theme.h"
@@ -34,6 +35,8 @@ int32_t map_north(int level, int32_t y);
 // some of the blocks, shading goes first, and then some ground stays blank.
 bool map_open(uint32_t priors_resource, int blocks);
 void map_close(void);
+// Gives back the memory that this picture has no use for. The next one takes it again.
+void map_spare(void);
 
 typedef enum {
   MAP_DONE,     // all that can be drawn is
@@ -51,6 +54,9 @@ int map_missing(const MapView *view, TileKey keys[MAP_TILES]);
 // Forgets the picture, when a tile it was drawn from has changed.
 void map_forget(void);
 
+// A cell of the picture, by its place on the ground of that level.
+CellLook map_cell(int level, int32_t col, int32_t row);
+// What it writes beside the disc is of no matter.
 void map_draw(const Ink *ink, const MapView *view, const Theme theme);
 
 // Where a place is on the screen. It can be far outside.

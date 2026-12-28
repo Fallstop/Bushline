@@ -13,6 +13,13 @@ typedef struct {
   GBitmap *held;
 } Ink;
 
+// Four pixels, wherever they start: two such at once cannot be written there.
+typedef uint32_t Four __attribute__((aligned(1), may_alias));
+// By four bits, 0xff for each pixel whose bit is set. The first is the lowest.
+extern const uint32_t g_fours[16];
+// The system's memset takes four instructions a byte.
+void ink_fill(uint8_t *to, int count, GColor colour);
+
 // The first and one past the last pixel of a row that can be seen.
 void ink_span(int y, int *from, int *to);
 

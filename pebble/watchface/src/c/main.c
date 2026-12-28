@@ -29,13 +29,20 @@ static bool s_held;        // it is a rough one, which first waits for a better 
 static uint32_t s_wanted;  // when we last asked for tiles or contours
 static uint8_t s_tries;    // how many times since we last had them all; 0: we do
 static bool s_some;        // tiles are here that have not been drawn
+static bool s_newer;       // and some of them take the place of an older map's
 static AppTimer *s_settle, *s_give_up;
 
+// Counted once a minute, for that takes longer than to draw one.
 static int32_t steps(void) {
-  // Not from the start of today: at midnight that is no time at all, which reads as a refusal.
+  static time_t s_minute;
+  static int32_t s_steps;
   time_t now = time(NULL);
+  if (now / SECONDS_PER_MINUTE == s_minute) return s_steps;
+  s_minute = now / SECONDS_PER_MINUTE;
+  // Not from the start of today: at midnight that is no time at all, which reads as a refusal.
   HealthServiceAccessibilityMask can = health_service_metric_accessible(HealthMetricStepCount, now - SECONDS_PER_HOUR, now);
-  return can & HealthServiceAccessibilityMaskAvailable ? health_service_sum_today(HealthMetricStepCount) : NO_STEPS;
+  s_steps = can & HealthServiceAccessibilityMaskAvailable ? health_service_sum_today(HealthMetricStepCount) : NO_STEPS;
+  return s_steps;
 }
 
 static void redraw(void) {
@@ -52,7 +59,11 @@ static void check_old(void *context) {
   redraw();
 }
 
-static void settle(void *context) { s_settle = store_settle() ? app_timer_register(200, settle, NULL) : NULL; }
+// Tiles are not needed again until the map moves, but new ones are written to flash first.
+static void settle(void *context) {
+  s_settle = store_settle() ? app_timer_register(200, settle, NULL) : NULL;
+  if (!s_settle) store_spare();
+}
 
 static const Place *newest(void) { return s_coming ? &s_next : &s_face.place; }
 
@@ -190,17 +201,14 @@ static void on_tiles(const uint8_t *at, int length) {
     int n = at[5] | at[6] << 8;
     at += 7;
     if (end - at < n) break;
+    s_newer |= store_has(key) && !store_fresh(key);
     store_put(key, at, n, false);
     at += n;
   }
   if (!s_settle) s_settle = app_timer_register(1000, settle, NULL);
   s_some = true;
   if (lacks_tiles()) return;
-  // The picture may be of an older map.
-  if (!s_coming || s_held) {
-    map_forget();
-    redraw();
-  }
+  if (!s_coming || s_held) redraw();
   want_map();
 }
 
@@ -278,9 +286,11 @@ static void on_link(void) {
 }
 
 static void on_minute(struct tm *now, TimeUnits changed) {
-  if (!changed) return;
-  consider(false);
-  check_old(NULL);
+  // Nothing has when the wearer goes from 24 hours to twice 12, or back.
+  if (changed) {
+    consider(false);
+    check_old(NULL);
+  }
   layer_mark_dirty(window_get_root_layer(s_window));
 }
 
@@ -299,8 +309,13 @@ static void on_cover(void *context) {
 }
 
 static void draw(Layer *layer, GContext *ctx) {
+  if (s_all && s_newer) {
+    map_forget();
+    s_newer = false;
+  }
   s_face.steps = steps();
   face_draw(ctx, &s_face, s_all);
+  if (s_all && !s_settle) store_spare();
   s_all = false;
 }
 

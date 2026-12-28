@@ -10,4 +10,5 @@ typedef struct {
 
 // Pixels between contours that suit the figures.
 int large_apart(const Large *large);
-void large_draw(const Ink *ink, const MapView *view, const Large *large, const char *clock);
+// `before` is the time that is on the screen now, if all else there is what this would draw, or NULL.
+void large_draw(const Ink *ink, const MapView *view, const Large *large, const char *clock, const char *before);

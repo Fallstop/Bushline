@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "theme.h"
 
 // The picture of the ground, in cells of 16 by 16 pixels. Few cells have more
 // than a handful of the 16 classes, so each is kept at as many bits a pixel as
@@ -23,6 +24,8 @@ extern Cell g_cells[CELLS][CELLS];
 // Takes as many of `blocks` pieces of 2 KB as there are, leaving some memory for others. False if there is none.
 bool cells_open(int blocks);
 void cells_close(void);
+// Gives back what is not in use now. It is taken again when it is wanted, if it is still there.
+void cells_spare(void);
 
 // Keeps a cell in place of the one that was there. `classes` has eight pixels a word, the first in the
 // lowest bits, and `seen` a bit for each class among them. False if there is no room.
@@ -45,3 +48,13 @@ static inline int cell_class(const CellLook *look, int x, int y) {
   if (look->fours) return look->fours[y * 2 + (x >> 3)] >> (x & 7) * 4 & 15;
   return look->palette >> 4 * ((look->twos[y] >> 2 * x & 3) | (look->ones[y] >> x & 1) << look->shift) & 15;
 }
+
+// The colours of the cell drawn last, for the next one often has the same. Starts as 0.
+typedef struct {
+  uint32_t palette;
+  int colours;
+  uint32_t first[2], other[2];  // by row, of one class or two: four pixels of the first, and what turns them into the second
+  uint16_t pairs[2][64];        // of up to eight: two pixels, by the bits that say what they are
+} CellPaint;
+// Draws rows `first` to `end`, that not included. One paint is for one theme.
+void cell_draw(const CellLook *look, CellPaint *paint, const Theme theme, int first, int end, uint8_t *to, int stride);

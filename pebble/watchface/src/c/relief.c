@@ -21,8 +21,10 @@ typedef struct __attribute__((packed)) {
 
 static Relief *s_relief;
 static int s_length;
+static int s_kept;  // bytes of lines that are in place of the posts; 0 before they are drawn, and -1 if there was no room
 
 void relief_open(void) {
+  if (s_relief) return;
   int length = persist_read_int(KEY_HEAD);
   if (length <= (int)sizeof(Relief) || length > MOST || !(s_relief = malloc(length))) return;
   for (int at = 0; at < length; at += RECORD) {
@@ -38,7 +40,7 @@ void relief_open(void) {
 void relief_close(void) {
   free(s_relief);
   s_relief = NULL;
-  s_length = 0;
+  s_length = s_kept = 0;
 }
 
 bool relief_has(const MapView *view, int apart) {
@@ -66,7 +68,7 @@ typedef struct {
   uint8_t last;
 } Posts;
 
-static int next(Posts *p) {
+static inline int next(Posts *p) {
   uint32_t v = 0;
   for (int shift = 0; p->at < p->end && shift < 21; shift += 7) {
     uint8_t b = *p->at++;
@@ -76,7 +78,7 @@ static int next(Posts *p) {
   return (int)(v >> 1) ^ -(int)(v & 1);
 }
 
-static void read_row(Posts *p, bool first) {
+__attribute__((optimize("O2"))) static void read_row(Posts *p, bool first) {
   const uint16_t *over = p->rows[p->last];
   uint16_t *row = p->rows[p->last ^= 1];
   for (int i = 0; i < POSTS; i++) {
@@ -89,47 +91,105 @@ static void read_row(Posts *p, bool first) {
   }
 }
 
-// Whether the ground is steep between each post and the next, from one row of them to the other.
-static void find_steep(bool steep[POSTS], const uint16_t *upper, const uint16_t *lower) {
-  bool down = abs(lower[0] - upper[0]) > STEEP;
-  for (int i = 0; i < POSTS - 1; i++) {
-    bool next = abs(lower[i + 1] - upper[i + 1]) > STEEP;
-    steep[i] = down || next || abs(upper[i + 1] - upper[i]) > STEEP || abs(lower[i + 1] - lower[i]) > STEEP;
-    down = next;
+// Between which contours the four pixels from one post to the next are, a byte each.
+static inline uint32_t bands(int a, int b) {
+  int step = b - a;
+  a *= SPACING;
+  return (a >> 10) | ((a + step) >> 10) << 8 | ((a + step * 2) >> 10) << 16 | (uint32_t)((a + step * 3) >> 10) << 24;
+}
+
+#pragma GCC optimize("O2")
+
+// What is between a pixel and the one before it, or over it: nothing, a contour, or a heavy one.
+static inline int weight(int a, int b, bool steep) {
+  return a / EVERY != b / EVERY ? 2 : !steep && a != b;
+}
+
+static inline void plot(Marks *rows, int x, int y, int across, int down) {
+  if ((unsigned)x >= SCREEN || (unsigned)y >= SCREEN) return;
+  // Nothing is before the first pixel of the screen, wherever on the ground that is.
+  int mark = (x ? across : 0) | (y ? down : 0);
+  uint32_t bit = 1u << (x & 31);
+  if (mark) rows[y].line[x >> 5] |= bit;
+  if (mark & 2) rows[y].heavy[x >> 5] |= bit;
+}
+
+// Lines are kept a byte for each of their pixels, by squares of posts and then by rows in those. Its low five
+// bits say how many are passed over before it, and the others are 3 * down + across - 1. 31 in the low bits
+// is no pixel, but as many times 31 more to pass over as the others say, and one.
+#define STRIP ((POSTS - 1) * SPACING * SPACING)
+
+static void draw_kept(Marks *rows, int left, int top) {
+  int at = 0;
+  for (int i = 0; i < s_kept; i++) {
+    int skip = s_relief->posts[i] & 31, what = (s_relief->posts[i] >> 5) + 1;
+    if (skip == 31) {
+      at += what * 31;
+      continue;
+    }
+    at += skip;
+    plot(rows, at % STRIP / 16 * 4 + (at & 3) - left, at / STRIP * 4 + (at >> 2 & 3) - top, what % 3, what / 3);
+    at++;
   }
 }
 
-__attribute__((optimize("O2"))) void relief_lines(const Ink *ink, const MapView *view, uint8_t line, uint8_t heavy) {
-  struct {
-    Posts posts;
-    uint16_t down[POSTS];      // at the row of pixels, SPACING times over. The phone keeps heights under 1 << 14
-    uint16_t above[SCREEN];    // the band of each pixel in the row before
-    bool steep[POSTS];
-  } *w = (void *)g_scratch;
-  _Static_assert(sizeof *w <= sizeof g_scratch, "room for the rows");
+typedef struct {
+  Posts posts;
+  uint32_t above[POSTS];  // the bands of the last row of pixels
+} Work;
+_Static_assert(sizeof(Work) <= sizeof g_scratch, "room for the posts");
+_Static_assert(MOST <= SCREEN * 32, "room for the lines");
+
+// The first time the lines are found from the heights, and take their place in memory if they fit there. On
+// steep ground they may not, and are found anew each time.
+void relief_lines(Marks *rows, const MapView *view) {
+  int left = view->x - s_relief->x + SPARE, top = view->y - s_relief->y + SPARE;
+  if (s_kept > 0) {
+    draw_kept(rows, left, top);
+    return;
+  }
+  Work *w = (Work *)g_scratch;
+  memset(w->above, 0, sizeof w->above);
   w->posts = (Posts) { .at = s_relief->posts, .end = (const uint8_t *)s_relief + s_length };
   read_row(&w->posts, true);
-  int have = 0, left = view->x - s_relief->x + SPARE, top = view->y - s_relief->y + SPARE;
-  for (int y = 0; y < SCREEN; y++) {
-    int row = (top + y) / SPACING, part = (top + y) % SPACING;
-    for (; have <= row; have++) read_row(&w->posts, false);
-    const uint16_t *lower = w->posts.rows[w->posts.last], *upper = w->posts.rows[w->posts.last ^ 1];
-    if (!y || !part) find_steep(w->steep, upper, lower);
-    for (int i = 0; i < POSTS; i++) w->down[i] = upper[i] * (SPACING - part) + lower[i] * part;
-
-    int from, to, before = -1;
-    ink_span(y, &from, &to);
-    uint8_t *out = ink->pixels + y * SCREEN;
-    for (int x = 0; x < SCREEN; x++) {
-      int col = (left + x) / SPACING, across = (left + x) % SPACING;
-      int band = (w->down[col] * (SPACING - across) + w->down[col + 1] * across) / (SPACING * SPACING * PART);
-      int over = y ? w->above[x] : band;
-      if (before < 0) before = band;
-      if ((band != before || band != over) && x >= from && x < to) {
-        if (band / EVERY != before / EVERY || band / EVERY != over / EVERY) out[x] |= line | heavy;
-        else if (!w->steep[col]) out[x] |= line;
+  int used = 0, at = 0, room = s_kept ? 0 : s_length - (int)sizeof(Relief);
+#define KEEP(byte) ((uint8_t *)rows[used >> 5].other)[used & 31] = (byte), used++
+  for (int j = 0; j < POSTS - 1; j++) {
+    read_row(&w->posts, false);
+    const uint16_t *lo = w->posts.rows[w->posts.last], *hi = w->posts.rows[w->posts.last ^ 1];
+    uint32_t prev = 0;  // the bands of the last pixels of the square before, one for each of its rows
+    for (int i = 0; i < POSTS - 1; i++) {
+      int a = hi[i], b = hi[i + 1], c = lo[i], d = lo[i + 1];
+      uint32_t over = w->above[i];
+      // Most squares have no contour.
+      if (((a ^ b) | (a ^ c) | (a ^ d)) < PART) {
+        uint32_t same = (a / PART) * 0x01010101u;
+        if (prev == same && over == same) continue;
       }
-      w->above[x] = before = band;
+      bool steep = abs(a - b) > STEEP || abs(c - d) > STEEP || abs(a - c) > STEEP || abs(b - d) > STEEP;
+      uint32_t last = 0;
+      for (int k = 0; k < SPACING; k++) {
+        uint32_t here = bands(a * (SPACING - k) + c * k, b * (SPACING - k) + d * k);
+        uint32_t before = here << 8 | (prev >> k * 8 & 255);
+        last |= here >> 24 << k * 8;
+        for (uint32_t differ = (here ^ before) | (here ^ over); differ;) {
+          int shift = __builtin_ctz(differ) & ~7, band = here >> shift & 255;
+          differ &= ~(255u << shift);
+          int across = weight(band, before >> shift & 255, steep), down = weight(band, over >> shift & 255, steep);
+          if (!(across | down)) continue;
+          plot(rows, i * SPACING + shift / 8 - left, j * SPACING + k - top, across, down);
+          int pass = j * STRIP + (i * SPACING + k) * SPACING + shift / 8 - at;
+          at += pass + 1;
+          for (; pass >= 31 && used < room; pass -= pass / 31 > 8 ? 8 * 31 : pass / 31 * 31) KEEP(((pass / 31 > 8 ? 8 : pass / 31) - 1) << 5 | 31);
+          if (used < room) KEEP((down * 3 + across - 1) << 5 | pass);
+        }
+        over = here;
+      }
+      prev = last;
+      w->above[i] = over;
     }
   }
+#undef KEEP
+  s_kept = used < room ? used : -1;
+  for (int i = 0; i < s_kept; i++) s_relief->posts[i] = ((uint8_t *)rows[i >> 5].other)[i & 31];
 }

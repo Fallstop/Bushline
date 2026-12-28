@@ -124,6 +124,7 @@ static void draw(Layer *layer, GContext *ctx) {
   say("first", name, since(from), 1);
   repeat(ctx, "all", true);
   repeat(ctx, "minute", false);
+  store_spare();  // as main.c does when all is drawn
   memory(name);
 }
 

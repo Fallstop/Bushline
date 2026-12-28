@@ -1,5 +1,6 @@
 #include "face.h"
 #include "common/labels.h"
+#include "common/scratch.h"
 #include "common/sky.h"
 #include "common/tile.h"
 #include "common/words.h"
@@ -36,23 +37,32 @@ static Glyphs *s_time, *s_text, *s_plain, *s_strong;
 static uint32_t s_time_is;       // the resource s_time is made of
 static char s_name[LABEL_ROOM];  // of where we are
 static bool s_blank;             // nothing of the map has come yet
+static char s_clock[8];          // the time that a large look has on the screen, if that is the last there was
 
 void face_open(void) {
-  s_text = glyphs_load(RESOURCE_ID_TEXT);
-  s_plain = glyphs_load(RESOURCE_ID_PLAIN);
-  s_strong = glyphs_load(RESOURCE_ID_STRONG);
   map_open(RESOURCE_ID_PRIORS, MAP_BLOCKS);
-  relief_open();
 }
 
-void face_close(void) {
-  relief_close();
-  map_close();
+// The large looks have no words, and leave the memory to others.
+static void fonts(bool wanted) {
+  if (wanted == (s_text != NULL)) return;
+  if (wanted) {
+    s_text = glyphs_load(RESOURCE_ID_TEXT);
+    s_plain = glyphs_load(RESOURCE_ID_PLAIN);
+    s_strong = glyphs_load(RESOURCE_ID_STRONG);
+    return;
+  }
   free(s_time);
-  s_time = NULL;
   free(s_text);
   free(s_plain);
   free(s_strong);
+  s_time = s_text = s_plain = s_strong = NULL;
+}
+
+void face_close(void) {
+  fonts(false);
+  relief_close();
+  map_close();
 }
 
 // Quick View would hide the large figures, and where the hands point. Then the time is in smaller figures.
@@ -86,8 +96,15 @@ bool face_view(const Face *face, const Place *place, MapView *view) {
   return true;
 }
 
+// The looks that do not draw the relief leave its memory to others.
+static void relief(bool wanted) {
+  if (wanted) relief_open();
+  else relief_close();
+}
+
 int face_contours(const Face *face, const MapView *view) {
   Large large = large_of(layout_of(face));
+  relief(large.white);
   int apart = large_apart(&large);
   return large.white && !relief_has(view, apart) ? apart : 0;
 }
@@ -211,7 +228,7 @@ static void me(const Ink *ink, const Face *face, const MapView *view) {
 
 static void ground(Ink *ink, const Face *face, const MapView *view, int edge) {
   // Quick View does not reach the bottom of the disc.
-  memset(ink->pixels + view->bottom * SCREEN, GColorWhite.argb, (SCREEN - view->bottom) * SCREEN);
+  ink_fill(ink->pixels + view->bottom * SCREEN, (SCREEN - view->bottom) * SCREEN, GColorWhite);
   rows(ink, edge, view->bottom);
   map_draw(ink, view, THEME_DAY);
   int32_t x, y;
@@ -226,15 +243,19 @@ static void pale_ground(Ink *ink, const MapView *view, int edge) {
   static const uint8_t ORDER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
   rows(ink, 0, edge);
   map_draw(ink, view, THEME_FAINT);
-  uint8_t pale[SCREEN];
+  enum { AT_ONCE = 8 };
+  uint8_t (*pale)[SCREEN] = (uint8_t (*)[SCREEN])g_scratch;
+  _Static_assert(AT_ONCE * SCREEN <= sizeof g_scratch, "room for the rows");
   for (int y = edge - FADE; y < edge; y++) {
-    uint8_t *row = ink->pixels + y * SCREEN;
-    memcpy(pale, row, SCREEN);
-    rows(ink, y, y + 1);
-    map_draw(ink, view, THEME_DAY);
+    uint8_t *row = ink->pixels + y * SCREEN, *was = pale[(y - edge + FADE) % AT_ONCE];
+    if (was == pale[0]) {
+      memcpy(pale, row, AT_ONCE * SCREEN);
+      rows(ink, y, y + AT_ONCE);
+      map_draw(ink, view, THEME_DAY);
+    }
     int full = (y - edge + FADE) * 16 / FADE;
     for (int x = 0; x < SCREEN; x++) {
-      if (ORDER[y & 3][x & 3] >= full) row[x] = pale[x];
+      if (ORDER[y & 3][x & 3] >= full) row[x] = was[x];
     }
   }
 }
@@ -259,8 +280,8 @@ static void ring(const Ink *ink) {
     int from, to, dy = y - MIDDLE, in = MIDDLE - RING;
     ink_span(y, &from, &to);
     int half = dy * dy < in * in ? geo_root(in * in - dy * dy) : 0;
-    memset(ink->pixels + y * SCREEN + from, GColorWhite.argb, MIDDLE - half - from);
-    memset(ink->pixels + y * SCREEN + MIDDLE + half, GColorWhite.argb, to - MIDDLE - half);
+    ink_fill(ink->pixels + y * SCREEN + from, MIDDLE - half - from, GColorWhite);
+    ink_fill(ink->pixels + y * SCREEN + MIDDLE + half, to - MIDDLE - half, GColorWhite);
   }
   for (int i = 0; i < 60; i++) {
     int32_t angle = TRIG_MAX_ANGLE * i / 60;
@@ -279,7 +300,7 @@ static void draw_hands(Ink *ink, const Face *face, const MapView *view, const st
     memcpy(quiet[CLASS_URBAN], THEME_FAINT[CLASS_URBAN], sizeof quiet[0]);
     map_draw(ink, view, quiet);
   } else {
-    memset(ink->pixels, GColorWhite.argb, SCREEN * SCREEN);
+    ink_fill(ink->pixels, SCREEN * SCREEN, GColorWhite);
   }
   ring(ink);
   hands(ink, t);
@@ -318,7 +339,7 @@ static void draw_figures(Ink *ink, const Face *face, const MapView *view, const 
   int reach = view && !ruled ? 3 : 0, edge = view ? edge_of(face) : SCREEN;
   if (view && all) ground(ink, face, view, edge);
   if (reach) pale_ground(ink, view, edge);
-  else memset(ink->pixels, GColorWhite.argb, edge * SCREEN);
+  else ink_fill(ink->pixels, edge * SCREEN, GColorWhite);
   rows(ink, 0, edge);
   if (view && ruled) ruler(ink, view->level);
   clock_text(clock, sizeof clock, t);
@@ -342,19 +363,24 @@ void face_draw(GContext *ctx, const Face *face, bool all) {
   bool hands = layout == LAYOUT_HANDS;
   if (view && all) {
     while (map_fill(view, MAP_TILES, true) == MAP_MORE) {}
+    map_spare();
     s_blank = blank(view);
-    find_name(&face->place.fix, view, hands ? WIDEST_SMALL : WIDEST);
   }
-  bool no_map = view && s_blank;
+  bool no_map = view && s_blank, large = view && !no_map && is_large(layout);
+  fonts(!large);
+  if (all) relief(large_of(layout).white);
+  if (view && all && !large) find_name(&face->place.fix, view, hands ? WIDEST_SMALL : WIDEST);
   if (no_map) view = NULL;
-  if (view && is_large(layout)) {
-    char clock[8];
-    Large large = large_of(layout);
+  if (large) {
+    char clock[sizeof s_clock];
+    Large look = large_of(layout);
     clock_text(clock, sizeof clock, t);
-    large_draw(&ink, view, &large, clock);
+    large_draw(&ink, view, &look, clock, !all && s_clock[0] ? s_clock : NULL);
+    strcpy(s_clock, clock);
     ink_end(ctx, &ink);
     return;
   }
+  s_clock[0] = 0;
   line_text(face, view, t, hands ? WIDEST_ROUND : WIDEST, line, sizeof line);
   // With hands there is room for one, and what the wearer chose stands.
   if (no_map && (!line[0] || (hands && face->settings.line == LINE_PLACE))) strcpy(line, NO_MAP);

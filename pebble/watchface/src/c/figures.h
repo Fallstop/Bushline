@@ -14,10 +14,12 @@ typedef enum {
 } Zone;
 #define ZONE_FIGURE ZONE_EDGE  // and all after it are figures
 
-// A piece of a row of one figure. `x` can be off the screen. `hole` is 1 from where a figure's
+// A piece of a row of one figure. `hole` is 1 from where a figure's
 // second hole starts, and -1 for the colon, which has none.
 typedef void (*FigureTake)(void *context, int x, int y, int count, Zone zone, int hole);
 
+#define FIGURE_BYTES 1536  // at the start of scratch, leaving the rest for holes
+
 // Goes over the figures of `text`, "0" to "9" and ":", as one line in the middle of the screen, `y` its middle.
-// `done` is called after each figure.
-void figures_each(uint32_t resource, const char *text, int y, FigureTake take, void (*done)(void *context), void *context);
+// With `lower` there is a second line as far below the middle. `done` is called after each figure.
+void figures_each(uint32_t resource, const char *text, int y, const char *lower, FigureTake take, void (*done)(void *context), void *context);

@@ -7,9 +7,11 @@
 #define NORTH 8192000
 #define TILE_CELLS (TILE_SIZE / CELL)
 #define ROW_WORDS (TILE_CELLS * CELL_WORDS)
+#define SPARE 6000  // of memory, to hold the priors
 
 static uint32_t *s_row;  // the classes of a tile's row of cells, while it is decoded
 static uint32_t s_priors;
+static uint8_t *s_held;  // the priors, while several tiles are decoded
 static int s_level = NO_LEVEL;
 static int32_t s_left, s_top;  // the first cells in g_cells, counted from the grid's corner
 
@@ -34,6 +36,8 @@ void map_close(void) {
   s_row = NULL;
   s_level = NO_LEVEL;
 }
+
+void map_spare(void) { cells_spare(); }
 
 void map_forget(void) {
   s_level = NO_LEVEL;
@@ -180,8 +184,8 @@ static bool take_row(void *context, int y, const uint8_t *classes) {
 // Whether there is nothing of a cell yet, or only a rough one and a better can be had.
 static bool wants(Cell cell, bool rough) { return !cell || (!rough && cell & CELL_ROUGH); }
 
-// Draws the cells of a tile that are in view and can be better than they are.
-static bool draw_tile(const MapView *view, TileKey key) {
+// Draws the cells of a tile that are in view and can be better than they are. `more`: others may follow at once.
+static bool draw_tile(const MapView *view, TileKey key, bool more) {
   int level = tile_level(key), up = 0;
   while (up + level < LEVELS && !store_has(tile_key(level + up, tile_x(key) >> up, tile_y(key) >> up))) up++;
   if (up + level >= LEVELS || up > 3) return false;
@@ -209,8 +213,12 @@ static bool draw_tile(const MapView *view, TileKey key) {
     for (int y = 0; y < TILE_SIZE; y++) draw_row(&job, y, sea);
   } else {
     int coded = data[0] | data[1] << 8;
-    uint8_t *priors = (uint8_t *)g_scratch + sizeof g_scratch - TILE_CONTEXTS;
-    resource_load(resource_get_handle(s_priors), priors, TILE_CONTEXTS);
+    uint8_t *priors = s_held;
+    if (!priors) {
+      if (more && heap_bytes_free() > SPARE) priors = s_held = malloc(TILE_CONTEXTS);
+      if (!priors) priors = (uint8_t *)g_scratch + sizeof g_scratch - TILE_CONTEXTS;
+      resource_load(resource_get_handle(s_priors), priors, TILE_CONTEXTS);
+    }
     tile_decode(priors, data + 2, coded < length - 2 ? coded : length - 2, take_row, &job);
   }
   return true;
@@ -226,43 +234,39 @@ MapState map_fill(const MapView *view, int tiles, bool now) {
     }
   }
   move_to(view);
-  for (int i = 0; i < count; i++) {
-    if (!draw_tile(view, keys[i])) continue;
-    if (--tiles <= 0) return MAP_MORE;
-  }
-  return MAP_DONE;
+  for (int i = 0; i < count && tiles > 0; i++) tiles -= draw_tile(view, keys[i], tiles > 1);
+  free(s_held);
+  s_held = NULL;
+  return tiles > 0 ? MAP_DONE : MAP_MORE;
 }
 
-// Cell by cell: its colours are looked up once.
+CellLook map_cell(int level, int32_t col, int32_t row) {
+  // The view can have moved since the picture was filled.
+  return cell_look(level == s_level && in_picture(col, row) ? g_cells[wrap(row)][wrap(col)] : 0);
+}
+
+// Cell by cell. It does not matter what is written beside the disc, but it does where a row ends and the next one starts.
 __attribute__((optimize("O2"))) static void draw_straight(const Ink *ink, const MapView *view, const Theme theme) {
+  if (ink->top >= ink->bottom) return;
   int32_t left = view->x - MIDDLE, over = view->y - MIDDLE;
+  CellPaint paint = { .colours = 0 };
   for (int32_t row = (over + ink->top) >> CELL_BITS; row << CELL_BITS < over + ink->bottom; row++) {
-    int top = (row << CELL_BITS) - over;
+    int top = (row << CELL_BITS) - over, from, to;
     int first = top < ink->top ? ink->top : top, end = top + CELL > ink->bottom ? ink->bottom : top + CELL;
-    for (int32_t col = left >> CELL_BITS; col << CELL_BITS < left + SCREEN; col++) {
+    // The disc is widest at the row nearest its middle.
+    ink_span(first > MIDDLE ? first : end <= MIDDLE ? end - 1 : MIDDLE, &from, &to);
+    for (int32_t col = (left + from) >> CELL_BITS; col << CELL_BITS < left + to; col++) {
       int side = (col << CELL_BITS) - left;
-      // The view can have moved since the picture was filled.
-      CellLook look = cell_look(in_picture(col, row) ? g_cells[wrap(row)][wrap(col)] : 0);
-      // Colours repeat every two pixels of ground, both ways.
-      uint8_t colours[2][2][16];
-      for (int k = 0; k < look.colours; k++) {
-        const uint8_t *four = theme[look.fours ? k : (int)(look.palette >> 4 * k & 15)];
-        for (int i = 0; i < 4; i++) colours[i >> 1][i & 1][k] = four[i];
+      uint8_t *pixels = ink->pixels + first * SCREEN + side, line[CELL];
+      CellLook look = map_cell(view->level, col, row);
+      if (side >= 0 && side + CELL <= SCREEN) {
+        cell_draw(&look, &paint, theme, first - top, end - top, pixels, SCREEN);
+        continue;
       }
-      for (int y = first; y < end; y++) {
-        int from, to, r = y - top;
-        ink_span(y, &from, &to);
-        from = from > side ? from - side : 0;
-        to = to < side + CELL ? to - side : CELL;
-        if (from >= to) continue;
-        uint8_t *out = ink->pixels + y * SCREEN + side;
-        uint8_t (*pair)[16] = colours[r & 1];
-        if (look.fours) {
-          for (int x = from; x < to; x++) out[x] = pair[x & 1][look.fours[r * 2 + (x >> 3)] >> (x & 7) * 4 & 15];
-        } else {
-          uint32_t twos = look.twos[r] >> 2 * from, ones = look.ones[r] >> from;
-          for (int x = from; x < to; x++, twos >>= 2, ones >>= 1) out[x] = pair[x & 1][(twos & 3) | (ones & 1) << look.shift];
-        }
+      int skip = side < 0 ? -side : 0, count = side < 0 ? CELL + side : SCREEN - side;
+      for (int y = first - top; y < end - top; y++, pixels += SCREEN) {
+        cell_draw(&look, &paint, theme, y, y + 1, line, 0);
+        memcpy(pixels + skip, line + skip, count);
       }
     }
   }
@@ -306,7 +310,7 @@ __attribute__((optimize("O2"))) static void draw_turned(const Ink *ink, const Ma
 
 void map_draw(const Ink *ink, const MapView *view, const Theme theme) {
   if (s_level == NO_LEVEL || !s_row) {
-    for (int y = ink->top; y < ink->bottom; y++) memset(ink->pixels + y * SCREEN, theme[CLASS_PAPER][0], SCREEN);
+    for (int y = ink->top; y < ink->bottom; y++) ink_fill(ink->pixels + y * SCREEN, SCREEN, (GColor) { .argb = theme[CLASS_PAPER][0] });
   } else if (view->turn || view->zoom || view->level != s_level) {
     draw_turned(ink, view, theme);
   } else {

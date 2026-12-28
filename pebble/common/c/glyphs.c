@@ -59,9 +59,10 @@ int glyphs_width(const Glyphs *g, const char *text) {
   return width;
 }
 
-static void spread(uint32_t *to, const uint32_t *from, int reach) {
-  for (int w = 0; w < WORDS; w++) {
-    uint32_t v = from[w], before = w ? from[w - 1] : 0, after = w < WORDS - 1 ? from[w + 1] : 0;
+// `from` and to both sides of it.
+static void spread(uint32_t *to, const uint32_t *from, int words, int reach) {
+  for (int w = 0; w < words; w++) {
+    uint32_t v = from[w], before = w ? from[w - 1] : 0, after = w < words - 1 ? from[w + 1] : 0;
     uint32_t all = v;
     for (int s = 1; s <= reach; s++) all |= v << s | before >> (32 - s) | v >> s | after << (32 - s);
     to[w] |= all;
@@ -81,12 +82,14 @@ void ink_text(const Ink *ink, const Glyphs *g, const char *text, int x, int y, G
     shift += base;
     base = 0;
   }
+  int far = 0;
   for (int pen = shift; *text;) {
     const Glyph *glyph = find(g, next(&text));
     if (!glyph) continue;
     int at = pen + glyph->left, stride = (glyph->width + 7) / 8;
     pen += glyph->advance;
     if (at < 0 || at + glyph->width > (WORDS - 1) * 32) continue;
+    if (at + glyph->width > far) far = at + glyph->width;
     const uint8_t *from = bits + glyph->bits;
     for (int r = 0; r < glyph->height; r++, from += stride) {
       uint32_t *row = rows[above - glyph->top + r];
@@ -97,20 +100,36 @@ void ink_text(const Ink *ink, const Glyphs *g, const char *text, int x, int y, G
       }
     }
   }
+  int words = (far + reach + 31) / 32;
+  uint32_t inner = colour.argb * 0x01010101u, outer = halo.argb * 0x01010101u;
   for (int r = -reach; r < height + reach; r++) {
     int line = y - above + r;
     if (line < ink->top || line >= ink->bottom) continue;
-    uint32_t round[WORDS] = { 0 };
+    // Rounded: the rows furthest off do not reach as far to the sides.
+    uint32_t near[WORDS] = { 0 }, ends[WORDS] = { 0 }, round[WORDS] = { 0 };
     for (int d = -reach; d <= reach; d++) {
       if (r + d < 0 || r + d >= height) continue;
-      int across = reach > 1 && abs(d) == reach ? reach - 1 : reach;
-      spread(round, rows[r + d], across);
+      uint32_t *to = reach > 1 && abs(d) == reach ? ends : near;
+      for (int w = 0; w < words; w++) to[w] |= rows[r + d][w];
     }
+    spread(round, near, words, reach);
+    if (reach > 1) spread(round, ends, words, reach - 1);
     uint8_t *to = ink->pixels + line * SCREEN + base;
-    for (int w = 0; w < WORDS; w++) {
+    for (int w = 0; w < words; w++) {
       uint32_t all = round[w], solid = r >= 0 && r < height ? rows[r][w] : 0;
-      for (int b = w * 32; all; b++, all >>= 1, solid >>= 1) {
-        if ((all & 1) && base + b < SCREEN) to[b] = solid & 1 ? colour.argb : halo.argb;
+      for (int b = w * 32; all; b += 4, all >>= 4, solid >>= 4) {
+        int left = SCREEN - base - b;
+        if (left <= 0) break;
+        if (!(all & 15)) continue;
+        if (left < 4) {
+          for (int i = 0; i < left; i++) {
+            if (all >> i & 1) to[b + i] = solid >> i & 1 ? colour.argb : halo.argb;
+          }
+          continue;
+        }
+        Four *four = (Four *)(to + b);
+        uint32_t a = g_fours[all & 15], s = g_fours[solid & 15];
+        *four = (*four & ~a) | (outer & a & ~s) | (inner & s);
       }
     }
   }
