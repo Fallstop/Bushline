@@ -29,7 +29,11 @@ fails { std.sys.IoError, std.os.Errno, topo.PackError, BenchError }
         for text in args[1..] { watch_seams(from, watch_key(text)?)? }
     } else {
         std.sys.Stdio.write_out("key,open_ms,load_ms,blocks,nine_ms,again_ms,fastest_ms,slowest_ms\n")?
-        for text in args { watch_times(from, watch_key(text)?)? }
+        for text in args {
+            let key = watch_key(text)?
+            watch_times(from, key)?
+            if std.sys.Env.var("TOPO_DUMP") is .Some(folder) { watch_save(from, key, folder)? }
+        }
     }
 }
 
@@ -216,4 +220,15 @@ priv fn watch_times(from: WatchPack, key: WatchKey) needs { std.sys.Clock, std.s
     let ms: Vec<str> = []
     for t in best { ms.push(std.text.fmt_f64_fixed(t.to_f64() / 1e6, 3)) }
     std.sys.Stdio.write_out("${watch_text(key)},${ms[0]},${ms[1]},$blocks,${ms[2]},${ms[3]},${ms[4]},${ms[5]}\n")?
+}
+
+/// Write the codes of the nine tiles about `key` to files named `metres-x-y.tile`.
+priv fn watch_save(from: WatchPack, key: WatchKey, folder: str) needs { std.sys.Fs } fails { std.sys.IoError, BenchError } {
+    let kit = watch_kit(from, key.level)?
+    for i in 0u32..9 {
+        let (x, y) = (key.x + i % 3 - 1, key.y + i / 3 - 1)
+        let _ = watch_ready(mut kit, from, x, y)?
+        if !kit.tile(x, y) { fail .NoTile(watch_text(key)) }
+        std.sys.Fs.write(std.path.join(folder, "${WATCH_METRES[key.level]}-$x-$y.tile"), kit.code().to_vec())?
+    }
 }

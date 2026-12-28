@@ -10,7 +10,7 @@ priv const USAGE: str = """
            bench PACK scenes [LEVEL/X/Y ...] print digests of what the decoder makes
            bench PACK watch                  draw every tile of the watch's map from a told pack and print digests, or
            bench PACK watch seams M/X/Y ...  compare 16 tiles from there with one window, M being metres to a pixel, or
-           bench PACK watch M/X/Y ...        time the screen about each tile
+           bench PACK watch M/X/Y ...        time the nine tiles about each, and write them, coded, to TOPO_DUMP
            bench PACK stress LEVEL/X/Y ...   draw tiles and their neighbours whole and in parts
            bench PACK plan LEVEL/X/Y ...     time planning cells of tiles and their neighbours
            bench PACK crew LEVEL/X/Y ...     time TOPO_WORKERS preparing tiles
