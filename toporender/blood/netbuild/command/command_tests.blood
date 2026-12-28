@@ -47,10 +47,15 @@ test "topo network is told of LINZ's lines alone, of a stamp and of another latt
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.tasks.PoolTasks, carto.Compressor.Std, linz.Libm } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
-        write_linz(dir.path(), some_tables())?
+        let tables = some_tables()
+        // A tile north of the largest, which so is not the last.
+        tables[2] = ("ferry_line", "", [drawing("", short_line(0.0)), drawing("", [[at(1.75e6, 5.5e6), at(1.7501e6, 5.5e6)]])])
+        write_linz(dir.path(), tables)?
         let out = "${dir.path()}/a.tnk"
         run_network(network_args(.None, out), dir.path())?
         assert !std.sys.Stdio.Capture.stderr_text()?.contains("DOC")
+        run_net_info(NetInfoArgs { net: out.clone() })?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\n3 tiles, ") && std.sys.Stdio.Capture.stdout_text()?.contains("\nlargest tile (109, 337): ")
         let plain = net.Header.read(std.sys.Fs.read(out)?)?
         assert plain.built == "" && plain.sources == ["Roads and tracks: LINZ NZ Topo50, CC BY 4.0"]
         assert plain.grid == net.Grid { quantum: 0.5, tile: 32_000 }
@@ -125,6 +130,13 @@ test "topo network refuses a lattice there cannot be and a file that is none" {
         std.sys.Fs.write(whole, bytes)?
         assert trouble_in(whole)? == "cut short"
     }
+}
+
+test "of tiles as large the one further east is named, then the one further north" {
+    let order = [
+        net.TileEntry { key: net.TileKey { x, y }, offset: 0, len } for (x, y, len) in [(9i32, 9i32, 1u64), (1, 1, 2), (1, 2, 2), (2, 1, 2), (0, 0, 3)]
+    ]
+    for i in 0..order.len() { for k in 0..order.len() { assert larger(order[i], order[k]) == (i >= k) } }
 }
 
 test "the day of a snapshot is the name of its folder" {

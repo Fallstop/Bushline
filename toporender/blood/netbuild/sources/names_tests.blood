@@ -9,6 +9,8 @@ test "road names are title cased" {
         ("O'CONNOR STREET", "O'Connor Street")
         // Three letters are not a name with a capital inside.
         ("MCK LANE", "Mck Lane")
+        ("MCĀ LANE", "Mcā Lane")
+        ("MCAB LANE", "McAb Lane")
         ("mcintyre  road", "McIntyre  Road")
         ("ŌTĀKOU ROAD", "Ōtākou Road")
         ("", "")

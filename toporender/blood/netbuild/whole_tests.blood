@@ -89,10 +89,12 @@ test "the same lines make the network they always made" {
     let links: u64 = 0
     let separated: u64 = 0
     let doc_edges: u64 = 0
-    for _ in 0..40 {
+    for i in 0..40 {
         let input = some_input(mut rng)
         let tracks = some_tracks(mut rng, input.lines)
-        let built = provide { std.tasks.PoolTasks } { build(move input, tracks, Options.national()) }
+        // Every other one with all its points.
+        let o = Options { simplify: if i % 2 == 0 { 1.0 } else { 0.0 }, ..Options.national() }
+        let built = provide { std.tasks.PoolTasks } { build(move input, tracks, o) }
         digest_built(mut digest, built)
         ramps += built.stats.ramps
         links += built.stats.links
@@ -100,5 +102,5 @@ test "the same lines make the network they always made" {
         doc_edges += built.stats.doc_edges
     }
     assert ramps > 20 && links > 20 && separated > 20 && doc_edges > 200
-    assert digest == 9857599410784836131
+    assert digest == 14529891825953787073
 }
