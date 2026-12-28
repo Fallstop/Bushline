@@ -26,13 +26,17 @@ priv struct WkbMark { points: u64, runs: u64, polygons: u64 }
 /// whose box misses `near` are left out. A whole feature never is: the index chose it.
 priv fn wkb_read(blob: [u8], near: Option<topo.Box>, mut out: carto.Shapes) -> Option<carto.Row> fails { GeometryError } {
     let .Some(w) = wkb_start(blob)? else { return .None }
-    let from = WkbMark { points: out.points.len(), runs: out.runs.len(), polygons: out.polygons.len() }
+    let from = wkb_mark(out)
     wkb_geometry(mut w, .None, near, mut out)?
     // A collection that mixes kinds is drawn as the widest of them.
     if out.polygons.len() > from.polygons { return .Some(wkb_row(.Polygons, from.polygons, out.polygons.len())) }
     if out.runs.len() > from.runs { return .Some(wkb_row(.Lines, from.runs, out.runs.len())) }
     if out.points.len() > from.points { return .Some(wkb_row(.Points, from.points, out.points.len())) }
     .None
+}
+
+priv fn wkb_mark(s: carto.Shapes) -> WkbMark {
+    WkbMark { points: s.points.len(), runs: s.runs.len(), polygons: s.polygons.len() }
 }
 
 /// Where the shape of a GeoPackage geometry starts, or none when it says that it is empty.
