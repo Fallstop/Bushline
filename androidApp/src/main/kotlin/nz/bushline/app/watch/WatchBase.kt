@@ -46,9 +46,8 @@ class WatchBase(
 
     /** One worker opens what is kept, then fetches. Questions of the watch never wait for a download. */
     fun start() {
-        requests.trySend(Unit)
         scope.launch(Dispatchers.IO) {
-            val kept = runCatching { if (marker.isFile) heard.value = true; files.stored() }
+            val kept = runCatching { if (marker.isFile) hear(); files.stored() }
                 .onFailure { Log.w(TAG, "Cannot open the watch's map", it) }.getOrNull()
             state.value = Held(kept)
             // A process that ended while it changed them has left the last one.
@@ -89,11 +88,11 @@ class WatchBase(
 
     /** A Bushline watch app has spoken: from now on this phone keeps the file. Not for the main thread. */
     fun met() {
-        if (heard.value) return
-        heard.value = true
-        runCatching { marker.parentFile?.mkdirs(); marker.createNewFile() }
-        requests.trySend(Unit)
+        if (hear()) runCatching { marker.parentFile?.mkdirs(); marker.createNewFile() }
     }
+
+    /** Asks for the file once, whether the marker or the watch says so first. */
+    private fun hear() = heard.compareAndSet(false, true).also { if (it) requests.trySend(Unit) }
 
     /** Called when an area is kept. */
     fun keepAll() {
