@@ -77,8 +77,7 @@ priv fn contours_crew(
     let done: Vec<ContourShare> = []
     loop {
         let i = next.fetch_add(1, .Relaxed)
-        if i * SHARE >= keys.len() { break }
-        let share = keys[i * SHARE..std.num.min((i + 1) * SHARE, keys.len())]
+        let .Some(share) = linz.key_run(keys, SHARE, i) else { break }
         library.read_keys("contour", "contour", area, share, .None, mut reader, mut table)?
         cutter.cut(table, area)?
         done.push(ContourShare { at: i, points: cutter.points.clone(), pieces: cutter.pieces.clone() })

@@ -55,11 +55,10 @@ priv fn parts_of(folder: str) -> Vec<Part> needs { std.sys.Fs, linz.Libm } fails
     for (table, kind) in TABLES {
         for area in COUNTRY {
             let keys = library.near_ids("topo", table, [area])?
-            let from: u64 = 0
-            while from < keys.len() {
-                let to = std.num.min(from + PART, keys.len())
-                parts.push(Part { table: table.clone(), kind, area, keys: keys[from..to].to_vec() })
-                from = to
+            let runs: u64 = 0
+            while linz.key_run(keys, PART, runs) is .Some(run) {
+                parts.push(Part { table: table.clone(), kind, area, keys: run.to_vec() })
+                runs += 1
             }
         }
     }

@@ -3,6 +3,13 @@ namespace linz
 // A table can be too large to hold all at once, or slow enough to read for several workers to do it together. Its keys
 // are found first, with `near_ids`, and then any run of them is read by itself.
 
+/// The run of `size` of the keys that comes after `before` others, the last one shorter, or none after that.
+pub fn key_run(keys: [i64], size: u64, before: u64) -> Option<[i64]> from { keys } {
+    let from = before * size
+    if from >= keys.len() { return .None }
+    .Some(keys[from..std.num.min(from + size, keys.len())])
+}
+
 /// Read the features with some of the keys that `near_ids` found for `area`, in place of what `out` held. All the runs of
 /// the keys one after another are what `read` gives, or of that what `wanted` holds for.
 pub fn Library.read_keys(

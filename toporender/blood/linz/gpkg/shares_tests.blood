@@ -18,21 +18,19 @@ test "a table read by runs of its keys is the table read at once" {
             assert keys.len() == rows && whole.rows.len() == rows
             for size in [1u64, 7, 100] {
                 let out = carto.Table.new()
-                let row: u64 = 0
-                let start: u64 = 0
-                while start < keys.len() {
-                    let end = std.num.min(start + size, keys.len())
-                    g.read_keys("rivers", ground, keys.view_of()[start..end], .None, mut reader, mut out)?
-                    assert out.columns == whole.columns && out.rows.len() == end - start
+                let (row, runs) = (0u64, 0u64)
+                while key_run(keys, size, runs) is .Some(run) {
+                    runs += 1
+                    g.read_keys("rivers", ground, run, .None, mut reader, mut out)?
+                    assert out.columns == whole.columns && out.rows.len() == run.len() && run.len() <= size
                     for i in 0..out.rows.len() {
                         assert out.row_values(i) == whole.row_values(row)
                         assert out.rows[i].kind == whole.rows[row].kind
                         assert out.shapes.run(out.rows[i].span.start) == whole.shapes.run(whole.rows[row].span.start)
                         row += 1
                     }
-                    start = end
                 }
-                assert row == whole.rows.len()
+                assert row == whole.rows.len() && runs == (rows + size - 1) / size
             }
         }
     }

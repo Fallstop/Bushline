@@ -48,12 +48,11 @@ priv fn find_features(
     } else { .None }
     let keys = library.near_ids(database, table, [linz.EVERYWHERE])?
     let (reader, features, out) = (linz.Reader.new(), carto.Table.new(), Vec<topo.Ground>.new())
-    let from: u64 = 0
-    while from < keys.len() {
-        let to = std.num.min(from + FIND_SHARE, keys.len())
-        library.read_keys(database, table, linz.EVERYWHERE, keys.view_of()[from..to], wanted, mut reader, mut features)?
+    let runs: u64 = 0
+    while linz.key_run(keys, FIND_SHARE, runs) is .Some(run) {
+        library.read_keys(database, table, linz.EVERYWHERE, run, wanted, mut reader, mut features)?
         for row in features.rows { if feature_place(features, row) is .Some(at) { out.push(at) } }
-        from = to
+        runs += 1
     }
     out
 }

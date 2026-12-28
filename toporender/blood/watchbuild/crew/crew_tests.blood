@@ -178,6 +178,49 @@ test "a window of open sea has no block, and any other one for each of its place
     }
 }
 
+/// The bytes of the finished blocks when three hands do the jobs of `work` in this order.
+priv fn crew_bytes(work: Work, order: [u64]) -> Vec<u8>
+needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, carto.Features, carto.Tints } fails { Trouble, std.sys.IoError }
+{
+    let finished = Mutex.new(Finished.new(work.plans, Spool.start("map.tpk")?))
+    let wide = open_wide(work.jobs.wide)
+    let hands = [Hand.new(), Hand.new(), Hand.new()]
+    let went: Option<()> = try { for at in order { hands[at % 3].work(work, work.jobs.all[at], wide, finished)? } }
+    close_wide(move wide)
+    let f = Mutex.into_inner(move finished)
+    defer Finished.close(move f)
+    assert went.is_some()
+    std.sys.Fs.read("map.tpk.blocks")?
+}
+
+test "windows that several draw in parts are coded as those that one draws at once" {
+    provide { std.sys.MemFs, StillWorld } {
+        let area = topo.Box { min_x: 1.0, min_y: NORTH.to_f64() - 100.0, max_x: 270_000.0, max_y: NORTH.to_f64() - 1.0 }
+        let plans: Vec<LevelPlan> = [LevelPlan.of(small_level(512)?, TileNames.of([], 0, 512), area)]
+        let work = Work {
+            jobs: jobs_of(plans), folders: linz.Folders.of("", .Topo50), plans, contours: Contours.of([]), relief: linz.Relief.open("none")?
+            next: Atomic.new(0), stopped: Atomic.new(false)
+        }
+        let plan: view LevelPlan = work.plans[0]
+        assert plan.windows.len() == 2 && work.jobs.wide == 2 && work.jobs.all[0].parts > 1
+        // A part of each window by turns, so that both are open together.
+        let half = work.jobs.all.len() / 2
+        let order: Vec<u64> = []
+        for i in 0..half { order.append_copy([half - 1 - i, half + i]) }
+        let lake = topo.Box { min_x: 20_000.0, min_y: NORTH.to_f64() - 90_000.0, max_x: 200_000.0, max_y: NORTH.to_f64() - 9000.0 }
+        provide { SmallMap(lake) } {
+            let (d, c, coder, want) = (Drawer.new(), Canvas.new(), WindowCoder.new(), std.bytes.Bytes.new())
+            for at in plan.windows {
+                d.draw(plan.level, plan.frame(at), mut c)?
+                coder.code(c, plan, at)
+                assert !coder.bytes.is_empty()
+                want.push_bytes(coder.bytes)
+            }
+            assert crew_bytes(work, order)? == want.view_of().to_vec()
+        }
+    }
+}
+
 priv shareable service Said { fn lines() -> Vec<str> }
 
 /// Keeps what is written to standard output, at a time that never moves.

@@ -13,7 +13,7 @@ priv layer BrokenGround(broken: f64): carto.Features, carto.Tints needs { carto.
 priv fn crew_plan() -> PackPlan fails { Trouble } {
     let tiles: Vec<topo.Key> = [tile_at(-20, 3)]
     for y in 0i32..8 { for x in 0i32..12 { tiles.push(tile_at(x, y)) } }
-    pack_plan(500.0, [2, 3, 4], tiles, false)?
+    pack_plan(500.0, [2, 3, 5], tiles, false)?
 }
 
 /// Have a crew make what `folder` lacks, on ground that cannot be read north of `broken`.
@@ -57,8 +57,8 @@ test "a pack is the same for any number of workers, and when a build goes on fro
         assert crew_run(alone, kit, 1, 1e9)? is .None
         let want = crew_pack(alone, 1)?
         let pack = topo.Pack.open(want)?
-        assert pack.entries.len() > 64 && pack.entries.any({ e => e.key.level == 4 })
-        assert !pack.entries.any({ e => e.key.level == 1 })
+        assert pack.entries.len() > 64 && pack.entries.any({ e => e.key.level == 5 })
+        assert !pack.entries.any({ e => e.key.level == 1 || e.key.level == 4 })
         for workers in [2u64, 5] {
             let folder = WorkFolder.claim(dir.join("w$workers")?, "")?
             assert crew_run(folder, kit, workers, 1e9)? is .None
@@ -89,5 +89,16 @@ test "a tile that cannot be made stops the crew, and finished blocks are kept" {
         assert why is .Some(text) && text.starts_with("tile ") && text.ends_with(": the file is damaged")
         let kept = [std.sys.Fs.exists(folder.block(b))? for b in crew_plan()?.blocks]
         assert kept == [true, false, false]
+    }
+}
+
+test "a crew that is stopped begins no other tile" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, Heard } {
+        let kit = told_kit(told_sheet()?)?
+        let work = Work.of(crew_plan()?, WorkFolder { path: "nowhere" }, 0)?
+        let blocks = work.open_blocks()
+        defer close_blocks(move blocks)
+        assert work.stop(tile_at(3, 4), "the file is damaged") == "tile 3,4: the file is damaged"
+        assert crew_worker(work, kit, blocks, 1e9) is .None && work.next.load(.Relaxed) == 0
     }
 }
