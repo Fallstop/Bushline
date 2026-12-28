@@ -9,21 +9,24 @@
 #define MOST 30
 #define FULL 24          // as many as the phone sends: there may be more
 #define MOVED 1000       // metres, for the list to be asked for again
-#define AT 20            // metres: any nearer and the way there means nothing
 #define NEAR 50000       // metres: an old list with nothing nearer is of somewhere else
 #define KEEP_MS 1500     // a write stops the watch, so it waits for the list to be read
 #define WORDS 40
-#define ROW_LEFT 14
-#define ROW_WIDE (SCREEN - 2 * ROW_LEFT)
+#define BY_SCRIPT 1
+#define LIBRARY (LIST_BIT + LIST_YOURS)  // what Bushline answers if it has your routes and walks
 
 typedef struct {
   ListSource source;
   List *list;
   uint8_t *body;         // LIST, as the phone sent it
-  uint16_t at[MOST];     // where each place is in it
+  uint16_t at[2 * MOST];  // where each place is in it, of both lists at first
   int length, count;
+  int theirs;            // where the script's places begin in it. Bushline's are before them
   uint8_t what, chosen;
-  bool asking, kept;     // `kept`: from flash, and the phone has not answered yet
+  uint8_t asking;        // whom: BY_SCRIPT, BY_APP
+  bool both;             // Bushline has your routes and walks, and the script says only what it lacks
+  bool app;              // whether Bushline was there to be asked
+  bool kept;             // from flash, and the phone has not answered yet
   bool spelled;
   const char *trouble;   // why there is no answer
   uint32_t kept_time;
@@ -32,59 +35,7 @@ typedef struct {
   char title[WORDS], words[WORDS];
 } Near;
 
-// --- Where a place is from here
-
-bool place_away(const Place *p, char *to, int room) {
-  to[0] = 0;
-  if (!p->e || !here_known()) return false;
-  int32_t e = p->e - g_here.fix.e, n = p->n - g_here.fix.n, far = geo_length(e, n);
-  if (far < AT) return strcpy(to, "Here");
-  words_distance_coarse(to, room, far);
-  return strcat(strcat(to, " "), words_point(geo_bearing(e, n)));
-}
-
-bool place_doubt(char *to, int room) {
-  to[0] = 0;
-  char doubt[WORDS_ROOM];
-  if (!here_known() || !here_doubt(doubt, sizeof doubt)) return false;
-  snprintf(to, room, "Position %s", doubt);
-  return true;
-}
-
-void place_join(char *to, int room, const char *more) {
-  int at = strlen(to);
-  snprintf(to + at, room - at, at && more[0] ? ", %s" : "%s", more);
-}
-
-const char *place_flag(uint8_t flags) { return flags & PLACE_CLOSED ? "Closed" : flags & PLACE_ALERT ? "Alert" : ""; }
-
 // --- The rows
-
-static int name_high(const char *name, GFont font) {
-  return graphics_text_layout_get_content_size(name, font, GRect(0, 0, ROW_WIDE, 90), GTextOverflowModeWordWrap, GTextAlignmentCenter).h;
-}
-
-void place_row(GContext *ctx, int by, int high, const char *name, const char *first, const char *last, bool warn) {
-  if (!by) {
-    int lower = first[0] ? 0 : 10;
-    if (name_high(name, g_head) < 40) {
-      ui_line(ctx, g_head, name, ROW_LEFT, 22 + lower, ROW_WIDE, GTextAlignmentCenter, GColorWhite);
-    } else {
-      graphics_context_set_text_color(ctx, GColorWhite);
-      graphics_draw_text(ctx, name, g_bold, GRect(ROW_LEFT, lower + (name_high(name, g_bold) > 24 ? 5 : 19), ROW_WIDE, 42), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-    }
-    ui_line(ctx, g_bold, first, ROW_LEFT, 51, ROW_WIDE, GTextAlignmentCenter, GColorWhite);
-    ui_line(ctx, warn ? g_bold : g_body, last, ROW_LEFT, 75 - lower, ROW_WIDE, GTextAlignmentCenter, GColorWhite);
-    return;
-  }
-  if (abs(by) > 1) return;  // only its feet would show, or its head
-  // The disc is narrow where a row over the chosen one starts, and where one under it ends.
-  int top = by < 0 ? MIDDLE - high / 2 - PLACE_OFF : MIDDLE + high / 2;
-  for (int i = 0; i < 2; i++) {
-    int y = (by < 0 ? 24 : 6) + i * 20, left, wide = ui_chord(top + y + (by < 0 ? 0 : 13), 3, &left);
-    ui_line(ctx, i ? g_body : ui_fit(name, wide), i ? last : name, left, y, wide, GTextAlignmentCenter, warn ? COLOUR_WARN : GColorBlack);
-  }
-}
 
 static Place get(const Near *l, int i) {
   Place p;
@@ -105,9 +56,9 @@ static int count(void *context) {
 
 static const char *empty(void *context) {
   Near *l = context;
-  if (l->trouble) return l->trouble;
   if (l->asking) return "Looking";
-  return nearby(l) ? "None near here" : "Add a GPX file in Bushline's settings on the phone";
+  if (l->trouble) return l->trouble;
+  return nearby(l) ? "None near here" : l->both ? "Save a route in Bushline on the phone" : "Add a GPX file in Bushline's settings on the phone";
 }
 
 static int height(void *context, int i, bool on) {
@@ -170,9 +121,8 @@ static void pick(void *context, int i) {
     return;
   }
   Place p = get(l, i);
-  if (p.kind == KIND_ROUTE) route_preview(ROUTE_YOURS, p.id, 0, 0, p.name);
-  else if (p.kind == KIND_RECORDED) route_preview(ROUTE_RECORDED, p.id, 0, 0, p.name);
-  else card_show(&p);
+  if (p.kind < KIND_ROUTE) card_show(&p);
+  else route_preview((p.kind == KIND_ROUTE ? ROUTE_YOURS : ROUTE_RECORDED) | (p.flags & BY_APP), p.id, 0, 0, p.name);
 }
 
 // --- Getting them
@@ -189,14 +139,33 @@ static void show(Near *l) {
   layer_mark_dirty(window_get_root_layer(list_window(l->list)));
 }
 
+// Where one of the script's goes among Bushline's: its routes at the top, and a walk after the last that is newer.
+// Below 0 if it is there: a walk of the watch's own has the same id with both.
+static int among(const Near *l, const Place *p) {
+  int to = 0;
+  for (int i = 0; i < l->count; i++) {
+    Place q = get(l, i);
+    if (q.id == p->id && q.kind == p->kind) return -1;
+    if (q.kind == KIND_RECORDED ? p->kind == q.kind && q.id > p->id : l->at[i] >= l->theirs) to = i + 1;
+  }
+  return to;
+}
+
 static void index_places(Near *l) {
   Place p;
   Reader r = reader(l->body, l->length);
   read_u8(&r);
-  for (l->count = 0; l->count < MOST && reader_left(&r); l->count++) {
-    l->at[l->count] = r.at - l->body;
-    if (!read_place(&r, &p)) return;
+  l->count = 0;
+  while (reader_left(&r)) {
+    int at = r.at - l->body, to = l->count;
+    if (!read_place(&r, &p)) break;
+    if (l->both && at >= l->theirs) to = among(l, &p);
+    if (to < 0) continue;
+    if (l->count == 2 * MOST) break;
+    for (int i = l->count++; i > to; i--) l->at[i] = l->at[i - 1];
+    l->at[to] = at;
   }
+  if (l->count > MOST) l->count = MOST;
 }
 
 static uint32_t away(const Near *l, int i) {
@@ -222,15 +191,25 @@ static void write_kept(void *context) {
   kept_write(l->body, l->length);
 }
 
-static bool take(Near *l, const uint8_t *body, int length) {
-  uint8_t *own = malloc(length);
+// The places of one, and what the other has beside them, if there is room for that.
+static bool take(Near *l, const uint8_t *body, int length, const uint8_t *more, int beside) {
+  if (length < 1 || beside < 0) return false;
+  uint8_t *own = malloc(length + beside);
+  if (!own && length > 1) own = malloc(length), beside = 0;
   if (!own) return false;
   memcpy(own, body, length);
+  memcpy(own + length, more, beside);
+  // Who has moved down a list stays where they are in it. The nearest is always the first.
+  uint32_t on = l->chosen < l->count && (l->chosen || !nearby(l)) ? get(l, l->chosen).id : 0;
   free(l->body);
   l->body = own;
-  l->length = length;
+  l->theirs = length;
+  l->length = length + beside;
   l->kept = false;
   index_places(l);
+  for (int i = 0; on && i < l->count; i++) {
+    if (get(l, i).id == on) l->chosen = i;
+  }
   if (l->what == LIST_STAYS && l->count) {
     if (l->write) app_timer_cancel(l->write);
     l->write = app_timer_register(KEEP_MS, write_kept, l);
@@ -238,17 +217,61 @@ static bool take(Near *l, const uint8_t *body, int length) {
   return true;
 }
 
+static void reload(Near *l) {
+  // The list tells anew which row is chosen, by its number.
+  int on = l->chosen;
+  list_reload(l->list);
+  list_choose(l->list, on);
+  show(l);
+}
+
 static void look(Near *l);
+
+// What the script has sent goes beside what Bushline has, if it is here.
+static bool take_script(Near *l, const uint8_t *body, int length) {
+  bool with = l->both && l->body;
+  return take(l, with ? l->body : body, with ? l->theirs : 1, body + 1, length - 1);
+}
 
 static void answered(void *context, const uint8_t *body, int length, const char *trouble) {
   Near *l = context;
-  l->asking = false;
-  l->trouble = trouble;
+  l->asking &= ~BY_SCRIPT;
+  if (trouble) l->trouble = trouble;
   // The answer to an earlier question can cross this one on its way.
   if (!trouble && *body != l->what) look(l);
-  else if (!trouble && !take(l, body, length)) l->trouble = "No room for the list";
-  show(l);
-  list_reload(l->list);
+  else if (!trouble && !take_script(l, body, length)) l->trouble = "No room for the list";
+  reload(l);
+}
+
+static void library(void *context, const uint8_t *body, int length, const char *trouble);
+
+static void ask_for(Near *l, uint8_t by) {
+  l->asking |= by;
+  // As docs/formats.md has it.
+  struct __attribute__((packed)) {
+    uint8_t what;
+    int32_t e, n;
+    uint8_t letters;
+    char words[WORDS];
+  } body = { l->what, l->what == LIST_YOURS ? l->both : l->e, l->n, strlen(l->words), "" };
+  _Static_assert(sizeof body <= LINK_MOST, "one message");
+  strcpy(body.words, l->words);
+  ask(ASK_LIST | (by & BY_APP), &body, finding(l) ? 10 + body.letters : 9, by == BY_APP ? library : answered, l);
+}
+
+static void library(void *context, const uint8_t *body, int length, const char *trouble) {
+  Near *l = context;
+  l->asking &= ~BY_APP;
+  if (trouble) {
+    // All that the script has, then.
+    l->both = false;
+    l->trouble = NULL;
+    l->app = link_by_app(LIBRARY);
+    ask_for(l, BY_SCRIPT);
+  } else if (!take(l, body, length, l->body ? l->body + l->theirs : body, l->length - l->theirs)) {
+    l->trouble = "No room for the list";
+  }
+  reload(l);
 }
 
 static void look(Near *l) {
@@ -261,16 +284,10 @@ static void look(Near *l) {
     return;
   }
   if (l->kept) sort_places(l);
-  l->asking = true;
   l->trouble = NULL;
-  uint8_t body[12 + WORDS];
-  _Static_assert(sizeof body <= LINK_MOST, "one message");
-  Writer w = writer(body, sizeof body);
-  put_u8(&w, l->what);
-  put_i32(&w, l->e);
-  put_i32(&w, l->n);
-  if (finding(l)) put_str(&w, l->words);
-  ask(ASK_LIST, body, w.at - body, answered, l);
+  l->both = l->app = l->what == LIST_YOURS && link_by_app(LIBRARY);
+  if (l->both) ask_for(l, BY_APP);
+  ask_for(l, BY_SCRIPT);
 }
 
 static bool moved(const Near *l) {
@@ -279,14 +296,18 @@ static bool moved(const Near *l) {
 
 static void heard(void *context, const Event *event) {
   Near *l = context;
+  bool yours = l->what == LIST_YOURS;
   if (event->kind == EVENT_MESSAGE && event->type == TELL_LIST && event->length && event->body[0] == l->what) {
     // The phone has fresher alerts than it answered with.
-    if (take(l, event->body, event->length)) list_reload(l->list);
-  } else if (!l->asking && (event->kind == EVENT_LINK ? l->trouble != NULL : event->kind == EVENT_FIX && moved(l))) {
+    take_script(l, event->body, event->length);
+  } else if (!l->asking && ((yours && l->app != link_by_app(LIBRARY)) ||
+      (event->kind == EVENT_LINK ? yours || l->trouble : event->kind == EVENT_FIX && moved(l)))) {
     look(l);
-    list_reload(l->list);
+  } else {
+    show(l);
+    return;
   }
-  show(l);
+  reload(l);
 }
 
 static void closed(void *context) {
@@ -312,6 +333,7 @@ static void near_push(uint8_t what, const char *words, const char *title, bool s
   l->source = (ListSource) { .title = l->title, .count = count, .pick = pick, .closed = closed, .empty = empty, .height = height, .draw = draw };
   if (what == LIST_STAYS && (l->body = kept_read(&l->length, &l->kept_time))) {
     l->kept = true;
+    l->theirs = l->length;
     index_places(l);
   }
   l->list = list_push(&l->source, l);

@@ -199,9 +199,10 @@ static void clicks(void *context) {
 
 static void on_event(void *context, const Event *event) {
   const WalkShown *walk = walk_shown();
-  // The phone's walk may have ended there, or the app may be gone.
-  if (!walk || walk->old) map_screen_here();
-  else redraw();
+  // The phone's walk may have ended there, or the app may be gone. A route that the phone shows may lie over this.
+  if (walk && !walk->old) redraw();
+  else if (window_stack_get_top_window() == s_window) map_screen_here();
+  else window_stack_remove(s_window, false);
 }
 
 static void load(Window *window) { app_listen(on_event, &s_window); }

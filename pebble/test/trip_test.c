@@ -4,8 +4,8 @@ static time_t s_now;
 #define clock_is_24h_style() true
 #include "../app/src/c/trip.c"
 #include "../app/src/c/when.c"
-#include "../app/src/c/bytes.h"
 #include "check.h"
+#include "writer.h"
 // A route comes from plain malloc, which route.c uses.
 #undef free
 

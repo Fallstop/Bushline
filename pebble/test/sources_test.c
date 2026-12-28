@@ -15,6 +15,7 @@ void walk_open(void) {}
 void walk_close(void) {}
 void wrist_open(void) {}
 bool phone_told(const uint8_t *body, int length) { return true; }
+void route_show(const uint8_t *body, int length) {}
 void phone_gone(void) {}
 void phone_minute(void) {}
 

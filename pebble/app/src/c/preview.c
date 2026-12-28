@@ -356,23 +356,43 @@ static void disappear(Window *window) {
   close_map();
 }
 
-static void unload(Window *window) {
+static void let_go(void) {
+  close_map();
   ask_cancel(s);
   free(s->route);
   free(s->blob);
+}
+
+static void unload(Window *window) {
+  let_go();
   free(s);
   s = NULL;
   window_destroy(window);
 }
 
 void route_preview(uint8_t from, uint32_t id, int32_t e, int32_t n, const char *name) {
-  if (s) return;
-  s = malloc(sizeof(Preview));
+  Window *window = s ? s->window : NULL;  // of another, whose place this takes
+  if (s) let_go();
+  else s = malloc(sizeof(Preview));
   if (!s) return;
   uint8_t by = from & BY_APP;
   from &= ~BY_APP;
-  *s = (Preview) { .type = ASK_ROUTE | by, .from = from, .id = from == ROUTE_TRACKS ? (uint32_t)time(NULL) : id, .e = e, .n = n };
+  *s = (Preview) { .window = window, .type = ASK_ROUTE | by, .from = from, .id = from == ROUTE_TRACKS ? (uint32_t)time(NULL) : id, .e = e, .n = n };
   snprintf(s->name, sizeof s->name, "%s", name ? name : from == ROUTE_BACK ? "Way back" : "");
-  s->window = ui_screen(draw, clicks, (WindowHandlers) { .appear = appear, .disappear = disappear, .unload = unload });
+  if (!window) s->window = ui_screen(draw, clicks, (WindowHandlers) { .appear = appear, .disappear = disappear, .unload = unload });
   send();
+  redraw();
+}
+
+void route_show(const uint8_t *body, int length) {
+  char name[sizeof s->name];
+  Reader r = reader(body, length);
+  uint8_t from = read_u8(&r);
+  uint32_t id = read_u32(&r);
+  read_str(&r, name, sizeof name);
+  if (r.bad) return;
+  vibes_short_pulse();
+  app_poke();
+  // A walk of the guide is the script's to give.
+  route_preview(from == ROUTE_WALK ? from : from | BY_APP, id, 0, 0, name);
 }
