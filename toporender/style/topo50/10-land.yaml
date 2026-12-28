@@ -42,11 +42,13 @@ patterns:
       - {symbol: land_scrub_arc, at: [0.618, 0.053]}
       - {symbol: land_scrub_arc, at: [2.642, 1.663], angle: 122}
 layers:
+  # A place below the sea and lakes of topo.water, which the watch draws alone.
+  # See "What print hides" in ../README.md.
   - id: land_sea
     source: legacy.linz_sea_poly
     rules:
       - draw:
-          - {z: 195, fill: {color: land_sea}}
+          - {z: 194, fill: {color: land_sea}}
   # Symbols and boundaries overprint: on a green tint the green plate just
   # takes the heavier coverage, so they do not darken.
   - id: land_vegetation

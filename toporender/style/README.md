@@ -187,8 +187,12 @@ on a bridge or in a tunnel. A closed route prints dashes of 0.2751 mm, and any
 other closed track 0.275 mm.
 
 **Cuttings** are lines of 0.0901 mm at z 250, cliffs of 0.09 mm and slips of
-0.1 mm. **A waterfall in a wide river** has an outline of 0.2601 mm at z 310, and
-the shore of a lake or wide river 0.26 mm.
+0.1 mm.
+
+**Seas, lakes and wide rivers** are fills at z 195 and 196, and lakes and rivers
+have a shore of 0.26 mm at z 310. Fills of the same colour at z 194 are what print
+adds from other tables: an older sea, and rapids and waterfalls, whose outlines
+are 0.2 and 0.2601 mm. In places those cover beaches and islands.
 
 **Rivers and streams** are lines at z 330: 0.2602 mm if the name has "River" in
 it, 0.2601 with any other name and 0.26 with none.

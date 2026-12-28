@@ -28,14 +28,17 @@ const COVER: [&str; 5] = ["scree", "moraine", "shingle", "sand", "ice"];
 
 /// Contours between those of 20 m: the elevation, what LINZ calls it, whether it runs about a hollow, and the width on land.
 const BETWEEN: [(f64, Option<&str>, bool, f64); 2] = [(1010.0, Some("supplementary"), false, 0.13), (570.0, None, true, 0.1299)];
-/// Lines and areas with the width of a line that shows them: its place in the stack, and its width.
-const EDGES: [(&str, &str, i32, f64); 6] = [
-    ("relief_line", "cliff_edge", 250, 0.09),
-    ("relief_line", "slip_edge", 250, 0.1),
-    ("relief_line", "cutting_edge", 250, 0.0901),
-    ("water", "lake", 310, 0.26),
-    ("relief", "rapid", 310, 0.2),
-    ("relief", "waterfall", 310, 0.2601),
+/// Short lines and small areas, by table and type: the place in the stack of what fills them, and that and the width of their line.
+type Edge = (&'static str, &'static str, Option<i32>, Option<(i32, f64)>);
+const EDGES: [Edge; 8] = [
+    ("relief_line", "cliff_edge", None, Some((250, 0.09))),
+    ("relief_line", "slip_edge", None, Some((250, 0.1))),
+    ("relief_line", "cutting_edge", None, Some((250, 0.0901))),
+    ("water", "moana", Some(195), None),
+    ("linz_sea_poly", "", Some(194), None),
+    ("water", "lake", Some(196), Some((310, 0.26))),
+    ("relief", "rapid", Some(194), Some((310, 0.2))),
+    ("relief", "waterfall", Some(194), Some((310, 0.2601))),
 ];
 
 /// A road, track or railway: its table and values there, where print has it (the place in the stack, the width and the dashes),
@@ -77,10 +80,10 @@ const GAPS: [(&str, &str, f64, f64); 5] = [
 const BETWEEN_AT: usize = CONTOURS.len();
 const RIVERS_AT: usize = 12;
 const WAYS_AT: usize = 15;
-const EDGES_AT: usize = 34;
+const EDGES_AT: usize = 36;
 
 /// Each contour runs east on a line of its own, is on ice from 2000 m, and passes under a number at 1000 and at 3000 m.
-/// North of them are the rivers, roads, tracks and railways, a row of squares of land cover, and the lines at edges.
+/// North of them are the rivers, roads, tracks and railways, a row of squares of land cover, and a row of edges.
 struct Ground;
 
 fn text(s: &str) -> Value {
@@ -150,13 +153,13 @@ impl FeatureSource for Ground {
                 };
                 (&["type", "subtype"], GAPS.iter().filter(|g| g.0 == table).map(across).collect())
             }
-            "relief_line" | "relief" | "water" => {
-                let edges = EDGES.iter().enumerate().filter(|(_, e)| e.0 == table);
-                let edge = |(i, e): (usize, &(&str, &str, i32, f64))| {
-                    let shape = if table == "relief_line" { line(EDGES_AT + i) } else { square(500.0, north(EDGES_AT + i), 80.0, 40.0) };
-                    (shape, vec![text(e.1), Value::Null])
+            "relief_line" | "relief" | "water" | "linz_sea_poly" => {
+                let edge = |(i, e): (usize, &Edge)| {
+                    let (x, y) = (i as f64 * 400.0, north(EDGES_AT));
+                    let line = Geometry::Lines(vec![vec![Pt::new(x, y), Pt::new(x + 80.0, y)]]);
+                    (if table == "relief_line" { line } else { square(x, y, 80.0, 40.0) }, vec![text(e.1), Value::Null])
                 };
-                (&["type", "subtype"], edges.map(edge).collect())
+                (&["type", "subtype"], EDGES.iter().enumerate().filter(|(_, e)| e.0 == table).map(edge).collect())
             }
             _ => unreachable!("{table}"),
         };
@@ -176,7 +179,7 @@ fn told() -> Scene {
     style.fonts.clear();
     let relief = ["relief_contour", "relief_contour_under", "relief_contour_ice", "relief_line", "water_relief_poly"];
     let ways = ["road_narrow", "road_unseen", "road_track", "road_track_unseen", "road_track_dotted_unseen", "rail_line", "rail_line_unseen"];
-    let only = |id: &str| relief.contains(&id) || ways.contains(&id) || ["water_line", "water_poly", "land_cover"].contains(&id);
+    let only = |id: &str| relief.contains(&id) || ways.contains(&id) || ["water_line", "water_poly", "land_cover", "land_sea"].contains(&id);
     let svg = |_: &_| Ok(Symbol::default());
     let bbox = GRID.bbox(0, 0);
     let inputs = Inputs { source: &mut Ground, rasters: &mut Ground, svg: &svg, fonts: &BTreeMap::new(), only: Some(&only) };
@@ -273,12 +276,21 @@ fn roads_tracks_and_railways_go_on_unseen_where_print_leaves_them_out() {
 }
 
 #[test]
-fn cuttings_and_waterfalls_are_told_from_cliffs_and_shores() {
+fn cuttings_rapids_and_an_older_sea_are_told_from_cliffs_and_water() {
     let scene = told();
-    for (i, (_, kind, z, width)) in EDGES.iter().enumerate() {
-        let (low, high) = (north(EDGES_AT + i), north(EDGES_AT + i) + 40.0);
-        let found: Vec<f64> = lines(&scene, *z).iter().filter(|l| l.0.y >= low && l.0.y <= high).map(|l| l.3).collect();
-        assert!(!found.is_empty() && found.iter().all(|w| is(*w, *width)), "{kind}: {found:?}");
+    for (i, (table, kind, fill, line)) in EDGES.iter().enumerate() {
+        let x = i as f64 * 400.0;
+        let here = |p: &Pt| p.x >= x && p.x <= x + 80.0 && p.y >= north(EDGES_AT);
+        let (mut fills, mut lines) = (Vec::new(), Vec::new());
+        for i in &scene.items {
+            match &i.prim {
+                Prim::Fill { polys, .. } => fills.extend(polys.iter().filter(|p| here(&p[0][0])).map(|_| i.z)),
+                Prim::Stroke { lines: l, stroke, .. } => lines.extend(l.iter().filter(|l| here(&l[0])).map(|_| (i.z, stroke.width))),
+                _ => {}
+            }
+        }
+        assert_eq!(fills, Vec::from_iter(*fill), "{table} {kind}");
+        assert!(lines.len() == line.iter().len() && lines.iter().zip(line).all(|(a, b)| a.0 == b.0 && is(a.1, b.1)), "{table} {kind}: {lines:?}");
     }
 }
 

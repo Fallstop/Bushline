@@ -29,10 +29,11 @@ priv fn kinds_shown(z: i32, shape: topo.Shape) -> Option<Kind> {
 
 test "areas are known by place, and by colour or pattern" {
     let none = topo.Span { start: 0, end: 0 }
-    let fills: [(i32, u32, Option<Kind>); 9] = [
+    let fills: [(i32, u32, Option<Kind>); 10] = [
         (100, NATIVE, .Some(.Forest)), (100, 0xebf1d9, .Some(.Scrub)), (120, 0xc9c6c4, .Some(.Urban)), (153, 0x00ffff, .Some(.Ice))
-        // Fish farms and pools have the colour of lakes.
-        (180, LAKE, .None), (195, LAKE, .Some(.Sea)), (196, LAKE, .Some(.Water)), (197, LAKE, .None), (480, BLACK, .Some(.Building))
+        // Fish farms, pools, rapids and an older sea have the colour of lakes.
+        (180, LAKE, .None), (194, LAKE, .None), (195, LAKE, .Some(.Sea)), (196, LAKE, .Some(.Water)), (197, LAKE, .None)
+        (480, BLACK, .Some(.Building))
     ]
     for (z, colour, want) in fills { assert kinds_shown(z, .Fill { colour: made_colour(colour, 255), polygons: none }) == want }
     let hatches: [(i32, u32, Option<Kind>); 6] = [

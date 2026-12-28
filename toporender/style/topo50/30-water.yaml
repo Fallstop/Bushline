@@ -168,14 +168,14 @@ layers:
     where: type in ('rapid', 'waterfall')
     rules:
       # A rapid or fall in a wide river is a stretch of the river polygon closed
-      # off by a line across each end.
+      # off by a line across each end. Its place in the stack and its weight tell
+      # it from the river and a shore: see "What print hides" in ../README.md.
       - name: rapid
         when: type = 'rapid'
         draw:
-          - {z: 196, fill: {color: water_tint}}
+          - {z: 194, fill: {color: water_tint}}
           - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.2}}
-      # A hair off the weight of a shore, which it is not. See "What print hides".
       - name: waterfall
         draw:
-          - {z: 196, fill: {color: water_tint}}
+          - {z: 194, fill: {color: water_tint}}
           - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.2601}}
