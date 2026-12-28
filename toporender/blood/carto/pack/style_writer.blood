@@ -5,13 +5,19 @@ priv const STYLE_QUARTERS: f64 = 4.0
 
 /// What a pack's tiles share, as `topo` holds it: `kit` rounded to what a pack stores, with the outlines of `used`.
 pub fn pack_style(kit: Kit, used: GlyphsUsed) -> topo.Style fails { FontError } {
-    let style = topo.Style { metres_per_mm: kit.metres_per_mm, fonts: [], symbols: [], patterns: [], inks: style_inks(kit.inks) }
+    let style = style_without_fonts(kit.metres_per_mm, kit.symbols, kit.patterns, kit.inks)
     for i in 0..kit.faces.len() {
         let font = style_font(kit.faces[i].key, kit.faces[i].typeface.units_per_em)
         for id in used.glyphs(i) { style_glyph(mut font, id, kit.faces[i].typeface.outline(id)?) }
         style.fonts.push(move font)
     }
-    for symbol in kit.symbols {
+    style
+}
+
+/// All of a pack's style but its fonts, which `style_font` and `style_glyph` make.
+pub fn style_without_fonts(metres_per_mm: f64, symbols: [Symbol], patterns: [Pattern], inks: topo.Inks) -> topo.Style {
+    let style = topo.Style { metres_per_mm, fonts: [], symbols: [], patterns: [], inks: style_inks(inks) }
+    for symbol in symbols {
         let parts: Vec<topo.Part> = []
         for part in symbol.parts {
             let nodes: Vec<topo.Node> = []
@@ -23,7 +29,7 @@ pub fn pack_style(kit: Kit, used: GlyphsUsed) -> topo.Style fails { FontError } 
         }
         style.symbols.push(topo.Symbol { parts: move parts })
     }
-    for pattern in kit.patterns {
+    for pattern in patterns {
         let items: Vec<topo.PatternItem> = []
         for item in pattern.items {
             let p = item.place

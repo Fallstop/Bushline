@@ -1,7 +1,10 @@
 namespace carto
 
-/// A kit of one symbol, one pattern and one face, in two inks. 50 m to the mm.
-priv fn writer_kit() -> Kit {
+/// What a pack takes from a kit, but for its fonts.
+priv struct WriterKit { priv symbols: Vec<Symbol>, priv patterns: Vec<Pattern>, priv inks: topo.Inks }
+
+/// One symbol and one pattern, in two inks.
+priv fn writer_kit() -> WriterKit {
     let square = Path.new()
     for (verb, x, y) in [(topo.Verb.Move, -0.3f64, -0.3f64), (.Line, 0.3, -0.3), (.Line, 0.3, 0.3)] {
         square.verbs.push(verb)
@@ -13,11 +16,10 @@ priv fn writer_kit() -> Kit {
         [Named { name: "black", value: SAMPLE_BLACK }, Named { name: "blue", value: SAMPLE_BLUE }], [SAMPLE_BLACK, SAMPLE_BLUE], []
     )
     let place = topo.Affine { a: 1.0, b: 2.0, c: 3.0, d: 4.0, e: 5.0, f: 6.0 }
-    Kit {
-        metres_per_mm: 50.0
-        symbols: [Symbol { parts: [move part] }], radii: [hypot(0.3, 0.3) + 0.05]
+    WriterKit {
+        symbols: [Symbol { parts: [move part] }]
         patterns: [Pattern { width: 4.0, height: 3.0, items: [PatternItem { symbol: 0, place }] }]
-        faces: [], classes: [], inks: move inks
+        inks: move inks
     }
 }
 
@@ -44,16 +46,16 @@ priv fn writer_scene() -> Scene {
     s
 }
 
-/// The scene cut to its square, and as a pack gives it back.
+/// The scene cut to its square, and as a pack of 50 m to the mm gives it back.
 priv fn writer_there_and_back(mut cut: Scene, mut back: topo.Scene) -> topo.Pack fails { BlockError, topo.PackError } {
     let (kit, tile) = (writer_kit(), sample_box(0.0, 0.0, 1000.0, 1000.0))
     let (c, m) = (Cutter.new(), Merger.new())
-    c.cut(writer_scene(), kit.sizes(), tile, 50.0, mut cut)
+    c.cut(writer_scene(), Sizes { metres_per_mm: 50.0, radii: [hypot(0.3, 0.3) + 0.05] }, tile, 50.0, mut cut)
     m.merge(mut cut)
     let raw = std.bytes.Bytes.new()
     tile_block(cut, sample_at(0.0, 0.0), mut raw)
     provide { Compressor.Std } {
-        let style = pack_style(kit, GlyphsUsed.new()) catch { _ => fail BlockError { why: "no glyph was asked for" } }
+        let style = style_without_fonts(50.0, kit.symbols, kit.patterns, kit.inks)
         let font = style_font("Regular", 1000)
         let outline = Path { verbs: [.Move, .Line, .Close], nodes: [Spot { x: 0.0, y: 0.0 }, Spot { x: 500.25, y: 700.0 }] }
         style_glyph(mut font, 42, outline)
