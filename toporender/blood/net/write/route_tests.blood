@@ -209,3 +209,17 @@ test "a track clipping a tile's far corner is written in that tile" {
     assert !g.tile(corner).edges.is_empty()
     assert runs(route(file, at(640.0, 760.0), at(700.0, 700.0))?.route) == "foot track 85"
 }
+
+test "a search that has looked at enough junctions takes the straight line" {
+    let nodes = [at(300.0 * i.to_f64(), 0.0) for i in 0..5]
+    let file = test_file(nodes, [way(i.to_u32(), i.to_u32() + 1, .FootTrack, []) for i in 0..4])?
+    let g = net.Graph.new(net.Header.read(file)?)
+    for i in 0..g.header.tiles.len().to_u32() { g.insert(i, block(file, g.header, i))? }
+    for (most, followed) in [(1u64, false), (5, true)] {
+        let profile = net.Profile.foot()
+        profile.most_settled = most
+        let search = net.Search.new(TEST_GRID, nodes[0], nodes[4], move profile)
+        assert search.run(g) is .Done(r) && r.followed == followed
+        assert search.settled <= most
+    }
+}
