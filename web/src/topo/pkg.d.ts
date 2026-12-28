@@ -1,7 +1,7 @@
 // Types for the browser modules of ../toporender/blood, which scripts/build-topo.sh builds.
 // The renderer: blood/web.
 declare module '*/topo/pkg/topo_web.js' {
-  export default function init(options?: { module_or_path?: WebAssembly.Module | string | URL }): Promise<unknown>;
+  export default function init(options?: { module_or_path?: WebAssembly.Module | string | URL }): Promise<void>;
   export function trip_outline(coordinates: Float64Array): Float64Array;
   export function tiles_under(head: Uint8Array, outline: Float64Array): Float64Array;
   export function tiles_in(head: Uint8Array, west: number, south: number, east: number, north: number): Float64Array;
@@ -41,7 +41,7 @@ declare module '*/topo/pkg/topo_web.js' {
 
 // Routing: blood/net/web.
 declare module '*/topo/pkg/topo_net_web.js' {
-  export default function init(options?: { module_or_path?: WebAssembly.Module | string | URL }): Promise<unknown>;
+  export default function init(options?: { module_or_path?: WebAssembly.Module | string | URL }): Promise<void>;
   export class WalkSession {
     constructor(header: Uint8Array);
     snap(lon: number, lat: number, radius: number): Uint8Array;

@@ -35,9 +35,12 @@ export function initSync({ module: given }) {
   return instance();
 }
 
-/** Take the module as `initSync` does, or fetch it: by default the one beside this file. The page does not wait for it. */
+/**
+ * Take the module as `initSync` does, or fetch it: by default the one beside this file. The page does not wait for it.
+ * The promise has no value: whoever kept it would keep the first instance, and all its memory, for good.
+ */
 export default async function init({ module_or_path: given } = {}) {
-  if (module) return instance();
+  if (module) return;
   starting ??= start(given).finally(() => { starting = undefined; });
   return starting;
 }
@@ -53,7 +56,6 @@ async function start(given) {
   const compiled = given instanceof WebAssembly.Module ? given : await WebAssembly.compile(given);
   const made = await WebAssembly.instantiate(compiled, imports);
   if (!module) [module, live] = [compiled, begin(made)];
-  return instance();
 }
 
 /** The module's memory now. Do not keep it: growing the memory detaches it. */
