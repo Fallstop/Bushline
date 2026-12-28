@@ -1,0 +1,95 @@
+namespace proof
+
+fn drawn_line(points: [carto.Spot], closed: bool, width: f64, cap: topo.Cap, join: topo.Join) -> Vec<bool> {
+    let plan = plan_new(60, 60, 1, 60)
+    let nib = nib_new()
+    nib_set(mut nib, width, cap, join, 1.0)
+    plan_begin(mut plan, .KnockOut(1), false)
+    nib_line(mut nib, mut plan, grown(1.0, 1.0), points, closed)
+    covered(plan, 60, 60, 60)
+}
+
+fn within(x: u64, y: u64, points: [carto.Spot], closed: bool) -> f64 {
+    let p = spot(x.to_f64() + 0.5, y.to_f64() + 0.5)
+    let near: f64 = 1e9
+    let ways = if closed { points.len() } else { points.len() - 1 }
+    for i in 0..ways { near = near.min(apart_from(p, points[i], points[(i + 1) % points.len()])) }
+    near
+}
+
+test "a line with round ends and corners holds all that is half its width away" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for trial in 0..40 {
+        let points: Vec<carto.Spot> = []
+        for _ in 0..2 + rng.below(5) { points.push(spot(rng.range_f64(0.0, 60.0), rng.range_f64(0.0, 60.0))) }
+        // Points on top of each other change nothing.
+        if trial % 3 == 0 { points.push(points[points.len() - 1]) }
+        let closed = trial % 2 == 1
+        let width = rng.range_f64(0.5, 20.0)
+        let got = drawn_line(points, closed, width, .Round, .Round)
+        for y in 0..60 {
+            for x in 0..60 {
+                let off = within(x, y, points, closed) - width / 2.0
+                // Round ends are a little flat, so their edge may lie a little inside.
+                assert if got[y * 60 + x] { off < 0.04 } else { off > -0.12 }
+            }
+        }
+    }
+}
+
+/// How many samples a line ten wide takes.
+fn drawn_size(points: [carto.Spot], cap: topo.Cap) -> u64 {
+    let count: u64 = 0
+    for on in drawn_line(points, false, 10.0, cap, .Miter) { if on { count += 1 } }
+    count
+}
+
+test "ends are cut level, reach out square, or are round" {
+    let line = [spot(20.0, 30.0), spot(40.0, 30.0)]
+    assert drawn_size(line, .Butt) == 200
+    assert drawn_size(line, .Square) == 300
+    let round = drawn_size(line, .Round)
+    assert round > 272 && round < 282
+}
+
+test "a corner is a point, cut off, or round" {
+    let corner = [spot(10.0, 40.0), spot(40.0, 40.0), spot(40.0, 10.0)]
+    // The outermost sample of the corner, one a third of the way in, and one halfway.
+    let far: u64 = 44 * 60 + 44
+    let third: u64 = 43 * 60 + 43
+    let near: u64 = 41 * 60 + 41
+    let miter = drawn_line(corner, false, 10.0, .Butt, .Miter)
+    assert miter[far] && miter[third] && miter[near]
+    let round = drawn_line(corner, false, 10.0, .Butt, .Round)
+    assert !round[far] && round[third] && round[near]
+    let bevel = drawn_line(corner, false, 10.0, .Butt, .Bevel)
+    assert !bevel[far] && !bevel[third] && bevel[near]
+}
+
+test "a mitre too long is cut off" {
+    // The point of this hairpin would reach some fifty pixels.
+    let got = drawn_line([spot(5.0, 28.0), spot(30.0, 30.0), spot(5.0, 32.0)], false, 4.0, .Butt, .Miter)
+    for y in 0..60 { assert !got[y * 60 + 33] }
+}
+
+test "a line that goes nowhere is a dot, if its ends stand out" {
+    let nowhere = [spot(30.0, 30.0), spot(30.0, 30.0)]
+    assert drawn_size(nowhere, .Butt) == 0
+    assert drawn_size(nowhere, .Square) == 100
+    let round = drawn_size(nowhere, .Round)
+    assert round > 72 && round < 82
+}
+
+test "a line's units are its own" {
+    let plan = plan_new(60, 60, 1, 60)
+    let nib = nib_new()
+    nib_set(mut nib, 1.0, .Butt, .Miter, 10.0)
+    plan_begin(mut plan, .KnockOut(1), false)
+    // Ten pixels to a unit, and a quarter turn.
+    let place = moved(spot(30.0, 30.0)).after(turned(std.f64.HALF_PI)).after(grown(10.0, 10.0))
+    nib_line(mut nib, mut plan, place, [spot(0.0, 0.0), spot(2.0, 0.0)], false)
+    let got = covered(plan, 60, 60, 60)
+    for y in 0..60 {
+        for x in 0..60 { assert got[y * 60 + x] == (x >= 25 && x < 35 && y >= 30 && y < 50) }
+    }
+}

@@ -1,0 +1,37 @@
+namespace proof
+
+// A pixel is a `u64`. Byte `p` is the coverage of plate `p`, up to six of them; the last byte, used only while a
+// pattern is drawn on its own, says how opaque the pixel is.
+
+priv const PLATE_BYTES: u64 = 0xffff_ffff_ffff
+priv const OPAQUE: u64 = 0xff00_0000_0000_0000
+
+/// What a shape does to the plates.
+@derive(Copy)
+priv enum Ink {
+    Nothing
+    /// The greater coverage stays: `value` lies in the byte `mask` names.
+    Overprint { mask: u64, value: u64 }
+    /// Every plate is replaced.
+    KnockOut { value: u64 }
+    /// The byte `mask` names is cleared.
+    Erase { mask: u64 }
+    /// A pattern drawn on a layer of its own shows through the shape.
+    Hatch { pattern: u32, knock_out: bool }
+    /// A tint raster, over everything.
+    Relief { tint: u32, blend: topo.Blend }
+}
+
+/// The byte of a plate.
+@inline priv fn plate_mask(plate: u8) -> u64 { 0xffu64 << (8 * plate.to_u64()) }
+
+/// How a colour prints. Without ink nothing is printed or erased, but a knock-out still leaves bare paper.
+priv fn ink_of(ink: topo.Ink, blend: topo.Blend) -> Ink {
+    let value = ink.coverage.to_u64() << (8 * ink.plate.to_u64())
+    match blend {
+        .KnockOut => .KnockOut(value)
+        _ if ink.coverage == 0 => .Nothing
+        .Overprint => .Overprint { mask: plate_mask(ink.plate), value }
+        .Erase => .Erase(plate_mask(ink.plate))
+    }
+}

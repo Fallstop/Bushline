@@ -1,0 +1,131 @@
+namespace proof
+
+/// The samples that a plan of one sample to a pixel covers, by whichever shape.
+fn covered(plan: Plan, width: u64, rows: u64, strip: u64) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(width * rows, false)
+    let scanner = scanner_new(strip)
+    let runs: Vec<Run> = []
+    for i in 0..plan.strips.len() {
+        let s = plan.strips[i]
+        for n in 0..s.shapes.len() {
+            let end = if n + 1 < s.shapes.len() { s.shapes[n + 1].start.to_u64() } else { s.edges.len() }
+            runs.clear()
+            scanner_scan(mut scanner, s.edges[s.shapes[n].start.to_u64()..end], s.shapes[n].even_odd, width.to_u32(), mut runs)
+            for r in runs {
+                for x in r.start..r.end { out[(i * strip + r.row.to_u64()) * width + x.to_u64()] = true }
+            }
+        }
+    }
+    out
+}
+
+fn spot(x: f64, y: f64) -> carto.Spot { carto.Spot { x, y } }
+
+fn any_spot(mut rng: std.rand.Rng, reach: f64) -> carto.Spot { spot(rng.range_f64(-reach, reach), rng.range_f64(-reach, reach)) }
+
+/// How far `p` is from the straight way between `a` and `b`.
+fn apart_from(p: carto.Spot, a: carto.Spot, b: carto.Spot) -> f64 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let length = dx * dx + dy * dy
+    let t = if length > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / length).max(0.0).min(1.0) } else { 0.0 }
+    (p.x - a.x - dx * t).hypot(p.y - a.y - dy * t)
+}
+
+/// How often a ring goes round `p`.
+fn turns_round(p: carto.Spot, ring: [carto.Spot]) -> i64 {
+    let turns: i64 = 0
+    let a = ring[ring.len() - 1]
+    for b in ring {
+        if (a.y < p.y) != (b.y < p.y) && a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) < p.x { turns += if a.y < b.y { 1 } else { -1 } }
+        a = b
+    }
+    turns
+}
+
+fn draw_ring(mut plan: Plan, ring: [carto.Spot]) {
+    let a = ring[ring.len() - 1]
+    for b in ring {
+        plan_edge(mut plan, a.x, a.y, b.x, b.y)
+        a = b
+    }
+}
+
+test "a sample is drawn when its middle lies inside" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for trial in 0..60 {
+        let even_odd = trial % 2 == 0
+        // Some reach far enough out to be cut off.
+        let reach: f64 = if trial % 5 == 4 { 60_000.0 } else { 60.0 }
+        let ring = [any_spot(mut rng, reach) for _ in 0..3 + rng.below(6)]
+        let plan = plan_new(40, 30, 1, 8)
+        plan_begin(mut plan, .KnockOut(1), even_odd)
+        draw_ring(mut plan, ring)
+        let got = covered(plan, 40, 30, 8)
+        for y in 0..30 {
+            for x in 0..40 {
+                let p = spot(x.to_f64() + 0.5, y.to_f64() + 0.5)
+                let turns = turns_round(p, ring)
+                let inside = if even_odd { turns % 2 != 0 } else { turns != 0 }
+                if got[y * 40 + x] == inside { continue }
+                // Only a sample that an edge all but touches may go either way.
+                let near: f64 = 1e9
+                for i in 0..ring.len() { near = near.min(apart_from(p, ring[i], ring[(i + 1) % ring.len()])) }
+                assert near < 0.05
+            }
+        }
+    }
+}
+
+test "shapes beside each other share no sample and leave none" {
+    let rng = std.rand.seeded(7)
+    for _ in 0..50 {
+        let a = any_spot(mut rng, 50.0)
+        let b = any_spot(mut rng, 50.0)
+        let c = any_spot(mut rng, 50.0)
+        let d = spot(a.x + b.x - c.x, a.y + b.y - c.y)
+        let left = plan_new(40, 40, 1, 16)
+        plan_begin(mut left, .KnockOut(1), true)
+        draw_ring(mut left, [a, b, c])
+        let right = plan_new(40, 40, 1, 16)
+        plan_begin(mut right, .KnockOut(1), true)
+        draw_ring(mut right, [b, a, d])
+        let both = plan_new(40, 40, 1, 16)
+        plan_begin(mut both, .KnockOut(1), true)
+        draw_ring(mut both, [a, d, b, c])
+        let l = covered(left, 40, 40, 16)
+        let r = covered(right, 40, 40, 16)
+        let all = covered(both, 40, 40, 16)
+        for i in 0..1600 {
+            assert !(l[i] && r[i])
+            assert all[i] == (l[i] || r[i])
+        }
+    }
+}
+
+test "a middle on an edge belongs to the shape on its left or above it" {
+    let plan = plan_new(8, 8, 1, 8)
+    plan_begin(mut plan, .KnockOut(1), true)
+    draw_ring(mut plan, [spot(1.5, 1.5), spot(4.5, 1.5), spot(4.5, 3.5), spot(1.5, 3.5)])
+    let got = covered(plan, 8, 8, 8)
+    for y in 0..8 {
+        for x in 0..8 { assert got[y * 8 + x] == (x >= 2 && x <= 4 && y >= 2 && y <= 3) }
+    }
+}
+
+test "a very wide picture is drawn to its far side" {
+    let plan = plan_new(20_000, 4, 1, 4)
+    plan_begin(mut plan, .KnockOut(1), true)
+    draw_ring(mut plan, [spot(17_000.0, 1.0), spot(60_000.0, 1.0), spot(60_000.0, 3.0), spot(17_000.0, 3.0)])
+    let got = covered(plan, 20_000, 4, 4)
+    for x in [16_384u64, 16_999, 17_000, 19_999] {
+        for y in 0..4 { assert got[y * 20_000 + x] == (x >= 17_000 && (y == 1 || y == 2)) }
+    }
+}
+
+test "a cover reaches every strip" {
+    let plan = plan_new(8, 40, 1, 16)
+    plan_cover(mut plan, .Relief { tint: 3, blend: .KnockOut })
+    assert plan.strips.len() == 3
+    for s in plan.strips { assert s.shapes.len() == 1 && s.edges.is_empty() }
+}

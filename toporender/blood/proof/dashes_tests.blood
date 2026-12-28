@@ -1,0 +1,78 @@
+namespace proof
+
+/// Whether the place `distance` along a line lies in a dash.
+fn in_dash(distance: f64, lengths: [f64], offset: f64) -> bool {
+    let total: f64 = 0.0
+    for l in lengths { total += l }
+    let at = (distance + offset).rem_euclid(total)
+    let turn: u64 = 0
+    while at >= lengths[turn] {
+        at -= lengths[turn]
+        turn += 1
+    }
+    turn % 2 == 0
+}
+
+test "each dash lies where its length says" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for trial in 0..40 {
+        let points = [any_spot(mut rng, 30.0) for _ in 0..2 + rng.below(5)]
+        let lengths = [rng.range_f64(0.5, 9.0) for _ in 0..2 + 2 * rng.below(2)]
+        let offset = rng.range_f64(-20.0, 20.0)
+        let closed = trial % 2 == 0
+        let o = outline_new()
+        outline_dash(mut o, points, closed, lengths, offset)
+        // Walk the line, and see whether a dash runs there.
+        let ways = if closed { points.len() } else { points.len() - 1 }
+        let walked: f64 = 0.0
+        for i in 0..ways {
+            let a = points[i]
+            let b = points[(i + 1) % points.len()]
+            let length = (b.x - a.x).hypot(b.y - a.y)
+            let step: f64 = 0.013
+            while step < length {
+                let p = spot(a.x + (b.x - a.x) * step / length, a.y + (b.y - a.y) * step / length)
+                let wanted = in_dash(walked + step, lengths, offset)
+                let clear = in_dash(walked + step - 1e-6, lengths, offset) == wanted && in_dash(walked + step + 1e-6, lengths, offset) == wanted
+                if clear && wanted { assert on_outline(o, p) }
+                step += 0.31
+            }
+            walked += length
+        }
+        // And there is no more of them than that.
+        let drawn: f64 = 0.0
+        for l in o.lines {
+            for i in l.start + 1..l.end {
+                let a = o.points[(i - 1).to_u64()]
+                let b = o.points[i.to_u64()]
+                drawn += (b.x - a.x).hypot(b.y - a.y)
+            }
+        }
+        let wanted: f64 = 0.0
+        let at: f64 = 0.0
+        while at < walked {
+            if in_dash(at + 0.0005, lengths, offset) { wanted += 0.001 }
+            at += 0.001
+        }
+        assert (drawn - wanted).abs() < 0.05 + 0.002 * walked
+    }
+}
+
+fn on_outline(o: Outline, p: carto.Spot) -> bool {
+    for l in o.lines {
+        for i in l.start + 1..l.end {
+            if apart_from(p, o.points[(i - 1).to_u64()], o.points[i.to_u64()]) < 1e-6 { return true }
+        }
+    }
+    false
+}
+
+test "a ring's first dash is one with its last" {
+    let o = outline_new()
+    // Forty round, so four dashes of six and four gaps of four; the ring begins two into a dash.
+    outline_dash(mut o, [spot(0.0, 0.0), spot(10.0, 0.0), spot(10.0, 10.0), spot(0.0, 10.0)], true, [6.0, 4.0], 2.0)
+    let drawn = [l for l in o.lines if l.end > l.start]
+    assert drawn.len() == 4
+    let last = outline_line_points(o, drawn[3])
+    assert last == [spot(0.0, 2.0), spot(0.0, 0.0), spot(4.0, 0.0)]
+}

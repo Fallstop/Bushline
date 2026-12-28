@@ -1,0 +1,82 @@
+namespace proof
+
+/// Samples of a row that lie in a shape, from `start` up to `end`.
+@derive(Copy, Eq, Show)
+priv struct Run { pub row: u32, pub start: u32, pub end: u32 }
+
+/// Turns the edges round a shape into runs of samples. A sample is in the shape when its middle is; where an edge
+/// passes through a middle, the sample to its left has it. Holds scratch, so a warm one does not touch the heap.
+priv struct Scanner {
+    /// The first edge to start in each row, and for each edge the next that starts in the same row.
+    priv heads: Vec<u32>
+    priv links: Vec<u32>
+    /// The edges that cross a row, from left to right.
+    priv active: Vec<Edge>
+}
+
+priv const NONE: u32 = 0xffff_ffff
+
+priv fn scanner_new(rows: u64) -> Scanner { Scanner { heads: Vec.filled(rows, NONE), links: [], active: [] } }
+
+/// Write the runs of a shape, row by row from the left. Edges to the right of `width` may be missing.
+@overflow(wrap)
+priv fn scanner_scan(mut s: Scanner, edges: [Edge], even_odd: bool, width: u32, mut out: Vec<Run>) {
+    let (first, last) = scanner_sort_in(mut s, edges)
+    s.active.clear()
+    let counted: i32 = if even_odd { 1 } else { -1 }
+    for row in first..last {
+        let next = s.heads[row]
+        s.heads[row] = NONE
+        while next != NONE {
+            s.active.push(edges[next.to_u64()])
+            next = s.links[next.to_u64()]
+        }
+        scanner_put_in_order(mut s)
+        let inside: i32 = 0
+        let start: i64 = 0
+        let kept: u64 = 0
+        for i in 0..s.active.len() {
+            let e = s.active[i]
+            let x = std.num.clamp((e.x + 0x8000) >> 16, 0, width.to_i64())
+            let before = inside
+            inside = (inside + e.winding) & counted
+            if before == 0 { start = x } else if inside == 0 && x > start {
+                out.push(Run { row: row.to_u32(), start: start.to_u32(), end: x.to_u32() })
+            }
+            if e.bottom.to_u64() > row + 1 {
+                s.active[kept] = Edge { x: e.x + e.step, ..e }
+                kept += 1
+            }
+        }
+        if inside != 0 && start < width.to_i64() { out.push(Run { row: row.to_u32(), start: start.to_u32(), end: width }) }
+        s.active.truncate(kept)
+    }
+}
+
+/// Link the edges by the row they start in, and give the rows they reach over.
+priv fn scanner_sort_in(mut s: Scanner, edges: [Edge]) -> (u64, u64) {
+    let first: u64 = s.heads.len()
+    let last: u64 = 0
+    s.links.clear()
+    for i in 0..edges.len() {
+        let top = edges[i].top.to_u64()
+        s.links.push(s.heads[top])
+        s.heads[top] = i.to_u32()
+        first = std.num.min(first, top)
+        last = std.num.max(last, edges[i].bottom.to_u64())
+    }
+    (first, last)
+}
+
+/// Edges seldom trade places from one row to the next, so each is moved back to where it belongs.
+priv fn scanner_put_in_order(mut s: Scanner) {
+    for i in 1..s.active.len() {
+        let e = s.active[i]
+        let at = i
+        while at > 0 && s.active[at - 1].x > e.x {
+            s.active[at] = s.active[at - 1]
+            at -= 1
+        }
+        if at != i { s.active[at] = e }
+    }
+}

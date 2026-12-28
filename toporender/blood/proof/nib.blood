@@ -1,0 +1,195 @@
+namespace proof
+
+/// Draws outlines and lines into a plan. Shapes keep their own units; `place` takes them to pixels.
+priv struct Nib {
+    /// Half the width of a line in the shape's own units.
+    priv half: f64
+    priv cap: topo.Cap
+    priv join: topo.Join
+    /// The widest turn that a round corner takes in one straight edge, radians, and its cosine.
+    priv turn: f64
+    priv turn_cos: f64
+    priv left: Side
+    priv right: Side
+}
+
+/// One side of a line being drawn: where it has got to, and where it began.
+@derive(Copy)
+priv struct Side { begun: bool, first: carto.Spot, last: carto.Spot }
+
+/// How far a curve's straight edges may lie from it, pixels.
+priv const CURVE_ERROR: f64 = 0.05
+
+/// A mitre is cut off where it would reach more than four half widths from the corner: where one plus the cosine of the
+/// turn is less than this.
+priv const MITRE_LIMIT: f64 = 0.125
+
+priv fn nib_new() -> Nib {
+    let nowhere = carto.Spot { x: 0.0, y: 0.0 }
+    let side = Side { begun: false, first: nowhere, last: nowhere }
+    Nib { half: 0.0, cap: .Butt, join: .Miter, turn: 1.0, turn_cos: 0.0, left: side, right: side }
+}
+
+/// Take up a line style. `scale` is how many pixels one of its units is.
+priv fn nib_set(mut p: Nib, width: f64, cap: topo.Cap, join: topo.Join, scale: f64) {
+    p.half = width / 2.0
+    p.cap = cap
+    p.join = join
+    // An edge across a turn `t` of a circle of radius `r` lies r (1 - cos(t / 2)) inside it.
+    let r = (p.half * scale).max(CURVE_ERROR)
+    p.turn = 2.0 * (1.0 - CURVE_ERROR / r).acos()
+    p.turn_cos = p.turn.cos()
+}
+
+/// Draw a line through `points`, joined into a ring where `closed`. Points on top of each other count once; a line that
+/// goes nowhere is a dot if its ends stand out.
+priv fn nib_line(mut p: Nib, mut plan: Plan, place: topo.Affine, points: [carto.Spot], closed: bool) {
+    p.left.begun = false
+    p.right.begun = false
+    let came = Way { x: 0.0, y: 0.0, length: 0.0 }
+    let at = points[0]
+    if closed {
+        // The way into the first corner is the last there is.
+        let back = points.len()
+        while back > 1 && came.length == 0.0 {
+            back -= 1
+            came = Way.between(points[back], at)
+        }
+    }
+    let count = if closed { points.len() + 1 } else { points.len() }
+    for i in 1..count {
+        let to = points[if i == points.len() { 0 } else { i }]
+        let way = Way.between(at, to)
+        if way.length == 0.0 { continue }
+        if came.length > 0.0 { nib_corner(mut p, mut plan, place, at, came, way) } else { nib_start(mut p, mut plan, place, at, way) }
+        came = way
+        at = to
+    }
+    if closed && came.length > 0.0 {
+        let left = p.left.first
+        let right = p.right.first
+        nib_side(mut p, mut plan, place, true, left)
+        nib_side(mut p, mut plan, place, false, right)
+        return
+    }
+    if came.length == 0.0 {
+        if p.cap is .Butt { return }
+        came = Way { x: 1.0, y: 0.0, length: 1.0 }
+        nib_start(mut p, mut plan, place, at, came)
+    }
+    nib_side(mut p, mut plan, place, true, came.beside(at, p.half))
+    nib_side(mut p, mut plan, place, false, came.beside(at, -p.half))
+    nib_end(p, mut plan, place, at, came, p.left.last, p.right.last)
+}
+
+/// A direction of length 1 and how far it goes.
+@derive(Copy)
+priv struct Way { x: f64, y: f64, length: f64 }
+
+@inline priv fn Way.between(a: carto.Spot, b: carto.Spot) -> Way {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let length = (dx * dx + dy * dy).sqrt()
+    if length > 0.0 { Way { x: dx / length, y: dy / length, length } } else { Way { x: 0.0, y: 0.0, length: 0.0 } }
+}
+
+/// The place `off` to the left of `at`, as seen going this way with y down.
+@inline priv fn Way.beside(w: Way, at: carto.Spot, off: f64) -> carto.Spot { carto.Spot { x: at.x + w.y * off, y: at.y - w.x * off } }
+
+/// Take a side on to a place. The left runs along with the line and the right back against it, so the two close round it.
+@inline priv fn nib_side(mut p: Nib, mut plan: Plan, place: topo.Affine, left: bool, to: carto.Spot) {
+    let s = if left { p.left } else { p.right }
+    if s.begun {
+        if left { edge(mut plan, place, s.last, to) } else { edge(mut plan, place, to, s.last) }
+    } else {
+        s = Side { begun: true, first: to, last: to }
+    }
+    s.last = to
+    if left { p.left = s } else { p.right = s }
+}
+
+@inline priv fn edge(mut plan: Plan, place: topo.Affine, a: carto.Spot, b: carto.Spot) {
+    let from = placed(place, a)
+    let to = placed(place, b)
+    plan_edge(mut plan, from.x, from.y, to.x, to.y)
+}
+
+/// The end the line begins with.
+priv fn nib_start(mut p: Nib, mut plan: Plan, place: topo.Affine, at: carto.Spot, way: Way) {
+    let left = way.beside(at, p.half)
+    let right = way.beside(at, -p.half)
+    nib_side(mut p, mut plan, place, true, left)
+    nib_side(mut p, mut plan, place, false, right)
+    nib_end(p, mut plan, place, at, Way { x: -way.x, y: -way.y, length: way.length }, right, left)
+}
+
+/// Close an end that faces along `way`, from one side to the other.
+priv fn nib_end(p: Nib, mut plan: Plan, place: topo.Affine, at: carto.Spot, way: Way, from: carto.Spot, to: carto.Spot) {
+    match p.cap {
+        .Butt => edge(mut plan, place, from, to)
+        .Square => {
+            let a = carto.Spot { x: from.x + way.x * p.half, y: from.y + way.y * p.half }
+            let b = carto.Spot { x: to.x + way.x * p.half, y: to.y + way.y * p.half }
+            edge(mut plan, place, from, a)
+            edge(mut plan, place, a, b)
+            edge(mut plan, place, b, to)
+        }
+        .Round => {
+            let last = from
+            let steps = (std.f64.PI / p.turn).ceil().max(1.0)
+            for i in 1..steps.to_u64() {
+                let (s, c) = (std.f64.PI * i.to_f64() / steps).sin_cos()
+                let beside = way.beside(at, p.half * c)
+                let next = carto.Spot { x: beside.x + way.x * p.half * s, y: beside.y + way.y * p.half * s }
+                edge(mut plan, place, last, next)
+                last = next
+            }
+            edge(mut plan, place, last, to)
+        }
+    }
+}
+
+/// Turn a corner at `at` from one way to the next.
+priv fn nib_corner(mut p: Nib, mut plan: Plan, place: topo.Affine, at: carto.Spot, came: Way, goes: Way) {
+    // Positive for a turn to the right, as seen with y down.
+    let cross = came.x * goes.y - came.y * goes.x
+    let dot = came.x * goes.x + came.y * goes.y
+    let left_outside = cross > 0.0
+    let out = if left_outside { p.half } else { -p.half }
+    // Where the lines beside both ways meet, on the outside. On the inside it is the mirror of that.
+    let reach = out / (1.0 + dot)
+    let dx = (came.y + goes.y) * reach
+    let dy = -(came.x + goes.x) * reach
+    let meet = carto.Spot { x: at.x + dx, y: at.y + dy }
+    let level = dot > p.turn_cos
+    if level || (p.join is .Miter && 1.0 + dot >= MITRE_LIMIT) {
+        nib_side(mut p, mut plan, place, left_outside, meet)
+    } else {
+        nib_side(mut p, mut plan, place, left_outside, came.beside(at, out))
+        if p.join is .Round {
+            // A line that doubles back turns to the side taken for the outside, though its cross product is nothing.
+            let turn = cross.abs().atan2(dot)
+            nib_round(mut p, mut plan, place, at, came, if left_outside { turn } else { -turn }, out)
+        }
+        nib_side(mut p, mut plan, place, left_outside, goes.beside(at, out))
+    }
+    // Up to half of a way may go to each of its corners, or its inner side would run backwards and cut a hole.
+    if 1.0 + dot >= MITRE_LIMIT && 2.0 * cross.abs() * p.half <= (1.0 + dot) * came.length.min(goes.length) {
+        nib_side(mut p, mut plan, place, !left_outside, carto.Spot { x: at.x - dx, y: at.y - dy })
+    } else {
+        // By way of the corner itself, all that is drawn twice lies inside the line.
+        nib_side(mut p, mut plan, place, !left_outside, came.beside(at, -out))
+        nib_side(mut p, mut plan, place, !left_outside, at)
+        nib_side(mut p, mut plan, place, !left_outside, goes.beside(at, -out))
+    }
+}
+
+/// The places between the two ends of a round corner that turns by `angle`.
+priv fn nib_round(mut p: Nib, mut plan: Plan, place: topo.Affine, at: carto.Spot, came: Way, angle: f64, out: f64) {
+    let steps = (angle.abs() / p.turn).ceil()
+    for i in 1..steps.to_u64() {
+        let (s, c) = (angle * i.to_f64() / steps).sin_cos()
+        let way = Way { x: came.x * c - came.y * s, y: came.x * s + came.y * c, length: 1.0 }
+        nib_side(mut p, mut plan, place, out > 0.0, way.beside(at, out))
+    }
+}

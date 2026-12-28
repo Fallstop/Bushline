@@ -1,0 +1,55 @@
+namespace proof
+
+/// A canvas of `width` pixels to a row whose cells hold anything a plate can.
+fn any_canvas(mut rng: std.rand.Rng, width: u64, rows: u64) -> Canvas {
+    let c = canvas_new(width, rows)
+    for cell in mut c.cells { cell = rng.next() & PLATE_BYTES }
+    c
+}
+
+/// Runs that do not touch each other, some samples in each row.
+fn any_runs(mut rng: std.rand.Rng, width: u32, rows: u32) -> Vec<Run> {
+    let runs: Vec<Run> = []
+    for row in 0..rows {
+        let x: u32 = rng.below(width.to_u64()).to_u32()
+        while x < width && rng.below(4) > 0 {
+            let end = std.num.min(x + 1 + rng.below(11).to_u32(), width)
+            runs.push(Run { row, start: x, end })
+            x = end + 1 + rng.below(7).to_u32()
+        }
+    }
+    runs
+}
+
+/// The share of a pixel that runs cover, counted sample by sample.
+fn slow_share(runs: [Run], x: u32, y: u32) -> u64 {
+    let sum: u64 = 0
+    for row in 4 * y..4 * y + 4 {
+        let count: u64 = 0
+        for r in runs {
+            for s in 4 * x..4 * x + 4 { if r.row == row && r.start <= s && s < r.end { count += 1 } }
+        }
+        sum += if count == 4 && row % 4 == 3 { 63 } else { 16 * count }
+    }
+    std.num.min(sum, 255)
+}
+
+test "a pixel is printed as far as its samples are covered" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let c = any_canvas(mut rng, 13, 3)
+    let before = c.clone()
+    let runs = any_runs(mut rng, 52, 12)
+    let value = rng.next()
+    canvas_shade(mut c, mut shade_new(13), runs, .KnockOut(value))
+    for y in 0..3 {
+        for x in 0..13 {
+            let at = y * 13 + x
+            let share = slow_share(runs, x.to_u32(), y.to_u32())
+            for byte in 0..8 {
+                let a = before.cells[at] >> (8 * byte) & 255
+                let b = value >> (8 * byte) & 255
+                assert c.cells[at] >> (8 * byte) & 255 == (a * (255 - share) + b * share + 255) / 256
+            }
+        }
+    }
+}

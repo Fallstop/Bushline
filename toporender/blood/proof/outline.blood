@@ -1,0 +1,74 @@
+namespace proof
+
+/// Outlines and lines as straight pieces.
+priv struct Outline {
+    pub points: Vec<carto.Spot>
+    pub lines: Vec<OutlineLine>
+}
+
+/// A span of `points`, and whether its ends join.
+@derive(Copy)
+priv struct OutlineLine { pub start: u32, pub end: u32, pub closed: bool }
+
+priv fn outline_new() -> Outline { Outline { points: [], lines: [] } }
+
+priv fn outline_clear(mut o: Outline) {
+    o.points.clear()
+    o.lines.clear()
+}
+
+priv fn outline_line_points(o: Outline, l: OutlineLine) -> [carto.Spot] { o.points[l.start.to_u64()..l.end.to_u64()] }
+
+/// Start a line.
+priv fn outline_begin(mut o: Outline) {
+    let at = o.points.len().to_u32()
+    o.lines.push(OutlineLine { start: at, end: at, closed: false })
+}
+
+@inline priv fn outline_push(mut o: Outline, p: carto.Spot) {
+    o.points.push(p)
+    o.lines[o.lines.len() - 1].end = o.points.len().to_u32()
+}
+
+/// Add a path whose nodes `node` gives. `scale` is how many samples one of their units is.
+@inline priv fn outline_path(mut o: Outline, verbs: [topo.Verb], scale: f64, node: u64 -> carto.Spot from { node }) {
+    let start = carto.Spot { x: 0.0, y: 0.0 }
+    let open = false
+    let next: u64 = 0
+    let p = [start, start, start]
+    for v in verbs {
+        let count: u64 = match v { .Close => 0, .Move | .Line => 1, .Quad => 2, .Cubic => 3 }
+        for k in 0..count { p[k] = node(next + k) }
+        next += count
+        if v is .Close {
+            if open { o.lines[o.lines.len() - 1].closed = true }
+            open = false
+            continue
+        }
+        if v is .Move { start = p[0] }
+        if v is .Move || !open {
+            // After a ring is closed the path goes on from where the ring began.
+            outline_begin(mut o)
+            outline_push(mut o, start)
+            open = true
+        }
+        match v {
+            .Line => outline_push(mut o, p[0])
+            .Quad => outline_quad(mut o, p[0], p[1], scale)
+            .Cubic => outline_cubic(mut o, p[0], p[1], p[2], scale)
+            .Move | .Close => ()
+        }
+    }
+}
+
+/// Fill the outline, every line of it as a ring. Its points are pixels.
+priv fn outline_fill(o: Outline, mut plan: Plan) {
+    for l in o.lines {
+        let points = outline_line_points(o, l)
+        let from = points[points.len() - 1]
+        for to in points {
+            plan_edge(mut plan, from.x, from.y, to.x, to.y)
+            from = to
+        }
+    }
+}
