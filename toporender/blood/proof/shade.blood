@@ -1,0 +1,100 @@
+namespace proof
+
+/// Turns runs at four by four samples to a pixel into the share of each pixel that a shape covers, 0 to 255.
+priv struct Shade {
+    /// What each pixel of the row at hand covers more than the one before it.
+    priv steps: Vec<i32>
+    /// Where the steps of the row begin and end.
+    priv from: u64
+    priv to: u64
+}
+
+/// Samples to a side of a pixel.
+priv const SHADE_SAMPLES: u32 = 4
+
+priv fn shade_new(width: u64) -> Shade { Shade { steps: Vec.filled(width + 2, 0), from: width, to: 0 } }
+
+/// Add a run in row `within` of the four that make the pixel row.
+priv fn shade_add(mut s: Shade, within: u32, start: u32, end: u32) {
+    // Sixteen samples come to 256, so the last row gives one less.
+    let whole: i32 = if within == 3 { 63 } else { 64 }
+    let a = (start / 4).to_u64()
+    let b = (end / 4).to_u64()
+    let head = (start % 4).to_i32()
+    let tail = (end % 4).to_i32()
+    s.from = std.num.min(s.from, a)
+    s.to = std.num.max(s.to, b + 2)
+    if a == b {
+        let part = 16 * (tail - head)
+        s.steps[a] += part
+        s.steps[a + 1] -= part
+        return
+    }
+    let first = if head == 0 { whole } else { 16 * (4 - head) }
+    let last = 16 * tail
+    s.steps[a] += first
+    s.steps[a + 1] += whole - first
+    s.steps[b] += last - whole
+    s.steps[b + 1] -= last
+}
+
+/// Print a shape sampled four by four to a pixel, each pixel as far as the shape covers it.
+priv fn canvas_shade(mut c: Canvas, mut shade: Shade, runs: [Run], ink: Ink) {
+    canvas_shade_rows(mut c, mut shade, runs) { cell, _, part =>
+        match ink {
+            .Overprint { mask, value } => if cell & mask < value { blend(cell, cell & ~mask | value, part) } else { cell }
+            .KnockOut(value) => blend(cell, value, part)
+            .Erase(mask) => blend(cell, cell & ~mask, part)
+            .Nothing | .Hatch { .. } | .Relief { .. } => cell
+        }
+    }
+}
+
+/// As `canvas_print_layer`, each pixel as far as the shape covers it and the mark is opaque.
+priv fn canvas_shade_layer(mut c: Canvas, mut shade: Shade, runs: [Run], layer: Canvas, knock_out: bool) {
+    canvas_shade_rows(mut c, mut shade, runs) { cell, i, part =>
+        let mark = layer.cells[i]
+        if mark == 0 { cell } else if knock_out { lay_over(cell, mark, part) } else { blend(cell, mix_in(cell, mark), part) }
+    }
+}
+
+/// Change every pixel that `runs` cover: `f` gets the cell, its place and the share covered, 1 to 255.
+@inline priv fn canvas_shade_rows(mut c: Canvas, mut shade: Shade, runs: [Run], f: (u64, u64, u64) -> u64 from { f }) {
+    for i in 0..runs.len() {
+        let r = runs[i]
+        shade_add(mut shade, r.row % 4, r.start, r.end)
+        if i + 1 < runs.len() && runs[i + 1].row / 4 == r.row / 4 { continue }
+        let at = (r.row / 4).to_u64() * c.width
+        let sum: i32 = 0
+        for x in shade.from..std.num.min(shade.to, c.width) {
+            sum += shade.steps[x]
+            shade.steps[x] = 0
+            if sum == 0 { continue }
+            // A whole pixel in parts is 256.
+            let part = (sum - (sum >> 8)).to_u64()
+            c.cells[at + x] = f(c.cells[at + x], at + x, part)
+        }
+        shade.steps[c.width] = 0
+        shade.steps[c.width + 1] = 0
+        shade.from = c.width
+        shade.to = 0
+    }
+}
+
+/// A mark that covers `part` of the pixel, over what is there. Marks are weighted by their opacity already.
+priv fn lay_over(cell: u64, mark: u64, part: u64) -> u64 {
+    let m = blend(0, mark, part)
+    m + blend(cell, 0, m >> 56) & PLATE_BYTES
+}
+
+/// The greater coverage of cell and mark on every plate, as far as the mark is opaque.
+priv fn mix_in(cell: u64, mark: u64) -> u64 {
+    let opaque = mark >> 56
+    let out: u64 = 0
+    for p in 0..6 {
+        let a = cell >> (8 * p) & 255
+        let b = mark >> (8 * p) & 255
+        out = out | (a + b - (std.num.min(a * opaque, b * 255) + 255) / 256) << (8 * p)
+    }
+    out
+}

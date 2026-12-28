@@ -1,0 +1,77 @@
+namespace linz
+
+/// A database that the `bsqlite` package writes from `sql`, as the bytes of its file.
+priv fn made_by(sql: Vec<str>) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, bsqlite.Error } {
+    let dir = std.r#test.TempDir.new()?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let file = dir.join("a.gpkg")?
+    made_at(file, sql)?
+    std.sys.Fs.read(file)?
+}
+
+priv fn made_at(file: str, sql: Vec<str>) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(file)?
+    defer bsqlite.Database.close(move db)
+    for s in sql { let _ = db.exec(s)? }
+}
+
+test "every row of a table comes back in order, whatever its size" {
+    // Pages of 512 bytes make the tree deep, and lengths about a page's make records run on or just not.
+    let sql: Vec<str> = ["pragma page_size = 512", "create table t(id integer primary key, n, r real, s text, b blob)", "begin"]
+    for i in 0i64..700 {
+        sql.push("insert into t values(${i * i * 37 - 5000}, ${i * 1_000_003 - 350_000_000}, $i.25, '${"é".repeat(i.to_u64() % 7)}', zeroblob($i))")
+    }
+    sql.push("insert into t values(9223372036854775807, null, null, null, null)")
+    sql.push("insert into t values(-9223372036854775807, 0, -0.5, 'z', x'00ff')")
+    sql.push("commit")
+    let bytes = provide { std.sys.SystemFs, std.sys.SystemEnv } { made_by(sql)? }
+    let p = pages_of(bytes[..])?
+    assert p.size == 512
+    let tables = schema_tables(p)?
+    let .Some(at) = tables.find_index { t => t.name == "t" } else { fail SqliteError.Damaged }
+    let root = tables[at].root
+    let (walk, spare) = (walk_new(), std.bytes.Bytes.new())
+    walk_restart(mut walk, p, root)?
+    let seen: Vec<i64> = []
+    while walk_next(mut walk, p)? is .Some(row) {
+        seen.push(row.id)
+        let record = record_of(page_record(p, row, mut spare)?)?
+        let values: Vec<Held> = []
+        while record_step(mut record)? is .Some((kind, from)) { values.push(held(record.bytes, kind, from)?) }
+        assert values.len() == 5 && values[0] == .Null
+        if row.id == -9223372036854775807 || row.id == 9223372036854775807 { continue }
+        // The lowest rowid came first.
+        let i = seen.len() - 2
+        let n = i.to_i64()
+        assert row.id == n * n * 37 - 5000
+        assert values[1] == .Int(n * 1_000_003 - 350_000_000)
+        assert values[2] == .Real(n.to_f64() + 0.25)
+        let (.Text(a, b), .Blob(c, d)) = (values[3], values[4]) else { fail SqliteError.Damaged }
+        assert std.text.from_utf8_lossy(record.bytes[a..b]) == "é".repeat(i % 7)
+        assert d - c == i
+        for x in record.bytes[c..d] { assert x == 0 }
+    }
+    assert seen.len() == 702 && seen[0] == -9223372036854775807 && seen[701] == 9223372036854775807
+}
+
+test "rows are found by ascending rowid, and missing ones are not" {
+    let sql: Vec<str> = ["pragma page_size = 512", "create table t(id integer primary key, s text)", "begin"]
+    for i in 0..3000 { sql.push("insert into t values(${i * 3}, 'row $i')") }
+    sql.push("commit")
+    let bytes = provide { std.sys.SystemFs, std.sys.SystemEnv } { made_by(sql)? }
+    let p = pages_of(bytes[..])?
+    let root = schema_tables(p)?[0].root
+    let walk = walk_new()
+    for step in [1i64, 2, 7, 50, 1001, 8999] {
+        walk_restart(mut walk, p, root)?
+        let id: i64 = -step
+        while id < 9100 {
+            let found = walk_to(mut walk, p, id)?
+            assert (found is .Some(_)) == (id >= 0 && id < 9000 && id % 3 == 0)
+            if found is .Some(row) { assert row.id == id }
+            // Asking for the same row twice is no step back.
+            assert (walk_to(mut walk, p, id)? is .Some(_)) == (found is .Some(_))
+            id += step
+        }
+    }
+}

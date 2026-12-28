@@ -22,7 +22,7 @@ priv const USAGE: str = """
                TOPO_DUMP=DIR                 also write the cameras
     """
 
-/// Measurements of the renderer on tiles of a pack. The lines printed are those of the Rust `tile_bench`.
+/// Measurements of the renderer on tiles of a pack.
 pub fn main() -> u8
 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 fails { std.sys.IoError, std.os.Errno, topo.PackError, topo.TilesError, topo.LoadError, topo.PressError, std.tasks.Cancelled, BenchError }

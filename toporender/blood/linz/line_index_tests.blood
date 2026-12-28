@@ -1,0 +1,172 @@
+namespace linz
+
+/// Rivers under 3 wide are stroked, wider ones dashed.
+priv const RIVER_STYLE: str = """
+    scale: 50000
+    palette: {blue: '#0000ff'}
+    layers:
+    - id: rivers
+      source: maps.rivers
+      rules:
+      - {when: width < 3, draw: [{z: 1, line: {color: blue, width: 0.2}}]}
+      - {draw: [{z: 1, line: {color: blue, width: 0.2, dash: [2, 1]}}]}
+    """
+
+/// A line that wanders about in degrees, `n` points and up to `step` between two.
+priv fn wandering(start: u64, from: (f64, f64), n: u64, step: f64) -> Vec<(f64, f64)> {
+    let (seed, x, y) = (start, from.0, from.1)
+    let (east, north): (f64, f64) = (0.0, 0.0)
+    let out: Vec<(f64, f64)> = []
+    for _ in 0..n {
+        out.push((x, y))
+        // It keeps its heading for a while, so that it gets somewhere, and turns back at the edges.
+        for k in 0..2 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            let turn = (seed >> 40).to_f64() / 16777216.0 - 0.5
+            if k == 0 { east = (east + turn / 4.0).clamp(-1.0, 1.0) } else { north = (north + turn / 4.0).clamp(-1.0, 1.0) }
+        }
+        if (x + east * step - from.0).abs() > 0.2 { east = -east }
+        if (y + north * step - from.1).abs() > 0.2 { north = -north }
+        x += east * step
+        y += north * step
+    }
+    out
+}
+
+/// One row, for each its key, its width and its lines, in degrees.
+priv struct WideRiver { id: i64, width: f64, form: WkbForm, lines: Vec<Vec<(f64, f64)>> }
+
+priv fn wide_rivers() -> Vec<WideRiver> {
+    let turned = WkbForm { big: true, z: true, m: false, postgis: false }
+    // Up and over, so that it runs round the places inside, a point for every two hundred metres.
+    let loop_line: Vec<(f64, f64)> = []
+    let corners: Vec<(f64, f64)> = [(172.4, -43.2), (172.4, -42.8), (172.8, -42.8), (172.8, -43.2), (172.4, -43.2)]
+    for k in 1..corners.len() {
+        let (a, b) = (corners[k - 1], corners[k])
+        for i in 0u64..200 {
+            let t = i.to_f64() / 200.0
+            loop_line.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t))
+        }
+    };
+    [
+        WideRiver { id: 1, width: 1.0, form: WKB_PLAIN, lines: [wandering(1, (172.6, -43.0), 3000, 0.002)] }
+        WideRiver { id: 2, width: 1.0, form: WKB_PLAIN, lines: [[(172.5, -43.1), (172.7, -42.9)]] }
+        WideRiver { id: 3, width: 9.0, form: WKB_PLAIN, lines: [wandering(2, (172.6, -43.0), 1500, 0.002)] }
+        WideRiver { id: 4, width: 1.0, form: turned, lines: [wandering(3, (172.6, -43.0), 5000, 0.001), wandering(4, (175.0, -40.0), 700, 0.001), [(172.6, -43.0), (172.61, -43.0)]] }
+        WideRiver { id: 6, width: 2.0, form: turned, lines: [move loop_line] }
+        // Of a length that leaves the last stretch as long as it can be.
+        WideRiver { id: 9, width: 2.0, form: WKB_PLAIN, lines: [wandering(5, (172.5, -43.1), 64 * 9, 0.002)] }
+    ]
+}
+
+/// A place in degrees as a table in this projection has it.
+priv fn river_place(srs: i64, p: (f64, f64)) -> (f64, f64) needs { Libm } {
+    if srs == 4167 { return p }
+    let g = to_nztm(topo.LngLat { lng: p.0, lat: p.1 });
+    (g.x, g.y)
+}
+
+/// The rivers as a GeoPackage in longitude and latitude or in metres, with a lake as long among them.
+priv fn wide_rivers_sql(srs: i64) -> Vec<str> needs { Libm } {
+    let sql = rivers(srs)
+    sql.push("delete from rivers")
+    sql.push("delete from rtree_rivers_geom_node")
+    let leaves: Vec<(i64, topo.Box)> = []
+    for r in wide_rivers() {
+        let (blob, box) = (Vec<u8>.new(), BOX_NONE)
+        put_package(mut blob, 0, 0)
+        put_head(mut blob, r.form, 5)
+        put_u32(mut blob, r.form, r.lines.len().to_u32())
+        for line in r.lines {
+            let points = [river_place(srs, p) for p in line]
+            for p in points { box = box_with(box, topo.Ground { x: p.0, y: p.1 }) }
+            put_line(mut blob, r.form, points)
+        }
+        sql.push("insert into rivers values(${r.id}, 'river ${r.id}', x'${hex(blob[..])}', ${r.width}, 5)")
+        // Rounded outwards, as `f32` may fall short.
+        leaves.push((r.id, box.grown(box.width() * 1e-6, box.height() * 1e-6)))
+    }
+    let (blob, shore, box) = (Vec<u8>.new(), [river_place(srs, p) for p in wandering(6, (172.6, -43.0), 2000, 0.001)], BOX_NONE)
+    shore.push(shore[0])
+    for p in shore { box = box_with(box, topo.Ground { x: p.0, y: p.1 }) }
+    put_package(mut blob, 0, 0)
+    put_polygon(mut blob, WKB_PLAIN, [shore])
+    sql.push("insert into rivers values(12, 'lake', x'${hex(blob[..])}', 1, 5)")
+    leaves.push((12, box.grown(box.width() * 1e-6, box.height() * 1e-6)))
+    sql.push("insert into rtree_rivers_geom_node values(1, x'${tree_node(0, leaves)}')")
+    sql
+}
+
+/// The segments of a table that do not lie beyond one side of `area`, by their rows' keys.
+priv fn segments_near(t: carto.Table, area: topo.Box) -> Vec<(carto.Value, topo.Ground, topo.Ground)> {
+    let out: Vec<(carto.Value, topo.Ground, topo.Ground)> = []
+    for i in 0..t.rows.len() {
+        if t.rows[i].kind != .Lines { continue }
+        for r in t.rows[i].span.start..t.rows[i].span.end {
+            let line = t.shapes.run(r)
+            for k in 1..line.len() {
+                let (a, b) = (line[k - 1], line[k])
+                if a.x.max(b.x) < area.min_x || a.x.min(b.x) > area.max_x || a.y.max(b.y) < area.min_y || a.y.min(b.y) > area.max_y { continue }
+                out.push((t.row_values(i)[0].clone(), a, b))
+            }
+        }
+    }
+    out
+}
+
+/// The attributes and points of the row with this key.
+priv fn row_told_of(t: carto.Table, key: f64) -> Option<(Vec<carto.Value>, Vec<topo.Ground>)> {
+    for i in 0..t.rows.len() {
+        if t.row_values(i)[0] != .Num(key) { continue }
+        let runs = t.rows[i].span
+        if t.rows[i].kind == .Polygons { runs = t.shapes.polygons[runs.start] }
+        return .Some((t.row_values(i).to_vec(), t.shapes.points[t.shapes.runs[runs.start].start..t.shapes.runs[runs.end - 1].end].to_vec()))
+    }
+    .None
+}
+
+/// Ask for the rivers over a grid of areas of three sizes, near and whole, and compare.
+priv fn river_answers(srs: i64) needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks, Libm }
+fails { std.sys.IoError, bsqlite.Error, carto.StyleError, carto.SourceError }
+{
+    let kit = carto.Kit.of(carto.StyleSheet.read([carto.StyleFile { name: "a.yaml", text: RIVER_STYLE.clone() }])?, [], [])?
+    let dir = std.r#test.TempDir.new()?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    made_at(dir.join("a.gpkg")?, wide_rivers_sql(srs))?
+    let databases = [carto.Named { name: "maps", value: "a.gpkg" }]
+    let country = ground_of(topo.Box { min_x: 172.3, min_y: -43.3, max_x: 172.9, max_y: -42.7 })
+    let index = LineIndex.build(dir.path(), databases, kit, [country], 3)?
+    // Not the short one, the dashed one or the lake.
+    let keys = index.tables[0].lines.keys()
+    keys.sort()
+    assert keys == [1, 4, 6, 9]
+    let l = Library.open(dir.path(), databases)?
+    defer Library.close(move l)
+    let (whole, near) = (carto.Table.new(), carto.Table.new())
+    let (read, wanted) = (0u64, 0u64)
+    for size in [300.0f64, 4000.0, 20_000.0] {
+        for i in 0u64..120 {
+            let (x, y) = (country.min_x + (i % 12).to_f64() * country.width() / 12.0, country.min_y + (i / 12).to_f64() * country.height() / 10.0)
+            let area = topo.Box { min_x: x, min_y: y, max_x: x + size, max_y: y + size }
+            provide { FromIndex(l, index) } {
+                carto.Features.query("maps", "rivers", area, mut whole)?
+                carto.Features.near("maps", "rivers", area, mut near)?
+            }
+            assert near.columns == whole.columns
+            assert segments_near(near, area) == segments_near(whole, area)
+            read += near.shapes.points.len()
+            wanted += whole.shapes.points.len()
+            // What is not in the index comes as it is, in its place among the others.
+            for key in [3.0f64, 12.0] { assert row_told_of(near, key) == row_told_of(whole, key) }
+        }
+    }
+    assert read < wanted / 2
+}
+
+test "what is near an area comes with every segment there, from degrees" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, Libm } { river_answers(4167)? }
+}
+
+test "what is near an area comes with every segment there, from metres" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.tasks.PoolTasks, Libm } { river_answers(2193)? }
+}

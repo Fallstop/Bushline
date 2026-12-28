@@ -1,0 +1,32 @@
+namespace watchbuild
+
+// Four colours fill a square of two by two pixels, which makes tints that the screen has no colour for.
+
+priv fn flat(c: u32) -> [u32; 4] { [c; 4] }
+
+/// Half `a` and half `b`.
+priv fn half(a: u32, b: u32) -> [u32; 4] { [b, a, a, b] }
+
+/// The watch's colours by day for each class, for previews: chosen on what was measured of a Pebble Time 2 in sunlight,
+/// where pale tints all but vanish, and still a map on a screen that shows them as written. The watch app's tables in
+/// `pebble/common` match these.
+priv const DAY: [[u32; 4]; 16] = [
+    flat(0xffffff), half(0xffffff, 0xaaaaaa), half(0xaaffaa, 0xaaff55), half(0xaaff55, 0x55aa55), half(0xffffff, 0xffff55)
+    half(0xffff55, 0xaaaa55), half(0x55aaff, 0xaaffff), flat(0x0055aa), flat(0xaa5500), flat(0x550000), flat(0xff5500)
+    flat(0xff0000), flat(0x000000), flat(0x555555), half(0xffffff, 0xaaffff), half(0xffffff, 0xaaaaaa)
+]
+
+/// A canvas in colours, each pixel `times` as wide and high.
+pub fn Canvas.picture(c: Canvas, theme: [[u32; 4]; 16], times: u32) -> proof.Picture requires times > 0 {
+    let rgb: Vec<u8> = []
+    for y in 0..c.high {
+        for _ in 0..times {
+            for x in 0..c.wide {
+                let phase = ((c.top + y) & 1) * 2 + ((c.left + x) & 1)
+                let v = theme[c.px[(y * c.wide + x).to_u64()]][phase.to_u64()]
+                for _ in 0..times { rgb.push_bytes([(v >> 16).to_u8(), (v >> 8 & 0xff).to_u8(), (v & 0xff).to_u8()]) }
+            }
+        }
+    }
+    proof.Picture.new(c.wide.to_u32() * times, c.high.to_u32() * times, move rgb)
+}

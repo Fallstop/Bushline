@@ -1,0 +1,105 @@
+namespace watchbuild
+
+/// Contours that wander over some hundred kilometres, and one without a height.
+priv fn some_contours(mut rng: std.rand.Rng) -> carto.Table {
+    let t = carto.Table.new()
+    t.columns.push("fid")
+    t.columns.push("elevation")
+    for i in 0u64..12 {
+        let run = t.shapes.runs.len().to_u32()
+        for _ in 0..1 + i % 2 {
+            let start = t.shapes.points.len()
+            let at = topo.Ground { x: rng.range_f64(-30_000.0, 30_000.0), y: rng.range_f64(-30_000.0, 30_000.0) }
+            let steps = [1u64, 2, 255, 256, 257, 700][i % 6]
+            for _ in 0..steps + 1 {
+                t.shapes.points.push(at)
+                at = topo.Ground { x: at.x + rng.range_f64(-300.0, 350.0), y: at.y + rng.range_f64(-300.0, 350.0) }
+            }
+            t.shapes.end_run(start)
+        }
+        t.rows.push(carto.Row { kind: .Lines, span: topo.Span { start: run, end: t.shapes.runs.len().to_u32() } })
+        t.values.push(.Num(i.to_f64()))
+        t.values.push(if i == 5 { carto.Value.Null } else { .Num(i.to_f64() * 20.0) })
+    }
+    t
+}
+
+priv const EVERYWHERE: topo.Box = topo.Box { min_x: -1e9, min_y: -1e9, max_x: 1e9, max_y: 1e9 }
+
+/// Contours of `t`, read in shares of `share` rows.
+priv fn contours_of(t: carto.Table, share: u64) -> Contours fails { carto.SourceError } {
+    let shares: Vec<ContourShare> = []
+    let cutter = ContourCutter.new()
+    for at in 0..(t.rows.len() + share - 1) / share {
+        let part = carto.Table.new()
+        part.columns = t.columns.clone()
+        part.shapes.points = t.shapes.points.clone()
+        part.shapes.runs = t.shapes.runs.clone()
+        for i in at * share..std.num.min((at + 1) * share, t.rows.len()) {
+            part.rows.push(t.rows[i])
+            for v in t.row_values(i) { part.values.push(v.clone()) }
+        }
+        cutter.cut(part, EVERYWHERE)?
+        shares.push(ContourShare { at, points: cutter.points.clone(), pieces: cutter.pieces.clone() })
+    }
+    Contours.of(move shares)
+}
+
+test "the pieces of a contour are its thinned line, without a gap" (seed: u64) {
+    let table = some_contours(mut std.rand.seeded(seed))
+    let (contours, thinner) = (contours_of(table, 100)?, Thinner.new())
+    let piece: u64 = 0
+    for row in 0..table.rows.len() {
+        for run in table.rows[row].span.start..table.rows[row].span.end {
+            let line: Vec<carto.Spot> = []
+            thinner.thin([carto.Spot { x: p.x, y: p.y } for p in table.shapes.run(run)], FINE, mut line)
+            let from: u64 = 0
+            while from + 1 < line.len() {
+                let p = contours.pieces[piece]
+                let points = contours.points[p.share.to_u64()].view_of()[p.points.start.to_u64()..p.points.end.to_u64()]
+                assert points.len() >= 2 && points.len() <= PIECE + 1
+                assert [carto.Spot { x: q.x, y: q.y } for q in points] == line[from..from + points.len()].to_vec()
+                assert p.area == box_round(points)
+                assert p.height == (if row == 5 { Option<f64>.None } else { .Some(row.to_f64() * 20.0) })
+                from += points.len() - 1
+                piece += 1
+            }
+        }
+    }
+    assert piece == contours.pieces.len()
+}
+
+test "a question finds every piece whose box it touches, in their order, however they were read" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let table = some_contours(mut rng)
+    let (whole, shares, a, b) = (contours_of(table, 100)?, contours_of(table, 5)?, carto.Table.new(), carto.Table.new())
+    for _ in 0..200 {
+        let (x, y) = (rng.range_f64(-90_000.0, 90_000.0), rng.range_f64(-90_000.0, 90_000.0))
+        let area = topo.Box { min_x: x, min_y: y, max_x: x + rng.range_f64(0.0, 40_000.0), max_y: y + rng.range_f64(0.0, 40_000.0) }
+        whole.query(area, mut a)
+        shares.query(area, mut b)
+        let hits = [i for i in 0..whole.pieces.len() if touches(whole.pieces[i].area, area)]
+        assert a.columns == ["elevation"] && a.rows.len() == hits.len() && b.rows.len() == hits.len()
+        for i in 0..hits.len() {
+            let p = whole.pieces[hits[i]]
+            assert a.rows[i].kind == .Lines && a.rows[i].span == topo.Span { start: i.to_u32(), end: i.to_u32() + 1 }
+            assert a.shapes.run(i.to_u32()) == whole.points[0].view_of()[p.points.start.to_u64()..p.points.end.to_u64()]
+            assert b.shapes.run(i.to_u32()) == a.shapes.run(i.to_u32())
+            assert a.row_values(i)[0] == (if p.height is .Some(h) { carto.Value.Num(h) } else { carto.Value.Null })
+            assert b.row_values(i) == a.row_values(i)
+        }
+    }
+}
+
+test "lines beyond the area are left out, and contours have to have a height" {
+    let table = some_contours(mut std.rand.seeded(1))
+    let cutter = ContourCutter.new()
+    cutter.cut(table, topo.Box { min_x: 1e7, min_y: 1e7, max_x: 2e7, max_y: 2e7 })?
+    assert cutter.pieces.is_empty()
+    let none = Contours.of([ContourShare { at: 0, points: [], pieces: [] }])
+    let out = carto.Table.new()
+    none.query(EVERYWHERE, mut out)
+    assert out.rows.is_empty()
+    table.columns[1] = "height"
+    assert try { cutter.cut(table, EVERYWHERE)? } is .Err(e) && e.why == "contour.contour: no column `elevation`"
+}

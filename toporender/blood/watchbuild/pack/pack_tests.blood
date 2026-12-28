@@ -1,0 +1,212 @@
+namespace watchbuild
+
+/// A layer of blocks at `places`, rows and columns, with what each holds in the spool.
+priv fn layer_of(
+    unit: u32, places: [(i64, i64)], mut rng: std.rand.Rng, mut spool: Spool
+) -> GridLayer needs { std.sys.Fs } fails { std.sys.IoError } {
+    let layer = GridLayer { unit, blocks: [] }
+    for (row, column) in places {
+        let bytes: Vec<u8> = [rng.below(256).to_u8() for _ in 0..rng.below(300) + 1]
+        layer.blocks.push(Stored { at: At { row, column }, from: spool.add(bytes)?, len: bytes.len().to_u32() })
+    }
+    layer
+}
+
+/// The bytes of a block that is still in the spool.
+priv fn spooled(spool: Spool, b: Stored) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    spool.fetch(b, mut out)?
+    out.view_of().to_vec()
+}
+
+priv fn some_about() -> About { About { what: "map", built: "2026-12-28", sources: ["LINZ", "a \"quoted\" one"] } }
+
+test "blocks are found where the tables say" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let rng = std.rand.seeded(seed)
+        let spool = Spool.start("map.tpk")?
+        defer Spool.close(move spool)
+        let layers = [
+            layer_of(8, [(70, 41), (140, 33), (70, 40), (-1, 5), (-33, -40)], mut rng, mut spool)?, layer_of(16, [(1, 1)], mut rng, mut spool)?
+            layer_of(32, [], mut rng, mut spool)?
+        ].to_vec()
+        let bytes = write_grid("map.tpk", some_about(), mut layers, spool)?
+        let file = std.sys.Fs.read("map.tpk")?
+        assert bytes == file.len()
+        // A plain reading of the format: the tables, then the lengths, then the bytes.
+        let u32_at = file.view_of()
+        let head = std.bytes.load_u32_le(u32_at, 12).to_u64()
+        let json = std.json.Cursor.new(file.view_of()[20..20 + std.bytes.load_u32_le(u32_at, 16).to_u64()])
+        assert json.field("what")?.as_str()? == "map" && json.field("sources")?.index(1)?.as_str()? == "a \"quoted\" one"
+        for i in 0..layers.len() {
+            let about = json.field("layers")?.index(i)?
+            let (x0, y0, columns) = (about.field("x0")?.as_i64()?, about.field("y0")?.as_i64()?, about.field("cols")?.as_i64()?)
+            assert about.field("unit")?.as_u64()? == layers[i].unit.to_u64()
+            for b in layers[i].blocks {
+                let page = (floor_div(b.at.row, 32) - y0) * columns + floor_div(b.at.column, 32) - x0
+                let entry = about.field("table")?.as_u64()? + 4 * page.to_u64()
+                assert entry < head
+                let at = std.bytes.load_u32_le(file, entry).to_u64()
+                let slot = (floor_mod(b.at.row, 32) * 32 + floor_mod(b.at.column, 32)).to_u64()
+                let from = at + 2048
+                for k in 0..slot { from += std.bytes.load_u16_le(file, at + 2 * k).to_u64() }
+                assert std.bytes.load_u16_le(file, at + 2 * slot).to_u32() == b.len
+                assert file.view_of()[from..from + b.len.to_u64()] == spooled(spool, b)?
+            }
+        }
+        assert !std.sys.Fs.exists("map.tpk.part")?
+    }
+}
+
+test "what a pack holds comes back" (seed: u64) {
+    provide { std.sys.MemFs } {
+        let rng = std.rand.seeded(seed)
+        let spool = Spool.start("map.tpk")?
+        defer Spool.close(move spool)
+        let places: Vec<(i64, i64)> = []
+        for row in -40i64..60 { for column in 0i64..90 { if rng.below(9) == 0 { places.push((row, column)) } } }
+        rng.shuffle(mut places.items.slice_mut(0, places.len()))
+        let layers = [layer_of(4, places, mut rng, mut spool)?].to_vec()
+        let _ = write_grid("map.tpk", some_about(), mut layers, spool)?
+        let pack = GridReader.open("map.tpk")?
+        defer GridReader.close(move pack)
+        assert pack.about.built == "2026-12-28" && pack.about.sources == some_about().sources
+        let i: u64 = 0
+        pack.each(pack.layers[0]) { at, block =>
+            // Page by page, as the layer was put in order.
+            assert at == layers[0].blocks[i].at
+            assert block == spooled(spool, layers[0].blocks[i])?
+            i += 1
+        }?
+        assert i == places.len()
+    }
+}
+
+/// Why no base can be made from a file, or nothing.
+priv fn refusal(map: str) -> str needs { std.sys.Fs } {
+    let _ = make_base(map, "refused.tpk") catch {
+        Trouble { why } => return why
+        std.sys.IoError { kind, .. } => return "$kind"
+    }
+    ""
+}
+
+test "what is not a grid pack is refused, and so is one cut short" {
+    provide { std.sys.MemFs } {
+        let (rng, spool) = (std.rand.seeded(3), Spool.start("map.tpk")?)
+        defer Spool.close(move spool)
+        let layers = [layer_of(32, [(1, 1), (40, 2)], mut rng, mut spool)?].to_vec()
+        let _ = write_grid("map.tpk", some_about(), mut layers, spool)?
+        let whole = std.sys.Fs.read("map.tpk")?
+        assert refusal("map.tpk").is_empty()
+        std.sys.Fs.remove("refused.tpk")?
+        for (len, why) in [(10u64, "bad.tpk is not a grid pack this can read"), (100, "bad.tpk is cut short"), (whole.len() - 1, "bad.tpk is cut short")] {
+            std.sys.Fs.write("bad.tpk", whole.view_of()[..len].to_vec())?
+            assert refusal("bad.tpk") == why
+        }
+        whole[8] = 2
+        std.sys.Fs.write("bad.tpk", whole)?
+        assert refusal("bad.tpk") == "bad.tpk is not a grid pack this can read"
+        assert !std.sys.Fs.exists("refused.tpk")? && !std.sys.Fs.exists("refused.tpk.blocks")?
+    }
+}
+
+/// A block with some of its sixteen tiles: each has its place, its pixels and its names.
+priv fn block_of(tiles: [(u64, [u8], [u8])]) -> Vec<u8> {
+    let (lengths, all) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    for i in 0..TILES {
+        let start = all.len()
+        for (at, pixels, names) in tiles {
+            if at != i { continue }
+            all.push_u16_le(pixels.len().to_u16())
+            all.push_bytes(pixels)
+            all.push_bytes(names)
+        }
+        lengths.push_u16_le((all.len() - start).to_u16())
+    }
+    lengths.push_bytes(all)
+    lengths.view_of().to_vec()
+}
+
+test "close levels keep the names and wide ones everything" {
+    provide { std.sys.MemFs } {
+        let full = block_of([(0, b"pixels", b""), (3, b"more", b"a hut"), (15, b"yet more", b"a peak and a saddle")])
+        let bare = block_of([(1, b"pixels", b"")])
+        let spool = Spool.start("map.tpk")?
+        defer Spool.close(move spool)
+        let layers: Vec<GridLayer> = []
+        for unit in [4u32, 16, 32] {
+            let blocks: Vec<Stored> = []
+            for (row, column, bytes) in [(70i64, 40i64, full.clone()), (70, 41, bare.clone()), (3, 3, bare.clone())] {
+                blocks.push(Stored { at: At { row, column }, from: spool.add(bytes)?, len: bytes.len().to_u32() })
+            }
+            layers.push(GridLayer { unit, blocks })
+        }
+        let _ = write_grid("map.tpk", some_about(), mut layers, spool)?
+        assert make_base("map.tpk", "base.tpk")? == std.sys.Fs.read("base.tpk")?.len()
+        assert refusal("base.tpk") == "a base is made from a map, not from \"base\""
+
+        let base = GridReader.open("base.tpk")?
+        defer GridReader.close(move base)
+        assert base.about.what == "base" && base.about.built == "2026-12-28" && base.about.sources == some_about().sources
+        assert [l.unit for l in base.layers] == [4, 16, 32]
+        for l in base.layers {
+            let places: Vec<At> = []
+            let held: Vec<Vec<u8>> = []
+            base.each(l) { at, block =>
+                places.push(at)
+                held.push(block.to_vec())
+            }?
+            if l.unit < 32 {
+                assert places == [At { row: 70, column: 40 }]
+                assert held == [block_of([(3, b"", b"a hut"), (15, b"", b"a peak and a saddle")])]
+            } else {
+                assert places == [At { row: 3, column: 3 }, At { row: 70, column: 40 }, At { row: 70, column: 41 }]
+                assert held == [bare.clone(), full.clone(), bare.clone()]
+            }
+        }
+    }
+}
+
+/// Why no spool can be had for a pack.
+priv fn start_refusal(map: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let spool = Spool.start(map) catch {
+        Trouble { why } => return why
+        std.sys.IoError { path, kind } => fail std.sys.io(kind, path)
+    }
+    Spool.close(move spool)
+    ""
+}
+
+test "two builds cannot make one map at a time, and an ended one leaves nothing behind" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let map = dir.join("map.tpk")?
+        {
+            let first = Spool.start(map)?
+            defer Spool.close(move first)
+            let _ = first.add(b"abc")?
+            assert start_refusal(map)? == "another build is making $map"
+            assert spooled(first, Stored { at: At { row: 0, column: 0 }, from: 1, len: 2 })? == b"bc".to_vec()
+        }
+        assert std.sys.Fs.list(dir.path())?.is_empty()
+
+        // What a build that was killed left does not mix with the next one's.
+        std.sys.Fs.write("$map.blocks", b"old bytes")?
+        let next = Spool.start(map)?
+        defer Spool.close(move next)
+        assert next.add(b"new")? == 0
+        assert std.sys.Fs.read("$map.blocks")? == b"new".to_vec()
+    }
+}
+
+test "a damaged block is refused" {
+    let out = std.bytes.Bytes.new()
+    let good = block_of([(3, b"more", b"a hut")])
+    names_only("x", good, mut out)?
+    assert out.view_of() == block_of([(3, b"", b"a hut")])
+    for len in 0..good.len() {
+        assert try { names_only("x", good.view_of()[..len], mut out)? } is .Err(_)
+    }
+}

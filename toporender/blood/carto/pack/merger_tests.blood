@@ -1,0 +1,125 @@
+namespace carto
+
+/// Marks merged one after another, each looked for among all of its run.
+priv fn merge_plain(scene: Scene) -> Scene {
+    let groups: Vec<Vec<u64>> = []
+    let run: u64 = 0
+    for i in 0..scene.marks.len() {
+        let mark = scene.marks[i]
+        let over = mark.blend is .Overprint
+        let from = if over || groups.is_empty() { run } else { groups.len() - 1 }
+        let at = from
+        while at < groups.len() && !merge_same(scene.marks[groups[at][0]], mark, scene.dashes) { at += 1 }
+        if at < groups.len() { groups[at].push(i) } else { groups.push([i]) }
+        if !over { run = groups.len() }
+    }
+    let out = Scene.new()
+    out.shapes.points = scene.shapes.points.clone()
+    out.dashes = scene.dashes.clone()
+    for group in groups {
+        let mark = scene.marks[group[0]]
+        let (stamps, letters, runs, polygons) = (out.stamps.len(), out.letters.len(), out.shapes.runs.len(), out.shapes.polygons.len())
+        for i in group {
+            mark.area = box_union(mark.area, scene.marks[i].area)
+            match scene.marks[i].shape {
+                .Fill { polygons: p, .. } | .Hatch { polygons: p, .. } => for k in p.start..p.end { out.shapes.polygons.push(scene.shapes.polygons[k]) }
+                .Stroke { lines, .. } => for k in lines.start..lines.end { out.shapes.runs.push(scene.shapes.runs[k]) }
+                .Stamps { stamps: s, .. } => for k in s.start..s.end { out.stamps.push(scene.stamps[k]) }
+                .Relief(_) => {}
+                .Type { letters: l, .. } => for k in l.start..l.end { out.letters.push(scene.letters[k]) }
+            }
+        }
+        mark.shape = match mark.shape {
+            .Fill { colour, .. } => Shape.Fill { colour, polygons: merge_plain_polygons(mut out, scene, polygons) }
+            .Hatch { pattern, .. } => Shape.Hatch { pattern, polygons: merge_plain_polygons(mut out, scene, polygons) }
+            .Stroke { pen, dashes, closed, .. } => Shape.Stroke { pen, dashes, closed, lines: span_of(runs, out.shapes.runs.len()) }
+            .Stamps { symbol, .. } => Shape.Stamps { symbol, stamps: span_of(stamps, out.stamps.len()) }
+            .Relief(tint) => Shape.Relief(tint)
+            .Type { font, colour, halo, .. } => Shape.Type { font, colour, halo, letters: span_of(letters, out.letters.len()) }
+        }
+        out.marks.push(mark)
+    }
+    out
+}
+
+/// Copy the runs of the polygons from `from` on, which still name those of `scene`.
+priv fn merge_plain_polygons(mut out: Scene, scene: Scene, from: u64) -> topo.Span {
+    for i in from..out.shapes.polygons.len() {
+        let (old, first) = (out.shapes.polygons[i], out.shapes.runs.len())
+        for k in old.start..old.end { out.shapes.runs.push(scene.shapes.runs[k]) }
+        out.shapes.polygons[i] = span_of(first, out.shapes.runs.len())
+    }
+    span_of(from, out.shapes.polygons.len())
+}
+
+/// A scene of few styles, so that many marks may join, on a grid that a pack keeps.
+priv fn merge_sample(mut r: std.rand.Rng, marks: u64) -> Scene {
+    let s = Scene.new()
+    for i in 0..marks {
+        let colour = topo.Colour { r: r.below(2).to_u8(), g: 0, b: 0, a: 255 }
+        let xy: Vec<f64> = []
+        for _ in 0..6 + 2 * r.below(3) { xy.push(r.range_i32(-40, 40).to_f64() / 2.0) }
+        let shape: Shape = match r.below(6) {
+            0 => .Fill { colour, polygons: sample_polygon(mut s, xy) }
+            1 => .Hatch { pattern: r.below(2).to_u32(), polygons: sample_polygon(mut s, xy) }
+            2 => {
+                let from = s.dashes.len()
+                // Zero has two signs, which are one style.
+                for _ in 0..2 * r.below(2) { s.dashes.push([0.0f64, -0.0, 1.0][r.below(3)]) }
+                let pen = Pen { dash_offset: r.below(2).to_f64(), ..sample_pen(colour, 0.25) }
+                .Stroke { pen, dashes: span_of(from, s.dashes.len()), closed: r.below(3) == 0, lines: sample_run(mut s, xy) }
+            }
+            3 => {
+                let from = s.stamps.len()
+                s.stamps.push(Stamp { at: sample_at(xy[0], xy[1]), angle: 0.0, scale: 1.0 })
+                .Stamps { symbol: r.below(2).to_u32(), stamps: span_of(from, from + 1) }
+            }
+            4 => {
+                s.tints.push(Tint { samples: Samples { corner: sample_at(0.0, 0.0), pixel: 1.0, width: 1, height: 1, data: [i.to_u8()] }, plate: 0 })
+                .Relief(s.tints.len().to_u32() - 1)
+            }
+            _ => {
+                let from = s.letters.len()
+                s.letters.push(Letter { glyph: i.to_u32(), at: sample_at(xy[0], xy[1]), angle: 0.0, size: 2.0, stretch: 1.0 })
+                .Type { font: 0, colour, halo: r.below(2).to_f32(), letters: span_of(from, from + 1) }
+            }
+        }
+        let blend: topo.Blend = match r.below(8) { 0 => .KnockOut, 1 => .Erase, _ => .Overprint }
+        s.marks.push(Mark { z: r.below(2).to_i32(), class: i.to_u32(), blend, area: sample_box(xy[0], xy[1], xy[0] + 1.0, xy[1] + 1.0), shape })
+    }
+    s
+}
+
+test "marks merge as if each were looked for among all" (seed: u64) {
+    let (r, m) = (std.rand.seeded(seed), Merger.new())
+    for _ in 0..150 {
+        let marks = r.below(60)
+        let scene = merge_sample(mut r, marks)
+        let want = merge_plain(scene)
+        m.merge(mut scene)
+        assert scene.tints.len() == want.tints.len() || want.tints.is_empty()
+        want.tints = std.mem.take(mut scene.tints)
+        assert merge_same_scenes(mut scene, mut want)
+    }
+}
+
+/// `sample_same` for scenes that share the tints of the second.
+priv fn merge_same_scenes(mut a: Scene, mut b: Scene) -> bool {
+    let tints = std.mem.take(mut b.tints)
+    let same = sample_same(a, b)
+    b.tints = move tints
+    same
+}
+
+test "a mark that knocks out parts those before it from those after it" {
+    let s = Scene.new()
+    for blend in [topo.Blend.Overprint, .Overprint, .KnockOut, .KnockOut, .Overprint, .Erase, .KnockOut] {
+        let lines = sample_run(mut s, [0.0, 0.0, 1.0, 1.0])
+        sample_mark(mut s, 1, blend, .Stroke { pen: sample_pen(SAMPLE_BLUE, 0.25), dashes: span_of(0, 0), closed: false, lines })
+    }
+    let m = Merger.new()
+    m.merge(mut s)
+    let lines: Vec<u32> = []
+    for mark in s.marks { if mark.shape is .Stroke { lines: l, .. } { lines.push(l.len()) } }
+    assert lines == [2, 2, 1, 1, 1]
+}

@@ -1,0 +1,58 @@
+namespace tool
+
+/// A picture that a GPU drew, by the name of the GPU, and how long one frame of it takes.
+priv struct Drawn { picture: proof.Picture, device: str, frame_ns: f64 }
+
+/// Frames that are timed, one waited for before the next.
+priv const TIMED: u64 = 200
+
+/// Draw tiles in a window with `upp` metres to a pixel.
+priv fn draw_on(
+    software: bool, tiles: GpuTiles, view: proof.Window, upp: f64
+) -> Drawn needs { std.sys.Clock, vulkan.Driver } fails { topo.PressError } {
+    if software {
+        provide { vulkan.Source.Software } { provide { vulkan.Press.Vulkan } { draw_tiles(tiles, view, upp, vulkan.Device.name())? } }
+    } else {
+        provide { vulkan.Press.Vulkan } { draw_tiles(tiles, view, upp, vulkan.Device.name())? }
+    }
+}
+
+priv fn draw_tiles(
+    tiles: GpuTiles, view: proof.Window, upp: f64, device: str
+) -> Drawn needs { std.sys.Clock, topo.Press } fails { topo.PressError } {
+    let style = tiles.pack.style
+    topo.Press.use_style(topo.Press.add_style(style)?)?
+    let (cards, placed): (Vec<topo.Card>, Vec<topo.Placed>) = ([], [])
+    for sheet in tiles.sheets {
+        let card = topo.Card.of(sheet, style)
+        placed.push(topo.Placed { tile: topo.Press.upload(sheet)?, place: topo.Placement.of_ground(view.origin, upp, card.centre()) })
+        cards.push(card)
+    }
+    let target = topo.Press.new_target(view.width, view.height)?
+    defer topo.Press.drop_target(target)
+    // The first frame sets the drivers up and is not timed.
+    draw_frame(cards, placed, view, target)?
+    let rgba: Vec<u8> = []
+    topo.Press.read(target, mut rgba)?
+    let start = std.sys.Clock.now()
+    for _ in 0..TIMED {
+        draw_frame(cards, placed, view, target)?
+        topo.Press.wait_idle()?
+    }
+    let frame_ns = (std.sys.Clock.now() - start).to_f64() / TIMED.to_f64()
+    Drawn { picture: proof.Picture.of_rgba(view.width, view.height, rgba), device: device.clone(), frame_ns }
+}
+
+/// Four samples to a pixel on white, as the app draws on its paper.
+priv fn draw_frame(
+    cards: [topo.Card], placed: [topo.Placed], view: proof.Window, target: topo.TargetId
+) needs { topo.Press } fails { topo.PressError } {
+    let seen: Vec<view topo.Card> = []
+    for i in 0..cards.len() {
+        let card: view topo.Card = cards[i]
+        seen.push(card)
+    }
+    let spec = topo.PassSpec.scaled((view.width, view.height), 1.0, 4, .White)
+    let pass = topo.Pass.plan(seen, placed, spec)
+    pass.run(target)?
+}

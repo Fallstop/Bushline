@@ -1,0 +1,41 @@
+namespace tool
+
+/// The C library of Zstandard. A context is the memory it works in, or 0 if there is none to be had.
+priv shareable extern service Zstd {
+    fn bound(len: u64) -> u64 = "ZSTD_compressBound";
+    fn open() -> u64 = "ZSTD_createCCtx";
+    fn compress(context: u64, mut out: [u8], raw: [u8], level: i32) -> u64 = "ZSTD_compressCCtx";
+    fn close(context: u64) -> u64 = "ZSTD_freeCCtx";
+}
+
+/// The hardest setting whose frames any reader takes without being asked for more memory.
+priv const LEVEL: i32 = 19
+
+/// Contexts that nobody works in just now. What one has allocated serves the next block too. End them with
+/// `close_presses`.
+pub struct Presses { priv idle: Shared<Mutex<Vec<u64>>> }
+
+priv fn open_presses() -> Presses { Presses { idle: Shared.new_mutex<Vec<u64>>([]) } }
+
+priv fn close_presses(move p: Presses) needs { Zstd } {
+    let Presses { idle } = move p
+    Shared.release_mutex_with(move idle) { move all =>
+        for context in all { let _ = Zstd.close(context) }
+    }
+}
+
+/// Compresses as small as the C library can, for files that are made once and fetched often. The bytes do not depend on
+/// what a context was used for before.
+pub layer Compressor.Hard(p: Presses): carto.Compressor needs { Zstd } {
+    fn compress(raw: [u8]) -> Vec<u8> {
+        let context = p.idle.with_mutex { mut i => i.try_pop() } ?? Zstd.open()
+        assert context != 0
+        let out: Vec<u8> = Vec.filled(Zstd.bound(raw.len()), 0)
+        let len = Zstd.compress(context, mut out, raw, LEVEL)
+        // An error is a number close to the largest there is. With this much room only a lack of memory gives one.
+        assert len <= out.len()
+        p.idle.with_mutex { mut i => i.push(context) }
+        out.truncate(len)
+        out
+    }
+}

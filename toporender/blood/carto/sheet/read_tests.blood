@@ -1,0 +1,174 @@
+namespace carto
+
+priv fn sheet_of(text: str) -> StyleSheet fails { StyleError } {
+    StyleSheet.read([StyleFile { name: "a.yaml", text: text.clone() }])?
+}
+
+priv const ONE_LINE: str = """
+    layers:
+      - id: a
+        source: t.x
+        rules:
+          - draw:
+              - {z: 1, line: {color: red, width: 0.1}}
+
+    """
+
+test "what a file leaves out has its usual value" {
+    let s = sheet_of(ONE_LINE)?
+    assert s.metres_per_mm() == 50.0 && s.layers.len() == 1
+    let l = s.layers[0]
+    assert l.id == "a" && l.source == "t.x" && l.filter is .None && !l.all && l.cut.is_empty() && l.reach == 0.0 && l.min_length == 0.0
+    let d = l.rules[0].draw[0]
+    assert d.z == 1 && d.blend == .KnockOut
+    let .Line(line) = d.what else { fail StyleError { why: "not a line" } }
+    assert line.color == "red" && line.width == 0.1 && line.dash.is_empty() && line.cap == .Butt && line.join == .Round
+    assert sheet_of(ONE_LINE.replace("source: t.x", "source: t.x\n    where: ~\n    cut: null"))?.layers[0].filter is .None
+    assert sheet_of("")?.layers.is_empty() && sheet_of("~")?.layers.is_empty()
+}
+
+test "every field is read, aliases too" {
+    let s = sheet_of("""
+        scale: 250000
+        databases: {t: a/b.gpkg}
+        inks: {black: '#000000'}
+        palette: {red: '#ff000080', blue: '#0000ff'}
+        fonts: {plain: x.otf}
+        symbols:
+          hut: {svg: hut.svg, size: 2.5, fill: red, stroke: blue, width: .5}
+          dot: {parts: [{d: 'M 0 0 L 1 1', cap: round, join: miter}, {rect: [1, 2, 3, 4], fill: red}, {circle: [1, 2, 3]}]}
+        patterns:
+          dots: {tile: [2, 3], items: [{symbol: dot, at: [1, 1.5], angle: 45}, {symbol: dot, at: [0, 0], scale: 2}]}
+        rasters: [{id: relief, z: -5, blend: darken, absorb: [0.1, 0.2, 0.3]}]
+        layers:
+          - id: a
+            source: t.x
+            where: kind != 'x' and n > 2
+            all: true
+            cut: &town [{source: t.town, where: big, box: {width: 'len(name) * 2', height: 3, angle: turn}}, {source: t.road, buffer: 0.4, min_length: 1}]
+            within: *town
+            join: [{source: t.y, radius: 3, columns: [name, 12], prefix: y_}]
+            min_length: 0.3
+            reach: 40
+            snap: {source: t.river, radius: 6, length: '10'}
+            rules:
+              - name: one
+                when: n = 3
+                draw:
+                  - {z: 1, blend: overprint, fill: {pattern: dots}}
+                  - {z: 2, blend: erase, line: {color: red, width: 1, dash: [1, 0.5], dash_offset: 0.25, cap: square, join: bevel, offset: -1}}
+                  - {z: 3, marker: {symbol: hut, scale: 0.5, angle: turn, offset: [1, -2]}}
+                  - {z: 4, markers: {symbol: dot, placement: ends, interval: 3, start: 0, rotate: false, smooth: 1, inward: 2, narrow: 0.1, bend: true}}
+                  - {z: 5, text: {text: name, font: plain, size: 2.10, color: red, layout: point, fit: f, align: a, chars: c, angle: 10, tracking: 0.1, rise: 0.2, scale: 1.1, halo: 0.3, offset: [0, 1]}}
+        """)?
+    assert s.metres_per_mm() == 250.0
+    assert named(s.databases, "t") == .Some("a/b.gpkg") && named(s.fonts, "plain") == .Some("x.otf") && named(s.inks, "black").is_some()
+    // Lists are in order of name, not as the file has them.
+    assert [c.name.clone() for c in s.palette] == ["blue", "red"] && [x.name.clone() for x in s.symbols] == ["dot", "hut"]
+    let hut = s.symbols[1].value
+    assert hut.svg == .Some("hut.svg") && hut.size == .Some(2.5) && hut.stroke == .Some("blue") && hut.width == .Some(0.5)
+    let parts: view Vec<PartDef> = s.symbols[0].value.parts
+    assert parts[0].shape is .Data(d) && d == "M 0 0 L 1 1" && parts[0].cap == .Round && parts[0].join == .Miter
+    assert parts[1].shape is .Rect { w, h, .. } && w == 3.0 && h == 4.0 && parts[2].shape is .Circle { cy, r, .. } && cy == 2.0 && r == 3.0
+    let dots = s.patterns[0].value
+    assert dots.width == 2.0 && dots.height == 3.0 && dots.items[0].at == Spot { x: 1.0, y: 1.5 } && dots.items[1].scale == 2.0
+    assert s.rasters[0].z == -5 && s.rasters[0].blend == .Overprint && s.rasters[0].absorb == [0.1, 0.2, 0.3]
+    let l = s.layers[0]
+    assert l.within.len() == 2 && l.within[1].buffer == .Some(0.4) && l.within[0].rect is .Some(b) && b.width == "len(name) * 2"
+    assert l.join[0].columns == ["name", "12"] && l.snap is .Some(snap) && snap.length == "10"
+    let draw = l.rules[0].draw
+    assert draw[0].blend == .Overprint && draw[0].what is .Fill(f) && f.color is .None
+    assert draw[1].blend == .Erase && draw[1].what is .Line(line) && line.dash == [1.0, 0.5] && line.offset == -1.0 && line.join == .Bevel
+    assert draw[2].what is .Marker(m) && m.offset == Spot { x: 1.0, y: -2.0 }
+    assert draw[3].what is .Markers(m) && m.placement == .Ends && m.start == .Some(0.0) && !m.rotate && m.bend && m.scale == 1.0
+    // Text keeps the size as it is written, since it is an expression.
+    assert draw[4].what is .Text(t) && t.size == "2.10" && t.layout == .Point && t.scale == 1.1
+}
+
+/// What the one draw of a style says.
+priv fn draw_of(text: str) -> DrawDef fails { StyleError } {
+    let s = sheet_of(ONE_LINE.replace("line: {color: red, width: 0.1}", text))?
+    s.layers[0].rules[0].draw[0].clone()
+}
+
+test "every word has its own meaning" {
+    let placements = [
+        ("interval", Placement.Interval), ("fit", .Fit), ("vertex", .Vertex), ("first", .First), ("last", .Last), ("ends", .Ends)
+        ("center", .Center)
+    ]
+    for (word, placement) in placements {
+        let d = draw_of("markers: {symbol: dot, placement: $word}")?
+        assert d.what is .Markers(m) && m.placement == placement && m.rotate && !m.bend
+    }
+    for (word, layout) in [("baseline", TextLayout.Baseline), ("point", .Point)] {
+        let d = draw_of("text: {text: a, font: b, size: 1, color: red, layout: $word}")?
+        assert d.what is .Text(t) && t.layout == layout
+    }
+    let blends = [("normal", topo.Blend.KnockOut), ("multiply", .Overprint), ("overprint", .Overprint), ("darken", .Overprint), ("erase", .Erase)]
+    for (word, blend) in blends { assert draw_of("blend: $word, fill: {color: red}")?.blend == blend }
+    for (word, cap) in [("butt", topo.Cap.Butt), ("round", .Round), ("square", .Square)] {
+        assert draw_of("line: {color: red, width: 1, cap: $word}")?.what is .Line(l) && l.cap == cap
+    }
+    for (word, join) in [("miter", topo.Join.Miter), ("round", .Round), ("bevel", .Bevel)] {
+        assert draw_of("line: {color: red, width: 1, join: $word}")?.what is .Line(l) && l.join == join
+    }
+}
+
+test "a mistake is refused where it stands" {
+    let line = "layers.0.rules.0.draw.0.line"
+    let draw = "layers.0.rules.0.draw.0"
+    let cases: Vec<(str, str, str)> = [
+        ("width: 0.1", "width: 0.1, colour: x", "a.yaml, $line.colour: unknown field `colour`")
+        ("width: 0.1", "cap: butt", "a.yaml, $line: missing field `width`")
+        ("width: 0.1", "width: wide", "a.yaml, $line.width: not a number")
+        ("width: 0.1", "width: 0.1, cap: flat", "a.yaml, $line.cap: unknown cap `flat`")
+        ("width: 0.1", "width: 0.1, dash: [1, 2, 3]", "a.yaml, $line: a dash is")
+        ("width: 0.1", "width: 0.1, dash: [0, 0]", "a.yaml, $line: a dash is")
+        ("width: 0.1", "width: 0.1, dash: [1, 2, 3, 4, 5, 6]", "a.yaml, $line: a dash is")
+        ("width: 0.1", "width: 0.1, dash: [2, -1]", "a.yaml, $line: a dash is")
+        ("width: 0.1", "width: 0.1, dash: [2, .inf]", "a.yaml, $line: a dash is")
+        ("z: 1", "z: 1.5", "a.yaml, $draw.z: not a whole number")
+        ("z: 1", "z: 3000000000", "a.yaml, $draw.z: not a whole number")
+        ("z: 1", "z: 1, z: 2", "a.yaml, line 6, column 20: ")
+        ("z: 1", "z: 1, fill: {color: red}", "a.yaml, $draw: not exactly one of")
+        ("line: {color: red, width: 0.1}", "blend: normal", "a.yaml, $draw: not exactly one of")
+        ("line: {color: red, width: 0.1}", "fill: {}", "a.yaml, $draw.fill: not exactly one of color, pattern")
+        ("line: {color: red, width: 0.1}", "fill: {color: red, pattern: p}", "a.yaml, $draw.fill: not exactly one of color, pattern")
+        ("line: {color: red, width: 0.1}", "blend: erase, fill: {pattern: p}", "a.yaml, $draw: a pattern cannot erase")
+        ("line: {color: red, width: 0.1}", "line: *nope", "a.yaml, line 6, column 26: ")
+        ("    source: t.x\n", "", "a.yaml, layers.0: missing field `source`")
+        ("    source: t.x\n", "    source: t.x\n    all: 1\n", "a.yaml, layers.0.all: neither true nor false")
+        ("    source: t.x\n", "    source: t.x\n    cut: [{source: t.y, wide: 1}]\n", "a.yaml, layers.0.cut.0.wide: unknown field `wide`")
+        ("    source: t.x\n", "    source: t.x\n    join: [{source: t.y, radius: 1, prefix: y_}]\n", "a.yaml, layers.0.join.0: missing field `columns`")
+        ("layers:\n", "symbols: {x: {parts: [{rect: [1, 2, 3, 4, 5]}]}}\nlayers:\n", "a.yaml, symbols.x.parts.0.rect: not 4 numbers")
+        ("layers:\n", "patterns: {p: {tile: [1, 1]}}\nlayers:\n", "a.yaml, patterns.p: missing field `items`")
+        ("layers:\n", "layers:\n  - {id: b, source: t.x}\n", "a.yaml, layers.0: missing field `rules`")
+        ("layers:\n", "bogus: 1\nlayers:\n", "a.yaml, bogus: unknown field `bogus`")
+        ("layers:\n", "symbols: {x: {parts: [{fill: red}]}}\nlayers:\n", "a.yaml, symbols.x.parts.0: not exactly one of d, circle, rect")
+    ]
+    for (from, to, why) in cases {
+        assert (try sheet_of(ONE_LINE.replace(from, to))).err() is .Some(e) && e.why.starts_with(why)
+    }
+}
+
+test "files add up, and may not say the same thing twice" {
+    let files = [
+        StyleFile { name: "b.yaml", text: "scale: 10\npalette: {a: '#000000'}\n" }
+        StyleFile { name: "c.yaml", text: "scale: 20\npalette: {b: '#ffffff'}\n" }
+        StyleFile { name: "d.yaml", text: ONE_LINE.clone() }
+        StyleFile { name: "e.yaml", text: "" }
+    ]
+    let s = StyleSheet.read(files)?
+    // The last scale counts.
+    assert s.scale == 20.0 && s.palette.len() == 2 && s.layers.len() == 1
+    let cases: Vec<(str, str)> = [
+        ("palette: {a: '#123456'}", "e.yaml, palette.a: a palette colour `a` is there already")
+        (ONE_LINE.clone(), "e.yaml, layers.0: a layer `a` is there already")
+    ]
+    for (text, why) in cases {
+        files[3].text = text.clone()
+        assert (try StyleSheet.read(files)).err() is .Some(e) && e.why == why
+    }
+    let twice = "layers: [{id: x, source: a.b, rules: []}, {id: x, source: a.b, rules: []}]"
+    assert (try sheet_of(twice)).err() is .Some(e) && e.why == "a.yaml, layers.1: a layer `x` is there already"
+}

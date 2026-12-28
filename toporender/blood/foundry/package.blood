@@ -1,0 +1,5 @@
+/// Makes tiny OpenType fonts for tests.
+Package {
+    name: "foundry"
+    version: "0.1.0"
+}

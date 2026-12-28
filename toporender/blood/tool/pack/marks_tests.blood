@@ -1,0 +1,81 @@
+namespace tool
+
+// What the Topo50 style prints that the watch's renderer goes by, but for what told_tests.blood holds. A change here has
+// to go into watch/kinds.blood and its tests too: see "What print hides" in style/README.md.
+
+/// Places in the stack that the renderer reads. Nothing else may print there.
+priv const READ: [i32; 13] = [100, 110, 120, 130, 195, 196, 320, 480, 481, 482, 510, 512, 514]
+
+/// A place, what is drawn there and the rules, or layers of one rule, that draw it. Patterns go by the width of their tile
+/// and symbols by their radius, in mm. How wide a line is does not matter.
+priv const MARKS: [(str, str); 19] = [
+    ("100 fill e1ebc3", "native")
+    ("100 fill ebf1d9", "exotic_broadleaf exotic_conifer scrub")
+    ("110 pattern 2.0395", "exotic_broadleaf exotic_conifer")
+    ("110 pattern 3.1199", "scattered_scrub")
+    ("120 fill c9c6c4", "residential")
+    ("130 pattern 4.6771", "swamp")
+    ("195 fill d1e7f5", "moana")
+    ("196 fill d1e7f5", "area")
+    ("320 line 008bca", "water_coastline water_island")
+    ("480 fill 000000", "building_poly")
+    ("481 line 000000", "greenhouse")
+    ("482 symbol 0.3797", "building")
+    ("482 symbol 0.5812", "hut")
+    ("482 symbol 0.6055", "silo")
+    ("482 symbol 1.2300", "church")
+    ("510 line ffffff", "metalled1 metalled2 metalled4 unmetalled1 unmetalled2 unmetalled4")
+    ("512 line f19100", "sealed1 sealed2 sealed4")
+    ("512 line f19100 dashed", "metalled1 metalled2 metalled4")
+    ("514 line ea6300", "hwy1 hwy2 hwy4")
+]
+
+priv fn mark_of(sheet: carto.StyleSheet, kit: carto.Kit, draw: carto.DrawDef) -> str fails { carto.StyleError } {
+    let what = match draw.what {
+        .Fill(f) => if f.color is .Some(name) { "fill ${mark_ink(sheet, name)?}" } else {
+            let pattern = carto.named(sheet.patterns, f.pattern ?? "") ?? return "no pattern"
+            "pattern ${fixed(pattern.width, 4)}"
+        }
+        .Line(l) => "line ${mark_ink(sheet, l.color)?}${if l.dash.is_empty() { "" } else { " dashed" }}"
+        .Marker(m) => "symbol ${fixed(kit.radii[sheet.symbols.find_index({ s => s.name == m.symbol }) ?? return "no symbol"], 4)}"
+        _ => "other"
+    }
+    "${draw.z} $what"
+}
+
+/// An opaque colour.
+priv fn mark_ink(sheet: carto.StyleSheet, name: str) -> str fails { carto.StyleError } {
+    let c = sheet.colour(name)?
+    assert c.a == 255
+    let out: Vec<u8> = []
+    for part in [c.r, c.g, c.b] { out.push_hex(part.to_u64(), 2, .Lower) }
+    out.to_str() ?? ""
+}
+
+test "what the watch goes by prints as it did" {
+    let sheet = provide { std.sys.SystemFs } { linz.read_style("../style/topo50")? }
+    sheet.fonts.clear()
+    let kit = told_kit(sheet)?
+    let found: Vec<(str, Vec<str>)> = []
+    for layer in sheet.layers {
+        for rule in layer.rules {
+            for draw in rule.draw {
+                if !READ.any({ z => z == draw.z }) { continue }
+                let (mark, name) = (mark_of(sheet, kit, draw)?, rule.name.clone() ?? layer.id.clone())
+                match found.find_index({ f => f.0 == mark }) {
+                    .Some(i) => found[i].1.push(name)
+                    .None => found.push((mark, [name]))
+                }
+            }
+        }
+    }
+    found.sort_by_key(|f| f.0.clone())
+    let told: Vec<(str, str)> = []
+    for (mark, rules) in move found {
+        // Wide roads have their rules twice, for bridges.
+        rules.sort()
+        rules.dedup()
+        told.push((mark, std.text.join(rules, " ")))
+    }
+    assert told == MARKS.to_vec()
+}

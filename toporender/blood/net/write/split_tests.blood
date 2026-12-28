@@ -1,0 +1,21 @@
+namespace net.write
+
+test "a line that lies in one tile needs no points and no cuts" {
+    let grid = net.Grid { quantum: 1.0, tile: 8 }
+    let rng = std.rand.seeded(11)
+    let short: u64 = 0
+    for _ in 0..4000 {
+        // Around the corner of four tiles, on both sides of nought.
+        let (x, y) = ((rng.next() % 12).to_i32() - 9, (rng.next() % 12).to_i32() - 9)
+        let line: Vec<net.Place> = []
+        for _ in 0..(rng.next() % 4) + 2 { line.push(net.Place { x: x + (rng.next() % 6).to_i32(), y: y + (rng.next() % 6).to_i32() }) }
+        if !in_one_tile(grid, line) { continue }
+        short += 1
+        assert with_crossings(grid, line) == line
+        assert cuts_of(grid, line).is_empty()
+    }
+    assert short > 400
+    let at = net.Place { x: 3, y: 3 }
+    assert !in_one_tile(grid, [at, at])
+    assert !in_one_tile(grid, [at, net.Place { x: 8, y: 3 }]) && in_one_tile(grid, [at, net.Place { x: 7, y: 0 }])
+}

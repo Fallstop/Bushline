@@ -1,0 +1,90 @@
+namespace proof
+
+/// Prints strips of plans and turns them into colours. Holds what it needs from one strip to the next.
+priv struct Inker {
+    priv canvas: Canvas
+    priv scanner: Scanner
+    priv runs: Vec<Run>
+    priv shade: Shade
+    priv tinter: Tinter
+    /// Each pattern drawn on its own, and the strip it was last drawn for.
+    priv layers: Vec<Canvas>
+    priv layer_strips: Vec<u64>
+    priv colours: ColourCache
+}
+
+priv const NO_STRIP: u64 = 0xffff_ffff_ffff_ffff
+
+priv fn inker_new(l: Layout, patterns: u64) -> Inker {
+    let rows = STRIP * l.finer
+    Inker {
+        canvas: canvas_new(l.width.to_u64(), rows.to_u64())
+        scanner: scanner_new((rows * l.samples).to_u64())
+        runs: []
+        shade: shade_new(l.width.to_u64())
+        tinter: tinter_new()
+        layers: [canvas_new(0, 0) for _ in 0..patterns]
+        layer_strips: Vec.filled(patterns, NO_STRIP)
+        colours: colours_new()
+    }
+}
+
+/// Draw strip `i` of the picture and give its colours.
+priv fn inker_strip(mut k: Inker, scene: carto.Scene, l: Layout, plans: Plans, mixer: Mixer, i: u64) -> Vec<u8> {
+    canvas_clear(mut k.canvas)
+    for plan in plans.marks {
+        let strip = plan.strips[i]
+        for n in 0..strip.shapes.len() {
+            let shape = strip.shapes[n]
+            if shape.ink is .Relief { tint, blend } {
+                tinter_print(mut k.tinter, mut k.canvas, l.frame, i * k.canvas.rows, scene.tints[tint], blend)
+                continue
+            }
+            inker_scan(mut k, strip, n, l)
+            if shape.ink is .Hatch { pattern, knock_out } {
+                let p = pattern.to_u64()
+                inker_draw_layer(mut k, plans.patterns[p], p, l, i)
+                inker_scan(mut k, strip, n, l)
+                if l.samples == 1 {
+                    canvas_print_layer(mut k.canvas, k.runs, k.layers[p], knock_out)
+                } else {
+                    canvas_shade_layer(mut k.canvas, mut k.shade, k.runs, k.layers[p], knock_out)
+                }
+                continue
+            }
+            if l.samples == 1 {
+                canvas_print(mut k.canvas, k.runs, shape.ink)
+            } else {
+                canvas_shade(mut k.canvas, mut k.shade, k.runs, shape.ink)
+            }
+        }
+    }
+    let rows = std.num.min((STRIP * l.finer).to_u64(), l.height.to_u64() - i * k.canvas.rows)
+    match l.mode {
+        .Classes => class_rows(k.canvas, rows)
+        .Smooth => colours_rows(mut k.colours, mixer, k.canvas, rows)
+        .Print => colours_halved_rows(mut k.colours, mixer, k.canvas, rows)
+    }
+}
+
+/// Find the samples of shape `n` of a strip.
+priv fn inker_scan(mut k: Inker, strip: Strip, n: u64, l: Layout) {
+    let start = strip.shapes[n].start.to_u64()
+    let end = if n + 1 < strip.shapes.len() { strip.shapes[n + 1].start.to_u64() } else { strip.edges.len() }
+    k.runs.clear()
+    scanner_scan(mut k.scanner, strip.edges[start..end], strip.shapes[n].even_odd, l.width * l.samples, mut k.runs)
+}
+
+/// Draw pattern `p` on its layer for strip `i`, once.
+priv fn inker_draw_layer(mut k: Inker, plan: Plan, p: u64, l: Layout, i: u64) {
+    if k.layer_strips[p] == i { return }
+    k.layer_strips[p] = i
+    if k.layers[p].rows == 0 { k.layers[p] = canvas_new(k.canvas.width, k.canvas.rows) }
+    canvas_clear(mut k.layers[p])
+    let strip = plan.strips[i]
+    for n in 0..strip.shapes.len() {
+        inker_scan(mut k, strip, n, l)
+        let ink = strip.shapes[n].ink
+        if l.samples == 1 { canvas_print(mut k.layers[p], k.runs, ink) } else { canvas_shade(mut k.layers[p], mut k.shade, k.runs, ink) }
+    }
+}

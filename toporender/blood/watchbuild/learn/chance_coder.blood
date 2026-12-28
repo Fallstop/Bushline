@@ -1,0 +1,97 @@
+namespace watchbuild
+
+/// How fast a chance follows what it sees.
+priv const FOLLOW: u32 = 5
+
+/// Codes tiles as `watch.Coder` does, but from any chances.
+pub struct ChanceCoder {
+    priv start: [u16; 1792]
+    /// The chance of a 1 in each context, of 65536.
+    priv chances: [u16; 1792]
+    priv low: u64
+    priv range: u32
+    priv held: u8
+    /// Bytes of 0xff after `held` that a carry may still change.
+    priv pending: u64
+    priv first: bool
+    priv walk: Walk
+    pub out: Vec<u8>
+}
+
+/// A coder whose tiles all start from `chances`, of 256.
+pub fn ChanceCoder.new(chances: [u8; 1792]) -> ChanceCoder {
+    let start: [u16; 1792] = [0; 1792]
+    for i in 0..CONTEXTS { start[i] = chances[i].to_u16() << 8 | 128 }
+    ChanceCoder {
+        start, chances: start, low: 0, range: std.u32.MAX, held: 0, pending: 0, first: true, walk: Walk.new(), out: Vec.with_capacity(SIDE * SIDE)
+    }
+}
+
+/// Code `px` into `out`, in place of the last tile.
+pub fn ChanceCoder.encode(mut c: ChanceCoder, px: [u8]) {
+    c.chances = c.start
+    c.low = 0
+    c.range = std.u32.MAX
+    c.held = 0
+    c.pending = 0
+    c.first = true
+    c.out.clear()
+    let walk = Walk { framed: [] }
+    std.mem.swap(mut walk, mut c.walk)
+    walk.tile(px, mut c)
+    std.mem.swap(mut walk, mut c.walk)
+    for _ in 0..5 { c.shift() }
+    // The decoder reads zeros past the end.
+    let kept = c.out.len()
+    while kept > 0 && c.out[kept - 1] == 0 { kept -= 1 }
+    c.out.truncate(kept)
+}
+
+impl Decisions for ChanceCoder {
+    @inline @overflow(wrap) fn take(mut d: ChanceCoder, context: u64, one: bool) {
+        let p = d.chances[context].to_u32()
+        // Of 4096, and never certain.
+        let split = (d.range >> 12) * std.num.clamp(p >> 4, 1, 4095)
+        if one {
+            d.range = split
+            d.chances[context] = (p + ((65535 - p) >> FOLLOW)).to_u16()
+        } else {
+            d.low += split.to_u64()
+            d.range -= split
+            d.chances[context] = (p - (p >> FOLLOW)).to_u16()
+        }
+        while d.range < 1 << 24 {
+            d.range <<= 8
+            d.shift()
+        }
+    }
+
+    @inline @overflow(wrap) fn take_quiet(mut d: ChanceCoder, n: u64) {
+        let (p, range) = (d.chances[0].to_u32(), d.range)
+        for _ in 0..n {
+            range = (range >> 12) * std.num.clamp(p >> 4, 1, 4095)
+            p += (65535 - p) >> FOLLOW
+            while range < 1 << 24 {
+                range <<= 8
+                d.shift()
+            }
+        }
+        d.chances[0] = p.to_u16()
+        d.range = range
+    }
+}
+
+/// Move the top byte out, once no carry can change it.
+@overflow(wrap) pub fn ChanceCoder.shift(mut c: ChanceCoder) {
+    if c.low < 0xff00_0000 || c.low > 0xffff_ffff {
+        let carry = (c.low >> 32).to_u8()
+        if !c.first { c.out.push(c.held + carry) }
+        c.first = false
+        for _ in 0..c.pending { c.out.push(0xff + carry) }
+        c.pending = 0
+        c.held = (c.low >> 24).to_u8()
+    } else {
+        c.pending += 1
+    }
+    c.low = (c.low & 0x00ff_ffff) << 8
+}

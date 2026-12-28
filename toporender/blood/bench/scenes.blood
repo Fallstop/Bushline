@@ -4,7 +4,6 @@ priv const SCENES_WORKERS: u64 = 6
 
 /// Print a digest of the pack's style and of every tile named, or of every tile if none is:
 /// `style,HASH` and then `level/x/y,HASH` in the order asked for or that of the pack's index.
-/// `scene_digest.rs` prints the same lines from the Rust decoder.
 pub fn scenes(path: str, keys: [str])
 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
 fails { std.sys.IoError, std.os.Errno, topo.PackError, BenchError }

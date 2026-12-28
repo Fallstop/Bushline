@@ -51,16 +51,16 @@ flock -n 9 || { echo "another national build is running" >&2; exit 1; }
 if [[ $fresh == 1 ]]; then rm -rf "$work"; fi
 cd "$here"
 fonts=${TOPO_FONTS:-$(tools/fetch-fonts.sh)}
-cargo build --release -p topo-cli
+tools/build.sh topo
 if [[ $build_pack == 1 ]]; then
   # A cgroup memory limit stops this build, not the rest of the machine, if
   # a region turns out denser than expected; the rerun resumes it.
   systemd-run --user --scope --quiet -p MemoryMax="$memory_max" -p CPUWeight=50 \
-    nice -n 10 ./target/release/topo --product "$product" pack "${options[@]}" --jobs "$jobs" \
+    nice -n 10 ./out/bin/topo --product "$product" pack "${options[@]}" --jobs "$jobs" \
     -o "$pack" --work "$work" --summary "$summary"
 fi
 # Decode every tile once before anything is published.
-./target/release/topo pack-info "$pack" >/dev/null
+./out/bin/topo pack-info "$pack" >/dev/null
 [[ $publish == 1 ]] || exit 0
 
 sha=$(sha256sum "$pack" | cut -d' ' -f1)

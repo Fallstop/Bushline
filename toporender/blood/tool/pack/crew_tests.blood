@@ -1,0 +1,104 @@
+namespace tool
+
+/// The made-up ground of told_ground_tests.blood, but for the tile north of `broken` metres, which cannot be read.
+priv layer BrokenGround(broken: f64): carto.Features, carto.Tints needs { carto.Features } {
+    fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
+        if area.max_y > broken { fail carto.SourceError { why: "$db.$table: the file is damaged" } }
+        carto.Features.query(db, table, area, mut out)?
+    }
+    fn samples(id: str, area: topo.Box) -> Option<carto.Samples> fails { carto.SourceError } { .None }
+}
+
+/// Three blocks: a whole one with everything on it, one to its east that is half there, and one of a single empty tile.
+priv fn crew_plan() -> PackPlan fails { Trouble } {
+    let tiles: Vec<topo.Key> = [tile_at(-20, 3)]
+    for y in 0i32..8 { for x in 0i32..12 { tiles.push(tile_at(x, y)) } }
+    pack_plan(500.0, [2, 3, 5], tiles, false)?
+}
+
+/// Have a crew make what `folder` lacks, on ground that cannot be read north of `broken`.
+priv fn crew_run(folder: WorkFolder, kit: carto.Kit, workers: u64, broken: f64) -> Option<str>
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Trouble }
+{
+    let work = Work.of(crew_plan()?, WorkFolder { path: folder.path.clone() }, 0)?
+    let blocks = work.open_blocks()
+    defer close_blocks(move blocks)
+    let troubles = std.tasks.run_workers(workers, { _ => crew_worker(work, kit, blocks, broken) })
+    for t in move troubles { if move t is .Some(why) { return .Some(why) } }
+    .None
+}
+
+priv fn crew_worker(work: Work, kit: carto.Kit, blocks: Vec<Mutex<OpenBlock>>, broken: f64) -> Option<str>
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+{
+    provide { carto.Compressor.Std, ToldGround } { provide { BrokenGround(broken) } { work.share(kit, [], blocks) } }
+}
+
+/// The finished pack, put together from the blocks of `folder`.
+priv fn crew_pack(folder: WorkFolder, workers: u64) -> Vec<u8>
+needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError, Trouble, carto.BlockError }
+{
+    let plan = crew_plan()?
+    let files = [folder.block(b) for b in plan.blocks]
+    provide { carto.Compressor.Std } {
+        assert make_upper(plan, files, folder.upper(), workers)? > 0
+        files.push(folder.upper())
+        let _ = carto.assemble("${folder.path}/a.tpk", PACK_ORIGIN, plan.tile_size, files)?
+    }
+    std.sys.Fs.read("${folder.path}/a.tpk")?
+}
+
+test "a pack is the same for any number of workers, and when a build goes on from finished blocks" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.tasks.PoolTasks, Heard } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let kit = told_kit(told_sheet()?)?
+        let alone = WorkFolder.claim(dir.join("one")?, "")?
+        assert crew_run(alone, kit, 1, 1e9)? is .None
+        let want = crew_pack(alone, 1)?
+        let pack = topo.Pack.open(want)?
+        assert pack.entries.len() > 64 && pack.entries.any({ e => e.key.level == 5 })
+        assert !pack.entries.any({ e => e.key.level == 1 || e.key.level == 4 })
+        for workers in [2u64, 5] {
+            let folder = WorkFolder.claim(dir.join("w$workers")?, "")?
+            assert crew_run(folder, kit, workers, 1e9)? is .None
+            assert crew_pack(folder, workers)? == want
+        }
+
+        // One of three blocks is lost.
+        let plan = crew_plan()?
+        std.sys.Fs.remove(alone.block(plan.blocks[1]))?
+        assert Work.of(crew_plan()?, WorkFolder { path: alone.path.clone() }, 0)?.tiles() == plan.blocks[1].tiles.len()
+        assert crew_run(alone, kit, 3, 1e9)? is .None
+        std.sys.Fs.remove(alone.upper())?
+        assert crew_pack(alone, 3)? == want
+        let said = HeardLog.heard()
+        assert said.out.is_empty() && said.err.len() == 10
+        assert said.err[0].starts_with("block ") && said.err[9].contains("; 1/1 blocks, ${plan.blocks[1].tiles.len()}/${plan.blocks[1].tiles.len()} tiles started, ")
+    }
+}
+
+test "a tile that cannot be made stops the crew, and finished blocks are kept" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.tasks.PoolTasks, Heard } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let kit = told_kit(told_sheet()?)?
+        let folder = WorkFolder.claim(dir.join("a")?, "")?
+        // The first block, far to the west, reaches no further than 2000 m north.
+        let why = crew_run(folder, kit, 2, 3000.0)?
+        assert why is .Some(text) && text.starts_with("tile ") && text.ends_with(": the file is damaged")
+        let kept = [std.sys.Fs.exists(folder.block(b))? for b in crew_plan()?.blocks]
+        assert kept == [true, false, false]
+    }
+}
+
+test "a crew that is stopped begins no other tile" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, Heard } {
+        let kit = told_kit(told_sheet()?)?
+        let work = Work.of(crew_plan()?, WorkFolder { path: "nowhere" }, 0)?
+        let blocks = work.open_blocks()
+        defer close_blocks(move blocks)
+        assert work.stop(tile_at(3, 4), "the file is damaged") == "tile 3,4: the file is damaged"
+        assert crew_worker(work, kit, blocks, 1e9) is .None && work.next.load(.Relaxed) == 0
+    }
+}

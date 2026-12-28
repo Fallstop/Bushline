@@ -1,0 +1,63 @@
+namespace netbuild
+
+/// One of DOC's records: its name, characteristics and geometry, each as JSON.
+priv fn record(name: str, says: str, shape: str) -> str {
+    "{\"type\":\"Feature\",\"properties\":{\"name\":$name,\"characteristics\":$says},\"geometry\":$shape}"
+}
+
+priv fn read_records(records: Vec<str>) -> std.Result<Vec<Track>, carto.SourceError> needs { linz.Libm } {
+    try read_tracks(std.bytes.of_str("{\"type\":\"FeatureCollection\",\"features\":[${std.text.join(records, ",")}]}"))
+}
+
+priv fn placed(lng: f64, lat: f64) -> net.Ground needs { linz.Libm } {
+    let g = linz.to_nztm(topo.LngLat { lng, lat })
+    net.Ground { x: g.x, y: g.y }
+}
+
+test "a track has its name, category, closure and shape" {
+    let line = "{\"type\":\"LineString\",\"coordinates\":[[175.5,-39.25],[175.5,-39.25],[175.625,-39.25,812.5]]}"
+    let lines = "{\"type\":\"MultiLineString\",\"coordinates\":[[[175.5,-39.25],[175.75,-39.5]],[[170,-44]],[[170,-44],[170.5,-44]]]}"
+    provide { linz.Libm } {
+        let tracks = read_records([
+            record("\" Tama Lakes Track \"", "{\"WEB_CATEGORY_TRACK\":[\"Route\"],\"USER_STATUS\":[\"CLSD\",\"OPEN\"]}", line)
+            record("null", "{\"WEB_CATEGORY_TRACK\":[null],\"USER_STATUS\":[]}", lines)
+            record("\"Dog walk\"", "{\"WEB_CATEGORY_TRACK\":[\"Easiest\"],\"USER_STATUS\":[\"OPEN\"]}", "null")
+            record("\"A place\"", "null", "{\"type\":\"Point\",\"coordinates\":[175.5,-39.25]}")
+        ])?
+        assert [t.name.clone() for t in tracks] == ["Tama Lakes Track", "", "Dog walk", "A place"]
+        // Without a category it is a tramping track.
+        assert [t.category for t in tracks] == [3u8, 2, 1, 2]
+        assert [t.closed for t in tracks] == [true, false, false, false]
+        assert [t.parts.len() for t in tracks] == [1u64, 2, 0, 0]
+        assert tracks[0].parts[0] == [placed(175.5, -39.25), placed(175.625, -39.25)]
+        // A part of one point is none.
+        assert tracks[1].parts[1] == [placed(170.0, -44.0), placed(170.5, -44.0)]
+    }
+}
+
+test "a record that lacks its properties or its shape is still one" {
+    let line = "{\"type\":\"LineString\",\"coordinates\":[[175.5,-39.25],[175.625,-39.25]]}"
+    let features = [
+        "{}", "{\"geometry\":$line}", "{\"properties\":null,\"geometry\":$line}", "{\"properties\":{\"name\":\"Hut Track\"}}"
+        // Several shapes in one, which have no coordinates of their own.
+        "{\"properties\":{},\"geometry\":{\"type\":\"GeometryCollection\",\"geometries\":[$line]}}"
+    ]
+    provide { linz.Libm } {
+        let tracks = read_records(features.to_vec())?
+        assert [t.name.clone() for t in tracks] == ["", "", "", "Hut Track", ""]
+        assert [t.parts.len() for t in tracks] == [0u64, 1, 1, 0, 0]
+        assert tracks.all { t => t.category == 2 && !t.closed }
+    }
+}
+
+test "what is not a file of tracks is refused" {
+    provide { linz.Libm } {
+        for json in ["", "[]", "{}", "{\"features\":[", "{\"features\":[{\"properties\":{\"name\":1}}]}"] {
+            assert (try read_tracks(std.bytes.of_str(json))) is .Err(_)
+        }
+        for coordinates in ["[[175.5]]", "[[\"175.5\",\"-39\"],[1,2]]", "[[1e400,-39],[1,2]]", "175.5", "null"] {
+            assert read_records([record("null", "{}", "{\"type\":\"LineString\",\"coordinates\":$coordinates}")]) is .Err(_)
+        }
+        assert read_records([])?.is_empty()
+    }
+}

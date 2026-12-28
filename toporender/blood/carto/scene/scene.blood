@@ -1,0 +1,71 @@
+namespace carto
+
+/// Marks in drawing order, stored flat as `topo.Scene` stores them but in ground metres, before a pack rounds them
+/// to its grid. Emptied and refilled, it keeps its storage.
+pub struct Scene {
+    pub marks: Vec<Mark>
+    pub shapes: Shapes
+    pub dashes: Vec<f64>
+    pub stamps: Vec<Stamp>
+    pub letters: Vec<Letter>
+    pub tints: Vec<Tint>
+}
+
+@derive(Copy)
+pub struct Mark {
+    pub z: i32
+    /// Index into `Kit.classes`: the style rule that drew it.
+    pub class: u32
+    pub blend: topo.Blend
+    /// Ground it can paint, with stroke widths and symbol sizes allowed for.
+    pub area: topo.Box
+    pub shape: Shape
+}
+
+@derive(Copy)
+pub enum Shape {
+    Fill { colour: topo.Colour, polygons: topo.Span }
+    /// A fill with pattern `pattern` of the kit.
+    Hatch { pattern: u32, polygons: topo.Span }
+    /// `lines` is a span of runs; `closed` joins each one's ends.
+    Stroke { pen: Pen, dashes: topo.Span, closed: bool, lines: topo.Span }
+    Stamps { symbol: u32, stamps: topo.Span }
+    Relief { tint: u32 }
+    /// `halo` is mm each side, 0 for none.
+    Type { font: u32, colour: topo.Colour, halo: f32, letters: topo.Span }
+}
+
+/// What a stroke is drawn with, apart from its dashes. Paper mm.
+@derive(Copy, Eq)
+pub struct Pen {
+    pub colour: topo.Colour
+    pub width: f64
+    pub cap: topo.Cap
+    pub join: topo.Join
+    pub dash_offset: f64
+}
+
+/// A symbol placed at `at`, turned `angle` radians clockwise on paper.
+@derive(Copy)
+pub struct Stamp { pub at: topo.Ground, pub angle: f32, pub scale: f32 }
+
+/// A glyph with its origin at `at`; `size` is the em in mm and `stretch` widens it.
+@derive(Copy)
+pub struct Letter { pub glyph: u32, pub at: topo.Ground, pub angle: f32, pub size: f32, pub stretch: f32 }
+
+/// A tint image and the plate it prints on. Ink coverage is 255 less the sample.
+pub struct Tint { pub samples: Samples, pub plate: u8 }
+
+pub fn Scene.new() -> Scene {
+    Scene { marks: [], shapes: Shapes.new(), dashes: [], stamps: [], letters: [], tints: [] }
+}
+
+/// Forget the marks and keep the storage.
+pub fn Scene.clear(mut s: Scene) {
+    s.marks.clear()
+    s.shapes.clear()
+    s.dashes.clear()
+    s.stamps.clear()
+    s.letters.clear()
+    s.tints.clear()
+}

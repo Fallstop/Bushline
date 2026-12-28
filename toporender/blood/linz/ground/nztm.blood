@@ -1,0 +1,95 @@
+namespace linz
+
+// NZGD2000 longitude and latitude to and from NZTM2000 (EPSG:2193): Krüger series to n³, under a millimetre out across
+// New Zealand. `topo` has the same for the screen, with quicker functions. This one is for what is built and kept: the
+// order of its sums is part of the maps, so a term may not move.
+
+priv const NZTM_LON0: f64 = 173.0
+priv const NZTM_K0: f64 = 0.9996
+priv const NZTM_EAST: f64 = 1_600_000.0
+priv const NZTM_NORTH: f64 = 10_000_000.0
+priv const NZTM_F: f64 = 1.0 / 298.257222101
+/// Third flattening of GRS80 and its powers.
+priv const NZTM_N: f64 = NZTM_F / (2.0 - NZTM_F)
+priv const NZTM_N2: f64 = NZTM_N * NZTM_N
+priv const NZTM_N3: f64 = NZTM_N * NZTM_N * NZTM_N
+/// Scaled rectifying radius, metres.
+priv const NZTM_RADIUS: f64 = NZTM_K0 * (6_378_137.0 / (1.0 + NZTM_N) * (1.0 + NZTM_N2 / 4.0 + NZTM_N2 * NZTM_N2 / 64.0))
+priv const NZTM_ALPHA: [f64; 3] = [
+    NZTM_N / 2.0 - 2.0 * NZTM_N2 / 3.0 + 5.0 * NZTM_N3 / 16.0
+    13.0 * NZTM_N2 / 48.0 - 3.0 * NZTM_N3 / 5.0
+    61.0 * NZTM_N3 / 240.0
+]
+priv const NZTM_BETA: [f64; 3] = [
+    NZTM_N / 2.0 - 2.0 * NZTM_N2 / 3.0 + 37.0 * NZTM_N3 / 96.0
+    NZTM_N2 / 48.0 + NZTM_N3 / 15.0
+    17.0 * NZTM_N3 / 480.0
+]
+priv const NZTM_DELTA: [f64; 3] = [
+    2.0 * NZTM_N - 2.0 * NZTM_N2 / 3.0 - 2.0 * NZTM_N3
+    7.0 * NZTM_N2 / 3.0 - 8.0 * NZTM_N3 / 5.0
+    56.0 * NZTM_N3 / 15.0
+]
+
+/// First eccentricity.
+priv fn nztm_e() -> f64 { 2.0 * NZTM_N.sqrt() / (1.0 + NZTM_N) }
+
+priv fn nztm_atanh(x: f64) -> f64 needs { Libm } { 0.5 * Libm.log1p(2.0 * x / (1.0 - x)) }
+
+priv fn nztm_sin_cos(x: f64) -> (f64, f64) needs { Libm } {
+    let (sin, cos) = (0.0f64, 0.0f64)
+    Libm.sincos(x, mut sin, mut cos)
+    (sin, cos)
+}
+
+/// Radians east of the central meridian. West longitudes are the Chatham Islands, which lie east of it.
+priv fn nztm_longitude(lng: f64) -> f64 {
+    let east = lng - NZTM_LON0
+    (if east < -180.0 { east + 360.0 } else { east }) * (std.f64.PI / 180.0)
+}
+
+/// The isometric latitude, which with the longitude makes a map that keeps angles.
+priv fn nztm_isometric(phi: f64) -> f64 needs { Libm } {
+    let e = nztm_e()
+    let sin = Libm.sin(phi)
+    nztm_atanh(sin) - e * nztm_atanh(e * sin)
+}
+
+/// NZTM of an isometric latitude, and radians east of the central meridian.
+priv fn nztm_of(psi: f64, lam: f64) -> topo.Ground needs { Libm } {
+    let t = Libm.sinh(psi)
+    let (sin, cos) = nztm_sin_cos(lam)
+    let xi = Libm.atan(t / cos)
+    let eta = nztm_atanh(sin / (1.0 + t * t).sqrt())
+    let (x, y) = (eta, xi)
+    for j in 0..3 {
+        let k = 2.0 * (j.to_f64() + 1.0)
+        let (sin, cos) = nztm_sin_cos(k * xi)
+        x += NZTM_ALPHA[j] * cos * Libm.sinh(k * eta)
+        y += NZTM_ALPHA[j] * sin * Libm.cosh(k * eta)
+    }
+    topo.Ground { x: NZTM_EAST + NZTM_RADIUS * x, y: NZTM_NORTH + NZTM_RADIUS * y }
+}
+
+pub fn to_nztm(at: topo.LngLat) -> topo.Ground needs { Libm } {
+    nztm_of(nztm_isometric(at.lat * (std.f64.PI / 180.0)), nztm_longitude(at.lng))
+}
+
+/// The longitude lies in (-180, 180], as LINZ has it on the Chatham Islands.
+pub fn from_nztm(g: topo.Ground) -> topo.LngLat needs { Libm } {
+    let xi = (g.y - NZTM_NORTH) / NZTM_RADIUS
+    let eta = (g.x - NZTM_EAST) / NZTM_RADIUS
+    let (up, along) = (xi, eta)
+    for j in 0..3 {
+        let k = 2.0 * (j.to_f64() + 1.0)
+        let (sin, cos) = nztm_sin_cos(k * xi)
+        up -= NZTM_BETA[j] * sin * Libm.cosh(k * eta)
+        along -= NZTM_BETA[j] * cos * Libm.sinh(k * eta)
+    }
+    let (sin, cos) = nztm_sin_cos(up)
+    let chi = Libm.asin(sin / Libm.cosh(along))
+    let phi = chi
+    for j in 0..3 { phi += NZTM_DELTA[j] * Libm.sin(2.0 * (j.to_f64() + 1.0) * chi) }
+    let lng = NZTM_LON0 + Libm.atan(Libm.sinh(along) / cos) * (180.0 / std.f64.PI)
+    topo.LngLat { lng: if lng > 180.0 { lng - 360.0 } else { lng }, lat: phi * (180.0 / std.f64.PI) }
+}

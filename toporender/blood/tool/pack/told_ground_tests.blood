@@ -1,0 +1,213 @@
+namespace tool
+
+// Made-up ground that shows, in a pack, what the Topo50 style tells the watch and print hides. Every contour runs east on
+// a line of its own, is on ice from 2000 m, and passes under a number at 1000 m and at 3000 m. North of them are the
+// rivers, roads, tracks and railways, a row of squares of land cover, and a row of edges.
+
+/// Elevation and the width that tells it.
+priv const CONTOURS: [(f64, f64); 9] = [
+    (1000.0, 0.2603), (0.0, 0.2603), (1500.0, 0.2602), (1200.0, 0.2601), (1100.0, 0.26), (300.0, 0.26), (1040.0, 0.1301), (80.0, 0.1301)
+    (1060.0, 0.13)
+]
+
+/// Contours between those of 20 m: the elevation, what LINZ calls it, whether it runs about a hollow, and the width on land.
+priv const BETWEEN: [(f64, str, bool, f64); 2] = [(1010.0, "supplementary", false, 0.13), (570.0, "", true, 0.1299)]
+
+/// Names, or none, and the widths that tell of one.
+priv const RIVERS: [(str, f64); 3] = [("Dart River/Te Awa Whakatipu", 0.2602), ("Emily Creek", 0.2601), ("", 0.26)]
+
+/// Land cover, 500 m apart.
+priv const COVER: [str; 5] = ["scree", "moraine", "shingle", "sand", "ice"]
+
+/// Short lines and small areas, by table and type, with the place in the stack of what fills them, or 0, and that and the
+/// width of their line, or 0.
+priv const EDGES: [(str, str, i32, i32, f64); 8] = [
+    ("relief_line", "cliff_edge", 0, 250, 0.09)
+    ("relief_line", "slip_edge", 0, 250, 0.1)
+    ("relief_line", "cutting_edge", 0, 250, 0.0901)
+    ("water", "moana", 195, 0, 0.0)
+    ("linz_sea_poly", "", 194, 0, 0.0)
+    ("water", "lake", 196, 310, 0.26)
+    ("relief", "rapid", 194, 310, 0.2)
+    ("relief", "waterfall", 194, 310, 0.2601)
+]
+
+/// A road, track or railway: its table and values there; where print has it, the place in the stack, or 0, the width and
+/// the dashes; and its unseen line: whether it has one, the colour, the dashes, and whether it runs all the way or only
+/// where print stops.
+priv struct Way {
+    table: str
+    values: [str; 3]
+    z: i32
+    width: f64
+    dashes: Vec<f64>
+    unseen: bool = true
+    colour: topo.Colour = UNSEEN_BLACK
+    unseen_dashes: Vec<f64> = []
+    whole: bool = false
+}
+
+priv const UNSEEN: topo.Colour = topo.Colour { r: 255, g: 255, b: 255, a: 0 }
+priv const UNSEEN_BLACK: topo.Colour = topo.Colour { r: 0, g: 0, b: 0, a: 0 }
+priv const UNSEEN_ORANGE: topo.Colour = topo.Colour { r: 0xf1, g: 0x91, b: 0, a: 0 }
+priv const UNSEEN_HIGHWAY: topo.Colour = topo.Colour { r: 0xea, g: 0x63, b: 0, a: 0 }
+
+priv const VEHICLE: [f64; 2] = [2.5, 0.5]
+priv const FOOT: [f64; 2] = [1.0, 0.5]
+priv const CLOSED: [f64; 2] = [1.0, 2.0]
+priv const ROUTE: [f64; 2] = [0.5, 0.5]
+priv const SLEEPERS: [f64; 2] = [4.0, 1.0]
+
+priv fn told_ways() -> Vec<Way> {
+    [
+        // Highway number, surface, lanes.
+        Way { table: "road_line", values: ["1", "sealed", "1"], z: 514, width: 0.34, dashes: [], colour: UNSEEN_HIGHWAY }
+        Way { table: "road_line", values: ["", "sealed", "1"], z: 512, width: 0.34, dashes: [], colour: UNSEEN_ORANGE }
+        Way { table: "road_line", values: ["", "metalled", "1"], z: 510, width: 0.34, dashes: [], colour: UNSEEN }
+        Way { table: "road_line", values: ["", "unmetalled", "1"], z: 510, width: 0.34, dashes: [], colour: UNSEEN }
+        // Subtype, track type, status.
+        Way { table: "track_line", values: ["vehicle", "", ""], z: 502, width: 0.275, dashes: VEHICLE.to_vec(), unseen_dashes: VEHICLE.to_vec() }
+        Way { table: "track_line", values: ["vehicle", "route", "closed"], z: 502, width: 0.275, dashes: VEHICLE.to_vec(), unseen_dashes: VEHICLE.to_vec() }
+        Way { table: "track_line", values: ["foot", "", ""], z: 502, width: 0.275, dashes: FOOT.to_vec(), unseen_dashes: FOOT.to_vec() }
+        Way { table: "track_line", values: ["foot", "", "closed"], z: 502, width: 0.275, dashes: CLOSED.to_vec(), unseen_dashes: FOOT.to_vec() }
+        Way { table: "track_line", values: ["foot", "route", ""], z: 0, width: 0.0, dashes: [], unseen_dashes: ROUTE.to_vec(), whole: true }
+        Way { table: "track_line", values: ["foot", "route", "closed"], z: 502, width: 0.2751, dashes: CLOSED.to_vec(), unseen_dashes: ROUTE.to_vec(), whole: true }
+        Way { table: "track_line", values: ["foot", "connector", ""], z: 0, width: 0.0, dashes: [], unseen_dashes: FOOT.to_vec(), whole: true }
+        // Vehicle, subtype, track type.
+        Way { table: "railway_line", values: ["train", "", "single"], z: 504, width: 0.43, dashes: [], unseen_dashes: SLEEPERS.to_vec(), whole: true }
+        Way { table: "railway_line", values: ["train", "", "multiple"], z: 504, width: 0.43, dashes: [], unseen_dashes: SLEEPERS.to_vec(), whole: true }
+        Way { table: "railway_line", values: ["train", "siding", "single"], z: 504, width: 0.17, dashes: [], unseen: false }
+        Way { table: "railway_line", values: ["tram", "", "single"], z: 504, width: 0.25, dashes: [], unseen: false }
+    ]
+}
+
+/// What crosses all of those, or that they run through: from and to, metres east.
+priv const GAPS: [(str, str, f64, f64); 5] = [
+    ("bridge_line", "foot_traffic", 400.0, 500.0)
+    ("bridge_line", "vehicle", 1000.0, 1200.0)
+    ("tunnel_line", "vehicle", 1900.0, 2500.0)
+    ("bridge_line", "train", 3100.0, 3200.0)
+    ("tunnel_line", "train", 3500.0, 3700.0)
+]
+
+/// The lines on which the kinds begin, 100 m apart.
+priv const BETWEEN_AT: u64 = 9
+priv const RIVERS_AT: u64 = 12
+priv const WAYS_AT: u64 = 15
+priv const EDGES_AT: u64 = 36
+
+/// Metres north of line `row`.
+priv fn told_north(row: u64) -> f64 { row.to_f64() * 100.0 + 50.0 }
+
+priv layer ToldGround: carto.Features, carto.Tints {
+    fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
+        out = carto.Table.new()
+        match table {
+            "contour" => told_contours(mut out)
+            "nztopo50_carto_symbol" => told_numbers(mut out)
+            "water_line" => {
+                told_columns(mut out, ["type", "name"])
+                for i in 0..RIVERS.len() { told_line(mut out, RIVERS_AT + i, [.Text("river"), told_word(RIVERS[i].0)]) }
+            }
+            "landcover" => {
+                told_columns(mut out, ["type"])
+                for i in 0..COVER.len() {
+                    let (x, ice) = (i.to_f64() * 500.0, COVER[i] == "ice")
+                    let place = if ice { [x, 0.0, 2000.0, 1100.0] } else { [x, 3000.0, 400.0, 400.0] }
+                    told_square(mut out, place, [.Text(COVER[i])])
+                }
+            }
+            "road_line" | "track_line" | "railway_line" => told_way_rows(table, mut out)
+            "bridge_line" | "tunnel_line" => {
+                told_columns(mut out, ["type", "subtype"])
+                for (of, kind, from, to) in GAPS {
+                    if of != table { continue }
+                    let first = out.shapes.runs.len()
+                    for i in 0..told_ways().len() { told_run(mut out, from, to, told_north(WAYS_AT + i)) }
+                    told_row(mut out, .Lines, first, out.shapes.runs.len(), [told_word(kind), .Null])
+                }
+            }
+            "relief_line" | "relief" | "water" | "linz_sea_poly" => {
+                told_columns(mut out, ["type", "subtype"])
+                for i in 0..EDGES.len() {
+                    if EDGES[i].0 != table { continue }
+                    let (x, y, values) = (i.to_f64() * 400.0, told_north(EDGES_AT), [carto.Value.Text(EDGES[i].1), .Null])
+                    if table != "relief_line" {
+                        told_square(mut out, [x, y, 80.0, 40.0], values)
+                        continue
+                    }
+                    told_run(mut out, x, x + 80.0, y)
+                    told_row(mut out, .Lines, out.shapes.runs.len() - 1, out.shapes.runs.len(), values)
+                }
+            }
+            _ => fail carto.SourceError { why: "there is no table `$table`" }
+        }
+    }
+    fn samples(id: str, area: topo.Box) -> Option<carto.Samples> fails { carto.SourceError } { .None }
+}
+
+priv fn told_contours(mut out: carto.Table) {
+    told_columns(mut out, ["elevation", "designation", "formation"])
+    for i in 0..CONTOURS.len() {
+        told_line(mut out, i, [.Num(CONTOURS[i].0), .Null, if i % 2 == 0 { .Null } else { .Text("depression") }])
+    }
+    for i in 0..BETWEEN.len() {
+        let (elevation, name, hollow, _) = BETWEEN[i]
+        told_line(mut out, BETWEEN_AT + i, [.Num(elevation), told_word(name), if hollow { .Text("depression") } else { .Null }])
+    }
+}
+
+priv fn told_numbers(mut out: carto.Table) {
+    told_columns(mut out, ["type", "label", "orientation"])
+    for i in 0..BETWEEN_AT + BETWEEN.len() {
+        let first = out.shapes.points.len()
+        for x in [1000.0f64, 3000.0] { out.shapes.points.push(topo.Ground { x, y: told_north(i) }) }
+        told_row(mut out, .Points, first, first + 2, [.Text("contour_number"), .Text("1000"), .Num(0.0)])
+    }
+}
+
+priv fn told_way_rows(table: str, mut out: carto.Table) {
+    told_columns(mut out, match table {
+        "road_line" => ["highway_number", "surface", "lane_count"]
+        "track_line" => ["subtype", "track_type", "status"]
+        _ => ["vehicle_type", "subtype", "track_type"]
+    })
+    let ways = told_ways()
+    for i in 0..ways.len() {
+        if ways[i].table != table { continue }
+        let v = ways[i].values
+        told_line(mut out, WAYS_AT + i, [told_word(v[0]), told_word(v[1]), if table == "road_line" { .Num(1.0) } else { told_word(v[2]) }])
+    }
+}
+
+/// Text, or null for none.
+priv fn told_word(s: str) -> carto.Value { if s.is_empty() { .Null } else { .Text(s.clone()) } }
+
+priv fn told_columns(mut out: carto.Table, names: [str]) { for name in names { out.columns.push(name.clone()) } }
+
+priv fn told_row(mut out: carto.Table, kind: carto.Kind, from: u64, to: u64, values: [carto.Value]) {
+    out.rows.push(carto.Row { kind, span: topo.Span { start: from.to_u32(), end: to.to_u32() } })
+    for v in values { out.values.push(v.clone()) }
+}
+
+priv fn told_run(mut out: carto.Table, from: f64, to: f64, north: f64) {
+    let at = out.shapes.points.len()
+    for x in [from, to] { out.shapes.points.push(topo.Ground { x, y: north }) }
+    out.shapes.end_run(at)
+}
+
+/// A feature that runs along line `row` from side to side.
+priv fn told_line(mut out: carto.Table, row: u64, values: [carto.Value]) {
+    told_run(mut out, 0.0, 4000.0, told_north(row))
+    told_row(mut out, .Lines, out.shapes.runs.len() - 1, out.shapes.runs.len(), values)
+}
+
+/// A rectangle, from its south-west corner, `[x, y, width, height]`.
+priv fn told_square(mut out: carto.Table, place: [f64; 4], values: [carto.Value]) {
+    let (x, y, w, h) = (place[0], place[1], place[2], place[3])
+    let at = out.shapes.points.len()
+    for (east, north) in [(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)] { out.shapes.points.push(topo.Ground { x: east, y: north }) }
+    out.shapes.end_run(at)
+    out.shapes.end_polygon(out.shapes.runs.len() - 1)
+    told_row(mut out, .Polygons, out.shapes.polygons.len() - 1, out.shapes.polygons.len(), values)
+}

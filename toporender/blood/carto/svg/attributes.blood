@@ -1,0 +1,89 @@
+namespace carto
+
+/// Refuse an element that says anything but `known`, ids and namespaces aside.
+priv fn svg_only(tag: xml.Token, buf: [u8], known: [str]) fails { StyleError } {
+    let attributes = tag.attrs(buf)
+    while attributes.next(buf) is .Some(a) {
+        let name = std.text.from_utf8_lossy(a.qualified(buf))
+        if name == "id" || name == "data-name" || name.starts_with("xmlns") || known.any({ k => k == name }) { continue }
+        fail svg_refused("the attribute `$name`")
+    }
+}
+
+/// An attribute's text, empty for one that is not there.
+priv fn svg_word(tag: xml.Token, buf: [u8], name: str) -> str {
+    if tag.attr(buf, name) is .Some(a) { a.value(buf) } else { "" }
+}
+
+/// A number as `f32` holds it.
+priv fn svg_number(text: str) -> f64 fails { StyleError } {
+    let n = std.num.parse_f64_bytes(std.bytes.of_str(text)) ?? fail StyleError { why: "the drawing has `$text` in place of a number" }
+    n.to_f32().to_f64()
+}
+
+/// A length in user units, 0 where the attribute is left out.
+priv fn svg_length(tag: xml.Token, buf: [u8], name: str) -> f64 fails { StyleError } {
+    let text = svg_word(tag, buf, name)
+    if text.is_empty() { 0.0 } else { svg_number(text)? }
+}
+
+/// What `param(name) default` asks for: the name and the default.
+priv fn svg_param(text: str) -> Option<(str, str)> {
+    if !text.starts_with("param(") { return .None }
+    let end = text.find(")") ?? return .None
+    .Some((text[6..end].clone(), text[end + 1..].trim()))
+}
+
+/// The paint of an attribute, or `without` where it is left out. A setting the style does not give, and which has no
+/// default, paints nothing.
+priv fn svg_paint(
+    tag: xml.Token, buf: [u8], name: str, without: Option<topo.Colour>, set: SvgSettings
+) -> Option<topo.Colour> fails { StyleError } {
+    let text = svg_word(tag, buf, name).trim()
+    if text.is_empty() { return without }
+    if svg_param(text) is .Some((asked, fallback)) {
+        let given = match asked {
+            "fill" => set.fill
+            "outline" => set.outline
+            _ => fail svg_refused("the parameter `$asked` for a colour")
+        }
+        if given is .Some(c) { return .Some(topo.Colour { a: 255, ..c }) }
+        if fallback.is_empty() { return .None }
+        text = fallback
+    }
+    if text == "none" { return .None }
+    svg_colour(text)?
+}
+
+/// `#rgb` or `#rrggbb`.
+priv fn svg_colour(text: str) -> Option<topo.Colour> fails { StyleError } {
+    if text.starts_with("#") && text.len() == 7 && hex_colour(text) is .Some(c) { return .Some(c) }
+    if text.starts_with("#") && text.len() == 4 {
+        let long = "#"
+        for i in 1..4u64 { for _ in 0..2 { long.push(std.text.from_scalar(text.byte(i).to_u32())) } }
+        if hex_colour(long) is .Some(c) { return .Some(c) }
+    }
+    fail svg_refused("the colour `$text`")
+}
+
+/// The colour with an opacity attribute on it, solid where it is left out. Styles give none, so a parameter stands for
+/// its default.
+priv fn svg_faded(c: topo.Colour, tag: xml.Token, buf: [u8], name: str) -> topo.Colour fails { StyleError } {
+    let text = svg_word(tag, buf, name)
+    if svg_param(text) is .Some((_, fallback)) { text = fallback }
+    if text.is_empty() { return c }
+    topo.Colour { a: (svg_number(text)?.to_f32() * 255.0).round().to_u8(), ..c }
+}
+
+/// The width of the outline in user units; 1 where it is left out.
+priv fn svg_width(tag: xml.Token, buf: [u8], set: SvgSettings) -> f64 fails { StyleError } {
+    let text = svg_word(tag, buf, "stroke-width")
+    if text.is_empty() { return 1.0 }
+    if svg_param(text) is .Some((asked, fallback)) {
+        if asked != "outline-width" { fail svg_refused("the parameter `$asked` for a width") }
+        if set.outline_width is .Some(w) { return w.to_f32().to_f64() }
+        if fallback.is_empty() { fail StyleError { why: "the drawing leaves `outline-width` to the style, which gives no `width`" } }
+        text = fallback
+    }
+    svg_number(text)?
+}

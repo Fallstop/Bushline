@@ -1,0 +1,78 @@
+namespace netbuild
+
+@inline priv fn distance(a: net.Ground, b: net.Ground) -> f64 { carto.hypot(a.x - b.x, a.y - b.y) }
+
+@inline priv fn between(a: net.Ground, b: net.Ground, t: f64) -> net.Ground { net.Ground { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+
+@inline priv fn clamp_unit(t: f64) -> f64 { if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t } }
+
+/// Adds a place to a line, unless that is where the line ends already.
+@inline priv fn add_place(mut line: Vec<net.Ground>, p: net.Ground) {
+    if line.is_empty() || line[line.len() - 1] != p { line.push(p) }
+}
+
+/// The nearest place on a stretch: how far along it, from 0 to 1, and the square of the distance to it.
+@derive(Copy)
+priv struct Near { priv part: f64, priv square: f64 }
+
+@inline priv fn near_on(p: net.Ground, a: net.Ground, b: net.Ground) -> Near {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let square = dx * dx + dy * dy
+    let part = if square == 0.0 { 0.0 } else { clamp_unit(((p.x - a.x) * dx + (p.y - a.y) * dy) / square) }
+    let x = a.x + dx * part - p.x
+    let y = a.y + dy * part - p.y
+    Near { part, square: x * x + y * y }
+}
+
+priv fn length_of(line: [net.Ground]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 1..line.len() { sum += distance(line[i - 1], line[i]) }
+    sum
+}
+
+/// The part of a line between two distances along it, `from` before `to`, goes to the end of `out`. Answers how many
+/// points that is.
+priv fn cut_line(line: [net.Ground], from: f64, to: f64, mut out: Vec<net.Ground>) -> u64 {
+    let start = out.len()
+    let run: f64 = 0.0
+    for i in 1..line.len() {
+        let len = distance(line[i - 1], line[i])
+        let begin = run
+        let end = run + len
+        run = end
+        if end < from || begin > to || len == 0.0 { continue }
+        if out.len() == start { out.push(between(line[i - 1], line[i], clamp_unit((from - begin) / len))) }
+        let p = between(line[i - 1], line[i], clamp_unit((to.min(end) - begin) / len))
+        if distance(out[out.len() - 1], p) > 0.0 { out.push(p) }
+    }
+    out.len() - start
+}
+
+/// A place on a line and the direction the line takes there.
+@derive(Copy)
+priv struct OnLine { priv at: net.Ground, priv way: net.Ground }
+
+/// Walks along a line from its start.
+@derive(Copy)
+priv struct Walker { priv next: u64, priv done: f64 }
+
+priv fn walker_new() -> Walker { Walker { next: 1, done: 0.0 } }
+
+/// The place at a distance along the line, which is never less than the last one asked for.
+priv fn walk_to(mut w: Walker, line: [net.Ground], metres: f64) -> Option<OnLine> {
+    while w.next < line.len() {
+        let a = line[w.next - 1]
+        let b = line[w.next]
+        let len = distance(a, b)
+        if len > 0.0 && metres <= w.done + len {
+            return .Some(OnLine { at: between(a, b, clamp_unit((metres - w.done) / len)), way: net.Ground { x: (b.x - a.x) / len, y: (b.y - a.y) / len } })
+        }
+        w.done += len
+        w.next += 1
+    }
+    .None
+}
+
+/// How much two directions agree: 1 for the same or the opposite, 0 across. `len` is the length of the first.
+@inline priv fn agree(way: net.Ground, x: f64, y: f64, len: f64) -> f64 { (x * way.x + y * way.y).abs() / len }

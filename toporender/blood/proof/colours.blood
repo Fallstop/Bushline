@@ -1,0 +1,68 @@
+namespace proof
+
+/// Mixes the colours of pixels, and keeps those it has mixed: a map has few, each many times over.
+priv struct ColourCache { priv keys: Vec<u64>, priv colours: Vec<u32> }
+
+priv const CACHE_BITS: u64 = 12
+
+priv fn colours_new() -> ColourCache {
+    // No pixel has a coverage in the last byte here, so none has this key.
+    ColourCache { keys: Vec.filled(1 << CACHE_BITS, OPAQUE), colours: Vec.filled(1 << CACHE_BITS, 0) }
+}
+
+@overflow(wrap)
+@inline priv fn colours_at(mut c: ColourCache, mixer: Mixer, plates: u64) -> u32 {
+    let at = plates * 0x9e37_79b9_7f4a_7c15 >> (64 - CACHE_BITS)
+    if c.keys[at] != plates {
+        c.keys[at] = plates
+        c.colours[at] = mixer_colour(mixer, plates)
+    }
+    c.colours[at]
+}
+
+/// The first `rows` rows of a canvas as they print.
+priv fn colours_rows(mut c: ColourCache, mixer: Mixer, canvas: Canvas, rows: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(3 * rows * canvas.width)
+    for i in 0..rows * canvas.width { push_rgb(mut out, colours_at(mut c, mixer, canvas.cells[i])) }
+    out
+}
+
+/// As `rows`, with every two by two pixels averaged into one.
+priv fn colours_halved_rows(mut c: ColourCache, mixer: Mixer, canvas: Canvas, rows: u64) -> Vec<u8> {
+    let w = canvas.width
+    let out: Vec<u8> = Vec.with_capacity(3 * rows / 2 * w / 2)
+    for y in 0..rows / 2 {
+        for x in 0..w / 2 {
+            let at = 2 * y * w + 2 * x
+            // Most fours are of a kind.
+            let plates = canvas.cells[at]
+            if canvas.cells[at + 1] == plates && canvas.cells[at + w] == plates && canvas.cells[at + w + 1] == plates {
+                push_rgb(mut out, colours_at(mut c, mixer, plates))
+                continue
+            }
+            // Red and blue of the four in one sum, green in another: each has ten bits to itself.
+            let red_blue: u32 = 0x0002_0002
+            let green: u32 = 0x0000_0200
+            for i in [at, at + 1, at + w, at + w + 1] {
+                let v = colours_at(mut c, mixer, canvas.cells[i])
+                red_blue += v & 0xff_00ff
+                green += v & 0xff00
+            }
+            push_rgb(mut out, red_blue >> 2 & 0xff_00ff | green >> 2 & 0xff00)
+        }
+    }
+    out
+}
+
+/// The class numbers of the first `rows` rows of a canvas.
+priv fn class_rows(canvas: Canvas, rows: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(3 * rows * canvas.width)
+    for i in 0..rows * canvas.width { push_rgb(mut out, canvas.cells[i].to_u32()) }
+    out
+}
+
+@inline priv fn push_rgb(mut out: Vec<u8>, rgb: u32) {
+    out.push((rgb >> 16).to_u8())
+    out.push((rgb >> 8).to_u8())
+    out.push(rgb.to_u8())
+}

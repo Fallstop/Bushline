@@ -1,0 +1,141 @@
+namespace carto
+
+/// Where a line is to move outward, away from the polygon on its right, because that is narrower there than `depth`. The
+/// room is what lies between the line and the part of the outline that faces it: all of it where that part is not
+/// `drawn`, half where it is, as it moves out too. Metres. With no `drawn` rays all of the outline is.
+@derive(Copy)
+priv struct Room { all: view Rays, drawn: Option<view Rays>, depth: f64, shift: f64, piece: f64 }
+
+/// Scratch: the start of each piece of a line, how far along its middle is, whether it is narrow behind it, how many of
+/// those before it are, and whether it moves.
+priv struct RoomWork { starts: Vec<topo.Ground>, middles: Vec<f64>, narrow: Vec<bool>, before: Vec<u32>, moves: Vec<bool> }
+
+priv fn room_work_new() -> RoomWork { RoomWork { starts: [], middles: [], narrow: [], before: [], moves: [] } }
+
+/// How far `p`, on a stretch of line that runs along `way`, is from what faces it.
+priv fn room_behind(r: Room, p: topo.Ground, way: topo.Ground) -> f64 {
+    let inward = topo.Ground { x: way.y, y: -way.x }
+    let skip = r.piece / 16.0
+    let .Some(all) = faced(rays_hit(r.all, p, inward, skip, 2.0 * r.depth), way) else { return r.depth }
+    let .Some(rays) = r.drawn else { return all / 2.0 }
+    if faced(rays_hit(rays, p, inward, skip, 2.0 * r.depth), way) is .Some(d) && d <= all + 1e-6 { d / 2.0 } else { all }
+}
+
+/// How far off a hit is, if what it hit runs back the other way, as the other arm of a square corner does not.
+@inline priv fn faced(hit: RayHit, way: topo.Ground) -> Option<f64> {
+    if hit.along is .Some(a) && a.x * way.x + a.y * way.y < -0.3 { .Some(hit.distance) } else { .None }
+}
+
+/// Add `line` to `out`, moved outward by the room's shift where it is too narrow behind it: ramping in and out over a
+/// piece, and rounding the corners that move, as a buffer would.
+priv fn make_room(r: Room, line: [topo.Ground], mut w: RoomWork, mut out: Vec<topo.Ground>) {
+    w.starts.clear()
+    w.middles.clear()
+    w.narrow.clear()
+    let (total, any) = (0.0f64, false)
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let length = metres(a, b)
+        if length <= 1e-9 { continue }
+        let way = direction(a, b, length)
+        let n = (length / r.piece).ceil().max(1.0)
+        for k in 0..n.to_u64() {
+            let (p, q) = (between(a, b, k.to_f64() / n), between(a, b, (k + 1).to_f64() / n))
+            // The middle of three soundings, so that one stray ray does not decide.
+            let shallow: u32 = 0
+            for t in SOUNDINGS { if room_behind(r, between(p, q, t), way) < r.depth { shallow += 1 } }
+            w.starts.push(p)
+            w.middles.push(total + (k.to_f64() + 0.5) * length / n)
+            let narrow = shallow >= 2
+            w.narrow.push(narrow)
+            any = any || narrow
+        }
+        total += length
+    }
+    if !any {
+        add_points(mut out, line)
+        return
+    }
+    w.starts.push(line[line.len() - 1])
+    let ring = comes_round(line)
+    room_choose(mut w, 2.0 * r.depth, if ring { .Some(total) } else { .None })
+    room_move(w, r.shift, ring, mut out)
+}
+
+priv const SOUNDINGS: [f64; 3] = [0.2, 0.5, 0.8]
+
+/// Settle which pieces move: those with most of the pieces within `near` along the line narrow, so that the line does not
+/// flicker in and out and a small ring moves as a whole. `round` is the length of a ring.
+priv fn room_choose(mut w: RoomWork, near: f64, round: Option<f64>) {
+    let n = w.narrow.len()
+    w.before.clear()
+    w.before.push(0)
+    for i in 0..n { w.before.push(w.before[i] + if w.narrow[i] { 1 } else { 0 }) }
+    w.moves.clear()
+    // The pieces near piece `i` are those from `low` up to `high`, and round a ring those up to `start` and from `end`.
+    let (low, high) = (0u64, 0u64)
+    for i in 0..n {
+        let middle = w.middles[i]
+        while (w.middles[low] - middle).abs() > near { low += 1 }
+        while high < n && (w.middles[high] - middle).abs() <= near { high += 1 }
+        let (all, narrow) = (high - low, w.before[high] - w.before[low])
+        if round is .Some(total) {
+            let (start, end) = (0u64, n)
+            while start < low && total - (w.middles[start] - middle).abs() <= near { start += 1 }
+            while end > high && total - (w.middles[end - 1] - middle).abs() <= near { end -= 1 }
+            all += start + (n - end)
+            narrow += w.before[start] + (w.before[n] - w.before[end])
+        }
+        w.moves.push(2 * narrow.to_u64() > all)
+    }
+}
+
+/// Add the line of pieces to `out`, each point moved by the mean of the pieces either side of it.
+priv fn room_move(w: RoomWork, shift: f64, ring: bool, mut out: Vec<topo.Ground>) {
+    let (n, first) = (w.narrow.len(), out.len())
+    let points = w.starts.view_of()
+    for i in 0..if ring { n } else { n + 1 } {
+        let p = points[i]
+        let moved: f64 = (if w.moves[if i > 0 { i - 1 } else if ring { n - 1 } else { 0 }] { 1.0 } else { 0.0 })
+            + (if w.moves[std.num.min(i, n - 1)] { 1.0 } else { 0.0 })
+        let d = shift * moved / 2.0
+        let before: Option<topo.Ground> = if i > 0 { .Some(left_of(points[i - 1], p)) } else if ring { .Some(left_of(points[n - 1], points[n])) } else { .None }
+        let after: Option<topo.Ground> = if i < n { .Some(left_of(p, points[i + 1])) } else { .None }
+        let from = out.len()
+        match (before, after) {
+            (.Some(a), .Some(b)) => add_corner(p, a, b, d, mut out)
+            (.Some(a), .None) | (.None, .Some(a)) => out.push(topo.Ground { x: p.x + a.x * d, y: p.y + a.y * d })
+            (.None, .None) => out.push(p)
+        }
+        // In a notch the ends of a short piece cross over, turning it round.
+        if from > first && runs_back(w, out[from - 1], out[from], i) { drop_point(mut out, from) }
+    }
+    if ring {
+        if out.len() - first > 3 && runs_back(w, out[out.len() - 1], out[first], 0) { drop_point(mut out, first) }
+        out.push(out[first])
+    }
+}
+
+/// Add the corner at `p` between two sides that move out by `d` along their normals `a` and `b`: with an arc where a wide
+/// gap opens on the outside, in steps of 20 degrees at most, and otherwise one point on the bisector.
+priv fn add_corner(p: topo.Ground, a: topo.Ground, b: topo.Ground, d: f64, mut out: Vec<topo.Ground>) {
+    // Below 0 the line turns right, which opens a gap.
+    let turned = atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
+    let steps = if d > 0.0 && turned < -0.35 { (-turned / 0.35).ceil() } else { 0.0 }
+    for k in 0..=steps.to_u64() {
+        let (s, c) = sin_cos(turned * if steps > 0.0 { k.to_f64() / steps } else { 0.5 })
+        out.push(topo.Ground { x: p.x + (a.x * c - a.y * s) * d, y: p.y + (a.x * s + a.y * c) * d })
+    }
+}
+
+/// Whether the way from `from` to `to`, the moved point `i`, is more than 60 degrees off the way the line ran into it.
+priv fn runs_back(w: RoomWork, from: topo.Ground, to: topo.Ground, i: u64) -> bool {
+    let n = w.narrow.len()
+    let (a, b) = if i > 0 { (w.starts[i - 1], w.starts[i]) } else { (w.starts[n - 1], w.starts[n]) }
+    (to.x - from.x) * (b.x - a.x) + (to.y - from.y) * (b.y - a.y) <= 0.5 * metres(from, to) * metres(a, b)
+}
+
+priv fn drop_point(mut points: Vec<topo.Ground>, at: u64) {
+    for i in at + 1..points.len() { points[i - 1] = points[i] }
+    points.truncate(points.len() - 1)
+}

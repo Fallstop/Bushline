@@ -1,0 +1,152 @@
+namespace proof
+
+/// Everything to be drawn, cut into strips: each shape as the straight edges round it, and what it prints with.
+/// Strips can then be drawn apart from each other.
+priv struct Plan {
+    /// Size in pixels, and how many rows of samples that is.
+    priv wide: f64
+    priv high: f64
+    priv rows: i64
+    /// Rows of samples to a strip.
+    priv strip_rows: i64
+    /// Edges are placed to a 64th of a sample. This many of them make a pixel.
+    priv scale: f64
+    /// Coordinates further out than this many pixels are cut off before they are turned into fixed point.
+    priv far: f64
+    /// Samples to a side of a pixel.
+    pub samples: f64
+    /// The shape being drawn, and how many have been.
+    priv shape: Shape
+    priv shapes: u32
+    pub strips: Vec<Strip>
+}
+
+priv struct Strip {
+    pub shapes: Vec<Shape>
+    pub edges: Vec<Edge>
+    /// The number of the last shape with an edge here.
+    priv latest: u32
+}
+
+/// A shape in a strip. Its edges run from `start` to the next shape's.
+@derive(Copy)
+priv struct Shape { pub start: u32, pub even_odd: bool, pub ink: Ink }
+
+/// The part of an edge that crosses a strip. A row belongs to it when the edge passes the middle of its samples.
+@derive(Copy)
+priv struct Edge {
+    /// Where it passes the middle of row `top`, and how much further right it is a row on: 2^16 to a sample.
+    pub x: i64
+    pub step: i64
+    pub top: u16
+    pub bottom: u16
+    /// 1 for an edge that was drawn downwards, -1 for upwards.
+    pub winding: i32
+}
+
+/// `Plan.far` of a picture that is no wider than this.
+priv const FAR: f64 = 16_384.0
+
+/// A plan for a picture of `width` by `height` pixels, each `samples` by `samples`, in strips of `strip` rows of pixels.
+priv fn plan_new(width: u32, height: u32, samples: u32, strip: u32) -> Plan requires strip * samples <= 0xffff {
+    let count = (height.to_u64() + strip.to_u64() - 1) / strip.to_u64()
+    Plan {
+        wide: width.to_f64()
+        high: height.to_f64()
+        rows: (height * samples).to_i64()
+        strip_rows: (strip * samples).to_i64()
+        scale: (64 * samples).to_f64()
+        far: FAR.max(width.to_f64() + 1.0)
+        samples: samples.to_f64()
+        shape: Shape { start: 0, even_odd: false, ink: .Nothing }
+        shapes: 0
+        strips: [Strip { shapes: [], edges: [], latest: 0 } for _ in 0..count]
+    }
+}
+
+/// Start a shape. The edges that follow must close round it.
+priv fn plan_begin(mut p: Plan, ink: Ink, even_odd: bool) {
+    p.shape = Shape { start: 0, even_odd, ink }
+    p.shapes += 1
+}
+
+/// Print something that has no outline and may cover the whole picture.
+priv fn plan_cover(mut p: Plan, ink: Ink) {
+    plan_begin(mut p, ink, false)
+    for s in mut p.strips { s.shapes.push(Shape { start: s.edges.len().to_u32(), even_odd: false, ink }) }
+}
+
+/// Draw an edge of the shape between two places in pixels from the top left corner.
+priv fn plan_edge(mut p: Plan, ax: f64, ay: f64, bx: f64, by: f64) {
+    // Edges above, below and to the right change nothing that is seen.
+    if ay == by || ay <= 0.0 && by <= 0.0 || ay >= p.high && by >= p.high || ax >= p.wide && bx >= p.wide { return }
+    if ax <= 0.0 && bx <= 0.0 {
+        // To the left, only its rows matter.
+        plan_near_edge(mut p, -1.0, ay.max(-1.0).min(p.high + 1.0), -1.0, by.max(-1.0).min(p.high + 1.0))
+        return
+    }
+    if ax.abs() > p.far || bx.abs() > p.far || ay.abs() > p.far || by.abs() > p.far {
+        plan_far_edge(mut p, ax, ay, bx, by)
+    } else {
+        plan_near_edge(mut p, ax, ay, bx, by)
+    }
+}
+
+/// An edge that reaches far out: cut at the top and bottom, and drawn straight down where it is far to a side.
+priv fn plan_far_edge(mut p: Plan, ax: f64, ay: f64, bx: f64, by: f64) {
+    let dx = bx - ax
+    let dy = by - ay
+    // How far along the edge it enters and leaves the rows and the sides, in order.
+    let cuts: [f64; 6] = [0.0, (-1.0 - ay) / dy, (p.high + 1.0 - ay) / dy, (-p.far - ax) / dx, (p.far - ax) / dx, 1.0]
+    for c in mut cuts { c = c.max(0.0).min(1.0) }
+    cuts.sort_by { a, b => a.cmp(b) }
+    for i in 1..6 {
+        if cuts[i] <= cuts[i - 1] { continue }
+        let x0 = (ax + dx * cuts[i - 1]).max(-p.far).min(p.far)
+        let x1 = (ax + dx * cuts[i]).max(-p.far).min(p.far)
+        let y0 = (ay + dy * cuts[i - 1]).max(-1.0).min(p.high + 1.0)
+        let y1 = (ay + dy * cuts[i]).max(-1.0).min(p.high + 1.0)
+        plan_near_edge(mut p, x0, y0, x1, y1)
+    }
+}
+
+@overflow(wrap)
+priv fn plan_near_edge(mut p: Plan, ax: f64, ay: f64, bx: f64, by: f64) {
+    let x0 = (ax * p.scale).floor().to_i64()
+    let y0 = (ay * p.scale).floor().to_i64()
+    let x1 = (bx * p.scale).floor().to_i64()
+    let y1 = (by * p.scale).floor().to_i64()
+    let winding: i32 = 1
+    if y0 > y1 {
+        std.mem.swap(mut x0, mut x1)
+        std.mem.swap(mut y0, mut y1)
+        winding = -1
+    }
+    let top = std.num.max((y0 + 32) >> 6, 0)
+    let bottom = std.num.min((y1 + 32) >> 6, p.rows)
+    if top >= bottom { return }
+    // The slope is kept to 2^-16 and the first x to a 64th of a sample, both cut and not rounded. That lays edges a 128th
+    // of a sample to the left on average, which is where the styles were fitted to the published sheets.
+    let step: i64 = if x0 == x1 { 0 } else { ((x1 - x0) << 16) / (y1 - y0) }
+    let x = (x0 + (step * (64 * top + 32 - y0) >> 16)) << 10
+    let row = top
+    while row < bottom {
+        let strip = row / p.strip_rows
+        let first = strip * p.strip_rows
+        let end = std.num.min(bottom, first + p.strip_rows)
+        let s = strip.to_u64()
+        if p.strips[s].latest != p.shapes {
+            p.strips[s].latest = p.shapes
+            let start = p.strips[s].edges.len().to_u32()
+            p.strips[s].shapes.push(Shape { start, ..p.shape })
+        }
+        p.strips[s].edges.push(Edge {
+            x: x + step * (row - top)
+            step
+            top: (row - first).to_u16()
+            bottom: (end - first).to_u16()
+            winding
+        })
+        row = end
+    }
+}

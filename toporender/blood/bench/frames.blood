@@ -46,7 +46,7 @@ priv fn frame_draw(tile: Shown, corner: topo.Ground, upp: f64, target: topo.Targ
     pass.run(target)?
 }
 
-/// As the Rust program prints it: a whole number has no point.
+/// A whole number has no point.
 pub fn fraction_text(fraction: f64) -> str { if fraction == fraction.trunc() { "${fraction.to_i64()}" } else { "$fraction" } }
 
 pub fn write_pixels(folder: str, name: str, target: topo.TargetId)

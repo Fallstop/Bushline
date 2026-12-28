@@ -1,0 +1,106 @@
+namespace netbuild
+
+/// What `topo network` is told, but for the folder of the GeoPackages, which all commands share.
+@derive(cli.Command)
+pub struct NetworkArgs {
+    @cli.Command(value_name: "DOC", help: "Bushline's doc-tracks.geojson. Without it the network is LINZ's lines alone")
+    pub doc: Option<str>
+    @cli.Command(value_name: "TILE_SIZE", default: "16000", help: "Tile edge in metres")
+    pub tile_size: f64
+    @cli.Command(value_name: "QUANTUM", default: "0.5", help: "Lattice step in metres")
+    pub quantum: f64
+    @cli.Command(value_name: "SIMPLIFY", default: "1", help: "Shape points this close to the simplified line are dropped, metres")
+    pub simplify: f64
+    @cli.Command(value_name: "STAMP", help: "What the header says the data is as of. Default: the DOC snapshot's date, from its directory")
+    pub stamp: Option<str>
+    @cli.Command(short: "o", value_name: "OUT", help: "The network file to write")
+    pub out: str
+}
+
+/// `topo network`: builds the walking network from LINZ's roads and tracks below `data` and DOC's track records, and
+/// says on standard error what came of it.
+pub fn run_network(args: NetworkArgs, data: str)
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, carto.Compressor, linz.Libm }
+fails { std.sys.IoError, carto.SourceError, net.NetError, net.write.WriteError }
+{
+    let start = std.sys.Clock.now()
+    // Both a tile's side and the country's far end are counted in steps of 32 bits.
+    let tile = (args.tile_size / args.quantum).round()
+    let far = COUNTRY[0].max_y / args.quantum
+    if !(args.quantum > 0.0 && tile >= 1.0 && tile.max(far) <= std.i32.MAX.to_f64()) { fail net.NetError.BadGrid }
+    let grid = net.Grid { quantum: args.quantum, tile: tile.to_i32() }
+    let options = Options { grid, simplify: args.simplify, ..Options.national() }
+
+    let input = read_linz(data)?
+    say("LINZ: ${input.lines.lines.len()} lines, ${input.barriers.lines.len()} bridges and tunnels (${seconds_since(start)} s)")
+    let tracks: Vec<Track> = if args.doc is .Some(file) { read_track_file(file)? } else { [] }
+    let built = build(move input, tracks, options)
+    say_stats(built.stats, tracks.len(), seconds_since(start))
+
+    // Nothing in the file comes from the clock or the file system's times: the same data builds the same bytes, and so
+    // keeps the same name.
+    let snapshot: Option<str> = if args.doc is .Some(file) { snapshot_of(file) } else { .None }
+    let sources: Vec<str> = ["Roads and tracks: LINZ NZ Topo50, CC BY 4.0"]
+    if !tracks.is_empty() {
+        let as_at = if snapshot is .Some(day) { ", as at $day" } else { "" }
+        sources.push("Track names, categories and closures: Department of Conservation, CC BY 4.0$as_at")
+    }
+    let as_of = if args.stamp is .Some(stamp) { stamp.clone() } else { snapshot ?? "" }
+    let file = network_file(built.network, grid, as_of, sources)?
+    let size = std.text.fmt_f64_fixed_ties_even(file.len().to_f64() / 1e6, 2)
+    carto.save(args.out, file)?
+    say("${args.out}: $size MB (${seconds_since(start)} s)")
+}
+
+priv fn read_track_file(file: str) -> Vec<Track> needs { std.sys.Fs, linz.Libm } fails { std.sys.IoError, carto.SourceError } {
+    let json = std.sys.Fs.read(file)?
+    read_tracks(json) catch { carto.SourceError { why } => fail carto.SourceError { why: "$file: $why" } }
+}
+
+/// The day of a snapshot of DOC's records, which is the name of its folder.
+priv fn snapshot_of(file: str) -> Option<str> {
+    let folder = std.path.file_name(std.path.parent(std.path.normalize(file)) ?? "") ?? ""
+    let is_day = folder.len() == 10
+    for c in std.bytes.of_str(folder) { is_day = is_day && (c == '-' || std.text.is_ascii_digit(c)) }
+    if is_day { .Some(folder) } else { .None }
+}
+
+/// The network as a file, its tiles compressed side by side.
+priv fn network_file(
+    n: net.write.Network, grid: net.Grid, as_of: str, sources: Vec<str>
+) -> Vec<u8> needs { std.tasks.Tasks, carto.Compressor } fails { net.write.WriteError } {
+    let made = std.tasks.par_map_dynamic(n.tiles(grid), 1) { tile => block_of(tile, grid) }
+    let blocks: Vec<net.write.Block> = []
+    for block in move made { blocks.push((move block)?) }
+    net.write.write_file(grid, as_of, sources, move blocks)?
+}
+
+priv fn block_of(tile: net.write.TileData, grid: net.Grid) -> std.Result<net.write.Block, net.write.WriteError> needs { carto.Compressor } {
+    try { net.write.Block { key: tile.key, bytes: carto.Compressor.compress(tile.bytes(grid)?) } }
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+priv fn seconds_since(start: u64) -> str needs { std.sys.Clock } {
+    std.text.fmt_f64_fixed_ties_even((std.sys.Clock.now() - start).to_f64() / 1e9, 1)
+}
+
+priv fn say_stats(s: Stats, tracks: u64, seconds: str) needs { std.sys.Stdio } {
+    say("graph: ${s.junctions} junctions, ${s.edges} edges, ${s.points} shape points ($seconds s)")
+    say("crossings joined ${s.crossings}, kept apart by a bridge or tunnel ${s.separated}, motorway ramps ${s.ramps}, gaps between line ends linked ${s.links}")
+    if tracks > 0 {
+        say("DOC: $tracks tracks, ${whole(s.doc_matched_km)} km on LINZ lines (${s.doc_edges} edges named), ${whole(s.doc_added_km)} km added")
+    }
+    for code in 0..s.km.len() {
+        if s.km[code] == 0.0 { continue }
+        let .Some(class) = net.Class.from_code(code) else { break }
+        let line = "  "
+        std.text.push_pad_end(mut line, class.name(), 16, std.text.Char(' '))
+        line.push(" ")
+        std.text.push_pad_start(mut line, whole(s.km[code]), 9, std.text.Char(' '))
+        say("$line km")
+    }
+}
+
+/// Without decimals.
+priv fn whole(v: f64) -> str { std.text.fmt_f64_fixed_ties_even(v, 0) }
