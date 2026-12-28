@@ -58,18 +58,31 @@ test "topo network is told of LINZ's lines alone, of a stamp and of another latt
     }
 }
 
-/// Why `topo network` ends without a file, or nothing if it does not.
-priv fn why_not(args: NetworkArgs, data: str) -> str
+/// Whether `topo network` says that there is no such lattice.
+priv fn refuses_grid(args: NetworkArgs, data: str) -> bool
 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, carto.Compressor, linz.Libm }
+fails { std.sys.IoError, carto.SourceError, net.NetError, net.write.WriteError }
+{
+    try {
+        run_network(args, data)?
+        false
+    } catch {
+        net.NetError.BadGrid => true
+        e => fail e
+    }
+}
+
+/// What `topo network` says is wrong with its sources, or nothing.
+priv fn trouble_with(args: NetworkArgs, data: str) -> str
+needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, carto.Compressor, linz.Libm }
+fails { std.sys.IoError, carto.SourceError, net.NetError, net.write.WriteError }
 {
     try {
         run_network(args, data)?
         ""
     } catch {
         carto.SourceError { why } => why
-        std.sys.IoError { path, kind } => "$path: $kind"
-        net.NetError.BadGrid => "BadGrid"
-        _ => "another fault"
+        e => fail e
     }
 }
 
@@ -79,16 +92,20 @@ test "topo network refuses a lattice there cannot be and a file that is none" {
         defer std.r#test.TempDir.close_quiet(move dir)
         write_linz(dir.path(), some_tables())?
         for (quantum, tile_size) in [(0.0f64, 16000.0f64), (-0.5, 16000.0), (0.5, 0.0), (std.f64.NAN, 16000.0), (1e-9, 16000.0)] {
-            assert why_not(NetworkArgs { quantum, tile_size, ..network_args(.None, "never") }, dir.path()) == "BadGrid"
+            assert refuses_grid(NetworkArgs { quantum, tile_size, ..network_args(.None, "never") }, dir.path())?
         }
         let doc = "${dir.path()}/none.geojson"
         std.sys.Fs.write(doc, b"{}")?
-        assert why_not(network_args(.Some(doc.clone()), "never"), dir.path()).starts_with("$doc: ")
-        assert why_not(network_args(.None, "never"), "${dir.path()}/nowhere") != ""
-        try {
+        assert trouble_with(network_args(.Some(doc.clone()), "never"), dir.path())?.starts_with("$doc: ")
+        assert trouble_with(network_args(.None, "never"), "${dir.path()}/nowhere")?.contains("nowhere")
+        let info = try {
             run_net_info(NetInfoArgs { net: doc })?
-            assert false
-        } catch { net.NetError.NotANetwork => {}, _ => { assert false } }
+            "it is a network"
+        } catch {
+            net.NetError.NotANetwork => "it is none"
+            e => fail e
+        }
+        assert info == "it is none"
     }
 }
 
