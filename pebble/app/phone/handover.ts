@@ -20,12 +20,14 @@ export class Handover {
   private readonly store: Store;
   private readonly walks: Walks;
   private readonly routes: Routes;
-  /** The crc of each that was offered, or null until Bushline has asked. */
+  /** The crc of each that was offered, or null until this run of the script has made an offer. */
   private offered: { [id: number]: number } | null = null;
   /** What is being sent. It stays as it was offered, though the walk may lose detail meanwhile. */
   private going: { id: number; bytes: Uint8Array } | null = null;
   private said: Uint8Array | null = null;
+  /** The pieces that follow it. An offer that is due comes after them, for a request for more must not cost Bushline the news. */
   private next: Uint8Array[] = [];
+  private due = false;
   private turn = 0;
 
   constructor(radio: Radio, store: Store, walks: Walks, routes: Routes) {
@@ -40,8 +42,8 @@ export class Handover {
     const what = body.u8(), about = body.u32();
     if (what === HAVE) {
       this.meet(about);
-      this.say([this.offer()]);
-    } else if (what === SEND) this.say(this.pieces(about, body.u32(), body.u8()) ?? [this.offer()]);
+      this.say(null);
+    } else if (what === SEND) this.say(this.pieces(about, body.u32(), body.u8()));
     else if (what === GIVEN) {
       this.walks.give(about);
       this.routes.give(about);
@@ -51,17 +53,19 @@ export class Handover {
 
   /** The watch has passed this on. */
   passed(body: Reader): void {
-    if (this.said && body.take(body.left).join() === this.said.join()) this.goOn();
+    if (body.take(body.left).join() !== this.said?.join()) return;
+    if (this.said[0] === HAVE) this.due = false;
+    this.goOn();
   }
 
-  /** There may be something new, which Bushline is told of if it has asked. */
+  /** There may be something new, which Bushline is told of if it has ever asked. */
   more(): void {
-    const before = this.offered;
-    if (!before) return;
-    const offer = this.offer(), now = this.offered!;
-    if (!Object.keys(now).some((id) => now[+id] !== before[+id])) return;
-    this.next.push(offer);
-    if (!this.said) this.goOn();
+    if (this.store.get('library') === null) return;
+    const before = this.offered ?? {};
+    this.offer();
+    if (!Object.keys(this.offered!).some((id) => this.offered![+id] !== before[+id])) return;
+    this.due = true;
+    if (this.said?.[0] !== SEND) this.goOn();
   }
 
   /** What was given to another library is new to this one. */
@@ -108,14 +112,15 @@ export class Handover {
     return all.length ? all : null;
   }
 
-  /** In the place of all that was still to be said. */
-  private say(all: Uint8Array[]): void {
-    this.next = all;
+  /** These pieces in the place of the last, or an offer. */
+  private say(pieces: Uint8Array[] | null): void {
+    this.next = pieces ?? [];
+    this.due ||= !pieces;
     this.goOn();
   }
 
   private goOn(): void {
-    this.said = this.next.shift() ?? null;
+    this.said = this.next.shift() ?? (this.due ? this.offer() : null);
     this.turn++;
     if (this.said) this.send(this.said, this.turn, 0);
   }

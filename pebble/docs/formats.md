@@ -249,8 +249,8 @@ u8 1;  u32 id, u32 from, bytes            a piece, of 200 bytes but for the last
 ```
 
 - **What it offers** are its walks, the newest first, and then its routes. An id is that of LIST. The CRC-32 (IEEE) is of all the bytes of one. A walk with no line is not offered, nor the one being recorded.
-- **It offers** when it is asked, when it is asked for a piece of something else than it last offered, and by itself when a walk has ended or a route was added, if it has been asked since it started.
-- **It says one thing at a time.** It hears `0x4b` too, so it knows what the watch has passed on, and says it again if that does not come: after 1.2 seconds, then twice as long each time, six times in all. So a piece can come twice, and one asked for can come after Bushline has asked again. A new request takes the place of what was still to be sent.
+- **It offers** when it is asked, when it is asked for a piece of something else than it last offered, and by itself when a walk has ended or a route was added, once a Library has ever asked.
+- **It says one thing at a time.** It hears `0x4b` too, so it knows what the watch has passed on, and says it again if that does not come: after 1.2 seconds, then twice as long each time, six times in all. So a piece can come twice, and one asked for can come after Bushline has asked again. A new request takes the place of the pieces still to be sent. An offer still to be made comes after them.
 - **After 2** that one is not offered again to the same library. To another number everything is new.
 - **A walk that loses detail** to make room, or is given another name, has another CRC, and is then to be taken from its first byte. While the script goes on running, one that it has begun to send stays as it was offered.
 - **Bushline** speaks only when it owes the watch nothing and has heard no other question for a second. It asks once each time the watch's app opens, and again when it has everything if the list was full.

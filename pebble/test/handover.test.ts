@@ -31,7 +31,7 @@ const offerOf = (body: Reader): Offer[] => {
 };
 
 let hear: (type: number, body: Uint8Array) => void;
-let passes: () => boolean;                     // whether the watch has nothing else to do
+let passes: (body?: number[]) => boolean;      // whether the watch has nothing else to do. `body` is what the script says
 let bushline: (body: Reader) => void;          // hears what is passed on
 let sent: number;                              // lines that the script has sent
 
@@ -47,7 +47,7 @@ beforeEach(() => {
       done();
       if (Type !== TELL.line) return;
       sent++;
-      if (!passes()) return;
+      if (!passes(Body)) return;
       // Both hear what the watch says.
       setTimeout(() => { hear(ASK.line | BY_APP, Uint8Array.from(Body)); bushline(new Reader(Uint8Array.from(Body))); }, 50);
     },
@@ -195,6 +195,30 @@ test('a long list goes over in parts, and a walk that ends is offered at once', 
   hear(ASK.walk, walkBody(WALK.ended, DAWN + 30 * 86400));
   while (bush.has.size < 21) await wait(0.05);
   assert.deepEqual(bush.heard[bush.heard.length - 1].map((offer) => offer.id), [DAWN + 30 * 86400]);
+  bush.close();
+});
+
+test('a walk that ends is offered soon, though another is on its way or the script has just started', async () => {
+  let { walks } = script();
+  const bush = library(5), later = DAWN + 86400, last = DAWN + 2 * 86400;
+  const comes = async (id: number) => { for (let i = 0; i < 400 && !bush.has.has(id); i++) await wait(0.05); return bush.has.has(id); };
+  record(walks, DAWN, 30000);
+  hear(ASK.walk, walkBody(WALK.ended, DAWN));
+  bush.open();
+  while (bush.pieces() < 6) await wait(0.05);
+  // The watch is busy when it is told, and Bushline asks for more of the first before it is told again.
+  let lost = 0;
+  passes = (body) => body?.[0] !== 0 || lost++ > 0;
+  record(walks, later, 3600);
+  hear(ASK.walk, walkBody(WALK.ended, later));
+  assert.ok(await comes(DAWN) && await comes(later));
+  assert.ok(lost > 1);
+  await wait(3);
+  // Bushline has no reason to ask again.
+  ({ walks } = script());
+  record(walks, last, 3600);
+  hear(ASK.walk, walkBody(WALK.ended, last));
+  assert.ok(await comes(last));
   bush.close();
 });
 
