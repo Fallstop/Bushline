@@ -69,14 +69,14 @@ priv fn ink_nearest(inks: [Named<topo.Colour>], c: Printed) -> (u64, f64) {
     let (at, best, strength) = (0u64, -1.0f64, 0.0f64)
     for i in 0..inks.len() {
         let full = ink_depth(ink_printed(inks[i].value))
-        let dot = ink_dot(depth, full)
-        let square = ink_dot(full, full)
+        let (dot, length) = (ink_dot(depth, full), ink_dot(full, full).sqrt())
         // The angle between the two says how alike the hues are.
-        let likeness = dot / (ink_dot(depth, depth).sqrt() * square.sqrt()).max(1e-9)
+        let likeness = dot / (ink_dot(depth, depth).sqrt() * length).max(1e-9)
         if likeness >= best {
             at = i
             best = likeness
-            strength = dot / square.max(1e-9)
+            // The root is squared again on purpose: the last bit decides which of two full strength colours comes first.
+            strength = dot / (length * length).max(1e-9)
         }
     }
     (at, strength.clamp(0.0, 1.0))
