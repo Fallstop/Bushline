@@ -94,7 +94,7 @@ Keep dropped objects and release directories until in-flight reads have drained.
 
 ### How requests are answered
 
-The process that is started serves nothing itself. It opens the port and starts the workers, which share it, and starts another when one ends. A worker that dies takes its own connections along and nobody else's. `SIGTERM` closes the port for all of them, and they finish as described above.
+The process that is started serves nothing itself. It opens the port and starts the workers, which share it, and starts another when one ends, more and more slowly (up to five seconds) if new ones die young or cannot be started. It says so on standard error. A worker that dies takes its own connections along and nobody else's. `SIGTERM` closes the port for all of them, and they finish as described above.
 
 A worker is one thread that owns its connections (HTTP/1.1 or HTTP/2, at most 10,000) and all it has cached, so nothing in it is locked, and 16 threads that wait for the disk and compress. The thread answers a request at once when everything for it is in memory: the snapshot, the open archive, its directory and the tile's pages in the page cache (`preadv2` with `RWF_NOWAIT`, for tiles up to 1 MiB). Whatever would have to wait for the disk goes to the other threads, and requests for the same thing wait for it together. On a file system that cannot tell what is cached, such as tmpfs or overlayfs, every first read goes that way.
 

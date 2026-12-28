@@ -92,6 +92,8 @@ priv fn run_server(store: str, listen: str, workers: Option<u64>)
         std.sys.ProcSys, std.os.Libc, Kernel,
     }
     fails { std.sys.IoError, StoreError } {
+    // Whoever reads the log may go away. Then writing it fails, and that is all.
+    std.sys.Process.ignore_sigpipe()
     let .Some(given) = std.sys.Env.var(LISTENER_VARIABLE) else {
         // Workers inherit it.
         raise_open_files()

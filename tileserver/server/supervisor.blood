@@ -39,7 +39,16 @@ pub fn supervise(listener: std.os.Fd, count: u64)
                 stopping = std.sys.Signals.wait(signals, .Some(std.num.min(50_000_000u64 << quick.to_u64(), LONGEST_PAUSE_NS)))? is .Some(_)
                 if stopping { break }
             }
-            let gone = std.mem.replace(mut workers[i], start_worker(command, quick)?)
+            let next = try { start_worker(command, quick)? } catch {
+                std.sys.IoError { kind, .. } => {
+                    // No memory or no process to spare, it may be. The other workers go on, and this one gets its turn again.
+                    std.sys.Stdio.eprintln("bushline-tiles: no worker could be started: ${io_fault(kind)}")
+                    workers[i].born = std.sys.Clock.now()
+                    workers[i].quick = quick
+                    continue
+                },
+            }
+            let gone = std.mem.replace(mut workers[i], move next)
             let _ = gone.child.close_exit()?
         }
     }
