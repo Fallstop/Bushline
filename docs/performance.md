@@ -100,6 +100,7 @@ Contributors (MB as stored):
   - With the x86 filter: release APK 54.6 MB and AAB 32.4 MB (three ABIs).
   - Dropping 32-bit ARM as well removed its 9.61 MB `libmaplibre.so` from each APK. The 54.6 MB and 45.4 MB APK sizes straddle the W2 and W3 merges, so they do not differ by exactly that.
   - 2026-12-29, unsigned, with the vector Topo library in Blood alone: release APK 37.4 MB to 30.2 MB (37,418,161 to 30,159,908 B), AAB 32.9 MB to 30.0 MB (32,903,705 to 30,031,548 B). For arm64-v8a the library went from 2,395,944 to 1,725,224 B; the x86_64 one, 6,571,688 B, is gone, as Blood 0.0.25 does not compile for Android on x86_64.
+  - With arm64-v8a libraries alone, the same day: release APK 18.3 MB (18,258,609 B), AAB 19.4 MB (19,444,713 B), both unsigned.
 
 ## Emulator (secondary)
 

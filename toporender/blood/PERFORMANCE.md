@@ -370,7 +370,7 @@ round, so rows differ by the noise between sessions too.
   shows half a second sooner. On a second visit it is no later.
 - **Workers' memory on the web** at the first view of Topo250: 74 MB against 50. After moving about it is less.
 - **The GPU process in Chrome** holds 5 to 11 MB more after the moves, on the desktop.
-- **No x86_64.** Blood 0.0.25 does not compile for Android on it, so an app that runs as x86_64 has no Topo.
+- **No x86_64.** Blood 0.0.25 does not compile for Android on it, so the app is for arm64 alone and an emulator translates it.
 - **The web needs WebAssembly SIMD**, and draws with WebGL2 only. The Rust module ran without SIMD and could use WebGPU.
 
 ## Known limits

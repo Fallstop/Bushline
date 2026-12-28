@@ -15,8 +15,8 @@ frame. The raster Topo50 tiles are no longer drawn, downloaded or offered. Measu
 | Library | `toporender/blood/app` (`libbushline_topo.so`) | Written in Blood, with everything below in it. Answers Kotlin (JNI) and MapLibre: settings, packs, the threads that fetch and prepare tiles, and what stops when the renderer fails. Also finds the way over the [walking network](../toporender/NETWORK.md) and draws the closer tiles of the [Pebble watch's map](pebble-link.md#closer-tiles). |
 | Renderer | `toporender/blood/topo`, `vulkan` | Decodes and meshes the tiles, draws the map into cells on MapLibre's own Vulkan device and places the cells in MapLibre's render pass. |
 
-The library is for arm64-v8a. Blood 0.0.25 does not compile for Android on x86_64, so an app that runs as x86_64 has no
-Topo, no routes over the walking network and no closer tiles for the watch.
+The library is for arm64-v8a, and so is the whole app: Blood 0.0.25 does not compile for Android on x86_64. An emulator
+[translates it](#on-an-emulator).
 
 Topo250 is drawn below zoom 11.1 and Topo50 above 11.4, as on the web map, and nothing wider than
 640 ground metres per device pixel (about zoom 5 on a phone), where the vector backdrop shows.
@@ -179,6 +179,20 @@ Both native outputs stay out of git. A build without `libbushline_topo.so`, or w
 and checks its SHA-256; `build.sh` and CI both use it. The library with its symbols stays in
 `build/native-topo/symbols`, with the build ID of the stripped one, for profiles and crash dumps. The same
 source gives the same library, whatever folder it is built in.
+
+## On an emulator
+
+The app's own libraries are for arm64-v8a. An emulator on an x86_64 computer needs a system image that translates them.
+Android 16's with Google APIs does, and is the only one tried:
+
+```sh
+sdkmanager 'system-images;android-36;google_apis;x86_64'
+avdmanager create avd --name Bushline --package 'system-images;android-36;google_apis;x86_64' --device pixel_6a
+adb shell getprop ro.product.cpu.abilist     # has to name arm64-v8a, here "x86_64,arm64-v8a"
+```
+
+An image that does not name it refuses the install. Topo, routes along tracks and saved areas work translated. Frame
+times there say nothing about a phone.
 
 ## Testing on a desktop
 

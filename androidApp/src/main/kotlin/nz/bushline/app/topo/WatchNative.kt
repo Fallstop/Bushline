@@ -7,7 +7,7 @@ package nz.bushline.app.topo
 interface WatchDrawing {
     /**
      * A kit for the pack whose file starts with [head], or 0 if it cannot draw the watch's map: the pack does not say what
-     * print hides (toporender/style/README.md), or this build has no renderer for the watch, as on emulators.
+     * print hides (toporender/style/README.md), or this build has no renderer for the watch.
      */
     fun open(head: ByteArray): Long
 

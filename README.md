@@ -70,7 +70,7 @@ For one 2.7 × 3.0 km Wellington area with all five layers, Android kept 25.24 M
 
 ## Build and run
 
-You need JDK 21 and the Android SDK (platform 37, build-tools 36). App builds use Bushline's native AVIF decoder by default. First build its pinned MapLibre dependency on Linux x86_64 with Python 3, uv, Git, CMake 3.25+, Ninja, NASM and NDK 28.2.13676358; see the [native build recipe](tooling/maplibre/README.md). CI performs this step too. Dependencies and build outputs stay outside git.
+You need JDK 21 and the Android SDK (platform 37, build-tools 36). App builds use Bushline's native AVIF decoder by default. First build its pinned MapLibre dependency on Linux x86_64 with Python 3, uv, Git, CMake 3.25+, Ninja and NDK 28.2.13676358; see the [native build recipe](tooling/maplibre/README.md). CI performs this step too. Dependencies and build outputs stay outside git.
 
 The app reads its tile server from the Gradle property `bushline.apiOrigin`. Keep the real origin out of the repository. Either set `bushline.apiOrigin` in `~/.gradle/gradle.properties`, or keep it as `BUSHLINE_API_ORIGIN` in the ignored `.env` (see `.env.example`) and pass it with `-P`. Gradle does not read `.env` itself.
 
@@ -86,7 +86,7 @@ set -a; . ./.env; set +a
 
 Rerun the native recipe after changing its sources or pins, or after deleting `build/native-maven`; cached native objects make unchanged builds incremental. `-Pbushline.nativeAvif=false` selects upstream MapLibre for controlled comparisons without the native build step; its Android 13 decoder loses alpha on the tested phone.
 
-An emulator that runs the app as x86_64 has no Topo map and no routes along tracks, as that library is for arm64 only.
+The app is for arm64. An emulator on an x86_64 computer needs a system image that translates arm64 code, as Android 16's with Google APIs does: see [On an emulator](docs/vector-topo.md#on-an-emulator).
 
 A fresh install needs an origin for national map data. Debug builds also accept `http://127.0.0.1:8088` for a local tile server (with `adb reverse tcp:8088 tcp:8088` on an emulator). The server is in `tileserver/`, but its tile store is not in the repository: you build one with the pipelines. See [tile-server.md](docs/tile-server.md).
 

@@ -1,6 +1,6 @@
 # Release build
 
-Current Android builds target API 37 and support API 33 and above on arm64-v8a and x86_64; the vector Topo library is for arm64-v8a alone ([vector-topo.md](vector-topo.md)). The November device checks below document earlier revisions. See [current measurements](field-performance.md) for the new package and device checks.
+Current Android builds target API 37 and support API 33 and above on arm64-v8a. The November device checks below document earlier revisions. See [current measurements](field-performance.md) for the new package and device checks.
 
 ## Building
 
@@ -46,7 +46,7 @@ The device checks below used a throwaway RSA-3072 key, made with `keytool -genke
 - **MapLibre Native 13.7.1.** The AAR's consumer rules keep only a handful of classes, but the C++ side (jni.hpp) looks up Java classes, fields, constructors and callbacks by name. Bushline keeps `org.maplibre.android.**` whole. It costs 0.57 MB of dex (3.55 MB against 2.98 MB with only the library's own rules, measured on this build). A narrower rule set would need every JNI path exercised, including rare error callbacks, and a crash there would only show up in the field.
 - `SourceFile` and `LineNumberTable` are kept so stack traces map back with `build/outputs/mapping/release/mapping.txt`. **Archive that file with every signed APK or AAB, named by versionCode.** Each build writes its own mapping. The `mapping.txt` that CI uploads comes from an unsigned smoke build and is kept for 14 days, so it is not the one for a shipped build. Play also receives the mapping inside an AAB.
 
-A normal build contains arm64-v8a and x86_64. An Android App Bundle lets Play select the matching ABI and resources. For a smaller local phone install add `-Pbushline.benchmarkAbi=arm64-v8a` to `:androidApp:assembleBenchmark`. Use `x86_64` for a compatible emulator. This switch affects only the benchmark APK. Check the selected libraries with `aapt dump badging` before installing.
+Every build contains the libraries for arm64-v8a alone. An emulator needs an image that [translates arm64 code](vector-topo.md#on-an-emulator).
 
 ## Open-source notices
 

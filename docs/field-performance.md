@@ -166,7 +166,7 @@ Use a dedicated test device, an HTTPS origin and a current release. The commands
 
 ```sh
 ./gradlew -Pbushline.apiOrigin="$BUSHLINE_API_ORIGIN" -Pbushline.testBuildType=benchmark \
-  -Pbushline.benchmarkAbi=arm64-v8a -Pbushline.testAssets=build/reference-fixture/assets \
+  -Pbushline.testAssets=build/reference-fixture/assets \
   :androidApp:assembleBenchmark :androidApp:assembleBenchmarkAndroidTest
 adb -s "$ANDROID_SERIAL" install -r androidApp/build/outputs/apk/benchmark/androidApp-benchmark.apk
 adb -s "$ANDROID_SERIAL" install -r androidApp/build/outputs/apk/androidTest/benchmark/androidApp-benchmark-androidTest.apk

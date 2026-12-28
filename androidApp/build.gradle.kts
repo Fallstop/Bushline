@@ -62,8 +62,8 @@ android {
         versionName = appVersion
         testInstrumentationRunner = "nz.bushline.app.BushlineTestRunner"
         testProguardFiles("proguard-android-test.pro")
-        // Support 64-bit phones and x86_64 emulators; each 32-bit renderer adds another 10-13 MB.
-        ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
+        // Phones are arm64, and the Topo library can only be built for it. MapLibre's own package has three more ABIs.
+        ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "NATIVE_AVIF", nativeAvif.toString())
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
     }
@@ -123,16 +123,6 @@ android {
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
     testOptions { unitTests.isReturnDefaultValues = true }
-}
-
-// A locally installed benchmark APK can omit the other device's renderer and decoder.
-// Keep both architectures in the release bundle. Play splits that bundle per device.
-providers.gradleProperty("bushline.benchmarkAbi").orNull?.let { abi ->
-    val supportedAbis = android.defaultConfig.ndk.abiFilters
-    require(abi in supportedAbis) { "Choose a benchmark ABI from $supportedAbis" }
-    androidComponents.onVariants(androidComponents.selector().withBuildType("benchmark")) { variant ->
-        for (other in supportedAbis - abi) variant.packaging.jniLibs.excludes.add("lib/$other/*.so")
-    }
 }
 
 // Instrumentation is a separate R8 graph. Preserve just the host ABI its bytecode references.
