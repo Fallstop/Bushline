@@ -2,6 +2,7 @@ package nz.bushline.app.shell
 
 import nz.bushline.app.tracking.SectionDraft
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.tracking.SessionState
 
 /** Sheet heights: Peek is a one-glance summary, Half adds details, Full is for reading. */
 enum class Detent { Peek, Half, Full }
@@ -171,6 +172,16 @@ data class ShellState(
     }
 
     fun recordingHome(): ShellState = home().copy(interrupted = checkpoint?.copy(editing = null))
+
+    /**
+     * What this screen does when a recording goes [from] one state [to] another, whichever button did it: here, in
+     * the notification or on a watch. Carrying on centres the map again, but never under a line being drawn.
+     */
+    fun recordingTurned(from: SessionState?, to: SessionState?): ShellState = when (to) {
+        SessionState.ACTIVE -> if (from == SessionState.PAUSED && !planning) copy(keepCentred = true) else this
+        SessionState.PAUSED -> this
+        else -> if (confirm == Confirm.EndRecording) copy(confirm = null) else this
+    }
 
     fun resumeInterrupted(): ShellState {
         val drawing = interrupted ?: return this

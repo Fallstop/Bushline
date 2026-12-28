@@ -1,5 +1,6 @@
 package nz.bushline.app
 
+import nz.bushline.app.shell.Confirm
 import nz.bushline.app.shell.Detent
 import nz.bushline.app.shell.ListSort
 import nz.bushline.app.shell.ListView
@@ -9,7 +10,9 @@ import nz.bushline.app.shell.Route
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.shell.grabLabel
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.tracking.SessionState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -47,6 +50,18 @@ class ShellStateTest {
         assertEquals(draft, race.checkpoint)
         assertEquals(other, race.copy(interrupted = null).checkpoint)
         assertEquals(draft, race.resumeInterrupted().plan)
+    }
+
+    @Test fun aWalkTurnedFromAWatchLeavesTheScreenAsItsOwnButtonsDo() {
+        val asked = ShellState(confirm = Confirm.EndRecording)
+        assertNull(asked.recordingTurned(SessionState.ACTIVE, SessionState.STOPPED).confirm)
+        assertNull(asked.recordingTurned(SessionState.PAUSED, null).confirm)
+        assertSame(asked, asked.recordingTurned(SessionState.ACTIVE, SessionState.PAUSED))
+        assertEquals(Confirm.DiscardPlan, ShellState(confirm = Confirm.DiscardPlan).recordingTurned(SessionState.ACTIVE, SessionState.STOPPED).confirm)
+
+        assertTrue(ShellState().recordingTurned(SessionState.PAUSED, SessionState.ACTIVE).keepCentred)
+        assertFalse(ShellState().recordingTurned(null, SessionState.ACTIVE).keepCentred)
+        assertFalse(ShellState().startPlan(PlanDraft()).recordingTurned(SessionState.PAUSED, SessionState.ACTIVE).keepCentred)
     }
 
     @Test fun opensOnTheMapAtPeek() {

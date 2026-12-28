@@ -261,8 +261,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         // The service owns its own GPS demand. A camera lock requested during a walk
         // must never leave a location request running after the walk.
         viewModelScope.launch {
+            var last: SessionState? = null
             graph.sessions.state.map { it?.state }.distinctUntilChanged().collect { state ->
                 if (state != SessionState.ACTIVE && !_state.value.locate) releaseCamera()
+                val from = last.also { last = state }
+                update { it.recordingTurned(from, state) }
             }
         }
     }
