@@ -71,7 +71,7 @@ fun ColumnScope.OpenSourceNotices() {
                 "\n\n" + context.asset("notices/dav1d.txt") + "\n\n" + context.asset("notices/libyuv.txt")
         }
     }
-    Expandable("Topo renderer · Blood, musl, FDLIBM and ruzstd") { context.asset("notices/topo-renderer.txt") }
+    Expandable("Topo renderer · Blood, musl, FDLIBM and msun") { context.asset("notices/topo-renderer.txt") }
     Expandable("MapLibre Android Gestures") { context.asset("notices/maplibre-gestures-android.md") }
     Expandable("Protocol Buffers (in Preferences External Protobuf)") { context.asset("notices/protobuf.txt") }
     Expandable("Public Suffix List (in okhttp) · MPL-2.0") {
