@@ -142,6 +142,23 @@ test "part of a picture is the same as in the whole" {
     }
 }
 
+/// A line with dashes and gaps of these lengths.
+fn track_dashed(lengths: [f64]) -> Picture {
+    let b = Workbench.new()
+    for l in lengths { b.scene.dashes.push(l) }
+    let pen = carto.Pen { colour: opaque(0, 0, 0), width: 2.0, cap: .Butt, join: .Miter, dash_offset: 1.0 }
+    let track = b.run([(2.0, 6.0), (22.0, 6.0)])
+    b.add(0, .Overprint, .Stroke { pen, closed: false, dashes: topo.Span { start: 0, end: lengths.len().to_u32() }, lines: track })
+    b.drawn(small_window(), .Print)
+}
+
+test "dashes that lead nowhere are a whole line" {
+    let whole = track_dashed([])
+    assert track_dashed([0.0, 0.0]) == whole && track_dashed([5.0]) == whole
+    assert track_dashed([5.0, -1.0]) == whole && track_dashed([-5.0, 2.0, 5.0, 2.0]) == whole
+    assert track_dashed([4.0, 2.0]) != whole
+}
+
 test "an empty scene is white paper" {
     assert Workbench.new().drawn(Window { height: 17, ..small_window() }, .Print).rgb == Vec.filled(3 * 24 * 17, 255)
 }

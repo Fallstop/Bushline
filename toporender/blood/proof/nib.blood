@@ -35,9 +35,10 @@ priv fn nib_set(mut p: Nib, width: f64, cap: topo.Cap, join: topo.Join, scale: f
     p.half = width / 2.0
     p.cap = cap
     p.join = join
-    // An edge across a turn `t` of a circle of radius `r` lies r (1 - cos(t / 2)) inside it.
+    // An edge across a turn `t` of a circle of radius `r` lies r (1 - cos(t / 2)) inside it. No more than a quarter turn,
+    // as corners that turn less are drawn as points, and the point of a hairpin would reach far out.
     let r = (p.half * scale).max(CURVE_ERROR)
-    p.turn = 2.0 * (1.0 - CURVE_ERROR / r).acos()
+    p.turn = (2.0 * (1.0 - CURVE_ERROR / r).acos()).min(std.f64.HALF_PI)
     p.turn_cos = p.turn.cos()
 }
 

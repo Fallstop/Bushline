@@ -26,8 +26,6 @@ fn drawn_run(points: [topo.Ground], closed: bool, dashes: Vec<f64>, reach: f64) 
 test "a ring that leaves the picture comes back as one run through its first point" {
     let ring = ground_ring()
     assert runs_of(drawn_run(ring, true, [], 11.0)) == 1
-    // Dashes start where the ring does, so that is where it is cut.
-    assert runs_of(drawn_run(ring, true, [3.0, 2.0], 11.0)) == 2
     // A ring that is never out of sight is closed.
     assert runs_of(drawn_run(ring, true, [], 1e6)) == 1
 }
@@ -43,6 +41,15 @@ test "a ring with one way out of sight is not closed" {
     assert covered(got, 60, 60, 60) == covered(drawn_run(far, true, [], 1e6), 60, 60, 60)
 }
 
+test "a dashed ring is joined where it begins, though it leaves the picture" {
+    // 1180 round, so it begins 1.5 into a dash and ends 11.5 into one.
+    let ring = [topo.Ground { x: 10.3, y: 49.7 }, topo.Ground { x: 50.3, y: 49.7 }, topo.Ground { x: 50.3, y: -500.3 }, topo.Ground { x: 10.3, y: -500.3 }]
+    let got = covered(drawn_run(ring, true, [20.0, 10.0], 11.0), 60, 60, 60)
+    // The middle of this sample is in the mitre of the corner, and just out of reach of round ends.
+    assert got[8 * 60 + 8]
+    assert !covered(drawn_run(ring, false, [20.0, 10.0], 11.0), 60, 60, 60)[8 * 60 + 8]
+}
+
 test "what is out of sight changes nothing" (seed: u64) {
     let rng = std.rand.seeded(seed)
     for trial in 0..60 {
@@ -51,14 +58,17 @@ test "what is out of sight changes nothing" (seed: u64) {
         for _ in 0..2 + rng.below(9) {
             points.push(topo.Ground { x: 30.0 + rng.range_f64(-reach, reach), y: 30.0 + rng.range_f64(-reach, reach) })
         }
-        // A dashed ring that is cut keeps a gap between the ends it began with, so it is left out.
-        let closed = trial % 4 == 0
+        let closed = trial % 2 == 0
         let dashes: Vec<f64> = if trial % 4 < 2 { [] } else { [7.0, 4.0] }
         let cut = covered(drawn_run(points, closed, dashes, 11.0), 60, 60, 60)
         let whole = covered(drawn_run(points, closed, dashes, 1e6), 60, 60, 60)
-        // An edge that is cut elsewhere has another end to round to a 64th, which can tip a sample or two.
-        let tipped: u64 = 0
-        for i in 0..3600 { if cut[i] != whole[i] { tipped += 1 } }
-        assert tipped <= 6
+        // An edge that is cut elsewhere has another end to round to a 64th, which can tip samples along it, but never two
+        // by two of them.
+        for y in 1..60 {
+            for x in 1..60 {
+                let i = 60 * y + x
+                assert ![i, i - 1, i - 60, i - 61].all { k => cut[k] != whole[k] }
+            }
+        }
     }
 }

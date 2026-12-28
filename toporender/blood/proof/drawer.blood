@@ -51,10 +51,8 @@ priv fn drawer_mark(mut d: Drawer, mut plan: Plan, stock: Stock, s: carto.Scene,
             let ink = press_ink(press, pen.colour)
             if ink is .Nothing { return }
             d.dashes.clear()
-            // Fewer than a dash and its gap, or half a pair, is a whole line.
-            if dashes.len() >= 2 && dashes.len() % 2 == 0 {
-                for i in dashes.start..dashes.end { d.dashes.push(s.dashes[i] * f.px_per_mm) }
-            }
+            let lengths = s.dashes.view_of()[dashes.start..dashes.end]
+            if can_dash(lengths) { for l in lengths { d.dashes.push(l * f.px_per_mm) } }
             nib_set(mut d.nib, pen.width * f.px_per_mm, pen.cap, pen.join, 1.0)
             let reach = (pen.width * 2.0 + 1.0) * f.px_per_mm
             let offset = pen.dash_offset * f.px_per_mm
@@ -77,6 +75,11 @@ priv fn drawer_mark(mut d: Drawer, mut plan: Plan, stock: Stock, s: carto.Scene,
             drawer_letters(mut d, mut plan, alphabet, set, f, 0.0, press_ink(press, colour))
         }
     }
+}
+
+/// Whether these are dashes and gaps in pairs, some of them longer than nothing. Anything else is a whole line.
+priv fn can_dash(lengths: [f64]) -> bool {
+    lengths.len() % 2 == 0 && lengths.any { l => l > 0.0 } && !lengths.any { l => l < 0.0 }
 }
 
 /// What the colours of a mark are drawn as.

@@ -72,6 +72,15 @@ test "a mitre too long is cut off" {
     for y in 0..60 { assert !got[y * 60 + 33] }
 }
 
+test "a thin hairpin has no point, whatever its corners are" {
+    // It lies along the middles of the samples of a row, so that a point would show.
+    for join in [topo.Join.Miter, topo.Join.Round, topo.Join.Bevel] {
+        let got = drawn_line([spot(10.0, 30.5), spot(30.0, 30.5), spot(10.0, 30.51)], false, 0.1, .Butt, join)
+        assert got[30 * 60 + 20]
+        for x in 31..60 { assert !got[30 * 60 + x] }
+    }
+}
+
 test "a line that goes nowhere is a dot, if its ends stand out" {
     let nowhere = [spot(30.0, 30.0), spot(30.0, 30.0)]
     assert drawn_size(nowhere, .Butt) == 0

@@ -19,15 +19,16 @@ test "each dash lies where its length says" (seed: u64) {
         let points = [any_spot(mut rng, 30.0) for _ in 0..2 + rng.below(5)]
         let lengths = [rng.range_f64(0.5, 9.0) for _ in 0..2 + 2 * rng.below(2)]
         let offset = rng.range_f64(-20.0, 20.0)
-        let closed = trial % 2 == 0
+        // Every other one is a ring.
+        if trial % 2 == 0 { points.push(points[0]) }
         let o = outline_new()
-        outline_dash(mut o, points, closed, lengths, offset)
+        outline_dash(mut o, points, lengths, offset)
+        if trial % 2 == 0 { outline_join_ends(mut o, points[0]) }
         // Walk the line, and see whether a dash runs there.
-        let ways = if closed { points.len() } else { points.len() - 1 }
         let walked: f64 = 0.0
-        for i in 0..ways {
-            let a = points[i]
-            let b = points[(i + 1) % points.len()]
+        for i in 1..points.len() {
+            let a = points[i - 1]
+            let b = points[i]
             let length = (b.x - a.x).hypot(b.y - a.y)
             let step: f64 = 0.013
             while step < length {
@@ -67,12 +68,30 @@ fn on_outline(o: Outline, p: carto.Spot) -> bool {
     false
 }
 
+/// The dashes that have a way to go, as the places along them.
+fn dashes_of(o: Outline) -> Vec<Vec<carto.Spot>> { [outline_line_points(o, l).to_vec() for l in o.lines if l.end > l.start + 1] }
+
 test "a ring's first dash is one with its last" {
     let o = outline_new()
+    let ring = [spot(0.0, 0.0), spot(10.0, 0.0), spot(10.0, 10.0), spot(0.0, 10.0), spot(0.0, 0.0)]
     // Forty round, so four dashes of six and four gaps of four; the ring begins two into a dash.
-    outline_dash(mut o, [spot(0.0, 0.0), spot(10.0, 0.0), spot(10.0, 10.0), spot(0.0, 10.0)], true, [6.0, 4.0], 2.0)
-    let drawn = [l for l in o.lines if l.end > l.start]
+    outline_dash(mut o, ring, [6.0, 4.0], 2.0)
+    outline_join_ends(mut o, ring[0])
+    let drawn = dashes_of(o)
     assert drawn.len() == 4
-    let last = outline_line_points(o, drawn[3])
-    assert last == [spot(0.0, 2.0), spot(0.0, 0.0), spot(4.0, 0.0)]
+    assert drawn[3] == [spot(0.0, 2.0), spot(0.0, 0.0), spot(4.0, 0.0)]
+    // Dashes stay apart where the ring begins or ends in a gap, and one that goes all the way round keeps its ends.
+    let others: Vec<(f64, f64, f64, u64)> = [(6.0, 4.0, 7.0, 4), (6.0, 5.0, 0.0, 4), (50.0, 5.0, 0.0, 1)]
+    for (dash, gap, offset, count) in others {
+        outline_clear(mut o)
+        outline_dash(mut o, ring, [dash, gap], offset)
+        outline_join_ends(mut o, ring[0])
+        assert dashes_of(o).len() == count
+    }
+}
+
+test "a dash of no length is a dot, the first one too" {
+    let o = outline_new()
+    outline_dash(mut o, [spot(0.0, 0.0), spot(10.0, 0.0)], [0.0, 4.0], 0.0)
+    assert dashes_of(o) == [[spot(0.0, 0.0), spot(0.0, 0.0)], [spot(4.0, 0.0), spot(4.0, 0.0)], [spot(8.0, 0.0), spot(8.0, 0.0)]]
 }

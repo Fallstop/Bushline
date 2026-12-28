@@ -8,10 +8,12 @@ priv fn drawer_line(mut d: Drawer, mut plan: Plan, points: [topo.Ground], closed
     let ways = if closed { count } else { count - 1 }
     let dashed = !d.dashes.is_empty()
     let hidden = first_hidden(points, ways, f, reach)
-    // A ring is begun beyond a stretch that is out of sight, so that every corner in sight is joined. Dashes begin
-    // where the ring does, so a dashed ring that leaves the picture is not joined there.
-    let first = if closed && !dashed && hidden < ways { hidden } else { 0 }
+    let whole = closed && hidden == ways
+    // A ring is begun beyond a stretch that is out of sight, so that every corner in sight is joined. Dashes are
+    // counted from where the ring begins, so those are joined there at the end.
+    let first = if closed && !dashed && !whole { hidden } else { 0 }
     d.run.clear()
+    outline_clear(mut d.outline)
     let distance: f64 = 0.0
     let began: f64 = 0.0
     let from = frame_place(f, points[first])
@@ -24,15 +26,16 @@ priv fn drawer_line(mut d: Drawer, mut plan: Plan, points: [topo.Ground], closed
             }
             d.run.push(to)
         } else {
-            drawer_finish_run(mut d, mut plan, false, offset + began, ink)
+            drawer_finish_run(mut d, mut plan, closed, false, offset + began, ink)
         }
         if dashed { distance += (to.x - from.x).hypot(to.y - from.y) }
         from = to
     }
-    let whole = closed && hidden == ways
-    // The ring closes itself.
-    if whole { d.run.truncate(d.run.len() - 1) }
-    drawer_finish_run(mut d, mut plan, whole, offset + began, ink)
+    drawer_finish_run(mut d, mut plan, closed, whole, offset + began, ink)
+    if closed && dashed {
+        outline_join_ends(mut d.outline, frame_place(f, points[0]))
+        drawer_dashes(mut d, mut plan, ink)
+    }
 }
 
 /// The first of a line's straight ways that cannot be seen, or how many there are.
@@ -50,21 +53,28 @@ priv fn first_hidden(points: [topo.Ground], ways: u64, f: Frame, reach: f64) -> 
     a.x.max(b.x) >= -reach && a.x.min(b.x) <= f.width + reach && a.y.max(b.y) >= -reach && a.y.min(b.y) <= f.height + reach
 }
 
-priv fn drawer_finish_run(mut d: Drawer, mut plan: Plan, closed: bool, offset: f64, ink: Ink) {
-    if d.run.len() < 2 {
-        d.run.clear()
-        return
-    }
-    let here = grown(1.0, 1.0)
-    plan_begin(mut plan, ink, false)
+/// Draw the run at hand, of a ring where `closed` and all of it where `whole`. The dashes of a ring are only cut, as its
+/// last may go on into its first.
+priv fn drawer_finish_run(mut d: Drawer, mut plan: Plan, closed: bool, whole: bool, offset: f64, ink: Ink) {
+    if d.run.is_empty() { return }
     if d.dashes.is_empty() {
-        nib_line(mut d.nib, mut plan, here, d.run, closed)
+        // The ring closes itself.
+        if whole { d.run.truncate(d.run.len() - 1) }
+        plan_begin(mut plan, ink, false)
+        nib_line(mut d.nib, mut plan, grown(1.0, 1.0), d.run, whole)
     } else {
-        outline_clear(mut d.outline)
-        outline_dash(mut d.outline, d.run, closed, d.dashes, offset)
-        for l in d.outline.lines {
-            if l.end > l.start { nib_line(mut d.nib, mut plan, here, outline_line_points(d.outline, l), false) }
-        }
+        outline_dash(mut d.outline, d.run, d.dashes, offset)
+        if !closed { drawer_dashes(mut d, mut plan, ink) }
     }
     d.run.clear()
+}
+
+/// Draw the dashes at hand as one shape.
+priv fn drawer_dashes(mut d: Drawer, mut plan: Plan, ink: Ink) {
+    plan_begin(mut plan, ink, false)
+    for l in d.outline.lines {
+        // One that went nowhere, or that was joined to another, has no way in it.
+        if l.end > l.start + 1 { nib_line(mut d.nib, mut plan, grown(1.0, 1.0), outline_line_points(d.outline, l), false) }
+    }
+    outline_clear(mut d.outline)
 }
