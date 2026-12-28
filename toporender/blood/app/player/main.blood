@@ -1,0 +1,85 @@
+namespace app.player
+
+priv const USAGE: str = """
+    usage: player LIBRARY TOPO50.tpk TOPO250.tpk OUT           plays every scene and leaves the pictures in OUT, as rows of RGBA
+           player --cost LIBRARY TOPO50.tpk TOPO250.tpk OUT    times the layer, without the checks of Vulkan's validation layer
+    """
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    let cost = !args.is_empty() && args[0] == "--cost"
+    let words = if cost { args[1..] } else { args[..] }
+    if words.len() != 4 {
+        std.sys.Stdio.eprintln(USAGE)
+        return 2
+    }
+    provide { std.Unsafe } {
+        provide { vk.Api, vk.Memory, Checks, Formats, Linker, Loader, LayerCalls, GuestCalls, Meter } { play(words, cost) }
+    }
+}
+
+/// Answers the status to end with.
+priv fn play(args: [str], cost: bool) -> u8 needs { Around, Loader, std.sys.Process } {
+    let failures = stage_play(args, cost) catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("player: $path: $kind")
+            return 1
+        }
+        e => {
+            std.sys.Stdio.eprintln("player: $e")
+            return 1
+        }
+    }
+    say("$failures failed")
+    if failures > 0 { 1 } else { 0 }
+}
+
+/// Answers how many checks failed.
+priv fn stage_play(args: [str], cost: bool) -> u32 needs { Around, Loader, std.sys.Process } fails { PlayerError, std.sys.IoError } {
+    scarce_set(.Nothing)
+    let library = Library.load(args[0])?
+    std.sys.Fs.make_dir_all(args[3])?
+    let heads = Heads { main: pack_head(args[1])?, overview: pack_head(args[2])? }
+    let checked = !cost && validation_there()?
+    say(if checked { "validation is on, that of synchronization too" } else { "validation is OFF" })
+    let complaints: Option<Complaints> = if checked { .Some(Complaints.new()) } else { .None }
+    let guest = Guest.new(topo.PackFiles.open(args[1..3])?)
+    let rig = Rig.open(PORTRAIT, complaints) catch {
+        e => {
+            guest.release()
+            fail e
+        }
+    }
+    let s = Stage { rig: move rig, guest: move guest, library, heads, out: args[3].clone(), complaints }
+    errdefer s.release()
+    if cost { costs(mut s)? } else { scenes(mut s)? }
+    let failures = s.failures
+    s.release()
+    failures
+}
+
+priv fn scenes(mut s: Stage) needs { Around } fails { PlayerError, std.sys.IoError } {
+    let still = scene_pictures(mut s)?
+    scene_changes(mut s, still)?
+    scene_network(mut s, still)?
+    scene_pipelines(mut s, still)?
+    scene_leaving(mut s, still)?
+    scene_memory(mut s, still)?
+    scene_uncompiled(mut s, still)?
+    scene_told(mut s, still)?
+    scene_closing(mut s, still)?
+    s.renew()?
+    let said = s.said()
+    s.check("$said validation messages", said == 0)
+    scene_lost(mut s, still)?
+    scene_trap(mut s, still)?
+}
+
+/// The part of a pack that a layer is given: all before its first block.
+priv fn pack_head(file: str) -> Vec<u8> needs { std.sys.Fs } fails { PlayerError, std.sys.IoError } {
+    let fd = std.sys.Fs.open(file, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let prefix = std.sys.Fs.read_exact_at(fd, 0, topo.PACK_PREFIX)?
+    let len = topo.Pack.header_len(prefix) catch { _ => fail .Refused("a pack's first bytes") }
+    std.sys.Fs.read_exact_at(fd, 0, len)?
+}

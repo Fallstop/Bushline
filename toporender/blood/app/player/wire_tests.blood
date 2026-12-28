@@ -1,0 +1,11 @@
+namespace app.player
+
+test "the records are those of the library" {
+    assert std.mem.size_of<Table>() == std.mem.size_of<app.App>()
+    assert std.mem.size_of<Tile>() == std.mem.size_of<app.Tile>()
+    assert std.mem.size_of<LayerStats>() == std.mem.size_of<app.LayerStats>()
+    assert std.mem.size_of<Device>() == std.mem.size_of<app.WireDevice>()
+    assert std.mem.size_of<Frame>() == std.mem.size_of<app.WireFrame>()
+    assert std.mem.size_of<Order>() == std.mem.size_of<app.WireOrder>()
+    assert std.mem.size_of<Host>() == std.mem.size_of<app.Host>()
+}

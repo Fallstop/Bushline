@@ -1,0 +1,13 @@
+/// A program that plays MapLibre and the app to the library `app`, built for this machine, and checks what it draws and says.
+Package {
+    name: "app.player"
+    version: "0.1.0"
+    entry: "app.player.main"
+    deps: [Dep { name: "topo" }, Dep { name: "vulkan", allow_ffi: true }]
+    test_deps: [Dep { name: "app", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: [
+            "@indirect", "vk*", "player_*", "memcpy", "dlopen", "dlsym", "dlerror", "sched_yield", "clock_gettime", "setenv", "getenv"
+        ]
+    }
+}

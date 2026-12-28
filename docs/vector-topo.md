@@ -179,20 +179,19 @@ phones too, to compare the two or to go back. An app holds one of them, never bo
 
 ## Testing on a desktop
 
-`examples/maplibre` of `topo-android` plays MapLibre: its own Vulkan instance, device and render pass, and
-the callbacks in the order MapLibre makes them. It draws both packs, turns the surface, changes the render
-pass and the packs, removes and returns the layer, takes the network and the device away, spoils tiles and
-makes the renderer trap, and compares the pictures. With the Vulkan validation layers installed it also
-fails on any complaint of theirs, synchronisation included. It needs both packs as files.
+`toporender/blood/app/player` plays MapLibre and the app to the library that the app loads, built for a desktop: a Vulkan
+instance, device and render pass of its own, and the callbacks in the order MapLibre makes them. It draws both packs, turns the
+surface, changes the render pass and the packs, removes and returns the layer, and closes it while blocks are on their way. It
+takes away the network, the device, the GPU's memory and its pipelines, spoils tiles and makes the renderer trap. After each it
+compares the picture, byte for byte, and at the end no worker may be left. Under Vulkan's validation layer, which comes with
+Android's emulator, it also fails on any complaint, synchronisation included. It says so if it finds no such layer. It needs a
+GPU, and both packs as files.
 
 ```sh
 PATH="$(tooling/blood.sh):$PATH"
-cd toporender
-(cd blood && blood build app --release --lto full --emit cdylib -o out/libbushline_topo_blood.so)
-export TOPO_BLOOD_DIR="$PWD/blood/out" LD_LIBRARY_PATH="$PWD/blood/out"
-cargo run --release -p topo-android --no-default-features --features harness --example maplibre -- \
-    TOPO50.tpk TOPO250.tpk OUT
-(cd blood && blood test)
+toporender/blood/app/player/run.sh TOPO50.tpk TOPO250.tpk OUT           # the checks; pictures go to OUT as rows of RGBA
+toporender/blood/app/player/run.sh --cost TOPO50.tpk TOPO250.tpk OUT    # times and memory instead, without validation
+(cd toporender/blood && blood test)
 ```
 
 ## Measuring on a device

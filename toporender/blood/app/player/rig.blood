@@ -1,0 +1,200 @@
+namespace app.player
+
+// MapLibre's part: a device of its own, two frames in flight, and a pass that layers draw in. A failure here ends the
+// program, so nothing is given back after one.
+
+priv const FORMAT_D24S8: u32 = 129
+priv const FORMAT_D32S8: u32 = 130
+priv const SAMPLER_ANISOTROPY: u64 = 19
+priv const FENCE_SIGNALED: u32 = 1
+priv const FOR_EVER: u64 = 0xffff_ffff_ffff_ffff
+
+pub linear struct Rig {
+    nest: vulkan.Nest
+    device: Device
+    /// 0 without the validation layer.
+    messenger: u64
+    queue: u64
+    pool: u64
+    commands: [u64; 2]
+    fences: [u64; 2]
+    /// Which of the two is being made.
+    turn: u64
+    surface: Surface
+}
+
+priv fn vulkan_did(call: str, code: i32) fails { PlayerError } { if code < 0 { fail .Vulkan { call: call.clone(), code } } }
+
+/// A device with a surface of `size`. Its validation, if there is any, complains to `complaints`.
+pub fn Rig.open(size: Size, complaints: Option<Complaints>) -> Rig needs { vk.Api, vk.Memory, Checks, Formats } fails { PlayerError } {
+    let nest = vulkan.Nest.open()
+    let instance = rig_instance(mut nest, complaints.is_some())?
+    let messenger = match complaints { .Some(c) => c.messenger(instance)?, .None => 0 }
+    let physicals: [u64; 8] = [0; 8]
+    let count: u32 = 8
+    vulkan_did("vkEnumeratePhysicalDevices", vk.Api.physical_devices(instance, mut count, mut physicals))?
+    if count == 0 { fail .NoDevice }
+    let device = rig_device(mut nest, instance, physicals[0])?
+    let queue: u64 = 0
+    vk.Api.queue(device.device, device.family, 0, mut queue)
+    let pool = commands_pool(device)?
+    let commands = [commands_new(device, pool)?, commands_new(device, pool)?]
+    let fences: [u64; 2] = [0; 2]
+    for i in 0u64..2 {
+        vulkan_did("vkCreateFence", vk.Api.create_fence(device.device, vk.FenceCreateInfo { flags: FENCE_SIGNALED }, 0, mut fences[i]))?
+    }
+    Rig { nest, device, messenger, queue, pool, commands, fences, turn: 0, surface: surface_new(mut nest, device, size)? }
+}
+
+/// Give everything back. The validation layer complains of what a layer has left on the device.
+pub fn Rig.close(move r: Rig) needs { vk.Api, vk.Memory, Checks } {
+    let Rig { nest, device, messenger, pool, fences, surface, .. } = move r
+    let _ = vk.Api.device_wait_idle(device.device)
+    surface_drop(device, surface)
+    for fence in fences { vk.Api.destroy_fence(device.device, fence, 0) }
+    vk.Api.destroy_command_pool(device.device, pool, 0)
+    vk.Api.destroy_device(device.device, 0)
+    if messenger != 0 { Checks.destroy(Checks.find(device.instance, c"vkDestroyDebugUtilsMessengerEXT"), device.instance, messenger, 0) }
+    vk.Api.destroy_instance(device.instance, 0)
+    nest.close()
+}
+
+priv fn rig_instance(mut nest: vulkan.Nest, checked: bool) -> u64 needs { vk.Api, vk.Memory, Checks } fails { PlayerError } {
+    let application = nest.put([vk.ApplicationInfo { api: vk.API_1_1 }], { to, xs, n => vk.Memory.application(to, xs, n) })
+    let info = vk.InstanceCreateInfo { application }
+    if checked {
+        let enabled = nest.put([SYNCHRONIZATION], { to, xs, n => vk.Memory.words(to, xs, n) })
+        info = vk.InstanceCreateInfo {
+            application, next: nest.put([ValidationFeatures { enabled }], { to, xs, n => Checks.features(to, xs, n) })
+            layer_count: 1, layers: nest_name(mut nest, VALIDATION)
+            extension_count: 1, extensions: nest_name(mut nest, "VK_EXT_debug_utils")
+        }
+    }
+    let instance: u64 = 0
+    vulkan_did("vkCreateInstance", vk.Api.create_instance(info, 0, mut instance))?
+    nest.clear()
+    instance
+}
+
+/// The address of a list of one name.
+priv fn nest_name(mut nest: vulkan.Nest, name: str) -> u64 needs { vk.Memory } {
+    let at = nest.put(std.bytes.of_str("$name\0"), { to, xs, n => vk.Memory.bytes(to, xs, n) })
+    nest.put([at], { to, xs, n => vk.Memory.longs(to, xs, n) })
+}
+
+/// As MapLibre's build for Android opens it: with one feature.
+priv fn rig_device(mut nest: vulkan.Nest, instance: u64, physical: u64) -> Device needs { vk.Api, vk.Memory } fails { PlayerError } {
+    let family = rig_family(physical)?
+    let priorities = nest.put([1.0f32], { to, xs, n => vk.Memory.floats(to, xs, n) })
+    let queues = nest.put([vk.DeviceQueueCreateInfo { family, priorities }], { to, xs, n => vk.Memory.queues(to, xs, n) })
+    let wanted: [u32; 55] = [0; 55]
+    wanted[SAMPLER_ANISOTROPY] = 1
+    let features = nest.put(wanted, { to, xs, n => vk.Memory.words(to, xs, n) })
+    let device: u64 = 0
+    vulkan_did("vkCreateDevice", vk.Api.create_device(physical, vk.DeviceCreateInfo { queues, features }, 0, mut device))?
+    nest.clear()
+    Device { instance, physical, device, family, api: vk.API_1_1 }
+}
+
+priv fn rig_family(physical: u64) -> u32 needs { vk.Api } fails { PlayerError } {
+    let none = vk.QueueFamily { flags: 0, count: 0, timestamp_bits: 0, granularity: vk.Extent3 { width: 0, height: 0, depth: 0 } }
+    let families: [vk.QueueFamily; 16] = [none; 16]
+    let count: u32 = 16
+    vk.Api.queue_families(physical, mut count, mut families)
+    for i in 0u32..count {
+        if families[i].flags & vk.QUEUE_GRAPHICS != 0 { return i }
+    }
+    fail .NoDevice
+}
+
+priv fn commands_pool(d: Device) -> u64 needs { vk.Api } fails { PlayerError } {
+    let pool: u64 = 0
+    let info = vk.CommandPoolCreateInfo { flags: vk.POOL_RESET_BUFFERS, family: d.family }
+    vulkan_did("vkCreateCommandPool", vk.Api.create_command_pool(d.device, info, 0, mut pool))?
+    pool
+}
+
+priv fn commands_new(d: Device, pool: u64) -> u64 needs { vk.Api } fails { PlayerError } {
+    let commands: u64 = 0
+    vulkan_did("vkAllocateCommandBuffers", vk.Api.allocate_commands(d.device, vk.CommandBufferAllocateInfo { pool }, mut commands))?
+    commands
+}
+
+/// Another surface with another pass, as when a phone is turned.
+pub fn Rig.resize(mut r: Rig, size: Size) needs { vk.Api, vk.Memory, Formats } fails { PlayerError } {
+    vulkan_did("vkDeviceWaitIdle", vk.Api.device_wait_idle(r.device.device))?
+    let old = r.surface
+    r.surface = surface_new(mut r.nest, r.device, size)?
+    surface_drop(r.device, old)
+}
+
+/// Begin the next frame, which waits for the last but one. Answers what a host is told of it.
+pub fn Rig.begin(mut r: Rig, camera: Camera, prerotation: f32) -> Frame needs { vk.Api } fails { PlayerError } {
+    r.turn = 1 - r.turn
+    let (commands, fence) = (r.commands[r.turn], r.fences[r.turn])
+    vulkan_did("vkWaitForFences", vk.Api.wait_for_fences(r.device.device, 1, [fence], 1, FOR_EVER))?
+    vulkan_did("vkResetFences", vk.Api.reset_fences(r.device.device, 1, [fence]))?
+    vulkan_did("vkBeginCommandBuffer", vk.Api.begin_commands(commands, vk.CommandBufferBeginInfo { flags: vk.ONE_TIME_SUBMIT }))?
+    let size = r.surface.size
+    let shown = if prerotation.sin().abs() > 0.5 { size.sideways() } else { size }
+    Frame {
+        framebuffer_width: size.w, framebuffer_height: size.h, command_buffer: commands, render_pass: r.surface.pass
+        ..camera.frame(shown, prerotation)
+    }
+}
+
+/// Between the hosts' `prepare` and their `render`.
+pub fn Rig.enter(mut r: Rig) needs { vk.Api, vk.Memory } {
+    r.nest.clear()
+    // The backdrop, then a depth of 1 and a stencil of 0.
+    let clear: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    for i in 0u64..4 { clear[i] = BACKDROP[i].to_f32() / 255.0 }
+    let clears = r.nest.put(clear, { to, xs, n => vk.Memory.floats(to, xs, n) })
+    let area = vk.Rect { extent: vk.Extent2 { width: r.surface.size.w, height: r.surface.size.h } }
+    let info = vk.RenderPassBeginInfo { pass: r.surface.pass, framebuffer: r.surface.framebuffer, area, clear_count: 2, clears }
+    vk.Api.begin_pass(r.commands[r.turn], info, 0)
+}
+
+pub fn Rig.end(mut r: Rig) needs { vk.Api, vk.Memory } fails { PlayerError } {
+    vk.Api.end_pass(r.commands[r.turn])
+    rig_submit(mut r, r.commands[r.turn], r.fences[r.turn])?
+}
+
+priv fn rig_submit(mut r: Rig, commands: u64, fence: u64) needs { vk.Api, vk.Memory } fails { PlayerError } {
+    vulkan_did("vkEndCommandBuffer", vk.Api.end_commands(commands))?
+    r.nest.clear()
+    let at = r.nest.put([commands], { to, xs, n => vk.Memory.longs(to, xs, n) })
+    vulkan_did("vkQueueSubmit", vk.Api.submit(r.queue, 1, vk.SubmitInfo { commands: at }, fence))?
+}
+
+/// The last frame.
+pub fn Rig.picture(mut r: Rig) -> Vec<u8> needs { vk.Api, vk.Memory } fails { PlayerError } {
+    let d = r.device
+    let size = r.surface.size
+    let bytes = size.w.to_u64() * size.h.to_u64() * 4
+    vulkan_did("vkDeviceWaitIdle", vk.Api.device_wait_idle(d.device))?
+    let buffer: u64 = 0
+    vulkan_did("vkCreateBuffer", vk.Api.create_buffer(d.device, vk.BufferCreateInfo { size: bytes, usage: vk.BUFFER_TRANSFER_DST }, 0, mut buffer))?
+    let needs = vk.MemoryRequirements { size: 0, align: 0, types: 0 }
+    vk.Api.buffer_needs(d.device, buffer, mut needs)
+    let memory = memory_new(d, needs, vk.MEMORY_HOST_VISIBLE | vk.MEMORY_HOST_COHERENT)?
+    vulkan_did("vkBindBufferMemory", vk.Api.bind_buffer(d.device, buffer, memory, 0))?
+    let pool = commands_pool(d)?
+    let commands = commands_new(d, pool)?
+    vulkan_did("vkBeginCommandBuffer", vk.Api.begin_commands(commands, vk.CommandBufferBeginInfo { flags: vk.ONE_TIME_SUBMIT }))?
+    let area = vk.BufferImageCopy { buffer_offset: 0, extent: vk.Extent3 { width: size.w, height: size.h } }
+    vk.Api.copy_from_image(commands, r.surface.colour.handle, vk.LAYOUT_TRANSFER_SRC, buffer, 1, area)
+    let seen = vk.MemoryBarrier { from_access: vk.ACCESS_TRANSFER_WRITE, to_access: vk.ACCESS_HOST_READ }
+    vk.Api.memory_barrier(commands, vk.STAGE_TRANSFER, vk.STAGE_HOST, 0, 1, seen, 0, 0, 0, 0)
+    rig_submit(mut r, commands, 0)?
+    vulkan_did("vkDeviceWaitIdle", vk.Api.device_wait_idle(d.device))?
+    let address: u64 = 0
+    vulkan_did("vkMapMemory", vk.Api.map_memory(d.device, memory, 0, vk.WHOLE_SIZE, 0, mut address))?
+    let out: Vec<u8> = []
+    out.resize_u8(bytes, 0)
+    vk.Memory.read(mut out, address, std.ffi.CSize.from_u64(bytes))
+    vk.Api.destroy_command_pool(d.device, pool, 0)
+    vk.Api.destroy_buffer(d.device, buffer, 0)
+    vk.Api.free_memory(d.device, memory, 0)
+    out
+}

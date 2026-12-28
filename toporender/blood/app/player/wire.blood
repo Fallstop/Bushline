@@ -1,0 +1,64 @@
+namespace app.player
+
+// What crosses the C interface of the library, as app/{app,host,layer,wire}.blood have it. A program cannot take the records
+// from there: with that package it would hold the library's functions itself, and answer `uname` for the whole process.
+
+priv const DONE: i32 = 1
+priv const MISSING: i32 = 9
+
+/// `app.App`: `user`, and the addresses of functions.
+@derive(Copy) @repr(C)
+pub struct Table { user: u64, block: u64, reject: u64, repaint: u64, detail: u64, leave: u64, release: u64 }
+
+@derive(Copy) @repr(C)
+pub struct Tile { offset: u64, source: i32, level: i32, x: i32, y: i32, len: u32, reserved: u32 }
+
+@derive(Copy, Default, Show) @repr(C)
+pub struct LayerStats {
+    frames: u64
+    cells: u64
+    prepare_ms: f64
+    worst_prepare_ms: f64
+    tile_bytes: u64
+    cell_bytes: u64
+    quads: u32
+    missing: u32
+    overview: u32
+    too_wide: u32
+    failed: u32
+    detail: u32
+}
+
+/// `app.WireDevice`.
+@derive(Copy) @repr(C)
+pub struct Device { instance: u64, physical: u64, device: u64, family: u32, api: u32 }
+
+/// `app.WireFrame`.
+@derive(Copy) @repr(C)
+pub struct Frame {
+    projection: [f64; 16]
+    width: f64
+    height: f64
+    zoom: f64
+    framebuffer_width: u32 = 0
+    framebuffer_height: u32 = 0
+    prerotation: f32
+    reserved: u32 = 0
+    command_buffer: u64 = 0
+    render_pass: u64 = 0
+}
+
+/// `app.WireOrder`.
+@derive(Copy) @repr(C)
+pub struct Order { offset: u64 = 0, pack: u32, level: u32 = 0, x: i32 = 0, y: i32 = 0, len: u32 = 0, reserved: u32 = 0 }
+
+@derive(Copy, Default) @repr(C)
+pub struct Host {
+    user: u64
+    initialize: u64
+    prepare: u64
+    render: u64
+    context_lost: u64
+    deinitialize: u64
+    destroy: u64
+}

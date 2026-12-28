@@ -1,0 +1,24 @@
+namespace app.player
+
+priv const SOME_TILE: Tile = Tile { offset: 0, source: 101, level: 0, x: 213, y: 669, len: 64, reserved: 0 }
+
+test "a block is damaged only as asked" {
+    let d = desk_new()
+    let block = [1u8; 64]
+    guest_damage(d, SOME_TILE, mut block)
+    assert block == [1u8; 64]
+    d.flip.store(true, .Relaxed)
+    guest_damage(d, Tile { x: 212, ..SOME_TILE }, mut block)
+    guest_damage(d, Tile { level: 1, ..SOME_TILE }, mut block)
+    assert block == [1u8; 64]
+    guest_damage(d, SOME_TILE, mut block)
+    assert (block[39], block[40], block[41]) == (1, 0x41, 1)
+    d.flip.store(false, .Relaxed)
+    d.spoil.store(true, .Relaxed)
+    guest_damage(d, SOME_TILE, mut block)
+    assert (block[3], block[4], block[63]) == (1, 0x5b, 0x5b)
+}
+
+test "sources are the main pack and the overview by turns" {
+    assert (source_file(101), source_file(102), source_file(103)) == (0, 1, 0)
+}

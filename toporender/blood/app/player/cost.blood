@@ -1,0 +1,177 @@
+namespace app.player
+
+// What a layer costs, as lines of a name and a number. The machine's other work shows in the times, so runs of two libraries
+// are to take turns, and their medians and least values to be compared.
+
+priv shareable extern service Meter {
+    fn clock(which: i32, mut time: Timespec) -> i32 = "clock_gettime"
+}
+
+@derive(Copy) @repr(C)
+priv struct Timespec { seconds: i64 = 0, nanoseconds: i64 = 0 }
+
+priv const PROCESS_CPU: i32 = 2
+priv const THREAD_CPU: i32 = 3
+
+/// Milliseconds of processor time.
+priv fn cpu_ms(which: i32) -> f64 needs { Meter } {
+    let time = Timespec {}
+    let _ = Meter.clock(which, mut time)
+    time.seconds.to_f64() * 1e3 + time.nanoseconds.to_f64() / 1e6
+}
+
+/// What a number of frames asked of the render thread, each of them in its place: milliseconds, and instructions of the thread.
+priv struct Lap {
+    prepare: Vec<f64>
+    render: Vec<f64>
+    /// Processor time of both.
+    cpu: Vec<f64>
+    instructions: Vec<f64>
+    /// Drawn in all of the frames.
+    cells: u64
+}
+
+priv fn costs(mut s: Stage) needs { Around, std.sys.Process } fails { PlayerError, std.sys.IoError } {
+    let began = std.sys.Clock.now()
+    let p = s.place()?
+    tell("initialize_ms", ms_since(began), 3)
+    s.settle([p.host], NEAR)?
+    // The next frames find the clocks of the device and of this thread up.
+    let _ = lap(mut s, p, 1000, 0) { _ => NEAR }?
+    let rest = lap(mut s, p, 3000, 0) { _ => NEAR }?
+    lap_tell("rest", rest)
+    p.layer.set_moving(true)
+    // Once before it counts, so that every tile of the way is there and the frames are timed, not the crew.
+    let _ = lap(mut s, p, 1200, 2) { i => NEAR.wander(i.to_f64() / 60.0) }?
+    let moving = lap(mut s, p, 1200, 2) { i => NEAR.wander(i.to_f64() / 60.0) }?
+    lap_tell("moving", moving)
+    p.layer.set_moving(false)
+    p.remove()
+    crew_cost(mut s)?
+    close_cost(mut s)?
+}
+
+/// Tiles through the crew: first as fast as they come, then with every thread's instructions counted.
+priv fn crew_cost(mut s: Stage) needs { Around, std.sys.Process } fails { PlayerError, std.sys.IoError } {
+    let p = s.place()?
+    let (began, spent) = (std.sys.Clock.now(), cpu_ms(PROCESS_CPU) - cpu_ms(THREAD_CPU))
+    let tiles = views_around(mut s, p, 0)?
+    let took = ms_since(began)
+    tell("crew_tiles", tiles, 0)
+    tell("crew_tiles_a_second", tiles / took * 1e3, 1)
+    tell("crew_cpu_ms_a_tile", (cpu_ms(PROCESS_CPU) - cpu_ms(THREAD_CPU) - spent) / tiles, 3)
+    s.settle([p.host], NEAR)?
+    for line in std.text.lines(std.text.from_utf8_lossy(std.sys.Fs.read("/proc/self/status")?)) {
+        for name in ["VmHWM:", "VmRSS:", "RssAnon:"] {
+            if line.starts_with(name) { say(line) }
+        }
+    }
+    let stats = p.layer.stats()?
+    tell("tile_bytes", stats.tile_bytes.to_f64(), 0)
+    tell("cell_bytes", stats.cell_bytes.to_f64(), 0)
+    p.remove()
+    // It counts the threads that this one starts from here on.
+    let counter = std.perf.HwCounters.open_inherited()
+    errdefer counter.close()
+    let p = s.place()?
+    let tiles = views_around(mut s, p, 2)?
+    tell("crew_instructions_a_tile", (counter.read().instructions ?? 0).to_f64() / tiles, 0)
+    counter.close()
+    p.remove()
+}
+
+/// Views side by side, each until it has its last tile. Answers how many tiles that took.
+priv fn views_around(mut s: Stage, p: Placed, pause: i64) -> f64 needs { Around } fails { PlayerError } {
+    let served = s.guest.desk.with { d => d.served.load(.Relaxed) }
+    let began = std.sys.Clock.now()
+    for row in 0u32..8 {
+        for column in 0u32..14 {
+            let view = Camera { lon: 170.5 + column.to_f64() * 0.16, lat: -42.4 - row.to_f64() * 0.16, zoom: 12.0 }
+            let still: u32 = 0
+            while still < 3 {
+                s.frame([p.host], view)?
+                still = if p.layer.stats()?.missing == 0 { still + 1 } else { 0 }
+                if pause > 0 { sleep_ms(pause) }
+                if ms_since(began) > 60_000.0 { fail .Restless }
+            }
+        }
+    }
+    (s.guest.desk.with { d => d.served.load(.Relaxed) } - served).to_f64()
+}
+
+/// The time to close a map at rest, and one whose tiles are on their way.
+priv fn close_cost(mut s: Stage) needs { Around } fails { PlayerError, std.sys.IoError } {
+    let (rest, busy): (Vec<f64>, Vec<f64>) = ([], [])
+    for round in 0u32..30 {
+        let p = s.place()?
+        if round % 2 == 0 {
+            s.settle([p.host], NEAR)?
+        } else {
+            for _ in 0u32..6 {
+                s.frame([p.host], NEAR)?
+                sleep_ms(2)
+            }
+        }
+        let began = std.sys.Clock.now()
+        p.remove()
+        if round % 2 == 0 { rest.push(ms_since(began)) } else { busy.push(ms_since(began)) }
+        if !s.quiet()? { fail .Refused("to end its threads") }
+    }
+    tell("close_at_rest_ms", middle(mut rest), 3)
+    tell("close_at_rest_ms_least", rest[0], 3)
+    tell("close_busy_ms", middle(mut busy), 3)
+    tell("close_busy_ms_least", busy[0], 3)
+}
+
+/// `frames` frames of `camera`, with `pause` milliseconds after each.
+priv fn lap(mut s: Stage, p: Placed, frames: u32, pause: i64, camera: u32 -> Camera) -> Lap needs { Around } fails { PlayerError } {
+    let cells = p.layer.stats()?.cells
+    let l = Lap { prepare: [], render: [], cpu: [], instructions: [], cells: 0 }
+    let counter = std.perf.InstCounter.open()
+    errdefer counter.close()
+    for i in 0u32..frames {
+        let frame = s.rig.begin(camera(i), 0.0)?
+        let (counted, spent, began) = (counter.read(), cpu_ms(THREAD_CPU), std.sys.Clock.now())
+        p.host.prepare(frame)
+        l.prepare.push(ms_since(began))
+        let (between, idle) = (cpu_ms(THREAD_CPU), counter.read())
+        s.rig.enter()
+        let (again, entered, began) = (counter.read(), cpu_ms(THREAD_CPU), std.sys.Clock.now())
+        p.host.render(frame)
+        l.render.push(ms_since(began))
+        l.cpu.push(cpu_ms(THREAD_CPU) - entered + between - spent)
+        l.instructions.push((counter.read() - again + idle - counted).to_f64())
+        s.rig.end()?
+        if pause > 0 { sleep_ms(pause) }
+    }
+    l.cells = p.layer.stats()?.cells - cells
+    counter.close()
+    l
+}
+
+priv fn lap_tell(name: str, move l: Lap) needs { std.sys.Stdio } {
+    let Lap { prepare, render, cpu, instructions, cells } = move l
+    tell("${name}_cells", cells.to_f64(), 0)
+    tell("${name}_cpu_us_mean", mean(cpu) * 1e3, 2)
+    tell("${name}_instructions_mean", mean(instructions), 0)
+    tell("${name}_prepare_us", middle(mut prepare) * 1e3, 2)
+    tell("${name}_prepare_us_p99", prepare[prepare.len() * 99 / 100] * 1e3, 2)
+    tell("${name}_render_us", middle(mut render) * 1e3, 2)
+    tell("${name}_render_us_p99", render[render.len() * 99 / 100] * 1e3, 2)
+    tell("${name}_cpu_us", middle(mut cpu) * 1e3, 2)
+    tell("${name}_instructions", middle(mut instructions), 0)
+}
+
+priv fn mean(all: [f64]) -> f64 {
+    let sum: f64 = 0.0
+    for x in all { sum += x }
+    sum / all.len().to_f64()
+}
+
+priv fn tell(name: str, value: f64, places: u64) needs { std.sys.Stdio } { say("$name ${fixed(value, places)}") }
+
+/// The median, with `all` left in order.
+priv fn middle(mut all: Vec<f64>) -> f64 {
+    all.sort()
+    all[all.len() / 2]
+}

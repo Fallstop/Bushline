@@ -1,0 +1,107 @@
+namespace app.player
+
+/// A network that fails and returns, and tiles that do not decode.
+priv fn scene_network(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    s.guest.desk.with { d =>
+        d.detail.store(UNTOLD, .Relaxed)
+        d.refuse.store(true, .Relaxed)
+    }
+    let p = s.place()?
+    s.settle([p.host], NEAR)?
+    s.check("without a network the detail is Missing", s.detail() == LACKING)
+    s.check("and nothing is drawn or rejected", drawn(s.rig.picture()?) == 0 && s.rejected() == 0)
+    s.guest.desk.with { d => d.refuse.store(false, .Relaxed) }
+    p.layer.retry()
+    s.check("a retry shows the whole map", s.shows(p.host, still)? && s.detail() == NORMAL)
+    s.guest.desk.with { d => d.spoil.store(true, .Relaxed) }
+    s.set_packs(p.layer)?
+    s.settle([p.host], NEAR)?
+    let rejected = s.rejected()
+    s.check("$rejected spoilt blocks were rejected", rejected > 0 && s.detail() == LACKING)
+    s.guest.desk.with { d => d.spoil.store(false, .Relaxed) }
+    p.layer.retry()
+    s.check("their repair shows the whole map", s.shows(p.host, still)? && s.detail() == NORMAL)
+    one_bad_ink(mut s, p)?
+    let head = s.heads.main.clone()
+    s.check("a pack's half header is refused", !p.layer.set_pack(0, 1, head[..head.len() / 2], 0.0))
+    s.check("so is no pack at all", !p.layer.set_pack(0, 1, std.bytes.of_str("nothing of the kind"), 0.0))
+    p.remove()
+}
+
+priv fn one_bad_ink(mut s: Stage, p: Placed) needs { Around } fails { PlayerError } {
+    let before = s.rejected()
+    s.guest.desk.with { d => d.flip.store(true, .Relaxed) }
+    s.set_packs(p.layer)?
+    s.settle([p.host], SEA)?
+    s.check("a damaged block that decodes in part is rejected once", s.rejected() == before + 1)
+    p.layer.retry()
+    s.settle([p.host], SEA)?
+    s.check("and the layer goes on without a gap", s.detail() == NORMAL && p.layer.stats()?.failed == 0)
+}
+
+/// Compiled pipelines are kept from one launch to the next, in a folder that may not be there, unless the file is damaged.
+priv fn scene_pipelines(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError, std.sys.IoError } {
+    let dir = std.path.join(s.out, "cache")
+    std.sys.Fs.remove_tree(dir)?
+    for launch in 0u32..3 {
+        let began = std.sys.Clock.now()
+        let p = s.place(dir)?
+        let opened = ms_since(began)
+        s.check("launch $launch opens in ${fixed(opened, 1)} ms", s.shows(p.host, still)?)
+        p.remove()
+        sleep_ms(300)
+        let files = std.sys.Fs.list(dir)?
+        let sizes: Vec<u64> = []
+        for f in files { sizes.push(std.sys.Fs.stat(std.path.join(dir, f.name))?.len) }
+        s.check("pipelines are in one file ($sizes bytes)", sizes.len() == 1 && sizes[0] > 8)
+        if launch == 1 { std.sys.Fs.write_atomic(std.path.join(dir, files[0].name), Vec.filled(sizes[0] / 2, 7u8))? }
+    }
+}
+
+/// No memory on the device for a while.
+priv fn scene_memory(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    let p = s.place()?
+    s.settle([p.host], NEAR)?
+    starve(mut s, p, .Memory, Camera { lon: 172.9, ..NEAR }, 90)?
+    s.check("a layer without memory goes on", p.layer.stats()?.failed == 0)
+    s.check("and with memory again shows the same map", s.shows(p.host, still)?)
+    p.remove()
+    let p = s.place()?
+    starve(mut s, p, .Memory, NEAR, 200)?
+    s.check("without memory from the start there is no picture", drawn(s.rig.picture()?) == 0)
+    s.check("with memory after all there is", p.layer.stats()?.failed == 0 && s.shows(p.host, still)?)
+    p.remove()
+}
+
+/// No memory for pipelines: when a map is made, for its first cells, and for another render pass, for a while and too long.
+priv fn scene_uncompiled(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError } {
+    scarce_set(.Pipelines)
+    let p = s.place()?
+    scarce_set(.Nothing)
+    s.settle([p.host], NEAR)?
+    s.check("without pipelines at the start there is no map", p.layer.stats()?.failed != 0 && drawn(s.rig.picture()?) == 0)
+    p.remove()
+    s.guest.desk.with { d => d.detail.store(UNTOLD, .Relaxed) }
+    let p = s.place()?
+    starve(mut s, p, .Pipelines, NEAR, 200)?
+    s.check("without those of its cells it waits", p.layer.stats()?.failed == 0 && s.shows(p.host, still)?)
+    s.rig.resize(PORTRAIT)?
+    starve(mut s, p, .Pipelines, NEAR, 60)?
+    s.check("and without that of another pass, for a second", p.layer.stats()?.failed == 0 && s.shows(p.host, still)?)
+    s.rig.resize(PORTRAIT)?
+    starve(mut s, p, .Pipelines, NEAR, 200)?
+    s.check("but not for three", p.layer.stats()?.failed != 0 && s.detail() == LACKING)
+    s.settle([p.host], NEAR)?
+    s.check("and then nothing brings it back", p.layer.stats()?.failed != 0 && drawn(s.rig.picture()?) == 0)
+    p.remove()
+}
+
+/// Frames without `what`.
+priv fn starve(mut s: Stage, p: Placed, what: Scarce, camera: Camera, frames: u32) needs { Around } fails { PlayerError } {
+    scarce_set(what)
+    for _ in 0u32..frames {
+        s.frame([p.host], camera)?
+        sleep_ms(4)
+    }
+    scarce_set(.Nothing)
+}
