@@ -1,16 +1,32 @@
-//! Writes a grid pack: blocks on a square lattice, read by range (pebble/docs/formats.md).
+//! Grid packs: blocks on a square lattice, read by range (pebble/docs/formats.md).
 
 use crate::grid::PAGE;
 use anyhow::{Context, Result, ensure};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+
+/// Bytes of the block lengths that a page starts with.
+const LENGTHS: usize = (PAGE * PAGE * 2) as usize;
 
 pub struct Layer {
     /// Metres per pixel, or between posts.
     pub unit: u32,
     /// Blocks with something in them, by row and column.
     pub blocks: BTreeMap<(i64, i64), Vec<u8>>,
+}
+
+/// Writes a grid pack beside `path`, then puts it there. Returns its length.
+pub fn save(path: &Path, what: &str, built: &str, sources: &[&str], layers: &[Layer]) -> Result<u64> {
+    let tmp = path.with_extension("tmp");
+    let mut f = BufWriter::new(File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?);
+    let bytes = write(what, built, sources, layers, &mut f)?;
+    f.into_inner()?.sync_all()?;
+    std::fs::rename(&tmp, path)?;
+    Ok(bytes)
 }
 
 pub fn write(what: &str, built: &str, sources: &[&str], layers: &[Layer], out: &mut impl Write) -> Result<u64> {
@@ -65,7 +81,7 @@ pub fn write(what: &str, built: &str, sources: &[&str], layers: &[Layer], out: &
                 }
                 offsets.push(u32::try_from(at).context("a grid pack must stay under 4 GiB")?);
                 order.push((l, x, y));
-                at += (PAGE * PAGE * 2) as u64 + bytes as u64;
+                at += (LENGTHS + bytes) as u64;
             }
         }
     }
@@ -92,6 +108,74 @@ pub fn write(what: &str, built: &str, sources: &[&str], layers: &[Layer], out: &
 
 fn in_page(l: &Layer, px: i64, py: i64) -> impl Iterator<Item = Option<&Vec<u8>>> {
     (0..PAGE * PAGE).map(move |i| l.blocks.get(&(py * PAGE + i / PAGE, px * PAGE + i % PAGE)))
+}
+
+/// A finished grid pack, read a page at a time.
+pub struct Reader {
+    file: File,
+    /// Its JSON.
+    pub about: Value,
+}
+
+/// A layer as its pack describes it.
+pub struct Held {
+    pub unit: u32,
+    x0: i64,
+    y0: i64,
+    cols: i64,
+    rows: i64,
+    table: u64,
+}
+
+impl Reader {
+    pub fn open(path: &Path) -> Result<Reader> {
+        let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let head = read(&file, 0, 20)?;
+        ensure!(head[..8] == *b"BUSHGRID" && head[8..12] == [1, 0, 0, 0], "{} is not a grid pack this can read", path.display());
+        let about = serde_json::from_slice(&read(&file, 20, u32_at(&head, 16) as usize)?)?;
+        Ok(Reader { file, about })
+    }
+
+    pub fn layers(&self) -> Result<Vec<Held>> {
+        let list = self.about["layers"].as_array().context("a grid pack with no layers")?;
+        let layer = |l: &Value| {
+            let n = |k: &str| l[k].as_i64().with_context(|| format!("a layer with no whole {k}"));
+            Ok(Held { unit: n("unit")? as u32, x0: n("x0")?, y0: n("y0")?, cols: n("cols")?, rows: n("rows")?, table: n("table")? as u64 })
+        };
+        list.iter().map(layer).collect()
+    }
+
+    /// Gives every block of a layer that has something in it, with its row and column.
+    pub fn each(&self, l: &Held, mut found: impl FnMut((i64, i64), &[u8])) -> Result<()> {
+        let table = read(&self.file, l.table, (l.cols * l.rows * 4) as usize)?;
+        for page in 0..l.cols * l.rows {
+            let at = u32_at(&table, page as usize * 4) as u64;
+            if at == 0 {
+                continue;
+            }
+            let lengths: Vec<usize> = read(&self.file, at, LENGTHS)?.as_chunks::<2>().0.iter().map(|n| u16::from_le_bytes(*n) as usize).collect();
+            let blocks = read(&self.file, at + LENGTHS as u64, lengths.iter().sum())?;
+            let mut rest = &blocks[..];
+            for (i, n) in (0..).zip(lengths) {
+                let (block, next) = rest.split_at(n);
+                rest = next;
+                if n > 0 {
+                    found(((l.y0 + page / l.cols) * PAGE + i / PAGE, (l.x0 + page % l.cols) * PAGE + i % PAGE), block);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn read(file: &File, at: u64, length: usize) -> Result<Vec<u8>> {
+    let mut out = vec![0; length];
+    file.read_exact_at(&mut out, at)?;
+    Ok(out)
+}
+
+fn u32_at(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
 }
 
 #[cfg(test)]

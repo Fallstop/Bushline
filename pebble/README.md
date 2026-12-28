@@ -24,7 +24,7 @@ The server's address is `BUSHLINE_WEB_DOMAIN` from the repository's `.env`, or a
 
 | | | Made by |
 | --- | --- | --- |
-| `/topo/watch.json` and its files | The map (710 MB for the country, read a few kilobytes at a time), the heights and the walks | [`watch.sh`](../toporender/tools/watch.sh) |
+| `/topo/watch.json` and its files | The map (710 MB for the country, read a few kilobytes at a time), the base that a phone app keeps of it (24 MB), the heights and the walks | [`watch.sh`](../toporender/tools/watch.sh) |
 | `/topo/network.json` and its file | The tracks, to find a way to a place | [`network.sh`](../toporender/tools/network.sh) |
 | `/v1/live/doc-alerts.json` | DOC's alerts and closures | [the tile server](../docs/tile-api.md#live-data) |
 

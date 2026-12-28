@@ -17,7 +17,7 @@ Grid north is up. True north is `atan(tan(lon - 173) sin(lat))` west of it, up t
 
 ## Grid pack (`.tpk`)
 
-An immutable file of blocks on a square lattice, read by range. Made for the map and for the heights.
+An immutable file of blocks on a square lattice, read by range. Made for the map, its base and the heights.
 
 ```text
 0    "BUSHGRID"
@@ -28,7 +28,7 @@ An immutable file of blocks on a square lattice, read by range. Made for the map
 headBytes: pages, each 1024 * u16 block length (row by row, 32 by 32), then those blocks back to back
 ```
 
-The JSON: `{"what": "map" | "heights", "built": "YYYY-MM-DD", "sources": ["credit line", ...], "layers": [{"unit": 4, "x0": 0, "y0": 0, "cols": 0, "rows": 0, "table": <file offset of its page table>}, ...]}`. `x0`, `y0` is the first page. `unit` is metres per pixel for the map, metres between posts for heights. A block of length 0 has nothing in it.
+The JSON: `{"what": "map" | "base" | "heights", "built": "YYYY-MM-DD", "sources": ["credit line", ...], "layers": [{"unit": 4, "x0": 0, "y0": 0, "cols": 0, "rows": 0, "table": <file offset of its page table>}, ...]}`. `x0`, `y0` is the first page. `unit` is metres per pixel for the map, metres between posts for heights. A block of length 0 has nothing in it.
 
 ### Map block
 
@@ -46,6 +46,14 @@ labels to the end of the tile, most important first:
 ```
 
 Kinds: 0 hut, 1 campsite, 2 peak, 3 saddle, 4 spot height, 5 lake or bay, 6 stream or river, 7 town or locality, 8 ground (range, ridge, valley, glacier, forest), 9 waterfall, 10 shelter.
+
+### Base
+
+What a phone app keeps of the map for the whole country, to draw 4, 8 and 16 m itself where it has Topo50. It is a pack with the layers of the map, made from it by `topo-watch base`, and is some 24 MB.
+
+At 32 m and wider each block is the map's, byte for byte. At 4, 8 and 16 m a block has the same form, but a tile is names only: `coded` is 0, and the labels follow as they are in the map's tile. A tile with no names there is of length 0, and so is a block with none. So at these three levels, unlike elsewhere, a length of 0 says nothing about sea.
+
+`built` is the date of the map, and so is the date in the file's name.
 
 ### Heights block
 
@@ -97,10 +105,11 @@ CRC-32 (IEEE) of the feature id the guide and the live alerts use: `doc:<id>` fo
 ```json
 {"schemaVersion": 1,
  "map":     {"url": "/topo/nz-watch-map-20261228-<12 hex>.tpk", "bytes": 0, "sha256": "", "headBytes": 0},
- "heights": {"url": "/topo/nz-watch-heights-...tpk", "bytes": 0, "sha256": "", "headBytes": 0}}
+ "heights": {"url": "/topo/nz-watch-heights-...tpk", "bytes": 0, "sha256": "", "headBytes": 0},
+ "base":    {"url": "/topo/nz-watch-base-20261228-<12 hex>.tpk", "bytes": 0, "sha256": "", "headBytes": 0}}
 ```
 
-The files it names stay for three days after it names others, for a phone asks once a day. The walks file is route blobs back to back. `places.json`, in the phone script, names it and says where each blob is, so it stays for as long as an app that names it is in use.
+`base` is made from the `map` beside it, and the phone script has no use for it. The files named here stay for three days after others take their place, for a phone asks once a day. The walks file is route blobs back to back. `places.json`, in the phone script, names it and says where each blob is, so it stays for as long as an app that names it is in use.
 
 ## `places.json`
 

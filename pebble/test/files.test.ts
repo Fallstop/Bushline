@@ -12,7 +12,8 @@ const DAY = 86400000, WATCH = '/topo/watch.json';
 const golden = (name: string) => readFileSync(new URL('golden/' + name, import.meta.url));
 const pack = new Uint8Array(golden('heights.tpk')), [E, N, METRES] = JSON.parse(golden('heights.json').toString())[0] as number[];
 const HEIGHTS = { url: '/heights-1.tpk', headBytes: new DataView(pack.buffer).getUint32(12, true) };
-const list = (map: string) => ({ map: { url: map, headBytes: 1 }, heights: HEIGHTS });
+// The base is for a phone app: it does no harm here.
+const list = (map: string) => ({ map: { url: map, headBytes: 1 }, heights: HEIGHTS, base: { url: `${map}-base`, headBytes: 1 } });
 const mapOf = (map: string) => crc32(utf8(map));
 const at = (e: number, height: number | null, accuracy = 8): Place => ({ e, n: N, lon: 0, lat: 0, accuracy, height, speed: null, course: null, time: 0 });
 

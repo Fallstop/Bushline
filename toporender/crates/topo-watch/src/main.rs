@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use topo_core::geom::{BBox, Pt};
 use topo_core::proj::to_nztm;
 use topo_watch::grid::NZ;
-use topo_watch::theme;
+use topo_watch::{base, theme};
 
 #[derive(Parser)]
 #[command(about = "Bushline's map tiles for a watch")]
@@ -55,6 +55,12 @@ enum Cmd {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// Make the base from a finished map: the wide levels whole, and only the names of the close ones.
+    Base {
+        map: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
     /// Learn new starting chances for the coder. Only for a new version of the format.
     Learn {
         #[arg(short, long)]
@@ -79,6 +85,10 @@ fn main() -> Result<()> {
                 Some(_) => bail!("an area is west,south,east,north"),
             };
             build::national(&cli.dirs, &area, date, places.as_deref(), out)
+        }
+        Cmd::Base { map, out } => {
+            println!("{} bytes in {}", base::make(map, out)?, out.display());
+            Ok(())
         }
         Cmd::Learn { out } => build::learn(&cli.dirs, out),
     }

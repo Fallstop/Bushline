@@ -1,4 +1,5 @@
 """Grid packs: blocks on a square lattice in one file, read by range (pebble/docs/formats.md)."""
+from collections.abc import Iterator
 from itertools import accumulate
 import json
 from pathlib import Path
@@ -67,3 +68,16 @@ class GridPack:
         slot = y % PAGE * PAGE + x % PAGE
         start = page + 2048 + sum(lengths[:slot])
         return self.data[start:start + lengths[slot]]
+
+    def blocks(self, unit: float) -> Iterator[tuple[tuple[int, int], bytes]]:
+        """Every block of a layer that has something in it, by (x, y)."""
+        layer = self.layers[unit]
+        pages = unpack_from(f"<{layer['cols'] * layer['rows']}I", self.data, layer["table"])
+        for page, start in enumerate(pages):
+            if not start:
+                continue
+            row, column = divmod(page, layer["cols"])
+            lengths = unpack_from("<1024H", self.data, start)
+            for (x, y), length, at in zip(CELLS, lengths, accumulate(lengths, initial=start + 2048)):
+                if length:
+                    yield ((layer["x0"] + column) * PAGE + x, (layer["y0"] + row) * PAGE + y), self.data[at:at + length]

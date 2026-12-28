@@ -36,11 +36,7 @@ pub fn national(dirs: &Dirs, area: &BBox, built: &str, places: Option<&Path>, ou
     println!("names and contours read in {:.0} s", started.elapsed().as_secs_f64());
     let layers = LEVELS.iter().enumerate().map(|(i, m)| level(dirs, area, i, *m, &all, &contours)).collect::<Result<Vec<_>>>()?;
     let sources = ["Topo50 data from LINZ, CC BY 4.0", "Huts and campsites from the Department of Conservation, CC BY 4.0"];
-    let tmp = out.with_extension("tmp");
-    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?);
-    let bytes = pack::write("map", built, &sources, &layers, &mut f)?;
-    f.into_inner()?.sync_all()?;
-    std::fs::rename(&tmp, out)?;
+    let bytes = pack::save(out, "map", built, &sources, &layers)?;
     println!("{} bytes in {}", bytes, out.display());
     Ok(())
 }
