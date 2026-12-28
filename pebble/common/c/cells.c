@@ -107,7 +107,7 @@ bool cell_put(Cell *cell, const uint32_t classes[CELL_WORDS], uint32_t seen, boo
   }
   if (kind == TWO_BITS) {
     // Most of them are of this kind.
-    uint16_t *eight = (uint16_t *)to;
+    Pair *eight = (Pair *)to;
     for (int i = 0; i < CELL_WORDS; i++) {
       uint32_t v = classes[i];
       eight[i] = place[v & 15] | place[v >> 4 & 15] << 2 | place[v >> 8 & 15] << 4 | place[v >> 12 & 15] << 6

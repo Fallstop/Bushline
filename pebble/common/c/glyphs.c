@@ -52,7 +52,7 @@ static const Glyph *find(const Glyphs *g, uint32_t code) {
 
 int glyphs_width(const Glyphs *g, const char *text) {
   int width = 0;
-  while (*text) {
+  while (g && *text) {
     const Glyph *glyph = find(g, next(&text));
     if (glyph) width += glyph->advance;
   }
@@ -72,6 +72,7 @@ static void spread(uint32_t *to, const uint32_t *from, int words, int reach) {
 void ink_text(const Ink *ink, const Glyphs *g, const char *text, int x, int y, GColor colour, int reach, GColor halo) {
   uint32_t (*rows)[WORDS] = (uint32_t (*)[WORDS])g_scratch;
   _Static_assert(sizeof g_scratch >= ROWS * WORDS * 4, "room for a line of text");
+  if (!g) return;
   int above = g->above, height = above + g->below;
   if (height > ROWS || y - above - reach >= ink->bottom || y + g->below + reach <= ink->top) return;
   memset(rows, 0, height * sizeof rows[0]);

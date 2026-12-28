@@ -53,7 +53,7 @@ python3 tools/bench/run.py --save before.json      # after a build of the watchf
 python3 tools/bench/run.py --against before.json
 ```
 
-It draws every look of the watchface on a fixed piece of the map, and prints how long that takes, the memory left and the stack used. The emulator counts instructions for it, so the figures repeat to about 1 %. With `--watch` it runs on a real watch.
+It draws every look of the watchface on a fixed piece of the map, and prints how long that takes, the memory left and the stack used. The emulator counts instructions for it, so the figures repeat: the first drawing to 1 ms, and the others to about 4 %. With `--watch` it runs on a real watch.
 
 ## Where things are
 

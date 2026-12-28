@@ -51,8 +51,8 @@ MapState map_fill(const MapView *view, int tiles, bool now);
 // store lacks them, or has them from an older map.
 int map_tiles(const MapView *view, TileKey keys[MAP_TILES]);
 int map_missing(const MapView *view, TileKey keys[MAP_TILES]);
-// Forgets the picture, when a tile it was drawn from has changed.
-void map_forget(void);
+// The picture is of an older map: each part of it stays until its new tile is here.
+void map_old(void);
 
 // A cell of the picture, by its place on the ground of that level.
 CellLook map_cell(int level, int32_t col, int32_t row);

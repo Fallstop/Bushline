@@ -165,7 +165,7 @@ static void take(uint8_t type, const uint8_t *body, int length) {
       if (length >= 5) {
         uint32_t edition;
         memcpy(&edition, body + 1, 4);
-        store_edition(edition);
+        if (store_edition(edition)) map_old();
       }
       s.rate = 0;
       set_rate();

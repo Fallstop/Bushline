@@ -19,21 +19,22 @@ Any `malloc` can fail, and the system's own can too: opening a screen with nothi
 
 The store does with less when it must: it lets go of what it used longest ago, and with no memory at all it writes a tile straight to flash. No array on the stack is over 256 bytes: `g_scratch` is there for those.
 
-**The watchface** has no walk, route or list to hold, and gives back what it does not need until the map moves: tiles, the blocks of the picture that stayed empty, the fonts if the look has no words, and the shape of the ground if it draws none. 56 to 67 KB of its heap are then free, 45 KB of it in one piece.
+**The watchface** has no walk, route or list to hold, and gives back what it does not need until the map moves: tiles, the blocks of the picture that stayed empty, the fonts if the look has no words, and the shape of the ground if it draws none. 56 to 67 KB of its heap are then free, and 47 to 61 KB of it are in one piece.
 
 ## Drawing
 
 What a frame of the watchface takes, in milliseconds of 250,000 instructions, as [`tools/bench`](../tools/bench/run.py) counts them in the emulator. Waiting for flash and memory comes on top.
 
-| | The first, with 12 tiles to decode | All of it again | Another minute |
+| | The first, with 6 to 12 tiles to decode | All of it again | Another minute |
 |---|---|---|---|
 | Topo, stacked and tall | 44 | 3 | 1 to 2 |
-| White, stacked and tall | 53 | 6 to 7 | 6 |
-| Faded, ruled, hands | 23 to 41 | 2 to 4 | 1 to 2.5 |
+| White, stacked and tall | 52 | 6 to 7 | 6 |
+| Faded, ruled, hands | 23 to 50 | 2 to 4 | 1 to 2.5 |
 
-- The map goes to the frame buffer cell by cell, four pixels at a time, from a table of what each byte of a cell looks like ([cells.c](../common/c/cells.c)).
+- The map goes to the frame buffer cell by cell, four pixels at a time, from a table of what each two pixels of a cell look like ([cells.c](../common/c/cells.c)).
 - The white looks work on a row of the screen as 9 words, a bit for each pixel, with one such row for each kind of mark ([marks.h](../watchface/src/c/marks.h)).
 - A run of pixels starts on any of them, not on a word. The processor allows that for a load or a store of one word, but not for two at once, which the compiler makes of neighbouring ones: hence `Four` in [ink.h](../common/c/ink.h). An app that gets this wrong ends in a fault on the watch and in the emulator, but passes the tests on this machine.
+- What is written as words and changed by two bytes needs `Pair`, also in ink.h. With a plain `uint16_t` gcc may go on with the word it read before.
 - The system's `memset` and `memcpy` take about 4 instructions a byte. `ink_fill` takes less than one.
 
 ## Storage
@@ -85,4 +86,4 @@ Each message makes the link fast, and costly, for ten seconds: the watch asks fo
 
 ## Tests
 
-`test/run.sh` runs the C on this machine. `test/pebble.h` and `test/pebble.c` stand in for the watch: a flash that counts calls and can fill up, be spoiled or lose power at any write, and a heap that can run out.
+`test/run.sh` runs the C on this machine, once with checks of memory and once without, as the watch gets it: some mistakes show in only one of them. `test/pebble.h` and `test/pebble.c` stand in for the watch: a flash that counts calls and can fill up, be spoiled or lose power at any write, and a heap that can run out.

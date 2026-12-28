@@ -29,7 +29,6 @@ static bool s_held;        // it is a rough one, which first waits for a better 
 static uint32_t s_wanted;  // when we last asked for tiles or contours
 static uint8_t s_tries;    // how many times since we last had them all; 0: we do
 static bool s_some;        // tiles are here that have not been drawn
-static bool s_newer;       // and some of them take the place of an older map's
 static AppTimer *s_settle, *s_give_up;
 
 // Counted once a minute, for that takes longer than to draw one.
@@ -201,7 +200,6 @@ static void on_tiles(const uint8_t *at, int length) {
     int n = at[5] | at[6] << 8;
     at += 7;
     if (end - at < n) break;
-    s_newer |= store_has(key) && !store_fresh(key);
     store_put(key, at, n, false);
     at += n;
   }
@@ -213,12 +211,14 @@ static void on_tiles(const uint8_t *at, int length) {
 }
 
 static void on_relief(const uint8_t *body, int length) {
+  MapView view;
+  // One that comes late, for a look or a place we have left, must not take the place of the one in use.
+  if (!face_view(&s_face, wanting(), &view) || !face_contours(&s_face, &view)) return;
   relief_take(body, length);
   if (!s_coming || s_held) redraw();
-  // With no memory for it, or if it is for a place or a layout that another has taken the place of, it is not
-  // asked for again at once: that would never end, or is under way.
-  MapView view;
-  if (!face_view(&s_face, wanting(), &view) || !face_contours(&s_face, &view)) want_map();
+  // With no memory for it, or if it is late here too, it is not asked for again at once: that would never end,
+  // or is under way.
+  if (!face_contours(&s_face, &view)) want_map();
 }
 
 static void on_sorry(const uint8_t *body, int length) {
@@ -255,7 +255,7 @@ static void on_ready(const uint8_t *body, int length) {
   if (length < 5) return;
   uint32_t edition;
   memcpy(&edition, body + 1, 4);
-  store_edition(edition);
+  if (store_edition(edition)) map_old();
   if (length < 5 + (int)sizeof(Settings) || !memcmp(&s_face.settings, body + 5, sizeof(Settings))) return;
   memcpy(&s_face.settings, body + 5, sizeof(Settings));
   if (s_face.settings.level >= LEVELS) s_face.settings.level = 2;
@@ -309,10 +309,6 @@ static void on_cover(void *context) {
 }
 
 static void draw(Layer *layer, GContext *ctx) {
-  if (s_all && s_newer) {
-    map_forget();
-    s_newer = false;
-  }
   s_face.steps = steps();
   face_draw(ctx, &s_face, s_all);
   if (s_all && !s_settle) store_spare();

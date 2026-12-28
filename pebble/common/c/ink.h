@@ -15,6 +15,8 @@ typedef struct {
 
 // Four pixels, wherever they start: two such at once cannot be written there.
 typedef uint32_t Four __attribute__((aligned(1), may_alias));
+// Two bytes of what is read or written as words elsewhere. As a plain uint16_t gcc takes them for other memory.
+typedef uint16_t Pair __attribute__((aligned(1), may_alias));
 // By four bits, 0xff for each pixel whose bit is set. The first is the lowest.
 extern const uint32_t g_fours[16];
 // The system's memset takes four instructions a byte.

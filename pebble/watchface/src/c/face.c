@@ -45,11 +45,10 @@ void face_open(void) {
 
 // The large looks have no words, and leave the memory to others.
 static void fonts(bool wanted) {
-  if (wanted == (s_text != NULL)) return;
   if (wanted) {
-    s_text = glyphs_load(RESOURCE_ID_TEXT);
-    s_plain = glyphs_load(RESOURCE_ID_PLAIN);
-    s_strong = glyphs_load(RESOURCE_ID_STRONG);
+    if (!s_text) s_text = glyphs_load(RESOURCE_ID_TEXT);
+    if (!s_plain) s_plain = glyphs_load(RESOURCE_ID_PLAIN);
+    if (!s_strong) s_strong = glyphs_load(RESOURCE_ID_STRONG);
     return;
   }
   free(s_time);

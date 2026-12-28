@@ -118,8 +118,9 @@ static void prepare(void) {
 static void draw(Layer *layer, GContext *ctx) {
   if (s_step < 0 || s_step >= NAMES) return;
   const char *name = LAYOUTS[s_step];
+  map_close();
   uint32_t from = ms();
-  map_forget();
+  map_open(RESOURCE_ID_PRIORS, MAP_BLOCKS);
   face_draw(ctx, &s_face, true);
   say("first", name, since(from), 1);
   repeat(ctx, "all", true);

@@ -120,6 +120,41 @@ static void changes_level(void) {
   store_close();
 }
 
+// What is drawn from an older map stays until the new tile is here, also when the store has long lost the old one.
+static void another_edition(void) {
+  flash_erase();
+  store_open(320, 6000);
+  map_open(0, MAP_BLOCKS);
+  MapView view = ground_view(1);
+  ground_bring(&view);
+  SAME(map_fill(&view, MAP_TILES, true), MAP_DONE);
+  for (uint32_t edition = 6; edition < 9; edition++) {
+    CHECK(store_edition(edition), "%d is not another", (int)edition);
+    CHECK(!store_edition(edition), "%d is another twice", (int)edition);
+    map_old();
+    if (edition == 7) {
+      store_close();
+      flash_erase();
+      store_open(320, 6000);
+    }
+    // Drawn anew from the old tiles, as after a start.
+    if (edition == 8) {
+      map_close();
+      map_open(0, MAP_BLOCKS);
+    }
+    map_fill(&view, MAP_TILES, true);
+    SAME(wrong(&view), 0);
+    ground_load(edition & 1 ? "golden/block.bin" : "golden/city.bin");
+    CHECK(wrong(&view) > 9000, "the two are alike");
+    ground_bring(&view);
+    map_fill(&view, MAP_TILES, true);
+    SAME(wrong(&view), 0);
+  }
+  ground_load("golden/block.bin");
+  map_close();
+  store_close();
+}
+
 static void enlarged(void) {
   flash_erase();
   store_open(320, 6000);
@@ -287,6 +322,7 @@ int main(void) {
   moves(true);
   store_close();
   changes_level();
+  another_edition();
   enlarged();
   drawn_too_soon();
   asks_for_tiles();

@@ -361,8 +361,8 @@ void store_spare(void) {
   for (Page *p = s_pages; p < s_pages + IN_MEMORY; p++) drop(p);
 }
 
-void store_edition(uint32_t edition) {
-  if (!edition || edition == (uint32_t)persist_read_int(KEY_EDITION)) return;
+bool store_edition(uint32_t edition) {
+  if (!edition || edition == (uint32_t)persist_read_int(KEY_EDITION)) return false;
   // Written first, for what waits is of the last edition.
   store_spare();
   for (Slot *s = s_slots; s < s_slots + s_slot_count; s++) s->old = s->listed;
@@ -371,6 +371,7 @@ void store_edition(uint32_t edition) {
   save_directory();
   // Last, so that no old tile is ever taken for a new one.
   persist_write_int(KEY_EDITION, edition);
+  return true;
 }
 
 bool store_settle(void) {

@@ -96,7 +96,7 @@ static void sift(Marks *rows, int offset, int most) {
           for (int near = byte - SCREEN; near <= byte + SCREEN && count < most; near += SCREEN) {
             if ((unsigned)near >= SCREEN * SCREEN) continue;
             // The three that touch it in one row are in these two bytes.
-            uint16_t *two = (uint16_t *)(base + near);
+            Pair *two = (Pair *)(base + near);
             unsigned more = *two & bits;
             *two ^= more;
             for (; more; more &= more - 1) found[count++] = near * 8 + __builtin_ctz(more);

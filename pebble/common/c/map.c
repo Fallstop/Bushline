@@ -39,9 +39,10 @@ void map_close(void) {
 
 void map_spare(void) { cells_spare(); }
 
-void map_forget(void) {
-  s_level = NO_LEVEL;
-  memset(g_cells, 0, sizeof g_cells);
+void map_old(void) {
+  for (Cell *cell = (Cell *)g_cells; cell < (Cell *)g_cells + CELLS * CELLS; cell++) {
+    if (*cell) *cell |= CELL_ROUGH;
+  }
 }
 
 // Before there is a place the view is off the corner of the grid, and cells are below 0.
@@ -62,7 +63,7 @@ static void move_to(const MapView *view) {
     for (int32_t c = col; c < col + CELLS; c++) {
       Cell *cell = &g_cells[wrap(r)][wrap(c)];
       // There may be room now for what there was none for.
-      if (all || *cell == CELL_FULL || !in_picture(c, r)) *cell = 0;
+      if (all || (*cell & ~CELL_ROUGH) == CELL_FULL || !in_picture(c, r)) *cell = 0;
     }
   }
   s_left = col;
@@ -130,16 +131,17 @@ typedef struct {
   uint16_t seen[TILE_CELLS]; // the classes in each of the row being decoded, a bit each
   int last;                  // the last row of pixels that is needed
   int shift, from_x, from_y; // enlarged: where in the coarser tile
+  bool rough;                // there can be a better tile than this
 } Job;
 
 static void keep_cell(const Job *job, int r, int c) {
   Cell *cell = &g_cells[wrap(job->row + r)][wrap(job->col + c)];
   uint32_t *classes = s_row + c * CELL_WORDS, seen = job->seen[c];
-  if (cell_put(cell, classes, seen, job->shift)) return;
+  if (cell_put(cell, classes, seen, job->rough)) return;
   drop_unseen(job->view);
-  if (cell_put(cell, classes, seen, job->shift)) return;
+  if (cell_put(cell, classes, seen, job->rough)) return;
   seen = cell_plain(classes);
-  if (!cell_put(cell, classes, seen, job->shift)) *cell = CELL_FULL;
+  if (!cell_put(cell, classes, seen, job->rough)) *cell = CELL_FULL;
 }
 
 __attribute__((optimize("O2"))) static void draw_row(Job *job, int y, const uint8_t *classes) {
@@ -189,12 +191,13 @@ static bool draw_tile(const MapView *view, TileKey key, bool more) {
   int level = tile_level(key), up = 0;
   while (up + level < LEVELS && !store_has(tile_key(level + up, tile_x(key) >> up, tile_y(key) >> up))) up++;
   if (up + level >= LEVELS || up > 3) return false;
+  bool rough = up || !store_fresh(key);
 
-  Job job = { .view = view, .col = tile_x(key) * TILE_CELLS, .row = tile_y(key) * TILE_CELLS, .last = -1, .shift = up };
+  Job job = { .view = view, .col = tile_x(key) * TILE_CELLS, .row = tile_y(key) * TILE_CELLS, .last = -1, .shift = up, .rough = rough };
   for (int r = 0; r < TILE_CELLS; r++) {
     for (int c = 0; c < TILE_CELLS; c++) {
       int32_t col = job.col + c, row = job.row + r;
-      if (!in_picture(col, row) || !wants(g_cells[wrap(row)][wrap(col)], up) || !in_view(view, col << CELL_BITS, row << CELL_BITS, CELL)) continue;
+      if (!in_picture(col, row) || !wants(g_cells[wrap(row)][wrap(col)], rough) || !in_view(view, col << CELL_BITS, row << CELL_BITS, CELL)) continue;
       job.rows[r] |= 1 << c;
       job.last = r * CELL + CELL - 1;
     }

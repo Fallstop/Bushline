@@ -15,7 +15,7 @@
 
 // Where a cell is kept, or its class if it has only one. 0 when there is nothing of it.
 typedef uint16_t Cell;
-#define CELL_ROUGH 0x8000  // enlarged from a coarser level
+#define CELL_ROUGH 0x8000  // enlarged from a coarser level, or of an older map
 #define CELL_FULL 0x2010   // there was no room for it
 
 // By where it lies on the ground, wrapped round.
