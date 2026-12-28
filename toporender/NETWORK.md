@@ -167,7 +167,7 @@ is not loaded it returns `Outcome::Need(tiles)`, the host loads them with
   Strait; no edge of the published network does.
 - **Tiles ahead** (`blood/net/ahead.blood`). A search asks for the one tile it has
   come to, which costs a round trip for every 16 km. `Session.step_ahead` asks for
-  up to 16 more: those on the likeliest way to the goal, and those round it. The
+  up to 16 on the likeliest way to the goal, and up to four round the goal. The
   website uses it; the app and `topo route` read a tile at a time with `step`.
 
 Neither changes a way that is found. Of 5,000 questions 4,997 have the same
