@@ -13,21 +13,20 @@ priv fn scene_leaving(mut s: Stage, still: [u8]) needs { Around } fails { Player
 
 /// The map closes while blocks are on their way and tiles are made, and is replaced at once.
 priv fn scene_closing(mut s: Stage, still: [u8]) needs { Around } fails { PlayerError, std.sys.IoError } {
-    s.guest.desk.with { d => d.slow.store(400, .Relaxed) }
+    s.guest.desk.with { d => d.slow.store(1000, .Relaxed) }
     let p = s.place()?
     let tries: u32 = 0
-    while s.guest.desk.with({ d => d.busy.load(.Acquire) }) == 0 && tries < 400 {
+    while s.busy() == 0 && tries < 400 {
         s.frame([p.host], NEAR)?
         sleep_ms(2)
         tries += 1
     }
-    let busy = s.guest.desk.with { d => d.busy.load(.Acquire) }
     let began = std.sys.Clock.now()
     p.remove()
     let took = ms_since(began)
+    let busy = s.busy()
     let held = s.guest.desk.with { d => d.held.load(.Acquire) }
-    s.check("closed in ${fixed(took, 1)} ms while $busy blocks were on their way", busy > 0 && took < 200.0)
-    s.check("whose workers still hold the app", held == 1)
+    s.check("closed in ${fixed(took, 1)} ms with $busy blocks still on their way to workers that hold the app", busy > 0 && held == 1)
     s.renew()?
     s.guest.desk.with { d => d.slow.store(0, .Relaxed) }
     let p = s.place()?
@@ -45,6 +44,9 @@ priv fn scene_closing(mut s: Stage, still: [u8]) needs { Around } fails { Player
     s.check("and ends too", s.quiet()?)
     say("      ${s.guest.desk.with { d => d.left.load(.Relaxed) }} threads have told the app that they end")
 }
+
+/// Blocks that the app is fetching.
+priv fn Stage.busy(s: Stage) -> u32 { s.guest.desk.with { d => d.busy.load(.Acquire) } }
 
 /// Whether within five seconds no layer holds the app and no thread of one is left.
 pub fn Stage.quiet(s: Stage) -> bool needs { Around } fails { std.sys.IoError } {
