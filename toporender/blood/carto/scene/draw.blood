@@ -161,13 +161,11 @@ priv fn drawn_polygons(d: Drawing, mut w: Work, mut out: Scene) -> topo.Span {
     polygons
 }
 
-/// Cut the row's lines by the layer's masks, unless that is done: into `w.cutting`.
+/// Cut the row's lines, or the outline of its polygons, by the layer's masks, unless that is done: into `w.cutting`.
 priv fn cut_row(d: Drawing, mut w: Work) {
     if w.cut { return }
     w.cut = true
     let shapes: view Shapes = row_shapes(d)
-    // Lines that are only stroked are cut to the area first, so that the masks' work is in proportion to it.
-    let bounded = d.plain && d.row.kind == .Lines
     if d.row.kind == .Polygons {
         w.outline.clear()
         add_inward_rings(shapes, d.row.span, mut w.outline)
@@ -177,8 +175,9 @@ priv fn cut_row(d: Drawing, mut w: Work) {
         return
     }
     cutting_start(mut w.cutting, shapes, d.row.span, d.held.reaches.boxes, d.dashed)
-    if bounded { cutting_frame(mut w.cutting, shapes, d.row.span, d.held.reaches, w.frame) }
-    cut_by_lists(d, shapes, if bounded { .Some(d.tables.area) } else { .None }, mut w.shelf, mut w.sorter, mut w.cutting)
+    // Lines that are only stroked are cut to the area first, so that the masks' work is in proportion to it.
+    if d.plain { cutting_frame(mut w.cutting, shapes, d.row.span, d.held.reaches, w.frame) }
+    cut_by_lists(d, shapes, if d.plain { .Some(d.tables.area) } else { .None }, mut w.shelf, mut w.sorter, mut w.cutting)
 }
 
 priv fn cut_by_lists(d: Drawing, shapes: Shapes, area: Option<topo.Box>, mut s: MaskShelf, mut sorter: MaskSorter, mut c: Cutting) {
