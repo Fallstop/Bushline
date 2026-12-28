@@ -24,8 +24,10 @@ needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, carto.Compres
 fails { std.sys.IoError, carto.SourceError, net.NetError, net.write.WriteError }
 {
     let start = std.sys.Clock.now()
+    // Both a tile's side and the country's far end are counted in steps of 32 bits.
     let tile = (args.tile_size / args.quantum).round()
-    if !(args.quantum > 0.0 && tile >= 1.0 && tile <= std.i32.MAX.to_f64()) { fail net.NetError.BadGrid }
+    let far = COUNTRY[0].max_y / args.quantum
+    if !(args.quantum > 0.0 && tile >= 1.0 && tile.max(far) <= std.i32.MAX.to_f64()) { fail net.NetError.BadGrid }
     let grid = net.Grid { quantum: args.quantum, tile: tile.to_i32() }
     let options = Options { grid, simplify: args.simplify, ..Options.national() }
 
@@ -64,7 +66,7 @@ priv fn read_track_file(file: str) -> Vec<Track> needs { std.sys.Fs, linz.Libm }
 
 /// The day of a snapshot of DOC's records, which is the name of its folder.
 priv fn snapshot_of(file: str) -> Option<str> {
-    let folder = std.path.file_name(std.path.parent(file) ?? "") ?? ""
+    let folder = std.path.file_name(std.path.parent(std.path.normalize(file)) ?? "") ?? ""
     let is_day = folder.len() == 10
     for c in std.bytes.of_str(folder) { is_day = is_day && (c == '-' || std.text.is_ascii_digit(c)) }
     if is_day { .Some(folder) } else { .None }

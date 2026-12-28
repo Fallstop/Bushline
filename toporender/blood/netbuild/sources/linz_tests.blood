@@ -83,7 +83,7 @@ priv fn some_tables() -> Vec<(str, str, Vec<Drawing>)> {
             drawing(", ' MCRAE ROAD', null, 'sealed', null", short_line(0.0))
             // Read after all of the mainland's.
             drawing(", 'WAITANGI WHARF ROAD', null, 'metalled', null", chathams)
-            drawing(", 'SOUTHERN MOTORWAY', null, 'sealed', '1'", short_line(200.0))
+            drawing(", 'SOUTHERN MotorWay', null, 'sealed', '1'", short_line(200.0))
             drawing(", 'MCRAE ROAD', 'under construction', 'sealed', '1'", short_line(400.0))
             drawing(", null, null, null, null", short_line(600.0))
         ])
@@ -95,7 +95,7 @@ priv fn some_tables() -> Vec<(str, str, Vec<Drawing>)> {
         ])
         ("ferry_line", "", [drawing("", short_line(0.0))])
         ("bridge_line", "", [drawing("", short_line(50.0))])
-        ("tunnel_line", "", [])
+        ("tunnel_line", "", [drawing("", short_line(250.0))])
     ]
 }
 
@@ -120,7 +120,8 @@ test "lines are read with their kind, name and state" {
         }
         assert input.lines.line(1).to_vec() == short_line(200.0)[0]
         assert input.lines.line(4).to_vec() == [at(2.45e6, 5.1e6), at(2.45e6, 5.101e6)]
-        assert input.barriers.lines.len() == 1 && input.barriers.line(0).to_vec() == short_line(50.0)[0]
+        assert input.barriers.lines.len() == 2
+        assert input.barriers.line(0).to_vec() == short_line(50.0)[0] && input.barriers.line(1).to_vec() == short_line(250.0)[0]
     }
 }
 
