@@ -1,0 +1,145 @@
+namespace netbuild
+
+// LINZ's roads, tracks and ferries, and the bridges and tunnels that keep crossing lines apart.
+
+/// LINZ's ends meet exactly; half a metre covers the rounding.
+priv const LINZ_TOL: f64 = 0.5
+
+/// The mainland and the Chatham Islands, one after the other: a box over both would straddle 180 degrees, where the
+/// data's longitudes change sign.
+priv const COUNTRY: [topo.Box; 2] = [
+    topo.Box { min_x: 1.0e6, min_y: 4.7e6, max_x: 2.1e6, max_y: 6.3e6 }
+    topo.Box { min_x: 2.35e6, min_y: 5.0e6, max_x: 2.55e6, max_y: 5.2e6 }
+]
+
+/// Reads `topographic-data/topographic-data.gpkg` below `folder`.
+pub fn read_linz(folder: str) -> Input needs { std.sys.Fs, linz.Libm } fails { carto.SourceError } {
+    let library = linz.Library.open(folder, [carto.Named { name: "topo", value: "topographic-data/topographic-data.gpkg" }])?
+    defer linz.Library.close(move library)
+    let input = Input { lines: Lines.new(), names: [], barriers: Lines.new() }
+    let names: Map<str, u32> = Map.new()
+    let source = Source { reader: linz.Reader.new(), table: carto.Table.new() }
+    let roads: Map<str, RoadName> = Map.new()
+    for area in COUNTRY {
+        source_read(library, "road_line", area, mut source)?
+        add_roads(source.table, mut input, mut names, mut roads)?
+    }
+    for area in COUNTRY {
+        source_read(library, "track_line", area, mut source)?
+        add_tracks(source.table, mut input, mut names)?
+    }
+    for area in COUNTRY {
+        source_read(library, "ferry_line", area, mut source)?
+        for row in source.table.rows {
+            add_row(source.table, row, net.Attr { class: .Ferry, flags: net.FLAG_LINZ, name: net.NO_NAME }, mut input.lines)
+        }
+    }
+    for table in ["bridge_line", "tunnel_line"] {
+        for area in COUNTRY {
+            source_read(library, table, area, mut source)?
+            for row in source.table.rows { add_barrier(source.table, row, mut input.barriers) }
+        }
+    }
+    input
+}
+
+/// A table being read, and the room that takes.
+priv struct Source { priv reader: linz.Reader, priv table: carto.Table }
+
+priv fn source_read(
+    library: linz.Library, table: str, area: topo.Box, mut s: Source
+) needs { linz.Libm } fails { carto.SourceError } {
+    library.read("topo", table, .Some(area), mut s.reader, mut s.table)?
+}
+
+/// What a road's name comes to: roads share names, so each is looked at once.
+@derive(Copy)
+priv struct RoadName { priv name: u32, priv motorway: bool }
+
+priv fn add_roads(
+    t: carto.Table, mut input: Input, mut names: Map<str, u32>, mut known: Map<str, RoadName>
+) fails { carto.SourceError } {
+    let (name, status, surface, highway) = columns_of(t, "road_line", ["name", "status", "surface", "highway_number"])?
+    for i in 0..t.rows.len() {
+        let row = t.row_values(i)
+        let named = road_name(row[name], mut input.names, mut names, mut known)
+        let class: net.Class = if named.motorway { .Motorway }
+            else if row[highway] is .Text(_) { .Highway }
+            else if is_text(row[surface], "sealed") { .RoadSealed }
+            else if is_text(row[surface], "metalled") { .RoadMetalled }
+            else { .RoadUnmetalled }
+        // A road still being built is not yet a way through.
+        let flags = net.FLAG_LINZ | if row[status] is .Text(_) { net.FLAG_CLOSED } else { 0 }
+        add_row(t, t.rows[i], net.Attr { class, flags, name: named.name }, mut input.lines)
+    }
+}
+
+priv fn road_name(
+    value: carto.Value, mut all: Vec<str>, mut names: Map<str, u32>, mut known: Map<str, RoadName>
+) -> RoadName {
+    let .Text(raw) = value else { return RoadName { name: net.NO_NAME, motorway: false } }
+    if known.lookup_str(raw) is .Some(seen) { return seen }
+    let found = RoadName {
+        name: named(mut all, mut names, title_of(trimmed(raw)))
+        motorway: std.text.ascii_upper_str(raw).contains("MOTORWAY")
+    }
+    known.insert(raw.clone(), found)
+    found
+}
+
+priv fn add_tracks(t: carto.Table, mut input: Input, mut names: Map<str, u32>) fails { carto.SourceError } {
+    let (name, status, kind, subtype) = columns_of(t, "track_line", ["name", "status", "track_type", "subtype"])?
+    for i in 0..t.rows.len() {
+        let row = t.row_values(i)
+        let class: net.Class = if is_text(row[subtype], "vehicle") { .VehicleTrack }
+            else if is_text(row[subtype], "cycle_only") { .CycleTrack }
+            else if is_text(row[kind], "route") { .Route }
+            else { .FootTrack }
+        let flags = net.FLAG_LINZ | if is_text(row[status], "closed") { net.FLAG_CLOSED } else { 0 }
+        let name = named(mut input.names, mut names, trimmed(text_in(row[name])).to_owned())
+        add_row(t, t.rows[i], net.Attr { class, flags, name }, mut input.lines)
+    }
+}
+
+priv fn named(mut all: Vec<str>, mut names: Map<str, u32>, name: str) -> u32 {
+    if name.is_empty() { net.NO_NAME } else { name_index(mut all, mut names, name) }
+}
+
+/// The text of an attribute, or none.
+priv fn text_in(value: carto.Value) -> view str { if value is .Text(text) { text[..] } else { "" } }
+
+priv fn is_text(value: carto.Value, wanted: str) -> bool { value is .Text(text) && text == wanted }
+
+/// Where the columns of these names are.
+priv fn columns_of(t: carto.Table, table: str, names: [str; 4]) -> (u64, u64, u64, u64) fails { carto.SourceError } {
+    let places: [u64; 4] = [0; 4]
+    for i in 0..4 {
+        let .Some(place) = t.columns.find_index { c => c == names[i] } else {
+            fail carto.SourceError { why: "topo.$table: column `${names[i]}` is missing" }
+        }
+        places[i] = place
+    }
+    (places[0], places[1], places[2], places[3])
+}
+
+/// Adds the lines of a feature, without points that repeat the one before.
+priv fn add_row(t: carto.Table, row: carto.Row, attr: net.Attr, mut lines: Lines) {
+    if row.kind != .Lines { return }
+    for run in row.span.start..row.span.end {
+        let from = lines.points.len()
+        for p in t.shapes.run(run) {
+            if lines.points.len() > from && lines.points[lines.points.len() - 1] == (net.Ground { x: p.x, y: p.y }) { continue }
+            lines.points.push(net.Ground { x: p.x, y: p.y })
+        }
+        end_line(mut lines, from, attr, LINZ_TOL)
+    }
+}
+
+priv fn add_barrier(t: carto.Table, row: carto.Row, mut barriers: Lines) {
+    if row.kind != .Lines { return }
+    for run in row.span.start..row.span.end {
+        let from = barriers.points.len()
+        for p in t.shapes.run(run) { barriers.points.push(net.Ground { x: p.x, y: p.y }) }
+        end_line(mut barriers, from, net.Attr { class: .Off, flags: 0, name: net.NO_NAME }, 0.0)
+    }
+}
