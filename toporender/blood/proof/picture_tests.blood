@@ -1,0 +1,26 @@
+namespace proof
+
+/// A picture with flat parts and busy ones.
+fn any_picture(mut rng: std.rand.Rng, width: u32, height: u32) -> Picture {
+    let rgb: Vec<u8> = []
+    while rgb.len() < 3 * width.to_u64() * height.to_u64() {
+        rgb.push(if rng.below(3) == 0 || rgb.is_empty() { rng.below(256).to_u8() } else { rgb[rgb.len() - 1] })
+    }
+    Picture.new(width, height, move rgb)
+}
+
+test "a picture comes back from its file" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for _ in 0..20 {
+        let p = any_picture(mut rng, 1 + rng.below(90).to_u32(), 1 + rng.below(60).to_u32())
+        assert Picture.of_png(p.png())? == p
+    }
+}
+
+test "a file that is no picture is refused" {
+    assert (try Picture.of_png(b"GIF89a")).is_err()
+}
+
+test "opacity is left out" {
+    assert Picture.of_rgba(2, 1, [1, 2, 3, 255, 4, 5, 6, 0]) == Picture.new(2, 1, [1, 2, 3, 4, 5, 6])
+}

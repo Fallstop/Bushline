@@ -1,0 +1,143 @@
+namespace proof
+
+/// How far a picture is from the one it is held against, in the names and the order of `metrics.json`.
+@derive(std.Json)
+pub struct Score {
+    pub width: u32
+    pub height: u32
+    /// Mean difference of a colour's channels, 0 to 255.
+    pub mae: f64
+    /// The shares of the pixels that differ from the best match within a pixel by more than 32, and by more than 64.
+    pub bad32: f64
+    pub bad64: f64
+    /// The classes on top where the difference is large, worst first.
+    pub worst_classes: Vec<ClassError>
+}
+
+@derive(std.Json)
+pub struct ClassError {
+    pub class: str
+    /// Of all the pixels with a large difference.
+    pub share: f64
+    pub pixels: u64
+}
+
+/// A difference that counts against a class.
+priv const LARGE: u8 = 48
+priv const WORST: u64 = 25
+
+/// Compare two pictures of a size. `off` is their `mismatch`. The classes are left for `worst_classes` to find.
+pub fn score(ours: Picture, theirs: Picture, off: [u8]) -> Score {
+    let sum: u64 = 0
+    for i in 0..ours.rgb.len() { sum += apart(ours.rgb[i], theirs.rgb[i]).to_u64() }
+    let over_32: u64 = 0
+    let over_64: u64 = 0
+    for m in off {
+        if m > 32 { over_32 += 1 }
+        if m > 64 { over_64 += 1 }
+    }
+    let pixels = off.len().to_f64()
+    Score {
+        width: ours.width
+        height: ours.height
+        mae: sum.to_f64() / (pixels * 3.0)
+        bad32: over_32.to_f64() / pixels
+        bad64: over_64.to_f64() / pixels
+        worst_classes: []
+    }
+}
+
+/// The classes that lie on top of the pixels with a large difference, worst first. `ids` is the scene drawn in
+/// `Mode.Classes`, and `off` the `mismatch` of the pictures.
+pub fn worst_classes(ids: Picture, off: [u8], classes: [str]) -> Vec<ClassError> {
+    // By class number, 0 where nothing was drawn.
+    let counts: Vec<u64> = Vec.filled(classes.len() + 1, 0)
+    let large: u64 = 0
+    for i in 0..off.len() {
+        if off[i] <= LARGE { continue }
+        counts[ids.at(i)] += 1
+        large += 1
+    }
+    let worst: Vec<ClassError> = []
+    for i in 0..counts.len() {
+        if counts[i] == 0 { continue }
+        let class = if i == 0 { "(nothing drawn)" } else { classes[i - 1].clone() }
+        worst.push(ClassError { class, share: counts[i].to_f64() / large.to_f64(), pixels: counts[i] })
+    }
+    worst.sort_by { a, b => b.pixels.cmp(a.pixels) }
+    worst.truncate(WORST)
+    worst
+}
+
+/// The score as people read it.
+pub fn Score.line(s: Score) -> str { score_line(s.mae, s.bad32, s.bad64) }
+
+pub fn ClassError.line(c: ClassError) -> str {
+    let line = "  "
+    std.text.push_pad_start(mut line, fixed(c.share * 100.0, 1), 5, std.text.Char(32))
+    line.push("%  ${c.class}")
+    line
+}
+
+priv fn score_line(mae: f64, bad32: f64, bad64: f64) -> str {
+    "mae ${fixed(mae, 2)}  bad>32 ${percent(bad32)}  bad>64 ${percent(bad64)}"
+}
+
+/// Half of the last digit goes to the even one, judged by the number's exact value.
+priv fn fixed(x: f64, digits: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, digits) }
+
+priv fn percent(share: f64) -> str { "${fixed(share * 100.0, 2)}%" }
+
+/// For each pixel the largest channel difference to the best match within a pixel in the other picture, whichever way
+/// round is worse: ink that is missing counts as much as ink that is not wanted, and being a pixel off does not count.
+pub fn mismatch(a: Picture, b: Picture) -> Vec<u8> {
+    assert a.width == b.width && a.height == b.height
+    let ours = channels(a.rgb)
+    let theirs = channels(b.rgb)
+    let width = a.width.to_u64()
+    let out = best_matches(ours, theirs, width)
+    let back = best_matches(theirs, ours, width)
+    for i in 0..out.len() { out[i] = std.num.max(out[i], back[i]) }
+    out
+}
+
+/// Red, green and blue of a picture, each by itself.
+priv fn channels(rgb: [u8]) -> [Vec<u8>; 3] {
+    let out: [Vec<u8>; 3] = [[], [], []]
+    for c in 0..3 {
+        for i in 0..rgb.len() / 3 { out[c].push(rgb[3 * i + c]) }
+    }
+    out
+}
+
+/// The difference between each pixel of `a` and the nearest in colour among the nine about it in `b`.
+priv fn best_matches(a: [Vec<u8>; 3], b: [Vec<u8>; 3], width: u64) -> Vec<u8> {
+    let best: Vec<u8> = Vec.filled(a[0].len(), 255)
+    let height = a[0].len() / width
+    for y in 0..height {
+        for v in y.saturating_sub(1)..std.num.min(y + 2, height) {
+            // One to the left, level, and one to the right.
+            for shift in 0..3 {
+                let count = if shift == 1 { width } else { width - 1 }
+                let here = y * width + if shift == 0 { 1 } else { 0 }
+                let there = v * width + if shift == 2 { 1 } else { 0 }
+                let row = best.slice_mut(here, here + count)
+                nearer(
+                    mut row, a[0][here..here + count], a[1][here..here + count], a[2][here..here + count]
+                    b[0][there..there + count], b[1][there..there + count], b[2][there..there + count]
+                )
+            }
+        }
+    }
+    best
+}
+
+/// Lower `best` to the difference between two rows of pixels, where that is less.
+priv fn nearer(mut best: [u8], r: [u8], g: [u8], b: [u8], r1: [u8], g1: [u8], b1: [u8]) {
+    for i in 0..best.len() {
+        let d = std.num.max(apart(r[i], r1[i]), std.num.max(apart(g[i], g1[i]), apart(b[i], b1[i])))
+        best[i] = std.num.min(best[i], d)
+    }
+}
+
+@inline priv fn apart(a: u8, b: u8) -> u8 { if a > b { a - b } else { b - a } }

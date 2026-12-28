@@ -1,0 +1,54 @@
+namespace proof
+
+/// The commonest colours of both pictures under each class whose name contains `needle`, as text. Only pixels in the
+/// midst of a class count, those with the same class above, below and to either side, so that edges do not blur the
+/// answer.
+pub fn probe(ours: Picture, theirs: Picture, ids: Picture, classes: [str], needle: str) -> Vec<str> {
+    let wanted = [c.contains(needle) for c in classes]
+    // Class, colour.
+    let seen: Vec<(u32, u32, u32)> = []
+    let width = ids.width.to_u64()
+    for y in 1..ids.height.to_u64().saturating_sub(1) {
+        for x in 1..width.saturating_sub(1) {
+            let i = y * width + x
+            let class = ids.at(i)
+            if class == 0 || !wanted[class - 1] { continue }
+            if [i - 1, i + 1, i - width, i + width].any({ j => ids.at(j) != class }) { continue }
+            seen.push((class, theirs.at(i), ours.at(i)))
+        }
+    }
+    seen.sort_by_key { s => s.0 }
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while from < seen.len() {
+        let class = seen[from].0
+        let end = from
+        while end < seen.len() && seen[end].0 == class { end += 1 }
+        out.push("probe ${classes[class - 1]} (${end - from} core px)")
+        out.push("   theirs: ${commonest([s.1 for s in seen[from..end]])}")
+        out.push("   ours:   ${commonest([s.2 for s in seen[from..end]])}")
+        from = end
+    }
+    if out.is_empty() {
+        out.push("probe: no core pixels for classes containing `$needle` (thin lines have none; widen the rule temporarily or magnify the panel)")
+    }
+    out
+}
+
+/// The five commonest colours, the darker first of those as common as each other, with their shares.
+priv fn commonest(move colours: Vec<u32>) -> str {
+    let all = colours.len().to_f64()
+    colours.sort()
+    let counts: Vec<(u32, u64)> = []
+    for c in colours {
+        let last = counts.len()
+        if last > 0 && counts[last - 1].0 == c { counts[last - 1].1 += 1 } else { counts.push((c, 1)) }
+    }
+    counts.sort_by { a, b => b.1.cmp(a.1).then(a.0.cmp(b.0)) }
+    counts.truncate(5)
+    let parts = [
+        "(${c >> 16},${c >> 8 & 255},${c & 255}) ${fixed(n.to_f64() * 100.0 / all, 0)}%"
+        for (c, n) in counts
+    ]
+    std.text.join(parts, "  ")
+}

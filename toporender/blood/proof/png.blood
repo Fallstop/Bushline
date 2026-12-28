@@ -1,0 +1,51 @@
+namespace proof
+
+/// A PNG file of the picture, of any size.
+pub fn Picture.png(p: Picture) -> Vec<u8> requires p.width > 0 && p.height > 0 {
+    let out: Vec<u8> = []
+    out.push_bytes(b"\x89PNG\r\n\x1a\n")
+    let head: Vec<u8> = []
+    push_u32(mut head, p.width)
+    push_u32(mut head, p.height)
+    // Eight bits each of red, green and blue, not interlaced.
+    head.push_bytes([8, 2, 0, 0, 0])
+    push_chunk(mut out, b"IHDR", head)
+    push_chunk(mut out, b"IDAT", std.compress.deflate.deflate_zlib_level(filtered(p), LEVEL))
+    push_chunk(mut out, b"IEND", [])
+    out
+}
+
+/// The picture in a PNG file, whose opacity is left out.
+pub fn Picture.of_png(file: [u8]) -> Picture fails { image.Error } {
+    let read = image.png_decode(file, image.Caps { max_pixels: image.MAX_RASTER_PIXELS }, .Libpng)?
+    Picture.of_rgba(read.w, read.h, read.pixels)
+}
+
+/// How hard to look for repeats, 0 to 9.
+priv const LEVEL: u8 = 3
+
+/// Each row as its difference from the row above, after the number of that filter.
+priv fn filtered(p: Picture) -> Vec<u8> {
+    let size = 3 * p.width.to_u64()
+    let out: Vec<u8> = Vec.with_capacity((size + 1) * p.height.to_u64())
+    let above: Vec<u8> = Vec.filled(size, 0)
+    for y in 0..p.height.to_u64() {
+        out.push(2)
+        let row = row_of(p, y)
+        for i in 0..size { out.push(row[i].wrapping_sub(above[i])) }
+        above.items.copy_from_slice(0, row, 0, size)
+    }
+    out
+}
+
+priv fn push_chunk(mut out: Vec<u8>, name: [u8], data: [u8]) {
+    push_u32(mut out, data.len().to_u32())
+    let from = out.len()
+    out.push_bytes(name)
+    out.push_bytes(data)
+    push_u32(mut out, std.hash.crc32(out[from..out.len()]))
+}
+
+priv fn push_u32(mut out: Vec<u8>, v: u32) {
+    for shift in [24u32, 16, 8, 0] { out.push((v >> shift).to_u8()) }
+}

@@ -1,0 +1,7 @@
+/// The map drawn as it is printed, pixel by pixel: the picture every other renderer is held against, and the scores
+/// that compare it with the published sheets. Reads and writes no files itself.
+Package {
+    name: "proof"
+    version: "0.1.0"
+    deps: [Dep { name: "topo" }, Dep { name: "carto" }, Dep { name: "image", source: .Blood }]
+}

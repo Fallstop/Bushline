@@ -1,0 +1,36 @@
+namespace proof
+
+/// The published picture in grey, with red where ours is off. `off` is their `mismatch`.
+pub fn heat(theirs: Picture, off: [u8]) -> Picture {
+    let out: Vec<u8> = Vec.with_capacity(theirs.rgb.len())
+    for i in 0..off.len() {
+        let sum = theirs.rgb[3 * i].to_u32() + theirs.rgb[3 * i + 1].to_u32() + theirs.rgb[3 * i + 2].to_u32()
+        let grey = 160 + sum / 3 * 95 / 255
+        let red = std.num.min(off[i].to_u32() * 4, 255)
+        let faded = (grey - grey * red / 255).to_u8()
+        out.push(std.num.max(grey, red).to_u8())
+        out.push(faded)
+        out.push(faded)
+    }
+    Picture.new(theirs.width, theirs.height, move out)
+}
+
+/// Pictures of one size side by side, each pixel made `times` as wide and high.
+pub fn beside(pictures: [Picture], times: u32) -> Picture requires !pictures.is_empty() && times > 0 {
+    let width = pictures[0].width * pictures.len().to_u32() * times
+    let height = pictures[0].height * times
+    let out: Vec<u8> = Vec.with_capacity(3 * width.to_u64() * height.to_u64())
+    let row: Vec<u8> = []
+    for y in 0..pictures[0].height.to_u64() {
+        row.clear()
+        for p in pictures {
+            assert p.width == pictures[0].width && p.height == pictures[0].height
+            let from = row_of(p, y)
+            for x in 0..p.width.to_u64() {
+                for _ in 0..times { row.push_bytes(from[3 * x..3 * x + 3]) }
+            }
+        }
+        for _ in 0..times { out.push_bytes(row) }
+    }
+    Picture.new(width, height, move out)
+}
