@@ -30,5 +30,6 @@ fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
         .Preview(a) => run_preview(a, args.common)?
         .Base(a) => run_base(a)?
         .Build(a) => run_build(a, args.common)?
+        .Learn(a) => run_learn(a, args.common)?
     }
 }

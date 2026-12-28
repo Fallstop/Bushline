@@ -25,6 +25,8 @@ pub enum Command {
     Build(BuildArgs)
     @cli.Command(help: "Make the base from a finished map: the wide levels whole, and only the names of the close ones")
     Base(BaseArgs)
+    @cli.Command(help: "Learn new starting chances for the coder. Only for a new version of the format")
+    Learn(LearnArgs)
 }
 
 @derive(cli.Command)
@@ -58,6 +60,12 @@ pub struct BaseArgs {
     @cli.Command(positional: true, help: "A map that `build` made")
     pub map: str
     @cli.Command(short: "o", help: "The base to write")
+    pub out: str
+}
+
+@derive(cli.Command)
+pub struct LearnArgs {
+    @cli.Command(short: "o", help: "The chances to write")
     pub out: str
 }
 
