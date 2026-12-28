@@ -68,6 +68,10 @@ test "a line moves only where most of it is narrow" {
         if p.x < 14.0 || p.x > 26.0 { assert p.y == 0.0 }
         if p.x > 16.0 && p.x < 24.0 { assert p.y == 0.4 }
     }
+    // The one narrow piece past a point of the line goes with those before it.
+    let short = plot_rays([plot([22.9, -0.5, 15.0, -0.5])])
+    let past = plot_room(plot([0.0, 0.0, 22.0, 0.0, 40.0, 0.0]), short, short)
+    assert past[28] == plot_at(22.0, 0.4) && past[29].y == 0.2 && past[30].y == 0.0
 }
 
 test "a line that lies askew moves out as a straight one does" {

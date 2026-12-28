@@ -206,7 +206,7 @@ test "the nearest is found by every part of its shape, and the first of two as n
     let pond = Row { kind: .Polygons, span: plot_polygon(mut shapes, [plot([1.0, 1.0, 13.0, 1.0, 1.0, 10.0])]) }
     assert (row_distance(shapes, slope, plot_at(12.0, 25.0)) - 5.0).abs() < 1e-9 && row_distance(shapes, slope, plot_at(31.0, 42.0)) == 0.0
     assert row_distance(shapes, pond, plot_at(4.0, 5.0)) == 0.0 && row_distance(shapes, pond, plot_at(4.0, -3.0)) == 4.0
-    assert (row_distance(shapes, pond, plot_at(10.0, 9.5)) - 5.0).abs() < 1e-9
+    assert (row_distance(shapes, pond, plot_at(10.0, 9.5)) - 5.0).abs() < 1e-9 && (row_distance(shapes, pond, plot_at(8.0, 5.0)) - 0.2).abs() < 1e-9
     let (roads, signs) = (plot_table("db.roads", []), plot_table("db.signs", ["name"]))
     add_line_row(mut roads, [100.0, 100.0, 200.0, 100.0], [])
     for (y, name) in [(130.0f64, "none"), (90.0, "first"), (110.0, "second"), (112.0, "third")] { add_point_row(mut signs, 150.0, y, [.Text(name.clone())]) }
