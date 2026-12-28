@@ -140,7 +140,7 @@ From the watch:
 2 WHERE   u8 how: 0 any recent fix, 1 a good one now, 2 keep telling, 3 stop;  u8 seconds between them, from the app only
 3 TILES   n * (u8 level, u16 x, u16 y)
 4 LIST    u8 what: 0 huts, campsites and shelters near a place, 1 walks near it, 2 your routes and walks, 3 search
-          i32 E, i32 N     the place, or 0, 0
+          i32 E, i32 N     the place, or 0, 0. For 2, E is 1 when Bushline is asked too: the script then leaves out what that has
           str8 words       of a search
 5 CARD    u32 id           of a hut, campsite, shelter or walk
 6 ROUTE   u8 from: 0 a walk of the guide, 1 a route of yours, 2 over the tracks, 3 back along the walk being recorded, 4 a recorded walk
@@ -155,6 +155,7 @@ From the watch:
 8 KEEP    as TILES, to be kept for use with no signal
 9 RELIEF  u8 level, i32 x, i32 y      a pixel of the map at that level
           u8 pixels between contours  that would be about right
+11 LINE   what Bushline says to the script, passed on: see below
 ```
 
 A TILES or KEEP takes the place of the last one of its type, whose tiles still to come are not sent. Of several RELIEFs only the last is answered.
@@ -179,13 +180,14 @@ From the phone:
 0x87 WALK   u8 state;  u32 started                                as heard: the watch asks again until an ended walk is
 0x88 KEEP   as TILES
 0x89 RELIEF as asked;  75 * 75 varints
+0x8b LINE   what the script says to Bushline
 0x8f SORRY  u8 type of the request;  u8 why: 1 location not allowed, 2 no fix, 3 no network, 4 no track goes there, 5 not known,
                                          6 too far to look for a way, 7 you are there already
 ```
 
 RELIEF is the shape of the ground for the contours of the watchface's white looks. They are 2 m to 1000 m apart, as suits the ground and the width of the map: the time is read through them. It has a height every 4 pixels, row by row, the 38th of the 38th row on the pixel asked for. The phone chooses the contour interval, and a height is in 64ths of it from half an interval over the sea, less a multiple of five intervals: a contour is wherever a multiple of 64 is passed, and a heavy one a multiple of 320. Heights are over 0 and under 16384. Each is sent as what it is more than a guess, zigzag coded: with `a` before it in the row, `b` over it and `c` over `a`, that is `a + b - c`, but no less than the lesser of `a` and `b` and no more than the greater. In the first row and the first of each row what is missing is 0, and the guess is `a + b`.
 
-A place is `u32 id, u8 kind, u8 flags, i32 E, i32 N, i16 height or -32768, str8 name, str8 note`. Kinds are those of map labels, and 11 a walk of the guide, 12 a route of yours, 13 a recorded walk. Flags: 1 closed, 2 bookable, 4 has an alert, 8 has a line to follow, 16 not a DOC hut, 32 the place is the far end of a walk, which is nearer than its start.
+A place is `u32 id, u8 kind, u8 flags, i32 E, i32 N, i16 height or -32768, str8 name, str8 note`. Kinds are those of map labels, and 11 a walk of the guide, 12 a route of yours, 13 a recorded walk. Flags: 1 closed, 2 bookable, 4 has an alert, 8 has a line to follow, 16 not a DOC hut, 32 the place is the far end of a walk, which is nearer than its start, 64 its route is Bushline's to give and not the script's.
 
 The phone sees every fix the watch does while the app is open, so it keeps the line of a recorded walk, with times and heights. WALK tells it when. The watch's own line is for drawing.
 
@@ -195,20 +197,26 @@ The phone may have two who answer the watch's app: the phone script, and Bushlin
 
 ```text
 0x43 TILES, 0x48 KEEP   from the watch, as without the bit
-0x46 ROUTE  u8 from: 3 back along the walk that the phone records, 5 the route that the phone follows
+0x44 LIST   u8 what: 2 your routes and walks;  the rest is as without the bit, and of no use
+0x46 ROUTE  u8 from: 1 a route of its Library, 3 back along the walk that the phone records, 4 a walk of its Library,
+                     5 the route that the phone follows
             u32 id           when the walk began, or the route's id;  for 3 the rest is as without the bit, and of no use
 0x4a PHONE  u8 do: 0 only say how it is, 1 pause, 2 carry on, 3 end
             u32 started      which walk, or 0 for do 0
+0x4b LINE   what the script says to it, passed on
 
 0xc1 READY  u8 protocol;  u32 edition of the map that it draws, or 0 while it has none
-            u32 what it answers now, a bit for each: 3 TILES, 8 KEEP, 10 PHONE, 24 + n ROUTE from n
+            u32 what it answers now, a bit for each: 3 TILES, 8 KEEP, 10 PHONE, 11 LINE, 16 + 2 LIST of 2, 24 + n ROUTE from n
 0xc3 TILES, 0xc8 KEEP   as from the script: as many tiles as fit in Room, in the order they were asked for
+0xc4 LIST   u8 what;  n * place      the newest first, 30 at most, as far as they fit. Kinds 12 and 13, flags 64 and 8
 0xc6 ROUTE  u8 from;  u32 id;  a Route blob
 0xca PHONE  u8 state: 0 no walk, 1 being recorded, 2 paused, 3 stopped by itself or could not be saved, and only the phone's own screen can carry on
             u8 flags: 1 it follows a route
             u32 started      when the walk began, which is its id, or 0
             u32 metres       walked
             u32 route        the id to ask ROUTE from 5 for, or 0
+0xcb LINE   what it says to the script
+0xcc SHOW   u8 from: 0 a walk of the guide, 1 or 4 as in ROUTE;  u32 id;  str8 name
 0xcf SORRY  u8 type of the request, without the bit;  u8 why: as from the script, and 8 only on the phone itself
 ```
 
@@ -218,9 +226,47 @@ The phone may have two who answer the watch's app: the phone script, and Bushlin
 - **PHONE is said** right after READY, at once when the state, the flags or the route change, and at most every 12 seconds when only the metres do. It is also the answer to PHONE from the watch, with the state after what was asked is done. A `do` names a state and not a step, so to ask twice does no harm. One for another walk than the one under way does nothing, and is answered too.
 - **State 3** is for a walk that was under way when Bushline was ended, which Android may not let it go on with. The watch says so once for each walk.
 - **A route of the phone's** comes in the direction in which the phone follows it, with the phone's own figures. It has another id whenever its line, name or direction changes, and otherwise the same one, also on another walk.
+- **Your routes and walks** are asked of both while Bushline answers for them. What it has comes first, and what only the script has is added: its routes at the top, and a walk by when it began. One that both have, with the same id, is Bushline's. A search, LIST of 3, is of the script's alone.
+- **SHOW** opens the look at that route on the watch, in the place of another that is open and over anything else. The watch then asks for the route as for one in a list. That of a walk of the guide, whose id is its place id, comes from the script.
 - **An acknowledgement** says no more than that somebody was there. Both acknowledge every message at once, also what is for the other, and the watch goes by the first word that comes. If Bushline has died, the phone refuses messages for it.
-- **Bushline says something within 6 seconds** while it owes an answer. If not, the script is asked for the tiles, and all else that Bushline was asked for has failed. A new request does not give it longer. Any word from it, and it is asked again. After three such silences with no answer between them it is not, until the watch's app is opened again or the phone comes back.
+- **Bushline says something within 6 seconds** while it owes an answer. If not, the script is asked for the tiles and for all your routes and walks, and what else Bushline was asked for has failed. A new request does not give it longer. Any word from it, and it is asked again. After three such silences with no answer between them it is not, until the watch's app is opened again or the phone comes back.
 - **The script leaves a request with the bit alone,** and stops what it was sending of that type if that is TILES or KEEP. A ROUTE that it was asked for has nothing to do with one that Bushline is. Bushline does not stop for one without the bit: SORRY does not say which request it is about, so the watch may take one for its newest, and ground that Bushline has would then wait for a signal.
 - **The two do not wait for each other,** so one can find the watch's inbox full. The message is refused then, and is to be sent again a moment later.
 
-[`test/golden/link.json`](../test/golden/link.json) has some of these as bytes, for the tests of both.
+### LINE
+
+By this Bushline takes over the walks and routes that the script has and its Library lacks. The two cannot speak to each other, so the watch passes on what each says: the body of a `0x8b` from the script goes out unchanged as `0x4b`, and that of a `0xcb` from Bushline as `0x0b`. It does so only while Bushline answers LINE and the watch itself has nothing on its way and waits for no answer. Otherwise what was said is lost, and whoever wants something says so again.
+
+```text
+from Bushline:
+u8 0;  u32 library                        what have you that this Library lacks?  A random number that this installation keeps
+u8 1;  u32 id, u32 from, u8 pieces        send that one from this byte on, in so many pieces, 1 to 4
+u8 2;  u32 id                             it is here, or is not wanted
+
+from the script:
+u8 0;  n * (u32 id, u8 kind, u32 bytes, u32 crc)     what it has, 15 at most, or none.  kind: 0 a recorded walk, 1 a route of yours
+u8 1;  u32 id, u32 from, bytes            a piece, of 200 bytes but for the last
+```
+
+- **What it offers** are its walks, the newest first, and then its routes. An id is that of LIST. The CRC-32 (IEEE) is of all the bytes of one. A walk with no line is not offered, nor the one being recorded.
+- **It offers** when it is asked, when it is asked for a piece of something else than it last offered, and by itself when a walk has ended or a route was added, if it has been asked since it started.
+- **It says one thing at a time.** It hears `0x4b` too, so it knows what the watch has passed on, and says it again if that does not come: after 1.2 seconds, then twice as long each time, six times in all. So a piece can come twice, and one asked for can come after Bushline has asked again. A new request takes the place of what was still to be sent.
+- **After 2** that one is not offered again to the same library. To another number everything is new.
+- **A walk that loses detail** to make room, or is given another name, has another CRC, and is then to be taken from its first byte. While the script goes on running, one that it has begun to send stays as it was offered.
+- **Bushline** speaks only when it owes the watch nothing and has heard no other question for a second. It asks once each time the watch's app opens, and again when it has everything if the list was full.
+
+The bytes of a route are its Route blob. Those of a walk:
+
+```text
+u8  version, 1
+str8 name
+u32 metres, u32 seconds moving, u16 climb, u16 descent      as the watch counted them
+points to the end, at least 2, each after the one before, and the first after time 0, place 0, 0 and height 0:
+  varint     seconds * 2, and 1 more if it starts a new line after a pause or a gap
+  zigzag varint dE, zigzag varint dN
+  varint     0 for no height, or else twice the rise + 1, or twice the fall
+```
+
+A height after a point without one is a rise from 0. Time never goes back: if the phone's clock was put back during a walk, a new line starts there at the time of the point before, and the times from there on are ahead of the clock.
+
+[`test/golden/link.json`](../test/golden/link.json) has some of these messages as bytes, and [`given.json`](../test/golden/given.json) a walk, for the tests of both.
