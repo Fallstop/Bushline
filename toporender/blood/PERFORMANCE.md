@@ -273,11 +273,13 @@ and ran in turn on one core of the desktop. It was busy (load 30 and more), so g
 
 - A journey takes 1.6% fewer instructions, a fresh screen 0.9% fewer, and the watch's tiles 1.8 to 4.1% fewer.
 - The stripped arm64 library grew from 1.356 to 1.376 MB, and shrank from 715 to 709 kB with gzip.
-- The website's module is 208 kB with Brotli 11, not 211, and a tile takes 2.3% fewer instructions on Topo50 and 1.7% on
-  Topo250. That is from `--lto full`, which 0.0.19 did not have for WebAssembly. With thin they were 1.1% more.
+- The website's module is 208 to 209 kB with Brotli 11, not 211, and a tile takes about 2% fewer instructions. That takes
+  both `--lto full`, which 0.0.19 did not have for WebAssembly, and clang 22 or newer. With clang 20 the module is no smaller
+  and no faster than before, and with thin a tile takes 1.1% more.
 - The decoded scenes of every tile of both packs are identical, and so are the watch's 2,013,930 tiles.
-- Sines, cosines and arc tangents are more accurate, which moves a corner by one step of the grid here and there: 397
-  coordinates in 302 of the 24,618 tiles. Pictures of those tiles differ in 18 pixels in all.
+- Sines, cosines and arc tangents are more accurate, which moves a corner by one step of the grid here and there: 394
+  coordinates, and three bounds of the boxes for culling, in 302 of the 24,618 tiles. Pictures of those tiles differ in 18
+  pixels in all.
 - No phone has run it yet. Under emulation the arm64 build gives the desktop's scenes, and its triangles on 629 tiles.
 
 ## What each change gave

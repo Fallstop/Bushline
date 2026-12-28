@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds the browser module and its JavaScript into a folder that stands in for wasm-bindgen's output:
 #   sh web/build.sh [FOLDER]      (out/pkg)
-# Needs blood, node, and clang and wasm-ld of LLVM 18 or newer. It takes the newest wasm-ld there is, that of Rust too, as
-# newer ones make a faster module: with 22's a tile takes 3% fewer instructions than with 20's.
+# Needs blood, node, and clang and wasm-ld of LLVM 18 or newer. It takes the newest there are, Rust's wasm-ld too: with
+# clang 22 the module is 1% smaller to download than with clang 20, and a tile takes 2% fewer instructions.
 set -eu
 cd "$(dirname "$0")/.."
 pkg="${1:-out/pkg}"
