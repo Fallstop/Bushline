@@ -28,20 +28,20 @@ build_blood() {
     (cd "$root/toporender/blood" && ANDROID_NDK_HOME="$ndk" BLOOD_CPU=generic blood build app --release --lto full --symbols \
         --db "$store" --target android-arm64 --emit cdylib -o "$symbols/libbushline_topo_blood.so")
     rm -rf "$store"
-    # Blood cannot ask its linker for a build ID, so one is put in after: that of the library without its symbols,
-    # which name the folder it was built in, so the same source gives the same library anywhere.
+    # The linker's build ID also covers the symbols, which name the folder it was built in. That of the library without
+    # them takes its place, so the same source gives the same library anywhere.
     "$bin/llvm-strip" -o "$symbols/code.so" "$symbols/libbushline_topo_blood.so"
-    python3 - "$symbols/code.so" "$symbols/build-id.note" <<'NOTE'
+    python3 - "$symbols/code.so" "$symbols/libbushline_topo_blood.so" <<'ID'
 import hashlib, struct, sys
-library, note = sys.argv[1:]
-with open(library, "rb") as f:
-    build_id = hashlib.sha1(f.read()).digest()
-with open(note, "wb") as f:
-    f.write(struct.pack("<III4s", 4, len(build_id), 3, b"GNU\0") + build_id)
-NOTE
-    "$bin/llvm-objcopy" --add-section ".note.gnu.build-id=$symbols/build-id.note" \
-        --set-section-flags .note.gnu.build-id=alloc,readonly "$symbols/libbushline_topo_blood.so"
-    rm "$symbols/code.so" "$symbols/build-id.note"
+head = struct.pack("<III4s", 4, 20, 3, b"GNU\0")
+stripped, library = (open(name, "r+b") for name in sys.argv[1:])
+code = bytearray(stripped.read())
+at = code.index(head) + len(head)
+code[at:at + 20] = bytes(20)
+library.seek(library.read().index(head) + len(head))
+library.write(hashlib.sha1(code).digest())
+ID
+    rm "$symbols/code.so"
 }
 
 cd "$root/toporender"
