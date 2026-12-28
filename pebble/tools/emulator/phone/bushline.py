@@ -1,6 +1,6 @@
 """Bushline's own app on the emulator's phone, as far as the watch can tell: it hears every message that
 the phone script does, acknowledges it, says what it answers, and answers TILES and KEEP from a grid pack
-(docs/formats.md, "Messages"). emu.py writes in a file what is to become of it."""
+(docs/formats.md, "Messages"), and of its walk what walk.py has. emu.py writes in a file what is to become of it."""
 
 import json
 import os
@@ -8,11 +8,14 @@ import struct
 import zlib
 from uuid import UUID
 
-HELLO, TILES, KEEP = 1, 3, 8
+from walk import BACK, GONE, PLAN, Walk
+
+HELLO, TILES, ROUTE, KEEP, PHONE = 1, 3, 6, 8, 10
 READY, SORRY = 0x81, 0x8F
+ROUTES = 24  # the bit in what it answers of the first kind of route
 BY_APP = 0x40
 TYPE, BODY, ROOM = 10000, 10001, 10002
-NO_NETWORK = 3
+NO_NETWORK, ON_PHONE = 3, 8
 PAGE = 32
 START = 0.3  # seconds for the phone to start it when the watch opens
 
@@ -59,7 +62,8 @@ class App:
         self.runner, self.messages = runner, runner.appmessage
         self.told, self.state, self.pack, self.left = None, "off", None, 0
         self.said = self.open = self.greets = False
-        self.jobs, self.word = {}, {}
+        self.answered = 0  # what it last said that it answers
+        self.jobs, self.word, self.walk, self.wants = {}, {}, Walk(), []
         self.sleep, self.wake, self.landed = gevent.sleep, Event(), Event()
         self.messages.register_handler("appmessage", self.hear)
         for word in "ack", "nack":
@@ -75,7 +79,7 @@ class App:
         def on_stop(uuid):
             stop(uuid)
             if self.told and uuid == UUID(self.told["uuid"]):
-                self.open = False
+                self.open = self.said = False
                 self.jobs.clear()
 
         runner.pebble.handle_start, runner.pebble.handle_stop = on_start, on_stop
@@ -94,8 +98,11 @@ class App:
                 if told["pack"] != (self.told or {}).get("pack"):
                     self.pack = Pack(told["pack"])
                 self.told = told
+                self.walk.told(told.get("walk"))
                 self.left = told["after"]
                 self.becomes("on" if self.left else told["state"])
+            if self.talks():
+                self.wake.set()
             self.sleep(0.05)
 
     def becomes(self, state):
@@ -105,6 +112,8 @@ class App:
         self.state = state
         if state in ("off", "dead"):
             self.jobs.clear()
+            self.wants.clear()
+            self.walk.stop()
         if starts:
             self.said = False
             if self.open:
@@ -134,6 +143,11 @@ class App:
             names = [struct.unpack("<BHH", body[i : i + 5]) for i in range(0, len(body), 5)]
             self.jobs[kind & ~BY_APP] = {"names": names, "room": message[ROOM], "lacks": 0}
             self.wake.set()
+        if kind in (PHONE | BY_APP, ROUTE | BY_APP):
+            what, number = struct.unpack("<BI", body[:5])
+            self.runner.log_output(f"Bushline's app is asked {kind & ~BY_APP}: {what} {number}")
+            self.wants.append((kind & ~BY_APP, what, number))
+            self.wake.set()
 
     def acknowledged(self, number, word):
         self.word[number] = word
@@ -162,13 +176,39 @@ class App:
         while True:
             self.wake.wait()
             self.wake.clear()
-            while self.state == "on" and (self.greets or self.jobs):
-                if self.greets:
-                    self.greets = False
-                    edition = zlib.crc32(os.path.basename(self.told["pack"]).encode())
-                    self.send(READY, struct.pack("<BII", 1, edition, 1 << TILES | 1 << KEEP))
+            while self.state == "on" and (self.greets or self.wants or self.jobs or self.talks()):
+                answers = self.answers()
+                if self.greets or answers != self.answered:
+                    self.greets, self.answered = False, answers
+                    edition = zlib.crc32(os.path.basename(self.told["pack"]).encode()) if self.pack else 0
+                    self.send(READY, struct.pack("<BII", 1, edition, answers))
+                    self.send(PHONE | 0x80, self.walk.word())
+                elif self.wants:
+                    self.walks(*self.wants.pop(0))
+                elif self.walk.news():
+                    self.send(PHONE | 0x80, self.walk.word())
                 else:
                     self.answer(min(self.jobs))
+
+    def talks(self):
+        """Whether it has something to say of its walk."""
+        return self.state == "on" and self.said and self.walk.news()
+
+    def answers(self):
+        back = self.walk.under_way() << ROUTES + BACK
+        return (1 << TILES | 1 << KEEP if self.pack else 0) | 1 << PHONE | 1 << ROUTES + PLAN | back
+
+    def walks(self, kind, what, number):
+        """What the watch wants of its walk or of its routes."""
+        if kind == PHONE:
+            if self.walk.asked(what, number):
+                self.send(PHONE | 0x80, self.walk.word())
+            else:
+                self.send(SORRY, bytes([PHONE, ON_PHONE]))
+        elif blob := self.walk.gives(what, number):
+            self.send(ROUTE | 0x80, struct.pack("<BI", what, number) + blob)
+        else:
+            self.send(SORRY, bytes([ROUTE, GONE]))
 
     def answer(self, kind):
         job, page, count = self.jobs[kind], b"", 0

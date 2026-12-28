@@ -15,6 +15,14 @@ Steps, done in order:
         dead[,N]             the phone refuses messages for it, from then on
         off                  it is not on the phone
         on                   it is there again, newly started
+        walks ROUTE          it begins to record a walk, of what the phone's position does from then on, and
+                             follows a route: a line as for walk, whose name is the file's, one as docs/formats.md
+                             has it, or - for none
+        follows ROUTE        it follows this one, whether it records or not
+        pauses, "carries on", ends
+                             what is done with that walk on the phone
+        stops                it can no longer record, as when Android has ended it. So it is after dead or off
+        refuses              it does nothing with its walk that the watch asks for, until the next of these
     press BUTTON         up, down, select or back
     hold BUTTON          the same for 0.8 s
     tap X,Y              touch the screen
@@ -113,7 +121,7 @@ class Emulator:
     def app(self, what, value):
         """What phone/bushline.py is to do."""
         uuid = json.loads((PEBBLE / "app/pebble.json").read_text())["pebble"]["uuid"]
-        now = json.loads(self.app_file.read_text()) if self.app_file.exists() else {"pack": None, "lacks": []}
+        now = json.loads(self.app_file.read_text()) if self.app_file.exists() else {"pack": None, "lacks": [], "state": "on"}
         now |= {"uuid": uuid, "after": 0}
         what, _, after = what.partition(",")
         match what:
@@ -125,10 +133,10 @@ class Emulator:
                 now |= {"state": what, "after": int(after or 0)}
             case "on" | "off":
                 now["state"] = what
+            case "walks" | "follows" | "pauses" | "carries on" | "ends" | "stops" | "refuses":
+                now["walk"] = {"number": time.time_ns() // 1000000 % 2**32, "do": what, "route": route(value)}
             case _:
                 raise SystemExit(f"The app cannot be {what!r}")
-        if not now["pack"]:
-            raise SystemExit("Say first what the app has: app from FILE")
         put(self.app_file, now)
 
     def walk(self, file, kmh, seconds):
@@ -203,6 +211,18 @@ class Emulator:
         self.pebble("kill")
 
 
+def route(file):
+    """What the watch gets of it, in hex."""
+    if not file or file == "-":
+        return ""
+    if not file.endswith(".json"):
+        return Path(file).read_bytes().hex()
+    made = subprocess.run(["node", HERE / "route.mjs", Path(file).stem], input=Path(file).read_text(), capture_output=True, text=True)
+    if made.returncode:
+        raise SystemExit(made.stderr)
+    return made.stdout
+
+
 def put(file, what):
     """All of it at once, for the phone may be reading."""
     new = file.with_suffix(".new")
@@ -222,7 +242,7 @@ def main():
             case "install": emulator.install(value)
             case "at": emulator.at(*numbers(value))
             case "lost": emulator.phone_says({"message": value})
-            case "app": emulator.app(value, steps.pop(0) if value in ("from", "lacks") else None)
+            case "app": emulator.app(value, steps.pop(0) if value in ("from", "lacks", "walks", "follows") else None)
             case "walk":
                 file, kmh, seconds = value.split(",")
                 emulator.walk(file, float(kmh), float(seconds))
