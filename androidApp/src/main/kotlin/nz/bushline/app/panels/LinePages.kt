@@ -173,9 +173,12 @@ fun ColumnScope.WalkPage(id: String, state: ShellState, doc: DocSnapshot?, actio
         if (w.fixCount == 0) Note("No positions were recorded. There’s no track to show or export.")
         else ActionRow {
             if (w.distance >= 1.0) SavedFollowButton(state, actions, live, busy) { near -> SavedLine.walk(w, near) }
-            ActionButton("Share GPX", Icons.Share, primary = w.distance < 1.0, onClick = { export.walk(w) })
+            val forWatch = live.watch && w.finished && w.distance >= 1.0
+            // With its label the row would not fit a phone of 360 dp any more.
+            if (forWatch) RoundIcon(Icons.Share, "Share ${w.title} as GPX", { export.walk(w) })
+            else ActionButton("Share GPX", Icons.Share, primary = w.distance < 1.0, onClick = { export.walk(w) })
             RoundIcon(Icons.Frame, "Show the whole walk", { bounds?.let(actions.frame) })
-            if (w.finished && w.distance >= 1.0) showOnWatch(live, actions) { WatchShow.Wish.of(w) }.forEach { RoundIcon(it.icon, it.label, it.onClick) }
+            if (forWatch) showOnWatch(live, actions) { WatchShow.Wish.of(w) }.forEach { RoundIcon(it.icon, it.label, it.onClick) }
         }
         if (busy && w.distance >= 1.0) Note("End the walk you're recording to follow this.")
         if (!w.finished && w.fixCount > 0) Note("This recording stopped unexpectedly. The last saved position is where it ends.")
