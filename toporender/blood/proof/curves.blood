@@ -84,8 +84,8 @@ priv fn turns(a: f64, b: f64, c: f64, d: f64) -> [f64; 2] {
     if s < t { [s, t] } else { [t, s] }
 }
 
-// How finely a curve is cut, in the next three functions, follows the edge builder of Skia, Copyright 2006 The Android
-// Open Source Project, BSD-3-Clause: the styles were fitted to curves that were cut so.
+// How finely a curve is cut, in the next three functions, follows the edge builder of Skia, whose notice is in
+// `NOTICES.md`: the styles were fitted to curves that were cut so.
 
 /// How far a cubic is from a straight line in one direction, seen at a third and two thirds of the way.
 priv fn bulge(a: f64, b: f64, c: f64, d: f64) -> f64 {

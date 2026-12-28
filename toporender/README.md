@@ -13,7 +13,7 @@ for phones and browsers. All of it is written in Blood.
 
 | Package in `blood/` | What |
 |---|---|
-| `carto` | Geometry, NZTM projection, filter expressions, the style model, the ink model, type and SVG symbols, the scene (display list) builder, and the pack: scenes cut into tiles, quantised, delta-coded and compressed. No I/O. |
+| `carto` | Geometry, NZTM projection, filter expressions, the style model, the ink model, type and SVG symbols, the scene (display list) builder, and the pack: scenes cut into tiles, quantised, delta-coded, compressed and written. |
 | `linz` | Reads LINZ's GeoPackages, relief and sheet TIFFs, and the style's files. |
 | `proof` | CPU reference rasteriser, the ground truth, and the scores against LINZ's rasters. No I/O. |
 | `net`, `netbuild` | The walking network: every road and track as one routable graph in tiles, the router over it, and what builds it. See `NETWORK.md`. |
@@ -31,6 +31,8 @@ And these draw them:
 | `web` | The vector Topo layer of Bushline's web app (`../web`): draws a pack with WebGL2 under a MapLibre map, from tiles fetched by range request and prepared in Web Workers. `web/build.sh` makes its browser module, and `web/js` stands between that and the page. |
 | `watch` | Draws the Pebble watch's tiles without a GPU, for `app`, and codes them, for `watchbuild` too. |
 | `bench` | Measures. See `blood/PERFORMANCE.md`. |
+
+`blood/NOTICES.md` holds the notices of the code they take from others.
 
 | Elsewhere | What |
 |---|---|
@@ -332,7 +334,7 @@ in-memory build would make (checked byte for byte on four sheets). At the
 end the blocks are assembled into the pack, tiles in level, row, column
 order, and the work directory is deleted. A killed or failed build keeps its
 finished blocks, and the same command resumes from them, with any number of
-workers. The work directory records the tile list, the levels, the program and
+workers. Only one build at a time can use a work directory. The work directory records the tile list, the levels, the program and
 the size and time of every file the build reads (style, data, fonts, symbols,
 relief), and refuses to resume with others: after such a change, use `--fresh`. The build runs at `nice 10` in a cgroup capped at 30 GB
 (`TOPO_MEMORY_MAX`) with 20 workers (`TOPO_JOBS`), next to the aerial
