@@ -9,6 +9,7 @@
 #include "marks.h"
 #include "phone.h"
 #include "record.h"
+#include "routes.h"
 #include "ui.h"
 #include "walk.h"
 
@@ -181,6 +182,7 @@ static void take(uint8_t type, const uint8_t *body, int length) {
       look_at_edition();
       app_tell(EVENT_LINK);
       return;
+    case TELL_SHOW | BY_APP: route_show(body, length); return;
     case TELL_PHONE | BY_APP:
       if (!phone_told(body, length)) return;
       break;

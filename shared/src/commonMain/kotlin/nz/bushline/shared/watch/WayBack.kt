@@ -7,7 +7,7 @@ import nz.bushline.shared.route.WalkingTime
 /** A walk so far turned round, back to its start: "Way back" of pebble/app/phone/routes.ts. [runs] are those of a WalkTrail. */
 class WayBack(private val runs: List<List<RecordedPoint>>) {
     private val grid = runs.map { run -> run.map { Nztm.forward(it.at) } }
-    private val walked = WatchLine(grid.flatten(), grid.runningFold(0) { at, run -> at + run.size }.drop(1).dropLast(1)).settled(GATE_M).reversed()
+    private val walked = WatchLine.walked(grid).reversed()
     /** What there is to follow. */
     val line = walked.smoothed()
 
@@ -36,7 +36,6 @@ class WayBack(private val runs: List<List<RecordedPoint>>) {
     }
 
     private companion object {
-        const val GATE_M = 15.0
         const val PACE_AFTER_M = 500.0
         const val PACE_AFTER_S = 600.0
         const val FASTEST = 0.6

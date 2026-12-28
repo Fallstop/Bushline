@@ -326,17 +326,24 @@ The previous pack stays for 24 hours for clients still reading it; a
 one-shot user timer (`topo-pack-retire-*`) then deletes it unless it has
 become current again.
 
-**Measured** (2026-11-17, 445 sheets, release 67 data, 24 threads with 20
-workers, sharing the machine with the coverage builder):
+**Measured** (2026-12-29, 445 sheets, release 67 data, 14 workers on 24
+threads that other work kept busy; the first pack that tells the watch what
+print hides):
 
 | | |
 |---|---|
-| Pack | 1,520 MB: 4.1 kB per km2 of the 373,796 km2 the sheets cover, sea included; header (style, glyph outlines, index) 121 kB |
-| Level 0 (8 km) | 6,252 tiles, 1,060 MB |
+| Pack | 1,528 MB, 0.5% more than the pack of 2026-11-24: 4.1 kB per km2 of the 373,796 km2 the sheets cover, sea included; header (style, glyph outlines, index) 122 kB |
+| Level 0 (8 km) | 6,252 tiles, 1,069 MB |
 | Level 2 (32 km) | 475 tiles, 355 MB |
-| Level 3 (64 km) | 143 tiles, 105 MB |
-| Build | 21 min 54 s wall, 7 h 11 min CPU, at `nice 10` beside the coverage builder |
-| Peak memory | 19.5 GB for the build's cgroup, page cache included |
+| Level 3 (64 km) | 143 tiles, 103 MB |
+| Build | 28 min 56 s wall, 5 h 56 min CPU, at `nice 10` |
+| Peak memory | 12.7 GB for the build's cgroup, page cache included |
+
+Before it was published, 64 tiles were drawn at two sizes from it and from
+the pack before: in 75 million pixels over white paper, 5 differ by more
+than 8 of 255. Specks of ice that the old pack left half clear are now
+paper. The watch's tiles at 4, 8 and 16 m were drawn from it for the whole
+country without an error.
 
 The earlier estimate (2 to 3 GB, two hours) was high on size: much of the
 country is sea or sparse land. The first full build did take two hours:

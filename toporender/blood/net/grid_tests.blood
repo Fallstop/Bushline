@@ -1,0 +1,16 @@
+namespace net
+
+test "a point's tile and its place on the curve through it" {
+    let g = Grid { quantum: 0.5, tile: 2000 }
+    assert g.key(Place { x: 0, y: -1 }) == TileKey { x: 0, y: -1 }
+    assert g.key(Place { x: -2000, y: 1999 }) == TileKey { x: -1, y: 0 }
+    assert g.key(Place { x: std.i32.MIN, y: std.i32.MAX }) == TileKey { x: -1073742, y: 1073741 }
+    assert g.morton(Place { x: 3, y: 4001 }) == 7
+    for p in [Place { x: 1999, y: 0 }, Place { x: -1, y: 1234 }, Place { x: 777, y: 1888 }] {
+        let code = g.morton(p)
+        let corner = g.corner(g.key(p))
+        assert Place { x: corner.x + squeeze(code).to_i32(), y: corner.y + squeeze(code >> 1).to_i32() } == p
+    }
+    assert g.place(Ground { x: 1.25, y: -1.25 }) == Place { x: 3, y: -3 }
+    assert g.ground(Place { x: 3, y: -3 }) == Ground { x: 1.5, y: -1.5 }
+}

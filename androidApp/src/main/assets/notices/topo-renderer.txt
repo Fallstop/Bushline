@@ -26,7 +26,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Blood's logarithms and exponentials use constants from FDLIBM, https://www.netlib.org/fdlibm/:
+Blood's arc tangents, logarithms and exponentials use constants from FDLIBM, https://www.netlib.org/fdlibm/:
 
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 

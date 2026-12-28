@@ -10,6 +10,7 @@
 #undef phone_open
 // What route.c gives is of the machine's own memory.
 #undef malloc
+#undef calloc
 #undef free
 #include "../../app/src/c/walk.c"
 #undef walk_fix
@@ -22,9 +23,14 @@ bool daylight_turn_now(void) { return false; }
 void map_screen_open(void) {}
 static int s_spared;
 void map_screen_spare(void) { s_spared++; }
+// But for a test that has preview.c.
+__attribute__((weak)) void route_show(const uint8_t *body, int length) {}
 
 static char s_said[400];  // everything it said, with a ! after what was urgent
-static void say(const char *how) { strcat(strcat(strcat(s_said, s_said[0] ? ", " : ""), walk_notice()), how); }
+static void say(const char *how) {
+  const char *notice = walk_notice();
+  strcat(strcat(strcat(s_said, s_said[0] ? ", " : ""), notice ? notice : "a pulse"), how);
+}
 void vibes_double_pulse(void) { say("!"); }
 void vibes_short_pulse(void) { say(""); }
 #define SAID(want) do { READS(s_said, want); s_said[0] = 0; } while (0)

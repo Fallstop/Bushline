@@ -1,0 +1,44 @@
+namespace net.tool
+
+/// Answers a list of questions some times over, each time from nothing, and says how long that took.
+priv fn time_answers(path: str, list: str, rounds: u64)
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, std.Malformed, net.NetError }
+{
+    let file = std.sys.Fs.read(path)?
+    let text = std.sys.Fs.read_text(list)?
+    let asks: Vec<Ask> = []
+    for line in text.lines() { asks.push(Ask.read(line)?) }
+    let said = std.bytes.Bytes.new()
+    for _ in 0..rounds {
+        let ways = Ways.open(file)?
+        let start = std.sys.Clock.now()
+        let bytes: u64 = 0
+        for ask in asks {
+            said.clear()
+            ways.answer(file, ask, mut said)?
+            bytes += said.len()
+        }
+        std.sys.Stdio.write_out("${millis_since(start)} ms, $bytes bytes\n")?
+    }
+}
+
+/// Decodes every tile some times over.
+priv fn time_decoding(path: str, rounds: u64)
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, net.NetError }
+{
+    let file = std.sys.Fs.read(path)?
+    let header = net.Header.read(file)?
+    let unpacker = net.Unpacker.new()
+    for _ in 0..rounds {
+        let start = std.sys.Clock.now()
+        let edges: u64 = 0
+        for i in 0..header.tiles.len().to_u32() { edges += net.Tile.decode(header, i, block_of(file, header, i), mut unpacker)?.edges.len() }
+        std.sys.Stdio.write_out("${millis_since(start)} ms, $edges edges\n")?
+    }
+}
+
+priv fn millis_since(start: u64) -> str needs { std.sys.Clock } {
+    std.text.fmt_f64_fixed((std.sys.Clock.now() - start).to_f64() / 1e6, 3)
+}

@@ -34,6 +34,7 @@ import nz.bushline.app.shell.walksOn
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.tracking.SavedLine
+import nz.bushline.app.watch.WatchShow
 import nz.bushline.shared.doc.DocTrack
 import nz.bushline.shared.doc.GuideEntry
 import nz.bushline.shared.doc.GuideRef
@@ -77,7 +78,7 @@ fun ColumnScope.DocWalkPage(id: String, state: ShellState, doc: DocSnapshot?, ac
                 }
                 SaveGuideWalk(ref, parts, actions, live)
                 RoundIcon(Icons.Frame, "Show on map", { showWalk(ref, actions) })
-                MoreMenu(ref.name, listOf(
+                MoreMenu(ref.name, showOnWatch(live, actions) { WatchShow.Wish.of(ref) } + listOf(
                     MenuChoice("Plan from here", Icons.Route, plan),
                     MenuChoice("Plan to pin", Icons.Pin) { actions.update { it.open(Route.PlanTo(at, ref.name)) } },
                     MenuChoice("Share walk", Icons.Share, share),

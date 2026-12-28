@@ -65,7 +65,7 @@ class WatchLinkService : BasePebbleListenerService() {
     }
 
     private fun link(watch: WatchIdentifier) = links.getOrPut(watch) {
-        WatchLink(coroutineScope, host.tiles, host.worker, host::allowed, ::sinceStart, ::say, graph.watchWalk) { type, body -> send(watch, type, body) }
+        WatchLink(coroutineScope, host.tiles, host.worker, host::allowed, ::sinceStart, ::say, graph.watchWalk, graph.watchLibrary, host.parts, host.show) { type, body -> send(watch, type, body) }
     }
 
     private suspend fun send(watch: WatchIdentifier, type: Int, body: ByteArray): Sent {

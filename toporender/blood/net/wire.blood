@@ -1,0 +1,80 @@
+// Kernel: wire_uint reads a varint of up to eight bytes without a branch on its length.
+// Reference: net/wire_tests.blood#uint_plain
+// Test: net/wire_tests.blood#varints are those the plain loop reads
+namespace net
+
+/// A cursor over the bytes of a file: LEB128 varints, zigzag integers, little-endian doubles and text.
+@derive(Copy)
+priv struct Wire { priv bytes: [u8], priv at: u64 }
+
+@inline priv fn wire_new(bytes: [u8]) -> Wire { Wire { bytes, at: 0 } }
+@inline priv fn wire_left(w: Wire) -> u64 { w.bytes.len() - w.at }
+
+@inline(always) @overflow(wrap)
+priv fn wire_uint(mut w: Wire) -> u64 fails { NetError } {
+    if w.at + 8 <= w.bytes.len() {
+        let word = std.bytes.load_u64_le(w.bytes, w.at)
+        let ends = ~word & 0x8080808080808080
+        if ends != 0 {
+            w.at += (ends.trailing_zeros() >> 3) + 1
+            // Drop what follows the first byte without a top bit, then join the seven-bit groups.
+            let own = word & (ends ^ (ends - 1))
+            let twos = (own & 0x007f007f007f007f) | (own >> 1 & 0x3f803f803f803f80)
+            let fours = (twos & 0x00003fff00003fff) | (twos >> 2 & 0x0fffc0000fffc000)
+            return (fours & 0x0fffffff) | (fours >> 4 & 0x00fffffff0000000)
+        }
+    }
+    wire_long(mut w)?
+}
+
+/// A varint near the end of the bytes, or of more than eight.
+@inline(never) priv fn wire_long(mut w: Wire) -> u64 fails { NetError } {
+    loop (value: u64 = 0, shift: u64 = 0) {
+        if w.at >= w.bytes.len() { fail .Truncated }
+        let b = w.bytes[w.at].to_u64()
+        w.at += 1
+        let next = value | ((b & 127) << shift)
+        if b < 128 { break next }
+        if shift == 63 { fail .LongVarint }
+        continue(next, shift + 7)
+    }
+}
+
+/// Zigzag: 0, -1, 1, -2 are stored as 0, 1, 2, 3.
+@inline priv fn unzigzag(v: u64) -> i64 { (v >> 1).to_i64() ^ -((v & 1).to_i64()) }
+
+@inline(always) priv fn wire_int(mut w: Wire) -> i64 fails { NetError } { unzigzag(wire_uint(mut w)?) }
+
+@inline priv fn wire_u32(mut w: Wire) -> u32 fails { NetError } {
+    let v = wire_uint(mut w)?
+    if v > std.u32.MAX { fail .OutOfRange }
+    v.to_u32()
+}
+
+/// `from` moved by a stored step.
+@inline(always) priv fn wire_step(mut w: Wire, from: i32) -> i32 fails { NetError } {
+    let v = from.to_i64().wrapping_add(wire_int(mut w)?)
+    if v.to_i32().to_i64() != v { fail .OutOfRange }
+    v.to_i32()
+}
+
+/// The length of a list whose elements each take at least a byte.
+priv fn wire_count(mut w: Wire) -> u64 fails { NetError } {
+    let n = wire_uint(mut w)?
+    if n > wire_left(w) { fail .Implausible }
+    n
+}
+
+priv fn wire_f64(mut w: Wire) -> f64 fails { NetError } {
+    if wire_left(w) < 8 { fail .Truncated }
+    let v = std.f64.from_bits(std.bytes.load_u64_le(w.bytes, w.at))
+    w.at += 8
+    v
+}
+
+priv fn wire_text(mut w: Wire) -> str fails { NetError } {
+    let n = wire_count(mut w)?
+    let from = w.at
+    w.at += n
+    std.bytes.to_str(w.bytes[from..from + n]) catch { std.Malformed { .. } => fail .NotText }
+}

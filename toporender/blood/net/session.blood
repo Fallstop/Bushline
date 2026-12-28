@@ -1,0 +1,89 @@
+namespace net
+
+/// What a host that is not Blood drives: one network and one search at a time, everything in and out as degrees
+/// and plain bytes.
+pub struct Session { priv graph: Graph, priv search: Option<Search> }
+
+/// Tiles held between searches before they are all dropped.
+priv const MOST_TILES: u64 = 96
+
+/// `head` is the start of a network file, at least its header.
+pub fn Session.open(head: [u8]) -> Session fails { NetError } { Session { graph: Graph.new(Header.read(head)?), search: .None } }
+
+/// Starts a search between two points, in place of any in progress.
+pub fn Session.begin(mut s: Session, from: Degrees, to: Degrees) {
+    if s.graph.loaded() > MOST_TILES { s.graph.clear() }
+    s.search = .Some(Search.new(s.graph.header.grid, from.to_nztm(), to.to_nztm(), Profile.foot()))
+}
+
+pub fn Session.insert(mut s: Session, tile: u32, block: [u8]) fails { NetError } { s.graph.insert(tile, block)? }
+
+/// The nearest place on the network within `within` metres of a point. The answer goes to the end of `out`: the
+/// tiles needed first, as from `step`, or `2`, whether a place was found (u8) and its latitude and longitude (f64).
+pub fn Session.snap(s: Session, at: Degrees, within: f64, mut out: std.bytes.Bytes) {
+    let grid = s.graph.header.grid
+    let found = s.graph.nearest(Profile.foot(), at.to_nztm().to_spot(grid), within) catch {
+        NeedTiles { tiles } => {
+            answer_need(s.graph, tiles, mut out)
+            return
+        }
+    }
+    out.push_byte(2)
+    out.push_byte(if found.is_some() { 1 } else { 0 })
+    answer_degrees(if found is .Some(snap) { snap.at.to_ground(grid).to_degrees() } else { at }, mut out)
+}
+
+/// Runs the search as far as it can go. What goes to the end of `out` is either the tiles needed next, to be
+/// inserted before calling again, or the finished route; `answer_need` and `answer_route` say how they are
+/// written. False without a search.
+pub fn Session.step(mut s: Session, mut out: std.bytes.Bytes) -> bool {
+    let .Some(search) = s.search.take() else { return false }
+    match search.run(s.graph) {
+        .Need(tiles) => {
+            answer_need(s.graph, tiles, mut out)
+            s.search = .Some(search)
+        }
+        .Done(route) => answer_route(route, mut out)
+    }
+    true
+}
+
+/// `0`, a count, then for each tile its number (u32) and the byte range of its block in the file (u64 offset,
+/// u32 length). Little-endian, like the route.
+priv fn answer_need(g: Graph, tiles: [u32], mut out: std.bytes.Bytes) {
+    out.push_byte(0)
+    out.push_u32_le(tiles.len().to_u32())
+    for tile in tiles {
+        let entry = g.header.tiles[tile.to_u64()]
+        out.push_u32_le(tile)
+        out.push_u64_le(entry.offset)
+        out.push_u32_le(entry.len.to_u32())
+    }
+}
+
+/// `1`, whether the network was followed (u8), total metres (f64), a count of runs, then for each run: class (u8),
+/// flags (u8), metres (f64), the name's length (u16) and UTF-8, a count of points and each point as latitude and
+/// longitude (f64 degrees).
+pub fn answer_route(r: Route, mut out: std.bytes.Bytes) {
+    out.push_byte(1)
+    out.push_byte(if r.followed { 1 } else { 0 })
+    out.push_u64_le(r.metres.to_bits())
+    out.push_u32_le(r.runs.len().to_u32())
+    for run in r.runs {
+        out.push_byte(run.class.code())
+        out.push_byte(run.flags)
+        out.push_u64_le(run.metres.to_bits())
+        let name = run.name ?? ""
+        let len = std.num.min(name.len(), std.u16.MAX.to_u64())
+        out.push_u16_le(len.to_u16())
+        out.push_str_range(name, 0, len)
+        out.push_u32_le(run.points.len().to_u32())
+        for p in run.points { answer_degrees(p.to_degrees(), mut out) }
+    }
+}
+
+/// A place as its latitude and longitude.
+priv fn answer_degrees(p: Degrees, mut out: std.bytes.Bytes) {
+    out.push_u64_le(p.lat.to_bits())
+    out.push_u64_le(p.lon.to_bits())
+}

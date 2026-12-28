@@ -196,7 +196,9 @@ void list_reload(List *list) {
   if (list->menu) menu_layer_reload_data(list->menu);
 }
 
-void list_top(List *list) { menu_layer_set_selected_index(list->menu, MenuIndex(0, 0), MenuRowAlignCenter, false); }
+void list_choose(List *list, int row) {
+  if (list->menu) menu_layer_set_selected_index(list->menu, MenuIndex(0, row), MenuRowAlignCenter, false);
+}
 
 Window *list_window(List *list) { return list->window; }
 

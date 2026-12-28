@@ -29,3 +29,33 @@ class WatchWriter {
     }
     fun done() = bytes.copyOf(size)
 }
+
+/** What [WatchWriter] writes. Throws an IllegalArgumentException if the bytes end too soon. */
+class WatchReader(private val bytes: ByteArray) {
+    var at = 0
+        private set
+    val left get() = bytes.size - at
+
+    private fun step(count: Int): Int {
+        require(count <= left) { "The bytes end too soon" }
+        at += count
+        return at - count
+    }
+
+    fun u8() = bytes[step(1)].toInt() and 0xff
+    fun u16() = u8() or (u8() shl 8)
+    fun i16() = u16().toShort().toInt()
+    fun i32() = u16() or (u16() shl 16)
+    fun u32() = i32().toLong() and 0xffffffffL
+    fun varint(): Long {
+        var value = 0L
+        for (shift in 0 until 63 step 7) {
+            val byte = u8()
+            value = value or ((byte and 127).toLong() shl shift)
+            if (byte < 128) return value
+        }
+        throw IllegalArgumentException("A number is too long")
+    }
+    fun zigzag() = varint().let { it ushr 1 xor -(it and 1) }
+    fun str8() = u8().let { size -> step(size).let { bytes.decodeToString(it, it + size) } }
+}

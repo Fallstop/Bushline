@@ -1,0 +1,26 @@
+namespace net.make
+
+test "the nearest stretch is the one a look at all of them finds" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let l = Lines.new()
+    for _ in 0..40 {
+        let p = net.Ground { x: rng.unit() * 2000.0 - 1000.0, y: rng.unit() * 2000.0 - 1000.0 }
+        let points: Vec<net.Ground> = [p]
+        for _ in 0..rng.below(8) + 1 {
+            p = net.Ground { x: p.x + rng.unit() * 300.0 - 150.0, y: p.y + rng.unit() * 300.0 - 150.0 }
+            points.push(p)
+        }
+        l.add(points, net.Attr { class: .FootTrack, flags: 0, name: net.NO_NAME }, 0.5)
+    }
+    let index = segments_of(l)
+    for _ in 0..50 {
+        let p = net.Ground { x: rng.unit() * 2400.0 - 1200.0, y: rng.unit() * 2400.0 - 1200.0 }
+        let r = rng.unit() * 200.0
+        let least = r * r
+        for line in l.lines {
+            for i in line.from..line.to - 1 { least = least.min(near_on(p, l.points[i.to_u64()], l.points[i.to_u64() + 1]).square) }
+        }
+        let hit = segments_nearest(index, l, p, r) { _ => true }
+        if hit is .Some(h) { assert h.away == least.sqrt() } else { assert least == r * r }
+    }
+}

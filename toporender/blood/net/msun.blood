@@ -1,0 +1,176 @@
+namespace net
+
+// Elementary functions after FreeBSD's msun library, which bears this notice:
+//
+//   Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//
+//   Developed at SunPro and SunSoft, Sun Microsystems, Inc. businesses.
+//   Permission to use, copy, modify, and distribute this
+//   software is freely granted, provided that this notice
+//   is preserved.
+//
+// The projection is built on these and not on `std`, whose last bits differ: a way found on the phone,
+// in the browser and by the tests is the same to the bit.
+
+/// The upper half of a double without its sign, which orders magnitudes roughly.
+@inline priv fn msun_high(x: f64) -> u32 { (x.to_bits() >> 32).to_u32() & 0x7fff_ffff }
+
+/// π/2 in pieces: 33 bits and what is left, that again in 33 bits and what is left, and once more.
+priv const PIO2_1: f64 = 1.57079632673412561417e+00
+priv const PIO2_1T: f64 = 6.07710050650619224932e-11
+priv const PIO2_2: f64 = 6.07710050630396597660e-11
+priv const PIO2_2T: f64 = 2.02226624879595063154e-21
+priv const PIO2_3: f64 = 2.02226624871116645580e-21
+priv const PIO2_3T: f64 = 8.47842766036889956997e-32
+
+/// An angle as `turn` quarter turns and the rest, within an eighth of a turn, in two parts.
+@derive(Copy)
+priv struct Reduced { priv turn: i32, priv y0: f64, priv y1: f64 }
+
+/// Takes quarter turns off an angle above π/4. Angles of 2^20 quarter turns and more come from no point of the
+/// earth, and what is returned for them is not to be relied on.
+priv fn msun_reduce(x: f64) -> Reduced {
+    let ix = msun_high(x)
+    let near: f64 = if ix <= 0x400f6a7a {
+        if (ix & 0xfffff) == 0x921fb { 0.0 } else if ix <= 0x4002d97c { 1.0 } else { 2.0 }
+    } else if ix <= 0x401c463b {
+        if ix == 0x4012d97c || ix == 0x401921fb { 0.0 } else if ix <= 0x4015fdbc { 3.0 } else { 4.0 }
+    } else {
+        0.0
+    }
+    if near == 0.0 { return msun_reduce_far(x, ix) }
+    // One round of subtraction is good to 85 bits, which is enough away from multiples of π/2.
+    let n: f64 = if x < 0.0 { -near } else { near }
+    let z = x - n * PIO2_1
+    let y0 = z - n * PIO2_1T
+    Reduced { turn: n.to_i32(), y0, y1: (z - y0) - n * PIO2_1T }
+}
+
+@inline(never) priv fn msun_reduce_far(x: f64, ix: u32) -> Reduced {
+    let rounder: f64 = 6755399441055744.0
+    let n = x * 6.36619772367581382433e-01 + rounder - rounder
+    let r = x - n * PIO2_1
+    let w = n * PIO2_1T
+    let y0 = r - w
+    let ex = (ix >> 20).to_i32()
+    if ex - (msun_high(y0) >> 20).to_i32() > 16 {
+        let t = r
+        w = n * PIO2_2
+        r = t - w
+        w = n * PIO2_2T - ((t - r) - w)
+        y0 = r - w
+        if ex - (msun_high(y0) >> 20).to_i32() > 49 {
+            t = r
+            w = n * PIO2_3
+            r = t - w
+            w = n * PIO2_3T - ((t - r) - w)
+            y0 = r - w
+        }
+    }
+    Reduced { turn: n.to_i32(), y0, y1: (r - y0) - w }
+}
+
+@inline priv fn msun_sin_series(z: f64) -> f64 {
+    let w = z * z
+    8.33333333332248946124e-03 + z * (-1.98412698298579493134e-04 + z * 2.75573137070700676789e-06)
+        + z * w * (-2.50507602534068634195e-08 + z * 1.58969099521155010221e-10)
+}
+
+priv const SIN_1: f64 = -1.66666666666666324348e-01
+
+/// The sine of `x + y`, `y` being the tail of `x`, both within π/4.
+@inline priv fn msun_sin_near(x: f64, y: f64) -> f64 {
+    let z = x * x
+    let v = z * x
+    x - ((z * (0.5 * y - v * msun_sin_series(z)) - y) - v * SIN_1)
+}
+
+/// The cosine of `x + y`, likewise.
+@inline priv fn msun_cos_near(x: f64, y: f64) -> f64 {
+    let z = x * x
+    let w = z * z
+    let r = z * (4.16666666666666019037e-02 + z * (-1.38888888888741095749e-03 + z * 2.48015872894767294178e-05))
+        + w * w * (-2.75573143513906633035e-07 + z * (2.08757232129817482790e-09 + z * -1.13596475577881948265e-11))
+    let half = 0.5 * z
+    let one = 1.0 - half
+    one + (((1.0 - one) - half) + (z * r - x * y))
+}
+
+/// The sine and the cosine of an angle in radians.
+priv fn msun_sin_cos(x: f64) -> (f64, f64) {
+    let ix = msun_high(x)
+    if ix <= 0x3fe921fb {
+        // Below 2^-26 a sine is its angle, down to the sign of nought.
+        let z = x * x
+        let sine = if ix < 0x3e500000 { x } else { x + z * x * (SIN_1 + z * msun_sin_series(z)) }
+        return (sine, msun_cos_near(x, 0.0))
+    }
+    if ix >= 0x7ff00000 { return (std.f64.NAN, std.f64.NAN) }
+    let near = msun_reduce(x)
+    let sine = msun_sin_near(near.y0, near.y1)
+    let cosine = msun_cos_near(near.y0, near.y1)
+    match near.turn & 3 {
+        0 => (sine, cosine)
+        1 => (cosine, -sine)
+        2 => (-sine, -cosine)
+        _ => (-cosine, sine)
+    }
+}
+
+priv fn msun_atan(value: f64) -> f64 {
+    let ix = msun_high(value)
+    if ix >= 0x44100000 { return if value.is_nan() { value } else { std.f64.HALF_PI.copysign(value) } }
+    // Below 2^-27 it is its own arc.
+    if ix < 0x3e400000 { return value }
+    let x = value.abs()
+    let (rest, high, low): (f64, f64, f64) = if ix < 0x3fdc0000 {
+        (x, 0.0, 0.0)
+    } else if ix < 0x3fe60000 {
+        ((2.0 * x - 1.0) / (2.0 + x), 4.63647609000806093515e-01, 2.26987774529616870924e-17)
+    } else if ix < 0x3ff30000 {
+        ((x - 1.0) / (x + 1.0), 7.85398163397448278999e-01, 3.06161699786838301793e-17)
+    } else if ix < 0x40038000 {
+        ((x - 1.5) / (1.0 + 1.5 * x), 9.82793723247329054082e-01, 1.39033110312309984516e-17)
+    } else {
+        (-1.0 / x, 1.57079632679489655800e+00, 6.12323399573676603587e-17)
+    }
+    let z = rest * rest
+    let w = z * z
+    let odd = z * (3.33333333333329318027e-01 + w * (1.42857142725034663711e-01 + w * (9.09088713343650656196e-02
+        + w * (6.66107313738753120669e-02 + w * (4.97687799461593236017e-02 + w * 1.62858201153657823623e-02)))))
+    let even = w * (-1.99999999998764832476e-01 + w * (-1.11111104054623557880e-01 + w * (-7.69187620504482999495e-02
+        + w * (-5.83357013379057348645e-02 + w * -3.65315727442169155270e-02))))
+    let arc = if ix < 0x3fdc0000 { x - x * (odd + even) } else { high - (rest * (odd + even) - low - rest) }
+    arc.copysign(value)
+}
+
+@inline priv fn msun_asin_ratio(z: f64) -> f64 {
+    let p = z * (1.66666666666666657415e-01 + z * (-3.25565818622400915405e-01 + z * (2.01212532134862925881e-01
+        + z * (-4.00555345006794114027e-02 + z * (7.91534994289814532176e-04 + z * 3.47933107596021167570e-05)))))
+    let q = 1.0 + z * (-2.40339491173441421878e+00 + z * (2.02094576023350569471e+00
+        + z * (-6.88283971605453293030e-01 + z * 7.70381505559019352791e-02)))
+    p / q
+}
+
+priv fn msun_asin(value: f64) -> f64 {
+    let ix = msun_high(value)
+    let x = value.abs()
+    if ix >= 0x3ff00000 { return if x == 1.0 { std.f64.HALF_PI.copysign(value) } else { std.f64.NAN } }
+    if ix < 0x3fe00000 {
+        if ix < 0x3e500000 { return value }
+        return value + value * msun_asin_ratio(value * value)
+    }
+    let low: f64 = 6.12323399573676603587e-17
+    let z = (1.0 - x) * 0.5
+    let s = z.sqrt()
+    let r = msun_asin_ratio(z)
+    let arc = if ix >= 0x3fef3333 {
+        std.f64.HALF_PI - (2.0 * (s + s * r) - low)
+    } else {
+        // f + c is the root in two parts.
+        let f = std.f64.from_bits(s.to_bits() & 0xffff_ffff_0000_0000)
+        let c = (z - f * f) / (s + f)
+        0.5 * std.f64.HALF_PI - (2.0 * s * r - (low - 2.0 * c) - (0.5 * std.f64.HALF_PI - 2.0 * f))
+    }
+    arc.copysign(value)
+}

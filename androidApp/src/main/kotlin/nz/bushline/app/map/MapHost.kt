@@ -291,7 +291,7 @@ fun MapHost(
     LaunchedEffect(style, basemap, topoPacks) { style.ready()?.let { topo.setPacks(topoPacks); topo.show(it, basemap == Basemap.Topo) } }
     // Tiles that could not be read while offline are asked for again.
     LaunchedEffect(tiles, topo) {
-        tiles.net.map { it.online }.distinctUntilChanged().collect { topo.network(it) }
+        tiles.reach.collect { topo.network(it) }
     }
     LaunchedEffect(topo) { graph.topo.retries.collect { topo.retry() } }
     val detail = if (basemap == Basemap.Topo) topo.detail else TopoDetail.Normal

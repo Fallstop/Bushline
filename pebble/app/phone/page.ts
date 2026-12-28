@@ -14,16 +14,16 @@ function day(seconds: number): string {
   return `${DAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}${year === new Date().getFullYear() ? '' : ` ${year}`}`;
 }
 
-/** Serves the settings page (config/index.html). */
-export function openPage(routes: Routes, walks: Walks): void {
+/** Serves the settings page (config/index.html). `more` is called when there is a new route. */
+export function openPage(routes: Routes, walks: Walks, more: () => void): void {
   const all = () => ({
     date: places.date,
     cost: walks.cost(),
-    routes: routes.own().map(({ id, name, metres, climb, minutes }) => ({
-      id, name, note: [distanceWords(metres), climb ? climbWords(climb) : '', `${walkWords(minutes)} walk`].filter(Boolean).join(' · '),
+    routes: routes.own().map(({ id, name, metres, climb, minutes, given }) => ({
+      id, name, given, note: [distanceWords(metres), climb ? climbWords(climb) : '', `${walkWords(minutes)} walk`].filter(Boolean).join(' · '),
     })),
-    walks: walks.all().map(({ started, name, metres, seconds }) => ({
-      id: started, name, note: [day(started), distanceWords(metres), elapsedWords(seconds)].join(' · '),
+    walks: walks.all().map(({ started, name, metres, seconds, given }) => ({
+      id: started, name, given, note: [day(started), distanceWords(metres), elapsedWords(seconds)].join(' · '),
     })),
   });
   const of = (what: 'routes' | 'walks') => what === 'routes' ? routes : walks;
@@ -32,6 +32,7 @@ export function openPage(routes: Routes, walks: Walks): void {
     load: all,
     add: async ({ gpx }: { gpx: string }) => {
       const added = (await routes.add(gpx)).map((route) => route.id);
+      more();
       return { ...all(), added };
     },
     rename: ({ what, id, name }) => { of(what).rename(id, name); return all(); },

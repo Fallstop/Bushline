@@ -86,13 +86,14 @@ const GPX = '<gpx><trk><name>Routeburn Track</name></trk></gpx>';
 function app(cost = '') {
   let own: OwnRoute[] = [
     { id: 1, name: 'Milford Track', metres: 53_500, climb: 1849, minutes: 1230 },
-    { id: 2, name: 'Mt Te Aroha by the Wairongomai Valley and back', metres: 940, climb: 0, minutes: 14 },
+    { id: 2, name: 'Mt Te Aroha by the Wairongomai Valley and back', metres: 940, climb: 0, minutes: 14, given: true },
   ];
   let recorded = [
     { started: new Date(2026, 11, 26, 9).getTime() / 1000, name: 'Walk near Mueller Hut', metres: 10_430, seconds: 18_360, climb: 1040, descent: 1036 },
     { started: new Date(2019, 0, 2, 9).getTime() / 1000, name: 'A walk with no line', metres: 7362, seconds: 2520, climb: 10, descent: 12 },
   ];
   const rename = (list: { name: string }[], at: number, name: string) => { list[at] = { ...list[at], name }; };
+  let told = 0;
   openApp({
     own: () => own,
     add: async (gpx: string) => {
@@ -110,8 +111,8 @@ function app(cost = '') {
     gpx: (started: number) => started === recorded[0].started ? GPX : null,
     rename: (id: number, name: string) => rename(recorded, recorded.findIndex((r) => r.started === id), name),
     remove: (id: number) => { recorded = recorded.filter((r) => r.started !== id); },
-  } as any);
-  return { routes: () => own, walks: () => recorded };
+  } as any, () => { told = own.length; });
+  return { routes: () => own, walks: () => recorded, told: () => told };
 }
 const file = (name: string, text: string, as: BufferEncoding = 'utf8') => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(text, as) });
 
@@ -123,6 +124,7 @@ test('routes are listed, added from files and text, renamed and removed', async 
 
   await page.setInputFiles('#file', [file('a.gpx', GPX), file('b.gpx', GPX.replace('Routeburn', 'Kepler'))]);
   await page.getByText('Added Routeburn Track, Kepler Track').waitFor();
+  assert.equal(kept.told(), 4, 'Bushline can hear of them');
   await page.setInputFiles('#file', [file('a.gpx', GPX), file('photo.jpg', 'JFIF')]);
   await page.getByText('Added Routeburn Track. photo.jpg: This is not a GPX file').waitFor();
   await page.setInputFiles('#file', [file('a.gpx', 'crash')]);
@@ -156,6 +158,13 @@ test('routes are listed, added from files and text, renamed and removed', async 
   await renamed.getByRole('button', { name: 'Remove' }).click();
   await renamed.waitFor({ state: 'detached' });
   assert.ok(!kept.routes().some((r) => r.name === 'Clinton Valley'));
+  // Of one that Bushline has it would not be for good.
+  const given = page.locator('.item', { hasText: 'Wairongomai' });
+  await given.locator('summary').click();
+  await given.getByRole('button', { name: 'Remove' }).click();
+  await given.getByText('Remove Mt Te Aroha by the Wairongomai Valley and back?').waitFor();
+  await fits(page);
+  await shot(page, 'app-remove-given');
   assert.deepEqual(faults, []);
 });
 

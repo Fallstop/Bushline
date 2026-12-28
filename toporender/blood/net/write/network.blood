@@ -1,0 +1,81 @@
+namespace net.write
+
+/// An edge between two junctions of the whole network.
+@derive(Copy)
+pub struct EdgeIn {
+    pub a: u32
+    pub b: u32
+    pub class: net.Class
+    pub flags: u8
+    /// Index into the network's names, or `net.NO_NAME`.
+    pub name: u32
+    /// The points between the two junctions, from `a` to `b`: `Network.points` from here up to there.
+    pub from: u32
+    pub to: u32
+}
+
+/// A whole network, not cut into tiles. Its junctions are numbered as its builder likes.
+pub struct Network {
+    pub nodes: Vec<net.Place>
+    pub edges: Vec<EdgeIn>
+    pub points: Vec<net.Place>
+    pub names: Vec<str>
+}
+
+pub fn Network.new() -> Network { Network { nodes: [], edges: [], points: [], names: [] } }
+
+/// Adds an edge with the points `mid` between its junctions.
+pub fn Network.add(mut n: Network, a: u32, b: u32, attr: net.Attr, mid: [net.Place]) {
+    let from = n.points.len().to_u32()
+    for p in mid { n.points.push(p) }
+    n.edges.push(EdgeIn { a, b, class: attr.class, flags: attr.flags, name: attr.name, from, to: n.points.len().to_u32() })
+}
+
+/// Why a network cannot be written.
+@derive(Copy, Eq, Show)
+pub enum WriteError {
+    /// Junctions of a tile must lie in it, in Z-order.
+    BadJunctions(net.TileKey)
+    /// More junctions than `net.MAX_JUNCTIONS`.
+    TooManyJunctions(net.TileKey)
+    /// Edges of a tile must be sorted by their near junction.
+    BadEdges(net.TileKey)
+    /// The header does not fit the 32 bits its length has.
+    TooLong
+}
+
+/// Where an edge's far end is.
+@derive(Copy, Eq)
+pub enum Far {
+    Local(u32)
+    /// Index into `TileData.foreign`.
+    Foreign(u32)
+}
+
+@derive(Copy)
+pub struct EdgeData {
+    pub a: u32
+    pub b: Far
+    pub attr: u32
+    /// The points between the two junctions, from `a` to `b`: `TileData.points` from here up to there.
+    pub from: u32
+    pub to: u32
+}
+
+@derive(Copy)
+pub struct ForeignData { pub key: net.TileKey, pub node: u32, pub at: net.Place }
+
+/// What a tile holds, before it is bytes.
+pub struct TileData {
+    pub key: net.TileKey
+    /// In Z-order through the tile (`net.Grid.morton`), which is the order their numbers follow everywhere else.
+    pub nodes: Vec<net.Place>
+    /// Sorted by `a`.
+    pub edges: Vec<EdgeData>
+    pub points: Vec<net.Place>
+    pub foreign: Vec<ForeignData>
+    pub attrs: Vec<net.Attr>
+    pub names: Vec<str>
+}
+
+pub fn TileData.new(key: net.TileKey) -> TileData { TileData { key, nodes: [], edges: [], points: [], foreign: [], attrs: [], names: [] } }

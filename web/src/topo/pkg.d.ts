@@ -41,6 +41,7 @@ declare module '*/topo/pkg/topo_web.js' {
   }
 }
 
+// Routing: ../toporender/blood/net/web, built by the same script.
 declare module '*/topo/pkg/topo_net_web.js' {
   export default function init(options?: { module_or_path?: WebAssembly.Module | string | URL }): Promise<unknown>;
   export class WalkSession {

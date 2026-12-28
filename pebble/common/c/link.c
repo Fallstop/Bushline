@@ -1,6 +1,6 @@
 #include "link.h"
 
-#define WAITING (FOR_APP ? 9 : 8)
+#define WAITING (FOR_APP ? 10 : 8)
 #define OUTBOX 256
 #define HELLO_AFTER 2500  // the script says it is ready by itself, unless that came too early for us
 #define PATIENCE 30000
@@ -28,7 +28,7 @@ static Waiting s_waiting[WAITING];
 static uint16_t s_turn;
 static uint8_t s_sending;  // as what the one on its way went out, or 0
 static uint16_t s_sending_turn;
-static uint8_t s_failures, s_hellos;
+static uint8_t s_failures[2], s_hellos;  // of what was for the script, and for the app
 static LinkState s_state;  // of the script
 static enum { APP_AWAY, APP_HOPED, APP_THERE } s_app;
 static uint32_t s_answers;  // what the app answers when it is there, a bit for each type
@@ -128,6 +128,12 @@ static void want_script(void) {
   greet();
 }
 
+// The bit for it in what the app answers.
+static uint8_t which(uint8_t type, const uint8_t *body) {
+  type &= ~BY_APP;
+  return type == ASK_ROUTE ? ROUTE_BIT + *body : type == ASK_LIST ? LIST_BIT + *body : type;
+}
+
 void link_forget(uint8_t type) {
   Waiting *w = find(type);
   if (w) clear(w);
@@ -150,7 +156,7 @@ void link_send(uint8_t type, const void *body, int length) {
   memcpy(copy, body, length);
   *w = (Waiting) { .type = type, .body = copy, .length = length, .turn = ++s_turn };
   if (!for_app(w)) want_script();
-  else if (with_app(type) && !link_by_app(type == (ASK_ROUTE | BY_APP) ? ROUTE_BIT + copy[0] : type & ~BY_APP)) fail(w);
+  else if (with_app(type) && !link_by_app(which(type, copy))) fail(w);
   pump();
 }
 
@@ -184,7 +190,7 @@ static void ask_again(uint8_t by) {
 static void app_gone(void) {
   s_app = APP_AWAY;
   s_owes = false;
-  s_failures = 0;
+  s_failures[1] = 0;
   ask_again(BY_APP);
   for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) {
     if (with_app(w->type)) fail(w);
@@ -265,6 +271,15 @@ static bool script_said(uint8_t type, const uint8_t *body, int length) {
   return asked || !in_parts(about);
 }
 
+// The script and the app speak to each other through the watch, which does not wait for an answer. What it cannot
+// pass on now is lost, and whoever wants something says so again.
+static void pass_on(uint8_t type, const uint8_t *body, int length) {
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) {
+    if (w->type) return;
+  }
+  if (link_by_app(ASK_LINE) && length <= LINK_MOST) send(with_app(type) ? ASK_LINE : ASK_LINE | BY_APP, body, length);
+}
+
 // --- What the system says
 
 // What was on its way, if it has not been asked anew since.
@@ -281,13 +296,14 @@ static void on_sent(DictionaryIterator *out, void *context) {
     // If it has been passed on since, the one that it is for now has not heard it.
     else w->heard = w->went == (for_app(w) ? w->type | BY_APP : w->type);
   }
-  // One question in the place of another gives it no more time.
-  if (with_app(s_sending) && !s_owes) {
+  // One question in the place of another gives it no more time. What it has answered already is no debt, nor are LINE
+  // and a knock, which nobody waits for.
+  if (w && with_app(s_sending) && !s_owes) {
     s_owes = true;
     expect_app();
   }
+  s_failures[with_app(s_sending)] = 0;
   s_sending = 0;
-  s_failures = 0;
   pump();
 }
 
@@ -298,8 +314,8 @@ static void on_failed(DictionaryIterator *out, AppMessageResult why, void *conte
   Waiting *w = FOR_APP && !app && why == APP_MSG_SEND_REJECTED ? sent() : NULL;
   if (w) w->heard = true;
   s_sending = 0;
-  if (s_failures < (app ? 2 : 5)) {
-    s_failures++;
+  if (s_failures[app] < (app ? 2 : 5)) {
+    s_failures[app]++;
     if (s_state == LINK_AWAY && s_hellos && !app) s_hellos--;
   } else if (app) {
     app_gone();
@@ -310,7 +326,7 @@ static void on_failed(DictionaryIterator *out, AppMessageResult why, void *conte
     if (FOR_APP) s_app = APP_AWAY, ask_again(BY_APP);
     set_state(LINK_AWAY);
   }
-  wait(250 << s_failures);
+  wait(250 << s_failures[app]);
 }
 
 static void on_received(DictionaryIterator *in, void *context) {
@@ -321,16 +337,17 @@ static void on_received(DictionaryIterator *in, void *context) {
   int length = tuple ? tuple->length : 0;
   bool told = true;
   if (FOR_APP) {
-    s_failures = 0;
+    s_failures[with_app(type)] = 0;
     told = with_app(type) ? app_said(type & ~BY_APP, body, length) : script_said(type, body, length);
     if (in_parts(type & 0x3f)) type &= ~BY_APP;
   }
   if (type == TELL_READY) {
     // A script that has just started knows of nothing we asked before: what still waits goes out again.
-    s_failures = s_hellos = 0;
+    s_failures[0] = s_hellos = 0;
     set_state(LINK_THERE);
   }
-  if (told) s_take(type, body, length);
+  if (FOR_APP && (type & 0x3f) == ASK_LINE) pass_on(type, body, length);
+  else if (told) s_take(type, body, length);
   if (FOR_APP || type == TELL_READY) pump();
 }
 

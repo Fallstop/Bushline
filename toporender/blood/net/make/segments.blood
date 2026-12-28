@@ -1,0 +1,135 @@
+namespace net.make
+
+/// The side of a cell in metres.
+priv const CELL: f64 = 64.0
+
+/// A stretch between two points of a line: the line, and the first of the two among `Lines.points`.
+@derive(Copy)
+priv struct Segment { priv line: u32, priv at: u32 }
+
+@derive(Copy)
+priv struct InColumn { priv row: i32, priv segment: Segment }
+
+/// Every stretch of every line in a flat grid, for "what is near here". A stretch is in each cell its box touches.
+priv struct Segments {
+    /// The first column of cells, and where each column's cells start among `rows`; one more to end the last.
+    priv first: i32
+    priv columns: Vec<u32>
+    /// The row of each cell that holds anything, and where its stretches start; one more to end the last.
+    priv rows: Vec<i32>
+    priv starts: Vec<u32>
+    /// In a cell by line and then along it.
+    priv segments: Vec<Segment>
+}
+
+/// Cells from one to another, both included.
+@derive(Copy)
+priv struct Cells { priv x0: i32, priv x1: i32, priv y0: i32, priv y1: i32 }
+
+@inline priv fn cell_of(v: f64) -> i32 { (v / CELL).floor().to_i32() }
+
+@inline priv fn cells_between(a: net.Ground, b: net.Ground) -> Cells {
+    Cells { x0: cell_of(a.x.min(b.x)), x1: cell_of(a.x.max(b.x)), y0: cell_of(a.y.min(b.y)), y1: cell_of(a.y.max(b.y)) }
+}
+
+/// The cells within `r` of a point.
+priv fn cells_near(p: net.Ground, r: f64) -> Cells {
+    Cells { x0: cell_of(p.x - r), x1: cell_of(p.x + r), y0: cell_of(p.y - r), y1: cell_of(p.y + r) }
+}
+
+priv fn segments_of(l: Lines) -> Segments {
+    let first = std.i32.MAX
+    let last = std.i32.MIN
+    for p in l.points {
+        first = std.num.min(first, cell_of(p.x))
+        last = std.num.max(last, cell_of(p.x))
+    }
+    if l.points.is_empty() { return Segments { first: 0, columns: [0], rows: [], starts: [0], segments: [] } }
+    // Sorted into columns by counting, then each column by row.
+    let columns = Vec.filled<u32>((last - first).to_u64() + 2, 0)
+    for line in l.lines {
+        for at in line.from..line.to - 1 {
+            let c = cells_between(l.points[at.to_u64()], l.points[at.to_u64() + 1])
+            for x in c.x0..=c.x1 { columns[(x - first).to_u64() + 1] += (c.y1 - c.y0 + 1).to_u32() }
+        }
+    }
+    for i in 1..columns.len() { columns[i] += columns[i - 1] }
+    let free = columns.clone()
+    let found = Vec.filled<InColumn>(columns[columns.len() - 1].to_u64(), InColumn { row: 0, segment: Segment { line: 0, at: 0 } })
+    for i in 0..l.lines.len() {
+        for at in l.lines[i].from..l.lines[i].to - 1 {
+            let c = cells_between(l.points[at.to_u64()], l.points[at.to_u64() + 1])
+            for x in c.x0..=c.x1 {
+                for row in c.y0..=c.y1 {
+                    let place = free[(x - first).to_u64()]
+                    found[place.to_u64()] = InColumn { row, segment: Segment { line: i.to_u32(), at } }
+                    free[(x - first).to_u64()] = place + 1
+                }
+            }
+        }
+    }
+    let out = Segments { first, columns: [], rows: [], starts: [], segments: Vec.with_capacity<Segment>(found.len()) }
+    let order: Vec<u64> = []
+    for c in 1..columns.len() {
+        let from = columns[c - 1].to_u64()
+        let to = columns[c].to_u64()
+        out.columns.push(out.rows.len().to_u32())
+        // The row above, as a number without a sign, and the place in the column, which keeps the order there was.
+        order.clear()
+        for i in from..to { order.push((found[i].row.to_i64() - std.i32.MIN.to_i64()).to_u64() << 32 | (i - from)) }
+        order.sort()
+        for i in 0..order.len() {
+            let entry = found[from + (order[i] & 0xffff_ffff)]
+            if i == 0 || entry.row != out.rows[out.rows.len() - 1] {
+                out.rows.push(entry.row)
+                out.starts.push(out.segments.len().to_u32())
+            }
+            out.segments.push(entry.segment)
+        }
+    }
+    out.columns.push(out.rows.len().to_u32())
+    out.starts.push(out.segments.len().to_u32())
+    move out
+}
+
+/// What is in a cell.
+priv fn segments_in(s: Segments, x: i32, y: i32) -> [Segment] from { s } {
+    let column = x.to_i64() - s.first.to_i64()
+    if column < 0 || column.to_u64() + 1 >= s.columns.len() { return s.segments[0..0] }
+    let from = s.columns[column.to_u64()].to_u64()
+    let to = s.columns[column.to_u64() + 1].to_u64()
+    let cell = from + s.rows[from..to].partition_point { row => row < y }
+    if cell == to || s.rows[cell] != y { return s.segments[0..0] }
+    s.segments[s.starts[cell].to_u64()..s.starts[cell + 1].to_u64()]
+}
+
+/// A place on a line: the stretch, how far along it from 0 to 1, and the metres to it.
+@derive(Copy)
+priv struct Hit { priv segment: Segment, priv part: f64, priv away: f64 }
+
+/// The nearest place on any line within `r` of `p`, on a stretch that `keep` accepts.
+priv fn segments_nearest(s: Segments, l: Lines, p: net.Ground, r: f64, keep: (Segment) -> bool) -> Option<Hit> {
+    let best: Option<Hit> = .None
+    let least = std.f64.INFINITY
+    let c = cells_near(p, r)
+    for x in c.x0..=c.x1 {
+        for y in c.y0..=c.y1 {
+            for segment in segments_in(s, x, y) {
+                let near = near_on(p, l.points[segment.at.to_u64()], l.points[segment.at.to_u64() + 1])
+                if near.square <= r * r && near.square < least && keep(segment) {
+                    least = near.square
+                    best = .Some(Hit { segment, part: near.part, away: near.square.sqrt() })
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Where a hit is.
+priv fn hit_place(l: Lines, h: Hit) -> net.Ground { between(l.points[h.segment.at.to_u64()], l.points[h.segment.at.to_u64() + 1], h.part) }
+
+/// Metres from its line's start to a hit.
+priv fn hit_along(l: Lines, h: Hit) -> f64 {
+    along_to(l.line(h.segment.line), (h.segment.at - l.lines[h.segment.line.to_u64()].from).to_u64(), h.part)
+}

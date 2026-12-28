@@ -1,6 +1,7 @@
 #include "phone.h"
 #include "../../common/c/messages.h"
 #undef malloc
+#undef calloc
 #undef free
 #undef time
 
@@ -58,6 +59,7 @@ typedef struct { uint8_t keys[256]; int length, at, id; bool lacked; } Job;
 
 Side g_script, g_app;
 void (*g_app_hears)(uint8_t type, const uint8_t *body, int length);
+void (*g_script_hears)(uint8_t type, const uint8_t *body, int length);
 Sent g_sent;
 static Job s_jobs[2][16];
 static bool s_said, s_connected;  // whether the app has said that it is ready
@@ -164,7 +166,8 @@ static void work(void *context) {
 static void echo(void *context) {
   Post *p = context;
   if (p->side->dead || p->side->mute) return free(p);
-  if (p->side == &g_app && g_app_hears) g_app_hears(p->type, p->body, p->length);
+  void (*hears)(uint8_t, const uint8_t *, int) = p->side == &g_app ? g_app_hears : g_script_hears;
+  if (hears) hears(p->type, p->body, p->length);
   else phone_says(p->side, 20, p->type | 0x80, p->body, p->length);
   free(p);
 }
