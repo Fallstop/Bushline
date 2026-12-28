@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 /// A line of the map: `Lines.points` from `from` up to `to`, two at least, none twice in a row.
 @derive(Copy)
@@ -16,9 +16,18 @@ pub struct Lines { pub points: Vec<net.Ground>, pub lines: Vec<Line> }
 pub fn Lines.new() -> Lines { Lines { points: [], lines: [] } }
 
 pub fn Lines.add(mut l: Lines, points: [net.Ground], attr: net.Attr, tol: f64) {
-    let from = l.points.len().to_u32()
+    let from = l.points.len()
     add_points(mut l.points, points)
-    l.lines.push(Line { from, to: l.points.len().to_u32(), attr, tol })
+    end_line(mut l, from, attr, tol)
+}
+
+/// Makes a line of the points from `from` on, unless there is only one.
+priv fn end_line(mut l: Lines, from: u64, attr: net.Attr, tol: f64) {
+    if l.points.len() < from + 2 {
+        l.points.truncate(from)
+        return
+    }
+    l.lines.push(Line { from: from.to_u32(), to: l.points.len().to_u32(), attr, tol })
 }
 
 @inline priv fn add_points(mut points: Vec<net.Ground>, more: [net.Ground]) {

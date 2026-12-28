@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 // DOC's tracks laid over LINZ's lines. Where a track runs along a line, the line takes the track's name, category and
 // closure. Where it runs alone, its own shape becomes a line, tied to LINZ's at the places it leaves and rejoins them.

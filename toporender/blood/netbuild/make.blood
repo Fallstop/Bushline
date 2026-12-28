@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 /// A network and what came of making it.
 pub struct Built { pub network: net.write.Network, pub stats: Stats }

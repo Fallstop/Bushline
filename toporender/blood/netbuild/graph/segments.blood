@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 /// The side of a cell in metres.
 priv const CELL: f64 = 64.0

@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 /// An edge before it is on the lattice: `Pieces.points` from `first` up to `last`, its junctions' places included.
 @derive(Copy)

@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 // Line ends that stop short of each other. LINZ draws a track up to a hut and starts the next one on the far side; a
 // track reaches a river bank and carries on from the other. Nothing is mapped in between, but people walk it, so the

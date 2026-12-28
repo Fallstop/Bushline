@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 /// A place on a line where a junction sits. A site is a line's first point (twice the line's number), its last (one
 /// more), or a crossing (after those).

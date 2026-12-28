@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 /// A number below `n`.
 priv fn pick(mut rng: std.rand.Rng, n: u64) -> u64 { rng.next() % n }

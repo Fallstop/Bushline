@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 priv fn at(x: f64, y: f64) -> net.Ground { net.Ground { x, y } }
 

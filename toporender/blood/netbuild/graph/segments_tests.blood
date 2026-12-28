@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 test "the nearest stretch is the one a look at all of them finds" (seed: u64) {
     let rng = std.rand.seeded(seed)

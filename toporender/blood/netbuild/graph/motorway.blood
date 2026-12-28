@@ -1,4 +1,4 @@
-namespace net.make
+namespace netbuild
 
 // Motorway ramps. LINZ names a motorway's carriageways but not its ramps, which are plain state highway in the data.
 

@@ -1,6 +1,6 @@
-namespace net.make
+namespace netbuild
 
-@inline priv fn distance(a: net.Ground, b: net.Ground) -> f64 { net.hypot(a.x - b.x, a.y - b.y) }
+@inline priv fn distance(a: net.Ground, b: net.Ground) -> f64 { carto.hypot(a.x - b.x, a.y - b.y) }
 
 @inline priv fn between(a: net.Ground, b: net.Ground, t: f64) -> net.Ground { net.Ground { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
 

@@ -1,1 +1,1 @@
-Workspace { members: ["topo", "carto", "foundry", "linz", "net", "net/write", "net/make", "net/tool", "net/web", "watch", "vulkan", "bench", "app", "web", "web/check"] }
+Workspace { members: ["topo", "carto", "foundry", "linz", "net", "net/write", "net/tool", "net/web", "netbuild", "watch", "vulkan", "bench", "app", "web", "web/check"] }
