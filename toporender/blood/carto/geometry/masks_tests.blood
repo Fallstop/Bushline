@@ -118,12 +118,15 @@ test "a band takes in what is near a line, and a turned box what is in it" {
     masks_add_box(mut masks, plot_at(100.0, 100.0), 10.0, 1.0, sin_cos(90.0 * DEGREE))
     masks_sort(mut masks, mut sorter, Shapes.new(), 0, .None)
     assert masks_hold(masks, plot_at(100.5, 109.0)) && !masks_hold(masks, plot_at(109.0, 100.5))
-    // Turned clockwise by less, its east end is in the south.
+    // Turned clockwise by 30 degrees, its east end is in the south.
     masks_clear(mut masks)
-    masks_add_box(mut masks, plot_at(100.0, 100.0), 10.0, 1.0, sin_cos(30.0 * DEGREE))
+    let (s, c) = sin_cos(30.0 * DEGREE)
+    masks_add_box(mut masks, plot_at(100.0, 100.0), 10.0, 6.0, (s, c))
     masks_sort(mut masks, mut sorter, Shapes.new(), 0, .None)
-    assert masks_hold(masks, plot_at(107.8, 95.5)) && masks_hold(masks, plot_at(92.2, 104.5))
-    assert !masks_hold(masks, plot_at(107.8, 104.5)) && !masks_hold(masks, plot_at(92.2, 95.5))
+    for (east, north) in [(9.9f64, 5.9f64), (9.9, -5.9), (-9.9, 5.9), (-9.9, -5.9), (10.1, 0.0), (-10.1, 0.0), (0.0, 6.1), (0.0, -6.1)] {
+        let p = plot_at(100.0 + east * c + north * s, 100.0 - east * s + north * c)
+        assert masks_hold(masks, p) == (east.abs() < 10.0 && north.abs() < 6.0)
+    }
 }
 
 /// Whether any shape holds `p`.

@@ -36,9 +36,9 @@ test "filters say yes, no or neither" {
 }
 
 test "an expression that cannot be read is quoted with what is wrong" {
-    let cases: [(str, str); 9] = [
+    let cases: [(str, str); 10] = [
         ("typo = 1", "typo"), ("lanes =", "`lanes =`"), ("lanes = 1 2", "unexpected 2"), ("type = 'track", "unterminated"), ("1.2.3 = lanes", "bad number `1.2.3`")
-        ("lanes ? 1", "unexpected `?`"), ("if(lanes, 1)", "if"), ("contains(type)", "contains"), ("(lanes = 1", ")")
+        ("lanes ? 1", "unexpected `?`"), (".x = 1", "unexpected `.`"), ("if(lanes, 1)", "if"), ("contains(type)", "contains"), ("(lanes = 1", ")")
     ]
     for (source, part) in cases {
         let .Err(StyleError { why }) = try track_says(source) else { assert false; return }

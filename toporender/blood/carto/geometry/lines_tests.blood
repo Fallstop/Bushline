@@ -20,6 +20,9 @@ test "an offset copes with repeats, hairpins and rings" {
     // It lies to the left of the way, whichever that is.
     let steep = plot_offset([0.0, 0.0, 30.0, 40.0], 5.0)
     assert metres(steep[0], plot_at(-4.0, 3.0)) < 1e-9 && metres(steep[1], plot_at(26.0, 43.0)) < 1e-9
+    // The ends of a line that does not come round to its start have no corner.
+    let open = plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 20.0, 10.0], 1.0)
+    assert open.len() == 4 && metres(open[0], plot_at(0.0, 1.0)) < 1e-9 && metres(open[3], plot_at(20.0, 11.0)) < 1e-9
     // A square corner is mitred to an offset either way.
     let corner = plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 10.0], 1.0)[1]
     assert (corner.x - 9.0).abs() < 1e-9 && (corner.y - 1.0).abs() < 1e-9
