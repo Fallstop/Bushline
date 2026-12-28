@@ -1,5 +1,7 @@
 package nz.bushline.app.watch
 
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -47,7 +49,8 @@ class WalkRoutes(
 
     /** [section] in the direction it is followed, or null if it goes nowhere. It is made once, and again only for what was not here yet. */
     suspend fun planned(id: Int, section: SectionDefinition, title: String): ByteArray? = making.withLock {
-        made?.takeIf { it.id == id && (it.whole || clock() - it.at < AGAIN_MS) } ?: make(id, section, title).also { made = it }
+        made?.takeIf { it.id == id && (it.whole || clock() - it.at < AGAIN_MS) }
+            ?: (orNull { make(id, section, title) } ?: Made(id, null, whole = false, clock())).also { made = it }
     }.blob
 
     private suspend fun make(id: Int, section: SectionDefinition, title: String) = withContext(Dispatchers.Default) {
@@ -76,19 +79,31 @@ class WalkRoutes(
         .filter { it.name.isNotEmpty() }
 
     /** Back to where the walk of [runs] began, or null while it has gone nowhere. */
-    suspend fun back(runs: List<List<RecordedPoint>>): ByteArray? = withContext(Dispatchers.Default) {
-        val back = WayBack(runs)
-        val way = back.line.points.map(Nztm::inverse)
-        if (way.size < 2) return@withContext null
-        val ground = async { groundOf(way, null) }
-        val spots = stays.near(way).spots
-        ground.await().let { encoded { back.route(it, spots) } }
+    suspend fun back(runs: List<List<RecordedPoint>>): ByteArray? = orNull {
+        withContext(Dispatchers.Default) {
+            val back = WayBack(runs)
+            val way = back.line.points.map(Nztm::inverse)
+            if (way.size < 2) return@withContext null
+            val ground = async { groundOf(way, null) }
+            val spots = stays.near(way).spots
+            ground.await().let { encoded { back.route(it, spots) } }
+        }
     }
 
     /** The heights can take a while to read, and the watch waits. Whoever asks again later has them. */
     private suspend fun groundOf(way: List<LatLon>, section: SectionDefinition?): WatchGround? {
         val reading = scope.async(Dispatchers.Default) { profile(way, section) }
-        return withTimeoutOrNull(PATIENCE_MS) { reading.await() }?.let(::ground)
+        return withTimeoutOrNull(PATIENCE_MS) { orNull { reading.await() } }?.let(::ground)
+    }
+
+    /** A fault here would end the app, and the recording with it. The watch can do without what this makes. */
+    private suspend fun <T> orNull(work: suspend () -> T?): T? = try {
+        work()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("Watch", "Cannot make a route", e)
+        null
     }
 
     private fun ground(profile: DemProfile): WatchGround? {

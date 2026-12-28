@@ -2,6 +2,7 @@ package nz.bushline.app.watch
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -35,7 +36,7 @@ import org.junit.Test
 import java.io.File
 
 class WalkRoutesTest {
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var now = 0L
 
     /** East along the middle of a cell that has heights, a point every 50 m. */
@@ -130,6 +131,22 @@ class WalkRoutesTest {
         assertEquals("not tried again at once", 0, routes.route(section())!!.heights.size)
         now += 10_000
         assertEquals(128, routes.route(section())!!.heights.size)
+    }
+
+    @Test fun aFaultInAnExtraOfTheWatchDoesNotEndTheApp() {
+        val uncaught = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            val walked = listOf(way.mapIndexed { i, p -> RecordedPoint(p, i * 40_000L, 5.0) })
+            for ((broken, left) in listOf(routes { _, _ -> error("heights") } to true, routes(names = { error("names") }) to false)) {
+                broken.prepare(1, section(), "Ridge Track")
+                Thread.sleep(200)
+                assertEquals(emptyList<Throwable>(), uncaught)
+                assertEquals("without heights", left, broken.route(section()) != null)
+                assertEquals("without heights", left, runBlocking { broken.back(walked) } != null)
+            }
+        } finally { Thread.setDefaultUncaughtExceptionHandler(before) }
     }
 
     @Test fun aLineThatGoesNowhereIsNone() {
