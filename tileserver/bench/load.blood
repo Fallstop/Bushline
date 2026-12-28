@@ -1,0 +1,115 @@
+namespace tiles.bench
+
+/// A path to ask for, and the number of its class.
+pub struct Target { path: str, class: u32 }
+
+pub struct Targets { all: Vec<Target> = [], classes: Vec<str> = [] }
+
+pub struct Order {
+    origin: std.sys.SocketAddr
+    targets: Targets
+    concurrency: u64
+    /// Without it, every target once.
+    requests: Option<u64>
+    warmup: u64
+    h2: bool
+    /// The server's process.
+    server: Option<u32>
+}
+
+/// The address in an origin such as `http://127.0.0.1:8098`.
+pub fn origin_of(text: str) -> std.sys.SocketAddr fails { Unfit } {
+    let rest = text.strip_prefix("http://") ?? fail Unfit { what: "$text does not start with http://" }
+    std.sys.SocketAddr.parse(rest.replace("localhost", "127.0.0.1")) ?? fail Unfit { what: "$text is not an address and a port" }
+}
+
+/// The lines of a list that are paths.
+pub fn targets_of(list: str) -> Targets fails { Unfit } {
+    let t = Targets {}
+    let numbers: Map<str, u32> = Map.new()
+    for line in list.lines() {
+        if !line.starts_with("/") { continue }
+        let name = class_of(line)
+        let class = numbers.get_cloned(name) ?? t.classes.len().to_u32()
+        if class.to_u64() == t.classes.len() {
+            numbers.insert(name.clone(), class)
+            t.classes.push(move name)
+        }
+        t.all.push(Target { path: line.clone(), class })
+    }
+    if t.all.is_empty() { fail Unfit { what: "empty request list" } }
+    t
+}
+
+/// What the connections of a run share: each takes the next target until enough are taken.
+pub struct Work { origin: std.sys.SocketAddr, targets: Vec<Target>, total: std.sync.Atomic<u64>, next: std.sync.Atomic<u64> }
+
+/// Have `total` requests made, from the first target on.
+pub fn Work.restart(w: Work, total: u64) {
+    w.total.store(total, .Relaxed)
+    w.next.store(0, .Relaxed)
+}
+
+/// The number of the next request, if there is one more to make.
+pub fn Work.take(w: Work) -> Option<u64> {
+    let n = w.next.fetch_add(1, .Relaxed)
+    if n < w.total.load(.Relaxed) { .Some(n) } else { .None }
+}
+
+pub fn Work.target(w: Work, n: u64) -> view Target { w.targets[n % w.targets.len()] }
+
+/// Do what `order` says and put together what came of it.
+pub fn measure(move order: Order, label: str) -> Report
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Threads } fails { Unfit, std.sys.IoError } {
+    if order.concurrency == 0 { fail Unfit { what: "--concurrency wants at least 1" } }
+    let Order { origin, targets, concurrency, requests, warmup, h2, server } = move order
+    let Targets { all, classes } = move targets
+    let all_once = all.len()
+    let work = std.sync.Shared.new(Work { origin, targets: move all, total: std.sync.Atomic.new(warmup), next: std.sync.Atomic.new(0) })
+    defer work.release()
+    if warmup > 0 { let _ = run(work, 1, false)? }
+    work.with { w => w.restart(requests ?? all_once) }
+    let before: Option<Usage> = if server is .Some(pid) { usage_of(pid) } else { .None }
+    let began = std.sys.Clock.now()
+    let tally = run(work, concurrency, h2)?
+    let seconds = (std.sys.Clock.now() - began).to_f64() / 1e9
+    let report = Report.of(tally, classes, seconds)?
+    if server is .Some(pid) && before is .Some(b) && usage_of(pid) is .Some(after) {
+        let cpu = (after.ticks.saturating_sub(b.ticks)).to_f64() / 100.0
+        report.server = .Some(ServerReport {
+            cpu_microseconds_per_request: cpu * 1e6 / (tally.samples.len() + tally.errors).to_f64(), cpu_seconds: cpu,
+            peak_resident_kib: after.peak_kib, resident_kib: after.resident_kib,
+        })
+    }
+    report.concurrency = concurrency
+    report.label = label.clone()
+    report.protocol = if h2 { "h2c, one connection" } else { "HTTP/1.1, one connection per worker" }
+    report.warmup_requests = warmup
+    report
+}
+
+/// Make the requests of `work`, `concurrency` at a time.
+priv fn run(work: std.sync.Shared<Work>, concurrency: u64, h2: bool) -> Tally
+    needs { std.sys.Net, std.sys.Clock, std.sys.Threads } fails { std.sys.IoError } {
+    if h2 { return work.with { w => ask_as_streams(w, concurrency) } }
+    let threads: Vec<std.sys.Thread<Tally>> = Vec.new_linear()
+    let refused: Option<std.sys.IoError> = .None
+    for _ in 0..concurrency {
+        match move std.sys.Thread.spawn(work.share(), std.sys.Thread.Options {}, { move w => ask_in_turn(move w) }) {
+            .Ok(t) => threads.push_linear(move t),
+            .Err(e) => {
+                let std.sys.Thread.SpawnError { arg, error } = move e
+                arg.release()
+                refused = .Some(move error)
+            },
+        }
+    }
+    let tally = Tally {}
+    for t in move threads {
+        let one = t.join()
+        tally.samples.append_copy(one.samples)
+        tally.errors += one.errors
+    }
+    if refused is .Some(e) { fail e }
+    tally
+}

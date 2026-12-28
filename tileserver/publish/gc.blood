@@ -1,0 +1,58 @@
+namespace tiles
+
+/// How many files no release needs, and their bytes together.
+@derive(Copy, Eq, Show)
+pub struct Swept { pub files: u64, pub bytes: u64 }
+
+/// Answers that began before the last release may still be read from what only the release before it had.
+priv const SETTLE_SECONDS: i64 = 600
+
+/// Find what no current or retained release needs, print a line for each, and with `delete` remove it.
+pub fn gc(store: str, delete: bool) -> Swept needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { StoreError, std.sys.IoError } {
+    writing(store, { => gc_alone(store, delete)? })?
+}
+
+priv fn gc_alone(store: str, delete: bool) -> Swept needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { StoreError, std.sys.IoError } {
+    let age = (std.sys.Clock.wall().ns - std.sys.Fs.stat("$store/current.json")?.modified.ns) / 1_000_000_000
+    ensure(age >= 0, "current.json is newer than the clock of this computer")?
+    ensure(age >= SETTLE_SECONDS, "current.json changed ${age}s ago; wait ${SETTLE_SECONDS}s so in-flight reads drain")?
+    let (snapshot, _) = Snapshot.current(store)?
+    let swept = Swept { files: 0, bytes: 0 }
+    for kind in [Kind.Archive, Kind.Dataset, Kind.Photo] {
+        for entry in gc_list("$store/${kind.dir()}")? {
+            let needed = Named.of(entry.name) is .Some(object) && object.kind == kind && snapshot.objects.contains(object)
+            if needed || !(entry.kind is .File) { continue }
+            let path = "$store/${kind.dir()}/${entry.name}"
+            gc_count(path, entry.kind, mut swept)?
+            gc_say(delete, "${kind.dir()}/${entry.name}")?
+            if delete { std.sys.Fs.remove(path)? }
+        }
+    }
+    for entry in gc_list("$store/releases")? {
+        if snapshot.releases.contains(entry.name) || !(entry.kind is .Dir) { continue }
+        let path = "$store/releases/${entry.name}"
+        gc_count(path, entry.kind, mut swept)?
+        gc_say(delete, "releases/${entry.name}/")?
+        if delete { std.sys.Fs.remove_tree(path)? }
+    }
+    swept
+}
+
+/// What is in a folder, which need not exist.
+priv fn gc_list(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(dir)? { std.sys.Fs.list(dir)? } else { [] }
+}
+
+/// Count a file, or all files in a folder.
+priv fn gc_count(path: str, kind: std.sys.FileKind, mut swept: Swept) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if kind is .Dir {
+        for entry in std.sys.Fs.list(path)? { gc_count("$path/${entry.name}", entry.kind, mut swept)? }
+    } else {
+        swept.files += 1
+        swept.bytes += std.sys.Fs.lstat(path)?.len
+    }
+}
+
+priv fn gc_say(delete: bool, what: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(if delete { "removed $what\n" } else { "would remove $what\n" })?
+}

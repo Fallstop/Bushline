@@ -265,8 +265,8 @@ def run():
     if args.dry_run:
         return
     published = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    cmd = ['cargo', 'run', '--locked', '--release', '--manifest-path', str(b.REPO / 'tileserver/Cargo.toml'), '--',
-           'assemble', '--release', args.release, '--published', published,
+    built = subprocess.run([b.REPO / 'tileserver/scripts/build.sh'], check=True, stdout=subprocess.PIPE, text=True)
+    cmd = [built.stdout.strip(), 'assemble', '--release', args.release, '--published', published,
            *[a for n in ('osm', *({'topo50'} - set(rasters)), *rasters) for a in ('--config', str(work / f'{n}.json'))],
            *[a for r in args.retain for a in ('--retain', r)],
            *[a for d in args.dataset for a in ('--dataset', os.path.abspath(d))]]

@@ -1,0 +1,56 @@
+namespace tiles
+
+// The three Linux calls the standard library has no wrapper for.
+
+@derive(Copy)
+@repr(C)
+pub struct Buffer { at: u64, length: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Limit { soft: u64, hard: u64 }
+
+pub shareable extern service Kernel {
+    fn preadv2(fd: i32, buffer: Buffer, count: i32, offset: i64, flags: i32) -> i64 fails { std.os.Errno } = "preadv2";
+    /// With a length of 0 this only answers the address it was given.
+    fn address(@ptr mut into: [u8], fill: i32, length: u64) -> u64 = "memset";
+    fn getrlimit(what: i32, mut limit: Limit) -> i32 fails { std.os.Errno } = "getrlimit";
+    fn setrlimit(what: i32, limit: Limit) -> i32 fails { std.os.Errno } = "setrlimit";
+}
+
+priv const RWF_NOWAIT: i32 = 8
+priv const RLIMIT_NOFILE: i32 = 7
+
+/// Copies what the page cache holds at `at` into `into` and answers how many bytes that was, without ever waiting
+/// for a disk. A file system or sandbox that cannot tell answers 0: read normally then.
+pub fn read_cached(fd: i32, at: u64, mut into: [u8]) -> u64 needs { Kernel } { read_with(fd, at, mut into, RWF_NOWAIT) }
+
+/// Fills `into` from `at` on, waiting for the disk if it must. False when the file ends early or cannot be read.
+pub fn read_all(fd: i32, at: u64, mut into: [u8]) -> bool needs { Kernel } {
+    let done: u64 = 0
+    while done < into.len() {
+        let n = read_with(fd, at + done, mut into[done..], 0)
+        if n == 0 { return false }
+        done += n
+    }
+    true
+}
+
+priv fn read_with(fd: i32, at: u64, mut into: [u8], flags: i32) -> u64 needs { Kernel } {
+    let length = into.len()
+    let buffer = Buffer { at: Kernel.address(mut into, 0, 0), length }
+    loop {
+        try { return Kernel.preadv2(fd, buffer, 1, at.to_i64(), flags)?.to_u64() } catch {
+            std.os.Errno { code } => if code != std.os.EINTR { return 0 },
+        }
+    }
+}
+
+/// Open files the process may have: the caches keep hundreds open besides the connections, and containers
+/// commonly start with a soft limit of 1024 under a much higher hard one.
+pub fn raise_open_files() needs { Kernel } {
+    let limit = Limit { soft: 0, hard: 0 }
+    let _ = Kernel.getrlimit(RLIMIT_NOFILE, mut limit) ?? return
+    let want = std.num.max(limit.soft, std.num.min(limit.hard, 65536))
+    if want > limit.soft { let _ = Kernel.setrlimit(RLIMIT_NOFILE, Limit { soft: want, hard: limit.hard }) ?? return }
+}

@@ -1,11 +1,18 @@
-FROM rust:1.98.0-bookworm AS build
+# Built from the root of the repository, whose tooling/ brings the compiler:
+#   docker build -f tileserver/Dockerfile -t bushline-tiles:local .
+FROM debian:trixie-slim AS build
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends ca-certificates clang curl git lld musl-dev
 WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
-COPY src ./src
-# A static binary needs no base image. The explicit target keeps build scripts dynamic.
-RUN target="$(rustc -vV | sed -n 's/^host: //p')" \
- && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked --target "$target" \
- && cp "target/$target/release/bushline-tiles" /bushline-tiles
+COPY tooling/blood.sh tooling/
+COPY toporender/blood/workspace.blood toporender/blood/
+RUN ln -s "$(tooling/blood.sh)/blood" /usr/local/bin/blood
+WORKDIR /build/tileserver
+COPY tileserver/package.blood tileserver/package.lock ./
+RUN blood pkg fetch
+COPY tileserver ./
+# A static binary needs no base image.
+RUN blood build --release --frozen --target x86_64-unknown-linux-musl -o /bushline-tiles
 
 FROM scratch
 COPY --from=build /bushline-tiles /usr/local/bin/bushline-tiles

@@ -1,0 +1,14 @@
+namespace tiles
+
+test "what a filter lets through" {
+    for all in [
+        "info", "INFO", "debug", "trace", "3", "4", "5", "bushline_tiles=info", "bushline_tiles::routes=info", "bushline=info", "hyper=off,info", "warn,bushline_tiles=info",
+        "bushline_tiles", "bushline_tiles::routes=info,bushline_tiles=off", "warn,info", "nonsense=nonsense", "a=b=c", " info ",
+    ] { assert Loud.of(all) == .All }
+    for failures in ["warn", "Warn", "2", "info,bushline_tiles=warn", "bushline_tiles::routes=warn,bushline_tiles=info", "info,warn", "bushline_tiles=info,bushline_tiles=warn"] {
+        assert Loud.of(failures) == .Failures
+    }
+    for nothing in ["", "error", "off", "0", "1", "hyper=info", "bushline_tiles::live=info", "info,bushline_tiles=off", "bushline_tiles::routes::x=info"] {
+        assert Loud.of(nothing) == .Nothing
+    }
+}

@@ -1,0 +1,59 @@
+namespace tiles
+
+/// A tile's place in the world. `x` and `y` are below 2^`z`, and `z` is at most 31.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub z: u8, pub x: u32, pub y: u32 }
+
+/// How many tiles all zooms below `z` have together: the first id of `z`.
+priv fn ids_below(z: u8) -> u64 { ((1u64 << (2 * z.to_u64())) - 1) / 3 }
+
+/// A tile's number in the PMTiles order: every tile of the lower zooms first, then a Hilbert curve over its own.
+pub fn Spot.id(spot: Spot) -> u64 {
+    let n: u32 = 1u32 << spot.z.to_u32()
+    let x = spot.x
+    let y = spot.y
+    let along: u64 = 0
+    let s = n / 2
+    while s > 0 {
+        let east = x & s != 0
+        let south = y & s != 0
+        let quarter: u64 = if east { if south { 2 } else { 3 } } else { if south { 1 } else { 0 } }
+        along += s.to_u64() * s.to_u64() * quarter
+        if !south {
+            if east {
+                x = n - 1 - x
+                y = n - 1 - y
+            }
+            std.mem.swap(mut x, mut y)
+        }
+        s /= 2
+    }
+    ids_below(spot.z) + along
+}
+
+/// The tile with this number, if zooms up to 31 have one.
+pub fn Spot.of(id: u64) -> Option<Spot> {
+    let z: u8 = 0
+    while z < 31 && id >= ids_below(z + 1) { z += 1 }
+    let along = id - ids_below(z)
+    if along >> (2 * z.to_u64()) != 0 { return .None }
+    let x: u32 = 0
+    let y: u32 = 0
+    // The curve from its smallest square up.
+    for level in 0u32..z.to_u32() {
+        let s = 1u32 << level
+        let east = (along >> 1 & 1).to_u32()
+        let south = ((along ^ east.to_u64()) & 1).to_u32()
+        if south == 0 {
+            if east == 1 {
+                x = s - 1 - x
+                y = s - 1 - y
+            }
+            std.mem.swap(mut x, mut y)
+        }
+        x += s * east
+        y += s * south
+        along >>= 2
+    }
+    .Some(Spot { z, x, y })
+}

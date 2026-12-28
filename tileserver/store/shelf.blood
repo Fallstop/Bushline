@@ -1,0 +1,56 @@
+namespace tiles
+
+/// JSON bodies in memory, by number. One that is off the shelf stays until the last answer that sends it is done.
+pub struct Shelf { priv slots: Vec<Shelved> = [], priv free: Vec<u32> = [] }
+
+priv struct Shelved { bytes: Vec<u8>, tag: Tag, users: u32, wanted: bool, zip: Zip }
+
+/// The gzip form of a body, made when a client first asks for it.
+@derive(Copy, Eq, Show)
+pub enum Zip {
+    Unmade
+    /// Gzip does not make it smaller.
+    Useless
+    Made { body: u32 }
+}
+
+pub fn Shelf.add(mut s: Shelf, move bytes: Vec<u8>, tag: Tag) -> u32 {
+    let item = Shelved { bytes: move bytes, tag, users: 0, wanted: true, zip: .Unmade }
+    if (try s.free.pop()).ok() is .Some(i) {
+        s.slots[i.to_u64()] = move item
+        i
+    } else {
+        s.slots.push(move item)
+        s.slots.len().to_u32() - 1
+    }
+}
+
+pub fn Shelf.bytes(s: Shelf, i: u32) -> [u8] from { s } { s.slots[i.to_u64()].bytes.view_of() }
+pub fn Shelf.tag(s: Shelf, i: u32) -> Tag { s.slots[i.to_u64()].tag }
+pub fn Shelf.zip(s: Shelf, i: u32) -> Zip { s.slots[i.to_u64()].zip }
+pub fn Shelf.set_zip(mut s: Shelf, i: u32, zip: Zip) { s.slots[i.to_u64()].zip = zip }
+pub fn Shelf.wanted(s: Shelf, i: u32) -> bool { s.slots[i.to_u64()].wanted }
+
+pub fn Shelf.hold(mut s: Shelf, i: u32) { s.slots[i.to_u64()].users += 1 }
+
+pub fn Shelf.release(mut s: Shelf, i: u32) {
+    s.slots[i.to_u64()].users -= 1
+    s.settle(i)
+}
+
+/// Take a body off the shelf, and its gzip form with it.
+pub fn Shelf.let_go(mut s: Shelf, i: u32) {
+    s.slots[i.to_u64()].wanted = false
+    if s.slots[i.to_u64()].zip is .Made { body } {
+        s.slots[body.to_u64()].wanted = false
+        s.settle(body)
+    }
+    s.settle(i)
+}
+
+priv fn Shelf.settle(mut s: Shelf, i: u32) {
+    let at = i.to_u64()
+    if s.slots[at].users > 0 || s.slots[at].wanted { return }
+    s.slots[at].bytes = []
+    s.free.push(i)
+}

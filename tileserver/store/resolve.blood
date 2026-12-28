@@ -1,0 +1,166 @@
+namespace tiles
+
+/// Tiles up to this size are read on the reactor thread when the page cache has them; copying takes under 0.1 ms.
+priv const INLINE_READ: u64 = 1024 * 1024
+priv const RELEASE_PATH: str = "/v1/release"
+
+/// What comes of a request: its answer, or what to fetch before it is asked again.
+pub enum Step {
+    Ready(Answer)
+    Wait(Need)
+    /// The store cannot answer. The client gets 503 and the log the reason.
+    Broken { why: str }
+}
+
+/// Answer `ask` from what is in memory and in the page cache. `given` is what the job this request waited for left it.
+/// An answer from the scratch buffer has to be sent or copied before the next call.
+pub fn Store.resolve(mut s: Store, ask: Ask, given: Given, now: i64) -> Step needs { std.sys.Fs, Kernel } {
+    if ask.verb is .Other { return .Ready(Answer.error(405)) }
+    if ask.odd { return .Ready(Answer.error(404)) }
+    if given is .Failed { why } { return .Broken { why: why.clone() } }
+    let route = Route.of(ask.path)
+    try {
+        match route {
+            .Unknown => return .Ready(Answer.error(404)),
+            .Live => return s.live_answer(ask, given)?,
+            _ => {},
+        }
+        if s.due(now)? { return .Wait(.Snapshot) }
+        match route {
+            .Health => .Ready(ask.data(Tag.of(b"{}"), .Json, .NoStore, 2, .Health)),
+            .Document => {
+                let found = s.snapshot.paths.get_cloned_str(ask.path) ?? return .Ready(Answer.error(404))
+                s.json(ask, s.documents[found.to_u64()], if ask.path == RELEASE_PATH { .NoCache } else { .Immutable })
+            },
+            .Object { name } => s.object(ask, name, given),
+            .Info { page } => s.info(ask, page, given),
+            .Tile { from, to, spot } => s.tile(ask, ask.path[from..to], spot, given)?,
+            .Unknown | .Live => .Ready(Answer.error(404)),
+        }
+    } catch {
+        std.sys.IoError { kind, path } => .Broken { why: io_says(kind, path) },
+        StoreError { what, .. } => .Broken { why: move what },
+        BadArchive { what } => .Broken { why: move what },
+    }
+}
+
+/// Whether the snapshot has to be read before the next answer.
+priv fn Store.due(mut s: Store, now: i64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let seen = Stamp.at(s.pointer)?
+    if s.stamp != .Some(seen) { return true }
+    if now - s.checked < s.recheck { return false }
+    if !s.snapshot.unchanged() { return true }
+    s.checked = now
+    false
+}
+
+priv fn Store.json(s: Store, ask: Ask, body: u32, keeping: Keeping) -> Step {
+    let sent = body
+    if ask.gzip is .Yes {
+        match s.shelf.zip(body) {
+            .Unmade => return .Wait(.Gzip { body }),
+            .Useless => {},
+            .Made { body: packed } => { sent = packed },
+        }
+    }
+    let a = ask.data(s.shelf.tag(sent), .Json, keeping, s.shelf.bytes(sent).len(), .Shelved { body: sent })
+    a.varies = true
+    a.packed = sent != body && a.status == 200
+    .Ready(a)
+}
+
+priv fn Store.object(mut s: Store, ask: Ask, name: Named, given: Given) -> Step needs { std.sys.Fs } {
+    let size = s.snapshot.objects.get_cloned(name) ?? return .Ready(Answer.error(404))
+    if s.objects.get_cloned(name) is .Some(h) && s.files.intact(h.file, size) {
+        s.tick += 1
+        s.objects.insert(name, Handle { file: h.file, used: s.tick })
+        return .Ready(ask.object(name.tag, name.kind.mime(), h.file, size))
+    }
+    if given is .Missing { .Ready(Answer.error(404)) } else { .Wait(.Object { name, size }) }
+}
+
+priv fn Store.live_answer(mut s: Store, ask: Ask, given: Given) -> Step needs { std.sys.Fs } fails { std.sys.IoError, StoreError } {
+    if ask.path != "/v1/live/doc-alerts.json" { return .Ready(Answer.error(404)) }
+    // Not followed: a job renames a regular file to here, and nothing else belongs.
+    let now = try { std.sys.Fs.lstat(s.live_path())? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => {
+            s.set_live(.None)
+            return .Ready(Answer.error(404))
+        },
+        _ => ?,
+    }
+    if !(now.kind is .File) { fail StoreError { what: "doc-alerts.json is not a regular file" } }
+    if s.live is .Some(alerts) && alerts.stamp == Stamp.of(now) {
+        let body = alerts.body ?? fail StoreError { what: alerts.why.clone() }
+        return s.json(ask, body, .NoCache)
+    }
+    if given is .Missing { .Ready(Answer.error(404)) } else { .Wait(.Live) }
+}
+
+priv fn Store.tile(mut s: Store, ask: Ask, layer: view str, spot: Spot, given: Given) -> Step
+    needs { std.sys.Fs, Kernel } fails { BadArchive } {
+    let l = s.snapshot.layers.get_view_str(layer) ?? return .Ready(Answer.error(404))
+    if spot.z < l.min_zoom || spot.z > l.max_zoom { return .Ready(Answer.error(404)) }
+    let mime = l.mime
+    let packed = l.packed
+    let source = l.source(spot.z, spot.x, spot.y) ?? return .Ready(ask.no_tile(mime))
+    let .Some(i) = s.opened(source.archive, source.size) else { return .Wait(.Archive { tag: source.archive, size: source.size }) }
+    let file = s.archives.file(i)
+    let passing: Option<view Passing> = if given is .Leaf(p) { .Some(p) } else { .None }
+    let found = s.archives.locate(i, spot.id(), passing) catch {
+        BadArchive { what } => fail BadArchive { what: "${s.files.name(file).place()}: $what" },
+    }
+    match found {
+        .Nowhere => .Ready(ask.no_tile(mime)),
+        .Below { leaf, compression } => .Wait(.Leaf { file, tag: source.archive, place: leaf, compression }),
+        .At { place } => {
+            if s.tags.find(source.archive, place) is .Some(tag) {
+                let a = ask.data(tag, mime, .Immutable, place.length, .File { file, at: place.at })
+                a.packed = packed && a.status == 200
+                return .Ready(a)
+            }
+            if !s.fetch(file, place, given) { return .Wait(.Warm { file, place }) }
+            let tag = Tag.of(s.scratch[..place.length])
+            s.tags.keep(source.archive, place, tag)
+            let a = ask.data(tag, mime, .Immutable, place.length, .Scratch)
+            a.packed = packed && a.status == 200
+            .Ready(a)
+        },
+    }
+}
+
+/// The archive's place in `archives`, if it is open and its file is still the published one.
+priv fn Store.opened(s: Store, archive: Tag, size: u64) -> Option<u32> needs { std.sys.Fs } {
+    let i = s.archives.find(archive) ?? return .None
+    if s.files.intact(s.archives.file(i), size) { .Some(i) } else { .None }
+}
+
+/// The tile addresses of one page of an archive.
+priv fn Store.info(mut s: Store, ask: Ask, page: Page, given: Given) -> Step needs { std.sys.Fs } {
+    let size = s.snapshot.objects.get_cloned(Named { kind: .Archive, tag: page.archive }) ?? return .Ready(Answer.error(404))
+    let .Some(i) = s.opened(page.archive, size) else { return .Wait(.Archive { tag: page.archive, size }) }
+    if given is .TooLarge { return .Ready(Answer.error(413)) }
+    if s.pages.find(page) is .Some(body) {
+        return .Ready(ask.data(s.shelf.tag(body), .TileInfo, .Immutable, s.shelf.bytes(body).len(), .Shelved { body }))
+    }
+    if s.pages.has_room(page) { .Wait(.Page { page, file: s.archives.file(i) }) } else { .Ready(Answer.error(503)) }
+}
+
+/// A place the layer covers but has no tile for.
+priv fn Ask.no_tile(ask: Ask, mime: Mime) -> Answer {
+    let a = ask.data(Tag.of(b""), mime, .Immutable, 0, .Nothing)
+    if a.status == 200 {
+        a.status = 204
+        a.length = .None
+    }
+    a
+}
+
+/// Read a tile into the scratch buffer, unless that would have to wait for disk.
+priv fn Store.fetch(mut s: Store, file: u32, place: Section, given: Given) -> bool needs { Kernel } {
+    let want = std.num.max(place.length, SCRATCH_BYTES)
+    if s.scratch.len() != want { s.scratch = Vec.filled(want, 0) }
+    let fd = s.files.fd(file)
+    if given is .Warmed { return read_all(fd, place.at, mut s.scratch[..place.length]) }
+    place.length <= INLINE_READ && read_cached(fd, place.at, mut s.scratch[..place.length]) == place.length
+}

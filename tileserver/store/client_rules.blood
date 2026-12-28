@@ -1,0 +1,147 @@
+namespace tiles
+
+// Rules for a layer's and a dataset's file that clients keep: the app refuses one that breaks them. The publisher checks
+// both files before it writes them, and the server a dataset's when it loads it.
+
+/// The most bytes of a dataset's file, packed or not. The app holds one in memory to read it.
+pub const CONTENT_LIMIT: u64 = 64 * 1024 * 1024
+pub const MOST_DATASET_FILES: u64 = 16
+pub const PHOTO_LIMIT: u64 = 4 * 1024 * 1024
+pub const MOST_PHOTOS: u64 = 65536
+
+/// The app counts in `Int`.
+priv const MOST_COUNT: u64 = 2147483647
+priv const MOST_ZOOM: u64 = 26
+priv const MOST_DEPTH: u64 = 64
+
+/// Check the bytes of a layer's file the way the app does.
+pub fn check_layer(bytes: [u8]) -> LayerFile fails { StoreError } {
+    let l: LayerFile = read_record("layer", bytes)?
+    let b = l.bushline
+    ensure(l.minzoom <= MOST_ZOOM && l.maxzoom <= MOST_ZOOM && b.cell_zoom <= MOST_ZOOM, "zooms must be within 0-$MOST_ZOOM")?
+    if b.overview is .Some(o) { ensure(o.minzoom <= MOST_ZOOM && o.maxzoom <= MOST_ZOOM, "overview zooms out of range")? }
+    ensure(b.tile_size >= 1 && b.tile_size <= MOST_COUNT, "tileSize must be within 1..=$MOST_COUNT")?
+    ensure(json_depth(bytes) <= MOST_DEPTH, "layer JSON nests deeper than $MOST_DEPTH levels")?
+    if b.kind is .Vector {
+        ensure(rule_filled_list(l.vector_layers), "vector layers need vector_layers")?
+        let schema = rule_value(b.schema)
+        ensure(rule_text_in(schema, "name") && rule_text_in(schema, "version"), "vector layers need schema name and version")?
+    }
+    ensure(rule_bounds(l.bounds), "bounds must be [west, south, east, north] with west < east and south < north")?
+    let ids = rule_sources(b.sources) ?? fail StoreError { what: "each source needs $SOURCE_NEEDS" }
+    ensure(rule_unique(ids), "source IDs must be unique within a layer")?
+    l
+}
+
+/// Check the bytes of a dataset's file the way the app does.
+pub fn check_dataset(bytes: [u8]) -> DatasetFile fails { StoreError } {
+    let d: DatasetFile = read_record("dataset", bytes)?
+    ensure(d.schema_version == 1, "dataset schemaVersion must be 1")?
+    ensure(valid_id(d.id), "invalid dataset ID")?
+    ensure(valid_text(d.name) && valid_text(d.attribution), "dataset needs a name and attribution")?
+    ensure(valid_date(d.snapshot_date), "snapshotDate must be YYYY-MM-DD")?
+    ensure(json_depth(bytes) <= MOST_DEPTH, "dataset JSON nests deeper than $MOST_DEPTH levels")?
+    ensure(d.files.len() >= 1 && d.files.len() <= MOST_DATASET_FILES, "a dataset needs 1-$MOST_DATASET_FILES files")?
+    let seen: Vec<str> = []
+    for f in d.files {
+        ensure(valid_id(f.id) && !seen.contains(f.id), "dataset file IDs must be valid and unique")?
+        seen.push(f.id.clone())
+        f.check()?
+    }
+    if d.media is .Some(m) { m.check()? }
+    let ids = rule_sources(d.sources) ?? []
+    ensure(!ids.is_empty(), "each dataset source needs $SOURCE_NEEDS")?
+    ensure(rule_unique(ids), "dataset source IDs must be unique")?
+    d
+}
+
+priv fn DatasetObject.check(f: DatasetObject) fails { StoreError } {
+    ensure(f.format == "geojson" && f.compression == "gzip", "dataset files must be gzip GeoJSON")?
+    let url = (Named { kind: .Dataset, tag: f.sha256 }).url()
+    ensure(f.url == url, "dataset file ${f.id} needs a hash and its object URL")?
+    let sized = rule_within(f.bytes, CONTENT_LIMIT) && rule_within(f.content.bytes, CONTENT_LIMIT)
+    ensure(sized, "dataset file ${f.id} needs object and content sizes within 64 MiB")?
+    ensure(f.features <= MOST_COUNT, "dataset file ${f.id} needs a feature count")?
+}
+
+priv fn MediaRecord.check(m: MediaRecord) fails { StoreError } {
+    let sized = rule_within(m.objects, MOST_PHOTOS) && rule_within(m.bytes, MOST_PHOTOS * PHOTO_LIMIT) && rule_within(m.index.bytes, INDEX_LIMIT)
+    ensure(m.format == "avif" && sized, "dataset media needs format avif, object and byte counts and an index hash")?
+}
+
+/// The photos in the bytes of a media index, checked against what the dataset says of them.
+pub fn check_photos(bytes: [u8], said: MediaRecord) -> Vec<Photo> fails { StoreError } {
+    let photos: Vec<Photo> = read_record("media index", bytes)?
+    let total: u64 = 0
+    for i in 0..photos.len() {
+        let p = photos[i]
+        let ordered = i == 0 || std.bytes.cmp(photos[i - 1].tag.digest, p.tag.digest) is .Less
+        ensure(ordered && rule_within(p.bytes, PHOTO_LIMIT), "media index must list unique hashes in order with sizes")?
+        total += p.bytes
+    }
+    ensure(said.objects == photos.len() && said.bytes == total, "media index does not match its descriptor")?
+    photos
+}
+
+priv fn rule_within(n: u64, most: u64) -> bool { n >= 1 && n <= most }
+
+priv fn rule_unique(ids: Vec<str>) -> bool {
+    for i in 0..ids.len() { for j in 0..i { if ids[i] == ids[j] { return false } } }
+    true
+}
+
+priv fn rule_bounds(b: Vec<f64>) -> bool {
+    b.len() == 4 && b[0] >= -180.0 && b[2] <= 180.0 && b[0] < b[2] && b[1] >= -90.0 && b[3] <= 90.0 && b[1] < b[3]
+}
+
+priv fn rule_value(json: str) -> std.json.Value { std.json.decode<std.json.Value>(json) ?? .Null }
+
+priv fn rule_filled_list(json: str) -> bool {
+    let v = rule_value(json)
+    v.is_array() && v.len() > 0
+}
+
+priv fn rule_text_in(v: std.json.Value, key: str) -> bool {
+    let found = v.get_view(key) ?? return false
+    let text = found.as_str_view() ?? return false
+    valid_text(text)
+}
+
+priv const SOURCE_NEEDS: str = "id, title, licence, https licenceUrl, licensors[] and producers[]"
+
+/// The ids in a JSON list of sources, if every source says all that clients show of it.
+priv fn rule_sources(json: str) -> Option<Vec<str>> {
+    let ids: Vec<str> = []
+    let .List { items } = rule_value(json) else { return .Some(ids) }
+    for i in 0..items.len() {
+        let s = items.get(i)
+        if !rule_source(s) { return .None }
+        ids.push(s.get_view("id")?.as_str()?)
+    }
+    .Some(ids)
+}
+
+priv fn rule_source(s: std.json.Value) -> bool {
+    for key in ["id", "title", "licence"] { if !rule_text_in(s, key) { return false } }
+    for key in ["licensors", "producers"] { if !rule_names(s, key) { return false } }
+    let link = s.get_view("licenceUrl") ?? return false
+    let start = rule_date(s, "captureStart") ?? return false
+    let end = rule_date(s, "captureEnd") ?? return false
+    if !start.is_empty() && !end.is_empty() && start > end { return false }
+    if s.get_view("resolutionMetres") is .Some(v) && !((v.as_f64() ?? 0.0) > 0.0) { return false }
+    link.as_str() is .Some(url) && url.starts_with("https://")
+}
+
+priv fn rule_names(s: std.json.Value, key: str) -> bool {
+    let list = s.get_view(key) ?? return false
+    if !list.is_array() { return false }
+    for i in 0..list.len() { if !(list.at_view(i) is .Some(v) && v.is_str()) { return false } }
+    true
+}
+
+/// The date under `key`, or the empty string without one. `None` when what is there is no date.
+priv fn rule_date(s: std.json.Value, key: str) -> Option<str> {
+    let v = s.get_view(key) ?? return .Some("")
+    let text = v.as_str() ?? return .None
+    if valid_date(text) { .Some(text) } else { .None }
+}

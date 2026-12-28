@@ -19,7 +19,7 @@ echo "$nz_sha256  $nz" | sha256sum --check --quiet
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-python3 - "$script_root" "$work" "$sources" <<'PY'
+uv run --no-project python3 - "$script_root" "$work" "$sources" <<'PY'
 import hashlib, json, os, pathlib, sys
 root, work, sources = map(pathlib.Path, sys.argv[1:4])
 config = json.loads((root / 'releases/dev-nz/osm.json').read_text())
@@ -32,7 +32,8 @@ for name in ('topo50', 'aerial'):
     config['input'] = str(source)
     (work / f'{name}.json').write_text(json.dumps(config))
 PY
-cargo run --locked --release --manifest-path "$script_root/Cargo.toml" -- assemble \
+tiles="$("$script_root/scripts/build.sh")"
+"$tiles" assemble \
   --release "${BUSHLINE_RELEASE:?Set BUSHLINE_RELEASE, e.g. 2026.11-nz1}" \
   --published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --config "$work/osm.json" --config "$work/topo50.json" --config "$work/aerial.json" "$@"

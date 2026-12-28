@@ -1,0 +1,57 @@
+namespace tiles
+
+priv fn accepts(values: [str]) -> bool {
+    let ask = Ask { verb: .Get, path: "/" }
+    for v in values { ask.header("Accept-Encoding", v) }
+    ask.gzip is .Yes
+}
+
+test "gzip is accepted only where it is named with a weight above zero" {
+    assert accepts(["gzip"]) && accepts(["br, GZIP;q=0.5"]) && accepts(["x-gzip"]) && accepts(["br", "gzip"])
+    assert accepts(["gzip; level=9"])
+    assert !accepts(["*"]) && !accepts(["br"]) && !accepts([])
+    for bad in ["gzip;q=0", "gzip;q=0.000", "gzip;q", "gzip;q=", "gzip;q=2", "gzip;q=NaN", "gzip;q=x", "gzip, gzip;q=0"] {
+        assert !accepts([bad.clone()])
+    }
+    assert !accepts(["gzip;q=0", "gzip"])
+}
+
+test "the first condition header counts" {
+    let ask = Ask { verb: .Get, path: "/" }
+    ask.header("Range", "bytes=0-1")
+    ask.header("range", "bytes=5-6")
+    assert ask.range == .Sent("bytes=0-1")
+}
+
+priv fn of(value: str) -> Wanted { Wanted.of(value, 100) }
+
+test "ranges" {
+    assert of("bytes=0-0") == .Part { first: 0, last: 0 }
+    assert of("bytes=10-") == .Part { first: 10, last: 99 }
+    assert of("bytes=10-1000") == .Part { first: 10, last: 99 }
+    assert of("bytes=-30") == .Part { first: 70, last: 99 }
+    assert of("bytes=-1000") == .Part { first: 0, last: 99 }
+    assert of("bytes=100-") == .Nothing
+    assert of("bytes=-0") == .Nothing
+    assert of("bytes=99999999999999999999999-99999999999999999999999") == .Nothing
+    for ignored in ["bytes=5-4", "bytes=a-b", "bytes=0-1,3-4", "bytes=-", "items=0-1", "bytes=99999999999999999999999-5", "bytes= 0-1", "0-1"] {
+        assert of(ignored) == .Whole
+    }
+    assert Wanted.of("bytes=0-", 0) == .Nothing
+}
+
+test "tags" {
+    let hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    let tag = Tag.of("")
+    assert Tag.named(hash) == .Some(tag)
+    assert Tag.named("E3b0") is .None
+    let quoted = "\"sha256-$hash\""
+    assert tag.listed(quoted, .Strong) && tag.listed("\"x\" , $quoted", .Strong) && tag.listed("*", .Strong)
+    assert !tag.listed("W/$quoted", .Strong) && tag.listed("W/$quoted", .Weak)
+    assert !tag.listed("\"sha256-0\"", .Weak)
+}
+
+test "ids" {
+    assert valid_id("2026.12-nz18") && valid_id("a") && valid_id("0_")
+    assert !valid_id("") && !valid_id(".a") && !valid_id("A") && !valid_id("a/b") && !valid_id("é")
+}

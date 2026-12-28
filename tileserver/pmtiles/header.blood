@@ -1,0 +1,82 @@
+namespace tiles
+
+pub const HEADER_BYTES: u64 = 127
+/// The header and the root directory of an archive lie within its first bytes, so one read fetches both.
+pub const ARCHIVE_HEAD_BYTES: u64 = 16384
+/// Larger tiles are refused: a corrupt length must not size a buffer.
+pub const MAX_TILE_BYTES: u64 = 32 * 1024 * 1024
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Section { pub at: u64, pub length: u64 }
+
+/// The front of an archive: where its parts are and what its tiles are.
+@derive(Copy, Eq, Show)
+pub struct Header {
+    pub root: Section
+    pub metadata: Section
+    pub leaves: Section
+    pub tiles: Section
+    /// How the directories and the metadata are packed.
+    pub compression: Compression
+    /// PMTiles' numbers for how tiles are packed and what they are; `Header.tiles_are` reads them.
+    pub tile_compression: u8
+    pub tile_type: u8
+    pub min_zoom: u8
+    pub max_zoom: u8
+    /// West, south, east and north in units of 1e-7 degrees.
+    pub bounds: [i32; 4]
+}
+
+/// What tiles are, as a layer's `format` names it.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "lowercase")
+pub enum Format { Avif, Mvt, Png, Webp }
+
+/// The header at the front of `head`, checked against the size of the whole file.
+pub fn Header.read(head: [u8], size: u64) -> Header fails { BadArchive } {
+    if head.len() < HEADER_BYTES || head[..8] != b"PMTiles\x03" { fail BadArchive { what: "not PMTiles v3" } }
+    if head[100] > head[101] || head[101] > 31 { fail BadArchive { what: "invalid zooms" } }
+    let root = header_section(head, 8, size)?
+    let metadata = header_section(head, 24, size)?
+    let leaves = header_section(head, 40, size)?
+    let tiles = header_section(head, 56, size)?
+    if root.at < HEADER_BYTES || root.at + root.length > ARCHIVE_HEAD_BYTES { fail BadArchive { what: "invalid root placement" } }
+    let bounds: [i32; 4] = [0; 4]
+    for i in 0u64..4 { bounds[i] = std.bytes.load_u32_le(head, 102 + 4 * i).to_i32() }
+    Header {
+        root, metadata, leaves, tiles, compression: Compression.of(head[97])?, tile_compression: head[98], tile_type: head[99],
+        min_zoom: head[100], max_zoom: head[101], bounds,
+    }
+}
+
+priv fn header_section(head: [u8], at: u64, size: u64) -> Section fails { BadArchive } {
+    let s = Section { at: std.bytes.load_u64_le(head, at), length: std.bytes.load_u64_le(head, at + 8) }
+    let end = s.at.checked_add(s.length) ?? fail BadArchive { what: "section out of bounds" }
+    if end > size { fail BadArchive { what: "section out of bounds" } }
+    s
+}
+
+/// The format of an archive's tiles and how each is packed. Only vector tiles are ever packed.
+pub fn Header.tiles_are(h: Header) -> (Format, Compression) fails { BadArchive } {
+    let format: Format = match h.tile_type {
+        1 => .Mvt,
+        2 => .Png,
+        4 => .Webp,
+        5 => .Avif,
+        _ => fail BadArchive { what: "unsupported tile type" },
+    }
+    let packed: Compression = match h.tile_compression {
+        1 => .None,
+        2 if format is .Mvt => .Gzip,
+        _ => fail BadArchive { what: "unsupported tile compression" },
+    }
+    (format, packed)
+}
+
+/// Where the bytes of an entry lie in the file, if they are within `limit` bytes and inside `section`.
+pub fn Section.place(section: Section, e: Entry, limit: u64) -> Section fails { BadArchive } {
+    let end = e.offset.checked_add(e.length) ?? fail BadArchive { what: "entry outside its section" }
+    if end > section.length { fail BadArchive { what: "entry outside its section" } }
+    if e.length > limit { fail BadArchive { what: "entry exceeds limit" } }
+    Section { at: section.at + e.offset, length: e.length }
+}

@@ -1,0 +1,119 @@
+namespace tiles
+
+priv const HASH_A: str = "92a9c1247a37c45268de6b900ea7f24034f36f09ae9ba7d3edca46860fadc19c"
+priv const HASH_B: str = "cbda12933ffe0cd8dfd306c23d0e66cde5d4b830627c1991b577f4ac758cdfa8"
+priv const SOURCE: str = "{\"id\":\"a\",\"licence\":\"CC-BY-4.0\",\"licenceUrl\":\"https://example.org/\",\"licensors\":[],\"producers\":[\"P\"],\"title\":\"A\"}"
+priv const LAYER_A: str = "{\"attribution\":\"Nobody\",\"bounds\":[170.0,-45.0,175.5,-40.0],\"bushline\":{\"cellZoom\":12,\"cells\":{\"bytes\":300,\"count\":2,\"sha256\":\"$HASH_A\",\"url\":\"/v1/r/one/layers/a/cells.json\"},\"encoding\":{},\"format\":\"mvt\",\"kind\":\"vector\",\"overview\":{\"bytes\":9,\"maxzoom\":11,\"minzoom\":0,\"sha256\":\"$HASH_B\"},\"schema\":{\"name\":\"s\",\"version\":\"1\"},\"sources\":[$SOURCE],\"tileCompression\":\"gzip\",\"tileSize\":512},\"description\":\"\",\"maxzoom\":14,\"minzoom\":0,\"name\":\"A\",\"tilejson\":\"3.0.0\",\"tiles\":[\"/v1/r/one/t/a/{z}/{x}/{y}\"],\"vector_layers\":[{\"id\":\"water\"}]}"
+priv const CELLS_A: str = "{\"cellZoom\":12,\"cells\":[{\"bytes\":5,\"maxzoom\":14,\"minzoom\":12,\"sha256\":\"$HASH_A\",\"sourceIds\":[\"a\"],\"x\":7,\"y\":8},{\"bytes\":6,\"maxzoom\":13,\"minzoom\":12,\"sha256\":\"$HASH_B\",\"sourceIds\":[],\"x\":7,\"y\":9}],\"layer\":\"a\",\"release\":\"one\",\"schemaVersion\":1}"
+priv const DATASET_A: str = "{\"attribution\":\"Nobody\",\"files\":[{\"bytes\":263,\"compression\":\"gzip\",\"content\":{\"bytes\":389,\"sha256\":\"$HASH_B\"},\"features\":1,\"format\":\"geojson\",\"id\":\"huts\",\"sha256\":\"$HASH_A\",\"url\":\"/v1/o/$HASH_A.geojson.gz\"}],\"id\":\"doc\",\"media\":{\"bytes\":30,\"format\":\"avif\",\"index\":{\"bytes\":140,\"sha256\":\"$HASH_A\"},\"objects\":2},\"name\":\"D\",\"schemaVersion\":1,\"snapshotDate\":\"2024-02-29\",\"sources\":[$SOURCE]}"
+priv const RECORD_A: str = "{\"layers\":[{\"bytes\":1,\"id\":\"a\",\"sha256\":\"$HASH_A\",\"url\":\"/v1/r/one/layers/a.json\"}],\"published\":\"2026-11-01T00:00:00Z\",\"release\":\"one\",\"retained\":[\"zero\"],\"schemaVersion\":1}"
+
+priv fn again<T: std.Json>(json: str) -> str fails { StoreError } {
+    let record: T = read_record("test", json)?
+    std.json.encode(record)
+}
+
+test "a file is written as it was read" {
+    assert again<LayerFile>(LAYER_A)? == LAYER_A
+    assert again<CellsFile>(CELLS_A)? == CELLS_A
+    assert again<DatasetFile>(DATASET_A)? == DATASET_A
+    assert again<ReleaseFile>(RECORD_A)? == RECORD_A
+    let photos = "[[\"$HASH_A\",10],[\"$HASH_B\",20]]"
+    assert again<Vec<Photo>>(photos)? == photos
+}
+
+/// `text` with one thing in it replaced, which has to be there.
+priv fn swap(text: str, from: str, to: str) -> str {
+    assert text.contains(from)
+    text.replace(from, to)
+}
+
+/// What the rule says of the file, or nothing when it passes.
+priv fn layer_says(json: str) -> str { try { let _ = check_layer(json)?; "" } catch { StoreError { what, .. } => what } }
+priv fn dataset_says(json: str) -> str { try { let _ = check_dataset(json)?; "" } catch { StoreError { what, .. } => what } }
+
+/// Lists in each other, `depth` of them.
+priv fn nested(depth: u64) -> str { "${"[".repeat(depth)}${"]".repeat(depth)}" }
+
+test "a layer the app takes" {
+    assert layer_says(LAYER_A) == ""
+    assert layer_says(swap(LAYER_A, "\"licensors\"", "\"captureStart\":\"2024-12-06\",\"captureEnd\":\"2025-03-27\",\"resolutionMetres\":0.25,\"licensors\"")) == ""
+}
+
+test "layers the app refuses" {
+    for (from, to, why) in [
+        ("\"tileSize\":512", "\"tileSize\":2147483648", "tileSize must be within 1..=2147483647"),
+        ("\"tileSize\":512", "\"tileSize\":0", "tileSize must be within 1..=2147483647"),
+        ("\"maxzoom\":14", "\"maxzoom\":27", "zooms must be within 0-26"),
+        ("\"maxzoom\":11", "\"maxzoom\":27", "overview zooms out of range"),
+        ("\"encoding\":{}", "\"encoding\":${nested(63)}", "layer JSON nests deeper than 64 levels"),
+        ("[{\"id\":\"water\"}]", "[]", "vector layers need vector_layers"),
+        ("\"version\":\"1\"", "\"version\":\" \"", "vector layers need schema name and version"),
+        ("[170.0,", "[175.5,", "bounds must be [west, south, east, north] with west < east and south < north"),
+        ("[170.0,", "[176.0,", "bounds must be [west, south, east, north] with west < east and south < north"),
+        ("[170.0,", "[", "bounds must be [west, south, east, north] with west < east and south < north"),
+        ("[$SOURCE]", "[$SOURCE,$SOURCE]", "source IDs must be unique within a layer"),
+    ] { assert layer_says(swap(LAYER_A, from, to)) == why }
+    for (from, to) in [
+        ("\"title\":\"A\"", "\"title\":\"\\u001c \\u001f\""),
+        ("https://", "http://"),
+        ("[\"P\"]", "[1]"),
+        ("\"producers\":[\"P\"],", ""),
+        ("\"licensors\"", "\"captureStart\":\"2024-12-06\",\"captureEnd\":\"2024-01-01\",\"licensors\""),
+        ("\"licensors\"", "\"captureStart\":\"2025-02-30\",\"licensors\""),
+        ("\"licensors\"", "\"captureEnd\":null,\"licensors\""),
+        ("\"licensors\"", "\"resolutionMetres\":0,\"licensors\""),
+    ] { assert layer_says(swap(LAYER_A, from, to)).starts_with("each source needs id, title") }
+}
+
+test "datasets the app takes and refuses" {
+    assert dataset_says(DATASET_A) == ""
+    for (from, to, why) in [
+        ("\"schemaVersion\":1", "\"schemaVersion\":2", "dataset schemaVersion must be 1"),
+        ("\"id\":\"doc\"", "\"id\":\"Doc\"", "invalid dataset ID"),
+        ("\"name\":\"D\"", "\"name\":\"\"", "dataset needs a name and attribution"),
+        ("2024-02-29", "2023-02-29", "snapshotDate must be YYYY-MM-DD"),
+        ("\"id\":\"huts\"", "\"id\":\"\"", "dataset file IDs must be valid and unique"),
+        ("\"geojson\"", "\"json\"", "dataset files must be gzip GeoJSON"),
+        ("/v1/o/", "/v1/", "dataset file huts needs a hash and its object URL"),
+        ("\"bytes\":263", "\"bytes\":0", "dataset file huts needs object and content sizes within 64 MiB"),
+        ("\"bytes\":389", "\"bytes\":67108865", "dataset file huts needs object and content sizes within 64 MiB"),
+        ("\"features\":1", "\"features\":2147483648", "dataset file huts needs a feature count"),
+        ("\"objects\":2", "\"objects\":0", "dataset media needs format avif, object and byte counts and an index hash"),
+        ("[$SOURCE]", "[]", "each dataset source needs id, title, licence, https licenceUrl, licensors[] and producers[]"),
+        ("[$SOURCE]", "[$SOURCE,$SOURCE]", "dataset source IDs must be unique"),
+    ] { assert dataset_says(swap(DATASET_A, from, to)) == why }
+    assert dataset_says(swap(DATASET_A, "\"features\":1", "\"features\":1.0")) != ""
+}
+
+test "a list of photos" {
+    let d = check_dataset(DATASET_A)?
+    let said = d.media ?? fail StoreError { what: "no media" }
+    let ok: str = "[[\"$HASH_A\",10],[\"$HASH_B\",20]]"
+    assert check_photos(ok, said)?.len() == 2
+    for bad in [
+        "[[\"$HASH_B\",10],[\"$HASH_A\",20]]", "[[\"$HASH_A\",10],[\"$HASH_A\",20]]", "[[\"$HASH_A\",0],[\"$HASH_B\",30]]",
+        "[[\"$HASH_A\",10]]", "[[\"$HASH_A\",10],[\"$HASH_B\",21]]", "[[\"$HASH_A\",10,1],[\"$HASH_B\",20]]", "[[\"$HASH_A\"]]",
+    ] { assert (try check_photos(bad, said)).is_err() }
+}
+
+test "days and times" {
+    for good in ["2024-02-29", "2000-02-29", "2026-12-31"] { assert valid_date(good) }
+    for bad in ["2023-02-29", "1900-02-29", "2026-13-01", "2026-00-10", "2026-04-31", "2026-4-01", "2026-04-1x", "2026/04/01", ""] { assert !valid_date(bad) }
+    for good in ["2026-11-01T00:00:00Z", "2026-11-01T23:59:59.1Z", "2026-02-15T03:04:05.123456789Z"] { assert valid_published(good) }
+    for bad in [
+        "2026-11-01", "2026-11-01T24:00:00Z", "2026-11-01T00:60:00Z", "2026-11-01T00:00:60Z", "2026-11-01T00:00:00", "2026-11-01T00:00:00.Z",
+        "2026-11-01T00:00:00.1234567891Z", "2026-11-01 00:00:00Z", "2026-11-01T00:00:00+00:00Z", "2026-11-0\u{fc}T00:00:00Z",
+    ] { assert !valid_published(bad) }
+}
+
+test "what may stand in the live file" {
+    let good = "{\"schemaVersion\":1,\"dataset\":\"doc-guide\""
+    assert live_fault("$good}") is .None
+    assert live_fault("{\"schemaVersion\":2,\"dataset\":\"doc-guide\",\"schemaVersion\":1}") is .None
+    assert live_fault("$good,\"x\":${nested(126)}}") is .None
+    assert live_fault("$good,\"x\":${nested(127)}}") is .Some(_)
+    for bad in ["", "{", "$good} x", "[1]", "\"x\"", "{\"schemaVersion\":1.0,\"dataset\":\"doc-guide\"}", "{\"schemaVersion\":1,\"dataset\":\"doc\"}", "{\"dataset\":\"doc-guide\"}"] {
+        assert live_fault(bad) is .Some(_)
+    }
+}
