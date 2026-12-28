@@ -71,6 +71,13 @@ class GeometryTest {
         }
     }
 
+    @Test fun nztmInverseCrossesTheDateLine() {
+        val waitangi = LatLon(-43.95, -176.56)
+        val back = Nztm.inverse(Nztm.forward(waitangi))
+        near(waitangi.lat, back.lat, 1e-8)
+        near(waitangi.lon, back.lon, 1e-8)
+    }
+
     @Test fun boundsContainmentAndExpansion() {
         val b = BoundingBox.of(listOf(173.0, -41.02, 173.1, -40.92))
         assertTrue(LatLon(-40.97, 173.05) in b)

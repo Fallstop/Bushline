@@ -42,7 +42,8 @@ internal object CoordinateInput {
             if (firstAxis.isNotEmpty() && firstAxis != if (eastFirst) "E" else "N") return null
             if (secondAxis.isNotEmpty() && secondAxis != if (eastFirst) "N" else "E") return null
             if (e !in 1_000_000.0..2_200_000.0 || n !in 4_700_000.0..6_300_000.0) return null
-            return runCatching { Nztm.inverse(NztmPoint(e, n)) }.getOrNull()
+            // East of the date line is no part of the map with this grid.
+            return Nztm.inverse(NztmPoint(e, n)).takeIf { it.lon > 0 }
         }
         plain.matchEntire(t)?.let { m ->
             val a = m.groupValues[1].toDouble()

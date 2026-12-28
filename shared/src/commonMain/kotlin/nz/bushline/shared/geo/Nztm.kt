@@ -91,6 +91,7 @@ object Nztm {
                 (1 + (1 - e * e) * tau * tau) / ((1 - e * e) * sqrt(1 + tau * tau))
             tau += dTau
         }
-        return LatLon(Geodesy.toDegrees(atan(tau)), LON0 + Geodesy.toDegrees(lam))
+        // The Chathams are on the other side of the date line.
+        return LatLon(Geodesy.toDegrees(atan(tau)), Geodesy.longitudeDelta(0.0, LON0 + Geodesy.toDegrees(lam)))
     }
 }
