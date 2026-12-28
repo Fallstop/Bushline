@@ -99,7 +99,7 @@ class OfflineAreas(
     }.combine(tiles.net.map { it.online }.distinctUntilChanged()) { q, _ -> q }.transformLatest { q ->
         if (q.draft == null) return@transformLatest emit(null)
         delay(120)
-        val free = state.value.usage?.let { (it.usableBytes - it.safetyReserveBytes).coerceAtLeast(0) }
+        val free = state.value.usage?.let { (app.noBackupFilesDir.usableSpace - it.safetyReserveBytes).coerceAtLeast(0) }
         // Lay out the choices before any network requests. On first entry the
         // sheet itself changes the map frame. The superseded work is cancelled.
         val estimate = withContext(Dispatchers.Default) { q.compute(free, topoAreas::quote) }
@@ -112,9 +112,9 @@ class OfflineAreas(
         scope.launch(worker) {
             open(tiles.openedAreas())
             while (true) {
-                run(commands.receive())
-                while (true) run(commands.tryReceive().getOrNull() ?: break)
-                if (storeReady) run { settle() }
+                attempt(commands.receive())
+                while (true) attempt(commands.tryReceive().getOrNull() ?: break)
+                if (storeReady) attempt { settle() }
             }
         }
         scope.launch { tiles.release.drop(1).collect { post { offers = offers(it) } } }
@@ -176,7 +176,7 @@ class OfflineAreas(
     }
 
     private fun post(block: suspend () -> Unit) { commands.trySend { if (storeReady) block() } }
-    private suspend fun run(block: suspend () -> Unit) = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+    private suspend fun attempt(block: suspend () -> Unit) = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
         Log.w(TAG, "Offline area command failed", e)
     }
 
@@ -391,7 +391,8 @@ class OfflineAreas(
         } catch (e: Exception) {
             Log.w(TAG, "Preparing ${rec.id} failed", e)
             failures[rec.id] = describe(e)
-            recs[rec.id]?.let { put(it.copy(wanted = false)) }
+            // The full phone that stopped it cannot write this down either.
+            try { recs[rec.id]?.let { put(it.copy(wanted = false)) } } catch (e: IOException) { Log.w(TAG, "Not saved: ${rec.id}", e) }
             snap = read()
             null
         }
