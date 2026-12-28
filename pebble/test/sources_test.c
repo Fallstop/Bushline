@@ -1,44 +1,25 @@
 // The app's fetch.c and keep.c with a phone where one, the other or both have the map: it always comes whole.
-#include "check.h"
-#include "link/phone.h"
-#include <sys/wait.h>
-#include <unistd.h>
-
-// As much more of the watch as app.c names.
-typedef void *GFont, *LayerUpdateProc, *ClickConfigProvider;
-typedef struct Window Window;
-typedef struct { void *load; } WindowHandlers;
-typedef int GTextAlignment, TimeUnits;
-enum { MINUTE_UNIT };
-static void tick_timer_service_subscribe(TimeUnits units, void (*done)(struct tm *, TimeUnits)) {}
-static void backlight_service_subscribe(void (*done)(bool)) {}
-static void app_event_loop(void) {}
-#pragma GCC diagnostic ignored "-Wreturn-type"  // main has another name here
-#define main app_main
-#include "../app/src/c/app.c"
-#undef main
+#include "link/app.h"
+#undef phone_open
 #include "../app/src/c/keep.h"
 #include "../common/c/cover.h"
+#include <sys/wait.h>
+#include <unistd.h>
 
 void walk_fix(const Fix *fix) {}
 bool walk_following(void) { return false; }
 bool walk_recording(void) { return false; }
 const Follow *walk_state(void) { abort(); }
 bool ask_take(uint8_t type, const uint8_t *body, int length) { return false; }
-bool map_screen_moving(void) { return false; }
-void ui_open(void) {}
-void ui_close(void) {}
 void walk_open(void) {}
 void walk_close(void) {}
-void marks_open(void) {}
-void map_screen_close(void) {}
-void glance_leave(void) {}
-void record_tell(void) {}
+void wrist_open(void) {}
+bool phone_told(const uint8_t *body, int length) { return true; }
+void phone_gone(void) {}
+void phone_minute(void) {}
 
-#define DRAWS (1u << ASK_TILES | 1u << ASK_KEEP)
 #define CLOSE 7  // the levels that are drawn from what the app keeps
-static const Side NONE = { .there = false }, SCRIPT = { .there = true, .ack = 30, .ready = 500, .answer = 150, .next = 60 },
-  APP = { .there = true, .ack = 45, .ready = 600, .answer = 40, .next = 60, .answers = DRAWS };
+static const Side APP = { .there = true, .ack = 45, .ready = 600, .answer = 40, .next = 60, .answers = DRAWS };
 
 // --- The map screen, as far as it asks for tiles
 

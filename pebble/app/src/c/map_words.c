@@ -1,6 +1,7 @@
 #include "map_words.h"
 #include "app.h"
 #include "fetch.h"
+#include "phone.h"
 #include "ui.h"
 #include "walk.h"
 
@@ -49,13 +50,16 @@ static void band(GContext *ctx, const char *text, GColor colour) {
   graphics_fill_rect(ctx, GRect(0, 34, SCREEN, 30), 0, GCornerNone);
   ui_rule(ctx, 0, 34, SCREEN, GColorBlack);
   ui_rule(ctx, 0, 63, SCREEN, GColorBlack);
-  ui_middle(ctx, ui_fit(text, 180), text, 43, colour);
+  // "The phone did not answer" needs all of it.
+  int left, width = ui_chord(43, 2, &left);
+  ui_line(ctx, ui_fit(text, width), text, left, 43, width, GTextAlignmentCenter, colour);
 }
 
 void news_draw(GContext *ctx, bool placed) {
   const char *news = walk_notice();
-  // The map would show it at the clock.
-  if (!placed && walk_recording()) ui_middle(ctx, g_bold, walk_paused() ? "Paused" : g_here.fix.time ? "Not recording here" : "Recording waits", 196, COLOUR_MARK);
+  const WalkShown *walk = walk_shown();
+  // The map would show it at the clock. The phone may have a position for its own walk.
+  if (!placed && walk && !walk->old) ui_middle(ctx, g_bold, walk->paused ? "Paused" : walk->by ? "Recording" : g_here.fix.time ? "Not recording here" : "Recording waits", 196, COLOUR_MARK);
   if (news) band(ctx, news, GColorBlack);
   else if (placed && g_no_tiles) band(ctx, link_state() == LINK_AWAY ? "No map without a phone" : "No map without signal", COLOUR_WARN);
 }

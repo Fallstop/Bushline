@@ -6,6 +6,7 @@
 #include "map_words.h"
 #include "marks.h"
 #include "panel.h"
+#include "phone.h"
 #include "profile.h"
 #include "ui.h"
 #include "walk.h"
@@ -215,10 +216,11 @@ void look_draw(const Ink *ink, const Look *look) {
   if (clock_is_24h_style()) snprintf(clock, sizeof clock, "%02d:%02d", t->tm_hour, t->tm_min);
   else snprintf(clock, sizeof clock, "%d:%02d", (t->tm_hour + 11) % 12 + 1, t->tm_min);
   words_at(ink, g_clock, clock, MIDDLE, 24, GColorBlack, 2);
-  if (walk_recording()) {
+  const WalkShown *walk = walk_shown();
+  if (walk) {
     int left = MIDDLE - glyphs_width(g_clock, clock) / 2 - 12;
     ink_disc(ink, left, 17, 13, GColorWhite);
-    if (!walk_paused()) ink_disc(ink, left, 17, 9, COLOUR_MARK);
-    else for (int i = -3; i <= 3; i += 6) ink_line(ink, left + i, 13, left + i, 21, 3, GColorBlack);
+    if (!walk->paused) ink_disc(ink, left, 17, 9, walk->old ? GColorDarkGray : COLOUR_MARK);
+    else for (int i = -3; i <= 3; i += 6) ink_line(ink, left + i, 13, left + i, 21, 3, walk->old ? GColorDarkGray : GColorBlack);
   }
 }

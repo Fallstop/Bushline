@@ -4,6 +4,6 @@
 // Choosing a route, looking at it before setting off, and what lies ahead on it.
 
 // Gets a route from the phone and shows it. `from` and `id` are as for ASK_ROUTE; `e`, `n` and
-// `name` are where to, for ROUTE_TRACKS.
+// `name` are where to, for ROUTE_TRACKS. With BY_APP in `from` it is asked of the phone's app.
 void route_preview(uint8_t from, uint32_t id, int32_t e, int32_t n, const char *name);
 void ahead_push(void);   // the stops still to come on the route being followed

@@ -3,6 +3,7 @@
 #include "ask.h"
 #include "common/words.h"
 #include "map_screen.h"
+#include "phone.h"
 #include "ui.h"
 #include "walk.h"
 
@@ -81,7 +82,7 @@ static void end(uint8_t state, const char *word) {
 enum { KEEP, CARRY_ON, THROW, CHOICES };
 
 static Window *s_window;
-static uint8_t s_choice;
+static uint8_t s_choice, s_choices;
 static bool s_asking;  // whether to throw it away after all
 
 static void redraw(void) { layer_mark_dirty(window_get_root_layer(s_window)); }
@@ -131,13 +132,20 @@ static void draw_choice(GContext *ctx) {
 }
 
 static void draw(Layer *layer, GContext *ctx) {
-  const Track *track = walk_track();
-  if (!track) return;
-  const TrackTotals *t = &track->totals;
+  const WalkShown *walk = walk_shown();
+  if (!walk) return;
   char figure[4][WORDS_ROOM];
   ui_paper(ctx);
+  ui_middle(ctx, g_big, words_distance(figure[0], WORDS_ROOM, walk->metres), 78, GColorBlack);
+  draw_choice(ctx);
+  // The phone has the line of its walk, and the rest of the figures.
+  if (walk->by) {
+    ui_readouts(ctx, FIGURES_TOP, (Readout[]) { { "in all", words_elapsed(figure[0], WORDS_ROOM, time(NULL) - walk->started) } }, 1, GColorBlack);
+    return;
+  }
+  const Track *track = walk_track();
+  const TrackTotals *t = &track->totals;
   draw_shape(ctx, track);
-  ui_middle(ctx, g_big, words_distance(figure[0], WORDS_ROOM, track_metres(track)), 78, GColorBlack);
   // To the last position, for a walk may be ended long after it was over.
   int32_t all = t->heard - t->started;
   if (all < (int32_t)t->moving) all = t->moving;
@@ -147,17 +155,16 @@ static void draw(Layer *layer, GContext *ctx) {
   }, 2, GColorBlack);
   if (s_asking) {
     ui_middle(ctx, g_bold, "Throw this walk away?", 173, COLOUR_WARN);
-  } else {
-    ui_readouts(ctx, FIGURES_TOP + READOUTS_HIGH, (Readout[]) {
-      { "up", words_climb(figure[2], WORDS_ROOM, t->climb) },
-      { "down", words_climb(figure[3], WORDS_ROOM, t->descent) },
-    }, 2, GColorBlack);
+    return;
   }
-  draw_choice(ctx);
+  ui_readouts(ctx, FIGURES_TOP + READOUTS_HIGH, (Readout[]) {
+    { "up", words_climb(figure[2], WORDS_ROOM, t->climb) },
+    { "down", words_climb(figure[3], WORDS_ROOM, t->descent) },
+  }, 2, GColorBlack);
 }
 
 static void move(int by) {
-  int count = s_asking ? 2 : CHOICES;
+  int count = s_asking ? 2 : s_choices;
   s_choice = (s_choice + count + by) % count;
   app_poke();
   redraw();
@@ -168,12 +175,15 @@ static void on_down(ClickRecognizerRef ref, void *context) { move(1); }
 
 static void on_select(ClickRecognizerRef ref, void *context) {
   if (s_asking && s_choice) end(WALK_DISCARDED, "Walk thrown away");
-  else if (!s_asking && s_choice == KEEP) {
+  else if (!walk_recording() && s_choice == KEEP) {
+    map_screen_here();
+    phone_do(PHONE_END);
+  } else if (!s_asking && s_choice == KEEP) {
     if (track_metres(walk_track())) end(WALK_ENDED, "Walk kept");
     else end(WALK_DISCARDED, "Nothing to keep");
   } else if (!s_asking && s_choice == CARRY_ON) {
     map_screen_here();
-    walk_pause(false);
+    walk_shown_pause(false);
   } else {
     s_asking = !s_asking;
     s_choice = 0;
@@ -188,7 +198,10 @@ static void clicks(void *context) {
 }
 
 static void on_event(void *context, const Event *event) {
-  if (event->kind == EVENT_FIX) redraw();
+  const WalkShown *walk = walk_shown();
+  // The phone's walk may have ended there, or the app may be gone.
+  if (!walk || walk->old) map_screen_here();
+  else if (event->kind == EVENT_FIX || event->kind == EVENT_WALK) redraw();
 }
 
 static void load(Window *window) { app_listen(on_event, &s_window); }
@@ -198,7 +211,9 @@ static void unload(Window *window) {
 }
 
 void record_end(void) {
-  if (!walk_recording()) return;
+  const WalkShown *walk = walk_shown();
+  if (!walk) return;
+  s_choices = walk->by ? THROW : CHOICES;
   s_choice = 0;
   s_asking = false;
   s_window = ui_screen(draw, clicks, (WindowHandlers) { .load = load, .unload = unload });

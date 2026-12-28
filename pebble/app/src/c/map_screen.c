@@ -100,13 +100,18 @@ static void waited(void *context) {
   refresh();
 }
 
+void map_screen_spare(void) {
+  if (s.held) map_close();
+  s.held = false;
+}
+
 // The picture takes a third of all memory, so it is held only while it shows, and
 // is no larger than the map.
 static void hold_picture(void) {
   static bool above;
   if (s.held && above == panel_shown()) return;
   above = panel_shown();
-  if (s.held) map_close();
+  map_screen_spare();
   s.held = map_open(RESOURCE_ID_PRIORS, above ? MAP_BLOCKS_ABOVE : MAP_BLOCKS);
 }
 
@@ -377,8 +382,7 @@ static void disappear(Window *window) {
   if (s.patience) app_timer_cancel(s.patience);
   s.fill = s.patience = NULL;
   s.waited = true;
-  map_close();
-  s.held = false;
+  map_screen_spare();
 }
 
 void map_screen_open(void) {

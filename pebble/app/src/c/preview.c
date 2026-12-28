@@ -4,6 +4,7 @@
 #include "fetch.h"
 #include "map_screen.h"
 #include "map_words.h"
+#include "phone.h"
 #include "places.h"
 #include "profile.h"
 #include "route_map.h"
@@ -33,6 +34,7 @@ typedef struct {
   RouteMap map;
   AppTimer *fill;
   uint8_t from, page;
+  uint8_t type;          // ASK_ROUTE, or that with BY_APP
   bool held, drawn;      // of the map: its memory, and whether all of it is there
   bool turns;            // the far end is the nearer one, so it can be turned round
   bool waits;            // for a position to go from
@@ -282,7 +284,7 @@ static void send(void) {
   s->trouble = NULL;
   s->waits = s->from == ROUTE_TRACKS && !here_known();
   if (s->waits) s->trouble = no_place(&advice);
-  else ask(ASK_ROUTE, &body, sizeof body - sizeof body.name + body.length, came, s);
+  else ask(s->type, &body, sizeof body - sizeof body.name + body.length, came, s);
 }
 
 // --- Buttons
@@ -293,6 +295,7 @@ static void follow(void) {
   free(s->route);
   s->route = NULL;
   if (walk_follow(s->blob, s->length)) {
+    phone_left();
     if (turned) walk_turn_round();
     map_screen_here();
     return;
@@ -366,7 +369,9 @@ void route_preview(uint8_t from, uint32_t id, int32_t e, int32_t n, const char *
   if (s) return;
   s = malloc(sizeof(Preview));
   if (!s) return;
-  *s = (Preview) { .from = from, .id = from == ROUTE_TRACKS ? (uint32_t)time(NULL) : id, .e = e, .n = n };
+  uint8_t by = from & BY_APP;
+  from &= ~BY_APP;
+  *s = (Preview) { .type = ASK_ROUTE | by, .from = from, .id = from == ROUTE_TRACKS ? (uint32_t)time(NULL) : id, .e = e, .n = n };
   snprintf(s->name, sizeof s->name, "%s", name ? name : from == ROUTE_BACK ? "Way back" : "");
   s->window = ui_screen(draw, clicks, (WindowHandlers) { .appear = appear, .disappear = disappear, .unload = unload });
   send();

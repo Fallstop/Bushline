@@ -14,6 +14,7 @@ enum {
   KEY_RECORDING,       // whether a recording goes on, and if it is paused
   KEY_MARKS,
   KEY_KEPT,            // areas kept for use with no signal
+  KEY_PHONE,           // what is known of the phone's walk and its route
   KEY_ROUTE = 20,      // the followed route, in 256 byte pieces, to 35
   KEY_TRACK = 40,      // the recording's slots, to 66
   KEY_ENDED = 140,     // walks that ended, until the phone knows

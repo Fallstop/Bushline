@@ -6,6 +6,7 @@
 #include "keep.h"
 #include "map_screen.h"
 #include "marks.h"
+#include "phone.h"
 #include "places.h"
 #include "record.h"
 #include "routes.h"
@@ -16,7 +17,7 @@
 #define FAR_ENOUGH 200  // metres walked, for a way back to be worth asking for
 
 // What is under way.
-enum { ALWAYS = 1, FOLLOWING = 2, FREE = 4, RECORDING = 8, PAUSED = 16, IDLE = 32, GONE_FAR = 64 };
+enum { ALWAYS = 1, FOLLOWING = 2, FREE = 4, RECORDING = 8, PAUSED = 16, IDLE = 32, GONE_FAR = 64, STRAYED = 128 };
 
 typedef struct {
   const char *title;
@@ -29,17 +30,26 @@ static struct {
   List *list;
   uint8_t now;  // what was under way when the menu opened
   bool sure;    // to stop following at the next press
+  const WalkShown *walk;
+  const char *plan;  // the route that is not followed
 } s;
 
 // Back to the map, to see it done.
 static void leave(void) { window_stack_pop(true); }
 
+static uint8_t under_way(void);
 static void record(void) {
-  walk_record();
+  // The app may only now have told of a walk that the phone records.
+  if (under_way() & IDLE) walk_record();
   leave();
 }
+// As the row says, whatever has become of the phone's walk since the menu opened.
 static void pause_walk(void) {
-  walk_pause(!walk_paused());
+  walk_shown_pause(!(s.now & PAUSED));
+  leave();
+}
+static void follow_plan(void) {
+  phone_follow();
   leave();
 }
 static void stop_following(void) {
@@ -55,7 +65,9 @@ static void turn_round(void) {
   walk_turn_round();
   map_screen_here();
 }
-static void go_back(void) { route_preview(ROUTE_BACK, walk_track()->totals.started, 0, 0, NULL); }
+static void go_back(void) {
+  route_preview(ROUTE_BACK | s.walk->by, s.walk->started, 0, 0, NULL);
+}
 static void compass(void) { compass_push(NULL, 0, 0); }
 static void heading_up(void) {
   g_settings.heading_up = !g_settings.heading_up;
@@ -72,7 +84,8 @@ static void here_note(char *to, int room) {
   else if (g_here.fix.height != NO_HEIGHT) place_join(to, room, words_height(more, sizeof more, g_here.fix.height));
 }
 static void up_note(char *to, int room) { snprintf(to, room, g_settings.heading_up ? "Your way is up" : "North is up"); }
-static void recording_note(char *to, int room) { words_distance(to, room, track_metres(walk_track())); }
+static void recording_note(char *to, int room) { words_distance(to, room, s.walk->metres); }
+static void plan_note(char *to, int room) { strcpy(to, s.plan); }
 static void ahead_note(char *to, int room) {
   if (walk_following()) words_distance_coarse(to, room, walk_state()->left);
 }
@@ -86,6 +99,7 @@ static void stop_note(char *to, int room) {
 // What is asked for on the way comes first, then what is near, then what is set once.
 // What ends a thing is last, but a walk is paused to be ended.
 static const Item ITEMS[] = {
+  { "Planned route", plan_note, follow_plan, STRAYED },
   { "Still to come", ahead_note, ahead_push, FOLLOWING },
   { "Pause", recording_note, pause_walk, RECORDING },
   { "Carry on", recording_note, pause_walk, PAUSED },
@@ -111,9 +125,11 @@ static const Item ITEMS[] = {
 
 static uint8_t under_way(void) {
   uint8_t now = ALWAYS | (walk_following() ? FOLLOWING : FREE);
-  if (!walk_recording()) return now | IDLE;
-  if (track_metres(walk_track()) > FAR_ENOUGH) now |= GONE_FAR;
-  return now | (walk_paused() ? PAUSED : RECORDING);
+  if ((s.plan = phone_plan())) now |= STRAYED;
+  s.walk = walk_shown();
+  if (!s.walk || s.walk->old) return now | IDLE;
+  if (s.walk->metres > FAR_ENOUGH) now |= GONE_FAR;
+  return now | (s.walk->paused ? PAUSED : RECORDING);
 }
 
 // The row that is `i` from the top, which is left at how many more there are not.

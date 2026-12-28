@@ -1,5 +1,6 @@
 #include "panel.h"
 #include "app.h"
+#include "phone.h"
 #include "profile.h"
 #include "ui.h"
 #include "walk.h"
@@ -19,7 +20,7 @@ typedef struct {
   bool warn;
 } Page;
 
-bool panel_shown(void) { return walk_following() || walk_recording(); }
+bool panel_shown(void) { return walk_following() || walk_shown(); }
 
 // When we will be there, or how old the figures are that say so.
 static void put_time(Page *p, const Follow *f, uint32_t seconds) {
@@ -79,12 +80,16 @@ static void fill_following(Page *p, const Follow *f) {
   else put_time(p, f, (stop ? f->next_minutes : f->minutes_left) * 60);
 }
 
-static void fill_recording(Page *p, const TrackTotals *t) {
-  p->name = words_elapsed(p->own, sizeof p->own, time(NULL) - t->started);
-  words_distance(p->figure, sizeof p->figure, t->sixteenths / 16);
-  p->warn = walk_paused();
-  if (p->warn) strcpy(p->under, "Paused");
-  else strcat(words_climb(p->under, sizeof p->under, t->climb), " up");
+static void fill_recording(Page *p, const WalkShown *walk) {
+  uint32_t now = time(NULL);
+  p->name = words_elapsed(p->own, sizeof p->own, (walk->old ? walk->old : now) - walk->started);
+  words_distance(p->figure, sizeof p->figure, walk->metres);
+  p->warn = walk->paused || walk->old;
+  // What the phone last said of its walk may no longer be so.
+  if (walk->old) words_age(p->under, sizeof p->under, now - walk->old);
+  else if (walk->paused) strcpy(p->under, "Paused");
+  else if (walk->by) strcpy(p->under, "Recording");
+  else strcat(words_climb(p->under, sizeof p->under, walk_track()->totals.climb), " up");
 }
 
 void panel_draw(GContext *ctx, const Look *look) {
@@ -94,7 +99,7 @@ void panel_draw(GContext *ctx, const Look *look) {
   if (look->ahead >= 0) fill_along(&p, f, look->ahead);
   else if (look->away) fill_place(&p, on_pin ? look->pin : "The cross", look->focus_e, look->focus_n);
   else if (f) fill_following(&p, f);
-  else fill_recording(&p, &walk_track()->totals);
+  else fill_recording(&p, walk_shown());
 
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_rect(ctx, GRect(0, PANEL_TOP, SCREEN, SCREEN - PANEL_TOP), 0, GCornerNone);

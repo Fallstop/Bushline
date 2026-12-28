@@ -6,6 +6,8 @@
 
 void map_screen_open(void);
 void map_screen_close(void);
+// Gives back the memory of its picture, until the map is looked at anew.
+void map_screen_spare(void);
 // Whether the map is being moved, so that slow work can wait.
 bool map_screen_moving(void);
 // Whether the map was moved away from the walker, and what is in the middle of it if so.

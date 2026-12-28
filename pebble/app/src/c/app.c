@@ -7,6 +7,7 @@
 #include "keep.h"
 #include "map_screen.h"
 #include "marks.h"
+#include "phone.h"
 #include "record.h"
 #include "ui.h"
 #include "walk.h"
@@ -180,6 +181,9 @@ static void take(uint8_t type, const uint8_t *body, int length) {
       look_at_edition();
       app_tell(EVENT_LINK);
       return;
+    case TELL_PHONE | BY_APP:
+      if (!phone_told(body, length)) return;
+      break;
     case TELL_FIX: on_fix(body, length); return;
     case TELL_TILES:
     case TELL_KEEP: on_tiles(body, length, type == TELL_KEEP); break;
@@ -202,6 +206,7 @@ static void take(uint8_t type, const uint8_t *body, int length) {
 
 // Its coming is told when it says that it is ready.
 static void on_link(void) {
+  if (!link_app()) phone_gone();
   if (look_at_edition() || link_state() == LINK_AWAY) app_tell(EVENT_LINK);
 }
 static void save(void) {
@@ -211,6 +216,7 @@ static void save(void) {
 static void on_minute(struct tm *now, TimeUnits changed) {
   // The watch may stop without closing the app.
   if (now->tm_min % 5 == 0) save();
+  phone_minute();
   app_tell(EVENT_MINUTE);
 }
 static void on_light(bool on) {
@@ -224,6 +230,7 @@ static void init(void) {
   ui_open();
   marks_open();
   walk_open();
+  phone_open();
   keep_open();
   // Before the map, which takes what memory it finds.
   link_open(INBOX, take, on_link);

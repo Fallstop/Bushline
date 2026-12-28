@@ -25,11 +25,12 @@ def build(ctx):
         if os.environ.get('FAKE_COMPASS'):
             ctx.env.append_value('DEFINES', 'FAKE_COMPASS')
         # Memory is what these apps are short of, and code takes most of it. The watch puts whole
-        # addresses right as it loads an app, so code need not work them out for itself. The two flags on
-        # order save 500 bytes, and tools/bench counts no more instructions for drawing with them.
+        # addresses right as it loads an app, so code need not work them out for itself. The flags after
+        # that one save 1,300 bytes, and tools/bench counts no more instructions for drawing with them.
         for flags in 'CFLAGS', 'LINKFLAGS':
             ctx.env.append_value(flags, ['-flto', '-Os', '-fno-pie', '-mword-relocations', '-fno-inline-small-functions',
-                '-fno-schedule-insns2', '-fno-reorder-blocks', '-Wl,--no-warn-rwx-segments'])
+                '-fno-schedule-insns2', '-fno-reorder-blocks', '-fno-tree-loop-optimize', '-fno-if-conversion', '-fno-tree-tail-merge',
+                '-Wl,--no-warn-rwx-segments'])
         app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
         ctx.pbl_build(source=sources, target=app_elf, bin_type='app')
         binaries.append({'platform': platform, 'app_elf': app_elf})
