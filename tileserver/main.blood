@@ -99,7 +99,7 @@ priv fn run_server(store: str, listen: str, workers: Option<u64>)
         raise_open_files()
         let listener = listen_on(listen)?
         defer std.sys.Net.close_quiet(move listener)
-        supervise(listener, std.num.max(workers ?? std.num.clamp(std.os.cpu_count() / 6, 2, 4), 1))?
+        supervise(listener, TileTags.new(), std.num.max(workers ?? std.num.clamp(std.os.cpu_count() / 6, 2, 4), 1))?
         return
     }
     let listener = std.os.from_raw(std.num.parse_i32(given) ?? fail std.sys.io(.Invalid, LISTENER_VARIABLE))
@@ -110,7 +110,8 @@ priv fn run_server(store: str, listen: str, workers: Option<u64>)
     let ends: Vec<i32> = [0]
     if std.sys.Signals.poll_fd(signals) is .Some(fd) { ends.push(fd.raw_fd()) }
     let filter = std.sys.Env.var("BUSHLINE_LOG") ?? std.sys.Env.var("RUST_LOG") ?? "info"
-    serve(listener, Service { store: store.clone(), loud: Loud.of(filter), ends: move ends })?
+    let tags = TileTags.shared(std.num.parse_i32(std.sys.Env.var(TAGS_VARIABLE) ?? "") ?? -1)
+    serve(listener, Service { store: store.clone(), loud: Loud.of(filter), ends: move ends, tags })?
 }
 
 /// Listen on an address and a port. Of names only `localhost` is known, which is the first loopback address there is.

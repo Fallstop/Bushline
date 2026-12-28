@@ -23,7 +23,7 @@ pub struct Store {
     pub shelf: Shelf = Shelf {}
     pub files: Files = Files {}
     priv archives: Archives = Archives {}
-    priv tags: TileTags = TileTags {}
+    priv tags: TileTags
     priv pages: Pages = Pages {}
     priv objects: Map<Named, Handle> = Map.new()
     priv tick: u64 = 0
@@ -54,7 +54,9 @@ pub enum Given {
 }
 
 /// The store in the folder `root`, whose metadata files are looked at again after `recheck` nanoseconds.
-pub fn Store.new(root: str, recheck: i64 = RECHECK_NS) -> Store { Store { root: root.clone(), pointer: "$root/current.json", recheck } }
+pub fn Store.new(root: str, tags: TileTags = TileTags {}, recheck: i64 = RECHECK_NS) -> Store {
+    Store { root: root.clone(), pointer: "$root/current.json", recheck, tags }
+}
 
 /// The work for a need. What it reads stays open until `take` gets the result.
 pub fn Store.job(mut s: Store, need: Need) -> Job {
@@ -90,7 +92,7 @@ pub fn Store.job(mut s: Store, need: Need) -> Job {
 }
 
 /// Put away what a job found.
-pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.sys.Fs } {
+pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.sys.Fs, Kernel } {
     let about = if done.outcome is .Failed { .. } | .Missing { s.about(done.need) } else { "" }
     match done.need {
         .Gzip { body } => {

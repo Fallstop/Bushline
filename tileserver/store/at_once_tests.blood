@@ -43,7 +43,7 @@ test "what the kernel has in memory takes no other thread, and gives the same" {
         stock.write(dir)?
         let ask = get("/v1/r/one/t/osm/13/3/0")
 
-        let warm = Store.new(dir)
+        let warm = Store.new(dir, TileTags.new())
         let (a, first) = jobs_of(mut warm, ask)?
         assert split_jobs(first) == ("archive leaf", "snapshot") && a.payload is .Scratch
         assert warm.scratch[..a.length ?? 0] == tile_at(13, 3).view_of()
@@ -51,7 +51,7 @@ test "what the kernel has in memory takes no other thread, and gives the same" {
         let file = std.sys.Fs.open((Named { kind: .Archive, tag: Tag.of(stock.cells[1].2) }).path(dir), .Read)?
         defer std.sys.Fs.close_quiet(move file)
         chill(file)?
-        let cold = Store.new(dir)
+        let cold = Store.new(dir, TileTags.new())
         let (b, second) = jobs_of(mut cold, ask)?
         assert split_jobs(second).1.starts_with("snapshot archive")
         assert b.status == 200 && b.tag == a.tag && b.length == a.length

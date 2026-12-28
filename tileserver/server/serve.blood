@@ -60,12 +60,13 @@ pub struct Service {
     pub ends: Vec<i32>
     /// How long the store's metadata is taken to be unchanged.
     pub recheck: i64 = RECHECK_NS
+    pub tags: TileTags = TileTags {}
 }
 
 /// Answer what comes in on `listener`.
 pub fn serve(listener: std.os.Fd, how: Service)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Threads, std.sys.Stdio, Kernel } fails { std.sys.IoError } {
-    let s = Server { store: Store.new(how.store, how.recheck), poller: std.sys.Poll.open()?, log: Log { loud: how.loud } }
+    let s = Server { store: Store.new(how.store, how.tags, how.recheck), poller: std.sys.Poll.open()?, log: Log { loud: how.loud } }
     defer { std.sys.Poll.close(mut s.poller) ?? () }
     let waker = s.poller.waker(WAKE)?
     defer waker.release()
