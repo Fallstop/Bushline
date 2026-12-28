@@ -32,8 +32,9 @@ static bool s_fills;        // some of them may not be here at all
 static bool s_done;
 static uint32_t s_close;
 static int32_t s_from;      // metres along the route, when it was planned
+static int s_next;          // where to look on: what is not here before that cannot be had now
+static int s_past;          // where the last look ended
 static uint32_t s_asked;    // when a request went or a tile of it came, or 0
-static TileKey s_last;      // of it
 static uint32_t s_failed;
 static uint8_t s_failures;
 static AppTimer *s_timer;
@@ -55,6 +56,7 @@ static uint32_t followed(void) {
 static void let_keys_go(void) {
   free(s_cover.keys);
   s_cover = (Cover) { 0 };
+  s_next = 0;
 }
 
 static void start_over(uint32_t ms) {
@@ -120,19 +122,38 @@ static int here(int from, int to) {
   return count;
 }
 
+static void fail(void) {
+  s_failed = time(NULL);
+  if (s_failures < 6) s_failures++;
+}
+
 // The first of them that are not here, or that are, but of an older map.
 static int wanted(TileKey keys[AT_ONCE], bool old) {
   int count = 0;
-  for (int i = 0; i < s_cover.count && count < AT_ONCE; i++) {
-    TileKey key = s_cover.keys[i];
+  for (s_past = s_next; s_past < s_cover.count && count < AT_ONCE; s_past++) {
+    TileKey key = s_cover.keys[s_past];
     if (!store_fresh(key) && store_has(key) == old) keys[count++] = key;
   }
+  if (count || !s_next) return count;
+  // Those that nobody had are tried again later.
+  s_next = 0;
+  count = wanted(keys, old);
+  if (count) fail();
   return count;
+}
+
+// Some of what was asked for cannot be had now. What the app has can be, so that is asked for first.
+static void lacking(void) {
+  link_forget(ASK_KEEP);
+  s_asked = 0;
+  if (link_by_app(ASK_KEEP)) s_next = s_past;
+  else fail();
 }
 
 // Says what is here by looking, for tiles are larger than reckoned where there is much on the map.
 static void filled(void) {
   s_fills = false;
+  s_next = 0;
   // Some came for the map on screen, and nothing holds those yet.
   store_keep(s_cover.keys, s_cover.count);
   if (walk_following()) s_close = cover_followed(&(Cover) { .has = store_kept });
@@ -146,6 +167,11 @@ static void filled(void) {
 
 static void step(void *context) {
   s_timer = NULL;
+  if (s_asked && time(NULL) - s_asked > PATIENCE) lacking();
+  if (s_asked) {
+    later(PATIENCE * 1000);
+    return;
+  }
   if (!s_cover.keys && !plan()) {
     if (!s_timer) s_done = true;
     return;
@@ -166,20 +192,13 @@ static void step(void *context) {
   }
   if (link_state() == LINK_AWAY) return;
   uint32_t now = time(NULL);
-  if (s_asked && now - s_asked > PATIENCE) {
-    s_asked = 0;
-    s_failed = now;
-    s_failures++;
-  }
   uint32_t wait = s_failures ? WAIT << (s_failures < 6 ? s_failures - 1 : 5) : 0;
-  if (s_asked) later(PATIENCE * 1000);
-  else if (wait && now - s_failed < wait) later((wait - (now - s_failed)) * 1000 + 500);
+  if (wait && now - s_failed < wait) later((wait - (now - s_failed)) * 1000 + 500);
   else if (map_screen_moving() || fetch_busy()) later(BUSY_MS);
   else {
     // One after another, so that the link is fast once for all of them and then rests.
     fetch_send(ASK_KEEP, keys, count);
     s_asked = now;
-    s_last = keys[count - 1];
     later(PATIENCE * 1000 + 1000);
   }
 }
@@ -190,22 +209,21 @@ static void on_event(void *context, const Event *event) {
       if (!s_asked) break;
       s_failures = 0;
       s_asked = time(NULL);
-      if (!store_fresh(s_last) && (store_room() || store_has(s_last))) break;
+      if (link_waits(ASK_KEEP)) break;
       s_asked = 0;
       later(50);
       break;
     case EVENT_MESSAGE:
       if (event->type != TELL_SORRY || event->body[0] != ASK_KEEP) break;
-      s_asked = 0;
-      s_failed = time(NULL);
-      if (s_failures < 6) s_failures++;
+      lacking();
       later(50);
       break;
     case EVENT_LINK:
       s_failures = 0;
       if (link_state() == LINK_AWAY) break;
       // It may have told of a new map, so look again at what is done too.
-      s_asked = 0;
+      link_forget(ASK_KEEP);
+      s_asked = s_next = 0;
       later(SETTLE_MS);
       break;
     case EVENT_WALK: {

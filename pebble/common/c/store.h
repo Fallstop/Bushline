@@ -18,8 +18,9 @@ static inline int tile_y(TileKey k) { return k & 0x1fff; }
 #define STORE_EACH 640
 void store_open(int slots, int bytes);
 // If the tiles are of another edition of the map, each stays only until its new one is here. An edition of 0 is not known.
-// Whether they are.
-bool store_edition(uint32_t edition);
+// Whether they are. The server's map and what the phone app draws each have their own, for a change of who answers is
+// no change of the map.
+bool store_edition(uint32_t edition, bool app);
 // Gives back the memory that tiles take.
 void store_spare(void);
 // Writes what is waiting. Slow after many new tiles.

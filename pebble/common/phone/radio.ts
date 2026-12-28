@@ -1,4 +1,4 @@
-import { ASK, PROTOCOL, TELL } from './messages.ts';
+import { ASK, BY_APP, PROTOCOL, TELL } from './messages.ts';
 import { Reader, Writer } from './bytes.ts';
 
 const TRIES = 4;
@@ -14,6 +14,8 @@ export class Radio {
   private last: Promise<unknown> = Promise.resolve();
   private readonly greeting: () => Uint8Array;
   private readonly takes: { [type: number]: Take };
+  /** By type of request: whether the watch last asked it of Bushline's own app, and not of us. */
+  private readonly theirs: { [type: number]: boolean } = {};
 
   /** `greeting` is what the watch is told whenever it or this script starts, after the version. */
   constructor(greeting: () => Uint8Array, takes: { [type: number]: Take }) {
@@ -22,8 +24,9 @@ export class Radio {
     Pebble.addEventListener('ready', () => this.greet());
     Pebble.addEventListener('appmessage', (event) => {
       const { Type, Room, Body } = event.payload;
-      const body = new Reader(Uint8Array.from(Body ?? []));
+      const body = new Reader(Uint8Array.from(Body ?? [])), type = Type & ~BY_APP;
       this.most = Room;
+      this.theirs[type] = type !== Type;
       if (Type === ASK.hello) this.greet();
       else this.takes[Type]?.(body);
     });
@@ -31,9 +34,10 @@ export class Radio {
 
   greet(): void { this.send(TELL.ready, new Writer().u8(PROTOCOL).put(this.greeting()).done()); }
 
-  /** Whether the watch took it. */
+  /** Whether the watch took it. An answer to what it now asks of the app is not sent. */
   send(type: number, body: Uint8Array): Promise<boolean> {
-    const sent = this.last.then(() => attempt({ Type: type, Body: Array.from(body) }, TRIES));
+    const about = type === TELL.sorry ? body[0] : type & 0x7f;
+    const sent = this.last.then(() => !this.theirs[about] && attempt({ Type: type, Body: Array.from(body) }, TRIES));
     this.last = sent;
     return sent;
   }

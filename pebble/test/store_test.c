@@ -170,13 +170,13 @@ static void fits(void) {
 
 static void new_edition(void) {
   begin();
-  store_edition(7);
+  store_edition(7, false);
   for (int i = 0; i < 100; i++) put(i, i < 50);
-  store_edition(0);
-  store_edition(7);
+  store_edition(0, false);
+  store_edition(7, false);
   CHECK(right(0) && right(99), "let go of tiles of this edition");
   // Those of the last one serve until the new ones are here, and are asked for.
-  store_edition(8);
+  CHECK(store_edition(8, false), "a new map");
   for (int i = 0; i < 100; i++) CHECK(right(i) && !store_fresh(nth(i)), "tile %d is gone, or taken for a new one", i);
   restart();
   s_salt = 99;
@@ -194,16 +194,32 @@ static void new_edition(void) {
   s_salt = 0;
 }
 
+// The server and the phone app each draw the map. Who answers may change every day.
+static void two_editions(void) {
+  begin();
+  for (int i = 0; i < 100; i++) put(i, i < 50);
+  CHECK(!store_edition(7, false) && !store_edition(3, true), "the first of either is no new map");
+  for (int day = 0; day < 20; day++) CHECK(!store_edition(day % 2 ? 3 : 7, day % 2), "day %d", day);
+  restart();
+  for (int i = 0; i < 100; i++) CHECK(right(i) && store_fresh(nth(i)), "tile %d is as good as it was", i);
+  CHECK(store_edition(4, true) && !store_edition(4, true), "a new map of the app's");
+  for (int i = 0; i < 100; i++) CHECK(right(i) && !store_fresh(nth(i)), "tile %d is old", i);
+  put(5, true);
+  CHECK(!store_edition(7, false) && store_fresh(nth(5)), "the server's is still the same");
+  store_close();
+}
+
 // As much as can be kept, and then all of it again from a new map, whose tiles are larger or smaller.
 static void renewed(void) {
   begin();
+  store_edition(7, false);
   int kept = 0;
   while (store_room()) put(kept++, true);
   // A last one may not have fitted.
   if (!store_has(nth(kept - 1))) kept--;
   for (int i = 1000; i < 1200; i++) put(i, false);
   settle();
-  store_edition(8);
+  CHECK(store_edition(8, false), "a new map");
   int wrote = g_flash.writes, rewrites = g_flash.rewrites;
   for (int i = 0; i < kept; i++) {
     s_salt = 99;
@@ -234,7 +250,7 @@ static void renewed(void) {
 static void work(void) {
   for (int i = 0; i < 12; i++) put(i, i % 3 == 0);
   settle();
-  store_edition(5);
+  CHECK(store_edition(5, false), "a new map");
   s_salt = 99;
   for (int i = 0; i < 12; i++) put(i, i % 4 == 0);
   settle();
@@ -251,7 +267,7 @@ static void power_cuts(void) {
     s_salt = 0;
     // A store so small that tiles are written over others.
     store_open(14, 3000);
-    store_edition(4);
+    store_edition(4, false);
     g_flash.writes_left = cut;
     if (!setjmp(g_flash.cut)) {
       work();
@@ -374,6 +390,7 @@ int main(void) {
   crowded();
   fits();
   new_edition();
+  two_editions();
   renewed();
   power_cuts();
   trouble();

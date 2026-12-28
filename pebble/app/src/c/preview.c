@@ -276,6 +276,7 @@ static void send(void) {
     uint8_t length;
     char name[sizeof s->name];
   } body = { s->from, s->id, g_here.fix.e, g_here.fix.n, s->e, s->n, strlen(s->name), "" };
+  _Static_assert(sizeof body <= LINK_MOST, "one message");
   strcpy(body.name, s->name);
   const char *advice;
   s->trouble = NULL;

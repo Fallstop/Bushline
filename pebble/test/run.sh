@@ -14,19 +14,25 @@ fi
 # The watch reads and writes two bytes anywhere, and gcc shifts numbers below 0 as one expects.
 checked="-g -fsanitize=address,undefined -fno-sanitize=alignment,shift -fno-sanitize-recover=all"
 plain=-Wno-maybe-uninitialized
+# test/pebble.h stands in for the watch, and link/pebble.h for its messages too. link/phone.c is who they go to.
+linked="-Ilink -DPHONE_APP -Wno-unused-parameter"
+compile() {
+  flags=$2 kind=$1 xargs -P 8 -I '{}' sh -c '
+    gcc -std=gnu11 -O2 -Wall -Wextra -Werror $flags -I. -c "$1" -o "$out/$kind/$(basename "$1" .c).o"' _ '{}'
+}
 build() {
   mkdir -p "$out/$1"
-  # test/pebble.h stands in for the watch. The link needs a phone, and is not for here.
-  printf '%s\n' ../common/c/*.c trig.c sim.c pebble.c | grep -v /link.c | flags=$2 kind=$1 xargs -P 8 -I '{}' sh -c '
-    gcc -std=gnu11 -O2 -Wall -Wextra -Werror $flags -I. -c "$1" -o "$out/$kind/$(basename "$1" .c).o"' _ '{}'
+  printf '%s\n' ../common/c/*.c trig.c sim.c pebble.c | grep -v /link.c | compile "$1" "$2"
+  printf '%s\n' link/phone.c ../common/c/link.c ../app/src/c/fetch.c ../app/src/c/keep.c | compile "$1" "$2 $linked"
   # From an archive, a test only needs what it uses to have built.
   ar rcs "$out/$1/common.a" "$out/$1"/*.o
 }
-export out checked plain
+export out checked plain linked
 build checked "$checked"
 build plain "$plain"
 for t in "$@"; do printf '%s\n' "$t checked" "$t plain"; done | xargs -P 6 -L 1 sh -c '
   [ "$2" = checked ] && flags=$checked || flags=$plain
+  grep -q "#include \"link/" "$1_test.c" && flags="$flags $linked"
   gcc -std=gnu11 -O2 -Wall -Wextra -Werror $flags -I. "$1_test.c" "$out/$2/common.a" -lm -o "$out/$2/$1" && "$out/$2/$1" >"$out/$2/$1.log" 2>&1
   code=$?
   # Several cats at once write over one another in a file.

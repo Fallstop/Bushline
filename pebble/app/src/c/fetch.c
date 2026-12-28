@@ -15,7 +15,6 @@ bool g_no_tiles;
 
 static TileKey s_asked[AT_ONCE];
 static int s_count;
-static bool s_coming;
 static uint32_t s_heard;   // when a tile last came, or the request went
 static uint32_t s_failed;  // when it last failed
 static uint8_t s_failures;
@@ -24,8 +23,9 @@ static AppTimer *s_late;
 static MapView s_from;     // the view last asked for
 
 void fetch_send(uint8_t type, const TileKey *keys, int count) {
-  uint8_t body[AT_ONCE * 5], *at = body;
-  for (int i = 0; i < count; i++, at += 5) {
+  uint8_t body[AT_ONCE * TILE_NAME], *at = body;
+  _Static_assert(sizeof body <= LINK_MOST, "one message");
+  for (int i = 0; i < count; i++, at += TILE_NAME) {
     int x = tile_x(keys[i]), y = tile_y(keys[i]);
     at[0] = tile_level(keys[i]);
     at[1] = x & 255;
@@ -81,13 +81,14 @@ static void late(void *context) {
   app_tell(EVENT_TILES);
 }
 
-bool fetch_busy(void) { return s_coming && (uint32_t)time(NULL) - s_heard <= PATIENCE; }
+static bool coming(void) { return link_waits(ASK_TILES); }
+bool fetch_busy(void) { return coming() && (uint32_t)time(NULL) - s_heard <= PATIENCE; }
 
 void fetch_view(const MapView *view) {
   TileKey keys[AT_ONCE];
   uint32_t now = time(NULL);
   int missing = map_missing(view, keys), count = missing;
-  if (s_coming && !fetch_busy()) fetch_failed();
+  if (coming() && !fetch_busy()) fetch_failed();
   bool away = link_state() == LINK_AWAY;
   if (!is_bare(view)) {
     s_bare = 0;
@@ -99,10 +100,11 @@ void fetch_view(const MapView *view) {
   if (away) return;
   bool elsewhere = false;
   for (int i = 0; i < missing; i++) elsewhere |= !in(s_asked, s_count, keys[i]);
-  if (s_coming) {
+  if (coming()) {
     if (!elsewhere) return;
   } else if (s_failures) {
-    uint32_t wait = elsewhere ? WAIT_ELSEWHERE : WAIT << (s_failures < 5 ? s_failures - 1 : 4);
+    // The app does not need the signal that the script lacks.
+    uint32_t wait = elsewhere ? link_by_app(ASK_TILES) ? 0 : WAIT_ELSEWHERE : WAIT << (s_failures < 5 ? s_failures - 1 : 4);
     if (!missing || now - s_failed < wait) return;
   } else if (!missing && now - s_heard > WARM) {
     return;
@@ -111,7 +113,6 @@ void fetch_view(const MapView *view) {
   if (!missing && count < WORTHWHILE) return;
   memcpy(s_asked, keys, sizeof keys);
   s_count = count;
-  s_coming = true;
   s_heard = now;
   s_from = *view;
   fetch_send(ASK_TILES, keys, count);
@@ -125,11 +126,10 @@ void fetch_came(TileKey key) {
     s_asked[i] = s_asked[--s_count];
     break;
   }
-  if (!s_count) s_coming = false;
 }
 
 void fetch_failed(void) {
-  s_coming = false;
+  link_forget(ASK_TILES);
   s_failed = time(NULL);
   if (s_failures < 255) s_failures++;
 }
@@ -137,6 +137,6 @@ void fetch_failed(void) {
 bool fetch_failing(void) { return s_failures || link_state() == LINK_AWAY; }
 
 void fetch_reset(void) {
-  s_coming = false;
+  link_forget(ASK_TILES);
   s_failures = s_count = s_bare = 0;
 }

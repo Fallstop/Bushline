@@ -6,7 +6,7 @@
 
 // What every screen shares: where we are, and news of what has changed.
 
-// Keys of what is kept in flash. Tiles have theirs in common/c/store.c, from 99 up.
+// Keys of what is kept in flash. The link and the tiles have theirs in common/c, from 97 up.
 enum {
   KEY_HERE = 1,
   KEY_SETTINGS,

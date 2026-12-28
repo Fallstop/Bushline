@@ -1,14 +1,24 @@
 #include "link.h"
-#include "messages.h"
 
 #define WAITING 8
-#define OUTBOX 640
+#define OUTBOX 256
 #define HELLO_AFTER 2500  // the script says it is ready by itself, unless that came too early for us
 #define PATIENCE 30000
 #define HELLOS 6  // each waited for twice as long as the last; then only when there is something to ask
+#define HOPE 1500       // for the app, if it came last time: to ask the script meanwhile is work done twice
+#define SILENT 6000     // of an app that owes an answer
+#define DOUBTS 3        // silences without an answer between them, and it is asked no more
+#define KEY_ANSWERS 98  // what the app answered last time
+// The inbox, beside the longest body: its type and heads take up to 24. With two who answer, a position
+// and an acknowledgement from each may lie there too, and what does not fit is lost.
+#define BESIDE (FOR_APP ? 126 : 24)
+_Static_assert(25 + LINK_MOST <= OUTBOX, "a body, its type, the room we have, and their heads");
 
 typedef struct {
   uint8_t type;  // 0: free
+  uint8_t went;  // as what it last went out: its type, with BY_APP if that was to the app
+  bool heard;    // the phone has it, and has not answered yet
+  bool passed;   // the app does not have this, so it is for the script
   uint8_t *body;
   uint16_t length;
   uint16_t turn;
@@ -16,18 +26,39 @@ typedef struct {
 
 static Waiting s_waiting[WAITING];
 static uint16_t s_turn;
-static uint8_t s_sending;  // the type on its way, or 0
+static uint8_t s_sending;  // as what the one on its way went out, or 0
 static uint16_t s_sending_turn;
 static uint8_t s_failures, s_hellos;
-static LinkState s_state;
+static LinkState s_state;  // of the script
+static enum { APP_AWAY, APP_HOPED, APP_THERE } s_app;
+static uint32_t s_answers;  // what the app answers when it is there, a bit for each type
+static uint8_t s_doubts;
 static LinkTake s_take;
 static void (*s_change)(void);
-static AppTimer *s_timer;
+static AppTimer *s_timer, *s_silence;
 static int s_inbox;
 
 static void pump(void);
 
-LinkState link_state(void) { return s_state; }
+bool link_by_app(uint8_t type) { return FOR_APP && s_app && s_answers >> type & 1; }
+LinkState link_state(void) { return FOR_APP && s_app == APP_THERE && s_answers ? LINK_THERE : s_state; }
+
+// The tiles of one question come in several messages. The answer to any other is one.
+static bool in_parts(uint8_t type) { return FOR_APP >> type & 1; }
+static bool with_app(uint8_t type) { return FOR_APP && type & BY_APP; }
+static bool for_app(const Waiting *w) { return !w->passed && link_by_app(w->type); }
+
+static Waiting *find(uint8_t type) {
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) {
+    if (w->type == type) return w;
+  }
+  return NULL;
+}
+
+static void clear(Waiting *w) {
+  free(w->body);
+  *w = (Waiting) { 0 };
+}
 
 static void set_state(LinkState state) {
   if (state == s_state) return;
@@ -35,15 +66,9 @@ static void set_state(LinkState state) {
   s_change();
 }
 
-static void later(void *context) {
-  s_timer = NULL;
-  pump();
-}
+// --- Sending
 
-static void wait(uint32_t ms) {
-  if (s_timer) app_timer_cancel(s_timer);
-  s_timer = app_timer_register(ms, later, NULL);
-}
+static bool busy(void) { return s_sending || !connection_service_peek_pebblekit_connection(); }
 
 static bool send(uint8_t type, const uint8_t *body, int length) {
   DictionaryIterator *out;
@@ -57,90 +82,233 @@ static bool send(uint8_t type, const uint8_t *body, int length) {
   return false;
 }
 
+static void later(void *context);
+
+static void wait(uint32_t ms) {
+  if (s_timer) app_timer_cancel(s_timer);
+  s_timer = app_timer_register(ms, later, NULL);
+}
+
+static void greet(void) {
+  if (busy() || s_hellos == HELLOS) return;
+  uint8_t hello = PROTOCOL;
+  send(ASK_HELLO, &hello, 1);
+  wait(PATIENCE << s_hellos++);
+}
+
+static void later(void *context) {
+  s_timer = NULL;
+  if (s_state == LINK_AWAY) greet();
+  pump();
+}
+
+// Sends the oldest of those whose turn it is, if there is somebody to answer it.
 static void pump(void) {
-  if (s_sending || !connection_service_peek_pebblekit_connection()) return;
-  if (s_state == LINK_AWAY) {
-    if (s_hellos == HELLOS) return;
-    uint8_t hello = PROTOCOL;
-    send(ASK_HELLO, &hello, 1);
-    wait(PATIENCE << s_hellos++);
-    return;
-  }
+  if (busy()) return;
   Waiting *next = NULL;
-  for (int i = 0; i < WAITING; i++) {
-    Waiting *w = &s_waiting[i];
-    if (w->type && (!next || (uint16_t)(s_turn - w->turn) > (uint16_t)(s_turn - next->turn))) next = w;
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) {
+    if (!w->type || w->heard || (for_app(w) ? s_app == APP_HOPED : s_state == LINK_AWAY)) continue;
+    if (!next || (uint16_t)(s_turn - w->turn) > (uint16_t)(s_turn - next->turn)) next = w;
   }
   if (!next) return;
   s_sending_turn = next->turn;
-  if (!send(next->type, next->body, next->length)) wait(200);
+  next->went = for_app(next) ? next->type | BY_APP : next->type;
+  if (!send(next->went, next->body, next->length)) wait(200);
 }
 
-static void clear(Waiting *w) {
-  free(w->body);
-  *w = (Waiting) { 0 };
+// Something is for the script, and it is not there: it may be if asked.
+static void want_script(void) {
+  if (s_state == LINK_THERE || s_hellos <= 1) return;
+  s_hellos = 1;
+  greet();
 }
 
 void link_forget(uint8_t type) {
-  for (int i = 0; i < WAITING; i++) {
-    if (s_waiting[i].type == type) clear(&s_waiting[i]);
-  }
+  Waiting *w = find(type);
+  if (w) clear(w);
 }
+
+bool link_waits(uint8_t type) { return find(type); }
 
 void link_send(uint8_t type, const void *body, int length) {
   link_forget(type);
-  for (int i = 0; i < WAITING; i++) {
-    if (s_waiting[i].type) continue;
-    uint8_t *copy = malloc(length + 1);
-    if (!copy) return;
-    memcpy(copy, body, length);
-    s_waiting[i] = (Waiting) { .type = type, .body = copy, .length = length, .turn = ++s_turn };
-    break;
+  Waiting *w = find(0);
+  uint8_t *copy = w ? malloc(length + 1) : NULL;
+  if (!copy) return;
+  memcpy(copy, body, length);
+  *w = (Waiting) { .type = type, .body = copy, .length = length, .turn = ++s_turn };
+  if (!for_app(w)) want_script();
+  pump();
+}
+
+void link_came(const uint8_t *tile) {
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) {
+    if (!in_parts(w->type)) continue;
+    for (int i = 0; i < w->length; i += TILE_NAME) {
+      if (memcmp(w->body + i, tile, TILE_NAME)) continue;
+      w->length -= TILE_NAME;
+      memmove(w->body + i, w->body + i + TILE_NAME, w->length - i);
+      break;
+    }
+    if (!w->length) clear(w);
   }
-  if (s_state == LINK_THERE) {
-    pump();
-  } else if (s_hellos > 1) {
-    s_hellos = 1;
-    pump();
+}
+
+// --- The app
+
+// What was asked of the app, or of the script, is to be asked again of whoever answers it now.
+static void ask_again(uint8_t by) {
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) {
+    if ((w->went & BY_APP) == by) w->heard = false;
   }
+}
+
+static void app_gone(void) {
+  s_app = APP_AWAY;
+  s_failures = 0;
+  ask_again(BY_APP);
+  s_change();
+  want_script();
+  pump();
+}
+
+static void on_silence(void *context) {
+  s_silence = NULL;
+  bool owes = s_app == APP_HOPED;
+  // It is no longer to be counted on.
+  if (owes) persist_delete(KEY_ANSWERS);
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) owes |= w->heard && w->went & BY_APP;
+  if (!owes) return;
+  s_doubts++;
+  app_gone();
+}
+
+// From now on it has so long to say something, if it owes us that.
+static void expect_app(void) {
+  uint32_t ms = s_app == APP_HOPED ? HOPE : SILENT;
+  if (!s_silence || !app_timer_reschedule(s_silence, ms)) s_silence = app_timer_register(ms, on_silence, NULL);
+}
+
+static void hope(void) {
+  s_answers = persist_read_int(KEY_ANSWERS);
+  s_app = s_answers ? APP_HOPED : APP_AWAY;
+  s_doubts = 0;
+  if (s_silence) app_timer_cancel(s_silence);
+  s_silence = NULL;
+  ask_again(BY_APP);
+}
+
+// Whether what it said is for others to hear.
+static bool app_said(uint8_t type, const uint8_t *body, int length) {
+  if (type == TELL_READY) {
+    uint32_t answers;
+    if (s_doubts >= DOUBTS || length < 9) return false;
+    memcpy(&answers, body + 5, 4);
+    s_answers = answers & FOR_APP;
+    if (s_answers != (uint32_t)persist_read_int(KEY_ANSWERS)) persist_write_int(KEY_ANSWERS, s_answers);
+    // Its process may be new, and know of nothing we asked before.
+    ask_again(BY_APP);
+  } else {
+    s_doubts = 0;
+  }
+  // If it was only slow, it is asked again from now on.
+  s_app = APP_THERE;
+  expect_app();
+  if (type != TELL_SORRY) return true;
+  Waiting *w = length ? find(body[0]) : NULL;
+  if (w && w->went & BY_APP) {
+    w->passed = true;
+    w->heard = false;
+    want_script();
+  }
+  return false;
+}
+
+static bool script_said(uint8_t type, const uint8_t *body, int length) {
+  if (type == TELL_READY) {
+    ask_again(0);
+    if (s_app == APP_HOPED) expect_app();
+    return true;
+  }
+  bool sorry = type == TELL_SORRY && length;
+  uint8_t about = sorry ? body[0] : type & 0x3f;
+  if (in_parts(about) && !sorry) return true;
+  Waiting *w = find(about);
+  bool asked = w && w->went == about;
+  // An answer is as good as the word that the question was heard, which a refusal of the app's can hide.
+  if (asked) clear(w);
+  // It cannot get some tiles, but the question has since gone to the app, or they have come.
+  return asked || !in_parts(about);
+}
+
+// --- What the system says
+
+// What was on its way, if it has not been asked anew since.
+static Waiting *sent(void) {
+  Waiting *w = find(s_sending & ~BY_APP);
+  return w && w->turn == s_sending_turn ? w : NULL;
 }
 
 static void on_sent(DictionaryIterator *out, void *context) {
-  for (int i = 0; i < WAITING; i++) {
-    if (s_waiting[i].type == s_sending && s_waiting[i].turn == s_sending_turn) clear(&s_waiting[i]);
+  Waiting *w = sent();
+  if (w) {
+    if (!in_parts(w->type)) clear(w);
+    // If it has been passed on since, the one that it is for now has not heard it.
+    else w->heard = w->went == (for_app(w) ? w->type | BY_APP : w->type);
   }
+  if (with_app(s_sending)) expect_app();
   s_sending = 0;
   s_failures = 0;
-  if (s_state == LINK_THERE) pump();
+  pump();
 }
 
 static void on_failed(DictionaryIterator *out, AppMessageResult why, void *context) {
+  bool app = with_app(s_sending);
+  // The script refuses nothing: that was an app that has died. The script may be at work on it, and would
+  // begin again if it were asked again.
+  Waiting *w = FOR_APP && !app && why == APP_MSG_SEND_REJECTED ? sent() : NULL;
+  if (w) w->heard = true;
   s_sending = 0;
-  if (s_failures < 5) {
+  if (s_failures < (app ? 2 : 5)) {
     s_failures++;
-    if (s_state == LINK_AWAY && s_hellos) s_hellos--;
+    if (s_state == LINK_AWAY && s_hellos && !app) s_hellos--;
+  } else if (app) {
+    app_gone();
+    return;
   } else if (s_state == LINK_AWAY) {
     return;  // a hello has its own time to try again
   } else {
+    if (FOR_APP) s_app = APP_AWAY, ask_again(BY_APP);
     set_state(LINK_AWAY);
   }
   wait(250 << s_failures);
 }
 
 static void on_received(DictionaryIterator *in, void *context) {
-  Tuple *type = dict_find(in, MESSAGE_KEY_Type), *body = dict_find(in, MESSAGE_KEY_Body);
-  if (!type) return;
-  if (type->value->uint8 == TELL_READY) {
+  Tuple *head = dict_find(in, MESSAGE_KEY_Type), *tuple = dict_find(in, MESSAGE_KEY_Body);
+  if (!head) return;
+  uint8_t type = head->value->uint8;
+  const uint8_t *body = tuple ? tuple->value->data : NULL;
+  int length = tuple ? tuple->length : 0;
+  bool told = true;
+  if (FOR_APP) {
+    bool app = type & BY_APP;
+    s_failures = 0;
+    told = app ? app_said(type & ~BY_APP, body, length) : script_said(type, body, length);
+    if (type != (TELL_READY | BY_APP)) type &= ~BY_APP;
+  }
+  if (type == TELL_READY) {
     // A script that has just started knows of nothing we asked before: what still waits goes out again.
     s_failures = s_hellos = 0;
     set_state(LINK_THERE);
   }
-  s_take(type->value->uint8, body ? body->value->data : NULL, body ? body->length : 0);
-  if (type->value->uint8 == TELL_READY) pump();
+  if (told) s_take(type, body, length);
+  if (FOR_APP || type == TELL_READY) pump();
 }
 
 static void on_connection(bool connected) {
   s_hellos = 0;
+  if (FOR_APP) hope();
   if (connected) wait(HELLO_AFTER);
   else set_state(LINK_AWAY);
 }
@@ -148,13 +316,13 @@ static void on_connection(bool connected) {
 void link_open(int inbox, LinkTake take, void (*change)(void)) {
   s_take = take;
   s_change = change;
+  if (FOR_APP) hope();
   int most = app_message_inbox_size_maximum();
-  // The body sits in a dictionary with the type: 1 byte, two 7 byte heads and the type itself.
-  s_inbox = (inbox + 24 < most ? inbox + 24 : most) - 24;
+  s_inbox = (inbox + BESIDE < most ? inbox + BESIDE : most) - BESIDE;
   app_message_register_inbox_received(on_received);
   app_message_register_outbox_sent(on_sent);
   app_message_register_outbox_failed(on_failed);
-  app_message_open(s_inbox + 24, OUTBOX);
+  app_message_open(s_inbox + BESIDE, OUTBOX);
   connection_service_subscribe((ConnectionHandlers) { .pebblekit_connection_handler = on_connection });
   wait(HELLO_AFTER);
 }
@@ -163,5 +331,6 @@ void link_close(void) {
   connection_service_unsubscribe();
   app_message_deregister_callbacks();
   if (s_timer) app_timer_cancel(s_timer);
-  for (int i = 0; i < WAITING; i++) clear(&s_waiting[i]);
+  if (FOR_APP && s_silence) app_timer_cancel(s_silence);
+  for (Waiting *w = s_waiting; w < s_waiting + WAITING; w++) clear(w);
 }

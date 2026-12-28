@@ -39,6 +39,8 @@ bool walk_following(void) { return s_going; }
 bool walk_recording(void) { return false; }
 void link_send(uint8_t type, const void *body, int length) { s_asked = ((const uint8_t *)body)[1]; }
 LinkState link_state(void) { return LINK_THERE; }
+bool link_by_app(uint8_t type) { return false; }
+void link_came(const uint8_t *tile) {}
 bool ask_take(uint8_t type, const uint8_t *body, int length) { return false; }
 bool map_screen_moving(void) { return false; }
 void link_open(int inbox, LinkTake take, void (*change)(void)) {}

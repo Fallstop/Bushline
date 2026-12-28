@@ -116,8 +116,9 @@ static void want_map(void) {
   int far = view.level + COARSER < LEVELS ? view.level + COARSER : LEVELS - 1;
   TileKey wide = tile_key(far, map_x(far, place->fix.e) >> TILE_BITS, map_y(far, place->fix.n) >> TILE_BITS);
   if (far > view.level && !store_fresh(wide)) keys[missing++] = wide;
-  uint8_t body[(MAP_TILES + 1) * 5], *at = body;
-  for (int i = 0; i < missing; i++, at += 5) {
+  uint8_t body[(MAP_TILES + 1) * TILE_NAME], *at = body;
+  _Static_assert(sizeof body <= LINK_MOST, "one message");
+  for (int i = 0; i < missing; i++, at += TILE_NAME) {
     int x = tile_x(keys[i]), y = tile_y(keys[i]);
     at[0] = tile_level(keys[i]);
     at[1] = x & 255;
@@ -255,7 +256,7 @@ static void on_ready(const uint8_t *body, int length) {
   if (length < 5) return;
   uint32_t edition;
   memcpy(&edition, body + 1, 4);
-  if (store_edition(edition)) map_old();
+  if (store_edition(edition, false)) map_old();
   if (length < 5 + (int)sizeof(Settings) || !memcmp(&s_face.settings, body + 5, sizeof(Settings))) return;
   memcpy(&s_face.settings, body + 5, sizeof(Settings));
   if (s_face.settings.level >= LEVELS) s_face.settings.level = 2;

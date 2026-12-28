@@ -1,0 +1,6 @@
+[
+  {"name": "app ready, edition 0x12345678, answers 0x108", "type": "c1", "hex": "017856341208010000"},
+  {"name": "ask the app for tile (level 0, 2382, 6163) and (3, 297, 770)", "type": "43", "hex": "004e0913180329010203"},
+  {"name": "the app's answer: 3 bytes aa bb cc for the first, open sea for the second", "type": "c3", "hex": "004e0913180300aabbcc03290102030000"},
+  {"name": "the app lacks some of them", "type": "cf", "hex": "0303"}
+]

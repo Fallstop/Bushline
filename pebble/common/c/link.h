@@ -1,23 +1,34 @@
 #pragma once
+#include "messages.h"
 #include <pebble.h>
 
-// Talks with the phone script. Both ways a message is a type and a body
-// (docs/formats.md, "Messages"). One is sent at a time, and what is waiting is
-// sent again when the phone script comes back.
+// Talks with the phone. Both ways a message is a type and a body (docs/formats.md, "Messages"). One is
+// sent at a time, and what is waiting is sent again when the phone script comes back. Bushline's own app
+// is asked first for what it says it answers, and the script for what the app lacks, and for all when the
+// app is not there or falls silent. Such a question is kept until all of its answer is here.
 
 typedef enum {
-  LINK_AWAY,   // no phone, or no script on it yet
+  LINK_AWAY,   // no phone, or nobody on it who answers yet
   LINK_THERE,
 } LinkState;
 
+// The app's word that it is ready has BY_APP in its type. Of anything else it does not matter who said it.
 typedef void (*LinkTake)(uint8_t type, const uint8_t *body, int length);
 
 // `inbox` is the longest body to expect; the phone is told what it became.
-// `change` is called when the state does.
+// `change` is called when the state does, and when the app is gone.
 void link_open(int inbox, LinkTake take, void (*change)(void));
 void link_close(void);
 LinkState link_state(void);
+// Whether the app is asked for this, or will be if it comes as it did last time.
+bool link_by_app(uint8_t type);
 
-// Queues a message. One of the same type still waiting is replaced.
+// Queues a message, of LINK_MOST bytes at the most. One of the same type still waiting is replaced.
+#define LINK_MOST 231
 void link_send(uint8_t type, const void *body, int length);
 void link_forget(uint8_t type);
+// Whether one waits still, for the phone or for its answer.
+bool link_waits(uint8_t type);
+// A tile came, named as in the question: a level and two numbers. No question asks for it any more.
+#define TILE_NAME 5
+void link_came(const uint8_t *tile);

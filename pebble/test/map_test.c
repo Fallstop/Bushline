@@ -101,7 +101,8 @@ static void changes_level(void) {
   while (map_fill(&in, 1, false) == MAP_MORE) {}
   SAME(wrong(&in), 0);
   // Those of an older map do, and so do those of three levels up.
-  store_edition(5);
+  store_edition(5, false);
+  CHECK(store_edition(6, false), "a new map");
   SAME(map_fill(&view, MAP_TILES, false), MAP_DONE);
   SAME(wrong(&view), 0);
   view = ground_view(3);
@@ -124,18 +125,20 @@ static void changes_level(void) {
 static void another_edition(void) {
   flash_erase();
   store_open(320, 6000);
+  store_edition(5, false);
   map_open(0, MAP_BLOCKS);
   MapView view = ground_view(1);
   ground_bring(&view);
   SAME(map_fill(&view, MAP_TILES, true), MAP_DONE);
   for (uint32_t edition = 6; edition < 9; edition++) {
-    CHECK(store_edition(edition), "%d is not another", (int)edition);
-    CHECK(!store_edition(edition), "%d is another twice", (int)edition);
+    CHECK(store_edition(edition, false), "%d is not another", (int)edition);
+    CHECK(!store_edition(edition, false), "%d is another twice", (int)edition);
     map_old();
     if (edition == 7) {
       store_close();
       flash_erase();
       store_open(320, 6000);
+      store_edition(7, false);
     }
     // Drawn anew from the old tiles, as after a start.
     if (edition == 8) {

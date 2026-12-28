@@ -1,5 +1,7 @@
 /** The twin of common/c/messages.h. docs/formats.md, "Messages", describes the bodies. */
 export const PROTOCOL = 1;
+/** In a type: to Bushline's own app on the phone, or from it. */
+export const BY_APP = 0x40;
 export const ASK = { hello: 1, where: 2, tiles: 3, list: 4, card: 5, route: 6, walk: 7, keep: 8, relief: 9 } as const;
 export const TELL = { ready: 0x81, fix: 0x82, tiles: 0x83, list: 0x84, card: 0x85, route: 0x86, walk: 0x87, keep: 0x88, relief: 0x89, sorry: 0x8f } as const;
 export const WHERE = { cheap: 0, once: 1, live: 2, stop: 3 } as const;

@@ -264,6 +264,7 @@ static void look(Near *l) {
   l->asking = true;
   l->trouble = NULL;
   uint8_t body[12 + WORDS];
+  _Static_assert(sizeof body <= LINK_MOST, "one message");
   Writer w = writer(body, sizeof body);
   put_u8(&w, l->what);
   put_i32(&w, l->e);

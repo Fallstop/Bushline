@@ -13,7 +13,7 @@
 
 #define SLOTS 320
 #define MEMORY 6000
-#define INBOX 4200  // a route is 4096 at the most
+#define INBOX 4101  // a route, which is 4096 at the most, and what stands before it
 #define LISTENERS 8
 #define AWAKE_SECONDS 60
 #define GLANCE_SECONDS 20  // for the light alone
@@ -32,6 +32,7 @@ static struct {
   AppTimer *settle, *sleep;
   bool awake, hard;
   uint8_t rate;
+  uint32_t editions[2];  // of the map: the server's, and what the phone app draws. 0: not told yet
 } s;
 
 bool here_known(void) { return g_here.fix.time && g_here.fix.e; }
@@ -151,6 +152,7 @@ static void on_tiles(const uint8_t *at, int length, bool keep) {
     int n = at[5] | at[6] << 8;
     at += 7;
     if (end - at < n) break;
+    link_came(at - 7);
     store_put(key, at, n, keep);
     fetch_came(key);
     at += n;
@@ -159,17 +161,23 @@ static void on_tiles(const uint8_t *at, int length, bool keep) {
   app_tell(EVENT_TILES);
 }
 
+// Whether the map is a new one, by the edition of whoever gives the tiles now.
+static bool look_at_edition(void) {
+  bool app = link_by_app(ASK_TILES), another = store_edition(s.editions[app], app);
+  if (another) map_old();
+  return another;
+}
+
 static void take(uint8_t type, const uint8_t *body, int length) {
   switch (type) {
     case TELL_READY:
-      if (length >= 5) {
-        uint32_t edition;
-        memcpy(&edition, body + 1, 4);
-        if (store_edition(edition)) map_old();
-      }
       s.rate = 0;
       set_rate();
       record_tell();
+      // Fall through.
+    case TELL_READY | BY_APP:
+      if (length >= 5) memcpy(&s.editions[type != TELL_READY], body + 1, 4);
+      look_at_edition();
       app_tell(EVENT_LINK);
       return;
     case TELL_FIX: on_fix(body, length); return;
@@ -194,7 +202,7 @@ static void take(uint8_t type, const uint8_t *body, int length) {
 
 // Its coming is told when it says that it is ready.
 static void on_link(void) {
-  if (link_state() == LINK_AWAY) app_tell(EVENT_LINK);
+  if (look_at_edition() || link_state() == LINK_AWAY) app_tell(EVENT_LINK);
 }
 static void save(void) {
   settings_save();

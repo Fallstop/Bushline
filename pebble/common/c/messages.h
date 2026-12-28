@@ -26,6 +26,16 @@ enum {
   TELL_SORRY = 0x8f,
 };
 
+// In a type: to Bushline's own app on the phone, or from it. Without it, the phone script.
+#define BY_APP 0x40
+// What the app may be asked, a bit for each type. The watchface has no such app: only the watch app's
+// wscript defines PHONE_APP.
+#ifdef PHONE_APP
+#define FOR_APP (1u << ASK_TILES | 1u << ASK_KEEP)
+#else
+#define FOR_APP 0u
+#endif
+
 enum { WHERE_CHEAP, WHERE_ONCE, WHERE_LIVE, WHERE_STOP };
 enum { LIST_STAYS, LIST_WALKS, LIST_YOURS, LIST_SEARCH };
 enum { ROUTE_WALK, ROUTE_YOURS, ROUTE_TRACKS, ROUTE_BACK, ROUTE_RECORDED };

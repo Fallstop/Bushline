@@ -2,6 +2,7 @@
 #include <pebble.h>
 
 #define KEY_EDITION 99
+#define KEY_APP_EDITION 97  // of what the phone app draws
 #define IN_MEMORY 20
 #define SPARE 1500  // of the heap, for the system: opening a screen with none left ends the app
 
@@ -178,14 +179,18 @@ void store_spare(void) {
   for (Page *p = s_pages; p < s_pages + IN_MEMORY; p++) drop(p);
 }
 
-bool store_edition(uint32_t edition) {
-  if (!edition || edition == (uint32_t)persist_read_int(KEY_EDITION)) return false;
-  // Written first, for what waits is of the last edition.
-  store_spare();
-  slots_old();
+bool store_edition(uint32_t edition, bool app) {
+  uint32_t key = app ? KEY_APP_EDITION : KEY_EDITION, last = persist_read_int(key);
+  if (!edition || edition == last) return false;
+  // Of the first one we hear of, the tiles that are here are as good as any.
+  if (last) {
+    // Written first, for what waits is of the last edition.
+    store_spare();
+    slots_old();
+  }
   // Last, so that no old tile is ever taken for a new one.
-  persist_write_int(KEY_EDITION, edition);
-  return true;
+  persist_write_int(key, edition);
+  return last;
 }
 
 bool store_settle(void) {
