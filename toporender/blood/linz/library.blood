@@ -78,8 +78,8 @@ pub layer FromLibrary(l: Library): carto.Features needs { Libm } {
     }
 }
 
-/// The same, but the stretches of long lines that a scene does not come near are left out where that will do: sooner by
-/// half in the mountains, with an index that was built over what the library reads.
+/// The same, but without the stretches of long lines that a scene does not come near, where that will do. Most of the
+/// points of a scene in the mountains are such. `index` must have been built over the files that the library reads.
 pub layer FromIndex(l: Library, index: LineIndex): carto.Features needs { Libm } {
     fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
         l.read(db, table, .Some(area), mut Reader.new(), mut out)?
