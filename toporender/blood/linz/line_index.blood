@@ -50,11 +50,10 @@ priv fn index_pieces(
         let w: view carto.NearTable = wanted[table]
         let grown = [a.grown(w.margin, w.margin) for a in areas]
         let ids = library.near_ids(w.database, w.table, grown[..])?
-        let at: u64 = 0
-        while at < ids.len() {
-            let end = std.num.min(at + INDEX_PIECE, ids.len())
-            pieces.push(IndexPiece { table, ids: ids[at..end].to_vec() })
-            at = end
+        let runs: u64 = 0
+        while key_run(ids, INDEX_PIECE, runs) is .Some(run) {
+            pieces.push(IndexPiece { table, ids: run.to_vec() })
+            runs += 1
         }
     }
     pieces
