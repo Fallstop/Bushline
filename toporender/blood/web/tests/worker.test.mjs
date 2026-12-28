@@ -112,6 +112,12 @@ test('a buffer that was given back serves the next reply it is long enough for, 
   assert.equal(posted(1000).buffer.byteLength, 1000);
 });
 
+test('of more than two buffers given back the smallest is freed at once', () => {
+  const given = [70_000, 90_000, 80_000].map((length) => new ArrayBuffer(length));
+  given.forEach(giveBack);
+  assert.deepEqual(given.map((buffer) => buffer.byteLength), [0, 90_000, 80_000]);
+});
+
 test('a worker that let its memory go carries on', () => {
   const before = prepared(100), old = instance();
   drop();
