@@ -1,0 +1,136 @@
+namespace watchbuild
+
+priv fn some_label(x: f64, y: f64, kind: Kind, name: str, size: f64) -> Label {
+    Label { at: topo.Ground { x, y }, kind, name: name.clone(), height: .None, id: .None, size, landmark: 0.0 }
+}
+
+priv fn placed_names(all: [Label], level: u64, metres: f64) -> Vec<str> { [all[i.to_u64()].name.clone() for i in place(all, level, metres)] }
+
+priv fn placed_east(all: [Label], level: u64, metres: f64) -> Vec<f64> { [all[i.to_u64()].at.x for i in place(all, level, metres)] }
+
+test "capitals are lowered and macrons kept" {
+    assert quiet("KAWEKA RANGE") == "Kaweka Range"
+    assert quiet("ŌTĀHUHU") == "Ōtāhuhu"
+    assert quiet("Tasman Bay  /  Te Tai-o-Aorere") == "Tasman Bay/Te Tai-o-Aorere"
+    assert quiet("KING'S BLUFF") == "King's Bluff"
+    assert quiet("KING’S-BLUFF (2)") == "King’s-Bluff (2)"
+}
+
+test "a hut beats the peak beside it" {
+    let all = [
+        some_label(0.0, 0.0, .Peak, "Mount Somewhere", 6.8), some_label(40.0, 0.0, .Hut, "Somewhere Hut", 4.1)
+        some_label(9000.0, 0.0, .Peak, "Far Peak", 4.8)
+    ]
+    assert placed_names(all, 1, 8.0) == ["Somewhere Hut", "Far Peak"]
+}
+
+test "a name is not said twice on one screen" {
+    let far = [some_label(128.0 * x, 0.0, .Lake, "Bay of Plenty", 9.5) for x in [0.0f64, 200.0, 470.0]]
+    assert placed_names(far, 5, 128.0).len() == 2
+    let near = [some_label(128.0 * x, 0.0, .Lake, "Bay of Plenty", 9.5) for x in [0.0f64, 100.0, 190.0]]
+    assert placed_east(near, 5, 128.0) == [128.0 * 100.0]
+}
+
+test "a town keeps its name where a copy or its lake has it too" {
+    let towns = [some_label(x, 0.0, .Town, "Christchurch", 12.2) for x in [0.0f64, 9200.0]]
+    assert placed_names(towns, 4, 64.0).len() == 2
+    let lake = [some_label(0.0, 5000.0, .Lake, "Lake Tekapo", 8.2), some_label(0.0, 0.0, .Town, "Lake Tekapo", 6.1)]
+    assert placed_names(lake, 3, 32.0).len() == 2
+}
+
+test "far out a lake goes before its bay" {
+    let lake = some_label(3000.0, 0.0, .Lake, "Lake Taupo", 8.2)
+    lake.landmark = landmark("LAKE")
+    let all = [some_label(0.0, 0.0, .Lake, "Western Bay", 9.0), lake]
+    assert placed_names(all, 5, 128.0)[0] == "Western Bay"
+    assert placed_names(all, 7, 512.0)[0] == "Lake Taupo"
+}
+
+test "a long name breaks where the watch breaks it" {
+    let letters: [(str, f64); 5] =
+        [("Mt Arthur Hut", 9.0), ("Stewart Island/Rakiura", 14.0), ("Short name", 10.0), ("Unbreakablename", 15.0), ("A bcdefghij klm", 11.0)]
+    for (name, want) in letters { assert some_label(0.0, 0.0, .Lake, name, 9.5).text_size().0 == want * LETTER }
+    assert some_label(0.0, 0.0, .Spot, "", 0.0).text_size() == (4.0 * LETTER, LINE)
+}
+
+test "huts side by side are both kept" {
+    let all = [some_label(0.0, 0.0, .Hut, "Routeburn Flats Hut", 4.1), some_label(160.0, 0.0, .Hut, "Routeburn Falls Hut", 4.1)]
+    assert placed_names(all, 2, 16.0).len() == 2
+    assert placed_names(all, 3, 32.0).len() == 1
+}
+
+test "a long name is cut at a character" {
+    let out = std.bytes.Bytes.new()
+    some_label(0.0, 0.0, .Lake, "ā".repeat(40), 8.2).write(3, 4, mut out)
+    assert out.view_of()[..3] == [3, 4, 5 | 3 << 6]
+    assert out.byte(3) == 60 && out.len() == 64
+}
+
+test "a label is written with its height and number" {
+    let l = some_label(0.0, 0.0, .Hut, "Hut", 4.1)
+    l.height = .Some(-2)
+    l.id = .Some(0x0a0b0c0d)
+    let out = std.bytes.Bytes.new()
+    l.write(127, 0, mut out)
+    assert out.view_of() == [127, 0, 0x30, 0xfe, 0xff, 0x0d, 0x0c, 0x0b, 0x0a, 3, 'H', 'u', 't']
+}
+
+test "the nearest height is found across cells, and none that is too far" {
+    let h = Heights.new()
+    h.add(topo.Ground { x: 990.0, y: 990.0 }, 100)
+    h.add(topo.Ground { x: 1030.0, y: 1010.0 }, 200)
+    assert h.near(topo.Ground { x: 1005.0, y: 1000.0 }, 60.0) == .Some(100)
+    assert h.near(topo.Ground { x: 1015.0, y: 1005.0 }, 60.0) == .Some(200)
+    assert h.near(topo.Ground { x: 1015.0, y: 1005.0 }, 10.0) == .None
+    // As far from one as from the other.
+    assert h.near(topo.Ground { x: 1010.0, y: 1000.0 }, 60.0) == .Some(100)
+}
+
+test "no two names of a crowd meet, and all of it is placed the same whatever its order" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let kinds: [Kind; 5] = [.Peak, .Lake, .Ground, .Spot, .Hut]
+    let all: Vec<Label> = []
+    for i in 0u64..300 {
+        let kind = kinds[rng.below(5)]
+        let name = if kind == .Spot { "" } else { "Name ${rng.below(80)}" }
+        all.push(some_label(rng.unit() * 6000.0, rng.unit() * 6000.0, kind, name, rng.unit() * 9.0))
+    }
+    let first = [all[i.to_u64()].at for i in place(all, 1, 8.0)]
+    let boxes: Vec<topo.Box> = []
+    for i in place(all, 1, 8.0) {
+        let l: view Label = all[i.to_u64()]
+        if l.kind.is_stay() { continue }
+        let (w, h) = l.text_size()
+        let (x, y) = (l.at.x / 8.0, -l.at.y / 8.0)
+        let box = topo.Box { min_x: x - w / 2.0 - ROOM, min_y: y - 8.0 - ROOM, max_x: x + w / 2.0 + ROOM, max_y: y + 8.0 + h + ROOM }
+        for b in boxes { assert !b.meets(box) }
+        boxes.push(box)
+    }
+    assert boxes.len() > 10
+    rng.shuffle(mut all.items.slice_mut(0, all.len()))
+    assert [all[i.to_u64()].at for i in place(all, 1, 8.0)] == first
+}
+
+test "tiles have the labels that lie on them, in the order they were placed" {
+    // Two pixels of the tile at column 3 and row 5, counted from the grid's north.
+    let all = [
+        some_label(((3 * TILE + 10) * 8).to_f64() + 4.0, (NORTH - (5 * TILE + 20) * 8).to_f64() - 4.0, .Spot, "", 0.0)
+        some_label(((3 * TILE + 100) * 8).to_f64() + 4.0, (NORTH - (5 * TILE + 90) * 8).to_f64() - 4.0, .Hut, "Hut", 4.1)
+    ]
+    let names = TileNames.of(all, 1, 8)
+    assert names.count == 2
+    assert names.on(At { row: 5, column: 3 }) == [100, 90, 0, 3, 'H', 'u', 't', 10, 20, 4, 0]
+    assert names.on(At { row: 5, column: 4 }).is_empty()
+}
+
+test "stays come from the phone's list" {
+    let out: Vec<Label> = []
+    stays_of(b"{\"date\":\"x\",\"stays\":[[7,0,1096377,4912909,12,\"A Hut\",\"\"],[9,1,1,2,-1,\"Camp \\u0101\"],[11,2,1,2,40000,\"\"]]}", mut out)?
+    assert out.len() == 3
+    assert out[0].kind == .Hut && out[0].at == topo.Ground { x: 1096377.0, y: 4912909.0 } && out[0].height == .Some(12) && out[0].id == .Some(7)
+    assert out[1].kind == .Campsite && out[1].height.is_none() && out[1].name == "Camp ā"
+    assert out[2].kind == .Shelter && out[2].height.is_none()
+    for bad in ["{}", "{\"stays\":[[1,2]]}", "[", "{\"stays\":[[7,0,1,1,1,3]]}"] {
+        assert try { stays_of(std.bytes.of_str(bad), mut out)? } is .Err(_)
+    }
+}
