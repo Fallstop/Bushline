@@ -3,7 +3,11 @@
 # The stipple is three independent lattices laid over each other, each tiled
 # from NZTM (0, 0): small dots (designed tile 1.92 mm), larger dots (2.22 mm)
 # and open circles (2.52 mm). Tiles are n/128 pt: see 10-land.yaml.
+#
+# Some of this tells the watch what print does not show. See "What print
+# hides" in ../README.md before changing it.
 palette:
+  unseen_ice: "#00ffff00"
   land_fumarole: "#e46200"   # red-orange, (212,92,0) under flat relief
 symbols:
   land_dot_s:
@@ -95,6 +99,19 @@ patterns:
       - {symbol: land_dot_s, at: [0.6498, 1.336]}
       - {symbol: land_dot_s, at: [1.3691, 1.5758]}
       - {symbol: land_dot_s, at: [1.8487, 1.8156]}
+  # The dots of land_stipple_a and _c, listed last to first: the same print, but
+  # a reader of the pack can tell scree from shingle.
+  land_stipple_a_steep:
+    tile: [1.9182291667, 1.9182291667]
+    items:
+      - {symbol: land_dot_s, at: [1.8487, 1.8156]}
+      - {symbol: land_dot_s, at: [1.3691, 1.5758]}
+      - {symbol: land_dot_s, at: [0.6498, 1.336]}
+      - {symbol: land_dot_s, at: [0.1702, 1.0963]}
+      - {symbol: land_dot_s, at: [1.1294, 0.8565]}
+      - {symbol: land_dot_s, at: [1.6089, 0.6167]}
+      - {symbol: land_dot_s, at: [0.41, 0.3769]}
+      - {symbol: land_dot_s, at: [0.8896, 0.1372]}
   land_stipple_b:
     tile: [2.2186414931, 2.2186414931]     # 805/128 pt
     items:
@@ -106,6 +123,11 @@ patterns:
     items:
       - {symbol: land_ring, at: [2.0, 1.045]}
       - {symbol: land_ring, at: [1.22, 2.247]}
+  land_stipple_c_steep:
+    tile: [2.5190538194, 2.5190538194]
+    items:
+      - {symbol: land_ring, at: [1.22, 2.247]}
+      - {symbol: land_ring, at: [2.0, 1.045]}
   land_stipple_a_blue:
     tile: [1.9182291667, 1.9182291667]
     items:
@@ -141,7 +163,13 @@ layers:
   - id: land_cover
     source: topo.landcover
     rules:
-      - when: type in ('shingle', 'scree', 'moraine')
+      - when: type in ('scree', 'moraine')
+        name: stipple_steep
+        draw:
+          - {z: 197, fill: {pattern: land_stipple_a_steep}}
+          - {z: 197, fill: {pattern: land_stipple_b}}
+          - {z: 197, fill: {pattern: land_stipple_c_steep}}
+      - when: type = 'shingle'
         name: stipple
         draw:
           - {z: 197, fill: {pattern: land_stipple_a}}
@@ -169,8 +197,10 @@ layers:
         name: moraine_wall
         draw:
           - {z: 197, fill: {pattern: land_moraine_wall}}
-      - name: ice                # shown only by blue contours
-        draw: []
+      - when: type = 'ice'       # print shows it only by blue contours
+        name: ice
+        draw:
+          - {z: 153, blend: overprint, fill: {color: unseen_ice}}
   - id: land_cover_point
     source: topo.landcover_point
     where: type in ('swamp', 'fumarole')

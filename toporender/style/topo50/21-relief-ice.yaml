@@ -1,6 +1,6 @@
 # Contours on permanent snow and ice. The land contour layer in 20-relief.yaml
 # cuts contours at the ice polygons; this layer draws the parts inside, in
-# blue. Contour numbers on ice are blue too.
+# blue, with the same weights. Contour numbers on ice are blue too.
 layers:
   - id: relief_contour_ice
     source: contour.contour
@@ -9,13 +9,12 @@ layers:
     cut:
       - {source: product.nztopo50_carto_symbol, where: "type = 'contour_number' and label is not null", box: {width: "length(label) * 0.81 + 0.97", height: 1.6, angle: orientation}}
     rules:
-      - name: index
-        when: elevation % 100 = 0
-        draw:
-          - {z: 200, blend: overprint, line: {color: ink_blue, width: 0.26}}
-      - name: intermediate
-        draw:
-          - {z: 200, blend: overprint, line: {color: ink_blue, width: 0.13}}
+      - {name: index_1000, when: elevation % 1000 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.2603}}]}
+      - {name: index_500, when: elevation % 500 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.2602}}]}
+      - {name: index_200, when: elevation % 200 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.2601}}]}
+      - {name: index_100, when: elevation % 100 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.26}}]}
+      - {name: intermediate_40, when: elevation % 40 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.1301}}]}
+      - {name: intermediate, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.13}}]}
   - id: relief_contour_number_ice
     source: product.nztopo50_carto_symbol
     where: type = 'contour_number' and label is not null

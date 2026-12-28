@@ -1,5 +1,11 @@
 # Contours and relief features. Sizes are measured from the rasters; where they
 # differ from the Data Dictionary drawings the raster wins.
+#
+# The weights of contours differ by a hair, too little to print, to tell the
+# watch which multiples a contour is of. See "What print hides" in ../README.md
+# before changing them.
+palette:
+  unseen: "#ffffff00"
 symbols:
   # Cliff and cutting tick: a flared wedge, left of the digitised direction (downhill).
   relief_tick:
@@ -59,23 +65,55 @@ layers:
         draw:
           - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.13, dash: [2, 1]}}
       # Ticks point into the hollow, which is left of the digitised direction.
-      - name: depression_index
+      - name: depression_1000
+        when: formation = 'depression' and elevation % 1000 = 0
+        draw:
+          - &contour_1000 {z: 200, blend: overprint, line: {color: ink_orange, width: 0.2603}}
+          - &tick_index {z: 200, blend: overprint, markers: {symbol: relief_depression_tick_index, placement: interval, interval: 3}}
+      - name: depression_500
+        when: formation = 'depression' and elevation % 500 = 0
+        draw:
+          - &contour_500 {z: 200, blend: overprint, line: {color: ink_orange, width: 0.2602}}
+          - *tick_index
+      - name: depression_200
+        when: formation = 'depression' and elevation % 200 = 0
+        draw:
+          - &contour_200 {z: 200, blend: overprint, line: {color: ink_orange, width: 0.2601}}
+          - *tick_index
+      - name: depression_100
         when: formation = 'depression' and elevation % 100 = 0
         draw:
-          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.26}}
-          - {z: 200, blend: overprint, markers: {symbol: relief_depression_tick_index, placement: interval, interval: 3}}
+          - &contour_100 {z: 200, blend: overprint, line: {color: ink_orange, width: 0.26}}
+          - *tick_index
+      - name: depression_40
+        when: formation = 'depression' and elevation % 40 = 0
+        draw:
+          - &contour_40 {z: 200, blend: overprint, line: {color: ink_orange, width: 0.1301}}
+          - &tick {z: 200, blend: overprint, markers: {symbol: relief_depression_tick, placement: interval, interval: 3}}
       - name: depression
         when: formation = 'depression'
         draw:
-          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.13}}
-          - {z: 200, blend: overprint, markers: {symbol: relief_depression_tick, placement: interval, interval: 3}}
-      - name: index
-        when: elevation % 100 = 0
-        draw:
-          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.26}}
-      - name: intermediate
-        draw:
-          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.13}}
+          - &contour {z: 200, blend: overprint, line: {color: ink_orange, width: 0.13}}
+          - *tick
+      - {name: index_1000, when: elevation % 1000 = 0, draw: [*contour_1000]}
+      - {name: index_500, when: elevation % 500 = 0, draw: [*contour_500]}
+      - {name: index_200, when: elevation % 200 = 0, draw: [*contour_200]}
+      - {name: index_100, when: elevation % 100 = 0, draw: [*contour_100]}
+      - {name: intermediate_40, when: elevation % 40 = 0, draw: [*contour_40]}
+      - {name: intermediate, draw: [*contour]}
+  # What the numbers' boxes cut out of every contour, on ice too. It does not print.
+  - id: relief_contour_under
+    source: contour.contour
+    within:
+      - {source: product.nztopo50_carto_symbol, where: "type = 'contour_number' and label is not null", box: {width: "length(label) * 0.81 + 0.97", height: 1.6, angle: orientation}}
+    rules:
+      - {name: supplementary, when: elevation % 20 != 0, draw: []}
+      - {name: index_1000, when: elevation % 1000 = 0, draw: [{z: 200, blend: overprint, line: {color: unseen, width: 0.2603}}]}
+      - {name: index_500, when: elevation % 500 = 0, draw: [{z: 200, blend: overprint, line: {color: unseen, width: 0.2602}}]}
+      - {name: index_200, when: elevation % 200 = 0, draw: [{z: 200, blend: overprint, line: {color: unseen, width: 0.2601}}]}
+      - {name: index_100, when: elevation % 100 = 0, draw: [{z: 200, blend: overprint, line: {color: unseen, width: 0.26}}]}
+      - {name: intermediate_40, when: elevation % 40 = 0, draw: [{z: 200, blend: overprint, line: {color: unseen, width: 0.1301}}]}
+      - {name: intermediate, draw: [{z: 200, blend: overprint, line: {color: unseen, width: 0.13}}]}
   # `orientation` is clockwise degrees; the number reads along it, so some are upside down.
   - id: relief_contour_number
     source: product.nztopo50_carto_symbol

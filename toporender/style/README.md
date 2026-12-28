@@ -126,6 +126,53 @@ As calibrated against the rasters:
 | 800–899 | Grid |
 | 900–999 | Text |
 
+## What print hides
+
+The watch's map at 4, 8 and 16 m per pixel is drawn from Topo50 packs
+(`../blood/watch`), and needs a few facts that the printed map does not show.
+The Topo50 style says them in ways that leave the print as it was: widths that
+differ by less than 0.0004 mm, marks in a colour with alpha 0, and two patterns
+whose dots are listed last to first. A pack that says them is *told*. The watch
+relies on what follows, and `../crates/topo-pack/tests/told.rs` holds it: change
+the two together, or not at all.
+
+**Whether a pack is told.** The pattern with a tile of 2.5191 mm is twice in the
+style block, and in one of them the first item lies further down than the last.
+Patterns and symbols have no names in a pack, and their numbers move when the
+style changes, so know them by their size and items.
+
+**Contours** are solid, overprinted lines at z 200. The width says what the
+elevation is a multiple of:
+
+| Width, mm | Multiple of | and not of |
+|---|---|---|
+| 0.2603 | 1000 m | |
+| 0.2602 | 500 m | 1000 m |
+| 0.2601 | 200 m | 1000 m |
+| 0.26 | 100 m | 200 or 500 m |
+| 0.1301 | 40 m | 200 m |
+| 0.13 | 20 m | 40 or 100 m |
+
+So each 40 m is 0.1301, 0.2601 and 0.2603, and each 500 m 0.2602 and 0.2603.
+The colour says where a contour is: `ink_orange` on land, `ink_blue` on ice, and
+`unseen` (`#ffffff00`) under a contour number, on land or ice, where print leaves
+a gap. The parts meet end to end. A depression contour has its ticks as markers,
+and is a line like the others. Supplementary contours, between those of 20 m, are
+dashed, and are left out under numbers. LINZ has 89 m of one on ice, which is a
+plain line of 0.13 mm as in print.
+
+**Rivers and streams** are lines at z 330: 0.2602 mm if the name has "River" in
+it, 0.2601 with any other name and 0.26 with none.
+
+**Permanent snow and ice** is a fill at z 153 in `unseen_ice` (`#00ffff00`).
+
+**Scree and moraine** have the dots of shingle at z 197, but the patterns with
+tiles of 1.9182 and 2.5191 mm are those listed last to first. Shingle has them in
+order, and sand has the first in order and not the second.
+
+Widths are stored as `f32`, so compare them to within 0.00005 mm. Marks with
+alpha 0 are in level 0 only.
+
 ## Expressions
 
 SQL-like: `= != < <= > >=`, `and or not`, `is [not] null`, `[not] in (...)`,

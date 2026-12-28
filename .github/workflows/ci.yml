@@ -208,3 +208,5 @@ jobs:
       - run: cargo fmt --check -p topo-net -p topo-netbuild
       - run: cargo clippy --locked -p topo-net -p topo-netbuild --all-targets -- -D warnings
       - run: cargo test --locked -p topo-net -p topo-netbuild
+      # What the watch's map is made from, and what a Topo50 pack must say for it (toporender/style/README.md).
+      - run: cargo test --locked -p topo-pack -p topo-watch

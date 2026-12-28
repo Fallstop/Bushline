@@ -3,7 +3,7 @@
 //! few light tiles instead of hundreds of full ones.
 
 use topo_core::geom::{BBox, Pt};
-use topo_core::scene::{Item, Prim, RasterLayer, Scene};
+use topo_core::scene::{Item, Paint, Prim, RasterLayer, Scene};
 
 /// Lines thinner than this many pixels at the level's finest scale are left out.
 const MIN_WIDTH: f64 = 0.3;
@@ -46,8 +46,20 @@ fn extent(pts: &[Pt]) -> f64 {
     (b.max_x - b.min_x).hypot(b.max_y - b.min_y)
 }
 
+/// A mark in no colour, which is there for a reader of the full detail and not for the eye.
+fn unseen(prim: &Prim) -> bool {
+    match prim {
+        Prim::Fill { paint: Paint::Solid(c), .. } => c.0[3] == 0,
+        Prim::Stroke { stroke, .. } => stroke.color.0[3] == 0,
+        _ => false,
+    }
+}
+
 /// The item with detail under a pixel removed, or nothing if none is left.
 fn thin(item: &Item, px: f64, mpm: f64, radius: &[f64]) -> Option<Item> {
+    if unseen(&item.prim) {
+        return None;
+    }
     let tol = TOLERANCE * px;
     let prim = match &item.prim {
         Prim::Fill { polys, paint } => {
@@ -218,7 +230,7 @@ mod tests {
             class: 0,
             blend: topo_core::style::Blend::Normal,
             bbox: tile,
-            prim: Prim::Fill { polys: vec![vec![ring]], paint: topo_core::scene::Paint::Solid(topo_core::style::Rgba([0, 0, 0, 255])) },
+            prim: Prim::Fill { polys: vec![vec![ring]], paint: Paint::Solid(topo_core::style::Rgba([0, 0, 0, 255])) },
         };
         let mut scene = Scene { items: vec![item], ..Scene::default() };
         widen_edges(&mut scene, &tile, 50.0);

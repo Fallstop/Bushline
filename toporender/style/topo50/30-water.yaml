@@ -67,6 +67,16 @@ layers:
   - id: water_line
     source: topo.water_line
     rules:
+      # The weights of rivers differ by a hair, too little to print, to tell the watch
+      # which have a name. See "What print hides" in ../README.md before changing them.
+      - name: river_great
+        when: type = 'river' and contains(name, 'River')
+        draw:
+          - {z: 330, blend: overprint, line: {color: ink_blue, width: 0.2602, cap: round}}
+      - name: river_named
+        when: type = 'river' and name is not null
+        draw:
+          - {z: 330, blend: overprint, line: {color: ink_blue, width: 0.2601, cap: round}}
       - name: river
         when: type = 'river'
         draw:

@@ -141,6 +141,11 @@ impl Painter<'_> {
 
     /// Run `draw` on each pixmap `color` affects, with the paint for that pixmap.
     pub fn each(&self, canvas: &mut Canvas, color: Rgba, item: &Item, mut draw: impl FnMut(&mut Pixmap, &Paint)) {
+        let (plate, coverage) = self.scene.inks.assign(color);
+        // Printing no ink changes nothing, and erasing with none (white) clears nothing.
+        if coverage == 0 && item.blend != Blend::Normal {
+            return;
+        }
         if self.mode == Mode::ClassId {
             let id = item.class + 1;
             let mut p = Paint::default();
@@ -148,18 +153,13 @@ impl Painter<'_> {
             p.anti_alias = false;
             return draw(&mut canvas.pms[0], &p);
         }
-        let (plate, coverage) = self.scene.inks.assign(color);
         match item.blend {
-            // Printing no ink changes nothing.
-            Blend::Multiply if coverage == 0 => {}
             Blend::Multiply => draw(&mut canvas.pms[plate as usize / 3], &plate_paint(plate as usize / 3, plate, coverage, true, self.aa)),
             Blend::Normal => {
                 for i in 0..2 {
                     draw(&mut canvas.pms[i], &plate_paint(i, plate, coverage, false, self.aa));
                 }
             }
-            // Erasing with no ink (white) clears nothing.
-            Blend::Erase if coverage == 0 => {}
             Blend::Erase => {
                 // Darken is a per-channel minimum: zero the plate's channel, keep the rest.
                 let mut rgb = [255u8; 3];
