@@ -3,7 +3,7 @@ top = '.'
 out = 'build'
 
 # The face takes only what it needs of the shared code.
-COMMON = ['cells', 'geo', 'glyphs', 'ink', 'labels', 'link', 'map', 'sky', 'store', 'theme', 'tile', 'words']
+COMMON = ['cells', 'geo', 'glyphs', 'ink', 'labels', 'link', 'map', 'sky', 'slots', 'store', 'theme', 'tile', 'words']
 
 
 def options(ctx):
