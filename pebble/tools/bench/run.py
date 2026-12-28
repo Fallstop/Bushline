@@ -87,7 +87,7 @@ def main():
             command, env = ["pebble", "install", "--adb", "--logs", built], os.environ
         else:
             name = f"bench-{os.getpid()}"
-            env = {**os.environ, "EMU_ICOUNT": "2"}
+            env = {**os.environ, "EMU_ICOUNT": "2", "EMU_ROOT": folder}
             emulator = [sys.executable, str(PEBBLE / "tools/emulator/emu.py"), name]
             command = [*emulator, "install", str(to), "follow", str(PATIENCE)]
         try:
