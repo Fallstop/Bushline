@@ -32,6 +32,7 @@ import nz.bushline.app.share.rememberGpxShare
 import nz.bushline.app.theme.Icons
 import nz.bushline.app.tracking.SavedLine
 import nz.bushline.app.tracking.SectionDraft
+import nz.bushline.app.watch.WatchShow
 import nz.bushline.shared.format.Units
 import nz.bushline.shared.geo.BoundingBox
 import nz.bushline.shared.plan.LegMode
@@ -88,7 +89,7 @@ fun ColumnScope.SavedRoutePage(id: String, state: ShellState, doc: DocSnapshot?,
             })
             RoundIcon(Icons.Share, "Share ${r.name} as GPX", { export.route(r) })
             RoundIcon(Icons.Frame, "Show the whole route", { r.bounds?.let(actions.frame) })
-            MoreMenu(r.name, buildList {
+            MoreMenu(r.name, showOnWatch(live, actions) { WatchShow.Wish.of(r) } + buildList {
                 if (offline.configured) add(MenuChoice("Download map", Icons.Download) {
                     r.bounds?.let { scope.launch { openTripMap(r.name, it, offline, actions) { parts } } }
                 })
@@ -174,6 +175,7 @@ fun ColumnScope.WalkPage(id: String, state: ShellState, doc: DocSnapshot?, actio
             if (w.distance >= 1.0) SavedFollowButton(state, actions, live, busy) { near -> SavedLine.walk(w, near) }
             ActionButton("Share GPX", Icons.Share, primary = w.distance < 1.0, onClick = { export.walk(w) })
             RoundIcon(Icons.Frame, "Show the whole walk", { bounds?.let(actions.frame) })
+            if (w.finished && w.distance >= 1.0) showOnWatch(live, actions) { WatchShow.Wish.of(w) }.forEach { RoundIcon(it.icon, it.label, it.onClick) }
         }
         if (busy && w.distance >= 1.0) Note("End the walk you're recording to follow this.")
         if (!w.finished && w.fixCount > 0) Note("This recording stopped unexpectedly. The last saved position is where it ends.")
