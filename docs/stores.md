@@ -54,9 +54,8 @@ Ready: the bundle, listing, privacy policy and the answers below. Left, for the 
 
 F-Droid needs public source under a free licence, and builds the app from it. Ready: the licence, the `fdroid` channel, the listing, no Google libraries, and an APK without Google's encrypted dependency list. [`tooling/fdroid/nz.bushline.app.yml`](../tooling/fdroid/nz.bushline.app.yml) is a draft of the recipe. Left:
 
-1. Publish the first tag that contains this channel, and put its commit in the recipe.
-2. Fill in the map server's address, which is kept out of this repository.
-3. Fork [fdroiddata](https://gitlab.com/fdroid/fdroiddata), add the recipe as `metadata/nz.bushline.app.yml`, run its CI and open a merge request.
+1. Fill in the map server's address, which is kept out of this repository.
+2. Fork [fdroiddata](https://gitlab.com/fdroid/fdroiddata), add the recipe as `metadata/nz.bushline.app.yml`, run its CI and open a merge request.
 
 What reviewers are likely to ask about:
 
