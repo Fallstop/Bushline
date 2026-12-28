@@ -12,21 +12,26 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import nz.bushline.app.BuildConfig
+import nz.bushline.app.BushlineApplication
 import nz.bushline.app.shell.LiveUi
 import nz.bushline.app.shell.PageNav
 import nz.bushline.app.shell.PeekArea
 import nz.bushline.app.shell.ShellState
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Type
+import nz.bushline.shared.tracking.SessionState
 
 /**
- * About Bushline: the version, then every credit the app owes, in one place. Map data comes first
+ * About Bushline: the version and its updates, then every credit the app owes, in one place. Map data comes first
  * because the credit line under the map opens this page.
  */
 @Composable
 fun ColumnScope.AboutPage(state: ShellState, live: LiveUi, nav: PageNav) {
-    PeekArea { Header("About Bushline", "Version ${BuildConfig.VERSION_NAME} · maps for your own hikes in Aotearoa New Zealand", nav) }
+    PeekArea { Header("About Bushline", "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD}) · maps for your own hikes in Aotearoa New Zealand", nav) }
+    val updates = (LocalContext.current.applicationContext as BushlineApplication).graph.updates
+    if (updates != null) UpdateSection(updates, walking = live.recording?.let { it.state != SessionState.STOPPED } ?: false)
     Part("Map data and licences")
     MapSources(state, live)
     Part("Open-source software")

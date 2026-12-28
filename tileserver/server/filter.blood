@@ -1,0 +1,50 @@
+namespace tiles
+
+/// The name that log lines are sent under.
+pub const LOG_TARGET: str = "bushline_tiles::routes"
+
+/// What the log has: requests, and failures of the store.
+@derive(Copy, Eq, Show)
+pub enum Loud { Nothing, Failures, All }
+
+/// Read a filter: levels and `target=level` with commas between them, such as `warn` or `info,bushline_tiles=off`. Of those for
+/// this server's lines the one with the longest target counts, and of equals the last. A filter that cannot be read is `info`.
+pub fn Loud.of(filter: str) -> Loud {
+    let loud: Loud = .Nothing
+    let longest: u64 = 0
+    let at: u64 = 0
+    while next_part(filter, ',', mut at) is .Some(part) {
+        if part.is_empty() { continue }
+        let text = part.trim_view()
+        if !filter_starts_well(text) { return .All }
+        let mark = text.find("=") ?? text.len()
+        let target: view str = text[..mark]
+        let level = if mark < text.len() { filter_level(text[mark + 1..]) ?? return .All } else { filter_level(target) ?? .All }
+        let names_level = mark == text.len() && filter_level(target) is .Some(_)
+        // `target[span]` is about something no line here has.
+        if target.contains("[") {
+            if target.contains("]") { continue } else { return .All }
+        }
+        let length = if names_level { 0 } else { target.len() }
+        if (names_level || LOG_TARGET.starts_with(target)) && length >= longest {
+            loud = level
+            longest = length
+        }
+    }
+    loud
+}
+
+priv fn filter_starts_well(text: view str) -> bool {
+    let bytes: [u8] = text
+    if bytes.is_empty() { return false }
+    let b = bytes[0]
+    b >= '0' && b <= ':' || b >= 'A' && b <= '[' || b >= 'a' && b <= 'z' || b == '_' || b == '-' || b >= 128
+}
+
+/// What a level by its name or number lets through. A target with nothing after its `=` lets everything through.
+priv fn filter_level(name: view str) -> Option<Loud> {
+    for one in ["off", "error", "0", "1"] { if name.eq_ignore_ascii_case(one) { return .Some(.Nothing) } }
+    for one in ["warn", "2"] { if name.eq_ignore_ascii_case(one) { return .Some(.Failures) } }
+    for one in ["", "info", "debug", "trace", "3", "4", "5"] { if name.eq_ignore_ascii_case(one) { return .Some(.All) } }
+    .None
+}

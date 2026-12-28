@@ -1,0 +1,51 @@
+namespace tiles
+
+/// Put the photos of a folder into the store. They have to be the ones the dataset's files link to, `linked`: a photo
+/// more would be kept for nothing, and one less would be a broken link. Answers what the dataset says of them and its
+/// media index.
+pub fn MediaConfig.publish(m: MediaConfig, store: str, linked: Set<Tag>) -> (MediaRecord, str)
+    needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let found = std.sys.Fs.list_lossless(m.dir) catch { e => fail StoreError { what: "media directory ${m.dir}", cause: "${e.kind}" } }
+    ensure(found.invalid.is_empty(), "unexpected media file with a name that is not UTF-8")?
+    let photos: Vec<Photo> = []
+    let have: Set<Tag> = Set.new()
+    for entry in found.entries {
+        let photo = media_put(m.dir, entry.name, store)?
+        let _ = have.insert(photo.tag)
+        photos.push(photo)
+    }
+    ensure(photos.len() >= 1 && photos.len() <= MOST_PHOTOS, "a media directory needs 1-$MOST_PHOTOS objects")?
+    if media_beyond(linked, have) is .Some(tag) { fail StoreError { what: "dataset links media object ${tag.hash()}, which the media directory lacks" } }
+    if media_beyond(have, linked) is .Some(tag) { fail StoreError { what: "media object ${tag.hash()} is not linked from any dataset file" } }
+    photos.sort_by({ a, b => std.bytes.cmp(a.tag.digest, b.tag.digest) })
+    let index = std.json.encode(photos)
+    let total: u64 = 0
+    for p in photos { total += p.bytes }
+    (MediaRecord { bytes: total, format: "avif", index: Sealed { bytes: index.len(), sha256: Tag.of(index) }, objects: photos.len() }, index)
+}
+
+priv fn media_put(dir: str, name: str, store: str) -> Photo needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    let named = Named.of(name) ?? fail StoreError { what: "unexpected media file $name" }
+    ensure(named.kind is .Photo, "unexpected media file $name")?
+    let (bytes, _) = read_stamped("$dir/$name", PHOTO_LIMIT) catch {
+        std.sys.IoError { kind, .. } => fail StoreError { what: "media object $name", cause: "$kind" },
+        StoreError { what: cause, .. } => fail StoreError { what: "media object $name", cause },
+    }
+    ensure(Tag.of(bytes) == named.tag && media_is_avif(bytes), "media object $name is not the AVIF its name hashes to")?
+    let there = std.sys.Fs.read(named.path(store)) ?? []
+    if there != bytes { save_file(named.path(store), bytes)? }
+    Photo { tag: named.tag, bytes: bytes.len() }
+}
+
+/// Whether the file starts the way an AVIF does, with one picture or several.
+priv fn media_is_avif(b: [u8]) -> bool { b.len > 12 && (b[4..12] == b"ftypavif" || b[4..12] == b"ftypavis") }
+
+/// The first tag of `these` that is not in `those`.
+priv fn media_beyond(these: Set<Tag>, those: Set<Tag>) -> Option<Tag> {
+    let first: Option<Tag> = .None
+    for tag in these.items() {
+        if those.contains(tag) { continue }
+        first = if first is .Some(f) && std.bytes.cmp(f.digest, tag.digest) is .Less { first } else { .Some(tag) }
+    }
+    first
+}

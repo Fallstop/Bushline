@@ -1,0 +1,100 @@
+namespace tiles.bench
+
+/// One answer.
+@derive(Copy)
+pub struct Sample { class: u32, status: u16, bytes: u64, ns: u64 }
+
+/// What came of some requests.
+pub struct Tally { samples: Vec<Sample> = [], errors: u64 = 0 }
+
+/// What a run is printed as.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Report {
+    /// By what the server has to do for them.
+    pub classes: Map<str, ClassReport>
+    pub concurrency: u64
+    pub elapsed_seconds: f64
+    pub errors: u64
+    pub label: str
+    pub megabytes_per_second: f64
+    pub milliseconds: Spread
+    pub protocol: str
+    pub requests: u64
+    pub requests_per_second: f64
+    pub response_bytes: u64
+    pub server: Option<ServerReport>
+    pub statuses: Map<str, u64>
+    pub warmup_requests: u64
+}
+
+@derive(Copy, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ClassReport { pub mean_bytes: u64, pub milliseconds: Spread, pub requests: u64 }
+
+@derive(Copy, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ServerReport {
+    pub cpu_microseconds_per_request: f64
+    pub cpu_seconds: f64
+    @std.Json(rename: "peakResidentKiB")
+    pub peak_resident_kib: u64
+    @std.Json(rename: "residentKiB")
+    pub resident_kib: u64
+}
+
+/// Times from a request to the end of its answer.
+@derive(Copy, std.Json)
+pub struct Spread { pub max: f64, pub p50: f64, pub p90: f64, pub p99: f64, pub p999: f64 }
+
+/// Of at least one time.
+pub fn Spread.of(mut ns: Vec<u64>) -> Spread {
+    ns.sort()
+    Spread { max: spread_at(ns, 1.0), p50: spread_at(ns, 0.5), p90: spread_at(ns, 0.9), p99: spread_at(ns, 0.99), p999: spread_at(ns, 0.999) }
+}
+
+/// The time that a `share` of all, which are in order, did not take longer than, in milliseconds.
+priv fn spread_at(ns: [u64], share: f64) -> f64 { ns[((ns.len() - 1).to_f64() * share).to_u64()].to_f64() / 1e6 }
+
+/// What the server has to do for a path: `tile:<layer>`, `object`, `cells`, or `metadata`.
+pub fn class_of(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() < 3 || parts[1] != "v1" { return "metadata" }
+    if parts[2] == "o" { return "object" }
+    if parts.len() > 5 && parts[2] == "r" {
+        if parts[4] == "t" { return "tile:${parts[5]}" }
+        if parts.len() == 7 && parts[4] == "layers" && parts[6] == "cells.json" { return "cells" }
+    }
+    "metadata"
+}
+
+/// Put the samples of a run together. `names` are the classes by number.
+pub fn Report.of(tally: Tally, names: Vec<str>, seconds: f64) -> Report fails { Unfit } {
+    if tally.samples.is_empty() { fail Unfit { what: "every request failed" } }
+    let statuses: Map<str, u64> = Map.new()
+    let all: Vec<u64> = []
+    let bytes: u64 = 0
+    for s in tally.samples {
+        statuses.insert("${s.status}", (statuses.get_cloned("${s.status}") ?? 0) + 1)
+        all.push(s.ns)
+        bytes += s.bytes
+    }
+    let classes: Map<str, ClassReport> = Map.new()
+    for class in 0..names.len() {
+        let ns: Vec<u64> = []
+        let sum: u64 = 0
+        for s in tally.samples {
+            if s.class.to_u64() != class { continue }
+            ns.push(s.ns)
+            sum += s.bytes
+        }
+        let n = ns.len()
+        if n > 0 { classes.insert(names[class].clone(), ClassReport { mean_bytes: sum / n, milliseconds: Spread.of(mut ns), requests: n }) }
+    }
+    let n = tally.samples.len()
+    Report {
+        classes: move classes, concurrency: 0, elapsed_seconds: seconds, errors: tally.errors, label: "", megabytes_per_second: bytes.to_f64() / 1e6 / seconds,
+        milliseconds: Spread.of(mut all), protocol: "", requests: n, requests_per_second: n.to_f64() / seconds, response_bytes: bytes, server: .None,
+        statuses: move statuses, warmup_requests: 0,
+    }
+}

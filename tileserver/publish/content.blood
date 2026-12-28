@@ -1,0 +1,66 @@
+namespace tiles
+
+// What is asked of a dataset's file, which is GeoJSON. It can have 64 MiB, so it is looked through where it lies.
+
+/// The JSON of those members of an object that matter, each empty if it is missing. Of one given twice the last counts.
+@derive(Copy)
+priv struct Members { kind: [u8] = b"", features: [u8] = b"", id: [u8] = b"", properties: [u8] = b"" }
+
+/// The members of `json` if it is an object, and none of any other value. It has to be good JSON to its end.
+priv fn content_members(json: [u8]) -> Members fails { std.json.Bad } {
+    let p = std.json.Pull.with_surrogates(json, .Reject)
+    let found = Members {}
+    if p.peek_kind()? is .Object {
+        let scratch = std.bytes.Bytes.new()
+        p.enter_object()?
+        while p.next_field_key_bytes(mut scratch)? is .Some(key) {
+            let name = std.bytes.to_str(key) ?? ""
+            let length = p.read_raw()?.len
+            let value = json[p.offset() - length..p.offset()]
+            match name {
+                "type" => { found.kind = value },
+                "features" => { found.features = value },
+                "id" => { found.id = value },
+                "properties" => { found.properties = value },
+                _ => {},
+            }
+        }
+    } else { p.skip_value()? }
+    if !p.at_end() { fail std.json.Bad { at: p.offset(), expected: "the end", found: .Str } }
+    found
+}
+
+/// The string `json` is, if it is one.
+priv fn content_text(json: [u8]) -> Option<str> { try { .Some(std.json.Cursor.new(json).as_str()?) } catch { std.json.Bad { .. } => .None } }
+
+/// How many features the file has. It has to be a FeatureCollection whose features each have an id of their own, by
+/// which clients know them, and properties.
+pub fn content_features(json: [u8]) -> u64 fails { StoreError, std.json.Bad } {
+    let all = content_members(json)?
+    ensure(content_text(all.kind) == .Some("FeatureCollection"), "not a FeatureCollection")?
+    ensure(all.features.starts_with(b"["), "features missing")?
+    let ids: Set<str> = Set.new()
+    let p = std.json.Pull.new(all.features)
+    p.enter_array()?
+    while p.next_elem_kind()? is .Some(_) {
+        let feature = content_members(p.read_raw()?)?
+        ensure(content_text(feature.kind) == .Some("Feature"), "feature without type Feature")?
+        let id = content_text(feature.id) ?? fail StoreError { what: "feature without a string id" }
+        if !ids.insert(id.clone()) { fail StoreError { what: "duplicate feature id $id" } }
+        if !feature.properties.starts_with(b"{") { fail StoreError { what: "feature $id has no properties" } }
+    }
+    ids.len()
+}
+
+/// Add the photos to `into` that the file has links to, wherever they stand in it.
+pub fn content_photos(json: [u8], mut into: Set<Tag>) {
+    let lead: str = "/v1/o/"
+    let length = 64 + Kind.Photo.suffix().len()
+    let at: u64 = 0
+    loop {
+        at = std.bytes.find(json, at, json.len, lead) + lead.len()
+        if at + length > json.len { return }
+        let name = std.bytes.to_str(json[at..at + length]) ?? continue
+        if Named.of(name) is .Some(photo) { let _ = into.insert(photo.tag) }
+    }
+}

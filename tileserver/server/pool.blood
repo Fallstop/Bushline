@@ -1,0 +1,61 @@
+namespace tiles
+
+/// Threads that wait for the disk so that the server does not have to. They get whole jobs and give whole results;
+/// nothing is shared with them.
+pub linear struct Pool {
+    priv jobs: std.sync.Channel<Job>
+    priv done: std.sync.Channel<Done>
+    priv threads: Vec<std.sys.Thread<()>>
+}
+
+priv linear struct Hand { jobs: std.sync.Receiver<Job>, done: std.sync.Sink<Done>, waker: std.sys.Waker }
+
+priv const STACK_BYTES: u64 = 1024 * 1024
+
+/// `waker` is woken whenever a result is ready.
+pub fn Pool.start(count: u64, waker: std.sys.Waker) -> Pool needs { std.sys.Threads, std.sys.Fs } fails { std.sys.IoError } {
+    let pool = Pool { jobs: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), threads: [] }
+    for _ in 0..count {
+        let hand = pool.jobs.with_receiver { r => Hand { jobs: r.share(), done: pool.done.sink(), waker: waker.share() } }
+        let options = std.sys.Thread.Options { name: .Some("disk"), stack_bytes: .Some(STACK_BYTES) }
+        match move std.sys.Thread.spawn(move hand, options, { move h => h.work() }) {
+            .Ok(t) => pool.threads.push(move t),
+            .Err(e) => {
+                let std.sys.Thread.SpawnError { arg, error } = move e
+                arg.retire()
+                pool.stop()
+                fail error
+            },
+        }
+    }
+    pool
+}
+
+priv fn Hand.work(move h: Hand) needs { std.sys.Fs } {
+    let scratch = std.bytes.Bytes.new()
+    while (try h.jobs.recv()).ok() is .Some(job) {
+        let _ = h.done.send(job.run(mut scratch))
+        h.waker.wake()
+    }
+    h.retire()
+}
+
+priv fn Hand.retire(move h: Hand) {
+    let Hand { jobs, done, waker } = move h
+    jobs.release()
+    done.release()
+    waker.release()
+}
+
+pub fn Pool.give(p: Pool, move job: Job) { let _ = p.jobs.send(move job) }
+
+pub fn Pool.finished(p: Pool, mut out: Vec<Done>) { let _ = p.done.drain(mut out) }
+
+/// Let the threads finish what they have and end.
+pub fn Pool.stop(move p: Pool) {
+    let Pool { jobs, done, threads } = move p
+    jobs.close()
+    for t in move threads { t.join() }
+    jobs.release()
+    done.release()
+}

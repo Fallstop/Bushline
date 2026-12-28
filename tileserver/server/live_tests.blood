@@ -1,0 +1,94 @@
+namespace tiles
+
+priv const LIVE: str = "/v1/live/doc-alerts.json"
+
+/// What the job that watches for alerts writes.
+priv fn alerts(checked: str) -> str {
+    let hut = "{\"type\":\"Feature\",\"id\":\"doc:HUT-A\",\"geometry\":null,\"properties\":{\"kind\":\"hut\",\"alerts\":[{\"heading\":\"Bridge out\"}]}}"
+    "{\"schemaVersion\":1,\"dataset\":\"doc-guide\",\"checkedAt\":\"$checked\",\"features\":[${"$hut,".repeat(19)}$hut]}"
+}
+
+priv fn put_live(dir: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$dir/live")?
+    std.sys.Fs.write_atomic("$dir/live/doc-alerts.json", text)?
+}
+
+test "alerts change without a release" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("r1").write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let absent = r.get(LIVE)?
+        assert absent.status == 404 && absent.says("cache-control") == "no-store"
+
+        let first = alerts("2026-11-27T16:05:12Z")
+        put_live(dir, first)?
+        let a = r.get(LIVE)?
+        let tag = a.says("etag")
+        assert a.status == 200 && a.says("cache-control") == "no-cache" && a.says("content-type") == "application/json"
+        assert a.says("vary") == "accept-encoding" && tag == etag_of(first) && Tag.of(a.body) == Tag.of(first)
+        let same = r.ask("GET", LIVE, "If-None-Match: $tag\r\n")?
+        assert same.status == 304 && same.says("cache-control") == "no-cache"
+        let packed = r.ask("GET", LIVE, "Accept-Encoding: gzip\r\n")?
+        assert packed.says("content-encoding") == "gzip" && packed.says("etag") != tag
+        assert Tag.of(std.compress.gzip.decompress(packed.body, 1 << 20)?) == Tag.of(first)
+        assert r.ask("GET", LIVE, "Accept-Encoding: gzip\r\nIf-None-Match: ${packed.says("etag")}\r\n")?.status == 304
+        assert r.ask("HEAD", LIVE, "")?.says("content-length") == "${first.len()}"
+
+        // The next request after the change sees it.
+        let second = alerts("2026-11-28T16:05:12Z")
+        put_live(dir, second)?
+        let b = r.ask("GET", LIVE, "If-None-Match: $tag\r\n")?
+        assert b.status == 200 && Tag.of(b.body) == Tag.of(second)
+        for other in ["/v1/live/other.json", "$LIVE/x", "/v1/live/", "$LIVE?x"] { assert r.status(other)? == 404 }
+        std.sys.Fs.remove("$dir/live/doc-alerts.json")?
+        assert r.status(LIVE)? == 404
+    }
+}
+
+test "a live file that is not one is not served" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        Stock.plain("r1").write(dir)?
+        let r = Running.start(dir)?
+        defer r.stop()
+        let good = alerts("2026-11-27T16:05:12Z")
+        for bad in [
+            "not json", "[1]", "{\"schemaVersion\":2,\"dataset\":\"doc-guide\"}", "{\"schemaVersion\":1,\"dataset\":\"doc\"}",
+            "$good${" ".repeat(LIVE_LIMIT + 1 - good.len())}",
+        ] {
+            put_live(dir, bad)?
+            for _ in 0..2 {
+                let a = r.get(LIVE)?
+                assert a.status == 503 && a.says("cache-control") == "no-store" && a.body.is_empty()
+            }
+        }
+        assert r.status("/v1/release")? == 200
+        put_live(dir, "$good${" ".repeat(LIVE_LIMIT - good.len())}")?
+        assert r.status(LIVE)? == 200
+        // Neither is what is no file of its own.
+        let place = "$dir/live/doc-alerts.json"
+        std.sys.Fs.remove(place)?
+        std.sys.Fs.make_dir_all(place)?
+        assert r.status(LIVE)? == 503
+        std.sys.Fs.remove_tree(place)?
+        std.sys.Fs.write_atomic("$dir/elsewhere.json", good)?
+        std.sys.Fs.symlink("$dir/elsewhere.json", place)?
+        assert r.status(LIVE)? == 503
+    }
+}
+
+test "alerts are served when there is no release" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let r = Running.start(dir)?
+        defer r.stop()
+        assert r.status("/v1/release")? == 503
+        put_live(dir, alerts("2026-11-27T16:05:12Z"))?
+        assert r.status(LIVE)? == 200
+    }
+}

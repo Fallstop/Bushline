@@ -1,0 +1,106 @@
+namespace tiles.bench
+
+test "a path has the class of the work behind it" {
+    assert class_of("/v1/r/2026.12/t/osm/12/4000/2500") == "tile:osm"
+    assert class_of("/v1/r/2026.12/layers/osm/cells.json") == "cells"
+    assert class_of("/v1/r/2026.12/layers/osm.json") == "metadata"
+    assert class_of("/v1/o/${"a".repeat(64)}.pmtiles") == "object"
+    for other in ["/v1/release", "/healthz", "/", "/v1/r/a/t"] { assert class_of(other) == "metadata" }
+}
+
+test "a spread is of the times in order" {
+    let ns: Vec<u64> = []
+    for i in 0..1001 { ns.push((1000 - i) * 1_000_000) }
+    let s = Spread.of(mut ns)
+    assert s.p50 == 500.0 && s.p90 == 900.0 && s.p99 == 990.0 && s.p999 == 999.0 && s.max == 1000.0
+    let single: Vec<u64> = [2_500_000]
+    let one = Spread.of(mut single)
+    assert one.p50 == 2.5 && one.max == 2.5
+}
+
+test "the head of an answer says how much follows" {
+    assert answer_head(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nETag: \"a\"\r\n")? == (200, 12)
+    assert answer_head(b"HTTP/1.1 206 Partial Content\r\netag: \"a\"\r\ncontent-length:7\r\n")? == (206, 7)
+    assert answer_head(b"HTTP/1.1 204 No Content\r\n")? == (204, 0)
+    for bad in ["HTTP/1.1 200 OK\r\n", "HTTP/1.1 200 OK\r\ncontent-length: x\r\n", "HTTP/2 200\r\ncontent-length: 1\r\n", "HTTP/1.1 ?00 OK\r\ncontent-length: 1\r\n"] {
+        assert (try answer_head(bad)).is_err()
+    }
+}
+
+test "an origin is an address and a port" {
+    assert "${origin_of("http://127.0.0.1:8098")?}" == "127.0.0.1:8098"
+    assert "${origin_of("http://localhost:80")?}" == "127.0.0.1:80"
+    for bad in ["127.0.0.1:8098", "https://127.0.0.1:1", "http://tiles.example:1", "http://127.0.0.1"] { assert (try origin_of(bad)).is_err() }
+}
+
+test "a list has its paths in order, by class" {
+    let t = targets_of("/v1/release\n\n# not a path\n/v1/r/a/t/osm/1/0/0\n/healthz\n")?
+    assert t.all.map({ x => x.path.clone() }) == ["/v1/release", "/v1/r/a/t/osm/1/0/0", "/healthz"]
+    assert t.all.map({ x => x.class }) == [0, 1, 0] && t.classes == ["metadata", "tile:osm"]
+    assert (try targets_of("# nothing\n")).is_err()
+}
+
+test "what a process used is read from what Linux says of it" {
+    assert usage_ticks("7 (a) b ) S 1 7 7 0 -1 4194560 100 0 0 0 250 50 9 9 20 0 1") == 300
+    assert usage_ticks("7 (a) S 1") == 0
+    assert usage_kib("Name:\ta\nVmHWM:\t    6100 kB\nVmRSS:\t    5012 kB\n", "VmRSS:") == 5012
+    provide { std.sys.Host } {
+        let here = usage_of(std.os.current_pid())
+        assert here is .Some(u) && u.resident_kib > 0 && u.peak_kib >= u.resident_kib
+        assert usage_of(4_294_967_295).is_none()
+    }
+}
+
+test "a list is drawn from a store, the same for the same seed, and a server answers it" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, tiles.Kernel } {
+        let dir = tiles.stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        tiles.Stock.plain("r1").write(dir)?
+        sample(dir, Wanted { viewports: 40, seed: 7 }, "$dir/a.txt", .Some("$dir/objects.txt"))?
+        sample(dir, Wanted { viewports: 40, seed: 7 }, "$dir/b.txt", .None)?
+        sample(dir, Wanted { viewports: 40, seed: 8 }, "$dir/c.txt", .None)?
+        let list = std.sys.Fs.read_text("$dir/a.txt")?
+        assert list == std.sys.Fs.read_text("$dir/b.txt")? && list != std.sys.Fs.read_text("$dir/c.txt")?
+        let targets = targets_of(list)?
+        let all = targets.all.len()
+        let tiles_asked = targets.all.filter({ t => t.path.contains("/t/osm/") }).len()
+        assert tiles_asked == 480 && all > 480
+        let objects = std.sys.Fs.read_text("$dir/objects.txt")?.lines().filter({ l => !l.is_empty() })
+        assert !objects.is_empty() && objects.all({ o => (std.sys.Fs.read(o) ?? []).len() > 100 })
+
+        let r = tiles.Running.start(dir)?
+        defer r.stop()
+        for h2 in [false, true] {
+            let order = Order {
+                origin: std.sys.SocketAddr.localhost(r.port), targets: targets_of(list)?, concurrency: 3, requests: .Some(all + 5), warmup: 10, h2, server: .None,
+            }
+            let report = measure(move order, "a label")?
+            assert report.requests == all + 5 && report.errors == 0 && report.warmup_requests == 10 && report.label == "a label"
+            assert report.classes.get_view("tile:osm") is .Some(c) && c.requests >= 480 && report.classes.contains_str("metadata")
+            assert report.statuses.get_cloned("200").is_some() && report.statuses.get_cloned("204").is_some() && report.statuses.len() == 2
+            let text = std.json.encode(report)
+            for key in ["warmupRequests", "requestsPerSecond", "megabytesPerSecond", "elapsedSeconds", "responseBytes", "p999"] { assert text.contains("\"$key\":") }
+        }
+    }
+}
+
+test "memory is named as the scripts read it" {
+    let text = std.json.encode(ServerReport { cpu_microseconds_per_request: 1.5, cpu_seconds: 2.0, peak_resident_kib: 3, resident_kib: 4 })
+    assert text == "{\"cpuMicrosecondsPerRequest\":1.5,\"cpuSeconds\":2.0,\"peakResidentKiB\":3,\"residentKiB\":4}"
+}
+
+test "a server that is not there is an error and not a result" {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        // A port that was free a moment ago.
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(listener) ?? 0
+        std.sys.Net.close_quiet(move listener)
+        for h2 in [false, true] {
+            let order = Order {
+                origin: std.sys.SocketAddr.localhost(port), targets: targets_of("/healthz\n")?, concurrency: 1, requests: .Some(3), warmup: 0, h2, server: .None,
+            }
+            let report: Option<Report> = try measure(move order, "")
+            assert report.is_none()
+        }
+    }
+}

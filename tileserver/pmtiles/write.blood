@@ -1,0 +1,124 @@
+namespace tiles
+
+// New archives have one form: the same tiles make the same bytes, whatever archive they are taken from. An archive that
+// did not change since the last release is so the same object.
+
+/// What stands before the tiles of a new archive, and what the archive is with them.
+pub struct Front { pub bytes: Vec<u8>, pub size: u64, pub min_zoom: u8, pub max_zoom: u8 }
+
+/// The most bytes of a root directory that lies with the header in the first read.
+priv const LARGEST_ROOT: u64 = ARCHIVE_HEAD_BYTES - HEADER_BYTES
+/// Entries in a leaf, at first and at most. They double until the root is small enough.
+priv const FEWEST_IN_LEAF: u64 = 256
+priv const MOST_IN_LEAF: u64 = 262144
+
+/// The front of an archive with `tiles`, which are single, by id, and follow it in this order. What they are is said by
+/// `source`, the header of the archive they come from; `metadata` is JSON.
+pub fn archive_front(source: Header, tiles: [Entry], metadata: [u8]) -> Front fails { BadArchive } {
+    let placed: Vec<Entry> = Vec.with_capacity(tiles.len())
+    let reaches: [Reach; 32] = [Reach {}; 32]
+    let length: u64 = 0
+    for t in tiles {
+        let spot = Spot.of(t.id) ?? fail BadArchive { what: "tile outside archive zoom range" }
+        write_cover(mut reaches[spot.z.to_u64()], spot)
+        placed.push(Entry { id: t.id, offset: length, length: t.length, run: 1 })
+        length += t.length
+    }
+    let (root, leaves) = write_directories(placed)?
+    let out: Vec<u8> = Vec.with_capacity(HEADER_BYTES + root.len() + metadata.len() + leaves.len())
+    out.push_bytes(b"PMTiles\x03")
+    let at = HEADER_BYTES
+    for n in [root.len(), metadata.len(), leaves.len(), length] {
+        out.push_u64_le(at)
+        out.push_u64_le(n)
+        at += n
+    }
+    // Tiles, entries and contents: every tile has its own.
+    for _ in 0..3 { out.push_u64_le(tiles.len()) }
+    let (min_zoom, max_zoom) = write_zooms(reaches)
+    // Tiles lie in the order of their ids, and the directories are not packed.
+    out.push_bytes([1, 1, source.tile_compression, source.tile_type, min_zoom, max_zoom])
+    let (west, south, east, north) = write_bounds(reaches)
+    for degrees in [west, south, east, north] { out.push_u32_le(write_degrees(degrees * 1e7)) }
+    out.push(min_zoom)
+    out.push_u32_le(write_degrees((west + east) * 0.5e7))
+    out.push_u32_le(write_degrees((south + north) * 0.5e7))
+    out.push_bytes(root)
+    out.push_bytes(metadata)
+    out.push_bytes(leaves)
+    Front { size: out.len() + length, bytes: move out, min_zoom, max_zoom }
+}
+
+/// The root directory and the leaves it points to. Without leaves the root has the tiles themselves.
+priv fn write_directories(tiles: Vec<Entry>) -> (Vec<u8>, Vec<u8>) fails { BadArchive } {
+    let root = directory_encode(tiles)
+    let leaves: Vec<u8> = []
+    let in_leaf = FEWEST_IN_LEAF
+    while root.len() > LARGEST_ROOT {
+        if in_leaf > MOST_IN_LEAF { fail BadArchive { what: "directory fanout exceeds safety bound" } }
+        leaves.clear()
+        let pointers: Vec<Entry> = []
+        let from: u64 = 0
+        while from < tiles.len() {
+            let to = std.num.min(from + in_leaf, tiles.len())
+            let leaf = directory_encode(tiles.view_of()[from..to])
+            pointers.push(Entry { id: tiles[from].id, offset: leaves.len(), length: leaf.len(), run: 0 })
+            leaves.push_bytes(leaf)
+            from = to
+        }
+        root = directory_encode(pointers)
+        in_leaf *= 2
+    }
+    (root, leaves)
+}
+
+/// The outermost columns and rows of the tiles of one zoom. Without tiles `west` is beyond `east`.
+@derive(Copy)
+priv struct Reach { west: u32 = std.u32.MAX, north: u32 = std.u32.MAX, east: u32 = 0, south: u32 = 0 }
+
+priv fn write_cover(mut r: Reach, spot: Spot) {
+    r.west = std.num.min(r.west, spot.x)
+    r.north = std.num.min(r.north, spot.y)
+    r.east = std.num.max(r.east, spot.x)
+    r.south = std.num.max(r.south, spot.y)
+}
+
+priv fn write_zooms(reaches: [Reach; 32]) -> (u8, u8) {
+    let least: u8 = 31
+    let most: u8 = 0
+    for z in 0u8..32 {
+        let r = reaches[z.to_u64()]
+        if r.west <= r.east {
+            least = std.num.min(least, z)
+            most = z
+        }
+    }
+    (least, most)
+}
+
+/// The west, south, east and north ends of the tiles in degrees.
+priv fn write_bounds(reaches: [Reach; 32]) -> (f64, f64, f64, f64) {
+    let (west, south, east, north): (f64, f64, f64, f64) = (180.0, 90.0, -180.0, -90.0)
+    for z in 0u64..32 {
+        let r = reaches[z]
+        if r.west > r.east { continue }
+        let across = (1u64 << z).to_f64()
+        west = std.f64.min(west, write_longitude(r.west, across))
+        south = std.f64.min(south, write_latitude(r.south + 1, across))
+        east = std.f64.max(east, write_longitude(r.east + 1, across))
+        north = std.f64.max(north, write_latitude(r.north, across))
+    }
+    (west, south, east, north)
+}
+
+/// The longitude of the west edge of column `x`, of `across` columns.
+priv fn write_longitude(x: u32, across: f64) -> f64 { x.to_f64() / across * 360.0 - 180.0 }
+
+/// The latitude of the north edge of row `y`, of `across` rows.
+priv fn write_latitude(y: u32, across: f64) -> f64 {
+    let mercator = std.f64.PI * (1.0 - 2.0 * y.to_f64() / across)
+    std.f64.atan(std.f64.sinh(mercator)) * (180.0 / std.f64.PI)
+}
+
+/// A header's number for so many units of 1e-7 degrees, as the bits of an `i32`.
+priv fn write_degrees(units: f64) -> u32 { std.f64.round(units).to_i32().to_u32() }

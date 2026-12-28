@@ -1,0 +1,48 @@
+namespace tiles
+
+/// Which bytes of a request's target are its path.
+@derive(Copy, Eq, Show)
+pub struct Target {
+    pub from: u64
+    pub to: u64
+    /// There is a query after the path, if only an empty one.
+    pub query: bool
+}
+
+/// Find the path in `text`: a path, a whole URL, or a host alone, for which the path is empty. `None` for what no request may ask for.
+pub fn Target.of(text: [u8]) -> Option<Target> {
+    for b in text { if b <= ' ' || b == 127 { return .None } }
+    if text.is_empty() || !std.bytes.is_valid_utf8(text) { return .None }
+    // A fragment is not part of the path.
+    let end = std.bytes.find_byte(text, 0, text.len(), '#')
+    let from: u64 = 0
+    if text[0] != '/' && text != b"*" {
+        let mark = std.bytes.find(text, 0, end, "://")
+        let whole = mark > 0 && mark < end && target_has_only(text[..mark], "+-.")
+        let host = if whole { mark + 3 } else { 0 }
+        from = std.num.min(std.bytes.find_byte(text, host, end, '/'), std.bytes.find_byte(text, host, end, '?'))
+        if !target_is_host(text[host..from]) || !whole && from < text.len() { return .None }
+    }
+    let to = std.bytes.find_byte(text, from, end, '?')
+    for b in text[from..to] { if b == '<' || b == '>' || b == '`' { return .None } }
+    for b in text[to..end] { if b == '<' || b == '>' || b == '"' { return .None } }
+    .Some(Target { from, to, query: to < end })
+}
+
+/// A name or an address, perhaps with a user before it and a port after it.
+priv fn target_is_host(text: [u8]) -> bool {
+    let open = std.bytes.find_byte(text, 0, text.len(), '[')
+    let close = std.bytes.find_byte(text, 0, text.len(), ']')
+    if open == text.len() && close == text.len() { return !text.is_empty() && target_has_only(text, "!$&'()*+,-.:;=@_~") }
+    open < close && close < text.len() && target_has_only(text[..open], "!$&'()*+,-.:;=@_~")
+        && target_has_only(text[open + 1..close], ":.") && target_has_only(text[close + 1..], ":")
+}
+
+/// Whether there are only letters, digits and `marks` in `text`.
+priv fn target_has_only(text: [u8], marks: [u8]) -> bool {
+    for b in text {
+        let plain = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+        if !plain && std.bytes.find_byte(marks, 0, marks.len(), b) == marks.len() { return false }
+    }
+    true
+}

@@ -147,9 +147,11 @@ jobs:
       - name: App unit tests, lint and debug APK
         run: ./gradlew :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --console=plain
 
-      # Proves R8 and resource shrinking still build; CI has no signing key, so the APK and AAB are unsigned.
+      # Proves R8 and resource shrinking still build, with the updater and without it; CI has no signing key, so the APK and AAB are unsigned.
       - name: Minified release (unsigned)
-        run: ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease -Pbushline.allowUnsignedRelease=true --console=plain
+        run: |
+          ./gradlew :androidApp:assembleRelease -Pbushline.channel=github -Pbushline.allowUnsignedRelease=true --console=plain
+          ./gradlew :androidApp:bundleRelease -Pbushline.channel=play -Pbushline.allowUnsignedRelease=true --console=plain
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -163,25 +165,41 @@ jobs:
           retention-days: 14
 
   tileserver:
-    name: Rust tile server contract
+    name: Tile server and publisher
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: tileserver
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      # tooling/blood.sh fetches the compiler if it is not here. It holds the archive's SHA-256, so a new version has a new key.
+      - name: Blood compiler from an earlier run
+        uses: actions/cache@v6
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+          path: build/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('tooling/blood.sh') }}
+
+      # The lock file has the hash of each.
+      - name: Blood packages from an earlier run
+        uses: actions/cache@v6
         with:
-          workspaces: tileserver
-          cache-on-failure: true
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - run: docker build -t bushline-tiles:test .
+          path: ~/.cache/blood/v1/pkgs
+          key: blood-packages-${{ runner.os }}-${{ hashFiles('tileserver/package.lock') }}
+
+      - name: Checks and tests
+        working-directory: tileserver
+        run: |
+          PATH="$(../tooling/blood.sh):$PATH"
+          blood pkg fetch
+          blood check
+          blood lint
+          blood test
+          uv run --no-project scripts/process-test.py "$(scripts/build.sh)"
+
+      - name: Image, run as the service runs it
+        run: |
+          docker build -f tileserver/Dockerfile -t bushline-tiles:test .
+          tileserver/scripts/docker-smoke.sh bushline-tiles:test
 
   network:
     name: Walking network (format, router and builder)

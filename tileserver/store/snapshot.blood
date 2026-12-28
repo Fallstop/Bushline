@@ -1,0 +1,86 @@
+namespace tiles
+
+/// A JSON body and the hash of it.
+pub struct Document { pub bytes: Vec<u8>, pub tag: Tag }
+
+/// An archive some tiles are in. No tile deeper than `max_zoom` is.
+@derive(Copy, Eq, Show)
+pub struct Source { pub archive: Tag, pub size: u64, pub max_zoom: u8 }
+
+/// The archive of one cell, a tile of the layer's cell zoom and all below it.
+@derive(Copy, Eq, Show)
+pub struct Cell { pub x: u32, pub y: u32, pub source: Source }
+
+pub struct Layer {
+    pub min_zoom: u8
+    pub max_zoom: u8
+    pub cell_zoom: u8
+    pub mime: Mime
+    /// Tiles are kept as gzip and sent so.
+    pub packed: bool
+    /// Has the zooms below `cell_zoom`.
+    pub overview: Option<Source>
+    /// By `x`, then `y`.
+    pub cells: Vec<Cell>
+}
+
+/// One verified view of the releases a store serves. It never changes.
+pub struct Snapshot {
+    /// The current release, then the retained ones.
+    pub releases: Vec<str> = []
+    pub pointer: Vec<u8> = []
+    /// The JSON the server hands out, and which of `documents` a path names.
+    pub documents: Vec<Document> = []
+    pub paths: Map<str, u32> = Map.new()
+    /// By `<release>/t/<layer>`, as in a tile's path.
+    pub layers: Map<str, Layer> = Map.new()
+    /// Every object a release names, and its size.
+    pub objects: Map<Named, u64> = Map.new()
+    /// The files all this was read from, and the version of each.
+    pub sources: Vec<(str, Stamp)> = []
+}
+
+pub fn Format.mime(f: Format) -> Mime { match f { .Avif => .Avif, .Mvt => .Mvt, .Png => .Png, .Webp => .Webp } }
+
+pub fn Layer.cell(l: Layer, x: u32, y: u32) -> Option<Source> {
+    let low: u64 = 0
+    let high = l.cells.len()
+    while low < high {
+        let middle = (low + high) / 2
+        let c = l.cells[middle]
+        if c.x < x || c.x == x && c.y < y { low = middle + 1 } else { high = middle }
+    }
+    if low < l.cells.len() && l.cells[low].x == x && l.cells[low].y == y { .Some(l.cells[low].source) } else { .None }
+}
+
+/// The archive a tile is in, if the layer has one for it.
+pub fn Layer.source(l: Layer, z: u8, x: u32, y: u32) -> Option<Source> {
+    let found = if z < l.cell_zoom { l.overview } else {
+        let up = (z - l.cell_zoom).to_u32()
+        l.cell(x >> up, y >> up)
+    }
+    if found is .Some(s) && z <= s.max_zoom { found } else { .None }
+}
+
+/// Whether every file is still the version the snapshot was read from.
+pub fn Snapshot.unchanged(s: Snapshot) -> bool needs { std.sys.Fs } {
+    for (path, stamp) in s.sources {
+        let now = Stamp.at(path) ?? return false
+        if now != stamp { return false }
+    }
+    true
+}
+
+/// A file with its stamp, taken first and from the same descriptor: a file replaced meanwhile can leave an old
+/// stamp on new bytes, which are then read again, but never a new stamp on old bytes.
+pub fn read_stamped(path: str, limit: u64) -> (Vec<u8>, Stamp) needs { std.sys.Fs } fails { std.sys.IoError, StoreError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let stamp = Stamp.of(std.sys.Fs.stat_fd(fd)?)
+    let out = std.bytes.Bytes.new()
+    while out.len() <= limit {
+        let n = std.sys.Fs.read_some(fd, mut out) catch { e => fail std.sys.io(e.kind, path) }
+        if n == 0 { return (out.into_vec(), stamp) }
+    }
+    fail StoreError { what: "metadata oversized" }
+}

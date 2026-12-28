@@ -1,0 +1,65 @@
+namespace tiles
+
+test "tile ids follow the curve" {
+    assert (Spot { z: 0, x: 0, y: 0 }).id() == 0
+    assert (Spot { z: 12, x: 3423, y: 1763 }).id() == 19078479
+    // A step along the curve goes to a neighbour, which is what makes it a Hilbert curve.
+    let last = Spot { z: 0, x: 0, y: 0 }
+    for id in 0u64..100_000 {
+        let spot = Spot.of(id) ?? fail std.NotFound {}
+        assert spot.id() == id
+        let step = std.num.max(spot.x, last.x) - std.num.min(spot.x, last.x) + std.num.max(spot.y, last.y) - std.num.min(spot.y, last.y)
+        assert spot.z != last.z || step == 1 || id == 0
+        last = spot
+    }
+}
+
+test "ids end with the last tile of zoom 31" {
+    let last = Spot { z: 31, x: std.u32.MAX >> 1, y: 0 }
+    assert Spot.of(last.id()) == .Some(last)
+    assert Spot.of(last.id() + 1) is .None && Spot.of(std.u64.MAX) is .None
+}
+
+test "the front of an archive" {
+    let head: Vec<u8> = Vec.filled(HEADER_BYTES, 0)
+    for (at, byte) in [(8u64, 127u8), (16, 5), (97, 1), (98, 2), (99, 1), (100, 3), (101, 14)] { head[at] = byte }
+    for i in 0u64..8 { head[i] = b"PMTiles\x03"[i] }
+    // -45 degrees, in the south's place.
+    for i in 0u64..4 { head[106 + i] = b"\x80\x8b\x2d\xe5"[i] }
+    let h = Header.read(head, 132)?
+    assert h.root == Section { at: 127, length: 5 } && h.min_zoom == 3 && h.max_zoom == 14
+    assert h.bounds == [0, -450_000_000, 0, 0]
+    assert h.tiles_are()? == (Format.Mvt, Compression.Gzip)
+    assert (try Header.read(head, 131)) is .Err(_)
+    head[99] = 2
+    assert (try Header.read(head, 132)?.tiles_are()) is .Err(_)
+}
+
+priv const SOME: [Entry; 3] = [
+    Entry { id: 5, offset: 0, length: 300, run: 2 },
+    Entry { id: 9, offset: 300, length: 7, run: 1 },
+    Entry { id: 200, offset: 10, length: 1, run: 0 },
+]
+
+test "a directory is read back as it was written, plain and packed" {
+    let raw = directory_encode(SOME)
+    assert directory_decode(raw, .None)? == SOME
+    assert directory_decode(std.compress.gzip.compress(raw), .Gzip)? == SOME
+}
+
+test "a damaged directory is refused" {
+    let raw = directory_encode(SOME)
+    for cut in 0..raw.len() { assert (try directory_decode(raw.view_of()[..cut], .None)) is .Err(_) }
+    raw.push(0)
+    assert (try directory_decode(raw, .None)) is .Err(_)
+    assert (try directory_decode([1, 1, 1, 0, 1], .None)) is .Err(_)
+    assert (try directory_decode([1, 1, 1, 1, 0], .None)) is .Err(_)
+    assert (try directory_decode([255, 255, 255, 255, 255, 255, 255, 255, 255, 2], .None)) is .Err(_)
+}
+
+test "the entry before or at an id is found" {
+    assert directory_find(SOME, 4) is .None
+    assert directory_find(SOME, 5) == .Some(SOME[0])
+    assert directory_find(SOME, 8) == .Some(SOME[0])
+    assert directory_find(SOME, 9999) == .Some(SOME[2])
+}

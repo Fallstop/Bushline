@@ -23,6 +23,7 @@ cd "$here"
 sh scripts/build-topo.sh
 pnpm build
 node scripts/precompress.mjs
+node scripts/release-page.mjs
 # The deploy config adds the domain to the committed one; it stays out of git.
 node -e '
 const fs = require("fs");

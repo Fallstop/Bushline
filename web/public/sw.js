@@ -26,8 +26,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // Licence links are documents of their own. A shared ?doc= link opens the map.
-  if (url.pathname.startsWith('/licences/')) e.respondWith(withOfflineCopy(e.request, e.preloadResponse));
+  // Licence links and the site's pages are documents of their own. A shared ?doc= link opens the map.
+  if (/^\/(licences\/|(download|privacy)$)/.test(url.pathname)) e.respondWith(withOfflineCopy(e.request, e.preloadResponse));
   else if (e.request.mode === 'navigate') e.respondWith(networkFirst(e, '/'));
   else if (POINTERS.has(url.pathname)) e.respondWith(networkFirst(e, url.pathname));
   else if (/^\/(assets\/|glyphs\/|manifest\.webmanifest|icon(?:\.svg|-(?:192|512)\.png)|field-assets\.json)/.test(url.pathname) ||

@@ -22,6 +22,7 @@ export function About() {
         Explore Aotearoa New Zealand on LINZ Topo50, OpenStreetMap and aerial photos, with DOC tracks, huts and campsites. Routes and saved places are stored in this browser. GPX files let you move them between devices.
       </p>
       <p className="note warn">Not field-tested. Don’t rely on Bushline as your only means of navigation, and check DOC for closures and alerts before you go.</p>
+      <p className="t-body"><a href="/download">Get the Android app</a> · <a href="/privacy">Privacy</a></p>
       {!!personal.length && <Section title="Your tile providers">
         {personal.map(l => l.kind === 'tiles' && <Fact key={l.id} k={l.name} v={l.credit || provider(l.url)} />)}
       </Section>}

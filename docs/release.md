@@ -6,9 +6,11 @@ Current Android builds target API 37 and support API 33 and above on arm64-v8a. 
 
 ```sh
 export JAVA_HOME=$HOME/.local/share/bushline/jdk21 ANDROID_HOME=$HOME/Android/Sdk
-./gradlew :androidApp:assembleRelease -Pbushline.apiOrigin=https://… -Pbushline.signingFile=/path/outside/repo/signing.properties
-./gradlew :androidApp:bundleRelease   -Pbushline.apiOrigin=https://… -Pbushline.signingFile=…   # AAB for Play
+./gradlew :androidApp:assembleRelease -Pbushline.channel=github -Pbushline.apiOrigin=https://… -Pbushline.signingFile=/path/outside/repo/signing.properties
+./gradlew :androidApp:bundleRelease   -Pbushline.channel=play   -Pbushline.apiOrigin=https://… -Pbushline.signingFile=…   # AAB for Play
 ```
+
+- `bushline.channel` is `github`, `play` or `fdroid`. A signed release must name it. Only `github` contains the updater and its permission to install apps ([stores.md](stores.md)).
 
 - `bushline.apiOrigin` must be HTTPS for any release or benchmark task. A **signed** release also refuses to build without one, since such an app could not show a live map.
 - `-Pbushline.allowUnsignedRelease=true` builds an unsigned, uninstallable APK when no signing is configured. CI uses it to prove that R8 and resource shrinking still succeed, with neither a key nor an origin. The flag does not turn signing off: if signing values are present, the build signs and then needs an origin.
@@ -36,7 +38,7 @@ The device checks below used a throwaway RSA-3072 key, made with `keytool -genke
 
 ## Versions
 
-`bushline.version` in `gradle.properties` holds `MAJOR.MINOR.PATCH`. `-Pbushline.build=N` (0–99, default 0) separates builds of the same version. The versionCode packs these into two-digit groups: 0.1.0 build 0 is `10000`, 0.1.0 build 3 is `10003`, 1.2.3 is `1020300`. Minor and patch must stay below 100. Debug builds append `-debug` to the version name, so the Library footer shows which kind is installed.
+`bushline.version` in `gradle.properties` holds `MAJOR.MINOR.PATCH`. `bushline.build` beside it (0–99) separates builds of the same version. Raise it in the commit that a release is tagged on. `-Pbushline.build=N` overrides it for a trial. The versionCode packs these into two-digit groups: 0.1.0 build 0 is `10000`, 0.1.0 build 3 is `10003`, 1.2.3 is `1020300`. Minor and patch must stay below 100. Debug builds append `-debug` to the version name, so the Library footer shows which kind is installed.
 
 ## R8 and resource shrinking
 

@@ -38,6 +38,8 @@ export default defineConfig(({ mode }) => {
       sourcemap: env.BUSHLINE_SOURCEMAPS === '1',
       // Libraries in chunks of their own, so a release that changes only the app leaves them cached.
       rolldownOptions: {
+        // The app, and the site's plain pages, which Cloudflare serves without the .html.
+        input: ['index.html', 'download.html', 'privacy.html'],
         output: {
           codeSplitting: {
             groups: [

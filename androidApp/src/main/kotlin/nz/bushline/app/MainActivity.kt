@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openLink(intent: Intent?) {
+        if (intent?.action == ACTION_UPDATES) return viewModel.update { if (it.route == Route.About) it else it.open(Route.About) }
         val text = intent?.action == Intent.ACTION_SEND && intent.type == "text/plain"
         if (text || intent?.action == Intent.ACTION_VIEW && intent.data?.scheme in setOf("geo", "http", "https")) {
             val link = if (text) GeoLink.receive(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
@@ -58,5 +59,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         GpxInbox.idFrom(intent)?.let { id -> viewModel.update { it.open(Route.ImportGpx(id)) } }
+    }
+
+    companion object {
+        /** Opens About Bushline, where updates are. */
+        const val ACTION_UPDATES = "nz.bushline.app.UPDATES"
     }
 }

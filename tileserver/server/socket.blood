@@ -1,0 +1,50 @@
+namespace tiles
+
+// Sockets by number. The connection table holds numbers, as an owned descriptor cannot live in a table; `drop` in
+// serve.blood is the one place that closes them.
+
+@derive(Copy, Eq, Show)
+pub enum Moved {
+    Bytes { count: u64 }
+    /// Nothing can be read or written now.
+    Blocked
+    /// The other side is gone, or has nothing more to say.
+    Ended
+}
+
+pub fn socket_receive(raw: i32, mut into: std.bytes.Bytes, most: u64) -> Moved needs { std.sys.Net } {
+    let fd = std.os.from_raw(raw)
+    defer { let _ = std.os.into_raw(move fd) }
+    try {
+        let count = std.sys.Net.recv_upto(fd, mut into, most)?
+        if count == 0 { .Ended } else { .Bytes { count } }
+    } catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { .Blocked } else { .Ended } }
+}
+
+/// Send the front of `head` and then `body`, as much as the socket takes.
+pub fn socket_send(raw: i32, head: [u8], body: [u8]) -> Moved needs { std.sys.Net } {
+    let fd = std.os.from_raw(raw)
+    defer { let _ = std.os.into_raw(move fd) }
+    try { .Bytes { count: std.sys.Net.send_vectored2(fd, head, body)? } } catch {
+        std.sys.IoError { kind, .. } => if kind is .WouldBlock { .Blocked } else { .Ended },
+    }
+}
+
+/// Tell the client that nothing more comes, while still reading what it sends.
+pub fn socket_finish(raw: i32) needs { std.sys.Net } {
+    let fd = std.os.from_raw(raw)
+    defer { let _ = std.os.into_raw(move fd) }
+    std.sys.Net.shutdown_write(fd) ?? ()
+}
+
+/// Send part of a file straight from the page cache.
+pub fn socket_send_file(raw: i32, file: i32, at: u64, length: u64) -> Moved needs { std.sys.Net, std.sys.Fs } {
+    let fd = std.os.from_raw(raw)
+    defer { let _ = std.os.into_raw(move fd) }
+    let from = std.os.from_raw(file)
+    defer { let _ = std.os.into_raw(move from) }
+    try {
+        let count = std.sys.Net.sendfile(fd, from, at, length)?
+        if count == 0 { .Ended } else { .Bytes { count } }
+    } catch { std.sys.IoError { kind, .. } => if kind is .WouldBlock { .Blocked } else { .Ended } }
+}

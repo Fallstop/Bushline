@@ -1,0 +1,42 @@
+namespace tiles
+
+/// Put the archives of a layer into the store and its two files into `dir`, the folder of the release that is being
+/// made. Answers what the release says of the layer.
+pub fn LayerConfig.publish(c: LayerConfig, store: str, release: str, dir: str) -> FileRecord
+    needs { std.sys.Fs } fails { BadArchive, StoreError, std.sys.IoError } {
+    ensure(c.tile_size > 0 && !c.sources.is_empty(), "missing tile size/sources")?
+    ensure(c.input.is_empty() != (c.cells is .None), "set exactly one of input and cells")?
+    let parts = c.parts(store)?
+    let cells = CellsFile { cell_zoom: c.cell_zoom.to_u64(), cells: std.mem.take(mut parts.cells), layer: c.id.clone(), release: release.clone(), schema_version: 1 }
+    let index = std.json.encode(cells)
+    ensure(index.len() <= INDEX_LIMIT, "cell index exceeds 8 MiB")?
+    save_file("$dir/layers/${c.id}/cells.json", index)?
+    let listed = IndexRecord { bytes: index.len(), count: cells.cells.len(), sha256: Tag.of(index), url: cells_url(release, c.id) }
+    let layer = std.json.encode(c.file(parts, release, move listed)?)
+    let _ = check_layer(layer)?
+    ensure(layer.len() <= RECORD_LIMIT, "layer exceeds 256 KiB")?
+    save_file("$dir/layers/${c.id}.json", layer)?
+    FileRecord { bytes: layer.len(), id: c.id.clone(), sha256: Tag.of(layer), url: layer_url(release, c.id) }
+}
+
+priv fn LayerConfig.file(c: LayerConfig, p: Parts, release: str, move cells: IndexRecord) -> LayerFile fails { StoreError } {
+    let vector = p.format is .Mvt
+    // A lossy tile has other heights than the ones that went into it.
+    ensure(c.dem is .None || !vector && !(p.format is .Avif), "${c.id}: a DEM layer needs lossless raster tiles")?
+    ensure(!vector || p.vector_layers.starts_with("[") && c.schema is .Some(_), "vector metadata/schema required")?
+    let bounds: Vec<f64> = []
+    for b in p.bounds { bounds.push(b.to_f64() / 1e7) }
+    LayerFile {
+        attribution: c.attribution.clone(), bounds, description: c.description.clone(), name: c.name.clone(),
+        minzoom: p.min_zoom.to_u64(), maxzoom: p.max_zoom.to_u64(), tilejson: "3.0.0", tiles: [tiles_url(release, c.id)],
+        vector_layers: if vector { p.vector_layers.clone() } else { "" },
+        bushline: LayerDetails {
+            cell_zoom: c.cell_zoom.to_u64(), cells, dem: layer_text(c.dem), encoding: c.encoding.text.clone(), format: p.format,
+            kind: if vector { .Vector } else { .Raster }, overview: p.overview, schema: if vector { layer_text(c.schema) } else { "" },
+            sources: Tidy.list(c.sources), tile_compression: p.compression, tile_size: c.tile_size.to_u64(),
+        },
+    }
+}
+
+/// The JSON of what a config may leave out.
+priv fn layer_text(given: Option<Tidy>) -> str { if given is .Some(t) { t.text.clone() } else { "" } }

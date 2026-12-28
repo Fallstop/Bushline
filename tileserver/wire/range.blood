@@ -1,0 +1,56 @@
+namespace tiles
+
+/// What a `Range` header asks of a file.
+@derive(Copy, Eq, Show)
+pub enum Wanted {
+    /// No header, or one that is to be ignored: malformed, inverted, or naming several ranges.
+    Whole
+    /// Bytes `first` up to and including `last`.
+    Part { first: u64, last: u64 }
+    /// A well-formed range with no byte in the file.
+    Nothing
+}
+
+pub fn Wanted.of(value: view str, size: u64) -> Wanted {
+    if value.len() > 128 || !value.starts_with("bytes=") { return .Whole }
+    let spec: view str = value[6..]
+    let dash = spec.find("-") ?? return .Whole
+    let from: view str = spec[..dash]
+    let to: view str = spec[dash + 1..]
+    if from.is_empty() {
+        let n = range_number(to) ?? return .Whole
+        if n == 0 || size == 0 { return .Nothing }
+        return .Part { first: size - std.num.min(n, size), last: size - 1 }
+    }
+    let first = range_number(from) ?? return .Whole
+    let last = if to.is_empty() { std.u64.MAX } else { range_number(to) ?? return .Whole }
+    if !to.is_empty() && range_before(to, from) { return .Whole }
+    if first >= size { .Nothing } else { .Part { first, last: std.num.min(last, size - 1) } }
+}
+
+/// A decimal number, or the largest there is when it does not fit: such a range lies past the end of any file.
+priv fn range_number(text: view str) -> Option<u64> {
+    if text.is_empty() { return .None }
+    let bytes: [u8] = text
+    let n: u64 = 0
+    for b in bytes {
+        if b < '0' || b > '9' { return .None }
+        let digit = (b - '0').to_u64()
+        n = if n > (std.u64.MAX - digit) / 10 { std.u64.MAX } else { n * 10 + digit }
+    }
+    .Some(n)
+}
+
+/// Whether the number written `a` is less than the one written `b`, of any length.
+priv fn range_before(a: view str, b: view str) -> bool {
+    let x = range_bare(a)
+    let y = range_bare(b)
+    if x.len() != y.len() { x.len() < y.len() } else { x < y }
+}
+
+priv fn range_bare(text: view str) -> view str {
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len() && bytes[at] == '0' { at += 1 }
+    text[at..]
+}

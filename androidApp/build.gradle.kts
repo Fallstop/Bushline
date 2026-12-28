@@ -24,12 +24,18 @@ val apiOrigin = providers.gradleProperty("bushline.apiOrigin").getOrElse("").tri
 
 // versionCode is MAJOR·MINOR·PATCH·BUILD in two-digit groups: 0.1.0 build 0 is 10000, build 3 is 10003.
 val appVersion = providers.gradleProperty("bushline.version").get()
-val appBuild = providers.gradleProperty("bushline.build").getOrElse("0").toInt()
+val appBuild = providers.gradleProperty("bushline.build").get().toInt()
 val appVersionCode = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(appVersion)?.destructured
     ?.let { (major, minor, patch) ->
         require(minor.toInt() < 100 && patch.toInt() < 100 && appBuild in 0..99) { "bushline.version $appVersion build $appBuild is out of range" }
         ((major.toInt() * 100 + minor.toInt()) * 100 + patch.toInt()) * 100 + appBuild
     } ?: throw GradleException("bushline.version must be MAJOR.MINOR.PATCH, got '$appVersion'")
+
+// Where this build is handed out (docs/stores.md). Only GitHub's contains the updater and the permission it needs:
+// Google Play and F-Droid update apps themselves and take none that do so on their own.
+val channelProperty = providers.gradleProperty("bushline.channel")
+val channel = channelProperty.getOrElse("github").also { require(it in setOf("github", "play", "fdroid")) { "bushline.channel is github, play or fdroid, not '$it'" } }
+val updates = channel == "github"
 
 /** Release signing from environment variables, else an ignored properties file; never from the repository. */
 val signingFile = rootProject.file(providers.gradleProperty("bushline.signingFile").getOrElse("release-signing.properties"))
@@ -66,6 +72,7 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "NATIVE_AVIF", nativeAvif.toString())
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
+        buildConfigField("int", "BUILD", appBuild.toString())
     }
 
     signingConfigs {
@@ -103,14 +110,19 @@ android {
         )
     }
 
-    // The vector Topo renderer, built by tooling/topo/build.sh; like the MapLibre fork it stays out of git.
+    // The vector Topo library, built by tooling/topo/build.sh; like the MapLibre fork it stays out of git.
     sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("build/native-topo/jniLibs"))
+    // Both folders hold the same function, appUpdates(): one gives the updater, the other nothing.
+    sourceSets.getByName("main").kotlin.srcDir(if (updates) "src/updates/kotlin" else "src/noUpdates/kotlin")
+    if (updates) sourceSets.getByName("test").kotlin.srcDir("src/testUpdates/kotlin")
     // Optional national replay in the *test* APK. Production never embeds the guide.
     providers.gradleProperty("bushline.testAssets").orNull?.let {
         sourceSets.getByName("androidTest").assets.srcDir(rootProject.file(it))
     }
 
     buildFeatures { compose = true; buildConfig = true }
+    // The dependency list that the plugin adds to an APK is encrypted for Google alone, and F-Droid refuses it.
+    dependenciesInfo { includeInApk = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -124,6 +136,8 @@ android {
     }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
+
+if (updates) androidComponents.onVariants { it.sources.manifests.addStaticManifestFile("src/updates/AndroidManifest.xml") }
 
 // Instrumentation is a separate R8 graph. Preserve just the host ABI its bytecode references.
 // The test-only host rules also cover overrides in subclasses absent from this graph.
@@ -256,5 +270,11 @@ gradle.taskGraph.whenReady {
                 "-Pbushline.allowUnsignedRelease=true builds an unsigned, uninstallable APK for checks only.")
         if (releaseSigning != null && !releaseStore!!.isFile) throw GradleException("Release keystore not found: $releaseStore")
         if ((releaseSigning != null || injectedSigning) && apiOrigin.isEmpty()) throw GradleException("A signed release needs -Pbushline.apiOrigin=https://…")
+        // Without the library there is no Topo map. A folder that holds more than it is from an older recipe, whose library does not match.
+        val topoLibraries = rootProject.file("build/native-topo/jniLibs/arm64-v8a").list().orEmpty().toList()
+        if (!allowUnsignedRelease && topoLibraries != listOf("libbushline_topo.so")) throw GradleException("Build the Topo library first: tooling/topo/build.sh")
+        // A build that went to the wrong place would never update, or be refused for updating itself.
+        if (!channelProperty.isPresent && !allowUnsignedRelease) throw GradleException("A release needs -Pbushline.channel=github, play or fdroid (see docs/stores.md)")
+        if (updates && releaseTasks.any { it.name == "signReleaseBundle" } && !allowUnsignedRelease) throw GradleException("A bundle is for Google Play: use -Pbushline.channel=play")
     }
 }

@@ -127,6 +127,9 @@ class AppGraph(context: Context) {
     /** The recording on this phone, for a watch to show and to steer. */
     val watchWalk = nz.bushline.app.watch.PhoneWalk(appScope, sessions, TrackingService.inForeground, watchRoutes) { action, walk -> TrackingService.send(app, action, walk) }
 
+    /** Null in builds that an app store updates. */
+    val updates = nz.bushline.app.update.appUpdates(app, appScope, tiles.net) { sessions.state.value.let { it != null && it.state != SessionState.STOPPED } }
+
     /** The Library, for a watch to list and to follow, and to add to. */
     val watchLibrary = nz.bushline.app.watch.PhoneLibrary(library, watchRoutes)
 
@@ -173,6 +176,7 @@ class AppGraph(context: Context) {
         guides.start()
         places.start()
         startLiveAlerts()
+        updates?.start()
         offline.start()
         // Someone who keeps maps for where there is no signal wants legs to route there too.
         appScope.launch(Dispatchers.IO) { tiles.downloads.unmeteredOnly.drop(1).collect { if (!it) { network.reconnected(); watch.base.tryAgain() } } }

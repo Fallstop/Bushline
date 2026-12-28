@@ -1,0 +1,52 @@
+# Draft of F-Droid's recipe for Bushline: docs/stores.md says what is left. MAP_SERVER is to be filled in there.
+AntiFeatures:
+  TetheredNet:
+    en-US: Maps are downloaded from Bushline's own server, whose address is fixed
+      when the app is built.
+Categories:
+  - Navigation
+  - Sports & Health
+License: GPL-3.0-only
+AuthorName: Jasper M-W
+SourceCode: https://github.com/Fallstop/Bushline
+IssueTracker: https://github.com/Fallstop/Bushline/issues
+Changelog: https://github.com/Fallstop/Bushline/releases
+
+AutoName: Bushline
+
+RepoType: git
+Repo: https://github.com/Fallstop/Bushline.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 10012
+    commit: 405764638c138a6c80abb57a0856b4b827f2a867
+    timeout: 14400
+    subdir: androidApp
+    sudo:
+      - apt-get update
+      - apt-get install -y openjdk-21-jdk-headless cmake ninja-build nasm meson python3
+        rustup
+    gradle:
+      - yes
+    output: build/outputs/apk/release/androidApp-release-unsigned.apk
+    build:
+      - cd ..
+      - export ANDROID_HOME=$$SDK$$
+      - rustup default stable
+      - rustup target add aarch64-linux-android x86_64-linux-android
+      - python3 tooling/maplibre/build.py --sdk $$SDK$$
+      - tooling/topo/build.sh
+    ndk: 28.2.13676358
+    gradleprops:
+      - bushline.channel=fdroid
+      - bushline.allowUnsignedRelease=true
+      - bushline.apiOrigin=MAP_SERVER
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[\d.]+-build\.\d+$
+VercodeOperation:
+  - 10000 + %c
+UpdateCheckData: gradle.properties|bushline\.build=(\d+)|.|bushline\.version=([\d.]+)
+CurrentVersion: 0.1.0
+CurrentVersionCode: 10012

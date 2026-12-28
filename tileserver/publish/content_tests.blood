@@ -1,0 +1,37 @@
+namespace tiles
+
+/// How many features there are, or what is wrong.
+priv fn content_says(json: str) -> str {
+    try { "${content_features(json)?}" } catch {
+        StoreError { what, .. } => what,
+        bad => json_fault(bad),
+    }
+}
+
+test "what a dataset's file has to be" {
+    let one = "{\"type\":\"Feature\",\"id\":\"a\",\"properties\":{}}"
+    for (json, says) in [
+        ("{\"type\":\"FeatureCollection\",\"features\":[]}", "0"),
+        (" { \"features\" : [ $one , ${swap(one, "\"a\"", "\"b\"")} ] , \"type\" : \"\\u0046eatureCollection\" } ", "2"),
+        // Of a key given twice the last one counts, as for the clients.
+        ("{\"features\":7,\"type\":1,\"type\":\"FeatureCollection\",\"features\":[$one]}", "1"),
+        ("{\"type\":\"FeatureCollection\",\"features\":[{\"id\":1,\"type\":\"Feature\",\"properties\":null,\"id\":\"a\",\"properties\":{}}]}", "1"),
+        ("[]", "not a FeatureCollection"), ("\"FeatureCollection\"", "not a FeatureCollection"),
+        ("{\"type\":\"FeatureCollection\"}", "features missing"), ("{\"type\":\"FeatureCollection\",\"features\":{}}", "features missing"),
+        ("{\"type\":\"FeatureCollection\",\"features\":[1]}", "feature without type Feature"),
+        ("{\"type\":\"FeatureCollection\",\"features\":[${swap(one, "\"a\"", "1")}]}", "feature without a string id"),
+        ("{\"type\":\"FeatureCollection\",\"features\":[$one,$one]}", "duplicate feature id a"),
+        ("{\"type\":\"FeatureCollection\",\"features\":[${swap(one, "{}", "[]")}]}", "feature a has no properties"),
+    ] { assert content_says(json) == says }
+    for bad in ["", "{", "{} x", "{\"type\":\"FeatureCollection\",\"features\":[$one,]}", "{\"a\":\"\\ud800\"}", "{\"a\":01}", "{\"a\":${nested(128)}}"] {
+        assert content_says(bad).contains("at byte")
+    }
+}
+
+test "links to photos are found anywhere in the text" {
+    let found: Set<Tag> = Set.new()
+    let (a, b) = ("0a".repeat(32), "f1".repeat(32))
+    content_photos("/v1/o//v1/o/$a.avif/v1/o/$b.avif\u{101}/v1/o/${"A1".repeat(32)}.avif /v1/o/$a.pmtiles /v1/o/${a[1..]}.avif /v1/o/$b.avi", mut found)
+    assert found.len() == 2
+    assert found.contains(Tag.named(a) ?? fail std.NotFound {}) && found.contains(Tag.named(b) ?? fail std.NotFound {})
+}
