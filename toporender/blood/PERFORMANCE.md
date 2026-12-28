@@ -228,22 +228,23 @@ starts its tile workers from `index.html`.
 ## The watch's tiles
 
 `watch` draws the map of Bushline's Pebble watch on the phone, at 4, 8 and 16 m to the pixel, from the level 0 blocks
-of a Topo50 pack that tells print's knockouts apart (`../style/README.md`). It uses no GPU. Measured on 28 December
+of a Topo50 pack that tells print's knockouts apart (`../style/README.md`). It uses no GPU. Measured on 29 December
 2026 near Arthur's Pass, on one core of the desktop, with the library's build flags:
 
 | Fastest of five, milliseconds | 4 m | 8 m | 16 m |
 |---|---:|---:|---:|
 | Open the head of one sheet | 0.2 | 0.2 | 0.2 |
-| Read the blocks of nine tiles: 1, 2 and 3 | 4.8 | 7.0 | 7.3 |
-| Draw and code those nine, about a screen | 3.8 | 4.0 | 5.4 |
-| One tile, blocks at hand | 0.41 to 0.45 | 0.42 to 0.46 | 0.55 to 0.64 |
+| Read the blocks of nine tiles: 1, 1 and 2 | 4.2 | 2.7 | 3.5 |
+| Draw and code those nine, about a screen | 3.8 | 4.0 | 5.3 |
+| One tile, blocks at hand | 0.40 to 0.44 | 0.41 to 0.45 | 0.55 to 0.64 |
 
-The whole country's head opens in 0.5 ms. It adds 181 kB to the stripped arm64 library, or 97 kB gzipped.
+A city takes longest: the one block of the middle of Wellington reads in 26 to 32 ms, and nine tiles there take 4.7, 5.7
+and 7.1 ms. The whole country's head opens in 0.5 ms. It adds 171 kB to the stripped arm64 library, or 91 kB gzipped.
 
 A tile comes out the same whatever else is loaded and in whatever order, so tiles made on different days meet. For
-that it needs every pack tile within 120 m of its ground, and those about a bridge or tunnel that it touches:
-`topo_watch_needs` names them, and `topo_watch_tile` refuses to draw without. Over the whole country no tile needs more
-than four. A pack tile that is not in the pack's index is open sea.
+that it needs every pack tile within 80 m of its ground: `topo_watch_needs` names them, and `topo_watch_tile` refuses to
+draw without. Over the whole country no tile needs more than four. A pack tile that is not in the pack's index is open
+sea.
 
 ```sh
 out/bench PACK watch 4/2894/5759 16/723/1439    # times, as above: metres to the pixel, then the watch's tile
