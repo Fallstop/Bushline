@@ -47,6 +47,7 @@ priv struct LayerPlan {
     rules: topo.Span
 }
 
+@derive(Copy)
 priv struct SnapPlan { reading: u32, scope: topo.Span, filter: u32, radius: f64, length: u32 }
 
 /// `columns` are looked for in the table that is joined; `radius` is in metres.

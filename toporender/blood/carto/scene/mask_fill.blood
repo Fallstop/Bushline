@@ -42,7 +42,7 @@ priv fn shelf_fill(mut s: MaskShelf, mut t: Tables, kit: Kit, list: topo.Span) n
 priv fn mask_polygons(mut m: Masks, held: Held, row: u64) {
     let shapes: view Shapes = held.table.shapes
     for polygon in held.table.rows[row].span.start..held.table.rows[row].span.end {
-        masks_add(mut m, shapes, polygon, boxes_union(held.boxes, shapes.polygons[polygon]))
+        masks_add(mut m, shapes, polygon, boxes_union(held.reaches.boxes, shapes.polygons[polygon]))
     }
 }
 

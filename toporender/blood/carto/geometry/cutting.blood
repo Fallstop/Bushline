@@ -24,8 +24,8 @@ priv fn cutting_new() -> Cutting {
     Cutting { now: Pieces { points: [], list: [] }, next: Pieces { points: [], list: [] }, untouched: true, reach: BOX_NONE, measured: false, cuts: [] }
 }
 
-/// Take in some runs, which have these `boxes`. With a `frame`, which is a mask of one box, only what is inside it.
-priv fn cutting_start(mut c: Cutting, shapes: Shapes, runs: topo.Span, boxes: [topo.Box], frame: Option<view Masks>, measured: bool) {
+/// Take in some runs, which have these `boxes`.
+priv fn cutting_start(mut c: Cutting, shapes: Shapes, runs: topo.Span, boxes: [topo.Box], measured: bool) {
     c.measured = measured
     c.untouched = true
     c.reach = BOX_NONE
@@ -35,15 +35,21 @@ priv fn cutting_start(mut c: Cutting, shapes: Shapes, runs: topo.Span, boxes: [t
         c.reach = box_union(c.reach, boxes[i])
         c.now.list.push(Piece { points: shapes.runs[i], box: boxes[i], start: 0.0 })
     }
-    let .Some(frame) = frame else { return }
+}
+
+/// Keep only what is inside `frame`, a mask of one box, of the runs that `cutting_start` was given.
+priv fn cutting_frame(mut c: Cutting, shapes: Shapes, runs: topo.Span, reaches: Reaches, frame: Masks) {
     let bounds = frame.shapes[0].box
     if box_holds(bounds, c.reach) { return }
     cutting_next(mut c)
-    for piece in c.next.list {
+    for i in 0..c.next.list.len() {
+        let piece = c.next.list[i]
         if box_holds(bounds, piece.box) {
             pieces_keep(mut c.now, shapes.points, piece)
         } else if box_touches(bounds, piece.box) {
-            split_line(frame, frame.shapes[0], points_of(shapes.points, piece), piece, true, measured, mut c.cuts, mut c.now)
+            let strides = reaches_strides(reaches, runs.start + i.to_u32())
+            let line = SplitLine { whole: piece, points: points_of(shapes.points, piece), strides, measured: c.measured }
+            split_line(frame, frame.shapes[0], line, true, true, mut c.cuts, mut c.now)
         }
     }
     cutting_reach(mut c)
@@ -75,7 +81,8 @@ priv fn cutting_cut(mut c: Cutting, shapes: Shapes, masks: Masks, k: u64) {
     for piece in c.next.list {
         let points = if source { shapes.points.view_of() } else { c.next.points.view_of() }
         if piece.points.len() >= 2 && box_touches(mask.box, piece.box) {
-            split_line(masks, mask, points_of(points, piece), piece, false, c.measured, mut c.cuts, mut c.now)
+            let line = SplitLine { whole: piece, points: points_of(points, piece), strides: [], measured: c.measured }
+            split_line(masks, mask, line, false, false, mut c.cuts, mut c.now)
         } else {
             pieces_keep(mut c.now, points, piece)
         }
@@ -88,7 +95,8 @@ priv fn cutting_within(mut c: Cutting, shapes: Shapes, source: bool, i: u64, mas
     let (piece, mask) = (c.next.list[i], masks.shapes[k])
     if piece.points.len() < 2 || !box_touches(mask.box, piece.box) { return }
     let points = if source { shapes.points.view_of() } else { c.next.points.view_of() }
-    split_line(masks, mask, points_of(points, piece), piece, true, c.measured, mut c.cuts, mut c.now)
+    let line = SplitLine { whole: piece, points: points_of(points, piece), strides: [], measured: c.measured }
+    split_line(masks, mask, line, true, false, mut c.cuts, mut c.now)
 }
 
 priv fn pieces_keep(mut p: Pieces, points: [topo.Ground], piece: Piece) {
@@ -102,33 +110,39 @@ priv fn pieces_close(mut p: Pieces, from: u64, start: f64) {
     p.list.push(Piece { points: span_of(from, p.points.len()), box: box_of(p.points.view_of()[from..]), start })
 }
 
-/// Add the parts of `line` that are inside a shape, or outside it, to `out`. `whole` is the piece the line is. The
-/// shape must have been sorted for wherever the line goes.
-priv fn split_line(
-    masks: Masks, mask: Mask, line: [topo.Ground], whole: Piece, keep_inside: bool, measured: bool, mut cuts: Vec<f64>, mut out: Pieces,
-) {
+/// A line to split: the piece it is, its points, and the boxes of its strides if it has any.
+priv struct SplitLine { whole: Piece, points: [topo.Ground], strides: [topo.Box], measured: bool }
+
+/// Add the parts of a line that are inside a shape, or outside it, to `out`. The shape must have been sorted for wherever
+/// the line goes. `square` says that it is just its box.
+priv fn split_line(masks: Masks, mask: Mask, s: SplitLine, keep_inside: bool, square: bool, mut cuts: Vec<f64>, mut out: Pieces) {
+    let (line, measured) = (s.points, s.measured)
     let segments = line.len() - 1
-    let exact = steps_are_exact(whole.box)
-    let along = whole.start
+    let exact = steps_are_exact(s.whole.box)
+    let along = s.whole.start
     let (begun, inside) = (false, false)
     let (from, start) = (out.points.len(), along)
     let i: u64 = 0
     while i < segments {
-        let near = first_near(line, i, mask.box)
-        if near > i {
-            // Clear of the shape's box, so outside.
-            if !begun || inside {
-                if begun && keep_inside { pieces_close(mut out, from, start) }
+        // Segments clear of the shape's box are outside, and those within a square are inside, with nothing to work out.
+        let (end, holds) = (next_near(line, s.strides, i, mask.box), false)
+        if end == i && square {
+            end = std.num.max(first_not_within(line, i, mask.box), i + 1) - 1
+            holds = true
+        }
+        if end > i {
+            if !begun || inside != holds {
+                if begun && inside == keep_inside { pieces_close(mut out, from, start) }
                 begun = true
-                inside = false
+                inside = holds
                 start = along
                 from = out.points.len()
-                if !keep_inside { out.points.push(between(line[i], line[i + 1], 0.0)) }
+                if inside == keep_inside { out.points.push(between(line[i], line[i + 1], 0.0)) }
             }
-            if !keep_inside { add_steps(mut out.points, line, i, near, exact) }
-            if measured { for k in i..near { along += metres(line[k], line[k + 1]) } }
-            i = near
-            if i == segments { break }
+            if inside == keep_inside { add_steps(mut out.points, line, i, end, exact) }
+            if measured { for k in i..end { along += metres(line[k], line[k + 1]) } }
+            i = end
+            continue
         }
         let (a, b) = (line[i], line[i + 1])
         let length = if measured { metres(a, b) } else { 0.0 }

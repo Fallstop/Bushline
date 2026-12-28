@@ -14,7 +14,7 @@ priv fn mask_sorter_new() -> MaskSorter { MaskSorter { kept: [], counts: [] } }
 priv fn masks_sort(mut m: Masks, mut sorter: MaskSorter, table: Shapes, k: u64, area: Option<topo.Box>) {
     let mask = m.shapes[k]
     if mask.sorted == .Whole || mask.sorted == .Within && area.is_some() { return }
-    let shapes = if mask.made { m.made } else { table }
+    let shapes: view Shapes = if mask.made { m.made } else { table }
     let rows = mask_rows(mask)
     let (from, to, view) = match area {
         .None => (0u32, rows - 1, NO_VIEW)

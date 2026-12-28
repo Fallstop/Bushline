@@ -117,7 +117,7 @@ priv fn draw_row(d: Drawing, draw: DrawPlan, mut w: Work, mut out: Scene) {
 }
 
 /// The box of the row's lines or polygons.
-priv fn row_reach(d: Drawing) -> topo.Box { boxes_union(d.held.boxes, row_runs(row_shapes(d), d.row)) }
+priv fn row_reach(d: Drawing) -> topo.Box { boxes_union(d.held.reaches.boxes, row_runs(row_shapes(d), d.row)) }
 
 /// Put the row's points in `w.points`: all of them, or those that the layer's masks leave.
 priv fn row_points(d: Drawing, mut w: Work) {
@@ -168,13 +168,13 @@ priv fn cut_row(d: Drawing, mut w: Work) {
     if d.row.kind == .Polygons {
         w.outline.clear()
         add_inward_rings(shapes, d.row.span, mut w.outline)
-        let boxes = d.held.boxes.view_of()[row_runs(shapes, d.row).start.to_u64()..]
-        cutting_start(mut w.cutting, w.outline, span_of(0, w.outline.runs.len()), boxes, .None, d.dashed)
+        let boxes = d.held.reaches.boxes.view_of()[row_runs(shapes, d.row).start.to_u64()..]
+        cutting_start(mut w.cutting, w.outline, span_of(0, w.outline.runs.len()), boxes, d.dashed)
         cut_by_lists(d, w.outline, .None, mut w.shelf, mut w.sorter, mut w.cutting)
         return
     }
-    let frame: Option<view Masks> = if bounded { .Some(w.frame) } else { .None }
-    cutting_start(mut w.cutting, shapes, d.row.span, d.held.boxes, frame, d.dashed)
+    cutting_start(mut w.cutting, shapes, d.row.span, d.held.reaches.boxes, d.dashed)
+    if bounded { cutting_frame(mut w.cutting, shapes, d.row.span, d.held.reaches, w.frame) }
     cut_by_lists(d, shapes, if bounded { .Some(d.tables.area) } else { .None }, mut w.shelf, mut w.sorter, mut w.cutting)
 }
 

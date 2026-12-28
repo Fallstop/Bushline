@@ -49,6 +49,7 @@ priv struct Member { text: u32, number: Option<f64> }
 priv enum Term { Null, Num(f64), Cell(u32), Text(u32) }
 
 /// One row to ask expressions of: its own cells and those joined to it, and where each named column is among them.
+@derive(Copy)
 priv struct Asked { exprs: view Exprs, slots: [u32], cells: [Value], joined: [Value] }
 
 @inline priv fn cell_at(q: Asked, slot: u32) -> view Value {

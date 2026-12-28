@@ -1,7 +1,7 @@
 namespace carto
 
-/// A table as it was read for a scene, with the box round each of its runs once that is known.
-priv struct Held { table: Table, ready: bool, boxes: Vec<topo.Box> }
+/// A table as it was read for a scene, with the boxes round its runs.
+priv struct Held { table: Table, ready: bool, reaches: Reaches }
 
 /// What a scene has read, and what is made of it for the layer at hand. Emptied and refilled, it keeps its storage.
 priv struct Tables {
@@ -26,7 +26,7 @@ priv fn tables_new() -> Tables {
     Tables { area: BOX_NONE, metres_per_mm: 1.0, held: [], slots: [], joins: join_table_new(), hits: [], made: held_new() }
 }
 
-priv fn held_new() -> Held { Held { table: Table.new(), ready: false, boxes: [] } }
+priv fn held_new() -> Held { Held { table: Table.new(), ready: false, reaches: reaches_new() } }
 
 priv fn tables_start(mut t: Tables, kit: Kit, area: topo.Box) {
     t.metres_per_mm = kit.metres_per_mm
@@ -37,22 +37,17 @@ priv fn tables_start(mut t: Tables, kit: Kit, area: topo.Box) {
     while t.slots.len() < kit.plan.exprs.names.len() { t.slots.push(0) }
 }
 
-priv const BOX_UNKNOWN: topo.Box = topo.Box { min_x: std.f64.NAN, min_y: std.f64.NAN, max_x: std.f64.NAN, max_y: std.f64.NAN }
-
 /// Read a table unless the scene has.
 priv fn tables_read(mut t: Tables, kit: Kit, at: u32) needs { Features } fails { SourceError } {
     if t.held[at].ready { return }
     let r: view Reading = kit.plan.readings[at]
     Features.query(r.db, r.table, box_grown(t.area, r.reach * t.metres_per_mm), mut t.held[at].table)?
-    held_forget_boxes(mut t.held[at])
+    held_forget(mut t.held[at])
     t.held[at].ready = true
 }
 
-priv fn held_forget_boxes(mut h: Held) {
-    h.boxes.clear()
-    h.boxes.reserve(h.table.shapes.runs.len())
-    for _ in 0..h.table.shapes.runs.len() { h.boxes.push(BOX_UNKNOWN) }
-}
+/// The boxes of a table that has just been filled are not known.
+@inline priv fn held_forget(mut h: Held) { reaches_start(mut h.reaches, h.table.shapes.runs.len()) }
 
 /// The runs of a row, which for points is none.
 priv fn row_runs(shapes: Shapes, row: Row) -> topo.Span {
@@ -66,11 +61,7 @@ priv fn row_runs(shapes: Shapes, row: Row) -> topo.Span {
     }
 }
 
-/// Work out the boxes of a row's runs, those that nobody asked for yet.
-priv fn held_measure(mut h: Held, row: Row) {
-    let runs = row_runs(h.table.shapes, row)
-    for i in runs.start..runs.end { if h.boxes[i].min_x.is_nan() { h.boxes[i] = box_of(h.table.shapes.run(i)) } }
-}
+@inline priv fn held_measure(mut h: Held, row: Row) { reaches_measure(mut h.reaches, h.table.shapes, row_runs(h.table.shapes, row)) }
 
 priv fn boxes_union(boxes: [topo.Box], runs: topo.Span) -> topo.Box {
     let box = BOX_NONE
@@ -133,7 +124,7 @@ priv fn tables_make(mut t: Tables, kit: Kit, layer: LayerPlan) needs { Features 
         t.hits[i].shape = shape
         last = .Some(t.hits[i])
     }
-    held_forget_boxes(mut t.made)
+    held_forget(mut t.made)
     for hit in t.hits { held_measure(mut t.made, hit.shape) }
 }
 
