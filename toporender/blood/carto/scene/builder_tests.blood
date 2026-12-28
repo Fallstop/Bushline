@@ -119,6 +119,20 @@ test "a point stays clear of masks, or of all that is not within them" {
     assert scene.marks[0].blend == .Overprint
 }
 
+test "a symbol is moved as it is turned, and takes the room of its furthest corner" {
+    let huts = plot_table("db.huts", [])
+    add_point_row(mut huts, 100.0, 100.0, [])
+    let hut = MarkerDef { symbol: "dot", scale: 2.0, angle: .Some("90"), offset: Spot { x: 3.0, y: 0.0 } }
+    let sheet = plot_sheet([plot_layer("huts", "db.huts", [DrawDef { z: 1, what: .Marker(hut) }])])
+    sheet.symbols = [plot_dot_symbol()]
+    let kit = Kit.of(sheet, [], [])?
+    let scene = plot_with(kit, [huts], [])?
+    // Its right is now south.
+    let (at, reach) = (scene.stamps[0].at, kit.radii[0] * 2.0 + 0.2)
+    assert metres(at, plot_at(100.0, 97.0)) < 1e-9 && scene.stamps[0].angle == (std.f64.PI / 2.0).to_f32() && scene.stamps[0].scale == 2.0
+    assert scene.marks[0].area == plot_box(at.x - reach, at.y - reach, at.x + reach, at.y + reach)
+}
+
 test "an outline is cut with its inside on the right" {
     let (woods, ponds) = (plot_table("db.woods", []), plot_table("db.ponds", []))
     add_area_row(mut woods, [100.0, 100.0, 200.0, 100.0, 200.0, 200.0, 100.0, 200.0, 100.0, 100.0], [])

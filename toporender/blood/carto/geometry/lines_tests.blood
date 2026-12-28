@@ -12,6 +12,9 @@ test "a short line stretches about its middle" {
     assert line == plot([-10.0, 0.0, 40.0, 0.0])
     lengthen(mut line, 40.0)
     assert line == plot([-10.0, 0.0, 40.0, 0.0])
+    let slope = plot([0.0, 0.0, 3.0, 4.0])
+    lengthen(mut slope, 10.0)
+    assert metres(slope[0], plot_at(-1.5, -2.0)) < 1e-9 && metres(slope[1], plot_at(4.5, 6.0)) < 1e-9
 }
 
 test "an offset copes with repeats, hairpins and rings" {

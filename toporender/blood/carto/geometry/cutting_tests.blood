@@ -132,3 +132,10 @@ test "the far side of a gap knows how far along its line it is" {
     cutting_cut(mut b.cutting, b.shapes, b.masks, 0)
     assert cut_pieces(b.cutting, b.shapes) == [PlainPiece { points: plot([2.0, 0.0, 4.0, 0.0]), start: 2.0 }, PlainPiece { points: plot([6.0, 0.0, 8.0, 0.0]), start: 6.0 }]
 }
+
+test "steps in a box are exact when no number in it is more than twice another" {
+    assert steps_are_exact(plot_box(5.0, 7.0, 10.0, 14.0))
+    for box in [
+        plot_box(5.0, 7.0, 10.1, 14.0), plot_box(5.0, 7.0, 10.0, 14.1), plot_box(-5.0, 7.0, 10.0, 14.0), plot_box(5.0, -7.0, 10.0, 14.0), plot_box(0.0, 7.0, 0.0, 14.0)
+    ] { assert !steps_are_exact(box) }
+}
