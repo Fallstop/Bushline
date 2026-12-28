@@ -10,8 +10,22 @@ priv const AHEAD: u64 = 256 * 1024
 /// Bytes of one body before the next stream gets its turn.
 priv const SHARE: u64 = 64 * 1024
 priv const MOST_STREAMS: u32 = 200
+/// What a client may send before it hears that more has been taken, on a stream and on the connection.
+priv const RECEIVE_WINDOW: u32 = 1024 * 1024
+/// Bytes a request's headers may have, counted the way HTTP/2 counts them. More are answered with 431, and more than the
+/// package takes end the stream.
+priv const FIELDS_LIMIT: u64 = 16 * 1024
+priv const FIELDS_TAKEN: u64 = 64 * 1024
+/// What HTTP/2 adds to the bytes of a header.
+priv const FIELD_COST: u64 = 32
 
-pub struct Link { pub h2: http.H2Conn, pub streams: Vec<Stream> = [], pub turn: u64 = 0 }
+pub struct Link {
+    pub h2: http.H2Conn
+    pub streams: Vec<Stream> = []
+    pub turn: u64 = 0
+    /// The client has been told of the window of the connection.
+    pub greeted: bool = false
+}
 
 pub struct Stream {
     pub id: u32
@@ -32,10 +46,36 @@ pub fn Opening.of(rx: [u8]) -> Opening {
 }
 
 pub fn Server.open_link(mut s: Server, i: u64) {
-    let config = http.H2Config { max_streams: MOST_STREAMS }
-    let h2 = http.H2Conn.open(.Server, config, mut s.conns[i].tx)
+    let config = http.H2Config {
+        max_streams: MOST_STREAMS, initial_stream_window: RECEIVE_WINDOW, connection_window: RECEIVE_WINDOW,
+        max_header_list: FIELDS_TAKEN, max_header_fields: FIELDS_TAKEN / FIELD_COST,
+    }
+    // The package would announce what it takes itself.
+    let unsent = std.bytes.Bytes.new()
+    let h2 = http.H2Conn.open(.Server, config, mut unsent)
+    let tx = std.bytes.Bytes.new()
+    frame_start(mut tx, FRAME_SETTINGS, 0, 0, 5 * 6)
+    for (key, value) in [(3u16, MOST_STREAMS), (4, RECEIVE_WINDOW), (5, FRAME_LIMIT), (6, FIELDS_LIMIT.to_u32()), (8, 1)] {
+        tx.push_u16_be(key)
+        tx.push_u32_be(value)
+    }
+    s.conns[i].tx = move tx
     s.conns[i].link.push(Link { h2: move h2 })
     s.conns[i].phase = .Framing
+}
+
+/// The largest frame that is taken.
+priv const FRAME_LIMIT: u32 = 16 * 1024
+priv const FRAME_DATA: u8 = 0
+priv const FRAME_SETTINGS: u8 = 4
+priv const FRAME_WINDOW: u8 = 8
+priv const END_STREAM: u8 = 1
+
+priv fn frame_start(mut out: std.bytes.Bytes, kind: u8, flags: u8, stream: u32, length: u32) {
+    out.push_u24_be(length)
+    out.push_byte(kind)
+    out.push_byte(flags)
+    out.push_u32_be(stream)
 }
 
 /// Take an HTTP/2 connection one step on. False when it has to wait for its socket or a job, or is gone.
@@ -87,22 +127,35 @@ priv fn Server.take_frames(mut s: Server, i: u64) needs { std.sys.Fs, std.sys.Cl
             _ => {},
         }
     }
-    s.conns[i].rx.clear()
-    s.conns[i].at = 0
+    s.emptied(i)
+    if !s.conns[i].link[0].greeted && s.conns[i].link[0].h2.frames_received() > 0 {
+        s.conns[i].link[0].greeted = true
+        frame_start(mut s.conns[i].tx, FRAME_WINDOW, 0, 0, 4)
+        s.conns[i].tx.push_u32_be(RECEIVE_WINDOW - 65535)
+    }
 }
 
 priv fn Server.start_stream(mut s: Server, i: u64, id: u32, headers: Vec<http.H2Field>) needs { std.sys.Fs, std.sys.Clock, Kernel } {
-    let ask = Ask.of_fields(headers)
+    let size: u64 = 0
+    for h in headers { size += h.name.len() + h.value.len() + FIELD_COST }
+    if size > FIELDS_LIMIT {
+        let refusal: Vec<http.H2Field> = [http.H2Field.new(b":status", b"431")]
+        try { s.conns[i].link[0].h2.respond_head(id, refusal, true, mut s.conns[i].tx)? } catch {
+            http.H2Error { .. } => s.conns[i].link[0].h2.reset(id, .Internal, mut s.conns[i].tx),
+        }
+        return
+    }
+    let .Some(ask) = Ask.of_fields(headers) else { return s.conns[i].link[0].h2.reset(id, .Protocol, mut s.conns[i].tx) }
     let asked = Asked { ask: move ask, after: .Next { skip: 0 }, old: false, started: std.sys.Clock.now().to_i64() }
     s.conns[i].link[0].streams.push(Stream { id, asked: .Some(move asked) })
     s.answer_stream(i, id, .Nothing)
 }
 
-priv fn Ask.of_fields(headers: Vec<http.H2Field>) -> Ask {
+priv fn Ask.of_fields(headers: Vec<http.H2Field>) -> Option<Ask> {
     // The package refuses a request without a method or a path.
-    let ask = Ask.new(pseudo_field(headers, b":method"), pseudo_field(headers, b":path"))
+    let ask = Ask.new(pseudo_field(headers, b":method"), pseudo_field(headers, b":path")) ?? return .None
     for h in headers { ask.header(h.name, h.value) }
-    ask
+    .Some(ask)
 }
 
 priv fn pseudo_field(headers: Vec<http.H2Field>, name: [u8]) -> [u8] from { headers } {
@@ -114,7 +167,7 @@ priv fn pseudo_field(headers: Vec<http.H2Field>, name: [u8]) -> [u8] from { head
 priv fn Server.end_stream(mut s: Server, i: u64, id: u32) needs { std.sys.Fs } {
     let k = s.conns[i].link[0].streams.find_index({ t => t.id == id }) ?? return
     s.release_part(s.conns[i].link[0].streams[k].rest)
-    let _ = try s.conns[i].link[0].streams.swap_remove(k)
+    let _ = s.conns[i].link[0].streams.swap_remove(k) ?? return
 }
 
 /// Answer the request of a stream, or have it wait for a job.
@@ -134,7 +187,8 @@ pub fn Server.answer_stream(mut s: Server, i: u64, id: u32, given: Given) needs 
         .Scratch if asked.ask.verb is .Get => s.store.scratch[..answer.length ?? 0],
         _ => b"",
     }
-    let now = std.num.min(body.len(), std.num.max(http.H2Conn.send_credit(s.conns[i].link[0].h2, id), 0).to_u64())
+    let now: u64 = 0
+    let head = s.conns[i].tx.len()
     try {
         s.conns[i].link[0].h2.respond_head(id, answer.fields(s.calendar.date), body.is_empty() && rest.is_empty(), mut s.conns[i].tx)?
         if !body.is_empty() {
@@ -142,6 +196,12 @@ pub fn Server.answer_stream(mut s: Server, i: u64, id: u32, given: Given) needs 
             if now > 0 { s.conns[i].link[0].h2.respond_data(id, body[..now], now == body.len(), mut s.conns[i].tx)? }
         }
     } catch { http.H2Error { .. } => return s.give_up(i, id) }
+    if answer.length is .None && asked.ask.verb is .Get {
+        // The package ends the stream with the head of an answer that has no body. Clients of this server get that end in a
+        // frame of its own.
+        s.conns[i].tx.set(head + 4, s.conns[i].tx.view_of()[head + 4] & ~END_STREAM)
+        frame_start(mut s.conns[i].tx, FRAME_DATA, END_STREAM, id, 0)
+    }
     if now < body.len() {
         s.conns[i].link[0].streams[k].held = body[now..].to_vec()
         rest = .Held { at: 0, end: body.len() - now }
@@ -206,7 +266,7 @@ priv fn Server.fill_from(mut s: Server, i: u64, k: u64) -> bool needs { std.sys.
 /// The answer's head as HTTP/2 fields.
 priv fn Answer.fields(a: Answer, date: [u8]) -> Vec<http.H2Field> {
     let lines = std.bytes.Bytes.with_capacity(512)
-    a.headers(mut lines)
+    a.headers(.Stream, mut lines)
     lines.push_str("date: ")
     lines.push_bytes(date)
     lines.push_str("\r\n")

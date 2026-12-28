@@ -13,6 +13,8 @@ pub enum Need {
     Leaf { file: u32, tag: Tag, place: Section, compression: Compression }
     /// These bytes of a file in the page cache.
     Warm { file: u32, place: Section }
+    /// The tile addresses of an open archive.
+    Page { page: Page, file: u32 }
 }
 
 /// The work for a need, with all it takes to do it. It runs on a thread of its own and may wait for disk.
@@ -24,6 +26,7 @@ pub enum Work {
     Archive { path: str, size: u64 }
     Leaf { fd: i32, place: Section, compression: Compression }
     Warm { fd: i32, place: Section }
+    Page { page: Page, fd: i32, header: Header, root: Vec<Entry> }
     /// Freeing a large snapshot takes a while.
     Forget { old: Snapshot }
 }
@@ -39,6 +42,9 @@ pub enum Outcome {
     Archive { fd: i32, header: Header, root: Vec<Entry> }
     Leaf { entries: Vec<Entry> }
     Warm
+    Page { bytes: Vec<u8>, tag: Tag }
+    /// There are too many bytes of tiles in the page.
+    TooLarge
     Forgotten
     /// There is no such file.
     Missing
@@ -54,17 +60,17 @@ priv const WARM_STEP: u64 = 256 * 1024
 /// `scratch` belongs to the thread: warmed bytes go through it.
 pub fn Job.run(move job: Job, mut scratch: std.bytes.Bytes) -> Done needs { std.sys.Fs } {
     let need = job.need
-    let outcome = try { job.work.run(mut scratch)? } catch {
+    let outcome = try { (move job.work).run(mut scratch)? } catch {
         std.sys.IoError { kind: .NotFound, .. } => Outcome.Missing,
-        std.sys.IoError { path, kind } => .Failed { why: "$path: $kind" },
+        std.sys.IoError { kind, .. } => .Failed { why: io_fault(kind) },
         StoreError { what, .. } => .Failed { why: move what },
         BadArchive { what } => .Failed { why: move what },
     }
     Done { need, outcome: move outcome }
 }
 
-priv fn Work.run(work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs { std.sys.Fs } fails { std.sys.IoError, StoreError, BadArchive } {
-    match work {
+priv fn Work.run(move work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs { std.sys.Fs } fails { std.sys.IoError, StoreError, BadArchive } {
+    match move work {
         .Snapshot { store } => {
             let (fresh, stamp) = Snapshot.current(store)?
             .Snapshot { stamp, fresh: move fresh }
@@ -72,7 +78,7 @@ priv fn Work.run(work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs { st
         .Live { path } => {
             let stamp = Stamp.of(std.sys.Fs.lstat(path)?)
             let (bytes, seen) = try { read_stamped(path, LIVE_LIMIT)? } catch {
-                StoreError { what, .. } => return .BadLive { stamp, why: move what },
+                StoreError { what, .. } => return .BadLive { stamp, why: "live/doc-alerts.json: $what" },
                 _ => ?,
             }
             if live_fault(bytes) is .Some(why) { return .BadLive { stamp: seen, why: "live/doc-alerts.json: $why" } }
@@ -93,6 +99,7 @@ priv fn Work.run(work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs { st
             errdefer std.sys.Fs.close_quiet(move std.os.from_raw(fd))
             // Tiles are read whole and in no order: readahead would fetch bytes nobody asked for. Advice only.
             std.sys.advise_file(held.borrow(), 0, 0, .Random) ?? ()
+            if size < HEADER_BYTES { fail StoreError { what: SHORT_READ } }
             let head = std.sys.Fs.read_exact_at(held, 0, std.num.min(size, ARCHIVE_HEAD_BYTES))?
             let header = Header.read(head, size)?
             let root = directory_decode(head[header.root.at..header.root.at + header.root.length], header.compression)?
@@ -111,10 +118,18 @@ priv fn Work.run(work: Work, mut scratch: std.bytes.Bytes) -> Outcome needs { st
             while done < place.length {
                 scratch.clear()
                 let n = std.sys.Fs.read_at(file, place.at + done, std.num.min(place.length - done, WARM_STEP), mut scratch)?
-                if n == 0 { fail StoreError { what: "a file ended early" } }
+                if n == 0 { fail StoreError { what: SHORT_READ } }
                 done += n
             }
             .Warm
+        },
+        .Page { page, fd, header, root } => {
+            let file = std.os.from_raw(fd)
+            defer { let _ = std.os.into_raw(move file) }
+            let made = page.make(file, header, move root, mut scratch)?
+            let .Some(bytes) = move made else { return .TooLarge }
+            let tag = Tag.of(bytes)
+            .Page { bytes: move bytes, tag }
         },
         .Forget { .. } => .Forgotten,
     }
@@ -125,7 +140,7 @@ priv fn open_sized(path: str, size: u64) -> i32 needs { std.sys.Fs } fails { std
     let found = std.sys.Fs.size(fd) ?? size.wrapping_add(1)
     if found != size {
         std.sys.Fs.close_quiet(move fd)
-        fail StoreError { what: "$path: object size mismatch" }
+        fail StoreError { what: "object size mismatch" }
     }
     std.os.into_raw(move fd)
 }

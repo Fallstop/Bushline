@@ -28,6 +28,18 @@ test "heads" {
     assert head_of(ask.object(tag, .Avif, 3, 10)) == "HTTP/1.1 416 Range Not Satisfiable\r\ncache-control: no-store\r\ncontent-range: bytes */10\r\ncontent-length: 0\r\ndate: D\r\n\r\n"
 }
 
+test "how the connection goes on" {
+    for (staying, start, end) in [
+        (Staying.Stays, "HTTP/1.1 ", ""), (.Closes, "HTTP/1.1 ", "connection: close\r\n"), (.OldStays, "HTTP/1.0 ", "connection: keep-alive\r\n"), (.OldCloses, "HTTP/1.0 ", ""),
+    ] {
+        let (error, found) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+        Answer.error(404).head(staying, "D", mut error)
+        assert error.to_str()? == "${start}404 Not Found\r\ncache-control: no-store\r\n${end}content-length: 0\r\ndate: D\r\n\r\n"
+        (Answer { status: 200, keeping: .NoCache, tag: .Some(Tag.of("")) }).head(staying, "D", mut found)
+        assert found.to_str()?.ends_with("cache-control: no-cache\r\ncontent-length: 0\r\n${end}date: D\r\n\r\n")
+    }
+}
+
 test "preconditions" {
     let ask = Ask { verb: .Get, path: "/", if_match: .Sent("\"x\"") }
     let tag = Tag.of("")

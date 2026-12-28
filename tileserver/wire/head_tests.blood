@@ -22,11 +22,20 @@ test "a request is read with its conditions" {
     assert r.end == "GET /v1/release HTTP/1.1\r\nHost: a\r\nIF-None-Match:  \"x\" \r\naccept-encoding: br\r\nAccept-Encoding: gzip\r\n\r\n".len()
 }
 
+priv fn asking(target: str) -> str { "GET $target HTTP/1.1\r\n\r\n" }
+
 test "targets" {
-    assert whole("GET http://a/healthz HTTP/1.1\r\n\r\n")?.ask.path == "/healthz"
-    assert whole("GET /healthz#x HTTP/1.1\r\n\r\n")?.ask.path == "/healthz"
-    assert whole("GET /a?b HTTP/1.1\r\n\r\n")?.ask.odd && whole("GET /a%20 HTTP/1.1\r\n\r\n")?.ask.odd
+    for (target, want) in [
+        ("/healthz", "/healthz"), ("/healthz#x", "/healthz"), ("/healthz#<x>\"", "/healthz"), ("//a", "//a"), ("/a\\b", "/a\\b"), ("/\u{e9}", "/\u{e9}"),
+        ("http://a/healthz", "/healthz"), ("http://a:80/healthz#x", "/healthz"), ("http://a", "/"), ("*", "*"), ("a", ""), ("a:80", ""),
+    ] { assert whole(asking(target))?.ask.path == want }
+    for target in ["/a?b", "/a?", "/a%20", "/a%", "http://a/?x"] { assert whole(asking(target))?.ask.odd }
+    assert !whole("GET /a#?% HTTP/1.1\r\n\r\n")?.ask.odd
     assert whole("OPTIONS * HTTP/1.1\r\n\r\n")?.ask.verb == .Other
+    for target in ["/a<b", "/a>b", "/a`b", "/a?\"", "/a?<", "?x", "#x", "a/b", "://a", "/a\u{7f}", ""] { assert refusal(asking(target)) == 400 }
+    let broken: Vec<u8> = b"GET /\xff HTTP/1.1\r\n\r\n"
+    let seen: u64 = 0
+    assert Read.next(broken, mut seen) is .Refused { status: 400 }
 }
 
 test "what follows a request" {
@@ -34,19 +43,43 @@ test "what follows a request" {
     assert whole("GET / HTTP/1.0\r\n\r\n")?.after == .Close
     assert whole("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")?.after == .Next { skip: 0 }
     assert whole("GET / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello")?.after == .Next { skip: 5 }
-    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n")?.after == .Close
-    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: gzip, Chunked\r\n\r\n")?.after == .Close
+    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n")?.after == .Chunks
+    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: gzip, Chunked\r\n\r\n")?.after == .Chunks
+    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n")?.after == .Chunks
+    // Which of the two a proxy went by is not known, so nothing after it is a request.
+    assert whole("GET / HTTP/1.1\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n")?.after == .Close
+    assert whole("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: x\r\n\r\n")?.after == .Close
 }
 
 test "refusals" {
     for bad in ["GET /\r\n\r\n", "GET / HTTP/2.0\r\n\r\n", "GET / HTTP/1.1\r\nHost : a\r\n\r\n", "GET / HTTP/1.1\r\nA: b\r\n c\r\n\r\n",
-        "GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n", "GET / HTTP/1.1\nHost: a\n\n", " / HTTP/1.1\r\n\r\n",
+        "GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n", " / HTTP/1.1\r\n\r\n",
         "GET / HTTP/1.1\r\nA: \u{1}\r\n\r\n", "GET / HTTP/1.1\r\nno colon\r\n\r\n",
-        "GET / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n", "GET / HTTP/1.1\r\nTransfer-Encoding: chunked, gzip\r\n\r\n"] {
+        "GET / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n", "GET / HTTP/1.1\r\nTransfer-Encoding: chunked, gzip\r\n\r\n",
+        "GET / HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n", "GET / HTTP/1.1\r\nContent-Length: +1\r\n\r\n",
+        "GET / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n"] {
         assert refusal(bad) == 400
     }
-    assert refusal("GET /".concat("a".repeat(70000))) == 414
-    assert refusal("GET / HTTP/1.1\r\nA: ".concat("a".repeat(70000))) == 431
+    assert refusal("GET / HTTP/1.1\r\nContent-Length: ${std.u64.MAX}\r\n\r\n") == 431
+}
+
+test "how much a request may be" {
+    for (lines, status) in [(100u64, 200u16), (101, 431)] { assert refusal("GET / HTTP/1.1\r\n${"A: b\r\n".repeat(lines)}\r\n") == status }
+    for (more, status) in [(65533u64, 200u16), (65534, 414)] { assert refusal(asking("/${"a".repeat(more)}")) == status }
+    assert refusal("GET / HTTP/1.1\r\nA: ${"a".repeat(300_000)}\r\n\r\n") == 200
+    // Also before the end of it has come.
+    assert refusal("GET / HTTP/1.1\r\nA: ${"a".repeat(HEAD_LIMIT)}") == 431
+}
+
+test "lines that end with a line feed alone" {
+    let r = whole("\nGET /a HTTP/1.1\nHost: a\nRange: x\n\nGET /b")?
+    assert r.ask.path == "/a" && r.ask.range == .Sent("x") && r.end == "\nGET /a HTTP/1.1\nHost: a\nRange: x\n\n".len()
+    assert whole("GET /a HTTP/1.1\r\nHost: a\n\r\n")?.ask.path == "/a"
+}
+
+test "what cannot become a request is refused at once" {
+    for front in ["\u{1}", "hello world\r\n", "GET / HTTP/1.1\r\nno colon\r\nHost", "GET  ", "\u{e9} "] { assert refusal(front) == 400 }
+    for front in ["", "\r", "GET", "GET /", "GET / HTTP/1", "GET / HTTP/1.1\r\nno col", "GET / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n"] { assert refusal(front) == 0 }
 }
 
 test "a head in pieces is read like a whole one" {

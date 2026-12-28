@@ -26,6 +26,8 @@ pub enum Found {
 
 pub fn Archives.find(a: Archives, tag: Tag) -> Option<u32> { a.by_tag.get_cloned(tag) }
 pub fn Archives.file(a: Archives, i: u32) -> u32 { a.open[i.to_u64()].file }
+/// The header and a copy of the root directory.
+pub fn Archives.front(a: Archives, i: u32) -> (Header, Vec<Entry>) { (a.open[i.to_u64()].header, a.open[i.to_u64()].root.clone()) }
 
 /// Keep an archive that was just opened. Answers the file of the one that had to go for it.
 pub fn Archives.add(mut a: Archives, tag: Tag, file: u32, header: Header, move root: Vec<Entry>) -> Option<u32> {

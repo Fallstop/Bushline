@@ -12,7 +12,7 @@ pub fn Snapshot.current(store: str) -> (Snapshot, Stamp) needs { std.sys.Fs } fa
 pub fn Snapshot.load(store: str, move pointer: Vec<u8>) -> Snapshot needs { std.sys.Fs } fails { StoreError } {
     let l = Loader { store: store.clone(), out: Snapshot {} }
     try { l.load(pointer)? } catch {
-        std.sys.IoError { path, kind } => fail StoreError { what: "$path: $kind" },
+        std.sys.IoError { kind, .. } => fail StoreError { what: io_fault(kind) },
         StoreError { what, cause } => fail StoreError { what, cause },
     }
     l.out.pointer = move pointer
@@ -46,7 +46,7 @@ priv fn Loader.document(mut l: Loader, path: str, bytes: Vec<u8>, tag: Tag) {
 priv fn Loader.verified(mut l: Loader, path: str, tag: Tag, size: u64, limit: u64) -> Vec<u8>
     needs { std.sys.Fs } fails { StoreError, std.sys.IoError } {
     let (bytes, stamp) = read_stamped(path, limit)?
-    ensure(bytes.len() == size && Tag.of(bytes) == tag, "$path: metadata hash/size mismatch")?
+    ensure(bytes.len() == size && Tag.of(bytes) == tag, "metadata hash/size mismatch")?
     l.out.sources.push((path.clone(), stamp))
     bytes
 }

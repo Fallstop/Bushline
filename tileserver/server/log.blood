@@ -1,12 +1,13 @@
 namespace tiles
 
 /// The access log: one JSON object per line, written out once per turn of the server.
-pub struct Log { priv out: std.bytes.Bytes = std.bytes.Bytes.new() }
+pub struct Log { pub loud: Loud = .All, priv out: std.bytes.Bytes = std.bytes.Bytes.new() }
 
 @derive(Copy, Eq, Show)
 priv enum Level { Info, Warn }
 
 pub fn Log.request(mut l: Log, at: Calendar, ask: Ask, status: u16, us: u64) {
+    if !(l.loud is .All) { return }
     l.start(at, .Info, "request")
     l.out.push_str(",\"method\":")
     log_text(mut l.out, ask.method)
@@ -20,6 +21,7 @@ pub fn Log.request(mut l: Log, at: Calendar, ask: Ask, status: u16, us: u64) {
 }
 
 pub fn Log.failure(mut l: Log, at: Calendar, message: str, why: str) {
+    if l.loud is .Nothing { return }
     l.start(at, .Warn, message)
     l.out.push_str(",\"error\":")
     log_text(mut l.out, why)
@@ -39,7 +41,11 @@ priv fn Log.start(mut l: Log, at: Calendar, level: Level, message: str) {
     log_text(mut l.out, message)
 }
 
-priv fn Log.end(mut l: Log) { l.out.push_str("},\"target\":\"bushline_tiles::routes\"}\n") }
+priv fn Log.end(mut l: Log) {
+    l.out.push_str("},\"target\":\"")
+    l.out.push_str(LOG_TARGET)
+    l.out.push_str("\"}\n")
+}
 
 priv fn log_text(mut out: std.bytes.Bytes, text: str) {
     let plain = true

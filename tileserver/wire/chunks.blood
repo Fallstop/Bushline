@@ -1,0 +1,80 @@
+namespace tiles
+
+/// Passes over the body of a request that comes in chunks. No request here has a body the server wants.
+@derive(Copy, Eq, Show)
+pub struct Chunks {
+    priv step: ChunkStep = .Size { digits: 0 }
+    /// The size as far as it was read, then the bytes of the chunk still to come.
+    priv left: u64 = 0
+    /// Bytes that belong to no chunk.
+    priv spare: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+priv enum ChunkStep { Size { digits: u64 }, AfterSize, SizeEnd, Data, DataEnd, DataEndLine, Line, Trailer, TrailerEnd, LastEnd }
+
+@derive(Copy, Eq, Show)
+pub enum Passed { More, Done, Broken }
+
+/// What may stand beside the chunks: extensions and trailers.
+priv const MOST_SPARE: u64 = 16 * 1024
+
+/// Go on from `at` in what has arrived, and move it past what belongs to the body.
+pub fn Chunks.pass(mut c: Chunks, rx: [u8], mut at: u64) -> Passed {
+    while at < rx.len() {
+        if c.step is .Data {
+            let n = std.num.min(c.left, rx.len() - at)
+            at += n
+            c.left -= n
+            if c.left == 0 { c.step = .DataEnd }
+            continue
+        }
+        let b = rx[at]
+        at += 1
+        c.step = match c.step {
+            .Size { digits } => {
+                let digit = chunk_digit(b)
+                if digit is .Some(d) {
+                    if digits == 16 { return .Broken }
+                    c.left = c.left << 4 | d
+                    .Size { digits: digits + 1 }
+                } else if digits == 0 { return .Broken }
+                else { chunk_after_size(b) ?? return .Broken }
+            },
+            .AfterSize => {
+                if b == '\n' || c.spare == MOST_SPARE { return .Broken }
+                c.spare += 1
+                if b == '\r' { .SizeEnd } else { .AfterSize }
+            },
+            .SizeEnd => if b != '\n' { return .Broken } else if c.left == 0 { .Line } else { .Data },
+            .Data => .Data,
+            .DataEnd => if b == '\r' { .DataEndLine } else { return .Broken },
+            .DataEndLine => if b == '\n' { .Size { digits: 0 } } else { return .Broken },
+            .Line => if b == '\r' { .LastEnd } else { .Trailer },
+            .Trailer => {
+                if c.spare == MOST_SPARE { return .Broken }
+                c.spare += 1
+                if b == '\r' { .TrailerEnd } else { .Trailer }
+            },
+            .TrailerEnd => if b == '\n' { .Line } else { return .Broken },
+            .LastEnd => return if b == '\n' { .Done } else { .Broken },
+        }
+    }
+    .More
+}
+
+/// What comes after the digits of a size, by its first byte.
+priv fn chunk_after_size(b: u8) -> Option<ChunkStep> {
+    match b {
+        '\r' => .Some(.SizeEnd),
+        ' ' | '\t' | ';' => .Some(.AfterSize),
+        _ => .None,
+    }
+}
+
+priv fn chunk_digit(b: u8) -> Option<u64> {
+    if b >= '0' && b <= '9' { .Some((b - '0').to_u64()) }
+    else if b >= 'a' && b <= 'f' { .Some((b - 'a').to_u64() + 10) }
+    else if b >= 'A' && b <= 'F' { .Some((b - 'A').to_u64() + 10) }
+    else { .None }
+}

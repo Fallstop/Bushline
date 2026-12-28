@@ -29,24 +29,40 @@ pub fn Server.ready(mut s: Server, e: std.sys.PollEvent) needs { std.sys.Net, st
 }
 
 priv fn Server.receive(mut s: Server, i: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, Kernel } {
-    if s.conns[i].rx.is_empty() {
+    let lent = s.conns[i].rx.is_empty()
+    if lent {
         std.mem.swap(mut s.conns[i].rx, mut s.inbox)
         s.conns[i].since = s.now
     }
     let moved = socket_receive(s.conns[i].raw, mut s.conns[i].rx, RECEIVE)
     match moved {
-        .Ended => return s.drop(i),
+        .Ended => {
+            // The front of what every HTTP/2 client sends first is no request either.
+            if s.conns[i].known || s.conns[i].rx.is_empty() || s.conns[i].phase is .Framing { return s.drop(i) }
+            s.conns[i].known = true
+            s.proceed(i)
+            if s.conns[i].phase is .Reading { s.drop(i) }
+            return
+        },
         .Blocked => {},
         .Bytes { .. } => s.proceed(i),
     }
-    // The buffer goes back for the next connection; what is left of an unfinished head is small.
-    if s.conns[i].phase is .Reading | .Framing {
+    if lent && s.conns[i].phase is .Reading | .Framing && !s.conns[i].rx.is_empty() {
+        // The connection keeps the front of the next request in a buffer of its own.
         let left = std.bytes.Bytes.new()
         left.push_bytes(s.conns[i].rx.view_of()[s.conns[i].at..])
         s.conns[i].at = 0
         s.inbox = std.mem.replace(mut s.conns[i].rx, move left)
         s.inbox.clear()
     }
+}
+
+/// All that has arrived is dealt with: the buffer goes back for the next connection that reads.
+pub fn Server.emptied(mut s: Server, i: u64) {
+    s.conns[i].rx.clear()
+    s.conns[i].at = 0
+    if s.inbox.cap() < s.conns[i].rx.cap() { std.mem.swap(mut s.conns[i].rx, mut s.inbox) }
+    if s.conns[i].rx.cap() > 0 { s.conns[i].rx = std.bytes.Bytes.new() }
 }
 
 /// Drop what a client still sends after its last answer.
@@ -76,7 +92,17 @@ priv fn Server.next_request(mut s: Server, i: u64) -> bool needs { std.sys.Net, 
     let dropped = std.num.min(s.conns[i].skip, s.conns[i].rx.len() - s.conns[i].at)
     s.conns[i].at += dropped
     s.conns[i].skip -= dropped
+    if s.conns[i].chunks is .Some(c) {
+        let left = c
+        match left.pass(s.conns[i].rx, mut s.conns[i].at) {
+            .More => { s.conns[i].chunks = .Some(left) },
+            .Done => { s.conns[i].chunks = .None },
+            // There is no telling where the next request starts.
+            .Broken => return s.leave(i),
+        }
+    }
     if s.conns[i].at == s.conns[i].rx.len() {
+        s.emptied(i)
         s.watch(i, true, false)
         return false
     }
@@ -112,6 +138,7 @@ priv fn Server.next_request(mut s: Server, i: u64) -> bool needs { std.sys.Net, 
         .One(r) => {
             s.conns[i].at += r.end
             if r.after is .Next { skip } { s.conns[i].skip = skip }
+            if r.after is .Chunks { s.conns[i].chunks = .Some(Chunks {}) }
             s.conns[i].asked = .Some(Asked { ask: r.ask, after: r.after, old: r.old, started: std.sys.Clock.now().to_i64() })
             s.answer(i, .Nothing)
         },
@@ -253,11 +280,16 @@ priv fn Server.sent(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.
         s.conns[i].since = s.now
         return true
     }
-    if s.conns[i].at == s.conns[i].rx.len() && s.conns[i].skip == 0 {
+    if s.conns[i].at == s.conns[i].rx.len() && s.conns[i].skip == 0 && s.conns[i].chunks is .None {
         s.drop(i)
         return false
     }
-    // Closing a socket with unread input would reset it, and the client could lose the answer.
+    s.leave(i)
+}
+
+/// End a connection on which something may still come in. Closing its socket at once would reset it, and the client
+/// could lose the last answer.
+priv fn Server.leave(mut s: Server, i: u64) -> bool needs { std.sys.Net, std.sys.Poll } {
     s.conns[i].phase = .Leaving
     s.conns[i].since = s.now
     socket_finish(s.conns[i].raw)

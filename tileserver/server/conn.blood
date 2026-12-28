@@ -11,6 +11,8 @@ pub struct Conn {
     pub seen: u64 = 0
     /// Bytes of a request's body still to be dropped.
     pub skip: u64 = 0
+    /// That body comes in chunks.
+    pub chunks: Option<Chunks> = .None
     pub asked: Option<Asked> = .None
     /// The first bytes have shown which protocol this is.
     pub known: bool = false

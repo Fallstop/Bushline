@@ -82,5 +82,5 @@ pub fn read_stamped(path: str, limit: u64) -> (Vec<u8>, Stamp) needs { std.sys.F
         let n = std.sys.Fs.read_some(fd, mut out) catch { e => fail std.sys.io(e.kind, path) }
         if n == 0 { return (out.into_vec(), stamp) }
     }
-    fail StoreError { what: "$path: metadata oversized" }
+    fail StoreError { what: "metadata oversized" }
 }

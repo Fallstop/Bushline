@@ -38,37 +38,41 @@ pub struct Waiter {
 }
 
 priv const LISTENER: std.sys.Token = std.sys.Token { raw: u64.MAX - 1 }
-priv const SIGNAL: std.sys.Token = std.sys.Token { raw: u64.MAX - 2 }
-priv const LEASH: std.sys.Token = std.sys.Token { raw: u64.MAX - 4 }
+priv const END: std.sys.Token = std.sys.Token { raw: u64.MAX - 2 }
 priv const WAKE: std.sys.Token = std.sys.Token { raw: u64.MAX - 3 }
 
 priv const SECOND: i64 = 1_000_000_000
 /// Between requests. Longer than the 90 s for which the tunnel keeps a connection it does not use.
 priv const IDLE: i64 = 180 * SECOND
 /// For a request's head, from its first byte to its last.
-priv const HEAD: i64 = 30 * SECOND
+priv const HEAD: i64 = 60 * SECOND
 /// For a client that takes no bytes: it may be a paused download, and it costs no more than a socket.
 priv const STALL: i64 = 600 * SECOND
 priv const LEAVE: i64 = 2 * SECOND
-/// What is still being sent after SIGTERM gets this long.
+/// What is still being sent when the server is to stop gets this long.
 priv const DRAIN: i64 = 8 * SECOND
 
-/// Serve `store` to what comes in on `listener` until SIGTERM or SIGINT, or until standard input ends, as it does when the
-/// process that started this one wants it to stop or is gone.
-pub fn serve(listener: std.os.Fd, store: str)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Threads, std.sys.Stdio, Kernel }
-    fails { std.sys.IoError } {
-    let signals = std.sys.Signals.open([.Int, .Term])?
-    defer { signals.close() ?? () }
-    let s = Server { store: Store.new(store), poller: std.sys.Poll.open()? }
+/// What a server serves and how.
+pub struct Service {
+    pub store: str
+    pub loud: Loud = .All
+    /// The server stops when there is something to read from one of these, if only that it has ended.
+    pub ends: Vec<i32>
+    /// How long the store's metadata is taken to be unchanged.
+    pub recheck: i64 = RECHECK_NS
+}
+
+/// Answer what comes in on `listener`.
+pub fn serve(listener: std.os.Fd, how: Service)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Threads, std.sys.Stdio, Kernel } fails { std.sys.IoError } {
+    let s = Server { store: Store.new(how.store, how.recheck), poller: std.sys.Poll.open()?, log: Log { loud: how.loud } }
     defer { std.sys.Poll.close(mut s.poller) ?? () }
     let waker = s.poller.waker(WAKE)?
     defer waker.release()
     let pool = Pool.start(HANDS, waker)?
     defer pool.stop()
     std.sys.Net.set_nonblocking(listener, true)?
-    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut s.poller, fd, SIGNAL, std.sys.Interest.of(.Readable))? }
-    std.sys.Poll.register(mut s.poller, 0, LEASH, std.sys.Interest.of(.Readable))?
+    for fd in how.ends { std.sys.Poll.register(mut s.poller, fd, END, std.sys.Interest.of(.Readable))? }
     std.sys.Poll.register_fd(mut s.poller, listener.borrow(), LISTENER, std.sys.Interest.of(.Readable))?
     let listening = true
     let events: Vec<std.sys.PollEvent> = []
@@ -86,13 +90,7 @@ pub fn serve(listener: std.os.Fd, store: str)
         s.tick()
         for e in events {
             if e.token == LISTENER { s.accept(listener) }
-            else if e.token == SIGNAL {
-                while (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_) { s.stopping = true }
-            }
-            else if e.token == LEASH {
-                s.stopping = true
-                std.sys.Poll.deregister(mut s.poller, 0)?
-            }
+            else if e.token == END { s.stopping = true }
             else if e.token != WAKE { s.ready(e) }
         }
         pool.finished(mut results)
@@ -102,6 +100,7 @@ pub fn serve(listener: std.os.Fd, store: str)
         for job in move std.mem.take(mut s.store.chores) { pool.give(move job) }
         if s.stopping && deadline == i64.MAX {
             deadline = s.now + DRAIN
+            for fd in how.ends { std.sys.Poll.deregister(mut s.poller, fd)? }
             s.close_idle()
         }
         if s.now - swept >= SECOND {

@@ -2,7 +2,7 @@ namespace tiles
 
 /// How long a snapshot is served before its metadata files are looked at again. A store never edits them in place,
 /// so this only bounds how long such an edit goes unnoticed; a new `current.json` is seen by the next request.
-priv const RECHECK_NS: i64 = 1_000_000_000
+pub const RECHECK_NS: i64 = 1_000_000_000
 /// Files kept open for whole-object answers.
 priv const MOST_OBJECTS: u64 = 64
 /// The scratch buffer goes back to this after a larger tile.
@@ -17,12 +17,14 @@ pub struct Store {
     /// The version of `current.json` the snapshot was read from. Without one there is no snapshot.
     priv stamp: Option<Stamp> = .None
     priv checked: i64 = 0
+    priv recheck: i64
     /// The shelf numbers of the snapshot's documents.
     priv documents: Vec<u32> = []
     pub shelf: Shelf = Shelf {}
     pub files: Files = Files {}
     priv archives: Archives = Archives {}
     priv tags: TileTags = TileTags {}
+    priv pages: Pages = Pages {}
     priv objects: Map<Named, Handle> = Map.new()
     priv tick: u64 = 0
     priv live: Option<Alerts> = .None
@@ -46,11 +48,13 @@ pub enum Given {
     /// There is no such object or live file.
     Missing
     Failed { why: str }
+    TooLarge
     /// A directory leaf that is too large to keep.
     Leaf(Passing)
 }
 
-pub fn Store.new(root: str) -> Store { Store { root: root.clone(), pointer: "$root/current.json" } }
+/// The store in the folder `root`, whose metadata files are looked at again after `recheck` nanoseconds.
+pub fn Store.new(root: str, recheck: i64 = RECHECK_NS) -> Store { Store { root: root.clone(), pointer: "$root/current.json", recheck } }
 
 /// The work for a need. What it reads stays open until `take` gets the result.
 pub fn Store.job(mut s: Store, need: Need) -> Job {
@@ -71,6 +75,12 @@ pub fn Store.job(mut s: Store, need: Need) -> Job {
             s.files.hold(file)
             .Warm { fd: s.files.fd(file), place }
         },
+        .Page { page, file } => {
+            s.files.hold(file)
+            s.pages.begin(page)
+            let (header, root) = s.archives.front(s.archives.find(page.archive) ?? 0)
+            .Page { page, fd: s.files.fd(file), header, root: move root }
+        },
     }
     Job { need, work: move work }
 }
@@ -85,6 +95,10 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
             s.shelf.release(body)
         },
         .Leaf { file, .. } | .Warm { file, .. } => s.files.release(file),
+        .Page { page, file } => {
+            s.pages.end(page)
+            s.files.release(file)
+        },
         _ => {},
     }
     let need = done.need
@@ -119,7 +133,12 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
             .Nothing
         },
         .Warm => .Warmed,
-        .Missing => if need is .Object { .. } | .Live { .Missing } else { .Failed { why: "a file the store names is not there" } },
+        .Page { bytes, tag } => {
+            if need is .Page { page, .. } && s.pages.keep(page, s.shelf.add(move bytes, tag)) is .Some(gone) { s.shelf.let_go(gone) }
+            .Nothing
+        },
+        .TooLarge => .TooLarge,
+        .Missing => if need is .Object { .. } | .Live { .Missing } else { .Failed { why: io_fault(.NotFound) } },
         .Failed { why } => .Failed { why: move why },
     }
 }

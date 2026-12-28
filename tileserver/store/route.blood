@@ -9,6 +9,8 @@ pub enum Route {
     /// A file under `live/`, which is part of no release.
     Live
     Object { name: Named }
+    /// Tile addresses.
+    Info { page: Page }
     /// `from` and `to` bound `<release>/t/<layer>` in the path.
     Tile { from: u64, to: u64, spot: Spot }
     Unknown
@@ -37,6 +39,9 @@ pub fn Route.of(path: str) -> Route {
         if kind == "live" { return .Live }
         if kind == "o" && Named.of(first) is .Some(name) { return .Object { name } }
         return .Unknown
+    }
+    if count == 5 && kind == "i" {
+        return if Page.of(first, path[starts[4]..ends[4]]) is .Some(page) { .Info { page } } else { .Unknown }
     }
     if kind != "r" || count < 6 || !valid_id(first) { return .Unknown }
     let group: view str = path[starts[4]..ends[4]]

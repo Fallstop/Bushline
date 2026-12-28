@@ -43,9 +43,9 @@ pub fn main() -> u8 needs {
     std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Threads, std.sys.Process
 } {
     try {
-        let p = cli.try_parse_env_as<Program>("", "")?
+        let p = read_command()?
         let home = std.sys.Env.var("HOME") ?? ""
-        let store = p.data_dir ?? "$home/.local/share/bushline/tiles"
+        let store = p.data_dir ?? std.path.join(home, ".local/share/bushline/tiles")
         match p.command {
             .Serve { listen, workers } => provide { std.os.Libc, std.sys.ProcSys, Kernel } { run_server(store, listen, workers)? },
             .Assemble { release, published, config, dataset, retain } => assemble(store, Assembly {
@@ -59,20 +59,30 @@ pub fn main() -> u8 needs {
         }
         0
     } catch {
-        std.sys.IoError { path, kind } => {
-            std.sys.Stdio.eprintln("Error: $path: $kind")
+        std.sys.IoError { kind, .. } => {
+            std.sys.Stdio.eprintln("Error: ${io_fault(kind)}")
             1
         },
         StoreError { what, cause } => {
             std.sys.Stdio.eprintln(if cause.is_empty() { "Error: $what" } else { "Error: $what\n\nCaused by:\n    $cause" })
             1
         },
-        std.Malformed { .. } => {
-            std.sys.Stdio.eprintln("Error: --listen wants an address and a port, such as 127.0.0.1:8088")
-            1
-        },
         u => cli.report(u),
     }
+}
+
+/// The command line. `help` and `help serve` stand for `--help` and `serve --help`.
+priv fn read_command() -> Program needs { std.sys.Env } fails { cli.Usage } {
+    let args = std.os.args()
+    if args.len() > 0 && args[0] == "help" {
+        let about: Vec<str> = if args.len() > 1 && args[1] != "help" { [args[1].clone()] } else { [] }
+        about.push("--help")
+        return cli.parse<Program>(about)?
+    }
+    let p = cli.try_parse_env_as<Program>("", "")?
+    if p.data_dir is .Some(dir) && dir.is_empty() { fail cli.refuse("--data-dir and BUSHLINE_DATA_DIR want a folder") }
+    if p.command is .Assemble { config, .. } && config.is_empty() { fail cli.refuse("assemble wants at least one --config") }
+    p
 }
 
 /// Keep workers running, or be one of them.
@@ -81,15 +91,34 @@ priv fn run_server(store: str, listen: str, workers: u64)
         std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Threads, std.sys.Process,
         std.sys.ProcSys, std.os.Libc, Kernel,
     }
-    fails { std.sys.IoError, std.Malformed } {
+    fails { std.sys.IoError, StoreError } {
     let .Some(given) = std.sys.Env.var(LISTENER_VARIABLE) else {
-        let listener = std.sys.Net.listen(std.sys.SocketAddr.parse(listen)?, std.sys.ListenOptions { backlog: 1024 })?
+        // Workers inherit it.
+        raise_open_files()
+        let listener = listen_on(listen)?
         defer std.sys.Net.close_quiet(move listener)
         supervise(listener, std.num.max(workers, 1))?
         return
     }
     let listener = std.os.from_raw(std.num.parse_i32(given) ?? fail std.sys.io(.Invalid, LISTENER_VARIABLE))
     defer std.sys.Net.close_quiet(move listener)
-    raise_open_files()
-    serve(listener, store)?
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer { signals.close() ?? () }
+    // Standard input ends when the supervisor wants its workers to finish, or is gone.
+    let ends: Vec<i32> = [0]
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { ends.push(fd.raw_fd()) }
+    let filter = std.sys.Env.var("BUSHLINE_LOG") ?? std.sys.Env.var("RUST_LOG") ?? "info"
+    serve(listener, Service { store: store.clone(), loud: Loud.of(filter), ends: move ends })?
+}
+
+/// Listen on an address and a port. Of names only `localhost` is known, which is the first loopback address there is.
+priv fn listen_on(text: str) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError, StoreError } {
+    let options = std.sys.ListenOptions { backlog: 1024 }
+    if (try std.sys.SocketAddr.parse(text)).ok() is .Some(address) { return std.sys.Net.listen(address, options)? }
+    let colon = text.rfind(":") ?? fail StoreError { what: "invalid socket address" }
+    let port = std.num.parse_u16(text[colon + 1..]) ?? fail StoreError { what: "invalid port value" }
+    if text[..colon] != "localhost" { fail StoreError { what: "invalid socket address" } }
+    try { std.sys.Net.listen(std.sys.SocketAddr.localhost_v6(port), options)? } catch {
+        _ => std.sys.Net.listen(std.sys.SocketAddr.localhost(port), options)?,
+    }
 }

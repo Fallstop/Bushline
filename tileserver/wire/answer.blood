@@ -1,7 +1,7 @@
 namespace tiles
 
 @derive(Copy, Eq, Show)
-pub enum Mime { Json, Pmtiles, Gzip, Avif, Png, Webp, Mvt }
+pub enum Mime { Json, Pmtiles, Gzip, Avif, Png, Webp, Mvt, TileInfo }
 
 priv fn Mime.text(m: Mime) -> str {
     match m {
@@ -12,6 +12,7 @@ priv fn Mime.text(m: Mime) -> str {
         .Png => "image/png",
         .Webp => "image/webp",
         .Mvt => "application/vnd.mapbox-vector-tile",
+        .TileInfo => "application/vnd.bushline.tile-info",
     }
 }
 
@@ -97,26 +98,34 @@ pub fn Ask.object(ask: Ask, tag: Tag, mime: Mime, file: u32, size: u64) -> Answe
 }
 
 /// Header lines in the order clients have always got them, names in lower case.
-pub fn Answer.headers(a: Answer, mut out: std.bytes.Bytes) {
+pub fn Answer.headers(a: Answer, staying: Staying, mut out: std.bytes.Bytes) {
     if a.tag is .Some(tag) {
         out.push_str("etag: ")
         tag.write(mut out)
         out.push_str("\r\n")
     }
     answer_line(mut out, "cache-control", a.keeping.text())
-    if a.status == 405 { answer_line(mut out, "allow", "GET, HEAD") }
+    if !(staying is .Stream) { a.reason(mut out) }
+    if a.tag is .None { staying.write(mut out) }
     if a.mime is .Some(m) { answer_line(mut out, "content-type", m.text()) }
     if a.extent is .Whole | .Part { .. } { answer_line(mut out, "accept-ranges", "bytes") }
     if a.mime is .Some(_) { answer_line(mut out, "x-content-type-options", "nosniff") }
-    if a.extent is .Nothing { size } { answer_line(mut out, "content-range", "bytes */$size") }
     if a.length is .Some(n) {
         out.push_str("content-length: ")
         out.push_u64(n)
         out.push_str("\r\n")
     }
+    if staying is .Stream { a.reason(mut out) }
     if a.extent is .Part { first, last, size } { answer_line(mut out, "content-range", "bytes $first-$last/$size") }
     if a.packed { answer_line(mut out, "content-encoding", "gzip") }
     if a.varies && (a.status == 200 || a.status == 304) { answer_line(mut out, "vary", "accept-encoding") }
+    if a.tag is .Some(_) { staying.write(mut out) }
+}
+
+/// What a refusal says of the way to ask.
+priv fn Answer.reason(a: Answer, mut out: std.bytes.Bytes) {
+    if a.status == 405 { answer_line(mut out, "allow", "GET, HEAD") }
+    if a.extent is .Nothing { size } { answer_line(mut out, "content-range", "bytes */$size") }
 }
 
 priv fn answer_line(mut out: std.bytes.Bytes, name: str, value: str) {
@@ -126,14 +135,22 @@ priv fn answer_line(mut out: std.bytes.Bytes, name: str, value: str) {
     out.push_str("\r\n")
 }
 
-/// How the connection goes on after an HTTP/1 answer.
+/// How the connection goes on after an answer: an HTTP/1.1 one, an HTTP/1.0 one, or an HTTP/2 one, where the answer does not say.
 @derive(Copy, Eq, Show)
-pub enum Staying { Stays, Closes, OldStays, OldCloses }
+pub enum Staying { Stays, Closes, OldStays, OldCloses, Stream }
 
 pub fn Staying.of(after: After, old: bool) -> Staying {
     match after {
-        .Next { .. } => if old { .OldStays } else { .Stays },
+        .Next { .. } | .Chunks => if old { .OldStays } else { .Stays },
         .Close => if old { .OldCloses } else { .Closes },
+    }
+}
+
+priv fn Staying.write(s: Staying, mut out: std.bytes.Bytes) {
+    match s {
+        .Closes => answer_line(mut out, "connection", "close"),
+        .OldStays => answer_line(mut out, "connection", "keep-alive"),
+        .Stays | .OldCloses | .Stream => {},
     }
 }
 
@@ -142,12 +159,7 @@ pub fn Answer.head(a: Answer, staying: Staying, date: [u8], mut out: std.bytes.B
     out.push_str(if staying is .OldStays | .OldCloses { "HTTP/1.0 " } else { "HTTP/1.1 " })
     out.push_str(status_text(a.status))
     out.push_str("\r\n")
-    a.headers(mut out)
-    match staying {
-        .Closes => answer_line(mut out, "connection", "close"),
-        .OldStays => answer_line(mut out, "connection", "keep-alive"),
-        .Stays | .OldCloses => {},
-    }
+    a.headers(staying, mut out)
     out.push_str("date: ")
     out.push_bytes(date)
     out.push_str("\r\n\r\n")
@@ -172,6 +184,7 @@ priv fn status_text(status: u16) -> str {
         404 => "404 Not Found",
         405 => "405 Method Not Allowed",
         412 => "412 Precondition Failed",
+        413 => "413 Payload Too Large",
         414 => "414 URI Too Long",
         416 => "416 Range Not Satisfiable",
         431 => "431 Request Header Fields Too Large",

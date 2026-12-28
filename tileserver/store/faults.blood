@@ -1,0 +1,24 @@
+namespace tiles
+
+/// What is wrong with a file that ends before the bytes that should be in it.
+pub const SHORT_READ: str = "failed to fill whole buffer"
+
+/// Why the system refused something, in its own words: `No such file or directory (os error 2)`.
+pub fn io_fault(kind: std.sys.IoKind) -> str {
+    let code = match kind {
+        .NotFound => std.os.ENOENT,
+        .Denied => std.os.EACCES,
+        .NotPermitted => std.os.EPERM,
+        .Exists => std.os.EEXIST,
+        .NotDir => std.os.ENOTDIR,
+        .IsDir => std.os.EISDIR,
+        .NotEmpty => std.os.ENOTEMPTY,
+        .Invalid => std.os.EINVAL,
+        .TimedOut => std.os.ETIMEDOUT,
+        .BrokenPipe => std.os.EPIPE,
+        .WouldBlock => std.os.EAGAIN,
+        .Other { code } => code,
+        .UnexpectedEof => return SHORT_READ,
+    }
+    "${(std.os.Errno { code }).message()} (os error $code)"
+}
