@@ -62,7 +62,9 @@ class TrackingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val walk = intent?.getStringExtra(EXTRA_WALK)
-        if (walk != null && walk != graph.sessions.state.value?.sessionId) {
+        // The ended walk stays in the state until the next has begun, and must not end that one.
+        val held = graph.sessions.state.value?.takeIf { foreground.value && it.state in UNDER_WAY }?.sessionId
+        if (walk != null && walk != held) {
             if (!foreground.value) stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -82,7 +84,8 @@ class TrackingService : Service() {
                 // Pause is written before the source stops, so later fixes can't enter the journal.
                 graph.sessions.pause()
                 detach()
-                if (graph.sessions.state.value?.state != SessionState.PAUSED) finish()
+                // While this waited for a busy screen, the walk may have been carried on.
+                if (graph.sessions.state.value?.state !in UNDER_WAY) finish()
             }
             ACTION_STOP -> scope.launch {
                 graph.sessions.stop()
@@ -159,8 +162,9 @@ class TrackingService : Service() {
         const val ACTION_RESUME = "nz.bushline.app.tracking.RESUME"
         const val ACTION_PAUSE = "nz.bushline.app.tracking.PAUSE"
         const val ACTION_STOP = "nz.bushline.app.tracking.STOP"
-        /** The session an action is meant for. It does nothing to another. */
+        /** The session an action is meant for. It does nothing to another, nor to one that the service does not hold in the foreground. */
         private const val EXTRA_WALK = "nz.bushline.app.tracking.WALK"
+        private val UNDER_WAY = setOf(SessionState.ACTIVE, SessionState.PAUSED)
 
         private val foreground = MutableStateFlow(false)
         /** Whether the service runs in the foreground. While it does, a paused walk can be carried on from anywhere. */

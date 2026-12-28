@@ -2,6 +2,8 @@ package nz.bushline.app
 
 import android.Manifest
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.lifecycle.ViewModelProvider
@@ -15,6 +17,7 @@ import nz.bushline.app.tracking.LocationDemand
 import nz.bushline.app.tracking.TrackingService
 import nz.bushline.app.watch.PhoneTopic
 import nz.bushline.app.watch.WalkNow
+import nz.bushline.shared.tracking.SessionState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * A watch pauses a walk, carries on and ends it while this phone is asleep. Android lets an app under test do more out
@@ -58,8 +62,9 @@ class WatchSteersWalkTest {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
         waitFor("awake") { awake }
-        runBlocking { graph.sessions.stop(); graph.sessions.dismiss().join() }
-        waitFor("stopped") { !TrackingService.inForeground.value }
+        onMain { TrackingService.send(app, TrackingService.ACTION_STOP) }
+        waitFor("ended") { !TrackingService.inForeground.value && graph.sessions.state.value?.state.let { it == null || it == SessionState.STOPPED } }
+        runBlocking { graph.sessions.dismiss().join() }
     }
 
     @Test fun aWalkIsPausedResumedAndEndedWhileThePhoneSleeps() = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -94,5 +99,46 @@ class WatchSteersWalkTest {
         waitFor("the service gone") { !TrackingService.inForeground.value && !recording() }
         assertFalse(screen.state.value.keepCentred)
         assertNull("nothing left to ask", screen.state.value.confirm)
+    }
+
+    private val recording get() = graph.sessions.state.value?.state == SessionState.ACTIVE && LocationDemand.RECORDING in graph.location.live.value.demands
+
+    private fun onMain(what: () -> Unit) = instrumentation.runOnMainSync(what)
+
+    private fun start(title: String) {
+        graph.sessions.prepareWalk(title)
+        TrackingService.startForeground(app, TrackingService.ACTION_START)
+    }
+
+    @Test fun whatIsMeantForAWalkThatHasEndedDoesNothingToTheNext() = ActivityScenario.launch(MainActivity::class.java).use {
+        onMain { start("The first") }
+        waitFor("recording") { recording }
+        val first = graph.sessions.state.value!!.sessionId
+        onMain { TrackingService.send(app, TrackingService.ACTION_STOP) }
+        waitFor("ended") { !recording && !TrackingService.inForeground.value }
+
+        onMain { TrackingService.send(app, TrackingService.ACTION_RESUME, first) }
+        repeat(40) { SystemClock.sleep(10); assertFalse("it is over", TrackingService.inForeground.value) }
+
+        onMain { start("The second"); TrackingService.send(app, TrackingService.ACTION_STOP, first) }
+        waitFor("the second") { graph.sessions.state.value?.sessionId != first }
+        SystemClock.sleep(1_000)
+        assertTrue("the second goes on: ${graph.sessions.state.value}", recording)
+    }
+
+    @Test fun aWalkGoesOnThatIsPausedAndCarriedOnWhileTheScreenIsBusy() = ActivityScenario.launch(MainActivity::class.java).use {
+        onMain { start("Walk, two buttons") }
+        waitFor("recording") { recording }
+        val main = Handler(Looper.getMainLooper())
+        val busy = AtomicBoolean(true)
+        fun drawMuch() { SystemClock.sleep(30); if (busy.get()) main.post(::drawMuch) }
+        main.post(::drawMuch)
+        try {
+            repeat(10) {
+                onMain { TrackingService.send(app, TrackingService.ACTION_PAUSE); TrackingService.send(app, TrackingService.ACTION_RESUME) }
+                SystemClock.sleep(400)
+                waitFor("recording again, time $it") { recording && TrackingService.inForeground.value }
+            }
+        } finally { busy.set(false) }
     }
 }
