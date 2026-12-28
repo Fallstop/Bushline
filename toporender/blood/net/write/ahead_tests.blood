@@ -1,0 +1,92 @@
+namespace net.write
+
+/// What a session said last, and how often and for how many tiles it was asked on the way there.
+priv struct Drive { priv said: Vec<u8>, priv rounds: u64, priv tiles: u64 }
+
+/// Drives a search in a new session to its end. What is asked for is not held, is asked for once, and is in the order of
+/// the file.
+priv fn drive(file: [u8], from: net.Ground, to: net.Ground, ahead: bool) -> Drive fails { net.NetError } {
+    let header = net.Header.read(file)?
+    let s = net.Session.open(file)?
+    s.begin(from.to_degrees(), to.to_degrees())
+    let held = [false for _ in header.tiles]
+    let out = Drive { said: [], rounds: 0, tiles: 0 }
+    let said = std.bytes.Bytes.new()
+    loop {
+        said.clear()
+        assert if ahead { s.step_ahead(mut said) } else { s.step(mut said) }
+        if said.view_of()[0] != 0 {
+            out.said = said.view_of().to_vec()
+            return move out
+        }
+        out.rounds += 1
+        let last: Option<u32> = .None
+        for i in 0..std.bytes.load_u32_le(said, 1).to_u64() {
+            let tile = std.bytes.load_u32_le(said, 5 + 16 * i)
+            assert !held[tile.to_u64()] && !(last is .Some(l) && l >= tile)
+            last = .Some(tile)
+            held[tile.to_u64()] = true
+            s.insert(tile, block(file, header, tile))?
+            out.tiles += 1
+        }
+    }
+}
+
+priv fn followed(d: Drive) -> bool { d.said[1] == 1 }
+
+test "asking ahead changes how often, not the way" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let n = tangle(mut rng, seed % 4 == 0)
+    let file = tangle_file(n)?
+    for _ in 0..8 {
+        let from = TEST_GRID.ground(n.nodes[pick(mut rng, n.nodes.len())])
+        let to = TEST_GRID.ground(n.nodes[pick(mut rng, n.nodes.len())])
+        let near = drive(file, from, to, false)?
+        let ahead = drive(file, from, to, true)?
+        assert ahead.said == near.said
+        assert ahead.rounds <= near.rounds
+    }
+}
+
+test "a long way is asked for many tiles at a time" {
+    let y: f64 = 5_157_300.0
+    let file = test_file([at(1_300_100.0, y), at(1_399_900.0, y)], [way(0, 1, .FootTrack, [])])?
+    let near = drive(file, at(1_300_100.0, y), at(1_399_900.0, y), false)?
+    assert followed(near) && near.tiles == 100
+    let ahead = drive(file, at(1_300_100.0, y), at(1_399_900.0, y), true)?
+    assert ahead.said == near.said
+    assert ahead.tiles == 100
+    assert near.rounds >= 98 && ahead.rounds <= 12
+}
+
+/// A track through a hundred tiles, and another beside its far end that joins nothing and lies in two tiles.
+priv fn stray_file(joined: bool) -> Vec<u8> fails { WriteError } {
+    let y: f64 = 5_157_300.0
+    let nodes: Vec<net.Ground> = [at(1_300_100.0, y), at(1_398_900.0, y), at(1_398_900.0, y + 3000.0), at(1_399_900.0, y + 3000.0)]
+    let ways: Vec<Way> = [way(0, 1, .FootTrack, []), way(2, 3, .FootTrack, [])]
+    if joined { ways.push(way(1, 2, .RoadSealed, [])) }
+    test_file(nodes, ways)?
+}
+
+test "a goal on a piece that joins nothing is known by the tiles round it" {
+    let from = at(1_300_100.0, 5_157_300.0)
+    let to = at(1_399_900.0, 5_160_300.0)
+    let cut_off = drive(stray_file(false)?, from, to, true)?
+    assert !followed(cut_off)
+    // Those round both ends, and what was asked for on the way before the piece was known whole.
+    assert cut_off.tiles < 30
+    assert drive(stray_file(false)?, from, to, false)?.said == cut_off.said
+    let joined = drive(stray_file(true)?, from, to, true)?
+    assert followed(joined)
+    assert drive(stray_file(true)?, from, to, false)?.said == joined.said
+}
+
+test "no way is looked for across Cook Strait" {
+    // A track to each shore, each through sixty tiles.
+    let nodes: Vec<net.Ground> = [at(1_640_100.0, 5_428_300.0), at(1_699_900.0, 5_428_300.0), at(1_748_100.0, 5_428_300.0), at(1_807_900.0, 5_428_300.0)]
+    let file = test_file(nodes, [way(0, 1, .FootTrack, []), way(2, 3, .FootTrack, [])])?
+    let r = drive(file, nodes[0], nodes[3], false)?
+    assert !followed(r)
+    assert r.tiles <= 8
+    assert followed(drive(file, nodes[2], nodes[3], false)?)
+}

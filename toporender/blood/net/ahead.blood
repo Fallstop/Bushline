@@ -1,0 +1,77 @@
+namespace net
+
+/// A guess at a way into a tile that is not held: what it costs to its middle, and that plus the least that can follow.
+@derive(Copy)
+priv struct Guess { priv f: f64, priv g: f64, priv tile: u32, priv middle: Spot }
+
+/// Most tiles asked for at a time on the way to the goal.
+priv const MOST_AHEAD: u64 = 16
+/// The same round the goal. Where its piece of the network goes on into more, they are left until the way gets there.
+priv const MOST_BESIDE: u64 = 4
+
+/// The tiles that a search which has come to one that is not held needs, and is likely to need after it, in the order of
+/// the file. For a host that waits as long for one tile as for ten.
+priv fn search_ahead(s: Search, g: Graph) -> Vec<u32> {
+    let need: Vec<u32> = []
+    need_add(mut need, ahead_on_way(s, g))
+    if s.around.done { return move need }
+    let beside: Vec<u32> = []
+    for id in s.around.todo { need_add(mut beside, [id.tile]) }
+    if beside.len() <= MOST_BESIDE { need_add(mut need, beside) }
+    move need
+}
+
+/// The likeliest tiles on the way, as many as lie between here and the goal in a straight line. The first is the one needed.
+/// It goes on from tile to tile as if each could be crossed straight on the best kind of line.
+priv fn ahead_on_way(s: Search, g: Graph) -> Vec<u32> {
+    let side = s.grid.tile.to_f64() * s.grid.quantum * s.floor
+    let top = s.open[0]
+    let most = std.num.min(((top.f - top.g) / side).to_u64() + 1, MOST_AHEAD)
+    let guesses: Vec<Guess> = []
+    for o in s.open {
+        if o.f < s.best && !g.has(o.id.tile) { ahead_note(mut guesses, Guess { f: o.f, g: o.g, tile: o.id.tile, middle: ahead_middle(g, o.id.tile) }) }
+    }
+    let out: Vec<u32> = []
+    while out.len() < most {
+        let least: Option<Guess> = .None
+        for guess in guesses {
+            if guess.f < s.best && !out.contains(guess.tile) && !(least is .Some(l) && l.f <= guess.f) { least = .Some(guess) }
+        }
+        let .Some(from) = least else { break }
+        out.push(from.tile)
+        for tile in ahead_neighbours(g, from.tile) {
+            let middle = ahead_middle(g, tile)
+            let cost = from.g + ahead_least(s, from.middle, middle)
+            ahead_note(mut guesses, Guess { f: cost + ahead_least(s, middle, s.to), g: cost, tile, middle })
+        }
+    }
+    move out
+}
+
+/// Keeps the cheapest guess for each tile.
+priv fn ahead_note(mut guesses: Vec<Guess>, guess: Guess) {
+    for known in mut guesses {
+        if known.tile == guess.tile {
+            if guess.f < known.f { known = guess }
+            return
+        }
+    }
+    guesses.push(guess)
+}
+
+/// The tiles round one that are not held.
+priv fn ahead_neighbours(g: Graph, tile: u32) -> Vec<u32> {
+    let grid = g.header.grid
+    let corner = grid.corner(g.header.tiles[tile.to_u64()].key)
+    g.missing(Place { x: corner.x - 1, y: corner.y - 1 }, Place { x: corner.x + grid.tile, y: corner.y + grid.tile })
+}
+
+priv fn ahead_middle(g: Graph, tile: u32) -> Spot {
+    let grid = g.header.grid
+    let corner = place_spot(grid.corner(g.header.tiles[tile.to_u64()].key))
+    let half = grid.tile.to_f64() / 2.0
+    Spot { x: corner.x + half, y: corner.y + half }
+}
+
+/// The least that a way between two points can cost.
+priv fn ahead_least(s: Search, a: Spot, b: Spot) -> f64 { hypot(a.x - b.x, a.y - b.y) * s.grid.quantum * s.floor }
