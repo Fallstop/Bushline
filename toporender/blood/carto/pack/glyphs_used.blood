@@ -1,0 +1,45 @@
+namespace carto
+
+/// The glyphs that some scenes draw, by face of the kit. A pack's style holds their outlines, for every tile as it was
+/// before it was cut.
+pub struct GlyphsUsed {
+    /// A bit for each glyph id, for each face.
+    priv faces: Vec<Vec<u64>>
+}
+
+pub fn GlyphsUsed.new() -> GlyphsUsed { GlyphsUsed { faces: [] } }
+
+/// Add the glyphs of a scene.
+pub fn GlyphsUsed.add(mut g: GlyphsUsed, scene: Scene) {
+    for mark in scene.marks {
+        if mark.shape is .Type { font, letters, .. } {
+            for l in scene.letters.view_of()[letters.start..letters.end] { glyphs_mark(mut g, font.to_u64(), l.glyph) }
+        }
+    }
+}
+
+/// Add those of another set.
+pub fn GlyphsUsed.join(mut g: GlyphsUsed, other: GlyphsUsed) {
+    for face in 0..other.faces.len() { for glyph in other.glyphs(face) { glyphs_mark(mut g, face, glyph) } }
+}
+
+/// The glyphs of a face, rising.
+pub fn GlyphsUsed.glyphs(g: GlyphsUsed, face: u64) -> Vec<u32> {
+    let ids: Vec<u32> = []
+    if face >= g.faces.len() { return ids }
+    for at in 0..g.faces[face].len() {
+        let left = g.faces[face][at]
+        while left != 0 {
+            ids.push((64 * at + left.trailing_zeros()).to_u32())
+            left &= left - 1
+        }
+    }
+    ids
+}
+
+priv fn glyphs_mark(mut g: GlyphsUsed, face: u64, glyph: u32) {
+    if g.faces.len() <= face { for _ in g.faces.len()..face + 1 { g.faces.push([]) } }
+    let at = (glyph >> 6).to_u64()
+    if g.faces[face].len() <= at { g.faces[face].append_move(Vec.filled(at + 1 - g.faces[face].len(), 0)) }
+    g.faces[face][at] |= 1u64 << (glyph & 63).to_u64()
+}

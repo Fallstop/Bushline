@@ -1,0 +1,83 @@
+namespace carto
+
+/// A triangle in the tile of 1000 m at column `x`, compressed.
+priv fn blocks_tile(x: i32) -> Vec<u8> needs { Compressor } {
+    let (s, west) = (Scene.new(), x.to_f64() * 1000.0)
+    let polygons = sample_polygon(mut s, [west, 100.0, west + 500.0, 100.0, west + 500.0, 600.0])
+    sample_mark(mut s, 1, .KnockOut, .Fill { colour: SAMPLE_BLACK, polygons })
+    let raw = std.bytes.Bytes.new()
+    tile_block(s, sample_at(west, 0.0), mut raw)
+    Compressor.compress(raw)
+}
+
+/// A style of nothing but these glyphs.
+priv fn blocks_style(metres_per_mm: f64, ids: [u32]) -> topo.Style {
+    let font = style_font("Regular", 1000)
+    for id in ids {
+        style_glyph(mut font, id, Path { verbs: [.Move, .Line, .Close], nodes: [Spot { x: 0.0, y: 0.0 }, Spot { x: id.to_f64(), y: 10.0 }] })
+    }
+    topo.Style { metres_per_mm, fonts: [move font], symbols: [], patterns: [], inks: topo.Inks { plates: [], colours: [] } }
+}
+
+priv fn blocks_key(level: u8, x: i32) -> topo.Key { topo.Key { level, x, y: 0 } }
+
+test "blocks written apart come together as the pack written at once" {
+    provide { std.sys.MemFs, Compressor.Std } {
+        let origin = sample_at(0.0, 0.0)
+        // Blocks come in any order; a pack lists its tiles by level, row and column.
+        write_block("a.blk", blocks_style(50.0, [1, 2]), [
+            PackedTile { key: blocks_key(0, 1), block: blocks_tile(1) }, PackedTile { key: blocks_key(2, 0), block: blocks_tile(0) }
+        ])?
+        write_block("b.blk", blocks_style(50.0, [2, 3]), [PackedTile { key: blocks_key(0, 0), block: blocks_tile(0) }])?
+        let made = assemble("pack.tpk", origin, 1000.0, ["a.blk", "b.blk"])?
+        let bytes = std.sys.Fs.read("pack.tpk")?
+        assert made.bytes == bytes.len()
+        assert made.levels[0].level == 0 && made.levels[0].tiles == 2 && made.levels[1].level == 2
+        let want = pack_bytes(origin, 1000.0, blocks_style(50.0, [1, 2, 3]), [
+            PackedTile { key: blocks_key(0, 0), block: blocks_tile(0) }, PackedTile { key: blocks_key(0, 1), block: blocks_tile(1) }
+            PackedTile { key: blocks_key(2, 0), block: blocks_tile(0) }
+        ])?
+        assert bytes.view_of() == want.view_of()
+        assert !std.sys.Fs.exists("pack.tpk.part")?
+        assert topo.Pack.open(bytes)?.entries.len() == 3
+        let (index, tile) = (read_block("a.blk")?, std.bytes.Bytes.new())
+        read_block_tile("a.blk", index.tiles[1], mut tile)?
+        assert tile.view_of() == blocks_tile(0).view_of()
+    }
+}
+
+/// What is said about joining these.
+priv fn blocks_refused(blocks: [str]) -> str needs { std.sys.Fs, Compressor } {
+    try { let _ = assemble("pack.tpk", sample_at(0.0, 0.0), 1000.0, blocks)?; "" } catch {
+        BlockError { why } => why
+        std.sys.IoError { path, .. } => "cannot read ${path}"
+    }
+}
+
+test "blocks that do not fit together are refused by name" {
+    provide { std.sys.MemFs, Compressor.Std } {
+        write_block("a.blk", blocks_style(50.0, [1]), [PackedTile { key: blocks_key(0, 1), block: blocks_tile(1) }])?
+        write_block("b.blk", blocks_style(25.0, [2]), [PackedTile { key: blocks_key(0, 0), block: blocks_tile(0) }])?
+        write_block("c.blk", blocks_style(50.0, [2]), [PackedTile { key: blocks_key(0, 1), block: blocks_tile(1) }])?
+        assert blocks_refused(["a.blk", "b.blk"]) == "b.blk was built with a different style"
+        assert blocks_refused(["a.blk", "c.blk"]) == "tile 1,0 of level 0 is in two blocks"
+        assert blocks_refused(["a.blk", "d.blk"]) == "cannot read d.blk"
+        assert blocks_refused([]) == "there are no tiles to make a pack of"
+        let whole = std.sys.Fs.read("a.blk")?
+        for size in [whole.len() - 1, 30, 16, 15] {
+            std.sys.Fs.write("short.blk", std.slice.to_vec(whole.view_of()[..size]))?
+            assert blocks_refused(["short.blk"]) == if size < 16 { "short.blk is not a block file" } else { "short.blk is truncated" }
+        }
+    }
+}
+
+test "a pack's header says how long it is, whatever the length" {
+    // The offsets grow a byte as the header does.
+    for style in 60..140u64 {
+        let packed: Vec<u8> = Vec.filled(style, 7)
+        let tiles: Vec<topo.Entry> = []
+        for x in 0..3i32 { tiles.push(topo.Entry { key: blocks_key(0, x), offset: 0, len: 5 }) }
+        let header = pack_header(sample_at(0.0, 0.0), 1000.0, packed, tiles)?
+        assert topo.Pack.header_len(header)? == header.len()
+    }
+}
