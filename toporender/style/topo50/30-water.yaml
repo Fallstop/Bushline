@@ -174,7 +174,8 @@ layers:
         draw:
           - {z: 196, fill: {color: water_tint}}
           - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.2}}
+      # A hair off the weight of a shore, which it is not. See "What print hides".
       - name: waterfall
         draw:
           - {z: 196, fill: {color: water_tint}}
-          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.26}}
+          - {z: 310, blend: overprint, line: {color: ink_blue, width: 0.2601}}

@@ -135,7 +135,9 @@ that differ by less than 0.0004 mm, overprinted marks in a colour with alpha 0,
 and two patterns whose dots are listed last to first. A pack that says them is
 *told*. The watch relies on what follows, and
 `../crates/topo-pack/tests/told.rs` holds it: change the two together, or not at
-all.
+all. The watch knows what does print by its z, colour, dashes and width in
+`topo50/`. `../blood/watch/kinds.blood` lists them, and has to follow a change to
+any of those.
 
 **Whether a pack is told.** The pattern with a tile of 2.5191 mm is twice in the
 style block, and in one of them the first item lies further down than the last.
@@ -153,15 +155,40 @@ elevation is a multiple of:
 | 0.26 | 100 m | 200 or 500 m |
 | 0.1301 | 40 m | 200 m |
 | 0.13 | 20 m | 40 or 100 m |
+| 0.1299 | none of these | |
 
 So each 40 m is 0.1301, 0.2601 and 0.2603, and each 500 m 0.2602 and 0.2603.
 The colour says where a contour is: `ink_orange` on land, `ink_blue` on ice, and
 `unseen` (`#ffffff00`) under a contour number, on land or ice, where print leaves
 a gap. The parts meet end to end. A depression contour has its ticks as markers,
 and is a line like the others. Supplementary contours, between those of 20 m, are
-dashed, and are left out under numbers. Two print as plain lines of 0.13 mm, and
-so look like contours of 20 m: 89 m of the one at 2090 m that meets ice, and a
-depression at 570 m that LINZ does not call supplementary.
+dashed on land, and have no unseen part under numbers.
+
+**Roads, tracks and railways** stop in print at bridges, under railway bridges and
+in tunnels. Overprinted lines of 0.1 mm at z 502 show what is left out there, and
+the whole of what prints as dots or is easier told whole:
+
+| Colour | Dashes, mm | What it is | Where |
+|---|---|---|---|
+| `unseen_highway` (`#ea630000`) | | highway | where print stops |
+| `unseen_orange` (`#f1910000`) | | other sealed road | where print stops |
+| `unseen` (`#ffffff00`) | | road that is not sealed | where print stops |
+| `unseen_black` (`#00000000`) | 2.5, 0.5 | track for vehicles | where print stops |
+| `unseen_black` | 1, 0.5 | foot track | where print stops |
+| `unseen_black` | 1, 0.5 | connector, which prints as small dots | all the way |
+| `unseen_black` | 0.5, 0.5 | route, which prints as dots | all the way |
+| `unseen_black` | 4, 1 | railway, but for sidings, trams and cable cars | all the way |
+
+The parts meet end to end, and dashes count from the start of the whole line, as
+in print. There is one line for a road or track in each bridge or tunnel, so two
+lie on each other where a bridge crosses a tunnel, and a road of two or more
+lanes may have its print on a bridge too. The lines do not say whether they are
+on a bridge or in a tunnel. A closed route prints dashes of 0.2751 mm, and any
+other closed track 0.275 mm.
+
+**Cuttings** are lines of 0.0901 mm at z 250, cliffs of 0.09 mm and slips of
+0.1 mm. **A waterfall in a wide river** has an outline of 0.2601 mm at z 310, and
+the shore of a lake or wide river 0.26 mm.
 
 **Rivers and streams** are lines at z 330: 0.2602 mm if the name has "River" in
 it, 0.2601 with any other name and 0.26 with none.

@@ -90,6 +90,11 @@ layers:
         draw:
           - &contour_40 {z: 200, blend: overprint, line: {color: ink_orange, width: 0.1301}}
           - &tick {z: 200, blend: overprint, markers: {symbol: relief_depression_tick, placement: interval, interval: 3}}
+      - name: depression_between
+        when: formation = 'depression' and elevation % 20 != 0
+        draw:
+          - {z: 200, blend: overprint, line: {color: ink_orange, width: 0.1299}}
+          - *tick
       - name: depression
         when: formation = 'depression'
         draw:
@@ -140,10 +145,11 @@ layers:
         draw:
           - {z: 250, line: {color: black, width: 0.1}}
           - {z: 250, markers: {symbol: relief_slip_tick, placement: fit, interval: 1.02}}
+      # A hair off the weight of a cliff, which it is not. See "What print hides".
       - name: cutting
         when: type = 'cutting_edge'
         draw:
-          - {z: 250, line: {color: black, width: 0.09}}
+          - {z: 250, line: {color: black, width: 0.0901}}
           - {z: 250, markers: {symbol: relief_tick, placement: fit, interval: 1.02}}
       # Embankments are ticks only, with no base line.
       - name: stopbank

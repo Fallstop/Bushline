@@ -5,9 +5,15 @@
 # tunnels and road bridge rails, 508 road casings, 510-515 road fills, 516-531
 # portals, other bridges, flyovers and cableways, 720 point symbols, 790 shields.
 # Continued in 40-transport-b.yaml.
+#
+# Some of this tells the watch what print leaves out. See "What print hides" in
+# ../README.md before changing it.
 palette:
   road_highway: "#ea6300"
   rail_station: "#dc6000"
+  unseen_highway: "#ea630000"
+  unseen_orange: "#f1910000"
+  unseen_black: "#00000000"
 
 symbols:
   road_dot: {parts: [{circle: [0, 0, 0.225], fill: black}]}
@@ -55,18 +61,34 @@ layers:
   # 1 mm long); at longer ones the track runs up to the symbol.
   - id: road_track
     source: topo.track_line
-    cut:
+    cut: &track_gaps
       - {source: topo.bridge_line, where: type = 'foot_traffic', buffer: 0.1, min_length: 1.0}
       - {source: topo.bridge_line, where: "type in ('vehicle', 'farm')", buffer: 0.3, min_length: 2.5}
       - &road_under_rail {source: topo.bridge_line, where: "type in ('train', 'cablecar')", buffer: 0.5, min_length: 1.0}
       - {source: topo.tunnel_line, where: "type in ('vehicle', 'livestock', 'foot_traffic')", buffer: 0.3, min_length: 2.5}
     rules:
       - {name: vehicle, when: subtype = 'vehicle', draw: [{z: 502, line: {color: black, width: 0.275, dash: [2.5, 0.5]}}]}
+      - {name: closed_route, when: status = 'closed' and track_type = 'route', draw: [{z: 502, line: {color: black, width: 0.2751, dash: [1.0, 2.0]}}]}
       - {name: closed, when: status = 'closed', draw: [{z: 502, line: {color: black, width: 0.275, dash: [1.0, 2.0]}}]}
       - {name: connector, when: track_type = 'connector', draw: [{z: 502, markers: {symbol: road_dot_small, placement: interval, interval: 1.02, rotate: false}}]}
       # Route dots begin at the line origin (BJ29 and BX15), not half a pitch later.
       - {name: route, when: track_type = 'route', draw: [{z: 502, markers: {symbol: road_dot, placement: interval, interval: 1.02, start: 0, rotate: false}}]}
       - {name: foot, draw: [{z: 502, line: {color: black, width: 0.275, dash: [1.0, 0.5]}}]}
+  # What that leaves out, and dotted tracks whole, for dots are no line. It does not print.
+  - id: road_track_unseen
+    source: topo.track_line
+    within: *track_gaps
+    rules:
+      - {name: vehicle, when: subtype = 'vehicle', draw: [{z: 502, blend: overprint, line: {color: unseen_black, width: 0.1, dash: [2.5, 0.5]}}]}
+      - {name: dotted, when: "track_type in ('connector', 'route')", draw: []}
+      - {name: foot, draw: [&foot_unseen {z: 502, blend: overprint, line: {color: unseen_black, width: 0.1, dash: [1.0, 0.5]}}]}
+  - id: road_track_dotted_unseen
+    source: topo.track_line
+    where: track_type in ('connector', 'route')
+    rules:
+      - {name: vehicle, when: subtype = 'vehicle', draw: []}
+      - {name: route, when: track_type = 'route', draw: [{z: 502, blend: overprint, line: {color: unseen_black, width: 0.1, dash: [0.5, 0.5]}}]}
+      - {name: connector, draw: [*foot_unseen]}
 
   - id: rail_line
     source: topo.railway_line
@@ -82,6 +104,12 @@ layers:
           - {z: 504, line: {color: black, width: 0.43}}
           - {z: 505, line: {color: white, width: 0.2, dash: [2.0, 1.0]}}
       - {name: single, draw: [{z: 504, line: {color: black, width: 0.43}}]}
+  # Main lines whole, through tunnels too. They do not print.
+  - id: rail_line_unseen
+    source: topo.railway_line
+    where: vehicle_type = 'train' and subtype is null
+    rules:
+      - draw: [{z: 502, blend: overprint, line: {color: unseen_black, width: 0.1, dash: [4.0, 1.0]}}]
 
   # A vehicle bridge takes its form from what it carries: rails and wings beside
   # a road of two or more lanes, otherwise a bar with ends as wide as the road.
@@ -188,6 +216,14 @@ layers:
           - &road_bare1 {z: 510, line: {color: white, width: 0.34}}
           - {z: 512, line: {color: ink_orange, width: 0.34, dash: [3, 1]}}
       - {name: unmetalled1, draw: [*road_casing1, *road_bare1]}
+  # What is left out of all these at bridges and in tunnels. It does not print.
+  - id: road_unseen
+    source: topo.road_line
+    within: [*road_at_bridge, *road_under_rail, *road_in_tunnel]
+    rules:
+      - {name: highway, when: highway_number is not null, draw: [{z: 502, blend: overprint, line: {color: unseen_highway, width: 0.1}}]}
+      - {name: sealed, when: surface = 'sealed', draw: [{z: 502, blend: overprint, line: {color: unseen_orange, width: 0.1}}]}
+      - {name: other, draw: [{z: 502, blend: overprint, line: {color: unseen, width: 0.1}}]}
 
   # A ford turns the road fill blue for 0.75 mm either side of the point. Every
   # road inside the disc turns, not only the one the ford is on.

@@ -9,6 +9,7 @@ layers:
     cut:
       - {source: product.nztopo50_carto_symbol, where: "type = 'contour_number' and label is not null", box: {width: "length(label) * 0.81 + 0.97", height: 1.6, angle: orientation}}
     rules:
+      - {name: between, when: elevation % 20 != 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.1299}}]}
       - {name: index_1000, when: elevation % 1000 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.2603}}]}
       - {name: index_500, when: elevation % 500 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.2602}}]}
       - {name: index_200, when: elevation % 200 = 0, draw: [{z: 200, blend: overprint, line: {color: ink_blue, width: 0.2601}}]}
