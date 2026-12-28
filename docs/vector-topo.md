@@ -106,6 +106,8 @@ The renderer alone, native, in the app and on the web, is in
 [toporender/blood/PERFORMANCE.md](../toporender/blood/PERFORMANCE.md).
 
 The arm64 libraries went from 5.97 MB to 2.22 MB and an arm64-only APK from 22.2 MB to 18.5 MB.
+On 2026-12-29 what surrounds the renderer went from Rust to Blood as well, and two libraries of 2.40 MB
+became one of 1.73 MB. The renderer in it is the one measured above.
 
 *The rest of this section was measured with the Rust renderer, which drew Topo on phones until
 2026-12-24. The Blood renderer cuts the map into the same cells and parts.*
