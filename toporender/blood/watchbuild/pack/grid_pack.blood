@@ -1,0 +1,156 @@
+namespace watchbuild
+
+// Grid packs: blocks on a square lattice, read by range (pebble/docs/formats.md). A page is 32 by 32 blocks. After the
+// head comes a table for each layer, with the offset of every page in the rectangle that has blocks, or 0. A page begins
+// with the lengths of its blocks.
+
+priv const MAGIC: [u8; 8] = b"BUSHGRID"
+priv const VERSION: u32 = 1
+
+/// Bytes before the JSON: the magic, the version, and the lengths of all before the pages and of the JSON.
+priv const PREFIX: u64 = 20
+
+/// Bytes of the lengths that a page begins with.
+priv const LENGTHS: u64 = 2048
+
+/// Blocks with something in them, all with `unit` metres to a pixel, or between posts.
+priv struct GridLayer { unit: u32, blocks: Vec<Stored> }
+
+/// What a pack says of itself.
+priv struct About { what: str, built: str, sources: Vec<str> }
+
+/// The pages of a layer: `row` and `column` are the first ones.
+@derive(Copy, Eq, Show)
+priv struct Pages { row: i64, column: i64, rows: i64, columns: i64 }
+
+/// Write a grid pack, and say how long it is. The file is either complete or as it was.
+priv fn write_grid(
+    path: str, about: About, mut layers: Vec<GridLayer>, spool: Spool
+) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    for l in mut layers { l.blocks.sort_by_key(|b| page_order(b.at)) }
+    let (head, bytes) = grid_head(about, layers)?
+    let part = "$path.part"
+    {
+        let from = std.sys.Fs.open(spool.path, .Read)?
+        defer std.sys.Fs.close_quiet(move from)
+        let to = std.sys.Fs.open(part, .Truncate)?
+        defer std.sys.Fs.close_quiet(move to)
+        std.sys.Fs.write_all(to, head)?
+        let page = std.bytes.Bytes.new()
+        for l in layers {
+            let start: u64 = 0
+            while start < l.blocks.len() {
+                let end = page_end(l.blocks, start)
+                page.clear()
+                page_lengths(l.blocks.view_of()[start..end], mut page)
+                for b in l.blocks.view_of()[start..end] { spool_read(from, b, mut page)? }
+                std.sys.Fs.write_all(to, page)?
+                start = end
+            }
+        }
+        std.sys.Fs.sync(to, .Stable)?
+    }
+    std.sys.Fs.rename(part, path)?
+    bytes
+}
+
+/// Page by page, by row and column, and within each by row and column.
+priv fn page_order(at: At) -> (i64, i64, i64, i64) { (floor_div(at.row, PAGE), floor_div(at.column, PAGE), at.row, at.column) }
+
+/// After the last block on the page of block `start`.
+priv fn page_end(blocks: [Stored], start: u64) -> u64 {
+    let (row, column) = (floor_div(blocks[start].at.row, PAGE), floor_div(blocks[start].at.column, PAGE))
+    let end = start
+    while end < blocks.len() && floor_div(blocks[end].at.row, PAGE) == row && floor_div(blocks[end].at.column, PAGE) == column { end += 1 }
+    end
+}
+
+/// The lengths of the blocks of a page, 0 where there is none.
+priv fn page_lengths(blocks: [Stored], mut out: std.bytes.Bytes) {
+    let i: u64 = 0
+    for row in 0..PAGE {
+        for column in 0..PAGE {
+            let here = i < blocks.len() && floor_mod(blocks[i].at.row, PAGE) == row && floor_mod(blocks[i].at.column, PAGE) == column
+            out.push_u16_le(if here { blocks[i].len.to_u16() } else { 0 })
+            if here { i += 1 }
+        }
+    }
+}
+
+/// Everything before the pages, and the length of the pack. The layers' blocks are in the order of the pack.
+priv fn grid_head(about: About, layers: [GridLayer]) -> (std.bytes.Bytes, u64) fails { Trouble } {
+    let tables: Vec<Pages> = [grid_pages(l.blocks) for l in layers]
+    // The JSON says where the tables begin, which depends on its own length, so it is filled up to a fixed one.
+    let json_len = (grid_json(about, layers, tables, 0).len() + 64 + 3) / 4 * 4
+    let json = grid_json(about, layers, tables, json_len)
+    if json.len() > json_len { fail Trouble { why: "the description of the pack is too long" } }
+    let entries: u64 = 0
+    for t in tables { entries += (t.rows * t.columns).to_u64() }
+    let at = PREFIX + json_len + 4 * entries
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(MAGIC)
+    out.push_u32_le(VERSION)
+    out.push_u32_le(at.to_u32())
+    out.push_u32_le(json_len.to_u32())
+    out.push_bytes(json)
+    for _ in json.len()..json_len { out.push_byte(' ') }
+    for i in 0..layers.len() {
+        let (blocks, t) = (layers[i].blocks.view_of(), tables[i])
+        let start: u64 = 0
+        for page in 0..t.rows * t.columns {
+            let (row, column) = (t.row + page / t.columns, t.column + page % t.columns)
+            let here = start < blocks.len() && floor_div(blocks[start].at.row, PAGE) == row && floor_div(blocks[start].at.column, PAGE) == column
+            if !here {
+                out.push_u32_le(0)
+                continue
+            }
+            if at > std.u32.MAX.to_u64() { fail Trouble { why: "a grid pack must stay under 4 GiB" } }
+            out.push_u32_le(at.to_u32())
+            at += LENGTHS
+            let end = page_end(blocks, start)
+            for b in blocks[start..end] {
+                if b.len > std.u16.MAX.to_u32() { fail Trouble { why: "block ${b.at.column} ${b.at.row} is over 64 KiB" } }
+                at += b.len.to_u64()
+            }
+            start = end
+        }
+    }
+    (out, at)
+}
+
+/// The least rectangle with all pages that have blocks.
+priv fn grid_pages(blocks: [Stored]) -> Pages {
+    if blocks.is_empty() { return Pages { row: 0, column: 0, rows: 0, columns: 0 } }
+    let first = At { row: floor_div(blocks[0].at.row, PAGE), column: floor_div(blocks[0].at.column, PAGE) }
+    let last = first
+    for b in blocks {
+        let (row, column) = (floor_div(b.at.row, PAGE), floor_div(b.at.column, PAGE))
+        first = At { row: std.num.min(first.row, row), column: std.num.min(first.column, column) }
+        last = At { row: std.num.max(last.row, row), column: std.num.max(last.column, column) }
+    }
+    Pages { row: first.row, column: first.column, rows: last.row - first.row + 1, columns: last.column - first.column + 1 }
+}
+
+/// The description of a pack whose JSON takes `json_len` bytes, its keys in order.
+priv fn grid_json(about: About, layers: [GridLayer], tables: [Pages], json_len: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"built\":")
+    std.json.push_str(mut out, about.built)
+    out.push_str(",\"layers\":[")
+    let table = PREFIX + json_len
+    for i in 0..layers.len() {
+        let t = tables[i]
+        if i > 0 { out.push_byte(',') }
+        out.push_str("{\"cols\":${t.columns},\"rows\":${t.rows},\"table\":$table,\"unit\":${layers[i].unit},\"x0\":${t.column},\"y0\":${t.row}}")
+        table += (4 * t.columns * t.rows).to_u64()
+    }
+    out.push_str("],\"sources\":[")
+    for i in 0..about.sources.len() {
+        if i > 0 { out.push_byte(',') }
+        std.json.push_str(mut out, about.sources[i])
+    }
+    out.push_str("],\"what\":")
+    std.json.push_str(mut out, about.what)
+    out.push_byte('}')
+    out
+}

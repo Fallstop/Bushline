@@ -1,0 +1,39 @@
+namespace watchbuild
+
+/// A block that is made, and where it lies in the spool.
+@derive(Copy, Eq, Show)
+priv struct Stored { at: At, from: u64, len: u32 }
+
+/// Blocks in the order they come, in a file. A pack wants them in another order, and all their lengths before the first,
+/// and the whole country's take more memory than drawing them does.
+pub struct Spool { priv path: str, priv len: u64 }
+
+/// Start an empty one for the pack that is to be `path`.
+pub fn Spool.start(path: str) -> Spool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = Spool { path: "$path.blocks", len: 0 }
+    write_file(s.path, [])?
+    s
+}
+
+/// Take in the bytes of some blocks, and say where they begin.
+pub fn Spool.add(mut s: Spool, bytes: [u8]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let from = s.len
+    let fd = std.sys.Fs.open(s.path, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+    s.len += bytes.len()
+    from
+}
+
+/// Append a block's bytes to `out`.
+priv fn spool_read(fd: std.os.Fd, block: Stored, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let got: u64 = 0
+    while got < block.len.to_u64() {
+        let n = std.sys.Fs.read_at(fd, block.from + got, block.len.to_u64() - got, mut out)?
+        if n == 0 { fail std.sys.IoError { kind: .UnexpectedEof, path: "the finished blocks" } }
+        got += n
+    }
+}
+
+/// Remove the file. It is of no use to anyone else, so it does no harm if that fails.
+pub fn Spool.remove(s: Spool) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(s.path) }

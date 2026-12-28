@@ -1,0 +1,80 @@
+namespace watchbuild
+
+/// A finished grid pack, read a page at a time.
+pub linear struct GridReader { priv path: str, priv file: std.os.Fd, priv size: u64, priv about: About, priv layers: Vec<GridTable> }
+
+/// A layer as its pack describes it: `at` is where its table lies.
+@derive(Copy, Eq, Show)
+priv struct GridTable { unit: u32, pages: Pages, at: u64 }
+
+pub fn GridReader.open(path: str) -> GridReader needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let file = std.sys.Fs.open(path, .Read)?
+    errdefer std.sys.Fs.close_quiet(move file)
+    let (size, about, layers) = grid_about(path, file)?
+    GridReader { path: path.clone(), file: move file, size, about, layers }
+}
+
+pub fn GridReader.close(move r: GridReader) needs { std.sys.Fs } {
+    let GridReader { file, .. } = move r
+    std.sys.Fs.close_quiet(move file)
+}
+
+priv fn grid_about(
+    path: str, file: std.os.Fd
+) -> (u64, About, Vec<GridTable>) needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    let size = std.sys.Fs.size(file)?
+    let head = grid_bytes(path, file, size, 0, std.num.min(PREFIX, size))?
+    let is_grid = head.len() == PREFIX && head.view_of().starts_with(MAGIC) && std.bytes.load_u32_le(head, 8) == VERSION
+    if !is_grid { fail Trouble { why: "$path is not a grid pack this can read" } }
+    let json = grid_bytes(path, file, size, PREFIX, std.bytes.load_u32_le(head, 16).to_u64())?
+    try {
+        let top = std.json.Cursor.new(json)
+        let about = About { what: top.field("what")?.as_str()?, built: top.field("built")?.as_str()?, sources: [] }
+        let names = top.field("sources")?
+        while names.next_elem()? is .Some(name) { about.sources.push(name.as_str()?) }
+        let tables: Vec<GridTable> = []
+        let list = top.field("layers")?
+        while list.next_elem()? is .Some(l) {
+            let pages = Pages {
+                row: l.field("y0")?.as_i64()?, column: l.field("x0")?.as_i64()?, rows: l.field("rows")?.decode<u32>()?.to_i64()
+                columns: l.field("cols")?.decode<u32>()?.to_i64()
+            }
+            tables.push(GridTable { unit: l.field("unit")?.decode<u32>()?, pages, at: l.field("table")?.as_u64()? })
+        }
+        (size, about, tables)
+    } catch { e => fail Trouble { why: "$path does not describe itself as a grid pack does: $e" } }
+}
+
+/// Bytes of a file that it says it has.
+priv fn grid_bytes(
+    path: str, file: std.os.Fd, size: u64, at: u64, len: u64
+) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, Trouble } {
+    if at > size || len > size - at { fail Trouble { why: "$path is cut short" } }
+    std.sys.Fs.read_exact_at(file, at, len)?
+}
+
+/// Give every block of a layer that has something in it, with its place.
+pub fn GridReader.each(
+    r: GridReader, layer: GridTable, found: (At, [u8]) -> () fails E
+) needs { std.sys.Fs } fails { std.sys.IoError, Trouble, E } {
+    let pages = layer.pages
+    let table = grid_bytes(r.path, r.file, r.size, layer.at, (4 * pages.rows * pages.columns).to_u64())?
+    for page in 0..pages.rows * pages.columns {
+        let at = std.bytes.load_u32_le(table, (4 * page).to_u64()).to_u64()
+        if at == 0 { continue }
+        let lengths = grid_bytes(r.path, r.file, r.size, at, LENGTHS)?
+        let total: u64 = 0
+        for i in 0..LENGTHS / 2 { total += std.bytes.load_u16_le(lengths, 2 * i).to_u64() }
+        let blocks = grid_bytes(r.path, r.file, r.size, at + LENGTHS, total)?
+        let from: u64 = 0
+        for i in 0..PAGE * PAGE {
+            let len = std.bytes.load_u16_le(lengths, (2 * i).to_u64()).to_u64()
+            if len == 0 { continue }
+            let place = At {
+                row: (pages.row + page / pages.columns) * PAGE + i / PAGE, column: (pages.column + page % pages.columns) * PAGE + i % PAGE
+            }
+            found(place, blocks.view_of()[from..from + len])?
+            from += len
+        }
+    }
+}
