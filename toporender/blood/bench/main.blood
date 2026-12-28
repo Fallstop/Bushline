@@ -8,6 +8,9 @@ priv const USAGE: str = """
                TOPO_DUMP=DIR                 also write what was drawn
            bench PACK sizes [LEVEL/X/Y ...]  prepare tiles and print their sizes
            bench PACK scenes [LEVEL/X/Y ...] print digests of what the decoder makes
+           bench PACK watch                  draw every tile of the watch's map from a told pack and print digests, or
+           bench PACK watch seams M/X/Y ...  compare 16 tiles from there with one window, M being metres to a pixel, or
+           bench PACK watch M/X/Y ...        time the screen about each tile
            bench PACK stress LEVEL/X/Y ...   draw tiles and their neighbours whole and in parts
            bench PACK plan LEVEL/X/Y ...     time planning cells of tiles and their neighbours
            bench PACK crew LEVEL/X/Y ...     time TOPO_WORKERS preparing tiles
@@ -25,13 +28,17 @@ needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 fails { std.sys.IoError, std.os.Errno, topo.PackError, topo.TilesError, topo.LoadError, topo.PressError, std.tasks.Cancelled, BenchError }
 {
     let args = std.os.args()
-    if args.len() < 2 || (args.len() == 2 && args[1] != "sizes" && args[1] != "scenes") {
+    if args.len() < 2 || (args.len() == 2 && args[1] != "sizes" && args[1] != "scenes" && args[1] != "watch") {
         std.sys.Stdio.eprintln(USAGE)
         return 2
     }
     let keys = args.view_of()[2..]
     if args[1] == "scenes" {
         provide { std.tasks.PoolTasks } { scenes(args[0], keys)? }
+        return 0
+    }
+    if args[1] == "watch" {
+        provide { std.tasks.PoolTasks } { watch_map(args[0], keys)? }
         return 0
     }
     if args[1] == "crew" {

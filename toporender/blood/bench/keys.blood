@@ -8,6 +8,8 @@ pub enum BenchError {
     NoTile(str)
     /// A tile whose block is not what the pack promises.
     Tile { key: topo.Key, why: topo.PackError }
+    /// A pack that the watch cannot be drawn from.
+    NotTold
     /// A frame that came out differently when printed in parts.
     Uneven { key: topo.Key, frame: u64 }
 }

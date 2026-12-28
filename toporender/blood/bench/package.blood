@@ -2,5 +2,5 @@ Package {
     name: "bench"
     version: "0.1.0"
     entry: "bench.main"
-    deps: [Dep { name: "topo" }, Dep { name: "vulkan", allow_ffi: true }]
+    deps: [Dep { name: "topo" }, Dep { name: "watch" }, Dep { name: "vulkan", allow_ffi: true }]
 }

@@ -1,0 +1,219 @@
+namespace bench
+
+/// Watch tiles that a worker takes at a time: neighbours, for they need the same blocks.
+priv const WATCH_BATCH: u64 = 32
+
+/// A told pack to draw the watch's map from.
+priv struct WatchPack { bytes: view [u8], pack: topo.Pack }
+
+/// A tile of the watch's map.
+@derive(Copy)
+priv struct WatchKey { level: u64, x: u32, y: u32 }
+
+priv const WATCH_METRES: [i64; 3] = [4, 8, 16]
+
+priv fn watch_text(k: WatchKey) -> str { "${WATCH_METRES[k.level]}/${k.x}/${k.y}" }
+
+/// What `bench PACK watch` does.
+pub fn watch_map(path: str, args: [str])
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+fails { std.sys.IoError, std.os.Errno, topo.PackError, BenchError }
+{
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    defer { std.ReadMap.close(move map)? }
+    let bytes = map.view_of()
+    let from = WatchPack { bytes, pack: topo.Pack.open(bytes)? }
+    if args.is_empty() {
+        watch_digests(from)?
+    } else if args[0] == "seams" {
+        for text in args[1..] { watch_seams(from, watch_key(text)?)? }
+    } else {
+        std.sys.Stdio.write_out("key,open_ms,load_ms,blocks,nine_ms,again_ms,fastest_ms,slowest_ms\n")?
+        for text in args { watch_times(from, watch_key(text)?)? }
+    }
+}
+
+priv fn watch_key(text: str) -> WatchKey fails { BenchError } {
+    if key_read(text) is .Some(key) && key.x >= 0 && key.y >= 0 {
+        for level in 0..3 {
+            if WATCH_METRES[level] == key.level.to_i64() { return WatchKey { level, x: key.x.to_u32(), y: key.y.to_u32() } }
+        }
+    }
+    fail .BadKey(text.clone())
+}
+
+priv fn watch_kit(from: WatchPack, level: u64) -> watch.Kit fails { BenchError } {
+    let .Some(kit) = watch.Kit.of(from.pack) else { fail .NotTold }
+    let _ = kit.begin(level)
+    kit
+}
+
+priv fn watch_add(mut kit: watch.Kit, from: WatchPack, places: [watch.Place]) fails { BenchError } {
+    for p in places { watch_block(mut kit, from, topo.Key { level: 0, x: p.x, y: p.y })? }
+}
+
+priv fn watch_block(mut kit: watch.Kit, from: WatchPack, key: topo.Key) fails { BenchError } {
+    let .Some(e) = from.pack.find(key) else { fail .NoTile(key_text(key)) }
+    let block = from.bytes[e.offset..e.offset + e.len.to_u64()]
+    let _ = kit.add(watch.Place { x: key.x, y: key.y }, block) catch { why => fail .Tile { key, why } }
+}
+
+/// Add what a tile needs, and answer how many blocks that was.
+priv fn watch_ready(mut kit: watch.Kit, from: WatchPack, x: u32, y: u32) -> u64 fails { BenchError } {
+    let added: u64 = 0
+    loop {
+        let places = kit.needs(x, y).to_vec()
+        if places.is_empty() { break }
+        watch_add(mut kit, from, places)?
+        added += places.len()
+    }
+    added
+}
+
+/// Every tile that touches a level 0 tile of the pack, row by row.
+priv fn watch_keys(pack: topo.Pack, level: u64) -> Vec<WatchKey> {
+    let side = 128 * WATCH_METRES[level]
+    let seen: Set<(i64, i64)> = Set.new()
+    for e in pack.entries {
+        if e.key.level != 0 { continue }
+        let (west, north) = (e.key.x.to_i64() * 8000, 8192000 - (e.key.y.to_i64() + 1) * 8000)
+        for y in north / side..=(north + 7999) / side {
+            for x in west / side..=(west + 7999) / side { let _ = seen.insert((y, x)) }
+        }
+    }
+    let places = seen.items()
+    places.sort()
+    let keys: Vec<WatchKey> = []
+    for (y, x) in places { keys.push(WatchKey { level, x: x.to_u32(), y: y.to_u32() }) }
+    keys
+}
+
+/// Print a line for each tile: `metres/x/y`, a digest of its pixels, the length of its code and a digest of that.
+priv fn watch_digests(from: WatchPack)
+needs { std.sys.Env, std.sys.Stdio, std.tasks.Tasks }
+fails { std.sys.IoError, BenchError }
+{
+    let _ = watch_kit(from, 0)?
+    let workers = count_read(std.sys.Env.var("TOPO_WORKERS") ?? "4")?
+    for level in 0u64..3 {
+        let keys = watch_keys(from.pack, level)
+        let next = std.sync.Atomic.new(0u64)
+        let parts = std.tasks.run_workers(workers) { _ => watch_worker(from, keys, level, next) }
+        let lines = std.Vec.filled(keys.len(), "")
+        for part in parts {
+            if part.failed is .Some(e) { fail e.clone() }
+            for (i, line) in part.lines { lines[i] = line.clone() }
+        }
+        let out = std.bytes.Bytes.new()
+        for line in lines {
+            out.push_str(line)
+            out.push_byte('\n')
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+}
+
+/// What one worker drew: lines by position in the list of tiles, and what stopped it.
+priv struct WatchPart { lines: Vec<(u64, str)>, failed: Option<BenchError> }
+
+/// Draw tiles off the shared list until none is left.
+priv fn watch_worker(from: WatchPack, keys: [WatchKey], level: u64, next: std.sync.Atomic<u64>) -> WatchPart {
+    let part = WatchPart { lines: [], failed: .None }
+    try {
+        let kit = watch_kit(from, level)?
+        loop {
+            let first = next.fetch_add(WATCH_BATCH, .Relaxed)
+            if first >= keys.len() { break }
+            for i in first..std.num.min(first + WATCH_BATCH, keys.len()) {
+                let _ = watch_ready(mut kit, from, keys[i].x, keys[i].y)?
+                if !kit.tile(keys[i].x, keys[i].y) { fail BenchError.NoTile(watch_text(keys[i])) }
+                part.lines.push((i, watch_line(keys[i], kit)))
+            }
+        }
+    } catch {
+        e => part.failed = .Some(e)
+    }
+    part
+}
+
+priv fn watch_line(key: WatchKey, kit: watch.Kit) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("${watch_text(key)},")
+    out.push_hex(watch_digest(kit.pixels()), 16, .Lower)
+    out.push_str(",${kit.code().len()},")
+    out.push_hex(watch_digest(kit.code()), 16, .Lower)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// FNV-1a.
+@overflow(wrap) priv fn watch_digest(bytes: [u8]) -> u64 {
+    let digest: u64 = 0xcbf29ce484222325
+    for b in bytes { digest = (digest ^ b.to_u64()) * 0x100000001b3 }
+    digest
+}
+
+/// Draw the 4 by 4 tiles from `key` on, each by a kit that has only what that tile needs, and all of them as one window with
+/// every block about it. Print how many pixels differ.
+priv fn watch_seams(from: WatchPack, key: WatchKey) needs { std.sys.Stdio } fails { std.sys.IoError, BenchError } {
+    let whole = watch_kit(from, key.level)?
+    let (gx, gy) = (key.x.to_i64() * 128, key.y.to_i64() * 128 - 8192000 / WATCH_METRES[key.level])
+    loop {
+        // More about it than the window needs.
+        let places = whole.needs_for(gx - 256, gy - 256, 1024, 1024).to_vec()
+        if places.is_empty() { break }
+        watch_add(mut whole, from, places)?
+    }
+    if !whole.draw(gx, gy, 512, 512) { fail .NoTile(watch_text(key)) }
+    let (other, inked): (u64, u64) = (0, 0)
+    for ty in 0u32..4 {
+        for tx in 0u32..4 {
+            let kit = watch_kit(from, key.level)?
+            let _ = watch_ready(mut kit, from, key.x + tx, key.y + ty)?
+            if !kit.tile(key.x + tx, key.y + ty) { fail .NoTile(watch_text(key)) }
+            let px = kit.pixels()
+            for y in 0u64..128 {
+                for x in 0u64..128 {
+                    let want = whole.pixels()[(ty.to_u64() * 128 + y) * 512 + tx.to_u64() * 128 + x]
+                    if px[y * 128 + x] != want { other += 1 }
+                    if want > 5 { inked += 1 }
+                }
+            }
+        }
+    }
+    std.sys.Stdio.write_out("${watch_text(key)},$other of 262144 pixels differ,$inked not land\n")?
+}
+
+/// Time the nine tiles about `key`: a kit opened, its blocks added, the tiles drawn, drawn again, and one of them. The fastest
+/// of five kits.
+priv fn watch_times(from: WatchPack, key: WatchKey) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, BenchError } {
+    let best: [u64; 6] = [std.u64.MAX; 6]
+    let blocks: u64 = 0
+    for _ in 0..5 {
+        let times: [u64; 6] = [0, 0, 0, 0, std.u64.MAX, 0]
+        let start = std.sys.Clock.now()
+        let .Some(kit) = watch.Kit.open(from.bytes) else { fail .NotTold }
+        let _ = kit.begin(key.level)
+        times[0] = std.sys.Clock.now() - start
+        blocks = 0
+        for round in 0..2 {
+            for i in 0u32..9 {
+                let (x, y) = (key.x + i % 3 - 1, key.y + i / 3 - 1)
+                let began = std.sys.Clock.now()
+                blocks += watch_ready(mut kit, from, x, y)?
+                let ready = std.sys.Clock.now()
+                if !kit.tile(x, y) { fail .NoTile(watch_text(key)) }
+                let taken = std.sys.Clock.now() - ready
+                times[1] += ready - began
+                times[2 + round] += taken
+                if round == 1 {
+                    times[4] = std.num.min(times[4], taken)
+                    times[5] = std.num.max(times[5], taken)
+                }
+            }
+        }
+        for i in 0..6 { best[i] = std.num.min(best[i], times[i]) }
+    }
+    let ms: Vec<str> = []
+    for t in best { ms.push(std.text.fmt_f64_fixed(t.to_f64() / 1e6, 3)) }
+    std.sys.Stdio.write_out("${watch_text(key)},${ms[0]},${ms[1]},$blocks,${ms[2]},${ms[3]},${ms[4]},${ms[5]}\n")?
+}
