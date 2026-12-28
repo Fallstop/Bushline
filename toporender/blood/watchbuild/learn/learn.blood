@@ -45,7 +45,7 @@ priv fn samples_drawn(
         provide { FromMemory(contours) } {
             for block in sample_blocks(l.metres) {
                 drawer.draw(l, block_frame(block, 1, l.metres), mut c)?
-                if is_sea(c.px) { continue }
+                if is_sea(c) { continue }
                 for i in 0..BLOCK * BLOCK {
                     tile_of(c, MARGIN + i % BLOCK * TILE, MARGIN + i / BLOCK * TILE, mut tile)
                     out.push(tile.clone())
