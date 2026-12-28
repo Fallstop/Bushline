@@ -208,7 +208,7 @@ aboutLibraries {
         strictMode = StrictMode.FAIL
         // MPL-2.0 is here for the Public Suffix List that OkHttp embeds (its POM only declares Apache-2.0); adding it
         // brings the licence text into the JSON for the notices page.
-        allowedLicenses.addAll("Apache-2.0", "BSD-2-Clause", "MPL-2.0")
+        allowedLicenses.addAll("Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "MPL-2.0")
         additionalLicenses.add("MPL-2.0")
     }
 }
@@ -237,6 +237,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.telephoto.zoomable)
+    implementation(libs.pebblekit)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
     if (android.testBuildType == "benchmark") {

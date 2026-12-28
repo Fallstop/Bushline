@@ -73,6 +73,7 @@ fun ColumnScope.OpenSourceNotices() {
     }
     Expandable("Topo renderer · Blood, musl, FDLIBM and ruzstd") { context.asset("notices/topo-renderer.txt") }
     Expandable("MapLibre Android Gestures") { context.asset("notices/maplibre-gestures-android.md") }
+    Expandable("Protocol Buffers (in Preferences External Protobuf)") { context.asset("notices/protobuf.txt") }
     Expandable("Public Suffix List (in okhttp) · MPL-2.0") {
         "OkHttp includes a compiled copy of the Public Suffix List, https://publicsuffix.org/list/public_suffix_list.dat, " +
             "which is subject to the Mozilla Public License 2.0. Its source is available at that address.\n\n" +

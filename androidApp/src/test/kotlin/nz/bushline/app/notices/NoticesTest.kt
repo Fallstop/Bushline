@@ -1,7 +1,9 @@
 package nz.bushline.app.notices
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class NoticesTest {
     private val json = """
@@ -27,6 +29,14 @@ class NoticesTest {
         val groups = Notices.parse(json).byLicence()
         assertEquals(listOf("Apache License 2.0", "BSD 2-Clause"), groups.map { it.first.name })
         assertEquals(listOf("Core", "okhttp"), groups.first().second.map { it.name })
+    }
+
+    /** The licences' own texts have blanks where the copyright belongs, so these files are what the licences ask for. */
+    @Test fun everyNoticeInTheAppIsOnThePage() {
+        val page = File("src/main/kotlin/nz/bushline/app/panels/NoticesPage.kt").readText()
+        val files = File("src/main/assets/notices").listFiles()!!
+        assertEquals(emptyList<String>(), files.map { it.name }.filterNot { "\"notices/$it\"" in page })
+        assertTrue(File("src/main/assets/notices/protobuf.txt").readText().startsWith("Copyright 2008 Google Inc."))
     }
 
     @Test fun showsSpdxTemplateTextAsWritten() {
