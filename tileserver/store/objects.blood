@@ -27,7 +27,8 @@ pub fn Named.of(name: view str) -> Option<Named> {
 }
 
 /// Where the object is in the store.
-pub fn Named.path(n: Named, store: str) -> str { "$store/${n.kind.dir()}/${n.tag.hash()}${n.kind.suffix()}" }
+pub fn Named.path(n: Named, store: str) -> str { "$store/${n.place()}" }
+pub fn Named.place(n: Named) -> str { "${n.kind.dir()}/${n.tag.hash()}${n.kind.suffix()}" }
 
 /// Where clients get the object.
 pub fn Named.url(n: Named) -> str { "/v1/o/${n.tag.hash()}${n.kind.suffix()}" }

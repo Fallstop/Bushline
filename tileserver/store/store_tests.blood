@@ -98,6 +98,38 @@ test "a tile longer than any may be is refused before there is memory for it" {
     }
 }
 
+test "what is wrong with the store is said of the file it is wrong with" {
+    provide { std.sys.Host, std.os.Libc, Kernel } {
+        let dir = stock_folder()?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let stock = Stock.plain("one")
+        stock.write(dir)?
+        let archive = Named { kind: .Archive, tag: Tag.of(stock.cells[0].2) }
+        let ask = get("/v1/r/one/t/osm/12/0/0")
+        std.sys.Fs.write_atomic(archive.path(dir), "short")?
+        assert store_says(dir, ask) == "${archive.place()}: object size mismatch"
+        std.sys.Fs.write_atomic(archive.path(dir), "0".repeat(stock.cells[0].2.len()))?
+        assert store_says(dir, ask).starts_with("${archive.place()}: ")
+        std.sys.Fs.remove(archive.path(dir))?
+        assert store_says(dir, ask) == "${archive.place()}: No such file or directory (os error 2)"
+        let cells = "$dir/releases/one/layers/osm/cells.json"
+        std.sys.Fs.write_atomic(cells, "{}")?
+        assert store_says(dir, ask) == "$cells: metadata hash/size mismatch"
+        std.sys.Fs.remove(cells)?
+        assert store_says(dir, ask) == "$cells: No such file or directory (os error 2)"
+        std.sys.Fs.remove("$dir/current.json")?
+        assert store_says(dir, ask) == "$dir/current.json: No such file or directory (os error 2)"
+    }
+}
+
+/// Why the store in `dir` cannot answer.
+priv fn store_says(dir: str, ask: Ask) -> str needs { std.sys.Fs, Kernel } {
+    try {
+        let _ = settle(mut Store.new(dir), ask, 0)?
+        ""
+    } catch { StoreError { what, .. } => what }
+}
+
 test "a file that ends early fails the read" {
     provide { std.sys.Host, std.os.Libc, Kernel } {
         let dir = stock_folder()?
@@ -121,7 +153,7 @@ test "an open file is the published object only while it has the size the releas
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = stock_file("$dir/file", "12345")?
         let files = Files {}
-        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?))
+        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?), Named { kind: .Photo, tag: Tag.of(b"12345") })
         assert files.intact(i, 5) && !files.intact(i, 6)
         std.sys.Fs.write_atomic("$dir/file", "12345")?
         assert !files.intact(i, 5)
@@ -135,14 +167,14 @@ test "a file stays open until all that read from it are done" {
         defer { std.sys.Fs.remove_tree(dir) ?? () }
         let _ = stock_file("$dir/file", "12345")?
         let files = Files {}
-        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?))
+        let i = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?), Named { kind: .Photo, tag: Tag.of(b"12345") })
         for _ in 0..2 { files.hold(i) }
         files.let_go(i)
         files.release(i)
         assert files.intact(i, 5)
         files.release(i)
         // Nobody else has this number now, so the next file gets it.
-        let next = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?))
+        let next = files.add(std.os.into_raw(std.sys.Fs.open("$dir/file", .Read)?), Named { kind: .Photo, tag: Tag.of(b"12345") })
         assert next == i && files.intact(next, 5)
         files.let_go(next)
     }

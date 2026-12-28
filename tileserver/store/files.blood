@@ -18,10 +18,10 @@ pub fn Stamp.at(path: str) -> Stamp needs { std.sys.Fs } fails { std.sys.IoError
 pub struct Files { priv slots: Vec<OpenFile> = [], priv free: Vec<u32> = [] }
 
 @derive(Copy)
-priv struct OpenFile { fd: i32, users: u32, wanted: bool }
+priv struct OpenFile { fd: i32, name: Named, users: u32, wanted: bool }
 
-pub fn Files.add(mut f: Files, fd: i32) -> u32 {
-    let file = OpenFile { fd, users: 0, wanted: true }
+pub fn Files.add(mut f: Files, fd: i32, name: Named) -> u32 {
+    let file = OpenFile { fd, name, users: 0, wanted: true }
     if (try f.free.pop()).ok() is .Some(i) {
         f.slots[i.to_u64()] = file
         i
@@ -32,6 +32,7 @@ pub fn Files.add(mut f: Files, fd: i32) -> u32 {
 }
 
 pub fn Files.fd(f: Files, i: u32) -> i32 { f.slots[i.to_u64()].fd }
+pub fn Files.name(f: Files, i: u32) -> Named { f.slots[i.to_u64()].name }
 
 pub fn Files.hold(mut f: Files, i: u32) { f.slots[i.to_u64()].users += 1 }
 

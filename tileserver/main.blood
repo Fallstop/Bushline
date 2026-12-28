@@ -59,8 +59,8 @@ pub fn main() -> u8 needs {
         }
         0
     } catch {
-        std.sys.IoError { kind, .. } => {
-            std.sys.Stdio.eprintln("Error: ${io_fault(kind)}")
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("Error: ${io_says(kind, path)}")
             1
         },
         StoreError { what, cause } => {

@@ -155,11 +155,17 @@ pub fn Server.resume(mut s: Server, w: Waiter, given: Given) needs { std.sys.Net
         return
     }
     // The body of an answer under way. Without its next bytes all that is left is to break the connection off.
-    if !(given is .Warmed) { return s.drop(i) }
+    if !(given is .Warmed) {
+        s.cut_short(given)
+        return s.drop(i)
+    }
     s.conns[i].warmed = true
     s.conns[i].phase = .Sending
     s.proceed(i)
 }
+
+/// Note why a body that was announced whole will not be. The request has its line in the log already, as answered.
+pub fn Server.cut_short(mut s: Server, given: Given) { if given is .Failed { why } { s.log.failure(s.calendar, "body cut short", why) } }
 
 /// The answer to a request, with its log line. `None` when it has to wait for a job; `who` is resumed then.
 pub fn Server.reply(mut s: Server, mut asked: Asked, given: Given, who: Waiter) -> Option<Answer> needs { std.sys.Fs, std.sys.Clock, Kernel } {

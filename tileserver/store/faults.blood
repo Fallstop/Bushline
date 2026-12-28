@@ -22,3 +22,6 @@ pub fn io_fault(kind: std.sys.IoKind) -> str {
     }
     "${(std.os.Errno { code }).message()} (os error $code)"
 }
+
+/// The same with the file or folder it was about, if the operation named one.
+pub fn io_says(kind: std.sys.IoKind, path: str) -> str { if path.is_empty() { io_fault(kind) } else { "$path: ${io_fault(kind)}" } }

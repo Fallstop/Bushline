@@ -198,7 +198,12 @@ pub fn Server.answer_stream(mut s: Server, i: u64, id: u32, given: Given) needs 
     }
     let .Some(asked) = std.mem.replace(mut s.conns[i].link[0].streams[k].asked, .None) else {
         let fetch = std.mem.replace(mut s.conns[i].link[0].streams[k].fetch, .Unneeded)
-        if given is .Warmed && fetch is .Ordered { bytes } { s.conns[i].link[0].streams[k].fetch = .Done { bytes } } else { s.give_up(i, id) }
+        if given is .Warmed && fetch is .Ordered { bytes } {
+            s.conns[i].link[0].streams[k].fetch = .Done { bytes }
+        } else {
+            s.cut_short(given)
+            s.give_up(i, id)
+        }
         return
     }
     let .Some(answer) = s.reply(mut asked, given, Waiter { conn: i.to_u32(), turn: s.conns[i].turn, stream: id }) else {

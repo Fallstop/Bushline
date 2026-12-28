@@ -87,6 +87,7 @@ pub fn Store.job(mut s: Store, need: Need) -> Job {
 
 /// Put away what a job found.
 pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.sys.Fs } {
+    let about = if done.outcome is .Failed { .. } | .Missing { s.about(done.need) } else { "" }
     match done.need {
         .Gzip { body } => {
             if done.outcome is .Gzip { bytes, tag } && s.shelf.wanted(body) {
@@ -118,13 +119,13 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
         },
         .Gzip { .. } | .Forgotten => .Nothing,
         .Object { fd } => {
-            if need is .Object { name, .. } { s.keep_object(name, s.files.add(fd)) }
+            if need is .Object { name, .. } { s.keep_object(name, s.files.add(fd, name)) }
             .Nothing
         },
         .Archive { fd, header, root } => {
             if need is .Archive { tag, .. } {
                 if s.archives.find(tag) is .Some(old) && s.archives.remove(old) is .Some(gone) { s.files.let_go(gone) }
-                if s.archives.add(tag, s.files.add(fd), header, move root) is .Some(gone) { s.files.let_go(gone) }
+                if s.archives.add(tag, s.files.add(fd, Named { kind: .Archive, tag }), header, move root) is .Some(gone) { s.files.let_go(gone) }
             }
             .Nothing
         },
@@ -138,9 +139,21 @@ pub fn Store.take(mut s: Store, move done: Done, now: i64) -> Given needs { std.
             .Nothing
         },
         .TooLarge => .TooLarge,
-        .Missing => if need is .Object { .. } | .Live { .Missing } else { .Failed { why: io_fault(.NotFound) } },
-        .Failed { why } => .Failed { why: move why },
+        .Missing => if need is .Object { .. } | .Live { .Missing } else { .Failed { why: "$about${io_fault(.NotFound)}" } },
+        .Failed { why } => .Failed { why: "$about$why" },
     }
+}
+
+/// The file a job reads, to put before what went wrong with it. Empty where that says it itself.
+priv fn Store.about(s: Store, need: Need) -> str {
+    let name = match need {
+        .Object { name, .. } => name,
+        .Archive { tag, .. } | .Leaf { tag, .. } => Named { kind: .Archive, tag },
+        .Page { page, .. } => Named { kind: .Archive, tag: page.archive },
+        .Warm { file, .. } => s.files.name(file),
+        .Snapshot | .Live | .Gzip { .. } => return "",
+    }
+    "${name.place()}: "
 }
 
 priv fn Store.adopt(mut s: Store, stamp: Stamp, move fresh: Snapshot, now: i64) {

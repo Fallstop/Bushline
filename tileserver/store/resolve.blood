@@ -38,7 +38,7 @@ pub fn Store.resolve(mut s: Store, ask: Ask, given: Given, now: i64) -> Step nee
             .Unknown | .Live => .Ready(Answer.error(404)),
         }
     } catch {
-        std.sys.IoError { kind, .. } => .Broken { why: io_fault(kind) },
+        std.sys.IoError { kind, path } => .Broken { why: io_says(kind, path) },
         StoreError { what, .. } => .Broken { why: move what },
         BadArchive { what } => .Broken { why: move what },
     }
@@ -107,7 +107,10 @@ priv fn Store.tile(mut s: Store, ask: Ask, layer: view str, spot: Spot, given: G
     let .Some(i) = s.opened(source.archive, source.size) else { return .Wait(.Archive { tag: source.archive, size: source.size }) }
     let file = s.archives.file(i)
     let passing: Option<view Passing> = if given is .Leaf(p) { .Some(p) } else { .None }
-    match s.archives.locate(i, spot.id(), passing)? {
+    let found = s.archives.locate(i, spot.id(), passing) catch {
+        BadArchive { what } => fail BadArchive { what: "${s.files.name(file).place()}: $what" },
+    }
+    match found {
         .Nowhere => .Ready(ask.no_tile(mime)),
         .Below { leaf, compression } => .Wait(.Leaf { file, tag: source.archive, place: leaf, compression }),
         .At { place } => {

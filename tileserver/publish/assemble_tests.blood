@@ -40,7 +40,7 @@ test "a release that would not be served is not made the current one" {
         std.sys.Fs.write_atomic("$dir/releases/one/layers/png.json", "{}")?
         let next = fixture_order("two", configs)
         next.retained = ["one"]
-        assert fixture_says(dir, next) == "metadata hash/size mismatch"
+        assert fixture_says(dir, next).ends_with(": metadata hash/size mismatch")
         assert std.sys.Fs.read("$dir/current.json")? == before
     }
 }
