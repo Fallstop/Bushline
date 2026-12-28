@@ -9,7 +9,7 @@ export interface TopoStatus {
    * the pack in view; `failed` the layer cannot draw (see `reason`).
    */
   state: 'starting' | 'drawing' | 'loading' | 'too-wide' | 'outside' | 'failed';
-  /** Why it failed, or what it fell back from. */
+  /** Why it failed. */
   reason?: string;
   backend?: string;
   tiles: { shown: number; loading: number; failed: number; unavailable: number; reduced: boolean };

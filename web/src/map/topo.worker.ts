@@ -21,11 +21,8 @@ async function work(m: any) {
     // The lead worker's messages come by this port.
     case 'crew': m.port.onmessage = (e: MessageEvent) => work(e.data); return;
     case 'module': return module(m.module);
-    // `slot` is 1 for a second pack, which only a module that serves two is given.
+    // `slot` is 0 for the main pack and 1 for the overview.
     case 'pack': return pack(m.slot, m.head);
-    case 'init':
-      module(m.module);
-      return pack(0, m.head);
   }
   // What the download cost, for the page's network counters: bytes received
   // and whether the cache served them.
@@ -34,7 +31,7 @@ async function work(m: any) {
     // The download need not wait for the module.
     const download = packRange(m.url, m.offset, m.offset + m.len, AbortSignal.timeout(30000));
     download.catch(() => {});
-    await packs[m.slot ?? 0].promise;
+    await packs[m.slot].promise;
     const range = await download;
     const block = range.bytes;
     net = { bytes: block.length, cached:range.cached };

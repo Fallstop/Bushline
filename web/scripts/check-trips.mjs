@@ -476,18 +476,18 @@ async function checkCountry() {
   await input.fill('-41.29143,174.78491');
   await input.press('Enter');
   await page.getByRole('button', {name:'Plan to here'}).waitFor();
+  /** Once the map has made up for the sheet, how far `at` is from the middle of what the sheet and bar leave. */
+  const settled = (at) => page.waitForFunction(at => {
+    const m = window.__map, wide = !!document.querySelector('.wide');
+    const sheet = document.querySelector('.sheet').getBoundingClientRect();
+    const p = m.project(at);
+    const off = [p.x - (innerWidth + (wide ? sheet.right + 8 : 0))/2, p.y - ((wide ? innerHeight : sheet.top) + 64)/2];
+    return !m.isMoving() && off.every(v => Math.abs(v) < 3) && off;
+  }, at).then(off => off.jsonValue());
   for (const [w,h] of [[390,844],[844,390],[640,360],[390,844]]) {
     await rotate(w,h);
-    const point = await page.evaluate(() => {
-      const wide = !!document.querySelector('.wide');
-      const sheet = document.querySelector('.sheet').getBoundingClientRect();
-      const p = window.__map.project([174.78491,-41.29143]);
-      return {dx: p.x - (innerWidth + (wide ? sheet.right + 8 : 0))/2,
-        dy: p.y - ((wide ? innerHeight : sheet.top) + 64)/2};
-    });
-    console.log('visible centre offset', w, point);
+    console.log('visible centre offset', w, await settled([174.78491,-41.29143]));
     await shot('pin-' + w);
-    assert.ok(Math.abs(point.dx) < 3 && Math.abs(point.dy) < 3);
   }
   const pan = await page.evaluate(() => {
     const m = window.__map;
@@ -495,12 +495,7 @@ async function checkCountry() {
     return m.unproject([innerWidth/2, (document.querySelector('.sheet').getBoundingClientRect().top+64)/2]).toArray();
   });
   await rotate(844,390);
-  const shift = await page.evaluate(at => {
-    const p = window.__map.project(at);
-    return [p.x - (innerWidth+document.querySelector('.sheet').getBoundingClientRect().right+8)/2, p.y - (innerHeight+64)/2];
-  }, pan);
-  console.log('hand-panned centre offset', shift);
-  assert.ok(shift.every(v => Math.abs(v) < 3));
+  console.log('hand-panned centre offset', await settled(pan));
 }
 
 async function checkCollapsed() {

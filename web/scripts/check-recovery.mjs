@@ -9,7 +9,8 @@ export async function checkRecovery({page,link,click,btn,shot,add}) {
     const asked = new Set();
     window.Worker = class extends Worker {
       constructor(url,opts) {
-        super(url,opts);
+        const broken = String(url).includes('topo.worker') && window.breakWorker && !--window.breakWorker;
+        super(broken ? 'data:text/javascript,throw Error("Test")' : url,opts);
         if (String(url).includes('topo.worker')) window.activeTiles.add(this);
       }
       postMessage(msg,...rest) {
@@ -85,9 +86,12 @@ export async function checkRecovery({page,link,click,btn,shot,add}) {
   await btn('Retry Topo').waitFor();
   await page.evaluate(() => { window.firstMap = window.__map; });
   badPointer = false;
+  await page.evaluate(() => { window.breakWorker = 2; });
+  await click('Retry Topo');
+  await page.waitForFunction(() => window.__topoStatus.at(-1)?.reason === 'A Topo tile worker stopped');
   await click('Retry Topo');
   await drawn();
-  console.log('PASS Topo retry after interrupted startup');
+  console.log('PASS Topo retry after interrupted startup, and after one worker of several did not start');
   await click('Plan a route');
   await btn('Find a point').waitFor();
   await add('-38.6239, 176.0691');

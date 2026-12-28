@@ -3,35 +3,30 @@ namespace web
 priv fn mail_letter(side: u32, x: i32) -> Letter { Letter { side, key: topo.Key { level: 0, x, y: 0 }, parcel: 0 } }
 
 test "orders go to the least busy worker, two for each that takes them" {
-    let mail = Mail.new()
-    mail.hire(3)
-    mail.hire(1)
+    let mail = Mail.new(3)
     // Until one has answered, two get them all.
-    assert mail.width(0) == 4
+    assert mail.width() == 4
     let first: Vec<u32> = [mail.order(0) for _ in 0..4]
     assert first == [0, 1, 0, 1]
     mail.receive(1, mail_letter(0, 1))
-    assert mail.width(0) == 6
+    assert mail.width() == 6
     let given: Vec<u32> = [mail.order(0) for _ in 0..3]
     assert given == [2, 1, 2]
     assert mail.net()[0].in_flight == 6
     // An answer frees its worker at once, though the frame that takes the tile may be a while.
     mail.receive(1, mail_letter(0, 1))
     assert mail.order(0) == 1
-    // The other pack's workers are its own.
-    assert mail.width(1) == 2 && mail.order(1) == 0 && mail.net()[1].in_flight == 1
     // An answer from nobody changes nothing.
     mail.receive(5, mail_letter(0, 1))
-    mail.receive(0, mail_letter(2, 1))
+    mail.receive(0, mail_letter(1, 1))
     assert mail.net()[0].in_flight == 6 && mail.letters.len() == 2
 }
 
-test "packs that share workers do not wait for each other's orders" {
-    let mail = Mail.new()
-    mail.hire(2)
-    mail.share()
-    let main: Vec<u32> = [mail.order(0) for _ in 0..mail.width(0)]
-    let over: Vec<u32> = [mail.order(1) for _ in 0..mail.width(1)]
+test "packs do not wait for each other's orders" {
+    let mail = Mail.new(2)
+    mail.add_pack()
+    let main: Vec<u32> = [mail.order(0) for _ in 0..mail.width()]
+    let over: Vec<u32> = [mail.order(1) for _ in 0..mail.width()]
     assert main == [0, 1, 0, 1] && over == [0, 1, 0, 1]
     assert mail.net()[0].in_flight == 4 && mail.net()[1].in_flight == 4
     mail.receive(1, mail_letter(1, 1))
@@ -39,9 +34,8 @@ test "packs that share workers do not wait for each other's orders" {
 }
 
 test "downloads count for the pack they are of" {
-    let mail = Mail.new()
-    mail.hire(1)
-    mail.hire(1)
+    let mail = Mail.new(1)
+    mail.add_pack()
     mail.downloaded(1, 900.0, false)
     mail.downloaded(1, 100.0, true)
     assert mail.net() == [NetStats.default(), NetStats { tiles: 2, bytes: 1000.0, last_bytes: 100.0, cached: 1, in_flight: 0 }]
