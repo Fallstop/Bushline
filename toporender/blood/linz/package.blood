@@ -1,0 +1,12 @@
+/// Reads what LINZ publishes, GeoPackages, relief and map sheets, and a style's own files. The projection is the C
+/// library's `sin` and the rest, so that maps come out the same wherever it is the same.
+Package {
+    name: "linz"
+    version: "0.1.0"
+    deps: [Dep { name: "topo" }, Dep { name: "carto" }]
+    test_deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }, Dep { name: "foundry" }]
+    ffi: Ffi {
+        symbols: ["sin", "sincos", "sinh", "cosh", "atan", "asin", "log1p"]
+        common: Link { libs: ["m"] }
+    }
+}

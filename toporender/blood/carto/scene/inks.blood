@@ -1,0 +1,130 @@
+namespace carto
+
+/// Most plates a map prints with: a view holds six coverages.
+pub const INK_PLATES: u64 = 6
+
+/// A colour on white paper.
+@derive(Copy, Eq, Ord)
+priv struct Printed { priv r: u8, priv g: u8, priv b: u8 }
+
+priv const INK_PAPER: Printed = Printed { r: 255, g: 255, b: 255 }
+
+/// A colour of a plate and the coverage that prints it.
+@derive(Copy)
+priv struct InkStop { priv level: u32, priv colour: Printed }
+
+/// A colour of the style and how strong a print of its ink it is, 0 to 1.
+@derive(Copy)
+priv struct InkShare { priv strength: f64, priv colour: Printed }
+
+/// Work out the plates of a map. The map is a handful of inks, each on its own plate, and `colours`, all that its marks
+/// are drawn in, are prints of them: each goes to the ink whose hue it shares, and the ink's ramp from coverage to colour
+/// passes exactly through every one of its colours. Each raster of `tints` prints on a plate of its own after those.
+/// Colours of equal strength get coverages in the order given, so that order is part of a map: the palette of the sheet,
+/// its inks, the colours of its draws and of its symbols, then those of the drawings.
+pub fn ink_model(inks: [Named<topo.Colour>], colours: [topo.Colour], tints: [RasterDef]) -> topo.Inks
+requires inks.len() + tints.len() <= INK_PLATES
+{
+    let shares: Vec<Vec<InkShare>> = []
+    for _ in inks { shares.push([]) }
+    let seen: Set<u32> = Set.new()
+    for colour in colours {
+        let c = ink_printed(colour)
+        if c == INK_PAPER || inks.is_empty() || !seen.insert(ink_key(c)) { continue }
+        let (at, strength) = ink_nearest(inks, c)
+        shares[at].push(InkShare { strength, colour: c })
+    }
+    let model = topo.Inks { plates: [], colours: [] }
+    for i in 0..inks.len() {
+        let stops = ink_stops(mut shares[i])
+        for s in stops {
+            let ink = topo.Ink { plate: i.to_u8(), coverage: s.level.to_u8() }
+            model.colours.push(topo.Assignment { r: s.colour.r, g: s.colour.g, b: s.colour.b, ink })
+        }
+        model.plates.push(topo.Plate { name: inks[i].name.clone(), ramp: ink_ramp(stops, ink_printed(inks[i].value)) })
+    }
+    for tint in tints { model.plates.push(topo.Plate { name: tint.id.clone(), ramp: ink_shade(tint.absorb) }) }
+    model.colours.sort_by_key(|a| ink_key(Printed { r: a.r, g: a.g, b: a.b }))
+    model
+}
+
+/// A translucent colour is a tint: it blends with the paper.
+priv fn ink_printed(c: topo.Colour) -> Printed {
+    let a = c.a.to_f64() / 255.0
+    Printed { r: ink_blend(c.r, a), g: ink_blend(c.g, a), b: ink_blend(c.b, a) }
+}
+
+priv fn ink_blend(channel: u8, a: f64) -> u8 { (255.0 * (1.0 - a) + channel.to_f64() * a).round().to_u8() }
+
+@inline priv fn ink_key(c: Printed) -> u32 { c.r.to_u32() << 16 | c.g.to_u32() << 8 | c.b.to_u32() }
+
+/// What a colour takes from the paper's white.
+@inline priv fn ink_depth(c: Printed) -> [f64; 3] { [255.0 - c.r.to_f64(), 255.0 - c.g.to_f64(), 255.0 - c.b.to_f64()] }
+
+@inline priv fn ink_dot(a: [f64; 3], b: [f64; 3]) -> f64 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+
+/// The ink with the hue nearest to a colour's, the last if several are, and the share of its full strength.
+priv fn ink_nearest(inks: [Named<topo.Colour>], c: Printed) -> (u64, f64) {
+    let depth = ink_depth(c)
+    let (at, best, strength) = (0u64, -1.0f64, 0.0f64)
+    for i in 0..inks.len() {
+        let full = ink_depth(ink_printed(inks[i].value))
+        let (dot, length) = (ink_dot(depth, full), ink_dot(full, full).sqrt())
+        // The angle between the two says how alike the hues are.
+        let likeness = dot / (ink_dot(depth, depth).sqrt() * length).max(1e-9)
+        if likeness >= best {
+            at = i
+            best = likeness
+            // The root is squared again on purpose: the last bit decides which of two full strength colours comes first.
+            strength = dot / (length * length).max(1e-9)
+        }
+    }
+    (at, strength.clamp(0.0, 1.0))
+}
+
+/// Give each colour of an ink a coverage from 1 to 255, rising with its strength, so that every one keeps its own. Of
+/// more than 255 the darkest share one.
+priv fn ink_stops(mut shares: Vec<InkShare>) -> Vec<InkStop> {
+    shares.sort_by_key(|s| s.strength)
+    let stops: Vec<InkStop> = []
+    let least: i64 = 1
+    for i in 0..shares.len() {
+        let most = std.num.max(256 + i.to_i64() - shares.len().to_i64(), least)
+        let level = std.num.min(std.num.clamp((shares[i].strength * 255.0).round().to_i64(), least, most), 255)
+        stops.push(InkStop { level: level.to_u32(), colour: shares[i].colour })
+        least = level + 1
+    }
+    stops
+}
+
+/// The colours of coverages 0 to 255, straight from each stop to the next: from paper to `full` strength.
+priv fn ink_ramp(stops: [InkStop], full: Printed) -> Vec<u8> {
+    let ramp: Vec<u8> = Vec.with_capacity(768)
+    let from = InkStop { level: 0, colour: INK_PAPER }
+    let next: u64 = 0
+    for level in 0..256u32 {
+        while next < stops.len() && stops[next].level < level {
+            from = stops[next]
+            next += 1
+        }
+        let to = if next < stops.len() { stops[next] } else { InkStop { level: 255, colour: full } }
+        let t: f64 = if level == 0 || to.level == from.level { 0.0 } else {
+            (level.to_f64() - from.level.to_f64()) / (to.level.to_f64() - from.level.to_f64())
+        }
+        ramp.push(ink_between(from.colour.r, to.colour.r, t))
+        ramp.push(ink_between(from.colour.g, to.colour.g, t))
+        ramp.push(ink_between(from.colour.b, to.colour.b, t))
+    }
+    ramp
+}
+
+priv fn ink_between(a: u8, b: u8, t: f64) -> u8 { (a.to_f64() + (b.to_f64() - a.to_f64()) * t).round().to_u8() }
+
+/// The ramp of a raster's plate, which takes `absorb` of each channel at full coverage.
+priv fn ink_shade(absorb: [f64; 3]) -> Vec<u8> {
+    let ramp: Vec<u8> = Vec.with_capacity(768)
+    for level in 0..256u32 {
+        for a in absorb { ramp.push((255.0 * (1.0 - level.to_f64() / 255.0 * a)).round().clamp(0.0, 255.0).to_u8()) }
+    }
+    ramp
+}

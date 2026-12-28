@@ -1,0 +1,122 @@
+namespace watchbuild
+
+/// A canvas of a few pixels, all paper, whose first pixel is at the grid's `left`, `top`.
+priv fn small_canvas(left: i64, top: i64, wide: i64, high: i64) -> Canvas {
+    let c = Canvas.new()
+    c.start(Frame { left, top, wide, high })
+    c
+}
+
+/// The rows of a canvas, `#` where it has `class`.
+priv fn drawn(c: Canvas, class: u8) -> Vec<str> {
+    let rows: Vec<str> = []
+    for y in 0..c.high {
+        let row = std.text.Builder.new()
+        for x in 0..c.wide { row.push_str(if c.px[(y * c.wide + x).to_u64()] == class { "#" } else { "." }) }
+        rows.push(std.text.Builder.finish(move row))
+    }
+    rows
+}
+
+priv fn plain(class: u8) -> Ink { Ink { pattern: 0, class } }
+
+test "pens of every width are centred, and cut off at the edge" {
+    let shapes = [
+        ("1", ["......", "......", "..#...", "......", "......", "......"])
+        ("2", ["......", "......", "..##..", "..##..", "......", "......"])
+        ("3", ["......", "..#...", ".###..", "..#...", "......", "......"])
+        ("4", ["......", "..##..", ".####.", ".####.", "..##..", "......"])
+        ("5", [".###..", "#####.", "#####.", "#####.", ".###..", "......"])
+    ]
+    for (width, rows) in shapes {
+        let c = small_canvas(0, 0, 6, 6)
+        c.dab(2, 2, std.num.parse_i64(width)?, plain(INK))
+        assert drawn(c, INK) == rows
+    }
+    let c = small_canvas(0, 0, 3, 3)
+    c.dab(0, 0, 3, plain(INK))
+    c.dab(3, 3, 3, plain(INK))
+    assert drawn(c, INK) == ["##.", "#..", "..."]
+}
+
+test "patterns lie still on the ground" {
+    for pattern in 1u8..4 {
+        let (whole, part) = (small_canvas(-40, 77, 60, 60), small_canvas(-33, 90, 40, 40))
+        whole.block(0, 0, 60, 60, Ink { pattern, class: ROCK })
+        part.block(0, 0, 40, 40, Ink { pattern, class: ROCK })
+        let dots: u64 = 0
+        for y in 0i64..40 {
+            for x in 0i64..40 {
+                let p = part.px[(y * 40 + x).to_u64()]
+                assert p == whole.px[((y + 13) * 60 + x + 7).to_u64()]
+                if p == ROCK { dots += 1 }
+            }
+        }
+        assert dots > 40 && dots < 800
+    }
+}
+
+test "part of a window goes where it lies" {
+    let (whole, part) = (small_canvas(10, 20, 5, 4), small_canvas(8, 19, 6, 5))
+    part.block(3, 2, 2, 2, plain(ICE))
+    part.block(0, 0, 1, 5, plain(ROCK))
+    whole.lay(part, Frame { left: 10, top: 20, wide: 3, high: 3 })
+    assert drawn(whole, ICE) == [".....", ".##..", ".##..", "....."]
+    assert drawn(whole, ROCK) == [".....", ".....", ".....", "....."]
+}
+
+/// Whether a pixel's middle is inside by the even-odd rule, asked of each edge in turn: how many cross its row to the
+/// left of it, or on it.
+priv fn plain_inside(rings: [Vec<carto.Spot>], x: f64, y: f64) -> bool {
+    let inside = false
+    for ring in rings {
+        for i in 0..ring.len() {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()])
+            let (a, b) = if p.y <= q.y { (p, q) } else { (q, p) }
+            if a.y <= y && y < b.y && a.x + (b.x - a.x) * ((y - a.y) / (b.y - a.y)) <= x { inside = !inside }
+        }
+    }
+    inside
+}
+
+test "a fill marks the pixels whose middles are inside" (seed: u64) {
+    let (rng, filler) = (std.rand.seeded(seed), Filler.new())
+    for _ in 0..100 {
+        let (c, rings) = (small_canvas(3, -5, 40, 30), Vec<Vec<carto.Spot>>.new())
+        for _ in 0..rng.below(3) + 1 {
+            let whole = rng.below(3) == 0
+            let ring: Vec<carto.Spot> = []
+            for _ in 0..rng.below(7) + 3 {
+                let (x, y) = (rng.unit() * 70.0 - 15.0, rng.unit() * 60.0 - 15.0)
+                ring.push(if whole { carto.Spot { x: x.round() + 0.5, y: y.round() + 0.5 } } else { carto.Spot { x, y } })
+            }
+            filler.add(ring, c)
+            rings.push(ring)
+        }
+        filler.fill(mut c, plain(WATER))
+        for y in 0i64..30 {
+            for x in 0i64..40 {
+                let want = plain_inside(rings, x.to_f64() + 0.5, y.to_f64() + 0.5)
+                assert (c.px[(y * 40 + x).to_u64()] == WATER) == want
+            }
+        }
+    }
+}
+
+test "a pattern is filled in its own places only" {
+    let (c, filler) = (small_canvas(0, 0, 13, 13), Filler.new())
+    filler.add([carto.Spot { x: 0.0, y: 0.0 }, carto.Spot { x: 13.0, y: 0.0 }, carto.Spot { x: 13.0, y: 13.0 }, carto.Spot { x: 0.0, y: 13.0 }], c)
+    filler.fill(mut c, Ink { pattern: 1, class: ROCK })
+    let dots = drawn(c, ROCK)
+    assert dots[0] == "#.....#.....#" && dots[1] == "............." && dots[3] == "...#.....#..."
+}
+
+test "a preview has the colours of the phase of its pixels" {
+    let c = small_canvas(1, 0, 2, 2)
+    c.px = [PAPER_SHADE, PAPER_SHADE, TRACK, PAPER]
+    let p = c.picture(DAY, 2)
+    assert p.width == 4 && p.height == 4
+    // The first pixel lies in an odd column.
+    assert [p.at(i) for i in 0u64..4] == [0xffffff, 0xffffff, 0xaaaaaa, 0xaaaaaa]
+    assert [p.at(i) for i in 8u64..12] == [0xff0000, 0xff0000, 0xffffff, 0xffffff]
+}

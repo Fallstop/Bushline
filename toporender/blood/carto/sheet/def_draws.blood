@@ -1,0 +1,158 @@
+namespace carto
+
+priv fn def_line(d: yaml.Doc, n: yaml.NodeId) -> LineDef fails { Misfit } {
+    node_only(d, n, ["color", "width", "dash", "dash_offset", "cap", "join", "offset"])?
+    let dash = node_list(d, n, "dash", node_number)?
+    let whole = dash.fold(0.0) { sum, len => sum + len }
+    // The renderers know just these.
+    let paired = dash.len() == 2 || dash.len() == 4
+    let known = dash.is_empty() || paired && dash.all { len => len.is_finite() && len >= 0.0 } && whole > 0.0
+    if !known { fail Misfit { at: n, why: "a dash is 2 or 4 lengths, none below 0 and not all 0" } }
+    LineDef {
+        color: node_need_text(d, n, "color")?
+        width: node_need_number(d, n, "width")?
+        dash
+        dash_offset: node_number_or(d, n, "dash_offset", 0.0)?
+        cap: def_cap(d, n)?
+        join: def_corner(d, n)?
+        offset: node_number_or(d, n, "offset", 0.0)?
+    }
+}
+
+priv fn def_fill(d: yaml.Doc, n: yaml.NodeId) -> FillDef fails { Misfit } {
+    node_only(d, n, ["color", "pattern"])?
+    let fill = FillDef { color: node_some_text(d, n, "color")?, pattern: node_some_text(d, n, "pattern")? }
+    if fill.color.is_some() == fill.pattern.is_some() { fail Misfit { at: n, why: "not exactly one of color, pattern" } }
+    fill
+}
+
+priv fn def_marker(d: yaml.Doc, n: yaml.NodeId) -> MarkerDef fails { Misfit } {
+    node_only(d, n, ["symbol", "scale", "angle", "offset"])?
+    MarkerDef {
+        symbol: node_need_text(d, n, "symbol")?
+        scale: node_number_or(d, n, "scale", 1.0)?
+        angle: node_some_text(d, n, "angle")?
+        offset: node_spot_or_zero(d, n, "offset")?
+    }
+}
+
+priv fn def_placement(d: yaml.Doc, map: yaml.NodeId) -> Placement fails { Misfit } {
+    let .Some(n) = node_get(d, map, "placement")? else { return .Interval }
+    match node_text(d, n)? {
+        "interval" => .Interval
+        "fit" => .Fit
+        "vertex" => .Vertex
+        "first" => .First
+        "last" => .Last
+        "ends" => .Ends
+        "center" => .Center
+        other => fail Misfit { at: n, why: "unknown placement `$other`" }
+    }
+}
+
+priv fn def_markers(d: yaml.Doc, n: yaml.NodeId) -> MarkersDef fails { Misfit } {
+    node_only(d, n, [
+        "symbol", "placement", "interval", "start", "rotate", "offset", "scale", "smooth", "inward", "narrow", "bend"
+    ])?
+    MarkersDef {
+        symbol: node_need_text(d, n, "symbol")?
+        placement: def_placement(d, n)?
+        interval: node_number_or(d, n, "interval", 0.0)?
+        start: node_some_number(d, n, "start")?
+        rotate: node_flag(d, n, "rotate", true)?
+        offset: node_number_or(d, n, "offset", 0.0)?
+        scale: node_number_or(d, n, "scale", 1.0)?
+        smooth: node_number_or(d, n, "smooth", 0.0)?
+        inward: node_some_number(d, n, "inward")?
+        narrow: node_some_number(d, n, "narrow")?
+        bend: node_flag(d, n, "bend", false)?
+    }
+}
+
+priv fn def_layout(d: yaml.Doc, map: yaml.NodeId) -> TextLayout fails { Misfit } {
+    let .Some(n) = node_get(d, map, "layout")? else { return .Baseline }
+    match node_text(d, n)? {
+        "baseline" => .Baseline
+        "point" => .Point
+        other => fail Misfit { at: n, why: "unknown layout `$other`" }
+    }
+}
+
+priv fn def_text(d: yaml.Doc, n: yaml.NodeId) -> TextDef fails { Misfit } {
+    node_only(d, n, [
+        "text", "font", "size", "color", "layout", "fit", "align", "chars", "angle", "tracking", "rise", "scale", "halo"
+        "offset"
+    ])?
+    TextDef {
+        text: node_need_text(d, n, "text")?
+        font: node_need_text(d, n, "font")?
+        size: node_need_text(d, n, "size")?
+        color: node_need_text(d, n, "color")?
+        layout: def_layout(d, n)?
+        fit: node_some_text(d, n, "fit")?
+        align: node_some_text(d, n, "align")?
+        chars: node_some_text(d, n, "chars")?
+        angle: node_some_text(d, n, "angle")?
+        tracking: node_number_or(d, n, "tracking", 0.0)?
+        rise: node_number_or(d, n, "rise", 0.0)?
+        scale: node_number_or(d, n, "scale", 1.0)?
+        halo: node_number_or(d, n, "halo", 0.0)?
+        offset: node_spot_or_zero(d, n, "offset")?
+    }
+}
+
+priv fn def_symbol(d: yaml.Doc, n: yaml.NodeId) -> SymbolDef fails { Misfit } {
+    node_only(d, n, ["svg", "size", "fill", "stroke", "width", "parts"])?
+    SymbolDef {
+        svg: node_some_text(d, n, "svg")?
+        size: node_some_number(d, n, "size")?
+        fill: node_some_text(d, n, "fill")?
+        stroke: node_some_text(d, n, "stroke")?
+        width: node_some_number(d, n, "width")?
+        parts: node_list(d, n, "parts", def_part)?
+    }
+}
+
+priv fn def_part(d: yaml.Doc, n: yaml.NodeId) -> PartDef fails { Misfit } {
+    node_only(d, n, ["d", "circle", "rect", "fill", "stroke", "width", "cap", "join"])?
+    PartDef {
+        shape: def_shape(d, n)?
+        fill: node_some_text(d, n, "fill")?
+        stroke: node_some_text(d, n, "stroke")?
+        width: node_some_number(d, n, "width")?
+        cap: def_cap(d, n)?
+        join: def_corner(d, n)?
+    }
+}
+
+priv fn def_shape(d: yaml.Doc, n: yaml.NodeId) -> PartShape fails { Misfit } {
+    match (node_get(d, n, "d")?, node_get(d, n, "circle")?, node_get(d, n, "rect")?) {
+        (.Some(data), .None, .None) => .Data(node_text(d, data)?)
+        (.None, .Some(circle), .None) => {
+            let v = node_numbers(d, circle, 3)?
+            .Circle { cx: v[0], cy: v[1], r: v[2] }
+        }
+        (.None, .None, .Some(rect)) => {
+            let v = node_numbers(d, rect, 4)?
+            .Rect { x: v[0], y: v[1], w: v[2], h: v[3] }
+        }
+        _ => fail Misfit { at: n, why: "not exactly one of d, circle, rect" }
+    }
+}
+
+priv fn def_pattern(d: yaml.Doc, n: yaml.NodeId) -> PatternDef fails { Misfit } {
+    node_only(d, n, ["tile", "items"])?
+    let _ = node_need(d, n, "items")?
+    let tile = node_spot(d, node_need(d, n, "tile")?)?
+    PatternDef { width: tile.x, height: tile.y, items: node_list(d, n, "items", def_pattern_item)? }
+}
+
+priv fn def_pattern_item(d: yaml.Doc, n: yaml.NodeId) -> PatternItemDef fails { Misfit } {
+    node_only(d, n, ["symbol", "at", "angle", "scale"])?
+    PatternItemDef {
+        symbol: node_need_text(d, n, "symbol")?
+        at: node_spot(d, node_need(d, n, "at")?)?
+        angle: node_number_or(d, n, "angle", 0.0)?
+        scale: node_number_or(d, n, "scale", 1.0)?
+    }
+}

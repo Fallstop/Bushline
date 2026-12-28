@@ -29,7 +29,7 @@ priv fn kinds_shown(z: i32, shape: topo.Shape) -> Option<Kind> {
     kinds_mark(kinds, topo.Mark { z, blend: .Overprint, shape }, [])
 }
 
-test "the colours are those that the style prints, as crates/topo-pack/tests/marks.rs has them" {
+test "the colours are those that the style prints, as tool/pack/marks_tests.blood has them" {
     assert [NATIVE, LAKE, BLUE, ORANGE, HIGHWAY, WHITE] == [0xe1ebc3u32, 0xd1e7f5, 0x008bca, 0xf19100, 0xea6300, 0xffffff]
 }
 

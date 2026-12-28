@@ -1,0 +1,59 @@
+namespace app
+
+test "a property is a small number or nothing" {
+    assert property_number(b"1") == 1 && property_number(b" 250\n") == 250 && property_number(b"4294967295") == 4294967295
+    assert property_number(b"") == 0 && property_number(b"yes") == 0 && property_number(b"-1") == 0 && property_number(b"4294967296") == 0
+}
+
+test "a second of frames is one line, and then the count starts again" {
+    let t = Timing.default()
+    let ms: u64 = 1_000_000
+    let done = WireFrameDone {
+        rendered: 2, redrawn: 1, missing: 5, blank: 1, waiting: 1, generations: 9, tile_bytes: 200 << 20, cell_bytes: (64 << 20) - 1
+        ..WireFrameDone.default()
+    }
+    // At rest, then moving with gaps of 16, 40 and 25 ms, then at rest until the second is over.
+    t.worst_place_ms = 0.25
+    assert timing_frame(mut t, 100 * ms, 101 * ms, false, done) is .None
+    for (start, spent) in [(200u64, 2u64), (216, 3), (256, 12), (281, 1)] {
+        assert timing_frame(mut t, start * ms, (start + spent) * ms, true, done) is .None
+    }
+    assert timing_frame(mut t, 1099 * ms, 1100 * ms - 1, false, done) is .None
+    let line = timing_frame(mut t, 1100 * ms, 1102 * ms, false, WireFrameDone { blank: 0, ..done })
+    let frames = "frames 7 in 1.00 s, cells 14, prepare mean 3.14 worst 12.00 ms, place worst 0.25 ms"
+    let rest = "moving gaps 3 long 1 worst 40.0 ms, blank 4 waiting 4 missing 5 redrawn 7 gen 9"
+    assert line == .Some("$frames, tiles 200 MB, cells 63 MB, $rest")
+    assert t.frames == 0 && t.worst_place_ms == 0.0 && t.since is .None && t.last_moving is .None
+}
+
+test "a gap runs on over the line" {
+    let t = Timing.default()
+    let ms: u64 = 1_000_000
+    let done = WireFrameDone.default()
+    assert timing_frame(mut t, 0, 1000 * ms, true, done) is .Some(_)
+    assert timing_frame(mut t, 1030 * ms, 1031 * ms, true, done) is .None
+    assert t.moving_gaps == 1 && t.long_gaps == 1 && t.worst_gap_ms == 1030.0
+}
+
+test "with timings on, a slow frame has a line, unless the GPU is waited for" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let (l, s) = kit_shown(state, Settings { log: true, ..kit_settings() })
+        state.with_mutex { mut s => s.done = WireFrameDone { rendered: 2, missing: 1, more: 1, ..WireFrameDone.default() } }
+        std.sys.Clock.Test.set_step(std.time.millis(8))
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0\nrepaint"
+        std.sys.Clock.Test.set_step(std.time.millis(9))
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0\nInfo: slow frame: 9.0 ms, 2 cell(s), missing 1, moving false\nrepaint"
+        kit_end(state, move l, move s)
+
+        std.sys.Clock.Test.set_step(std.time.millis(0))
+        let (gpu, on) = kit_shown(state, Settings { log: true, gpu: true, ..kit_settings() })
+        std.sys.Clock.Test.set_step(std.time.millis(20))
+        stage_prepare(gpu, mut on, kit_frame())
+        assert sham_told(state) == "frame 0\nrest 3\nInfo: 2 cell(s), work 0: cpu 20.0 ms, gpu 20.0 ms, moving false\nrepaint"
+        kit_end(state, move gpu, move on)
+    }
+    Shared.release_mutex(move state)
+}

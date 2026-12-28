@@ -1,0 +1,203 @@
+namespace app
+
+// What a layer does on MapLibre's render thread, which asks for these one at a time.
+
+/// A frame that took longer than this to prepare has a log line of its own.
+priv const SLOW_MS: f64 = 8.0
+/// Frames in a row whose cells found no memory to be placed with, before the layer gives up.
+priv const UNPLACED_MOST: u32 = 120
+
+/// The render thread's part of a layer.
+priv linear struct Stage {
+    live: Option<Live>
+    /// There was no GPU memory for everything, and the log says so.
+    short: bool
+    /// Frames in a row that could not be placed.
+    unplaced: u32
+    timing: Timing
+    /// Held while compiled pipelines are written, one parcel at a time. Whether the last could not be.
+    writing: Shared<Mutex<bool>>
+}
+
+priv const STAGE_KEY: std.hot.BoxKey<Stage> = std.hot.box_key<Stage>()
+
+priv fn stage_new() -> Stage {
+    Stage { live: .None, short: false, unplaced: 0, timing: Timing.default(), writing: Shared.new_mutex(false) }
+}
+
+/// A layer whose last host is gone has left its device, or lost it.
+priv fn stage_release(move s: Stage) needs { Renderer } {
+    let Stage { live, writing, .. } = move s
+    match move live { .Some(l) => live_abandon(move l), .None => {} }
+    Shared.release_mutex(move writing)
+}
+
+/// Do `turn` with the stage. One that traps keeps the stage: its layer has failed then, and nobody waits for it.
+priv fn stage_turn(l: Layer, turn: |mut Stage| -> ()) needs { Pthread } {
+    loop {
+        match std.hot.try_box_lease(l.stage, STAGE_KEY) {
+            .Claimed((lease, held)) => {
+                let stage = move held
+                turn(mut stage)
+                std.hot.box_restore(move lease, move stage)
+                return
+            }
+            .Invalid => return
+            .Busy => {
+                if layer_failed(l) { return }
+                let _ = Pthread.yield_now()
+            }
+        }
+    }
+}
+
+/// Open the renderer on MapLibre's device, unless it is open.
+priv fn stage_enter(l: Layer, mut s: Stage, device: WireDevice) needs { Around } {
+    if s.live.is_some() || layer_failed(l) { return }
+    let start = std.sys.Clock.now()
+    let (dir, logs) = l.core.with { c => (c.settings.dir.clone(), c.settings.log) }
+    match try live_open(device, dir) {
+        .Ok(live) => {
+            Log.write(.Info, "drawing on MapLibre's Vulkan device: ${Renderer.about(live.engine)}")
+            if logs { Log.write(.Info, "opened in ${fixed(ms_between(start, std.sys.Clock.now()), 1)} ms") }
+            stage_set(mut s, .Some(move live))
+        }
+        .Err(why) => layer_fail(l, "cannot draw on MapLibre's device: ${why.text()}")
+    }
+}
+
+priv fn stage_set(mut s: Stage, move live: Option<Live>) needs { Renderer } {
+    match std.mem.replace(mut s.live, move live) { .Some(old) => live_abandon(move old), .None => {} }
+}
+
+/// Before MapLibre's render pass: draw the cells this frame owes, and tell the app what has changed.
+priv fn stage_prepare(l: Layer, mut s: Stage, frame: WireFrame) needs { Around } {
+    if layer_failed(l) { return }
+    let start = std.sys.Clock.now()
+    let moving = l.core.with { c => c.moving.load(.Relaxed) }
+    let drawn = match try stage_draw(l, mut s, frame, moving, start) {
+        .Ok(.Some(done)) => done
+        .Ok(.None) => return
+        .Err(why) => {
+            layer_fail(l, "cannot draw cells: ${why.text()}")
+            return
+        }
+    }
+    let now = std.sys.Clock.now()
+    if stage_count(l, drawn, ms_between(start, now), moving) { AppCalls.detail(layer_app(l), detail_at(drawn.detail)) }
+    if drawn.short != 0 {
+        if !s.short { Log.write(.Warn, "out of GPU memory: drawing only what shows, and trying again") }
+        s.short = true
+    } else if drawn.more == 0 {
+        s.short = false
+    }
+    stage_time(l, mut s, start, now, moving, drawn)
+    if drawn.more != 0 { AppCalls.repaint(layer_app(l)) }
+}
+
+/// Nothing without an engine and a pack.
+priv fn stage_draw(l: Layer, mut s: Stage, frame: WireFrame, moving: bool, start: u64) -> Option<WireFrameDone>
+    needs { Around } fails { Refused }
+{
+    match std.mem.replace(mut s.live, .None) {
+        .Some(taken) => {
+            let live = move taken
+            let drawn = try stage_draw_on(l, mut live, s.writing, frame, moving, start)
+            stage_set(mut s, .Some(move live))
+            drawn?
+        }
+        .None => .None
+    }
+}
+
+priv fn stage_draw_on(l: Layer, mut live: Live, writing: Shared<Mutex<bool>>, frame: WireFrame, moving: bool, start: u64)
+    -> Option<WireFrameDone> needs { Around } fails { Refused }
+{
+    let (retry, packs) = l.desk.with_mutex { mut d =>
+        let fresh = std.mem.replace(mut d.changed, false) || !live.built
+        (std.mem.replace(mut d.retry, false), if fresh { Option.Some(packs_share(d.packs)) } else { Option<LayerPacks>.None })
+    }
+    match move packs {
+        .Some(new) => {
+            live.built = true
+            let set = try live_set_packs(mut live, l.core, new)
+            packs_release(move new)
+            set?
+        }
+        .None => {}
+    }
+    let offline = l.core.with { c => c.offline.load(.Relaxed) }
+    let asks = (if moving { ASK_MOVING } else { 0 }) | (if offline { ASK_OFFLINE } else { 0 }) | (if retry { ASK_RETRY } else { 0 })
+    let .Some(done) = live_frame(mut live, frame, asks, layer_app(l))? else { return .None }
+    if l.core.with({ c => c.settings.gpu }) && (done.rendered > 0 || done.work > 0) {
+        let drawn = std.sys.Clock.now()
+        Renderer.rest(live.device)
+        let (cpu, gpu) = (fixed(ms_between(start, drawn), 1), fixed(ms_between(drawn, std.sys.Clock.now()), 1))
+        Log.write(.Info, "${done.rendered} cell(s), work ${done.work}: cpu $cpu ms, gpu $gpu ms, moving $moving")
+    }
+    if done.more == 0 && !moving { live_rest(mut live, writing) }
+    .Some(done)
+}
+
+/// Put a frame in the numbers. Whether there is a new detail to tell: only a map at rest has one.
+priv fn stage_count(l: Layer, done: WireFrameDone, ms: f64, moving: bool) -> bool {
+    l.desk.with_mutex { mut d =>
+        let news = !moving && done.more == 0 && d.stats.detail != done.detail
+        d.stats = LayerStats {
+            frames: d.stats.frames + 1, cells: d.stats.cells + done.rendered.to_u64()
+            prepare_ms: ms, worst_prepare_ms: std.f64.max(d.stats.worst_prepare_ms, ms)
+            tile_bytes: done.tile_bytes, cell_bytes: done.cell_bytes, quads: done.quads, missing: done.missing
+            overview: done.overview, too_wide: done.too_wide, failed: d.stats.failed
+            detail: if news { done.detail } else { d.stats.detail }
+        }
+        news
+    }
+}
+
+priv fn stage_time(l: Layer, mut s: Stage, start: u64, now: u64, moving: bool, done: WireFrameDone) needs { Log } {
+    let (logs, gpu) = l.core.with { c => (c.settings.log, c.settings.gpu) }
+    if !logs { return }
+    let ms = ms_between(start, now)
+    if ms > SLOW_MS && !gpu {
+        Log.write(.Info, "slow frame: ${fixed(ms, 1)} ms, ${done.rendered} cell(s), missing ${done.missing}, moving $moving")
+    }
+    if timing_frame(mut s.timing, start, now, moving, done) is .Some(line) { Log.write(.Info, line) }
+}
+
+/// Inside MapLibre's render pass: place the cells.
+priv fn stage_render(l: Layer, mut s: Stage, frame: WireFrame) needs { Around } {
+    if layer_failed(l) { return }
+    match std.mem.replace(mut s.live, .None) {
+        .Some(taken) => {
+            let live = move taken
+            let start = std.sys.Clock.now()
+            let placed = try live_did(mut live, try Renderer.place(live.engine, frame))
+            s.timing.worst_place_ms = std.f64.max(s.timing.worst_place_ms, ms_between(start, std.sys.Clock.now()))
+            stage_set(mut s, .Some(move live))
+            stage_placed(l, mut s, placed)
+        }
+        .None => {}
+    }
+}
+
+/// Without memory for it another frame may do better.
+priv fn stage_placed(l: Layer, mut s: Stage, placed: Result<(), Refused>) needs { AppCalls, Log } {
+    let .Err(why) = placed else {
+        s.unplaced = 0
+        return
+    }
+    if why.status == OUT_OF_MEMORY && s.unplaced < UNPLACED_MOST {
+        s.unplaced += 1
+        AppCalls.repaint(layer_app(l))
+    } else {
+        layer_fail(l, "cannot place cells: ${why.text()}")
+    }
+}
+
+/// The layer is leaving the map, or its device has gone already.
+priv fn stage_leave(mut s: Stage, lost: bool) needs { Around } {
+    match std.mem.replace(mut s.live, .None) {
+        .Some(live) => if lost { live_abandon(move live) } else { live_close(move live, s.writing) }
+        .None => {}
+    }
+}

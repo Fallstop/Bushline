@@ -1,0 +1,109 @@
+namespace proof
+
+/// Curves are cut where they turn up or down, so that they reach to the right row, and each part again into even steps
+/// of its parameter, about an eighth of a sample from the curve.
+priv fn outline_quad(mut o: Outline, b: carto.Spot, c: carto.Spot, scale: f64) {
+    let a = o.points[o.points.len() - 1]
+    let turn = (a.y - b.y) / (a.y - 2.0 * b.y + c.y)
+    if turn > 0.0 && turn < 1.0 {
+        let ab = between(a, b, turn)
+        let bc = between(b, c, turn)
+        let at = between(ab, bc, turn)
+        outline_bent(mut o, a, ab, at, scale)
+        outline_bent(mut o, at, bc, c, scale)
+    } else {
+        outline_bent(mut o, a, b, c, scale)
+    }
+}
+
+priv fn outline_bent(mut o: Outline, a: carto.Spot, b: carto.Spot, c: carto.Spot, scale: f64) {
+    let x = (2.0 * b.x - a.x - c.x) / 4.0
+    let y = (2.0 * b.y - a.y - c.y) / 4.0
+    let pieces = std.num.max(halvings(8.0 * scale * length(x, y)), 2)
+    for i in 1..pieces {
+        let t = i.to_f64() / pieces.to_f64()
+        outline_push(mut o, between(between(a, b, t), between(b, c, t), t))
+    }
+    outline_push(mut o, c)
+}
+
+priv fn outline_cubic(mut o: Outline, b: carto.Spot, c: carto.Spot, d: carto.Spot, scale: f64) {
+    let a = o.points[o.points.len() - 1]
+    let done: f64 = 0.0
+    let rest = [a, b, c, d]
+    for turn in turns(a.y, b.y, c.y, d.y) {
+        if !(turn > done && turn < 1.0) { continue }
+        let (head, tail) = split(rest, (turn - done) / (1.0 - done))
+        outline_wave(mut o, head, scale)
+        rest = tail
+        done = turn
+    }
+    outline_wave(mut o, rest, scale)
+}
+
+priv fn outline_wave(mut o: Outline, p: [carto.Spot; 4], scale: f64) {
+    let x = bulge(p[0].x, p[1].x, p[2].x, p[3].x)
+    let y = bulge(p[0].y, p[1].y, p[2].y, p[3].y)
+    let pieces = 2 * halvings(2.0 * scale * length(x, y))
+    for i in 1..pieces {
+        let t = i.to_f64() / pieces.to_f64()
+        let ab = between(p[0], p[1], t)
+        let bc = between(p[1], p[2], t)
+        let cd = between(p[2], p[3], t)
+        outline_push(mut o, between(between(ab, bc, t), between(bc, cd, t), t))
+    }
+    outline_push(mut o, p[3])
+}
+
+@inline priv fn between(a: carto.Spot, b: carto.Spot, t: f64) -> carto.Spot {
+    carto.Spot { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+/// The two parts of a cubic on either side of `t`.
+priv fn split(p: [carto.Spot; 4], t: f64) -> ([carto.Spot; 4], [carto.Spot; 4]) {
+    let ab = between(p[0], p[1], t)
+    let bc = between(p[1], p[2], t)
+    let cd = between(p[2], p[3], t)
+    let abc = between(ab, bc, t)
+    let bcd = between(bc, cd, t)
+    let at = between(abc, bcd, t)
+    ([p[0], ab, abc, at], [at, bcd, cd, p[3]])
+}
+
+/// Where a cubic of these heights turns, in order. Anything outside 0 to 1 is none.
+priv fn turns(a: f64, b: f64, c: f64, d: f64) -> [f64; 2] {
+    let qa = d - a + 3.0 * (b - c)
+    let qb = 2.0 * (a - 2.0 * b + c)
+    let qc = b - a
+    let within = qb * qb - 4.0 * qa * qc
+    if within < 0.0 { return [-1.0, -1.0] }
+    // Adding numbers of one sign keeps the digits that a difference would lose.
+    let q = if qb < 0.0 { (within.sqrt() - qb) / 2.0 } else { -(within.sqrt() + qb) / 2.0 }
+    let s = q / qa
+    let t = qc / q
+    if s < t { [s, t] } else { [t, s] }
+}
+
+// How finely a curve is cut, in the next three functions, follows the edge builder of Skia, whose notice is in
+// `NOTICES.md`: the styles were fitted to curves that were cut so.
+
+/// How far a cubic is from a straight line in one direction, seen at a third and two thirds of the way.
+priv fn bulge(a: f64, b: f64, c: f64, d: f64) -> f64 {
+    let third = (8.0 * a - 15.0 * b + 6.0 * c + d) / 27.0
+    let two_thirds = (a + 6.0 * b - 15.0 * c + 8.0 * d) / 27.0
+    third.abs().max(two_thirds.abs())
+}
+
+/// Near enough the length of (x, y), and never less.
+priv fn length(x: f64, y: f64) -> f64 { x.abs().max(y.abs()) + x.abs().min(y.abs()) / 2.0 }
+
+/// How many pieces halving a curve again and again gives, when each time leaves a quarter of the error.
+priv fn halvings(error: f64) -> u64 {
+    let pieces: u64 = 1
+    let rest = error.round()
+    while rest >= 2.0 {
+        rest = (rest / 4.0).floor()
+        pieces *= 2
+    }
+    pieces
+}

@@ -1,0 +1,70 @@
+namespace tool
+
+/// Where a series' things lie, by the command line, the environment or the usual places.
+pub fn Common.folders(c: Common) -> linz.Folders needs { std.sys.Env } {
+    let usual = linz.Folders.of("${std.sys.Env.var("HOME") ?? ""}/.local/share/bushline/sources", c.series())
+    linz.Folders {
+        data: c.data.clone() ?? usual.data
+        sheets: c.rasters.clone() ?? usual.sheets
+        relief: c.relief.clone() ?? usual.relief
+        symbols: c.symbols.clone() ?? usual.symbols
+        fonts: c.fonts.clone() ?? usual.fonts
+    }
+}
+
+pub fn Common.series(c: Common) -> linz.Series {
+    match c.product {
+        .Topo50 => .Topo50
+        .Topo250 => .Topo250
+    }
+}
+
+/// The folder of the style, by default one below the folder the program runs in.
+pub fn Common.style_folder(c: Common) -> str {
+    c.style.clone() ?? match c.product {
+        .Topo50 => "style/topo50"
+        .Topo250 => "style/topo250"
+    }
+}
+
+/// A style ready to draw with, and the places of what it draws. Workers may share it.
+pub struct Session {
+    pub folders: linz.Folders
+    pub style: carto.StyleSheet
+    pub kit: carto.Kit
+    pub relief: linz.Relief
+    /// How far the artwork lies from where a sheet's file puts it, pixels east and south.
+    pub registration: (f64, f64)
+}
+
+pub fn Session.open(c: Common) -> Session
+needs { std.sys.Env, std.sys.Fs }
+fails { std.sys.IoError, carto.StyleError, carto.SourceError, Trouble }
+{
+    let registration = shift_of(c.registration.items)?
+    let folders = c.folders()
+    let style = linz.read_style(c.style_folder())?
+    let kit = linz.read_kit(style, folders)?
+    let relief = linz.Relief.open(folders.relief)?
+    Session { folders, style, kit, relief, registration }
+}
+
+/// The two numbers of `--registration`. The second may be left out.
+priv fn shift_of(numbers: [f64]) -> (f64, f64) fails { Trouble } {
+    if numbers.len() > 2 || !numbers.all({ n => n.is_finite() }) { fail Trouble { why: "--registration takes east,south in pixels" } }
+    (if numbers.len() > 0 { numbers[0] } else { 0.0 }, if numbers.len() > 1 { numbers[1] } else { 0.0 })
+}
+
+/// The GeoPackages that the style draws from. Each worker opens its own.
+pub fn Session.library(s: Session) -> linz.Library needs { std.sys.Fs } fails { carto.SourceError } {
+    linz.Library.open(s.folders.data, s.style.databases)?
+}
+
+/// Fill `out` with what the style draws in a window, or of it only the layers whose id starts with one of `layers`.
+pub fn Session.draw(
+    s: Session, library: linz.Library, mut builder: carto.Builder, window: proof.Window, layers: [str], mut out: carto.Scene
+) needs { std.sys.Fs, linz.Libm } fails { carto.SourceError, carto.StyleError } {
+    provide { linz.FromLibrary(library), linz.FromRelief(s.relief) } {
+        builder.scene(s.kit, window.ground(s.kit.metres_per_mm), mut out, layers)?
+    }
+}

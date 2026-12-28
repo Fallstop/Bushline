@@ -1,0 +1,220 @@
+namespace carto
+
+/// Metres between two points.
+@inline(always) priv fn metres(a: topo.Ground, b: topo.Ground) -> f64 { hypot(a.x - b.x, a.y - b.y) }
+
+/// The point `t` of the way from `a` to `b`.
+@inline(always) priv fn between(a: topo.Ground, b: topo.Ground, t: f64) -> topo.Ground {
+    topo.Ground { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+/// The unit vector from `a` to `b`, which are `length` apart.
+@inline(always) priv fn direction(a: topo.Ground, b: topo.Ground, length: f64) -> topo.Ground {
+    topo.Ground { x: (b.x - a.x) / length, y: (b.y - a.y) / length }
+}
+
+/// The unit vector to the left of the way from `a` to `b`.
+@inline(always) priv fn left_of(a: topo.Ground, b: topo.Ground) -> topo.Ground {
+    let length = metres(a, b)
+    topo.Ground { x: -(b.y - a.y) / length, y: (b.x - a.x) / length }
+}
+
+/// Whether a line's last point is its first.
+@inline priv fn comes_round(line: [topo.Ground]) -> bool { line.len() > 3 && metres(line[0], line[line.len() - 1]) <= 1e-9 }
+
+/// Add `points` to the end of `to`.
+@inline(always) priv fn add_points(mut to: Vec<topo.Ground>, points: [topo.Ground]) {
+    let at = to.len()
+    to.reserve(points.len())
+    to.items.copy_from_slice(at, points, 0, points.len())
+}
+
+/// Lengths along a line, measured once: how far along each point is, and the whole.
+priv struct Measured { along: Vec<f64>, total: f64 }
+
+priv fn measured_new() -> Measured { Measured { along: [], total: 0.0 } }
+
+priv fn measure(mut m: Measured, line: [topo.Ground]) {
+    m.along.clear()
+    m.along.reserve(line.len())
+    let along = 0.0
+    m.along.push(along)
+    for i in 1..line.len() {
+        along += metres(line[i - 1], line[i])
+        m.along.push(along)
+    }
+    m.total = along
+}
+
+priv fn line_length(line: [topo.Ground]) -> f64 {
+    let length = 0.0
+    for i in 1..line.len() { length += metres(line[i - 1], line[i]) }
+    length
+}
+
+/// The segment of a measured line that `distance` along it lies on, the first of those that end there; `None` past
+/// the end.
+priv fn segment_at(m: Measured, line: [topo.Ground], distance: f64) -> Option<u64> {
+    let (low, high) = (0u64, line.len() - 1)
+    while low < high {
+        let middle = (low + high) / 2
+        if distance <= m.along[middle + 1] { high = middle } else { low = middle + 1 }
+    }
+    while low + 1 < line.len() {
+        if line[low] != line[low + 1] && distance <= m.along[low + 1] { return .Some(low) }
+        low += 1
+    }
+    .None
+}
+
+/// The point `distance` along a measured line, and the line's direction there; `None` past its end.
+priv fn point_along(m: Measured, line: [topo.Ground], distance: f64) -> Option<(topo.Ground, topo.Ground)> {
+    if line.len() < 2 { return .None }
+    let i = segment_at(m, line, distance)?
+    let (a, b) = (line[i], line[i + 1])
+    let length = metres(a, b)
+    let t = ((distance - m.along[i]) / length).clamp(0.0, 1.0)
+    .Some((between(a, b, t), direction(a, b, length)))
+}
+
+/// The middle of a line, or `None` for one of no length.
+priv fn line_middle(line: [topo.Ground]) -> Option<topo.Ground> {
+    let half = line_length(line) / 2.0
+    let along = 0.0
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let length = metres(a, b)
+        if length > 0.0 && half <= along + length { return .Some(between(a, b, ((half - along) / length).clamp(0.0, 1.0))) }
+        along += length
+    }
+    .None
+}
+
+/// Lengthen a line about its middle to `least` metres, if it is shorter.
+priv fn lengthen(mut line: [topo.Ground], least: f64) {
+    let n = line.len()
+    if n < 2 { return }
+    let length = line_length(line)
+    if length >= least || length <= 0.0 { return }
+    let by = (least - length) / 2.0
+    let (first, last) = (pushed_out(line[1], line[0], by), pushed_out(line[n - 2], line[n - 1], by))
+    line[0] = first
+    line[n - 1] = last
+}
+
+/// `to`, moved on by `by` metres on the way there from `from`.
+priv fn pushed_out(from: topo.Ground, to: topo.Ground, by: f64) -> topo.Ground {
+    let d = metres(from, to).max(1e-9)
+    topo.Ground { x: to.x + (to.x - from.x) / d * by, y: to.y + (to.y - from.y) / d * by }
+}
+
+/// Add to `out` the line `d` metres to the left of `line`. Corners are mitred; past a mitre of 4 offsets (a turn sharper
+/// than about 151 degrees) the corner is held at that distance. Repeated points are dropped, and a line that comes
+/// round is moved as a ring. `kept` is scratch.
+priv fn add_offset(line: [topo.Ground], d: f64, mut kept: Vec<topo.Ground>, mut out: Vec<topo.Ground>) {
+    kept.clear()
+    for p in line {
+        if kept.is_empty() || metres(kept[kept.len() - 1], p) > 1e-9 { kept.push(p) }
+    }
+    let n = kept.len()
+    if n < 2 || d == 0.0 {
+        add_points(mut out, line)
+        return
+    }
+    let ring = n > 3 && metres(line[0], line[line.len() - 1]) <= 1e-9
+    // A ring's last point is its first again.
+    let corners = if ring { n - 1 } else { n }
+    let first = out.len()
+    let before: Option<topo.Ground> = if ring { .Some(left_of(kept[corners - 1], kept[0])) } else { .None }
+    for i in 0..corners {
+        let after: Option<topo.Ground> = if i + 1 < n { .Some(left_of(kept[i], kept[i + 1])) } else { .None }
+        let by = match (before, after) {
+            (.Some(a), .Some(b)) => mitre(a, b)
+            (.Some(a), .None) => a
+            (.None, .Some(b)) => b
+            (.None, .None) => topo.Ground { x: 0.0, y: 0.0 }
+        }
+        out.push(topo.Ground { x: kept[i].x + by.x * d, y: kept[i].y + by.y * d })
+        before = after
+    }
+    if ring { out.push(out[first]) }
+}
+
+/// Where the corner of two sides goes that move out by one along their normals `a` and `b`.
+priv fn mitre(a: topo.Ground, b: topo.Ground) -> topo.Ground {
+    let (x, y) = (a.x + b.x, a.y + b.y)
+    let square = x * x + y * y
+    if square >= 0.25 { return topo.Ground { x: x * 2.0 / square, y: y * 2.0 / square } }
+    let length = square.sqrt()
+    if length < 1e-9 { a } else { topo.Ground { x: x / length * 4.0, y: y / length * 4.0 } }
+}
+
+/// The middle of a ring by area, or its first point when it has none.
+priv fn ring_middle(ring: [topo.Ground]) -> topo.Ground {
+    let (area, x, y) = (0.0f64, 0.0f64, 0.0f64)
+    for i in 1..ring.len() {
+        let (a, b) = (ring[i - 1], ring[i])
+        let cross = a.x * b.y - b.x * a.y
+        area += cross
+        x += (a.x + b.x) * cross
+        y += (a.y + b.y) * cross
+    }
+    if area.abs() < 1e-9 { return if ring.is_empty() { topo.Ground { x: 0.0, y: 0.0 } } else { ring[0] } }
+    topo.Ground { x: x / (3.0 * area), y: y / (3.0 * area) }
+}
+
+/// Reverse the points from `from` on.
+priv fn turn_round(mut points: Vec<topo.Ground>, from: u64) {
+    let (low, high) = (from, points.len())
+    while low + 1 < high {
+        high -= 1
+        let p = points[low]
+        points[low] = points[high]
+        points[high] = p
+        low += 1
+    }
+}
+
+/// Twice the area in a ring, positive when it runs anticlockwise (y north).
+priv fn ring_turn(ring: [topo.Ground]) -> f64 {
+    let sum = 0.0
+    for i in 1..ring.len() { sum += ring[i - 1].x * ring[i].y - ring[i].x * ring[i - 1].y }
+    sum
+}
+
+/// Add the rings of some polygons to `out`, each turned to run with the polygon's inside on its right: outer rings
+/// clockwise, holes anticlockwise.
+priv fn add_inward_rings(shapes: Shapes, polygons: topo.Span, mut out: Shapes) {
+    for polygon in shapes.polygons[polygons.start..polygons.end] {
+        for i in polygon.start..polygon.end {
+            let ring = shapes.run(i)
+            let from = out.points.len()
+            add_points(mut out.points, ring)
+            if (ring_turn(ring) < 0.0) != (i == polygon.start) { turn_round(mut out.points, from) }
+            out.end_run(from)
+        }
+    }
+}
+
+/// Copy some runs to the end of `out`.
+priv fn add_runs(shapes: Shapes, runs: topo.Span, mut out: Shapes) -> topo.Span {
+    let first = out.runs.len()
+    out.runs.reserve(runs.len().to_u64())
+    for i in runs.start..runs.end {
+        let from = out.points.len()
+        add_points(mut out.points, shapes.run(i))
+        out.end_run(from)
+    }
+    span_of(first, out.runs.len())
+}
+
+/// Copy some polygons, their runs and points with them, to the end of `out`.
+priv fn add_polygons(shapes: Shapes, polygons: topo.Span, mut out: Shapes) -> topo.Span {
+    let first = out.polygons.len()
+    for i in polygons.start..polygons.end {
+        let from = out.runs.len()
+        let _ = add_runs(shapes, shapes.polygons[i], mut out)
+        out.end_polygon(from)
+    }
+    span_of(first, out.polygons.len())
+}

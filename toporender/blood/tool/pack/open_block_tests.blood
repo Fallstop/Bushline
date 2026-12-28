@@ -1,0 +1,30 @@
+namespace tool
+
+/// A scene that can be told from others by its one point.
+priv fn scene_named(x: f64) -> carto.Scene {
+    let s = carto.Scene.new()
+    s.shapes.points.push(topo.Ground { x, y: 0.0 })
+    s
+}
+
+priv fn packed_named(key: topo.Key) -> carto.PackedTile { carto.PackedTile { key, block: [key.level] } }
+
+test "the last of a family brings back its scenes, and the last tile of a block brings back the block" {
+    // Two families of level 1, one of a single tile, below one tile of level 2.
+    let tiles = [tile_at(2, 0), tile_at(0, 0), tile_at(1, 1)]
+    let (b, used) = (OpenBlock.new(tiles, 2), carto.GlyphsUsed.new())
+    assert b.gather(tile_at(1, 1), .Some(scene_named(11.0))) is .None
+    let alone = b.gather(tile_at(2, 0), .None)
+    assert alone is .Some(none) && none.is_empty()
+    let family = b.gather(tile_at(0, 0), .Some(scene_named(10.0)))
+    assert family is .Some(f) && [t.scene.shapes.points[0].x for t in f] == [11.0, 10.0]
+    assert b.gather(topo.Key { level: 1, x: 1, y: 0 }, .None) is .None
+    assert b.gather(topo.Key { level: 1, x: 0, y: 0 }, .Some(scene_named(1.0))) is .Some(last) && last.len() == 1
+
+    // Six tiles in all, of which some are not stored.
+    let up = topo.Key { level: 2, x: 0, y: 0 }
+    let others: Vec<Option<carto.PackedTile>> = [.Some(packed_named(up)), .Some(packed_named(tile_at(1, 1))), .None, .None, .Some(packed_named(tile_at(2, 0)))]
+    for t in move others { assert b.settle(move t, used) is .None }
+    let done = b.settle(.Some(packed_named(tile_at(0, 0))), used)
+    assert done is .Some(all) && [t.key for t in all.tiles] == [tile_at(0, 0), tile_at(2, 0), tile_at(1, 1), up]
+}

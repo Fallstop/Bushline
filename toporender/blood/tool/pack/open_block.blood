@@ -1,0 +1,66 @@
+namespace tool
+
+/// A block in the making, which workers take turns at. Overviews are made as soon as their four tiles are, so few scenes
+/// wait at a time.
+pub struct OpenBlock {
+    /// Tiles of every level that are not done.
+    priv left: u64
+    priv families: Vec<Family>
+    priv used: carto.GlyphsUsed
+    priv packed: Vec<carto.PackedTile>
+}
+
+/// Tiles that one of the next level is made of: those that are ready, and how many are not.
+priv struct Family { priv key: topo.Key, priv missing: u32, priv scenes: Vec<carto.TileScene> }
+
+/// What a finished block holds.
+pub struct DoneBlock { pub used: carto.GlyphsUsed, pub tiles: Vec<carto.PackedTile> }
+
+/// A block that makes levels up to `top` of these tiles of full detail.
+pub fn OpenBlock.new(tiles: [topo.Key], top: u8) -> OpenBlock {
+    let families: Vec<Family> = []
+    let below = tiles.to_vec()
+    let left = below.len()
+    for _ in 0..top {
+        let made: Vec<topo.Key> = []
+        for key in below {
+            let up = key_above(key)
+            match families.find_index({ f => f.key == up }) {
+                .Some(i) => { families[i].missing += 1 }
+                .None => {
+                    families.push(Family { key: up, missing: 1, scenes: [] })
+                    made.push(up)
+                }
+            }
+        }
+        left += made.len()
+        below = move made
+    }
+    OpenBlock { left, families, used: carto.GlyphsUsed.new(), packed: [] }
+}
+
+/// The tile that covers this one a level up.
+priv fn key_above(key: topo.Key) -> topo.Key { topo.Key { level: key.level + 1, x: key.x >> 1, y: key.y >> 1 } }
+
+/// Hand in a tile's scene, or none if nothing is drawn there. If it is the last of its family, the family's scenes come
+/// back, to make the tile above of.
+pub fn OpenBlock.gather(mut b: OpenBlock, key: topo.Key, move scene: Option<carto.Scene>) -> Option<Vec<carto.TileScene>> {
+    let up = key_above(key)
+    let i = b.families.find_index { f => f.key == up }?
+    if move scene is .Some(s) { b.families[i].scenes.push(carto.TileScene { key, scene: s }) }
+    b.families[i].missing -= 1
+    if b.families[i].missing > 0 { return .None }
+    .Some(std.mem.take(mut b.families[i].scenes))
+}
+
+/// Strike a tile off: compressed if it is to be stored, and with the glyphs it draws. After the last one all of the block
+/// comes back, by level, row and column.
+pub fn OpenBlock.settle(mut b: OpenBlock, move tile: Option<carto.PackedTile>, used: carto.GlyphsUsed) -> Option<DoneBlock> {
+    if move tile is .Some(t) { b.packed.push(t) }
+    b.used.join(used)
+    b.left -= 1
+    if b.left > 0 { return .None }
+    let tiles = std.mem.take(mut b.packed)
+    tiles.sort_by_key(|t| (t.key.level, t.key.y, t.key.x))
+    .Some(DoneBlock { used: std.mem.replace(mut b.used, carto.GlyphsUsed.new()), tiles })
+}

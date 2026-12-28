@@ -1,0 +1,162 @@
+namespace carto
+
+priv fn Path.move_to(mut p: Path, a: Spot) {
+    p.verbs.push(.Move)
+    p.nodes.push(a)
+}
+
+priv fn Path.line_to(mut p: Path, a: Spot) {
+    p.verbs.push(.Line)
+    p.nodes.push(a)
+}
+
+priv fn Path.cubic_to(mut p: Path, a: Spot, b: Spot, c: Spot) {
+    p.verbs.push(.Cubic)
+    p.nodes.push(a)
+    p.nodes.push(b)
+    p.nodes.push(c)
+}
+
+/// Four arcs, begun at the right.
+pub fn Path.circle(cx: f64, cy: f64, r: f64) -> Path {
+    // How far a quarter circle's control points lie from its ends.
+    let k = 0.552_284_749_831 * r
+    let p = Path.new()
+    p.move_to(Spot { x: cx + r, y: cy })
+    p.cubic_to(Spot { x: cx + r, y: cy + k }, Spot { x: cx + k, y: cy + r }, Spot { x: cx, y: cy + r })
+    p.cubic_to(Spot { x: cx - k, y: cy + r }, Spot { x: cx - r, y: cy + k }, Spot { x: cx - r, y: cy })
+    p.cubic_to(Spot { x: cx - r, y: cy - k }, Spot { x: cx - k, y: cy - r }, Spot { x: cx, y: cy - r })
+    p.cubic_to(Spot { x: cx + k, y: cy - r }, Spot { x: cx + r, y: cy - k }, Spot { x: cx + r, y: cy })
+    p.verbs.push(.Close)
+    p
+}
+
+pub fn Path.rect(x: f64, y: f64, w: f64, h: f64) -> Path {
+    let p = Path.new()
+    p.move_to(Spot { x, y })
+    p.line_to(Spot { x: x + w, y })
+    p.line_to(Spot { x: x + w, y: y + h })
+    p.line_to(Spot { x, y: y + h })
+    p.verbs.push(.Close)
+    p
+}
+
+pub fn Path.transformed(p: Path, t: topo.Affine) -> Path {
+    let nodes: Vec<Spot> = Vec.with_capacity(p.nodes.len())
+    for n in p.nodes {
+        let (x, y) = t.apply(n.x, n.y)
+        nodes.push(Spot { x, y })
+    }
+    Path { verbs: p.verbs.clone(), nodes }
+}
+
+priv struct PathReader { data: str, at: u64 }
+
+/// Read the `d` of an SVG path: every command but arcs.
+pub fn Path.read(data: str) -> Path fails { StyleError } {
+    let r = PathReader { data: data.clone(), at: 0 }
+    let path = Path.new()
+    let origin = Spot { x: 0.0, y: 0.0 }
+    let (here, start) = (origin, origin)
+    // The control points that a smooth curve turns about the end of the last one, if that was of its kind.
+    let (cubic, quad): (Option<Spot>, Option<Spot>) = (.None, .None)
+    let command: u8 = 0
+    while path_command(mut r, command)? is .Some(c) {
+        command = c
+        let from = if c >= 'a' { here } else { origin }
+        let (next_cubic, next_quad): (Option<Spot>, Option<Spot>) = (.None, .None)
+        match std.text.ascii_upper(c) {
+            'M' => {
+                here = path_spot(mut r, from)?
+                start = here
+                path.move_to(here)
+                // More pairs after a move are lines.
+                command = if c == 'm' { 'l' } else { 'L' }
+            }
+            'L' => {
+                here = path_spot(mut r, from)?
+                path.line_to(here)
+            }
+            'H' => {
+                here = Spot { x: path_number(mut r)? + from.x, y: here.y }
+                path.line_to(here)
+            }
+            'V' => {
+                here = Spot { x: here.x, y: path_number(mut r)? + from.y }
+                path.line_to(here)
+            }
+            'C' | 'S' => {
+                let a = if c == 'C' || c == 'c' { path_spot(mut r, from)? } else { turned_about(here, cubic) }
+                let b = path_spot(mut r, from)?
+                here = path_spot(mut r, from)?
+                path.cubic_to(a, b, here)
+                next_cubic = .Some(b)
+            }
+            'Q' | 'T' => {
+                let a = if c == 'Q' || c == 'q' { path_spot(mut r, from)? } else { turned_about(here, quad) }
+                here = path_spot(mut r, from)?
+                path.verbs.push(.Quad)
+                path.nodes.push(a)
+                path.nodes.push(here)
+                next_quad = .Some(a)
+            }
+            'Z' => {
+                path.verbs.push(.Close)
+                here = start
+            }
+            _ => fail StyleError { why: "a path cannot hold the command `${std.text.from_scalar(c.to_u32())}`, in `$data`" }
+        }
+        cubic = next_cubic
+        quad = next_quad
+    }
+    path
+}
+
+priv fn turned_about(p: Spot, control: Option<Spot>) -> Spot {
+    if control is .Some(c) { Spot { x: 2.0 * p.x - c.x, y: 2.0 * p.y - c.y } } else { p }
+}
+
+/// Go past blanks and commas.
+priv fn path_gap(mut r: PathReader) {
+    r.at = r.data.skip_bytes(r.at, { c => c == ',' || c == ' ' || c >= 9 && c <= 13 && c != 11 })
+}
+
+/// The next command, which is `last` again where more numbers follow; `None` at the end.
+priv fn path_command(mut r: PathReader, last: u8) -> Option<u8> fails { StyleError } {
+    path_gap(mut r)
+    if r.at == r.data.len() { return .None }
+    let c = r.data.byte(r.at)
+    if std.text.is_ascii_alpha(c) {
+        r.at += 1
+        return .Some(c)
+    }
+    if last == 0 || last == 'z' || last == 'Z' { fail StyleError { why: "expected a command at `${path_rest(r)}` of path `${r.data}`" } }
+    .Some(last)
+}
+
+priv fn path_rest(r: PathReader) -> str { std.text.from_utf8_lossy(std.bytes.of_str(r.data)[r.at..]) }
+
+/// The next number, which ends where one more character would spoil it: `1-2` and `.5.5` are two each.
+priv fn path_number(mut r: PathReader) -> f64 fails { StyleError } {
+    path_gap(mut r)
+    let (from, dotted) = (r.at, false)
+    while r.at < r.data.len() {
+        let c = r.data.byte(r.at)
+        let first = r.at == from
+        let fits = c >= '0' && c <= '9' || c == '.' && !dotted || (c == 'e' || c == 'E') && !first
+            || (c == '-' || c == '+') && (first || r.data.byte(r.at - 1) == 'e' || r.data.byte(r.at - 1) == 'E')
+        if !fits { break }
+        if c == '.' { dotted = true }
+        r.at += 1
+    }
+    let text = std.bytes.of_str(r.data)[from..r.at]
+    (try std.num.parse_f64_bytes(text)).ok() ?? {
+        r.at = from
+        fail StyleError { why: "expected a number at `${path_rest(r)}` of path `${r.data}`" }
+    }
+}
+
+priv fn path_spot(mut r: PathReader, from: Spot) -> Spot fails { StyleError } {
+    let x = from.x + path_number(mut r)?
+    Spot { x, y: from.y + path_number(mut r)? }
+}

@@ -1,0 +1,118 @@
+namespace watchbuild
+
+/// Bushline's map tiles for a watch
+@derive(cli.Command)
+@cli.Command(name: "topo-watch")
+pub struct Args {
+    pub common: Common
+    pub command: Command
+}
+
+/// What every command takes, before its name or after it.
+@derive(cli.Command)
+pub struct Common {
+    @cli.Command(default: "style/watch", help: "Folder of the watch style: common.yaml, close.yaml and one file per level")
+    pub style: str
+    @cli.Command(help: "Bushline's data sources. Default: ~/.local/share/bushline/sources")
+    pub sources: Option<str>
+}
+
+@derive(cli.Command)
+pub enum Command {
+    @cli.Command(help: "Draw one screen as the watch would show it")
+    Preview(PreviewArgs)
+    @cli.Command(help: "Build the map for the whole country, or for an area")
+    Build(BuildArgs)
+    @cli.Command(help: "Make the base from a finished map: the wide levels whole, and only the names of the close ones")
+    Base(BaseArgs)
+    @cli.Command(help: "Learn new starting chances for the coder. Only for a new version of the format")
+    Learn(LearnArgs)
+}
+
+@derive(cli.Command)
+pub struct PreviewArgs {
+    @cli.Command(help: "The middle: \"lat,lon\" or NZTM \"east,north\"")
+    pub at: str
+    @cli.Command(default: "8", help: "Metres per pixel")
+    pub level: u32
+    @cli.Command(default: "260", help: "Pixels along each side")
+    pub size: u32
+    @cli.Command(default: "1", help: "Enlarge by this whole factor")
+    pub magnify: u32
+    @cli.Command(short: "o", help: "The picture to write")
+    pub out: str
+}
+
+@derive(cli.Command)
+pub struct BuildArgs {
+    @cli.Command(help: "NZTM \"west,south,east,north\" in metres. Default: everything")
+    pub area: Option<str>
+    @cli.Command(help: "The date to put in the file, YYYY-MM-DD")
+    pub date: str
+    @cli.Command(help: "The phone's places.json, for huts and campsites. Default: LINZ's huts")
+    pub places: Option<str>
+    @cli.Command(short: "o", help: "The map to write")
+    pub out: str
+}
+
+@derive(cli.Command)
+pub struct BaseArgs {
+    @cli.Command(positional: true, help: "A map that `build` made")
+    pub map: str
+    @cli.Command(short: "o", help: "The base to write")
+    pub out: str
+}
+
+@derive(cli.Command)
+pub struct LearnArgs {
+    @cli.Command(short: "o", help: "The chances to write")
+    pub out: str
+}
+
+/// What the program was told. `topo-watch help COMMAND` is `topo-watch COMMAND --help`, and a bare `topo-watch` shows the
+/// help too, as a mistake.
+priv fn read_args() -> Args needs { std.sys.Env } fails { cli.Usage } {
+    let words = std.os.args()
+    if words.is_empty() {
+        return cli.parse<Args>(["--help"]) catch { usage => fail cli.Usage { code: 2, ..usage } }
+    }
+    if words[0] == "help" {
+        let command = words.view_of()[1..].to_vec()
+        command.push("--help")
+        return cli.parse<Args>(command)?
+    }
+    cli.try_parse_env_as<Args>("topo-watch", "")?
+}
+
+/// Where LINZ's data lies.
+pub fn Common.folders(c: Common) -> linz.Folders needs { std.sys.Env } {
+    let sources = c.sources.clone() ?? "${std.sys.Env.var("HOME") ?? ""}/.local/share/bushline/sources"
+    linz.Folders.of(sources, .Topo50)
+}
+
+/// A place given as "lat,lon" in degrees or "east,north" in metres.
+priv fn read_place(text: str) -> topo.Ground needs { linz.Libm } fails { Trouble } {
+    let v = read_numbers(text)?
+    if v.len() != 2 { fail Trouble { why: "`$text` is not two numbers" } }
+    if v[0].abs() <= 90.0 { linz.to_nztm(topo.LngLat { lng: v[1], lat: v[0] }) } else { topo.Ground { x: v[0], y: v[1] } }
+}
+
+/// An area given as "west,south,east,north".
+priv fn read_area(text: str) -> topo.Box fails { Trouble } {
+    let v = read_numbers(text)?
+    if v.len() != 4 || v[0] >= v[2] || v[1] >= v[3] { fail Trouble { why: "an area is west,south,east,north" } }
+    topo.Box { min_x: v[0], min_y: v[1], max_x: v[2], max_y: v[3] }
+}
+
+/// The equator's metres north, further than which no place in New Zealand's grid can lie from its origin.
+priv const FARTHEST: f64 = 1e7
+
+priv fn read_numbers(text: str) -> Vec<f64> fails { Trouble } {
+    let out: Vec<f64> = []
+    for word in text.split(",") {
+        let v = std.num.parse_f64(word.trim()) catch { _ => fail Trouble { why: "`$text` is not a list of numbers" } }
+        if !(v.abs() <= FARTHEST) { fail Trouble { why: "`$text` is nowhere on the map" } }
+        out.push(v)
+    }
+    out
+}

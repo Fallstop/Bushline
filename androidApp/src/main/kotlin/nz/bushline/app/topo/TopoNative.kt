@@ -1,6 +1,6 @@
 package nz.bushline.app.topo
 
-/** Wire values follow topo_view::Detail. An absent tile outside a sheet is not a failed download. */
+/** The numbers are those of toporender/blood/app/app.blood. An absent tile outside a sheet is not a failed download. */
 enum class TopoDetail { Normal, Partial, Missing, Reduced }
 
 /** What the native layer asks of the app; called on its own threads. */
@@ -18,7 +18,7 @@ interface TopoSink {
     fun detail(value: Int)
 }
 
-/** The vector Topo renderer (toporender/crates/topo-android), which draws inside MapLibre's own frame. */
+/** The vector Topo renderer (toporender/blood/app), which draws inside MapLibre's own frame. */
 internal object TopoNative {
     const val MAIN = 0
     const val OVERVIEW = 1

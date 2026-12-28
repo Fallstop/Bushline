@@ -1,0 +1,37 @@
+namespace tool
+
+@derive(cli.Command)
+pub struct PackArgs {
+    @cli.Command(help: "Sheet code, such as BP25", conflicts: "sheets all_sheets")
+    pub sheet: Option<str>
+    @cli.Command(delimiter: ",", help: "Sheet codes: covers them all together", conflicts: "window all_sheets")
+    pub sheets: Vec<str>
+    @cli.Command(help: "Every sheet in the folder of sheets: the whole country", conflicts: "window")
+    pub all_sheets: bool
+    @cli.Command(delimiter: ",", conflicts: "window", help: "More areas to cover, NZTM metres: minx,miny,maxx,maxy for each (land that no sheet covers in NZTM, such as the Chatham Islands on Topo250)")
+    pub extents: Vec<f64>
+    @cli.Command(delimiter: ",", help: "Window of a single --sheet in its pixels: x,y,width,height")
+    pub window: Vec<u32>
+    @cli.Command(delimiter: ",", help: "Draw only the layers whose id starts with one of these")
+    pub layers: Vec<str>
+    @cli.Command(default: "8000", help: "Edge of a tile in metres")
+    pub tile_size: f64
+    @cli.Command(default: "2,3", help: "Overview levels to store: a tile of level n is 2^n times as wide and leaves out what cannot be seen at that scale. Level 1 would save nothing, as the data is already that coarse")
+    pub levels: List<u8>
+    @cli.Command(short: "o", help: "The pack to write")
+    pub out: str
+    @cli.Command(help: "Folder for finished blocks until the pack is put together; the same command run again goes on from them. Default: the pack's path with the extension .work")
+    pub work: Option<str>
+    @cli.Command(help: "Workers. Each holds one tile's scene, a few hundred MB on dense land. Default: one for each processor")
+    pub jobs: Option<u64>
+    @cli.Command(help: "Write a summary of the build here, as JSON")
+    pub summary: Option<str>
+    @cli.Command(help: "Build every tile below the rectangle of top tiles that the area touches, sea included, so that no overview tile has a gap where the area stops")
+    pub whole_top_tiles: bool
+}
+
+/// What is wrong with the choice of an area, if anything.
+pub fn PackArgs.refusal(a: PackArgs) -> Option<str> {
+    if a.sheet.is_none() && a.sheets.is_empty() && !a.all_sheets { return .Some("one of '--sheet <SHEET>', '--sheets <SHEETS>' and '--all-sheets' is needed") }
+    .None
+}

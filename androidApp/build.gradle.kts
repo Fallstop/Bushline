@@ -68,8 +68,8 @@ android {
         versionName = appVersion
         testInstrumentationRunner = "nz.bushline.app.BushlineTestRunner"
         testProguardFiles("proguard-android-test.pro")
-        // Support 64-bit phones and x86_64 emulators; each 32-bit renderer adds another 10-13 MB.
-        ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
+        // Phones are arm64, and the Topo library can only be built for it. MapLibre's own package has three more ABIs.
+        ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "NATIVE_AVIF", nativeAvif.toString())
         buildConfigField("String", "API_ORIGIN", "\"$apiOrigin\"")
         buildConfigField("int", "BUILD", appBuild.toString())
@@ -110,7 +110,7 @@ android {
         )
     }
 
-    // The vector Topo renderer, built by tooling/topo/build.sh; like the MapLibre fork it stays out of git.
+    // The vector Topo library, built by tooling/topo/build.sh; like the MapLibre fork it stays out of git.
     sourceSets.getByName("main").jniLibs.srcDir(rootProject.file("build/native-topo/jniLibs"))
     // Both folders hold the same function, appUpdates(): one gives the updater, the other nothing.
     sourceSets.getByName("main").kotlin.srcDir(if (updates) "src/updates/kotlin" else "src/noUpdates/kotlin")
@@ -138,16 +138,6 @@ android {
 }
 
 if (updates) androidComponents.onVariants { it.sources.manifests.addStaticManifestFile("src/updates/AndroidManifest.xml") }
-
-// A locally installed benchmark APK can omit the other device's renderer and decoder.
-// Keep both architectures in the release bundle. Play splits that bundle per device.
-providers.gradleProperty("bushline.benchmarkAbi").orNull?.let { abi ->
-    val supportedAbis = android.defaultConfig.ndk.abiFilters
-    require(abi in supportedAbis) { "Choose a benchmark ABI from $supportedAbis" }
-    androidComponents.onVariants(androidComponents.selector().withBuildType("benchmark")) { variant ->
-        for (other in supportedAbis - abi) variant.packaging.jniLibs.excludes.add("lib/$other/*.so")
-    }
-}
 
 // Instrumentation is a separate R8 graph. Preserve just the host ABI its bytecode references.
 // The test-only host rules also cover overrides in subclasses absent from this graph.
@@ -280,8 +270,9 @@ gradle.taskGraph.whenReady {
                 "-Pbushline.allowUnsignedRelease=true builds an unsigned, uninstallable APK for checks only.")
         if (releaseSigning != null && !releaseStore!!.isFile) throw GradleException("Release keystore not found: $releaseStore")
         if ((releaseSigning != null || injectedSigning) && apiOrigin.isEmpty()) throw GradleException("A signed release needs -Pbushline.apiOrigin=https://…")
-        // Phones would get the older, slower renderer from a folder that was built before Blood drew the map.
-        if (!allowUnsignedRelease && !rootProject.file("build/native-topo/jniLibs/arm64-v8a/libbushline_topo_blood.so").isFile) throw GradleException("Build the Topo renderer first: tooling/topo/build.sh")
+        // Without the library there is no Topo map. A folder that holds more than it is from an older recipe, whose library does not match.
+        val topoLibraries = rootProject.file("build/native-topo/jniLibs/arm64-v8a").list().orEmpty().toList()
+        if (!allowUnsignedRelease && topoLibraries != listOf("libbushline_topo.so")) throw GradleException("Build the Topo library first: tooling/topo/build.sh")
         // A build that went to the wrong place would never update, or be refused for updating itself.
         if (!channelProperty.isPresent && !allowUnsignedRelease) throw GradleException("A release needs -Pbushline.channel=github, play or fdroid (see docs/stores.md)")
         if (updates && releaseTasks.any { it.name == "signReleaseBundle" } && !allowUnsignedRelease) throw GradleException("A bundle is for Google Play: use -Pbushline.channel=play")

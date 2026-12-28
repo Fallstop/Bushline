@@ -1,0 +1,83 @@
+namespace app
+
+test "a map at rest looks for compiled pipelines every half minute, and what it lost is taken again" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let (l, s) = kit_shown(state, kit_settings())
+        std.sys.Clock.Test.advance(std.time.seconds(29))
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0"
+        std.sys.Clock.Test.advance(std.time.seconds(1))
+        // Not while anything moves or is still to come.
+        l.core.with { c => c.moving.store(true, .Relaxed) }
+        stage_prepare(l, mut s, kit_frame())
+        l.core.with { c => c.moving.store(false, .Relaxed) }
+        assert sham_told(state) == "frame 1"
+        state.with_mutex { mut s => s.parcel = 66 }
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0\ncompiled false\nstart writer"
+        assert kit_write(state) == "compiled_write 66\nInfo: compiled pipelines kept"
+
+        // A writer that cannot write, one that does not start, and one that can.
+        state.with_mutex { mut s => s.refused = .Some(("compiled_write", NOT_WRITTEN, "")) }
+        assert kit_look(state, l, mut s) == "frame 0\ncompiled false\nstart writer"
+        assert kit_write(state) == "compiled_write 66\nWarn: compiled pipelines not kept: the file could not be written"
+        state.with_mutex { mut s => s.threads = 0 }
+        assert kit_look(state, l, mut s).starts_with("frame 0\ncompiled true\nWarn: compiled pipelines not kept: ")
+        state.with_mutex { mut s =>
+            s.threads = 2
+            s.refused = .None
+        }
+        assert kit_look(state, l, mut s) == "frame 0\ncompiled true\nstart writer"
+        assert kit_write(state) == "compiled_write 66\nInfo: compiled pipelines kept"
+        assert kit_look(state, l, mut s) == "frame 0\ncompiled false\nstart writer"
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+/// A frame half a minute later, with new pipelines.
+priv fn kit_look(state: Shared<Mutex<ShamState>>, l: Layer, mut s: Stage) -> str needs { Around, std.sys.Clock.TestControl } {
+    std.sys.Clock.Test.advance(std.time.seconds(30))
+    state.with_mutex { mut s => s.parcel = 66 }
+    stage_prepare(l, mut s, kit_frame())
+    sham_told(state)
+}
+
+/// What the writer that was started does.
+priv fn kit_write(state: Shared<Mutex<ShamState>>) -> str needs { Around } {
+    let handle = state.with_mutex { mut s => s.started.pop() ?? 0 }
+    if std.hot.try_box_into_inner<Writing>(handle) is .Some(w) { writing_run(move w) }
+    sham_told(state)
+}
+
+test "a lost device only sends the workers home" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let (l, s) = kit_shown(state, kit_settings())
+        stage_leave(mut s, true)
+        stage_leave(mut s, false)
+        assert sham_told(state) == ""
+        let handle = state.with_mutex { mut s => s.started.pop() ?? 0 }
+        let hand = std.hot.box_into_inner<Hand>(handle)
+        worker_run(hand)
+        hand_release(move hand)
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "how to draw comes from the screen, unless a property says otherwise" {
+    let packs = LayerPacks { main: .Some(kit_pack(1, 50.0)), overview: .Some(kit_pack(2, 640.0)) }
+    let usual = draw_options(kit_settings(), Tuning.default(), packs, 3)
+    assert usual.tile_bytes == 1000 && usual.cell_bytes == 2000 && usual.main_max_upp == 50.0 && usual.overview_max_upp == 640.0
+    assert usual.single_sample_upp == 4.0 && usual.slice == 0 && usual.urgent == 0 && usual.width == 6 && usual.ahead == 1 && usual.direct == 0
+    assert draw_options(Settings { density: 2.49, ..kit_settings() }, Tuning.default(), packs, 3).single_sample_upp == 0.0
+    assert draw_options(Settings { density: 2.5, ..kit_settings() }, Tuning.default(), packs, 3).single_sample_upp == 4.0
+
+    let tuned = draw_options(Settings { direct: true, ..kit_settings() }, Tuning { single: 9, slice: 3, urgent: 2, noahead: 1 }, packs, 0)
+    assert tuned.single_sample_upp == 9.0 && tuned.slice == 3000 && tuned.urgent == 2 && tuned.ahead == 0 && tuned.direct == 1
+    // There is always one worker, and never more than four.
+    assert tuned.width == 2 && draw_options(kit_settings(), Tuning.default(), packs, 9).width == 8
+    packs_release(move packs)
+}

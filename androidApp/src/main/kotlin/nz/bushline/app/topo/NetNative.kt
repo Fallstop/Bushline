@@ -1,7 +1,7 @@
 package nz.bushline.app.topo
 
 /**
- * The walking network's reader and router (toporender/crates/topo-net), in the same library as the
+ * The walking network's reader and router (toporender/blood/net), in the same library as the
  * Topo renderer. It does no I/O: the app hands it tile blocks and it says which it needs next.
  */
 internal object NetNative {

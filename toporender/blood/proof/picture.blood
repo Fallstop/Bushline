@@ -1,0 +1,30 @@
+namespace proof
+
+/// Red, green and blue of every pixel, 8 bits each, row by row. In a picture of classes the three make up a number,
+/// high byte first.
+@derive(Eq)
+pub struct Picture { pub width: u32, pub height: u32, pub rgb: Vec<u8> }
+
+pub fn Picture.new(width: u32, height: u32, move rgb: Vec<u8>) -> Picture
+requires rgb.len() == 3 * width.to_u64() * height.to_u64()
+{
+    Picture { width, height, rgb: move rgb }
+}
+
+/// A picture of what a graphics card gives back, four bytes to a pixel with the opacity last.
+pub fn Picture.of_rgba(width: u32, height: u32, rgba: [u8]) -> Picture requires rgba.len() == 4 * width.to_u64() * height.to_u64() {
+    let rgb: Vec<u8> = Vec.with_capacity(rgba.len() / 4 * 3)
+    for i in 0..rgba.len() / 4 { rgb.push_bytes(rgba[4 * i..4 * i + 3]) }
+    Picture { width, height, rgb: move rgb }
+}
+
+/// The bytes of pixel `i` as one number.
+@inline pub fn Picture.at(p: Picture, i: u64) -> u32 {
+    p.rgb[3 * i].to_u32() << 16 | p.rgb[3 * i + 1].to_u32() << 8 | p.rgb[3 * i + 2].to_u32()
+}
+
+/// The bytes of row `y`.
+@inline priv fn row_of(p: Picture, y: u64) -> [u8] {
+    let size = 3 * p.width.to_u64()
+    p.rgb.view_of()[y * size..(y + 1) * size]
+}

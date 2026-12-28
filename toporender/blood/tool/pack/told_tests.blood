@@ -1,0 +1,133 @@
+namespace tool
+
+// What the Topo50 style tells the watch and print hides, as it comes out of a pack. The watch's renderer depends on it:
+// see "What print hides" in style/README.md before changing it.
+
+priv const LAND: topo.Colour = topo.Colour { r: 0xf1, g: 0x91, b: 0, a: 255 }
+priv const ON_ICE: topo.Colour = topo.Colour { r: 0, g: 0x8b, b: 0xca, a: 255 }
+priv const BLACK: topo.Colour = topo.Colour { r: 0, g: 0, b: 0, a: 255 }
+priv const ICE: topo.Colour = topo.Colour { r: 0, g: 255, b: 255, a: 0 }
+
+priv const TOLD_TILE: f64 = 4000.0
+
+/// The layers that the ground of these tests is drawn by.
+priv const TOLD_LAYERS: [str; 16] = [
+    "relief_contour", "relief_contour_under", "relief_contour_ice", "relief_line", "water_relief_poly", "road_narrow", "road_unseen", "road_track"
+    "road_track_unseen", "road_track_dotted_unseen", "rail_line", "rail_line_unseen", "water_line", "water_poly", "land_cover", "land_sea"
+]
+
+/// A tile as a reader of a pack finds it.
+priv struct ToldTile { style: topo.Style, scene: topo.Scene }
+
+/// The Topo50 style as far as these tests go, without LINZ's drawings and fonts.
+priv fn told_sheet() -> carto.StyleSheet needs { std.sys.Fs } fails { carto.StyleError } {
+    let sheet = linz.read_style("../style/topo50")?
+    sheet.fonts.clear()
+    sheet.layers.retain { l => TOLD_LAYERS.any { id => id == l.id } }
+    sheet
+}
+
+priv fn told_kit(sheet: carto.StyleSheet) -> carto.Kit fails { carto.StyleError } {
+    let drawings: Vec<carto.Named<str>> = []
+    for s in sheet.symbols {
+        if s.value.svg is .Some(file) { drawings.push(carto.Named { name: file.clone(), value: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"/>" }) }
+    }
+    carto.Kit.of(sheet, drawings, [])?
+}
+
+/// Put a scene through a pack of one tile.
+priv fn told_through(kit: carto.Kit, scene: carto.Scene, used: carto.GlyphsUsed) -> ToldTile fails { topo.PackError, carto.FontError, carto.BlockError } {
+    provide { carto.Compressor.Std } {
+        let key = topo.Key { level: 0, x: 0, y: 0 }
+        let raw = std.bytes.Bytes.new()
+        carto.tile_block(scene, PACK_ORIGIN, mut raw)
+        let tile = carto.PackedTile { key, block: carto.Compressor.compress(raw) }
+        let file = carto.pack_bytes(PACK_ORIGIN, TOLD_TILE, carto.pack_style(kit, used)?, [tile])?
+        let pack = topo.Pack.open(file)?
+        let .Some(entry) = pack.find(key) else { assert false }
+        let (unpacker, out) = (topo.Unpacker.new(), topo.Scene.new())
+        unpacker.unpack(file.view_of()[entry.offset..entry.offset + entry.len.to_u64()], mut out)?
+        ToldTile { style: move pack.style, scene: out }
+    }
+}
+
+/// The made-up ground through the style and a pack.
+priv fn told() -> ToldTile needs { std.sys.Fs } fails { carto.StyleError, carto.SourceError, topo.PackError, carto.FontError, carto.BlockError } {
+    let (kit, used) = (told_kit(told_sheet()?)?, carto.GlyphsUsed.new())
+    let ground = carto.tile_ground(topo.TileGrid.of(PACK_ORIGIN, TOLD_TILE, 0), 0, 0)
+    let bench = TileBench.new()
+    let scene = provide { ToldGround } { bench.tile(kit, [], ground, mut used)? }
+    told_through(kit, scene, used)?
+}
+
+/// A line of a tile: its place in the stack, where it starts and ends, metres, how it is drawn, and how many mm along the
+/// whole line it starts.
+priv struct ToldLine { z: i32, from: (f64, f64), to: (f64, f64), colour: topo.Colour, width: f64, dashes: Vec<f64>, start: f64 }
+
+/// All lines, from south to north and those of one height from west to east.
+priv fn told_lines(scene: topo.Scene) -> Vec<ToldLine> {
+    let out: Vec<ToldLine> = []
+    for mark in scene.marks {
+        let .Stroke { colour, width, dashes, dash_offset, lines, .. } = mark.shape else { continue }
+        for i in lines.start..lines.end {
+            let (first, last) = (told_place(scene, scene.points[scene.rings[i].start]), told_place(scene, scene.points[scene.rings[i].end - 1]))
+            let pattern = [scene.dashes[k].to_f64() for k in dashes.start..dashes.end]
+            out.push(ToldLine { z: mark.z, from: first, to: last, colour, width: width.to_f64(), dashes: pattern, start: dash_offset.to_f64() })
+        }
+    }
+    out.sort_by_key(|l| (l.from.1, l.from.0))
+    out
+}
+
+priv fn told_place(scene: topo.Scene, p: topo.Point) -> (f64, f64) {
+    (scene.origin.x + p.x.to_f64() * topo.STEP, scene.origin.y + p.y.to_f64() * topo.STEP)
+}
+
+/// Those that start at line `row` of the ground, or with a `z` only those at that place in the stack.
+priv fn told_at(scene: topo.Scene, row: u64, z: Option<i32> = .None) -> Vec<ToldLine> {
+    let lines = told_lines(scene)
+    lines.retain { l => l.from.1 == told_north(row) && l.to.1 == told_north(row) && (z is .None || z == .Some(l.z)) }
+    lines
+}
+
+/// Whether a width out of a pack is the one that tells something.
+priv fn is_width(width: f64, told: f64) -> bool { (width - told).abs() < 0.00005 }
+
+/// Whether each line ends where the next one starts.
+priv fn no_gaps(lines: [ToldLine]) -> bool {
+    for i in 1..lines.len() { if lines[i - 1].to != lines[i].from { return false } }
+    true
+}
+
+test "a contour says what it is a multiple of, on ice too and under its number" {
+    provide { std.sys.SystemFs } {
+        let scene = (told()?).scene
+        for row in 0..CONTOURS.len() {
+            let parts = told_at(scene, row, .Some(200))
+            assert [p.colour for p in parts] == [LAND, UNSEEN, LAND, ON_ICE, UNSEEN, ON_ICE]
+            assert parts.all { p => is_width(p.width, CONTOURS[row].1) && p.dashes.is_empty() }
+            assert no_gaps(parts) && parts[0].from.0 == 0.0 && parts[5].to.0 == 4000.0
+        }
+    }
+}
+
+test "a contour between those of 20 m is dashed or says so, and has no unseen part" {
+    provide { std.sys.SystemFs } {
+        let scene = (told()?).scene
+        for i in 0..BETWEEN.len() {
+            let parts = told_at(scene, BETWEEN_AT + i, .Some(200))
+            assert [p.colour for p in parts] == [LAND, LAND, ON_ICE, ON_ICE]
+            assert parts[..2].all { p => is_width(p.width, BETWEEN[i].3) && p.dashes.is_empty() == BETWEEN[i].2 }
+            assert parts[2..].all { p => is_width(p.width, 0.1299) && p.dashes.is_empty() }
+        }
+    }
+}
+
+test "a river says whether it has a name" {
+    provide { std.sys.SystemFs } {
+        let rivers = told_lines((told()?).scene)
+        rivers.retain { l => l.z == 330 }
+        assert rivers.len() == RIVERS.len()
+        for i in 0..RIVERS.len() { assert is_width(rivers[i].width, RIVERS[i].1) }
+    }
+}

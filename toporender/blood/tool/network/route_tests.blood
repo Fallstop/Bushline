@@ -1,0 +1,99 @@
+namespace tool
+
+priv const ROUTE_GRID: net.Grid = net.Grid { quantum: 0.5, tile: 8000 }
+
+/// A point of the made-up network, metres from its first junction.
+priv fn route_at(east: f64, north: f64) -> net.Ground { net.Ground { x: 1_750_000.0 + east, y: 5_427_000.0 + north } }
+
+/// Two kilometres of a closed track from west to east, over a tile's side, and a longer way round over a road and a route
+/// without a name.
+priv fn route_file() -> Vec<u8> fails { net.write.WriteError } {
+    let n = net.write.Network.new()
+    for (east, north) in [(0.0f64, 0.0f64), (2000.0, 0.0), (1000.0, 1000.0)] { n.nodes.push(ROUTE_GRID.place(route_at(east, north))) }
+    n.names = ["Old Track", "Hill Road"]
+    n.add(0, 1, net.Attr { class: .FootTrack, flags: net.FLAG_CLOSED, name: 0 }, [])
+    n.add(0, 2, net.Attr { class: .RoadSealed, flags: 0, name: 1 }, [])
+    n.add(2, 1, net.Attr { class: .Route, flags: 0, name: net.NO_NAME }, [])
+    n.file(ROUTE_GRID, "", [], { raw => std.compress.zstd.compress(raw) })?
+}
+
+/// What `topo route` says, in lines, and what it fails with.
+priv fn route_told(args: RouteArgs) -> (Vec<str>, str) needs { std.sys.Fs, linz.Libm } {
+    provide { std.sys.Clock.Fixed, Heard } {
+        let why = ""
+        run_route(args) catch {
+            Trouble { why: text } => { why = text }
+            std.sys.IoError { path, kind } => { why = "$path: $kind" }
+        };
+        (std.text.lines(HeardLog.heard().out), why)
+    }
+}
+
+priv fn route_args(file: str, from: net.Ground, to: net.Ground) -> RouteArgs {
+    RouteArgs { net: file.clone(), from: "${from.x},${from.y}", to: "${to.x},${to.y}", closed: false, geojson: .None }
+}
+
+test "a way is told by kinds of line, and written as GeoJSON" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (file, json) = (dir.join("a.tnk")?, dir.join("way.geojson")?)
+        std.sys.Fs.write(file, route_file()?)?
+        // Ten metres south of the junctions.
+        let args = route_args(file, route_at(0.0, -10.0), route_at(2000.0, -10.0))
+        args.geojson = .Some(json.clone())
+        let (round, why) = route_told(args)
+        assert why == "" && round[..5] == [
+            "2.85 km, 2.00 km in a straight line", "       10 m  off the network", "     1414 m  sealed road, Hill Road"
+            "     1414 m  route", "       10 m  off the network"
+        ]
+        assert round.len() == 6 && round[5].starts_with("3 tiles and 0 kB read, ") && round[5].ends_with(" junctions settled, 0.0 ms")
+        let start = linz.from_nztm(topo.Ground { x: 1_750_000.0, y: 5_426_990.0 })
+        let place = "[${fixed(start.lng, 6)},${fixed(start.lat, 6)}]"
+        let way = std.sys.Fs.read_text(json)?
+        assert way.starts_with("{\"features\":[{\"geometry\":{\"coordinates\":[$place,[")
+        assert way.contains("\"type\":\"LineString\"},\"properties\":{\"class\":\"off the network\",\"metres\":10.0,\"name\":null},\"type\":\"Feature\"}")
+        assert way.contains("{\"class\":\"sealed road\",\"metres\":1414.0,\"name\":\"Hill Road\"}")
+        assert way.ends_with("],\"type\":\"FeatureCollection\"}")
+        assert std.sys.Fs.stat(json)?.mode & 0o004 != 0
+
+        args.closed = true
+        let (through, _) = route_told(args)
+        assert through[..2] == ["2.02 km, 2.00 km in a straight line", "       10 m  off the network"]
+        assert through[2] == "     2000 m  foot track, Old Track (closed)"
+        // Out of reach of any line.
+        let (sea, _) = route_told(route_args(file, route_at(0.0, 9000.0), route_at(300.0, 9400.0)))
+        assert sea[..2] == ["0.50 km (straight: the network does not help), 0.50 km in a straight line", "      500 m  off the network"]
+    }
+}
+
+test "a point is a latitude and a longitude, or metres" {
+    provide { linz.Libm } {
+        assert route_point("1750000, 5427000")? == net.Ground { x: 1_750_000.0, y: 5_427_000.0 }
+        let p = route_point(" -41.2865 ,174.7762")?
+        assert (p.x - 1748735.5531).abs() < 0.002 && (p.y - 5427916.4789).abs() < 0.002
+        for text in ["", "1", "1,2,3", "abc,1", "1,", "nan,1", "1,inf"] {
+            let told = try route_point(text)
+            assert told is .Err(e) && e.why == "`$text` is not two numbers"
+        }
+    }
+}
+
+test "a file that is no network, or a part of one, is refused with its name" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, linz.Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (whole, file) = (route_file()?, dir.join("a.tnk")?)
+        let args = route_args(file, route_at(0.0, 0.0), route_at(2000.0, 0.0))
+        for (bytes, why) in [(b"some text or other".to_vec(), "not a network file"), ([], "not a network file"), (whole[..11].to_vec(), "network data is truncated")] {
+            std.sys.Fs.write(file, bytes)?
+            assert route_told(args).1 == "$file: $why"
+        }
+        for len in [40u64, whole.len() - 1] {
+            std.sys.Fs.write(file, whole[..len].to_vec())?
+            assert route_told(args).1 == "$file: network data is truncated"
+        }
+        args.net = "$file.none"
+        assert route_told(args).1.starts_with("$file.none: ")
+    }
+}

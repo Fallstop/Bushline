@@ -1,0 +1,93 @@
+namespace carto
+
+/// Angles are stored in units of a turn over 65536.
+priv const TILE_TURN: f32 = 65536.0 / std.f32.TAU
+
+/// A tile's marks as an uncompressed tile block, their places counted from `origin` in steps of `topo.STEP`.
+pub fn tile_block(scene: Scene, origin: topo.Ground, mut out: std.bytes.Bytes) {
+    out.clear()
+    out.push_str("TPT1")
+    put_f64(mut out, origin.x)
+    put_f64(mut out, origin.y)
+    put_uint(mut out, scene.tints.len())
+    for tint in scene.tints { tile_tint(mut out, tint) }
+    put_uint(mut out, scene.marks.len())
+    let steps = Steps { origin, x: 0, y: 0 }
+    for mark in scene.marks {
+        put_int(mut out, mark.z.to_i64())
+        let blend: u8 = match mark.blend { .KnockOut => 1, .Erase => 32, .Overprint => 0 }
+        match mark.shape {
+            .Fill { colour, polygons } => {
+                out.push_byte(blend)
+                put_colour(mut out, colour)
+                tile_polygons(mut out, scene.shapes, polygons, mut steps)
+            }
+            .Hatch { pattern, polygons } => {
+                out.push_byte(blend | 1 << 1)
+                put_uint(mut out, pattern.to_u64())
+                tile_polygons(mut out, scene.shapes, polygons, mut steps)
+            }
+            .Stroke { pen, dashes, closed, lines } => {
+                out.push_byte(blend | 2 << 1 | if closed { 16 } else { 0 })
+                put_pen(mut out, pen, scene.dashes.view_of()[dashes.start..dashes.end])
+                tile_runs(mut out, scene.shapes, lines, mut steps)
+            }
+            .Stamps { symbol, stamps } => {
+                out.push_byte(blend | 3 << 1)
+                put_uint(mut out, symbol.to_u64())
+                put_uint(mut out, stamps.len().to_u64())
+                for s in scene.stamps.view_of()[stamps.start..stamps.end] {
+                    put_point(mut out, s.at, mut steps)
+                    tile_angle(mut out, s.angle)
+                    put_f32(mut out, s.scale)
+                }
+            }
+            .Relief(tint) => {
+                out.push_byte(blend | 4 << 1)
+                put_uint(mut out, tint.to_u64())
+            }
+            .Type { font, colour, halo, letters } => {
+                out.push_byte(blend | 5 << 1)
+                put_uint(mut out, font.to_u64())
+                put_colour(mut out, colour)
+                put_f32(mut out, halo)
+                put_uint(mut out, letters.len().to_u64())
+                for l in scene.letters.view_of()[letters.start..letters.end] {
+                    put_uint(mut out, l.glyph.to_u64())
+                    put_point(mut out, l.at, mut steps)
+                    tile_angle(mut out, l.angle)
+                    put_f32(mut out, l.size)
+                    put_f32(mut out, l.stretch)
+                }
+            }
+        }
+    }
+}
+
+priv fn tile_tint(mut out: std.bytes.Bytes, tint: Tint) {
+    let s: view Samples = tint.samples
+    put_f64(mut out, s.corner.x)
+    put_f64(mut out, s.corner.y)
+    put_f64(mut out, s.pixel)
+    put_uint(mut out, s.width.to_u64())
+    put_uint(mut out, s.height.to_u64())
+    out.push_byte(tint.plate)
+    put_uint(mut out, s.data.len())
+    put_samples(mut out, s.data, s.width.to_u64())
+}
+
+priv fn tile_polygons(mut out: std.bytes.Bytes, shapes: Shapes, polygons: topo.Span, mut steps: Steps) {
+    put_uint(mut out, polygons.len().to_u64())
+    for polygon in shapes.polygons.view_of()[polygons.start..polygons.end] { tile_runs(mut out, shapes, polygon, mut steps) }
+}
+
+priv fn tile_runs(mut out: std.bytes.Bytes, shapes: Shapes, runs: topo.Span, mut steps: Steps) {
+    put_uint(mut out, runs.len().to_u64())
+    for i in runs.start..runs.end {
+        let run = shapes.run(i)
+        put_uint(mut out, run.len())
+        put_points(mut out, run, mut steps)
+    }
+}
+
+priv fn tile_angle(mut out: std.bytes.Bytes, angle: f32) { put_int(mut out, (angle * TILE_TURN).round().to_i64()) }

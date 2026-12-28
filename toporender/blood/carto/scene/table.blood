@@ -1,0 +1,58 @@
+namespace carto
+
+/// An attribute of a feature.
+@derive(Eq, Show)
+pub enum Value { Null, Num(f64), Text(str) }
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Points, Lines, Polygons }
+
+/// A feature's geometry in its table's `shapes`: a span of `points`, `runs` or `polygons`, as `kind` says.
+@derive(Copy)
+pub struct Row { pub kind: Kind, pub span: topo.Span }
+
+/// Features of one source table, NZTM metres. `values` holds each row's attributes in turn, one per column.
+pub struct Table {
+    pub columns: Vec<str>
+    pub shapes: Shapes
+    pub rows: Vec<Row>
+    pub values: Vec<Value>
+}
+
+pub fn Table.new() -> Table { Table { columns: [], shapes: Shapes.new(), rows: [], values: [] } }
+
+/// The attributes of row `i`.
+@inline pub fn Table.row_values(t: Table, i: u64) -> [Value] {
+    let n = t.columns.len()
+    t.values.view_of()[i * n..(i + 1) * n]
+}
+
+/// Why a source could not answer, for the person running the build.
+@derive(Show)
+pub struct SourceError { pub why: str }
+
+/// LINZ's features, by the style's database alias and table name.
+pub service Features {
+    /// Fill `out` with every feature whose box meets `area`, in the order of the table's primary key.
+    fn query(db: str, table: str, area: topo.Box, mut out: Table) fails { SourceError }
+    /// The same, but the lines that `NearTable.draws_near` picks out may lack what does not come near: where one keeps to
+    /// one side of `area` for a while it may run straight instead, on that side, and one that never touches `area` may be
+    /// missing. Every point and segment in `area` is there as `query` has it.
+    fn near(db: str, table: str, area: topo.Box, mut out: Table) fails { SourceError } { Features.query(db, table, area, mut out)? }
+}
+
+/// Grey samples laid on the ground: `corner` is the north-west corner of the first, `pixel` its side in metres.
+/// Rows run south.
+pub struct Samples {
+    pub corner: topo.Ground
+    pub pixel: f64
+    pub width: u32
+    pub height: u32
+    pub data: Vec<u8>
+}
+
+/// The tint images a style names, which today is the relief shade.
+pub service Tints {
+    /// The samples of raster `id` over `area`, or `None` where there are none.
+    fn samples(id: str, area: topo.Box) -> Option<Samples> fails { SourceError }
+}

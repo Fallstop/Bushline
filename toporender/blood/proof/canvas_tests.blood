@@ -1,0 +1,43 @@
+namespace proof
+
+test "inks print where the runs are and nowhere else" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let before = any_canvas(mut rng, 20, 4)
+    let layer = any_canvas(mut rng, 20, 4)
+    for cell in mut layer.cells { cell = if rng.below(2) == 0 { 0 } else { cell | OPAQUE } }
+    let runs = any_runs(mut rng, 20, 4)
+    let mask = plate_mask(2)
+    for trial in 0..5 {
+        let c = before.clone()
+        match trial {
+            0 => canvas_print(mut c, runs, .Overprint { mask, value: 100 << 16 })
+            1 => canvas_print(mut c, runs, .KnockOut(0x0102_0304))
+            2 => canvas_print(mut c, runs, .Erase(mask))
+            3 => canvas_print_layer(mut c, runs, layer, false)
+            _ => canvas_print_layer(mut c, runs, layer, true)
+        }
+        for at in 0..80 {
+            let old = before.cells[at]
+            let mark = layer.cells[at]
+            let drawn = runs.any { r => r.row.to_u64() == at / 20 && r.start.to_u64() <= at % 20 && at % 20 < r.end.to_u64() }
+            for i in 0..8 {
+                let was = byte_of(old, i)
+                let wanted = match trial {
+                    0 => if i == 2 { std.num.max(was, 100) } else { was }
+                    1 => byte_of(0x0102_0304, i)
+                    2 => if i == 2 { 0 } else { was }
+                    _ if mark == 0 => was
+                    3 => std.num.max(was, byte_of(mark & PLATE_BYTES, i))
+                    _ => byte_of(mark & PLATE_BYTES, i)
+                }
+                assert byte_of(c.cells[at], i) == if drawn { wanted } else { was }
+            }
+        }
+    }
+}
+
+test "white neither prints nor erases, but is laid over the rest" {
+    let white = topo.Ink { plate: 1, coverage: 0 }
+    assert ink_of(white, .Overprint) is .Nothing && ink_of(white, .Erase) is .Nothing
+    assert ink_of(white, .KnockOut) is .KnockOut(0)
+}

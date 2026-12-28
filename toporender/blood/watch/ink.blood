@@ -1,7 +1,6 @@
 namespace watch
 
-// What a watch pixel can be: the classes of toporender/crates/topo-watch/src/class.rs. The three land tints are each followed
-// by the same under relief shade.
+// What a watch pixel can be. The three land tints are each followed by the same under relief shade.
 
 pub const PAPER: u8 = 0
 priv const FOREST: u8 = 2

@@ -1,0 +1,19 @@
+namespace app
+
+// What the calls of Kotlin's objects share. Each is an exported function with the name that Java gives it, and answers 0, null
+// or false after a trap. Where that would be mistaken for an answer, or loses something that the app goes on using, the work is
+// another exported function, called through C: then the first one can tell, and the log says why.
+
+/// Java's `boolean`.
+priv fn java_bool(yes: bool) -> u8 { if yes { JNI_TRUE } else { JNI_FALSE } }
+
+/// What a call through C answered, of which 0 may be a trap.
+priv fn java_told(answer: u64, call: str) -> u64 needs { LastTrap, Log } {
+    if answer != 0 { return answer }
+    let trap = trap_text()
+    if trap != "" { Log.write(.Error, "stopped in $call: $trap") }
+    0
+}
+
+/// What these calls are made with. It wants `std.Unsafe` around it.
+priv bundle JavaHere = { Jni, LastTrap, Linker, LogCalls, Pthread, std.sys.SystemStdio, Log.System }

@@ -1,0 +1,96 @@
+namespace watchbuild
+
+/// What a crew of workers shares while it draws a map.
+pub struct Work {
+    priv folders: linz.Folders
+    priv plans: Vec<LevelPlan>
+    priv jobs: Jobs
+    priv contours: Contours
+    priv relief: linz.Relief
+    priv next: Atomic<u64>
+    priv stopped: Atomic<bool>
+}
+
+/// A window that several workers draw parts of.
+priv struct WideWindow { canvas: Canvas, left: u32 }
+
+/// Windows that are drawn in parts, for all workers together. End them with `close_wide`.
+priv fn open_wide(count: u32) -> Vec<Mutex<WideWindow>> {
+    let wide = Vec.new_linear<Mutex<WideWindow>>()
+    for _ in 0..count { wide.push_linear(Mutex.new(WideWindow { canvas: Canvas.new(), left: 0 })) }
+    wide
+}
+
+priv fn close_wide(move wide: Vec<Mutex<WideWindow>>) {
+    Vec.drain_with(move wide) { move w =>
+        let _ = Mutex.into_inner(move w)
+    }
+}
+
+/// Do a worker's share of the jobs, and answer what went wrong, if anything did. Then the others stop too.
+pub fn Work.share(w: Work, wide: Vec<Mutex<WideWindow>>, finished: Mutex<Finished>) -> Option<str>
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, linz.Libm }
+{
+    if w.plans.is_empty() { return .None }
+    let library = linz.Library.open(w.folders.data, w.plans[0].level.databases) catch { e => return .Some(w.stop(e.why)) }
+    defer linz.Library.close(move library)
+    let hand = Hand.new()
+    while !w.stopped.load(.Relaxed) {
+        let i = w.next.fetch_add(1, .Relaxed)
+        if i >= w.jobs.all.len() { break }
+        let job = w.jobs.all[i]
+        provide { linz.FromLibrary(library), linz.FromRelief(w.relief) } {
+            provide { FromMemory(w.contours) } {
+                try { hand.work(w, job, wide, finished)? } catch {
+                    std.sys.IoError { path, kind } => return .Some(w.stop("$path: $kind"))
+                    carto.SourceError { why } => return .Some(w.stop("${w.place(job)}: $why"))
+                    carto.StyleError { why } => return .Some(w.stop("${w.place(job)}: the style: $why"))
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Have every worker stop after its job, because one could not be done.
+pub fn Work.stop(w: Work, why: str) -> str {
+    w.stopped.store(true, .Relaxed)
+    why.clone()
+}
+
+pub fn Work.place(w: Work, job: Job) -> str {
+    let p: view LevelPlan = w.plans[job.level.to_u64()]
+    let at = p.windows[job.window.to_u64()]
+    "${p.level.metres} m, block ${at.column} ${at.row}"
+}
+
+/// What one worker draws and codes with.
+pub struct Hand { priv drawer: Drawer, priv canvas: Canvas, priv coder: WindowCoder }
+
+pub fn Hand.new() -> Hand { Hand { drawer: Drawer.new(), canvas: Canvas.new(), coder: WindowCoder.new() } }
+
+pub fn Hand.work(mut h: Hand, w: Work, job: Job, wide: Vec<Mutex<WideWindow>>, finished: Mutex<Finished>)
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, carto.Features, carto.Tints }
+fails { std.sys.IoError, carto.SourceError, carto.StyleError }
+{
+    let level = job.level.to_u64()
+    let plan: view LevelPlan = w.plans[level]
+    let at = plan.windows[job.window.to_u64()]
+    if job.window == 0 { finished.with { mut f => f.begin(level) } }
+    if job.part is .Some(part) {
+        h.drawer.part(plan.level, part)?
+        let is_last = wide[job.wide.to_u64()].with { mut whole =>
+            if whole.left == 0 {
+                whole.canvas.start(plan.frame(at))
+                whole.left = job.parts
+            }
+            whole.canvas.lay(h.drawer.part, part)
+            whole.left -= 1
+            if whole.left == 0 { std.mem.swap(mut whole.canvas, mut h.canvas) }
+            whole.left == 0
+        }
+        if !is_last { return }
+    } else { h.drawer.draw(plan.level, plan.frame(at), mut h.canvas)? }
+    h.coder.code(h.canvas, plan, at)
+    finished.with { mut f => f.add(level, h.coder.blocks, h.coder.bytes)? }
+}

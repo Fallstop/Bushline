@@ -1,0 +1,17 @@
+namespace tool
+
+/// What went to standard output, and the lines of standard error.
+priv struct Said { out: str, err: Vec<str> }
+
+priv shareable service HeardLog { fn heard() -> Said; }
+
+/// A console that keeps what it is told.
+priv layer Heard: std.sys.Stdio, HeardLog {
+    let state: Shared<Mutex<Said>> = Shared.new_mutex<Said>(Said { out: "", err: [] })
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } { state.with_mutex { mut s => s.out.push(std.text.from_utf8_lossy(bytes)) } }
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(line: str) { state.with_mutex { mut s => s.err.push(line.clone()) } }
+    fn is_tty(fd: i32) -> bool { false }
+    fn heard() -> Said { state.with_mutex { mut s => Said { out: s.out.clone(), err: s.err.clone() } } }
+}

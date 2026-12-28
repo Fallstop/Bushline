@@ -1,0 +1,123 @@
+namespace app
+
+// Switches and timings for measuring the layer on a device, set with `adb shell setprop debug.bushline.topo.<name> <value>`
+// before the app starts.
+
+/// Android's system properties.
+pub service Property {
+    /// The small number that one holds: 0 when it is not set, and where there are none.
+    fn number(name: std.ffi.CStr) -> u32
+}
+
+priv shareable extern service PropertyCalls {
+    @indirect fn get(f: u64, name: std.ffi.CStr, @ptr mut value: [u8]) -> i32
+}
+
+/// Android's `PROP_VALUE_MAX`.
+priv const PROPERTY_MOST: u64 = 92
+
+pub layer Property.System: Property needs { Linker, PropertyCalls } {
+    fn number(name: std.ffi.CStr) -> u32 {
+        let get = linker_find(c"libc.so", c"__system_property_get", RTLD_NOLOAD)
+        if get == 0 { return 0 }
+        let value: Vec<u8> = Vec.filled(PROPERTY_MOST, 0)
+        let len = PropertyCalls.get(get, name, mut value)
+        property_number(value[..std.num.clamp(len, 0, PROPERTY_MOST.to_i32() - 1).to_u64()])
+    }
+}
+
+priv fn property_number(value: [u8]) -> u32 {
+    let number = (try std.text.parse_u64(std.text.from_utf8_lossy(value).trim())).ok() ?? 0
+    if number > std.u32.MAX.to_u64() { 0 } else { number.to_u32() }
+}
+
+/// A switch that reads 1.
+priv fn property_on(name: std.ffi.CStr) -> bool needs { Property } { Property.number(name) == 1 }
+
+/// Whether `log` asks for timings in the log.
+pub fn debug_logs() -> bool needs { Property } { property_on(c"debug.bushline.topo.log") }
+
+/// How to draw, where the usual is not wanted. Each is 0 when it is not set.
+@derive(Copy, Default)
+priv struct Tuning {
+    /// Single-sampled closer than this many metres per pixel.
+    single: u32
+    /// The renderer's cost of the cells to draw in one frame, in thousands, and how many times that a blank cell gets.
+    slice: u32
+    urgent: u32
+    /// Not 0 to order no tiles before they are on screen.
+    noahead: u32
+}
+
+priv fn tuning_read() -> Tuning needs { Property } {
+    Tuning {
+        single: Property.number(c"debug.bushline.topo.single"), slice: Property.number(c"debug.bushline.topo.slice")
+        urgent: Property.number(c"debug.bushline.topo.urgent"), noahead: Property.number(c"debug.bushline.topo.noahead")
+    }
+}
+
+/// Milliseconds from one reading of the clock to a later one.
+priv fn ms_between(from: u64, to: u64) -> f64 { to.saturating_sub(from).to_f64() / 1e6 }
+
+/// Frame timings between two lines of the log.
+@derive(Default)
+priv struct Timing {
+    frames: u32
+    cells: u32
+    prepare_ms: f64
+    worst_prepare_ms: f64
+    worst_place_ms: f64
+    since: Option<u64>
+    /// Gaps between consecutive frames of a moving camera: how many, how many over `LONG_GAP_MS`, the longest.
+    moving_gaps: u32
+    long_gaps: u32
+    worst_gap_ms: f64
+    /// Moving frames in which a cell on screen had nothing to show, and those of them where it waited for tiles.
+    blank_frames: u32
+    blank_waiting: u32
+    redrawn: u32
+    /// The last frame's start, if the camera was moving then.
+    last_moving: Option<u64>
+}
+
+priv const LONG_GAP_MS: f64 = 25.0
+
+/// Count a frame that began at `start` and has spent `ms` drawing cells by `now`. Once a second there is a line to log.
+priv fn timing_frame(mut t: Timing, start: u64, now: u64, moving: bool, done: WireFrameDone) -> Option<str> {
+    let ms = ms_between(start, now)
+    t.frames += 1
+    t.cells += done.rendered
+    t.prepare_ms += ms
+    t.worst_prepare_ms = std.f64.max(t.worst_prepare_ms, ms)
+    if moving && t.last_moving is .Some(last) {
+        let gap = ms_between(last, start)
+        t.moving_gaps += 1
+        if gap > LONG_GAP_MS { t.long_gaps += 1 }
+        t.worst_gap_ms = std.f64.max(t.worst_gap_ms, gap)
+    }
+    if moving && done.blank > 0 {
+        t.blank_frames += 1
+        if done.waiting != 0 { t.blank_waiting += 1 }
+    }
+    t.redrawn += done.redrawn
+    t.last_moving = if moving { .Some(start) } else { .None }
+    let since = t.since ?? start
+    t.since = .Some(since)
+    let seconds = ms_between(since, now) / 1e3
+    if seconds < 1.0 { return .None }
+    let line = timing_line(t, seconds, done)
+    t = Timing { last_moving: t.last_moving, ..Timing.default() }
+    .Some(line)
+}
+
+/// The bench kit reads this line.
+priv fn timing_line(t: Timing, seconds: f64, done: WireFrameDone) -> str {
+    let (mean, worst, place) = (fixed(t.prepare_ms / t.frames.to_f64(), 2), fixed(t.worst_prepare_ms, 2), fixed(t.worst_place_ms, 2))
+    let drawn = "frames ${t.frames} in ${fixed(seconds, 2)} s, cells ${t.cells}, prepare mean $mean worst $worst ms, place worst $place ms"
+    let held = "tiles ${done.tile_bytes >> 20} MB, cells ${done.cell_bytes >> 20} MB"
+    let gaps = "moving gaps ${t.moving_gaps} long ${t.long_gaps} worst ${fixed(t.worst_gap_ms, 1)} ms"
+    let lacks = "blank ${t.blank_frames} waiting ${t.blank_waiting} missing ${done.missing} redrawn ${t.redrawn} gen ${done.generations}"
+    "$drawn, $held, $gaps, $lacks"
+}
+
+priv fn fixed(value: f64, places: u64) -> str { std.text.fmt_f64_fixed_ties_even(value, places) }

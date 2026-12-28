@@ -1,0 +1,33 @@
+namespace carto
+
+priv fn put_samples_plain(samples: [u8], width: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..samples.len() {
+        let left = if i % width > 0 { samples[i - 1].to_i32() } else { 0 }
+        let above = if i >= width { samples[i - width].to_i32() } else { 0 }
+        let corner = if i >= width && i % width > 0 { samples[i - width - 1].to_i32() } else { 0 }
+        let predicted = std.num.clamp(left + above - corner, std.num.min(left, above), std.num.max(left, above))
+        out.push(samples[i].wrapping_sub(predicted.to_u8()))
+    }
+    out
+}
+
+test "samples are written as the plain loop writes them" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for (width, height) in [(1u64, 1u64), (1, 127), (127, 1), (17, 31), (33, 4), (65, 5), (256, 3)] {
+        for pattern in 0..4 {
+            let samples: Vec<u8> = []
+            for i in 0..width * height { samples.push(match pattern { 0 => 255, 1 => (i & 255).to_u8(), 2 => if i % 2 == 0 { 0 } else { 255 }, _ => r.below(256).to_u8() }) }
+            let out = std.bytes.Bytes.new()
+            put_samples(mut out, samples, width)
+            assert out.view_of() == put_samples_plain(samples, width).view_of()
+        }
+    }
+}
+
+test "a sample beside an edge is predicted by the median of its neighbours" {
+    let out = std.bytes.Bytes.new()
+    // The third is 25 under 30, right of 10 and its corner 0: predicted 30. The last is under 30, right of 25, corner 30.
+    put_samples(mut out, [0, 30, 10, 25], 2)
+    assert out.view_of() == [0, 30, 10, 251]
+}

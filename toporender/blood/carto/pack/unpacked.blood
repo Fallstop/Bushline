@@ -1,0 +1,103 @@
+namespace carto
+
+// Overviews of the widest levels are made of tiles that a pack holds already, so those come back as scenes on the ground.
+
+/// How far beyond its own outline a stroke or symbol is taken to reach, mm.
+priv const UNPACKED_SLACK: f64 = 0.2
+
+/// Each symbol's reach from its anchor, mm, for `Sizes`, by the outlines as a pack has them.
+pub fn style_radii(style: topo.Style) -> Vec<f64> {
+    let radii: Vec<f64> = []
+    for symbol in style.symbols {
+        let reach: f64 = 0.0
+        for part in symbol.parts {
+            let half = if part.stroke is .Some(s) { s.width.to_f64() / 2.0 } else { 0.0 }
+            for p in part.nodes { reach = box_most(reach, hypot(p.x.to_f64(), p.y.to_f64()) + half) }
+        }
+        radii.push(reach)
+    }
+    radii
+}
+
+/// Fill `out` with the marks of a pack's tile. A pack stores no classes, so all are 0. `sizes` are those of its style.
+pub fn unpacked_scene(tile: topo.Scene, sizes: Sizes, mut out: Scene) {
+    out.clear()
+    out.shapes.points.reserve(tile.points.len())
+    for p in tile.points { out.shapes.points.push(unpacked_at(tile.origin, p)) }
+    for r in tile.rings { out.shapes.runs.push(r) }
+    for p in tile.polygons { out.shapes.polygons.push(p) }
+    for d in tile.dashes { out.dashes.push(d.to_f64()) }
+    for s in tile.stamps { out.stamps.push(Stamp { at: unpacked_at(tile.origin, s.at), angle: s.angle, scale: s.scale }) }
+    for l in tile.letters {
+        out.letters.push(Letter { glyph: l.glyph, at: unpacked_at(tile.origin, l.at), angle: l.angle, size: l.size, stretch: l.stretch })
+    }
+    for t in tile.tints {
+        let data: Vec<u8> = []
+        data.push_bytes(tile.samples.view_of()[t.samples.start..t.samples.end])
+        let samples = Samples { corner: t.corner, pixel: t.pixel, width: t.width, height: t.height, data: move data }
+        out.tints.push(Tint { samples: move samples, plate: t.plate })
+    }
+    out.marks.reserve(tile.marks.len())
+    for mark in tile.marks {
+        let shape = unpacked_shape(mark.shape)
+        out.marks.push(Mark { z: mark.z, class: 0, blend: mark.blend, area: unpacked_area(out, shape, sizes), shape })
+    }
+}
+
+@inline priv fn unpacked_at(origin: topo.Ground, p: topo.Point) -> topo.Ground {
+    topo.Ground { x: origin.x + p.x.to_f64() * topo.STEP, y: origin.y + p.y.to_f64() * topo.STEP }
+}
+
+priv fn unpacked_shape(shape: topo.Shape) -> Shape {
+    match shape {
+        .Fill { colour, polygons } => .Fill { colour, polygons }
+        .Hatch { pattern, polygons } => .Hatch { pattern, polygons }
+        .Stroke { colour, width, cap, join, closed, dashes, dash_offset, lines } => {
+            let pen = Pen { colour, width: width.to_f64(), cap, join, dash_offset: dash_offset.to_f64() }
+            .Stroke { pen, dashes, closed, lines }
+        }
+        .Stamps { symbol, stamps } => .Stamps { symbol, stamps }
+        .Relief(tint) => .Relief(tint)
+        .Type { font, colour, halo, letters } => .Type { font, colour, halo, letters }
+    }
+}
+
+/// The ground that a mark of `s` can paint.
+priv fn unpacked_area(s: Scene, shape: Shape, sizes: Sizes) -> topo.Box {
+    match shape {
+        .Fill { polygons, .. } | .Hatch { polygons, .. } => {
+            let area = BOX_NONE
+            for polygon in s.shapes.polygons.view_of()[polygons.start..polygons.end] { area = box_union(area, unpacked_runs(s, polygon)) }
+            area
+        }
+        .Stroke { pen, lines, .. } => {
+            let reach = (pen.width / 2.0 + UNPACKED_SLACK) * sizes.metres_per_mm
+            unpacked_runs(s, lines).grown(reach, reach)
+        }
+        .Stamps { symbol, stamps } => {
+            let (area, scale) = (BOX_NONE, 0.0f64)
+            for stamp in s.stamps.view_of()[stamps.start..stamps.end] {
+                area = box_with(area, stamp.at)
+                scale = box_most(scale, stamp.scale.to_f64())
+            }
+            let reach = (sizes.radii[symbol] * scale + UNPACKED_SLACK) * sizes.metres_per_mm
+            area.grown(reach, reach)
+        }
+        .Relief(tint) => s.tints[tint].samples.ground()
+        .Type { halo, letters, .. } => {
+            let (area, em) = (BOX_NONE, 0.0f64)
+            for l in s.letters.view_of()[letters.start..letters.end] {
+                area = box_with(area, l.at)
+                em = box_most(em, l.size.to_f64())
+            }
+            let reach = (em * 1.5 + halo.to_f64()) * sizes.metres_per_mm
+            area.grown(reach, reach)
+        }
+    }
+}
+
+priv fn unpacked_runs(s: Scene, runs: topo.Span) -> topo.Box {
+    let area = BOX_NONE
+    for i in runs.start..runs.end { area = box_union(area, box_of(s.shapes.run(i))) }
+    area
+}

@@ -1,0 +1,35 @@
+namespace watchbuild
+
+/// The labels of a level as its tiles store them.
+pub struct TileNames { priv count: u64, priv bytes: std.bytes.Bytes, priv tiles: Map<At, topo.Span> }
+
+/// Put the labels of level `level` that have a place on its map on their tiles, in the order that they were placed.
+pub fn TileNames.of(all: [Label], level: u64, metres: u32) -> TileNames {
+    let m = metres.to_f64()
+    let placed: Vec<(At, At, u32)> = []
+    for i in place(all, level, m) {
+        let at = all[i.to_u64()].at
+        let (x, y) = ((at.x / m).floor().to_i64(), ((NORTH.to_f64() - at.y) / m).floor().to_i64())
+        let tile = At { row: floor_div(y, TILE), column: floor_div(x, TILE) }
+        placed.push((tile, At { row: floor_mod(y, TILE), column: floor_mod(x, TILE) }, i))
+    }
+    placed.sort_by_key(|p| (p.0.row, p.0.column))
+    let out = TileNames { count: placed.len(), bytes: std.bytes.Bytes.new(), tiles: Map.new() }
+    let i: u64 = 0
+    while i < placed.len() {
+        let (tile, start) = (placed[i].0, out.bytes.len())
+        while i < placed.len() && placed[i].0 == tile {
+            let (_, pixel, label) = placed[i]
+            all[label.to_u64()].write(pixel.column.to_u8(), pixel.row.to_u8(), mut out.bytes)
+            i += 1
+        }
+        let _ = out.tiles.put(tile, topo.Span { start: start.to_u32(), end: out.bytes.len().to_u32() })
+    }
+    out
+}
+
+/// What a tile stores of its labels.
+pub fn TileNames.on(n: TileNames, tile: At) -> [u8] {
+    let span = n.tiles.get(tile) ?? topo.Span { start: 0, end: 0 }
+    n.bytes.view_of()[span.start.to_u64()..span.end.to_u64()]
+}

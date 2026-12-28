@@ -1,0 +1,60 @@
+namespace linz
+
+test "a table read by runs of its keys is the table read at once" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (name, sql, ground, rows) in [
+            ("metres", rivers(2193), topo.Box { min_x: 3.0, min_y: 0.0, max_x: 30.0, max_y: 41.0 }, 29u64)
+            ("degrees", river_in_degrees(), ground_of(topo.Box { min_x: 173.0, min_y: -41.5, max_x: 174.1, max_y: -40.9 }), 1)
+        ] {
+            let file = dir.join("$name.gpkg")?
+            made_at(file, sql)?
+            let g = Gpkg.open(file)?
+            defer Gpkg.close(move g)
+            let whole = read_from(file, "rivers", ground)?
+            let reader = Reader.new()
+            let keys = g.near_ids("rivers", [ground])?
+            assert keys.len() == rows && whole.rows.len() == rows
+            for size in [1u64, 7, 100] {
+                let out = carto.Table.new()
+                let (row, runs) = (0u64, 0u64)
+                while key_run(keys, size, runs) is .Some(run) {
+                    runs += 1
+                    g.read_keys("rivers", ground, run, .None, mut reader, mut out)?
+                    assert out.columns == whole.columns && out.rows.len() == run.len() && run.len() <= size
+                    for i in 0..out.rows.len() {
+                        assert out.row_values(i) == whole.row_values(row)
+                        assert out.rows[i].kind == whole.rows[row].kind
+                        assert out.shapes.run(out.rows[i].span.start) == whole.shapes.run(whole.rows[row].span.start)
+                        row += 1
+                    }
+                }
+                assert row == whole.rows.len() && runs == (rows + size - 1) / size
+            }
+        }
+    }
+}
+
+test "of a table's keys only the features that are wanted are read, wherever they lie" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for srs in [2193i64, 4167] {
+            let file = dir.join("$srs.gpkg")?
+            made_at(file, rivers(srs))?
+            let g = Gpkg.open(file)?
+            defer Gpkg.close(move g)
+            let (keys, whole, out) = (g.near_ids("rivers", [EVERYWHERE])?, read_from(file, "rivers", EVERYWHERE)?, carto.Table.new())
+            assert keys.len() == 40 && whole.rows.len() == 40
+            let wanted = carto.Filter.read("name is null and fid > 10", g.columns("rivers")?)?
+            g.read_keys("rivers", EVERYWHERE, keys, .Some(wanted), mut Reader.new(), mut out)?
+            assert out.rows.len() == 7
+            for i in 0..7 {
+                let at = 5 * (i + 1)
+                assert out.row_values(i) == whole.row_values(at)
+                assert out.shapes.run(out.rows[i].span.start) == whole.shapes.run(whole.rows[at].span.start)
+            }
+        }
+    }
+}

@@ -1,0 +1,58 @@
+namespace carto
+
+// What the tests of drawing and cutting are drawn with.
+
+priv fn plot_at(x: f64, y: f64) -> topo.Ground { topo.Ground { x, y } }
+
+/// Points from x, y, x, y and so on.
+priv fn plot(xy: [f64]) -> Vec<topo.Ground> {
+    let points: Vec<topo.Ground> = []
+    for i in 0..xy.len() / 2 { points.push(plot_at(xy[2 * i], xy[2 * i + 1])) }
+    points
+}
+
+priv fn plot_box(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> topo.Box { topo.Box { min_x, min_y, max_x, max_y } }
+
+/// A box somewhere within `far` of nought, of any size up to that.
+priv fn plot_any_box(mut r: std.rand.Rng, far: f64) -> topo.Box {
+    let (a, b) = (plot_any(mut r, far), plot_any(mut r, far))
+    plot_box(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
+}
+
+/// A point within `far` of nought, one time in three on a whole metre, so that lines meet corners and edges.
+priv fn plot_any(mut r: std.rand.Rng, far: f64) -> topo.Ground {
+    let p = plot_at(r.range_f64(-far, far), r.range_f64(-far, far))
+    if r.below(3) == 0 { plot_at(p.x.round(), p.y.round()) } else { p }
+}
+
+/// A walk of `n` points: small steps, now and then none, or a leap to anywhere within `far`.
+priv fn plot_walk(mut r: std.rand.Rng, n: u64, far: f64) -> Vec<topo.Ground> {
+    let points: Vec<topo.Ground> = []
+    let p = plot_any(mut r, far)
+    for _ in 0..n {
+        points.push(p)
+        p = match r.below(24) {
+            0 => plot_any(mut r, far)
+            1 => p
+            2 => plot_at(p.x, p.y + 1.0)
+            _ => plot_at(p.x + r.range_f64(-2.0, 2.0), p.y + r.range_f64(-2.0, 2.0))
+        }
+    }
+    points
+}
+
+/// Add a run, as a span of one.
+priv fn plot_run(mut s: Shapes, points: [topo.Ground]) -> topo.Span {
+    let (run, from) = (s.runs.len(), s.points.len())
+    add_points(mut s.points, points)
+    s.end_run(from)
+    span_of(run, run + 1)
+}
+
+/// Add a polygon of some rings, as a span of one.
+priv fn plot_polygon(mut s: Shapes, rings: [Vec<topo.Ground>]) -> topo.Span {
+    let (polygon, from) = (s.polygons.len(), s.runs.len())
+    for ring in rings { let _ = plot_run(mut s, ring) }
+    s.end_polygon(from)
+    span_of(polygon, polygon + 1)
+}

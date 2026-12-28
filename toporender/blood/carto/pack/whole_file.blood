@@ -1,0 +1,54 @@
+namespace carto
+
+// The files that a build makes. Some take minutes and more, and people wait for others with the programs that read them:
+// one that is cut short, or mixed with another build's, must not be taken for a whole one.
+
+/// Make the file at `path` of what `fill` writes with `write_to`. It is on the disk for good when this returns. Until
+/// then, and if anything goes wrong, the file at `path` is as it was.
+pub fn write_whole(path: str, fill: (std.os.Fd, str) -> () fails E) needs { std.sys.Fs } fails { std.sys.IoError, E } {
+    let part = "$path.part"
+    let fd = std.sys.Fs.open(part, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    errdefer forget_file(part)
+    fill(fd, part)?
+    std.sys.Fs.sync(fd, .Stable) catch { e => fail std.sys.io(e.kind, part) }
+    std.sys.Fs.rename(part, path)?
+}
+
+/// Put a whole file at `path`, or leave what is there as it was. A link is followed, and what is no file, such as
+/// `/dev/null`, takes the bytes as they come.
+pub fn save(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let there = try std.sys.Fs.stat(path)
+    if there is .Err(_) || (there is .Ok(s) && s.kind == .File) { return std.sys.Fs.write_atomic(path, bytes)? }
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    write_to(fd, path, bytes)?
+}
+
+/// Write to the end of a file. Unlike `std.sys.Fs.write_all` it says which one if that cannot be done.
+pub fn write_to(fd: std.os.Fd, path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_all(fd, bytes) catch { e => fail std.sys.io(e.kind, path) }
+}
+
+/// Remove a file that is of no use to anyone, so that it does no harm if it stays.
+pub fn forget_file(path: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(path) }
+
+/// Open a file or folder for one build alone: there is none if another build has it. Whoever ends, however that comes
+/// about, lets go of it.
+pub fn hold(path: str, how: std.sys.OpenHow) -> Option<std.os.Fd> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, how)?
+    // Where a file system knows no locks, everyone may have it.
+    let held = try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)
+    if held is .Err(e) && e.kind == .WouldBlock {
+        std.sys.Fs.close_quiet(move fd)
+        return .None
+    }
+    .Some(move fd)
+}
+
+/// Fail now if no file can be written at `path` later, rather than when the work for it is done.
+pub fn check_output(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? && std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind == .Dir { fail std.sys.io(.IsDir, path) }
+    let folder = std.path.parent(path) ?? ""
+    if !folder.is_empty() && !std.sys.Fs.exists(folder)? { fail std.sys.io(.NotFound, folder) }
+}

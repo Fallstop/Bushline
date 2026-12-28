@@ -1,0 +1,99 @@
+namespace watchbuild
+
+/// Blocks across the country, about, that each level is learnt from.
+priv const SAMPLES: u64 = 14
+
+/// Learn chances from tiles of every level, all over the country, and tell what tiles come to with them.
+priv fn run_learn(a: LearnArgs, common: Common)
+needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, linz.Libm }
+fails { Trouble, std.sys.IoError, carto.SourceError, carto.StyleError }
+{
+    let folders = common.folders()
+    let levels: Vec<Level> = []
+    for metres in LEVELS { levels.push(Level.open(common.style, metres)?) }
+    let contours = Contours.read(folders, levels[0].databases, COUNTRY)?
+    let relief = linz.Relief.open(folders.relief)?
+    let drawn = std.tasks.par_map(levels) { l => try { samples(l, folders, contours, relief)? } }
+    let sets: Vec<Vec<Vec<u8>>> = []
+    for d in move drawn { sets.push((move d)?) }
+    let chances = learn(in_turns(sets))
+    let sizes = std.tasks.par_map(sets) { set => sizes_of(set, chances) }
+    for i in 0..sets.len() {
+        answer("${levels[i].metres} m: ${sets[i].len()} tiles, ${sizes[i].0} bytes each, ${sizes[i].1} with the present ones")?
+    }
+    carto.save(a.out, chances)?
+}
+
+/// Tiles of a level, from blocks at even distances over the country. Blocks of open sea give none.
+priv fn samples(
+    l: Level, folders: linz.Folders, contours: Contours, relief: linz.Relief
+) -> Vec<Vec<u8>> needs { std.sys.Fs, linz.Libm } fails { Trouble } {
+    samples_drawn(l, folders, contours, relief) catch {
+        carto.SourceError { why } => fail Trouble { why: "${l.metres} m: $why" }
+        carto.StyleError { why } => fail Trouble { why: "${l.metres} m: the style: $why" }
+    }
+}
+
+priv fn samples_drawn(
+    l: Level, folders: linz.Folders, contours: Contours, relief: linz.Relief
+) -> Vec<Vec<u8>> needs { std.sys.Fs, linz.Libm } fails { carto.SourceError, carto.StyleError } {
+    let library = linz.Library.open(folders.data, l.databases)?
+    defer linz.Library.close(move library)
+    let (drawer, c, tile) = (Drawer.new(), Canvas.new(), Vec<u8>.new())
+    let out: Vec<Vec<u8>> = []
+    provide { linz.FromLibrary(library), linz.FromRelief(relief) } {
+        provide { FromMemory(contours) } {
+            for block in sample_blocks(l.metres) {
+                drawer.draw(l, block_frame(block, 1, l.metres), mut c)?
+                if is_sea(c) { continue }
+                for i in 0..BLOCK * BLOCK {
+                    tile_of(c, MARGIN + i % BLOCK * TILE, MARGIN + i / BLOCK * TILE, mut tile)
+                    out.push(tile.clone())
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn sample_blocks(metres: u32) -> Vec<At> {
+    let all = Blocks.of(COUNTRY, metres)
+    let count = (all.to.row - all.from.row) * (all.to.column - all.from.column)
+    let step = (count.to_f64().sqrt().to_u64() / SAMPLES + 1).to_i64()
+    let out: Vec<At> = []
+    let row = all.from.row
+    while row < all.to.row {
+        let column = all.from.column
+        while column < all.to.column {
+            out.push(At { row, column })
+            column += step
+        }
+        row += step
+    }
+    out
+}
+
+/// A tile of each set after another, until every one of the longest was there: no level has the last word.
+priv fn in_turns(sets: Vec<Vec<Vec<u8>>>) -> Vec<[u8]> {
+    let most: u64 = 0
+    for s in sets { most = std.num.max(most, s.len()) }
+    let out: Vec<[u8]> = []
+    for i in 0..most {
+        for s in sets { if !s.is_empty() { out.push(s[i % s.len()].view_of()) } }
+    }
+    out
+}
+
+/// Bytes of a tile on average, with `chances` and with those that the watch has.
+priv fn sizes_of(tiles: Vec<Vec<u8>>, chances: [u8; 1792]) -> (u64, u64) {
+    let (new, present) = (ChanceCoder.new(chances), watch.Coder.new())
+    let (bytes, now) = (0u64, 0u64)
+    for t in tiles {
+        new.encode(t)
+        present.encode(t)
+        bytes += new.out.len()
+        now += present.out.len()
+    }
+    let count = std.num.max(tiles.len(), 1)
+    (bytes / count, now / count)
+}

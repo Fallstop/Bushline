@@ -1,0 +1,230 @@
+namespace linz
+
+/// Why a GeoPackage, or a query of it, was refused.
+@derive(Eq, Show)
+pub enum GpkgError {
+    Sqlite(SqliteError)
+    Geometry(GeometryError)
+    /// The file holds no features under this name.
+    NoTable(str)
+    /// A table whose key is not the rowid.
+    NoKey(str)
+    /// A table without the column that the file says holds its shapes.
+    NoShape(str)
+    /// A table without a spatial index.
+    NoIndex(str)
+    /// A projection that this reader does not know.
+    Projection { table: str, srs: i64 }
+    /// A row from before the table gained a column with a default.
+    Default(str)
+}
+
+/// A GeoPackage, open for reading. It takes no lock and writes nothing, so nobody may write to the file meanwhile:
+/// whoever replaces it writes a new one and renames that. A thread cannot borrow it from another, so each opens its own,
+/// which costs little: the system keeps the file's pages once for all.
+pub linear struct Gpkg { priv map: std.ReadMap, priv catalogue: Catalogue }
+
+/// Scratch of a query.
+pub struct Reader {
+    priv search: RtreeSearch
+    priv hits: Vec<i64>
+    priv walk: Walk
+    priv record: std.bytes.Bytes
+}
+
+pub fn Reader.new() -> Reader {
+    Reader { search: rtree_search_new(), hits: [], walk: walk_new(), record: std.bytes.Bytes.new() }
+}
+
+/// Open the GeoPackage at `path`. A journal beside it means that a writer did not finish, which only SQLite can put
+/// right. An empty one is what a reader left.
+pub fn Gpkg.open(path: str) -> Gpkg needs { std.sys.Fs } fails { std.sys.IoError, GpkgError } {
+    for journal in ["$path-journal", "$path-wal"] {
+        if std.sys.Fs.exists(journal)? && std.sys.Fs.stat(journal)?.len > 0 { fail .Sqlite(.Unfinished) }
+    }
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    match try catalogue_read(map.view_of()) {
+        .Ok(catalogue) => Gpkg { map: move map, catalogue }
+        .Err(e) => {
+            map_close(move map)
+            fail e
+        }
+    }
+}
+
+pub fn Gpkg.close(move g: Gpkg) {
+    let Gpkg { map, .. } = move g
+    map_close(move map)
+}
+
+/// What a query of some ground asks a table for, in the table's own coordinates.
+@derive(Copy, Eq, Show)
+priv struct Reach {
+    /// Features whose boxes touch this are read.
+    area: topo.Box
+    /// Parts of a multi-part shape are read if their boxes touch this. It is wider than `area` by more than the
+    /// edges of the ground bend in longitude and latitude.
+    near: topo.Box
+}
+
+/// The reach of `ground`, metres.
+priv fn reach_of(ground: topo.Box, geographic: bool) -> Reach needs { Libm } {
+    if ground == EVERYWHERE { return Reach { area: EVERYWHERE, near: EVERYWHERE } }
+    if !geographic { return Reach { area: ground, near: ground.grown(1000.0, 1000.0) } }
+    // Meridians draw together, so all four corners count.
+    let area = BOX_NONE
+    for x in [ground.min_x, ground.max_x] {
+        for y in [ground.min_y, ground.max_y] {
+            let corner = from_nztm(topo.Ground { x, y })
+            area = box_with(area, topo.Ground { x: corner.lng, y: corner.lat })
+        }
+    }
+    Reach { area, near: area.grown(0.01, 0.01) }
+}
+
+/// Read the features of `table` that touch `ground` in place of what `out` held: by ascending key,
+/// in NZTM metres.
+pub fn Gpkg.read(
+    g: Gpkg, table: str, ground: topo.Box, mut reader: Reader, mut out: carto.Table
+) needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, table)?
+    gpkg_start(layer, mut out)
+    let reach = reach_of(ground, layer.geographic)
+    let pages = pages_of(g.map.view_of()) catch { e => fail .Sqlite(e) }
+    gpkg_hits(pages, layer, reach.area, mut reader)?
+    for i in 0..reader.hits.len() { gpkg_row(pages, layer, reader.hits[i], reach.near, .None, mut reader, mut out)? }
+}
+
+/// The features of `table` near `area` as `carto.Features.near` has them, with the long ones among them from `lines`.
+pub fn Gpkg.read_near(
+    g: Gpkg, lines: Map<i64, LongLine>, table: str, area: topo.Box, mut reader: Reader, mut out: carto.Table
+) needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, table)?
+    gpkg_start(layer, mut out)
+    let reach = reach_of(area, layer.geographic)
+    let pages = pages_of(g.map.view_of()) catch { e => fail .Sqlite(e) }
+    gpkg_hits(pages, layer, reach.area, mut reader)?
+    for i in 0..reader.hits.len() {
+        let id = reader.hits[i]
+        if lines.get_view(id) is .Some(line) {
+            long_line_near(pages, line, area, layer.geographic, mut reader.record, mut out) catch { e => fail .Sqlite(e) }
+        } else { gpkg_row(pages, layer, id, reach.near, .None, mut reader, mut out)? }
+    }
+}
+
+/// The keys of the rows that touch any of `areas`, metres, ascending.
+pub fn Gpkg.near_ids(g: Gpkg, table: str, areas: [topo.Box]) -> Vec<i64> needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, table)?
+    let pages = pages_of(g.map.view_of()) catch { e => fail .Sqlite(e) }
+    let (search, hits, ids) = (rtree_search_new(), Vec<i64>.new(), Vec<i64>.new())
+    for a in areas {
+        rtree_find(mut search, pages, layer.index, reach_of(a, layer.geographic).area, mut hits) catch { e => fail .Sqlite(e) }
+        ids.append_copy(hits)
+    }
+    ids.sort()
+    ids.dedup()
+    ids
+}
+
+/// The attributes that a table's rows have.
+pub fn Gpkg.columns(g: Gpkg, table: str) -> Vec<str> fails { GpkgError } { catalogue_find(g.catalogue, table)?.columns.clone() }
+
+/// The lines among the rows with these keys, which are to ascend, that are long and that scenes ask for only in part.
+pub fn Gpkg.long_lines(
+    g: Gpkg, wanted: carto.NearTable, kit: carto.Kit, ids: [i64], mut reader: Reader
+) -> Vec<(i64, LongLine)> needs { Libm } fails { GpkgError } {
+    let layer = catalogue_find(g.catalogue, wanted.table)?
+    let pages = pages_of(g.map.view_of()) catch { e => fail .Sqlite(e) }
+    walk_restart(mut reader.walk, pages, layer.rows) catch { e => fail .Sqlite(e) }
+    let found: Vec<(i64, LongLine)> = []
+    for id in ids {
+        let at = walk_to(mut reader.walk, pages, id) catch { e => fail .Sqlite(e) }
+        let .Some(row) = at else { continue }
+        if row.len < LONG_LEAST { continue }
+        let bytes = page_record(pages, row, mut reader.record) catch { e => fail .Sqlite(e) }
+        if long_line_of(pages, layer, row, bytes)? is .Some(line) && wanted.draws_near(kit, line.values[..]) { found.push((id, line)) }
+    }
+    found
+}
+
+/// Empty a table for features of `layer`.
+priv fn gpkg_start(layer: Layer, mut out: carto.Table) {
+    out.columns.clear()
+    out.shapes.clear()
+    out.rows.clear()
+    out.values.clear()
+    for c in layer.columns { out.columns.push(c.clone()) }
+}
+
+/// Find the rows that touch `area`, for `gpkg_row` to read in turn.
+priv fn gpkg_hits(pages: Pages, layer: Layer, area: topo.Box, mut reader: Reader) fails { GpkgError } {
+    rtree_find(mut reader.search, pages, layer.index, area, mut reader.hits) catch { e => fail .Sqlite(e) }
+    walk_restart(mut reader.walk, pages, layer.rows) catch { e => fail .Sqlite(e) }
+}
+
+/// Add the feature with this key, which must not lie before the last one asked for, if `wanted` holds for it.
+priv fn gpkg_row(
+    pages: Pages, layer: Layer, id: i64, near: topo.Box, wanted: Option<carto.Filter>, mut reader: Reader, mut out: carto.Table
+) needs { Libm } fails { GpkgError } {
+    let found = walk_to(mut reader.walk, pages, id) catch { e => fail .Sqlite(e) }
+    let .Some(row) = found else { return }
+    let bytes = page_record(pages, row, mut reader.record) catch { e => fail .Sqlite(e) }
+    let from = out.shapes.points.len()
+    gpkg_feature(layer, id, bytes, near, wanted, mut out)?
+    if !layer.geographic { return }
+    for p in from..out.shapes.points.len() { out.shapes.points[p] = nztm_point(out.shapes.points[p]) }
+}
+
+/// A point of a table in longitude and latitude.
+@inline priv fn nztm_point(p: topo.Ground) -> topo.Ground needs { Libm } { to_nztm(topo.LngLat { lng: p.x, lat: p.y }) }
+
+/// Add the feature that a row's record holds, unless it has no shape or is not `wanted`.
+priv fn gpkg_feature(
+    layer: Layer, id: i64, bytes: [u8], near: topo.Box, wanted: Option<carto.Filter>, mut out: carto.Table
+) fails { GpkgError } {
+    let from = out.values.len()
+    let shape = gpkg_values(layer, id, bytes, mut out.values)?
+    if shape is .Some((a, b)) && (wanted is .None || wanted is .Some(f) && f.holds(out.values.view_of()[from..])) {
+        let shape = wkb_read(bytes[a..b], .Some(near), mut out.shapes) catch { e => fail .Geometry(e) }
+        if shape is .Some(row) {
+            out.rows.push(row)
+            return
+        }
+    }
+    out.values.truncate(from)
+}
+
+/// Add the attributes that a row's record holds, and answer from where to where its shape lies in the record. Without a
+/// shape the attributes may stop short.
+priv fn gpkg_values(layer: Layer, id: i64, bytes: [u8], mut values: Vec<carto.Value>) -> Option<(u64, u64)> fails { GpkgError } {
+    let shape: Option<(u64, u64)> = .None
+    let record = record_of(bytes) catch { e => fail .Sqlite(e) }
+    for field in layer.fields {
+        let step = record_step(mut record) catch { e => fail .Sqlite(e) }
+        let value: Held = match step {
+            .Some((kind, at)) => held(bytes, kind, at) catch { e => fail .Sqlite(e) }
+            .None => {
+                if field is .Defaulted { fail .Default(layer.name.clone()) }
+                Held.Null
+            }
+        }
+        match field {
+            .Shape => {
+                let .Blob(a, b) = value else { return .None }
+                shape = .Some((a, b))
+            }
+            .Rowid => values.push(.Num(id.to_f64()))
+            .Value | .Defaulted => values.push(gpkg_value(bytes, value))
+        }
+    }
+    shape
+}
+
+priv fn gpkg_value(bytes: [u8], value: Held) -> carto.Value {
+    match value {
+        .Null | .Blob(_, _) => .Null
+        .Int(n) => .Num(n.to_f64())
+        .Real(n) => .Num(n)
+        .Text(a, b) => .Text(std.text.from_utf8_lossy(bytes[a..b]))
+    }
+}

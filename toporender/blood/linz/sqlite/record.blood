@@ -1,0 +1,58 @@
+namespace linz
+
+/// A value of a record. Text and blobs are places in the record's bytes.
+@derive(Copy, Eq, Show)
+priv enum Held { Null, Int(i64), Real(f64), Text(u64, u64), Blob(u64, u64) }
+
+/// A cursor over a record: one serial type for each value, then the values.
+@derive(Copy)
+priv struct Record { bytes: [u8], types: u64, types_end: u64, at: u64 }
+
+@inline priv fn record_of(bytes: [u8]) -> Record from { bytes } fails { SqliteError } {
+    let (head, types) = sqlite_varint(bytes, 0)?
+    if head > bytes.len() || head < types { fail .Damaged }
+    Record { bytes, types, types_end: head, at: head }
+}
+
+/// The next value's type and place, moving past it, or none after the last: a table that gained
+/// columns keeps its older rows short.
+@inline priv fn record_step(mut r: Record) -> Option<(u64, u64)> fails { SqliteError } {
+    if r.types >= r.types_end { return .None }
+    let (kind, next) = sqlite_varint(r.bytes, r.types)?
+    let at = r.at
+    r.types = next
+    r.at = at + held_len(kind)
+    if r.at > r.bytes.len() { fail .Damaged }
+    .Some((kind, at))
+}
+
+/// Bytes that a value of serial type `kind` takes.
+@inline priv fn held_len(kind: u64) -> u64 {
+    if kind >= 12 { return (kind - 12) / 2 }
+    match kind {
+        0 | 8 | 9 => 0
+        1 | 2 | 3 | 4 => kind
+        5 => 6
+        _ => 8
+    }
+}
+
+@inline priv fn held(bytes: [u8], kind: u64, at: u64) -> Held fails { SqliteError } {
+    if kind >= 12 {
+        let end = at + (kind - 12) / 2
+        return if kind % 2 == 1 { .Text(at, end) } else { .Blob(at, end) }
+    }
+    match kind {
+        0 => .Null
+        7 => .Real(std.f64.from_bits(std.bytes.load_u64_be(bytes, at)))
+        8 => .Int(0)
+        9 => .Int(1)
+        10 | 11 => fail .Damaged
+        _ => {
+            // One to eight bytes of a signed number, highest first.
+            let value: u64 = if bytes[at] >= 128 { std.u64.MAX } else { 0 }
+            for b in bytes[at..at + held_len(kind)] { value = value << 8 | b.to_u64() }
+            .Int(value.to_i64())
+        }
+    }
+}

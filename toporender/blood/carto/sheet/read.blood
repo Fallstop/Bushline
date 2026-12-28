@@ -1,0 +1,57 @@
+namespace carto
+
+/// A style file and its name, for messages.
+pub struct StyleFile { pub name: str, pub text: str }
+
+/// Read and merge style files in order. A key, or a layer id, given twice is an error, as is a field no style has.
+/// An error says which file, and where in it: `hydro.yaml, layers.3.rules.0.when: not text`.
+pub fn StyleSheet.read(files: [StyleFile]) -> StyleSheet fails { StyleError } {
+    let s = StyleSheet {
+        scale: 50_000.0
+        databases: []
+        inks: []
+        palette: []
+        fonts: []
+        symbols: []
+        patterns: []
+        rasters: []
+        layers: []
+    }
+    let options = yaml.Options { allow_duplicate_keys: false, validate_aliases: true }
+    for file in files {
+        let d = yaml.Doc.parse_with(file.text, options) catch {
+            e => fail StyleError { why: "${file.name}, line ${e.line}, column ${e.col}: ${e.msg}" }
+        }
+        let .Some(root) = d.root_id() else { continue }
+        if d.is_null(root) { continue }
+        style_add(mut s, d, root) catch { e => {
+            let place = node_path(d, e.at)
+            fail StyleError { why: "${file.name}${if place.is_empty() { "" } else { ", $place" }}: ${e.why}" }
+        } }
+    }
+    s.databases.sort_by_key { n => n.name.clone() }
+    s.inks.sort_by_key { n => n.name.clone() }
+    s.palette.sort_by_key { n => n.name.clone() }
+    s.fonts.sort_by_key { n => n.name.clone() }
+    s.symbols.sort_by_key { n => n.name.clone() }
+    s.patterns.sort_by_key { n => n.name.clone() }
+    s
+}
+
+priv fn style_add(mut s: StyleSheet, d: yaml.Doc, n: yaml.NodeId) fails { Misfit } {
+    node_only(d, n, ["scale", "databases", "inks", "palette", "fonts", "symbols", "patterns", "rasters", "layers"])?
+    s.scale = node_number_or(d, n, "scale", s.scale)?
+    node_named(d, n, "databases", "database", node_text, mut s.databases)?
+    node_named(d, n, "inks", "ink", node_text, mut s.inks)?
+    node_named(d, n, "palette", "palette colour", node_text, mut s.palette)?
+    node_named(d, n, "fonts", "font", node_text, mut s.fonts)?
+    node_named(d, n, "symbols", "symbol", def_symbol, mut s.symbols)?
+    node_named(d, n, "patterns", "pattern", def_pattern, mut s.patterns)?
+    s.rasters.append_move(node_list(d, n, "rasters", def_raster)?)
+    let .Some(layers) = node_get(d, n, "layers")? else { return }
+    for item in node_items(d, layers)? {
+        let layer = def_layer(d, item)?
+        if s.layers.any({ l => l.id == layer.id }) { fail Misfit { at: item, why: "a layer `${layer.id}` is there already" } }
+        s.layers.push(layer)
+    }
+}

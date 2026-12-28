@@ -1,0 +1,16 @@
+namespace carto
+
+/// A condition on a table's rows, in the words of a style: `type = 'ski_lift' and name is not null`.
+pub struct Filter { priv exprs: Exprs, priv says: u32, priv slots: Vec<u32> }
+
+/// Read a filter for rows that have these columns.
+pub fn Filter.read(source: str, columns: [str]) -> Filter fails { StyleError } {
+    let x = exprs_new()
+    let says = expr_add(mut x, 0, source)?
+    let slots: Vec<u32> = Vec.filled(x.names.len(), 0)
+    find_columns(x, span_of(0, x.names.len()), columns, [], mut slots)?
+    Filter { exprs: x, says, slots }
+}
+
+/// Whether it is true of a row's attributes, one for each column. It is not where the answer is null.
+pub fn Filter.holds(f: Filter, cells: [Value]) -> bool { says_yes(Asked { exprs: f.exprs, slots: f.slots, cells, joined: [] }, f.says) }

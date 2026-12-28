@@ -1,0 +1,52 @@
+namespace carto
+
+priv const HILLS: str = """
+    scale: 50000
+    palette: {brown: '#a05000'}
+    symbols: {tick: {parts: [{d: 'M 0 0 L 0 1', stroke: brown}]}}
+    layers:
+    - id: contours
+      source: land.contour
+      where: height >= 0
+      rules:
+      - {when: kind = 'extra', draw: [{z: 1, line: {color: brown, width: 0.1, dash: [2, 1]}}]}
+      - {when: kind = 'hollow', draw: [{z: 1, line: {color: brown, width: 0.1}}, {z: 1, markers: {symbol: tick, interval: 3}}]}
+      - {when: kind = 'beside', draw: [{z: 1, line: {color: brown, width: 0.1, offset: 0.2}}]}
+      - {draw: [{z: 1, line: {color: brown, width: 0.1}}]}
+    - id: far_contours
+      source: land.contour
+      reach: 5
+      where: kind = 'twice'
+      all: true
+      rules:
+      - {draw: [{z: 1, line: {color: brown, width: 0.1}}]}
+      - {draw: [{z: 1, line: {color: brown, width: 0.1, dash: [1, 1]}}]}
+    - {id: long, source: land.lane, min_length: 3, rules: [{draw: [{z: 1, line: {color: brown, width: 0.1}}]}]}
+    - {id: huts, source: land.hut, snap: {source: land.river, radius: 2, length: '3'}, rules: [{draw: [{z: 1, marker: {symbol: tick}}]}]}
+    - {id: rivers, source: land.river, cut: [{source: land.pond}], rules: [{draw: [{z: 1, line: {color: brown, width: 0.1}}]}]}
+    - {id: ponds, source: land.pond, rules: [{draw: [{z: 1, fill: {color: brown}}]}]}
+    - {id: fields, source: land.field, rules: [{draw: [{z: 1, fill: {color: brown}}]}]}
+    """
+
+priv fn hills() -> Kit fails { StyleError } { Kit.of(StyleSheet.read([StyleFile { name: "a.yaml", text: HILLS.clone() }])?, [], [])? }
+
+test "a table is asked for what lies near if no layer measures its lines or looks for the nearest" {
+    let tables = [(t.database.clone(), t.table.clone(), t.margin) for t in hills()?.near_tables()]
+    // The furthest that any layer reads, on top of 8 mm at 1:50 000. Rivers are read once more, whole, for the huts to snap to.
+    assert tables == [("land", "contour", 650.0), ("land", "river", 400.0), ("land", "field", 400.0)]
+}
+
+test "a row's lines may lack what is far if all rules that draw it only stroke and fill" {
+    let kit = hills()?
+    let tables = kit.near_tables()
+    tables[0].find_columns(kit, ["id", "height", "kind"])?
+    let cases: Vec<(f64, str, bool)> = [
+        (100.0, "plain", true), (100.0, "extra", false), (100.0, "hollow", false), (100.0, "beside", false), (100.0, "twice", false)
+        // Not drawn at all.
+        (-1.0, "extra", true)
+    ]
+    for (height, kind, near) in cases {
+        assert tables[0].draws_near(kit, [.Num(7.0), .Num(height), .Text(kind.clone())]) == near
+    }
+    assert (try tables[0].find_columns(kit, ["id", "kind"])).err() is .Some(e) && e.why == "unknown column `height` (have: id, kind)"
+}

@@ -1,0 +1,12 @@
+namespace carto
+
+/// What packs are compressed with.
+pub shareable service Compressor {
+    /// `raw` as one Zstandard frame that states its length.
+    fn compress(raw: [u8]) -> Vec<u8>
+}
+
+/// `std`'s own compressor: quick, and for a map's tiles some 15 to 35 parts in a hundred larger than the best there is.
+pub layer Compressor.Std: Compressor {
+    fn compress(raw: [u8]) -> Vec<u8> { std.compress.zstd.compress(raw) }
+}

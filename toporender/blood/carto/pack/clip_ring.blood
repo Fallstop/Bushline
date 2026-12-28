@@ -1,0 +1,120 @@
+// Kernel: clip_ring passes over stretches of a ring that lie beyond one side of the box two points at a time.
+// Reference: carto/pack/clip_ring_tests.blood#clip_ring_plain
+// Test: carto/pack/clip_ring_tests.blood#rings are cut as side after side cuts them
+namespace carto
+
+// Sutherland and Hodgman cut a ring by one side of the box after another: west, east, south, north. Here every point goes
+// through all four before the next one does, which gives the same points in the same order. A side forgets all but the
+// first and last points of a stretch beyond it, so the points between those need not be looked at one by one: most of a
+// large polygon, such as the sea, lies far from any one tile.
+
+/// Where a point lies. Beyond two sides, the first of them counts, as that is the one that drops it.
+priv const RING_WITHIN: u64 = 4
+
+/// Which of the eight comparisons for two points settle that both lie in a zone, and what they must say. The bits are
+/// x < min_x and y < min_y of the first point and of the second, then x > max_x and y > max_y.
+priv const RING_CARE: [u32; 5] = [0b0000_0101, 0b0101_0000, 0b0101_1111, 0b1111_0101, 0b1111_1111]
+priv const RING_WANT: [u32; 5] = [0b0000_0101, 0b0101_0000, 0b0000_1010, 0b1010_0000, 0b0000_0000]
+
+/// What each side knows of the points that came to it.
+priv struct RingSides {
+    priv edges: topo.Box
+    priv began: [bool; 4]
+    priv first: [topo.Ground; 4]
+    priv last: [topo.Ground; 4]
+}
+
+/// Append `ring` cut to `b` to `out`. The result may run along the edges of the box, which is harmless for filling.
+/// `ring` may repeat its first point at the end or not.
+pub fn clip_ring(ring: [topo.Ground], b: topo.Box, mut out: Vec<topo.Ground>) {
+    if ring.is_empty() { return }
+    let zone = ring_zone(b, ring[0])
+    if ring_stretch(ring, 1, b, zone) == ring.len() {
+        if zone == RING_WITHIN { clip_copy(ring, mut out) }
+        return
+    }
+    let nowhere = [topo.Ground { x: 0.0, y: 0.0 }; 4]
+    let sides = RingSides { edges: b, began: [false; 4], first: nowhere, last: nowhere }
+    let at: u64 = 0
+    while at < ring.len() {
+        let zone = ring_zone(b, ring[at])
+        let end = ring_stretch(ring, at + 1, b, zone)
+        ring_feed(mut sides, 0, ring[at], mut out)
+        if end > at + 1 {
+            if zone == RING_WITHIN {
+                clip_copy(ring[at + 1..end], mut out)
+                sides.last = [ring[end - 1]; 4]
+            } else {
+                ring_feed(mut sides, 0, ring[end - 1], mut out)
+            }
+        }
+        at = end
+    }
+    // Every side joins its last point to its first, which can still send points on to the sides after it.
+    for side in 0..4 {
+        if sides.began[side] && ring_keeps(b, side, sides.last[side]) != ring_keeps(b, side, sides.first[side]) {
+            let p = ring_crossing(b, side, sides.last[side], sides.first[side])
+            ring_feed(mut sides, side + 1, p, mut out)
+        }
+    }
+}
+
+/// Append `points` to `out`.
+@inline priv fn clip_copy(points: [topo.Ground], mut out: Vec<topo.Ground>) {
+    let from = out.len()
+    out.reserve(points.len())
+    out.items.copy_from_slice(from, points, 0, points.len())
+}
+
+@inline priv fn ring_zone(b: topo.Box, p: topo.Ground) -> u64 {
+    if p.x < b.min_x { 0 } else if p.x > b.max_x { 1 } else if p.y < b.min_y { 2 } else if p.y > b.max_y { 3 } else { RING_WITHIN }
+}
+
+/// The end of the stretch of points from `at` on that lie in `zone`.
+priv fn ring_stretch(ring: [topo.Ground], at: u64, b: topo.Box, zone: u64) -> u64 {
+    let low = std.simd.f64x4.from_array([b.min_x, b.min_y, b.min_x, b.min_y])
+    let high = std.simd.f64x4.from_array([b.max_x, b.max_y, b.max_x, b.max_y])
+    let (care, want) = (RING_CARE[zone], RING_WANT[zone])
+    let i = at
+    while i + 2 <= ring.len() {
+        let v = std.simd.f64x4.from_array([ring[i].x, ring[i].y, ring[i + 1].x, ring[i + 1].y])
+        let told = (v < low).bitmask() | (v > high).bitmask() << 4
+        if told & care != want { break }
+        i += 2
+    }
+    while i < ring.len() && ring_zone(b, ring[i]) == zone { i += 1 }
+    i
+}
+
+/// Bring `p` to `side` and those after it.
+priv fn ring_feed(mut sides: RingSides, side: u64, p: topo.Ground, mut out: Vec<topo.Ground>) {
+    let b = sides.edges
+    for s in side..4 {
+        let keep = ring_keeps(b, s, p)
+        if !sides.began[s] {
+            sides.began[s] = true
+            sides.first[s] = p
+        } else {
+            let last = sides.last[s]
+            if ring_keeps(b, s, last) != keep { ring_feed(mut sides, s + 1, ring_crossing(b, s, last, p), mut out) }
+        }
+        sides.last[s] = p
+        if !keep { return }
+    }
+    out.push(p)
+}
+
+@inline priv fn ring_keeps(b: topo.Box, side: u64, p: topo.Ground) -> bool {
+    match side { 0 => p.x >= b.min_x, 1 => p.x <= b.max_x, 2 => p.y >= b.min_y, _ => p.y <= b.max_y }
+}
+
+/// Where the way from `a` to `c` crosses the line of a side.
+@inline priv fn ring_crossing(b: topo.Box, side: u64, a: topo.Ground, c: topo.Ground) -> topo.Ground {
+    let t = match side {
+        0 => (b.min_x - a.x) / (c.x - a.x)
+        1 => (b.max_x - a.x) / (c.x - a.x)
+        2 => (b.min_y - a.y) / (c.y - a.y)
+        _ => (b.max_y - a.y) / (c.y - a.y)
+    }
+    topo.Ground { x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t }
+}

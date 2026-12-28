@@ -1,0 +1,89 @@
+namespace tool
+
+/// What a pack is to cover: the ground of some sheets, and areas given by their corners. They may overlap.
+pub struct Coverage { priv areas: Vec<topo.Box> }
+
+pub fn PackArgs.coverage(a: PackArgs, session: Session) -> Coverage
+needs { std.sys.Fs } fails { std.sys.IoError, carto.SourceError, Trouble }
+{
+    let codes = if a.all_sheets { linz.Sheet.codes(session.folders.sheets)? } else { a.sheets.clone() }
+    if a.sheet is .Some(code) { codes.push(code.clone()) }
+    if codes.is_empty() { fail Trouble { why: "there is no sheet in ${session.folders.sheets}" } }
+    let areas: Vec<topo.Box> = []
+    for code in codes {
+        let window = session.window_of(code, a.window)?
+        if window.width == 0 || window.height == 0 { fail Trouble { why: "a window of ${window.width} by ${window.height} pixels has nothing in it" } }
+        areas.push(window.view(session, 1.0)?.ground(session.kit.metres_per_mm))
+    }
+    areas.append_move(extent_areas(a.extents)?)
+    Coverage { areas }
+}
+
+/// The areas that `--extents` gives.
+priv fn extent_areas(numbers: [f64]) -> Vec<topo.Box> fails { Trouble } {
+    if numbers.len() % 4 != 0 { fail Trouble { why: "--extents takes four numbers for each area" } }
+    let areas: Vec<topo.Box> = []
+    for i in 0..numbers.len() / 4 {
+        let b = topo.Box { min_x: numbers[4 * i], min_y: numbers[4 * i + 1], max_x: numbers[4 * i + 2], max_y: numbers[4 * i + 3] }
+        if !(b.min_x < b.max_x && b.min_y < b.max_y) { fail Trouble { why: "--extents takes minx,miny,maxx,maxy for each area, in this order" } }
+        areas.push(b)
+    }
+    areas
+}
+
+/// The tiles that some of the ground lies on, by row, then column.
+pub fn Coverage.tiles(c: Coverage, grid: topo.TileGrid) -> Vec<topo.Key> fails { Trouble } {
+    let keys: Vec<topo.Key> = []
+    for area in c.areas {
+        if grid.range(area).is_none() {
+            fail Trouble { why: "an area of ${fixed(area.max_x - area.min_x, 0)} by ${fixed(area.max_y - area.min_y, 0)} m takes too many tiles, or none; choose another --tile-size" }
+        }
+        let touched: Vec<topo.Key> = []
+        grid.cover(area, mut touched)
+        for key in touched { if shares_ground(carto.tile_ground(grid, key.x, key.y), area) { keys.push(key) } }
+    }
+    keys.sort_by_key(|k| (k.y, k.x))
+    keys.dedup()
+    keys
+}
+
+/// Whether two boxes have more in common than an edge.
+priv fn shares_ground(a: topo.Box, b: topo.Box) -> bool {
+    a.min_x < b.max_x && a.max_x > b.min_x && a.min_y < b.max_y && a.max_y > b.min_y
+}
+
+/// The box round all of it.
+pub fn Coverage.extent(c: Coverage) -> topo.Box {
+    let all = c.areas[0]
+    for b in c.areas {
+        all = topo.Box {
+            min_x: all.min_x.min(b.min_x), min_y: all.min_y.min(b.min_y), max_x: all.max_x.max(b.max_x), max_y: all.max_y.max(b.max_y)
+        }
+    }
+    all
+}
+
+/// Square metres, those that several areas share counted once.
+pub fn Coverage.square_metres(c: Coverage) -> f64 {
+    let edges: Vec<f64> = []
+    for b in c.areas {
+        edges.push(b.min_x)
+        edges.push(b.max_x)
+    }
+    edges.sort()
+    edges.dedup()
+    let sum = 0.0f64
+    // Between two edges the areas that reach across are all there is.
+    for i in 1..edges.len() {
+        let (west, east) = (edges[i - 1], edges[i])
+        let across = [(b.min_y, b.max_y) for b in c.areas if b.min_x < east && b.max_x > west]
+        across.sort_by_key(|span| span.0)
+        let (length, end) = (0.0f64, -std.f64.INFINITY)
+        for (from, to) in across {
+            length += (to - from.max(end)).max(0.0)
+            end = end.max(to)
+        }
+        sum += (east - west) * length
+    }
+    sum
+}

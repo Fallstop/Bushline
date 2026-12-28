@@ -1,0 +1,289 @@
+namespace linz
+
+// The TIFFs that LINZ publishes: little-endian, samples of eight bits side by side in strips or tiles, packed not at
+// all, by deflate or by zstd. Overviews, which follow as further directories, are not read.
+
+@derive(Copy, Eq, Show)
+priv enum TiffError {
+    /// Not a little-endian classic TIFF.
+    NotTiff
+    /// Something lies outside the file, or a block unpacks to less than its pixels.
+    Damaged
+    /// A way of packing that LINZ does not use.
+    Compression(u32)
+    /// Samples of another number, size or meaning, in separate planes, or predicted in another way.
+    Layout
+    /// No place on the ground, or pixels that are not square.
+    Ground
+    /// A window that is partly outside the picture.
+    Window
+}
+
+@derive(Copy, Eq)
+priv enum Packing { Plain, Deflate, Zstd }
+
+/// What a TIFF says of itself.
+priv struct Tiff {
+    width: u32
+    height: u32
+    /// Bytes of a pixel: 1 for grey, 3 for colour.
+    samples: u32
+    /// NZTM of the outer corner of the first pixel.
+    origin: topo.Ground
+    /// Metres on the ground to a pixel.
+    pixel: f64
+    /// The text beside the projection. Topo50 sheets begin it with their edition, up to a `|`.
+    note: str
+    packing: Packing
+    /// Whether each sample is stored as what it adds to the pixel before.
+    sums: bool
+    /// Pixels of a block; a strip is as wide as the picture.
+    block: (u32, u32)
+    tiled: bool
+    /// Where each block lies in the file.
+    starts: Vec<u64>
+    lens: Vec<u64>
+}
+
+/// Scratch for unpacking blocks.
+pub struct TiffScratch {
+    priv block: Vec<u8>
+    priv zstd: std.compress.zstd.DecompressScratch
+    priv deflate: std.compress.deflate.InflateScratch
+}
+
+pub fn TiffScratch.new() -> TiffScratch {
+    TiffScratch {
+        block: []
+        zstd: std.compress.zstd.DecompressScratch.new()
+        deflate: std.compress.deflate.InflateScratch.new()
+    }
+}
+
+priv fn tiff_trouble(e: TiffError) -> str {
+    match e {
+        .NotTiff => "not a TIFF of the kind LINZ writes"
+        .Damaged => "the file is damaged"
+        .Compression(way) => "pixels packed in way $way, which is not read"
+        .Layout => "samples of an unexpected number, size or order"
+        .Ground => "no place on the ground, or pixels that are not square"
+        .Window => "the window reaches outside the picture"
+    }
+}
+
+/// Read what the file at `path` says of itself, which must have `samples` for each pixel.
+priv fn tiff_open(path: str, samples: u32) -> Tiff needs { std.sys.Fs } fails { carto.SourceError } {
+    file_with(path) { file =>
+        let t = tiff_read(file)?
+        if t.samples != samples { fail TiffError.Layout }
+        t
+    } catch {
+        std.sys.IoError { kind, .. } => fail carto.SourceError { why: "$path: $kind" }
+        e => fail carto.SourceError { why: "$path: ${tiff_trouble(e)}" }
+    }
+}
+
+/// The pixels of a window of the file at `path`, whose head is `t`.
+priv fn tiff_window(
+    path: str, t: Tiff, w: TiffWindow, mut scratch: TiffScratch, mut out: Vec<u8>
+) needs { std.sys.Fs } fails { carto.SourceError } {
+    file_with(path) { file => tiff_pixels(t, file, w, mut scratch, mut out)? } catch {
+        std.sys.IoError { kind, .. } => fail carto.SourceError { why: "$path: $kind" }
+        e => fail carto.SourceError { why: "$path: ${tiff_trouble(e)}" }
+    }
+}
+
+/// The ground a picture covers.
+priv fn tiff_ground(t: Tiff) -> topo.Box {
+    topo.Box {
+        min_x: t.origin.x
+        min_y: t.origin.y - t.height.to_f64() * t.pixel
+        max_x: t.origin.x + t.width.to_f64() * t.pixel
+        max_y: t.origin.y
+    }
+}
+
+/// A directory: `count` entries of twelve bytes from `from`.
+@derive(Copy)
+priv struct TiffTags { file: [u8], from: u64, count: u64 }
+
+/// An entry of a directory: `count` values of `kind`, at `at` in the file.
+@derive(Copy)
+priv struct TiffTag { kind: u16, count: u64, at: u64 }
+
+/// Read the first directory of the TIFF whose bytes are `file`.
+priv fn tiff_read(file: [u8]) -> Tiff fails { TiffError } {
+    if file.len() < 8 || !file.starts_with(b"II\x2a\x00") { fail .NotTiff }
+    let at = std.bytes.load_u32_le(file, 4).to_u64()
+    if at + 2 > file.len() { fail .Damaged }
+    let count = std.bytes.load_u16_le(file, at).to_u64()
+    if at + 2 + 12 * count > file.len() { fail .Damaged }
+    let tags = TiffTags { file, from: at + 2, count }
+    let (width, height) = (tiff_one(tags, 256, 0)?.to_u32(), tiff_one(tags, 257, 0)?.to_u32())
+    let samples = tiff_one(tags, 277, 1)?.to_u32()
+    if width == 0 || height == 0 { fail .Layout }
+    // What the samples mean: 1 is grey from black to white, 2 red, green and blue.
+    let meaning = tiff_one(tags, 262, 0)?
+    if !(samples == 1 && meaning == 1 || samples == 3 && meaning == 2) { fail .Layout }
+    let .Some(bits) = tiff_tag(tags, 258)? else { fail .Layout }
+    for i in 0..bits.count { if tiff_whole(file, bits, i)? != 8 { fail .Layout } }
+    // Planes: 1 is pixels side by side. Prediction: 1 is none, 2 the pixel before.
+    let predictor = tiff_one(tags, 317, 1)?
+    if tiff_one(tags, 284, 1)? != 1 || predictor != 1 && predictor != 2 { fail .Layout }
+    let packing: Packing = match tiff_one(tags, 259, 1)? {
+        1 => .Plain
+        8 | 32946 => .Deflate
+        50000 => .Zstd
+        other => fail .Compression(other.to_u32())
+    }
+    let tiled = tiff_tag(tags, 322)? is .Some(_)
+    let block = if tiled {
+        (tiff_one(tags, 322, 0)?.to_u32(), tiff_one(tags, 323, 0)?.to_u32())
+    } else {
+        (width, std.num.min(tiff_one(tags, 278, height.to_u64())?, height.to_u64()).to_u32())
+    }
+    if block.0 == 0 || block.1 == 0 { fail .Layout }
+    let blocks = tiff_parts(width, block.0).to_u64() * tiff_parts(height, block.1).to_u64()
+    let starts = tiff_wholes(file, tiff_tag(tags, if tiled { 324 } else { 273 })?, blocks)?
+    let lens = tiff_wholes(file, tiff_tag(tags, if tiled { 325 } else { 279 })?, blocks)?
+    let (.Some(scale), .Some(tie)) = (tiff_tag(tags, 33550)?, tiff_tag(tags, 33922)?) else { fail .Ground }
+    if scale.count < 2 || tie.count < 6 { fail .Ground }
+    let pixel = tiff_double(file, scale, 0)?
+    if !pixel.is_finite() || pixel <= 0.0 || tiff_double(file, scale, 1)? != pixel { fail .Ground }
+    // The tie says where on the ground some place in the picture is.
+    let origin = topo.Ground {
+        x: tiff_double(file, tie, 3)? - tiff_double(file, tie, 0)? * pixel
+        y: tiff_double(file, tie, 4)? + tiff_double(file, tie, 1)? * pixel
+    }
+    if !origin.x.is_finite() || !origin.y.is_finite() { fail .Ground }
+    let note = ""
+    if tiff_tag(tags, 34737)? is .Some(t) && t.kind == 2 { note = std.text.from_utf8_lossy(file[t.at..t.at + t.count]) }
+    Tiff { width, height, samples, origin, pixel, note, packing, sums: predictor == 2, block, tiled, starts, lens }
+}
+
+/// How many blocks of `each` pixels it takes to cover `len`.
+priv fn tiff_parts(len: u32, each: u32) -> u32 { len / each + (if len % each == 0 { 0 } else { 1 }) }
+
+/// The entry for `tag`, whose values lie inside the file.
+priv fn tiff_tag(d: TiffTags, tag: u16) -> Option<TiffTag> fails { TiffError } {
+    let file = d.file
+    for i in 0..d.count {
+        let e = d.from + 12 * i
+        if std.bytes.load_u16_le(file, e) != tag { continue }
+        let kind = std.bytes.load_u16_le(file, e + 2)
+        let count = std.bytes.load_u32_le(file, e + 4).to_u64()
+        let len = count * tiff_size(kind)
+        // Up to four bytes lie in the entry itself.
+        let at = if len <= 4 { e + 8 } else { std.bytes.load_u32_le(file, e + 8).to_u64() }
+        if at + len > file.len() { fail .Damaged }
+        return .Some(TiffTag { kind, count, at })
+    }
+    .None
+}
+
+/// The first whole number of `tag`, or `otherwise` where the tag is left out.
+priv fn tiff_one(d: TiffTags, tag: u16, otherwise: u64) -> u64 fails { TiffError } {
+    match tiff_tag(d, tag)? { .Some(t) => tiff_whole(d.file, t, 0)?, .None => otherwise }
+}
+
+/// Bytes of a value: a byte or letter, a short, a long, a double. None else is read.
+priv fn tiff_size(kind: u16) -> u64 {
+    match kind { 1 | 2 => 1, 3 => 2, 4 => 4, 12 => 8, _ => 0 }
+}
+
+priv fn tiff_whole(file: [u8], t: TiffTag, i: u64) -> u64 fails { TiffError } {
+    if i >= t.count { fail .Damaged }
+    match t.kind {
+        1 => file[t.at + i].to_u64()
+        3 => std.bytes.load_u16_le(file, t.at + 2 * i).to_u64()
+        4 => std.bytes.load_u32_le(file, t.at + 4 * i).to_u64()
+        _ => fail .Damaged
+    }
+}
+
+priv fn tiff_double(file: [u8], t: TiffTag, i: u64) -> f64 fails { TiffError } {
+    if i >= t.count || t.kind != 12 { fail .Damaged }
+    std.f64.from_bits(std.bytes.load_u64_le(file, t.at + 8 * i))
+}
+
+priv fn tiff_wholes(file: [u8], tag: Option<TiffTag>, count: u64) -> Vec<u64> fails { TiffError } {
+    let .Some(t) = tag else { fail .Damaged }
+    if t.count < count { fail .Damaged }
+    [tiff_whole(file, t, i)? for i in 0..count]
+}
+
+@derive(Copy, Eq, Show)
+priv struct TiffWindow { x: u32, y: u32, width: u32, height: u32 }
+
+/// The pixels of a window, row by row, in place of what `out` held.
+priv fn tiff_pixels(t: Tiff, file: [u8], w: TiffWindow, mut scratch: TiffScratch, mut out: Vec<u8>) fails { TiffError } {
+    let TiffWindow { x, y, width, height } = w
+    out.clear()
+    let (right, below) = (x.to_u64() + width.to_u64(), y.to_u64() + height.to_u64())
+    if right > t.width.to_u64() || below > t.height.to_u64() { fail .Window }
+    let each = t.samples.to_u64()
+    let row = width.to_u64() * each
+    out.resize_u8(row * height.to_u64(), 0)
+    if out.is_empty() { return }
+    let across = tiff_parts(t.width, t.block.0)
+    for by in y / t.block.1..=(below - 1).to_u32() / t.block.1 {
+        for bx in x / t.block.0..=(right - 1).to_u32() / t.block.0 {
+            let (left, top) = (bx.to_u64() * t.block.0.to_u64(), by.to_u64() * t.block.1.to_u64())
+            let pixels = tiff_block(t, file, (by * across + bx).to_u64(), top, mut scratch)?
+            let (from, to) = (std.num.max(left, x.to_u64()), std.num.min(left + t.block.0.to_u64(), right))
+            for r in std.num.max(top, y.to_u64())..std.num.min(top + t.block.1.to_u64(), below) {
+                let source = ((r - top) * t.block.0.to_u64() + from - left) * each
+                out.copy_from_slice((r - y.to_u64()) * row + (from - x.to_u64()) * each, pixels, source, (to - from) * each)
+            }
+        }
+    }
+}
+
+/// The unpacked pixels of block `i`, whose first row is `top`.
+priv fn tiff_block(
+    t: Tiff, file: [u8], i: u64, top: u64, mut scratch: TiffScratch
+) -> [u8] from { file, scratch } fails { TiffError } {
+    let (at, len) = (t.starts[i], t.lens[i])
+    if at + len > file.len() { fail .Damaged }
+    // A tile is whole even where it hangs over the picture's edge, and a strip ends there.
+    let rows = if t.tiled { t.block.1.to_u64() } else { std.num.min(t.block.1.to_u64(), t.height.to_u64() - top) }
+    let row = t.block.0.to_u64() * t.samples.to_u64()
+    let packed = file[at..at + len]
+    if t.packing == .Plain && !t.sums {
+        if len < rows * row { fail .Damaged }
+        return packed
+    }
+    scratch.block.clear()
+    match t.packing {
+        .Plain => scratch.block.push_bytes(packed)
+        .Deflate => {
+            let options = std.compress.deflate.Options { max_out: rows * row, size_hint: rows * row }
+            let _ = std.compress.deflate.inflate_zlib_with_scratch_into(
+                packed, options, mut scratch.deflate, mut scratch.block
+            ) catch { _ => fail .Damaged }
+        }
+        .Zstd => {
+            let _ = std.compress.zstd.decompress_with_scratch_into(
+                packed, rows * row, mut scratch.zstd, mut scratch.block
+            ) catch { _ => fail .Damaged }
+        }
+    }
+    if scratch.block.len() < rows * row { fail .Damaged }
+    if t.sums {
+        for r in 0..rows { tiff_sum(mut scratch.block.slice_mut(r * row, (r + 1) * row), t.samples.to_u64()) }
+    }
+    scratch.block[..]
+}
+
+/// Turn differences into samples, of which a pixel has `each`.
+@overflow(wrap) priv fn tiff_sum(mut row: [u8], each: u64) {
+    for c in 0..each {
+        let sum: u8 = 0
+        let i = c
+        while i < row.len() {
+            sum += row[i]
+            row[i] = sum
+            i += each
+        }
+    }
+}

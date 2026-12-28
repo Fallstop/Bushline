@@ -1,0 +1,122 @@
+namespace tool
+
+/// The blocks that a crew is to make, and how far it is.
+pub struct Work {
+    pub plan: PackPlan
+    pub folder: WorkFolder
+    /// Those blocks, by their place in the plan.
+    pub pending: Vec<u64>
+    /// The clock when the build began.
+    pub began: u64
+    /// Their tiles, each with its block's place in `pending`.
+    priv jobs: Vec<(u64, topo.Key)>
+    priv next: Atomic<u64>
+    priv done: Atomic<u64>
+    priv stopped: Atomic<bool>
+}
+
+/// What is left to do of a plan when `folder` has some of its blocks already.
+pub fn Work.of(move plan: PackPlan, move folder: WorkFolder, began: u64) -> Work needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (pending, jobs) = (Vec<u64>.new(), Vec<(u64, topo.Key)>.new())
+    for i in 0..plan.blocks.len() {
+        if std.sys.Fs.exists(folder.block(plan.blocks[i]))? { continue }
+        for key in plan.blocks[i].tiles { jobs.push((pending.len(), key)) }
+        pending.push(i)
+    }
+    Work { plan, folder, pending, began, jobs, next: Atomic.new(0), done: Atomic.new(0), stopped: Atomic.new(false) }
+}
+
+/// How many tiles of full detail there are to make.
+pub fn Work.tiles(w: Work) -> u64 { w.jobs.len() }
+
+/// For each block to make, a box round the ground of its tiles.
+pub fn Work.grounds(w: Work) -> Vec<topo.Box> {
+    let grounds: Vec<topo.Box> = []
+    for i in w.pending {
+        let tiles = [carto.tile_ground(w.plan.grid(0), key.x, key.y) for key in w.plan.blocks[i].tiles]
+        let all = tiles[0]
+        for t in tiles {
+            for corner in [topo.Ground { x: t.min_x, y: t.min_y }, topo.Ground { x: t.max_x, y: t.max_y }] { all = all.including(corner) }
+        }
+        grounds.push(all)
+    }
+    grounds
+}
+
+/// The blocks to make, for all workers together. End them with `close_blocks`.
+pub fn Work.open_blocks(w: Work) -> Vec<Mutex<OpenBlock>> {
+    let blocks = Vec.new_linear<Mutex<OpenBlock>>()
+    for i in w.pending { blocks.push_linear(Mutex.new(OpenBlock.new(w.plan.blocks[i].tiles, w.plan.block_top()))) }
+    blocks
+}
+
+pub fn close_blocks(move blocks: Vec<Mutex<OpenBlock>>) {
+    Vec.drain_with(move blocks) { move b =>
+        let _ = Mutex.into_inner(move b)
+    }
+}
+
+/// Do a worker's share of the tiles, and answer what went wrong, if anything did. Then the others stop too.
+pub fn Work.share(w: Work, kit: carto.Kit, layers: [str], blocks: Vec<Mutex<OpenBlock>>) -> Option<str>
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, carto.Features, carto.Tints, carto.Compressor }
+{
+    let bench = TileBench.new()
+    while !w.stopped.load(.Relaxed) {
+        let i = w.next.fetch_add(1, .Relaxed)
+        if i >= w.jobs.len() { break }
+        let (at, key) = w.jobs[i]
+        try { crew_tile(w, mut bench, kit, layers, at, key, blocks)? } catch {
+            std.sys.IoError { path, kind } => return .Some(w.stop(key, "$path: $kind"))
+            carto.SourceError { why } => return .Some(w.stop(key, why))
+            carto.StyleError { why } => return .Some(w.stop(key, "the style: $why"))
+            e => return .Some(w.stop(key, "the style's fonts: $e"))
+        }
+    }
+    .None
+}
+
+/// Have every worker stop after its tile, because this one could not be made.
+pub fn Work.stop(w: Work, key: topo.Key, why: str) -> str {
+    w.stopped.store(true, .Relaxed)
+    "tile ${key.x},${key.y}: $why"
+}
+
+/// Make a tile of full detail, the overviews that wanted only that one, and the file of its block if that is all.
+priv fn crew_tile(
+    w: Work, mut bench: TileBench, kit: carto.Kit, layers: [str], at: u64, first: topo.Key, blocks: Vec<Mutex<OpenBlock>>
+)
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, carto.Features, carto.Tints, carto.Compressor }
+fails { carto.SourceError, carto.StyleError, carto.FontError, std.sys.IoError }
+{
+    let used = carto.GlyphsUsed.new()
+    let key = first
+    let scene: Option<carto.Scene> = .Some(bench.tile(kit, layers, carto.tile_ground(w.plan.grid(0), key.x, key.y), mut used)?)
+    // Scenes are handed on before anything is compressed, since that takes long and others may wait for them.
+    let made: Vec<(topo.Key, Option<std.bytes.Bytes>)> = []
+    loop {
+        let stored = key.level == 0 || w.plan.stores(key.level)
+        made.push((key, if stored && scene is .Some(s) { .Some(raw_tile(s, w.plan, key)) } else { .None }))
+        if key.level == w.plan.block_top() { break }
+        let .Some(family) = blocks[at].with { mut b => b.gather(key, move scene) } else { break }
+        scene = bench.above(family, w.plan.tile_size, kit.sizes())
+        key = key_above(key)
+    }
+    for (tile, raw) in made {
+        let packed: Option<carto.PackedTile> =
+            if raw is .Some(r) { .Some(carto.PackedTile { key: tile, block: carto.Compressor.compress(r) }) } else { .None }
+        if blocks[at].with({ mut b => b.settle(move packed, used) }) is .Some(all) { crew_block(w, kit, w.plan.blocks[w.pending[at]], all)? }
+    }
+}
+
+/// Write a finished block, and say how far the crew is.
+priv fn crew_block(w: Work, kit: carto.Kit, block: PackBlock, done: DoneBlock)
+needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, carto.Compressor } fails { carto.FontError, std.sys.IoError }
+{
+    carto.write_block(w.folder.block(block), carto.pack_style(kit, done.used)?, done.tiles)?
+    let blocks = w.done.fetch_add(1, .Relaxed) + 1
+    let started = std.num.min(w.next.load(.Relaxed), w.jobs.len())
+    let seconds = (std.sys.Clock.now() - w.began).to_f64() / 1e9
+    let left = seconds / std.num.max(started, 1).to_f64() * (w.jobs.len() - started).to_f64()
+    let far = "$blocks/${w.pending.len()} blocks, $started/${w.jobs.len()} tiles started"
+    say("block ${block.x},${block.y}: ${done.tiles.len()} tiles; $far, ${fixed(seconds, 0)} s, ${fixed(left, 0)} s to go")
+}

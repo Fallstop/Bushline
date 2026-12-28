@@ -1,0 +1,41 @@
+namespace carto
+
+/// Lines, rings and polygons stored flat: a run is a span of `points`, a polygon a span of `runs`, its outer ring
+/// first. Emptied and refilled, it keeps its storage.
+pub struct Shapes {
+    pub points: Vec<topo.Ground>
+    pub runs: Vec<topo.Span>
+    pub polygons: Vec<topo.Span>
+}
+
+pub fn Shapes.new() -> Shapes { Shapes { points: [], runs: [], polygons: [] } }
+
+pub fn Shapes.clear(mut s: Shapes) {
+    s.points.clear()
+    s.runs.clear()
+    s.polygons.clear()
+}
+
+/// The points of run `i`.
+@inline pub fn Shapes.run(s: Shapes, i: u32) -> [topo.Ground] {
+    let span = s.runs[i.to_u64()]
+    s.points.view_of()[span.start.to_u64()..span.end.to_u64()]
+}
+
+/// Close the run that began when `points` was `from` long.
+@inline pub fn Shapes.end_run(mut s: Shapes, from: u64) { s.runs.push(span_of(from, s.points.len())) }
+
+/// Close the polygon that began when `runs` was `from` long.
+@inline pub fn Shapes.end_polygon(mut s: Shapes, from: u64) { s.polygons.push(span_of(from, s.runs.len())) }
+
+@inline priv fn span_of(start: u64, end: u64) -> topo.Span { topo.Span { start: start.to_u32(), end: end.to_u32() } }
+
+/// A point on paper, millimetres with y down, or in a font's units with y up.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: f64, pub y: f64 }
+
+/// An outline: verbs, and their nodes in order. `topo.Verb.nodes` says how many each takes.
+@derive(Eq)
+pub struct Path { pub verbs: Vec<topo.Verb>, pub nodes: Vec<Spot> }
+
+pub fn Path.new() -> Path { Path { verbs: [], nodes: [] } }

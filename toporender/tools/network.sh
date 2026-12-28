@@ -17,15 +17,15 @@ publish=1
 doc=${BUSHLINE_DOC_TRACKS:-$(ls -d ../data/doc-national/out/*/doc-tracks.geojson 2>/dev/null | sort | tail -1)}
 [[ -n $doc && -e $doc ]] || { echo "no DOC tracks: set BUSHLINE_DOC_TRACKS (see docs/doc-national.md)" >&2; exit 1; }
 
-cargo build --release -p topo-cli
+tools/build.sh topo
 mkdir -p "$build" "$packs"
 net="$build/nz-network.tnk"
-./target/release/topo network --doc "$doc" -o "$net"
+./out/bin/topo network --doc "$doc" -o "$net"
 
 # Before anything is published: every tile decodes, and a route that needs
 # city streets, a park track and no motorway still comes out followed.
-./target/release/topo net-info "$net"
-check=$(./target/release/topo route --net "$net" --from=-36.8485,174.7622 --to=-36.9000,174.7830)
+./out/bin/topo net-info "$net"
+check=$(./out/bin/topo route --net "$net" --from=-36.8485,174.7622 --to=-36.9000,174.7830)
 echo "$check" | head -1
 km=$(echo "$check" | head -1 | cut -d' ' -f1)
 if grep -qE 'straight:|motorway' <<<"$check" || ! python3 -I -c 'import sys; sys.exit(not 7 < float(sys.argv[1]) < 12)' "$km"; then

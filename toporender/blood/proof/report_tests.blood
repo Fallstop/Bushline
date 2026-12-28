@@ -1,0 +1,59 @@
+namespace proof
+
+test "windows spread over a sheet" {
+    assert spread(5671, 8505, 800, 600, 3) == [(811, 790), (2435, 4698), (4059, 2283)]
+}
+
+test "sheets of the latest year, spread over all of them" {
+    let sheets = [
+        ("BC01", "Edition 1.05 Published 2024"), ("AZ30", "Edition 2.01 Published 2024 Revised"), ("BQ31", "Published 2023")
+        ("BD02", "Published 2024"), ("BE03", "Published 2024"), ("XX00", "no year")
+    ]
+    assert newest(sheets, 2) == ["AZ30", "BD02"]
+    assert newest(sheets, 9) == ["AZ30", "BC01", "BD02", "BE03"]
+}
+
+test "an edition without a year in figures counts as the oldest" {
+    let sheets = [("A", "Published 2é24"), ("B", "Published 199"), ("C", "Published in 2030"), ("D", "Published 2019")]
+    assert newest(sheets, 4) == ["D"]
+    assert newest(sheets[..3], 4) == ["A", "B", "C"]
+    assert newest([], 4).is_empty()
+}
+
+priv fn scored(x: u32, mae: f64, bad32: f64, bad64: f64, move worst_classes: Vec<ClassError>) -> Scored {
+    let score = Score { width: 800, height: 600, mae, bad32, bad64, worst_classes: move worst_classes }
+    Scored { sheet: "BP25", edition: "Edition 1.05", x, y: 20, panel: "BP25-$x/panel.png", score: move score }
+}
+
+test "the page holds the means, the classes and a row to a window" {
+    let road = ClassError { class: "road", share: 0.75, pixels: 30 }
+    let hut = ClassError { class: "hut", share: 0.25, pixels: 10 }
+    let r = Report {
+        width: 800, height: 600, sheets: 1
+        windows: [scored(10, 4.0, 0.05, 0.01, [move road, move hut]), scored(30, 5.0, 0.07, 0.02, [ClassError { class: "hut", share: 1.0, pixels: 40 }])]
+    }
+    let page = r.html()
+    assert page.contains("<p>2 windows of 800x600 px over 1 sheets. Mean absolute error <b>4.50</b> levels; pixels off by more than 32 levels <b>6.00%</b>, more than 64 <b>1.50%</b>")
+    assert page.contains("<th>Share</th></tr><tr><td>hut</td><td>62.5%</td></tr><tr><td>road</td><td>37.5%</td></tr></table>")
+    assert page.contains("<tr><td>BP25<br><small>Edition 1.05</small></td><td>10,20</td><td>4.00</td><td>5.00%</td><td>1.00%</td><td><small>road 75%, hut 25%</small></td><td><a href=\"BP25-10/panel.png\"><img loading=\"lazy\" src=\"BP25-10/panel.png\"></a></td></tr>")
+    assert r.means().line() == "mae 4.50  bad>32 6.00%  bad>64 1.50%"
+}
+
+test "a report of no windows is a page too" {
+    let page = Report { width: 800, height: 600, sheets: 0, windows: [] }.html()
+    assert page.contains("<p>0 windows of 800x600 px over 0 sheets. Mean absolute error <b>0.00</b>")
+}
+
+test "the page's halves go to the even digit" {
+    let r = Report { width: 8, height: 1, sheets: 1, windows: [scored(1, 0.125, 0.00125, 0.0, [ClassError { class: "a", share: 0.125, pixels: 1 }, ClassError { class: "b", share: 0.875, pixels: 7 }])] }
+    assert r.html().contains("<td>0.12</td><td>0.12%</td><td>0.00%</td><td><small>a 12%, b 88%</small></td>")
+}
+
+test "the page names thirty classes, and three to a window" {
+    // The last of these names comes first in the window.
+    let classes = [ClassError { class: "c${45 - i}", share: 1.0 / 35.0, pixels: 1 } for i in 0..35u64]
+    let page = Report { width: 8, height: 1, sheets: 1, windows: [scored(1, 1.0, 1.0, 1.0, move classes)] }.html()
+    assert page.contains("<th>Share</th></tr><tr><td>c11</td><td>2.9%</td></tr><tr><td>c12</td>")
+    assert page.contains("<td>c40</td>") && !page.contains("<td>c41</td>")
+    assert page.contains("<small>c45 3%, c44 3%, c43 3%</small>")
+}

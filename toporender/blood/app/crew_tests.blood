@@ -1,0 +1,269 @@
+namespace app
+
+/// A crew for one pack whose workers have not begun, and the hand of the first.
+priv fn kit_crew(l: Layer, state: Shared<Mutex<ShamState>>) -> (Crew, Hand) needs { Around } {
+    let packs = LayerPacks { main: .Some(kit_pack(1, 50.0)), overview: .None }
+    let crew = crew_hire(l.core, packs, 1)
+    packs_release(move packs)
+    let handle = state.with_mutex { mut s => std.mem.take(mut s.started) }[0]
+    let _ = sham_told(state)
+    (move crew, std.hot.box_into_inner<Hand>(handle))
+}
+
+priv fn kit_bench(h: Hand) -> Bench needs { Renderer } { std.hot.box_into_inner<Bench>(bench_open(h)) }
+
+test "jobs come in order, and a worker that has waited long enough hears of it" {
+    let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
+    assert jobs.send(.Free(1)).is_ok() && jobs.send(.Free(2)).is_ok()
+    jobs.with_receiver { mine =>
+        assert jobs_next(mine, .None) is .Job(.Free(1))
+        assert jobs_next(mine, .Some(1_000_000)) is .Job(.Free(2))
+        assert jobs_next(mine, .Some(1_000_000)) is .Idle
+    }
+    jobs.close_drain { move _ => () }
+}
+
+priv linear struct Waiting { jobs: std.sync.Receiver<Job>, patience: Option<u64> }
+
+/// Whether all it hears of is that the queue closed.
+priv fn waiting_run(move w: Waiting) -> bool {
+    let Waiting { jobs, patience } = move w
+    let closed = jobs_next(jobs, patience) is .Closed
+    jobs.release()
+    closed
+}
+
+test "every waiting worker goes home when the queue closes" {
+    let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
+    let waiting = Vec.new_linear<std.sys.Thread<bool>>()
+    let home: u32 = 0
+    provide { std.sys.Threads.Live } {
+        for patience in [Option<u64>.None, .None, .Some(60_000_000_000)] {
+            let mine = jobs.with_receiver { r => r.share() }
+            match std.sys.Thread.spawn(Waiting { jobs: move mine, patience }, { move w => waiting_run(move w) }) {
+                .Ok(thread) => waiting.push_linear(move thread)
+                .Err(refused) => {
+                    let Waiting { jobs, .. } = move refused.arg
+                    jobs.release()
+                }
+            }
+        }
+        jobs.close_drain { move _ => () }
+        waiting.drain_with { move thread => if std.sys.Thread.join(move thread) { home += 1 } }
+    }
+    assert home == 3
+}
+
+test "a worker prepares its tiles and gives back what the renderer is done with" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        assert crew_order(crew, kit_order(40)) && crew_order(crew, kit_order(41))
+        crew_free(crew, 77)
+        crew.main.close()
+        worker_run(hand)
+        hand_release(move hand)
+        assert sham_told(state) == "shop_open\nprepare 5: 6 of 40\nrepaint\nprepare 5: 6 of 41\nrepaint\nspent_free 77\nshop_close 5"
+        assert crew.made.try_recv() is .Ok(m) && m.order.offset == 40 && m.sheet == 1040
+        // The other sheet is nobody's by now.
+        crew_close(move crew)
+        assert sham_told(state) == "sheet_free 1041"
+        layer_release(move l)
+        assert sham_told(state) == "release 9"
+    }
+    Shared.release_mutex(move state)
+}
+
+priv linear struct Working { hand: Hand, state: Shared<Mutex<ShamState>> }
+
+priv fn working_run(move w: Working) {
+    let Working { hand, state } = move w
+    provide { Sham(state) } {
+        worker_run(hand, 1_000_000)
+        hand_release(move hand)
+    }
+    Shared.release_mutex(move state)
+}
+
+/// What the worker has done once it has done `count` things, or after five seconds.
+priv fn working_told(state: Shared<Mutex<ShamState>>, count: u64) -> str needs { std.sys.Clock } {
+    for _ in 0..5000 {
+        if state.with_mutex({ mut s => s.told.len() >= count }) { break }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+    sham_told(state)
+}
+
+test "a worker without a tile gives back what it works in, and takes it again for the next" {
+    let state = sham_new()
+    provide { std.sys.Clock.Live, std.sys.Threads.Live, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        let thread = std.sys.Thread.spawn(Working { hand: move hand, state: state.share() }, { move w => working_run(move w) })
+        for offset in [40u64, 41] {
+            assert crew_order(crew, kit_order(offset))
+            assert working_told(state, 4) == "shop_open\nprepare 5: 6 of $offset\nrepaint\nshop_close 5"
+        }
+        crew_close(move crew)
+        match move thread {
+            .Ok(worker) => std.sys.Thread.join(move worker)
+            .Err(refused) => working_run(move refused.arg)
+        }
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a trap over a tile costs its worker the bench and nothing more" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        let bench = bench_open(hand)
+        assert worker_make(hand, mut bench, kit_order(40)) == 1040
+        let old = bench
+        state.with_mutex { mut s => s.refused = .Some(("tile", 0, "trap: a bug")) }
+        assert worker_make(hand, mut bench, kit_order(41)) == 0 && bench == 0
+        bench_close(old)
+        let _ = sham_told(state)
+
+        // The order is answered all the same, and the next one too.
+        assert crew_order(crew, kit_order(41)) && crew_order(crew, kit_order(42))
+        crew.main.close()
+        worker_run(hand)
+        hand_release(move hand)
+        let trapped = "Error: no tile 2/3/-4 of pack 1: trap: a bug\nrepaint"
+        assert sham_told(state) == "$trapped\n$trapped"
+        assert crew.made.try_recv() is .Ok(m) && m.order.offset == 41 && m.sheet == 0
+        assert crew.made.try_recv() is .Ok(m) && m.order.offset == 42 && m.sheet == 0
+        crew_close(move crew)
+        layer_release(move l)
+        assert sham_told(state) == "release 9"
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a worker whose crew is gone frees what it made and goes" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        assert crew_order(crew, kit_order(40)) && crew_order(crew, kit_order(41))
+        crew.main.close()
+        crew.made.close()
+        worker_run(hand)
+        assert sham_told(state) == "shop_open\nprepare 5: 6 of 40\nsheet_free 1040\nshop_close 5"
+        crew_close(move crew)
+        // The app stays for as long as a worker may ask it for something.
+        layer_release(move l)
+        assert sham_told(state) == ""
+        hand_release(move hand)
+        assert sham_told(state) == "release 9"
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a tile without its block is no sheet, and the log says why" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        let bench = kit_bench(hand)
+        for (answer, why) in [(MISSING, "it is not available"), (BAD_CALL, "it has the wrong length"), (0, "the app failed to read it")] {
+            state.with_mutex { mut s => s.blocks.insert(40, answer) }
+            assert bench_make(mut bench, kit_order(40)) == 0
+            assert sham_told(state) == "Warn: no tile 2/3/-4 of pack 1: $why"
+        }
+        // It may be there the next time.
+        state.with_mutex { mut s => s.blocks.clear() }
+        assert bench_make(mut bench, kit_order(40)) == 1040
+        bench_release(move bench)
+        hand_release(move hand)
+        crew_close(move crew)
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a block that does not decode goes back, and one that traps is given up unless it is to blame" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        let bench = kit_bench(hand)
+        state.with_mutex { mut s => s.refused = .Some(("prepare", BAD_BLOCK, "")) }
+        assert bench_make(mut bench, kit_order(40)) == 0
+        assert bench.shop == 5
+        let bad = "Warn: tile 2/3/-4 of pack 1 was not prepared: its block does not decode"
+        assert sham_told(state) == "shop_open\nprepare 5: 6 of 40\n$bad\nreject tile 2/3/-4 of pack 1: 6 of 40"
+
+        // The shop went with the trap, and another finds the block sound.
+        state.with_mutex { mut s => s.refused = .Some(("prepare", 0, "trap: a bug")) }
+        assert bench_make(mut bench, kit_order(41)) == 0
+        let trapped = "Warn: tile 2/3/-4 of pack 1 was not prepared: trap: a bug"
+        assert sham_told(state) == "prepare 5: 6 of 41\n$trapped\nshop_open\ncheck 5"
+        // Nobody of the crew tries it again.
+        state.with_mutex { mut s => s.refused = .None }
+        assert bench_make(mut bench, kit_order(41)) == 0
+        assert sham_told(state) == ""
+        assert bench_make(mut bench, kit_order(40)) == 1040
+        bench_release(move bench)
+        hand_release(move hand)
+        crew_close(move crew)
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a block is to blame if reading it alone fails" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (crew, hand) = kit_crew(l, state)
+        for (status, trap, blamed, shop) in [(BAD_BLOCK, "", true, 5u64), (0, "trap: a bug", true, 0), (0, "", false, 0)] {
+            let bench = kit_bench(hand)
+            bench.shop = 4
+            state.with_mutex { mut s => s.refused = .Some(("check", status, trap.clone())) }
+            assert bench_blames(mut bench, [1], Refused { status: 0, trap: "trap: a bug" }) == blamed
+            assert bench.shop == shop
+            bench_release(move bench)
+        }
+        hand_release(move hand)
+        crew_close(move crew)
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a crew has fewer workers for the overview, and does with those that start" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let packs = LayerPacks { main: .Some(kit_pack(1, 50.0)), overview: .Some(kit_pack(2, 640.0)) }
+        let crew = crew_hire(l.core, packs, 9)
+        let started = state.with_mutex { mut s => std.mem.take(mut s.started) }
+        let hired: Vec<str> = []
+        for handle in started {
+            let hand = std.hot.box_into_inner<Hand>(handle)
+            hired.push("${hand.source}-${hand.number}")
+            hand_release(move hand)
+        }
+        assert hired == ["1-0", "1-1", "1-2", "1-3", "2-0", "2-1"]
+        crew_close(move crew)
+
+        // The first of the main pack's does not start, but the second does.
+        let _ = sham_told(state)
+        state.with_mutex { mut s => s.threads = 0 }
+        let idle = crew_hire(l.core, packs, 1)
+        assert sham_told(state).starts_with("Error: tile worker not started: ")
+        assert !crew_order(idle, kit_order(40)) && !crew_order(idle, kit_order(40, 1))
+        crew_free(idle, 77)
+        assert sham_told(state) == "spent_free 77"
+        crew_close(move idle)
+        packs_release(move packs)
+        layer_release(move l)
+        assert sham_told(state) == "release 9"
+    }
+    Shared.release_mutex(move state)
+}

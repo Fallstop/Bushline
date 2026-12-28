@@ -96,7 +96,7 @@ priv fn engine_frame(mut e: Engine, frame: WireFrame, asks: u32) -> WireFrameDon
     let done = WireFrameDone {
         tile_bytes, cell_bytes, work: drawn.work, generations: drawn.generations, quads: drawn.quads.len().to_u32()
         rendered: drawn.rendered, redrawn: drawn.redrawn, missing: drawn.missing, blank: drawn.blank
-        detail: match drawn.detail { .Normal => 0, .Partial => 1, .Missing => 2, .Reduced => 3 }
+        detail: detail_place(drawn.detail)
         waiting: wire_bit(drawn.waiting), more: wire_bit(drawn.more), overview: wire_bit(drawn.overview)
         too_wide: wire_bit(drawn.state is .TooWide), short: wire_bit(drawn.short), reserved: 0
     }

@@ -1,0 +1,78 @@
+namespace app
+
+// `nz.bushline.app.topo.WatchNative`: tiles for a watch, by the calls of watch_exports.blood. A kit is for one thread at a time.
+// After a trap, as after `close`, every call on it fails.
+
+/// Room for a tile's code: several times the longest seen, of some 2 KB.
+priv const WATCH_CODE: u64 = 16 << 10
+
+priv shareable extern service WatchCalls {
+    fn open(head: [u8]) -> u64 = "topo_watch_open"
+    fn begin(kit: u64, level: u32) -> i32 = "topo_watch_begin"
+    fn needs(kit: u64, x: u32, y: u32, mut out: [watch.Place]) -> u64 = "topo_watch_needs"
+    fn add(kit: u64, x: i32, y: i32, block: [u8]) -> i32 = "topo_watch_add"
+    fn tile(kit: u64, x: u32, y: u32, mut coded: [u8], mut length: u32) -> i32 = "topo_watch_tile"
+}
+
+/// The status, and in the log why it is not `DONE`.
+priv fn watch_told(status: i32, what: str) -> i32 needs { LastTrap, Log } {
+    if (try settle(status)) is .Err(why) { Log.write(.Warn, "the watch's $what: ${why.text()}") }
+    status
+}
+
+/// A kit for the pack that starts with `head`, or 0 if the watch cannot be drawn from it.
+@export("Java_nz_bushline_app_topo_WatchNative_openKit")
+pub fn java_watch_open(env: u64, _object: u64, head: u64) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere, WatchCalls } {
+        let .Some(bytes) = Env { raw: env }.bytes(head) else { return 0 }
+        java_told(WatchCalls.open(bytes), "WatchNative.openKit")
+    } }
+}
+
+@export("Java_nz_bushline_app_topo_WatchNative_close")
+pub fn java_watch_close(_env: u64, _object: u64, kit: u64) { topo_watch_close(kit) }
+
+/// Go on at level 0, 1 or 2: 4, 8 or 16 m to the pixel.
+@export("Java_nz_bushline_app_topo_WatchNative_begin")
+pub fn java_watch_begin(_env: u64, _object: u64, kit: u64, level: i32) -> u8 {
+    provide { std.Unsafe } { provide { JavaHere, WatchCalls } {
+        java_bool(watch_told(WatchCalls.begin(kit, level.to_u32()), "level $level") == DONE)
+    } }
+}
+
+/// Column and row of each level 0 tile of the pack whose block is to be added before the watch's tile can be drawn. None for a
+/// kit that is gone, too, whose `tile` then fails.
+@export("Java_nz_bushline_app_topo_WatchNative_needs")
+pub fn java_watch_needs(env: u64, _object: u64, kit: u64, x: i32, y: i32) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere, WatchCalls } {
+        let places = [watch.Place { x: 0, y: 0 }; 16]
+        let count = java_told(WatchCalls.needs(kit, x.to_u32(), y.to_u32(), mut places), "WatchNative.needs")
+        let numbers: Vec<i32> = []
+        for p in places[..count] {
+            numbers.push(p.x)
+            numbers.push(p.y)
+        }
+        Env { raw: env }.new_ints(numbers)
+    } }
+}
+
+/// Give the kit a block: 1 if it took it, 6 if the block does not decode, and anything else if the kit is of no more use.
+@export("Java_nz_bushline_app_topo_WatchNative_add")
+pub fn java_watch_add(env: u64, _object: u64, kit: u64, x: i32, y: i32, block: u64) -> i32 {
+    provide { std.Unsafe } { provide { JavaHere, WatchCalls } {
+        let .Some(bytes) = Env { raw: env }.bytes(block) else { return 0 }
+        watch_told(WatchCalls.add(kit, x, y, bytes), "block 0/$x/$y")
+    } }
+}
+
+/// The pixels of the watch's tile, coded: empty for plain paper. Null if it could not be drawn, and then the kit is of no more
+/// use.
+@export("Java_nz_bushline_app_topo_WatchNative_tile")
+pub fn java_watch_tile(env: u64, _object: u64, kit: u64, x: i32, y: i32) -> u64 {
+    provide { std.Unsafe } { provide { JavaHere, WatchCalls } {
+        let (coded, length) = (Vec.filled(WATCH_CODE, 0u8), 0u32)
+        let status = WatchCalls.tile(kit, x.to_u32(), y.to_u32(), mut coded, mut length)
+        if watch_told(status, "tile $x/$y") != DONE { return 0 }
+        Env { raw: env }.new_bytes(coded[..length.to_u64()])
+    } }
+}

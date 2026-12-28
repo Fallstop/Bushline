@@ -1,0 +1,110 @@
+namespace carto
+
+/// Mm kept between an inward marker and the far side of its polygon.
+priv const MARKER_GAP: f64 = 0.05
+
+/// Stamp the row's points, or the middles of its lines or polygons. The offset is in mm and turns with the symbol.
+priv fn stamp_row(d: Drawing, points: [topo.Ground], turn: f64, scale: f64, offset: Spot, mut out: Vec<Stamp>) {
+    let mpm = d.kit.metres_per_mm
+    let (east, south) = if offset.x == 0.0 && offset.y == 0.0 { (0.0f64, 0.0f64) } else {
+        let (s, c) = sin_cos(turn)
+        // Paper's y runs down and the ground's north.
+        ((c * offset.x - s * offset.y) * mpm, (s * offset.x + c * offset.y) * mpm)
+    }
+    let shapes: view Shapes = row_shapes(d)
+    let stamp = Stamp { at: topo.Ground { x: 0.0, y: 0.0 }, angle: turn.to_f32(), scale: scale.to_f32() }
+    match d.row.kind {
+        .Points => for p in points { out.push(Stamp { at: topo.Ground { x: p.x + east, y: p.y - south }, ..stamp }) }
+        .Lines => for i in d.row.span.start..d.row.span.end {
+            let .Some(p) = line_middle(shapes.run(i)) else { continue }
+            out.push(Stamp { at: topo.Ground { x: p.x + east, y: p.y - south }, ..stamp })
+        }
+        .Polygons => for polygon in shapes.polygons.view_of()[d.row.span.start.to_u64()..d.row.span.end.to_u64()] {
+            if polygon.is_empty() { continue }
+            let p = ring_middle(shapes.run(polygon.start))
+            out.push(Stamp { at: topo.Ground { x: p.x + east, y: p.y - south }, ..stamp })
+        }
+    }
+}
+
+/// Make a mark of the stamps from `first` on, if there are any.
+priv fn add_stamps(d: Drawing, draw: DrawPlan, symbol: u32, first: u64, mut out: Scene) {
+    if out.stamps.len() == first { return }
+    let (box, scale) = (BOX_NONE, 0.0f64)
+    for s in out.stamps.view_of()[first..] {
+        box = box.including(s.at)
+        scale = scale.max(s.scale.to_f64())
+    }
+    let reach = (d.kit.radii[symbol] * scale + 0.2) * d.kit.metres_per_mm
+    add_mark(mut out, draw, box_grown(box, reach), .Stamps { symbol, stamps: span_of(first, out.stamps.len()) })
+}
+
+/// Put symbols along the row's lines, or bend them round.
+priv fn draw_markers(d: Drawing, draw: DrawPlan, m: MarkersPlan, mut w: Work, mut out: Scene) {
+    let mpm = d.kit.metres_per_mm
+    marker_lines(d, mut w)
+    let depth: Option<f64> = if d.row.kind == .Polygons { m.inward } else { .None }
+    if depth is .Some(deep) { marker_room(d, m, deep, mut w) }
+    if m.bent is .Some(parts) {
+        if m.offset != 0.0 { move_path(m.offset * mpm, mut w) }
+        for k in parts.start..parts.end { bend_part(d, draw, m, d.kit.plan.bends[k], mut w, mut out) }
+        return
+    }
+    let first = out.stamps.len()
+    let deep: Option<f64> = if m.narrow is .None && depth is .Some(deep) { .Some(deep * mpm) } else { .None }
+    let closed = d.row.kind == .Polygons && !d.masked
+    if m.offset != 0.0 { move_path(m.offset * mpm, mut w) }
+    for i in 0..w.path.runs.len() { place_stamps(m, w.path.run(i.to_u32()), closed, w.rays, deep, mpm, mut w.along, mut out.stamps) }
+    add_stamps(d, draw, m.symbol, first, mut out)
+}
+
+/// Put the row's lines in `w.path`, a polygon's turned to run with its inside on their right where a mask or the markers
+/// want that.
+priv fn marker_lines(d: Drawing, mut w: Work) {
+    w.path.clear()
+    if d.masked {
+        cut_row(d, mut w)
+        let _ = cutting_finish(w.cutting, cut_shapes(d, w.outline), mut w.path)
+        return
+    }
+    let _ = add_runs(row_shapes(d), row_runs(row_shapes(d), d.row), mut w.path)
+}
+
+/// Sort the polygon's outline for asking how much room is behind it, and move the lines out where there is too little.
+priv fn marker_room(d: Drawing, m: MarkersPlan, deep: f64, mut w: Work) {
+    let mpm = d.kit.metres_per_mm
+    let cell = (deep + MARKER_GAP) * mpm
+    // The room is measured to the whole outline, whatever a mask cut away.
+    w.moved.clear()
+    add_inward_rings(row_shapes(d), d.row.span, mut w.moved)
+    rays_clear(mut w.rays, cell)
+    for i in 0..w.moved.runs.len() { rays_add(mut w.rays, w.moved.run(i.to_u32())) }
+    rays_sort(mut w.rays)
+    if !d.masked { std.mem.swap(mut w.path, mut w.moved) }
+    let .Some(shift) = m.narrow else { return }
+    // What a mask cut away is not drawn, so it does not move out.
+    if d.masked {
+        rays_clear(mut w.drawn_rays, cell)
+        for i in 0..w.path.runs.len() { rays_add(mut w.drawn_rays, w.path.run(i.to_u32())) }
+        rays_sort(mut w.drawn_rays)
+    }
+    w.moved.clear()
+    let room = Room { all: w.rays, drawn: if d.masked { .Some(w.drawn_rays) } else { .None }, depth: cell, shift: shift * mpm, piece: 0.8 * mpm }
+    for i in 0..w.path.runs.len() {
+        let from = w.moved.points.len()
+        make_room(room, w.path.run(i.to_u32()), mut w.room, mut w.moved.points)
+        w.moved.end_run(from)
+    }
+    std.mem.swap(mut w.path, mut w.moved)
+}
+
+/// Move the lines of `w.path` to their left.
+priv fn move_path(offset: f64, mut w: Work) {
+    w.moved.clear()
+    for i in 0..w.path.runs.len() {
+        let from = w.moved.points.len()
+        add_offset(w.path.run(i.to_u32()), offset, mut w.kept, mut w.moved.points)
+        w.moved.end_run(from)
+    }
+    std.mem.swap(mut w.path, mut w.moved)
+}

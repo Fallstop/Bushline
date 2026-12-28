@@ -1,0 +1,125 @@
+namespace carto
+
+/// What a style's scenes share: worked out once, then only borrowed.
+pub struct Kit {
+    pub metres_per_mm: f64
+    /// In order of name, as `StyleSheet.symbols` is, with each one's reach from its anchor in `radii`, mm.
+    pub symbols: Vec<Symbol>
+    pub radii: Vec<f64>
+    pub patterns: Vec<Pattern>
+    /// In order of key.
+    pub faces: Vec<Face>
+    /// `layer/rule/draw` for every draw of the style, then `raster/raster`.
+    pub classes: Vec<str>
+    pub inks: topo.Inks
+    priv plan: Plan
+}
+
+pub struct Symbol { pub parts: Vec<Part> }
+
+/// A path of a symbol, paper mm about its anchor.
+pub struct Part {
+    pub path: Path
+    pub fill: Option<topo.Colour>
+    pub even_odd: bool
+    pub stroke: Option<Pen>
+}
+
+/// A repeating tile of symbols: each item is a symbol and its placement, mm.
+pub struct Pattern { pub width: f64, pub height: f64, pub items: Vec<PatternItem> }
+
+@derive(Copy)
+pub struct PatternItem { pub symbol: u32, pub place: topo.Affine }
+
+/// A font under the style's key for it.
+pub struct Face { pub key: str, pub typeface: Typeface }
+
+/// Works out a style's kit. `drawings` are the SVG texts and `fonts` the font files its sheet names, by the sheet's
+/// own names for them.
+pub fn Kit.of(sheet: StyleSheet, drawings: [Named<str>], move fonts: Vec<Named<Vec<u8>>>) -> Kit fails { StyleError } {
+    let symbols: Vec<Symbol> = []
+    for s in sheet.symbols {
+        symbols.push(try { symbol_of(s.value, sheet, drawings)? } catch {
+            StyleError { why } => fail StyleError { why: "symbol `${s.name}`: $why" }
+        })
+    }
+    let faces: Vec<Face> = []
+    for font in sheet.fonts {
+        let at = fonts.find_index { f => f.name == font.value } ?? fail StyleError { why: "font `${font.name}`: no file `${font.value}`" }
+        let file = fonts[at].value.clone()
+        faces.push(Face { key: font.name.clone(), typeface: try { Typeface.of(move file)? } catch {
+            e => fail StyleError { why: "font `${font.name}`: ${font_trouble(e)}" }
+        } })
+    }
+    kit_with(sheet, move symbols, move faces)?
+}
+
+priv fn font_trouble(e: FontError) -> str {
+    match e {
+        .NotAFont => "the file is not a font"
+        .Missing => "the font lacks a table that it needs"
+        .Damaged => "the file is damaged"
+        .Unsupported => "the font has something that is not read, such as TrueType outlines"
+    }
+}
+
+/// The kit of a style whose symbols and fonts are at hand, each in order of its name in the sheet.
+priv fn kit_with(sheet: StyleSheet, move symbols: Vec<Symbol>, move faces: Vec<Face>) -> Kit fails { StyleError } {
+    let patterns: Vec<Pattern> = []
+    for p in sheet.patterns { patterns.push(pattern_of(p, sheet)?) }
+    let inks: Vec<Named<topo.Colour>> = []
+    for ink in sheet.inks { inks.push(Named { name: ink.name.clone(), value: sheet.colour(ink.value)? }) }
+    let model = ink_model(inks, all_colours(sheet, symbols), sheet.rasters)
+    let (plan, classes) = plan_of(sheet, symbols, model)?
+    let radii: Vec<f64> = []
+    for s in symbols { radii.push(symbol_radius(s)) }
+    Kit { metres_per_mm: sheet.metres_per_mm(), symbols, radii, patterns, faces, classes, inks: model, plan }
+}
+
+priv fn symbol_of(def: SymbolDef, sheet: StyleSheet, drawings: [Named<str>]) -> Symbol fails { StyleError } {
+    if def.svg is .Some(file) {
+        for d in drawings { if d.name == file { return Symbol.of_svg(d.value, def, sheet)? } }
+        fail StyleError { why: "no drawing `$file`" }
+    }
+    let parts: Vec<Part> = []
+    for p in def.parts {
+        let path = match p.shape {
+            .Data(d) => Path.read(d)?
+            .Circle { cx, cy, r } => Path.circle(cx, cy, r)
+            .Rect { x, y, w, h } => Path.rect(x, y, w, h)
+        }
+        let fill: Option<topo.Colour> = if p.fill is .Some(c) { .Some(sheet.colour(c)?) } else { .None }
+        let stroke: Option<Pen> = if p.stroke is .Some(c) {
+            .Some(Pen { colour: sheet.colour(c)?, width: p.width ?? 0.1, cap: p.cap, join: p.join, dash_offset: 0.0 })
+        } else { .None }
+        parts.push(Part { path, fill, even_odd: false, stroke })
+    }
+    Symbol { parts }
+}
+
+/// How far a symbol reaches from its anchor: the furthest of its nodes, and half its stroke.
+priv fn symbol_radius(s: Symbol) -> f64 {
+    let r = 0.0
+    for part in s.parts {
+        let half = if part.stroke is .Some(pen) { pen.width / 2.0 } else { 0.0 }
+        for n in part.path.nodes { r = r.max(hypot(n.x, n.y) + half) }
+    }
+    r
+}
+
+priv fn pattern_of(p: Named<PatternDef>, sheet: StyleSheet) -> Pattern fails { StyleError } {
+    let items: Vec<PatternItem> = []
+    for item in p.value.items {
+        let (s, c) = sin_cos(item.angle * DEGREE)
+        let moved = topo.Affine { a: 1.0, b: 0.0, c: item.at.x, d: 0.0, e: 1.0, f: item.at.y }
+        let turned = topo.Affine { a: c, b: -s, c: 0.0, d: s, e: c, f: 0.0 }
+        let scaled = topo.Affine { a: item.scale, b: 0.0, c: 0.0, d: 0.0, e: item.scale, f: 0.0 }
+        items.push(PatternItem { symbol: symbol_index(sheet, item.symbol)?, place: moved.after(turned).after(scaled) })
+    }
+    Pattern { width: p.value.width, height: p.value.height, items }
+}
+
+priv fn symbol_index(sheet: StyleSheet, name: str) -> u32 fails { StyleError } {
+    for i in 0..sheet.symbols.len() { if sheet.symbols[i].name == name { return i.to_u32() } }
+    fail StyleError { why: "unknown symbol `$name`" }
+}

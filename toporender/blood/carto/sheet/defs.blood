@@ -1,0 +1,131 @@
+namespace carto
+
+// One function for each struct of a style. Each names every field it knows, so that a misspelt one is refused.
+
+priv fn def_blend(d: yaml.Doc, map: yaml.NodeId) -> topo.Blend fails { Misfit } {
+    let .Some(n) = node_get(d, map, "blend")? else { return .KnockOut }
+    match node_text(d, n)? {
+        "normal" => .KnockOut
+        "multiply" | "overprint" | "darken" => .Overprint
+        "erase" => .Erase
+        other => fail Misfit { at: n, why: "unknown blend `$other`" }
+    }
+}
+
+priv fn def_cap(d: yaml.Doc, map: yaml.NodeId) -> topo.Cap fails { Misfit } {
+    let .Some(n) = node_get(d, map, "cap")? else { return .Butt }
+    match node_text(d, n)? {
+        "butt" => .Butt
+        "round" => .Round
+        "square" => .Square
+        other => fail Misfit { at: n, why: "unknown cap `$other`" }
+    }
+}
+
+priv fn def_corner(d: yaml.Doc, map: yaml.NodeId) -> topo.Join fails { Misfit } {
+    let .Some(n) = node_get(d, map, "join")? else { return .Round }
+    match node_text(d, n)? {
+        "miter" => .Miter
+        "round" => .Round
+        "bevel" => .Bevel
+        other => fail Misfit { at: n, why: "unknown join `$other`" }
+    }
+}
+
+priv fn def_raster(d: yaml.Doc, n: yaml.NodeId) -> RasterDef fails { Misfit } {
+    node_only(d, n, ["id", "z", "blend", "absorb"])?
+    let absorb = node_numbers(d, node_need(d, n, "absorb")?, 3)?
+    RasterDef {
+        id: node_need_text(d, n, "id")?
+        z: node_whole(d, node_need(d, n, "z")?)?
+        blend: def_blend(d, n)?
+        absorb: [absorb[0], absorb[1], absorb[2]]
+    }
+}
+
+priv fn def_layer(d: yaml.Doc, n: yaml.NodeId) -> LayerDef fails { Misfit } {
+    node_only(d, n, ["id", "source", "where", "all", "cut", "within", "join", "min_length", "reach", "snap", "rules"])?
+    let _ = node_need(d, n, "rules")?
+    LayerDef {
+        id: node_need_text(d, n, "id")?
+        source: node_need_text(d, n, "source")?
+        filter: node_some_text(d, n, "where")?
+        all: node_flag(d, n, "all", false)?
+        cut: node_list(d, n, "cut", def_mask)?
+        within: node_list(d, n, "within", def_mask)?
+        join: node_list(d, n, "join", def_join)?
+        min_length: node_number_or(d, n, "min_length", 0.0)?
+        reach: node_number_or(d, n, "reach", 0.0)?
+        snap: match node_get(d, n, "snap")? { .Some(s) => .Some(def_snap(d, s)?), .None => .None }
+        rules: node_list(d, n, "rules", def_rule)?
+    }
+}
+
+priv fn def_join(d: yaml.Doc, n: yaml.NodeId) -> JoinDef fails { Misfit } {
+    node_only(d, n, ["source", "where", "radius", "columns", "prefix"])?
+    let _ = node_need(d, n, "columns")?
+    JoinDef {
+        source: node_need_text(d, n, "source")?
+        filter: node_some_text(d, n, "where")?
+        radius: node_need_number(d, n, "radius")?
+        columns: node_list(d, n, "columns", node_text)?
+        prefix: node_need_text(d, n, "prefix")?
+    }
+}
+
+priv fn def_snap(d: yaml.Doc, n: yaml.NodeId) -> SnapDef fails { Misfit } {
+    node_only(d, n, ["source", "where", "radius", "length"])?
+    SnapDef {
+        source: node_need_text(d, n, "source")?
+        filter: node_some_text(d, n, "where")?
+        radius: node_need_number(d, n, "radius")?
+        length: node_need_text(d, n, "length")?
+    }
+}
+
+priv fn def_mask(d: yaml.Doc, n: yaml.NodeId) -> MaskDef fails { Misfit } {
+    node_only(d, n, ["source", "where", "box", "buffer", "min_length"])?
+    MaskDef {
+        source: node_need_text(d, n, "source")?
+        filter: node_some_text(d, n, "where")?
+        rect: match node_get(d, n, "box")? { .Some(b) => .Some(def_box(d, b)?), .None => .None }
+        buffer: node_some_number(d, n, "buffer")?
+        min_length: node_number_or(d, n, "min_length", 0.0)?
+    }
+}
+
+priv fn def_box(d: yaml.Doc, n: yaml.NodeId) -> BoxDef fails { Misfit } {
+    node_only(d, n, ["width", "height", "angle"])?
+    BoxDef {
+        width: node_need_text(d, n, "width")?
+        height: node_need_number(d, n, "height")?
+        angle: node_some_text(d, n, "angle")?
+    }
+}
+
+priv fn def_rule(d: yaml.Doc, n: yaml.NodeId) -> RuleDef fails { Misfit } {
+    node_only(d, n, ["name", "when", "draw"])?
+    RuleDef {
+        name: node_some_text(d, n, "name")?
+        when: node_some_text(d, n, "when")?
+        draw: node_list(d, n, "draw", def_draw)?
+    }
+}
+
+priv fn def_draw(d: yaml.Doc, n: yaml.NodeId) -> DrawDef fails { Misfit } {
+    node_only(d, n, ["z", "blend", "line", "fill", "marker", "markers", "text"])?
+    let (z, blend) = (node_whole(d, node_need(d, n, "z")?)?, def_blend(d, n)?)
+    let given: Vec<DrawKind> = []
+    if node_get(d, n, "line")? is .Some(m) { given.push(.Line(def_line(d, m)?)) }
+    if node_get(d, n, "fill")? is .Some(m) { given.push(.Fill(def_fill(d, m)?)) }
+    if node_get(d, n, "marker")? is .Some(m) { given.push(.Marker(def_marker(d, m)?)) }
+    if node_get(d, n, "markers")? is .Some(m) { given.push(.Markers(def_markers(d, m)?)) }
+    if node_get(d, n, "text")? is .Some(m) { given.push(.Text(def_text(d, m)?)) }
+    let one = Misfit { at: n, why: "not exactly one of line, fill, marker, markers, text" }
+    if given.len() > 1 { fail one }
+    let what = given.pop() ?? fail one
+    if blend == .Erase && what is .Fill(f) && f.pattern is .Some(_) {
+        fail Misfit { at: n, why: "a pattern cannot erase" }
+    }
+    DrawDef { z, blend, what }
+}

@@ -1,4 +1,5 @@
 # Draft of F-Droid's recipe for Bushline: docs/stores.md says what is left. MAP_SERVER is to be filled in there.
+# Rust (the package and both rustup lines) and nasm are for build 12 only: drop them when the entry moves to build 13.
 AntiFeatures:
   TetheredNet:
     en-US: Maps are downloaded from Bushline's own server, whose address is fixed

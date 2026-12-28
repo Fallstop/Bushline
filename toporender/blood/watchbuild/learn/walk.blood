@@ -1,0 +1,94 @@
+namespace watchbuild
+
+// The decisions by which the coder of `watch` tells a tile, for chances other than its own. That file says what they are.
+// Most of a map is quiet: a pixel and the six that it is guessed from are all alike. Quiet pixels are found many at once.
+
+/// Contexts of the guesses. Those for spelling follow, by the pixel to the left.
+priv const GUESSES: u64 = 384 * 4
+/// Contexts, each with a chance of its own.
+priv const CONTEXTS: u64 = GUESSES + 256
+
+/// Something that takes the decisions of tiles in turn.
+pub trait Decisions {
+    fn take(mut d: Self, context: u64, one: bool);
+    /// The first guess was right `n` times, with all six alike.
+    fn take_quiet(mut d: Self, n: u64);
+}
+
+/// Pixels along a tile, and along a framed one: two before each row and one after it.
+priv const SIDE: u64 = 128
+priv const FRAMED: u64 = SIDE + 3
+
+/// Tiles with a frame, so that the pixels around one are found alike everywhere.
+pub struct Walk { priv framed: Vec<u8> }
+
+pub fn Walk.new() -> Walk { Walk { framed: Vec.filled((SIDE + 2) * FRAMED, PAPER) } }
+
+/// Give every decision of a tile to `to`.
+pub fn Walk.tile<D: Decisions>(mut w: Walk, px: [u8], mut to: D) {
+    for y in 0..SIDE { w.framed.items.copy_from_slice((y + 2) * FRAMED + 2, px, y * SIDE, SIDE) }
+    for y in 0..SIDE {
+        // Off either side is the end pixel of the row above.
+        let row = (y + 2) * FRAMED + 2
+        let up = row - FRAMED
+        let (first, last) = (w.framed[up], w.framed[up + SIDE - 1])
+        w.framed[row - 2] = first
+        w.framed[row - 1] = first
+        w.framed[up - 1] = first
+        w.framed[up + SIDE] = last
+        for part in 0..SIDE / 32 { walk_part(w.framed, row + part * 32, mut to) }
+    }
+}
+
+/// The decisions of the 32 pixels from `from`.
+priv fn walk_part<D: Decisions>(px: [u8], from: u64, mut to: D) {
+    let quiet = walk_quiet(px, from)
+    let x: u64 = 0
+    while x < 32 {
+        let run = std.num.min((~(quiet >> x.to_u32())).trailing_zeros().to_u64(), 32 - x)
+        if run > 0 {
+            to.take_quiet(run)
+            x += run
+        } else {
+            walk_pixel(px, from + x, mut to)
+            x += 1
+        }
+    }
+}
+
+/// Which of the 32 pixels from `at` are like the six around them.
+@inline priv fn walk_quiet(px: [u8], at: u64) -> u32 {
+    let here = std.simd.u8x32.load_slice(px, at)
+    let up = at - FRAMED
+    let left = (here == std.simd.u8x32.load_slice(px, at - 1)) & (here == std.simd.u8x32.load_slice(px, at - 2))
+    let above = (here == std.simd.u8x32.load_slice(px, up)) & (here == std.simd.u8x32.load_slice(px, up - FRAMED))
+    let beside = (here == std.simd.u8x32.load_slice(px, up - 1)) & (here == std.simd.u8x32.load_slice(px, up + 1))
+    std.simd.boolx32.bitmask(left & above & beside)
+}
+
+@inline priv fn walk_pixel<D: Decisions>(px: [u8], at: u64, mut to: D) {
+    let up = at - FRAMED
+    let (w, ww, want) = (px[at - 1], px[at - 2], px[at])
+    let (n, nw, ne, nn) = (px[up], px[up - 1], px[up + 1], px[up - FRAMED])
+    let like_n: u64 = if n == w { 0 } else { 1 }
+    let like_nw: u64 = if nw == w { 0 } else if nw == n { 1 } else { 2 }
+    let like_ne: u64 = if ne == w { 0 } else if ne == n { 1 } else if ne == nw { 2 } else { 3 }
+    let like_ww: u64 = if ww == w { 0 } else if ww == n { 1 } else if ww == nw { 2 } else { 3 }
+    let like_nn: u64 = if nn == w { 0 } else if nn == n { 1 } else if nn == ne { 2 } else { 3 }
+    let shape = (like_n + 2 * like_nw + 6 * like_ne + 24 * like_ww + 96 * like_nn) * 4
+    let (seen, asked) = (0u32, 0u64)
+    for guess in [w, n, ne, nw, ww, nn] {
+        let bit: u32 = 1 << guess.to_u32()
+        if seen & bit != 0 { continue }
+        seen |= bit
+        to.take(shape + std.num.min(asked, 3), guess == want)
+        if guess == want { return }
+        asked += 1
+    }
+    let node: u64 = 1
+    for k in 0..4 {
+        let one = want >> (3 - k.to_u8()) & 1 == 1
+        to.take(GUESSES + w.to_u64() * 16 + node, one)
+        node = node * 2 + if one { 1 } else { 0 }
+    }
+}

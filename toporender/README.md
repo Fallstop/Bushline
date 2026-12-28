@@ -3,30 +3,46 @@
 Renders LINZ's vector Topo50 data so that it matches the published NZ Topo50
 raster maps, at any resolution. `TOPO250.md` covers the vector Topo250 built
 the same way for the zoomed-out map. `NETWORK.md` covers the walking network
-built from the same data. Phase 1 (this directory today) is a CPU
-reference renderer and a harness that scores it against the LINZ rasters.
-Phase 2 is a compact tile format and a GPU core for phones and browsers.
+built from the same data. There is a CPU reference renderer and a harness that
+scores it against the LINZ rasters, and a compact tile format with a GPU core
+for phones and browsers. All of it is written in Blood.
+
+Until the end of 2026 it was written in Rust. `9a967bb` is the last commit that
+has those programs, with a desktop viewer that has no successor: explore a pack
+in the app or on the website, or draw a window of it with `topo gpu`. Packs,
+networks and watch maps of either are read by the other.
 
 ## Layout
 
-| Path | What |
+`blood/` is one Blood workspace. These make maps, and need no GPU but for `topo gpu`:
+
+| Package in `blood/` | What |
 |---|---|
-| `crates/topo-core` | Geometry, NZTM projection, filter expressions, the style model, the ink model and the scene (display list) builder. No I/O. |
-| `crates/topo-gpkg` | GeoPackage reader (R-tree bbox queries, reprojection to NZTM). |
-| `crates/topo-raster` | CPU reference rasteriser (tiny-skia) and SVG symbol import. The ground truth. |
-| `crates/topo-pack` | The pack: scenes cut into tiles, quantised, delta-coded and zstd-compressed. Reading is pure Rust. |
-| `crates/topo-gpu` | The GPU renderer (wgpu): scene to buffers, plates pass, composition pass. |
-| `crates/topo-view` | A map view over a pack: camera and tile cache, no windowing. |
-| `crates/topo-app` | Interactive viewer (winit) for desktop and, as WebAssembly, the browser. |
-| `crates/topo-layer` | A pack as a layer of another map: drawn into cached cells that the host places with its own camera, so a moving map redraws almost nothing. No platform code. |
-| `crates/topo-android` | The Topo basemap of Bushline's Android app, as a custom layer on MapLibre Native's own Vulkan device: a shim over `blood/app` on phones, and `topo-layer` on emulators. See `../docs/vector-topo.md`. |
-| `blood/` | The pack reader, mesher, cell cache and renderer written in Blood, which draws Topo on phones and on the web. `topo` has no platform code. `vulkan` draws, and `app` is the C library for Android. `web` is the vector Topo layer of Bushline's web app (`../web`): it draws a pack with WebGL2 under a MapLibre map, from tiles fetched by range request and prepared in Web Workers. `web/build.sh` makes its browser module, and `web/js` stands between that and the page. `watch` draws the Pebble watch's tiles without a GPU, for `app`. `bench` measures. See `blood/PERFORMANCE.md`. |
-| `crates/topo-net` | The walking network: every road and track as one routable graph in tiles, and the router over it. Pure Rust, no I/O. See `NETWORK.md`. |
-| `crates/topo-netbuild` | Builds the network from LINZ roads and tracks and DOC's track records. |
-| `crates/topo-cli` | `topo compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`, `network`, `net-info`, `route`. |
+| `carto` | Geometry, NZTM projection, filter expressions, the style model, the ink model, type and SVG symbols, the scene (display list) builder, and the pack: scenes cut into tiles, quantised, delta-coded, compressed and written. |
+| `linz` | Reads LINZ's GeoPackages, relief and sheet TIFFs, and the style's files. |
+| `proof` | CPU reference rasteriser, the ground truth, and the scores against LINZ's rasters. No I/O. |
+| `net`, `netbuild` | The walking network: every road and track as one routable graph in tiles, the router over it, and what builds it. See `NETWORK.md`. |
+| `tool` | The program `topo`: `compare`, `report`, `render`, `find`, `pack`, `pack-info`, `gpu`, `network`, `net-info`, `route`. |
+| `watchbuild` | The program `topo-watch`: the country's map for the Pebble watch, drawn by `style/watch`. |
+| `foundry` | Makes small typefaces for tests. |
+
+And these draw them:
+
+| Package in `blood/` | What |
+|---|---|
+| `topo` | The pack reader, mesher, cell cache and views. No platform code. |
+| `vulkan` | Draws with Vulkan, for `app`, `topo gpu` and `bench`. |
+| `app` | The Android app's library: the Topo basemap, as a custom layer on MapLibre Native's own Vulkan device, and what else Kotlin asks of packs, the network and the watch. `app/player` tries it on a desktop, `app/jvm` in a Java virtual machine. See `../docs/vector-topo.md`. |
+| `web` | The vector Topo layer of Bushline's web app (`../web`): draws a pack with WebGL2 under a MapLibre map, from tiles fetched by range request and prepared in Web Workers. `web/build.sh` makes its browser module, and `web/js` stands between that and the page. |
+| `watch` | Draws the Pebble watch's tiles without a GPU, for `app`, and codes them, for `watchbuild` too. |
+| `bench` | Measures. See `blood/PERFORMANCE.md`. |
+
+`blood/NOTICES.md` holds the notices of the code they take from others.
+
+| Elsewhere | What |
+|---|---|
 | `style/topo50/*.yaml` | The style, merged in file-name order. Sizes are paper mm at 1:50,000. See `style/README.md`. |
-| `web/` | Browser demo page and build script. |
-| `android/` | Minimal Android host (NativeActivity) for the viewer, with a pack bundled as an asset. Not part of the Bushline app build. |
+| `tools/` | `build.sh` builds the two programs, and `national-pack.sh`, `network.sh` and `watch.sh` make and publish what they build. |
 | `tools/qml_dump.py` | Summarises LINZ's QGIS styles as text, for reference only. |
 
 ## Data (not in the repo)
@@ -45,29 +61,50 @@ Everything lives under `~/.local/share/bushline/sources/`:
 Override the locations with `--data`, `--rasters`, `--relief`, `--symbols`,
 `--fonts` or the matching `TOPO_*` environment variables.
 
+## Building
+
+```sh
+tools/build.sh   # out/bin/topo and out/bin/topo-watch; one of the two by its name
+```
+
+It needs clang, and the development files of zstd and of the Vulkan loader: on
+Debian and Ubuntu `clang libzstd-dev libvulkan-dev`. `tooling/blood.sh` fetches
+the pinned Blood compiler if it is not there, and the first build fetches the
+official packages that `blood/package.lock` names. To run, `topo` needs
+`libzstd.so.1` and `libvulkan.so.1`, whatever the command, but a GPU only for
+`topo gpu`. A build takes under a minute each, and no time if nothing changed. The
+programs are optimised as one (`--lto full`): against a plain release build that
+takes 1 to 5% off the instructions of a pack, a comparison or the network, and
+11% off the watch's map. While working on them, build without it:
+
+```sh
+cd blood
+PATH="$(../../tooling/blood.sh):$PATH"
+blood build tool --release -o ../out/topo   # watchbuild for topo-watch
+blood check && blood lint
+blood test topo carto linz proof foundry tool net net.write net.tool net.web netbuild watch watchbuild web app --all-reaching
+```
+
+Every command uses as many threads as the machine has; `BLOOD_THREADS` sets
+another number, and `topo pack` has `--jobs`. Run the programs in this folder,
+where `style/` is.
+
 ## Running
 
 ```sh
-cargo build --release
 # Render a window of a sheet (x,y,width,height in sheet pixels) and score it against LINZ.
-./target/release/topo compare --sheet BP25 --window 2600,3300,900,700 --out out/smoke
+out/bin/topo compare --sheet BP25 --window 2600,3300,900,700 --out out/smoke
 # Find examples of a feature class, newest sheet editions first.
-./target/release/topo find --source topo.structure_line --where "type = 'ski_lift'"
-# Build a pack for a sheet (about 10 s on 24 cores), then draw from it on the GPU and score against the CPU reference.
-./target/release/topo pack --sheet BP25 -o out/bp25.tpk
+out/bin/topo find --source topo.structure_line --where "type = 'ski_lift'"
+# Build a pack for a sheet (about 2 s), then draw from it on the GPU and score against the CPU reference.
+out/bin/topo pack --sheet BP25 -o out/bp25.tpk
 # Build the union of several sheets, sharing tiles and overview levels.
-./target/release/topo pack --sheets BP24,BP25,BQ24,BQ25 -o out/region.tpk
+out/bin/topo pack --sheets BP24,BP25,BQ24,BQ25 -o out/region.tpk
 # The whole country, built and published for the web app (see "National pack").
 tools/national-pack.sh
-./target/release/topo gpu --sheet BP25 --window 2600,3300,900,700 --pack out/bp25.tpk --out out/gpu
-# Explore a pack: drag to pan, wheel or pinch to zoom.
-./target/release/topo-app out/bp25.tpk
-# Browser build (WebGPU, falling back to WebGL2): serve web/ with a pack beside it.
-web/build.sh && cp out/bp25.tpk web/map.tpk && python3 -m http.server -d web
-# Android demo APK (arm64 and x86_64), with the pack bundled.
-android/build.sh out/bp25.tpk && adb install -r android/build/outputs/apk/debug/toporender-demo-debug.apk
+out/bin/topo gpu --sheet BP25 --window 2600,3300,900,700 --pack out/bp25.tpk --out out/gpu
 # Score sample windows across the ten newest sheets and write an HTML report.
-./target/release/topo report --windows 6 --out out/report
+out/bin/topo report --windows 6 --out out/report
 ```
 
 `pack --sheets` accepts comma-separated sheet codes and excludes tiles outside
@@ -78,8 +115,7 @@ back to its combined part sheet (BP26ptBP27) when no exact raster exists;
 that sheet's published extent is used, so neighbouring codes need not form
 a rectangle. Size per km2 uses the union of the requested extents, including
 sea, without double-counting overlaps. Relief is mosaicked by TIFF extent
-(including neighbouring sheets), with at most four decoded sheets cached per
-worker; missing coverage is unshaded.
+(including neighbouring sheets); missing coverage is unshaded.
 
 `compare` writes `ours.png`, `theirs.png`, `heat.png`, `panel.png`
 (theirs | ours | heat), `ids.png` (topmost style class per pixel),
@@ -136,15 +172,10 @@ tested against its tile's box, so every pixel belongs to exactly one tile and
 tiles cannot disturb each other's stacking. That also leaves the order
 between tiles free, so the plates pass gathers draws that share a pipeline
 across tiles; consecutive label halos share one erase draw. The plates are
-4x multisampled; `Renderer::prepare_samples` adds single-sampled pipelines
-for close views on dense screens, which on the web are those of 2.5 device
-pixels per CSS pixel or more (lines are anti-aliased in the shader either way).
-Nothing needs more than WebGL2 /
-GLES 3; the same code has been run on Vulkan (desktop and the Android
-emulator) and WebGL2 (headless Chrome). `tests/glsl_es.rs` translates every
-shader entry point to GLSL ES 3.00 as wgpu's WebGL2 backend does and rejects
-what strict ES compilers do (local arrays), compiling with
-`glslangValidator` when it is installed.
+4x multisampled, but for close views on dense screens, which on the web are
+those of 2.5 device pixels per CSS pixel or more (lines are anti-aliased in the
+shader either way). Nothing needs more than WebGL2 / GLES 3: `vulkan` draws on
+the desktop and on phones, and `web` in browsers.
 
 **Preparing and uploading tiles.** Workers keep strokes as paths until the
 tile grid is known, reuse glyph geometry and rebase triangle indices into
@@ -153,14 +184,13 @@ without changing draw order. [Renderer performance](PERFORMANCE.md) has
 measurements on both national packs and commands to repeat the timings,
 check worker transfers and compare rendered pixels.
 
-**Projected views.** `Renderer::render_placed` draws each tile through a
-`Placement`: an affine map from ground to output pixels plus second-order
+**Projected views.** Each tile is drawn through a `Placement`
+(`blood/topo/view/mercator.blood`): an affine map from ground to output pixels plus second-order
 terms, evaluated at the tile's centre. A flat NZTM view is the exact affine
-case. The web app passes NZTM-to-Web-Mercator placements fitted from the
-projection (`blood/topo/view`). Across a 64 km level-3 tile they are
-under 0.05 px out, so packs stay in NZTM. With `Renderer::transparent` set,
-each tile first marks its own box on the plates, and the output is
-premultiplied and transparent where no tile draws. That lets a pack sit
+case. The app and the website place tiles in Web Mercator, by a fit to the
+projection. Across a 64 km level-3 tile they are under 0.05 px out, so packs
+stay in NZTM. Each tile first marks its own box on the plates, and the output
+is premultiplied and transparent where no tile draws. That lets a pack sit
 between another map's layers.
 
 **Pack.** One style block (symbols, patterns, inks, and the outlines of the
@@ -183,38 +213,18 @@ edge tiles stop dominating); the whole sheet at 21 m per pixel is 4 tiles and
 346,000 line segments (692,000 at full detail), at 42 m per pixel 2 tiles and
 59,000.
 
-These BP25 measurements on an RTX 3090 predate the
-[renderer optimisations](PERFORMANCE.md).
+**Size.** BP25 (864 km2, half of it sea) is 3.45 MB at full detail and
+5.10 MB with overview levels 2 and 3, against 145 MB for the raster. Denser
+sheets are larger: BW17 (alpine) is about 10 MB, and BP24, BP25, BQ24 and
+BQ25 as one pack are 29 MB (8 to 13 kB per km2 of land). Relief is stored
+through a lossless median-edge predictor, which took 7 to 10% off a pack.
 
-| | |
-|---|---|
-| Pack size | BP25 (864 km2, half of it sea): 3.45 MB at full detail and 5.10 MB with overview levels 2 and 3, against 145 MB for the raster. Denser sheets are larger: BW17 (alpine) is about 10 MB, and BP24, BP25, BQ24 and BQ25 as one pack are 29 MB (8 to 13 kB per km2 of land). Relief is stored through a lossless median-edge predictor, which took 7 to 10% off a pack |
-| Tile load | 4 tiles decoded and meshed in 140 to 175 ms, in parallel |
-| Frame | 0.3 to 0.6 ms at 900x700 and about 1.4 ms at 3120x1440, 4 tiles, about 10 draw calls per tile, GPU work complete |
-| GPU against CPU reference | about 1% of pixels differ by more than 32 levels at 300 dpi, almost none by more than 64; the difference is edge anti-aliasing and pattern softness |
+**GPU against the CPU reference.** About 1% of pixels differ by more than 32
+levels at 300 dpi, almost none by more than 64. The difference is edge
+anti-aliasing and pattern softness.
 
-These are desktop numbers. On a phone, with the viewer's benchmark mode (the
-camera flies a 3 km circle while zooming between 2 and 10 m per pixel,
-drawing every frame, vsync off):
-
-| OnePlus 6T (2018, Snapdragon 845 / Adreno 630, 1080x2340, Vulkan) | Frames per second |
-|---|---|
-| Plates at full resolution | 40 to 77 (worst frame while tiles load: 19 to 47 ms, was 100 to 110 before tiles loaded on worker threads) |
-| Plates at 70% while moving (what the viewer does) | 51 to 122 |
-| Plates at 50% | 65 to 162 |
-| Nothing drawn (targets, composition and present only) | about 180 |
-| Held at 15 m per pixel (level 0, 16 tiles; the heaviest band) | 34 to 42 |
-| Held at 30 m per pixel (level 2, 4 tiles) | 43 to 47 |
-| Held at 60 m per pixel (level 3, 2 tiles) | about 157 |
-
-The low end of each range is the zoomed-out part of the loop, where a dozen
-tiles and their line segments are on screen; that is geometry-bound, and is
-what an overview level would remove. A still map costs nothing: the viewer
-only draws on input. Run it with
-`adb shell setprop debug.toporender.bench 1` (and `debug.toporender.scale`
-as a percentage, `debug.toporender.upp` to hold a fixed number of metres per
-pixel, `debug.toporender.skip` as a bit mask of lines, triangles,
-relief, composition to leave out), or `TOPO_BENCH=1` on the desktop.
+How long tiles and frames take on a desktop, on a phone and in browsers is in
+[blood/PERFORMANCE.md](blood/PERFORMANCE.md).
 
 ## What the rasters are
 
@@ -270,25 +280,17 @@ edition.
 ## Reading packs safely
 
 A pack is meant to come from Bushline's own server, but the reader does not
-rely on that. Every decoded block is validated (indices, sizes, numbers);
-decompression is capped, and so is the memory a block may decode to, charged
-list by list before anything is allocated; glyphs arrive as checked outlines,
-never as font files; and the mesh builder enforces hard limits where geometry
-is made (per shape, per tile, and a byte budget across cached tiles). The
-time limit (5 s for a tile, and 5 s for all pattern cells together) is read
-inside tessellation, so it holds whatever a shape is doing. A tile that
-breaks a limit is left blank. The desktop viewer prepares tiles on two
-workers with at most two outstanding requests. It and the CLI read the
-header and requested tile ranges from an open file. The view stages GPU
-uploads in slices under a time budget. Its default cache budget is 512 MiB,
-including partial uploads. Bushline's web layer prepares streamed blocks
-in Web Workers. The standalone browser demo prepares one tile per frame
-synchronously from its in-memory pack. Pattern setup runs on the render thread.
+rely on that. What a block may decompress to is capped (64 MiB), and what it holds
+is checked as it is decoded: indices, sizes and numbers, and that a tile names
+nothing the style lacks. Glyphs arrive as checked outlines, never as
+font files. A tile that fails is left blank, and `topo pack-info` names it.
+`topo` maps a pack into memory; the app and the website fetch the header and
+then only the tiles they draw, and prepare them on workers.
 
 ## National pack
 
 `tools/national-pack.sh` builds every raster sheet into one pack and
-publishes it for the web app. Run it from anywhere; it builds the CLI first.
+publishes it for the web app. Run it from anywhere; it builds `topo` first.
 
 ```sh
 tools/national-pack.sh                 # build (or resume) and publish; --product topo250 for Topo250
@@ -308,10 +310,10 @@ tile depends only on tiles inside its block, so the pack is exactly what an
 in-memory build would make (checked byte for byte on four sheets). At the
 end the blocks are assembled into the pack, tiles in level, row, column
 order, and the work directory is deleted. A killed or failed build keeps its
-finished blocks, and the same command resumes from them. The work directory
-records the tile list, levels and the style files' sizes and times, and
-refuses to resume a build with different ones; after a data or code change,
-use `--fresh`. The build runs at `nice 10` in a cgroup capped at 30 GB
+finished blocks, and the same command resumes from them, with any number of
+workers. Only one build at a time can use a work directory. The work directory records the tile list, the levels, the program and
+the size and time of every file the build reads (style, data, fonts, symbols,
+relief), and refuses to resume with others: after such a change, use `--fresh`. The build runs at `nice 10` in a cgroup capped at 30 GB
 (`TOPO_MEMORY_MAX`) with 20 workers (`TOPO_JOBS`), next to the aerial
 coverage builder. Before publishing, `topo pack-info` decodes every tile.
 
@@ -325,7 +327,7 @@ The previous pack stays for 24 hours for clients still reading it; a
 one-shot user timer (`topo-pack-retire-*`) then deletes it unless it has
 become current again.
 
-**Measured** (2026-12-29, 445 sheets, release 67 data, 14 workers on 24
+**Measured** (2026-12-29, 445 sheets, release 67 data, 8 workers on 24
 threads that other work kept busy; the first pack that tells the watch what
 print hides):
 
@@ -335,8 +337,8 @@ print hides):
 | Level 0 (8 km) | 6,252 tiles, 1,069 MB |
 | Level 2 (32 km) | 475 tiles, 355 MB |
 | Level 3 (64 km) | 143 tiles, 103 MB |
-| Build | 28 min 56 s wall, 5 h 56 min CPU, at `nice 10` |
-| Peak memory | 12.7 GB for the build's cgroup, page cache included |
+| Build | 5 min 9 s wall, 36 min CPU, at `nice 12` |
+| Memory | 1.6 GB held by the build. The GeoPackages it reads fill the page cache as well, as far as there is room |
 
 Before it was published, 64 tiles were drawn at two sizes from it and from
 the pack before: in 75 million pixels over white paper, 5 differ by more
@@ -344,19 +346,17 @@ than 8 of 255. Specks of ice that the old pack left half clear are now
 paper. The watch's tiles at 4, 8 and 16 m were drawn from it for the whole
 country without an error.
 
-The earlier estimate (2 to 3 GB, two hours) was high on size: much of the
-country is sea or sparse land. The first full build did take two hours:
-masking cut every contour, some hundreds of kilometres long, against every
-contour number in view. Cutting stroked lines to the tile's reach before
-masking (dashes keep their phase) made it five times faster; checked on 48
-windows across eight sheets, 29 render identically and the rest differ by
-anti-aliasing (3,204 pixels in 376 million, none more than 47 levels).
+Seven tenths of that time and more is zstd at level 19. Masking and reading
+used to be the most of it: a contour can be hundreds of kilometres long, so a
+line is cut to the tile's reach before it is masked (dashes keep their phase),
+and an index says which stretches of a long line lie near a tile, so that only
+those are read.
 
 The 62 densest overview tiles (Auckland, Hamilton, the Bay of Plenty:
 buildings and tree dots) failed the reader's symbol-vertex pre-check, which
 charges every path segment as a curve. Built for real, the worst meshes to
 1.04 million vertices, a third of the mesh builder's cap, so the pre-check's
-ceiling was raised; viewers built before that change leave those tiles
+ceiling was raised; programs built before that change leave those tiles
 blank.
 
 **What is left out.** The Chatham Islands. LINZ publishes six Topo50
@@ -443,11 +443,7 @@ under the OFL.
 - Overview levels are new and tuned by eye on one sheet only. Between 10 and
   20 m per pixel the full-detail tiles are still drawn (nothing can be
   dropped there without changing the look), so that band is the heaviest to
-  draw. The CPU reference draws sub-pixel lines a full pixel wide, so it is
-  no yardstick for zoomed-out views; they have no score yet.
-- Browser tiles are still decoded and meshed on the render thread (one per
-  frame), which can hitch when new tiles come into view. Native viewers use
-  workers; GPU uploads remain on the render thread.
+  draw. They have no score yet.
 - Type: a constant outward growth of the glyphs was tried and measured on
   four sheets; the best value was zero, so the remaining label mismatch is
   font and placement, not weight.

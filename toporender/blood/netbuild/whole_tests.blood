@@ -1,0 +1,106 @@
+namespace netbuild
+
+/// A number below `n`.
+priv fn pick(mut rng: std.rand.Rng, n: u64) -> u64 { rng.next() % n }
+
+/// A place on a lattice of 50 m, or by chance a little beside it, where the ends of lines still meet and where they do not.
+priv fn some_place(mut rng: std.rand.Rng) -> net.Ground {
+    let off = if pick(mut rng, 6) == 0 { pick(mut rng, 9).to_f64() / 4.0 - 1.0 } else { 0.0 }
+    net.Ground { x: 1_615_800.0 + pick(mut rng, 14).to_f64() * 50.0 + off, y: 5_407_900.0 + pick(mut rng, 14).to_f64() * 50.0 - off }
+}
+
+/// A line that wanders from point to point of the lattice, leaps now and then, and sometimes closes.
+priv fn some_line(mut rng: std.rand.Rng, long: u64) -> Vec<net.Ground> {
+    let line: Vec<net.Ground> = [some_place(mut rng)]
+    while line.len() < 2 + long {
+        let last = line[line.len() - 1]
+        let ways: [(f64, f64); 6] = [(50.0, 0.0), (0.0, 50.0), (-50.0, 0.0), (0.0, -50.0), (50.0, 50.0), (50.0, -50.0)]
+        let (x, y) = ways[pick(mut rng, 6)]
+        let next = if pick(mut rng, 4) == 0 { some_place(mut rng) } else { net.Ground { x: last.x + x, y: last.y + y } }
+        if next != last { line.push(next) }
+    }
+    if pick(mut rng, 8) == 0 && line[0] != line[line.len() - 1] { line.push(line[0]) }
+    line
+}
+
+/// Lines of every kind that touch, cross, overlap and close, and bridges at some of the crossings.
+priv fn some_input(mut rng: std.rand.Rng) -> Input {
+    let input = Input { lines: Lines.new(), names: ["Main Road", "Ridge Track"], barriers: Lines.new() }
+    for _ in 0..40 {
+        // Paths and highways most, as most of the rules are about them.
+        let class = net.Class.from_code(pick(mut rng, 13)) ?? if pick(mut rng, 2) == 0 { .Highway } else { .FootTrack }
+        let name = if pick(mut rng, 2) == 0 { net.NO_NAME } else { pick(mut rng, 2).to_u32() }
+        let long = pick(mut rng, 9)
+        input.lines.add(some_line(mut rng, long), net.Attr { class, flags: net.FLAG_LINZ, name }, if pick(mut rng, 4) == 0 { 12.0 } else { 0.5 })
+    }
+    for _ in 0..2 { input.barriers.add(some_line(mut rng, 0), net.Attr { class: .Off, flags: 0, name: net.NO_NAME }, 0.0) }
+    input
+}
+
+/// Tracks that follow one of the lines a few metres off, or too far off, and most go on from there; and some alone.
+priv fn some_tracks(mut rng: std.rand.Rng, l: Lines) -> Vec<Track> {
+    let names = ["Ridge Track", "Hut Track", ""]
+    let tracks: Vec<Track> = []
+    for _ in 0..8 {
+        let parts: Vec<Vec<net.Ground>> = []
+        for _ in 0..1 + pick(mut rng, 2) {
+            let off = [0.0f64, 8.0, 28.0, 31.0][pick(mut rng, 4)]
+            let part: Vec<net.Ground> = []
+            if pick(mut rng, 4) > 0 { for p in l.line(pick(mut rng, l.lines.len()).to_u32()) { part.push(net.Ground { x: p.x + off, y: p.y + off / 4.0 }) } }
+            if part.is_empty() || pick(mut rng, 3) > 0 {
+                let long = pick(mut rng, 4)
+                for p in some_line(mut rng, long) { if part.is_empty() || part[part.len() - 1] != p { part.push(p) } }
+            }
+            parts.push(part)
+        }
+        let category = 1 + pick(mut rng, 3).to_u8()
+        tracks.push(Track { name: names[pick(mut rng, 3)].clone(), category, closed: pick(mut rng, 3) == 0, parts })
+    }
+    tracks
+}
+
+priv fn digest_add(mut digest: u64, v: u64) { digest = (digest ^ v).wrapping_mul(0x100000001b3).rotate_left(23) }
+
+priv fn digest_places(mut digest: u64, places: [net.Place]) {
+    for p in places {
+        digest_add(mut digest, p.x.to_i64().to_u64())
+        digest_add(mut digest, p.y.to_i64().to_u64())
+    }
+}
+
+/// All of a network and the counts of what made it, as one number.
+priv fn digest_built(mut digest: u64, b: Built) {
+    let n = b.network
+    digest_places(mut digest, n.nodes)
+    for e in n.edges {
+        for v in [e.a, e.b, e.class.code().to_u32(), e.flags.to_u32(), e.name, e.to - e.from] { digest_add(mut digest, v.to_u64()) }
+        digest_places(mut digest, n.points.view_of()[e.from.to_u64()..e.to.to_u64()])
+    }
+    for name in n.names { for i in 0..name.len() { digest_add(mut digest, name.byte(i).to_u64()) } }
+    let s = b.stats
+    for v in [s.lines, s.junctions, s.edges, s.points, s.crossings, s.separated, s.doc_edges, s.ramps, s.links] { digest_add(mut digest, v) }
+}
+
+test "the same lines make the network they always made" {
+    // Another number means that a network built anew differs from the published one by more than its data.
+    let digest: u64 = 0xcbf29ce484222325
+    let rng = std.rand.seeded(1)
+    let ramps: u64 = 0
+    let links: u64 = 0
+    let separated: u64 = 0
+    let doc_edges: u64 = 0
+    for i in 0..40 {
+        let input = some_input(mut rng)
+        let tracks = some_tracks(mut rng, input.lines)
+        // Every other one with all its points.
+        let o = Options { simplify: if i % 2 == 0 { 1.0 } else { 0.0 }, ..Options.national() }
+        let built = provide { std.tasks.PoolTasks } { build(move input, tracks, o) }
+        digest_built(mut digest, built)
+        ramps += built.stats.ramps
+        links += built.stats.links
+        separated += built.stats.separated
+        doc_edges += built.stats.doc_edges
+    }
+    assert ramps > 20 && links > 20 && separated > 20 && doc_edges > 200
+    assert digest == 14529891825953787073
+}

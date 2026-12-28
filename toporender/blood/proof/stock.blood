@@ -1,0 +1,45 @@
+namespace proof
+
+/// What the marks of a scene are drawn with: the symbols, patterns and inks of its style, and the outlines of its
+/// letters.
+pub struct Stock {
+    pub metres_per_mm: f64
+    pub symbols: [carto.Symbol]
+    pub patterns: [carto.Pattern]
+    pub inks: view topo.Inks
+    /// For each font of the style.
+    pub alphabets: Vec<Alphabet>
+}
+
+/// The outlines of a font's glyphs, of those that a scene uses.
+pub struct Alphabet {
+    priv units_per_em: f64
+    priv outlines: Vec<carto.Path>
+    /// By glyph, the place of its outline counted from 1, or 0 for one that is not here.
+    priv places: Vec<u32>
+}
+
+/// Take from a style's kit what it needs to draw `scene`.
+pub fn Stock.of(kit: carto.Kit, scene: carto.Scene) -> Stock from { kit } fails { carto.FontError } {
+    let alphabets = [Alphabet.new(face.typeface.units_per_em) for face in kit.faces]
+    for mark in scene.marks {
+        let .Type { font, letters, .. } = mark.shape else { continue }
+        for l in scene.letters.view_of()[letters.start..letters.end] {
+            if !alphabets[font].has(l.glyph) { alphabets[font].add(l.glyph, kit.faces[font].typeface.outline(l.glyph)?) }
+        }
+    }
+    Stock { metres_per_mm: kit.metres_per_mm, symbols: kit.symbols, patterns: kit.patterns, inks: kit.inks, alphabets: move alphabets }
+}
+
+pub fn Alphabet.new(units_per_em: u32) -> Alphabet { Alphabet { units_per_em: units_per_em.to_f64(), outlines: [], places: [] } }
+
+pub fn Alphabet.has(a: Alphabet, glyph: u32) -> bool { glyph.to_u64() < a.places.len() && a.places[glyph] != 0 }
+
+pub fn Alphabet.add(mut a: Alphabet, glyph: u32, move outline: carto.Path) {
+    while a.places.len() <= glyph.to_u64() { a.places.push(0) }
+    a.outlines.push(move outline)
+    a.places[glyph] = a.outlines.len().to_u32()
+}
+
+/// The outline of a glyph that is here, in font units.
+priv fn outline_of(a: Alphabet, glyph: u32) -> view carto.Path from { a } requires a.has(glyph) { a.outlines[a.places[glyph] - 1] }

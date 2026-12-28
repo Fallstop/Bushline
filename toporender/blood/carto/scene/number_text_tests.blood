@@ -1,0 +1,33 @@
+namespace carto
+
+priv fn digits_of(x: f64) -> str {
+    let s = ""
+    push_number(mut s, x)
+    s
+}
+
+test "numbers are written without points or exponents they do not need" {
+    let cases: [(f64, str); 14] = [
+        (0.0, "0"), (-0.0, "-0"), (5.0, "5"), (-12.0, "-12"), (0.1, "0.1"), (-2.5, "-2.5"), (1e15, "1000000000000000"), (1.5e16, "15000000000000000")
+        (1e21, "1000000000000000000000"), (1e-7, "0.0000001"), (-1.25e-9, "-0.00000000125"), (123456.789, "123456.789"), (0.3, "0.3"), (2.5e-5, "0.000025")
+    ]
+    for (x, text) in cases { assert digits_of(x) == text }
+}
+
+test "a number written is the number read back" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..300 {
+        let x = r.range_f64(-1.0, 1.0) * [1e-9f64, 1e-3, 1.0, 1e6, 1e17, 1e25][r.below(6)]
+        let text = digits_of(x)
+        assert !text.contains("e") && number_of(text) == .Some(x)
+    }
+}
+
+test "a text is a number with any blanks round it and nothing else" {
+    let numbers: [(str, f64); 11] = [
+        ("12", 12.0), (" 12.5\t", 12.5), ("+3", 3.0), ("-.5", -0.5), ("1e3", 1000.0), ("\u{a0}7\u{2003}", 7.0), ("\u{3000}7", 7.0), ("\u{85}7\u{85}", 7.0), ("7\u{a0}", 7.0)
+        ("\u{1680}7\u{202f}\u{205f}", 7.0), ("inf", std.f64.INFINITY)
+    ]
+    for (text, x) in numbers { assert number_of(text) == .Some(x) }
+    for text in ["", " ", "\u{2003}", "x", "1 2", "12m", "Infant", "nought", "\u{200b}7"] { assert number_of(text) is .None }
+}

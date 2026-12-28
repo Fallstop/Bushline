@@ -1,0 +1,169 @@
+// Kernel: mosaic_row takes the means of sixteen samples at once where all under them are known.
+// Reference: carto/pack/mosaic_tests.blood#mosaic_plain
+// Test: carto/pack/mosaic_tests.blood#tints join as if every sample were looked up
+namespace carto
+
+/// Widest and tallest a tint made of others may be, samples.
+priv const MOSAIC_MOST: f64 = 2048.0
+/// A sample where there is no relief, such as the sea: no ink.
+priv const MOSAIC_NONE: u8 = 255
+
+/// Makes one tint of several. Keep one for each worker: it reuses its buffers.
+priv struct Mosaic {
+    /// For each tint, which of its columns lies under each half column of the new one, and the same for rows.
+    priv columns: Vec<MosaicAxis>
+    priv rows: Vec<MosaicAxis>
+    /// Two half rows of samples end to end, and 1 for each that some tint has.
+    priv samples: std.bytes.Bytes
+    priv known: std.bytes.Bytes
+    /// A half row of nothing but 1, to copy from.
+    priv ones: std.bytes.Bytes
+}
+
+/// The half steps `from..to` of the new tint have samples in the old one; `at` holds which.
+priv struct MosaicAxis { priv from: u64, priv to: u64, priv at: Vec<u32>, priv in_order: bool }
+
+priv fn mosaic_new() -> Mosaic {
+    Mosaic { columns: [], rows: [], samples: std.bytes.Bytes.new(), known: std.bytes.Bytes.new(), ones: std.bytes.Bytes.new() }
+}
+
+/// The tints of `scenes` as one at half the resolution of the first: each sample is the mean of the four under it, from
+/// whichever tint has them, the first if there are several. None if there are no tints, or too much ground for one.
+priv fn mosaic_of(mut m: Mosaic, scenes: [view Scene]) -> Option<Tint> {
+    let (first, area) = (Option<(f64, u8)>.None, BOX_NONE)
+    for s in scenes {
+        for t in s.tints {
+            if t.samples.width == 0 || t.samples.height == 0 { continue }
+            if first is .None { first = .Some((2.0 * t.samples.pixel, t.plate)) }
+            area = box_union(area, t.samples.ground())
+        }
+    }
+    let .Some((pixel, plate)) = first else { return .None }
+    let (across, down) = (((area.max_x - area.min_x) / pixel).ceil(), ((area.max_y - area.min_y) / pixel).ceil())
+    if across < 1.0 || down < 1.0 || across > MOSAIC_MOST || down > MOSAIC_MOST { return .None }
+    let (width, height) = (across.to_u64(), down.to_u64())
+    mosaic_axes(mut m, scenes, area, pixel, width, height)
+    m.ones.resize(2 * width, 1)
+    let data: Vec<u8> = Vec.filled(width * height, MOSAIC_NONE)
+    for row in 0..height {
+        mosaic_half_rows(mut m, scenes, row, 2 * width)
+        mosaic_row(m, 2 * width, mut data[row * width..(row + 1) * width])
+    }
+    let corner = topo.Ground { x: area.min_x, y: area.max_y }
+    .Some(Tint { samples: Samples { corner, pixel, width: width.to_u32(), height: height.to_u32(), data: move data }, plate })
+}
+
+/// Work out which samples of each tint lie under the quarters of the new samples.
+priv fn mosaic_axes(mut m: Mosaic, scenes: [view Scene], area: topo.Box, pixel: f64, width: u64, height: u64) {
+    m.columns.clear()
+    m.rows.clear()
+    let quarter = pixel / 4.0
+    for s in scenes {
+        for t in s.tints {
+            let t = t.samples
+            if t.width == 0 || t.height == 0 { continue }
+            let (columns, rows) = (Vec<f64>.new(), Vec<f64>.new())
+            for half in 0..2 * width {
+                let x = area.min_x + (half / 2).to_f64() * pixel
+                columns.push(((x + mosaic_quarter(half, quarter) - t.corner.x) / t.pixel).floor())
+            }
+            for half in 0..2 * height {
+                let y = area.max_y - (half / 2).to_f64() * pixel
+                rows.push(((t.corner.y - (y - mosaic_quarter(half, quarter))) / t.pixel).floor())
+            }
+            m.columns.push(mosaic_axis(columns, t.width))
+            m.rows.push(mosaic_axis(rows, t.height))
+        }
+    }
+}
+
+/// From the edge of a new sample to the middle of its first or second half.
+@inline priv fn mosaic_quarter(half: u64, quarter: f64) -> f64 { if half & 1 == 0 { quarter } else { 3.0 * quarter } }
+
+priv fn mosaic_axis(places: [f64], size: u32) -> MosaicAxis {
+    let axis = MosaicAxis { from: places.len(), to: 0, at: [], in_order: true }
+    for i in 0..places.len() {
+        let held = places[i] >= 0.0 && places[i] < size.to_f64()
+        if held {
+            axis.from = std.num.min(axis.from, i)
+            axis.to = i + 1
+        }
+        axis.at.push(if held { places[i].to_u32() } else { 0 })
+        if held && i > axis.from && axis.at[i] != axis.at[i - 1] + 1 { axis.in_order = false }
+    }
+    axis
+}
+
+/// Lay out the samples under the two halves of row `row`.
+priv fn mosaic_half_rows(mut m: Mosaic, scenes: [view Scene], row: u64, across: u64) {
+    m.samples.clear()
+    m.samples.resize(2 * across, 0)
+    m.known.clear()
+    m.known.resize(2 * across, 0)
+    // From the last tint to the first, so that the first one's samples end up on top.
+    let k = m.columns.len()
+    for i in 0..scenes.len() {
+        let tints = scenes[scenes.len() - 1 - i].tints.view_of()
+        for j in 0..tints.len() {
+            let t = tints[tints.len() - 1 - j].samples
+            if t.width == 0 || t.height == 0 { continue }
+            k -= 1
+            for half in 0..2u64 {
+                let at = 2 * row + half
+                if at < m.rows[k].from || at >= m.rows[k].to { continue }
+                let from = m.rows[k].at[at].to_u64() * t.width.to_u64()
+                mosaic_lay(mut m, k, t.data.view_of()[from..from + t.width.to_u64()], half * across)
+            }
+        }
+    }
+}
+
+/// Lay a row of tint `k` over the half row that starts at `to`.
+priv fn mosaic_lay(mut m: Mosaic, k: u64, row: [u8], to: u64) {
+    let (from, end) = (m.columns[k].from, m.columns[k].to)
+    if from >= end { return }
+    m.known.copy_from_slice(to + from, m.ones, 0, end - from)
+    if m.columns[k].in_order {
+        m.samples.copy_from_slice(to + from, row, m.columns[k].at[from].to_u64(), end - from)
+        return
+    }
+    for i in from..end { m.samples.set(to + i, row[m.columns[k].at[i]]) }
+}
+
+/// Fill in a row of means.
+priv fn mosaic_row(m: Mosaic, across: u64, mut out: [u8]) {
+    let (top, low) = (m.samples.view_of()[..across], m.samples.view_of()[across..2 * across])
+    let (up, down) = (m.known.view_of()[..across], m.known.view_of()[across..2 * across])
+    let i: u64 = 0
+    while i < out.len() {
+        if i + 16 <= out.len() && (mosaic_pairs(up, 2 * i) + mosaic_pairs(down, 2 * i) == std.simd.u16x16.splat(4)).bitmask() == 0xffff {
+            let means = (mosaic_pairs(top, 2 * i) + mosaic_pairs(low, 2 * i) + 2) >> 2
+            mosaic_narrow(means).store(mut out, i)
+            i += 16
+            continue
+        }
+        let end = std.num.min(i + 16, out.len())
+        while i < end {
+            let (a, b) = (2 * i, 2 * i + 1)
+            let known = up[a].to_u32() + up[b].to_u32() + down[a].to_u32() + down[b].to_u32()
+            let sum = top[a].to_u32() + top[b].to_u32() + low[a].to_u32() + low[b].to_u32()
+            if known > 0 { out[i] = ((sum + known / 2) / known).to_u8() }
+            i += 1
+        }
+    }
+}
+
+/// The sums of sixteen pairs of bytes that lie side by side.
+@inline(always) priv fn mosaic_pairs(bytes: [u8], at: u64) -> simd<u16, 16> {
+    let v = std.simd.u16x16.load(bytes, at);
+    (v & 255) + (v >> 8)
+}
+
+/// The low bytes.
+@inline(always) priv fn mosaic_narrow(v: simd<u16, 16>) -> simd<u8, 16> {
+    let bytes: [u8; 32] = [0; 32]
+    v.store(mut bytes, 0)
+    let low = std.simd.u8x16.load(bytes, 0).swizzle(std.simd.u8x16.from_array([0, 2, 4, 6, 8, 10, 12, 14, 16, 16, 16, 16, 16, 16, 16, 16]))
+    let high = std.simd.u8x16.load(bytes, 16).swizzle(std.simd.u8x16.from_array([16, 16, 16, 16, 16, 16, 16, 16, 0, 2, 4, 6, 8, 10, 12, 14]))
+    low | high
+}

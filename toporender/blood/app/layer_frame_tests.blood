@@ -1,0 +1,243 @@
+namespace app
+
+/// A stage outside of its box, to look into.
+priv fn kit_stage(l: Layer) -> Stage needs { Around } {
+    let stage = stage_new()
+    stage_enter(l, mut stage, KIT_DEVICE)
+    stage
+}
+
+/// Two thousand turns with the stage of a handle's layer, which comes back.
+priv fn kit_turns(handle: u64) -> Option<Layer> needs { Pthread } {
+    let .Some(l) = layer_of(handle) else { return .None }
+    for _ in 0..2000 { stage_turn(l) { mut s => s.unplaced += 1 } }
+    .Some(move l)
+}
+
+test "render threads that share a stage wait for each other" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, std.tasks.PoolTasks, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let handle = kit_handle(l)
+        scope {
+            let (a, b) = (fork { kit_turns(handle) }, fork { kit_turns(handle) })
+            match move std.tasks.Task.join_ok(move a) { .Some(l) => layer_release(move l), .None => {} }
+            match move std.tasks.Task.join_ok(move b) { .Some(l) => layer_release(move l), .None => {} }
+        }
+        let turns: u32 = 0
+        stage_turn(l) { mut s => turns = s.unplaced }
+        assert turns == 4000
+        layer_close(handle)
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "packs are taken by the next frame, and again on another device" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        layer_set_pack(l, .Overview, .Some(kit_pack(2, 640.0)))
+        let s = kit_stage(l)
+        stage_enter(l, mut s, KIT_DEVICE)
+        assert sham_told(state) == "open 3 '/kept'\nInfo: drawing on MapLibre's Vulkan device: sham 7"
+        // An overview alone draws nothing.
+        stage_prepare(l, mut s, kit_frame())
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "set_packs none none up to inf 640.0 width 6"
+        assert layer_stats(l).frames == 0
+
+        layer_set_pack(l, .Main, .Some(kit_pack(1, 50.0)))
+        layer_set_pack(l, .Main, .Some(kit_pack(3, 60.0)))
+        stage_prepare(l, mut s, kit_frame())
+        let hired = "start worker\nstart worker\nstart worker\nstart worker\nstart worker"
+        assert sham_told(state) == "set_packs one one up to 60.0 640.0 width 6\n$hired\nframe 0\ncompiled false"
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0"
+
+        layer_set_pack(l, .Overview, .None)
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "set_packs one none up to 60.0 inf width 6\nstart worker\nstart worker\nstart worker\nframe 0"
+        stage_leave(mut s, false)
+        assert sham_told(state) == "compiled false\nclose 7"
+        stage_prepare(l, mut s, kit_frame())
+        stage_render(l, mut s, kit_frame())
+        assert sham_told(state) == ""
+        stage_enter(l, mut s, KIT_DEVICE)
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state).contains("set_packs one none up to 60.0 inf width 6")
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+/// Everything goes, with the hands of workers that never ran.
+priv fn kit_end(state: Shared<Mutex<ShamState>>, move l: Layer, move s: Stage) needs { Around, std.test.Asserts } {
+    stage_release(move s)
+    let started = state.with_mutex { mut s => std.mem.take(mut s.started) }
+    for handle in started {
+        if std.hot.try_box_into_inner<Hand>(handle) is .Some(h) { hand_release(move h) }
+        if std.hot.try_box_into_inner<Writing>(handle) is .Some(w) { writing_forget(move w) }
+    }
+    let _ = sham_told(state)
+    layer_release(move l)
+    assert sham_told(state) == "release 9"
+}
+
+/// A layer with a main pack whose first frame is over, on a stage that nobody else has.
+priv fn kit_shown(state: Shared<Mutex<ShamState>>, move settings: Settings) -> (Layer, Stage) needs { Around } {
+    let l = kit_layer(move settings)
+    layer_set_pack(l, .Main, .Some(kit_pack(1, 50.0)))
+    let s = kit_stage(l)
+    stage_prepare(l, mut s, kit_frame())
+    let _ = sham_told(state)
+    (move l, move s)
+}
+
+test "a frame is asked what the app has said, and to ask again only once" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let (l, s) = kit_shown(state, kit_settings())
+        l.core.with { c => c.moving.store(true, .Relaxed) }
+        layer_retry(l)
+        stage_prepare(l, mut s, kit_frame())
+        stage_prepare(l, mut s, kit_frame())
+        l.core.with { c => c.moving.store(false, .Relaxed) }
+        l.core.with { c => c.offline.store(true, .Relaxed) }
+        stage_prepare(l, mut s, kit_frame())
+        assert ASK_MOVING == 1 && ASK_OFFLINE == 2 && ASK_RETRY == 4
+        assert sham_told(state) == "frame 5\nframe 1\nframe 2"
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "tiles go out after a frame and come back before the next" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let (l, s) = kit_shown(state, kit_settings())
+        state.with_mutex { mut s =>
+            for offset in 0..11 { s.orders.push_back(kit_order(offset)) }
+            s.spent = 77
+        }
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0"
+        // The first of the three workers does it all, in a queue that this shuts.
+        let hand = std.hot.box_into_inner<Hand>(state.with_mutex { mut s => s.started.remove(0) ?? 0 })
+        match s.live { .Some(live) => match live.crew { .Some(crew) => crew.main.close(), .None => {} }, .None => {} }
+        worker_run(hand)
+        hand_release(move hand)
+        let work = sham_told(state)
+        assert work.contains("prepare 5: 6 of 0\nrepaint") && work.contains("prepare 5: 6 of 10\nrepaint\nspent_free 77")
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state).starts_with("deliver 0: 1000\ndeliver 1: 1001\n")
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "tiles that nobody can fetch are missing, and the map hears of it" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        state.with_mutex { mut s => s.threads = 0 }
+        let (l, s) = kit_shown(state, kit_settings())
+        state.with_mutex { mut s =>
+            for offset in 0..9 { s.orders.push_back(kit_order(offset)) }
+            s.spent = 77
+        }
+        stage_prepare(l, mut s, kit_frame())
+        let told = sham_told(state)
+        assert told.starts_with("frame 0\ndeliver 0: 0\n") && told.ends_with("deliver 8: 0\nrepaint\nspent_free 77")
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "the app is told what the map lacks, and asked for a frame while there is more" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let (l, s) = kit_shown(state, kit_settings())
+        state.with_mutex { mut s => s.done = WireFrameDone { more: 1, short: 1, detail: 1, ..WireFrameDone.default() } }
+        stage_prepare(l, mut s, kit_frame())
+        stage_prepare(l, mut s, kit_frame())
+        let short = "Warn: out of GPU memory: drawing only what shows, and trying again"
+        assert sham_told(state) == "frame 0\n$short\nrepaint\nframe 0\nrepaint"
+        // It is said again only after a frame that had room for all.
+        state.with_mutex { mut s => s.done.short = 0 }
+        stage_prepare(l, mut s, kit_frame())
+        state.with_mutex { mut s => s.done.short = 1 }
+        stage_prepare(l, mut s, kit_frame())
+        assert !sham_told(state).contains(short)
+        state.with_mutex { mut s => s.done = WireFrameDone { detail: 1, ..WireFrameDone.default() } }
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0\ndetail 1"
+        state.with_mutex { mut s => s.done.short = 1 }
+        stage_prepare(l, mut s, kit_frame())
+        assert sham_told(state) == "frame 0\n$short"
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a frame that traps ends the layer, and leaves the device to rest" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        for (status, trap, why, goodbye) in [
+            (0i32, "trap: a bug", "trap: a bug", "rest 3"), (DEVICE_LOST, "", "the GPU device was lost", "compiled false\nclose 7")
+            (-13, "", "Vulkan refused with -13", "compiled false\nclose 7")
+        ] {
+            let (l, s) = kit_shown(state, kit_settings())
+            state.with_mutex { mut s => s.refused = .Some(("frame", status, trap.clone())) }
+            stage_prepare(l, mut s, kit_frame())
+            stage_prepare(l, mut s, kit_frame())
+            stage_render(l, mut s, kit_frame())
+            assert sham_told(state) == "frame 0\nError: cannot draw cells: $why\ndetail 2"
+            stage_leave(mut s, false)
+            assert sham_told(state) == goodbye
+            stage_enter(l, mut s, KIT_DEVICE)
+            assert sham_told(state) == ""
+            state.with_mutex { mut s => s.refused = .None }
+            kit_end(state, move l, move s)
+        }
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a device that cannot be drawn on ends the layer" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        state.with_mutex { mut s => s.refused = .Some(("open", NO_DEVICE, "")) }
+        let l = kit_layer(kit_settings())
+        let s = kit_stage(l)
+        let why = "Error: cannot draw on MapLibre's device: the GPU is not usable by the renderer"
+        assert sham_told(state) == "open 3 '/kept'\n$why\ndetail 2"
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "cells without memory are tried again 120 frames in a row" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let (l, s) = kit_shown(state, kit_settings())
+        for _ in 0..2 {
+            state.with_mutex { mut s => s.refused = .Some(("place", OUT_OF_MEMORY, "")) }
+            for _ in 0..120 {
+                stage_render(l, mut s, kit_frame())
+                assert sham_told(state) == "place\nrepaint"
+            }
+            // One that finds room starts the count again.
+            state.with_mutex { mut s => s.refused = .None }
+            stage_render(l, mut s, kit_frame())
+            assert sham_told(state) == "place"
+        }
+        state.with_mutex { mut s => s.refused = .Some(("place", OUT_OF_MEMORY, "")) }
+        for _ in 0..120 { stage_render(l, mut s, kit_frame()) }
+        let _ = sham_told(state)
+        stage_render(l, mut s, kit_frame())
+        assert sham_told(state) == "place\nError: cannot place cells: out of memory\ndetail 2"
+        state.with_mutex { mut s => s.refused = .None }
+        kit_end(state, move l, move s)
+    }
+    Shared.release_mutex(move state)
+}

@@ -1,0 +1,99 @@
+// Kernel: thin_most measures four points at once.
+// Reference: watchbuild/draw/line_tests.blood#plain_thin
+// Test: watchbuild/draw/line_tests.blood#a line keeps the points that a plain look at each one keeps
+namespace watchbuild
+
+/// Ends of a segment closer than this are one point, and distances are then to that point.
+priv const SAME: f64 = 1e-9
+
+/// Drops the points of a line that do not show, so that a digitised line does not jitter once it is only a pixel wide.
+/// Keep one for each worker: it reuses its storage.
+pub struct Thinner {
+    /// Where the segments still to look at end. Each starts where the one before it ends.
+    priv ends: Vec<u32>
+}
+
+pub fn Thinner.new() -> Thinner { Thinner { ends: [] } }
+
+/// Append the points of `line` that Douglas and Peucker's way keeps to `out`: no other lies further than `tolerance`
+/// from the line through its neighbours. Of points equally far off the first one stays.
+pub fn Thinner.thin(mut t: Thinner, line: [carto.Spot], tolerance: f64, mut out: Vec<carto.Spot>) {
+    let n = line.len()
+    if n < 3 {
+        for p in line { out.push(p) }
+        return
+    }
+    t.ends.clear()
+    out.push(line[0])
+    let (from, to) = (0u64, n - 1)
+    loop {
+        if to > from + 1 && thin_farthest(line, from, to, tolerance) is .Some(at) {
+            t.ends.push(to.to_u32())
+            to = at
+            continue
+        }
+        out.push(line[to])
+        let .Some(next) = t.ends.try_pop() else { return }
+        from = to
+        to = next.to_u64()
+    }
+}
+
+/// The point between `from` and `to` farthest from the line through them, if it is over `tolerance` away.
+priv fn thin_farthest(line: [carto.Spot], from: u64, to: u64, tolerance: f64) -> Option<u64> {
+    let a = line[from]
+    let (dx, dy) = (line[to].x - a.x, line[to].y - a.y)
+    let length = carto.hypot(dx, dy)
+    if length <= SAME { return thin_farthest_of(line, from, to, tolerance) }
+    // To divide by the length keeps the order of the areas, but for two so close that they give the same distance.
+    let most = thin_most(line, from, to, dx, dy) / length
+    if !(most > tolerance) { return .None }
+    for i in from + 1..to {
+        if thin_area(line[i], a, dx, dy) / length == most { return .Some(i) }
+    }
+    .None
+}
+
+/// Twice the area between a point and the segment from `a`.
+@inline(always) priv fn thin_area(p: carto.Spot, a: carto.Spot, dx: f64, dy: f64) -> f64 {
+    ((p.x - a.x) * dy - (p.y - a.y) * dx).abs()
+}
+
+/// The greatest area of the points between `from` and `to`.
+priv fn thin_most(line: [carto.Spot], from: u64, to: u64, dx: f64, dy: f64) -> f64 {
+    let a = line[from]
+    let most: f64 = 0.0
+    let i = from + 1
+    if to - i >= 4 {
+        let (ax, ay) = (std.simd.f64x4.splat(a.x), std.simd.f64x4.splat(a.y))
+        let (east, south) = (std.simd.f64x4.splat(dx), std.simd.f64x4.splat(dy))
+        let best = std.simd.f64x4.splat(0.0)
+        while i + 4 <= to {
+            let xs = std.simd.f64x4.from_array([line[i].x, line[i + 1].x, line[i + 2].x, line[i + 3].x])
+            let ys = std.simd.f64x4.from_array([line[i].y, line[i + 1].y, line[i + 2].y, line[i + 3].y])
+            let areas = std.simd.f64x4.abs((xs - ax) * south - (ys - ay) * east)
+            best = std.simd.f64x4.select(areas > best, areas, best)
+            i += 4
+        }
+        for v in std.simd.f64x4.to_array(best) { if v > most { most = v } }
+    }
+    while i < to {
+        let area = thin_area(line[i], a, dx, dy)
+        if area > most { most = area }
+        i += 1
+    }
+    most
+}
+
+/// As above, from two ends that are one point.
+priv fn thin_farthest_of(line: [carto.Spot], from: u64, to: u64, tolerance: f64) -> Option<u64> {
+    let (most, at) = (0.0f64, from)
+    for i in from + 1..to {
+        let far = carto.hypot(line[i].x - line[from].x, line[i].y - line[from].y)
+        if far > most {
+            most = far
+            at = i
+        }
+    }
+    if most > tolerance { .Some(at) } else { .None }
+}

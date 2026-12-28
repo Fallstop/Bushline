@@ -1,0 +1,233 @@
+namespace watchbuild
+
+// LINZ stores each contour level as shapes that run half the length of an island, so every window drawn would read most
+// of the file again. All of them are read once, thinned out and cut into pieces, for every worker.
+
+/// Metres along the side of a cell by which pieces are found.
+priv const CELL: f64 = 8000.0
+
+/// Metres that a vertex may lie from its line and be dropped: finer than the finest level can show.
+priv const FINE: f64 = 1.0
+
+/// Points of a piece, less its first. A window takes only the pieces that are near it.
+priv const PIECE: u64 = 256
+
+/// Keys that a worker reads at a time.
+priv const SHARE: u64 = 1024
+
+/// How far (metres) beyond the area of a map its contours are read. Every window that touches the area is drawn whole.
+priv const BEYOND: f64 = 70_000.0
+
+/// The column that styles of the watch ask of contours. No other is kept.
+priv const HEIGHT: str = "elevation"
+
+pub struct Contours {
+    /// The points of every piece, by the share of the table that they were read with.
+    priv points: Vec<Vec<topo.Ground>>
+    /// In the order of the table's keys, and along each line.
+    priv pieces: Vec<Piece>
+    priv cells: Cells
+    /// The pieces that touch each cell, as places in `pieces`, one cell after another, and where each cell's end.
+    priv held: Vec<u32>
+    priv ends: Vec<u32>
+}
+
+/// A stretch of a contour: a span of the points of a share.
+@derive(Copy)
+priv struct Piece { area: topo.Box, height: Option<f64>, share: u32, points: topo.Span }
+
+/// Read the contours that a map of `area` needs.
+pub fn Contours.read(folders: linz.Folders, databases: [carto.Named<str>], area: topo.Box) -> Contours
+needs { std.sys.Fs, std.tasks.Tasks, linz.Libm } fails { carto.SourceError }
+{
+    let reach = area.grown(BEYOND, BEYOND)
+    let keys = contours_keys(folders, databases, reach)?
+    let next = Atomic.new(0u64)
+    let crews = std.tasks.run_workers(std.tasks.Tasks.width()) { _ => try { contours_crew(folders, databases, reach, keys, next)? } }
+    let shares: Vec<ContourShare> = []
+    for crew in move crews {
+        match move crew {
+            .Ok(done) => for share in move done { shares.push(move share) }
+            .Err(e) => fail e
+        }
+    }
+    shares.sort_by_key(|s| s.at)
+    Contours.of(move shares)
+}
+
+/// The keys of all rows of the table that touch `area`.
+priv fn contours_keys(
+    folders: linz.Folders, databases: [carto.Named<str>], area: topo.Box
+) -> Vec<i64> needs { std.sys.Fs, linz.Libm } fails { carto.SourceError } {
+    let library = linz.Library.open(folders.data, databases)?
+    defer linz.Library.close(move library)
+    library.near_ids("contour", "contour", [area])?
+}
+
+/// What was made of the `at`th run of the table's rows.
+priv struct ContourShare { at: u64, points: Vec<topo.Ground>, pieces: Vec<Piece> }
+
+/// Read shares of the keys until none is left.
+priv fn contours_crew(
+    folders: linz.Folders, databases: [carto.Named<str>], area: topo.Box, keys: [i64], next: Atomic<u64>
+) -> Vec<ContourShare> needs { std.sys.Fs, linz.Libm } fails { carto.SourceError } {
+    let library = linz.Library.open(folders.data, databases)?
+    defer linz.Library.close(move library)
+    let (reader, table, cutter) = (linz.Reader.new(), carto.Table.new(), ContourCutter.new())
+    let done: Vec<ContourShare> = []
+    loop {
+        let i = next.fetch_add(1, .Relaxed)
+        let .Some(share) = linz.key_run(keys, SHARE, i) else { break }
+        library.read_keys("contour", "contour", area, share, .None, mut reader, mut table)?
+        cutter.cut(table, area)?
+        done.push(ContourShare { at: i, points: cutter.points.clone(), pieces: cutter.pieces.clone() })
+    }
+    done
+}
+
+/// Thins out lines and cuts them into pieces.
+pub struct ContourCutter {
+    priv line: Vec<carto.Spot>
+    priv thinned: Vec<carto.Spot>
+    priv thinner: Thinner
+    priv points: Vec<topo.Ground>
+    priv pieces: Vec<Piece>
+}
+
+pub fn ContourCutter.new() -> ContourCutter {
+    ContourCutter { line: [], thinned: [], thinner: Thinner.new(), points: [], pieces: [] }
+}
+
+/// Fill `points` and `pieces` with the lines of a table that touch `area`.
+pub fn ContourCutter.cut(mut c: ContourCutter, table: carto.Table, area: topo.Box) fails { carto.SourceError } {
+    let .Some(column) = table.columns.find_index({ name => name == HEIGHT }) else {
+        fail carto.SourceError { why: "contour.contour: no column `$HEIGHT`" }
+    }
+    c.points.clear()
+    c.pieces.clear()
+    for i in 0..table.rows.len() {
+        let row = table.rows[i]
+        if row.kind != .Lines { continue }
+        let height: Option<f64> = if table.row_values(i)[column] is .Num(h) { .Some(h) } else { .None }
+        for run in row.span.start..row.span.end {
+            let line = table.shapes.run(run)
+            if !touches(box_round(line), area) { continue }
+            c.line.clear()
+            for p in line { c.line.push(carto.Spot { x: p.x, y: p.y }) }
+            c.thinned.clear()
+            c.thinner.thin(c.line, FINE, mut c.thinned)
+            c.part(height)
+        }
+    }
+}
+
+/// Add the thinned line in pieces. Each starts on the last one's end, so that the line has no gap.
+pub fn ContourCutter.part(mut c: ContourCutter, height: Option<f64>) {
+    let from: u64 = 0
+    while from + 1 < c.thinned.len() {
+        let to = std.num.min(from + PIECE, c.thinned.len() - 1)
+        let start = c.points.len()
+        for i in from..to + 1 { c.points.push(topo.Ground { x: c.thinned[i].x, y: c.thinned[i].y }) }
+        let area = box_round(c.points.view_of()[start..])
+        c.pieces.push(Piece { area, height, share: 0, points: topo.Span { start: start.to_u32(), end: c.points.len().to_u32() } })
+        from = to
+    }
+}
+
+/// The box round nothing.
+priv const NOWHERE: topo.Box = topo.Box {
+    min_x: std.f64.INFINITY, min_y: std.f64.INFINITY, max_x: std.f64.NEG_INFINITY, max_y: std.f64.NEG_INFINITY
+}
+
+priv fn box_round(points: [topo.Ground]) -> topo.Box {
+    let box = NOWHERE
+    for p in points { box = box.including(p) }
+    box
+}
+
+/// Cells of the ground: `column` and `row` are the south-west one's.
+@derive(Copy)
+pub struct Cells { priv column: i64, priv row: i64, priv columns: i64, priv rows: i64 }
+
+@inline priv fn cell_of(metres: f64) -> i64 { (metres / CELL).floor().to_i64() }
+
+/// The cells that `area` touches.
+pub fn Cells.of(area: topo.Box) -> Cells {
+    let (column, row) = (cell_of(area.min_x), cell_of(area.min_y))
+    Cells { column, row, columns: cell_of(area.max_x) - column + 1, rows: cell_of(area.max_y) - row + 1 }
+}
+
+pub fn Cells.count(c: Cells) -> u64 { (c.columns * c.rows).to_u64() }
+
+/// Name each of the cells that `area` touches.
+@inline pub fn Cells.each(c: Cells, area: topo.Box, found: u64 -> ()) {
+    let of = Cells.of(area)
+    for row in std.num.max(of.row, c.row)..std.num.min(of.row + of.rows, c.row + c.rows) {
+        for column in std.num.max(of.column, c.column)..std.num.min(of.column + of.columns, c.column + c.columns) {
+            found(((row - c.row) * c.columns + column - c.column).to_u64())
+        }
+    }
+}
+
+/// Index shares, which are in the order of the table's keys.
+pub fn Contours.of(move shares: Vec<ContourShare>) -> Contours {
+    let (all, points, pieces) = (NOWHERE, Vec<Vec<topo.Ground>>.new(), Vec<Piece>.new())
+    for s in move shares {
+        for p in s.pieces {
+            all = all.including(topo.Ground { x: p.area.min_x, y: p.area.min_y }).including(topo.Ground { x: p.area.max_x, y: p.area.max_y })
+            pieces.push(Piece { share: points.len().to_u32(), ..p })
+        }
+        points.push(s.points)
+    }
+    let cells = if pieces.is_empty() { Cells { column: 0, row: 0, columns: 0, rows: 0 } } else { Cells.of(all) }
+    let (ends, held) = (Vec<u32>.new(), Vec<u32>.new())
+    refill(mut ends, cells.count() + 1, 0u32)
+    for p in pieces { cells.each(p.area) { cell => ends[cell + 1] += 1 } }
+    for i in 0..cells.count() { ends[i + 1] += ends[i] }
+    refill(mut held, ends[cells.count()].to_u64(), 0u32)
+    // Each cell's end is its start until its pieces are in.
+    for i in 0..pieces.len() {
+        cells.each(pieces[i].area) { cell =>
+            held[ends[cell].to_u64()] = i.to_u32()
+            ends[cell] += 1
+        }
+    }
+    Contours { points, pieces, cells, held, ends }
+}
+
+/// Fill `out` with the pieces that touch `area`, each a row of its own.
+pub fn Contours.query(c: Contours, area: topo.Box, mut out: carto.Table) {
+    out.shapes.clear()
+    out.rows.clear()
+    out.values.clear()
+    out.columns.clear()
+    out.columns.push(HEIGHT.clone())
+    let hits: Vec<u32> = []
+    c.cells.each(area) { cell =>
+        let start = if cell == 0 { 0 } else { c.ends[cell - 1] }
+        for i in c.held.view_of()[start.to_u64()..c.ends[cell].to_u64()] {
+            if touches(c.pieces[i.to_u64()].area, area) { hits.push(i) }
+        }
+    }
+    // A piece may touch several of the cells.
+    std.slice.sort_u32(mut hits)
+    hits.dedup()
+    for i in hits {
+        let p = c.pieces[i.to_u64()]
+        let run = out.shapes.runs.len()
+        let from = out.shapes.points.len()
+        let points = c.points[p.share.to_u64()].view_of()[p.points.start.to_u64()..p.points.end.to_u64()]
+        out.shapes.points.reserve(points.len())
+        out.shapes.points.items.copy_from_slice(from, points, 0, points.len())
+        out.shapes.end_run(from)
+        out.rows.push(carto.Row { kind: .Lines, span: topo.Span { start: run.to_u32(), end: run.to_u32() + 1 } })
+        out.values.push(if p.height is .Some(h) { carto.Value.Num(h) } else { carto.Value.Null })
+    }
+}
+
+/// Answers for contours from memory, and leaves every other question to what it stands before.
+pub layer FromMemory(c: Contours): carto.Features needs { carto.Features } {
+    fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
+        if db == "contour" && table == "contour" { c.query(area, mut out) } else { carto.Features.query(db, table, area, mut out)? }
+    }
+}

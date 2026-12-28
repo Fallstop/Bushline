@@ -1,0 +1,43 @@
+namespace proof
+
+/// Turns the coverage of every plate at a pixel into the colour it prints. Coloured inks add up as densities, the
+/// reciprocal of what they reflect; neutral inks and tints multiply the result.
+///
+/// Coverages come packed: byte `p` of a `u64` is plate `p`, up to six of them. Higher bytes are not looked at.
+priv struct Mixer {
+    /// For each plate, coverage and channel: a density, or a share of light let through.
+    priv terms: Vec<f64>
+    priv dense: Vec<bool>
+}
+
+priv fn mixer_new(inks: topo.Inks) -> Mixer {
+    let m = Mixer { terms: Vec.with_capacity(768 * inks.plates.len()), dense: [] }
+    for i in 0..inks.plates.len() {
+        let ramp = inks.plates[i].ramp
+        let neutral = ramp[765] == ramp[766] && ramp[766] == ramp[767]
+        // Tints have no colour of the style, so they multiply whatever their own.
+        let dense = !neutral && inks.colours.any { a => a.ink.plate == i }
+        m.dense.push(dense)
+        for v in ramp {
+            let light = v.to_f64() / 255.0
+            // No light through one ink stays none under any other.
+            m.terms.push(if dense { 1.0 / light.max(1e-10) - 1.0 } else { light })
+        }
+    }
+    m
+}
+
+/// The colour as 0xRRGGBB.
+priv fn mixer_colour(m: Mixer, plates: u64) -> u32 {
+    let through: [f64; 3] = [1.0, 1.0, 1.0]
+    let density: [f64; 3] = [0.0, 0.0, 0.0]
+    for p in 0..m.dense.len() {
+        let at = 768 * p + 3 * (plates >> (8 * p) & 255)
+        for c in 0..3 {
+            if m.dense[p] { density[c] += m.terms[at + c] } else { through[c] *= m.terms[at + c] }
+        }
+    }
+    let rgb: u32 = 0
+    for c in 0..3 { rgb = rgb << 8 | (255.0 * through[c] / (1.0 + density[c])).round().to_u32() }
+    rgb
+}
