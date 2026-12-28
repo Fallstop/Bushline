@@ -42,7 +42,7 @@ priv fn grid_about(
             tables.push(GridTable { unit: l.field("unit")?.decode<u32>()?, pages, at: l.field("table")?.as_u64()? })
         }
         (size, about, tables)
-    } catch { e => fail Trouble { why: "$path does not describe itself as a grid pack does: $e" } }
+    } catch { e => fail Trouble { why: "$path does not describe itself as a grid pack does: ${json_trouble(e)}" } }
 }
 
 /// Bytes of a file that it says it has.

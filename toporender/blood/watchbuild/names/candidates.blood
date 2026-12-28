@@ -84,6 +84,6 @@ priv fn stays_of(text: [u8], mut out: Vec<Label>) fails { Trouble } {
             })
         }
     } catch {
-        e => fail Trouble { why: "places.json: $e" }
+        e => fail Trouble { why: "places.json: ${json_trouble(e)}" }
     }
 }

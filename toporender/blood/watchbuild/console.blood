@@ -4,6 +4,11 @@ namespace watchbuild
 @derive(Show)
 pub struct Trouble { pub why: str }
 
+/// What is wrong with some JSON.
+priv fn json_trouble(e: std.json.Bad) -> str {
+    if e.found is .Missing && e.field is .Some(name) { "there is no `$name`" } else { "${e.expected} expected at byte ${e.at}" }
+}
+
 /// A line on standard error: what is not the answer itself.
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
 

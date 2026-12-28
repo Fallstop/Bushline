@@ -130,7 +130,10 @@ test "stays come from the phone's list" {
     assert out[0].kind == .Hut && out[0].at == topo.Ground { x: 1096377.0, y: 4912909.0 } && out[0].height == .Some(12) && out[0].id == .Some(7)
     assert out[1].kind == .Campsite && out[1].height.is_none() && out[1].name == "Camp ā"
     assert out[2].kind == .Shelter && out[2].height.is_none()
-    for bad in ["{}", "{\"stays\":[[1,2]]}", "[", "{\"stays\":[[7,0,1,1,1,3]]}"] {
-        assert try { stays_of(std.bytes.of_str(bad), mut out)? } is .Err(_)
+    for (bad, why) in [
+        ("{}", "places.json: there is no `stays`"), ("[", "places.json: an object expected at byte 0"), ("{\"stays\":[[7,0,1,1,1,3]]}", "places.json: str expected at byte 11")
+    ] {
+        assert try { stays_of(std.bytes.of_str(bad), mut out)? } is .Err(e) && e.why == why
     }
+    assert try { stays_of(b"{\"stays\":[[1,2]]}", mut out)? } is .Err(_)
 }

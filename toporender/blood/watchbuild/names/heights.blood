@@ -27,7 +27,7 @@ pub fn Heights.add(mut h: Heights, at: topo.Ground, height: i16) {
 }
 
 /// The height nearest to `p` that is at most `reach` metres away, which is no more than a cell. Of two as near, the one
-/// further west, and then south, has it.
+/// in the cell further west, and then south, has it, and of two in one cell the one that was added first.
 pub fn Heights.near(h: Heights, p: topo.Ground, reach: f64) -> Option<i16> {
     let (column, row) = height_cell(p)
     let best: Option<(f64, i16)> = .None
