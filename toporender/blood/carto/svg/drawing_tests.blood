@@ -67,6 +67,29 @@ test "a circle is round" {
     }
 }
 
+test "an opacity is the default of its parameter" {
+    let rect = "<rect width=\"2\" height=\"2\" fill-opacity="
+    for (opacity, a) in [("param(fill-opacity) 0.5", 128u8), ("param(fill-opacity)", 255), ("", 255), ("7", 255), ("-1", 0)] {
+        let s = svg_shapes("$rect\"$opacity\"/>", SymbolDef {})?
+        assert s.parts[0].fill == .Some(topo.Colour { r: 0, g: 0, b: 0, a })
+    }
+}
+
+test "a path of nothing is no part, and one curve does not bend the next of another kind" {
+    assert svg_shapes("<path d=\"\"/><path/><path d=\"M1 1\"/>", SymbolDef {})?.parts.is_empty()
+    let s = svg_shapes("<path d=\"M0 0Q1 3 2 0S3 5 4 0T6 0 8 0\"></path>", SymbolDef {})?
+    let p = s.parts[0].path
+    assert p.verbs == [.Move, .Quad, .Cubic, .Quad, .Quad]
+    // A smooth curve after one of the other kind sets out straight from its start.
+    assert p.nodes[3] == p.nodes[2] && p.nodes[6] == p.nodes[5]
+    assert p.nodes[8] == Spot { x: 3.0, y: -10.0 }
+}
+
+test "a quarter circle is two curves where rounding has stretched it" {
+    let s = svg_shapes("<circle cx=\"41.69\" cy=\"46\" r=\"1.7\"/>", SymbolDef {})?
+    assert s.parts[0].path.verbs.len() == 10
+}
+
 test "what symbols do not use is refused by name" {
     let cases: Vec<(str, str)> = [
         ("<svg viewBox=\"0 0 1 1\"><g><rect/></g></svg>", "the element `g`")
@@ -74,11 +97,20 @@ test "what symbols do not use is refused by name" {
         ("<svg viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\" fill=\"red\"/></svg>", "the colour `red`")
         ("<svg viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\" fill=\"#12\"/></svg>", "the colour `#12`")
         ("<svg viewBox=\"0 0 1 1\"><rect width=\"1mm\" height=\"1\"/></svg>", "`1mm` in place of a number")
+        ("<svg viewBox=\"0 0 1 1\" fill=\"none\"><rect/></svg>", "the attribute `fill`")
+        ("<svg viewBox=\"0 0 1 1\"><rect display=\"none\"/></svg>", "the attribute `display`")
+        ("<svg viewBox=\"0 0 1 1\"><i:rect/></svg>", "the element `i:rect`")
+        ("<svg viewBox=\"0 0 1 1\"><rect><circle/></rect></svg>", "an element within a shape")
+        ("<svg viewBox=\"0 0 1 1\"><path d=\"L1 1\"/></svg>", "a move out of place")
+        ("<svg viewBox=\"0 0 1 1\"><path d=\"M0 0M1 1L2 2\"/></svg>", "a move out of place")
+        ("<svg viewBox=\"0 0 1 1\"><path d=\"M0 0H1V1ZL2 2\"/></svg>", "a move out of place")
+        ("<svg viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\" fill-opacity=\"50%\"/></svg>", "`50%` in place of a number")
         ("<svg viewBox=\"1 0 1 1\"/>", "a view box that is moved")
         ("<svg><rect/></svg>", "no view box")
         ("<html></html>", "a root that is not `svg`")
         ("<svg viewBox=\"0 0 1 1\"><rect", "ends early")
-        ("", "is empty")
+        ("<svg viewBox=\"0 0 1 1\"><rect/>", "ends early")
+        ("", "ends early")
     ]
     for (text, why) in cases {
         assert (try svg_drawn(text, SymbolDef {})).err() is .Some(e) && e.why.contains(why)

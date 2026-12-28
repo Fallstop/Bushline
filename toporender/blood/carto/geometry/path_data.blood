@@ -58,13 +58,13 @@ pub fn Path.read(data: str) -> Path fails { StyleError } {
     let path = Path.new()
     let origin = Spot { x: 0.0, y: 0.0 }
     let (here, start) = (origin, origin)
-    // The last curve's second control point, which a smooth curve turns about its end.
-    let control: Option<Spot> = .None
+    // The control points that a smooth curve turns about the end of the last one, if that was of its kind.
+    let (cubic, quad): (Option<Spot>, Option<Spot>) = (.None, .None)
     let command: u8 = 0
     while path_command(mut r, command)? is .Some(c) {
         command = c
         let from = if c >= 'a' { here } else { origin }
-        let next: Option<Spot> = .None
+        let (next_cubic, next_quad): (Option<Spot>, Option<Spot>) = (.None, .None)
         match std.text.ascii_upper(c) {
             'M' => {
                 here = path_spot(mut r, from)?
@@ -86,19 +86,19 @@ pub fn Path.read(data: str) -> Path fails { StyleError } {
                 path.line_to(here)
             }
             'C' | 'S' => {
-                let a = if c == 'C' || c == 'c' { path_spot(mut r, from)? } else { turned_about(here, control) }
+                let a = if c == 'C' || c == 'c' { path_spot(mut r, from)? } else { turned_about(here, cubic) }
                 let b = path_spot(mut r, from)?
                 here = path_spot(mut r, from)?
                 path.cubic_to(a, b, here)
-                next = .Some(b)
+                next_cubic = .Some(b)
             }
             'Q' | 'T' => {
-                let a = if c == 'Q' || c == 'q' { path_spot(mut r, from)? } else { turned_about(here, control) }
+                let a = if c == 'Q' || c == 'q' { path_spot(mut r, from)? } else { turned_about(here, quad) }
                 here = path_spot(mut r, from)?
                 path.verbs.push(.Quad)
                 path.nodes.push(a)
                 path.nodes.push(here)
-                next = .Some(a)
+                next_quad = .Some(a)
             }
             'Z' => {
                 path.verbs.push(.Close)
@@ -106,7 +106,8 @@ pub fn Path.read(data: str) -> Path fails { StyleError } {
             }
             _ => fail StyleError { why: "a path cannot hold the command `${std.text.from_scalar(c.to_u32())}`, in `$data`" }
         }
-        control = next
+        cubic = next_cubic
+        quad = next_quad
     }
     path
 }
