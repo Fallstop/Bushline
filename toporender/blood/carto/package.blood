@@ -1,0 +1,6 @@
+/// Makes maps: applies a Topo50 style to LINZ's features and writes the marks as packs. Reads no files itself.
+Package {
+    name: "carto"
+    version: "0.1.0"
+    deps: [Dep { name: "topo" }]
+}

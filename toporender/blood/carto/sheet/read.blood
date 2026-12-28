@@ -1,0 +1,7 @@
+namespace carto
+
+/// A style file and its name, for messages.
+pub struct StyleFile { pub name: str, pub text: str }
+
+/// Read and merge style files in order. A key, or a layer id, given twice is an error, as is a field no style has.
+pub fn StyleSheet.read(files: [StyleFile]) -> StyleSheet fails { StyleError } { fail StyleError { why: "not written yet" } }

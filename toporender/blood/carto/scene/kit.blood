@@ -1,0 +1,40 @@
+namespace carto
+
+/// What a style's scenes share: worked out once, then only borrowed.
+pub struct Kit {
+    pub metres_per_mm: f64
+    /// In order of name, as `StyleSheet.symbols` is, with each one's reach from its anchor in `radii`, mm.
+    pub symbols: Vec<Symbol>
+    pub radii: Vec<f64>
+    pub patterns: Vec<Pattern>
+    /// In order of key.
+    pub faces: Vec<Face>
+    /// `layer/rule/draw` for every draw of the style, then `raster/raster`.
+    pub classes: Vec<str>
+    pub inks: topo.Inks
+}
+
+pub struct Symbol { pub parts: Vec<Part> }
+
+/// A path of a symbol, paper mm about its anchor.
+pub struct Part {
+    pub path: Path
+    pub fill: Option<topo.Colour>
+    pub even_odd: bool
+    pub stroke: Option<Pen>
+}
+
+/// A repeating tile of symbols: each item is a symbol and its placement, mm.
+pub struct Pattern { pub width: f64, pub height: f64, pub items: Vec<PatternItem> }
+
+@derive(Copy)
+pub struct PatternItem { pub symbol: u32, pub place: topo.Affine }
+
+/// A font under the style's key for it.
+pub struct Face { pub key: str, pub typeface: Typeface }
+
+/// Works out a style's kit. `drawings` are the SVG texts and `fonts` the font files its sheet names, by the sheet's
+/// own names for them.
+pub fn Kit.of(sheet: StyleSheet, drawings: [Named<str>], move fonts: Vec<Named<Vec<u8>>>) -> Kit fails { StyleError } {
+    fail StyleError { why: "not written yet" }
+}

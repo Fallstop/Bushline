@@ -1,0 +1,19 @@
+namespace carto
+
+/// Why a font could not be used.
+@derive(Copy, Eq, Show)
+pub enum FontError { NotAFont, Missing, Damaged }
+
+/// An OpenType font with CFF outlines, read once: what layout needs of it, and its glyphs.
+pub struct Typeface { pub units_per_em: u32, pub cap_height: Option<i32> }
+
+pub fn Typeface.of(move file: Vec<u8>) -> Typeface fails { FontError } { fail .Missing }
+
+/// The glyph for a character, if the font has one.
+pub fn Typeface.glyph(t: Typeface, c: u32) -> Option<u32> { .None }
+
+/// How far the pen moves after a glyph, font units.
+pub fn Typeface.advance(t: Typeface, glyph: u32) -> u32 { 0 }
+
+/// A glyph's outline in font units with y up: the numbers ttf-parser gives, as `f32` widened. Empty for a space.
+pub fn Typeface.outline(t: Typeface, glyph: u32) -> Path fails { FontError } { fail .Missing }

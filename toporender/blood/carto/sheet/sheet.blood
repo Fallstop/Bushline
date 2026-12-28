@@ -1,0 +1,190 @@
+namespace carto
+
+/// A map style: what to draw for which features, in paper millimetres at the map's scale. The YAML files under
+/// `toporender/style` say the same with the same names.
+pub struct StyleSheet {
+    /// Ground metres per paper millimetre is a thousandth of it.
+    pub scale: f64
+    /// Database alias and GeoPackage path under the data directory. This list and the others of `Named` are in
+    /// order of name.
+    pub databases: Vec<Named<str>>
+    /// The printing inks and their full-strength colours, a palette name or hex.
+    pub inks: Vec<Named<str>>
+    pub palette: Vec<Named<str>>
+    /// Font key and file name in the font directory.
+    pub fonts: Vec<Named<str>>
+    pub symbols: Vec<Named<SymbolDef>>
+    pub patterns: Vec<Named<PatternDef>>
+    pub rasters: Vec<RasterDef>
+    pub layers: Vec<LayerDef>
+}
+
+pub struct Named<T> { pub name: str, pub value: T }
+
+/// A tint image printed at a fixed z. `absorb` is what its ink takes from each channel at full strength.
+pub struct RasterDef { pub id: str, pub z: i32, pub blend: topo.Blend = .KnockOut, pub absorb: [f64; 3] }
+
+pub struct LayerDef {
+    pub id: str
+    /// `alias.table`.
+    pub source: str
+    /// `where`: applied before the rules.
+    pub filter: Option<str> = .None
+    /// Apply every rule that matches, not only the first.
+    pub all: bool = false
+    /// Line parts inside any of these are removed.
+    pub cut: Vec<MaskDef> = []
+    /// Only line parts inside these are kept.
+    pub within: Vec<MaskDef> = []
+    /// Attributes copied from the nearest feature of another table.
+    pub join: Vec<JoinDef> = []
+    /// Lines shorter than this (mm) are lengthened about their middle.
+    pub min_length: f64 = 0.0
+    /// How far (mm) beyond the usual margin its features may draw.
+    pub reach: f64 = 0.0
+    /// Points laid along the nearest line of another table.
+    pub snap: Option<SnapDef> = .None
+    pub rules: Vec<RuleDef>
+}
+
+/// Copies `columns` from the nearest feature of `source` within `radius` mm as `<prefix><column>`, null when none is.
+pub struct JoinDef { pub source: str, pub filter: Option<str> = .None, pub radius: f64, pub columns: Vec<str>, pub prefix: str }
+
+/// Lays each point along the nearest line of `source` within `radius` mm, `length` mm of it.
+pub struct SnapDef { pub source: str, pub filter: Option<str> = .None, pub radius: f64, pub length: str }
+
+/// Shapes from another table: its polygons, bands round its lines, discs or boxes at its points.
+pub struct MaskDef {
+    pub source: str
+    pub filter: Option<str> = .None
+    /// `box`: for points, a turned box centred on each.
+    pub rect: Option<BoxDef> = .None
+    /// For lines, a band this many mm either side; for points without a box, a disc of this radius.
+    pub buffer: Option<f64> = .None
+    /// For lines: lengthen shorter ones first, as a layer with the same `min_length` does.
+    pub min_length: f64 = 0.0
+}
+
+/// `width` is an expression in mm; `angle` an expression in clockwise degrees.
+pub struct BoxDef { pub width: str, pub height: f64, pub angle: Option<str> = .None }
+
+pub struct RuleDef { pub name: Option<str> = .None, pub when: Option<str> = .None, pub draw: Vec<DrawDef> = [] }
+
+pub struct DrawDef { pub z: i32, pub blend: topo.Blend = .KnockOut, pub what: DrawKind }
+
+pub enum DrawKind { Line(LineDef), Fill(FillDef), Marker(MarkerDef), Markers(MarkersDef), Text(TextDef) }
+
+pub struct LineDef {
+    pub color: str
+    pub width: f64
+    /// On and off lengths in mm: none, two or four.
+    pub dash: Vec<f64> = []
+    pub dash_offset: f64 = 0.0
+    pub cap: topo.Cap = .Butt
+    pub join: topo.Join = .Round
+    /// Mm to the left of the digitised direction.
+    pub offset: f64 = 0.0
+}
+
+/// Exactly one of the two.
+pub struct FillDef { pub color: Option<str> = .None, pub pattern: Option<str> = .None }
+
+pub struct MarkerDef {
+    pub symbol: str
+    pub scale: f64 = 1.0
+    /// An expression in clockwise degrees.
+    pub angle: Option<str> = .None
+    /// Mm before turning, x right and y down.
+    pub offset: Spot = Spot { x: 0.0, y: 0.0 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Placement {
+    Interval
+    /// One at each end and the rest evenly between, as near `interval` apart as fits.
+    Fit
+    Vertex
+    First
+    Last
+    Ends
+    Center
+}
+
+pub struct MarkersDef {
+    pub symbol: str
+    pub placement: Placement = .Interval
+    pub interval: f64 = 0.0
+    /// The first marker's distance from the start of the line, half of `interval` when not given.
+    pub start: Option<f64> = .None
+    pub rotate: bool = true
+    /// Mm to the left of the line.
+    pub offset: f64 = 0.0
+    pub scale: f64 = 1.0
+    /// Direction is taken from the chord this many mm either side.
+    pub smooth: f64 = 0.0
+    /// Polygon outlines: the symbol's depth in mm along its +y, which points into the polygon.
+    pub inward: Option<f64> = .None
+    /// With `inward`: move the outline out by this many mm where the polygon is narrower than that depth.
+    pub narrow: Option<f64> = .None
+    /// Bend the symbol to follow the line.
+    pub bend: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum TextLayout { Baseline, Point }
+
+/// The fields that are `str` and not a colour are expressions; docs/`toporender/README.md` says what each may give.
+pub struct TextDef {
+    pub text: str
+    pub font: str
+    pub size: str
+    pub color: str
+    pub layout: TextLayout = .Baseline
+    pub fit: Option<str> = .None
+    pub align: Option<str> = .None
+    pub chars: Option<str> = .None
+    pub angle: Option<str> = .None
+    pub tracking: f64 = 0.0
+    pub rise: f64 = 0.0
+    pub scale: f64 = 1.0
+    pub halo: f64 = 0.0
+    pub offset: Spot = Spot { x: 0.0, y: 0.0 }
+}
+
+pub struct SymbolDef {
+    /// A file in the symbol directory, with the values for its `param(...)`s in `fill`, `stroke` and `width`.
+    pub svg: Option<str> = .None
+    /// Mm that the SVG's view box is scaled to.
+    pub size: Option<f64> = .None
+    pub fill: Option<str> = .None
+    pub stroke: Option<str> = .None
+    pub width: Option<f64> = .None
+    pub parts: Vec<PartDef> = []
+}
+
+pub enum PartShape { Data(str), Circle { cx: f64, cy: f64, r: f64 }, Rect { x: f64, y: f64, w: f64, h: f64 } }
+
+pub struct PartDef {
+    pub shape: PartShape
+    pub fill: Option<str> = .None
+    pub stroke: Option<str> = .None
+    pub width: Option<f64> = .None
+    pub cap: topo.Cap = .Butt
+    pub join: topo.Join = .Round
+}
+
+pub struct PatternDef { pub width: f64, pub height: f64, pub items: Vec<PatternItemDef> }
+
+pub struct PatternItemDef { pub symbol: str, pub at: Spot, pub angle: f64 = 0.0, pub scale: f64 = 1.0 }
+
+/// What is wrong with a style, in words for the person writing it.
+@derive(Show)
+pub struct StyleError { pub why: str }
+
+pub fn StyleSheet.metres_per_mm(s: StyleSheet) -> f64 { s.scale / 1000.0 }
+
+/// The value under a name, in a list that is in order of name.
+pub fn named<T>(list: [Named<T>], name: str) -> Option<view T> {
+    for item in list { if item.name == name { return .Some(item.value) } }
+    .None
+}

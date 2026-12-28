@@ -1,0 +1,16 @@
+namespace carto
+
+/// Applies a style to what its sources hold. One worker keeps one, with the tables, compiled expressions and
+/// scratch that the next scene can use again.
+pub struct Builder { priv started: bool }
+
+pub fn Builder.new() -> Builder { Builder { started: false } }
+
+/// Fill `out` with everything `sheet` draws inside `area`. `only` names the layers and rasters to draw by the start of
+/// their ids; empty, it is all of them.
+pub fn Builder.scene(
+    mut b: Builder, sheet: StyleSheet, kit: Kit, area: topo.Box, mut out: Scene, only: [str] = [],
+) needs { Features, Tints } fails { SourceError, StyleError } {
+    out.clear()
+    fail StyleError { why: "not written yet" }
+}
