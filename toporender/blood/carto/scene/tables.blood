@@ -99,8 +99,8 @@ priv fn tables_hits(mut t: Tables, kit: Kit, layer: LayerPlan) {
 priv fn tables_make(mut t: Tables, kit: Kit, layer: LayerPlan) needs { Features } fails { SourceError, StyleError } {
     if layer.snap is .Some(s) {
         tables_read(mut t, kit, s.reading)?
-        let other: view Held = t.held[s.reading]
-        find_columns(kit.plan.exprs, s.scope, other.table.columns, [], mut t.slots)?
+        find_columns(kit.plan.exprs, s.scope, t.held[s.reading].table.columns, [], mut t.slots)?
+        for i in 0..t.held[s.reading].table.rows.len() { held_measure(mut t.held[s.reading], t.held[s.reading].table.rows[i]) }
     }
     t.made.table.shapes.clear()
     let table: view Table = t.held[layer.reading].table
@@ -116,7 +116,7 @@ priv fn tables_make(mut t: Tables, kit: Kit, layer: LayerPlan) needs { Features 
             let q = Asked {
                 exprs: kit.plan.exprs, slots: t.slots, cells: table.row_values(hit.row.to_u64()), joined: joined_values(t.joins, hit.row.to_u64())
             }
-            let rivers = Snapping { table: t.held[s.reading].table, plan: s, metres_per_mm: t.metres_per_mm }
+            let rivers = Snapping { held: t.held[s.reading], plan: s, metres_per_mm: t.metres_per_mm }
             snapped = snap_point(rivers, q, table.shapes.points[hit.shape.span.start], mut t.made.table.shapes)
         }
         let shape = snapped ?? add_row(table.shapes, hit.shape, mut t.made.table.shapes)

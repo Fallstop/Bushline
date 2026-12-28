@@ -96,6 +96,10 @@ test "lines are cut by what a layer keeps clear of, and kept where it stays with
     assert stroke_lines(scene, 3) == [plot([100.0, 100.0, 105.0, 100.0]), plot([175.0, 100.0, 185.0, 100.0]), plot([150.0, 100.0, 160.0, 100.0])]
 }
 
+priv fn plot_dot_symbol() -> Named<SymbolDef> {
+    Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Circle { cx: 0.0, cy: 0.0, r: 2.0 }, fill: .Some("black") }] } }
+}
+
 priv fn plot_dot() -> DrawDef { DrawDef { z: 1, what: .Marker(MarkerDef { symbol: "dot", offset: Spot { x: 1.0, y: 2.0 } }) } }
 
 test "a point stays clear of masks, or of all that is not within them" {
@@ -107,12 +111,43 @@ test "a point stays clear of masks, or of all that is not within them" {
     off.cut = [MaskDef { source: "db.ponds" }]
     on.within = [MaskDef { source: "db.ponds" }]
     let sheet = plot_sheet([off, on])
-    sheet.symbols = [Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Circle { cx: 0.0, cy: 0.0, r: 2.0 }, fill: .Some("black") }] } }]
+    sheet.symbols = [plot_dot_symbol()]
     let scene = plot_with(Kit.of(sheet, [], [])?, [huts, ponds], [])?
     // Paper's y runs down.
     assert scene.stamps.len() == 2 && scene.stamps[0].at == plot_at(226.0, 98.0) && scene.stamps[1].at == plot_at(126.0, 98.0)
     // Black is printed over what lies beneath, not knocked out of it.
     assert scene.marks[0].blend == .Overprint
+}
+
+test "an outline is cut with its inside on the right" {
+    let (woods, ponds) = (plot_table("db.woods", []), plot_table("db.ponds", []))
+    add_area_row(mut woods, [100.0, 100.0, 200.0, 100.0, 200.0, 200.0, 100.0, 200.0, 100.0, 100.0], [])
+    add_area_row(mut ponds, [140.0, 190.0, 160.0, 190.0, 160.0, 210.0, 140.0, 210.0], [])
+    let layer = plot_layer("woods", "db.woods", [plot_stroke(1)])
+    layer.cut = [MaskDef { source: "db.ponds" }]
+    let scene = plot_scene([layer], [woods, ponds])?
+    assert scene.marks.len() == 1 && scene.marks[0].shape is .Stroke { closed: false, .. }
+    assert stroke_lines(scene, 0) == [plot([100.0, 100.0, 100.0, 200.0, 140.0, 200.0]), plot([160.0, 200.0, 200.0, 200.0, 200.0, 100.0, 100.0, 100.0])]
+}
+
+test "a line drawn beside another takes its area with it" {
+    let roads = plot_table("db.roads", [])
+    add_line_row(mut roads, [100.0, 100.0, 200.0, 100.0], [])
+    let scene = plot_scene([plot_layer("roads", "db.roads", [DrawDef { z: 1, what: .Line(LineDef { color: "black", width: 0.1, offset: 2.0 }) }])], [roads])?
+    assert stroke_lines(scene, 0) == [plot([100.0, 102.0, 200.0, 102.0])] && scene.marks[0].area == plot_box(99.75, 101.75, 200.25, 102.25)
+}
+
+test "a fill needs an area, and a stroke and symbols along a line need a line" {
+    let (names, ponds) = (plot_table("db.names", []), plot_table("db.ponds", []))
+    add_point_row(mut names, 225.0, 100.0, [])
+    add_area_row(mut ponds, [120.0, 90.0, 130.0, 90.0, 130.0, 110.0, 120.0, 110.0], [])
+    let dots = plot_markers(2, MarkersDef { symbol: "dot", interval: 5.0 })
+    let fill = DrawDef { z: 1, what: .Fill(FillDef { color: .Some("red") }) }
+    let (clear, cut) = (plot_layer("clear", "db.names", [plot_stroke(1), dots.clone(), fill]), plot_layer("cut", "db.names", [plot_stroke(1), dots]))
+    cut.cut = [MaskDef { source: "db.ponds" }]
+    let sheet = plot_sheet([clear, cut])
+    sheet.symbols = [plot_dot_symbol()]
+    assert plot_with(Kit.of(sheet, [], [])?, [names, ponds], [])?.marks.is_empty()
 }
 
 test "a row is drawn with what is joined to it from the nearest that is near enough" {
@@ -131,6 +166,37 @@ test "a row is drawn with what is joined to it from the nearest that is near eno
     let scene = plot_scene([layer], [tracks, huts])?
     assert scene.marks.len() == 2
     assert scene.marks[0].z == 1 && scene.marks[0].area.max_y < 200.0 && scene.marks[1].z == 2 && scene.marks[1].area.min_y > 400.0
+}
+
+test "a row is joined by its first point or the middle of its first line, if it has one" {
+    let shapes = Shapes.new()
+    shapes.points.push(plot_at(1.0, 2.0))
+    let (line, dot) = (plot_run(mut shapes, plot([0.0, 0.0, 10.0, 0.0])), plot_run(mut shapes, plot([7.0, 7.0])))
+    let bare = plot_polygon(mut shapes, [])
+    let pond = plot_polygon(mut shapes, [plot([3.0, 4.0, 9.0, 4.0, 9.0, 8.0])])
+    let cases: [(Kind, topo.Span, Option<topo.Ground>); 6] = [
+        (.Points, span_of(0, 1), .Some(plot_at(1.0, 2.0))), (.Points, span_of(0, 0), .None), (.Lines, line, .Some(plot_at(5.0, 0.0)))
+        (.Lines, dot, .Some(plot_at(7.0, 7.0))), (.Polygons, pond, .Some(plot_at(3.0, 4.0)))
+        // The first polygon has no ring, whatever comes after it.
+        (.Polygons, topo.Span { start: bare.start, end: pond.end }, .None)
+    ]
+    for (kind, span, anchor) in cases { assert row_anchor(shapes, Row { kind, span }) == anchor }
+}
+
+test "the nearest is found by every part of its shape, and the first of two as near" {
+    let shapes = Shapes.new()
+    // 5 m to the left of the middle of a slope, and on its end.
+    let slope = Row { kind: .Lines, span: plot_run(mut shapes, plot([90.0, 90.0, 1.0, 2.0, 31.0, 42.0])) }
+    let pond = Row { kind: .Polygons, span: plot_polygon(mut shapes, [plot([0.0, 0.0, 9.0, 0.0, 9.0, 9.0, 0.0, 9.0])]) }
+    assert (row_distance(shapes, slope, plot_at(12.0, 25.0)) - 5.0).abs() < 1e-9 && row_distance(shapes, slope, plot_at(31.0, 42.0)) == 0.0
+    assert row_distance(shapes, pond, plot_at(3.0, 4.0)) == 0.0 && row_distance(shapes, pond, plot_at(3.0, -4.0)) == 4.0
+    let (roads, signs) = (plot_table("db.roads", []), plot_table("db.signs", ["name"]))
+    add_line_row(mut roads, [100.0, 100.0, 200.0, 100.0], [])
+    for (y, name) in [(130.0f64, "none"), (90.0, "first"), (110.0, "second"), (112.0, "third")] { add_point_row(mut signs, 150.0, y, [.Text(name.clone())]) }
+    let layer = plot_layer("roads", "db.roads", [plot_stroke(1)])
+    layer.join = [JoinDef { source: "db.signs", radius: 40.0, columns: ["name"], prefix: "" }]
+    layer.filter = .Some("name = 'first'")
+    assert plot_scene([layer], [roads, signs])?.marks.len() == 1
 }
 
 test "a raster is a mark over its samples, and its plate follows the inks" {

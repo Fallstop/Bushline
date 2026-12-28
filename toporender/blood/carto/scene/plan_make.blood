@@ -10,7 +10,7 @@ priv fn plan_new() -> Plan {
 /// Compile a style, and name its classes. `inks` says which plate each raster prints on.
 priv fn plan_of(sheet: StyleSheet, symbols: [Symbol], inks: topo.Inks) -> (Plan, Vec<str>) fails { StyleError } {
     let (p, classes): (Plan, Vec<str>) = (plan_new(), [])
-    let known: Vec<str> = []
+    let known: Vec<MaskDef> = []
     for layer in sheet.layers {
         let made = try { plan_layer(mut p, mut known, layer, sheet, symbols, mut classes)? } catch {
             StyleError { why } => fail StyleError { why: "layer `${layer.id}`: $why" }
@@ -37,9 +37,9 @@ priv fn plan_ranks(mut p: Plan) {
     p.levels = levels.len()
 }
 
-/// `known` holds the text of every mask that is compiled already, for `plan_masks`.
+/// `known` holds every mask that is compiled already, for `plan_masks`.
 priv fn plan_layer(
-    mut p: Plan, mut known: Vec<str>, def: LayerDef, sheet: StyleSheet, symbols: [Symbol], mut classes: Vec<str>,
+    mut p: Plan, mut known: Vec<MaskDef>, def: LayerDef, sheet: StyleSheet, symbols: [Symbol], mut classes: Vec<str>,
 ) -> LayerPlan fails { StyleError } {
     let mpm = sheet.metres_per_mm()
     let reading = plan_reading(mut p, def.source, def.reach)?
@@ -99,15 +99,14 @@ priv fn plan_snap(mut p: Plan, def: LayerDef, mpm: f64) -> Option<SnapPlan> fail
 }
 
 /// Compile masks. Layers often name the same ones, and then share them.
-priv fn plan_masks(mut p: Plan, mut known: Vec<str>, defs: [MaskDef], mpm: f64) -> topo.Span fails { StyleError } {
+priv fn plan_masks(mut p: Plan, mut known: Vec<MaskDef>, defs: [MaskDef], mpm: f64) -> topo.Span fails { StyleError } {
     let list: Vec<u32> = []
     for def in defs {
-        let text = mask_text(def)
-        if known.find_index({ k => k == text }) is .Some(i) {
+        if known.find_index({ k => k == def }) is .Some(i) {
             list.push(i.to_u32())
             continue
         }
-        known.push(text)
+        known.push(def.clone())
         let scope = p.exprs.names.len()
         let reading = plan_reading(mut p, def.source, 0.0)?
         let filter = plan_expr(mut p, scope, def.filter)?
@@ -122,11 +121,6 @@ priv fn plan_masks(mut p: Plan, mut known: Vec<str>, defs: [MaskDef], mpm: f64) 
     let first = p.mask_lists.len()
     for m in list { p.mask_lists.push(m) }
     span_of(first, p.mask_lists.len())
-}
-
-priv fn mask_text(def: MaskDef) -> str {
-    let rect = if def.rect is .Some(r) { "${r.width}|${r.height}|${r.angle ?? ""}" } else { "" }
-    "${def.source}|${def.filter ?? ""}|$rect|${def.buffer ?? std.f64.NAN}|${def.min_length}"
 }
 
 priv fn plan_rule(

@@ -31,6 +31,16 @@ test "colours are names of the palette or hex" {
 test "black is printed over what lies beneath and other colours knock it out" {
     assert blend_of(.KnockOut, true) == .Overprint && blend_of(.KnockOut, false) == .KnockOut
     assert blend_of(.Overprint, false) == .Overprint
+    // A symbol is black if all its parts are, filled and stroked.
+    let sheet = plot_sheet([plot_layer("huts", "db.huts", [])])
+    for (name, fill, stroke) in [("dot", "black", "black"), ("bird", "black", "red"), ("egg", "red", "black")] {
+        let part = PartDef { shape: .Circle { cx: 0.0, cy: 0.0, r: 1.0 }, fill: .Some(fill.clone()), stroke: .Some(stroke.clone()) }
+        sheet.symbols.push(Named { name: name.clone(), value: SymbolDef { parts: [part] } })
+        sheet.layers[0].rules[0].draw.push(DrawDef { z: 1, what: .Marker(MarkerDef { symbol: name.clone() }) })
+    }
+    let blends: Vec<topo.Blend> = []
+    for d in Kit.of(sheet, [], [])?.plan.draws { blends.push(d.blend) }
+    assert blends == [.Overprint, .KnockOut, .KnockOut]
 }
 
 test "layers that cut by the same shapes share them" {

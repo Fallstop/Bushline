@@ -45,7 +45,7 @@ priv fn no_sides() -> SideLanes { SideLanes { ax: [std.f64.NAN; 4], ay: [std.f64
 /// Corners to a row and the most rows, for a shape of many sides: a test then looks at few of them.
 priv const MASK_ROW: u32 = 8
 priv const MASK_ROWS: u32 = 2048
-/// Metres by which a side must miss the lines' area for its row to leave it out. Rounding is far smaller.
+/// Metres round the lines' area that shapes are sorted for as well. Rounding is far smaller.
 priv const MASK_SPARE: f64 = 1.0
 
 priv fn masks_new() -> Masks { Masks { groups: [], shapes: [], made: Shapes.new(), rows: [], sides: [] } }
