@@ -23,6 +23,7 @@ import nz.bushline.shared.watch.WatchSpot
 import nz.bushline.shared.watch.WatchTold
 import nz.bushline.shared.watch.WayBack
 import java.util.zip.CRC32
+import kotlin.math.abs
 
 /** The lines this phone has for a watch to follow, as Route blobs (pebble/docs/formats.md): what it follows itself, and the way back. */
 class WalkRoutes(
@@ -47,7 +48,7 @@ class WalkRoutes(
         scope.launch(Dispatchers.Default) { planned(id, section, title) }
     }
 
-    /** [section] in the direction it is followed, or null if it goes nowhere. It is made once, and again only for what was not here yet. */
+    /** [section] in the direction it is followed, or null if it goes nowhere or lies abroad. It is made once, and again only for what was not here yet. */
     suspend fun planned(id: Int, section: SectionDefinition, title: String): ByteArray? = making.withLock {
         made?.takeIf { it.id == id && (it.whole || clock() - it.at < AGAIN_MS) }
             ?: (orNull { make(id, section, title) } ?: Made(id, null, whole = false, clock())).also { made = it }
@@ -56,6 +57,7 @@ class WalkRoutes(
     private suspend fun make(id: Int, section: SectionDefinition, title: String) = withContext(Dispatchers.Default) {
         val way = SectionChoice.line(section)
         val line = WatchLine(way.map(Nztm::forward))
+        if (!onGrid(line)) return@withContext Made(id, null, whole = true, clock())
         val reading = async { groundOf(way, section) }
         val near = stays.near(way)
         val ground = reading.await()
@@ -78,12 +80,12 @@ class WalkRoutes(
         .map { WatchSpot(WatchRoute.WAYPOINT, 0, WatchWords.plain(it.name), Nztm.forward(section.vertices[it.vertex].point), along = section.travelledAt(it.metres) * scale) }
         .filter { it.name.isNotEmpty() }
 
-    /** Back to where the walk of [runs] began, or null while it has gone nowhere. */
+    /** Back to where the walk of [runs] began, or null while it has gone nowhere, or abroad. */
     suspend fun back(runs: List<List<RecordedPoint>>): ByteArray? = orNull {
         withContext(Dispatchers.Default) {
             val back = WayBack(runs)
+            if (back.line.points.size < 2 || !onGrid(back.line)) return@withContext null
             val way = back.line.points.map(Nztm::inverse)
-            if (way.size < 2) return@withContext null
             val ground = async { groundOf(way, null) }
             val spots = stays.near(way).spots
             ground.await().let { encoded { back.route(it, spots) } }
@@ -122,6 +124,9 @@ class WalkRoutes(
     companion object {
         private const val PATIENCE_MS = 2_000L
         private const val AGAIN_MS = 10_000L
+
+        /** Within 1500 km of the grid's middle, which takes in the Chathams. Lengths on it are wrong abroad, and in places without end. */
+        private fun onGrid(line: WatchLine) = line.points.all { abs(it.easting - 1_600_000) < 1_500_000 && it.northing in 0.0..10_000_000.0 }
 
         /** Another whenever the line, its name or its direction is. Never 0. */
         fun id(section: SectionDefinition, title: String): Int = CRC32().run {

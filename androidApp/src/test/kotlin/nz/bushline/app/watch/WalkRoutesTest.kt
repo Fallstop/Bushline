@@ -6,6 +6,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeout
 import nz.bushline.app.doc.DocGuide
 import nz.bushline.app.doc.DocSnapshot
 import nz.bushline.app.elevation.DemFixture
@@ -152,6 +154,18 @@ class WalkRoutesTest {
     @Test fun aLineThatGoesNowhereIsNone() {
         assertNull(routes().route(section(1000.0, 1000.0)))
         assertNull(routes().route(section(points = listOf(way[0], way[0]), end = 0.0)))
+    }
+
+    /** The grid tells wrong lengths in Nepal, and at the equator south of Sri Lanka it has no end. */
+    @Test(timeout = 20_000) fun farFromNewZealandThereIsNone() = runBlocking {
+        for ((lat, lon) in listOf(28.0 to 86.7, -0.02 to 82.98)) {
+            val line = (0..100).map { LatLon(lat + it * 4e-4, lon + it * 4e-4) }
+            assertNull("$lat $lon", withTimeout(5_000) { runInterruptible(Dispatchers.Default) { routes().route(section(points = line, end = Polyline.length(line))) } })
+            assertNull("$lat $lon", withTimeout(5_000) { runInterruptible(Dispatchers.Default) { runBlocking { routes().back(listOf(line.mapIndexed { i, p -> RecordedPoint(p, i * 40_000L, 5.0) })) } } })
+        }
+        val chathams = (0..100).map { LatLon(-43.9, -176.5 + it * 4e-4) }
+        assertEquals(Polyline.length(chathams), routes().route(section(points = chathams, end = Polyline.length(chathams)))!!.metres.toDouble(), 1.0)
+        assertNotNull(routes().back(listOf(chathams.mapIndexed { i, p -> RecordedPoint(p, i * 40_000L, 5.0) })))
     }
 
     @Test fun theIdIsAnotherForAnotherLineNameOrDirection() {
