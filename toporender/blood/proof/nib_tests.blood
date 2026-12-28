@@ -67,9 +67,13 @@ test "a corner is a point, cut off, or round" {
 }
 
 test "a mitre too long is cut off" {
-    // The point of this hairpin would reach some fifty pixels.
-    let got = drawn_line([spot(5.0, 28.0), spot(30.0, 30.0), spot(5.0, 32.0)], false, 4.0, .Butt, .Miter)
-    for y in 0..60 { assert !got[y * 60 + 33] }
+    // Between ways 30 degrees apart the point reaches 3.86 half widths from the corner, between ways 28 apart 4.13.
+    for (apart, pointed) in [(30.0f64, true), (28.0, false)] {
+        let (s, c) = (apart * std.f64.PI / 360.0).sin_cos()
+        let got = drawn_line([spot(35.0 - 30.0 * c, 30.0 - 30.0 * s), spot(35.0, 30.0), spot(35.0 - 30.0 * c, 30.0 + 30.0 * s)], false, 10.0, .Butt, .Miter)
+        assert got[30 * 60 + 35]
+        assert got[30 * 60 + 50] == pointed
+    }
 }
 
 test "a thin hairpin has no point, whatever its corners are" {

@@ -159,6 +159,48 @@ test "dashes that lead nowhere are a whole line" {
     assert track_dashed([4.0, 2.0]) != whole
 }
 
+test "a wide line shows though its middle is outside" {
+    let b = Workbench.new()
+    let pen = carto.Pen { colour: opaque(0, 0, 0), width: 10.0, cap: .Butt, join: .Miter, dash_offset: 0.0 }
+    let road = b.run([(0.0, 24.4), (24.0, 24.4)])
+    b.add(0, .Overprint, .Stroke { pen, closed: false, dashes: topo.Span { start: 0, end: 0 }, lines: road })
+    let ids = b.drawn(small_window(), .Classes)
+    for i in 0..48 { assert ids.at(i) == if i < 24 { 1 } else { 0 } }
+}
+
+test "marks that stand out of a pattern's tile are whole at the edges of the picture" {
+    let b = Workbench.new()
+    b.patterns[0].items = [
+        carto.PatternItem { symbol: 0, place: moved(spot(-2.0, -3.0)) }, carto.PatternItem { symbol: 0, place: moved(spot(5.0, 6.0)) }
+    ]
+    let everywhere = b.box(-50.0, -50.0, 50.0, 50.0)
+    b.scene.shapes.polygons.push(everywhere)
+    b.add(0, .Overprint, .Hatch { pattern: 0, polygons: last_of(1) })
+    let whole = b.drawn(small_window(), .Print)
+    for x in 4..10 {
+        for y in 4..10 {
+            let corner = topo.Ground { x: x.to_f64(), y: 20.0 - y.to_f64() }
+            let part = b.drawn(Window { origin: corner, width: 3, height: 3, ..small_window() }, .Print)
+            for i in 0..9 { assert part.at(i) == whole.at((y + i / 3) * 24 + x + i % 3) }
+        }
+    }
+}
+
+test "a halo is no wider than the type is high" {
+    let b = Workbench.new()
+    b.alphabets.push(Alphabet.new(10))
+    b.alphabets[0].add(7, carto.Path { verbs: [.Move, .Line, .Line, .Close], nodes: [spot(0.0, 0.0), spot(5.0, 0.0), spot(0.0, 5.0)] })
+    let ground = b.box(0.0, 0.0, 24.0, 20.0)
+    b.scene.shapes.polygons.push(ground)
+    b.add(0, .Overprint, .Fill { colour: opaque(0, 0, 0), polygons: last_of(1) })
+    b.scene.letters.push(carto.Letter { glyph: 7, at: topo.Ground { x: 10.0, y: 10.0 }, angle: 0.0, size: 4.0, stretch: 1.0 })
+    b.add(1, .Overprint, .Type { font: 0, colour: opaque(0, 0, 0), halo: 100.0, letters: last_of(1) })
+    let picture = b.drawn(small_window(), .Print)
+    // Rows from the top, four pixels to the em, left of the letter.
+    let row: u64 = 9 * 24
+    assert picture.at(row + 6) == 0xff_ffff && picture.at(row + 5) == 0
+}
+
 test "an empty scene is white paper" {
     assert Workbench.new().drawn(Window { height: 17, ..small_window() }, .Print).rgb == Vec.filled(3 * 24 * 17, 255)
 }

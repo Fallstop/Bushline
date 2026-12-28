@@ -48,3 +48,12 @@ test "the page's halves go to the even digit" {
     let r = Report { width: 8, height: 1, sheets: 1, windows: [scored(1, 0.125, 0.00125, 0.0, [ClassError { class: "a", share: 0.125, pixels: 1 }, ClassError { class: "b", share: 0.875, pixels: 7 }])] }
     assert r.html().contains("<td>0.12</td><td>0.12%</td><td>0.00%</td><td><small>a 12%, b 88%</small></td>")
 }
+
+test "the page names thirty classes, and three to a window" {
+    // The last of these names comes first in the window.
+    let classes = [ClassError { class: "c${45 - i}", share: 1.0 / 35.0, pixels: 1 } for i in 0..35u64]
+    let page = Report { width: 8, height: 1, sheets: 1, windows: [scored(1, 1.0, 1.0, 1.0, move classes)] }.html()
+    assert page.contains("<th>Share</th></tr><tr><td>c11</td><td>2.9%</td></tr><tr><td>c12</td>")
+    assert page.contains("<td>c40</td>") && !page.contains("<td>c41</td>")
+    assert page.contains("<small>c45 3%, c44 3%, c43 3%</small>")
+}

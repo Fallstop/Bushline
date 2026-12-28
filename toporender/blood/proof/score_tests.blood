@@ -51,7 +51,7 @@ test "a mismatch is the worst of both ways and all channels" (seed: u64) {
 }
 
 test "a score counts what is far off" {
-    let s = score(grey(4, [0, 0, 0, 100]), grey(4, [10, 10, 10, 10]), [70, 60, 33, 32])
+    let s = score(grey(4, [0, 0, 0, 100]), grey(4, [10, 10, 10, 10]), [65, 64, 33, 32])
     assert (s.width, s.height) == (4, 1)
     assert (s.mae, s.bad32, s.bad64) == (30.0, 0.75, 0.25)
     assert s.line() == "mae 30.00  bad>32 75.00%  bad>64 25.00%"
@@ -74,4 +74,11 @@ test "a class number takes all three bytes" {
 test "scores are written with the names and digits they always had" {
     let s = Score { width: 2, height: 1, mae: 30.0, bad32: 0.5, bad64: 0.0, worst_classes: [ClassError { class: "a/b", share: 1.0 / 3.0, pixels: 7 }] }
     assert std.json.encode(s) == "{\"width\":2,\"height\":1,\"mae\":30.0,\"bad32\":0.5,\"bad64\":0.0,\"worst_classes\":[{\"class\":\"a/b\",\"share\":0.3333333333333333,\"pixels\":7}]}"
+}
+
+test "the twenty-five worst classes are named, those as bad in the order of the style" {
+    let names = ["class $i" for i in 0..30u64]
+    let worst = worst_classes(classed(31, [std.num.max(i, 1) for i in 0..31u8]), [255; 31], names)
+    assert [w.class.clone() for w in worst] == names[..25]
+    assert worst[0].pixels == 2 && worst[24].pixels == 1
 }

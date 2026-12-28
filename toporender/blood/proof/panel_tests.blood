@@ -27,3 +27,12 @@ test "a probe counts the colours in the midst of a class" {
     ]
     assert probe(ours, theirs, ids, classes, "river").len() == 1
 }
+
+test "a probe names five colours, the darker first of those as common" {
+    // One row of pixels with their own class all round: the last two columns are bare paper.
+    let ids = classed(11, [if i % 11 < 9 { 1 } else { 0 } for i in 0..33u64])
+    let theirs = grey(11, [8; 33])
+    let core: Vec<u8> = [9, 5, 1, 9, 3, 2, 4]
+    for i in 0..7 { for c in 0..3 { theirs.rgb[3 * (12 + i) + c] = core[i] } }
+    assert probe(theirs, theirs, ids, ["road"], "")[1] == "   theirs: (9,9,9) 29%  (1,1,1) 14%  (2,2,2) 14%  (3,3,3) 14%  (4,4,4) 14%"
+}

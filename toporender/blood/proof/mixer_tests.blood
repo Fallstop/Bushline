@@ -73,6 +73,17 @@ test "inks that cross add up, and black hides them" {
     assert mixer_colour(m, 0x18ff_ffff) == 0
 }
 
+test "grey darkens a colour as relief does" {
+    let blue = opaque(0, 139, 202)
+    let m = mixer_new(mixed([[(255, blue)], [(255, opaque(0, 0, 0))]]))
+    for grey in [1u64, 55, 128, 254] {
+        // A ramp from white to black: what is left of the light is 255 less the coverage.
+        let left = (255 - grey).to_f64() / 255.0
+        let wanted = (139.0 * left).round().to_u32() << 8 | (202.0 * left).round().to_u32()
+        assert mixer_colour(m, grey << 8 | 255) == wanted
+    }
+}
+
 test "a cached colour is the colour" (seed: u64) {
     let m = mixer_new(mixed([[(255, opaque(0, 139, 202))]]))
     let cache = colours_new()

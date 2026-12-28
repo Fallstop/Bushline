@@ -51,29 +51,41 @@ fn draw_ring(mut plan: Plan, ring: [carto.Spot]) {
     }
 }
 
+/// Draw a ring in a picture of 40 by 30 and hold every sample against a count of how often the ring goes round it. Only
+/// one that an edge passes within `close` of may go either way.
+fn check_ring(ring: [carto.Spot], even_odd: bool, close: f64) {
+    let plan = plan_new(40, 30, 1, 8)
+    plan_begin(mut plan, .KnockOut(1), even_odd)
+    draw_ring(mut plan, ring)
+    let got = covered(plan, 40, 30, 8)
+    for y in 0..30 {
+        for x in 0..40 {
+            let p = spot(x.to_f64() + 0.5, y.to_f64() + 0.5)
+            let turns = turns_round(p, ring)
+            let inside = if even_odd { turns % 2 != 0 } else { turns != 0 }
+            if got[y * 40 + x] == inside { continue }
+            let near: f64 = 1e9
+            for i in 0..ring.len() { near = near.min(apart_from(p, ring[i], ring[(i + 1) % ring.len()])) }
+            assert near < close
+        }
+    }
+}
+
 test "a sample is drawn when its middle lies inside" (seed: u64) {
     let rng = std.rand.seeded(seed)
-    for trial in 0..60 {
-        let even_odd = trial % 2 == 0
-        // Some reach far enough out to be cut off.
-        let reach: f64 = if trial % 5 == 4 { 60_000.0 } else { 60.0 }
-        let ring = [any_spot(mut rng, reach) for _ in 0..3 + rng.below(6)]
-        let plan = plan_new(40, 30, 1, 8)
-        plan_begin(mut plan, .KnockOut(1), even_odd)
-        draw_ring(mut plan, ring)
-        let got = covered(plan, 40, 30, 8)
-        for y in 0..30 {
-            for x in 0..40 {
-                let p = spot(x.to_f64() + 0.5, y.to_f64() + 0.5)
-                let turns = turns_round(p, ring)
-                let inside = if even_odd { turns % 2 != 0 } else { turns != 0 }
-                if got[y * 40 + x] == inside { continue }
-                // Only a sample that an edge all but touches may go either way.
-                let near: f64 = 1e9
-                for i in 0..ring.len() { near = near.min(apart_from(p, ring[i], ring[(i + 1) % ring.len()])) }
-                assert near < 0.05
-            }
-        }
+    for trial in 0..60 { check_ring([any_spot(mut rng, 60.0) for _ in 0..3 + rng.below(6)], trial % 2 == 0, 0.05) }
+}
+
+test "an edge between places far away crosses the picture where it should" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for trial in 0..40 {
+        let at = spot(rng.range_f64(0.0, 40.0), rng.range_f64(0.0, 30.0))
+        let (s, c) = rng.range_f64(0.0, std.f64.TAU).sin_cos()
+        // Some places are near enough not to be cut off.
+        let (back, on) = (rng.range_f64(10.0, 90_000.0), rng.range_f64(10_000.0, 90_000.0))
+        let ring = [spot(at.x - c * back, at.y - s * back), spot(at.x + c * on, at.y + s * on), any_spot(mut rng, 60_000.0)]
+        // What is cut from a slope adds up over the rows that the edge comes from above.
+        check_ring(ring, trial % 2 == 0, 0.3)
     }
 }
 

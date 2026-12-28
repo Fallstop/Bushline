@@ -74,7 +74,6 @@ priv fn nib_line(mut p: Nib, mut plan: Plan, place: topo.Affine, points: [carto.
         return
     }
     if came.length == 0.0 {
-        if p.cap is .Butt { return }
         came = Way { x: 1.0, y: 0.0, length: 1.0 }
         nib_start(mut p, mut plan, place, at, came)
     }

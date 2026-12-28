@@ -35,3 +35,9 @@ test "inks print where the runs are and nowhere else" (seed: u64) {
         }
     }
 }
+
+test "white neither prints nor erases, but is laid over the rest" {
+    let white = topo.Ink { plate: 1, coverage: 0 }
+    assert ink_of(white, .Overprint) is .Nothing && ink_of(white, .Erase) is .Nothing
+    assert ink_of(white, .KnockOut) is .KnockOut(0)
+}

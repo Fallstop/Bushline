@@ -7,8 +7,8 @@ test "a window covers its pixels of a sheet" {
     assert (w.px_per_mm, w.width, w.height) == (12.5, 30, 21)
     let g = w.ground(50.0)
     assert (g.min_x, g.min_y, g.max_x, g.max_y) == (1_500_400.0, 5_399_716.0, 1_500_520.0, 5_399_800.0)
-    // Half as large, the same ground but for the pixel that is rounded up.
-    let half = sheet.window(100, 50, 30, 21, 50.0, 0.5)
+    // Half as large, the same ground but for the pixels that are rounded up.
+    let half = sheet.window(100, 50, 29, 21, 50.0, 0.5)
     assert (half.px_per_mm, half.width, half.height) == (6.25, 15, 11)
     assert half.origin == w.origin
 }
