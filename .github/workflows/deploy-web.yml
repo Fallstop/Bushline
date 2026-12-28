@@ -9,9 +9,9 @@ on:
       - tooling/blood.sh
       - androidApp/src/main/assets/glyphs/**
       - .github/workflows/deploy-web.yml
-  # The download page names the newest release (web/scripts/release-page.mjs).
+  # The download page names the newest release, pre-releases included (web/scripts/release-page.mjs).
   release:
-    types: [released, edited, unpublished, deleted]
+    types: [published, edited, unpublished, deleted]
   workflow_dispatch:
 
 permissions:

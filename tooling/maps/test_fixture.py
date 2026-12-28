@@ -34,12 +34,17 @@ def validate_component(component):
         raise ValueError('Object integrity mismatch')
 
 
+# The archives and pmtiles are made by bootstrap.py and prepare.py and are not in the repository.
+needs_objects = unittest.skipUnless((DATA/'objects').is_dir() and Path(PMTILES).is_file(), 'the fixture has not been built here')
+
+
 class FixtureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.manifest = json.loads((DATA/'manifest.json').read_text())
         cls.components = {c['id']:c for c in cls.manifest['components']}
 
+    @needs_objects
     def test_hashes_and_total(self):
         for component in self.components.values():
             validate_component(component)
@@ -52,6 +57,7 @@ class FixtureTests(unittest.TestCase):
         bad['localPath'] = '../outside.pmtiles'
         with self.assertRaises(ValueError): validate_component(bad)
 
+    @needs_objects
     def test_archives_and_tiles(self):
         for kind in ('vector','topo'):
             component = self.components[kind]
@@ -84,6 +90,7 @@ class FixtureTests(unittest.TestCase):
                 for z in range(15):
                     self.assertEqual({xyz for xyz,_ in tiles if xyz[0]==z},expected_tiles(z))
 
+    @needs_objects
     def test_topo_valid_coverage_and_transparency(self):
         topo = self.components['topo']
         footprint = shape(topo['coverage']['validCoverage'])
@@ -98,6 +105,7 @@ class FixtureTests(unittest.TestCase):
                 transparent += tile.convert('RGBA').getchannel('A').getextrema()[0] == 0
         self.assertGreater(transparent,0)
 
+    @needs_objects
     def test_doc_identity_bounds_and_raw_quality(self):
         for kind in ('tracks','huts'):
             c = self.components['doc-'+kind]
