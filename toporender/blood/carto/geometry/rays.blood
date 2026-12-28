@@ -1,0 +1,148 @@
+namespace carto
+
+/// The segments of some lines in square cells, to ask what a short ray meets first. Emptied and refilled, it keeps its
+/// storage.
+priv struct Rays {
+    /// The side of a cell of the finest grid, metres. It decides which segments a ray is tried against, so it is part of
+    /// the answer where a ray only just touches a segment's end.
+    cell: f64
+    from: Vec<topo.Ground>
+    to: Vec<topo.Ground>
+    box: topo.Box
+    /// The grid that is stored: each of its cells is `1 << shift` finest ones across, and it begins at (`x`, `y`).
+    shift: u32
+    x: i64
+    y: i64
+    wide: i64
+    high: i64
+    /// Where each stored cell's segments start in `held`, and one more for the end.
+    starts: Vec<u32>
+    held: Vec<u32>
+}
+
+priv fn rays_new() -> Rays {
+    Rays { cell: 1.0, from: [], to: [], box: BOX_NONE, shift: 0, x: 0, y: 0, wide: 0, high: 0, starts: [], held: [] }
+}
+
+/// `cell` should be about the length of the rays to come.
+priv fn rays_clear(mut r: Rays, cell: f64) {
+    r.cell = cell
+    r.from.clear()
+    r.to.clear()
+    r.box = BOX_NONE
+}
+
+priv fn rays_add(mut r: Rays, line: [topo.Ground]) {
+    if line.len() < 2 { return }
+    add_points(mut r.from, line[..line.len() - 1])
+    add_points(mut r.to, line[1..])
+    r.box = box_union(r.box, box_of(line))
+}
+
+@inline(always) priv fn rays_key(r: Rays, at: f64) -> i64 { (at / r.cell).floor().to_i64() }
+
+/// Cells of the stored grid that a box covers: the first and last column, then row.
+@derive(Copy)
+priv struct RayCells { x0: i64, y0: i64, x1: i64, y1: i64 }
+
+@inline(always) priv fn ray_cells(r: Rays, a: topo.Ground, b: topo.Ground) -> RayCells {
+    RayCells { x0: rays_key(r, a.x.min(b.x)), y0: rays_key(r, a.y.min(b.y)), x1: rays_key(r, a.x.max(b.x)), y1: rays_key(r, a.y.max(b.y)) }
+}
+
+@inline(always) priv fn stored_cells(r: Rays, c: RayCells) -> RayCells {
+    let s = r.shift.to_i64()
+    RayCells { x0: (c.x0 >> s) - r.x, y0: (c.y0 >> s) - r.y, x1: (c.x1 >> s) - r.x, y1: (c.y1 >> s) - r.y }
+}
+
+/// Sort the segments into cells, once all are added.
+priv fn rays_sort(mut r: Rays) {
+    r.starts.clear()
+    r.held.clear()
+    if r.from.is_empty() { return }
+    let all = ray_cells(r, topo.Ground { x: r.box.min_x, y: r.box.min_y }, topo.Ground { x: r.box.max_x, y: r.box.max_y })
+    // Coarser cells where the segments are long or far apart.
+    let most = r.from.len().to_i64() * 4 + 64
+    r.shift = 0
+    loop {
+        let s = r.shift.to_i64()
+        r.x = all.x0 >> s
+        r.y = all.y0 >> s
+        r.wide = (all.x1 >> s) - r.x + 1
+        r.high = (all.y1 >> s) - r.y + 1
+        if r.wide <= most && r.high <= most && r.wide * r.high <= most { break }
+        r.shift += 1
+    }
+    let cells = (r.wide * r.high).to_u64()
+    r.starts.reserve(cells + 2)
+    for _ in 0..cells + 2 { r.starts.push(0) }
+    for i in 0..r.from.len() {
+        let c = stored_cells(r, ray_cells(r, r.from[i], r.to[i]))
+        for y in c.y0..=c.y1 {
+            for x in c.x0..=c.x1 { r.starts[(y * r.wide + x + 2).to_u64()] += 1 }
+        }
+    }
+    for i in 2..r.starts.len() { r.starts[i] += r.starts[i - 1] }
+    r.held.reserve(r.starts[cells + 1].to_u64())
+    for _ in 0..r.starts[cells + 1] { r.held.push(0) }
+    for i in 0..r.from.len() {
+        let c = stored_cells(r, ray_cells(r, r.from[i], r.to[i]))
+        for y in c.y0..=c.y1 {
+            for x in c.x0..=c.x1 {
+                let at = (y * r.wide + x + 1).to_u64()
+                r.held[r.starts[at]] = i.to_u32()
+                r.starts[at] += 1
+            }
+        }
+    }
+}
+
+/// What a ray met: how far off, and the direction of the segment there; `None` if it met nothing.
+@derive(Copy)
+priv struct RayHit { distance: f64, along: Option<topo.Ground> }
+
+/// The nearest segment that the ray from `p` along the unit vector `way` crosses beyond `skip` and before `reach`, or
+/// `reach` itself. Of two as near, it is the one whose first cell on the ray's box comes first, then the one added first.
+priv fn rays_hit(r: Rays, p: topo.Ground, way: topo.Ground, skip: f64, reach: f64) -> RayHit {
+    if r.from.is_empty() { return RayHit { distance: reach, along: .None } }
+    let ray = ray_cells(r, p, topo.Ground { x: p.x + way.x * reach, y: p.y + way.y * reach })
+    let c = stored_cells(r, ray)
+    let (best, met) = (reach, std.u32.MAX)
+    for x in std.num.max(c.x0, 0)..std.num.min(c.x1, r.wide - 1) + 1 {
+        for y in std.num.max(c.y0, 0)..std.num.min(c.y1, r.high - 1) + 1 {
+            let at = (y * r.wide + x).to_u64()
+            for i in r.held.view_of()[r.starts[at].to_u64()..r.starts[at + 1].to_u64()] {
+                let (a, b) = (r.from[i], r.to[i])
+                let e = topo.Ground { x: b.x - a.x, y: b.y - a.y }
+                let den = way.x * e.y - way.y * e.x
+                if den.abs() < 1e-12 { continue }
+                let w = topo.Ground { x: a.x - p.x, y: a.y - p.y }
+                let u = (w.x * e.y - w.y * e.x) / den
+                let v = (w.x * way.y - w.y * way.x) / den
+                if !(u > skip && u <= best && v >= 0.0 && v <= 1.0) || i == met { continue }
+                let first = ray_first(ray, ray_cells(r, a, b))
+                if first is .None { continue }
+                if u == best && (met == std.u32.MAX || !ray_before(first, i, ray_first(ray, ray_cells(r, r.from[met], r.to[met])), met)) { continue }
+                best = u
+                met = i
+            }
+        }
+    }
+    if met == std.u32.MAX { return RayHit { distance: best, along: .None } }
+    let (a, b) = (r.from[met], r.to[met])
+    let e = topo.Ground { x: b.x - a.x, y: b.y - a.y }
+    let length = hypot(e.x, e.y)
+    RayHit { distance: best, along: .Some(topo.Ground { x: e.x / length, y: e.y / length }) }
+}
+
+/// The first of a ray's finest cells, by column and then row, that a segment's box is in.
+@inline priv fn ray_first(ray: RayCells, side: RayCells) -> Option<(i64, i64)> {
+    if side.x0 > ray.x1 || side.x1 < ray.x0 || side.y0 > ray.y1 || side.y1 < ray.y0 { return .None }
+    .Some((std.num.max(ray.x0, side.x0), std.num.max(ray.y0, side.y0)))
+}
+
+priv fn ray_before(a: Option<(i64, i64)>, i: u32, b: Option<(i64, i64)>, k: u32) -> bool {
+    let (.Some((ax, ay)), .Some((bx, by))) = (a, b) else { return false }
+    if ax != bx { return ax < bx }
+    if ay != by { return ay < by }
+    i < k
+}

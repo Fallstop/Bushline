@@ -1,0 +1,206 @@
+namespace carto
+
+/// A stretch of a line that is being cut: a span of points, the box round them, and how far along the whole line in
+/// metres it starts, which keeps a dash pattern going across the gaps. The start is 0 where nobody asked for lengths.
+@derive(Copy)
+priv struct Piece { points: topo.Span, box: topo.Box, start: f64 }
+
+priv struct Pieces { points: Vec<topo.Ground>, list: Vec<Piece> }
+
+/// Lines on their way through masks. Emptied and refilled, it keeps its storage.
+priv struct Cutting {
+    now: Pieces
+    next: Pieces
+    /// Whether the pieces are still spans of the points the lines came in.
+    untouched: bool
+    /// The box round all pieces.
+    reach: topo.Box
+    /// Whether to measure where pieces start.
+    measured: bool
+    cuts: Vec<f64>
+}
+
+priv fn cutting_new() -> Cutting {
+    Cutting { now: Pieces { points: [], list: [] }, next: Pieces { points: [], list: [] }, untouched: true, reach: BOX_NONE, measured: false, cuts: [] }
+}
+
+/// Take in some runs, which have these `boxes`. With a `frame`, which is a mask of one box, only what is inside it.
+priv fn cutting_start(mut c: Cutting, shapes: Shapes, runs: topo.Span, boxes: [topo.Box], frame: Option<view Masks>, measured: bool) {
+    c.measured = measured
+    c.untouched = true
+    c.reach = BOX_NONE
+    c.now.points.clear()
+    c.now.list.clear()
+    for i in runs.start..runs.end {
+        c.reach = box_union(c.reach, boxes[i])
+        c.now.list.push(Piece { points: shapes.runs[i], box: boxes[i], start: 0.0 })
+    }
+    let .Some(frame) = frame else { return }
+    let bounds = frame.shapes[0].box
+    if box_holds(bounds, c.reach) { return }
+    cutting_next(mut c)
+    for piece in c.next.list {
+        if box_holds(bounds, piece.box) {
+            pieces_keep(mut c.now, shapes.points, piece)
+        } else if box_touches(bounds, piece.box) {
+            split_line(frame, frame.shapes[0], points_of(shapes.points, piece), piece, true, measured, mut c.cuts, mut c.now)
+        }
+    }
+    cutting_reach(mut c)
+}
+
+/// Make `next` what the pieces are taken from, and `now` empty.
+priv fn cutting_next(mut c: Cutting) {
+    std.mem.swap(mut c.now, mut c.next)
+    c.now.points.clear()
+    c.now.list.clear()
+    c.untouched = false
+}
+
+priv fn cutting_reach(mut c: Cutting) {
+    c.reach = BOX_NONE
+    for piece in c.now.list { c.reach = box_union(c.reach, piece.box) }
+}
+
+@inline(always) priv fn points_of(points: [topo.Ground], piece: Piece) -> [topo.Ground] {
+    points[piece.points.start.to_u64()..piece.points.end.to_u64()]
+}
+
+/// Take what is inside shape `k` out of the pieces.
+priv fn cutting_cut(mut c: Cutting, shapes: Shapes, masks: Masks, k: u64) {
+    let mask = masks.shapes[k]
+    if !(c.now.list.view_of().any { p => p.points.len() >= 2 && box_touches(mask.box, p.box) }) { return }
+    let source = c.untouched
+    cutting_next(mut c)
+    for piece in c.next.list {
+        let points = if source { shapes.points.view_of() } else { c.next.points.view_of() }
+        if piece.points.len() >= 2 && box_touches(mask.box, piece.box) {
+            split_line(masks, mask, points_of(points, piece), piece, false, c.measured, mut c.cuts, mut c.now)
+        } else {
+            pieces_keep(mut c.now, points, piece)
+        }
+    }
+    cutting_reach(mut c)
+}
+
+/// Add piece `i`'s parts inside shape `k` to those that `cutting_next` made room for.
+priv fn cutting_within(mut c: Cutting, shapes: Shapes, source: bool, i: u64, masks: Masks, k: u64) {
+    let (piece, mask) = (c.next.list[i], masks.shapes[k])
+    if piece.points.len() < 2 || !box_touches(mask.box, piece.box) { return }
+    let points = if source { shapes.points.view_of() } else { c.next.points.view_of() }
+    split_line(masks, mask, points_of(points, piece), piece, true, c.measured, mut c.cuts, mut c.now)
+}
+
+priv fn pieces_keep(mut p: Pieces, points: [topo.Ground], piece: Piece) {
+    let from = p.points.len()
+    add_points(mut p.points, points_of(points, piece))
+    p.list.push(Piece { points: span_of(from, p.points.len()), ..piece })
+}
+
+/// Close the piece that began when there were `from` points.
+priv fn pieces_close(mut p: Pieces, from: u64, start: f64) {
+    p.list.push(Piece { points: span_of(from, p.points.len()), box: box_of(p.points.view_of()[from..]), start })
+}
+
+/// Add the parts of `line` that are inside a shape, or outside it, to `out`. `whole` is the piece the line is. The
+/// shape must have been sorted for wherever the line goes.
+priv fn split_line(
+    masks: Masks, mask: Mask, line: [topo.Ground], whole: Piece, keep_inside: bool, measured: bool, mut cuts: Vec<f64>, mut out: Pieces,
+) {
+    let segments = line.len() - 1
+    let exact = steps_are_exact(whole.box)
+    let along = whole.start
+    let (begun, inside) = (false, false)
+    let (from, start) = (out.points.len(), along)
+    let i: u64 = 0
+    while i < segments {
+        let near = first_near(line, i, mask.box)
+        if near > i {
+            // Clear of the shape's box, so outside.
+            if !begun || inside {
+                if begun && keep_inside { pieces_close(mut out, from, start) }
+                begun = true
+                inside = false
+                start = along
+                from = out.points.len()
+                if !keep_inside { out.points.push(between(line[i], line[i + 1], 0.0)) }
+            }
+            if !keep_inside { add_steps(mut out.points, line, i, near, exact) }
+            if measured { for k in i..near { along += metres(line[k], line[k + 1]) } }
+            i = near
+            if i == segments { break }
+        }
+        let (a, b) = (line[i], line[i + 1])
+        let length = if measured { metres(a, b) } else { 0.0 }
+        cuts.clear()
+        mask_crossings(masks, mask, a, b, mut cuts)
+        sort_cuts(mut cuts)
+        cuts.push(1.0)
+        let last = 0.0
+        for t in cuts {
+            if t - last < 1e-9 { continue }
+            let (p, q) = (between(a, b, last), between(a, b, t))
+            let holds = mask_holds(masks, mask, between(p, q, 0.5))
+            if !begun || holds != inside {
+                if begun && inside == keep_inside { pieces_close(mut out, from, start) }
+                begun = true
+                inside = holds
+                start = along + last * length
+                from = out.points.len()
+                if inside == keep_inside { out.points.push(p) }
+            }
+            if inside == keep_inside { out.points.push(q) }
+            last = t
+        }
+        along += length
+        i += 1
+    }
+    if begun && inside == keep_inside { pieces_close(mut out, from, start) }
+}
+
+/// Whether `a + (b - a)` is `b` for any two numbers in a box: so long as neither is more than twice the other, the
+/// difference has no rounding in it.
+@inline priv fn steps_are_exact(box: topo.Box) -> bool {
+    box.min_x > 0.0 && box.min_y > 0.0 && box.max_x <= 2.0 * box.min_x && box.max_y <= 2.0 * box.min_y
+}
+
+/// Add the ends of segments `from` up to `to` of a line, each stepped to from its start.
+priv fn add_steps(mut out: Vec<topo.Ground>, line: [topo.Ground], from: u64, to: u64, exact: bool) {
+    if exact {
+        add_points(mut out, line[from + 1..to + 1])
+        return
+    }
+    for i in from..to { out.push(between(line[i], line[i + 1], 1.0)) }
+}
+
+/// Smallest first. There are nearly always few.
+priv fn sort_cuts(mut cuts: Vec<f64>) {
+    if cuts.len() > 32 {
+        cuts.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+        return
+    }
+    for i in 1..cuts.len() {
+        let (t, k) = (cuts[i], i)
+        while k > 0 && cuts[k - 1] > t {
+            cuts[k] = cuts[k - 1]
+            k -= 1
+        }
+        cuts[k] = t
+    }
+}
+
+/// Write the pieces to `out` as runs.
+priv fn cutting_finish(c: Cutting, shapes: Shapes, mut out: Shapes) -> topo.Span {
+    let first = out.runs.len()
+    for piece in c.now.list {
+        let from = out.points.len()
+        add_points(mut out.points, points_of(if c.untouched { shapes.points.view_of() } else { c.now.points.view_of() }, piece))
+        out.end_run(from)
+    }
+    span_of(first, out.runs.len())
+}
+
+/// The points of piece `i`.
+priv fn cutting_piece(c: Cutting, shapes: Shapes, i: u64) -> [topo.Ground] {
+    points_of(if c.untouched { shapes.points.view_of() } else { c.now.points.view_of() }, c.now.list[i])
+}
