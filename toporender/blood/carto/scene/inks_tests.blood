@@ -51,3 +51,22 @@ test "colours as strong as the ink rank in the order given" {
     // In the model they lie by colour.
     assert one.colours.len() == 2 && one.colours[0].r == 228 && other.colours[0].r == 228
 }
+
+test "an ink that rounds to just under full strength ranks below a darker print of it" {
+    // 255 less each channel, squared and added up, is 99875, whose root squared is a last bit more.
+    let (red, darker) = (ink_colour(200, 30, 40), ink_colour(180, 20, 30))
+    let inks = ink_model([Named { name: "red", value: red }], [darker, red], [])
+    assert inks.assign(red).coverage == 254 && inks.assign(darker).coverage == 255
+}
+
+test "a colour's coverage is the nearest to its strength" {
+    // 45.9 of 255 parts of blue, and 47.2.
+    let (pale, sea) = (ink_colour(210, 230, 250), ink_colour(209, 231, 245))
+    let inks = ink_model([Named { name: "blue", value: SAMPLE_BLUE }], [pale, sea], [])
+    assert inks.assign(pale).coverage == 46 && inks.assign(sea).coverage == 47
+}
+
+test "of two inks as near, a colour goes to the last" {
+    let inks = [Named { name: "one", value: SAMPLE_BLUE }, Named { name: "other", value: SAMPLE_BLUE }]
+    assert ink_model(inks, [SAMPLE_BLUE], []).assign(SAMPLE_BLUE).plate == 1
+}
