@@ -38,8 +38,11 @@ priv fn rtree_find(mut s: RtreeSearch, p: Pages, nodes: u32, area: topo.Box, mut
         for i in 0..count {
             let cell = 4 + i * RTREE_CELL
             // The query's numbers are compared as they are with the rounded ones, as SQLite does.
-            if rtree_edge(data, cell + 12) < area.min_x || rtree_edge(data, cell + 8) > area.max_x { continue }
-            if rtree_edge(data, cell + 20) < area.min_y || rtree_edge(data, cell + 16) > area.max_y { continue }
+            let box = topo.Box {
+                min_x: rtree_edge(data, cell + 8), max_x: rtree_edge(data, cell + 12)
+                min_y: rtree_edge(data, cell + 16), max_y: rtree_edge(data, cell + 20)
+            }
+            if !box_touches(box, area) { continue }
             let id = std.bytes.load_i64_be(data, cell)
             if depth == 0 { hits.push(id) } else { s.open.push(RtreeNode { id, above_leaves: depth - 1 }) }
         }

@@ -54,7 +54,7 @@ priv fn tiff_made(pixels: [u8], width: u32, height: u32, each: u32, x: f64, y: f
     // One value of a list lies in its entry.
     let (first, last) = if count == 1 { (starts[0], lens[0]) } else { (lists, ends) }
     let tags: Vec<(u16, u16, u32, u32)> = [
-        (256, 3, 1, width), (257, 3, 1, height), (258, 3, each, if each <= 2 { 0x0008_0008 } else { bits }), (259, 3, 1, form.packing), (277, 3, 1, each),
+        (256, 3, 1, width), (257, 3, 1, height), (258, 3, each, if each <= 2 { 0x0008_0008 } else { bits }), (259, 3, 1, form.packing), (262, 3, 1, if each == 1 { 1 } else { 2 }), (277, 3, 1, each),
         (278, 3, 1, form.block.1), (317, 3, 1, if form.sums { 2 } else { 1 }), (322, 3, 1, form.block.0), (323, 3, 1, form.block.1),
         (273, 4, count, first), (279, 4, count, last), (324, 4, count, first), (325, 4, count, last),
         (33550, 12, 3, doubles), (33922, 12, 6, doubles + 24), (34737, 2, 35, note),
@@ -123,6 +123,12 @@ test "what LINZ does not write is refused" {
     assert (try tiff_read(big[..])) is .Err(.NotTiff)
     let lzw = TiffForm { packing: 5, sums: false, block: (4, 4), tiled: false }
     assert (try tiff_read(tiff_made(noise(16)[..], 4, 4, 1, 0.0, 0.0, lzw)[..])) is .Err(.Compression(5))
+    // Grey from white to black.
+    let negative = good.clone()
+    let entry = std.bytes.load_u32_le(good, 4).to_u64() + 2 + 12 * 4
+    assert std.bytes.load_u16_le(good, entry) == 262
+    negative[entry + 8] = 0
+    assert (try tiff_read(negative[..])) is .Err(.Layout)
     // The picture says more rows than its strip has.
     let short = tiff_made(noise(12)[..], 4, 3, 1, 0.0, 0.0, form)
     let t = tiff_read(short[..])?

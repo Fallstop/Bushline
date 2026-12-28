@@ -38,8 +38,12 @@ priv fn rivers(srs: i64) -> Vec<str> {
         "create table gpkg_geometry_columns(table_name text not null, column_name text not null, geometry_type_name text not null, srs_id integer not null, z tinyint not null, m tinyint not null)"
         "insert into gpkg_geometry_columns values('rivers', 'geom', 'MULTILINESTRING', $srs, 0, 0)"
         "insert into gpkg_geometry_columns values('lost', 'geom', 'POINT', 3788, 0, 0)"
+        "insert into gpkg_geometry_columns values('bare', 'place', 'POINT', 2193, 0, 0)"
+        "insert into gpkg_geometry_columns values('plain', 'geom', 'POINT', 2193, 0, 0)"
         RIVERS.clone()
         "create table lost(fid integer primary key, geom point)"
+        "create table bare(fid integer primary key, geom point)"
+        "create table plain(fid integer primary key, GEOM point)"
         "create table \"rtree_rivers_geom_node\"(nodeno integer primary key, data)"
         "begin"
     ]
@@ -150,7 +154,13 @@ test "a row from before a column was added has null in it, or is refused where t
 }
 
 test "tables that are not to be read are refused" {
-    let cases: Vec<(str, GpkgError)> = [("lakes", .NoTable("lakes")), ("lost", .Projection { table: "lost", srs: 3788 })]
+    let cases: Vec<(str, GpkgError)> = [
+        ("lakes", .NoTable("lakes"))
+        ("lost", .Projection { table: "lost", srs: 3788 })
+        ("bare", .NoShape("bare"))
+        // Names are the same in either case.
+        ("plain", .NoIndex("plain"))
+    ]
     provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
         for (table, why) in cases { assert read_rivers(rivers(4167), table, .None)? is .Err(e) && e == why }
     }
@@ -177,6 +187,8 @@ test "the index finds what trying every box finds" {
             assert hits == want
         }
     }
+    rtree_find(mut search, p, nodes, topo.Box { min_x: std.f64.NAN, ..BOX_ALL }, mut hits)?
+    assert hits.is_empty()
 }
 
 test "a statement's columns are read with their names as they are" {
@@ -184,4 +196,35 @@ test "a statement's columns are read with their names as they are" {
     assert [c.name.clone() for c in columns] == ["fid", "one, two", "three", "four", "six"]
     assert [c.is_rowid for c in columns] == [true, false, false, false, false]
     assert [c.has_default for c in columns] == [false, true, false, false, false]
+}
+
+test "a file is not read beside a journal that holds anything" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let file = dir.join("a.gpkg")?
+        made_at(file, rivers(2193))?
+        for journal in ["$file-wal", "$file-journal"] {
+            std.sys.Fs.write(journal, [])?
+            assert read_from(file, "rivers", .None)?.rows.len() == 40
+            std.sys.Fs.write(journal, [0u8])?
+            let why: Option<GpkgError> = try {
+                let _ = read_from(file, "rivers", .None)?
+                .None
+            } catch { std.sys.IoError { .. } => .None, e => .Some(e) }
+            assert why == .Some(.Sqlite(.Unfinished))
+            std.sys.Fs.remove(journal)?
+        }
+    }
+}
+
+test "the rowid is known under every form of an integer key" {
+    let keys = [
+        ("fid integer not null primary key", true), ("[fid] INTEGER CONSTRAINT k PRIMARY KEY ASC", true)
+        ("fid integer, primary key (FID autoincrement)", true), ("fid integer, constraint k primary key(\"fid\" desc)", true)
+        ("fid integer primary key desc", false), ("fid int primary key", false), ("fid integer(8) primary key", false)
+        ("fid integer unsigned, primary key (fid)", false), ("fid integer, n integer, primary key (fid, n)", false)
+        ("fid integer, unique (fid)", false)
+    ]
+    for (key, is_rowid) in keys { assert schema_columns("create table t($key)")?[0].is_rowid == is_rowid }
 }

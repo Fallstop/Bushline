@@ -86,6 +86,7 @@ priv fn gpkg_trouble(e: GpkgError) -> str {
         }
         .NoTable(name) => "no features under the name `$name`"
         .NoKey(name) => "`$name` has no integer primary key"
+        .NoShape(name) => "`$name` lacks the column that should hold its shapes"
         .NoIndex(name) => "`$name` has no spatial index"
         .Projection { table, srs } => "`$table` is in projection EPSG:$srs, which is not read"
         .Default(name) => "`$name` has rows from before a column with a default was added, which are not read"

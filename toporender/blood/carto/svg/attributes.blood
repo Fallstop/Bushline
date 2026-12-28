@@ -1,8 +1,18 @@
 namespace carto
 
+/// Refuse an element that says anything but `known`, ids and namespaces aside.
+priv fn svg_only(tag: xml.Token, buf: [u8], known: [str]) fails { StyleError } {
+    let attributes = tag.attrs(buf)
+    while attributes.next(buf) is .Some(a) {
+        let name = std.text.from_utf8_lossy(a.qualified(buf))
+        if name == "id" || name == "data-name" || name.starts_with("xmlns") || known.any({ k => k == name }) { continue }
+        fail svg_refused("the attribute `$name`")
+    }
+}
+
 /// An attribute's text, empty for one that is not there.
 priv fn svg_word(tag: xml.Token, buf: [u8], name: str) -> str {
-    if tag.attr(buf, name) is .Some(a) { a.value(buf).trim() } else { "" }
+    if tag.attr(buf, name) is .Some(a) { a.value(buf) } else { "" }
 }
 
 /// A number as `f32` holds it.
@@ -29,7 +39,7 @@ priv fn svg_param(text: str) -> Option<(str, str)> {
 priv fn svg_paint(
     tag: xml.Token, buf: [u8], name: str, without: Option<topo.Colour>, set: SvgSettings
 ) -> Option<topo.Colour> fails { StyleError } {
-    let text = svg_word(tag, buf, name)
+    let text = svg_word(tag, buf, name).trim()
     if text.is_empty() { return without }
     if svg_param(text) is .Some((asked, fallback)) {
         let given = match asked {
@@ -56,11 +66,13 @@ priv fn svg_colour(text: str) -> Option<topo.Colour> fails { StyleError } {
     fail svg_refused("the colour `$text`")
 }
 
-/// The colour with an opacity attribute on it. One that is no number counts as left out.
-priv fn svg_faded(c: topo.Colour, tag: xml.Token, buf: [u8], name: str) -> topo.Colour {
+/// The colour with an opacity attribute on it, solid where it is left out. Styles give none, so a parameter stands for
+/// its default.
+priv fn svg_faded(c: topo.Colour, tag: xml.Token, buf: [u8], name: str) -> topo.Colour fails { StyleError } {
     let text = svg_word(tag, buf, name)
-    let .Some(opacity) = (try std.num.parse_f64_bytes(std.bytes.of_str(text))).ok() else { return c }
-    topo.Colour { a: (opacity.max(0.0).min(1.0).to_f32() * 255.0).round().to_u8(), ..c }
+    if svg_param(text) is .Some((_, fallback)) { text = fallback }
+    if text.is_empty() { return c }
+    topo.Colour { a: (svg_number(text)?.max(0.0).min(1.0).to_f32() * 255.0).round().to_u8(), ..c }
 }
 
 /// The width of the outline in user units; 1 where it is left out.
