@@ -191,6 +191,28 @@ test "roads are as wide as on the published map" {
     }
 }
 
+test "a greenhouse, whose outline is all that a pack has, is a building" {
+    let (kit, scene) = (made_kit([KIT_PLACES[0]]), made_scene(KIT_PLACES[0]))
+    let (west, north) = (KIT_X - 3000.0, KIT_Y - 4000.0)
+    // Its pane of 40 m has a yard of 16 m in it.
+    for (from, to) in [(0.0f64, 40.0f64), (12.0, 28.0)] {
+        let ring = [(west + from, north - from), (west + to, north - from), (west + to, north - to), (west + from, north - to)]
+        let _ = made_ring(mut scene, ring)
+    }
+    scene.marks.push(topo.Mark { z: 481, blend: .Overprint, shape: .Stroke {
+        colour: made_colour(BLACK, 255), width: 0.16, cap: .Butt, join: .Round, closed: true
+        dashes: topo.Span { start: 0, end: 0 }, dash_offset: 0.0, lines: topo.Span { start: 0, end: 2 }
+    } })
+    made_take(mut kit, KIT_PLACES[0], move scene)
+    assert kit.draw(west.to_i64() / 4, -north.to_i64() / 4, 11, 11)
+    for y in 0u64..11 {
+        for x in 0u64..11 {
+            let (pane, yard) = (x < 10 && y < 10, x >= 3 && x < 7 && y >= 3 && y < 7)
+            assert kit.pixels()[y * 11 + x] == if pane && !yard { ROCK } else { PAPER }
+        }
+    }
+}
+
 test "a bridge between two pack tiles is drawn from both, on either's side" {
     let bridge = [(KIT_X - 30.0, KIT_Y - 900.0), (KIT_X + 470.0, KIT_Y - 900.0)]
     let scenes: Vec<(Place, topo.Scene)> = []

@@ -113,12 +113,16 @@ priv fn block_sort(mut b: Block, mut r: Sorter, scene: topo.Scene, kinds: Kinds,
     for (kind, m) in marks {
         match m.shape {
             .Fill { polygons, .. } | .Hatch { polygons, .. } => {
-                if look_area(kind, level) is .Some(wash) { block_areas(mut b, scene, polygons, wash) }
+                if look_area(kind, level) is .Some(wash) {
+                    for rings in scene.polygons[polygons.start..polygons.end] { block_area(mut b, scene, rings, wash) }
+                }
             }
             .Stroke { width, closed, dash_offset, lines, .. } => {
                 let start = dash_offset.to_f64() * metres_per_mm / METRES[level].to_f64()
                 if kind == .Crossing {
                     block_bridges(mut b, scene, lines)
+                } else if kind == .Building {
+                    if look_area(kind, level) is .Some(wash) { block_area(mut b, scene, lines, wash) }
                 } else if block_wanted(kind, width, level) is .Some(kind) {
                     for i in lines.start..lines.end {
                         block_spots(mut r.line, scene, scene.rings[i], from)
@@ -191,24 +195,23 @@ priv fn block_wanted(kind: Kind, width: f32, level: u64) -> Option<Kind> {
     }
 }
 
-priv fn block_areas(mut b: Block, scene: topo.Scene, polygons: topo.Span, wash: Wash) {
+/// Add what lies within `rings` by the even-odd rule.
+priv fn block_area(mut b: Block, scene: topo.Scene, rings: topo.Span, wash: Wash) {
     let corner = place_ground(b.place, 1, Spot { x: 0.0, y: 0.0 })
     let (dx, dy) = (((scene.origin.x - corner.x) / topo.STEP).to_i32(), ((corner.y - scene.origin.y) / topo.STEP).to_i32())
-    for polygon in scene.polygons[polygons.start..polygons.end] {
-        let first = b.rings.len().to_u32()
-        for ring in scene.rings[polygon.start..polygon.end] {
-            let start = b.corners.len().to_u32()
-            let (min, max) = (topo.Point { x: std.i32.MAX, y: std.i32.MAX }, topo.Point { x: std.i32.MIN, y: std.i32.MIN })
-            for p in scene.points[ring.start..ring.end] {
-                let q = topo.Point { x: dx + p.x, y: dy - p.y }
-                min = topo.Point { x: std.num.min(min.x, q.x), y: std.num.min(min.y, q.y) }
-                max = topo.Point { x: std.num.max(max.x, q.x), y: std.num.max(max.y, q.y) }
-                b.corners.push(q)
-            }
-            b.rings.push(Ring { corners: topo.Span { start, end: b.corners.len().to_u32() }, min, max })
+    let first = b.rings.len().to_u32()
+    for ring in scene.rings[rings.start..rings.end] {
+        let start = b.corners.len().to_u32()
+        let (min, max) = (topo.Point { x: std.i32.MAX, y: std.i32.MAX }, topo.Point { x: std.i32.MIN, y: std.i32.MIN })
+        for p in scene.points[ring.start..ring.end] {
+            let q = topo.Point { x: dx + p.x, y: dy - p.y }
+            min = topo.Point { x: std.num.min(min.x, q.x), y: std.num.min(min.y, q.y) }
+            max = topo.Point { x: std.num.max(max.x, q.x), y: std.num.max(max.y, q.y) }
+            b.corners.push(q)
         }
-        b.areas.push(Area { wash, rings: topo.Span { start: first, end: b.rings.len().to_u32() } })
+        b.rings.push(Ring { corners: topo.Span { start, end: b.corners.len().to_u32() }, min, max })
     }
+    b.areas.push(Area { wash, rings: topo.Span { start: first, end: b.rings.len().to_u32() } })
 }
 
 priv fn block_bridges(mut b: Block, scene: topo.Scene, lines: topo.Span) {

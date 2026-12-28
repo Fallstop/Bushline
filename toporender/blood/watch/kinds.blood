@@ -141,6 +141,8 @@ priv fn kinds_stroke(z: i32, c: topo.Colour, width: f32, dashes: [f32]) -> Optio
         320 => .Some(.Coast)
         330 if kinds_near(width, 0.26) => .Some(.River)
         502 if kinds_near(width, 0.275) => .Some(if !whole && kinds_near(dashes[0], 2.5) { .Vehicle } else { .Foot })
+        // The outline of a greenhouse, which print does not fill.
+        481 => .Some(.Building)
         504 if kinds_near(width, 0.43) => .Some(.Rail)
         510 | 523 if colour == WHITE => .Some(.Unsealed)
         512 | 523 if colour == ORANGE && whole => .Some(.Sealed)

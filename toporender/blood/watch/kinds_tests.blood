@@ -68,6 +68,7 @@ test "lines are known by place, colour, width and dashes" {
     assert kinds_line(250, BLACK, 255, 0.09, []) == .Some(.Cliff)
     assert kinds_line(504, BLACK, 255, 0.43, []) == .Some(.Rail) && kinds_line(504, BLACK, 255, 0.17, []) == .None
     assert kinds_line(310, BLUE, 255, 0.26, []) == .Some(.Shore) && kinds_line(320, BLUE, 255, 0.26, []) == .Some(.Coast)
+    assert kinds_line(481, BLACK, 255, 0.16, []) == .Some(.Building)
     // A drain.
     assert kinds_line(330, BLUE, 255, 0.185, []) == .None
     assert kinds_line(700, BLACK, 255, 0.3, []) == .None
