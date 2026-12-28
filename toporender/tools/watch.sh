@@ -33,18 +33,18 @@ mkdir -p "$build" "$packs"
 work=$(mktemp -d "$build/work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-cargo build --release -p topo-watch
+tools/build.sh topo-watch
 if [[ $draw == 1 ]]; then
   mkdir "$work/places" "$work/heights"
   python ../tooling/maps/watch_places.py "$work/places" --workers "$threads" >"$work/places.log"
   python ../tooling/maps/watch_heights.py "$work/heights" >"$work/heights.log"
   map=$work/map.tpk
-  RAYON_NUM_THREADS=$threads nice ./target/release/topo-watch build \
+  BLOOD_THREADS=$threads nice ./out/bin/topo-watch build \
     --date "$(date +%F)" --places "$work/places/places.json" -o "$map"
 else
   map=$packs/$(grep -o 'nz-watch-map-[^"]*\.tpk' "$packs/watch.json")
 fi
-./target/release/topo-watch base "$map" -o "$work/base.tpk"
+./out/bin/topo-watch base "$map" -o "$work/base.tpk"
 
 # Before anything is published: the files are whole, and hold what they should.
 python ../tooling/maps/watch_base.py "$map" "$work/base.tpk"
