@@ -61,6 +61,18 @@ priv fn rivers(srs: i64) -> Vec<str> {
     sql
 }
 
+/// One river in degrees, across the Tararuas.
+priv fn river_in_degrees() -> Vec<str> {
+    let sql = rivers(4167)
+    sql.push("delete from rivers")
+    sql.push("delete from rtree_rivers_geom_node")
+    let blob = line_blob([(174.0, -41.0), (174.5, -40.5)])
+    sql.push("insert into rivers values(3, 'Hutt', x'${hex(blob[..])}', 1, 2)")
+    let box = topo.Box { min_x: 174.0, min_y: -41.0, max_x: 174.5, max_y: -40.5 }
+    sql.push("insert into rtree_rivers_geom_node values(1, x'${tree_node(0, [(3, box)])}')")
+    sql
+}
+
 /// What reading `ground` from the file that `sql` makes gives: the features, or why not.
 priv fn read_rivers(
     sql: Vec<str>, table: str, ground: Option<topo.Box>
@@ -112,14 +124,7 @@ test "features whose boxes touch the ground come by ascending key, with every at
 }
 
 test "a table in degrees is asked for what a box in metres covers, and answers in metres" {
-    // The one river, across the Tararuas.
-    let sql = rivers(4167)
-    sql.push("delete from rivers")
-    sql.push("delete from rtree_rivers_geom_node")
-    let blob = line_blob([(174.0, -41.0), (174.5, -40.5)])
-    sql.push("insert into rivers values(3, 'Hutt', x'${hex(blob[..])}', 1, 2)")
-    let box = topo.Box { min_x: 174.0, min_y: -41.0, max_x: 174.5, max_y: -40.5 }
-    sql.push("insert into rtree_rivers_geom_node values(1, x'${tree_node(0, [(3, box)])}')")
+    let sql = river_in_degrees()
     provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
         let near = ground_of(topo.Box { min_x: 173.0, min_y: -41.5, max_x: 174.1, max_y: -40.9 })
         let out = (read_rivers(sql, "rivers", .Some(near))?)?

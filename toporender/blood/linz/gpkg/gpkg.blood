@@ -116,22 +116,32 @@ pub fn Gpkg.read_with(
 priv fn gpkg_degrees(
     g: Gpkg, table: str, ground: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
 ) -> bool needs { Libm } fails { GpkgError } {
-    out.columns.clear()
-    out.shapes.clear()
-    out.rows.clear()
-    out.values.clear()
     let layer = catalogue_find(g.catalogue, table)?
-    for c in layer.columns { out.columns.push(c.clone()) }
+    gpkg_start(layer, mut out)
     let reach = if ground is .Some(area) { reach_of(area, layer.geographic) } else { REACH_ALL }
     gpkg_rows(g.map.view_of(), layer, reach, mut reader, mut out)?
     layer.geographic
 }
 
+/// Make `out` an empty table with a layer's columns.
+priv fn gpkg_start(layer: Layer, mut out: carto.Table) {
+    out.columns.clear()
+    out.shapes.clear()
+    out.rows.clear()
+    out.values.clear()
+    for c in layer.columns { out.columns.push(c.clone()) }
+}
+
 priv fn gpkg_rows(file: [u8], layer: Layer, reach: Reach, mut reader: Reader, mut out: carto.Table) fails { GpkgError } {
     let pages = pages_of(file) catch { e => fail .Sqlite(e) }
+    rtree_find(mut reader.search, pages, layer.index, reach.area, mut reader.hits) catch { e => fail .Sqlite(e) }
+    gpkg_hits(pages, layer, reach, mut reader, mut out)?
+}
+
+/// Read the rows whose keys the reader holds, in ascending order.
+priv fn gpkg_hits(pages: Pages, layer: Layer, reach: Reach, mut reader: Reader, mut out: carto.Table) fails { GpkgError } {
     reader.ids.clear()
     reader.places.clear()
-    rtree_find(mut reader.search, pages, layer.index, reach.area, mut reader.hits) catch { e => fail .Sqlite(e) }
     walk_restart(mut reader.walk, pages, layer.rows) catch { e => fail .Sqlite(e) }
     for id in reader.hits {
         let found = walk_to(mut reader.walk, pages, id) catch { e => fail .Sqlite(e) }
