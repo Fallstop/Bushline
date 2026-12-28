@@ -12,7 +12,8 @@ priv struct BuildStamp {
     layers: Vec<str>
     /// Column and row of each tile of full detail.
     tiles: Vec<Vec<i32>>
-    program: Vec<FileStamp>
+    /// A digest of what it holds: the same source built again makes a new file, but the same program.
+    program: str
     databases: Vec<FileStamp>
     style: Vec<FileStamp>
     fonts: Vec<FileStamp>
@@ -33,7 +34,7 @@ priv fn build_stamp(s: Session, style: str, layers: [str], plan: PackPlan, progr
         levels: plan.levels.clone()
         layers: layers.to_vec()
         tiles
-        program: [file_stamp(program)?]
+        program: std.text.to_hex(std.hash.blake3(std.sys.Fs.read(program)?).to_vec())
         databases: [file_stamp("${s.folders.data}/${d.value}")? for d in s.style.databases]
         style: folder_stamp(style)?
         fonts: folder_stamp(s.folders.fonts)?

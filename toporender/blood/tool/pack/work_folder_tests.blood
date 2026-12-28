@@ -47,7 +47,9 @@ test "a build's stamp tells of everything that its tiles depend on" {
         let session = Session { folders, kit: told_kit(style)?, style, relief: linz.Relief.open("$at/nowhere")?, registration: (0.0, 0.0) }
         let plan = pack_plan(1000.0, [2], [tile_at(0, 0)], false)?
         let stamp = build_stamp(session, "$at/style", [], plan, "$at/program")?
-        assert build_stamp(session, "$at/style", [], plan, "$at/program")? == stamp
+        // The same program, built again.
+        std.sys.Fs.write("$at/again", b"1")?
+        assert build_stamp(session, "$at/style", [], plan, "$at/again")? == stamp
 
         assert build_stamp(session, "$at/style", ["water"], plan, "$at/program")? != stamp
         for other in [pack_plan(1000.0, [1], [tile_at(0, 0)], false)?, pack_plan(2000.0, [2], [tile_at(0, 0)], false)?, pack_plan(1000.0, [2], [tile_at(0, 1)], false)?] {
