@@ -23,27 +23,26 @@ priv struct Mosaic {
 /// The half steps `from..to` of the new tint have samples in the old one; `at` holds which.
 priv struct MosaicAxis { priv from: u64, priv to: u64, priv at: Vec<u32>, priv in_order: bool }
 
-priv fn mosaic_new() -> Mosaic { 
+priv fn mosaic_new() -> Mosaic {
     Mosaic { columns: [], rows: [], samples: std.bytes.Bytes.new(), known: std.bytes.Bytes.new(), ones: std.bytes.Bytes.new() }
- }
+}
 
 /// The tints of `scenes` as one at half the resolution of the first: each sample is the mean of the four under it, from
 /// whichever tint has them, the first if there are several. None if there are no tints, or too much ground for one.
 priv fn mosaic_of(mut m: Mosaic, scenes: [view Scene]) -> Option<Tint> {
-    let (first, area) = (Option<(topo.Ground, f64, u8)>.None, BOX_NONE)
+    let (first, area) = (Option<(f64, u8)>.None, BOX_NONE)
     for s in scenes {
         for t in s.tints {
             if t.samples.width == 0 || t.samples.height == 0 { continue }
-            if first is .None { first = .Some((t.samples.corner, t.samples.pixel, t.plate)) }
+            if first is .None { first = .Some((2.0 * t.samples.pixel, t.plate)) }
             area = box_union(area, t.samples.ground())
         }
     }
-    let .Some((_, old, plate)) = first else { return .None }
-    let pixel = old * 2.0
+    let .Some((pixel, plate)) = first else { return .None }
     let (across, down) = (((area.max_x - area.min_x) / pixel).ceil(), ((area.max_y - area.min_y) / pixel).ceil())
     if across < 1.0 || down < 1.0 || across > MOSAIC_MOST || down > MOSAIC_MOST { return .None }
     let (width, height) = (across.to_u64(), down.to_u64())
-    mosaic_axes(mut m, scenes, area, old, width, height)
+    mosaic_axes(mut m, scenes, area, pixel, width, height)
     m.ones.resize(2 * width, 1)
     let data: Vec<u8> = Vec.filled(width * height, MOSAIC_NONE)
     for row in 0..height {
@@ -55,21 +54,21 @@ priv fn mosaic_of(mut m: Mosaic, scenes: [view Scene]) -> Option<Tint> {
 }
 
 /// Work out which samples of each tint lie under the quarters of the new samples.
-priv fn mosaic_axes(mut m: Mosaic, scenes: [view Scene], area: topo.Box, old: f64, width: u64, height: u64) {
+priv fn mosaic_axes(mut m: Mosaic, scenes: [view Scene], area: topo.Box, pixel: f64, width: u64, height: u64) {
     m.columns.clear()
     m.rows.clear()
-    let quarter = old / 2.0
+    let quarter = pixel / 4.0
     for s in scenes {
         for t in s.tints {
             let t = t.samples
             if t.width == 0 || t.height == 0 { continue }
             let (columns, rows) = (Vec<f64>.new(), Vec<f64>.new())
             for half in 0..2 * width {
-                let x = area.min_x + (half / 2).to_f64() * (old * 2.0)
+                let x = area.min_x + (half / 2).to_f64() * pixel
                 columns.push(((x + mosaic_quarter(half, quarter) - t.corner.x) / t.pixel).floor())
             }
             for half in 0..2 * height {
-                let y = area.max_y - (half / 2).to_f64() * (old * 2.0)
+                let y = area.max_y - (half / 2).to_f64() * pixel
                 rows.push(((t.corner.y - (y - mosaic_quarter(half, quarter))) / t.pixel).floor())
             }
             m.columns.push(mosaic_axis(columns, t.width))

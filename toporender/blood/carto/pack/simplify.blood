@@ -56,16 +56,16 @@ priv fn thin_load(mut t: Thinner, line: [topo.Ground]) {
     }
 }
 
-/// A segment to measure from. Where its ends coincide, distances are to that point.
+/// A segment to measure from. `square` is that of its length, or 1 where its ends coincide: distances are then to that point.
 @derive(Copy)
 priv struct Reach { priv x: f64, priv y: f64, priv dx: f64, priv dy: f64, priv square: f64 }
 
 /// The point between `from` and `to` farthest from the segment that joins them, if it is over `tolerance` away.
 priv fn thin_farthest(mut t: Thinner, from: u64, to: u64, tolerance: f64) -> Option<u64> {
     let (x, y) = (t.xs[from], t.ys[from])
-    let r = Reach { x, y, dx: t.xs[to] - x, dy: t.ys[to] - y, square: 1.0 }
-    let square = r.dx * r.dx + r.dy * r.dy
-    r = if square > 0.0 { Reach { square, ..r } } else { Reach { dx: 0.0, dy: 0.0, ..r } }
+    let (dx, dy) = (t.xs[to] - x, t.ys[to] - y)
+    let square = dx * dx + dy * dy
+    let r = Reach { x, y, dx, dy, square: if square > 0.0 { square } else { 1.0 } }
     let most = if to - from > 4 { thin_squares_wide(mut t, from + 1, to, r) } else { thin_squares(mut t, from + 1, to, r) }
     let limit = tolerance * tolerance
     if most < limit * (1.0 - THIN_CLOSE) { return .None }

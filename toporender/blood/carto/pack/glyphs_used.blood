@@ -20,7 +20,10 @@ pub fn GlyphsUsed.add(mut g: GlyphsUsed, scene: Scene) {
 
 /// Add those of another set.
 pub fn GlyphsUsed.join(mut g: GlyphsUsed, other: GlyphsUsed) {
-    for face in 0..other.faces.len() { for glyph in other.glyphs(face) { glyphs_mark(mut g, face, glyph) } }
+    for face in 0..other.faces.len() {
+        glyphs_room(mut g, face, other.faces[face].len())
+        for at in 0..other.faces[face].len() { g.faces[face][at] |= other.faces[face][at] }
+    }
 }
 
 /// The glyphs of a face, rising.
@@ -38,8 +41,13 @@ pub fn GlyphsUsed.glyphs(g: GlyphsUsed, face: u64) -> Vec<u32> {
 }
 
 priv fn glyphs_mark(mut g: GlyphsUsed, face: u64, glyph: u32) {
-    if g.faces.len() <= face { for _ in g.faces.len()..face + 1 { g.faces.push([]) } }
     let at = (glyph >> 6).to_u64()
-    if g.faces[face].len() <= at { g.faces[face].append_move(Vec.filled(at + 1 - g.faces[face].len(), 0)) }
+    glyphs_room(mut g, face, at + 1)
     g.faces[face][at] |= 1u64 << (glyph & 63).to_u64()
+}
+
+/// Make room in a face for `words` words of bits.
+priv fn glyphs_room(mut g: GlyphsUsed, face: u64, words: u64) {
+    for _ in g.faces.len()..face + 1 { g.faces.push([]) }
+    for _ in g.faces[face].len()..words { g.faces[face].push(0) }
 }
