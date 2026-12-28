@@ -1,0 +1,63 @@
+namespace net
+
+/// What `shape_measure` does, a number at a time.
+priv fn measure_plain(mut w: Wire, count: u32, from: Place, to: Place) -> Shape fails { NetError } {
+    let line: Vec<Place> = [from]
+    for _ in 0..count {
+        let p = line[line.len() - 1]
+        line.push(Place { x: wire_step(mut w, p.x)?, y: wire_step(mut w, p.y)? })
+    }
+    line.push(to)
+    let shape = Shape { end: 0, len: 0.0, min_x: from.x.to_i64(), min_y: from.y.to_i64(), max_x: from.x.to_i64(), max_y: from.y.to_i64() }
+    for i in 1..line.len() {
+        let p = line[i - 1]
+        let q = line[i]
+        shape.len += hypot(q.x.to_f64() - p.x.to_f64(), q.y.to_f64() - p.y.to_f64())
+        shape.min_x = std.num.min(shape.min_x, q.x.to_i64())
+        shape.min_y = std.num.min(shape.min_y, q.y.to_i64())
+        shape.max_x = std.num.max(shape.max_x, q.x.to_i64())
+        shape.max_y = std.num.max(shape.max_y, q.y.to_i64())
+    }
+    shape.end = w.at
+    shape
+}
+
+priv fn put_int(mut out: std.bytes.Bytes, v: i64) {
+    let rest = ((v << 1) ^ (v >> 63)).to_u64()
+    while rest >= 128 {
+        out.push_byte((rest & 127 | 128).to_u8())
+        rest >>= 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+test "shapes measure what the plain loop makes of them" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for reach in [3i64, 100, 9000, 2_000_000, 700_000_000] {
+        for n in 0..30u32 {
+            let bytes = std.bytes.Bytes.new()
+            for i in 0..2 * n.to_u64() {
+                // Steps of all lengths, and back to about where it was so that no sum leaves the lattice.
+                let most = if rng.below(4) == 0 { reach } else { reach / 10 + 1 }
+                put_int(mut bytes, if i % 4 < 2 { rng.range_i64(-most, most) } else { rng.range_i64(-most / 2, most / 2) } / (n.to_i64() / 4 + 1))
+            }
+            let from = Place { x: rng.range_i32(-1000, 1000), y: rng.range_i32(-1000, 1000) }
+            let to = Place { x: rng.range_i32(-1000, 1000), y: rng.range_i32(-1000, 1000) }
+            // With bytes after the last step, and without.
+            for spare in [0u64, 9] {
+                let all = bytes.view_of().to_vec()
+                for _ in 0..spare { all.push(0) }
+                let a = shape_measure(all, 0, n, from, to)?
+                let b = measure_plain(mut wire_new(all), n, from, to)?
+                assert a.end == b.end && a.end == bytes.len()
+                assert a.len.to_bits() == b.len.to_bits()
+                assert a.min_x == b.min_x && a.min_y == b.min_y && a.max_x == b.max_x && a.max_y == b.max_y
+            }
+        }
+    }
+}
+
+test "a shape cut short is refused" {
+    assert (try shape_measure(b"\x02\x04\x02", 0, 2, Place { x: 0, y: 0 }, Place { x: 0, y: 0 })) is .Err(.Truncated)
+    assert (try shape_measure(b"\xff\xff\xff\xff\x7f\x04", 0, 1, Place { x: 0, y: 0 }, Place { x: 0, y: 0 })) is .Err(.OutOfRange)
+}

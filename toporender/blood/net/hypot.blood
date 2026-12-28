@@ -23,7 +23,7 @@ priv const HYPOT_DOUBT: f64 = 1.0 / 9_903_520_314_283_042_199_192_993_792.0
 }
 
 /// The hypotenuse of whole numbers of up to 26 bits, whose squares add up exactly.
-@inline priv fn hypot_whole(dx: f64, dy: f64) -> f64 { (dx * dx + dy * dy).sqrt() }
+@inline priv fn hypot_whole(dx: i64, dy: i64) -> f64 { (dx * dx + dy * dy).to_f64().sqrt() }
 
 /// x² in two doubles that add up to it, by Dekker's halves.
 @inline priv fn square(x: f64) -> (f64, f64) {

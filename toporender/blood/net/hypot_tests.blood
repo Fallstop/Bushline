@@ -56,5 +56,5 @@ test "hypotenuses at the edges" {
     assert hypot(-3.0, 0.0) == 3.0
     assert hypot(std.f64.NEG_INFINITY, std.f64.NAN) == std.f64.INFINITY
     assert hypot(1.0, std.f64.NAN).is_nan()
-    assert hypot_whole(67_108_864.0, 67_108_863.0) == hypot(67_108_864.0, 67_108_863.0)
+    assert hypot_whole(67_108_864, -67_108_863) == hypot(67_108_864.0, 67_108_863.0)
 }

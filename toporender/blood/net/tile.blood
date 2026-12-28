@@ -148,50 +148,9 @@ priv fn tile_edges(mut w: Wire, mut tile: Tile) fails { NetError } {
     }
 }
 
-/// The shapes: how many points lie between each edge's junctions, then those points as steps from the one before.
-/// They are measured here and kept as they are.
-priv fn tile_shapes(mut w: Wire, mut tile: Tile, quantum: f64, mut counts: Vec<u32>) fails { NetError } {
-    let n = tile.edges.len()
-    counts.clear()
-    for _ in 0..n { counts.push(wire_count(mut w)?.to_u32()) }
-    let start = w.at
-    tile.bounds.reserve(n)
-    tile.steps_from.reserve(n + 1)
-    for i in 0..n {
-        tile.steps_from.push((w.at - start).to_u32())
-        let edge = tile.edges[i]
-        let p = tile.nodes[edge.a.to_u64()]
-        let end = far_place(tile, edge)
-        let min = Place { x: std.num.min(p.x, end.x), y: std.num.min(p.y, end.y) }
-        let max = Place { x: std.num.max(p.x, end.x), y: std.num.max(p.y, end.y) }
-        let len: f64 = 0.0
-        for _ in 0..counts[i] {
-            let q = Place { x: wire_step(mut w, p.x)?, y: wire_step(mut w, p.y)? }
-            len += step_len(p, q)
-            min = Place { x: std.num.min(min.x, q.x), y: std.num.min(min.y, q.y) }
-            max = Place { x: std.num.max(max.x, q.x), y: std.num.max(max.y, q.y) }
-            p = q
-        }
-        len += step_len(p, end)
-        tile.edges[i].len = (len * quantum).to_f32()
-        tile.bounds.push(Bounds { min, max })
-    }
-    tile.steps_from.push((w.at - start).to_u32())
-    tile.steps.reserve(w.at - start)
-    tile.steps.push_bytes(w.bytes[start..w.at])
-}
-
 /// Where an edge's far end is.
 @inline priv fn far_place(tile: Tile, e: Edge) -> Place {
     if e.b & FOREIGN != 0 { tile.foreign[(e.b & ~FOREIGN).to_u64()].at } else { tile.nodes[e.b.to_u64()] }
-}
-
-/// Steps of the lattice from one point to the next.
-@inline priv fn step_len(p: Place, q: Place) -> f64 {
-    let dx = q.x.to_i64() - p.x.to_i64()
-    let dy = q.y.to_i64() - p.y.to_i64()
-    let near = 1 << 26
-    if dx.abs() <= near && dy.abs() <= near { hypot_whole(dx.to_f64(), dy.to_f64()) } else { hypot(dx.to_f64(), dy.to_f64()) }
 }
 
 priv fn tile_arcs(mut tile: Tile) {
