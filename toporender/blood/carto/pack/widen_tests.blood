@@ -1,0 +1,32 @@
+namespace carto
+
+priv fn widened(xy: [f64], reach: f64) -> Vec<topo.Ground> {
+    let points = sample_points([7.0, 7.0])
+    for p in sample_points(xy) { points.push(p) }
+    let spare: Vec<topo.Ground> = []
+    widen_ring(mut points, 1, sample_box(0.0, 0.0, 10.0, 10.0), reach, mut spare)
+    assert points[0] == sample_at(7.0, 7.0)
+    std.slice.to_vec(points.view_of()[1..])
+}
+
+test "cut edges move out and crossings stay" {
+    // A square cut 1 m west of the tile.
+    let got = widened([-1.0, 2.0, 5.0, 2.0, 5.0, 8.0, -1.0, 8.0], 50.0)
+    assert got == sample_points([-50.0, 2.0, -1.0, 2.0, 5.0, 2.0, 5.0, 8.0, -1.0, 8.0, -50.0, 8.0])
+}
+
+test "a ring that repeats its first point still does" {
+    let got = widened([-1.0, 2.0, 5.0, 2.0, 5.0, 8.0, -1.0, 8.0, -1.0, 2.0], 50.0)
+    assert got == sample_points([-50.0, 2.0, -1.0, 2.0, 5.0, 2.0, 5.0, 8.0, -1.0, 8.0, -50.0, 8.0, -50.0, 2.0])
+}
+
+test "a corner cut on two sides moves out on both" {
+    let got = widened([-1.0, -1.0, 5.0, -1.0, 5.0, 5.0, -1.0, 5.0], 3.0)
+    assert got == sample_points([-3.0, -1.0, -3.0, -3.0, -1.0, -3.0, 5.0, -3.0, 5.0, -1.0, 5.0, 5.0, -1.0, 5.0, -3.0, 5.0])
+}
+
+test "rings within the tile, far beyond it, or that only touch the line stay" {
+    for xy in [
+        [1.0f64, 2.0, 5.0, 2.0, 5.0, 8.0], [-60.0, 2.0, 5.0, 2.0, 5.0, 8.0], [-1.0, 5.0, 5.0, 2.0, 5.0, 8.0]
+    ] { assert widened(xy, 50.0) == sample_points(xy) }
+}

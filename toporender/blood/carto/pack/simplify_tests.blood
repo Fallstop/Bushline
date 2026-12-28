@@ -1,0 +1,56 @@
+namespace carto
+
+/// Keep a line's ends, then the point farthest from the line between two kept ones, while that is over `tolerance`.
+priv fn simplify_plain(line: [topo.Ground], tolerance: f64) -> Vec<topo.Ground> {
+    if line.len() < 3 { return std.slice.to_vec(line) }
+    let keep: Vec<bool> = Vec.filled(line.len(), false)
+    simplify_split(line, tolerance, 0, line.len() - 1, mut keep)
+    let out: Vec<topo.Ground> = []
+    for i in 0..line.len() { if keep[i] { out.push(line[i]) } }
+    out
+}
+
+priv fn simplify_split(line: [topo.Ground], tolerance: f64, a: u64, b: u64, mut keep: Vec<bool>) {
+    keep[a] = true
+    keep[b] = true
+    let (p, dx, dy) = (line[a], line[b].x - line[a].x, line[b].y - line[a].y)
+    let square = dx * dx + dy * dy
+    let (worst, at) = (0.0f64, a)
+    for i in a + 1..b {
+        let (x, y) = (line[i].x - p.x, line[i].y - p.y)
+        let t = if square > 0.0 { ((x * dx + y * dy) / square).clamp(0.0, 1.0) } else { 0.0 }
+        let d = hypot(x - t * dx, y - t * dy)
+        if d > worst { worst = d; at = i }
+    }
+    if worst > tolerance {
+        simplify_split(line, tolerance, a, at, mut keep)
+        simplify_split(line, tolerance, at, b, mut keep)
+    }
+}
+
+priv fn simplified(line: [topo.Ground], tolerance: f64) -> Vec<topo.Ground> {
+    let (t, out) = (thinner_new(), Vec<topo.Ground>.new())
+    thin_line(mut t, line, tolerance, mut out)
+    out
+}
+
+test "lines keep the points the plain recursion keeps" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    for _ in 0..300 {
+        let line = sample_walk(mut r, r.below(90), 12.0)
+        // On a grid many points are equally far off, and some just as far as may be.
+        if r.below(2) == 0 { for p in mut line { p = sample_at(p.x.round(), p.y.round()) } }
+        if line.len() > 0 && r.below(3) == 0 { line.push(line[0]) }
+        for tolerance in [0.5f64, 1.0, 2.0, 5.0] { assert simplified(line, tolerance) == simplify_plain(line, tolerance) }
+    }
+}
+
+test "corners stay and wiggles go" {
+    let out = simplified(sample_points([0.0, 0.0, 10.0, 0.2, 20.0, -0.2, 30.0, 0.0, 30.0, 30.0]), 1.0)
+    assert out == sample_points([0.0, 0.0, 30.0, 0.0, 30.0, 30.0])
+}
+
+test "a ring keeps its shape though its ends are one" {
+    let ring = sample_points([0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0, 0.0, 0.0])
+    assert simplified(ring, 1.0) == ring
+}

@@ -1,0 +1,67 @@
+namespace carto
+
+/// With one symbol, 1 mm in radius: at 10 m to the mm it is 20 m across.
+priv fn reduce_one(children: [view Scene], pixel: f64) -> Scene {
+    let (r, out) = (Reducer.new(), Scene.new())
+    r.reduce(children, Sizes { metres_per_mm: 10.0, radii: [1.0] }, Reduction { tile: sample_box(0.0, 0.0, 1000.0, 1000.0), pixel, reach: 0.0 }, mut out)
+    out
+}
+
+test "what is under a pixel goes" {
+    let s = Scene.new()
+    let none = span_of(0, 0)
+    // Two polygons, one of them 3 m across.
+    let ring = [100.0f64, 100.0, 300.0, 100.0, 300.0, 300.0, 100.0, 300.0]
+    let first = sample_polygon(mut s, ring)
+    let _ = sample_polygon(mut s, [0.0, 0.0, 2.0, 0.0, 2.0, 2.0])
+    sample_mark(mut s, 1, .KnockOut, .Fill { colour: SAMPLE_BLUE, polygons: span_of(first.start.to_u64(), 2) })
+    // A hairline, a line with a short run beside it, and one whose middle point hardly shows.
+    let thin = sample_run(mut s, [0.0, 0.0, 500.0, 0.0])
+    sample_mark(mut s, 2, .Overprint, .Stroke { pen: sample_pen(SAMPLE_BLACK, 0.1), dashes: none, closed: false, lines: thin })
+    let bent = sample_run(mut s, [0.0, 0.0, 250.0, 1.0, 500.0, 0.0])
+    let _ = sample_run(mut s, [0.0, 0.0, 3.0, 3.0])
+    sample_mark(mut s, 3, .Overprint, .Stroke { pen: sample_pen(SAMPLE_BLACK, 0.3), dashes: none, closed: false, lines: span_of(bent.start.to_u64(), bent.end.to_u64() + 1) })
+    for scale in [0.4f32, 0.5] { s.stamps.push(Stamp { at: sample_at(5.0, 5.0), angle: 0.0, scale }) }
+    sample_mark(mut s, 4, .Overprint, .Stamps { symbol: 0, stamps: span_of(0, 2) })
+    for size in [5.9f32, 6.0] { s.letters.push(Letter { glyph: 1, at: sample_at(5.0, 5.0), angle: 0.0, size, stretch: 1.0 }) }
+    sample_mark(mut s, 5, .Overprint, .Type { font: 0, colour: SAMPLE_BLACK, halo: 0.0, letters: span_of(0, 2) })
+    let out = reduce_one([s], 10.0)
+    assert out.marks.len() == 4
+    assert out.shapes.polygons.len() == 1 && out.shapes.run(0) == sample_points(ring).view_of()
+    let .Stroke { lines, .. } = out.marks[1].shape else { assert false; return }
+    assert lines.len() == 1 && out.shapes.run(lines.start) == sample_points([0.0, 0.0, 500.0, 0.0]).view_of()
+    assert out.stamps.len() == 1 && out.stamps[0].scale == 0.5
+    assert out.letters.len() == 1 && out.letters[0].size == 6.0
+}
+
+test "marks without colour are not for the eye" {
+    let s = Scene.new()
+    let unseen = topo.Colour { a: 0, ..SAMPLE_BLUE }
+    let area = sample_polygon(mut s, [0.0, 0.0, 500.0, 0.0, 500.0, 500.0])
+    let line = sample_run(mut s, [0.0, 0.0, 500.0, 0.0])
+    sample_mark(mut s, 1, .KnockOut, .Fill { colour: unseen, polygons: area })
+    sample_mark(mut s, 2, .Overprint, .Stroke { pen: sample_pen(unseen, 1.0), dashes: span_of(0, 0), closed: false, lines: line })
+    sample_mark(mut s, 3, .Overprint, .Hatch { pattern: 0, polygons: area })
+    let out = reduce_one([s], 1.0)
+    assert out.marks.len() == 1 && out.marks[0].z == 3
+}
+
+test "the marks of all children stack together, and those of one style merge" {
+    let (a, b) = (Scene.new(), Scene.new())
+    for (z, x) in [(1i32, 0.0f64), (3, 0.0)] {
+        let polygons = sample_polygon(mut a, [x, 0.0, x + 100.0, 0.0, x + 100.0, 100.0])
+        sample_mark(mut a, z, .Overprint, .Fill { colour: SAMPLE_BLUE, polygons })
+    }
+    for (z, x) in [(1i32, 500.0f64), (2, 500.0)] {
+        let polygons = sample_polygon(mut b, [x, 0.0, x + 100.0, 0.0, x + 100.0, 100.0])
+        sample_mark(mut b, z, .Overprint, .Fill { colour: SAMPLE_BLUE, polygons })
+    }
+    let out = reduce_one([a, b], 1.0)
+    let (zs, polygons) = (Vec<i32>.new(), Vec<u32>.new())
+    for mark in out.marks {
+        zs.push(mark.z)
+        if mark.shape is .Fill { polygons: p, .. } { polygons.push(p.len()) }
+    }
+    assert zs == [1, 2, 3] && polygons == [2, 1, 1]
+    assert out.shapes.run(0)[0].x == 0.0 && out.shapes.run(1)[0].x == 500.0
+}

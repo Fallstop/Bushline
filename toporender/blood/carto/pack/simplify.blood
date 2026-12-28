@@ -1,0 +1,134 @@
+// Kernel: thin_farthest measures four points at once, by squares, and asks for true distances only where squares are too close to tell.
+// Reference: carto/pack/simplify_tests.blood#simplify_plain
+// Test: carto/pack/simplify_tests.blood#lines keep the points the plain recursion keeps
+namespace carto
+
+/// Drops the points of lines that do not show. Keep one for each worker: it reuses its buffers.
+priv struct Thinner {
+    priv xs: Vec<f64>
+    priv ys: Vec<f64>
+    /// The square of each point's distance from the segment last measured.
+    priv squares: Vec<f64>
+    /// Where the segments still to look at end. Each starts where the one before it ends.
+    priv ends: Vec<u32>
+}
+
+priv fn thinner_new() -> Thinner { Thinner { xs: [], ys: [], squares: [], ends: [] } }
+
+/// Two squares closer than this may stand for distances in the other order: rounding is off by far less.
+priv const THIN_CLOSE: f64 = 1.0 / 1_099_511_627_776.0
+
+/// Append the fewest of `line`'s points that stay within `tolerance` of it to `out`: Douglas and Peucker's way, where of
+/// points equally far off the first one stays.
+priv fn thin_line(mut t: Thinner, line: [topo.Ground], tolerance: f64, mut out: Vec<topo.Ground>) {
+    let n = line.len()
+    if n < 3 {
+        for p in line { out.push(p) }
+        return
+    }
+    thin_load(mut t, line)
+    t.ends.clear()
+    out.push(line[0])
+    let (from, to) = (0u64, n - 1)
+    loop {
+        if to > from + 1 && thin_farthest(mut t, from, to, tolerance) is .Some(at) {
+            t.ends.push(to.to_u32())
+            to = at
+            continue
+        }
+        out.push(line[to])
+        let .Some(next) = t.ends.try_pop() else { return }
+        from = to
+        to = next.to_u64()
+    }
+}
+
+priv fn thin_load(mut t: Thinner, line: [topo.Ground]) {
+    let n = line.len()
+    while t.xs.len() < n {
+        t.xs.push(0.0)
+        t.ys.push(0.0)
+        t.squares.push(0.0)
+    }
+    for i in 0..n {
+        t.xs[i] = line[i].x
+        t.ys[i] = line[i].y
+    }
+}
+
+/// A segment to measure from. Where its ends coincide, distances are to that point.
+@derive(Copy)
+priv struct Reach { priv x: f64, priv y: f64, priv dx: f64, priv dy: f64, priv square: f64 }
+
+/// The point between `from` and `to` farthest from the segment that joins them, if it is over `tolerance` away.
+priv fn thin_farthest(mut t: Thinner, from: u64, to: u64, tolerance: f64) -> Option<u64> {
+    let (x, y) = (t.xs[from], t.ys[from])
+    let r = Reach { x, y, dx: t.xs[to] - x, dy: t.ys[to] - y, square: 1.0 }
+    let square = r.dx * r.dx + r.dy * r.dy
+    r = if square > 0.0 { Reach { square, ..r } } else { Reach { dx: 0.0, dy: 0.0, ..r } }
+    let most = if to - from > 4 { thin_squares_wide(mut t, from + 1, to, r) } else { thin_squares(mut t, from + 1, to, r) }
+    let limit = tolerance * tolerance
+    if most < limit * (1.0 - THIN_CLOSE) { return .None }
+    let close = most * (1.0 - THIN_CLOSE)
+    let (at, worst, rivals) = (0u64, 0.0f64, 0u64)
+    for i in from + 1..to {
+        if t.squares[i] < close { continue }
+        if rivals == 1 { worst = thin_distance(t, at, r) }
+        rivals += 1
+        if rivals == 1 {
+            at = i
+        } else {
+            let d = thin_distance(t, i, r)
+            if d > worst { worst = d; at = i }
+        }
+    }
+    if most > limit * (1.0 + THIN_CLOSE) || thin_distance(t, at, r) > tolerance { .Some(at) } else { .None }
+}
+
+/// Fill in the squares of the points `from..to`, and answer the greatest.
+priv fn thin_squares(mut t: Thinner, from: u64, to: u64, r: Reach) -> f64 {
+    let most: f64 = 0.0
+    for i in from..to {
+        let (ex, ey) = thin_offset(t, i, r)
+        t.squares[i] = ex * ex + ey * ey
+        most = box_most(most, t.squares[i])
+    }
+    most
+}
+
+/// The same for four points or more.
+priv fn thin_squares_wide(mut t: Thinner, from: u64, to: u64, r: Reach) -> f64 {
+    let (x, y) = (std.simd.f64x4.splat(r.x), std.simd.f64x4.splat(r.y))
+    let (dx, dy) = (std.simd.f64x4.splat(r.dx), std.simd.f64x4.splat(r.dy))
+    let (square, zero, one) = (std.simd.f64x4.splat(r.square), std.simd.f64x4.splat(0.0), std.simd.f64x4.splat(1.0))
+    let most = zero
+    let i = from
+    loop {
+        let (px, py) = (std.simd.f64x4.load_slice(t.xs, i) - x, std.simd.f64x4.load_slice(t.ys, i) - y)
+        let along = (px * dx + py * dy) / square
+        along = std.simd.f64x4.select(along < zero, zero, along)
+        along = std.simd.f64x4.select(along > one, one, along)
+        let (ex, ey) = (px - along * dx, py - along * dy)
+        let squares = ex * ex + ey * ey
+        std.simd.f64x4.store_slice(squares, mut t.squares, i)
+        most = std.simd.f64x4.select(squares > most, squares, most)
+        if i + 4 == to { break }
+        // The last four may take in some that were done.
+        i = std.num.min(i + 4, to - 4)
+    }
+    let each = std.simd.f64x4.to_array(most)
+    box_most(box_most(each[0], each[1]), box_most(each[2], each[3]))
+}
+
+/// How far point `i` is from the nearest point of a segment, east and north.
+@inline(always) priv fn thin_offset(t: Thinner, i: u64, r: Reach) -> (f64, f64) {
+    let (px, py) = (t.xs[i] - r.x, t.ys[i] - r.y)
+    let along = (px * r.dx + py * r.dy) / r.square
+    along = if along < 0.0 { 0.0 } else if along > 1.0 { 1.0 } else { along };
+    (px - along * r.dx, py - along * r.dy)
+}
+
+priv fn thin_distance(t: Thinner, i: u64, r: Reach) -> f64 {
+    let (ex, ey) = thin_offset(t, i, r)
+    hypot(ex, ey)
+}

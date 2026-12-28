@@ -1,0 +1,41 @@
+namespace carto
+
+/// A tile is drawn no narrower than this many pixels: from there on the level above serves.
+priv const LEVEL_PIXELS: f64 = 800.0
+/// How far past its tile a cut fill goes, in pixels of that scale: three at the coarsest the level is drawn at.
+priv const LEVEL_REACH: f64 = 6.0
+
+/// A tile and what is drawn on it.
+pub struct TileScene { pub key: topo.Key, pub scene: Scene }
+
+/// The ground of a tile.
+pub fn tile_ground(grid: topo.TileGrid, x: i32, y: i32) -> topo.Box {
+    let (min_x, min_y) = (grid.origin.x + x.to_f64() * grid.size, grid.origin.y + y.to_f64() * grid.size)
+    topo.Box { min_x, min_y, max_x: min_x + grid.size, max_y: min_y + grid.size }
+}
+
+/// The tiles of the level above, made of those of `below`, which may come in any order. `origin` and `tile_size` are the
+/// pack's. The answer is in order of column, then row.
+pub fn Reducer.next_level(mut r: Reducer, below: [TileScene], origin: topo.Ground, tile_size: f64, sizes: Sizes) -> Vec<TileScene> {
+    let order: Vec<u32> = []
+    for i in 0..below.len() { order.push(i.to_u32()) }
+    order.sort_by_key(|i| { let k = below[i].key; (k.x >> 1, k.y >> 1, k.x, k.y) })
+    let made: Vec<TileScene> = []
+    let at: u64 = 0
+    while at < order.len() {
+        let first = below[order[at]].key
+        let key = topo.Key { level: first.level + 1, x: first.x >> 1, y: first.y >> 1 }
+        let children: Vec<view Scene> = []
+        while at < order.len() && below[order[at]].key.x >> 1 == key.x && below[order[at]].key.y >> 1 == key.y {
+            let child: view Scene = below[order[at]].scene
+            children.push(child)
+            at += 1
+        }
+        let pixel = topo.TileGrid.of(origin, tile_size, first.level).size / LEVEL_PIXELS
+        let tile = tile_ground(topo.TileGrid.of(origin, tile_size, key.level), key.x, key.y)
+        let scene = Scene.new()
+        r.reduce(children, sizes, Reduction { tile, pixel, reach: LEVEL_REACH * pixel }, mut scene)
+        made.push(TileScene { key, scene: move scene })
+    }
+    made
+}
