@@ -11,11 +11,11 @@ import { decode, encodeSimplified, lengthOf, minutesFor, renamed, WAYPOINT, type
 import type { Store } from '../../common/phone/store.ts';
 import { describe, PATIENCE_MS, reversed, settled, smoothed, STOP_NAME, type Line } from './lines.ts';
 import places from './places.json' with { type: 'json' };
-import type { Row } from './row.ts';
+import { walkRow, type Row } from './row.ts';
 import { pointAlong, stayAt, stayOf, type Spot } from './stops.ts';
 import type { Walks } from './walks.ts';
 import { signMinutes } from './walkWords.ts';
-import { distanceWords, elapsedWords, walkWords } from './words.ts';
+import { distanceWords, walkWords } from './words.ts';
 
 const FURTHEST_M = 40000;       // straight, for a way over the tracks
 const THERE_M = 100;
@@ -26,7 +26,7 @@ const ROOM = 100000;            // characters of localStorage for all of them
 const INDEX = 'routes';
 const CLOSED = 0x80, ALERT = 0x40, ASIDE = 0x20;  // with the kind of a stop
 const ASIDE_M = 100;            // off the line, for a stop to be a turn-off
-const DAY = /^(.*), (\w+ \d+ \w+(?:, \d\d:\d\d)?)$/;  // as walkName ends one
+
 
 /** `given`: Bushline has it in its Library. */
 export interface OwnRoute { id: number; name: string; metres: number; climb: number; minutes: number; given?: boolean }
@@ -170,13 +170,7 @@ export class Routes {
     const line = { flags: PLACE.line, height: null }, wanted = ({ given }: { given?: boolean }) => !rest || !given;
     return this.index().filter(wanted)
       .map((route): Row => ({ ...line, id: route.id, kind: KIND.route, e: route.e, n: route.n, name: route.name, note: `${distanceWords(route.metres)}, ${walkWords(route.minutes)}` }))
-      .concat(this.walks.all().filter(wanted).map((walk) => {
-        // A long name is cut, and the day is what tells two walks from one hut apart.
-        const [, name, day] = DAY.exec(walk.name) ?? [, walk.name, ''];
-        const figures = [day, distanceWords(walk.metres), elapsedWords(walk.seconds)].filter((words) => words);
-        const note = figures.slice(0, day!.indexOf(':') < 0 ? 3 : 2).join(', ');  // no room for more
-        return { ...line, id: walk.started, kind: KIND.recorded, e: 0, n: 0, name: name!, note };
-      }));
+      .concat(this.walks.all().filter(wanted).map(walkRow));
   }
 
   own(): OwnRoute[] {
