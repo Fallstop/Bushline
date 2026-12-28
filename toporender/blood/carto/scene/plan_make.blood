@@ -1,0 +1,158 @@
+namespace carto
+
+priv fn plan_new() -> Plan {
+    Plan {
+        exprs: exprs_new(), layers: [], rules: [], draws: [], markers: [], labels: [], masks: [], mask_lists: [], joins: [], readings: []
+        rasters: [], dashes: [], bends: [], strokes: SymbolStrokes { points: [], runs: [] }, ranks: [], levels: 0
+    }
+}
+
+/// Compile a style, and name its classes. `inks` says which plate each raster prints on.
+priv fn plan_of(sheet: StyleSheet, symbols: [Symbol], inks: topo.Inks) -> (Plan, Vec<str>) fails { StyleError } {
+    let (p, classes): (Plan, Vec<str>) = (plan_new(), [])
+    let known: Vec<str> = []
+    for layer in sheet.layers {
+        let made = try { plan_layer(mut p, mut known, layer, sheet, symbols, mut classes)? } catch {
+            StyleError { why } => fail StyleError { why: "layer `${layer.id}`: $why" }
+        }
+        p.layers.push(made)
+    }
+    for r in sheet.rasters {
+        let plate = inks.plates.find_index { q => q.name == r.id } ?? fail StyleError { why: "raster `${r.id}` has no plate" }
+        p.rasters.push(RasterPlan { id: r.id.clone(), z: r.z, class: classes.len().to_u32(), blend: r.blend, plate: plate.to_u8() })
+        classes.push("${r.id}/raster")
+    }
+    plan_ranks(mut p)
+    (p, classes)
+}
+
+priv fn plan_ranks(mut p: Plan) {
+    let heights: Vec<i32> = []
+    for d in p.draws { heights.push(d.z) }
+    for r in p.rasters { heights.push(r.z) }
+    let levels = heights.clone()
+    levels.sort()
+    levels.dedup()
+    for z in heights { p.ranks.push((levels.binary_search(z) ?? 0).to_u32()) }
+    p.levels = levels.len()
+}
+
+/// `known` holds the text of every mask that is compiled already, for `plan_masks`.
+priv fn plan_layer(
+    mut p: Plan, mut known: Vec<str>, def: LayerDef, sheet: StyleSheet, symbols: [Symbol], mut classes: Vec<str>,
+) -> LayerPlan fails { StyleError } {
+    let mpm = sheet.metres_per_mm()
+    let reading = plan_reading(mut p, def.source, def.reach)?
+    let (cut, within) = (plan_masks(mut p, mut known, def.cut, mpm)?, plan_masks(mut p, mut known, def.within, mpm)?)
+    let (first_join, joined): (u64, Vec<str>) = (p.joins.len(), [])
+    for j in def.join {
+        let own = p.exprs.names.len()
+        let filter = plan_expr(mut p, own, j.filter)?
+        let at = plan_reading(mut p, j.source, 0.0)?
+        p.joins.push(JoinPlan {
+            reading: at, source: j.source.clone(), scope: span_of(own, p.exprs.names.len()), filter, radius: j.radius * mpm
+            columns: j.columns.clone()
+        })
+        for c in j.columns { joined.push("${j.prefix}$c") }
+    }
+    let joins = span_of(first_join, p.joins.len())
+    let snap = plan_snap(mut p, def, mpm)?
+    let scope = p.exprs.names.len()
+    if snap is .Some(s) && def.snap is .Some(d) { snap = .Some(SnapPlan { length: expr_add(mut p.exprs, scope, d.length)?, ..s }) }
+    let filter = plan_expr(mut p, scope, def.filter)?
+    let rules: Vec<RulePlan> = []
+    for i in 0..def.rules.len() {
+        let label = def.rules[i].name.clone() ?? "$i"
+        rules.push(plan_rule(mut p, def.rules[i], "${def.id}/$label", scope, sheet, symbols, mut classes)?)
+    }
+    let first = p.rules.len()
+    for r in rules { p.rules.push(r) }
+    LayerPlan {
+        id: def.id.clone(), reading, scope: span_of(scope, p.exprs.names.len()), filter, all: def.all, cut, within
+        keeps: !def.within.is_empty(), joins, joined, snap, least: if def.min_length > 0.0 { def.min_length * mpm } else { 0.0 }
+        rules: span_of(first, p.rules.len())
+    }
+}
+
+/// The reading of a `database.table`, shared with whoever else reads it as far out.
+priv fn plan_reading(mut p: Plan, source: str, reach: f64) -> u32 fails { StyleError } {
+    let dot = std.text.find(source, ".") ?? fail StyleError { why: "source `$source` must be `database.table`" }
+    let (db, table): (view str, view str) = (source[..dot], source[dot + 1..])
+    for i in 0..p.readings.len() {
+        if p.readings[i].db == db && p.readings[i].table == table && p.readings[i].reach == reach { return i.to_u32() }
+    }
+    p.readings.push(Reading { db: db.to_owned(), table: table.to_owned(), reach })
+    (p.readings.len() - 1).to_u32()
+}
+
+priv fn plan_expr(mut p: Plan, scope: u64, source: Option<str>) -> u32 fails { StyleError } {
+    if source is .Some(s) { expr_add(mut p.exprs, scope, s)? } else { NO_EXPR }
+}
+
+/// Everything about a layer's snapping but the length, which is asked of the layer's own rows.
+priv fn plan_snap(mut p: Plan, def: LayerDef, mpm: f64) -> Option<SnapPlan> fails { StyleError } {
+    let .Some(s) = def.snap else { return .None }
+    let own = p.exprs.names.len()
+    let filter = plan_expr(mut p, own, s.filter)?
+    let reading = plan_reading(mut p, s.source, def.reach + s.radius)?
+    .Some(SnapPlan { reading, scope: span_of(own, p.exprs.names.len()), filter, radius: s.radius * mpm, length: NO_EXPR })
+}
+
+/// Compile masks. Layers often name the same ones, and then share them.
+priv fn plan_masks(mut p: Plan, mut known: Vec<str>, defs: [MaskDef], mpm: f64) -> topo.Span fails { StyleError } {
+    let list: Vec<u32> = []
+    for def in defs {
+        let text = mask_text(def)
+        if known.find_index({ k => k == text }) is .Some(i) {
+            list.push(i.to_u32())
+            continue
+        }
+        known.push(text)
+        let scope = p.exprs.names.len()
+        let reading = plan_reading(mut p, def.source, 0.0)?
+        let filter = plan_expr(mut p, scope, def.filter)?
+        let rect: Option<BoxPlan> = if def.rect is .Some(r) {
+            let width = expr_add(mut p.exprs, scope, r.width)?
+            .Some(BoxPlan { width, height: r.height / 2.0 * mpm, angle: plan_expr(mut p, scope, r.angle)? })
+        } else { .None }
+        let buffer: Option<f64> = if def.buffer is .Some(b) { .Some(b * mpm) } else { .None }
+        list.push(p.masks.len().to_u32())
+        p.masks.push(MaskPlan { reading, scope: span_of(scope, p.exprs.names.len()), filter, buffer, least: def.min_length * mpm, rect })
+    }
+    let first = p.mask_lists.len()
+    for m in list { p.mask_lists.push(m) }
+    span_of(first, p.mask_lists.len())
+}
+
+priv fn mask_text(def: MaskDef) -> str {
+    let rect = if def.rect is .Some(r) { "${r.width}|${r.height}|${r.angle ?? ""}" } else { "" }
+    "${def.source}|${def.filter ?? ""}|$rect|${def.buffer ?? std.f64.NAN}|${def.min_length}"
+}
+
+priv fn plan_rule(
+    mut p: Plan, def: RuleDef, label: str, scope: u64, sheet: StyleSheet, symbols: [Symbol], mut classes: Vec<str>,
+) -> RulePlan fails { StyleError } {
+    let rule = RulePlan { when: plan_expr(mut p, scope, def.when)?, draws: span_of(p.draws.len(), p.draws.len()), plain: true, dashed: false }
+    for i in 0..def.draw.len() {
+        let d: view DrawDef = def.draw[i]
+        let what = plan_draw(mut p, d.what, scope, sheet, symbols)?
+        let black = match what {
+            .Line { pen, .. } => pen.colour == BLACK
+            .Fill(c) => c == BLACK
+            .Marker { symbol, .. } => symbol_is_black(symbols[symbol])
+            .Markers(k) => symbol_is_black(symbols[p.markers[k].symbol])
+            .Label(k) => p.labels[k].colour == BLACK
+            .Hatch(_) => false
+        }
+        if what is .Line { dashes, .. } && !dashes.is_empty() { rule.dashed = true }
+        if what is .Marker { .. } | .Markers(_) | .Label(_) { rule.plain = false }
+        // Strokes that are bent are each as black as their own part is.
+        if what is .Markers(k) && p.markers[k].bent is .Some(parts) {
+            for b in parts.start..parts.end { p.bends[b].blend = blend_of(d.blend, p.bends[b].pen.colour == BLACK) }
+        }
+        p.draws.push(DrawPlan { class: classes.len().to_u32(), z: d.z, blend: blend_of(d.blend, black), what })
+        classes.push("$label/$i")
+    }
+    rule.draws.end = p.draws.len().to_u32()
+    rule
+}

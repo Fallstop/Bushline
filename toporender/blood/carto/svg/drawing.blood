@@ -1,0 +1,6 @@
+namespace carto
+
+/// Read an SVG as a symbol: its view box scaled to `def.size` mm, and its `param(...)`s filled in from `def`.
+pub fn Symbol.of_svg(svg: str, def: SymbolDef, sheet: StyleSheet) -> Symbol fails { StyleError } {
+    fail StyleError { why: "not written yet" }
+}

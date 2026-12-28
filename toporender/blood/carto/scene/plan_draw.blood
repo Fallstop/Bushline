@@ -1,0 +1,70 @@
+namespace carto
+
+priv fn plan_draw(mut p: Plan, what: DrawKind, scope: u64, sheet: StyleSheet, symbols: [Symbol]) -> DrawWhat fails { StyleError } {
+    let mpm = sheet.metres_per_mm()
+    match what {
+        .Line(line) => {
+            let from = p.dashes.len()
+            for d in line.dash { p.dashes.push(d) }
+            let pen = Pen { colour: sheet.colour(line.color)?, width: line.width, cap: line.cap, join: line.join, dash_offset: line.dash_offset }
+            .Line { pen, dashes: span_of(from, p.dashes.len()), offset: line.offset * mpm }
+        }
+        .Fill(fill) => match (fill.color, fill.pattern) {
+            (.Some(c), .None) => .Fill(sheet.colour(c)?)
+            (.None, .Some(name)) => {
+                for i in 0..sheet.patterns.len() { if sheet.patterns[i].name == name { return .Hatch(i.to_u32()) } }
+                fail StyleError { why: "unknown pattern `$name`" }
+            }
+            _ => fail StyleError { why: "a fill needs a colour or a pattern, and not both" }
+        }
+        .Marker(m) => {
+            let angle = plan_expr(mut p, scope, m.angle)?
+            .Marker { symbol: symbol_index(sheet, m.symbol)?, scale: m.scale, angle, offset: m.offset }
+        }
+        .Markers(m) => {
+            let symbol = symbol_index(sheet, m.symbol)?
+            let bent: Option<topo.Span> = if m.bend { .Some(plan_bends(mut p, symbols[symbol])) } else { .None }
+            p.markers.push(MarkersPlan {
+                symbol, placement: m.placement, interval: m.interval, start: m.start, rotate: m.rotate, offset: m.offset, scale: m.scale
+                smooth: m.smooth, inward: m.inward, narrow: m.narrow, bent
+            })
+            .Markers((p.markers.len() - 1).to_u32())
+        }
+        .Text(t) => {
+            let label = LabelPlan {
+                text: expr_add(mut p.exprs, scope, t.text)?, font: expr_add(mut p.exprs, scope, t.font)?
+                size: expr_add(mut p.exprs, scope, t.size)?, fit: plan_expr(mut p, scope, t.fit)?
+                align: plan_expr(mut p, scope, t.align)?, chars: plan_expr(mut p, scope, t.chars)?
+                angle: plan_expr(mut p, scope, t.angle)?, colour: sheet.colour(t.color)?, layout: t.layout, tracking: t.tracking
+                rise: t.rise, scale: t.scale, halo: t.halo, offset: t.offset
+            }
+            p.labels.push(label)
+            .Label((p.labels.len() - 1).to_u32())
+        }
+    }
+}
+
+/// The stroked parts of a symbol as lines. The blend is left to the draw that bends them.
+priv fn plan_bends(mut p: Plan, symbol: Symbol) -> topo.Span {
+    let first = p.bends.len()
+    for part in symbol.parts {
+        let .Some(pen) = part.stroke else { continue }
+        let runs = p.strokes.runs.len()
+        let (node, from) = (0u64, p.strokes.points.len())
+        for verb in part.path.verbs {
+            if verb is .Move && p.strokes.points.len() > from {
+                p.strokes.runs.push(span_of(from, p.strokes.points.len()))
+                from = p.strokes.points.len()
+            }
+            if verb is .Close {
+                if p.strokes.points.len() > from { p.strokes.points.push(p.strokes.points[from]) }
+                continue
+            }
+            node += verb.nodes()
+            p.strokes.points.push(part.path.nodes[node - 1])
+        }
+        if p.strokes.points.len() > from { p.strokes.runs.push(span_of(from, p.strokes.points.len())) }
+        p.bends.push(BendPlan { pen, blend: .KnockOut, strokes: span_of(runs, p.strokes.runs.len()) })
+    }
+    span_of(first, p.bends.len())
+}
