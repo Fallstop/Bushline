@@ -39,6 +39,13 @@ priv fn wkb_mark(s: carto.Shapes) -> WkbMark {
     WkbMark { points: s.points.len(), runs: s.runs.len(), polygons: s.polygons.len() }
 }
 
+/// Take off the shapes what came after the mark.
+priv fn wkb_undo(mut s: carto.Shapes, to: WkbMark) {
+    s.points.truncate(to.points)
+    s.runs.truncate(to.runs)
+    s.polygons.truncate(to.polygons)
+}
+
 /// Where the shape of a GeoPackage geometry starts, or none when it says that it is empty.
 priv fn wkb_start(blob: [u8]) -> Option<Wkb> from { blob } fails { GeometryError } {
     if blob.len() < 8 || !blob.starts_with(b"GP") { fail .NotAGeometry }

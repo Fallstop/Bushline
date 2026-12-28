@@ -29,14 +29,15 @@ pub struct HostDevice { pub instance: u64, pub physical: u64, pub device: u64, p
 @derive(Copy)
 priv struct Candidate { physical: u64, family: u32, rank: u32 }
 
-/// Open the best device with a graphics queue and Vulkan 1.1: discrete, then integrated, then anything else.
-priv fn link_open(mut nest: Nest) -> Link needs { vk.Api, vk.Memory } fails { topo.PressError } {
-    let (made, independent_blend) = link_make(mut nest, true)?
+/// Open the best device with a graphics queue and Vulkan 1.1: discrete, then integrated, then anything else. With
+/// `software` only a driver that draws on the processor will do.
+priv fn link_open(mut nest: Nest, software: bool) -> Link needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let (made, independent_blend) = link_make(mut nest, true, software)?
     Link { independent_blend, ..link_describe(made) }
 }
 
 /// The device, with the features worth having enabled or with none, and whether each target may blend in its own way.
-priv fn link_make(mut nest: Nest, features: bool) -> (HostDevice, bool) needs { vk.Api, vk.Memory } fails { topo.PressError } {
+priv fn link_make(mut nest: Nest, features: bool, software: bool = false) -> (HostDevice, bool) needs { vk.Api, vk.Memory } fails { topo.PressError } {
     let version: u32 = 0
     check(vk.Api.instance_version(mut version))?
     if version < vk.API_1_1 { fail .NoDevice }
@@ -45,7 +46,7 @@ priv fn link_make(mut nest: Nest, features: bool) -> (HostDevice, bool) needs { 
     let instance: u64 = 0
     check(vk.Api.create_instance(vk.InstanceCreateInfo { application }, 0, mut instance))?
     errdefer vk.Api.destroy_instance(instance, 0)
-    let .Some(best) = link_choose(instance)? else { fail .NoDevice }
+    let .Some(best) = link_choose(instance, software)? else { fail .NoDevice }
 
     nest.clear()
     let priorities = nest.put([1.0f32], { to, xs, n => vk.Memory.floats(to, xs, n) })
@@ -84,14 +85,14 @@ priv fn link_describe(at: HostDevice) -> Link needs { vk.Api } {
     }
 }
 
-priv fn link_choose(instance: u64) -> Option<Candidate> needs { vk.Api } fails { topo.PressError } {
+priv fn link_choose(instance: u64, software: bool) -> Option<Candidate> needs { vk.Api } fails { topo.PressError } {
     let devices: [u64; 16] = [0; 16]
     let count: u32 = 16
     check(vk.Api.physical_devices(instance, mut count, mut devices))?
     let best: Option<Candidate> = .None
     for physical in devices[..count] {
         let about = link_properties(physical)
-        if about.api < vk.API_1_1 { continue }
+        if about.api < vk.API_1_1 || software && about.kind != vk.CPU_DEVICE { continue }
         let .Some(family) = link_graphics_family(physical) else { continue }
         let rank: u32 = match about.kind {
             vk.DISCRETE_GPU => 3

@@ -12,10 +12,66 @@ pub struct FindArgs {
     pub size: List<u32>
 }
 
+/// A table is read in parts of about this many points, since the contours of the whole country have 145 million.
+priv const PART: u64 = 2_000_000
+
 /// `topo find`: windows of sheets that show a kind of feature, as options for the other commands.
 priv fn run_find(args: FindArgs, common: Common)
 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, linz.Libm }
 fails { std.sys.IoError, carto.StyleError, carto.SourceError, Trouble }
 {
-    fail Trouble { why: "find is not written yet" }
+    let (width, height) = window_size(args.size.items)?
+    let folders = common.folders()
+    let style = linz.read_style(common.style_folder())?
+    let library = linz.Library.open(folders.data, style.databases)?
+    defer linz.Library.close(move library)
+
+    let places = find_features(library, args.source, args.filter, PART)?
+    say("${places.len()} matching features")
+    let sheets = newest_first(indexed_sheets(library, folders.sheets)?)
+    for f in choose_windows(sheets, places, width, height, args.limit)? {
+        answer("--sheet ${f.code} --window ${f.x},${f.y},$width,$height   # edition ${f.year}, at ${fixed(f.at.x, 0)},${fixed(f.at.y, 0)}")?
+    }
+}
+
+/// A point of each feature of `source`, a `database.table`, that `filter` holds for.
+priv fn find_features(
+    library: linz.Library, source: str, filter: Option<str>, part: u64
+) -> Vec<topo.Ground> needs { linz.Libm } fails { carto.SourceError, Trouble } {
+    let dot = source.find(".") ?? fail Trouble { why: "--source $source: it takes database.table" }
+    let (database, table) = (source[..dot].clone(), source[dot + 1..].clone())
+    let wanted: Option<carto.Filter> = if filter is .Some(text) {
+        let columns = library.columns(database, table)?
+        .Some(carto.Filter.read(text, columns) catch {
+            carto.StyleError { why } => fail Trouble { why: "--where: $why" }
+        })
+    } else { .None }
+    let (parts, features, out): (linz.Parts, carto.Table, Vec<topo.Ground>) = (linz.Parts.new(), carto.Table.new(), [])
+    while library.read_part(database, table, wanted, part, mut parts, mut features)? {
+        for row in features.rows { if feature_place(features, row) is .Some(at) { out.push(at) } }
+    }
+    out
+}
+
+/// A point to show a feature by: the first of points, the middle one of a line, and the middle of a polygon's box. Of
+/// several lines or polygons the first one counts.
+priv fn feature_place(t: carto.Table, row: carto.Row) -> Option<topo.Ground> {
+    if row.span.is_empty() { return .None }
+    let first = row.span.start
+    match row.kind {
+        .Points => .Some(t.shapes.points[first])
+        .Lines => {
+            let line = t.shapes.run(first)
+            if line.is_empty() { .None } else { .Some(line[line.len() / 2]) }
+        }
+        .Polygons => {
+            let rings = t.shapes.polygons[first]
+            if rings.is_empty() { return .None }
+            let ring = t.shapes.run(rings.start)
+            if ring.is_empty() { return .None }
+            let box = topo.Box { min_x: ring[0].x, min_y: ring[0].y, max_x: ring[0].x, max_y: ring[0].y }
+            for p in ring { box = box.including(p) }
+            .Some(box.centre())
+        }
+    }
 }

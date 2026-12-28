@@ -54,18 +54,18 @@ priv enum Fixture {
     Pipeline { pipeline: u64 }
 }
 
-/// On `host`'s device, or on one of its own.
-priv fn gpu_open(host: Option<HostDevice>, compiled: [u8]) -> Gpu needs { vk.Api, vk.Memory } fails { topo.PressError } {
-    let g = gpu_bare(host)?
+/// On `host`'s device, or on one of its own, which `software` is about as in `link_open`.
+priv fn gpu_open(host: Option<HostDevice>, compiled: [u8], software: bool = false) -> Gpu needs { vk.Api, vk.Memory } fails { topo.PressError } {
+    let g = gpu_bare(host, software)?
     errdefer gpu_close(move g)
     gpu_furnish(mut g, compiled)?
     g
 }
 
-priv fn gpu_bare(host: Option<HostDevice>) -> Gpu needs { vk.Api, vk.Memory } fails { topo.PressError } {
+priv fn gpu_bare(host: Option<HostDevice>, software: bool) -> Gpu needs { vk.Api, vk.Memory } fails { topo.PressError } {
     let nest = Nest.open()
     errdefer nest.close()
-    let link = if host is .Some(h) { link_adopt(h)? } else { link_open(mut nest)? }
+    let link = if host is .Some(h) { link_adopt(h)? } else { link_open(mut nest, software)? }
     Gpu {
         blocks: Blocks.new(link.device, link.kinds)
         link, nest
