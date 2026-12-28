@@ -34,12 +34,12 @@ pub fn Network.tiles(whole: Network, grid: net.Grid) -> Vec<TileData> {
         if a != b { owned.push(Owned { tile: b, edge: i.to_u32(), back: true }) }
     }
     owned.sort_by { a, b => a.tile.cmp(b.tile) }
+    let keys = [t.key for t in tiles]
     let from: u64 = 0
     while from < owned.len() {
         let tile = owned[from].tile
         let to = from
         while to < owned.len() && owned[to].tile == tile { to += 1 }
-        let keys = [t.key for t in tiles]
         fill_edges(n, homes, keys, owned.view_of()[from..to], mut tiles[tile.to_u64()])
         from = to
     }
