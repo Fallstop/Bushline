@@ -36,8 +36,11 @@ pub fn Typeface.of(move file: Vec<u8>) -> Typeface fails { FontError } {
     let head = font_table(file, "head")?
     let maxp = font_table(file, "maxp")?
     let hhea = font_table(file, "hhea")?
+    let units_per_em = font_u16(file, head.start + 18)?
+    // The bounds that the format sets.
+    if units_per_em < 16 || units_per_em > 16_384 { fail .Damaged }
     Typeface {
-        units_per_em: font_u16(file, head.start + 18)?
+        units_per_em
         cap_height: font_cap_height(file)?
         glyph_count: font_u16(file, maxp.start + 4)?
         maps: char_maps(file, font_table(file, "cmap")?)?

@@ -201,6 +201,9 @@ test "what is no font, or not one that is read" {
     let truetype = whole.clone()
     for i in 0..4 { truetype[i] = [0u8, 1, 0, 0][i] }
     assert (try Typeface.of(move truetype)).err() == .Some(.Unsupported)
+    let flat = whole.clone()
+    flat.put_u16_be(foundry_table(whole, "head") + 18, 0)
+    assert (try Typeface.of(move flat)).err() == .Some(.Damaged)
     // One made of several fonts, as an operator says that stands before the size of the private DICT.
     let several = whole.clone()
     let at = 0u64
