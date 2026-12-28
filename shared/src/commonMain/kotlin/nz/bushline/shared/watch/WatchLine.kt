@@ -74,8 +74,8 @@ class WatchLine(val points: List<NztmPoint>, val breaks: List<Int> = emptyList()
     }
 
     companion object {
-        /** How far from a line a place may be to be a stop on it. */
-        const val REACH_M = WatchStops.REACH_M
+        /** How far from a line a place may be to be a stop on it, or its end. */
+        const val REACH_M = WatchStops.FINISH_M
         /** A shorter one, as when a walk was paused for lunch, is nothing to warn of. */
         private const val GAP_M = 100.0
         private const val LOOP_M = 50.0
