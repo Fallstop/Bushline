@@ -84,6 +84,23 @@ test "a mask holds and crosses what its sides taken one by one do" (seed: u64) {
     }
 }
 
+test "a mask sorted for an area serves a hair outside it as well" {
+    // 80 corners are ten rows of 10 m, and the area's edges lie where two of them meet.
+    let (masks, sorter, table, ring): (Masks, MaskSorter, Shapes, Vec<topo.Ground>) = (masks_new(), mask_sorter_new(), Shapes.new(), [])
+    for i in 0u64..40 { ring.push(plot_at(1000.0, 1000.0 + i.to_f64() * 100.0 / 39.0)) }
+    for i in 0u64..40 { ring.push(plot_at(1100.0, 1100.0 - i.to_f64() * 100.0 / 39.0)) }
+    let _ = plot_polygon(mut table, [ring.clone()])
+    masks_add(mut masks, table, 0, box_of(ring))
+    let (south, north) = (std.f64.from_bits(1020.0f64.to_bits() - 1), std.f64.from_bits(1050.0f64.to_bits() - 1))
+    masks_sort(mut masks, mut sorter, table, 0, .Some(plot_box(900.0, 1020.0, 1200.0, north)))
+    for y in [south, 1050.0] {
+        assert mask_holds(masks, masks.shapes[0], plot_at(1050.0, y)) && !mask_holds(masks, masks.shapes[0], plot_at(1150.0, y))
+        let cuts: Vec<f64> = []
+        mask_crossings(masks, masks.shapes[0], plot_at(1050.0, y), plot_at(1150.0, y), mut cuts)
+        assert !cuts.is_empty() && cuts[0] == 0.5
+    }
+}
+
 test "a band takes in what is near a line, and a turned box what is in it" {
     let (masks, sorter) = (masks_new(), mask_sorter_new())
     masks_add_band(mut masks, plot([0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 10.0, 10.0]), 2.0)

@@ -18,11 +18,12 @@ priv fn masks_sort(mut m: Masks, mut sorter: MaskSorter, table: Shapes, k: u64, 
     let rows = mask_rows(mask)
     let (from, to, view) = match area {
         .None => (0u32, rows - 1, NO_VIEW)
-        .Some(a) => (
-            mask_row(mask, a.min_y).to_u32(), mask_row(mask, a.max_y).to_u32()
+        .Some(a) => {
+            // Rounding puts the end of a line that was cut to the area a hair outside it.
+            let near = box_grown(a, MASK_SPARE)
             // A side to the east stays, for points count the sides east of them.
-            topo.Box { max_x: std.f64.INFINITY, ..box_grown(a, MASK_SPARE) }
-        )
+            (mask_row(mask, near.min_y).to_u32(), mask_row(mask, near.max_y).to_u32(), topo.Box { max_x: std.f64.INFINITY, ..near })
+        }
     }
     sorter.kept.clear()
     sorter.counts.clear()

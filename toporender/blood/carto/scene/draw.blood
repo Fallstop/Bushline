@@ -90,6 +90,9 @@ priv fn draw_layer(kit: Kit, layer: LayerPlan, tables: Tables, mut w: Work, mut 
 
 priv fn draw_row(d: Drawing, draw: DrawPlan, mut w: Work, mut out: Scene) {
     match draw.what {
+        // Points have no line to stroke or to put symbols along.
+        .Line { .. } if d.row.kind == .Points => {}
+        .Markers(_) if d.row.kind == .Points => {}
         .Line { pen, dashes, offset } => draw_line(d, draw, LineDraw { pen, dashes, offset }, mut w, mut out)
         .Fill(colour) => {
             if d.row.kind != .Polygons { return }

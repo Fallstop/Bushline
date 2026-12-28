@@ -34,9 +34,7 @@ priv fn drawn_lines(d: Drawing, mut w: Work, mut out: Scene) -> topo.Span {
     } else if d.row.kind == .Polygons {
         let polygons = drawn_polygons(d, mut w, mut out)
         row_runs(out.shapes, Row { kind: .Polygons, span: polygons })
-    } else if d.row.kind == .Lines {
-        add_runs(row_shapes(d), d.row.span, mut out.shapes)
-    } else { topo.Span { start: 0, end: 0 } }
+    } else { add_runs(row_shapes(d), d.row.span, mut out.shapes) }
     w.lines = .Some(lines)
     lines
 }
