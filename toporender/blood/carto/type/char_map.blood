@@ -1,0 +1,54 @@
+namespace carto
+
+/// A character map in format 4: runs of characters, each mapped by a shift or through a list of glyphs.
+@derive(Copy)
+priv struct CharMap {
+    /// Where the map starts in the file.
+    start: u32
+    count: u32
+}
+
+/// Every Unicode map of a `cmap` table.
+priv fn char_maps(file: [u8], cmap: topo.Span) -> Vec<CharMap> fails { FontError } {
+    let maps: Vec<CharMap> = []
+    let count = font_u16(file, cmap.start + 2)?
+    for i in 0..count {
+        let record = cmap.start + 4 + 8 * i
+        let platform = font_u16(file, record)?
+        let encoding = font_u16(file, record + 2)?
+        let unicode = platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))
+        if !unicode { continue }
+        let start = cmap.start + font_u32(file, record + 4)?
+        if font_u16(file, start)? != 4 { fail .Unsupported }
+        font_span(file, start, font_u16(file, start + 2)?)?
+        maps.push(CharMap { start, count: font_u16(file, start + 6)? / 2 })
+    }
+    maps
+}
+
+priv fn char_map_glyph(m: CharMap, file: [u8], character: u32) -> Option<u32> {
+    if character > 0xffff { return .None }
+    char_map_look_up(m, file, character) ?? .None
+}
+
+priv fn char_map_look_up(m: CharMap, file: [u8], character: u32) -> Option<u32> fails { FontError } {
+    let ends = m.start + 14
+    let starts = ends + 2 * m.count + 2
+    let shifts = starts + 2 * m.count
+    let lists = shifts + 2 * m.count
+    let low: u32 = 0
+    let high = m.count
+    while low < high {
+        let mid = (low + high) / 2
+        if font_u16(file, ends + 2 * mid)? < character { low = mid + 1 } else { high = mid }
+    }
+    if low == m.count { return .None }
+    let first = font_u16(file, starts + 2 * low)?
+    if first > character { return .None }
+    let shift = font_u16(file, shifts + 2 * low)?
+    let list = font_u16(file, lists + 2 * low)?
+    if list == 0 { return .Some((character + shift) & 0xffff) }
+    // The offset to the list counts from where it is written.
+    let listed = font_u16(file, lists + 2 * low + list + 2 * (character - first))?
+    if listed == 0 { .None } else { .Some((listed + shift) & 0xffff) }
+}

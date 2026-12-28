@@ -59,6 +59,7 @@ priv fn font_trouble(e: FontError) -> str {
         .NotAFont => "the file is not a font"
         .Missing => "the font lacks a table that it needs"
         .Damaged => "the file is damaged"
+        .Unsupported => "the font has something that is not read, such as TrueType outlines"
     }
 }
 

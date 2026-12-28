@@ -1,0 +1,136 @@
+namespace carto
+
+/// An outline as text, such as `M0,0 L1,2 Z`.
+priv fn path_written(p: Path) -> str {
+    let out = ""
+    let at: u64 = 0
+    for v in p.verbs {
+        let count: u64 = match v { .Close => 0, .Move | .Line => 1, .Quad => 2, .Cubic => 3 }
+        out.push(match v { .Move => "M", .Line => "L", .Quad => "Q", .Cubic => "C", .Close => "Z" })
+        for n in p.nodes[at..at + count] { out.push("${n.x.to_i32()},${n.y.to_i32()} ") }
+        at += count
+    }
+    out
+}
+
+/// What glyph 0 draws when `code` is its charstring. Numbers of 32 to 246 stand for themselves less 139.
+priv fn glyph_drawn(code: Vec<u8>) -> str fails { FontError } {
+    // Called as subroutine -107: a line of (1, 2), and one more by the private subroutine.
+    let shared: Vec<u8> = [140, 141, 5, 32, 10, 11]
+    let private: Vec<u8> = [149, 6, 14]
+    path_written(Typeface.of(foundry.cast_face([code.clone()], [shared], [private]))?.outline(0)?)
+}
+
+test "characters find their glyphs, and glyphs their advances" {
+    let face = Typeface.of(foundry.cast_face([[14], [14], [14], [14]], [], []))?
+    assert face.units_per_em == 1000
+    assert face.cap_height == .Some(729)
+    assert face.glyph_count == 4
+    assert face.glyph(65) == .Some(1)
+    assert face.glyph(67) == .Some(3)
+    assert face.glyph(97) == .Some(2)
+    assert face.glyph(32) == .Some(3)
+    for none in [0u32, 64, 68, 98, 99, 0x1_f600] { assert face.glyph(none) == .None }
+    assert [face.advance(g) for g in 0u32..5] == [500, 600, 600, 600, 0]
+}
+
+test "every operator draws what the format says" {
+    // Moves, with and without the width that may stand before the first.
+    assert glyph_drawn([149, 159, 21, 14])? == "M10,20 Z"
+    assert glyph_drawn([200, 149, 159, 21, 140, 22, 140, 4, 14])? == "M10,20 ZM11,20 ZM11,21 Z"
+    // Lines.
+    assert glyph_drawn([139, 139, 21, 140, 141, 142, 143, 5, 14])? == "M0,0 L1,2 L4,6 Z"
+    assert glyph_drawn([139, 22, 140, 141, 142, 6, 14])? == "M0,0 L1,0 L1,2 L4,2 Z"
+    assert glyph_drawn([139, 22, 140, 141, 7, 14])? == "M0,0 L0,1 L2,1 Z"
+    // Curves: rrcurveto, rcurveline, rlinecurve.
+    assert glyph_drawn([139, 22, 140, 141, 142, 143, 144, 145, 8, 14])? == "M0,0 C1,2 4,6 9,12 Z"
+    assert glyph_drawn([139, 22, 140, 141, 142, 143, 144, 145, 140, 140, 24, 14])? == "M0,0 C1,2 4,6 9,12 L10,13 Z"
+    assert glyph_drawn([139, 22, 140, 140, 140, 141, 142, 143, 144, 145, 25, 14])? == "M0,0 L1,1 C2,3 5,7 10,13 Z"
+    // hhcurveto and vvcurveto, the first with a shift before.
+    assert glyph_drawn([139, 22, 144, 140, 141, 142, 143, 27, 14])? == "M0,0 C1,5 3,8 7,8 Z"
+    assert glyph_drawn([139, 22, 140, 141, 142, 143, 26, 14])? == "M0,0 C0,1 2,4 2,8 Z"
+    // hvcurveto with a bent end, vhcurveto twice.
+    assert glyph_drawn([139, 22, 140, 141, 142, 143, 144, 31, 14])? == "M0,0 C1,0 3,3 8,7 Z"
+    assert glyph_drawn([139, 22, 140, 141, 142, 143, 140, 141, 142, 143, 30, 14])? == "M0,0 C0,1 2,4 6,4 C7,4 9,7 9,11 Z"
+}
+
+/// `code` after a move to (0, 5).
+priv fn flex_code(code: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = [139, 144, 21]
+    out.push_bytes(code)
+    out.push(14)
+    out
+}
+
+test "flex operators end level with their start" {
+    assert glyph_drawn(flex_code([140, 141, 142, 143, 144, 145, 146, 12, 34]))? == "M0,5 C1,5 3,8 7,8 C12,8 18,5 25,5 Z"
+    assert glyph_drawn(flex_code([140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 189, 12, 35]))? == "M0,5 C1,6 2,7 3,8 C4,9 5,10 6,11 Z"
+    assert glyph_drawn(flex_code([140, 141, 142, 143, 144, 145, 146, 140, 141, 12, 36]))? == "M0,5 C1,7 4,11 9,11 C15,11 22,12 24,5 Z"
+    // Further across than up, then further up than across.
+    assert glyph_drawn(flex_code([149, 140, 149, 140, 149, 140, 149, 140, 149, 140, 145, 12, 37]))? == "M0,5 C10,6 20,7 30,8 C40,9 50,10 56,5 Z"
+    assert glyph_drawn(flex_code([140, 149, 140, 149, 140, 149, 140, 149, 140, 149, 145, 12, 37]))? == "M0,5 C1,15 2,25 3,35 C4,45 5,55 0,61 Z"
+}
+
+test "hints are passed over with the bytes of their masks" {
+    // A width and a stem, a stem left for the mask to count, and one byte of mask that looks like an operator.
+    assert glyph_drawn([200, 140, 141, 1, 140, 141, 19, 14, 139, 22, 140, 6, 14])? == "M0,0 L1,0 Z"
+    // Nine stems take two bytes.
+    let nine: Vec<u8> = []
+    for _ in 0..18 { nine.push(140) }
+    nine.push_bytes([18, 20, 14, 14, 139, 22, 140, 6, 14])
+    assert glyph_drawn(nine)? == "M0,0 L1,0 Z"
+}
+
+test "subroutines run in place and may end the glyph" {
+    assert glyph_drawn([139, 22, 32, 29, 99, 99, 5])? == "M0,0 L1,2 L11,2 Z"
+}
+
+test "numbers of every length" {
+    assert glyph_drawn([28, 252, 24, 22, 247, 0, 6, 251, 0, 7, 255, 0, 3, 128, 0, 6, 14])? == "M-1000,0 L-892,0 L-892,-108 L-888,-108 Z"
+}
+
+priv fn glyph_refused(code: Vec<u8>) -> Option<FontError> { (try glyph_drawn(code)).err() }
+
+test "what a glyph may not do" {
+    assert glyph_refused([140, 6, 14]) == .Some(.Damaged)
+    assert glyph_refused([139, 22, 140, 141, 5]) == .Some(.Damaged)
+    assert glyph_refused([139, 22, 140, 141, 142, 5, 14]) == .Some(.Damaged)
+    assert glyph_refused([2, 14]) == .Some(.Damaged)
+    assert glyph_refused([139, 139, 139, 139, 14]) == .Some(.Unsupported)
+    assert glyph_refused([133, 29, 14]) == .Some(.Damaged)
+    let deep: Vec<u8> = []
+    for _ in 0..49 { deep.push(139) }
+    assert glyph_refused(deep) == .Some(.Damaged)
+}
+
+test "a subroutine that calls itself is refused" {
+    let face = Typeface.of(foundry.cast_face([[32, 29, 14]], [[32, 29, 11]], []))?
+    assert (try face.outline(0)).err() == .Some(.Damaged)
+}
+
+test "a file cut short anywhere is refused or read, never trusted" {
+    let whole = foundry.cast_face([[14], [139, 22, 32, 29]], [[32, 10, 11]], [[149, 6, 14]])
+    let opened: u64 = 0
+    for len in 0..whole.len() + 1 {
+        let .Ok(face) = try Typeface.of(whole[..len].to_vec()) else { continue }
+        for g in 0..3 { let _ = try face.outline(g.to_u32()) }
+        for c in [65u32, 97, 98] { let _ = face.glyph(c) }
+        let _ = face.advance(1)
+        opened += 1
+    }
+    // The last table is one that is only looked into when it is asked.
+    assert opened >= 1
+}
+
+test "what is no font, or not one that is read" {
+    let whole = foundry.cast_face([[14]], [], [])
+    assert (try Typeface.of([])).err() == .Some(.NotAFont)
+    assert (try Typeface.of(std.bytes.of_str("a letter")[..].to_vec())).err() == .Some(.NotAFont)
+    let truetype = whole.clone()
+    for i in 0..4 { truetype[i] = [0u8, 1, 0, 0][i] }
+    assert (try Typeface.of(move truetype)).err() == .Some(.Unsupported)
+    // The first table's tag, spoiled.
+    let nameless = whole.clone()
+    nameless[12] = 'x'
+    assert (try Typeface.of(move nameless)).err() == .Some(.Missing)
+}

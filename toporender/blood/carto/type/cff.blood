@@ -1,0 +1,129 @@
+namespace carto
+
+/// A CFF INDEX: `count` byte strings that lie end to end.
+@derive(Copy)
+priv struct CffIndex {
+    count: u32
+    /// Where the offsets start, and the bytes of each.
+    offsets: u32
+    offset_size: u32
+    /// What the offsets count from.
+    base: u32
+}
+
+/// The INDEX at `at` and where the bytes after it start.
+priv fn cff_index(file: [u8], at: u32) -> (CffIndex, u32) fails { FontError } {
+    let count = font_u16(file, at)?
+    if count == 0 { return (CffIndex { count, offsets: at, offset_size: 0, base: at }, at + 2) }
+    let offset_size = font_u8(file, at + 2)?
+    if offset_size == 0 || offset_size > 4 { fail .Damaged }
+    let offsets = at + 3
+    // Offsets count from the byte before the first string.
+    let base = offsets + (count + 1) * offset_size - 1
+    let index = CffIndex { count, offsets, offset_size, base }
+    (index, base + cff_offset(index, file, count)?)
+}
+
+priv fn cff_offset(x: CffIndex, file: [u8], i: u32) -> u32 fails { FontError } {
+    let at = x.offsets + i * x.offset_size
+    let value: u32 = 0
+    for k in 0..x.offset_size { value = value << 8 | font_u8(file, at + k)? }
+    value
+}
+
+/// The string at `i`.
+priv fn cff_get(x: CffIndex, file: [u8], i: u32) -> topo.Span fails { FontError } {
+    if i >= x.count { fail .Damaged }
+    let start = cff_offset(x, file, i)?
+    let end = cff_offset(x, file, i + 1)?
+    if end < start { fail .Damaged }
+    font_span(file, x.base + start, end - start)?
+}
+
+/// What a charstring adds to a subroutine's number to call it.
+priv fn cff_bias(x: CffIndex) -> i32 {
+    if x.count < 1240 { 107 } else if x.count < 33_900 { 1131 } else { 32_768 }
+}
+
+/// Where a CFF table keeps its glyphs and their subroutines.
+@derive(Copy)
+priv struct CffOutlines {
+    charstrings: CffIndex
+    /// Subroutines of every font in the table, and those of this one alone.
+    shared: CffIndex
+    private: CffIndex
+}
+
+priv fn cff_outlines(file: [u8], cff: topo.Span) -> CffOutlines fails { FontError } {
+    let header = font_u8(file, cff.start + 2)?
+    let (_, tops) = cff_index(file, cff.start + header)?
+    let (top_dicts, strings) = cff_index(file, tops)?
+    let (_, after) = cff_index(file, strings)?
+    let (shared, _) = cff_index(file, after)?
+    let top = cff_get(top_dicts, file, 0)?
+    if cff_find(file, top, CFF_ROS)?.is_some() { fail .Unsupported }
+    let .Some((_, glyphs)) = cff_find(file, top, CFF_CHARSTRINGS)? else { fail .Damaged }
+    let (charstrings, _) = cff_index(file, cff.start + glyphs)?
+    let .Some((size, at)) = cff_find(file, top, CFF_PRIVATE)? else { fail .Damaged }
+    let private = font_span(file, cff.start + at, size)?
+    let subroutines = match cff_find(file, private, CFF_SUBROUTINES)? {
+        .Some((_, offset)) => cff_index(file, private.start + offset)?.0
+        .None => CffIndex { count: 0, offsets: 0, offset_size: 0, base: 0 }
+    }
+    CffOutlines { charstrings, shared, private: subroutines }
+}
+
+priv const CFF_CHARSTRINGS: u32 = 17
+priv const CFF_PRIVATE: u32 = 18
+priv const CFF_SUBROUTINES: u32 = 19
+/// Operators of two bytes are 12 and then this.
+priv const CFF_ESCAPE: u32 = 12
+priv const CFF_ROS: u32 = 0x0c00 | 30
+
+/// The last two operands before `operator` in a DICT, 0 for one that is not there. Offsets and sizes are whole
+/// numbers and never negative; anything else reads as 0.
+priv fn cff_find(file: [u8], dict: topo.Span, operator: u32) -> Option<(u32, u32)> fails { FontError } {
+    let at = dict.start
+    let before: u32 = 0
+    let last: u32 = 0
+    while at < dict.end {
+        let b = font_u8(file, at)?
+        at += 1
+        if b <= 21 {
+            let found = b
+            if b == CFF_ESCAPE {
+                found = b << 8 | font_u8(file, at)?
+                at += 1
+            }
+            if found == operator { return .Some((before, last)) }
+            before = 0
+            last = 0
+            continue
+        }
+        before = last
+        if b == 28 {
+            last = font_u16(file, at)?
+            at += 2
+        } else if b == 29 {
+            last = font_u32(file, at)?
+            at += 4
+        } else if b == 30 {
+            last = 0
+            // Decimal digits, two a byte, up to a nibble of all ones.
+            loop {
+                let pair = font_u8(file, at)?
+                at += 1
+                if pair & 0xf == 0xf || pair >> 4 == 0xf { break }
+            }
+        } else if b < 247 {
+            last = if b >= 139 { b - 139 } else { 0 }
+        } else if b < 251 {
+            last = (b - 247) * 256 + font_u8(file, at)? + 108
+            at += 1
+        } else {
+            last = 0
+            at += 1
+        }
+    }
+    .None
+}

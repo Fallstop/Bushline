@@ -1,0 +1,158 @@
+namespace carto
+
+// Reading the values of a parsed file. Aliases are followed wherever a value is asked for.
+
+/// A value that does not fit where it stands.
+priv struct Misfit { priv at: yaml.NodeId, priv why: str }
+
+/// Refuse a map with a key that is not among `known`, or that is there twice.
+priv fn node_only(d: yaml.Doc, node: yaml.NodeId, known: [str]) fails { Misfit } {
+    let map = node_at(d, node)?
+    if d.kind(map) != .Map { fail Misfit { at: map, why: "not a map" } }
+    let next = d.first_child(map)
+    while next is .Some(key) {
+        let name = node_text(d, key)?
+        if !known.any({ k => k == name }) {
+            fail Misfit { at: key, why: "unknown field `$name`, not one of ${std.text.join(known.to_vec(), ", ")}" }
+        }
+        next = node_next_key(d, map, key)
+    }
+}
+
+/// The key after `key` in a map, whose children are keys and values in turn.
+priv fn node_next_key(d: yaml.Doc, map: yaml.NodeId, key: yaml.NodeId) -> Option<yaml.NodeId> {
+    match d.next_child(map, key) { .Some(value) => d.next_child(map, value), .None => .None }
+}
+
+/// What an alias stands for, or the node itself.
+priv fn node_at(d: yaml.Doc, n: yaml.NodeId) -> yaml.NodeId fails { Misfit } {
+    if d.kind(n) != .Alias { return n }
+    match d.resolve(n) { .Some(to) => to, .None => fail Misfit { at: n, why: "unknown alias" } }
+}
+
+/// The value of `key`, unless it is missing or null.
+priv fn node_get(d: yaml.Doc, map: yaml.NodeId, key: str) -> Option<yaml.NodeId> fails { Misfit } {
+    let .Some(value) = d.get(node_at(d, map)?, key) else { return .None }
+    let value = node_at(d, value)?
+    if d.is_null(value) { .None } else { .Some(value) }
+}
+
+priv fn node_need(d: yaml.Doc, map: yaml.NodeId, key: str) -> yaml.NodeId fails { Misfit } {
+    match node_get(d, map, key)? { .Some(value) => value, .None => fail Misfit { at: map, why: "missing field `$key`" } }
+}
+
+/// A scalar as it is written, so that `2.10` stays that.
+priv fn node_text(d: yaml.Doc, n: yaml.NodeId) -> str fails { Misfit } {
+    let at = node_at(d, n)?
+    if d.kind(at) != .Scalar { fail Misfit { at: n, why: "not text" } }
+    match d.as_str(at) { .Some(s) => s, .None => fail Misfit { at: n, why: "not text" } }
+}
+
+priv fn node_number(d: yaml.Doc, n: yaml.NodeId) -> f64 fails { Misfit } {
+    match d.as_f64(node_at(d, n)?) { .Some(x) => x, .None => fail Misfit { at: n, why: "not a number" } }
+}
+
+priv fn node_whole(d: yaml.Doc, n: yaml.NodeId) -> i32 fails { Misfit } {
+    if d.as_i64(node_at(d, n)?) is .Some(x) && x == x.to_i32().to_i64() { return x.to_i32() }
+    fail Misfit { at: n, why: "not a whole number" }
+}
+
+priv fn node_flag(d: yaml.Doc, map: yaml.NodeId, key: str, otherwise: bool) -> bool fails { Misfit } {
+    let .Some(n) = node_get(d, map, key)? else { return otherwise }
+    match d.as_bool(n) { .Some(b) => b, .None => fail Misfit { at: n, why: "neither true nor false" } }
+}
+
+/// The values of a list, in order.
+priv fn node_items(d: yaml.Doc, n: yaml.NodeId) -> Vec<yaml.NodeId> fails { Misfit } {
+    let list = node_at(d, n)?
+    if d.kind(list) != .Seq { fail Misfit { at: n, why: "not a list" } }
+    let out: Vec<yaml.NodeId> = []
+    let next = d.first_child(list)
+    while next is .Some(item) {
+        out.push(item)
+        next = d.next_child(list, item)
+    }
+    out
+}
+
+/// What `read` makes of each value of the list `key`, which may be missing.
+priv fn node_list<T>(
+    d: yaml.Doc, map: yaml.NodeId, key: str, read: (yaml.Doc, yaml.NodeId) -> T fails E
+) -> Vec<T> fails { Misfit, E } {
+    let .Some(list) = node_get(d, map, key)? else { return [] }
+    [read(d, item)? for item in node_items(d, list)?]
+}
+
+/// Add what `read` makes of each entry of the map `key`, which may be missing. `what` says what an entry is.
+priv fn node_named<T>(
+    d: yaml.Doc, map: yaml.NodeId, key: str, what: str, read: (yaml.Doc, yaml.NodeId) -> T fails E, mut out: Vec<Named<T>>
+) fails { Misfit, E } {
+    let .Some(entries) = node_get(d, map, key)? else { return }
+    if d.kind(entries) != .Map { fail Misfit { at: entries, why: "not a map" } }
+    let next = d.first_child(entries)
+    while next is .Some(at) {
+        let .Some(value) = d.next_child(entries, at) else { break }
+        let name = node_text(d, at)?
+        if out.any({ n => n.name == name }) { fail Misfit { at, why: "a $what `$name` is there already" } }
+        out.push(Named { name, value: read(d, value)? })
+        next = d.next_child(entries, value)
+    }
+}
+
+priv fn node_need_text(d: yaml.Doc, map: yaml.NodeId, key: str) -> str fails { Misfit } {
+    node_text(d, node_need(d, map, key)?)?
+}
+
+priv fn node_need_number(d: yaml.Doc, map: yaml.NodeId, key: str) -> f64 fails { Misfit } {
+    node_number(d, node_need(d, map, key)?)?
+}
+
+priv fn node_some_text(d: yaml.Doc, map: yaml.NodeId, key: str) -> Option<str> fails { Misfit } {
+    match node_get(d, map, key)? { .Some(n) => .Some(node_text(d, n)?), .None => .None }
+}
+
+priv fn node_some_number(d: yaml.Doc, map: yaml.NodeId, key: str) -> Option<f64> fails { Misfit } {
+    match node_get(d, map, key)? { .Some(n) => .Some(node_number(d, n)?), .None => .None }
+}
+
+priv fn node_number_or(d: yaml.Doc, map: yaml.NodeId, key: str, otherwise: f64) -> f64 fails { Misfit } {
+    node_some_number(d, map, key)? ?? otherwise
+}
+
+/// As many numbers as `count` says.
+priv fn node_numbers(d: yaml.Doc, n: yaml.NodeId, count: u64) -> Vec<f64> fails { Misfit } {
+    let out = [node_number(d, item)? for item in node_items(d, n)?]
+    if out.len() != count { fail Misfit { at: n, why: "not $count numbers" } }
+    out
+}
+
+priv fn node_spot(d: yaml.Doc, n: yaml.NodeId) -> Spot fails { Misfit } {
+    let v = node_numbers(d, n, 2)?
+    Spot { x: v[0], y: v[1] }
+}
+
+priv fn node_spot_or_zero(d: yaml.Doc, map: yaml.NodeId, key: str) -> Spot fails { Misfit } {
+    match node_get(d, map, key)? { .Some(n) => node_spot(d, n)?, .None => Spot { x: 0.0, y: 0.0 } }
+}
+
+/// Where a node is, such as `layers.3.rules.0.when`.
+priv fn node_path(d: yaml.Doc, target: yaml.NodeId) -> str {
+    let out = ""
+    let .Some(at) = d.root_id() else { return out }
+    while at.idx < target.idx {
+        let (inside, step, index) = (Option<yaml.NodeId>.None, "", 0u64)
+        let next = d.first_child(at)
+        while next is .Some(child) {
+            if child.idx > target.idx { break }
+            // A map's values take the names of their keys.
+            step = if d.kind(at) != .Map { "$index" } else if index % 2 == 0 { d.as_str(child) ?? "?" } else { step }
+            inside = .Some(child)
+            index += 1
+            next = d.next_child(at, child)
+        }
+        let .Some(child) = inside else { break }
+        out = if out.is_empty() { step } else { "$out.$step" }
+        at = child
+    }
+    out
+}

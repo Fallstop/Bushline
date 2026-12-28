@@ -1,0 +1,77 @@
+namespace linz
+
+/// A place in a table's tree. Asked for rows by ascending rowid it only walks forward, and climbs no
+/// higher than it must; `restart` before going back.
+priv struct Walk { path: Vec<WalkStep> }
+
+@derive(Copy)
+priv struct WalkStep {
+    page: TreePage
+    cell: u64
+    /// The largest rowid the page can hold.
+    most: i64
+}
+
+/// Deeper than any tree of 2^32 pages.
+priv const WALK_DEPTH: u64 = 40
+
+priv fn walk_new() -> Walk { Walk { path: [] } }
+
+priv fn walk_restart(mut w: Walk, p: Pages, root: u32) fails { SqliteError } {
+    w.path.clear()
+    w.path.push(WalkStep { page: page_open(p, root)?, cell: 0, most: std.i64.MAX })
+}
+
+/// The row with this id, which must not lie before the last one asked for.
+priv fn walk_to(mut w: Walk, p: Pages, id: i64) -> Option<RowCell> fails { SqliteError } {
+    while w.path.len() > 1 && w.path[w.path.len() - 1].most < id { w.path.truncate(w.path.len() - 1) }
+    loop {
+        let top = w.path.len() - 1
+        let step = w.path[top]
+        let i = walk_search(p, step, id)?
+        w.path[top].cell = i
+        if step.page.leaf {
+            if i == step.page.count || page_key(p, step.page, i)? != id { return .None }
+            return .Some(page_row(p, step.page, i)?)
+        }
+        walk_down(mut w, p, if i < step.page.count { page_key(p, step.page, i)? } else { step.most })?
+    }
+}
+
+/// The first cell from the step's on whose rowid is at least `id`.
+priv fn walk_search(p: Pages, step: WalkStep, id: i64) -> u64 fails { SqliteError } {
+    let low = step.cell
+    let high = step.page.count
+    while low < high {
+        let mid = low + (high - low) / 2
+        if page_key(p, step.page, mid)? < id { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+/// Open the page below the current cell.
+priv fn walk_down(mut w: Walk, p: Pages, most: i64) fails { SqliteError } {
+    let step = w.path[w.path.len() - 1]
+    if w.path.len() == WALK_DEPTH { fail .Damaged }
+    w.path.push(WalkStep { page: page_open(p, page_child(p, step.page, step.cell)?)?, cell: 0, most })
+}
+
+/// The row at the walk's place, moving on to the one after it. After `walk_restart` that is every row in turn.
+priv fn walk_next(mut w: Walk, p: Pages) -> Option<RowCell> fails { SqliteError } {
+    loop {
+        let top = w.path.len() - 1
+        let step = w.path[top]
+        if step.page.leaf && step.cell < step.page.count {
+            w.path[top].cell += 1
+            return .Some(page_row(p, step.page, step.cell)?)
+        }
+        if !step.page.leaf && step.cell <= step.page.count {
+            walk_down(mut w, p, step.most)?
+            // The step already stands for the page after the one just opened.
+            w.path[top].cell += 1
+            continue
+        }
+        if top == 0 { return .None }
+        w.path.truncate(top)
+    }
+}

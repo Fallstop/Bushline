@@ -1,0 +1,31 @@
+namespace linz
+
+/// The series of LINZ's maps that have a style.
+@derive(Copy, Eq, Show)
+pub enum Series { Topo50, Topo250 }
+
+/// Where the things that a series is drawn from lie.
+pub struct Folders {
+    /// GeoPackages: a style's `databases` are paths below it.
+    pub data: str
+    /// LINZ's printed sheets.
+    pub sheets: str
+    pub relief: str
+    pub symbols: str
+    pub fonts: str
+}
+
+/// The usual places below `sources`, the folder of everything that was fetched.
+pub fn Folders.of(sources: str, series: Series) -> Folders {
+    let (data, sheets, relief) = match series {
+        .Topo50 => ("topo-vector/work", "topo50", "topo-relief")
+        .Topo250 => ("topo250-vector/work", "topo250", "topo250-relief")
+    }
+    Folders {
+        data: "$sources/$data"
+        sheets: "$sources/$sheets"
+        relief: "$sources/$relief"
+        symbols: "$sources/topo-vector/qgis/topographic-qgis/map-series/nztopo50/symbol"
+        fonts: "$sources/topo-fonts/urw-core35-2.00"
+    }
+}
