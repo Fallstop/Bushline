@@ -138,10 +138,12 @@ pub fn Env.bytes(e: Env, array: u64) -> Option<Vec<u8>> needs { std.Unsafe, Jni 
     if e.read_bytes(array, mut out) { .Some(out) } else { .None }
 }
 
-/// A copy of a `double[]`. Null is nothing.
-pub fn Env.doubles(e: Env, array: u64) -> Option<Vec<f64>> needs { std.Unsafe, Jni } {
+/// A copy of a `double[]`. Null is nothing, and so is one of more than `most`.
+pub fn Env.doubles(e: Env, array: u64, most: u64) -> Option<Vec<f64>> needs { std.Unsafe, Jni } {
     if array == 0 { return .None }
-    let out: Vec<f64> = Vec.filled(e.len(array), 0.0)
+    let count = e.len(array)
+    if count > most { return .None }
+    let out: Vec<f64> = Vec.filled(count, 0.0)
     Jni.get_doubles(jni_at(e.raw, 206), e.raw, array, 0, out.len().to_i32(), mut out)
     if e.threw() { .None } else { .Some(out) }
 }

@@ -17,7 +17,7 @@ pub fn jvm_bytes(env: u64, _class: u64, array: u64) -> u64 {
 pub fn jvm_halves(env: u64, _class: u64, array: u64) -> u64 {
     provide { std.Unsafe } { provide { app.Jni } {
         let e = app.Env { raw: env }
-        let .Some(values) = e.doubles(array) else { return 0 }
+        let .Some(values) = e.doubles(array, 3) else { return 0 }
         e.new_doubles([v / 2.0 for v in values])
     } }
 }
