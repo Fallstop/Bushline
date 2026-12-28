@@ -1,7 +1,7 @@
 namespace proof
 
 /// The samples that a plan of one sample to a pixel covers, by whichever shape.
-fn covered(plan: Plan, width: u64, rows: u64, strip: u64) -> Vec<bool> {
+priv fn covered(plan: Plan, width: u64, rows: u64, strip: u64) -> Vec<bool> {
     let out: Vec<bool> = Vec.filled(width * rows, false)
     let scanner = scanner_new(strip)
     let runs: Vec<Run> = []
@@ -19,12 +19,12 @@ fn covered(plan: Plan, width: u64, rows: u64, strip: u64) -> Vec<bool> {
     out
 }
 
-fn spot(x: f64, y: f64) -> carto.Spot { carto.Spot { x, y } }
+priv fn spot(x: f64, y: f64) -> carto.Spot { carto.Spot { x, y } }
 
-fn any_spot(mut rng: std.rand.Rng, reach: f64) -> carto.Spot { spot(rng.range_f64(-reach, reach), rng.range_f64(-reach, reach)) }
+priv fn any_spot(mut rng: std.rand.Rng, reach: f64) -> carto.Spot { spot(rng.range_f64(-reach, reach), rng.range_f64(-reach, reach)) }
 
 /// How far `p` is from the straight way between `a` and `b`.
-fn apart_from(p: carto.Spot, a: carto.Spot, b: carto.Spot) -> f64 {
+priv fn apart_from(p: carto.Spot, a: carto.Spot, b: carto.Spot) -> f64 {
     let dx = b.x - a.x
     let dy = b.y - a.y
     let length = dx * dx + dy * dy
@@ -33,7 +33,7 @@ fn apart_from(p: carto.Spot, a: carto.Spot, b: carto.Spot) -> f64 {
 }
 
 /// How often a ring goes round `p`.
-fn turns_round(p: carto.Spot, ring: [carto.Spot]) -> i64 {
+priv fn turns_round(p: carto.Spot, ring: [carto.Spot]) -> i64 {
     let turns: i64 = 0
     let a = ring[ring.len() - 1]
     for b in ring {
@@ -43,7 +43,7 @@ fn turns_round(p: carto.Spot, ring: [carto.Spot]) -> i64 {
     turns
 }
 
-fn draw_ring(mut plan: Plan, ring: [carto.Spot]) {
+priv fn draw_ring(mut plan: Plan, ring: [carto.Spot]) {
     let a = ring[ring.len() - 1]
     for b in ring {
         plan_edge(mut plan, a.x, a.y, b.x, b.y)
@@ -53,7 +53,7 @@ fn draw_ring(mut plan: Plan, ring: [carto.Spot]) {
 
 /// Draw a ring in a picture of 40 by 30 and hold every sample against a count of how often the ring goes round it. Only
 /// one that an edge passes within `close` of may go either way.
-fn check_ring(ring: [carto.Spot], even_odd: bool, close: f64) {
+priv fn check_ring(ring: [carto.Spot], even_odd: bool, close: f64) {
     let plan = plan_new(40, 30, 1, 8)
     plan_begin(mut plan, .KnockOut(1), even_odd)
     draw_ring(mut plan, ring)

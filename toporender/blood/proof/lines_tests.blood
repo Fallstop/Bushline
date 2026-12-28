@@ -1,11 +1,11 @@
 namespace proof
 
 /// A picture of sixty by sixty metres, a pixel to each.
-fn small_frame() -> Frame { Frame { origin: topo.Ground { x: 0.0, y: 60.0 }, scale: 1.0, width: 60.0, height: 60.0, px_per_mm: 1.0 } }
+priv fn small_frame() -> Frame { Frame { origin: topo.Ground { x: 0.0, y: 60.0 }, scale: 1.0, width: 60.0, height: 60.0, px_per_mm: 1.0 } }
 
-fn runs_of(plan: Plan) -> u64 { plan.shapes.to_u64() }
+priv fn runs_of(plan: Plan) -> u64 { plan.shapes.to_u64() }
 
-fn ground_ring() -> Vec<topo.Ground> {
+priv fn ground_ring() -> Vec<topo.Ground> {
     let ring: Vec<topo.Ground> = []
     for i in 0..20 {
         let (s, c) = (i.to_f64() / 20.0 * std.f64.TAU).sin_cos()
@@ -14,7 +14,7 @@ fn ground_ring() -> Vec<topo.Ground> {
     ring
 }
 
-fn drawn_run(points: [topo.Ground], closed: bool, dashes: Vec<f64>, reach: f64) -> Plan {
+priv fn drawn_run(points: [topo.Ground], closed: bool, dashes: Vec<f64>, reach: f64) -> Plan {
     let plan = plan_new(60, 60, 1, 60)
     let d = drawer_new()
     d.dashes = dashes.clone()

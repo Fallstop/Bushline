@@ -1,7 +1,7 @@
 namespace proof
 
 /// A scene on ground of a metre to a millimetre, 24 by 20 of them, north up, and what it is drawn with.
-struct Workbench {
+priv struct Workbench {
     scene: carto.Scene
     symbols: Vec<carto.Symbol>
     patterns: Vec<carto.Pattern>
@@ -9,7 +9,7 @@ struct Workbench {
     alphabets: Vec<Alphabet>
 }
 
-fn Workbench.new() -> Workbench {
+priv fn Workbench.new() -> Workbench {
     let black = opaque(0, 0, 0)
     let square = carto.Path { verbs: [.Move, .Line, .Line, .Line, .Close], nodes: [spot(0.0, 0.0), spot(1.0, 0.0), spot(1.0, 1.0), spot(0.0, 1.0)] }
     let part = carto.Part { path: move square, fill: .Some(black), even_odd: false, stroke: .None }
@@ -22,36 +22,36 @@ fn Workbench.new() -> Workbench {
     }
 }
 
-fn Workbench.stock(b: Workbench) -> Stock from { b } {
+priv fn Workbench.stock(b: Workbench) -> Stock from { b } {
     Stock { metres_per_mm: 1.0, symbols: b.symbols, patterns: b.patterns, inks: b.inks, alphabets: b.alphabets.clone() }
 }
 
 /// The picture, drawn by one worker.
-fn Workbench.drawn(b: Workbench, window: Window, mode: Mode) -> Picture {
+priv fn Workbench.drawn(b: Workbench, window: Window, mode: Mode) -> Picture {
     provide { std.tasks.Tasks.Deterministic } { render(b.scene, b.stock(), window, mode) }
 }
 
-fn Workbench.add(mut b: Workbench, class: u32, blend: topo.Blend, shape: carto.Shape) {
+priv fn Workbench.add(mut b: Workbench, class: u32, blend: topo.Blend, shape: carto.Shape) {
     let area = topo.Box { min_x: -100.0, min_y: -100.0, max_x: 100.0, max_y: 100.0 }
     b.scene.marks.push(carto.Mark { z: b.scene.marks.len().to_i32(), class, blend, area, shape })
 }
 
 /// A run of these corners, with y up, and the span that holds it alone.
-fn Workbench.run(mut b: Workbench, corners: [(f64, f64)]) -> topo.Span {
+priv fn Workbench.run(mut b: Workbench, corners: [(f64, f64)]) -> topo.Span {
     let from = b.scene.shapes.points.len()
     for c in corners { b.scene.shapes.points.push(topo.Ground { x: c.0, y: c.1 }) }
     b.scene.shapes.end_run(from)
     last_of(b.scene.shapes.runs.len())
 }
 
-fn last_of(count: u64) -> topo.Span { topo.Span { start: count.to_u32() - 1, end: count.to_u32() } }
+priv fn last_of(count: u64) -> topo.Span { topo.Span { start: count.to_u32() - 1, end: count.to_u32() } }
 
-fn Workbench.box(mut b: Workbench, x0: f64, y0: f64, x1: f64, y1: f64) -> topo.Span {
+priv fn Workbench.box(mut b: Workbench, x0: f64, y0: f64, x1: f64, y1: f64) -> topo.Span {
     b.run([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
 }
 
 /// Everything a scene may hold.
-fn busy() -> Workbench {
+priv fn busy() -> Workbench {
     let b = Workbench.new()
     let black = opaque(0, 0, 0)
     let shore = b.box(2.0, 2.0, 22.0, 18.0)
@@ -80,7 +80,7 @@ fn busy() -> Workbench {
     b
 }
 
-fn small_window() -> Window { Window { origin: topo.Ground { x: 0.0, y: 20.0 }, px_per_mm: 1.0, width: 24, height: 20 } }
+priv fn small_window() -> Window { Window { origin: topo.Ground { x: 0.0, y: 20.0 }, px_per_mm: 1.0, width: 24, height: 20 } }
 
 test "a scene prints mark by mark" {
     let b = busy()
@@ -143,7 +143,7 @@ test "part of a picture is the same as in the whole" {
 }
 
 /// A line with dashes and gaps of these lengths.
-fn track_dashed(lengths: [f64]) -> Picture {
+priv fn track_dashed(lengths: [f64]) -> Picture {
     let b = Workbench.new()
     for l in lengths { b.scene.dashes.push(l) }
     let pen = carto.Pen { colour: opaque(0, 0, 0), width: 2.0, cap: .Butt, join: .Miter, dash_offset: 1.0 }

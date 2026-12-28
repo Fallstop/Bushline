@@ -1,6 +1,6 @@
 namespace proof
 
-fn byte_of(cell: u64, i: u64) -> u64 { cell >> (8 * i) & 255 }
+priv fn byte_of(cell: u64, i: u64) -> u64 { cell >> (8 * i) & 255 }
 
 test "greater takes each byte by itself" (seed: u64) {
     let rng = std.rand.seeded(seed)

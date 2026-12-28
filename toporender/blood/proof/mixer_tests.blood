@@ -1,9 +1,9 @@
 namespace proof
 
-fn opaque(r: u8, g: u8, b: u8) -> topo.Colour { topo.Colour { r, g, b, a: 255 } }
+priv fn opaque(r: u8, g: u8, b: u8) -> topo.Colour { topo.Colour { r, g, b, a: 255 } }
 
 /// The colours of coverages 0 to 255, straight from paper through each stop, a coverage and its colour.
-fn ramp_through(stops: [(u32, topo.Colour)]) -> Vec<u8> {
+priv fn ramp_through(stops: [(u32, topo.Colour)]) -> Vec<u8> {
     let ramp: Vec<u8> = [255, 255, 255]
     let from = (0u32, opaque(255, 255, 255))
     for to in stops {
@@ -19,7 +19,7 @@ fn ramp_through(stops: [(u32, topo.Colour)]) -> Vec<u8> {
 }
 
 /// Inks of a plate for each list of stops, and then one for relief.
-fn mixed(plates: [Vec<(u32, topo.Colour)>]) -> topo.Inks {
+priv fn mixed(plates: [Vec<(u32, topo.Colour)>]) -> topo.Inks {
     let inks = topo.Inks { plates: [], colours: [] }
     for p in 0..plates.len() {
         for s in plates[p] {
@@ -35,7 +35,7 @@ fn mixed(plates: [Vec<(u32, topo.Colour)>]) -> topo.Inks {
     inks
 }
 
-fn plates_of(ink: topo.Ink) -> u64 { ink.coverage.to_u64() << (8 * ink.plate.to_u64()) }
+priv fn plates_of(ink: topo.Ink) -> u64 { ink.coverage.to_u64() << (8 * ink.plate.to_u64()) }
 
 test "a tint gives way to a line of its ink, and flat relief lies over bare paper" {
     let blue = opaque(0, 139, 202)

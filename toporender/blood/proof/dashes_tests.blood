@@ -1,7 +1,7 @@
 namespace proof
 
 /// Whether the place `distance` along a line lies in a dash.
-fn in_dash(distance: f64, lengths: [f64], offset: f64) -> bool {
+priv fn in_dash(distance: f64, lengths: [f64], offset: f64) -> bool {
     let total: f64 = 0.0
     for l in lengths { total += l }
     let at = (distance + offset).rem_euclid(total)
@@ -59,7 +59,7 @@ test "each dash lies where its length says" (seed: u64) {
     }
 }
 
-fn on_outline(o: Outline, p: carto.Spot) -> bool {
+priv fn on_outline(o: Outline, p: carto.Spot) -> bool {
     for l in o.lines {
         for i in l.start + 1..l.end {
             if apart_from(p, o.points[(i - 1).to_u64()], o.points[i.to_u64()]) < 1e-6 { return true }
@@ -69,7 +69,7 @@ fn on_outline(o: Outline, p: carto.Spot) -> bool {
 }
 
 /// The dashes that have a way to go, as the places along them.
-fn dashes_of(o: Outline) -> Vec<Vec<carto.Spot>> { [outline_line_points(o, l).to_vec() for l in o.lines if l.end > l.start + 1] }
+priv fn dashes_of(o: Outline) -> Vec<Vec<carto.Spot>> { [outline_line_points(o, l).to_vec() for l in o.lines if l.end > l.start + 1] }
 
 test "a ring's first dash is one with its last" {
     let o = outline_new()

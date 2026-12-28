@@ -1,7 +1,7 @@
 namespace proof
 
 /// A picture with flat parts and busy ones.
-fn any_picture(mut rng: std.rand.Rng, width: u32, height: u32) -> Picture {
+priv fn any_picture(mut rng: std.rand.Rng, width: u32, height: u32) -> Picture {
     let rgb: Vec<u8> = []
     while rgb.len() < 3 * width.to_u64() * height.to_u64() {
         rgb.push(if rng.below(3) == 0 || rgb.is_empty() { rng.below(256).to_u8() } else { rgb[rgb.len() - 1] })

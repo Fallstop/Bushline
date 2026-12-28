@@ -1,14 +1,14 @@
 namespace proof
 
 /// A picture of one grey value to a pixel.
-fn grey(width: u32, values: [u8]) -> Picture {
+priv fn grey(width: u32, values: [u8]) -> Picture {
     let out: Vec<u8> = []
     for v in values { out.push_bytes([v, v, v]) }
     Picture.new(width, values.len().to_u32() / width, move out)
 }
 
 /// A picture of one class to a pixel.
-fn classed(width: u32, classes: [u8]) -> Picture {
+priv fn classed(width: u32, classes: [u8]) -> Picture {
     let out: Vec<u8> = []
     for c in classes { out.push_bytes([0, 0, c]) }
     Picture.new(width, classes.len().to_u32() / width, move out)

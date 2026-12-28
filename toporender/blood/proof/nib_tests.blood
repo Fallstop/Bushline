@@ -1,6 +1,6 @@
 namespace proof
 
-fn drawn_line(points: [carto.Spot], closed: bool, width: f64, cap: topo.Cap, join: topo.Join) -> Vec<bool> {
+priv fn drawn_line(points: [carto.Spot], closed: bool, width: f64, cap: topo.Cap, join: topo.Join) -> Vec<bool> {
     let plan = plan_new(60, 60, 1, 60)
     let nib = nib_new()
     nib_set(mut nib, width, cap, join, 1.0)
@@ -9,7 +9,7 @@ fn drawn_line(points: [carto.Spot], closed: bool, width: f64, cap: topo.Cap, joi
     covered(plan, 60, 60, 60)
 }
 
-fn within(x: u64, y: u64, points: [carto.Spot], closed: bool) -> f64 {
+priv fn within(x: u64, y: u64, points: [carto.Spot], closed: bool) -> f64 {
     let p = spot(x.to_f64() + 0.5, y.to_f64() + 0.5)
     let near: f64 = 1e9
     let ways = if closed { points.len() } else { points.len() - 1 }
@@ -38,7 +38,7 @@ test "a line with round ends and corners holds all that is half its width away" 
 }
 
 /// How many samples a line ten wide takes.
-fn drawn_size(points: [carto.Spot], cap: topo.Cap) -> u64 {
+priv fn drawn_size(points: [carto.Spot], cap: topo.Cap) -> u64 {
     let count: u64 = 0
     for on in drawn_line(points, false, 10.0, cap, .Miter) { if on { count += 1 } }
     count

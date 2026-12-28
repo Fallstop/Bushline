@@ -20,7 +20,7 @@ test "an edition without a year in figures counts as the oldest" {
     assert newest([], 4).is_empty()
 }
 
-fn scored(x: u32, mae: f64, bad32: f64, bad64: f64, move worst_classes: Vec<ClassError>) -> Scored {
+priv fn scored(x: u32, mae: f64, bad32: f64, bad64: f64, move worst_classes: Vec<ClassError>) -> Scored {
     let score = Score { width: 800, height: 600, mae, bad32, bad64, worst_classes: move worst_classes }
     Scored { sheet: "BP25", edition: "Edition 1.05", x, y: 20, panel: "BP25-$x/panel.png", score: move score }
 }

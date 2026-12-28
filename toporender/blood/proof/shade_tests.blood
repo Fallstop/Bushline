@@ -1,14 +1,14 @@
 namespace proof
 
 /// A canvas of `width` pixels to a row whose cells hold anything a plate can.
-fn any_canvas(mut rng: std.rand.Rng, width: u64, rows: u64) -> Canvas {
+priv fn any_canvas(mut rng: std.rand.Rng, width: u64, rows: u64) -> Canvas {
     let c = canvas_new(width, rows)
     for cell in mut c.cells { cell = rng.next() & PLATE_BYTES }
     c
 }
 
 /// Runs that may touch but do not overlap, some samples in each row.
-fn any_runs(mut rng: std.rand.Rng, width: u32, rows: u32) -> Vec<Run> {
+priv fn any_runs(mut rng: std.rand.Rng, width: u32, rows: u32) -> Vec<Run> {
     let runs: Vec<Run> = []
     for row in 0..rows {
         let x: u32 = rng.below(width.to_u64()).to_u32()
@@ -22,7 +22,7 @@ fn any_runs(mut rng: std.rand.Rng, width: u32, rows: u32) -> Vec<Run> {
 }
 
 /// The share of a pixel that runs cover, counted sample by sample.
-fn slow_share(runs: [Run], x: u32, y: u32) -> u64 {
+priv fn slow_share(runs: [Run], x: u32, y: u32) -> u64 {
     let sum: u64 = 0
     for row in 4 * y..4 * y + 4 {
         for r in runs {
