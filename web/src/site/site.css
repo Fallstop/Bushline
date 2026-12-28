@@ -1,0 +1,59 @@
+/* The site's plain pages (download, privacy): paper, ink and the ruler, without the app's code. */
+@import '../fonts.css';
+@import '../styles.css';
+
+body { overflow: auto; background: var(--sheet); font: 400 16px/25px var(--sans); color: var(--ink2); }
+a { color: var(--ink); text-decoration-color: var(--marker); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+a:hover { color: var(--marker-ink); }
+h1, h2 { font-family: var(--condensed); color: var(--ink); margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(38px, 6vw, 60px); line-height: 1.02; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 24px; line-height: 28px; font-weight: 600; }
+p { margin: 0; text-wrap: pretty; }
+.wrap { width: min(1080px, 100% - 40px); margin-inline: auto; }
+
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: calc(var(--safe-top) + 14px) 0 14px; }
+.bar a { text-decoration: none; }
+.mark { display: flex; align-items: center; gap: 10px; font: 600 20px/24px var(--condensed); }
+.mark img { width: 34px; height: 34px; border-radius: 9px; border: var(--island-border); }
+.bar .to-map { font: 600 14px/18px var(--sans); padding: 12px 0; }
+
+/* Graduations, as on the app's scale: a long tick every fifth. */
+.rule { height: 14px; border-top: 1.5px solid var(--ink);
+  background: repeating-linear-gradient(90deg, var(--ink) 0 1.5px, transparent 1.5px 60px) 0 0 / 100% 12px no-repeat,
+    repeating-linear-gradient(90deg, var(--ink3) 0 1px, transparent 1px 12px) 0 0 / 100% 6px no-repeat; }
+
+.hero { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 56px; align-items: center; padding: 52px 0 64px; }
+.lede { font-size: 18px; line-height: 28px; margin-top: 18px; max-width: 34em; }
+.get { display: inline-flex; align-items: center; gap: 12px; margin-top: 28px; padding: 16px 26px 16px 22px; background: var(--ink); color: var(--paper);
+  border-radius: 12px; font: 600 17px/22px var(--sans); text-decoration: none; transition: background 0.15s; }
+.get:hover { background: var(--marker-ink); color: var(--paper); }
+.get svg { width: 22px; height: 22px; flex: none; }
+.readout { display: flex; flex-wrap: wrap; margin: 24px 0 0; }
+.readout div { padding: 0 20px; border-left: 1px solid var(--line); }
+.readout div:first-child { padding-left: 0; border-left: 0; }
+.readout dt { font: 400 11.5px/16px var(--mono); color: var(--ink3); }
+.readout dd { margin: 0; font: 600 20px/26px var(--condensed); color: var(--ink); font-variant-numeric: tabular-nums; }
+.caution { margin-top: 24px; padding-left: 14px; border-left: 3px solid var(--marker); font-size: 15px; line-height: 22px; max-width: 26em; }
+.requires { margin-top: 14px; font-size: 14px; line-height: 20px; color: var(--ink3); }
+.phone { margin: 0 auto; width: min(300px, 78vw); border-radius: 34px; border: 7px solid var(--ink); background: var(--ink); overflow: hidden; }
+.phone img, .shots img { display: block; width: 100%; height: auto; }
+
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+.shots img { border: 1px solid var(--line); border-radius: 18px; aspect-ratio: 1080 / 1500; object-fit: cover; object-position: bottom; }
+footer { margin-top: 64px; padding: 20px 0 calc(var(--safe-bottom) + 36px); display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 14px; }
+
+.text { max-width: 680px; padding: 48px 0 0; }
+.text h2 { margin: 34px 0 8px; }
+.text p + p, .text ul { margin-top: 12px; }
+.text ul { padding-left: 20px; }
+.text li { margin: 6px 0; }
+
+@media (max-width: 820px) {
+  .hero { grid-template-columns: 1fr; gap: 40px; }
+  .hero { padding: 32px 0 44px; }
+  .shots { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(68vw, 280px); gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory;
+    margin-inline: -20px; padding-inline: 20px; scroll-padding: 20px; }
+  .shots img { scroll-snap-align: start; }
+}
+@media (max-width: 480px) { .get { width: 100%; justify-content: center; } }
+@media (prefers-reduced-motion: reduce) { .get { transition: none; } }

@@ -79,12 +79,12 @@ The UI suites cover both desktop and phone sizes. They test `dist`, or the built
 pnpm deploy
 ```
 
-`scripts/deploy.sh` builds and runs `wrangler deploy`. It takes these from the environment or the ignored `.env`, never from the repository:
+`scripts/deploy.sh` builds, fills the download page (`download.html`) with the newest GitHub release and runs `wrangler deploy`. It takes these from the environment or the ignored `.env`, never from the repository:
 - the custom domain (`BUSHLINE_WEB_DOMAIN`)
 - the tile server origin (`BUSHLINE_API_ORIGIN`, set as the Worker's `ORIGIN` variable)
 - the Cloudflare account (`BUSHLINE_CF_ACCOUNT_ID`)
 
-Pushes to `main` that touch the site, the renderer, the Blood pin or the glyphs deploy automatically (`.github/workflows/deploy-web.yml`; it can also be run by hand). That workflow reads the same three values from repository secrets, plus `CLOUDFLARE_API_TOKEN`: a token made from Cloudflare's "Edit Cloudflare Workers" template.
+Pushes to `main` that touch the site, the renderer, the Blood pin or the glyphs deploy automatically, and so does publishing, changing or withdrawing a GitHub release (`.github/workflows/deploy-web.yml`; it can also be run by hand). That workflow reads the same three values from repository secrets, plus `CLOUDFLARE_API_TOKEN`: a token made from Cloudflare's "Edit Cloudflare Workers" template.
 
 ### Going back
 
