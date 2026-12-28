@@ -27,7 +27,9 @@ priv fn layout(w: Window, metres_per_mm: f64, mode: Mode) -> Layout {
 priv fn layout_plan(l: Layout) -> Plan { plan_new(l.width, l.height, l.samples, STRIP * l.finer) }
 
 /// Draw a scene with the stock that was made for it.
-pub fn render(scene: carto.Scene, stock: Stock, window: Window, mode: Mode) -> Picture needs { std.tasks.Tasks } {
+pub fn render(
+    scene: carto.Scene, stock: Stock, window: Window, mode: Mode
+) -> Picture needs { std.tasks.Tasks } requires window.width > 0 && window.height > 0 {
     let l = layout(window, stock.metres_per_mm, mode)
     let workers = std.num.max(std.tasks.Tasks.width(), 1)
     let plans = make_plans(scene, stock, l, workers)

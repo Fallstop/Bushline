@@ -13,12 +13,10 @@ test "a picture comes back from its file" (seed: u64) {
     let rng = std.rand.seeded(seed)
     for _ in 0..20 {
         let p = any_picture(mut rng, 1 + rng.below(90).to_u32(), 1 + rng.below(60).to_u32())
-        assert Picture.of_png(p.png())? == p
+        let read = image.png_decode(p.png(), image.Caps { max_pixels: 10_000 }, .Libpng)?
+        assert read.w == p.width && read.h == p.height
+        assert Picture.of_rgba(read.w, read.h, read.pixels) == p
     }
-}
-
-test "a file that is no picture is refused" {
-    assert (try Picture.of_png(b"GIF89a")).is_err()
 }
 
 test "opacity is left out" {

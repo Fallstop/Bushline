@@ -15,12 +15,6 @@ pub fn Picture.png(p: Picture) -> Vec<u8> requires p.width > 0 && p.height > 0 {
     out
 }
 
-/// The picture in a PNG file, whose opacity is left out.
-pub fn Picture.of_png(file: [u8]) -> Picture fails { image.Error } {
-    let read = image.png_decode(file, image.Caps { max_pixels: image.MAX_RASTER_PIXELS }, .Libpng)?
-    Picture.of_rgba(read.w, read.h, read.pixels)
-}
-
 /// How hard to look for repeats, 0 to 9.
 priv const LEVEL: u8 = 3
 
