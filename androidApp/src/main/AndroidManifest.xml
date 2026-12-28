@@ -118,6 +118,16 @@
             android:name=".offline.AreaTransferJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- The Pebble app binds this while the Bushline watch app is open, and has no permission of its own that could
+             be required here. PebbleKit takes calls only from the installed app that sends messages to the watch. -->
+        <service
+            android:name=".watch.WatchLinkService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH" />
+            </intent-filter>
+        </service>
         <receiver
             android:name=".offline.PauseReceiver"
             android:exported="false" />

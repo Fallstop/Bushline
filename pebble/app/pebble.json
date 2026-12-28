@@ -18,6 +18,7 @@
       { "name": "Location", "reason": "To show where you are and follow your walk", "required": true },
       { "name": "Internet", "parameters": { "domains": ["$DOMAIN"] }, "reason": "To get maps, walks and DOC alerts", "required": true }
     ],
+    "companionApp": { "android": { "required": false, "apps": [{ "package": "nz.bushline.app" }] } },
     "configPage": "config/page.html",
     "messageKeys": ["Type", "Body", "Room"],
     "resources": {

@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import nz.bushline.app.tracking.TrackingService
 import nz.bushline.app.tileapi.ApiOrigin
+import nz.bushline.app.watch.WatchLinkService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +29,14 @@ class ManifestGuaranteesTest {
             .forEach { assertTrue("missing $it", "android.permission.$it" in requested) }
         listOf("ACCESS_BACKGROUND_LOCATION", "WAKE_LOCK", "ACCESS_WIFI_STATE", "RECEIVE_BOOT_COMPLETED", "FOREGROUND_SERVICE_DATA_SYNC")
             .forEach { assertFalse("unexpected $it", "android.permission.$it" in requested) }
+    }
+
+    /** A dependency's manifest could add another, so all of them count. */
+    @Test fun onlyTheServiceForThePebbleAppIsOpenToOtherApps() {
+        val services = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SERVICES).services.orEmpty()
+        val open = services.filter { it.exported }
+        assertEquals(listOf(WatchLinkService::class.java.name), open.map { it.name })
+        assertEquals("the watch is answered in the app's own process", context.applicationInfo.processName, open.single().processName)
     }
 
     @Test fun recordingServiceIsPrivateAndTypedLocation() {

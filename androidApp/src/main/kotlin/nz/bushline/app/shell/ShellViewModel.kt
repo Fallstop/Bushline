@@ -165,10 +165,10 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             combine(graph.library.walks, openWalk, ::Pair), graph.topo.packs, ::Triple,
         ),
         combine(mapRelease, combine(graph.doc, graph.guide, ::Pair), graph.tiles.net, ::Triple), combine(ticker, blocked, notificationsAllowed, ::Triple),
-        combine(graph.places.catalog, graph.places.busy, ::Pair),
-    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify), (places, loading) ->
+        combine(graph.places.catalog, graph.places.busy, graph.watch.refused, ::Triple),
+    ) { (loc, compass, rec), (yours, walks, topo), (release, docs, net), (now, blockedNow, notify), (places, loading, pebbleRefuses) ->
         LiveUi(loc, compass, rec, now, blockedNow, notify, release.release, nz.bushline.app.map.TopoCredit.editions(topo), docs.first, docs.second,
-            yours.first, walks.first, net, hasServer, places, loading, yours.second, walks.second, yours.third, overviewOnly = release.known && release.release == null)
+            yours.first, walks.first, net, hasServer, places, loading, yours.second, walks.second, yours.third, pebbleRefuses, overviewOnly = release.known && release.release == null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUi())
 
     val actions = LiveActions(

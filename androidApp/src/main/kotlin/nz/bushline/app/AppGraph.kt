@@ -57,6 +57,15 @@ class AppGraph(context: Context) {
         tiles.net.value.let { it.online && it.unmetered }
     }
 
+    /** What a Bushline watch app is answered from. */
+    val watch = File(privateRoot, "watch").let { root ->
+        nz.bushline.app.watch.WatchHost(root, nz.bushline.app.watch.WatchBase(
+            root, tiles.origin, { plainHttp }, appScope, wholeHttp = tiles::downloadClient,
+            canContinue = { !tiles.downloads.unmeteredOnly.value || tiles.net.value.unmetered },
+            connected = tiles::online, unmetered = { tiles.net.value.let { it.online && it.unmetered } },
+        ), appScope)
+    }
+
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
     private val docs = DocRepository(appScope, Dispatchers.IO, tiles.release.combine(tiles.checks) { release, _ -> release }, tiles.datasets)
     val doc: StateFlow<nz.bushline.app.doc.DocSnapshot?> = docs.snapshot
@@ -133,6 +142,7 @@ class AppGraph(context: Context) {
         tiles.start()
         topo.start()
         network.start()
+        watch.start()
         docs.start()
         // Old builds cached a second national geometry file. Local vector tiles use the
         // verified snapshot directly. This directory contains only reproducible map copies.
@@ -145,17 +155,17 @@ class AppGraph(context: Context) {
         startLiveAlerts()
         offline.start()
         // Someone who keeps maps for where there is no signal wants legs to route there too.
-        appScope.launch(Dispatchers.IO) { tiles.downloads.unmeteredOnly.drop(1).collect { if (!it) network.reconnected() } }
-        appScope.launch { offline.state.map { it.areas.isNotEmpty() }.distinctUntilChanged().collect { if (it) network.keepAll() } }
+        appScope.launch(Dispatchers.IO) { tiles.downloads.unmeteredOnly.drop(1).collect { if (!it) { network.reconnected(); watch.base.tryAgain() } } }
+        appScope.launch { offline.state.map { it.areas.isNotEmpty() }.distinctUntilChanged().collect { if (it) { network.keepAll(); watch.base.keepAll() } } }
         // A switch to Wi-Fi with a cached release does not necessarily trigger a release check.
         appScope.launch {
             tiles.net.map { it.online to it.unmetered }.distinctUntilChanged().drop(1).collect { (online, _) ->
-                if (online) network.reconnected()
+                if (online) { network.reconnected(); watch.base.tryAgain() }
             }
         }
         // A release check also runs when connectivity comes back. The first one runs in parallel
         // with network.start(), so it needs no second pointer request.
-        appScope.launch { tiles.checks.collect { if (it > 1 && tiles.net.value.online) network.refresh() } }
+        appScope.launch { tiles.checks.collect { if (it > 1 && tiles.net.value.online) { network.refresh(); watch.base.refresh() } } }
         appScope.launch(Dispatchers.IO) { RetiredPack.clean(app) }
         // The active pointer must settle before listing walks and deciding whether to reopen
         // a route draft. Otherwise a recovered recording can be hidden behind the route editor.

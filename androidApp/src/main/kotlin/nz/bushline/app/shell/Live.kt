@@ -50,6 +50,8 @@ data class LiveUi(
     val opened: OpenRoute? = null,
     val openedWalk: OpenWalk? = null,
     val libraryProblem: String? = null,
+    /** The Pebble app does not let Bushline speak to the watch, because the user has not allowed it there. */
+    val pebbleRefuses: Boolean = false,
     /** The persisted release check finished with only the built-in country map. */
     val overviewOnly: Boolean = false,
 ) {

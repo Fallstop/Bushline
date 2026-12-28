@@ -1,0 +1,36 @@
+package nz.bushline.app.watch
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** What outlives a visit of the watch app: the files it is answered from, and whether the Pebble app lets us speak to it. */
+class WatchHost(root: File, val base: WatchBase, private val scope: CoroutineScope) {
+    val tiles: WatchTiles = BaseTiles(base.held)
+    private val marker = File(root, "refused")
+    private var told = false
+    private val state = MutableStateFlow(false)
+    /** The Pebble app refused the last message. It can only be asked while the watch app is open, so its answer is kept. */
+    val refused = state.asStateFlow()
+
+    fun start() {
+        base.start()
+        scope.launch(Dispatchers.IO) { recall() }
+    }
+
+    @Synchronized internal fun recall() {
+        if (!told) state.value = marker.isFile
+    }
+
+    /** What the Pebble app did with a message, either way. Not for the main thread: a change is written to the disk. */
+    @Synchronized fun allowed(yes: Boolean) {
+        if (yes) base.met()
+        if (told && state.value == !yes) return
+        told = true
+        state.value = !yes
+        runCatching { if (yes) marker.delete() else { marker.parentFile?.mkdirs(); marker.createNewFile() } }
+    }
+}

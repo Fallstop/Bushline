@@ -1,5 +1,6 @@
 package nz.bushline.app.panels
 
+import android.content.Intent
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,7 +9,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -21,6 +24,7 @@ import nz.bushline.app.shell.ShellActions
 import nz.bushline.app.shell.YourKind
 import nz.bushline.app.theme.Alidade
 import nz.bushline.app.theme.Icons
+import nz.bushline.app.watch.pebbleApp
 import nz.bushline.shared.format.Units
 
 /**
@@ -60,7 +64,16 @@ fun ColumnScope.LibraryPage(actions: ShellActions, live: LiveUi, nav: PageNav) {
         alert = offlineAlert(offline), divider = false) { open(Route.Offline) }
     Group()
     CountRow("Your position", null, Icons.Locate) { open(Route.Position) }
+    if (live.pebbleRefuses) PebbleRow()
     CountRow("About Bushline", null, Icons.Info, divider = false) { open(Route.About) }
+}
+
+/** Only while the user has not allowed Bushline in the Pebble app, which is the one place to do so. */
+@Composable
+private fun PebbleRow() {
+    val context = LocalContext.current
+    val app by produceState<Intent?>(null) { value = pebbleApp(context) }
+    app?.let { CountRow("Pebble", null, Icons.Watch, Modifier.testTag("shelf-pebble"), alert = "Allow Bushline in the Pebble app") { context.startActivity(it) } }
 }
 
 /** Between groups: a gap and a firmer rule than between rows. */
