@@ -23,6 +23,7 @@ internal class TileTopic(
     private var making: WatchQuestion? = null
 
     override val answers get() = holding?.answers
+    override val busy get() = asked != null || keep != null
     val edition get() = holding?.edition ?: 0
 
     init { visit.launch { tiles.holding.collect { holding = it; wake(true) } } }

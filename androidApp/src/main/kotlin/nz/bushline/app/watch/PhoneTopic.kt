@@ -36,6 +36,7 @@ internal class PhoneTopic(
     }
 
     override val answers get() = walk.now()?.let { 1 shl ASK_PHONE }
+    override val busy get() = doing > 0
 
     override fun greeted() { wanted++ }
 

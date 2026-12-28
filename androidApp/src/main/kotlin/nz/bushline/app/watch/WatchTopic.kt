@@ -23,6 +23,9 @@ internal interface WatchTopic {
     /** READY's bits for what this phone answers of it now, or null while it cannot tell. */
     val answers: Int?
 
+    /** Whether the watch waits for something that is still being made. */
+    val busy: Boolean
+
     /** READY has just been said. */
     fun greeted() = Unit
 

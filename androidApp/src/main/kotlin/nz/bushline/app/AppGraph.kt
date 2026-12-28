@@ -68,7 +68,7 @@ class AppGraph(context: Context) {
             root, tiles.origin, { plainHttp }, appScope, wholeHttp = tiles::downloadClient,
             canContinue = { !tiles.downloads.unmeteredOnly.value || tiles.net.value.unmetered },
             connected = tiles::online, unmetered = { tiles.net.value.let { it.online && it.unmetered } },
-        ), nz.bushline.app.topo.LocalTopo(topo, topoPins), appScope)
+        ), nz.bushline.app.topo.LocalTopo(topo, topoPins), appScope) { nz.bushline.app.watch.openWatchApp(app) }
     }
 
     /** DOC reference data: the national snapshot from the current release, else the last one stored on this device. */
@@ -116,14 +116,19 @@ class AppGraph(context: Context) {
     val library = LibraryStore(File(privateRoot, "library"), File(privateRoot, "recordings"), appScope, serial("bushline-library"),
         active = sessions::activeJournal)
 
-    /** The recording on this phone, for a watch to show and to steer. */
-    val watchWalk = nz.bushline.app.watch.PhoneWalk(appScope, sessions, TrackingService.inForeground, nz.bushline.app.watch.WalkRoutes(
+    private val watchRoutes = nz.bushline.app.watch.WalkRoutes(
         appScope,
         nz.bushline.app.watch.WatchStays({ withTimeoutOrNull(2_000) { docChecked.first { it } }; doc.value }, { guide.value },
             nz.bushline.app.watch.BaseTiles(watch.base.held)::names),
         { line, section -> profiles.here(line, section?.let { SectionChoice.source(it, library.state.value.routes) } ?: SourceKind.GNSS) },
         android.os.SystemClock::elapsedRealtime,
-    )) { action, walk -> TrackingService.send(app, action, walk) }
+    )
+
+    /** The recording on this phone, for a watch to show and to steer. */
+    val watchWalk = nz.bushline.app.watch.PhoneWalk(appScope, sessions, TrackingService.inForeground, watchRoutes) { action, walk -> TrackingService.send(app, action, walk) }
+
+    /** The Library, for a watch to list and to follow, and to add to. */
+    val watchLibrary = nz.bushline.app.watch.PhoneLibrary(library, watchRoutes)
 
     val drafts = nz.bushline.app.shell.DraftStore(File(privateRoot, "route-draft.gz"))
     private val checkpoints = kotlinx.coroutines.channels.Channel<nz.bushline.app.shell.PlanDraft?>(kotlinx.coroutines.channels.Channel.CONFLATED)

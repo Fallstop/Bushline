@@ -191,7 +191,7 @@ class WatchBaseTest {
 
     private fun host(base: WatchBase): WatchHost {
         val pins = TopoPins(File(tmp.root, "pins"))
-        return WatchHost(root, base, LocalTopo(TopoPacks(tmp.root, tmp.root, null, { client }, scope, pins = pins), pins), scope)
+        return WatchHost(root, base, LocalTopo(TopoPacks(tmp.root, tmp.root, null, { client }, scope, pins = pins), pins), scope) { Sent.FAILED }
     }
 
     @Test fun aRefusalIsRememberedUntilThePebbleAppLetsUsSpeak() {

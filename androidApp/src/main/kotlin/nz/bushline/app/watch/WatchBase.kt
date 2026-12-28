@@ -35,7 +35,9 @@ class WatchBase(
     /** Null until this phone has looked at what it has. */
     val held = state.asStateFlow()
     private val requests = Channel<Unit>(Channel.CONFLATED)
-    @Volatile private var spoken = false
+    private val heard = MutableStateFlow(false)
+    /** Whether a Bushline watch app has ever spoken to this phone, once that is known. */
+    val spoken = heard.asStateFlow()
     /** Someone who keeps maps for where there is no signal wants the watch's there too, on any network. */
     @Volatile private var wanted = false
     /** The server is still to be asked what the newest file is, or [newest] says. */
@@ -46,13 +48,13 @@ class WatchBase(
     fun start() {
         requests.trySend(Unit)
         scope.launch(Dispatchers.IO) {
-            val kept = runCatching { if (marker.isFile) spoken = true; files.stored() }
+            val kept = runCatching { if (marker.isFile) heard.value = true; files.stored() }
                 .onFailure { Log.w(TAG, "Cannot open the watch's map", it) }.getOrNull()
             state.value = Held(kept)
             // A process that ended while it changed them has left the last one, or a part of the next.
             kept?.let { files.prune(it.name) }
             for (request in requests) {
-                if (origin == null || !spoken || !connected()) continue
+                if (origin == null || !heard.value || !connected()) continue
                 try {
                     update()
                 } catch (_: WaitingForUnmetered) {
@@ -87,8 +89,8 @@ class WatchBase(
 
     /** A Bushline watch app has spoken: from now on this phone keeps the file. Not for the main thread. */
     fun met() {
-        if (spoken) return
-        spoken = true
+        if (heard.value) return
+        heard.value = true
         runCatching { marker.parentFile?.mkdirs(); marker.createNewFile() }
         requests.trySend(Unit)
     }

@@ -5,7 +5,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -28,7 +27,7 @@ class WalkOnTheWristTest {
             override val holding = MutableStateFlow(Holding(0x12345678, 0x108))
             override fun tile(key: TileKey) = WatchTile.Drawn(ByteArray(3) { 9 })
         }
-        val link = WatchLink(test.backgroundScope, tiles, StandardTestDispatcher(test.testScheduler), {}, { test.currentTime }, {}, walk) { type, body ->
+        val link = test.link(tiles, walk) { type, body ->
             sent += "%02x ".format(type) + body.toHexString()
             times += test.currentTime
             take()

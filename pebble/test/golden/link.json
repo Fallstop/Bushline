@@ -5,5 +5,8 @@
   {"name": "the app lacks some of them", "type": "cf", "hex": "0303"},
   {"name": "the phone records and follows a route", "type": "ca", "hex": "010120c15069e110000078563412"},
   {"name": "pause the phone's walk", "type": "4a", "hex": "0120c15069"},
-  {"name": "only on the phone", "type": "cf", "hex": "0a08"}
+  {"name": "only on the phone", "type": "cf", "hex": "0a08"},
+  {"name": "Bushline asks the script for a piece", "type": "cb", "hex": "0180bf5169c800000004"},
+  {"name": "the script offers one walk", "type": "8b", "hex": "0080bf5169006400000078563412"},
+  {"name": "show a saved route", "type": "cc", "hex": "0178563412084b65706c65722031"}
 ]
