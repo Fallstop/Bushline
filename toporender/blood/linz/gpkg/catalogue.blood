@@ -94,18 +94,21 @@ priv fn catalogue_layer(tables: Vec<TableDef>, shape: ShapeColumn) -> Layer fail
     let table = catalogue_table(tables, shape.table)?
     let columns = schema_columns(table.sql) catch { e => fail .Sqlite(e) }
     if !columns.any({ c => c.is_rowid }) { fail .NoKey(table.name.clone()) }
+    let .Some(at) = columns.find_index { c => std.text.eq_ignore_ascii_case(c.name, shape.column) } else {
+        fail .NoShape(table.name.clone())
+    }
     let index = catalogue_table(tables, "rtree_${table.name}_${shape.column}_node") catch {
         _ => fail .NoIndex(table.name.clone())
     }
     let fields: Vec<Field> = []
-    for c in columns {
-        let field: Field = if c.is_rowid { .Rowid } else if c.has_default { .Defaulted } else { .Value }
-        fields.push(if c.name == shape.column { .Shape } else { field })
+    for i in 0..columns.len() {
+        let c = columns[i]
+        fields.push(if i == at { .Shape } else if c.is_rowid { .Rowid } else if c.has_default { .Defaulted } else { .Value })
     }
     Layer {
         name: table.name.clone()
         geographic
-        columns: [c.name.clone() for c in columns if c.name != shape.column]
+        columns: [columns[i].name.clone() for i in 0..columns.len() if i != at]
         rows: table.root
         index: index.root
         fields

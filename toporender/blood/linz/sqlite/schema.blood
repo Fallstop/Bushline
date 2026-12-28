@@ -7,6 +7,8 @@ priv struct TableDef { name: str, root: u32, sql: str }
 @derive(Eq, Show)
 priv struct ColumnDef {
     name: str
+    /// Whether the type is `integer` and no more, which makes the column the rowid if it is the primary key.
+    is_integer: bool = false
     /// The rowid under another name, which rows do not repeat.
     is_rowid: bool = false
     /// Rows from before the column may leave it out, and then hold its default.
@@ -114,7 +116,6 @@ priv fn sql_is(sql: [u8], tokens: [SqlToken], i: u64, word: str) -> bool {
 priv fn schema_columns(sql: str) -> Vec<ColumnDef> fails { SqliteError } {
     let bytes: [u8] = sql
     let out: Vec<ColumnDef> = []
-    let integers: Vec<str> = []
     // The tokens of one definition: what lies between two commas inside the outer parentheses.
     let part: Vec<SqlToken> = []
     let depth: u64 = 0
@@ -122,7 +123,7 @@ priv fn schema_columns(sql: str) -> Vec<ColumnDef> fails { SqliteError } {
     while sql_token(bytes, at) is .Some(t) {
         at = t.end
         let ends = depth == 1 && (t.kind == .Comma || t.kind == .Close)
-        if ends { schema_definition(bytes, part, mut out, mut integers)? } else if depth > 0 { part.push(t) }
+        if ends { schema_definition(bytes, part, mut out)? } else if depth > 0 { part.push(t) }
         if ends { part.clear() }
         if ends && t.kind == .Close { return out }
         if t.kind == .Open { depth += 1 }
@@ -131,20 +132,29 @@ priv fn schema_columns(sql: str) -> Vec<ColumnDef> fails { SqliteError } {
     fail .Damaged
 }
 
+/// What may follow a column's type.
+priv const SQL_RULES: [str; 11] = [
+    "constraint", "primary", "not", "null", "unique", "check", "default", "collate", "references", "generated", "as"
+]
+
 /// Read one definition: a column, or a rule about the table such as `primary key (name)`.
-/// `integers` are the columns declared as plain `integer`, whose primary key is the rowid.
-priv fn schema_definition(sql: [u8], part: [SqlToken], mut out: Vec<ColumnDef>, mut integers: Vec<str>) fails { SqliteError } {
+priv fn schema_definition(sql: [u8], part: [SqlToken], mut out: Vec<ColumnDef>) fails { SqliteError } {
     if part.len() == 0 { fail .Damaged }
-    if sql_is(sql, part, 0, "primary") && part.len() == 5 {
-        let name = sql_name(sql, part[3])
-        for c in mut out { if c.name == name && integers.contains(name) { c.is_rowid = true } }
+    let rule: u64 = if sql_is(sql, part, 0, "constraint") { 2 } else { 0 }
+    if sql_is(sql, part, rule, "primary") && part.len() > rule + 3 {
+        let name = sql_name(sql, part[rule + 3])
+        let alone = !part.any({ t => t.kind == .Comma })
+        for c in mut out { if alone && std.text.eq_ignore_ascii_case(c.name, name) { c.is_rowid = c.is_integer } }
         return
     }
-    for word in ["constraint", "primary", "unique", "check", "foreign"] { if sql_is(sql, part, 0, word) { return } }
+    for word in ["constraint", "unique", "check", "foreign"] { if sql_is(sql, part, 0, word) { return } }
     let column = ColumnDef { name: sql_name(sql, part[0]) }
-    // `integer primary key`, not `integer(8) primary key`.
-    column.is_rowid = sql_is(sql, part, 1, "integer") && sql_is(sql, part, 2, "primary")
-    for i in 1..part.len() { if sql_is(sql, part, i, "default") { column.has_default = true } }
-    if sql_is(sql, part, 1, "integer") && (part.len() == 2 || part[2].kind == .Word) { integers.push(column.name.clone()) }
+    column.is_integer = sql_is(sql, part, 1, "integer")
+        && (part.len() == 2 || SQL_RULES.any({ word => sql_is(sql, part, 2, word) }))
+    for i in 1..part.len() {
+        if sql_is(sql, part, i, "default") { column.has_default = true }
+        // A falling key is the one kind that SQLite keeps beside the rowid.
+        if sql_is(sql, part, i, "primary") { column.is_rowid = column.is_integer && !sql_is(sql, part, i + 2, "desc") }
+    }
     out.push(move column)
 }
