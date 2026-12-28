@@ -1,0 +1,225 @@
+namespace net.write
+
+priv const TEST_GRID: net.Grid = net.Grid { quantum: 0.5, tile: 2000 }
+
+/// Two junctions, the kind of line, and the shape between them in metres.
+priv struct Way { priv a: u32, priv b: u32, priv class: net.Class, priv mid: Vec<net.Ground> }
+
+priv fn way(a: u32, b: u32, class: net.Class, mid: Vec<net.Ground>) -> Way { Way { a, b, class, mid: mid.clone() } }
+
+priv fn at(x: f64, y: f64) -> net.Ground { net.Ground { x, y } }
+
+/// A network file from junctions in metres and the ways between them. Foot tracks have a name.
+priv fn test_file(nodes: Vec<net.Ground>, ways: Vec<Way>) -> Vec<u8> fails { WriteError } {
+    let n = Network.new()
+    n.names.push("Ridge Track")
+    for p in nodes { n.nodes.push(TEST_GRID.place(p)) }
+    for w in ways {
+        let name = if w.class is .FootTrack { 0 } else { net.NO_NAME }
+        n.add(w.a, w.b, net.Attr { class: w.class, flags: net.FLAG_LINZ, name }, [TEST_GRID.place(p) for p in w.mid])
+    }
+    n.file(TEST_GRID, "2026-11-24T00:00:00Z", ["test"]) { raw => std.compress.zstd.compress(raw) }?
+}
+
+priv fn block(file: [u8], header: net.Header, tile: u32) -> [u8] from { file } {
+    let entry = header.tiles[tile.to_u64()]
+    file[entry.offset..entry.offset + entry.len]
+}
+
+/// A route, and how many tiles were loaded as the search asked for them.
+priv struct Routed { priv route: net.Route, priv loaded: u64 }
+
+priv fn route(file: [u8], from: net.Ground, to: net.Ground) -> Routed fails { net.NetError } {
+    let g = net.Graph.new(net.Header.read(file)?)
+    let search = net.Search.new(TEST_GRID, from, to, net.Profile.foot())
+    loop {
+        match search.run(g) {
+            .Done(route) => return Routed { route, loaded: g.loaded() }
+            .Need(tiles) => {
+                assert !tiles.is_empty()
+                for tile in tiles { g.insert(tile, block(file, g.header, tile))? }
+            }
+        }
+    }
+}
+
+/// The runs of a route as text: class and whole metres of each.
+priv fn runs(r: net.Route) -> str {
+    let out = ""
+    for run in r.runs { out.push("${if out.is_empty() { "" } else { ", " }}${run.class.name()} ${run.metres.round().to_i64()}") }
+    out
+}
+
+test "a track is followed across tiles" {
+    // Tiles are 1 km; the track bends through three of them.
+    let file = test_file(
+        [at(100.0, 100.0), at(1500.0, 100.0), at(1500.0, 2500.0)],
+        [way(0, 1, .FootTrack, [at(800.0, 300.0)]), way(1, 2, .FootTrack, [])],
+    )?
+    let r = route(file, at(100.0, 100.0), at(1500.0, 2500.0))?
+    assert r.route.followed
+    assert r.loaded == 4
+    // Twice the hypotenuse of 700 and 200, and 2400.
+    assert runs(r.route) == "foot track 3856"
+    assert r.route.runs[0].name == .Some("Ridge Track")
+    let line = r.route.line()
+    assert line[0] == at(100.0, 100.0)
+    assert line[line.len() - 1] == at(1500.0, 2500.0)
+}
+
+test "a way starts and ends part of the way along one edge" {
+    let file = test_file([at(0.0, 0.0), at(900.0, 0.0)], [way(0, 1, .FootTrack, [])])?
+    let r = route(file, at(700.0, 10.0), at(200.0, -10.0))?
+    assert runs(r.route) == "off the network 10, foot track 500, off the network 10"
+    assert r.route.runs[1].points == [at(700.0, 0.0), at(200.0, 0.0)]
+}
+
+test "one edge is seen from both of its tiles" {
+    // The start is only within reach of the first tile, the goal only of the second.
+    let file = test_file([at(100.0, 100.0), at(1900.0, 100.0)], [way(0, 1, .FootTrack, [])])?
+    assert runs(route(file, at(300.0, 100.0), at(1700.0, 100.0))?.route) == "foot track 1400"
+}
+
+test "a track is preferred, but the road taken where it is the only link" {
+    // A track and a road side by side, then road only.
+    let file = test_file(
+        [at(0.0, 0.0), at(800.0, 0.0), at(1600.0, 0.0)],
+        [way(0, 1, .FootTrack, [at(400.0, 60.0)]), way(0, 1, .RoadSealed, []), way(1, 2, .RoadSealed, [])],
+    )?
+    let r = route(file, at(0.0, 0.0), at(1600.0, 0.0))?
+    assert [run.class for run in r.route.runs] == [.FootTrack, .RoadSealed]
+}
+
+test "a motorway is never walked" {
+    let file = test_file(
+        [at(0.0, 0.0), at(900.0, 0.0), at(0.0, 400.0), at(900.0, 400.0)],
+        [way(0, 1, .Motorway, []), way(0, 2, .RoadSealed, []), way(2, 3, .RoadSealed, []), way(3, 1, .RoadSealed, [])],
+    )?
+    assert runs(route(file, at(0.0, 0.0), at(900.0, 0.0))?.route) == "sealed road 1700"
+}
+
+test "the last stretch to a hut off the lines is straight" {
+    let file = test_file([at(0.0, 0.0), at(900.0, 0.0)], [way(0, 1, .FootTrack, [])])?
+    // 400 m off the end of the track: outside the near reach, inside the far one.
+    let r = route(file, at(0.0, 0.0), at(900.0, 400.0))?
+    assert r.route.followed
+    assert runs(r.route) == "foot track 900, off the network 400"
+}
+
+test "the way is straight where the lines are no help" {
+    // Two points 100 m apart, a kilometre from the only track.
+    let file = test_file([at(0.0, 0.0), at(900.0, 0.0)], [way(0, 1, .FootTrack, [])])?
+    let r = route(file, at(400.0, 1000.0), at(500.0, 1000.0))?
+    assert !r.route.followed
+    assert runs(r.route) == "off the network 100"
+    // And where there is no network at all.
+    let none = route(file, at(40_000.0, 40_000.0), at(40_100.0, 40_000.0))?
+    assert !none.route.followed
+    assert none.loaded == 0
+}
+
+test "the line that leads on is picked over a nearer stray one" {
+    // A stray fragment passes 20 m from the start; the real track is 60 m away.
+    let file = test_file(
+        [at(0.0, 20.0), at(100.0, 20.0), at(0.0, -60.0), at(1900.0, -60.0)],
+        [way(0, 1, .FootTrack, []), way(2, 3, .FootTrack, [])],
+    )?
+    assert runs(route(file, at(50.0, 0.0), at(1900.0, -60.0))?.route) == "off the network 60, foot track 1850"
+}
+
+/// A closed track straight across, and an open road round by a corner.
+priv fn closed_file(corner: f64) -> Vec<u8> fails { WriteError } {
+    let n = Network.new()
+    for p in [at(0.0, 0.0), at(900.0, 0.0), at(450.0, corner)] { n.nodes.push(TEST_GRID.place(p)) }
+    let open = net.Attr { class: .RoadMetalled, flags: net.FLAG_LINZ, name: net.NO_NAME }
+    n.add(0, 1, net.Attr { class: .FootTrack, flags: net.FLAG_LINZ | net.FLAG_CLOSED, name: net.NO_NAME }, [])
+    n.add(0, 2, open, [])
+    n.add(2, 1, open, [])
+    n.file(TEST_GRID, "t", []) { raw => std.compress.zstd.compress(raw) }?
+}
+
+test "a closed track is walked only when the open way is far longer" {
+    // The road is 1.4 times as far.
+    let r = route(closed_file(450.0)?, at(0.0, 0.0), at(900.0, 0.0))?
+    assert [run.class for run in r.route.runs] == [.RoadMetalled]
+    // Six times.
+    let closed = route(closed_file(2700.0)?, at(0.0, 0.0), at(900.0, 0.0))?
+    assert runs(closed.route) == "foot track 900"
+    assert closed.route.runs[0].flags & net.FLAG_CLOSED != 0
+}
+
+test "a long way round is followed rather than cutting straight across" {
+    // The track is six times the straight line; with following on it is still the way.
+    let file = test_file(
+        [at(0.0, 0.0), at(0.0, 1500.0), at(600.0, 1500.0), at(600.0, 0.0)],
+        [way(0, 1, .FootTrack, []), way(1, 2, .FootTrack, []), way(2, 3, .FootTrack, [])],
+    )?
+    assert runs(route(file, at(0.0, 0.0), at(600.0, 0.0))?.route) == "foot track 3600"
+}
+
+test "a track is found from a tile it only passes through" {
+    // Both junctions are in the bottom row of tiles; the track loops up through the row above, clipping a corner
+    // of one tile on the way.
+    let file = test_file(
+        [at(100.0, 100.0), at(2900.0, 100.0)],
+        [way(0, 1, .FootTrack, [at(900.0, 1900.0), at(1100.0, 1950.0), at(2100.0, 1900.0)])],
+    )?
+    for from in [at(950.0, 1890.0), at(1500.0, 1940.0), at(1010.0, 1930.0)] {
+        let r = route(file, from, at(2900.0, 100.0))?
+        assert r.route.followed
+        let track: f64 = 0.0
+        let off: f64 = 0.0
+        for run in r.route.runs { if run.class is .Off { off += run.metres } else { track += run.metres } }
+        assert track > 0.0 && off < 30.0
+    }
+    // Cutting the track at tile boundaries does not change its length or its name.
+    let whole = 1800.0f64.hypot(800.0) + 200.0f64.hypot(50.0) + 1000.0f64.hypot(50.0) + 800.0f64.hypot(1800.0)
+    let r = route(file, at(100.0, 100.0), at(2900.0, 100.0))?
+    assert r.route.runs.len() == 1
+    assert (r.route.metres - whole).abs() < 2.0
+}
+
+test "the search looks wider when the nearest line leads nowhere" {
+    // The goal is 400 m from a stray piece of track and 600 m from the track the start is on; neither is within
+    // the near reach, so the first try joins only the stray piece.
+    let file = test_file(
+        [at(0.0, 0.0), at(3000.0, 0.0), at(2800.0, 1000.0), at(3200.0, 1000.0)],
+        [way(0, 1, .FootTrack, []), way(2, 3, .FootTrack, [])],
+    )?
+    assert runs(route(file, at(0.0, 0.0), at(3000.0, 600.0))?.route) == "foot track 3000, off the network 600"
+}
+
+test "a goal on a loop is reached the short way round" {
+    // An access track to a loop walk; the goal is 50 m short of where the loop comes back to its junction.
+    let file = test_file(
+        [at(0.0, 0.0), at(300.0, 0.0)],
+        [way(0, 1, .FootTrack, []), way(1, 1, .FootTrack, [at(800.0, 0.0), at(800.0, 500.0), at(300.0, 500.0)])],
+    )?
+    assert runs(route(file, at(0.0, 0.0), at(300.0, 50.0))?.route) == "foot track 350"
+    // And started from there, back out.
+    assert runs(route(file, at(300.0, 50.0), at(0.0, 0.0))?.route) == "foot track 350"
+}
+
+test "a track clipping a tile's far corner is written in that tile" {
+    // One straight stretch from a tile's right side to its top: both ends belong to neighbouring tiles.
+    let file = test_file([at(1300.0, 100.0), at(100.0, 1300.0)], [way(0, 1, .FootTrack, [])])?
+    let g = net.Graph.new(net.Header.read(file)?)
+    let corner = g.header.tile_at(net.TileKey { x: 0, y: 0 }).get()?
+    g.insert(corner, block(file, g.header, corner))?
+    assert !g.tile(corner).edges.is_empty()
+    assert runs(route(file, at(640.0, 760.0), at(700.0, 700.0))?.route) == "foot track 85"
+}
+
+test "a search that has looked at enough junctions takes the straight line" {
+    let nodes = [at(300.0 * i.to_f64(), 0.0) for i in 0..5]
+    let file = test_file(nodes, [way(i.to_u32(), i.to_u32() + 1, .FootTrack, []) for i in 0..4])?
+    let g = net.Graph.new(net.Header.read(file)?)
+    for i in 0..g.header.tiles.len().to_u32() { g.insert(i, block(file, g.header, i))? }
+    for (most, followed) in [(1u64, false), (5, true)] {
+        let profile = net.Profile.foot()
+        profile.most_settled = most
+        let search = net.Search.new(TEST_GRID, nodes[0], nodes[4], move profile)
+        assert search.run(g) is .Done(r) && r.followed == followed
+        assert search.settled <= most
+    }
+}

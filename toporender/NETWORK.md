@@ -4,10 +4,20 @@ Every road and track in the country as one routable graph, so a leg in the
 app can follow the lines the Topo map draws instead of only DOC's. Built from
 the same LINZ rows as the map, so a routed leg lies on the printed line.
 
-`crates/topo-net` is the file format, the tile reader and the router: pure
-Rust, no I/O, the same code for Android and the browser. `crates/topo-netbuild`
-turns source data into a network. `topo network`, `net-info` and `route` drive
-them.
+It is written twice, with the same files and the same answers. All but the
+tool and the readers of source data is without I/O:
+
+| Blood | Rust | |
+|---|---|---|
+| `blood/net` | `crates/topo-net` | The file format, the tile reader and the router |
+| `blood/net/write` | `crates/topo-net` | Writing the file, cutting edges at tile boundaries |
+| `blood/net/make` | `crates/topo-netbuild` | Making a network of lines and DOC's tracks |
+| | `crates/topo-netbuild` | Reading the lines from the GeoPackage and DOC's GeoJSON |
+| `blood/net/web` | `crates/topo-net-web` | The browser module, with its JavaScript |
+| `blood/net/tool` | `topo net-info`, `topo route` | Looking into a file, and checks |
+
+The website uses the Blood; Android and `topo`, which builds the network, use
+the Rust.
 
 ```sh
 cargo build --release
@@ -79,13 +89,14 @@ over HTTP.
 
 A tile holds its junctions in Z-order, every edge touching one of them, and
 each edge's shape as steps from its first junction. Edges are cut where they
-leave a tile (`split.rs`), so each lies in one tile and has a junction there
+leave a tile (`write/split.blood`), so each lies in one tile and has a junction there
 (a stretch that only clips a tile's far corner gets one in the middle):
 whatever is near a point is in the tiles around that point. An edge ending in
 a neighbouring tile is in both, with the far junction's tile, index and
 position, so a search can weigh a neighbouring tile before loading it and
 never needs a tile it does not walk through. Lengths are not stored; they are
-measured from the shape when a tile is decoded.
+measured from the shape when a tile is decoded. A tile may have a million
+junctions (`MAX_JUNCTIONS`); the densest has 7,720.
 
 The build is repeatable. Nothing in the file comes from the clock or from
 file times: the header carries the DOC snapshot's date, so the same data gives
@@ -148,6 +159,43 @@ is not loaded it returns `Outcome::Need(tiles)`, the host loads them with
 - **Result.** Runs of one kind of line each, with name and flags (LINZ, DOC,
   DOC's category), in NZTM metres.
 
+**Last digits decide.** Which of two ways as good as each other is taken hangs
+on the order junctions leave the heap, and a cost is a sum of rounded numbers.
+So `heap.blood` keeps the order of a standard binary heap, `hypot.blood` gives
+the double nearest to the true length, and `msun.blood` has the sines and
+logarithms of FreeBSD's msun: the same bits on every machine. The Rust takes
+these functions from the system it is built for. In a browser that gives the
+bits of the Blood; with glibc, 5,000 questions had the same ways for an answer,
+and no point or length was off by more than about 0.1 mm.
+
+## Checking and measuring
+
+```sh
+cd blood
+PATH="$(sh ../../tooling/blood.sh):$PATH"
+blood test net net.write net.make net.tool net.web
+blood build net.tool.main --release -o out/net-tool
+out/net-tool info ../out/nz.tnk
+```
+
+Without arguments `net-tool` lists what else it does: `tiles` prints a digest
+of what each tile says, `rewrite` writes every tile again and compares,
+`routes` answers a list of questions into a file, `time` and `decode` take the
+time. Two builds of the router are the same if their `tiles` and `routes` are.
+
+Measured 2026-12-29 on the same workstation, with other work running; the
+instructions are those of the whole program, on the published network:
+
+| | Blood | Rust |
+|---|---|---|
+| 400 routes of under 10 km | 1.05 G instructions, 0.08 s | 2.32 G, 0.19 s |
+| 200 routes of 10 to 60 km | 3.28 G, 0.28 s | 7.35 G, 0.76 s |
+| 150 routes of over 60 km | 26.1 G, 2.24 s | 60.4 G, 5.57 s |
+| Every tile decoded three times | 3.35 G, 0.23 s | 8.59 G, 0.76 s |
+| The same 150 in the browser module, under node | 39.5 G, 2.9 s | 163.8 G, 12.7 s |
+| Its memory after them | 33 MB | 54 MB |
+| The module, with Brotli 11 | 62 kB | 77 kB |
+
 ## Publishing
 
 `tools/network.sh` builds the network, decodes every tile, checks that Sky
@@ -163,8 +211,8 @@ The Android app reads the pointer, the header and then tiles by range request
 phone that keeps an offline area, or is on a network that is not metered,
 fetches the whole file once and checks it against the pointer's SHA-256, so
 legs route anywhere without a signal.
-`Session` (`session.rs`) is what a host that is not Rust drives: points in
-degrees, tiles in, bytes out.
+`Session` (`blood/net/session.blood`, `crates/topo-net/src/session.rs`) is what
+the app and the website drive: points in degrees, tiles in, bytes out.
 
 ## Known gaps
 

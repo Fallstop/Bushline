@@ -1,0 +1,103 @@
+namespace net.tool
+
+priv const USAGE: str = """
+    usage: tool info FILE                 what a network file says of itself
+           tool tiles FILE                each tile's key, junctions, edges and points, and a digest of all it says
+           tool rewrite FILE              whether each tile is written again as it was
+           tool routes FILE LIST OUT      the answers to a list of questions, each after its length (u32)
+           tool time FILE LIST ROUNDS     the time that takes
+           tool decode FILE ROUNDS        the time decoding every tile takes
+           tool proj LIST                 the points of a list in metres and back in degrees, as bits
+    a question is a line "KIND LON LAT LON LAT", KIND being 0 for a route as a session finds it, 1 for one that
+    never takes closed tracks, 2 for one that takes motorways and ferries, 3 for the place on the network nearest
+    to the first point, the second LON being the radius in metres
+    """
+
+pub fn main() -> u8
+needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, std.Malformed, std.Overflow, net.NetError, net.write.WriteError }
+{
+    let args = std.os.args()
+    let words = if args.is_empty() { "" } else { "${args[0]} ${args.len()}" }
+    match words {
+        "info 2" => info(args[1])?
+        "tiles 2" => digests(args[1])?
+        "rewrite 2" => rewrite(args[1])?
+        "routes 4" => answers(args[1], args[2], args[3])?
+        "time 4" => time_answers(args[1], args[2], std.num.parse_u64(args[3])?)?
+        "decode 3" => time_decoding(args[1], std.num.parse_u64(args[2])?)?
+        "proj 2" => projections(args[1])?
+        _ => {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+    }
+    0
+}
+
+/// What a file holds, metres by class included: an edge between two tiles is counted in the first of them.
+priv fn info(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, net.NetError } {
+    let file = std.sys.Fs.read(path)?
+    let header = net.Header.read(file)?
+    let unpacker = net.Unpacker.new()
+    let junctions: u64 = 0
+    let edges: u64 = 0
+    let points: u64 = 0
+    let km: [f64; 11] = [0.0; 11]
+    let closed: f64 = 0.0
+    for i in 0..header.tiles.len().to_u32() {
+        let tile = net.Tile.decode(header, i, block_of(file, header, i), mut unpacker)?
+        junctions += tile.nodes.len()
+        points += points_of(tile)
+        for e in tile.edges {
+            if tile.far(i, e).tile < i { continue }
+            let attr = tile.attrs[e.attr.to_u64()]
+            edges += 1
+            km[attr.class.code().to_u64()] += e.len.to_f64() / 1000.0
+            if attr.flags & net.FLAG_CLOSED != 0 { closed += e.len.to_f64() / 1000.0 }
+        }
+    }
+    let out = "built ${header.built}\n"
+    for source in header.sources { out.push("source $source\n") }
+    out.push("${file.len()} bytes, ${header.tiles.len()} tiles of ${header.grid.tile.to_f64() * header.grid.quantum} m, steps of ${header.grid.quantum} m\n")
+    out.push("$junctions junctions, $edges edges, $points points\n")
+    for code in 0..km.len() {
+        let .Some(class) = net.Class.from_code(code) else { break }
+        out.push("${class.name()} ${km[code].round().to_i64()} km\n")
+    }
+    out.push("closed ${closed.round().to_i64()} km\n")
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn digests(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, net.NetError } {
+    let file = std.sys.Fs.read(path)?
+    let header = net.Header.read(file)?
+    let unpacker = net.Unpacker.new()
+    let out = std.bytes.Bytes.new()
+    for i in 0..header.tiles.len() {
+        let tile = net.Tile.decode(header, i.to_u32(), block_of(file, header, i.to_u32()), mut unpacker)?
+        let key = header.tiles[i].key
+        out.push_str("$i ${key.x},${key.y} ${tile.nodes.len()} ${tile.edges.len()} ${points_of(tile)} ")
+        out.push_hex(digest_of(tile), 16, .Lower)
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn projections(list: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(list)?
+    let out = std.bytes.Bytes.new()
+    for line in text.lines() {
+        let ask = Ask.read(line)?
+        for p in [ask.from, ask.to] {
+            let g = p.to_nztm()
+            let back = g.to_degrees()
+            for v in [g.x, g.y, back.lon, back.lat] {
+                out.push_hex(v.to_bits(), 16, .Lower)
+                out.push_byte(' ')
+            }
+            out.push_byte('\n')
+        }
+    }
+    std.sys.Stdio.write_out(out)?
+}

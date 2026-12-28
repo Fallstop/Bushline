@@ -1,0 +1,72 @@
+namespace net.web
+
+/// The module's root. A browser reaches it through the exports below.
+pub fn module() {}
+
+/// The JavaScript that called. It copies what it is shown out of wasm memory before it returns.
+pub extern service Host {
+    fn reply(answer: [u8]) = "net_reply";
+    /// Say why there is no answer.
+    fn refuse(why: [u8]) = "net_refuse";
+}
+
+/// A session and room for its answers, which lives in the module from `net_open` to `net_free` and goes by a handle.
+priv struct Seat { priv session: net.Session, priv answer: std.bytes.Bytes }
+
+/// Does something with a session, and shows what it answered if there is anything.
+priv fn at_seat(handle: u64, work: (mut net.Session, mut std.bytes.Bytes) -> Result<(), net.NetError>) needs { Host } {
+    let done = std.hot.try_with_box_mut<Seat, Result<(), net.NetError>>(handle) { seat =>
+        seat.answer.clear()
+        let done = work(mut seat.session, mut seat.answer)
+        if !seat.answer.is_empty() { Host.reply(seat.answer) }
+        done
+    }
+    match done {
+        .Some(.Ok(_)) => {}
+        .Some(.Err(e)) => Host.refuse(e.text())
+        .None => Host.refuse("no such walk session")
+    }
+}
+
+/// A handle, or 0 once refused.
+@export("net_open")
+pub fn net_open(head: [u8]) -> u64 needs { Host } {
+    match try net.Session.open(head) {
+        .Ok(session) => std.hot.box_new(Seat { session, answer: std.bytes.Bytes.new() })
+        .Err(e) => {
+            Host.refuse(e.text())
+            0
+        }
+    }
+}
+
+@export("net_free")
+pub fn net_free(session: u64) { let _ = std.hot.try_box_drop<Seat>(session) }
+
+@export("net_insert")
+pub fn net_insert(session: u64, tile: u32, block: [u8]) needs { Host } { at_seat(session) { s, _ => try s.insert(tile, block) } }
+
+@export("net_begin")
+pub fn net_begin(session: u64, from_lon: f64, from_lat: f64, to_lon: f64, to_lat: f64) needs { Host } {
+    at_seat(session) { s, _ =>
+        s.begin(net.Degrees { lon: from_lon, lat: from_lat }, net.Degrees { lon: to_lon, lat: to_lat })
+        .Ok(())
+    }
+}
+
+/// No reply when there is no search.
+@export("net_step")
+pub fn net_step(session: u64) needs { Host } {
+    at_seat(session) { s, answer =>
+        let _ = s.step(mut answer)
+        .Ok(())
+    }
+}
+
+@export("net_snap")
+pub fn net_snap(session: u64, lon: f64, lat: f64, radius: f64) needs { Host } {
+    at_seat(session) { s, answer =>
+        s.snap(net.Degrees { lon, lat }, radius, mut answer)
+        .Ok(())
+    }
+}

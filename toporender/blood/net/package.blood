@@ -1,0 +1,5 @@
+/// The walking network: reading its file and finding the way between two points. Pure code.
+Package {
+    name: "net"
+    version: "0.1.0"
+}

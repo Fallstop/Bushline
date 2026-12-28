@@ -1,0 +1,180 @@
+namespace net.write
+
+/// Junctions to a side of a tangle, and the steps of the lattice between them: three tiles by three.
+priv const TANGLE_SIDE: u32 = 7
+priv const TANGLE_STEP: i32 = 900
+
+/// A number below `n`.
+priv fn pick(mut rng: std.rand.Rng, n: u64) -> u64 { rng.next() % n }
+
+/// A lattice of ways of every kind, drawn from either end, straight or round a corner, with rings, second ways between
+/// the same junctions, and one junction on top of another. `plain` makes them all alike, so that many ways are as good
+/// as each other.
+priv fn tangle(mut rng: std.rand.Rng, plain: bool) -> Network {
+    let n = Network.new()
+    n.names = ["Ridge Track", "Ōtaki Forks"]
+    for y in 0..TANGLE_SIDE.to_i32() {
+        for x in 0..TANGLE_SIDE.to_i32() { n.nodes.push(net.Place { x: 3_200_100 + x * TANGLE_STEP, y: 10_600_100 + y * TANGLE_STEP }) }
+    }
+    let twin = n.nodes[pick(mut rng, n.nodes.len())]
+    n.nodes.push(twin)
+    for y in 0..TANGLE_SIDE {
+        for x in 0..TANGLE_SIDE {
+            let here = y * TANGLE_SIDE + x
+            if x + 1 < TANGLE_SIDE && pick(mut rng, 8) > 0 { tangle_way(mut rng, mut n, here, here + 1, plain) }
+            if y + 1 < TANGLE_SIDE && pick(mut rng, 8) > 0 { tangle_way(mut rng, mut n, here, here + TANGLE_SIDE, plain) }
+            if pick(mut rng, 12) == 0 { tangle_way(mut rng, mut n, here, here, plain) }
+            if x > 0 && pick(mut rng, 12) == 0 { tangle_way(mut rng, mut n, here, here - 1, plain) }
+        }
+    }
+    n
+}
+
+priv fn tangle_way(mut rng: std.rand.Rng, mut n: Network, from: u32, to: u32, plain: bool) {
+    let class = net.Class.from_code(pick(mut rng, 16)) ?? .FootTrack
+    let flags = net.FLAG_LINZ | if pick(mut rng, 5) == 0 { net.FLAG_CLOSED } else { 0 }
+    let name = if pick(mut rng, 3) == 0 { net.NO_NAME } else { pick(mut rng, 2).to_u32() }
+    let attr = if plain { net.Attr { class: .FootTrack, flags: 1, name: 0 } } else { net.Attr { class, flags, name } }
+    let (a, b) = if pick(mut rng, 2) == 0 { (from, twin_of(mut rng, n, to)) } else { (to, twin_of(mut rng, n, from)) }
+    let p = n.nodes[a.to_u64()]
+    let q = n.nodes[b.to_u64()]
+    let mid: Vec<net.Place> = []
+    // No shape passes through a junction that it does not end at.
+    if from == to {
+        mid = [net.Place { x: p.x + 310, y: p.y + 20 }, net.Place { x: p.x + 330, y: p.y + 350 }]
+    } else if !plain && pick(mut rng, 2) == 0 {
+        let by = pick(mut rng, 700).to_i32() - 350
+        mid.push(if p.y == q.y { net.Place { x: p.x + (q.x - p.x) / 3, y: p.y + by } } else { net.Place { x: p.x + by, y: p.y + (q.y - p.y) / 3 } })
+    }
+    n.add(a, b, attr, mid)
+}
+
+/// A junction, or by chance the one on top of it.
+priv fn twin_of(mut rng: std.rand.Rng, n: Network, junction: u32) -> u32 {
+    let last = n.nodes.len() - 1
+    if n.nodes[last] == n.nodes[junction.to_u64()] && pick(mut rng, 2) == 0 { last.to_u32() } else { junction }
+}
+
+priv fn tangle_file(n: Network) -> Vec<u8> fails { WriteError } { n.file(TEST_GRID, "", []) { raw => std.compress.zstd.compress(raw) }? }
+
+/// What the cheapest way along the lines from one place to another costs, by trying every line until none helps.
+priv fn least_cost(n: Network, start: net.Place, goal: net.Place, p: net.Profile) -> f64 {
+    let costs = Vec.filled<f64>(n.nodes.len(), std.f64.INFINITY)
+    for i in 0..n.nodes.len() { if n.nodes[i] == start { costs[i] = 0.0 } }
+    let better = true
+    while better {
+        better = false
+        for e in n.edges {
+            let line: Vec<net.Place> = [n.nodes[e.a.to_u64()]]
+            for i in e.from..e.to { line.push(n.points[i.to_u64()]) }
+            line.push(n.nodes[e.b.to_u64()])
+            let cost: f64 = 0.0
+            for i in 1..line.len() { cost += (line[i].x - line[i - 1].x).to_f64().hypot((line[i].y - line[i - 1].y).to_f64()) * TEST_GRID.quantum }
+            cost *= p.cost(net.Attr { class: e.class, flags: e.flags, name: e.name })
+            for (from, to) in [(e.a.to_u64(), e.b.to_u64()), (e.b.to_u64(), e.a.to_u64())] {
+                if costs[from] + cost < costs[to] - 1e-6 {
+                    costs[to] = costs[from] + cost
+                    better = true
+                }
+            }
+        }
+    }
+    let least = std.f64.INFINITY
+    for i in 0..n.nodes.len() { if n.nodes[i] == goal { least = least.min(costs[i]) } }
+    least
+}
+
+/// Walking, where only lines through a point itself are joined there.
+priv fn exact_profile() -> net.Profile {
+    let p = net.Profile.foot()
+    p.reach = 0.1
+    p.far_reach = 0.1
+    p.candidates = 100
+    p
+}
+
+priv fn apart_by(p: net.Ground, q: net.Ground) -> f64 { (p.x - q.x).hypot(p.y - q.y) }
+
+test "a way costs what the best of all ways does" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let n = tangle(mut rng, seed % 4 == 0)
+    let file = tangle_file(n)?
+    let p = exact_profile()
+    let g = net.Graph.new(net.Header.read(file)?)
+    let followed: u64 = 0
+    for _ in 0..12 {
+        let start = n.nodes[pick(mut rng, n.nodes.len())]
+        let goal = n.nodes[pick(mut rng, n.nodes.len())]
+        if start == goal { continue }
+        let from = TEST_GRID.ground(start)
+        let to = TEST_GRID.ground(goal)
+        let search = net.Search.new(TEST_GRID, from, to, exact_profile())
+        let r = loop {
+            match search.run(g) {
+                .Done(r) => break r
+                .Need(tiles) => for tile in tiles { g.insert(tile, block(file, g.header, tile))? }
+            }
+        }
+        let cost: f64 = 0.0
+        for run in r.runs {
+            cost += run.metres * if r.followed { p.cost(net.Attr { class: run.class, flags: run.flags, name: net.NO_NAME }) } else { p.straight.to_f64() }
+            let metres: f64 = 0.0
+            for i in 1..run.points.len() { metres += apart_by(run.points[i - 1], run.points[i]) }
+            assert (run.metres - metres).abs() < 0.001
+        }
+        // Each run begins where the one before it ends.
+        for i in 1..r.runs.len() { assert apart_by(r.runs[i].points[0], r.runs[i - 1].points[r.runs[i - 1].points.len() - 1]) < 0.001 }
+        let line = r.line()
+        assert apart_by(line[0], from) < 0.001 && apart_by(line[line.len() - 1], to) < 0.001
+        let straight = apart_by(from, to) * p.straight.to_f64()
+        // Cutting ways at the sides of tiles moves them by up to a step.
+        assert (cost - least_cost(n, start, goal, p).min(straight)).abs() < 5.0
+        if r.followed { followed += 1 }
+    }
+    assert followed > 4
+}
+
+/// Everything a session and a search say about ways through tangles, as one number.
+priv fn tangle_digest(plain: bool) -> u64 fails { WriteError, net.NetError } {
+    let digest: u64 = 0xcbf29ce484222325
+    let rng = std.rand.seeded(1)
+    for _ in 0..12 {
+        let n = tangle(mut rng, plain)
+        let file = tangle_file(n)?
+        let g = net.Graph.new(net.Header.read(file)?)
+        for _ in 0..25 {
+            let ends: Vec<net.Ground> = []
+            for _ in 0..2 {
+                let p = TEST_GRID.ground(n.nodes[pick(mut rng, n.nodes.len())])
+                // At a junction, half-way to the next, in the middle of four, or anywhere about.
+                let (x, y): (f64, f64) = match pick(mut rng, 5) {
+                    0 => (225.0, 0.0)
+                    1 => (225.0, 225.0)
+                    2 => (pick(mut rng, 4000).to_f64() / 4.0 - 500.0, pick(mut rng, 4000).to_f64() / 4.0 - 500.0)
+                    _ => (0.0, 0.0)
+                }
+                ends.push(net.Ground { x: p.x + x, y: p.y + y })
+            }
+            let search = net.Search.new(TEST_GRID, ends[0], ends[1], net.Profile.foot())
+            let said = std.bytes.Bytes.new()
+            loop {
+                match search.run(g) {
+                    .Need(tiles) => for tile in tiles { g.insert(tile, block(file, g.header, tile))? }
+                    .Done(r) => {
+                        net.answer_route(r, mut said)
+                        break
+                    }
+                }
+            }
+            said.push_u64_le(search.settled)
+            for i in 0..said.len() { digest = (digest ^ said.view_of()[i].to_u64()).wrapping_mul(0x100000001b3) }
+        }
+    }
+    digest
+}
+
+test "ways are the same to the bit on every machine" {
+    // Another number means other ways than before, or the same ones to other digits.
+    assert tangle_digest(false)? == 6703891684948093403
+    assert tangle_digest(true)? == 5453498633932062841
+}

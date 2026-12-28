@@ -1,0 +1,64 @@
+namespace net.tool
+
+/// A digest of numbers, after FNV.
+@derive(Copy)
+priv struct Digest { priv state: u64 }
+
+priv fn digest_add(mut d: Digest, v: u64) { d.state = (d.state ^ v).wrapping_mul(0x100000001b3).rotate_left(23) }
+
+priv fn digest_place(mut d: Digest, p: net.Place) {
+    digest_add(mut d, p.x.to_i64().to_u64())
+    digest_add(mut d, p.y.to_i64().to_u64())
+}
+
+/// Everything a tile says, as one number.
+pub fn digest_of(tile: net.Tile) -> u64 {
+    let d = Digest { state: 0xcbf29ce484222325 }
+    digest_add(mut d, tile.nodes.len())
+    for p in tile.nodes { digest_place(mut d, p) }
+    digest_add(mut d, tile.foreign.len())
+    for f in tile.foreign {
+        digest_add(mut d, f.id.tile.to_u64())
+        digest_add(mut d, f.id.node.to_u64())
+        digest_place(mut d, f.at)
+    }
+    digest_add(mut d, tile.attrs.len())
+    for a in tile.attrs {
+        digest_add(mut d, a.class.code().to_u64())
+        digest_add(mut d, a.flags.to_u64())
+        digest_add(mut d, a.name.to_u64())
+    }
+    digest_add(mut d, tile.names.len())
+    for name in tile.names {
+        digest_add(mut d, name.len())
+        for i in 0..name.len() { digest_add(mut d, name.byte(i).to_u64()) }
+    }
+    digest_add(mut d, tile.edges.len())
+    let line: Vec<net.Place> = []
+    let points: u64 = 0
+    for i in 0..tile.edges.len() {
+        let e = tile.edges[i]
+        for v in [e.a, e.b, e.attr, points.to_u32(), e.len.to_bits()] { digest_add(mut d, v.to_u64()) }
+        digest_place(mut d, tile.bounds[i].min)
+        digest_place(mut d, tile.bounds[i].max)
+        tile.line(i.to_u32(), mut line)
+        digest_add(mut d, line.len())
+        for p in line { digest_place(mut d, p) }
+        points += line.len()
+    }
+    for node in 0..tile.nodes.len() {
+        for arc in tile.arcs_at(node.to_u32()) { digest_add(mut d, arc.to_u64()) }
+    }
+    d.state
+}
+
+/// Points of all shapes, both junctions of each included.
+pub fn points_of(tile: net.Tile) -> u64 {
+    let line: Vec<net.Place> = []
+    let points: u64 = 0
+    for i in 0..tile.edges.len() {
+        tile.line(i.to_u32(), mut line)
+        points += line.len()
+    }
+    points
+}

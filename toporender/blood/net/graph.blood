@@ -1,0 +1,43 @@
+namespace net
+
+/// The tiles a device holds at the moment, by their numbers in the file.
+pub struct Graph {
+    pub header: Header
+    priv unpacker: Unpacker
+    priv held: Vec<Tile>
+    /// For each tile of the file its place in `held`, or `NOT_HELD`.
+    priv places: Vec<u32>
+}
+
+priv const NOT_HELD: u32 = std.u32.MAX
+
+pub fn Graph.new(move header: Header) -> Graph {
+    let places = Vec.filled<u32>(header.tiles.len(), NOT_HELD)
+    Graph { header: move header, unpacker: Unpacker.new(), held: [], places: move places }
+}
+
+/// Decodes a tile's block, the bytes its entry in the header names, and keeps it. One that is held stays as it is,
+/// as a search may have walked over it.
+pub fn Graph.insert(mut g: Graph, index: u32, block: [u8]) fails { NetError } {
+    let tile = Tile.decode(g.header, index, block, mut g.unpacker)?
+    if g.has(index) { return }
+    g.places[index.to_u64()] = g.held.len().to_u32()
+    g.held.push(move tile)
+}
+
+pub fn Graph.has(g: Graph, index: u32) -> bool { index.to_u64() < g.places.len() && g.places[index.to_u64()] != NOT_HELD }
+
+/// A tile that is held.
+pub fn Graph.tile(g: Graph, index: u32) -> view Tile from { g } { g.held[g.places[index.to_u64()].to_u64()] }
+
+/// How many tiles are held.
+pub fn Graph.loaded(g: Graph) -> u64 { g.held.len() }
+
+/// Drops every tile.
+pub fn Graph.clear(mut g: Graph) {
+    g.held = []
+    for place in mut g.places { place = NOT_HELD }
+}
+
+/// Tiles touching a box that are in the file but not held.
+pub fn Graph.missing(g: Graph, min: Place, max: Place) -> Vec<u32> { [i for i in g.header.tiles_in(min, max) if !g.has(i)] }

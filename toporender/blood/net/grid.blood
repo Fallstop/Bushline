@@ -1,0 +1,57 @@
+namespace net
+
+/// A point on the national lattice, in steps of `Grid.quantum` metres.
+@derive(Copy, Eq, Show)
+pub struct Place { pub x: i32, pub y: i32 }
+
+/// A tile by its column and row.
+@derive(Copy, Eq, Show)
+pub struct TileKey { pub x: i32, pub y: i32 }
+
+/// The national lattice and the square tiles laid over it, both anchored at the NZTM origin.
+@derive(Copy, Eq, Show)
+pub struct Grid {
+    /// Metres to a step of the lattice.
+    pub quantum: f64
+    /// A tile's side in steps.
+    pub tile: i32
+}
+
+/// Whole steps to the nearest point of the lattice.
+pub fn Grid.place(g: Grid, p: Ground) -> Place { Place { x: (p.x / g.quantum).round().to_i32(), y: (p.y / g.quantum).round().to_i32() } }
+
+pub fn Grid.ground(g: Grid, p: Place) -> Ground { Ground { x: p.x.to_f64() * g.quantum, y: p.y.to_f64() * g.quantum } }
+
+/// The tile a point lies in.
+pub fn Grid.key(g: Grid, p: Place) -> TileKey { TileKey { x: floor_div(p.x, g.tile), y: floor_div(p.y, g.tile) } }
+
+/// The south-west corner of a tile.
+pub fn Grid.corner(g: Grid, key: TileKey) -> Place { Place { x: key.x * g.tile, y: key.y * g.tile } }
+
+/// Where a point lies on a Z-order curve through its tile, which keeps junctions that are close on the ground
+/// close in the file.
+pub fn Grid.morton(g: Grid, p: Place) -> u64 {
+    let corner = g.corner(g.key(p))
+    spread((p.x - corner.x).to_u64()) | spread((p.y - corner.y).to_u64()) << 1
+}
+
+priv fn floor_div(a: i32, b: i32) -> i32 { if a < 0 { -((-(a + 1)) / b) - 1 } else { a / b } }
+
+/// The bits of a number with one free place after each.
+priv fn spread(v: u64) -> u64 {
+    let s = (v | v << 16) & 0x0000_ffff_0000_ffff
+    s = (s | s << 8) & 0x00ff_00ff_00ff_00ff
+    s = (s | s << 4) & 0x0f0f_0f0f_0f0f_0f0f
+    s = (s | s << 2) & 0x3333_3333_3333_3333
+    (s | s << 1) & 0x5555_5555_5555_5555
+}
+
+/// Every other bit of a number, closed up: what `spread` spread out.
+priv fn squeeze(v: u64) -> u64 {
+    let s = v & 0x5555_5555_5555_5555
+    s = (s | s >> 1) & 0x3333_3333_3333_3333
+    s = (s | s >> 2) & 0x0f0f_0f0f_0f0f_0f0f
+    s = (s | s >> 4) & 0x00ff_00ff_00ff_00ff
+    s = (s | s >> 8) & 0x0000_ffff_0000_ffff
+    (s | s >> 16) & 0xffff_ffff
+}

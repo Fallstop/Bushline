@@ -1,0 +1,7 @@
+/// Making a network of the lines of the map: finding where they meet, laying DOC's tracks over them, and joining
+/// what is one way into one edge.
+Package {
+    name: "net.make"
+    version: "0.1.0"
+    deps: [Dep { name: "net" }, Dep { name: "net.write" }]
+}

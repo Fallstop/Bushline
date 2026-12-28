@@ -1,0 +1,103 @@
+// Kernel: shape_measure reads the two varints of a step from one word and joins the seven-bit groups of both at once.
+// Reference: net/shapes_tests.blood#measure_plain
+// Test: net/shapes_tests.blood#shapes measure what the plain loop makes of them
+namespace net
+
+/// What decoding a shape finds out: where its bytes end, its length in steps of the lattice, and what it spans.
+@derive(Copy)
+priv struct Shape { priv end: u64, priv len: f64, priv min_x: i64, priv min_y: i64, priv max_x: i64, priv max_y: i64 }
+
+/// The shapes: how many points lie between each edge's junctions, then those points as steps from the one before.
+/// They are measured here and kept as they are.
+priv fn tile_shapes(mut w: Wire, mut tile: Tile, quantum: f64, mut counts: Vec<u32>) fails { NetError } {
+    let n = tile.edges.len()
+    counts.clear()
+    counts.reserve(n)
+    for _ in 0..n { counts.push(wire_count(mut w)?.to_u32()) }
+    let start = w.at
+    tile.bounds.reserve(n)
+    tile.steps_from.reserve(n + 1)
+    for i in 0..n {
+        tile.steps_from.push((w.at - start).to_u32())
+        let edge = tile.edges[i]
+        let shape = shape_measure(w.bytes, w.at, counts[i], tile.nodes[edge.a.to_u64()], far_place(tile, edge))?
+        w.at = shape.end
+        // No sum of so few numbers of 32 bits wraps around in 64.
+        let low = std.i32.MIN.to_i64()
+        let high = std.i32.MAX.to_i64()
+        if shape.min_x < low || shape.min_y < low || shape.max_x > high || shape.max_y > high { fail .OutOfRange }
+        tile.edges[i].len = (shape.len * quantum).to_f32()
+        tile.bounds.push(Bounds {
+            min: Place { x: shape.min_x.to_i32(), y: shape.min_y.to_i32() }
+            max: Place { x: shape.max_x.to_i32(), y: shape.max_y.to_i32() }
+        })
+    }
+    tile.steps_from.push((w.at - start).to_u32())
+    tile.steps.reserve(w.at - start)
+    tile.steps.push_bytes(w.bytes[start..w.at])
+}
+
+/// Measures a line from `from` over the `count` steps stored from byte `start` on to `to`.
+@overflow(wrap)
+priv fn shape_measure(bytes: [u8], start: u64, count: u32, from: Place, to: Place) -> Shape fails { NetError } {
+    let x = from.x.to_i64()
+    let y = from.y.to_i64()
+    let end_x = to.x.to_i64()
+    let end_y = to.y.to_i64()
+    let shape = Shape { end: start, len: 0.0, min_x: std.num.min(x, end_x), min_y: std.num.min(y, end_y), max_x: std.num.max(x, end_x), max_y: std.num.max(y, end_y) }
+    let at = start
+    for _ in 0..count {
+        let dx: i64 = 0
+        let dy: i64 = 0
+        let ends: u64 = 0
+        let word: u64 = 0
+        if at + 8 <= bytes.len() {
+            word = std.bytes.load_u64_le(bytes, at)
+            ends = ~word & 0x8080808080808080
+        }
+        let last = ends & (ends - 1)
+        let first = word & (ends ^ (ends - 1))
+        let skip = ends.trailing_zeros() + 1
+        let second = word >> skip & (last >> skip ^ ((last >> skip) - 1))
+        if last != 0 && (first | second) >> 24 == 0 {
+            at += (last.trailing_zeros() >> 3) + 1
+            let both = first | second << 32
+            let joined = (both & 0x0000007f0000007f) | (both >> 1 & 0x00003f8000003f80) | (both >> 2 & 0x001fc000001fc000)
+            // Zigzag, for both halves.
+            let steps = (joined >> 1 & 0x000fffff000fffff) ^ ((joined & 0x0000000100000001) * 0xffffffff)
+            dx = steps.to_i32().to_i64()
+            dy = steps.to_i64() >> 32
+            shape.len += hypot_whole(dx, dy)
+        } else {
+            let w = Wire { bytes, at }
+            dx = wire_step32(mut w)?
+            dy = wire_step32(mut w)?
+            at = w.at
+            shape.len += line_len(dx, dy)
+        }
+        x += dx
+        y += dy
+        shape.min_x = std.num.min(shape.min_x, x)
+        shape.min_y = std.num.min(shape.min_y, y)
+        shape.max_x = std.num.max(shape.max_x, x)
+        shape.max_y = std.num.max(shape.max_y, y)
+    }
+    shape.end = at
+    shape.len += line_len(end_x - x, end_y - y)
+    shape
+}
+
+/// A step of 32 bits.
+priv fn wire_step32(mut w: Wire) -> i64 fails { NetError } {
+    let v = wire_int(mut w)?
+    if v.to_i32().to_i64() != v { fail .OutOfRange }
+    v
+}
+
+/// The length of a step in steps of the lattice.
+@inline priv fn line_len(dx: i64, dy: i64) -> f64 {
+    let near = 1 << 26
+    if dx.abs() <= near && dy.abs() <= near { hypot_whole(dx, dy) } else { hypot(dx.to_f64(), dy.to_f64()) }
+}
+
+@inline priv fn step_len(p: Place, q: Place) -> f64 { line_len(q.x.to_i64() - p.x.to_i64(), q.y.to_i64() - p.y.to_i64()) }

@@ -1,0 +1,111 @@
+namespace net.write
+
+// Cutting edges where they leave a tile, so that every edge lies within one tile and is written in it. Without this
+// an edge whose shape strays through a tile holding neither of its junctions could not be found from there.
+
+priv fn floor_div(a: i64, b: i64) -> i64 { if a < 0 { -((-(a + 1)) / b) - 1 } else { a / b } }
+
+/// The tile a stretch between two lattice points lies in: its midpoint's.
+priv fn key_between(grid: net.Grid, a: net.Place, b: net.Place) -> net.TileKey {
+    let twice = 2 * grid.tile.to_i64()
+    net.TileKey { x: floor_div(a.x.to_i64() + b.x.to_i64(), twice).to_i32(), y: floor_div(a.y.to_i64() + b.y.to_i64(), twice).to_i32() }
+}
+
+@derive(Copy)
+priv struct Crossing { priv part: f64, priv at: net.Place }
+
+/// Where the stretch from `a` to `b` crosses the lines between columns of tiles, or between rows, strictly within it.
+priv fn crossings(grid: net.Grid, a: net.Place, b: net.Place, rows: bool, mut out: Vec<Crossing>) {
+    let (from, to, from_other, to_other) = if rows { (a.y, b.y, a.x, b.x) } else { (a.x, b.x, a.y, b.y) }
+    let tile = grid.tile.to_i64()
+    let line = (floor_div(std.num.min(from, to).to_i64(), tile) + 1) * tile
+    while line < std.num.max(from, to).to_i64() {
+        let part = (line - from.to_i64()).to_f64() / (to.to_i64() - from.to_i64()).to_f64()
+        let other = (from_other.to_f64() + (to_other.to_i64() - from_other.to_i64()).to_f64() * part).round().to_i32()
+        let at = if rows { net.Place { x: other, y: line.to_i32() } } else { net.Place { x: line.to_i32(), y: other } }
+        out.push(Crossing { part, at })
+        line += tile
+    }
+}
+
+/// An edge's points with one added wherever a stretch crosses from tile to tile.
+priv fn with_crossings(grid: net.Grid, line: [net.Place]) -> Vec<net.Place> {
+    let out: Vec<net.Place> = [line[0]]
+    let cuts: Vec<Crossing> = []
+    for i in 1..line.len() {
+        let b = line[i]
+        cuts.clear()
+        crossings(grid, line[i - 1], b, false, mut cuts)
+        crossings(grid, line[i - 1], b, true, mut cuts)
+        cuts.sort_by { x, y => x.part.cmp(y.part) }
+        for cut in cuts { if out[out.len() - 1] != cut.at && cut.at != b { out.push(cut.at) } }
+        if out[out.len() - 1] != b { out.push(b) }
+    }
+    // A stretch from a tile's right side to its top has both ends in the neighbours those sides belong to; give it
+    // a point of the tile's own.
+    let inside: Vec<net.Place> = []
+    for i in 1..out.len() {
+        let a = out[i - 1]
+        let b = out[i]
+        inside.push(a)
+        let home = key_between(grid, a, b)
+        let mid = net.Place { x: ((a.x.to_i64() + b.x.to_i64()) / 2).to_i32(), y: ((a.y.to_i64() + b.y.to_i64()) / 2).to_i32() }
+        if grid.key(a) != home && grid.key(b) != home && grid.key(mid) == home { inside.push(mid) }
+    }
+    inside.push(out[out.len() - 1])
+    move inside
+}
+
+/// Which of a line's points to cut it at.
+priv fn cuts_of(grid: net.Grid, line: [net.Place]) -> Vec<u64> {
+    let last = line.len() - 1
+    // Where the tile changes.
+    let cuts = [i for i in 1..last if key_between(grid, line[i - 1], line[i]) != key_between(grid, line[i], line[i + 1])]
+    // Then once more inside any piece whose junctions both sit on the tile's far sides and so belong to neighbours.
+    let changes = cuts.len()
+    for n in 0..changes + 1 {
+        let from = if n == 0 { 0 } else { cuts[n - 1] }
+        let to = if n == changes { last } else { cuts[n] }
+        let home = key_between(grid, line[from], line[from + 1])
+        if grid.key(line[from]) == home || grid.key(line[to]) == home { continue }
+        for i in from + 1..to {
+            if grid.key(line[i]) == home {
+                cuts.push(i)
+                break
+            }
+        }
+    }
+    cuts.sort()
+    move cuts
+}
+
+/// The network with every edge in pieces that each lie in one tile and have a junction in it. Junctions are added
+/// after those there were.
+priv fn split_by_tile(grid: net.Grid, n: Network) -> Network {
+    let out = Network { nodes: n.nodes.clone(), edges: [], points: [], names: n.names.clone() }
+    let whole: Vec<net.Place> = []
+    for e in n.edges {
+        let attr = net.Attr { class: e.class, flags: e.flags, name: e.name }
+        whole.clear()
+        whole.push(n.nodes[e.a.to_u64()])
+        for i in e.from..e.to { whole.push(n.points[i.to_u64()]) }
+        whole.push(n.nodes[e.b.to_u64()])
+        let line = with_crossings(grid, whole)
+        if line.len() < 2 {
+            // Both junctions on one lattice point: nothing to cut.
+            out.add(e.a, e.b, attr, [])
+            continue
+        }
+        let a = e.a
+        let from: u64 = 0
+        for cut in cuts_of(grid, line) {
+            let b = out.nodes.len().to_u32()
+            out.nodes.push(line[cut])
+            out.add(a, b, attr, line.view_of()[from + 1..cut])
+            a = b
+            from = cut
+        }
+        out.add(a, e.b, attr, line.view_of()[from + 1..line.len() - 1])
+    }
+    move out
+}
