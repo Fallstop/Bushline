@@ -12,8 +12,8 @@ pub struct FindArgs {
     pub size: List<u32>
 }
 
-/// A table is read in parts of about this many points, since the contours of the whole country have 145 million.
-priv const PART: u64 = 2_000_000
+/// So many features are read at once: the contours of the whole country have 145 million points.
+priv const FIND_SHARE: u64 = 8192
 
 /// `topo find`: windows of sheets that show a kind of feature, as options for the other commands.
 priv fn run_find(args: FindArgs, common: Common)
@@ -26,7 +26,7 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, Trouble }
     let library = linz.Library.open(folders.data, style.databases)?
     defer linz.Library.close(move library)
 
-    let places = find_features(library, args.source, args.filter, PART)?
+    let places = find_features(library, args.source, args.filter)?
     say("${places.len()} matching features")
     let sheets = newest_first(indexed_sheets(library, folders.sheets)?)
     for f in choose_windows(sheets, places, width, height, args.limit)? {
@@ -36,7 +36,7 @@ fails { std.sys.IoError, carto.StyleError, carto.SourceError, Trouble }
 
 /// A point of each feature of `source`, a `database.table`, that `filter` holds for.
 priv fn find_features(
-    library: linz.Library, source: str, filter: Option<str>, part: u64
+    library: linz.Library, source: str, filter: Option<str>
 ) -> Vec<topo.Ground> needs { linz.Libm } fails { carto.SourceError, Trouble } {
     let dot = source.find(".") ?? fail Trouble { why: "--source $source: it takes database.table" }
     let (database, table) = (source[..dot].clone(), source[dot + 1..].clone())
@@ -46,9 +46,14 @@ priv fn find_features(
             carto.StyleError { why } => fail Trouble { why: "--where: $why" }
         })
     } else { .None }
-    let (parts, features, out): (linz.Parts, carto.Table, Vec<topo.Ground>) = (linz.Parts.new(), carto.Table.new(), [])
-    while library.read_part(database, table, wanted, part, mut parts, mut features)? {
+    let keys = library.near_ids(database, table, [linz.EVERYWHERE])?
+    let (reader, features, out) = (linz.Reader.new(), carto.Table.new(), Vec<topo.Ground>.new())
+    let from: u64 = 0
+    while from < keys.len() {
+        let to = std.num.min(from + FIND_SHARE, keys.len())
+        library.read_keys(database, table, linz.EVERYWHERE, keys.view_of()[from..to], wanted, mut reader, mut features)?
         for row in features.rows { if feature_place(features, row) is .Some(at) { out.push(at) } }
+        from = to
     }
     out
 }

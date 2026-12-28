@@ -4,21 +4,22 @@ namespace linz
 // are found first, with `near_ids`, and then any run of them is read by itself.
 
 /// Read the features with some of the keys that `near_ids` found for `area`, in place of what `out` held. All the runs of
-/// the keys one after another are what `read` gives.
+/// the keys one after another are what `read` gives, or of that what `wanted` holds for.
 pub fn Library.read_keys(
-    l: Library, database: str, table: str, area: topo.Box, keys: [i64], mut reader: Reader, mut out: carto.Table
+    l: Library, database: str, table: str, area: topo.Box, keys: [i64], wanted: Option<carto.Filter>, mut reader: Reader
+    mut out: carto.Table
 ) needs { Libm } fails { carto.SourceError } {
     let i = library_file(l, database)?
-    l.files[i].read_keys(table, area, keys, mut reader, mut out) catch { e => fail library_trouble(database, table, e) }
+    l.files[i].read_keys(table, area, keys, wanted, mut reader, mut out) catch { e => fail library_trouble(database, table, e) }
 }
 
 pub fn Gpkg.read_keys(
-    g: Gpkg, table: str, area: topo.Box, keys: [i64], mut reader: Reader, mut out: carto.Table
+    g: Gpkg, table: str, area: topo.Box, keys: [i64], wanted: Option<carto.Filter>, mut reader: Reader, mut out: carto.Table
 ) needs { Libm } fails { GpkgError } {
     let layer = catalogue_find(g.catalogue, table)?
     let pages = pages_of(g.map.view_of()) catch { e => fail .Sqlite(e) }
     let near = reach_of(area, layer.geographic).near
     gpkg_start(layer, mut out)
     walk_restart(mut reader.walk, pages, layer.rows) catch { e => fail .Sqlite(e) }
-    for key in keys { gpkg_row(pages, layer, key, near, mut reader, mut out)? }
+    for key in keys { gpkg_row(pages, layer, key, near, wanted, mut reader, mut out)? }
 }

@@ -67,10 +67,9 @@ priv struct Reach {
     near: topo.Box
 }
 
-priv const REACH_ALL: Reach = Reach { area: BOX_ALL, near: BOX_ALL }
-
 /// The reach of `ground`, metres.
 priv fn reach_of(ground: topo.Box, geographic: bool) -> Reach needs { Libm } {
+    if ground == EVERYWHERE { return Reach { area: EVERYWHERE, near: EVERYWHERE } }
     if !geographic { return Reach { area: ground, near: ground.grown(1000.0, 1000.0) } }
     // Meridians draw together, so all four corners count.
     let area = BOX_NONE
@@ -83,17 +82,17 @@ priv fn reach_of(ground: topo.Box, geographic: bool) -> Reach needs { Libm } {
     Reach { area, near: area.grown(0.01, 0.01) }
 }
 
-/// Read the features of `table` that touch `ground`, or all of them, in place of what `out` held: by ascending key,
+/// Read the features of `table` that touch `ground` in place of what `out` held: by ascending key,
 /// in NZTM metres.
 pub fn Gpkg.read(
-    g: Gpkg, table: str, ground: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
+    g: Gpkg, table: str, ground: topo.Box, mut reader: Reader, mut out: carto.Table
 ) needs { Libm } fails { GpkgError } {
     let layer = catalogue_find(g.catalogue, table)?
     gpkg_start(layer, mut out)
-    let reach = if ground is .Some(area) { reach_of(area, layer.geographic) } else { REACH_ALL }
+    let reach = reach_of(ground, layer.geographic)
     let pages = pages_of(g.map.view_of()) catch { e => fail .Sqlite(e) }
     gpkg_hits(pages, layer, reach.area, mut reader)?
-    for i in 0..reader.hits.len() { gpkg_row(pages, layer, reader.hits[i], reach.near, mut reader, mut out)? }
+    for i in 0..reader.hits.len() { gpkg_row(pages, layer, reader.hits[i], reach.near, .None, mut reader, mut out)? }
 }
 
 /// The features of `table` near `area` as `carto.Features.near` has them, with the long ones among them from `lines`.
@@ -109,7 +108,7 @@ pub fn Gpkg.read_near(
         let id = reader.hits[i]
         if lines.get_view(id) is .Some(line) {
             long_line_near(pages, line, area, layer.geographic, mut reader.record, mut out) catch { e => fail .Sqlite(e) }
-        } else { gpkg_row(pages, layer, id, reach.near, mut reader, mut out)? }
+        } else { gpkg_row(pages, layer, id, reach.near, .None, mut reader, mut out)? }
     }
 }
 
@@ -163,15 +162,15 @@ priv fn gpkg_hits(pages: Pages, layer: Layer, area: topo.Box, mut reader: Reader
     walk_restart(mut reader.walk, pages, layer.rows) catch { e => fail .Sqlite(e) }
 }
 
-/// Add the feature with this key, which must not lie before the last one asked for.
+/// Add the feature with this key, which must not lie before the last one asked for, if `wanted` holds for it.
 priv fn gpkg_row(
-    pages: Pages, layer: Layer, id: i64, near: topo.Box, mut reader: Reader, mut out: carto.Table
+    pages: Pages, layer: Layer, id: i64, near: topo.Box, wanted: Option<carto.Filter>, mut reader: Reader, mut out: carto.Table
 ) needs { Libm } fails { GpkgError } {
     let found = walk_to(mut reader.walk, pages, id) catch { e => fail .Sqlite(e) }
     let .Some(row) = found else { return }
     let bytes = page_record(pages, row, mut reader.record) catch { e => fail .Sqlite(e) }
     let from = out.shapes.points.len()
-    gpkg_feature(layer, id, bytes, near, mut out)?
+    gpkg_feature(layer, id, bytes, near, wanted, mut out)?
     if !layer.geographic { return }
     for p in from..out.shapes.points.len() { out.shapes.points[p] = nztm_point(out.shapes.points[p]) }
 }
@@ -179,10 +178,13 @@ priv fn gpkg_row(
 /// A point of a table in longitude and latitude.
 @inline priv fn nztm_point(p: topo.Ground) -> topo.Ground needs { Libm } { to_nztm(topo.LngLat { lng: p.x, lat: p.y }) }
 
-/// Add the feature that a row's record holds, unless it has no shape.
-priv fn gpkg_feature(layer: Layer, id: i64, bytes: [u8], near: topo.Box, mut out: carto.Table) fails { GpkgError } {
+/// Add the feature that a row's record holds, unless it has no shape or is not `wanted`.
+priv fn gpkg_feature(
+    layer: Layer, id: i64, bytes: [u8], near: topo.Box, wanted: Option<carto.Filter>, mut out: carto.Table
+) fails { GpkgError } {
     let from = out.values.len()
-    if gpkg_values(layer, id, bytes, mut out.values)? is .Some((a, b)) {
+    let shape = gpkg_values(layer, id, bytes, mut out.values)?
+    if shape is .Some((a, b)) && (wanted is .None || wanted is .Some(f) && f.holds(out.values.view_of()[from..])) {
         let shape = wkb_read(bytes[a..b], .Some(near), mut out.shapes) catch { e => fail .Geometry(e) }
         if shape is .Some(row) {
             out.rows.push(row)

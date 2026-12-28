@@ -84,7 +84,7 @@ pub fn Library.sheets(
     l: Library, database: str, table: str
 ) -> Vec<SheetPlace> needs { Libm } fails { carto.SourceError } {
     let index = carto.Table.new()
-    l.read(database, table, .None, mut Reader.new(), mut index)?
+    l.read(database, table, EVERYWHERE, mut Reader.new(), mut index)?
     let .Some(column) = index.columns.find_index { c => c == "sheet_code" } else {
         fail carto.SourceError { why: "$database.$table: no column `sheet_code`" }
     }

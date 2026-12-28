@@ -12,7 +12,7 @@ test "a table read by runs of its keys is the table read at once" {
             made_at(file, sql)?
             let g = Gpkg.open(file)?
             defer Gpkg.close(move g)
-            let whole = read_from(file, "rivers", .Some(ground))?
+            let whole = read_from(file, "rivers", ground)?
             let reader = Reader.new()
             let keys = g.near_ids("rivers", [ground])?
             assert keys.len() == rows && whole.rows.len() == rows
@@ -22,7 +22,7 @@ test "a table read by runs of its keys is the table read at once" {
                 let start: u64 = 0
                 while start < keys.len() {
                     let end = std.num.min(start + size, keys.len())
-                    g.read_keys("rivers", ground, keys.view_of()[start..end], mut reader, mut out)?
+                    g.read_keys("rivers", ground, keys.view_of()[start..end], .None, mut reader, mut out)?
                     assert out.columns == whole.columns && out.rows.len() == end - start
                     for i in 0..out.rows.len() {
                         assert out.row_values(i) == whole.row_values(row)
@@ -33,6 +33,29 @@ test "a table read by runs of its keys is the table read at once" {
                     start = end
                 }
                 assert row == whole.rows.len()
+            }
+        }
+    }
+}
+
+test "of a table's keys only the features that are wanted are read, wherever they lie" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for srs in [2193i64, 4167] {
+            let file = dir.join("$srs.gpkg")?
+            made_at(file, rivers(srs))?
+            let g = Gpkg.open(file)?
+            defer Gpkg.close(move g)
+            let (keys, whole, out) = (g.near_ids("rivers", [EVERYWHERE])?, read_from(file, "rivers", EVERYWHERE)?, carto.Table.new())
+            assert keys.len() == 40 && whole.rows.len() == 40
+            let wanted = carto.Filter.read("name is null and fid > 10", g.columns("rivers")?)?
+            g.read_keys("rivers", EVERYWHERE, keys, .Some(wanted), mut Reader.new(), mut out)?
+            assert out.rows.len() == 7
+            for i in 0..7 {
+                let at = 5 * (i + 1)
+                assert out.row_values(i) == whole.row_values(at)
+                assert out.shapes.run(out.rows[i].span.start) == whole.shapes.run(whole.rows[at].span.start)
             }
         }
     }

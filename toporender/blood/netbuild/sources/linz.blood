@@ -72,7 +72,7 @@ priv fn part_read(folder: str, part: Part) -> std.Result<Input, carto.SourceErro
         let library = library_open(folder)?
         defer linz.Library.close(move library)
         let t = carto.Table.new()
-        library.read_keys("topo", part.table, part.area, part.keys, mut linz.Reader.new(), mut t)?
+        library.read_keys("topo", part.table, part.area, part.keys, .None, mut linz.Reader.new(), mut t)?
         let input = Input { lines: Lines.new(), names: [], barriers: Lines.new() }
         match part.kind {
             .Roads => add_roads(t, mut input)?

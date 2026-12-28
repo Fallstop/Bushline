@@ -38,7 +38,7 @@ pub fn Library.close(move l: Library) {
 /// NZTM metres. All of a table in longitude and latitude is to be had only without an area, since a box in metres
 /// round the whole country has no like among the degrees.
 pub fn Library.read(
-    l: Library, database: str, table: str, area: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
+    l: Library, database: str, table: str, area: topo.Box, mut reader: Reader, mut out: carto.Table
 ) needs { Libm } fails { carto.SourceError } {
     let i = library_file(l, database)?
     l.files[i].read(table, area, mut reader, mut out) catch { e => fail library_trouble(database, table, e) }
@@ -74,7 +74,7 @@ pub fn Library.long_lines(
 /// Answers a scene from a library.
 pub layer FromLibrary(l: Library): carto.Features needs { Libm } {
     fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
-        l.read(db, table, .Some(area), mut Reader.new(), mut out)?
+        l.read(db, table, area, mut Reader.new(), mut out)?
     }
 }
 
@@ -82,11 +82,11 @@ pub layer FromLibrary(l: Library): carto.Features needs { Libm } {
 /// points of a scene in the mountains are such. `index` must have been built over the files that the library reads.
 pub layer FromIndex(l: Library, index: LineIndex): carto.Features needs { Libm } {
     fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
-        l.read(db, table, .Some(area), mut Reader.new(), mut out)?
+        l.read(db, table, area, mut Reader.new(), mut out)?
     }
 
     fn near(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
-        let .Some(lines) = index_lines(index, db, table) else { return l.read(db, table, .Some(area), mut Reader.new(), mut out)? }
+        let .Some(lines) = index_lines(index, db, table) else { return l.read(db, table, area, mut Reader.new(), mut out)? }
         let i = library_file(l, db)?
         l.files[i].read_near(lines, table, area, mut Reader.new(), mut out) catch { e => fail library_trouble(db, table, e) }
     }

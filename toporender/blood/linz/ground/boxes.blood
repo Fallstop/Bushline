@@ -6,7 +6,7 @@ priv const BOX_NONE: topo.Box = topo.Box {
 }
 
 /// The box that touches every other.
-priv const BOX_ALL: topo.Box = topo.Box {
+pub const EVERYWHERE: topo.Box = topo.Box {
     min_x: std.f64.NEG_INFINITY, min_y: std.f64.NEG_INFINITY, max_x: std.f64.INFINITY, max_y: std.f64.INFINITY
 }
 

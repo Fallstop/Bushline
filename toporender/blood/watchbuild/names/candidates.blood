@@ -12,7 +12,7 @@ priv const HUT_REACH: f64 = 60.0
 priv fn candidates(library: linz.Library, places: Option<[u8]>) -> Vec<Label> needs { linz.Libm } fails { Trouble, carto.SourceError } {
     let (reader, table) = (linz.Reader.new(), carto.Table.new())
     let heights = Heights.new()
-    library.read("topo", "relief_point", .Some(COUNTRY), mut reader, mut table)?
+    library.read("topo", "relief_point", COUNTRY, mut reader, mut table)?
     let (kind, elevation) = (column_of(table, "type")?, column_of(table, "elevation")?)
     for i in 0..table.rows.len() {
         let (.Some(at), .Some(h)) = (point_of(table, i), number_at(table, i, elevation)) else { continue }
@@ -21,7 +21,7 @@ priv fn candidates(library: linz.Library, places: Option<[u8]>) -> Vec<Label> ne
     }
 
     let out: Vec<Label> = []
-    library.read("topo", "geographic_name", .Some(COUNTRY), mut reader, mut table)?
+    library.read("topo", "geographic_name", COUNTRY, mut reader, mut table)?
     let (name, code, size) = (column_of(table, "name")?, column_of(table, "desc_code")?, column_of(table, "size")?)
     for i in 0..table.rows.len() {
         let is_code = text_at(table, i, code)
@@ -35,7 +35,7 @@ priv fn candidates(library: linz.Library, places: Option<[u8]>) -> Vec<Label> ne
     if places is .Some(text) {
         stays_of(text, mut out)?
     } else {
-        library.read("topo", "building_point", .Some(COUNTRY), mut reader, mut table)?
+        library.read("topo", "building_point", COUNTRY, mut reader, mut table)?
         let (subtype, name) = (column_of(table, "subtype")?, column_of(table, "name")?)
         for i in 0..table.rows.len() {
             let kind: Kind = match text_at(table, i, subtype) {
