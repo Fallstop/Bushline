@@ -31,10 +31,12 @@ priv fn crossings(grid: net.Grid, a: net.Place, b: net.Place, rows: bool, mut ou
 /// Whether a line lies in one tile, as most do, and has no point twice in a row.
 priv fn in_one_tile(grid: net.Grid, line: [net.Place]) -> bool {
     let low = grid.corner(grid.key(line[0]))
+    let (left, bottom, side) = (low.x.to_i64(), low.y.to_i64(), grid.tile.to_i64())
     let inside = true
     for i in 1..line.len() {
         let p = line[i]
-        inside = inside && p.x >= low.x && p.x - low.x < grid.tile && p.y >= low.y && p.y - low.y < grid.tile && p != line[i - 1]
+        let (x, y) = (p.x.to_i64() - left, p.y.to_i64() - bottom)
+        inside = inside && x >= 0 && x < side && y >= 0 && y < side && p != line[i - 1]
     }
     inside
 }
