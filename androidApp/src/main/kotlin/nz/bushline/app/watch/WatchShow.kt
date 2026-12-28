@@ -35,7 +35,7 @@ class WatchShow(
             private const val GUIDE = 0
 
             fun of(route: SavedRoute) = Wish(RouteTopic.SAVED, WatchRow.id(route), WatchWords.name(route.name))
-            fun of(walk: RecordingSummary) = Wish(RouteTopic.WALKED, WatchRow.id(walk), WatchWords.name(walk.title))
+            fun of(walk: RecordingSummary) = Wish(RouteTopic.WALKED, WatchRow.id(walk), WatchWords.name(WatchRow.name(walk)))
             /** The watch has this one from its phone script, and says "Not found" if that has another edition of the guide. */
             fun of(walk: GuideRef) = Wish(GUIDE, WatchStays.id(walk.id).toInt(), WatchWords.name(walk.name))
         }

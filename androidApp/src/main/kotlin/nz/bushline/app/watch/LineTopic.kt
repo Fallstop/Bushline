@@ -1,6 +1,5 @@
 package nz.bushline.app.watch
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,6 +31,9 @@ internal class LineTopic(
     private val wake: (news: Boolean) -> Unit,
 ) : WatchTopic {
     private var question: WatchMessage? = null
+    /** What the script was last told, and how far that has come. */
+    private var said: ByteArray? = null
+    private val way = MutableStateFlow(OWED)
     private var heardAt = clock()
     private var later: Job? = null
     private val pieces = Channel<ByteArray>(4 * PIECES, BufferOverflow.DROP_OLDEST)
@@ -48,8 +50,12 @@ internal class LineTopic(
     init { visit.launch { work() } }
 
     override fun heard(type: Int, body: ByteArray) {
-        // What this app says to the script is heard here too, as the watch passes it on.
         if (type and WatchLink.APP.inv() != ASK_LINE) heardAt = clock()
+        // What this app says to the script is heard here too, as the watch passes it on.
+        if (type == ASK_LINE && body.contentEquals(said)) {
+            question = null
+            way.value = PASSED
+        }
         if (type != ASK_LINE or WatchLink.APP) return
         when (body.firstOrNull()?.toInt()) {
             HAVE -> list.value = gifts(body)
@@ -165,12 +171,18 @@ internal class LineTopic(
         settled += gift
     }
 
-    /** Comes back once the watch has it. */
+    /** Comes back once the watch has passed it on. It does not if it has something else to do just then, so it is told again, a few times. */
     private suspend fun say(body: ByteArray) {
-        val taken = CompletableDeferred<Unit>()
-        question = WatchMessage(WatchLink.TELL_LINE, body) { question = null; taken.complete(Unit) }
-        wake(false)
-        taken.await()
+        said = body
+        way.value = OWED
+        repeat(TRIES) { tries ->
+            // It can be passed on, and the next word be due, before this phone hears that the watch took it.
+            question = WatchMessage(WatchLink.TELL_LINE, body) { if (question === it) { question = null; way.value = TAKEN } }
+            wake(false)
+            way.first { it != OWED }
+            if (withTimeoutOrNull(PASS_MS shl tries) { way.first { it == PASSED } } != null) return
+            way.value = OWED
+        }
     }
 
     private companion object {
@@ -180,6 +192,10 @@ internal class LineTopic(
         const val DONE: Byte = 2
         const val HAVE = 0
         const val PIECE = 1
+        // How far a word to the script has come.
+        const val OWED = 0
+        const val TAKEN = 1
+        const val PASSED = 2
         /** What comes before the bytes of a piece. */
         const val HEAD = 9
         const val GIFT = 13
@@ -194,6 +210,8 @@ internal class LineTopic(
         const val DOUBTS = 3
         const val LIST_MS = 10_000L
         const val PIECE_MS = 5_000L
+        /** Twice as long after each. */
+        const val PASS_MS = 1_200L
 
         fun gifts(body: ByteArray) = (1..body.size - GIFT step GIFT).map {
             Gift(WatchLink.int(body, it), body[it + 4].toInt(), WatchLink.int(body, it + 5), WatchLink.int(body, it + 9))

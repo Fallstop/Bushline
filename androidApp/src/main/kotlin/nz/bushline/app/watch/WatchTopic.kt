@@ -8,6 +8,8 @@ internal class WatchMessage(val type: Int, val body: ByteArray, private val then
         /** That a request of [type] is not answered, and why (pebble/docs/formats.md, "Messages"). */
         fun sorry(type: Int, why: Int, then: (WatchMessage) -> Unit) = WatchMessage(WatchLink.TELL_SORRY, byteArrayOf(type.toByte(), why.toByte()), then)
 
+        /** It takes too long, and may be there when it is asked for again. */
+        const val NO_ANSWER = 0
         const val NO_WAY = 4
         const val GONE = 5
         const val ON_PHONE = 8

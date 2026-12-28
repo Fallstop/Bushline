@@ -22,6 +22,8 @@ internal object WristThings {
 
     fun walkId(started: Long) = "$MARK$started"
     fun routeId(id: Int) = "$MARK%08x".format(id)
+    /** The id that [routeId] was made of, or null. */
+    fun routeOf(id: String): Int? = id.removePrefix(MARK).takeIf { it != id && it.length == 8 }?.toUIntOrNull(16)?.toInt()
     fun isOne(id: String) = id.startsWith(MARK)
 
     /** Writes [walk] to [file] as a recording that has ended, with nothing left to sync. */

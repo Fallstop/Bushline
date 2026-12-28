@@ -120,8 +120,8 @@ class LineTest {
             }
             phone.opens().waits()
             val case = "$how at message $at"
-            // What is lost is asked for again in the same visit, unless nobody can know that it was.
-            if (how == "lost") assertEquals(case, 2, phone.walks.size + phone.routes.size)
+            // What is lost is said or asked for again in the same visit.
+            if (how == "lost") assertEquals(case, 2 to setOf(started, 5), phone.walks.size + phone.routes.size to script.has(phone.store.number!!))
             if (how.startsWith("killed")) phone = Phone(this, script) else phone.closes().relay = { true }
             phone.opens().waits()
             assertEquals(case, listOf("Loop" to 300) to listOf("Ridge"), phone.walks to phone.routes)
@@ -263,9 +263,27 @@ class LineTest {
 
     @Test fun aScriptThatKnowsNothingOfItIsAskedThreeTimes() = runTest {
         val phone = Phone(this, FakeScript())
-        phone.relay = { false }
+        phone.script.deaf = true
         phone.opens().waits(3_600_000)
         assertEquals(3, phone.lines.size)
+        // A watch that passes nothing on is told each time again, and then left alone too.
+        phone.closes().relay = { false }
+        phone.sent.clear()
+        phone.opens().waits(3_600_000)
+        assertEquals(9, phone.lines.size)
+    }
+
+    @Test fun theNextWordWaitsUntilTheLastOneIsPassedOn() = runTest {
+        val phone = Phone(this, FakeScript(*Array(5) { FakeScript.walk(started + it * 1000, "Walk $it") }))
+        // The watch passes one on in 50 ms, and drops what comes before that is done.
+        var last = -100L
+        var free = true
+        phone.relay = { free }
+        phone.take = { type -> if (type == 0xcb) { free = currentTime - last >= 50; last = currentTime }; Sent.TAKEN }
+        phone.opens().waits(3_000)
+        assertEquals(5, phone.walks.size)
+        assertEquals(phone.lines.distinct(), phone.lines)
+        assertEquals(5, phone.script.has(phone.store.number!!).size)
     }
 
     @Test fun allElseGoesFirst() = runTest {

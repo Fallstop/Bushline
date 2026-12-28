@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import nz.bushline.shared.doc.GuideRef
 import nz.bushline.shared.geo.LatLon
+import nz.bushline.shared.plan.RecordingSummary
 import nz.bushline.shared.plan.SavedRoute
 import org.junit.Assert.*
 import org.junit.Test
@@ -90,7 +91,7 @@ class LibraryOnTheWristTest {
         never.ask(0x44, "02"); never.ask(0x46, "0407000000")
         advanceTimeBy(5_900)
         // The script's own list can be there, and a route is ready the next time.
-        assertEquals(listOf("cf 0608", "cf 0405"), never.all())
+        assertEquals(listOf("cf 0600", "cf 0405"), never.all())
     }
 
     @Test fun routesOfTheLibraryAreAnsweredAsTheOthers() = runTest {
@@ -105,7 +106,7 @@ class LibraryOnTheWristTest {
         phone.ask(0x43, "0301000000")
         assertEquals(listOf("c3"), phone.all().map { it.take(2) })
         advanceTimeBy(5_900)
-        assertEquals(listOf("cf 0608"), phone.all())
+        assertEquals(listOf("cf 0600"), phone.all())
     }
 
     @Test fun aFaultCostsItsAnswerAndNothingElse() = runTest {
@@ -130,6 +131,9 @@ class LibraryOnTheWristTest {
     @Test fun whatIsShownIsSaidByItsIdAndName() {
         assertEquals("01" + WatchLink.bytes(4).putInt(WatchRow.id(SavedRoute("r1", "", emptyList(), emptyList(), 0, 0))).array().toHexString() + "084b65706c65722031", wish.bytes().toHexString())
         assertEquals(golden(0xcc).drop(10), wish.bytes().toHexString().drop(10))
+        // A walk by the name that its row has.
+        val walk = RecordingSummary("w", "Hooker Valley, Sat 27 Dec", 1_766_965_120_000, 1_766_975_120_000, emptyList(), true)
+        assertEquals("0480bf51690d" + "Hooker Valley".toByteArray().toHexString(), WatchShow.Wish.of(walk).bytes().toHexString())
         val guide = WatchShow.Wish.of(GuideRef("doc:walk:7", null, "Āwhina Track", null, null, null, 0, 0)).bytes().toHexString()
         assertEquals("00" + WatchLink.bytes(4).putInt(WatchStays.id("doc:walk:7").toInt()).array().toHexString(), guide.take(10))
     }

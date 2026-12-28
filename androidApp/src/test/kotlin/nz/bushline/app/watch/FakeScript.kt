@@ -15,6 +15,8 @@ class FakeScript(vararg things: Thing) {
     val things = things.toMutableList()
     private val told = HashMap<Int, MutableSet<Int>>()
     private var library = 0
+    /** It is of a version that knows nothing of all this. */
+    var deaf = false
     /** Changes a piece on its way. */
     var garble: (ByteArray) -> ByteArray = { it }
 
@@ -22,7 +24,7 @@ class FakeScript(vararg things: Thing) {
     fun offers() = listOf(list())
 
     /** [body] is what Bushline says, without its type. */
-    fun answer(body: ByteArray): List<ByteArray> = when (body[0].toInt()) {
+    fun answer(body: ByteArray): List<ByteArray> = if (deaf) emptyList() else when (body[0].toInt()) {
         0 -> { library = WatchLink.int(body, 1); offers() }
         1 -> {
             val thing = things.firstOrNull { it.id == WatchLink.int(body, 1) }

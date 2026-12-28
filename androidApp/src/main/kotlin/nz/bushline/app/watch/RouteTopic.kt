@@ -39,8 +39,7 @@ internal class RouteTopic(
                 library.route(from, id)
             }
             answer = when (route) {
-                // It is ready the next time.
-                null -> sorry(WatchMessage.ON_PHONE)
+                null -> sorry(WatchMessage.NO_ANSWER)
                 is WalkRoute.None -> sorry(route.why)
                 is WalkRoute.Found -> if (HEAD + route.blob.size > room()) sorry(WatchMessage.NO_WAY)
                     else WatchMessage(WatchLink.TELL_ROUTE, body.copyOf(HEAD) + route.blob, ::given)

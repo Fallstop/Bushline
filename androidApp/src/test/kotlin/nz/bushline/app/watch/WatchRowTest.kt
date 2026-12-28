@@ -1,5 +1,6 @@
 package nz.bushline.app.watch
 
+import nz.bushline.app.library.WristThings
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Nztm
 import nz.bushline.shared.geo.NztmPoint
@@ -54,5 +55,8 @@ class WatchRowTest {
         // CRC-32's own test.
         assertEquals(0xcbf43926.toInt(), route("123456789"))
         assertEquals(1, route(""))
+        // One that came from the watch has the script's id, so that it is not there twice while the script has it too.
+        assertEquals(0x89abcdef.toInt(), route(WristThings.routeId(0x89abcdef.toInt())))
+        assertEquals(5, route(WristThings.routeId(5)))
     }
 }

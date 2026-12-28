@@ -1,5 +1,6 @@
 package nz.bushline.app.watch
 
+import nz.bushline.app.library.WristThings
 import nz.bushline.shared.geo.LatLon
 import nz.bushline.shared.geo.Nztm
 import nz.bushline.shared.plan.RecordingSummary
@@ -30,8 +31,8 @@ class WatchRow(val id: Int, private val kind: Int, private val start: LatLon?, v
         private const val NAME = 43
         private val DAYS = Regex("""^(.*), ((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+ (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:, \d\d:\d\d)?)$""")
 
-        /** What the watch knows a saved route by. Never 0. */
-        fun id(route: SavedRoute): Int = CRC32().run {
+        /** What the watch knows a saved route by: one that came from there by the id that it has there. Never 0 for the others. */
+        fun id(route: SavedRoute): Int = WristThings.routeOf(route.id) ?: CRC32().run {
             update(route.id.toByteArray())
             value.toInt().takeIf { it != 0 } ?: 1
         }
@@ -58,6 +59,9 @@ class WatchRow(val id: Int, private val kind: Int, private val start: LatLon?, v
             val start = walk.index?.outline?.firstOrNull()?.firstOrNull() ?: walk.runs.firstOrNull()?.firstOrNull()?.at
             return WatchRow(id(walk), RECORDED, start, name, note)
         }
+
+        /** The name of [walk] as its row has it. */
+        fun name(walk: RecordingSummary): String = parted(walk).first
 
         /** The name of a walk, and the day if that is at the end of it, as in those that a watch recorded. */
         private fun parted(walk: RecordingSummary): Pair<String, String?> {
