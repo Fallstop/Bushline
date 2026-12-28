@@ -1,7 +1,8 @@
 namespace app
 
 // What Java, MapLibre and this library's own threads hold by a number. A handle that is 0, or whose value was taken back,
-// names nothing, whoever still uses it.
+// names nothing, whoever still uses it. `key` is `std.hot.box_key` of the value's type: a constant, as it is a hash that would
+// be worked out again for each call.
 
 /// The handle of a box that any thread may open, or 0 when there is no room for one, and then `spare` disposes of the value.
 priv fn box_shared<T: std.Portable + std.Storable + ?Discard>(move value: T, spare: |move T| -> ()) -> u64 {
@@ -16,9 +17,11 @@ priv fn box_shared<T: std.Portable + std.Storable + ?Discard>(move value: T, spa
 
 /// What `share` makes of the value, or nothing for a handle that names none. Another thread may hold the box for as long as
 /// that takes: it is waited for, not mistaken for a handle that is gone. So `share` must be quick, and must not trap.
-priv fn box_share<T: std.Storable + ?Discard, R: ?Discard>(handle: u64, share: |T| -> R) -> Option<R> needs { Pthread } {
+priv fn box_share<T: std.Storable + ?Discard, R: ?Discard>(handle: u64, key: std.hot.BoxKey<T>, share: |T| -> R) -> Option<R>
+    needs { Pthread }
+{
     loop {
-        match std.hot.try_box_lease<T>(handle, std.hot.box_key<T>()) {
+        match std.hot.try_box_lease(handle, key) {
             .Claimed((lease, held)) => {
                 let mine = share(held)
                 std.hot.box_restore(move lease, move held)
@@ -31,9 +34,9 @@ priv fn box_share<T: std.Storable + ?Discard, R: ?Discard>(handle: u64, share: |
 }
 
 /// Take the value back, and with it the handle.
-priv fn box_end<T: std.Storable + ?Discard>(handle: u64) -> Option<T> needs { Pthread } {
+priv fn box_end<T: std.Storable + ?Discard>(handle: u64, key: std.hot.BoxKey<T>) -> Option<T> needs { Pthread } {
     loop {
-        match std.hot.try_box_lease<T>(handle, std.hot.box_key<T>()) {
+        match std.hot.try_box_lease(handle, key) {
             .Claimed((lease, held)) => {
                 std.hot.box_retire(move lease)
                 return .Some(move held)

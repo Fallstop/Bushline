@@ -11,6 +11,8 @@ priv shareable extern service NetCalls {
     fn snap(env: u64, network: u64, lat: f64, lon: f64, within: f64) -> u64 = "topo_java_net_snap"
 }
 
+priv const NETWORK_KEY: std.hot.BoxKey<Shared<Mutex<net.Session>>> = std.hot.box_key<Shared<Mutex<net.Session>>>()
+
 /// A network from the start of its file, at least the header. A handle, or 0.
 @export("Java_nz_bushline_app_topo_NetNative_open")
 pub fn java_net_open(env: u64, _object: u64, head: u64) -> u64 {
@@ -102,12 +104,12 @@ pub fn topo_java_net_snap(env: u64, network: u64, lat: f64, lon: f64, within: f6
 
 @export("Java_nz_bushline_app_topo_NetNative_close")
 pub fn java_net_close(_env: u64, _object: u64, network: u64) {
-    provide { Pthread } { if box_end<Shared<Mutex<net.Session>>>(network) is .Some(s) { Shared.release_mutex(move s) } }
+    provide { Pthread } { if box_end(network, NETWORK_KEY) is .Some(s) { Shared.release_mutex(move s) } }
 }
 
 /// Do something with a network, or nothing for one that is closed. It is held by a share, so it may be closed meanwhile.
 priv fn net_with<R>(network: u64, work: |mut net.Session| -> R) -> Option<R> needs { Pthread } {
-    match box_share<Shared<Mutex<net.Session>>, Shared<Mutex<net.Session>>>(network, { s => s.share() }) {
+    match box_share(network, NETWORK_KEY, { s => s.share() }) {
         .Some(s) => {
             let done = s.with_mutex(work)
             Shared.release_mutex(move s)

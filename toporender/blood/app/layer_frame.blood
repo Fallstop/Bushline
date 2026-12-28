@@ -19,6 +19,8 @@ priv linear struct Stage {
     writing: Shared<Mutex<bool>>
 }
 
+priv const STAGE_KEY: std.hot.BoxKey<Stage> = std.hot.box_key<Stage>()
+
 priv fn stage_new() -> Stage {
     Stage { live: .None, short: false, unplaced: 0, timing: Timing.default(), writing: Shared.new_mutex(false) }
 }
@@ -33,7 +35,7 @@ priv fn stage_release(move s: Stage) needs { Renderer } {
 /// Do `turn` with the stage. One that traps keeps the stage: its layer has failed then, and nobody waits for it.
 priv fn stage_turn(l: Layer, turn: |mut Stage| -> ()) needs { Pthread } {
     loop {
-        match std.hot.try_box_lease<Stage>(l.stage, std.hot.box_key<Stage>()) {
+        match std.hot.try_box_lease(l.stage, STAGE_KEY) {
             .Claimed((lease, held)) => {
                 let stage = move held
                 turn(mut stage)

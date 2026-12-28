@@ -7,6 +7,8 @@ namespace app
 @derive(Copy)
 priv struct Sink { vm: Vm, object: u64, block: u64, reject: u64, repaint: u64, detail: u64 }
 
+priv const SINK_KEY: std.hot.BoxKey<Sink> = std.hot.box_key<Sink>()
+
 /// Hold on to a `TopoSink` until `sink_release`. The handle that the other functions take, or 0 for null and for an object
 /// that lacks a method.
 pub fn sink_open(e: Env, object: u64) -> u64 needs { std.Unsafe, Jni } {
@@ -22,7 +24,7 @@ pub fn sink_open(e: Env, object: u64) -> u64 needs { std.Unsafe, Jni } {
 
 /// The object and Java on this thread, or nothing if it was released or Java takes no more threads.
 priv fn sink_here(sink: u64) -> Option<(Sink, Env)> needs { std.Unsafe, Jni, Pthread } {
-    let .Some(s) = box_share<Sink, Sink>(sink) { s => s } else { return .None }
+    let .Some(s) = box_share(sink, SINK_KEY) { s => s } else { return .None }
     let .Some(e) = s.vm.join() else { return .None }
     .Some((s, e))
 }
@@ -62,12 +64,12 @@ pub fn sink_detail(sink: u64, detail: u32) needs { std.Unsafe, Jni, Pthread } {
 
 /// The calling thread, one of this library's own, is about to end.
 pub fn sink_leave(sink: u64) needs { std.Unsafe, Jni, Pthread } {
-    if box_share<Sink, Vm>(sink, { s => s.vm }) is .Some(vm) { vm.leave() }
+    if box_share(sink, SINK_KEY, { s => s.vm }) is .Some(vm) { vm.leave() }
 }
 
 /// Let go of the object, on whichever thread was the last to need it.
 pub fn sink_release(sink: u64) needs { std.Unsafe, Jni, Pthread } {
-    let .Some(s) = box_end<Sink>(sink) else { return }
+    let .Some(s) = box_end(sink, SINK_KEY) else { return }
     if s.vm.here() is .Some(e) {
         e.release(s.object)
         return

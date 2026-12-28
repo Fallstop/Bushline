@@ -105,6 +105,8 @@ priv linear struct Desk {
 /// of the render thread's part.
 priv linear struct Layer { core: Shared<Core>, desk: Shared<Mutex<Desk>>, stage: u64 }
 
+priv const LAYER_KEY: std.hot.BoxKey<Layer> = std.hot.box_key<Layer>()
+
 /// What a layer calls.
 priv bundle Around = { Renderer, AppCalls, Log, Property, Starter, Pthread, std.sys.Clock }
 
@@ -132,10 +134,10 @@ priv fn core_release(move core: Shared<Core>) needs { AppCalls } {
 }
 
 /// The layer of a handle, or nothing for one that is gone.
-priv fn layer_of(handle: u64) -> Option<Layer> needs { Pthread } { box_share<Layer, Layer>(handle) { l => layer_share(l) } }
+priv fn layer_of(handle: u64) -> Option<Layer> needs { Pthread } { box_share(handle, LAYER_KEY) { l => layer_share(l) } }
 
 /// Take a handle back. Nothing happens for one that is gone.
-priv fn layer_close(handle: u64) needs { Around } { if box_end<Layer>(handle) is .Some(l) { layer_release(move l) } }
+priv fn layer_close(handle: u64) needs { Around } { if box_end(handle, LAYER_KEY) is .Some(l) { layer_release(move l) } }
 
 priv fn layer_app(l: Layer) -> App { l.core.with { c => c.app } }
 
