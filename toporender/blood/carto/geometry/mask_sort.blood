@@ -67,7 +67,7 @@ priv fn sorter_lay(mut s: MaskSorter, mut rows: Vec<topo.Span>, mut sides: Vec<S
         rows.push(span_of(start, end))
     }
     sides.reserve(end - sides.len())
-    while sides.len() < end { sides.push(SIDE_NONE) }
+    while sides.len() < end { sides.push(no_sides()) }
     for row in 0..s.counts.len() { s.counts[row] = 0 }
     for side in s.kept {
         for row in side.low..=side.high {

@@ -46,8 +46,9 @@ priv fn make_room(r: Room, line: [topo.Ground], mut w: RoomWork, mut out: Vec<to
             for t in SOUNDINGS { if room_behind(r, between(p, q, t), way) < r.depth { shallow += 1 } }
             w.starts.push(p)
             w.middles.push(total + (k.to_f64() + 0.5) * length / n)
-            w.narrow.push(shallow >= 2)
-            any = any || shallow >= 2
+            let narrow = shallow >= 2
+            w.narrow.push(narrow)
+            any = any || narrow
         }
         total += length
     }

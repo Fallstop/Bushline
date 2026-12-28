@@ -38,10 +38,9 @@ priv struct Mask {
 priv enum MaskSorted { No, Within, Whole }
 
 /// Four sides, from `a` to `b`. Lanes to spare are not numbers, which no test accepts.
-@derive(Copy)
 priv struct SideLanes { ax: [f64; 4], ay: [f64; 4], bx: [f64; 4], by: [f64; 4] }
 
-priv const SIDE_NONE: SideLanes = SideLanes { ax: [std.f64.NAN; 4], ay: [std.f64.NAN; 4], bx: [std.f64.NAN; 4], by: [std.f64.NAN; 4] }
+priv fn no_sides() -> SideLanes { SideLanes { ax: [std.f64.NAN; 4], ay: [std.f64.NAN; 4], bx: [std.f64.NAN; 4], by: [std.f64.NAN; 4] } }
 
 /// Corners to a row and the most rows, for a shape of many sides: a test then looks at few of them.
 priv const MASK_ROW: u32 = 8

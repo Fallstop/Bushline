@@ -20,6 +20,9 @@ test "an offset copes with repeats, hairpins and rings" {
     // A square corner is mitred to an offset either way.
     let corner = plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 10.0], 1.0)[1]
     assert (corner.x - 9.0).abs() < 1e-9 && (corner.y - 1.0).abs() < 1e-9
+    // So is a sharp one, up to four of them: the way back rises 3 for every 4 it goes.
+    let sharp = plot_offset([0.0, 0.0, 10.0, 0.0, 2.0, 6.0], 1.0)[1]
+    assert (sharp.x - 7.0).abs() < 1e-9 && (sharp.y - 1.0).abs() < 1e-9
     // A hairpin is held at four offsets from its corner and never falls inwards.
     let hairpin = plot_offset([0.0, 0.0, 10.0, 0.0, 0.0, 0.5], 1.0)[1]
     assert (metres(hairpin, plot_at(10.0, 0.0)) - 4.0).abs() < 1e-6

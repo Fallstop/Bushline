@@ -91,7 +91,6 @@ priv fn bend_stroke(b: Bending, stroke: [Spot], r: Repeat, mut w: BendWork, mut 
             out.points.push(bent_point(b, w, s, y0 + (y1 - y0) * (s - s0) / (s1 - s0)))
         }
         out.points.push(bent_point(b, w, s1, y1))
-        if past1 { from = bend_close(mut out, from) }
     }
     let _ = bend_close(mut out, from)
 }
