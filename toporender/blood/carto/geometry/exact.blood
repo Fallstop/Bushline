@@ -100,8 +100,9 @@ priv fn turn(x: f64) -> (Wide, Wide) {
     }
 }
 
-/// Sine and cosine, each the nearest number to the true one.
+/// Sine and cosine, each the nearest number to the true one for any angle a map has.
 priv fn sin_cos(x: f64) -> (f64, f64) {
+    if x.abs() > 1e6 { return (x.sin(), x.cos()) }
     let (s, c) = turn(x)
     // Under this the sine is the angle but for less than half its last bit.
     (if x.abs() < 1e-8 { x } else { s.h }, c.h)

@@ -79,10 +79,16 @@ priv fn row_box(shapes: Shapes, row: Row) -> topo.Box {
 /// The point that a row is joined by: its first, or the middle of its first line.
 priv fn row_anchor(shapes: Shapes, row: Row) -> Option<topo.Ground> {
     if row.span.is_empty() { return .None }
-    if row.kind == .Points { return .Some(shapes.points[row.span.start]) }
-    let runs = row_runs(shapes, row)
-    if runs.is_empty() { return .None }
-    let line = shapes.run(runs.start)
+    let run = match row.kind {
+        .Points => return .Some(shapes.points[row.span.start])
+        .Lines => row.span.start
+        .Polygons => {
+            let rings = shapes.polygons[row.span.start]
+            if rings.is_empty() { return .None }
+            rings.start
+        }
+    }
+    let line = shapes.run(run)
     if row.kind == .Lines && line_middle(line) is .Some(p) { return .Some(p) }
     if line.is_empty() { .None } else { .Some(line[0]) }
 }

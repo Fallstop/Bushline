@@ -149,6 +149,21 @@ test "a row is drawn with what is joined to it from the nearest that is near eno
     assert scene.marks[0].z == 1 && scene.marks[0].area.max_y < 200.0 && scene.marks[1].z == 2 && scene.marks[1].area.min_y > 400.0
 }
 
+test "a row is joined by its first point or the middle of its first line, if it has one" {
+    let shapes = Shapes.new()
+    shapes.points.push(plot_at(1.0, 2.0))
+    let (line, dot) = (plot_run(mut shapes, plot([0.0, 0.0, 10.0, 0.0])), plot_run(mut shapes, plot([7.0, 7.0])))
+    let bare = plot_polygon(mut shapes, [])
+    let pond = plot_polygon(mut shapes, [plot([3.0, 4.0, 9.0, 4.0, 9.0, 8.0])])
+    let cases: [(Kind, topo.Span, Option<topo.Ground>); 6] = [
+        (.Points, span_of(0, 1), .Some(plot_at(1.0, 2.0))), (.Points, span_of(0, 0), .None), (.Lines, line, .Some(plot_at(5.0, 0.0)))
+        (.Lines, dot, .Some(plot_at(7.0, 7.0))), (.Polygons, pond, .Some(plot_at(3.0, 4.0)))
+        // The first polygon has no ring, whatever comes after it.
+        (.Polygons, topo.Span { start: bare.start, end: pond.end }, .None)
+    ]
+    for (kind, span, anchor) in cases { assert row_anchor(shapes, Row { kind, span }) == anchor }
+}
+
 test "a raster is a mark over its samples, and its plate follows the inks" {
     let sheet = plot_sheet([])
     sheet.rasters = [RasterDef { id: "none", z: 1, absorb: [0.5, 0.5, 0.5] }, RasterDef { id: "shade", z: 2, absorb: [0.5, 0.5, 0.5] }]

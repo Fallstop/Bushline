@@ -17,6 +17,9 @@ test "sines and cosines of degrees are the nearest numbers there are" {
         assert sine.to_bits() == s && cosine.to_bits() == c
     }
     assert sin_cos(0.0) == (0.0, 1.0)
+    // Past any angle of a map they are only near the true ones.
+    let (sine, cosine) = sin_cos(1.0e300)
+    assert (sine * sine + cosine * cosine - 1.0).abs() < 1e-15
 }
 
 test "the angle of a point is the nearest number there is" {
