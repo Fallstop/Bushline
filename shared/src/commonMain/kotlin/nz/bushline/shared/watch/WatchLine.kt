@@ -79,9 +79,15 @@ class WatchLine(val points: List<NztmPoint>, val breaks: List<Int> = emptyList()
         private const val LOOP_M = 50.0
         /** Bytes. */
         private const val STOP_NAME = 30
+        /** For the fixes of a phone or a watch. */
+        private const val FIX_GATE_M = 15.0
         private val BRACKETS = Regex("""\s*\([^)]*\)""")
         private val LAST_WORDS = Regex("""(?:\s+(?:to|and|of|the|via|from|-))*\s+\S*$""", RegexOption.IGNORE_CASE)
         private val LOOSE_END = Regex("[,:-]+$")
+
+        /** The line of a walk that was recorded in [runs], with a gap from each to the next. */
+        fun walked(runs: List<List<NztmPoint>>): WatchLine =
+            WatchLine(runs.flatten(), runs.runningFold(0) { at, run -> at + run.size }.drop(1).dropLast(1)).settled(FIX_GATE_M)
 
         /** [name] within [limit] bytes: without what is in brackets, then without the last words. */
         fun shorten(name: String, limit: Int): String {

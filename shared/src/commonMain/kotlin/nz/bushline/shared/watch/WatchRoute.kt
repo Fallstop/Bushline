@@ -69,7 +69,7 @@ class WatchRoute(
                 heights[low] + (heights[low + 1] - heights[low]) * (f - low)
             }
         }
-        val out = WatchWriter().u8(1).u8((if (tall.isEmpty()) 0 else 1) or (if (loop) 2 else 0)).str8(name, 40).u32(metres.roundToLong())
+        val out = WatchWriter().u8(VERSION).u8((if (tall.isEmpty()) 0 else 1) or (if (loop) 2 else 0)).str8(name, 40).u32(metres.roundToLong())
         for (figure in doubleArrayOf(climb, descent, minutes)) out.u16(minOf(65535L, figure.roundToLong()).toInt())
         out.u8(shift).i32(origin[0].toInt()).i32(origin[1].toInt()).u16(n)
         for (i in units.indices) out.zigzag(units[i] - if (i < 2) 0 else units[i - 2])
@@ -98,12 +98,31 @@ class WatchRoute(
 
         const val HEIGHTS = 128
         const val MOST_LISTED = 24
+        const val VERSION = 1
         private const val MOST_BYTES = 4096
         private const val MOST_POINTS = 900
         private const val SIMPLIFY = 5.0
 
+        /** What [encode] made. Throws an IllegalArgumentException if it is damaged. */
+        fun decode(blob: ByteArray): WatchRoute = with(WatchReader(blob)) {
+            require(u8() == VERSION) { "A route of another version" }
+            val loop = u8() and 2 != 0
+            val name = str8()
+            val figures = DoubleArray(4) { if (it == 0) u32().toDouble() else u16().toDouble() }
+            val unit = 1L shl u8()
+            val at = longArrayOf(i32().toLong(), i32().toLong())
+            val points = DoubleArray(2 * u16()) { i ->
+                at[i % 2] += zigzag() * unit
+                at[i % 2].toDouble()
+            }
+            val route = WatchRoute(name, figures[0], figures[1], figures[2], figures[3], loop, points, List(u8()) { i16().toDouble() },
+                List(u8()) { Stop(u32().toDouble(), u8(), u32(), str8()) }, List(u8()) { Mark(u32().toDouble(), u32().toDouble(), u8()) })
+            require(left == 0) { "There is more than a route" }
+            route
+        }
+
         /** Metres along to each point, scaled to [metres] in all. hypot may differ from engine to engine; this may not. */
-        private fun alongs(xy: DoubleArray, metres: Double): DoubleArray {
+        internal fun alongs(xy: DoubleArray, metres: Double): DoubleArray {
             val all = DoubleArray(xy.size / 2)
             for (i in 1 until all.size) {
                 val dx = xy[2 * i] - xy[2 * i - 2]
