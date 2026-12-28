@@ -74,7 +74,8 @@ priv fn plot_scaled(k: f64) -> (Scene, Vec<f64>) fails { SourceError, StyleError
 
 test "at half the scale all is the same on paper and twice as far apart on the ground" {
     let ((one, near), (two, far)) = (plot_scaled(1.0)?, plot_scaled(2.0)?)
-    assert far == times(near, 2.0)
+    // Names reach 10 mm further than the rest, and the rivers they lie along 5 more.
+    assert near == [8.0, 8.0, 8.0, 8.0, 18.0, 23.0] && far == times(near, 2.0)
     // Every one of the 14 draws has left a mark.
     for class in 0u32..14 { assert one.marks.view_of().any { m => m.class == class } }
     assert two.marks.len() == one.marks.len()

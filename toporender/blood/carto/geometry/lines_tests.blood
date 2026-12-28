@@ -17,6 +17,11 @@ test "a short line stretches about its middle" {
     assert metres(slope[0], plot_at(-1.5, -2.0)) < 1e-9 && metres(slope[1], plot_at(4.5, 6.0)) < 1e-9
 }
 
+test "a line comes round if it ends where it began and has been somewhere" {
+    assert comes_round(plot([0.0, 0.0, 5.0, 0.0, 5.0, 5.0, 0.0, 0.0])) && !comes_round(plot([0.0, 0.0, 5.0, 0.0, 5.0, 5.0, 0.0, 5.0]))
+    assert !comes_round(plot([0.0, 0.0, 5.0, 0.0, 0.0, 0.0]))
+}
+
 test "an offset copes with repeats, hairpins and rings" {
     // A repeated point makes no spike.
     for p in plot_offset([0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 20.0, 0.0], 1.0) { assert (p.y - 1.0).abs() < 1e-9 }

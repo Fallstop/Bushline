@@ -49,6 +49,25 @@ test "a line that moves out does not turn back in a notch" {
     let (c, (s, t)) = (0.4 * 0.5f64.sqrt(), sin_cos(18.0 * DEGREE))
     assert is_near(out[12..15], [9.0 + 3.0 / 13.0, 0.4, 10.0 - c, c, 10.0 - 0.4 * t, 0.3 + 0.4 * s])
     assert is_near(out[out.len() - 1..], [20.0, 0.7])
+    // Round a ring it is the same wherever the ring begins, be it in the notch.
+    let (whole, notched) = (plot([0.0, 0.0, 10.0, 0.0, 10.0, 0.3, 20.0, 0.3, 20.0, -0.5, 0.0, -0.5, 0.0, 0.0]), plot([
+        10.0, 0.3, 20.0, 0.3, 20.0, -0.5, 0.0, -0.5, 0.0, 0.0, 10.0, 0.0, 10.0, 0.3
+    ]))
+    let ring = plot_rays([whole.clone()])
+    let (one, two) = (plot_room(whole, ring, ring), plot_room(notched, ring, ring))
+    assert one.len() == two.len()
+    for p in one { assert two.view_of().any { q => metres(p, q) < 1e-9 } }
+}
+
+test "a line moves only where most of it is narrow" {
+    // A wall faces it from 15 to 25, and a stray post at 32.
+    let rays = plot_rays([plot([25.0, -0.5, 15.0, -0.5]), plot([32.6, -0.5, 32.0, -0.5])])
+    let out = plot_room(plot([0.0, 0.0, 40.0, 0.0]), rays, rays)
+    assert out.len() == 51
+    for p in out {
+        if p.x < 14.0 || p.x > 26.0 { assert p.y == 0.0 }
+        if p.x > 16.0 && p.x < 24.0 { assert p.y == 0.4 }
+    }
 }
 
 test "a line that lies askew moves out as a straight one does" {
@@ -177,18 +196,24 @@ test "a marker at the seam of a ring is smoothed across it" {
     // It comes from (4, 0) and goes to (0, 4).
     let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
     assert scene.stamps.len() == 1 && scene.stamps[0].angle == (-0.75 * std.f64.PI).to_f32()
+    // A line that ends where it began has no seam: at its start it goes north.
+    let lines = plot_table("db.areas", [])
+    add_line_row(mut lines, [0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 0.0], [])
+    assert plot_with(Kit.of(sheet, [], [])?, [lines], [])?.stamps[0].angle == (-0.5 * std.f64.PI).to_f32()
 }
 
 test "a marker inside a narrow polygon shrinks to its room" {
     let areas = plot_table("db.areas", [])
-    for high in [3.0f64, 4.02, 9.0] { add_area_row(mut areas, [0.0, 0.0, 40.0, 0.0, 40.0, high, 0.0, high, 0.0, 0.0], []) }
-    let teeth = MarkersDef { symbol: "dot", placement: .Center, inward: .Some(4.0) }
-    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth)])])
+    for high in [3.0f64, 4.02, 9.0] { add_area_row(mut areas, [0.0, high, 40.0, high, 40.0, 0.0, 0.0, 0.0, 0.0, high], []) }
+    let teeth = MarkersDef { symbol: "dot", interval: 1000.0, start: .Some(20.0), inward: .Some(4.0) }
+    let sheet = plot_sheet([plot_layer("teeth", "db.areas", [plot_markers(1, teeth.clone()), plot_markers(2, MarkersDef { offset: 0.5, ..teeth })])])
     sheet.symbols = [Named { name: "dot", value: SymbolDef { parts: [PartDef { shape: .Rect { x: -1.0, y: 0.0, w: 2.0, h: 4.0 }, fill: .Some("red") }] } }]
     let scene = plot_with(Kit.of(sheet, [], [])?, [areas], [])?
     // Of the 4 it is deep there are 3 behind it, less what is kept free.
-    assert scene.stamps.len() == 3 && scene.stamps[0].scale == ((3.0 - MARKER_GAP) / 4.0).to_f32()
-    assert (scene.stamps[1].scale.to_f64() - 3.97 / 4.0).abs() < 1e-6 && scene.stamps[2].scale == 1.0
+    // One that stands 0.5 outside has that much more.
+    assert scene.stamps.len() == 6 && scene.stamps[0].scale == ((3.0 - MARKER_GAP) / 4.0).to_f32()
+    assert (scene.stamps[1].scale.to_f64() - 3.45 / 4.0).abs() < 1e-6
+    assert (scene.stamps[2].scale.to_f64() - 3.97 / 4.0).abs() < 1e-6 && scene.stamps[4].scale == 1.0
 }
 
 test "a name runs along its river from left to right" {

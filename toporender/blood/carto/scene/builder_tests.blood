@@ -123,11 +123,13 @@ test "a symbol is moved as it is turned, and takes the room of its furthest corn
     let huts = plot_table("db.huts", [])
     add_point_row(mut huts, 100.0, 100.0, [])
     let hut = MarkerDef { symbol: "dot", scale: 2.0, angle: .Some("90"), offset: Spot { x: 3.0, y: 0.0 } }
-    let sheet = plot_sheet([plot_layer("huts", "db.huts", [DrawDef { z: 1, what: .Marker(hut) }])])
+    let below = MarkerDef { offset: Spot { x: 0.0, y: 3.0 }, ..hut.clone() }
+    let sheet = plot_sheet([plot_layer("huts", "db.huts", [DrawDef { z: 1, what: .Marker(hut) }, DrawDef { z: 2, what: .Marker(below) }])])
     sheet.symbols = [plot_dot_symbol()]
     let kit = Kit.of(sheet, [], [])?
     let scene = plot_with(kit, [huts], [])?
-    // Its right is now south.
+    // Its right is now south, and what was below it west.
+    assert metres(scene.stamps[1].at, plot_at(97.0, 100.0)) < 1e-9
     let (at, reach) = (scene.stamps[0].at, kit.radii[0] * 2.0 + 0.2)
     assert metres(at, plot_at(100.0, 97.0)) < 1e-9 && scene.stamps[0].angle == (std.f64.PI / 2.0).to_f32() && scene.stamps[0].scale == 2.0
     assert scene.marks[0].area == plot_box(at.x - reach, at.y - reach, at.x + reach, at.y + reach)
@@ -201,10 +203,10 @@ test "the nearest is found by every part of its shape, and the first of two as n
     let shapes = Shapes.new()
     // 5 m to the left of the middle of a slope, and on its end.
     let slope = Row { kind: .Lines, span: plot_run(mut shapes, plot([90.0, 90.0, 1.0, 2.0, 31.0, 42.0])) }
-    let pond = Row { kind: .Polygons, span: plot_polygon(mut shapes, [plot([0.0, 0.0, 12.0, 0.0, 0.0, 9.0])]) }
+    let pond = Row { kind: .Polygons, span: plot_polygon(mut shapes, [plot([1.0, 1.0, 13.0, 1.0, 1.0, 10.0])]) }
     assert (row_distance(shapes, slope, plot_at(12.0, 25.0)) - 5.0).abs() < 1e-9 && row_distance(shapes, slope, plot_at(31.0, 42.0)) == 0.0
-    assert row_distance(shapes, pond, plot_at(3.0, 4.0)) == 0.0 && row_distance(shapes, pond, plot_at(3.0, -4.0)) == 4.0
-    assert (row_distance(shapes, pond, plot_at(9.0, 8.5)) - 5.0).abs() < 1e-9
+    assert row_distance(shapes, pond, plot_at(4.0, 5.0)) == 0.0 && row_distance(shapes, pond, plot_at(4.0, -3.0)) == 4.0
+    assert (row_distance(shapes, pond, plot_at(10.0, 9.5)) - 5.0).abs() < 1e-9
     let (roads, signs) = (plot_table("db.roads", []), plot_table("db.signs", ["name"]))
     add_line_row(mut roads, [100.0, 100.0, 200.0, 100.0], [])
     for (y, name) in [(130.0f64, "none"), (90.0, "first"), (110.0, "second"), (112.0, "third")] { add_point_row(mut signs, 150.0, y, [.Text(name.clone())]) }
