@@ -1,0 +1,211 @@
+namespace app
+
+// A layer, and what the app's threads do with it. The render thread's part is in layer_frame.blood.
+
+/// What a layer is made with.
+priv struct Settings {
+    /// GPU bytes for the tiles of each pack, and for drawn cells.
+    tile_bytes: u64
+    cell_bytes: u64
+    /// Device pixels to one of the map's own.
+    density: f32
+    /// Where compiled pipelines are kept between launches. Empty for nowhere.
+    dir: str
+    /// No cells are kept, for comparison.
+    direct: bool
+    /// A line of frame timings every second, and one for each slow frame.
+    log: bool
+    /// Wait for the GPU after drawing cells and log how long each batch took. That stalls frames, so it is for measuring what
+    /// a cell costs, not how smoothly frames come.
+    gpu: bool
+}
+
+/// What every thread of a layer may look at. The workers keep it until they end, and the last to let go releases the app.
+priv struct Core {
+    app: App
+    settings: Settings
+    /// Whether the camera is still changing.
+    moving: Atomic<bool>
+    /// Tiles come from local storage only.
+    offline: Atomic<bool>
+    failed: Atomic<bool>
+}
+
+/// The numbers of `topo_layer_stats`.
+@derive(Copy, Default) @repr(C)
+pub struct LayerStats {
+    pub frames: u64
+    pub cells: u64
+    /// Milliseconds the last frame spent on drawing cells, and the most that one did since the last reading.
+    pub prepare_ms: f64
+    pub worst_prepare_ms: f64
+    /// GPU bytes in tiles and in cells.
+    pub tile_bytes: u64
+    pub cell_bytes: u64
+    /// Cells on screen, and tiles that the view lacks.
+    pub quads: u32
+    pub missing: u32
+    /// Not 0 when the overview is on show, when the view is too wide to draw, and once the layer has failed for good.
+    pub overview: u32
+    pub too_wide: u32
+    pub failed: u32
+    /// What the map lacked when it was last at rest: a `topo.Detail` by its place.
+    pub detail: u32
+}
+
+/// A pack that a layer draws.
+priv linear struct LayerPack {
+    pack: Shared<topo.Pack>
+    /// The widest view it draws, ground metres per pixel.
+    max_upp: f64
+    /// The app's name for it. A worker keeps to the pack it was hired for, so its offsets never meet another file.
+    source: i32
+}
+
+/// An overview without a main pack draws nothing.
+priv linear struct LayerPacks { main: Option<LayerPack>, overview: Option<LayerPack> }
+
+priv fn packs_share(p: LayerPacks) -> LayerPacks { LayerPacks { main: slot_share(p.main), overview: slot_share(p.overview) } }
+
+priv fn packs_release(move p: LayerPacks) {
+    let LayerPacks { main, overview } = move p
+    slot_release(move main)
+    slot_release(move overview)
+}
+
+priv fn slot_share(slot: Option<LayerPack>) -> Option<LayerPack> {
+    match slot {
+        .Some(p) => .Some(LayerPack { pack: p.pack.share(), max_upp: p.max_upp, source: p.source })
+        .None => .None
+    }
+}
+
+priv fn slot_release(move slot: Option<LayerPack>) {
+    match move slot {
+        .Some(p) => {
+            let LayerPack { pack, .. } = move p
+            Shared.release(move pack)
+        }
+        .None => {}
+    }
+}
+
+/// What the app's threads and the render thread hand each other. It is held for moments only and never while a frame is
+/// drawn, so the app does not wait for one.
+priv linear struct Desk {
+    packs: LayerPacks
+    /// The packs are not those that the render thread last took.
+    changed: bool
+    /// Ask again for tiles that could not be had.
+    retry: bool
+    stats: LayerStats
+}
+
+/// A layer by reference. The app's handle, each host of MapLibre's and each call under way have one. `stage` is the handle
+/// of the render thread's part.
+priv linear struct Layer { core: Shared<Core>, desk: Shared<Mutex<Desk>>, stage: u64 }
+
+/// What a layer calls.
+priv bundle Around = { Renderer, AppCalls, Log, Property, Starter, Pthread, std.sys.Clock }
+
+/// A layer that draws nothing yet, over the handle of a new `Stage`. Both go with the last reference to it.
+priv fn layer_new(app: App, move settings: Settings, stage: u64) -> Layer {
+    let core = Core { app, settings: move settings, moving: Atomic.new(false), offline: Atomic.new(false), failed: Atomic.new(false) }
+    let desk = Desk { packs: LayerPacks { main: .None, overview: .None }, changed: false, retry: false, stats: LayerStats.default() }
+    Layer { core: Shared.new(move core), desk: Shared.new_mutex(move desk), stage }
+}
+
+priv fn layer_share(l: Layer) -> Layer { Layer { core: l.core.share(), desk: l.desk.share(), stage: l.stage } }
+
+priv fn layer_release(move l: Layer) needs { Around } {
+    let Layer { core, desk, stage } = move l
+    Shared.release_mutex_with(move desk) { move d =>
+        let Desk { packs, .. } = move d
+        packs_release(move packs)
+        if std.hot.try_box_into_inner<Stage>(stage) is .Some(s) { stage_release(move s) }
+    }
+    core_release(move core)
+}
+
+priv fn core_release(move core: Shared<Core>) needs { AppCalls } {
+    Shared.release_with(move core) { move c => AppCalls.release(c.app) }
+}
+
+/// The handle of a box that any thread may open, or 0 when there is no room for one, and then `spare` disposes of the value.
+priv fn box_shared<T: std.Portable + std.Storable + ?Discard>(move value: T, spare: |move T| -> ()) -> u64 {
+    match std.hot.try_box_new_shared(move value) {
+        .Ok(handle) => handle
+        .Err(back) => {
+            spare(move back)
+            0
+        }
+    }
+}
+
+/// The layer of a handle, or nothing for one that is gone. Another thread may hold the box for as long as it takes to share
+/// what is in it: that is waited for, not mistaken for a handle that is gone.
+priv fn layer_of(handle: u64) -> Option<Layer> needs { Pthread } {
+    loop {
+        match std.hot.try_box_lease<Layer>(handle, std.hot.box_key<Layer>()) {
+            .Claimed((lease, held)) => {
+                let mine = layer_share(held)
+                std.hot.box_restore(move lease, move held)
+                return .Some(move mine)
+            }
+            .Invalid => return .None
+            .Busy => { let _ = Pthread.yield_now() }
+        }
+    }
+}
+
+/// Take a handle back. Nothing happens for one that is gone.
+priv fn layer_close(handle: u64) needs { Around } {
+    loop {
+        match std.hot.try_box_lease<Layer>(handle, std.hot.box_key<Layer>()) {
+            .Claimed((lease, held)) => {
+                std.hot.box_retire(move lease)
+                layer_release(move held)
+                return
+            }
+            .Invalid => return
+            .Busy => { let _ = Pthread.yield_now() }
+        }
+    }
+}
+
+priv fn layer_app(l: Layer) -> App { l.core.with { c => c.app } }
+
+priv fn layer_failed(l: Layer) -> bool { l.core.with { c => c.failed.load(.Acquire) } }
+
+/// Stop drawing for good, and say why once.
+priv fn layer_fail(l: Layer, why: str) needs { AppCalls, Log } {
+    if l.core.with({ c => c.failed.swap(true, .AcqRel) }) { return }
+    Log.write(.Error, why)
+    l.desk.with_mutex { mut d => d.stats.failed = 1 }
+    AppCalls.detail(layer_app(l), .Missing)
+}
+
+/// Draw another main pack or overview, or none, from the next frame on.
+priv fn layer_set_pack(l: Layer, slot: LayerSlot, move pack: Option<LayerPack>) {
+    slot_release(l.desk.with_mutex { mut d =>
+        d.changed = true
+        match slot {
+            .Main => std.mem.replace(mut d.packs.main, move pack)
+            .Overview => std.mem.replace(mut d.packs.overview, move pack)
+        }
+    })
+}
+
+@derive(Copy)
+priv enum LayerSlot { Main, Overview }
+
+priv fn layer_retry(l: Layer) { l.desk.with_mutex { mut d => d.retry = true } }
+
+/// The numbers so far. The worst frame is the worst since the last call.
+priv fn layer_stats(l: Layer) -> LayerStats {
+    l.desk.with_mutex { mut d =>
+        let now = d.stats
+        d.stats.worst_prepare_ms = 0.0
+        now
+    }
+}

@@ -1,0 +1,75 @@
+namespace app
+
+test "a layer says once why it stops" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        assert !layer_failed(l) && layer_stats(l).failed == 0
+        layer_fail(l, "the first reason")
+        layer_fail(l, "another")
+        assert sham_told(state) == "Error: the first reason\ndetail 2"
+        assert layer_failed(l) && layer_stats(l).failed == 1
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "the numbers have the worst frame since the last reading" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let done = WireFrameDone { rendered: 3, quads: 12, tile_bytes: 100, cell_bytes: 200, missing: 4, ..WireFrameDone.default() }
+        for ms in [2.0f64, 9.0, 1.0] { let _ = stage_count(l, done, ms, false) }
+        let first = layer_stats(l)
+        assert first.frames == 3 && first.cells == 9 && first.quads == 12 && first.missing == 4
+        assert first.tile_bytes == 100 && first.cell_bytes == 200
+        assert first.prepare_ms == 1.0 && first.worst_prepare_ms == 9.0
+        let second = layer_stats(l)
+        assert second.frames == 3 && second.prepare_ms == 1.0 && second.worst_prepare_ms == 0.0
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+priv fn kit_shows(detail: u32, more: u32) -> WireFrameDone { WireFrameDone { detail, more, ..WireFrameDone.default() } }
+
+test "a detail is news only when a map at rest shows another" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        // A map is whole until it says otherwise.
+        assert !stage_count(l, kit_shows(0, 0), 1.0, false)
+        assert !stage_count(l, kit_shows(2, 0), 1.0, true)
+        assert !stage_count(l, kit_shows(2, 1), 1.0, false)
+        assert layer_stats(l).detail == 0
+        assert stage_count(l, kit_shows(2, 0), 1.0, false)
+        assert !stage_count(l, kit_shows(2, 0), 1.0, false)
+        assert layer_stats(l).detail == 2
+        assert stage_count(l, kit_shows(0, 0), 1.0, false)
+        layer_release(move l)
+    }
+    Shared.release_mutex(move state)
+}
+
+test "a handle is good until it is closed, and what else holds the layer goes on" {
+    let state = sham_new()
+    provide { std.sys.Clock.Test, Pthread, Sham(state) } {
+        let l = kit_layer(kit_settings())
+        let (first, second) = (kit_handle(l), kit_handle(l))
+        layer_release(move l)
+        assert layer_change(first, .Main, .Some(kit_pack(1, 50.0))) == DONE
+        layer_close(first)
+        layer_close(first)
+        assert layer_change(first, .Main, .None) == 0
+        assert (layer_with(first) { l => layer_failed(l) }) is .None
+        assert (layer_with(second) { l => layer_failed(l) }) == .Some(false)
+        assert sham_told(state) == ""
+        layer_close(second)
+        assert sham_told(state) == "release 9"
+        layer_close(0)
+        assert layer_change(0, .Main, .Some(kit_pack(1, 50.0))) == 0
+    }
+    Shared.release_mutex(move state)
+}
+
+priv fn kit_handle(l: Layer) -> u64 needs { Around } { box_shared(layer_share(l)) { move back => layer_release(move back) } }

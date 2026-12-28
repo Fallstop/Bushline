@@ -1,6 +1,6 @@
 namespace app
 
-// What crosses between the renderer and Rust, field for field as in topo-android/src/blood/ffi.rs.
+// What crosses the C interface of this library.
 
 /// What a call came to. 0 is left for a call that trapped, and for a handle that names nothing.
 priv const DONE: i32 = 1

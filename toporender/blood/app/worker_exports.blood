@@ -12,9 +12,7 @@ pub fn topo_crew_size() -> u32 { provide { std.sys.Host } { topo.crew_here().to_
 /// Read a pack from the start of its file. 0 if that is no pack a map can use.
 @export("topo_pack_open")
 pub fn topo_pack_open(head: [u8]) -> u64 {
-    let .Some(pack) = (try topo.Pack.open(head)).ok() else { return 0 }
-    // Every wider level is made from this one.
-    if !pack.entries.any({ e => e.key.level == 0 }) { return 0 }
+    let .Some(pack) = (try topo.Pack.open_map(head)).ok() else { return 0 }
     pack_box(Shared.new(move pack))
 }
 
@@ -30,9 +28,9 @@ priv fn pack_box(move pack: Shared<topo.Pack>) -> u64 {
 }
 
 @export("topo_pack_close")
-pub fn topo_pack_close(pack: u64) {
-    if std.hot.try_box_into_inner<Shared<topo.Pack>>(pack) is .Some(p) { Shared.release(move p) }
-}
+pub fn topo_pack_close(pack: u64) { pack_unbox(pack) }
+
+priv fn pack_unbox(pack: u64) { if std.hot.try_box_into_inner<Shared<topo.Pack>>(pack) is .Some(p) { Shared.release(move p) } }
 
 /// Another hold on a pack, whoever else is looking at it.
 priv fn pack_shared(pack: u64) -> Option<Shared<topo.Pack>> {
@@ -75,6 +73,16 @@ pub fn topo_shop_prepare(shop: u64, order: WireOrder, block: [u8], mut sheet: u6
     let .Ok(whole) = made else { return BAD_BLOCK }
     sheet = std.hot.box_new_shared(move whole)
     DONE
+}
+
+/// Whether a block of the shop's pack decodes, without preparing it.
+@export("topo_shop_check")
+pub fn topo_shop_check(shop: u64, block: [u8]) -> i32 {
+    let .Some(s) = std.hot.try_box_take<Shop>(shop) else { return 0 }
+    let Shop { pack, tools } = move s
+    let sound = Shared.with(pack) { p => (try tools.check(p.style, block)).is_ok() }
+    std.hot.box_put(shop, Shop { pack, tools: move tools })
+    if sound { DONE } else { BAD_BLOCK }
 }
 
 @export("topo_sheet_free")

@@ -1,0 +1,194 @@
+namespace app
+
+// The threads that fetch tiles through the app and have the renderer prepare them. Nobody waits for them, since one may be in
+// the middle of a download: when their queue closes they finish the tile in hand and go.
+
+/// After this long without a tile a worker gives back the tens of megabytes it works in. The next tile then takes it a little
+/// longer.
+priv const WORKER_REST: u64 = 10_000_000_000
+priv const CREW_MOST: u32 = 4
+/// The overview has fewer and larger tiles.
+priv const CREW_OVERVIEW: u32 = 2
+
+@derive(Copy)
+priv enum Job {
+    Prepare(WireOrder)
+    /// Sheets the renderer is done with. Giving megabytes back to the system takes a phone longer than the rest of a frame's
+    /// bookkeeping.
+    Free(u64)
+}
+
+/// An order and the sheet that came of it, or 0 where the tile could not be had.
+@derive(Copy)
+priv struct Made { order: WireOrder, sheet: u64 }
+
+/// The workers for one set of packs, as the render thread sees them.
+priv linear struct Crew { main: std.sync.Channel<Job>, overview: std.sync.Channel<Job>, made: std.sync.Channel<Made> }
+
+/// What one worker is started with.
+priv linear struct Hand {
+    core: Shared<Core>
+    pack: Shared<topo.Pack>
+    source: i32
+    number: u32
+    jobs: std.sync.Receiver<Job>
+    made: std.sync.Sink<Made>
+    /// Where the blocks lie that the renderer trapped on though they decode, for all workers of the pack. Each trap costs a
+    /// shop's memory, and the next would come to the same.
+    given_up: Shared<Mutex<Vec<u64>>>
+}
+
+/// Workers for both packs: `hands` for the main one, as many as this phone's fast cores can take beside the frame.
+priv fn crew_hire(core: Shared<Core>, packs: LayerPacks, hands: u32) -> Crew needs { Around } {
+    let crew = Crew { main: std.sync.Channel.unbounded(), overview: std.sync.Channel.unbounded(), made: std.sync.Channel.unbounded() }
+    // While this is held the queue stays open, even if the first worker does not start.
+    let made = crew.made.sink()
+    if packs.main is .Some(p) { crew_fill(core, p, crew.main, made, crew_size(hands)) }
+    if packs.overview is .Some(p) { crew_fill(core, p, crew.overview, made, std.num.min(crew_size(hands), CREW_OVERVIEW)) }
+    made.release()
+    crew
+}
+
+priv fn crew_size(hands: u32) -> u32 { std.num.clamp(hands, 1, CREW_MOST) }
+
+priv fn crew_fill(core: Shared<Core>, pack: LayerPack, jobs: std.sync.Channel<Job>, made: std.sync.Sink<Made>, count: u32)
+    needs { Around }
+{
+    let given_up = Shared.new_mutex<Vec<u64>>([])
+    jobs.with_receiver { mine =>
+        for number in 0..count {
+            let hand = Hand {
+                core: core.share(), pack: pack.pack.share(), source: pack.source, number
+                jobs: mine.share(), made: made.share(), given_up: given_up.share()
+            }
+            let handle = box_shared(move hand) { move h => hand_release(move h) }
+            Starter.worker(handle) catch { why => {
+                if std.hot.try_box_into_inner<Hand>(handle) is .Some(h) { hand_release(move h) }
+                Log.write(.Error, "tile worker not started: ${why.message()}")
+            } }
+        }
+    }
+    Shared.release_mutex(move given_up)
+}
+
+/// Whether there is anyone to do it.
+priv fn crew_order(c: Crew, order: WireOrder) -> bool {
+    let sent = if order.pack == 0 { c.main.send(.Prepare(order)) } else { c.overview.send(.Prepare(order)) }
+    sent.is_ok()
+}
+
+priv fn crew_free(c: Crew, spent: u64) needs { Renderer } { if c.main.send(.Free(spent)) is .Err(_) { Renderer.spent_free(spent) } }
+
+/// The workers go when they have finished what is in hand. What was ordered is forgotten, and so is what comes of it.
+priv fn crew_close(move c: Crew) needs { Renderer } {
+    let Crew { main, overview, made } = move c
+    main.close_drain { move job => job_forget(job) }
+    overview.close_drain { move job => job_forget(job) }
+    made.close_drain { move m => made_forget(m) }
+}
+
+priv fn job_forget(job: Job) needs { Renderer } { if job is .Free(spent) { Renderer.spent_free(spent) } }
+
+priv fn made_forget(m: Made) needs { Renderer } { if m.sheet != 0 { Renderer.sheet_free(m.sheet) } }
+
+priv fn hand_release(move h: Hand) needs { AppCalls } {
+    let Hand { core, pack, jobs, made, given_up, .. } = move h
+    jobs.release()
+    made.release()
+    Shared.release(move pack)
+    Shared.release_mutex(move given_up)
+    core_release(move core)
+}
+
+@derive(Copy)
+priv enum Next {
+    Job(Job)
+    /// Nothing came for as long as the worker cared to wait.
+    Idle
+    Closed
+}
+
+/// The oldest job, waiting for one no longer than `patience`, or for ever.
+priv fn jobs_next(jobs: std.sync.Receiver<Job>, patience: Option<u64>) -> Next {
+    let next: Result<Job, std.sync.RecvTimeoutError> = match patience {
+        .Some(ns) => jobs.recv_timeout(ns)
+        .None => match try jobs.recv() {
+            .Ok(job) => .Ok(job)
+            .Err(_) => .Err(.Closed)
+        }
+    }
+    match next {
+        .Ok(job) => .Job(job)
+        .Err(.Timeout) => .Idle
+        .Err(.Closed) => .Closed
+    }
+}
+
+/// One worker's tools: a shop of the renderer's, made when first needed and again after a trap, and room for a block.
+priv struct Bench { shop: u64, block: Vec<u8> }
+
+/// The work of one worker, until its queue closes.
+priv fn worker_run(h: Hand) needs { Renderer, AppCalls, Log } {
+    let app = h.core.with { c => c.app }
+    let bench = Bench { shop: 0, block: [] }
+    loop {
+        match jobs_next(h.jobs, if bench.shop == 0 { .None } else { .Some(WORKER_REST) }) {
+            .Job(.Free(spent)) => Renderer.spent_free(spent)
+            .Job(.Prepare(order)) => {
+                let made = Made { order, sheet: worker_make(h, app, mut bench, order) }
+                if h.made.send(made) is .Err(_) {
+                    made_forget(made)
+                    break
+                }
+                AppCalls.repaint(app)
+            }
+            .Idle => bench_close(mut bench)
+            .Closed => break
+        }
+    }
+    bench_close(mut bench)
+}
+
+priv fn bench_close(mut b: Bench) needs { Renderer } {
+    if b.shop != 0 { Renderer.shop_close(b.shop) }
+    b = Bench { shop: 0, block: [] }
+}
+
+/// The ordered tile's sheet, or 0.
+priv fn worker_make(h: Hand, app: App, mut b: Bench, order: WireOrder) -> u64 needs { Renderer, AppCalls, Log } {
+    if h.given_up.with_mutex({ mut g => g.contains(order.offset) }) { return 0 }
+    let tile = tile_of(h.source, order)
+    if !app_fetch(app, tile, mut b.block) { return 0 }
+    let shop = bench_shop(h, mut b)
+    let why = match try Renderer.prepare(shop, order, b.block) {
+        .Ok(sheet) => return sheet
+        .Err(why) => why
+    }
+    Log.write(.Warn, "${tile.text()} was not prepared: ${why.text()}")
+    if bench_blames(h, mut b, why) {
+        AppCalls.reject(app, tile, b.block)
+    } else {
+        h.given_up.with_mutex { mut g => g.push(order.offset) }
+    }
+    0
+}
+
+priv fn bench_shop(h: Hand, mut b: Bench) -> u64 needs { Renderer } {
+    if b.shop == 0 {
+        let pack = pack_box(h.pack.share())
+        b.shop = Renderer.shop_open(pack)
+        pack_unbox(pack)
+    }
+    b.shop
+}
+
+/// Whether the block on the bench is to blame for what the renderer said of it. If that was a trap, which cost the shop, then
+/// reading the block without preparing it shows.
+priv fn bench_blames(h: Hand, mut b: Bench, why: Refused) -> bool needs { Renderer } {
+    if why.status == BAD_BLOCK { return true }
+    b.shop = 0
+    let shop = bench_shop(h, mut b)
+    let .Err(read) = try Renderer.check(shop, b.block) else { return false }
+    if read.status != BAD_BLOCK { b.shop = 0 }
+    read.status == BAD_BLOCK || read.trap != ""
+}

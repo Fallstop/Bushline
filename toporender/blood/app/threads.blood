@@ -1,0 +1,56 @@
+namespace app
+
+/// `pthread_attr_t`: 56 bytes on 64-bit Linux and Android.
+@derive(Copy) @repr(C)
+pub struct ThreadShape { priv words: [u64; 8] = [0; 8] }
+
+pub shareable extern service Pthread {
+    fn create(mut thread: u64, shape: ThreadShape, entry: u64, arg: u64) -> i32 = "pthread_create"
+    fn shape_open(mut shape: ThreadShape) -> i32 = "pthread_attr_init"
+    fn shape_close(mut shape: ThreadShape) -> i32 = "pthread_attr_destroy"
+    fn shape_stack(mut shape: ThreadShape, bytes: u64) -> i32 = "pthread_attr_setstacksize"
+    fn shape_detached(mut shape: ThreadShape, state: i32) -> i32 = "pthread_attr_setdetachstate"
+    fn current() -> u64 = "pthread_self"
+    fn set_name(thread: u64, @ptr name: [u8]) -> i32 = "pthread_setname_np"
+    fn name(thread: u64, mut name: [u8]) -> i32 = "pthread_getname_np"
+    fn priority(which: i32, who: u32, nice: i32) -> i32 = "setpriority"
+    fn yield_now() -> i32 = "sched_yield"
+}
+
+priv const PTHREAD_DETACHED: i32 = 1
+/// Android gives about half of this, and an overflow is the one fault that ends the process.
+priv const THREAD_STACK: u64 = 2 << 20
+/// With the 0 at its end.
+priv const THREAD_NAME: u64 = 16
+
+/// Run the C function at `entry` on `arg` in a thread that nobody waits for. The error is the system's number.
+pub fn thread_start(entry: u64, arg: u64) needs { Pthread } fails { std.os.Errno } {
+    let shape = ThreadShape {}
+    thread_did(Pthread.shape_open(mut shape))?
+    defer { let _ = Pthread.shape_close(mut shape) }
+    thread_did(Pthread.shape_detached(mut shape, PTHREAD_DETACHED))?
+    thread_did(Pthread.shape_stack(mut shape, THREAD_STACK))?
+    let thread: u64 = 0
+    thread_did(Pthread.create(mut thread, shape, entry, arg))?
+}
+
+/// These calls answer with the error itself.
+priv fn thread_did(answer: i32) fails { std.os.Errno } { if answer != 0 { fail std.os.Errno { code: answer } } }
+
+/// Name the calling thread for whoever lists them. The system has room for 15 bytes.
+pub fn thread_rename(name: str) needs { Pthread } {
+    let bytes = std.bytes.of_str(name)
+    let short = bytes[..std.num.min(bytes.len(), THREAD_NAME - 1)].to_vec()
+    short.push(0)
+    let _ = Pthread.set_name(Pthread.current(), short)
+}
+
+/// The calling thread's name.
+pub fn thread_name() -> str needs { Pthread } {
+    let name: Vec<u8> = Vec.filled(THREAD_NAME, 0)
+    let _ = Pthread.name(Pthread.current(), mut name)
+    std.text.from_utf8_lossy(name[..name.find_index({ b => b == 0 }) ?? 0])
+}
+
+/// Let the calling thread give way to those of the frame.
+pub fn thread_lower() needs { Pthread } { let _ = Pthread.priority(0, 0, 10) }

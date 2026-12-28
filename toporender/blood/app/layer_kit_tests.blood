@@ -1,0 +1,155 @@
+namespace app
+
+// What the tests of a layer share: a renderer, an app, a log and a system that write down what they are asked.
+
+priv struct ShamState {
+    /// Everything asked, in order. Reading it empties it.
+    told: Vec<str>
+    /// The call that is refused, for as long as this is set, and how.
+    refused: Option<(str, i32, str)>
+    /// What a frame comes to.
+    done: WireFrameDone
+    /// Tiles the engine orders with the next frames.
+    orders: std.VecDeque<WireOrder>
+    spent: u64
+    parcel: u64
+    /// What the app answers for the blocks at these offsets. The others it has: each byte is its offset's last.
+    blocks: Map<u64, i32>
+    properties: Map<str, u32>
+    /// How many more threads start, and the handles of those that did.
+    threads: u64
+    started: Vec<u64>
+}
+
+priv fn sham_new() -> Shared<Mutex<ShamState>> {
+    Shared.new_mutex(ShamState {
+        told: [], refused: .None, done: WireFrameDone.default(), orders: std.VecDeque.new(), spent: 0, parcel: 0
+        blocks: Map.new(), properties: Map.new(), threads: 100, started: []
+    })
+}
+
+priv fn sham_tell(state: Shared<Mutex<ShamState>>, move what: str) { state.with_mutex { mut s => s.told.push(move what) } }
+
+/// What was asked since the last time, one to a line.
+priv fn sham_told(state: Shared<Mutex<ShamState>>) -> str { std.text.join(state.with_mutex { mut s => std.mem.take(mut s.told) }, "\n") }
+
+/// Write a call down, and refuse it if it is to be refused.
+priv fn sham_asked(state: Shared<Mutex<ShamState>>, op: str, move what: str) fails { Refused } {
+    let refused = state.with_mutex { mut s =>
+        s.told.push(move what)
+        s.refused.clone()
+    }
+    if refused is .Some((name, status, trap)) && name == op { fail Refused { status, trap: trap.clone() } }
+}
+
+priv layer Sham(state: view Shared<Mutex<ShamState>>): Renderer, AppCalls, Log, Property, Starter {
+    fn open(device: WireDevice, dir: str) -> u64 fails { Refused } {
+        sham_asked(state, "open", "open ${device.device} '$dir'")?
+        7
+    }
+    fn close(engine: u64) { sham_tell(state, "close $engine") }
+    fn about(engine: u64) -> str { "sham $engine" }
+    fn set_packs(_engine: u64, main: u64, overview: u64, o: WireOptions) fails { Refused } {
+        let (first, second) = (if main == 0 { "none" } else { "one" }, if overview == 0 { "none" } else { "one" })
+        sham_asked(state, "set_packs", "set_packs $first $second up to ${o.main_max_upp} ${o.overview_max_upp} width ${o.width}")?
+    }
+    fn frame(_engine: u64, _frame: WireFrame, asks: u32) -> WireFrameDone fails { Refused } {
+        sham_asked(state, "frame", "frame $asks")?
+        state.with_mutex { mut s => s.done }
+    }
+    fn place(_engine: u64, _frame: WireFrame) fails { Refused } { sham_asked(state, "place", "place")? }
+    fn orders(_engine: u64, mut out: [WireOrder]) -> u64 {
+        state.with_mutex { mut s =>
+            let count: u64 = 0
+            while count < out.len() && s.orders.pop_front() is .Some(order) {
+                out[count] = order
+                count += 1
+            }
+            count
+        }
+    }
+    fn deliver(_engine: u64, order: WireOrder, sheet: u64) { sham_tell(state, "deliver ${order.offset}: $sheet") }
+    fn spent(_engine: u64) -> u64 { state.with_mutex { mut s => std.mem.replace(mut s.spent, 0) } }
+    fn compiled(_engine: u64, again: bool) -> u64 {
+        sham_tell(state, "compiled $again")
+        state.with_mutex { mut s => std.mem.replace(mut s.parcel, 0) }
+    }
+    fn rest(device: u64) { sham_tell(state, "rest $device") }
+    fn hands() -> u32 { 3 }
+    fn shop_open(_pack: u64) -> u64 {
+        sham_tell(state, "shop_open")
+        5
+    }
+    fn shop_close(shop: u64) { sham_tell(state, "shop_close $shop") }
+    fn prepare(shop: u64, order: WireOrder, block: [u8]) -> u64 fails { Refused } {
+        sham_asked(state, "prepare", "prepare $shop: ${block.len()} of ${block[0]}")?
+        1000 + order.offset
+    }
+    fn check(shop: u64, _block: [u8]) fails { Refused } { sham_asked(state, "check", "check $shop")? }
+    fn sheet_free(sheet: u64) { sham_tell(state, "sheet_free $sheet") }
+    fn spent_free(spent: u64) { sham_tell(state, "spent_free $spent") }
+    fn compiled_write(parcel: u64) fails { Refused } { sham_asked(state, "compiled_write", "compiled_write $parcel")? }
+
+    fn block(_app: App, tile: Tile, mut out: [u8]) -> i32 {
+        for i in 0..out.len() { out[i] = (tile.offset % 256).to_u8() }
+        state.with_mutex { mut s => s.blocks.get_cloned(tile.offset) ?? DONE }
+    }
+    fn reject(_app: App, tile: Tile, block: [u8]) { sham_tell(state, "reject ${tile.text()}: ${block.len()} of ${block[0]}") }
+    fn repaint(_app: App) { sham_tell(state, "repaint") }
+    fn detail(_app: App, detail: topo.Detail) { sham_tell(state, "detail ${detail_place(detail)}") }
+    fn leave(app: App) { sham_tell(state, "leave ${app.user}") }
+    fn release(app: App) { sham_tell(state, "release ${app.user}") }
+
+    fn write(level: LogLevel, text: str) { sham_tell(state, "${level_told(level).0}: $text") }
+
+    fn number(name: std.ffi.CStr) -> u32 {
+        let known = name.to_str() catch { std.Malformed { .. } => return 0 }
+        state.with_mutex { mut s => s.properties.get_cloned(known) ?? 0 }
+    }
+
+    fn worker(hand: u64) fails { std.os.Errno } { sham_start(state, "worker", hand)? }
+    fn writer(writing: u64) fails { std.os.Errno } { sham_start(state, "writer", writing)? }
+}
+
+/// The error is that of a system without room for another thread.
+priv fn sham_start(state: Shared<Mutex<ShamState>>, kind: str, handle: u64) fails { std.os.Errno } {
+    let starts = state.with_mutex { mut s =>
+        let starts = s.threads > 0
+        if starts {
+            s.threads -= 1
+            s.told.push("start $kind")
+            s.started.push(handle)
+        }
+        starts
+    }
+    if !starts { fail std.os.Errno { code: 11 } }
+}
+
+priv const KIT_APP: App = App { user: 9, block: 0, reject: 0, repaint: 0, detail: 0, leave: 0, release: 0 }
+
+priv fn kit_layer(move settings: Settings) -> Layer needs { Renderer } {
+    layer_new(KIT_APP, move settings, box_shared(stage_new()) { move s => stage_release(move s) })
+}
+
+priv fn kit_settings() -> Settings {
+    Settings { tile_bytes: 1000, cell_bytes: 2000, density: 2.625, dir: "/kept", direct: false, log: false, gpu: false }
+}
+
+/// A pack of one tile that a layer can be given.
+priv fn kit_pack(source: i32, max_upp: f64) -> LayerPack {
+    let style = topo.Style { metres_per_mm: 50.0, fonts: [], symbols: [], patterns: [], inks: topo.Inks { plates: [], colours: [] } }
+    let entry = topo.Entry { key: topo.Key { level: 0, x: 0, y: 0 }, offset: 0, len: 1 }
+    let pack = topo.Pack.of(topo.Ground { x: 0.0, y: 0.0 }, 8000.0, move style, [entry])
+    LayerPack { pack: Shared.new(move pack), max_upp, source }
+}
+
+priv fn kit_order(offset: u64, pack: u32 = 0) -> WireOrder { WireOrder { offset, pack, level: 2, x: 3, y: -4, len: 6, reserved: 0 } }
+
+priv const KIT_DEVICE: WireDevice = WireDevice { instance: 1, physical: 2, device: 3, family: 0, api: 0 }
+
+priv fn kit_frame() -> WireFrame {
+    WireFrame {
+        projection: [0.0; 16], width: 1.0, height: 1.0, zoom: 12.0, framebuffer_width: 1, framebuffer_height: 1, prerotation: 0.0
+        reserved: 0, command_buffer: 0, render_pass: 0
+    }
+}
