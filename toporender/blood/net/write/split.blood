@@ -28,6 +28,17 @@ priv fn crossings(grid: net.Grid, a: net.Place, b: net.Place, rows: bool, mut ou
     }
 }
 
+/// Whether a line lies in one tile, as most do, and has no point twice in a row.
+priv fn in_one_tile(grid: net.Grid, line: [net.Place]) -> bool {
+    let low = grid.corner(grid.key(line[0]))
+    let inside = true
+    for i in 1..line.len() {
+        let p = line[i]
+        inside = inside && p.x >= low.x && p.x - low.x < grid.tile && p.y >= low.y && p.y - low.y < grid.tile && p != line[i - 1]
+    }
+    inside
+}
+
 /// An edge's points with one added wherever a stretch crosses from tile to tile.
 priv fn with_crossings(grid: net.Grid, line: [net.Place]) -> Vec<net.Place> {
     let out: Vec<net.Place> = [line[0]]
@@ -90,6 +101,10 @@ priv fn split_by_tile(grid: net.Grid, n: Network) -> Network {
         whole.push(n.nodes[e.a.to_u64()])
         for i in e.from..e.to { whole.push(n.points[i.to_u64()]) }
         whole.push(n.nodes[e.b.to_u64()])
+        if in_one_tile(grid, whole) {
+            out.add(e.a, e.b, attr, whole.view_of()[1..whole.len() - 1])
+            continue
+        }
         let line = with_crossings(grid, whole)
         if line.len() < 2 {
             // Both junctions on one lattice point: nothing to cut.
