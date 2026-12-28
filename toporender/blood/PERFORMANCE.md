@@ -238,7 +238,7 @@ of a Topo50 pack that tells print's knockouts apart (`../style/README.md`). It u
 | Draw and code those nine, about a screen | 3.8 | 4.0 | 5.4 |
 | One tile, blocks at hand | 0.41 to 0.45 | 0.42 to 0.46 | 0.55 to 0.64 |
 
-The whole country's head opens in 0.5 ms. It adds 182 kB to the stripped arm64 library, or 99 kB gzipped.
+The whole country's head opens in 0.5 ms. It adds 181 kB to the stripped arm64 library, or 97 kB gzipped.
 
 A tile comes out the same whatever else is loaded and in whatever order, so tiles made on different days meet. For
 that it needs every pack tile within 120 m of its ground, and those about a bridge or tunnel that it touches:
