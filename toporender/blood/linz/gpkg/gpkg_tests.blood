@@ -1,0 +1,187 @@
+namespace linz
+
+priv fn hex(bytes: [u8]) -> str {
+    let out: Vec<u8> = []
+    for b in bytes { out.push_hex(b.to_u64(), 2, .Lower) }
+    out.to_str() ?? ""
+}
+
+/// A node of an R-tree, as SQLite writes it.
+priv fn tree_node(depth: u16, cells: Vec<(i64, topo.Box)>) -> str {
+    let out: Vec<u8> = []
+    out.push_u16_be(depth)
+    out.push_u16_be(cells.len().to_u16())
+    for (id, b) in cells {
+        out.push_u64_be(id.to_u64())
+        for edge in [b.min_x, b.max_x, b.min_y, b.max_y] { out.push_u32_be(edge.to_f32().to_bits()) }
+    }
+    hex(out[..])
+}
+
+priv fn line_blob(points: [(f64, f64)]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    put_package(mut out, 0, 0)
+    put_line(mut out, WKB_PLAIN, points)
+    out
+}
+
+priv const RIVERS: str = """
+    create table rivers(
+        fid integer primary key autoincrement not null, "name" text(80), geom multilinestring, width real,
+        [flow (m³/s)] mediumint default 7
+    )
+    """
+
+/// Forty rivers, each a line from (i, i) to (i + 1, i + 2), with ids 10, 20 and so on.
+priv fn rivers(srs: i64) -> Vec<str> {
+    let sql: Vec<str> = [
+        "create table gpkg_geometry_columns(table_name text not null, column_name text not null, geometry_type_name text not null, srs_id integer not null, z tinyint not null, m tinyint not null)"
+        "insert into gpkg_geometry_columns values('rivers', 'geom', 'MULTILINESTRING', $srs, 0, 0)"
+        "insert into gpkg_geometry_columns values('lost', 'geom', 'POINT', 3788, 0, 0)"
+        RIVERS.clone()
+        "create table lost(fid integer primary key, geom point)"
+        "create table \"rtree_rivers_geom_node\"(nodeno integer primary key, data)"
+        "begin"
+    ]
+    let leaves: Vec<(i64, topo.Box)> = []
+    for i in 0i64..40 {
+        let at = i.to_f64()
+        let blob = line_blob([(at, at), (at + 1.0, at + 2.0)])
+        sql.push("insert into rivers values(${(i + 1) * 10}, ${if i % 5 == 0 { "null" } else { "'river $i'" }}, x'${hex(blob[..])}', $i.5, $i)")
+        leaves.push(((i + 1) * 10, topo.Box { min_x: at, min_y: at, max_x: at + 1.0, max_y: at + 2.0 }))
+    }
+    // Two leaves below the root, in no order.
+    let (low, high): (Vec<(i64, topo.Box)>, Vec<(i64, topo.Box)>) = ([], [])
+    for l in leaves { if l.0 % 20 == 0 { low.push(l) } else { high.push(l) } }
+    let all = topo.Box { min_x: 0.0, min_y: 0.0, max_x: 40.0, max_y: 41.0 }
+    sql.push("insert into rtree_rivers_geom_node values(1, x'${tree_node(1, [(3, all), (2, all)])}')")
+    sql.push("insert into rtree_rivers_geom_node values(2, x'${tree_node(0, low)}')")
+    sql.push("insert into rtree_rivers_geom_node values(3, x'${tree_node(0, high)}')")
+    sql.push("commit")
+    sql
+}
+
+/// What reading `ground` from the file that `sql` makes gives: the features, or why not.
+priv fn read_rivers(
+    sql: Vec<str>, table: str, ground: Option<topo.Box>
+) -> std.Result<carto.Table, GpkgError>
+needs { std.sys.Fs, std.sys.Env, Libm }
+fails { std.sys.IoError, bsqlite.Error }
+{
+    let dir = std.r#test.TempDir.new()?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let file = dir.join("a.gpkg")?
+    made_at(file, sql)?
+    .Ok(read_from(file, table, ground) catch {
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
+        e => return .Err(e)
+    })
+}
+
+priv fn read_from(
+    file: str, table: str, ground: Option<topo.Box>
+) -> carto.Table needs { std.sys.Fs, Libm } fails { std.sys.IoError, GpkgError } {
+    let g = Gpkg.open(file)?
+    defer Gpkg.close(move g)
+    let out = carto.Table.new()
+    g.read(table, ground, mut Reader.new(), mut out)?
+    out
+}
+
+/// NZTM of `degrees`, which has its corners at places in degrees.
+priv fn ground_of(degrees: topo.Box) -> topo.Box needs { Libm } {
+    let a = to_nztm(topo.LngLat { lng: degrees.min_x, lat: degrees.min_y })
+    let b = to_nztm(topo.LngLat { lng: degrees.max_x, lat: degrees.max_y })
+    topo.Box { min_x: a.x, min_y: a.y, max_x: b.x, max_y: b.y }
+}
+
+test "features whose boxes touch the ground come by ascending key, with every attribute but the shape" {
+    // From 5 to 8: river 4 ends where the ground begins, and river 8 begins where it ends.
+    let ground = topo.Box { min_x: 5.0, min_y: 0.0, max_x: 8.0, max_y: 9.0 }
+    let out = provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } { (read_rivers(rivers(2193), "rivers", .Some(ground))?)? }
+    assert out.columns == ["fid", "name", "width", "flow (m³/s)"]
+    assert out.rows.len() == 5
+    for i in 0..5 {
+        let n = i.to_f64() + 4.0
+        let row = out.row_values(i)
+        assert row[0] == .Num((n + 1.0) * 10.0) && row[2] == .Num(n + 0.5) && row[3] == .Num(n)
+        assert row[1] == (if n == 5.0 { carto.Value.Null } else { .Text("river ${n.to_i64()}") })
+        assert out.rows[i].kind == .Lines && out.rows[i].span == topo.Span { start: i.to_u32(), end: i.to_u32() + 1 }
+        assert out.shapes.run(i.to_u32()).to_vec() == [topo.Ground { x: n, y: n }, topo.Ground { x: n + 1.0, y: n + 2.0 }]
+    }
+}
+
+test "a table in degrees is asked for what a box in metres covers, and answers in metres" {
+    // The one river, across the Tararuas.
+    let sql = rivers(4167)
+    sql.push("delete from rivers")
+    sql.push("delete from rtree_rivers_geom_node")
+    let blob = line_blob([(174.0, -41.0), (174.5, -40.5)])
+    sql.push("insert into rivers values(3, 'Hutt', x'${hex(blob[..])}', 1, 2)")
+    let box = topo.Box { min_x: 174.0, min_y: -41.0, max_x: 174.5, max_y: -40.5 }
+    sql.push("insert into rtree_rivers_geom_node values(1, x'${tree_node(0, [(3, box)])}')")
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let near = ground_of(topo.Box { min_x: 173.0, min_y: -41.5, max_x: 174.1, max_y: -40.9 })
+        let out = (read_rivers(sql, "rivers", .Some(near))?)?
+        assert out.rows.len() == 1
+        assert out.shapes.points[0] == to_nztm(topo.LngLat { lng: 174.0, lat: -41.0 })
+        assert out.shapes.points[1] == to_nztm(topo.LngLat { lng: 174.5, lat: -40.5 })
+        let far = ground_of(topo.Box { min_x: 173.0, min_y: -41.5, max_x: 173.9, max_y: -41.1 })
+        assert (read_rivers(sql, "rivers", .Some(far))?)?.rows.is_empty()
+    }
+}
+
+test "without ground a table is read whole, in degrees or in metres" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        for srs in [4167i64, 2193] { assert (read_rivers(rivers(srs), "rivers", .None)?)?.rows.len() == 40 }
+    }
+}
+
+test "a row from before a column was added has null in it, or is refused where the column has a default" {
+    let ground = Option.Some(topo.Box { min_x: 0.0, min_y: 0.0, max_x: 0.5, max_y: 0.5 })
+    let sql = rivers(2193)
+    sql.push("alter table rivers add column note text")
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        let out = (read_rivers(sql, "rivers", ground)?)?
+        assert out.rows.len() == 1 && out.row_values(0)[4] == .Null
+        sql.push("alter table rivers add column kind integer default 3")
+        assert read_rivers(sql, "rivers", ground)? is .Err(.Default(name)) && name == "rivers"
+    }
+}
+
+test "tables that are not to be read are refused" {
+    let cases: Vec<(str, GpkgError)> = [("lakes", .NoTable("lakes")), ("lost", .Projection { table: "lost", srs: 3788 })]
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Libm } {
+        for (table, why) in cases { assert read_rivers(rivers(4167), table, .None)? is .Err(e) && e == why }
+    }
+}
+
+test "the index finds what trying every box finds" {
+    let bytes = provide { std.sys.SystemFs, std.sys.SystemEnv } { made_by(rivers(4167))? }
+    let p = pages_of(bytes[..])?
+    let tables = schema_tables(p)?
+    let nodes = catalogue_table(tables, "rtree_rivers_geom_node")?.root
+    let search = rtree_search_new()
+    let hits: Vec<i64> = []
+    for x in 0i64..88 {
+        for y in 0i64..88 {
+            let (left, low) = (x.to_f64() / 2.0 - 1.0, y.to_f64() / 2.0 - 1.0)
+            let area = topo.Box { min_x: left, min_y: low, max_x: left + (x % 5).to_f64(), max_y: low + (y % 3).to_f64() }
+            rtree_find(mut search, p, nodes, area, mut hits)?
+            let want: Vec<i64> = []
+            for i in 0i64..40 {
+                let at = i.to_f64()
+                let box = topo.Box { min_x: at, min_y: at, max_x: at + 1.0, max_y: at + 2.0 }
+                if box_touches(box, area) { want.push((i + 1) * 10) }
+            }
+            assert hits == want
+        }
+    }
+}
+
+test "a statement's columns are read with their names as they are" {
+    let columns = schema_columns("CREATE TABLE \"a \"\"b\"(\n  fid INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, -- the key, (first)\n  'one, two' TEXT(80) DEFAULT 'x, (y', [three] REAL, `four` DOUBLE CHECK (four > 1), /* five */ six,\n  PRIMARY KEY (fid), UNIQUE (six), CONSTRAINT c FOREIGN KEY (six) REFERENCES t(u))")?
+    assert [c.name.clone() for c in columns] == ["fid", "one, two", "three", "four", "six"]
+    assert [c.is_rowid for c in columns] == [true, false, false, false, false]
+    assert [c.has_default for c in columns] == [false, true, false, false, false]
+}

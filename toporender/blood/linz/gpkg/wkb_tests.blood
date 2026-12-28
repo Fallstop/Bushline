@@ -1,0 +1,161 @@
+namespace linz
+
+/// How a writer lays geometry out: its byte order, and what it adds to a point.
+@derive(Copy)
+priv struct WkbForm { big: bool, z: bool, m: bool, postgis: bool }
+
+priv const WKB_PLAIN: WkbForm = WkbForm { big: false, z: false, m: false, postgis: false }
+
+priv fn put_u32(mut out: Vec<u8>, f: WkbForm, x: u32) { if f.big { out.push_u32_be(x) } else { out.push_u32_le(x) } }
+
+priv fn put_head(mut out: Vec<u8>, f: WkbForm, kind: u32) {
+    out.push(if f.big { 0 } else { 1 })
+    if f.postgis {
+        put_u32(mut out, f, kind | 0x2000_0000 | (if f.z { 0x8000_0000 } else { 0 }) | (if f.m { 0x4000_0000 } else { 0 }))
+        put_u32(mut out, f, 4167)
+    } else {
+        put_u32(mut out, f, kind + (if f.z { 1000 } else { 0 }) + (if f.m { 2000 } else { 0 }))
+    }
+}
+
+priv fn put_point(mut out: Vec<u8>, f: WkbForm, p: (f64, f64)) {
+    let numbers: Vec<f64> = [p.0, p.1]
+    if f.z { numbers.push(-9.0) }
+    if f.m { numbers.push(77.0) }
+    for x in numbers { if f.big { out.push_u64_be(x.to_bits()) } else { out.push_u64_le(x.to_bits()) } }
+}
+
+priv fn put_ring(mut out: Vec<u8>, f: WkbForm, points: [(f64, f64)]) {
+    put_u32(mut out, f, points.len().to_u32())
+    for p in points { put_point(mut out, f, p) }
+}
+
+priv fn put_line(mut out: Vec<u8>, f: WkbForm, points: [(f64, f64)]) {
+    put_head(mut out, f, 2)
+    put_ring(mut out, f, points)
+}
+
+priv fn put_polygon(mut out: Vec<u8>, f: WkbForm, rings: Vec<Vec<(f64, f64)>>) {
+    put_head(mut out, f, 3)
+    put_u32(mut out, f, rings.len().to_u32())
+    for r in rings { put_ring(mut out, f, r[..]) }
+}
+
+/// The header that a GeoPackage puts before a geometry, with an envelope of `envelope` numbers.
+priv fn put_package(mut out: Vec<u8>, code: u8, envelope: u64) {
+    out.push_bytes(b"GP\x00")
+    out.push(1 | code << 1)
+    out.push_u32_le(4167)
+    for _ in 0..envelope { out.push_u64_le(0) }
+}
+
+priv fn square(x: f64, y: f64, side: f64) -> Vec<(f64, f64)> { [(x, y), (x + side, y), (x + side, y + side), (x, y + side), (x, y)] }
+
+/// Lines and polygons as lists of points, to compare.
+priv fn told(blob: [u8], near: Option<topo.Box>) -> (Option<(carto.Kind, u32, u32)>, Vec<Vec<topo.Ground>>, Vec<topo.Span>, u64) fails { GeometryError } {
+    let out = carto.Shapes.new()
+    let row = wkb_read(blob, near, mut out)?
+    (row_told(row), [out.run(i.to_u32()).to_vec() for i in 0..out.runs.len()], out.polygons.clone(), out.points.len())
+}
+
+priv fn row_told(row: Option<carto.Row>) -> Option<(carto.Kind, u32, u32)> {
+    if row is .Some(r) { .Some((r.kind, r.span.start, r.span.end)) } else { .None }
+}
+
+priv fn pts(points: Vec<(f64, f64)>) -> Vec<topo.Ground> { points.map { p => topo.Ground { x: p.0, y: p.1 } } }
+
+test "a polygon with a hole reads the same in every layout" {
+    for big in [false, true] {
+        for z in [false, true] {
+            for m in [false, true] {
+                for postgis in [false, true] {
+                    let f = WkbForm { big, z, m, postgis }
+                    let blob: Vec<u8> = []
+                    put_package(mut blob, 0, 0)
+                    put_polygon(mut blob, f, [square(170.0, -45.0, 1.0), square(170.25, -44.75, 0.5)])
+                    let (shape, lines, polygons, points) = told(blob[..], .None)?
+                    assert shape == .Some((.Polygons, 0, 1))
+                    assert lines == [pts(square(170.0, -45.0, 1.0)), pts(square(170.25, -44.75, 0.5))]
+                    assert polygons == [topo.Span { start: 0, end: 2 }] && points == 10
+                }
+            }
+        }
+    }
+}
+
+test "points, lines and what is empty" {
+    let codes: Vec<(u8, u64)> = [(0, 0), (1, 4), (2, 6), (3, 6), (4, 8)]
+    for (code, numbers) in codes {
+        let blob: Vec<u8> = []
+        put_package(mut blob, code, numbers)
+        put_line(mut blob, WKB_PLAIN, [(1.0, 2.0), (3.0, 4.0)])
+        let (shape, lines, _, _) = told(blob[..], .None)?
+        assert shape == .Some((.Lines, 0, 1)) && lines == [pts([(1.0, 2.0), (3.0, 4.0)])]
+    }
+    let several: Vec<u8> = []
+    put_package(mut several, 0, 0)
+    put_head(mut several, WKB_PLAIN, 4)
+    put_u32(mut several, WKB_PLAIN, 3)
+    let places: Vec<(f64, f64)> = [(5.0, 6.0), (std.f64.NAN, std.f64.NAN), (7.0, 8.0)]
+    for p in places {
+        put_head(mut several, WKB_PLAIN, 1)
+        put_point(mut several, WKB_PLAIN, p)
+    }
+    let out = carto.Shapes.new()
+    out.points.push(topo.Ground { x: 0.0, y: 0.0 })
+    assert row_told(wkb_read(several[..], .None, mut out)?) == .Some((.Points, 1, 3))
+    assert out.points[1..].to_vec() == pts([(5.0, 6.0), (7.0, 8.0)])
+    let empty: Vec<u8> = []
+    put_package(mut empty, 0, 0)
+    empty[3] = 0x11
+    assert wkb_read(empty[..], .None, mut out)?.is_none()
+    empty[3] = 1
+    put_line(mut empty, WKB_PLAIN, [])
+    assert row_told(wkb_read(empty[..], .None, mut carto.Shapes.new())?) == .Some((.Lines, 0, 1))
+}
+
+test "far parts are left out, but never a feature's only one" {
+    let near = Option.Some(topo.Box { min_x: 0.0, min_y: 0.0, max_x: 10.0, max_y: 10.0 })
+    let lines: Vec<u8> = []
+    put_package(mut lines, 0, 0)
+    put_head(mut lines, WKB_PLAIN, 5)
+    put_u32(mut lines, WKB_PLAIN, 3)
+    // Round a corner, but with a box that touches; far off; along the edge.
+    put_line(mut lines, WKB_PLAIN, [(-1.0, 5.0), (5.0, 11.0)])
+    put_line(mut lines, WKB_PLAIN, [(20.0, 20.0), (30.0, 5.0)])
+    put_line(mut lines, WKB_PLAIN, [(10.0, 0.0), (12.0, -5.0)])
+    let (_, kept, _, points) = told(lines[..], near)?
+    assert kept == [pts([(-1.0, 5.0), (5.0, 11.0)]), pts([(10.0, 0.0), (12.0, -5.0)])] && points == 4
+
+    let alone: Vec<u8> = []
+    put_package(mut alone, 0, 0)
+    put_line(mut alone, WKB_PLAIN, [(20.0, 20.0), (30.0, 5.0)])
+    assert told(alone[..], near)?.1.len() == 1
+
+    let polygons: Vec<u8> = []
+    put_package(mut polygons, 0, 0)
+    put_head(mut polygons, WKB_PLAIN, 6)
+    put_u32(mut polygons, WKB_PLAIN, 2)
+    // The hole of the first is near, and the polygon is not. The hole of the second is far off.
+    put_polygon(mut polygons, WKB_PLAIN, [square(20.0, 20.0, 5.0), square(1.0, 1.0, 1.0)])
+    put_polygon(mut polygons, WKB_PLAIN, [square(5.0, 5.0, 90.0), square(50.0, 50.0, 1.0)])
+    let (shape, rings, spans, _) = told(polygons[..], near)?
+    assert shape == .Some((.Polygons, 0, 1)) && spans == [topo.Span { start: 0, end: 2 }]
+    assert rings == [pts(square(5.0, 5.0, 90.0)), pts(square(50.0, 50.0, 1.0))]
+}
+
+test "a geometry that is cut short or unknown is refused" {
+    let blob: Vec<u8> = []
+    put_package(mut blob, 1, 4)
+    let from = blob.len()
+    put_polygon(mut blob, WKB_PLAIN, [square(1.0, 1.0, 1.0)])
+    for end in 0..blob.len() {
+        let short = try told(blob[..end], .None)
+        assert short is .Err(e) && e == (if end < 8 { GeometryError.NotAGeometry } else { .Truncated })
+    }
+    let curve = blob.clone()
+    curve[from + 1] = 8
+    assert (try told(curve[..], .None)) is .Err(.Kind(8))
+    curve[3] = 1 | 6 << 1
+    assert (try told(curve[..], .None)) is .Err(.Envelope(6))
+}

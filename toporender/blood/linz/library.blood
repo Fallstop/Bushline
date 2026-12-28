@@ -1,0 +1,76 @@
+namespace linz
+
+/// The GeoPackages that a style draws from, open for reading by any number of threads.
+pub linear struct Library { priv names: Vec<str>, priv files: Vec<Gpkg> }
+
+/// Open the files that a style's `databases` name, each a path below `folder`.
+pub fn Library.open(
+    folder: str, databases: [carto.Named<str>]
+) -> Library needs { std.sys.Fs } fails { carto.SourceError } {
+    let files = Vec.new_linear<Gpkg>()
+    match try library_fill(folder, databases, mut files) {
+        .Ok(_) => Library { names: [d.name.clone() for d in databases], files: move files }
+        .Err(e) => {
+            Vec.drain_with(move files) { move f => Gpkg.close(move f) }
+            fail e
+        }
+    }
+}
+
+priv fn library_fill(
+    folder: str, databases: [carto.Named<str>], mut files: Vec<Gpkg>
+) needs { std.sys.Fs } fails { carto.SourceError } {
+    for d in databases {
+        let path = "$folder/${d.value}"
+        files.push_linear(Gpkg.open(path) catch {
+            std.sys.IoError { kind, .. } => fail carto.SourceError { why: "database `${d.name}`, $path: $kind" }
+            e => fail carto.SourceError { why: "database `${d.name}`, $path: ${gpkg_trouble(e)}" }
+        })
+    }
+}
+
+pub fn Library.close(move l: Library) {
+    let Library { files, .. } = move l
+    Vec.drain_with(move files) { move f => Gpkg.close(move f) }
+}
+
+/// Read the features of a table that touch `area`, or every one, in place of what `out` held: by ascending key, in
+/// NZTM metres. All of a table in longitude and latitude is to be had only without an area, since a box in metres
+/// round the whole country has no like among the degrees.
+pub fn Library.read(
+    l: Library, database: str, table: str, area: Option<topo.Box>, mut reader: Reader, mut out: carto.Table
+) needs { Libm } fails { carto.SourceError } {
+    let .Some(i) = l.names.find_index { n => n == database } else {
+        fail carto.SourceError { why: "the style names no database `$database`" }
+    }
+    l.files[i].read(table, area, mut reader, mut out) catch {
+        e => fail carto.SourceError { why: "$database.$table: ${gpkg_trouble(e)}" }
+    }
+}
+
+/// Answers a scene from a library. Workers may share it.
+pub layer FromLibrary(l: Library): carto.Features needs { Libm } {
+    fn query(db: str, table: str, area: topo.Box, mut out: carto.Table) fails { carto.SourceError } {
+        l.read(db, table, .Some(area), mut Reader.new(), mut out)?
+    }
+}
+
+priv fn gpkg_trouble(e: GpkgError) -> str {
+    match e {
+        .Sqlite(why) => match why {
+            .NotSqlite => "not a GeoPackage"
+            .Encoding => "text in UTF-16, which is not read"
+            .Unfinished => "a journal beside the file says that a writer did not finish; open it with SQLite once"
+            .Damaged => "the file is damaged"
+        }
+        .Geometry(why) => match why {
+            .Kind(kind) => "a geometry of kind $kind, which is not read"
+            .NotAGeometry | .Truncated | .Envelope(_) => "a damaged geometry"
+        }
+        .NoTable(name) => "no features under the name `$name`"
+        .NoKey(name) => "`$name` has no integer primary key"
+        .NoIndex(name) => "`$name` has no spatial index"
+        .Projection { table, srs } => "`$table` is in projection EPSG:$srs, which is not read"
+        .Default(name) => "`$name` has rows from before a column with a default was added, which are not read"
+    }
+}

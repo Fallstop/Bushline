@@ -1,0 +1,50 @@
+namespace linz
+
+test "integers of one to nine bytes" {
+    let cases: Vec<([u8], u64, u64)> = [
+        (b"\x00", 0, 1),
+        (b"\x7f", 127, 1),
+        (b"\x81\x00", 128, 2),
+        (b"\xff\x7f", 16383, 2),
+        (b"\x81\x80\x00", 16384, 3),
+        (b"\xff\xff\xff\xff\xff\xff\xff\x7f", 0xff_ffff_ffff_ffff, 8),
+        (b"\xff\xff\xff\xff\xff\xff\xff\xff\xff", std.u64.MAX, 9),
+        (b"\x80\x80\x80\x80\x80\x80\x80\x80\x01", 1, 9),
+    ]
+    for (bytes, value, end) in cases {
+        assert sqlite_varint(bytes, 0)? == (value, end)
+        assert (try sqlite_varint(bytes[..end - 1], 0)) is .Err(.Damaged)
+        // The same with more bytes after it, which a shorter way reads.
+        let more = bytes.to_vec()
+        for _ in 0..9 { more.push(0xee) }
+        assert sqlite_varint(more[..], 0)? == (value, end)
+    }
+}
+
+test "files that are not to be read are refused" {
+    let sql: Vec<str> = ["pragma page_size = 512", "create table t(id integer primary key, s text)", "insert into t values(1, printf('%2000d', 5))"]
+    let bytes = provide { std.sys.SystemFs, std.sys.SystemEnv } { made_by(sql)? }
+    assert (try read_all(bytes[..])) is .Ok(1)
+    assert (try read_all(bytes[..99])) is .Err(.NotSqlite)
+    // The record's last pages are gone.
+    assert (try read_all(bytes[..bytes.len() - 512])) is .Err(.Damaged)
+    let other = bytes.clone()
+    other[0] = 'x'
+    assert (try read_all(other[..])) is .Err(.NotSqlite)
+    other = bytes.clone()
+    other[59] = 2
+    assert (try read_all(other[..])) is .Err(.Encoding)
+}
+
+/// How many rows the first table has, read whole.
+priv fn read_all(bytes: [u8]) -> u64 fails { SqliteError } {
+    let p = pages_of(bytes)?
+    let (walk, spare) = (walk_new(), std.bytes.Bytes.new())
+    walk_restart(mut walk, p, schema_tables(p)?[0].root)?
+    let n: u64 = 0
+    while walk_next(mut walk, p)? is .Some(row) {
+        let _ = page_record(p, row, mut spare)?
+        n += 1
+    }
+    n
+}

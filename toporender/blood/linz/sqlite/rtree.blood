@@ -1,0 +1,52 @@
+namespace linz
+
+// SQLite keeps an R-tree in ordinary tables. `*_node` holds the nodes by number, from the root, 1: how many
+// levels lie below it (in the root only) and how many cells it has, as `u16`, then the cells: a number, which
+// is a row in a leaf and else a node, and the box as `f32` min x, max x, min y, max y, rounded outwards.
+
+priv const RTREE_CELL: u64 = 24
+
+/// Scratch of a search, kept from one to the next.
+priv struct RtreeSearch { walk: Walk, spare: std.bytes.Bytes, open: Vec<RtreeNode> }
+
+@derive(Copy)
+priv struct RtreeNode { id: i64, above_leaves: u16 }
+
+priv fn rtree_search_new() -> RtreeSearch { RtreeSearch { walk: walk_new(), spare: std.bytes.Bytes.new(), open: [] } }
+
+/// The rows whose boxes touch `area`, by ascending rowid.
+priv fn rtree_find(mut s: RtreeSearch, p: Pages, nodes: u32, area: topo.Box, mut hits: Vec<i64>) fails { SqliteError } {
+    hits.clear()
+    s.open.clear()
+    s.open.push(RtreeNode { id: 1, above_leaves: 0 })
+    while s.open.len() > 0 {
+        let node = s.open[s.open.len() - 1]
+        let is_root = s.open.len() == 1 && node.id == 1
+        s.open.truncate(s.open.len() - 1)
+        walk_restart(mut s.walk, p, nodes)?
+        let .Some(row) = walk_to(mut s.walk, p, node.id)? else { fail .Damaged }
+        // nodeno, data
+        let record = record_of(page_record(p, row, mut s.spare)?)?
+        let .Some(_) = record_step(mut record)? else { fail .Damaged }
+        let .Some((kind, at)) = record_step(mut record)? else { fail .Damaged }
+        let .Blob(start, end) = held(record.bytes, kind, at)? else { fail .Damaged }
+        let data = record.bytes[start..end]
+        if data.len() < 4 { fail .Damaged }
+        let depth = if is_root { std.bytes.load_u16_be(data, 0) } else { node.above_leaves }
+        let count = std.bytes.load_u16_be(data, 2).to_u64()
+        if 4 + count * RTREE_CELL > data.len() || depth > 40 { fail .Damaged }
+        for i in 0..count {
+            let cell = 4 + i * RTREE_CELL
+            // The query's numbers are compared as they are with the rounded ones, as SQLite does.
+            if rtree_edge(data, cell + 12) < area.min_x || rtree_edge(data, cell + 8) > area.max_x { continue }
+            if rtree_edge(data, cell + 20) < area.min_y || rtree_edge(data, cell + 16) > area.max_y { continue }
+            let id = std.bytes.load_i64_be(data, cell)
+            if depth == 0 { hits.push(id) } else { s.open.push(RtreeNode { id, above_leaves: depth - 1 }) }
+        }
+    }
+    hits.sort()
+}
+
+@inline(always) priv fn rtree_edge(data: [u8], at: u64) -> f64 {
+    std.f32.from_bits(std.bytes.load_u32_be(data, at)).to_f64()
+}
