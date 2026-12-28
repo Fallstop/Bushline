@@ -94,6 +94,24 @@ static void both_lists(void) {
   close("two lists");
 }
 
+// Its answer can be here before the word that it heard the question. It owes nothing then.
+static void answers_at_once(void) {
+  static const uint8_t YOURS[9] = { LIST_YOURS, 1 }, SAVED[5] = { ROUTE_YOURS, 1 };
+  open(SCRIPT, APP, true);
+  run(1500);
+  g_app.answers |= LIBRARY;
+  phone_ready(&g_app, 0);
+  run(1);
+  g_app.answer = 0;
+  g_app.ack = g_script.ack = 300;
+  link_send(LISTS, YOURS, 9);
+  link_send(THEIRS, SAVED, 5);
+  ask(ASK_TILES, 2, 0, 1);
+  run(2 * SILENT);
+  CHECK(s_theirs[ASK_LIST] == 1 && s_theirs[ASK_ROUTE] == 1 && link_app(), "it is not taken for silent");
+  close("app answers at once");
+}
+
 // It goes while it owes an answer, or before the question.
 static void the_app_goes(void) {
   for (int dead = 0; dead < 2; dead++) {
@@ -124,6 +142,7 @@ int main(void) {
   no_app();
   each_its_own();
   both_lists();
+  answers_at_once();
   the_app_goes();
   return DONE();
 }

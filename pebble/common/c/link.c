@@ -296,8 +296,9 @@ static void on_sent(DictionaryIterator *out, void *context) {
     // If it has been passed on since, the one that it is for now has not heard it.
     else w->heard = w->went == (for_app(w) ? w->type | BY_APP : w->type);
   }
-  // One question in the place of another gives it no more time.
-  if (with_app(s_sending) && s_sending != (ASK_LINE | BY_APP) && !s_owes) {
+  // One question in the place of another gives it no more time. What it has answered already is no debt, nor are LINE
+  // and a knock, which nobody waits for.
+  if (w && with_app(s_sending) && !s_owes) {
     s_owes = true;
     expect_app();
   }
