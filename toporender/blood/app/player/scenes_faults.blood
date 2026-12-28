@@ -53,6 +53,8 @@ priv fn scene_pipelines(mut s: Stage, still: [u8]) needs { Around } fails { Play
         let bytes = if kept.len() == 1 { kept[0].1 } else { 0 }
         s.check("at rest its pipelines are in one file of $bytes bytes", bytes > 8)
         p.remove()
+        // It writes them once more, if there are new ones.
+        sleep_ms(300)
         if launch == 1 && bytes > 0 { std.sys.Fs.write_atomic(kept[0].0, Vec.filled(bytes / 2, 7u8))? }
     }
     std.sys.Fs.remove_tree(dir)?
