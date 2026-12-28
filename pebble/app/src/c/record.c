@@ -201,7 +201,7 @@ static void on_event(void *context, const Event *event) {
   const WalkShown *walk = walk_shown();
   // The phone's walk may have ended there, or the app may be gone.
   if (!walk || walk->old) map_screen_here();
-  else if (event->kind == EVENT_FIX || event->kind == EVENT_WALK) redraw();
+  else redraw();
 }
 
 static void load(Window *window) { app_listen(on_event, &s_window); }

@@ -19,7 +19,7 @@ static Question s_questions[QUESTIONS];
 static void end(Question *q, const uint8_t *body, int length, const char *trouble) {
   Question was = *q;
   if (q->timer) app_timer_cancel(q->timer);
-  if (q->type & BY_APP) link_forget(q->type);
+  link_forget(q->type);
   *q = (Question) { 0 };
   was.done(was.context, body, length, trouble);
 }
@@ -29,7 +29,6 @@ static const char *no_word(void) { return link_state() == LINK_AWAY ? "This need
 static void no_answer(void *context) {
   Question *q = context;
   q->timer = NULL;
-  link_forget(q->type);
   end(q, NULL, 0, no_word());
 }
 

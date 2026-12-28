@@ -50,9 +50,8 @@ static void band(GContext *ctx, const char *text, GColor colour) {
   graphics_fill_rect(ctx, GRect(0, 34, SCREEN, 30), 0, GCornerNone);
   ui_rule(ctx, 0, 34, SCREEN, GColorBlack);
   ui_rule(ctx, 0, 63, SCREEN, GColorBlack);
-  // "The phone did not answer" needs all of it.
-  int left, width = ui_chord(43, 2, &left);
-  ui_line(ctx, ui_fit(text, width), text, left, 43, width, GTextAlignmentCenter, colour);
+  // All that the disc has there, which "The phone did not answer" needs.
+  ui_line(ctx, ui_fit(text, 190), text, 35, 43, 190, GTextAlignmentCenter, colour);
 }
 
 void news_draw(GContext *ctx, bool placed) {
